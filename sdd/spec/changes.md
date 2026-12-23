@@ -4,6 +4,12 @@ Semantic changes to the specification. Git history captures diffs; this file cap
 
 Earlier history is retained in the [November archive](changes-archive-2026-11.md).
 
+## 2026-12-23
+
+- REQ-LANDING-007: Replace the simulated editor with matching light and dark VS Code photographs that visitors can inspect at full size.
+- REQ-LANDING-019 AC1, AC2, AC4 and AC7: Start with Anatomy or, on phones, Mobile. Let the full color cycle and reading pause finish before advancing. Keep enlarged photographs still. Replace the Anatomy tools with a caption and the phone selector with progress and pause controls.
+- REQ-LANDING-020 AC5: Halve the gap from navigation to the rotating words in both heroes without clipping the words or moving the header.
+
 ## 2026-12-22
 
 - REQ-AGENT-352 AC5: Distinguish Validator run failures from rejected work and show the known failure category without exposing raw diagnostics.

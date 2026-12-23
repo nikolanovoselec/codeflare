@@ -514,66 +514,6 @@ export const PLATFORM = {
   },
 };
 
-// The Browser IDE band: the bridge between the traditional SDLC and agentic work.
-// A familiar VS Code window where a developer watches the agent move at machine
-// speed and can take the wheel to edit directly. `stream` is the integrated
-// terminal's reel (feature-terminals.ts types/deletes/shuffles it) — the agent's
-// live activity, made legible, with the human stepping in. `code` is the calm,
-// line-numbered pane; `status` is the editor status bar. No VS Code blue: the
-// page's one locked accent tints the bar instead.
-export const IDE = {
-  id: 'ide',
-  // Real files + snippet from the public codeflare-inference-mesh repo
-  // (packages/node-agent/internal/agent/proxy.go), so the mock shows actual
-  // codebase code rather than invented sample text.
-  file: 'proxy.go',
-  fileAlt: 'runtime.go',
-  folder: 'codeflare-inference-mesh',
-  // Modified-file count shown on the source-control rail badge.
-  changes: 2,
-  // Explorer file tree (depth-indented rows). Real node-agent / router-worker
-  // files from the mesh repo; proxy.go is the active, modified file.
-  explorer: [
-    { label: 'codeflare-inference-mesh', depth: 0, kind: 'root' },
-    { label: 'packages', depth: 1, kind: 'folder-open' },
-    { label: 'node-agent', depth: 2, kind: 'folder-open' },
-    { label: 'proxy.go', depth: 3, kind: 'file', active: true, dot: true },
-    { label: 'runtime.go', depth: 3, kind: 'file' },
-    { label: 'scheduler.go', depth: 3, kind: 'file' },
-    { label: 'router-worker', depth: 2, kind: 'folder' },
-    { label: 'README.md', depth: 1, kind: 'file' },
-    { label: 'go.mod', depth: 1, kind: 'file' },
-  ],
-  code: [
-    'type ActiveCounter struct {',
-    '  value int64',
-    '}',
-    'func (c *ActiveCounter) Inc() {',
-    '  atomic.AddInt64(&c.value, 1)',
-    '}',
-  ],
-  // Resting integrated-terminal output above the live command line (calm, dim).
-  termLog: [
-    '✓ node-agent · router-worker · build · vet · test',
-    '✓ 6 review lanes · 0 findings',
-  ],
-  stream: [
-    'git push  → PR Checks · GitHub Actions',
-    'agent edits proxy.go  +12 -3',
-    'gh run watch  ✓ node-agent · router-worker',
-    'review · 6 lanes · 0 findings',
-    'you edit runtime.go · agent hands off',
-    'agent picks up at machine speed',
-  ],
-  status: {
-    branch: 'main',
-    sync: '✓ synced',
-    ci: 'Actions: passing',
-    pos: 'Ln 5, Col 3',
-    lang: 'Go',
-  },
-};
-
 export const CONTEXT = {
   id: 'context',
   title: 'The web, the way an agent reads it.',

@@ -118,6 +118,24 @@ describe('Product hero switcher (REQ-LANDING-020)', () => {
     }
   });
 
+  it.each([320, 768, 850, 851, 1280])('halves the clearance above the first visible reel word at %ipx', width => {
+    const root = dom(html);
+    const view = applyStyles(root.ownerDocument, width);
+    const panels = view.getComputedStyle(root.querySelector('.hero-panels')!);
+    // Happy DOM has no layout engine. Resolve the reel's spacing inputs at a 16px root.
+    const hero = view.getComputedStyle(root.querySelector('[data-hero-switcher]')!);
+    const pitch = Number(hero.getPropertyValue('--kicker-pitch')) * Math.min(width * 0.0285, 12);
+    const reserve = parseFloat(panels.getPropertyValue('--reel-gap'))
+      + Number(panels.getPropertyValue('--kicker-steps')) * pitch;
+    for (const kicker of root.querySelectorAll('[data-hero-kicker]')) {
+      const words = Array.from(kicker.querySelectorAll<HTMLElement>('[data-hero-kicker-word]'));
+      const visible = words.filter(word => Number(view.getComputedStyle(word).opacity) > 0);
+      const top = Math.max(...visible.map(word => Number(word.style.getPropertyValue('--ticker-offset'))));
+      expect(reserve - top * pitch).toBeCloseTo((44 + pitch) / 2);
+      expect(reserve - (words.length - 1) * pitch).toBeGreaterThan(2);
+    }
+  });
+
   it('offers the 2px progress line and one play/pause button', () => {
     const { control, pause, line, doc, code, mesh } = mount();
     const view = applyStyles(doc, 390);

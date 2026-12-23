@@ -4,6 +4,8 @@ import Hero from './Hero.astro';
 import InferenceMeshHero from './InferenceMeshHero.astro';
 
 const panelIds = `codeflare ${INFERENCE_MESH.id}`;
+// The last slot is transparent. Reserve only half its pitch above the visible stack.
+const reelSteps = Math.max(HERO.kicker.words.length, INFERENCE_MESH.kicker.words.length) - 1.5;
 ---
 
 <div class="hero-switcher" data-hero-switcher>
@@ -14,7 +16,7 @@ const panelIds = `codeflare ${INFERENCE_MESH.id}`;
     aria-keyshortcuts="ArrowLeft ArrowRight Home End"
     hidden
   ><span aria-hidden="true"></span></button>
-  <div class="hero-panels" style={`--kicker-steps: ${Math.max(HERO.kicker.words.length, INFERENCE_MESH.kicker.words.length) - 1}`}>
+  <div class="hero-panels" style={`--kicker-steps: ${reelSteps}`}>
     <div class="container hero-controls" hidden>
       <button type="button" data-hero-pause aria-controls={panelIds} aria-label="Pause automatic switching">
         <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true">

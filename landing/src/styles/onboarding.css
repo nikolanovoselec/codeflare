@@ -45,7 +45,6 @@ body .site-footer .footer-copy {
 #top .section .cycles { --step-gap: 2rem; }
 #top .section .contact-grid { gap: 2rem; }
 #top .section .contact-form { gap: 1rem; }
-#top .section .phone-choices { flex-wrap: wrap; }
 #top .section .gallery nav:not([hidden]) { gap: 0 0.5rem; margin-bottom: 1.5rem; }
 #top .section .gallery nav button { padding-inline: 0.25rem; }
 #top .section .stages li { overflow-wrap: anywhere; }

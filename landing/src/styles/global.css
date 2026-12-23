@@ -503,7 +503,9 @@ svg {
 /* With JS both products share one set of rows. The controls stay outside
    the fading headers, so focus and hit targets survive a product change. */
 .hero-panels {
-  --reel-space: calc(var(--hero-touch-height) + var(--kicker-steps) * var(--kicker-pitch) * var(--hero-kicker-size));
+  /* Halve the visual clearance without shrinking the progress hit target. */
+  --reel-gap: 22px;
+  --reel-space: calc(var(--reel-gap) + var(--kicker-steps) * var(--kicker-pitch) * var(--hero-kicker-size));
 }
 
 .hero-progress:not([hidden]) + .hero-panels {
@@ -597,7 +599,8 @@ svg {
   @media (min-width: 851px) {
     grid-template-rows: 1fr auto auto 1fr;
     & .hero-copy { grid-area: 1 / 1 / -1; }
-    & .hero-kicker { align-self: end; }
+    /* Split any extra first-row height from the taller terminal equally. */
+    & .hero-kicker { align-self: center; }
     & .micro-cta { align-self: start; }
     & .hero-controls { grid-row: 1; align-self: start; }
     & .hero-terminal {
@@ -1060,314 +1063,6 @@ svg {
   to {
     opacity: 1;
     transform: none;
-  }
-}
-
-/* --------------------------------------------------------------------------
-   Browser IDE band (REQ-LANDING-007): the full VS Code workbench a traditional
-   developer already knows — activity rail, explorer file tree, editor tab, a
-   line-numbered code pane, an integrated terminal, and a status bar — built on
-   the shared .terminal chrome. The three-column workbench fills the width on
-   desktop; the rail and explorer fold away on narrow viewports, leaving the
-   editor + terminal full width. Recognition comes from shape; the palette stays
-   the page's one locked coral accent, never VS Code blue.
-   -------------------------------------------------------------------------- */
-.code-editor {
-  box-shadow: 0 18px 40px -28px rgb(0 0 0 / 0.6);
-}
-
-/* The .terminal-bar reads as the editor tab row. */
-.ce-tab {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.4rem;
-  font-family: var(--font-mono);
-  font-size: var(--fs-mono-ui);
-}
-
-/* Active tab: brighter text + a 2px top accent line (VS Code's active-tab tell;
-   a top rule, not a banned side-stripe). */
-.ce-tab.is-active {
-  color: var(--text-primary);
-  padding: 0.32rem 0.15rem 0.15rem;
-  box-shadow: inset 0 2px 0 var(--accent);
-}
-
-.ce-tab.is-dim {
-  color: var(--text-dimmed);
-}
-
-.ce-dot {
-  color: var(--accent);
-  font-size: 0.7em;
-}
-
-.ce-folder {
-  margin-left: auto;
-  font-family: var(--font-mono);
-  font-size: var(--fs-mono-micro);
-  color: var(--text-muted);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-/* Workbench: mobile-first single column (editor only). The activity rail appears
-   at 600px and the explorer at 860px, so the desktop band is a filled
-   three-column editor with no dead horizontal space. Columns stretch to equal
-   height, so every panel background/hairline runs the full frame. */
-.ce-workbench {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-}
-
-/* Activity rail — the vertical icon strip. Hidden until there is room. */
-.ce-rail {
-  display: none;
-  flex-direction: column;
-  align-items: center;
-  gap: 0.15rem;
-  padding: 0.5rem 0;
-  border-right: 1px solid var(--border-subtle);
-  background: rgb(var(--white-rgb) / 0.012);
-}
-
-.ce-rail-btn {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 100%;
-  padding: 0.5rem 0;
-  color: var(--text-dimmed);
-}
-
-/* Active rail item: color-only (VS Code's active-tool tell) — the icon lifts to
-   the brightest ink over a faint coral wash, no side-stripe. */
-.ce-rail-btn.is-active {
-  color: var(--text-primary);
-  background: rgb(var(--accent-rgb) / 0.08);
-}
-
-.ce-rail-scm {
-  position: relative;
-}
-
-.ce-rail-badge {
-  position: absolute;
-  top: 0.28rem;
-  right: 0.32rem;
-  min-width: 0.95rem;
-  height: 0.95rem;
-  padding: 0 0.2rem;
-  border-radius: 0.5rem;
-  background: var(--accent);
-  color: var(--bg-base);
-  font-family: var(--font-mono);
-  font-size: 0.58rem;
-  font-weight: 600;
-  line-height: 0.95rem;
-  text-align: center;
-}
-
-/* Explorer — the file tree. Hidden below desktop. */
-.ce-explorer {
-  display: none;
-  padding: 0.6rem 0 0.4rem;
-  border-right: 1px solid var(--border-subtle);
-  background: rgb(var(--white-rgb) / 0.008);
-  font-family: var(--font-mono);
-  font-size: var(--fs-mono-ui);
-  overflow: hidden;
-}
-
-.ce-explorer-head {
-  display: block;
-  padding: 0 0.9rem 0.5rem;
-  font-size: var(--fs-mono-micro);
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--text-muted);
-}
-
-.ce-tree {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-/* One tree row. Depth indent (root at 0); the twist column keeps files aligned
-   under their folders. Folders read secondary, files muted, active file brighter. */
-.ce-node {
-  display: flex;
-  align-items: center;
-  gap: 0.3rem;
-  padding: 0.16rem 0.6rem 0.16rem calc(0.6rem + var(--ce-depth) * 0.85rem);
-  color: var(--text-secondary);
-  white-space: nowrap;
-}
-
-.ce-node.is-root {
-  font-weight: 600;
-  color: var(--text-primary);
-}
-
-.ce-node.is-file {
-  color: var(--text-muted);
-}
-
-/* Active file row: a calm coral-tinted background + brighter text (VS Code's
-   selected-row tell), not a side-stripe. */
-.ce-node.is-active {
-  background: rgb(var(--accent-rgb) / 0.1);
-  color: var(--text-primary);
-}
-
-.ce-twist {
-  flex: none;
-  width: 0.8ch;
-  color: var(--text-dimmed);
-}
-
-.ce-node-label {
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.ce-node .ce-dot {
-  margin-left: auto;
-}
-
-/* Editor main — code pane over the integrated terminal, filling the remaining
-   width. The code pane grows; the terminal is pinned to the bottom like VS Code's
-   panel, so the column never leaves a dead gap. */
-.ce-main {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-}
-
-/* Code pane: line-numbered source. The gutter uses a CSS counter (no numbers
-   hardcoded) and is the recognizable editor tell. Calm, static, single tone. */
-.ce-code {
-  flex: 1 1 auto;
-  margin: 0;
-  padding: 1.1rem 1.25rem 0.9rem;
-  list-style: none;
-  counter-reset: ce-ln;
-  font-family: var(--font-mono);
-  font-size: var(--fs-mono);
-  line-height: 1.85;
-  color: var(--text-secondary);
-  overflow-x: auto;
-}
-
-.ce-codeline:nth-child(5) { background: rgb(var(--accent-rgb) / 0.06); }
-.ce-codeline:nth-child(5)::before { color: var(--accent-hover); }
-.ce-src .keyword { color: var(--accent-hover); }
-.ce-src .type { color: var(--term-cyan); }
-.ce-src strong { font-weight: 500; }
-
-.ce-codeline {
-  counter-increment: ce-ln;
-  white-space: pre;
-}
-
-.ce-codeline::before {
-  content: counter(ce-ln);
-  display: inline-block;
-  width: 2.5ch;
-  margin-right: 1.5ch;
-  text-align: right;
-  color: var(--text-dimmed);
-}
-
-/* Integrated terminal: a panel label + a couple of calm resting output lines and
-   the live reel command. It reuses .terminal-body + .t-cmd + .ft-typed +
-   .t-caret, so the ❯ prompt, command colour, and caret match the page's other
-   terminals and feature-terminals.ts drives the loop. Pinned to the bottom. */
-.ce-term {
-  margin-top: auto;
-  border-top: 1px solid var(--border-subtle);
-  background: rgb(var(--white-rgb) / 0.012);
-}
-
-.ce-term-tab {
-  display: inline-block;
-  padding: 0.55rem 1.25rem 0;
-  font-family: var(--font-mono);
-  font-size: var(--fs-mono-micro);
-  letter-spacing: 0.08em;
-  color: var(--text-muted);
-}
-
-.ce-term-body {
-  padding-top: 0.4rem;
-}
-
-/* Editor status bar (the .terminal-foot): a subtle coral-tint bar — the brand's
-   one accent standing in for VS Code's blue — carrying branch, sync, CI, and
-   caret position. Text stays on the light ramp for AA contrast over the tint. */
-.ce-status {
-  gap: 0.3rem 1.1rem;
-  background: rgb(var(--accent-rgb) / 0.14);
-  color: var(--text-secondary);
-}
-
-.ce-stat {
-  display: inline-flex;
-  align-items: center;
-  white-space: nowrap;
-}
-
-.ce-branch {
-  gap: 0.42rem;
-  color: var(--text-primary);
-}
-
-.ce-branch-icon {
-  flex: none;
-}
-
-.ce-ci-dot {
-  width: 0.42rem;
-  height: 0.42rem;
-  border-radius: 50%;
-  background: var(--term-green);
-  margin-right: 0.42rem;
-}
-
-/* Caret position + language push right, like VS Code's status bar. */
-.ce-pos {
-  margin-left: auto;
-}
-
-/* The rail appears once there is room; the explorer at desktop. Each reveal adds
-   its column so the workbench stays filled edge to edge. */
-@media (min-width: 600px) {
-  .ce-workbench {
-    grid-template-columns: 2.85rem minmax(0, 1fr);
-  }
-  .ce-rail {
-    display: flex;
-  }
-}
-
-@media (min-width: 860px) {
-  .ce-workbench {
-    grid-template-columns: 2.85rem 13.5rem minmax(0, 1fr);
-  }
-  .ce-explorer {
-    display: block;
-  }
-}
-
-/* Phone: match the .terminal-body mobile shrink so the code pane and the
-   integrated terminal stay the same size. Code keeps `pre` + scroll (it must not
-   reflow), unlike the wrapping transcript body. */
-@media (max-width: 680px) {
-  .ce-code {
-    font-size: 0.74rem;
-    padding: 1rem 1.05rem 0.6rem;
   }
 }
 
@@ -2136,7 +1831,7 @@ svg {
     --lane-height: 3.75rem;
     font-size: 0.76rem;
   }
-  .board-pr-trigger, .ce-folder, .ce-pos, .ce-status .ce-stat:last-child { display: none; }
+  .board-pr-trigger { display: none; }
   .board-lane, .orch-agent { padding-inline: 0.92rem; gap: 0.2rem 0.4rem; }
   .board-lane { grid-template-columns: 1fr auto; }
   .lane-note { grid-column: 1 / -1; grid-row: 2; font-size: 0.72rem; }
@@ -2145,20 +1840,12 @@ svg {
   .orch-meta { grid-row: 3; margin-left: 1rem; font-size: 0.7rem; }
   .orch-action { font-size: 0.73rem; }
   .review-board .terminal-foot { padding: 0.7rem 0.85rem; font-size: 0.68rem; column-gap: 0.74rem; }
-  .ce-code { padding: 0.75rem 0.4rem; line-height: 1.64; }
-  .ce-codeline::before { margin-right: 1ch; }
-  .ce-term-tab { padding: 0.5rem 0.95rem 0; }
-  .ce-term-body { padding: 0.34rem 0.95rem 0.62rem; }
-  .ce-term-body .t-line { line-height: 1.65; }
-  .ce-term-body .t-line:nth-child(2) { display: none; }
-  .ce-status { padding: 0.56rem 0.95rem; font-size: 0.69rem; gap: 0.85rem; }
-  .ce-status .ce-ci { margin-left: auto; }
 }
 @media (max-width: 360px) {
   .review-board {
     --lane-height: 4.1rem;
   }
-  .review-board .terminal-foot .tf-dot, .ce-status .ce-stat:nth-child(2) { display: none; }
+  .review-board .terminal-foot .tf-dot { display: none; }
   .review-board .terminal-foot { font-size: 0.64rem; }
   .orch-action { padding-left: 0; }
 }

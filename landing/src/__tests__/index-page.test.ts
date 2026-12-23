@@ -24,7 +24,6 @@ import {
   EGRESS,
   FAQ_ITEMS,
   HERO,
-  IDE,
   INFERENCE_MESH,
   METHOD,
   ORCHESTRATION,
@@ -550,16 +549,13 @@ describe('Infrastructure Operations (REQ-LANDING-010)', () => {
   });
 });
 
-describe('browser IDE continuity band (REQ-LANDING-007)', () => {
-  it('places the browser IDE in Workspace on the shared terminal frame', () => {
-    expect(body.querySelector('#workspace #ide figcaption')?.textContent).toContain('VS Code');
-    expect(body.querySelector('#ide .terminal.code-editor')).not.toBeNull();
-  });
-
-  it('drives the integrated terminal on the shared reel (data-ft-loop seeded on the first beat)', () => {
-    const editor = body.querySelector('#ide .terminal.code-editor')!;
-    expect(JSON.parse(editor.getAttribute('data-ft-loop')!)).toEqual(IDE.stream);
-    expect(editor.querySelector('.ce-term .ft-typed[data-ft-typed]')?.textContent).toBe(IDE.stream[0]);
-    expect(editor.querySelector('.terminal-foot.ce-status')).not.toBeNull();
+describe('VS Code gallery (REQ-LANDING-007)', () => {
+  it('links the captioned VS Code photograph to its full-size image without JavaScript', () => {
+    const editor = body.querySelector('#workspace #ide')!;
+    expect(editor.querySelector('figcaption')?.textContent).toContain('VS Code');
+    const link = editor.querySelector<HTMLAnchorElement>('a[aria-label*="VS Code"]')!;
+    const image = link.querySelector('img')!;
+    expect(image.alt).toContain('VS Code');
+    expect(link.href).toBe(image.src);
   });
 });
