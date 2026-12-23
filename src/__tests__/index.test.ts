@@ -1,5 +1,7 @@
 // @ts-expect-error Vite raw-loader module used only by the Workers test runtime.
 import bootScript from '../../web-ui/boot.js?raw';
+// @ts-expect-error Vite raw-loader module used only by the Workers test runtime.
+import appShell from '../../web-ui/index.html?raw';
 import { createHash } from 'node:crypto';
 import { brandingDb, initializeBranding } from './helpers/branding-db';
 import { patchBranding, resetDashboardTips } from '../lib/branding-storage';
@@ -614,7 +616,7 @@ describe('Edge-level setup redirect', () => {
     expect(mockAssets.fetch).toHaveBeenCalled();
   });
 
-  it('REQ-LANDING-003: serves public reading formats without SPA fallback', async () => {
+  it('REQ-LANDING-025: serves public reading formats without SPA fallback', async () => {
     const { env, mockAssets, mockKV } = createMockEnv();
     env.ONBOARDING_LANDING_PAGE = 'active';
     mockKV.get.mockResolvedValue('true');
@@ -642,17 +644,20 @@ describe('Edge-level setup redirect', () => {
     }
   });
 
-  it('REQ-LANDING-003: excludes private and fallback HTML from indexing', async () => {
+  it('REQ-LANDING-025: excludes private and fallback HTML from indexing', async () => {
     const { env, mockAssets, mockKV } = createMockEnv();
     mockKV.get.mockResolvedValue('true');
-    const html = async (path: string) => {
-      mockAssets.fetch.mockResolvedValueOnce(new Response('<html></html>', { headers: { 'Content-Type': 'text/html' } }));
+    const html = async (path: string, document = '<html></html>') => {
+      mockAssets.fetch.mockResolvedValueOnce(new Response(document, { headers: { 'Content-Type': 'text/html' } }));
       return worker.fetch(new Request(`https://codeflare.ch${path}`), env, createMockCtx());
     };
     expect((await html('/landing/')).headers.get('X-Robots-Tag')).toContain('noindex');
     env.ONBOARDING_LANDING_PAGE = 'active';
     expect((await html('/missing')).headers.get('X-Robots-Tag')).toContain('noindex');
     for (const path of ['/', '/landing/privacy/']) {
+      const fallback = await html(path, appShell);
+      expect(fallback.status).toBe(200);
+      expect(await fallback.text()).toMatch(/<meta\s+name="robots"\s+content="noindex[,"]+/i);
       const response = await html(path);
       expect(response.headers.has('X-Robots-Tag')).toBe(false);
       expect(response.headers.get('Vary')).toContain('Accept');

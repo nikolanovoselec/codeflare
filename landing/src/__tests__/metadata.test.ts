@@ -32,15 +32,17 @@ describe('REQ-LANDING-003: external metadata (SEO, social, structured data)', ()
     const privacy = documentDom(await container.renderToString(PrivacyPage));
     for (const [page, path] of [[doc, '/'], [privacy, '/landing/privacy/']] as const) {
       const url = `https://codeflare.ch${path}`;
+      expect(page.querySelector('meta[name="robots"]')?.getAttribute('content') ?? '').not.toMatch(/noindex/i);
       expect(page.querySelectorAll('link[rel="canonical"]')).toHaveLength(1);
       expect(page.querySelector('link[rel="canonical"]')?.getAttribute('href')).toBe(url);
       expect(page.querySelector('meta[property="og:url"]')?.getAttribute('content')).toBe(url);
       expect(page.querySelector('link[rel="alternate"][type="text/markdown"]')?.getAttribute('href')).toBe(`${url}index.md`);
       const graph = JSON.parse(page.querySelector('script[type="application/ld+json"]')!.textContent!)['@graph'];
       const webPage = graph.find((item: Record<string, string>) => item['@type'] === 'WebPage');
-      expect(webPage).toMatchObject({ url, name: page.title, description: page.querySelector('meta[name="description"]')!.getAttribute('content') });
+      expect(webPage).toMatchObject({ '@id': `${url}#webpage`, url, name: page.title, description: page.querySelector('meta[name="description"]')!.getAttribute('content') });
       if (page === doc) {
         const software = graph.find((item: Record<string, string>) => item['@type'] === 'SoftwareApplication');
+        expect(software['@id']).toBe(`${url}#software`);
         expect(webPage.mainEntity['@id']).toBe(software['@id']);
         expect(software.featureList).toEqual(expect.arrayContaining([SECURITY.lead, OPERATIONS.lead]));
       } else expect(webPage.mainEntity).toBeUndefined();
@@ -62,6 +64,7 @@ describe('REQ-LANDING-003: external metadata (SEO, social, structured data)', ()
     }
     expect(privacy).toContain('[Source](https://codeflare.ch/landing/privacy/)');
     expect(privacy).toContain('as an email to the Codeflare team');
+    expect(privacy).toContain('Submissions are not stored by this site');
     expect(files['llms-full.txt']).toBe(`${home}\n${privacy}`);
     expect(files['llms-full.txt']).not.toMatch(/ROTATEPHONE|<script|\/landing\/login|\/app\//);
   });

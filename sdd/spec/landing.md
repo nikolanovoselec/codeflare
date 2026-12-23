@@ -302,9 +302,7 @@ Public enterprise marketing landing page (codeflare.ch), its mode-aware serving,
 5. The landing emits a JSON-LD `@graph` of schema.org structured data: a site-wide `Organization` (named, logo, `sameAs` the public repo) and `WebSite`, with the home page grafting on a `SoftwareApplication` entity, so search engines and LLMs resolve Codeflare to a named entity. <!-- @impl: landing/src/layouts/BaseLayout.astro::canonical --> <!-- @test: landing/src/__tests__/metadata.test.ts (REQ-LANDING-003 AC5: emits a JSON-LD block that parses to a schema.org @graph) -->
 6. The Worker serves discoverability documents at the deployment root, gated on the public landing being active (SaaS or onboarding): `robots.txt`, `sitemap.xml`, and `llms.txt`. In a private (default/enterprise) deployment `robots.txt` disallows all crawling and `sitemap.xml` / `llms.txt` return 404. <!-- @test: src/__tests__/index.test.ts (REQ-LANDING-003: serves an indexable robots.txt with the sitemap in a public mode) --> <!-- @test: src/__tests__/index.test.ts (REQ-LANDING-003: serves a disallow-all robots.txt with no sitemap in a private (default) mode) --> <!-- @test: src/__tests__/index.test.ts (REQ-LANDING-003: serves sitemap.xml + llms.txt in a public mode and 404s them in a private mode) --> <!-- @impl: src/lib/seo.ts::CANONICAL_ORIGIN --> <!-- @test: src/__tests__/lib/seo.test.ts (SEO discoverability documents (REQ-LANDING-003)) -->
 7. The landing declares a `theme-color` and an `apple-touch-icon` for mobile share/install surfaces. <!-- @test: landing/src/__tests__/metadata.test.ts (REQ-LANDING-003 AC7: emits theme-color meta and an apple-touch-icon link) --> <!-- @manual -->
-8. The home and privacy pages identify themselves in structured data and link their English Markdown alternatives. The homepage identifies the software and its published capabilities. <!-- @impl: landing/src/layouts/BaseLayout.astro::WebPage --> <!-- @impl: landing/src/pages/index.astro::featureList --> <!-- @test: landing/src/__tests__/metadata.test.ts (connects canonical pages to their Markdown and software identities) -->
-9. The public AI guide links to enterprise use cases and machine resources. The full text combines only the two public Markdown documents, preserving their source links, approved explanations and FAQ answers. <!-- @impl: src/lib/seo.ts::buildLlmsTxt --> <!-- @impl: landing/scripts/discovery.mjs::publicDocuments --> <!-- @test: src/__tests__/lib/seo.test.ts (links buyer questions and machine resources) --> <!-- @test: landing/src/__tests__/metadata.test.ts (publishes the two canonical sources without the application or demo controls) -->
-10. Serve Markdown for explicit Markdown requests and direct alternatives, and plain text for the full corpus. Private modes and missing resources never serve the SPA in their place. Keep private and fallback HTML out of search results with a noindex directive. <!-- @impl: src/index.ts::publicLanding --> <!-- @test: src/__tests__/index.test.ts (REQ-LANDING-003: serves public reading formats without SPA fallback) --> <!-- @test: src/__tests__/index.test.ts (REQ-LANDING-003: excludes private and fallback HTML from indexing) -->
+
 
 **Constraints:**
 
@@ -318,6 +316,34 @@ Public enterprise marketing landing page (codeflare.ch), its mode-aware serving,
 **Dependencies:** [REQ-LANDING-001](#req-landing-001-mode-aware-public-landing-serving)
 
 **Verification:** Automated: [metadata.test.ts](../../landing/src/__tests__/metadata.test.ts), [SEO document generation](../../src/__tests__/lib/seo.test.ts), [Worker discoverability routes](../../src/__tests__/index.test.ts); Manual: [Landing mobile metadata acceptance](../../landing/README.md#landing-mobile-metadata-acceptance)
+
+**Status:** Implemented
+
+---
+
+### REQ-LANDING-025: Public reading formats and search identities
+
+**Intent:** Help search engines and agents identify and cite the public product and privacy pages without indexing the application shell.
+
+**Applies To:** User
+
+**Acceptance Criteria:**
+
+1. Home and privacy each have a distinct canonical page identity with the rendered title and description. <!-- @impl: landing/src/layouts/BaseLayout.astro::WebPage --> <!-- @test: landing/src/__tests__/metadata.test.ts (connects canonical pages to their Markdown and software identities) -->
+2. The homepage identifies the software as its main entity and describes its published capabilities. <!-- @impl: landing/src/pages/index.astro::featureList --> <!-- @test: landing/src/__tests__/metadata.test.ts (connects canonical pages to their Markdown and software identities) -->
+3. Both pages link to their English Markdown alternatives. <!-- @impl: landing/src/layouts/BaseLayout.astro::text/markdown --> <!-- @test: landing/src/__tests__/metadata.test.ts (connects canonical pages to their Markdown and software identities) -->
+4. The short AI guide links to enterprise use cases and machine resources. <!-- @impl: src/lib/seo.ts::buildLlmsTxt --> <!-- @test: src/__tests__/lib/seo.test.ts (links buyer questions and machine resources) -->
+5. The full text combines only the two public Markdown documents, preserving source links, approved explanations and FAQ answers. <!-- @impl: landing/scripts/discovery.mjs::publicDocuments --> <!-- @test: landing/src/__tests__/metadata.test.ts (publishes the two canonical sources without the application or demo controls) -->
+6. Serve Markdown for direct alternatives and explicit Markdown requests, and plain text for the corpus. Return 404 for missing reading files or private-mode requests to those files, never the SPA. <!-- @impl: src/index.ts::readingDocument --> <!-- @test: src/__tests__/index.test.ts (REQ-LANDING-025: serves public reading formats without SPA fallback) -->
+7. Private and fallback HTML stays noindex, including the app shell at either canonical URL. Genuine production landing pages remain indexable. <!-- @impl: src/index.ts::publicPage --> <!-- @impl: web-ui/index.html::noindex --> <!-- @test: src/__tests__/index.test.ts (REQ-LANDING-025: excludes private and fallback HTML from indexing) --> <!-- @test: landing/src/__tests__/metadata.test.ts (connects canonical pages to their Markdown and software identities) -->
+
+**Constraints:** Use the production origin for source links. Preserve authenticated redirects and keep reading alternatives out of the HTML sitemap.
+
+**Priority:** P2
+
+**Dependencies:** [REQ-LANDING-003](#req-landing-003-landing-social-share-and-search-metadata)
+
+**Verification:** Automated: [Page identities and public corpus](../../landing/src/__tests__/metadata.test.ts), [AI guide](../../src/__tests__/lib/seo.test.ts), [Worker routing](../../src/__tests__/index.test.ts)
 
 **Status:** Implemented
 

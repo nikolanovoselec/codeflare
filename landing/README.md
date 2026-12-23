@@ -113,7 +113,7 @@ Compare Vibe and Code Mode in both themes at 1280 × 800. The workspace spans x=
 
 `npm run build` renders the site and then generates `/index.md`, `/landing/privacy/index.md` and `/llms-full.txt` from the two public HTML pages. The guide at `/llms.txt` points readers to their sources and the production sitemap. Keep only the canonical homepage and privacy policy in `/sitemap.xml`; neither the sign-in flow nor machine formats are separate search destinations. A new public page needs an explicit inventory and content review before inclusion.
 
-The Worker also serves the Markdown representation for `Accept: text/markdown` on the two public pages after normal session routing. The standalone reading files are noindex and unavailable in private modes. Cloudflare Search for Agents uses `https://codeflare.ch/sitemap.xml`, not the corpus, as its URL source. Publishing is separate from index updates and query caching.
+The Worker also serves the Markdown representation for `Accept: text/markdown` on the two public pages after normal session routing. The standalone reading files are noindex and unavailable in private modes. Configure Cloudflare Search for Agents separately to use `https://codeflare.ch/sitemap.xml`, not the corpus, as its URL source. Publishing is separate from index updates and query caching.
 
 ### Landing mobile metadata acceptance
 

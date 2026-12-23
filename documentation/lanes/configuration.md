@@ -379,7 +379,7 @@ No environment variable governs the discoverability documents ([REQ-LANDING-003]
 
 - **Canonical origin**
 
-    the `robots.txt` / `sitemap.xml` / `llms.txt` served by the Worker, and the JSON-LD + canonical/OG tags emitted by the landing, all use the origin **hardcoded** to `https://codeflare.ch` (`CANONICAL_ORIGIN` in `src/lib/seo.ts`, mirrored in `landing/src/layouts/BaseLayout.astro`). This is intentional: an integration/staging host must not advertise itself as canonical or get indexed as duplicate content. A fork that deploys to a different root domain must update this constant before shipping.
+    Production uses `https://codeflare.ch` even when the pages are served on staging. For a fork with a different public domain, update `CANONICAL_ORIGIN` in `src/lib/seo.ts`, `landing/astro.config.mjs`, the metadata in `landing/src/layouts/BaseLayout.astro` and `landing/src/pages/{index,privacy,login}.astro`, and both expected URLs in `landing/scripts/discovery.mjs`. The build rejects mismatched canonicals. Check that the source links in `index.md`, `landing/privacy/index.md` and `llms-full.txt` under `web-ui/dist/` match the new homepage and privacy sitemap URLs.
 - **OG / social-share image** — served as a static asset from `web-ui/public/og.png` (1200x630) at `/og.png`, with the editable source at `web-ui/public/og.svg`. Replace these to customise the social-share card.
 - **Mode gating** — the root documents are served only when the public marketing landing is active (SaaS or onboarding mode).
 
