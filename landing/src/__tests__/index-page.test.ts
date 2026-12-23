@@ -10,6 +10,7 @@
  * structure proves the inline-to-component refactor preserved the page.
  */
 import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { describe, it, expect, beforeAll, vi } from 'vitest';
 import { experimental_AstroContainer as AstroContainer } from 'astro/container';
 import IndexPage from '../pages/index.astro';
@@ -70,28 +71,31 @@ describe('landing page composition (REQ-LANDING-001)', () => {
     const doc = page.ownerDocument;
     const view = doc.defaultView!;
     Object.defineProperty(view, 'innerWidth', { configurable: true, value: width });
-    const style = doc.createElement('style');
-    style.textContent = readFileSync(new URL('../styles/global.css', import.meta.url), 'utf8');
-    doc.head.append(style);
-    page.style.setProperty('--font-mono', 'monospace');
-    page.style.setProperty('--fs-mono-micro', '10.4px');
-    page.style.setProperty('--fs-small', '14px');
-    page.style.setProperty('--fs-mono-ui', '11.52px');
-    for (const terminal of page.querySelectorAll('.terminal')) {
+    // Load the cascade in page order without fetching font files in Happy DOM.
+    for (const file of ['tokens', 'global', 'onboarding']) {
+      const style = doc.createElement('style');
+      style.textContent = readFileSync(resolve(process.cwd(), `src/styles/${file}.css`), 'utf8')
+        .replace(/^@import[^;]+;\s*$/gm, '');
+      doc.head.append(style);
+    }
+    const terminals = page.querySelectorAll('.terminal');
+    expect(terminals).toHaveLength(14);
+    for (const terminal of terminals) {
       const content = terminal.querySelectorAll(
-        '.terminal-body, .gate-step, .gate-echo, .board-lane, .lane-note, .orch-action, .orch-task, .ledger-row, .total-value',
+        '.t-line, .ft-typed, .gate-actor, .gate-text, .gate-echo, .board-lane strong, .lane-note, '
+        + '.orch-details strong, [data-orch-activity], .orch-task, .ledger-row span, .total-value',
       );
       expect(content.length).toBeGreaterThan(0);
       for (const item of content) {
         const computed = view.getComputedStyle(item);
-        expect(computed.fontFamily).toBe('monospace');
-        expect(computed.fontSize).toBe('14px');
+        expect(computed.fontFamily.split(',')[0].trim().replace(/['"]/g, '')).toBe('JetBrains Mono Variable');
+        expect(['14px', '0.875rem']).toContain(computed.fontSize);
       }
       for (const label of terminal.querySelectorAll('.terminal-title, .orch-meta, .lane-result')) {
-        expect(view.getComputedStyle(label).fontSize).toBe('11.52px');
+        expect(['11.52px', '0.72rem']).toContain(view.getComputedStyle(label).fontSize);
       }
       for (const detail of terminal.querySelectorAll('.terminal-foot, .gate-state, .ledger-head, .total-label')) {
-        expect(view.getComputedStyle(detail).fontSize).toBe('10.4px');
+        expect(['10.4px', '0.65rem']).toContain(view.getComputedStyle(detail).fontSize);
       }
     }
   });
