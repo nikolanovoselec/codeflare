@@ -454,6 +454,22 @@ svg {
   pointer-events: none;
 }
 
+/* Keep room on either side of the centered shuffle at the narrowest widths. */
+@media (max-width: 360px) {
+  .site-nav:not(.login-nav) .container {
+    gap: 0.25rem;
+    padding-inline: 0.25rem 3rem;
+  }
+  .nav-signin--matrix,
+  .nav-signin--matrix .scramble-shell {
+    padding-inline: 0.5rem calc(0.5rem + 29px);
+  }
+  .nav-signin--matrix:not(.scramble-host)::after,
+  .nav-signin--matrix .scramble-shell::after {
+    inset-inline-end: 0.5rem;
+  }
+}
+
 .nav-signin--matrix:hover,
 .nav-signin--matrix:focus-visible {
   color: var(--text-primary);

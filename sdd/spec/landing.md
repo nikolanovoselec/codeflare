@@ -72,7 +72,7 @@ Public enterprise marketing landing page (codeflare.ch), its mode-aware serving,
 
 1. Show Workspace, Delivery, Eval, Memory and Security shortcuts in page order at widths of 900px and above. Below 900px they are hidden; the linked sections and Sign in remain available. Controls shown at each width do not overlap or clip. <!-- @impl: landing/src/components/Header.astro::nav-links --> <!-- @impl: landing/src/styles/global.css::@media (min-width: 900px) --> <!-- @manual -->
 2. The header square wipes diagonally from coral to blue and back over ten seconds without moving the wordmark. With reduced motion it stays coral. <!-- @impl: landing/src/styles/global.css::brand-wipe --> <!-- @manual -->
-3. Keep the lowercase Inter wordmark still until hover or keyboard focus. Shuffle its letters once, restoring them from left to right. With reduced motion it stays still. <!-- @impl: landing/src/scripts/scramble.ts::data-wordmark --> <!-- @test: landing/src/__tests__/scramble.script.test.ts (shuffles the lowercase wordmark once on hover or keyboard focus) --> <!-- @test: landing/src/__tests__/scramble.script.test.ts (keeps the wordmark still under reduced motion) -->
+3. Align the lowercase Inter wordmark visually with the square at rest. Keep it still until hover or keyboard focus. Shuffle its letters once, restoring them from left to right. With reduced motion it stays still. <!-- @impl: landing/src/scripts/scramble.ts::data-wordmark --> <!-- @test: landing/src/__tests__/scramble.script.test.ts (shuffles the lowercase wordmark once on hover or keyboard focus) --> <!-- @test: landing/src/__tests__/scramble.script.test.ts (keeps the wordmark still under reduced motion) --> <!-- @manual -->
 
 **Constraints:** The wordmark’s accessible name, link destination and layout remain unchanged.
 
@@ -507,6 +507,7 @@ The compact rollout in REQ-LANDING-010 replaces the paired feeds. Historical cap
 
 ---
 
+<a id="req-landing-006-enter-the-matrix-sign-in-cta"></a>
 ### REQ-LANDING-006: Open Codeflare sign-in CTA
 
 **Intent:** The public landing header gives visitors a clear and accessible entry point to Codeflare.
@@ -516,12 +517,12 @@ The compact rollout in REQ-LANDING-010 replaces the paired feeds. Historical cap
 **Acceptance Criteria:**
 
 1. The landing header renders one sign-in CTA labelled “Open Codeflare” with the unchanged sign-in destination. <!-- @impl: landing/src/content/site.ts::HEADER_SIGN_IN --> <!-- @test: landing/src/__tests__/components.test.ts (offers Open Codeflare as the sign-in link without scripting) -->
-2. The CTA carries `aria-label="Open Codeflare — Sign in"` so its accessible name includes the visible label and states its purpose. <!-- @test: landing/src/__tests__/components.test.ts (header sign-in CTA (REQ-LANDING-006)) --> <!-- @manual -->
+2. The CTA carries `aria-label="Open Codeflare: Sign in"` so its accessible name includes the visible label and states its purpose. <!-- @test: landing/src/__tests__/components.test.ts (header sign-in CTA (REQ-LANDING-006)) --> <!-- @manual -->
 3. The CTA shows its text scramble on hover and focus. <!-- @impl: landing/src/components/Header.astro::nav-signin--matrix --> <!-- @impl: landing/src/styles/global.css::nav-signin--matrix --> <!-- @test: landing/src/__tests__/components.test.ts (header sign-in CTA (REQ-LANDING-006)) --> <!-- @manual -->
-4. Without JavaScript or under reduced motion, the visible sign-in label remains static and readable. <!-- @impl: landing/src/components/Header.astro::nav-signin--matrix --> <!-- @impl: landing/src/scripts/scramble.ts::initScrambleHover --> <!-- @test: landing/src/__tests__/components.test.ts (header sign-in CTA (REQ-LANDING-006)) -->
+4. Without JavaScript or under reduced motion, the visible sign-in label remains static and readable. <!-- @manual --> <!-- @impl: landing/src/components/Header.astro::nav-signin--matrix --> <!-- @impl: landing/src/scripts/scramble.ts::initScrambleHover --> <!-- @test: landing/src/__tests__/components.test.ts (header sign-in CTA (REQ-LANDING-006)) -->
 5. During the hover decode the visible button chrome — an out-of-flow shell shrink-wrapping the churning glyphs — grows and shrinks with the churn frame, centered so growth spills symmetrically, while the CTA's in-flow layout box keeps its resting size. <!-- @impl: landing/src/scripts/scramble.ts::setupHoverElement --> <!-- @impl: landing/src/styles/global.css::scramble-shell --> <!-- @test: landing/src/__tests__/scramble.script.test.ts (REQ-LANDING-006: the hover-decode CTA hands its chrome to an out-of-flow shell that shrink-wraps the churn while an in-flow ghost holds the layout box) -->
 6. The CTA animation leaves every navigation-link rectangle fixed. <!-- @impl: landing/src/styles/global.css::scramble-shell --> <!-- @manual: Compare visible sibling link rectangles before and during the hover decode in Landing sign-in accessibility acceptance. -->
-7. The CTA uses primary white text and a stationary coral arrow centered vertically to its right. <!-- @impl: landing/src/styles/global.css::nav-signin--matrix --> <!-- @manual -->
+7. The CTA uses primary white text and a stationary coral arrow centered vertically to its right, with a clear gap between them. <!-- @impl: landing/src/styles/global.css::nav-signin--matrix --> <!-- @manual -->
 
 **Constraints:**
 

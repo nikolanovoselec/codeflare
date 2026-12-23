@@ -314,7 +314,7 @@ describe('header sign-in CTA (REQ-LANDING-006)', () => {
     expect(signins).toHaveLength(1);
     const cta = signins[0];
     expect(cta.textContent?.trim()).toBe('Open Codeflare');
-    expect(cta.getAttribute('aria-label')).toBe('Open Codeflare — Sign in');
+    expect(cta.getAttribute('aria-label')).toBe('Open Codeflare: Sign in');
     expect(cta.getAttribute('href')).toBe(APP_LINKS.signIn);
     expect(cta.classList.contains('nav-signin--matrix')).toBe(true);
     expect(cta.hasAttribute('data-scramble-hover')).toBe(true);

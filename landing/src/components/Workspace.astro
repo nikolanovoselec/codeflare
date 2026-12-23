@@ -233,6 +233,7 @@ async function preview(src: ImageMetadata) {
   figure:not([hidden]) + figure:not([hidden]) { margin-top: var(--gap); }
   :global(html:has([data-workspace] dialog[open])) { overflow: hidden; }
   dialog {
+    --close-height: max(44px, 1.5rem);
     margin: auto;
     width: fit-content;
     max-width: 98vw;
@@ -246,11 +247,12 @@ async function preview(src: ImageMetadata) {
     display: block;
     margin-left: auto;
     border: 0;
+    min-height: var(--close-height);
     color: var(--accent);
   }
   dialog button:hover { color: var(--accent-hover); }
   dialog :global(img) {
-    max-height: calc(96dvh - 44px);
+    max-height: calc(96dvh - var(--close-height));
     height: auto;
     width: auto;
     margin-inline: auto;

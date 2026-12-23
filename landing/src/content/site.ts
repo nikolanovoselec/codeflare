@@ -113,7 +113,7 @@ export const NAV_LINKS: NavLink[] = [
 /** The accessible name includes the visible label and identifies the sign-in action. */
 export const HEADER_SIGN_IN = {
   label: 'Open Codeflare',
-  a11y: 'Open Codeflare — Sign in',
+  a11y: 'Open Codeflare: Sign in',
 };
 
 /**
