@@ -14,6 +14,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { priorityProbe } from '../../scripts/ci/smoke-pi-web-priority.mjs';
 import { buildBaseOpenVscodeSettings } from '../../openvscode/claude/managed-settings.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -90,11 +91,11 @@ function runHarness({ tabConfig, env = {}, dir = mkdtempSync(join(tmpdir(), 'tab
   };
 }
 
-function runGeneratedBashrc(dir, command, manualTab = '', terminalId = '1', profileEnv = {}) {
+function runGeneratedBashrc(dir, command, manualTab = '', terminalId = '1', profileEnv = {}, target) {
   const bin = join(dir, 'bin');
   const log = join(dir, 'agent.log');
   mkdirSync(bin, { recursive: true });
-  writeFileSync(join(bin, command), '#!/usr/bin/env bash\nprintf \'%s\\n\' "$@" > "$AGENT_LOG"\n', { mode: 0o755 });
+  writeFileSync(join(bin, command), target ?? '#!/usr/bin/env bash\nprintf \'%s\\n\' "$@" > "$AGENT_LOG"\n', { mode: 0o755 });
   const bashrcPath = join(dir, '.bashrc');
   writeFileSync(
     bashrcPath,
@@ -189,6 +190,27 @@ describe('entrypoint.sh configure_tab_autostart / REQ-AGENT-003 (Agent CLI auto-
       assert.doesNotMatch(shell.result.stderr, /missing-session/);
     } finally {
       rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('REQ-AGENT-361 AC1: generated Pi launches preserve interactive scheduling', { skip: process.platform !== 'linux' }, t => {
+    const dir = mkdtempSync(join(tmpdir(), 'pi-tab-priority-'));
+    t.after(() => rmSync(dir, { recursive: true, force: true }));
+    mkdirSync(join(dir, 'workspace'));
+    const priority = priorityProbe(dir);
+    const { result } = runHarness({ dir, tabConfig: JSON.stringify([{ id: '1', command: 'pi' }, { id: '2', command: 'pi' }]),
+      env: { CODEFLARE_PI_SURFACE: 'terminal', CODEFLARE_PI_GENERATION: '7' } });
+    assert.equal(result.status, 0, result.stderr);
+    for (const id of ['1', '2']) {
+      const env = { NODE_OPTIONS: priority.nodeOptions, CODEFLARE_IDE_SESSION_AGENT: id === '1' ? '1' : '0' };
+      const shell = runGeneratedBashrc(dir, 'pi', '', id, env, `#!/usr/bin/env node
+        const report = [process.pid, require('node:os').getPriority(0)];
+        require('node:fs').writeFileSync(process.env.AGENT_LOG, JSON.stringify(report));
+      `);
+      assert.equal(shell.result.status, 0, shell.result.stderr);
+      const [pid, running] = JSON.parse(shell.args[0]);
+      priority.verify(pid, running);
+      rmSync(join(dir, 'agent.log'));
     }
   });
 

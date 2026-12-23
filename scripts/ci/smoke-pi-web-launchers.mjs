@@ -8,6 +8,7 @@ import { basename, join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
+import { priorityProbe } from './smoke-pi-web-priority.mjs';
 import { createPiWebRuntime } from '../../host/dist/pi-web-runtime.js';
 import { managedPiPackage } from '../../host/dist/pi-web-services.js';
 import { handlePrewarmOrphanExpiry } from '../../host/dist/prewarm-readiness.js';
@@ -74,6 +75,7 @@ function startPty(command, cwd, env) {
 
 async function qualify(mode) {
   const home = mkdtempSync('/tmp/pwl-'); // Keep Herdr's named Unix socket paths short.
+  const priority = priorityProbe(home);
   const workspace = join(home, 'workspace');
   const cwd = mode === 'herdr' ? '/home/user/workspace' : workspace;
   const agent = join(home, '.pi/agent');
@@ -138,7 +140,7 @@ async function qualify(mode) {
     reportPath = join(runtimeDir, 'terminal.json');
     bootDone = join(runtimeRoot, 'herdr', sessionId, 'bootstrap.done');
     mkdirSync(runtimeDir, { recursive: true });
-    env = { ...process.env, HOME: home, CODEFLARE_RUNTIME_ROOT: runtimeRoot, CODEFLARE_PI_SURFACE: 'chat',
+    env = { ...process.env, NODE_OPTIONS: priority.nodeOptions, HOME: home, CODEFLARE_RUNTIME_ROOT: runtimeRoot, CODEFLARE_PI_SURFACE: 'chat',
       CODEFLARE_PI_GENERATION: String(generation), SESSION_ID: sessionId, TAB_CONFIG: '[{"id":"1","command":"pi"}]' };
     pty = startPty(mode === 'herdr' ? `exec ${launcher}` : `${writer}; exec /bin/bash --noprofile --norc -i`, cwd, env);
   }
@@ -221,6 +223,7 @@ async function qualify(mode) {
       const value = existsSync(reportPath) && json(reportPath);
       return value && value.ticket === grant.terminalTicket && value.idle && !value.released && alive(value) && value;
     });
+    priority.verify(native.pid); // REQ-AGENT-361 AC1: compare the ticketed CLI at launch and readiness.
     assert.deepEqual(identity(native), binding);
     assert.deepEqual([native.generation, native.leaf], [generation, leaf]);
     if (mode === 'herdr') {

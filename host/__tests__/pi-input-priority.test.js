@@ -10,7 +10,7 @@ const linux = { skip: process.platform !== 'linux' };
 const launcher = fileURLToPath(new URL('../../image/pi-web/interactive-priority.sh', import.meta.url));
 
 for (const inherited of [false, true]) {
-  test(`REQ-AGENT-271 AC6: launch priority protects input without boosting helpers, inherited=${inherited}`, linux, t => {
+  test(`REQ-AGENT-361 AC1: launch priority protects input without boosting helpers, inherited=${inherited}`, linux, t => {
     const args = ['/bin/sh', launcher, process.execPath, '--input-type=module', '-e', `
       import { getPriority } from 'node:os';
       import { execFileSync } from 'node:child_process';
@@ -42,7 +42,28 @@ for (const inherited of [false, true]) {
   });
 }
 
-test('REQ-AGENT-271 AC8: managed Pi restore lowers Git and helpers, not the launcher', linux, async t => {
+test('REQ-AGENT-361 AC2: retain explicit batch scheduling and nice', linux, t => {
+  const probe = [process.execPath, '--input-type=module', '-e', `
+    import { getPriority } from 'node:os';
+    import { readFileSync } from 'node:fs';
+    const policy = readFileSync('/proc/thread-self/sched', 'utf8').match(/^policy\\s*:\\s*(\\d+)/m);
+    console.log(JSON.stringify({ policy: Number(policy[1]), nice: getPriority(0) }));
+  `];
+  const batch = args => spawnSync('/usr/bin/chrt', ['--batch', '0', ...args, ...probe], { encoding: 'utf8' });
+  const control = batch([]);
+  if (control.error?.code === 'ENOENT' || /Operation not permitted|Permission denied/.test(control.stderr)) {
+    return t.skip('cannot establish SCHED_BATCH');
+  }
+  assert.equal(control.status, 0, control.stderr);
+  const initial = JSON.parse(control.stdout);
+  assert.deepEqual(initial, { policy: 3, nice: getPriority(0) });
+  const launched = batch(['/bin/sh', launcher]);
+  assert.equal(launched.status, 0, launched.stderr);
+  assert.deepEqual(JSON.parse(launched.stdout), initial);
+  if (initial.nice !== 0) t.diagnostic('nonzero nice also inhibits the boost; policy guard not isolated');
+});
+
+test('REQ-AGENT-361 AC3: managed Pi restore lowers Git and helpers, not the launcher', linux, async t => {
   const dir = mkdtempSync(join(tmpdir(), 'pi-restore-priority-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const source = readFileSync(new URL('../../entrypoint.sh', import.meta.url), 'utf8');
@@ -51,7 +72,8 @@ test('REQ-AGENT-271 AC8: managed Pi restore lowers Git and helpers, not the laun
     /usr/bin/nice >> "$USER_WORKSPACE/priorities"
     /bin/sh -c '/usr/bin/nice' >> "$USER_WORKSPACE/priorities"
   `, { mode: 0o755 });
-  for (const surface of ['chat', 'terminal', '']) {
+  for (const [surface, denied] of [['chat', false], ['terminal', false], ['', false], ['chat', true]]) {
+    if (denied) writeFileSync(join(dir, 'renice'), '#!/bin/sh\nexit 1\n', { mode: 0o755 });
     const log = join(dir, 'priorities');
     writeFileSync(log, '');
     const r = spawnSync('/bin/bash', ['-ec', `${fn}\nrestore_startup_repositories\n/usr/bin/nice >> "$USER_WORKSPACE/priorities"`], {
@@ -60,11 +82,11 @@ test('REQ-AGENT-271 AC8: managed Pi restore lowers Git and helpers, not the laun
     });
     assert.equal(r.status, 0, r.stderr);
     const normal = getPriority(0);
-    const git = surface ? 19 : normal;
+    const git = surface && !denied ? 19 : normal;
     const observed = readFileSync(log, 'utf8').trim().split('\n').map(Number);
-    t.diagnostic(`${surface || 'unmanaged'} nice: Git ${observed[0]}, helper ${observed[1]}, launcher ${observed[4]}`);
+    t.diagnostic(`${surface || 'unmanaged'}${denied ? ' denied' : ''} nice: Git ${observed[0]}, helper ${observed[1]}, launcher ${observed[4]}`);
     assert.deepEqual(observed, [git, git, git, git, normal]);
-    if (surface) await t.test(`${surface} Git and helpers run below the launcher`, {
+    if (surface && !denied) await t.test(`${surface} Git and helpers run below the launcher`, {
       skip: normal === 19 ? 'launcher already at lowest priority' : false,
     }, () => assert.ok(observed.slice(0, 4).every(nice => nice > observed[4])));
   }
@@ -95,7 +117,7 @@ const probe = `
 for (const [mode, kind, web] of [
   ['tui', 'root', false], ['rpc', 'root', true], ['rpc', 'root', false], ['tui', 'child', false], ['print', 'root', false],
 ]) {
-  test(`REQ-AGENT-271 AC6: Pi input scheduling isolates ${mode} ${kind} web=${web}`, { skip: process.platform !== 'linux' }, () => {
+  test(`REQ-AGENT-361 AC2: Pi input scheduling isolates ${mode} ${kind} web=${web}`, { skip: process.platform !== 'linux' }, () => {
     const result = spawnSync(process.execPath, ['--input-type=module', '-e', probe, mode, kind], {
       env: { ...process.env, CODEFLARE_PI_WEB_DAEMON: web ? '1' : '0' }, input: 'typing', encoding: 'utf8', timeout: 5000,
     });
