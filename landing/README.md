@@ -109,6 +109,12 @@ At 3× device density, inspect both themes in the gallery and in full-resolution
 
 Compare Vibe and Code Mode in both themes at 1280 × 800. The workspace spans x=40 to x=1240, the header controls center at y=44, the tabs begin at y=68 and the first prompt begins at y=150. Open an image by pointer and keyboard. On phone and desktop, check portrait and landscape images against the shaded page without a surrounding panel. Confirm the only control, coral Close, sits above the image’s top-right corner and its focus indicator clears the image. In a short landscape viewport with enlarged browser text, confirm the full photo and focused Close fit together without scrolling the dialog. Repeat at 375 × 400 CSS pixels with 40px root text and a tall Mobile screenshot. While enlarged, scroll with a wheel and swipe vertically on a phone. Press Escape or Close and confirm the underlying page stayed at the same position and focus returned to the photograph. Without scripting, verify every caption and image link remains available.
 
+### Public discovery documents
+
+`npm run build` renders the site and then generates `/index.md`, `/landing/privacy/index.md` and `/llms-full.txt` from the two public HTML pages. The guide at `/llms.txt` points readers to their sources and the production sitemap. Keep only the canonical homepage and privacy policy in `/sitemap.xml`; neither the sign-in flow nor machine formats are separate search destinations. A new public page needs an explicit inventory and content review before inclusion.
+
+The Worker also serves the Markdown representation for `Accept: text/markdown` on the two public pages after normal session routing. The standalone reading files are noindex and unavailable in private modes. Cloudflare Search for Agents uses `https://codeflare.ch/sitemap.xml`, not the corpus, as its URL source. Publishing is separate from index updates and query caching.
+
 ### Landing mobile metadata acceptance
 
 For REQ-LANDING-003 AC7, inspect the served document head. Verify `theme-color` and `apple-touch-icon` match BaseLayout and the referenced icon loads. Pass only if both declarations and the icon resolve. Do not install the site or infer all mobile share/install UIs are qualified from markup.

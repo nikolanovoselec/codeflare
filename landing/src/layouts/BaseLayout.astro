@@ -67,6 +67,16 @@ const structuredData = {
       name: 'Codeflare',
       publisher: { '@id': orgId },
     },
+    ...(!robots ? [{
+      '@type': 'WebPage',
+      '@id': `${canonical}#webpage`,
+      url: canonical,
+      name: title,
+      description,
+      inLanguage: 'en',
+      isPartOf: { '@id': 'https://codeflare.ch/#website' },
+      ...(jsonLd ? { mainEntity: { '@id': jsonLd['@id'] } } : {}),
+    }] : []),
     ...(jsonLd ? [jsonLd] : []),
   ],
 };
@@ -91,6 +101,7 @@ const structuredData = {
     <meta name="description" content={description} />
     {robots && <meta name="robots" content={robots} />}
     <link rel="canonical" href={canonical} />
+    {!robots && <link rel="alternate" type="text/markdown" href={`${canonical}index.md`} />}
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <link rel="preload" href={interLatinFont} as="font" type="font/woff2" crossorigin />

@@ -6,6 +6,8 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 
 ## 2026-12-23
 
+- REQ-LANDING-003: Connect the two canonical pages to their structured identities and readable Markdown, expand the enterprise discovery guide, publish a public-only corpus and exclude fallback HTML from indexing.
+
 - REQ-LANDING-006: Rename the header CTA to Open Codeflare and add a stationary coral arrow without changing the responsive shuffle border or sign-in destination.
 
 - REQ-LANDING-019 AC2: Remove the enlarged screenshot frame and float the coral Close button above the top-right corner. Keep the shaded backdrop.

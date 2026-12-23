@@ -16,6 +16,9 @@
  * are <FeatureGrid>. Content lives in content/site.ts; styling in global.css +
  * tokens.css; behaviour in the page scripts. Nothing here is tuned per-instance.
  */
+import { WORKSPACE } from '../content/workspace';
+import { DELIVERY } from '../content/delivery';
+import { EVALUATION } from '../content/evaluation';
 import BaseLayout from '../layouts/BaseLayout.astro';
 import '../styles/onboarding.css';
 import Header from '../components/Header.astro';
@@ -98,6 +101,8 @@ const mcpRows = MCP.portal.rows.map((row) => ({
   landingScripts
   jsonLd={{
     '@type': 'SoftwareApplication',
+    '@id': 'https://codeflare.ch/#software',
+    featureList: [WORKSPACE.lead, DELIVERY.lead, EVALUATION.validation, OPERATIONS.lead, SECURITY.lead, METHOD.title, COST.lead, MCP.title],
     name: 'Codeflare',
     applicationCategory: 'DeveloperApplication',
     operatingSystem: 'Cloud',
