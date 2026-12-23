@@ -262,7 +262,7 @@ export function enhanceWorkspace(root: HTMLElement): void {
 
   function order() {
     views = narrow.matches ? [mobile, ...desktop.filter(view => view !== mobile)] : desktop;
-    const following = views[views.indexOf(mobile) + 1].button;
+    const following = views[views.indexOf(mobile) + 1]?.button ?? null;
     if (mobile.button.nextElementSibling !== following) nav.insertBefore(mobile.button, following);
   }
   narrow.addEventListener('change', () => {

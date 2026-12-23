@@ -47,6 +47,14 @@ export const WORKSPACE = {
       caption: 'Compare canary results with the control group before approving a rollout.',
     },
     {
+      name: 'VS Code',
+      shots: [{
+        image: vscodeLight, blue: vscodeDark,
+        alt: 'VS Code with the Codeflare repository open and a terminal outlining a safe patch rollout.',
+      }],
+      caption: 'Open VS Code in the same session.',
+    },
+    {
       name: 'Tasks & Graphs',
       shots: [{
         image: tasks, blue: tasksBlue,
@@ -79,14 +87,6 @@ export const WORKSPACE = {
         },
       ],
       caption: 'Continue the conversation, check dependencies and browse your files from your phone.',
-    },
-    {
-      name: 'VS Code',
-      shots: [{
-        image: vscodeLight, blue: vscodeDark,
-        alt: 'VS Code with the Codeflare repository open and a terminal outlining a safe patch rollout.',
-      }],
-      caption: 'Open VS Code in the same session.',
     },
   ],
 };

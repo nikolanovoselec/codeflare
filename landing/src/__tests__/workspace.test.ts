@@ -10,7 +10,7 @@ beforeAll(async () => {
   html = await container.renderToString(Workspace);
 });
 
-const views = ['Anatomy', 'Vibe Mode', 'Code Mode', 'Tasks & Graphs', 'Dashboard', 'Mobile', 'VS Code'];
+const views = ['Anatomy', 'Vibe Mode', 'Code Mode', 'VS Code', 'Tasks & Graphs', 'Dashboard', 'Mobile'];
 const phones = ['Chat', 'Tasks', 'Storage Browser'];
 
 function gallery(narrow = false, reduced = false, portrait = false) {
@@ -222,7 +222,7 @@ describe('Workspace photography (REQ-LANDING-019)', () => {
       expect(hint()).toBeNull();
       swipe(-160);
     }
-    buttons[6].click();
+    buttons[4].click();
     expect(hint()).not.toBeNull();
     portrait(false);
   });
@@ -230,7 +230,7 @@ describe('Workspace photography (REQ-LANDING-019)', () => {
   it('keeps only the visible view selected after tapping Vibe and swiping across the wrap', () => {
     const { buttons, swipe, links } = gallery(true);
     const selected = () => buttons.filter(button => button.getAttribute('aria-pressed') === 'true');
-    expect(buttons.map(button => button.textContent)).toEqual(['Mobile', ...views.slice(0, 5), 'VS Code']);
+    expect(buttons.map(button => button.textContent)).toEqual(['Mobile', ...views.slice(0, -1)]);
     buttons[2].click();
     swipe(160);
     expect(selected()).toEqual([buttons[1]]);
@@ -255,10 +255,10 @@ describe('Workspace photography (REQ-LANDING-019)', () => {
     expect(buttons[2].getAttribute('aria-pressed')).toBe('true');
     key(buttons[2], 'End');
     expect(doc.activeElement).toBe(buttons[6]);
-    expect(links()[0].getAttribute('aria-label')).toContain('VS Code');
+    expect(links().map((link) => link.getAttribute('aria-label'))).toEqual(phones.map((name) => expect.stringContaining(name)));
     key(buttons[6], 'ArrowLeft');
     expect(doc.activeElement).toBe(buttons[5]);
-    expect(links().map((link) => link.getAttribute('aria-label'))).toEqual(phones.map((name) => expect.stringContaining(name)));
+    expect(links()[0].getAttribute('aria-label')).toContain('Dashboard');
     key(buttons[5], 'ArrowRight');
     key(buttons[6], 'ArrowRight');
     expect(links()).toHaveLength(1);
@@ -269,23 +269,55 @@ describe('Workspace photography (REQ-LANDING-019)', () => {
   it('navigates to the VS Code photograph by keyboard and wraps by swipe', () => {
     const { visible, buttons, links, doc, key, swipe, phoneViews, dialog } = gallery(true);
     visible(true);
-    buttons[5].click();
+    buttons[3].click();
     key(links()[0], 'ArrowRight');
     expect(doc.activeElement).toBe(links()[0]);
-    expect(buttons[6].getAttribute('aria-pressed')).toBe('true');
+    expect(buttons[4].getAttribute('aria-pressed')).toBe('true');
     expect(links()[0].getAttribute('aria-label')).toContain('VS Code');
     expect(phoneViews.hidden).toBe(true);
     expect(dialog.open).toBe(false);
     swipe(-150);
+    expect(links()[0].getAttribute('aria-label')).toContain('Tasks & Graphs');
+    swipe(-150);
+    expect(links()[0].getAttribute('aria-label')).toContain('Dashboard');
+    swipe(-150);
     expect(links()[0].getAttribute('aria-label')).toContain('Chat');
-    swipe(150);
     swipe(150);
     expect(links()[0].getAttribute('aria-label')).toContain('Dashboard');
   });
 
+  it('keeps the editor deep link between Code Mode and Tasks across resizing', () => {
+    const { doc, links, resize, swipe } = gallery();
+    const win = doc.defaultView!;
+    win.location.hash = '#ide';
+    win.dispatchEvent(new win.Event('hashchange'));
+    expect(links()[0].getAttribute('aria-label')).toContain('VS Code');
+    resize(true);
+    expect(links()[0].getAttribute('aria-label')).toContain('VS Code');
+    swipe(160);
+    expect(links()[0].getAttribute('aria-label')).toContain('Code Mode');
+    resize(false);
+    swipe(-160);
+    expect(links()[0].getAttribute('aria-label')).toContain('VS Code');
+    swipe(-160);
+    expect(links()[0].getAttribute('aria-label')).toContain('Tasks & Graphs');
+  });
+
+  it.each([false, true])('plays the full gallery in navigation order and wraps with phone layout %s', narrow => {
+    const { visible, load, links, time } = gallery(narrow);
+    visible(true);
+    const sequence = narrow ? [...phones, ...views.slice(0, -1)] : views;
+    for (const name of sequence) {
+      expect(links()[0].getAttribute('aria-label')).toContain(name);
+      for (const link of links()) load(link.querySelector('img[aria-hidden]')!);
+      time(12_400);
+    }
+    expect(links()[0].getAttribute('aria-label')).toContain(sequence[0]);
+  });
+
   it('holds each full-resolution VS Code theme while enlarged and restores focus', () => {
     const { visible, buttons, links, dialog, doc, load, time } = gallery();
-    buttons[6].click();
+    buttons[3].click();
     visible(true);
     const [link] = links();
     const [light, dark] = link.querySelectorAll('img');
@@ -320,7 +352,7 @@ describe('Workspace photography (REQ-LANDING-019)', () => {
 
   it('enlarges the selected view and restores its link on close', () => {
     const { buttons, links, dialog, doc } = gallery();
-    buttons[5].click();
+    buttons[6].click();
     for (const link of links()) {
       link.focus();
       link.click();
@@ -347,9 +379,9 @@ describe('Workspace photography (REQ-LANDING-019)', () => {
     swipe(160);
     swipe(160);
     swipe(160);
-    expect(links()[0].getAttribute('aria-label')).toContain('VS Code');
-    swipe(160);
     expect(links()).toHaveLength(3);
+    swipe(160);
+    expect(links()[0].getAttribute('aria-label')).toContain('Dashboard');
   });
 
   it('swipes through each phone in both directions under one Mobile selection', () => {
@@ -421,7 +453,7 @@ describe('Workspace photography (REQ-LANDING-019)', () => {
 
   it('sweeps the phones as one diagonal and waits for the full reading pause before advancing', () => {
     const { visible, buttons, blue, load, running, links, time } = gallery();
-    buttons[5].click();
+    buttons[6].click();
     visible(true);
     const layers = blue();
     expect(layers).toHaveLength(3);
@@ -439,13 +471,13 @@ describe('Workspace photography (REQ-LANDING-019)', () => {
     time(8_900);
     expect(links()).toHaveLength(3);
     time(3_499);
-    expect(buttons[5].getAttribute('aria-pressed')).toBe('true');
-    time(1);
     expect(buttons[6].getAttribute('aria-pressed')).toBe('true');
+    time(1);
+    expect(buttons[0].getAttribute('aria-pressed')).toBe('true');
     expect(running.size).toBe(0);
     load(links()[0].querySelector('img[aria-hidden]')!);
     time(12_400);
-    expect(buttons[0].getAttribute('aria-pressed')).toBe('true');
+    expect(buttons[1].getAttribute('aria-pressed')).toBe('true');
   });
 
   it('keeps focus on the incoming photo only when a timed change hides the focused link', () => {
@@ -530,7 +562,7 @@ describe('Workspace photography (REQ-LANDING-019)', () => {
 
   it('enlarges the dominant theme of each phone on the outward and return sweep', () => {
     const { visible, buttons, links, blue, load, dialog, time } = gallery();
-    buttons[5].click();
+    buttons[6].click();
     visible(true);
     blue().forEach(load);
     for (const ms of [3050, 8200]) {
