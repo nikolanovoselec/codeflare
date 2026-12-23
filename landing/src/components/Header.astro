@@ -36,7 +36,10 @@ const { variant = 'landing' } = Astro.props;
             href={APP_LINKS.signIn}
             aria-label={HEADER_SIGN_IN.a11y}
             data-scramble-hover
-          >{HEADER_SIGN_IN.label}</a>
+          >
+            <span class="signin-wide">{HEADER_SIGN_IN.label}</span>
+            <span class="signin-phone">{HEADER_SIGN_IN.phoneLabel}</span>
+          </a>
         </div>
       </div>
     </nav>

@@ -119,12 +119,9 @@ function setupHoverElement(el: HTMLElement): void {
   // them: the visible border grows with a wide churn frame while the host's
   // layout box -- and the nav links beside it -- never moves. .scramble-host
   // turns the host's own chrome transparent so only the shell's copy paints.
-  const full = el.textContent ?? '';
-  el.textContent = '';
-
   const ghost = document.createElement('span');
   ghost.className = 'scramble-ghost';
-  ghost.textContent = full;
+  ghost.append(...el.children);
 
   const shell = document.createElement('span');
   shell.className = 'scramble-shell';
@@ -133,21 +130,24 @@ function setupHoverElement(el: HTMLElement): void {
   }
 
   const words: { live: HTMLElement; text: string }[] = [];
-  for (const part of full.split(/(\s+)/)) {
-    if (part === '') continue;
-    if (/^\s+$/.test(part)) {
-      shell.appendChild(document.createTextNode(part));
-    } else {
+  for (const label of ghost.children) {
+    // Mirror the same media-query classes so resizing never requires a new link.
+    const copy = label.cloneNode(false) as HTMLElement;
+    for (const part of (label.textContent ?? '').split(/(\s+)/)) {
+      if (!part.trim()) {
+        copy.append(part);
+        continue;
+      }
       const live = document.createElement('span');
       live.className = 'scramble-word';
       live.textContent = part;
-      shell.appendChild(live);
+      copy.appendChild(live);
       words.push({ live, text: part });
     }
+    shell.appendChild(copy);
   }
 
-  el.appendChild(ghost);
-  el.appendChild(shell);
+  el.replaceChildren(ghost, shell);
   el.classList.add('scramble-host');
 
   let running = false;

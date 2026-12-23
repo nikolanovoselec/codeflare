@@ -420,6 +420,13 @@ svg {
    unauthenticated visitor back to the landing). A light nav affordance, distinct
    from the page's primary "Get in touch" CTA. Visible at every width. */
 
+/* The resting label, layout reservation and animated text switch together. */
+.signin-phone { display: none; }
+@media (max-width: 640px) {
+  .signin-wide { display: none; }
+  .signin-phone { display: inline; }
+}
+
 /* Reserve identical space for the arrow in the resting link and animated shell.
    The arrow stays inside the visible border without becoming shuffle text. */
 .nav-signin--matrix {
