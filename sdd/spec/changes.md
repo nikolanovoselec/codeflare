@@ -6,6 +6,8 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 
 ## 2026-12-23
 
+- REQ-LANDING-001 AC3: Apply the page’s Inter roles to hero descriptions and links. Use 14px JetBrains Mono body text at every width and unify label and status text across all terminal panels, including the ledger and Pipeline.
+
 - REQ-LANDING-020 AC5: Keep desktop hero terminals aligned without adding space below the last command when the headline column is taller.
 
 - REQ-LANDING-019 AC2: Show the full-size photograph with only a Close control.

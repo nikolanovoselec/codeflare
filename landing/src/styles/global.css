@@ -837,6 +837,8 @@ svg {
    Terminal demo (the one mono moment)
    -------------------------------------------------------------------------- */
 .terminal {
+  font-family: var(--font-mono);
+  font-size: var(--fs-small);
   background: var(--bg-terminal);
   border: 1px solid var(--border-default);
   border-radius: var(--radius);
@@ -868,7 +870,6 @@ svg {
   padding: 0.7rem 1rem;
   border-bottom: 1px solid var(--border-subtle);
   background: rgb(var(--white-rgb) / 0.015);
-  font-family: var(--font-mono);
   font-size: var(--fs-mono-ui);
   color: var(--text-muted);
 }
@@ -886,7 +887,6 @@ svg {
 }
 
 .terminal-title {
-  font-family: var(--font-mono);
   font-size: var(--fs-mono-ui);
   color: var(--text-muted);
   margin-left: 0.4rem;
@@ -897,8 +897,6 @@ svg {
 
 .terminal-body {
   padding: 1.15rem 1.25rem 1.4rem;
-  font-family: var(--font-mono);
-  font-size: var(--fs-mono);
   line-height: 1.85;
   overflow-x: auto;
 }
@@ -908,14 +906,17 @@ svg {
   white-space: pre;
 }
 
+@media (max-width: 360px) {
+  .dogfood-terminal .terminal-title { white-space: normal; }
+}
+
 /* Phone: the transcript wraps instead of scrolling sideways (the old overflow).
    A hanging indent keeps a wrapped continuation aligned under the line's text,
-   past the leading glyph, and a slightly smaller mono fits more per line.
+   past the leading glyph.
    Desktop keeps single-line `pre`; the terminal is wide enough there. */
 @media (max-width: 680px) {
   .terminal-body {
     overflow-x: hidden;
-    font-size: 0.74rem;
     padding: 1rem 1.05rem 1.2rem;
   }
 
@@ -942,7 +943,6 @@ svg {
   .hero-terminal .terminal-foot { align-content: center; }
   .hero-terminal .terminal-body {
     padding-block: 1.25rem;
-    font-size: var(--fs-small);
   }
   #inference-mesh .t-line { text-wrap: balance; }
 }
@@ -1015,7 +1015,6 @@ svg {
   padding: 0.62rem 1.25rem 0.72rem;
   border-top: 1px solid var(--border-subtle);
   background: rgb(var(--white-rgb) / 0.012);
-  font-family: var(--font-mono);
   font-size: var(--fs-mono-micro);
   letter-spacing: 0.02em;
   color: var(--text-muted);
@@ -1613,8 +1612,6 @@ svg {
   gap: 0.2rem 0.8rem;
   padding: 0.7rem 1.1rem;
   border-top: 1px solid var(--border-subtle);
-  font-family: var(--font-mono);
-  font-size: var(--fs-mono);
 }
 
 .gate-step:first-child {
@@ -1717,8 +1714,6 @@ svg {
   padding: 0.7rem 1.1rem;
   border-top: 1px solid var(--border-subtle);
   background: rgb(255 255 255 / 0.015);
-  font-family: var(--font-mono);
-  font-size: var(--fs-mono);
   letter-spacing: 0.02em;
   color: var(--text-primary);
 }
@@ -1812,7 +1807,6 @@ svg {
 /* Results and live activity occupy the same PR frame. Each agent row has
    room for its longest command, even when the counters move below it. */
 .review-board {
-  font: 400 var(--fs-mono)/1.55 var(--font-mono);
   --lane-height: 3.125rem;
 }
 .board-pr-trigger { margin-left: auto; }
@@ -1830,14 +1824,14 @@ svg {
   gap: 1.2rem;
   min-height: var(--lane-height);
 }
-.lane-result { color: var(--term-green); font-size: 0.75rem; }
+.lane-result { color: var(--term-green); }
 .orch-agent { min-height: calc(2 * var(--lane-height)); row-gap: 0.3rem; }
 .orch-details { display: flex; align-items: center; gap: 1.1rem; }
-.orch-task, .orch-meta { font-size: 0.75rem; }
+.lane-result, .orch-meta { font-size: var(--fs-mono-ui); }
 .orch-task, .orch-action > span:first-child { color: var(--text-muted); }
 .orch-meta { margin-left: auto; }
 .orch-action { color: var(--term-cyan); padding-left: 1rem; overflow-wrap: anywhere; }
-.review-board .terminal-foot { color: var(--text-secondary); font-size: var(--fs-mono-ui); letter-spacing: 0; }
+.review-board .terminal-foot { color: var(--text-secondary); letter-spacing: 0; }
 .review-board .terminal-foot .tf-dot { margin-right: -0.35rem; }
 
 @media (max-width: 935px) {
@@ -1849,31 +1843,26 @@ svg {
   .proof-choices button { font-size: 0.86rem; padding-inline: 0.25rem; }
   .review-board {
     --lane-height: 3.75rem;
-    font-size: 0.76rem;
   }
   .board-pr-trigger { display: none; }
   .board-lane, .orch-agent { padding-inline: 0.92rem; gap: 0.2rem 0.4rem; }
   .board-lane { grid-template-columns: 1fr auto; }
-  .lane-note { grid-column: 1 / -1; grid-row: 2; font-size: 0.72rem; }
-  .lane-result { font-size: 0.69rem; }
+  .lane-note { grid-column: 1 / -1; grid-row: 2; }
   .orch-details { display: contents; }
-  .orch-meta { grid-row: 3; margin-left: 1rem; font-size: 0.7rem; }
-  .orch-action { font-size: 0.73rem; }
-  .review-board .terminal-foot { padding: 0.7rem 0.85rem; font-size: 0.68rem; column-gap: 0.74rem; }
+  .orch-meta { grid-row: 3; margin-left: 1rem; }
+  .review-board .terminal-foot { padding: 0.7rem 0.85rem; column-gap: 0.74rem; }
 }
 @media (max-width: 360px) {
   .review-board {
-    --lane-height: 4.1rem;
+    --lane-height: 4.5rem;
   }
   .review-board .terminal-foot .tf-dot { display: none; }
-  .review-board .terminal-foot { font-size: 0.64rem; }
   .orch-action { padding-left: 0; }
 }
 
 /* ---- Cost: attribution ledger (shares .terminal chrome) ---- */
 .ledger {
   margin-bottom: clamp(1.75rem, 4vw, 2.5rem);
-  font-family: var(--font-mono);
 }
 
 /* Run identity + sample note bind the ledger to the spine PR; both inherit the
@@ -1885,7 +1874,7 @@ svg {
 .ledger-head,
 .ledger-row {
   display: grid;
-  grid-template-columns: 5rem 1fr auto;
+  grid-template-columns: 4.5rem 1fr auto;
   gap: 0.4rem 0.9rem;
   align-items: baseline;
   padding: 0.55rem 1.1rem;
@@ -1901,7 +1890,6 @@ svg {
 
 .ledger-row {
   border-top: 1px solid var(--border-subtle);
-  font-size: var(--fs-mono-ui);
   color: var(--text-secondary);
 }
 .ledger-rows .ledger-row:first-child {
@@ -1923,10 +1911,17 @@ svg {
   display: none;
 }
 
+@media (max-width: 360px) {
+  .ledger-head, .ledger-row {
+    column-gap: 0.5rem;
+    padding-inline: 0.75rem;
+  }
+}
+
 @media (min-width: 760px) {
   .ledger-head,
   .ledger-row {
-    grid-template-columns: 5.5rem 5rem 6rem 8.5rem 1fr auto;
+    grid-template-columns: 4.5rem 5.5rem 4.5rem 7rem 1fr auto;
   }
   .lc-user,
   .lc-team,
@@ -1959,7 +1954,6 @@ svg {
 }
 
 .total-value {
-  font-size: var(--fs-mono-ui);
   color: var(--text-secondary);
 }
 

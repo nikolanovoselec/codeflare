@@ -9,6 +9,7 @@
  * matching copy strings. They double as the migration oracle: identical
  * structure proves the inline-to-component refactor preserved the page.
  */
+import { readFileSync } from 'node:fs';
 import { describe, it, expect, beforeAll, vi } from 'vitest';
 import { experimental_AstroContainer as AstroContainer } from 'astro/container';
 import IndexPage from '../pages/index.astro';
@@ -64,6 +65,37 @@ beforeAll(async () => {
 });
 
 describe('landing page composition (REQ-LANDING-001)', () => {
+  it.each([320, 390, 760, 850, 851, 1440])('matches primary terminal text to the hero at %ipx', width => {
+    const page = dom(html);
+    const doc = page.ownerDocument;
+    const view = doc.defaultView!;
+    Object.defineProperty(view, 'innerWidth', { configurable: true, value: width });
+    const style = doc.createElement('style');
+    style.textContent = readFileSync(new URL('../styles/global.css', import.meta.url), 'utf8');
+    doc.head.append(style);
+    page.style.setProperty('--font-mono', 'monospace');
+    page.style.setProperty('--fs-mono-micro', '10.4px');
+    page.style.setProperty('--fs-small', '14px');
+    page.style.setProperty('--fs-mono-ui', '11.52px');
+    for (const terminal of page.querySelectorAll('.terminal')) {
+      const content = terminal.querySelectorAll(
+        '.terminal-body, .gate-step, .gate-echo, .board-lane, .lane-note, .orch-action, .orch-task, .ledger-row, .total-value',
+      );
+      expect(content.length).toBeGreaterThan(0);
+      for (const item of content) {
+        const computed = view.getComputedStyle(item);
+        expect(computed.fontFamily).toBe('monospace');
+        expect(computed.fontSize).toBe('14px');
+      }
+      for (const label of terminal.querySelectorAll('.terminal-title, .orch-meta, .lane-result')) {
+        expect(view.getComputedStyle(label).fontSize).toBe('11.52px');
+      }
+      for (const detail of terminal.querySelectorAll('.terminal-foot, .gate-state, .ledger-head, .total-label')) {
+        expect(view.getComputedStyle(detail).fontSize).toBe('10.4px');
+      }
+    }
+  });
+
   it('server-renders the flare visual mode when the flare field exists', () => {
     expect(html).toMatch(/<html[^>]*class="flare-on"/);
     expect(html).toMatch(/<div class="flare-field"[^>]*data-flare-fluid/);
