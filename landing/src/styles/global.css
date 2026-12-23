@@ -458,7 +458,7 @@ svg {
 @media (max-width: 360px) {
   .site-nav:not(.login-nav) .container {
     gap: 0.25rem;
-    padding-inline: 0.25rem 3rem;
+    padding-inline: max(5px, 0.25rem) 3rem;
   }
   .nav-signin--matrix,
   .nav-signin--matrix .scramble-shell {
