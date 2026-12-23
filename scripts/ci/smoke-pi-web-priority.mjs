@@ -6,11 +6,15 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { getPriority } from 'node:os';
 import { join } from 'node:path';
 
+export function hasDefaultScheduling(nice) {
+  return nice === 0 && /^policy\s*:\s*0$/m.test(readFileSync('/proc/thread-self/sched', 'utf8'));
+}
+
 export function priorityProbe(home) {
   const inherited = getPriority(0);
   // Test scheduling support in a disposable child, not the harness. Even
   // without CAP_SYS_NICE, the reset flag can distinguish a bypassed launcher.
-  const control = inherited === 0 && spawnSync('/bin/sh', ['-c', `
+  const control = hasDefaultScheduling(inherited) && spawnSync('/bin/sh', ['-c', `
     /usr/bin/chrt --other --reset-on-fork --pid 0 $$ || exit 1
     /usr/bin/chrt --pid $$
     /usr/bin/renice -n -5 -p $$

@@ -6,7 +6,7 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 
 ## 2026-12-23
 
-- REQ-AGENT-361: Separate scheduling from REQ-AGENT-271 image prewarm. Give Pi Web and interactive Pi CPU priority from launch, not just after opening a session. Keep the boost out of child processes and lower startup repository restoration priority in managed Pi sessions.
+- REQ-AGENT-361: Give Pi Web and interactive Pi CPU priority from launch, not just after opening a session. Keep the boost out of child processes and lower startup repository restoration priority in managed Pi sessions.
 
 - REQ-LANDING-006 and REQ-LANDING-022: Keep the wordmark and shorten the phone CTA to Sign in. Wider screens retain Open Codeflare.
 
