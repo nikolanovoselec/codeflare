@@ -1,7 +1,60 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { getPriority } from 'node:os';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { getPriority, tmpdir } from 'node:os';
+import { join } from 'node:path';
 import test from 'node:test';
+import { fileURLToPath } from 'node:url';
+
+const linux = { skip: process.platform !== 'linux' };
+const launcher = fileURLToPath(new URL('../../image/pi-web/interactive-priority.sh', import.meta.url));
+
+for (const inherited of [false, true]) {
+  test(`REQ-AGENT-271 AC6: launch priority protects input without boosting helpers, inherited=${inherited}`, linux, t => {
+    const args = ['/bin/sh', launcher, process.execPath, '--input-type=module', '-e', `
+      import { getPriority } from 'node:os';
+      import { execFileSync } from 'node:child_process';
+      const startup = getPriority(0);
+      const child = Number(execFileSync('/usr/bin/nice', { encoding: 'utf8' }));
+      console.log(JSON.stringify({ pid: process.pid, startup, child, running: getPriority(0), args: process.argv.slice(1) }));
+    `, '--', 'with spaces', '--session'];
+    const initial = inherited ? Math.min(19, getPriority(0) + 5) : getPriority(0);
+    const canBoost = initial === 0 && spawnSync('/bin/sh', ['-c',
+      '/usr/bin/chrt --other --reset-on-fork --pid 0 $$ && /usr/bin/renice -n -5 -p $$']).status === 0;
+    const expected = canBoost ? -5 : initial;
+    const result = spawnSync('/usr/bin/nice', ['-n', inherited ? '5' : '0', ...args], { encoding: 'utf8' });
+    assert.equal(result.status, 0, result.stderr);
+    const observed = JSON.parse(result.stdout);
+    t.diagnostic(`nice: inherited ${initial}, startup ${observed.startup}, helper ${observed.child}`);
+    assert.deepEqual(observed, { pid: result.pid, startup: expected, child: initial,
+      running: expected, args: ['with spaces', '--session'] });
+  });
+}
+
+test('REQ-AGENT-271 AC8: managed Pi restore lowers Git and helpers, not the launcher', linux, t => {
+  const dir = mkdtempSync(join(tmpdir(), 'pi-restore-priority-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const source = readFileSync(new URL('../../entrypoint.sh', import.meta.url), 'utf8');
+  const fn = source.match(/^restore_startup_repositories\(\) \(\n[\s\S]*?^\)$/m)[0];
+  writeFileSync(join(dir, 'git'), `#!/bin/sh
+    /usr/bin/nice >> "$USER_WORKSPACE/priorities"
+    /bin/sh -c '/usr/bin/nice' >> "$USER_WORKSPACE/priorities"
+  `, { mode: 0o755 });
+  for (const surface of ['chat', 'terminal', '']) {
+    const log = join(dir, 'priorities');
+    writeFileSync(log, '');
+    const r = spawnSync('/bin/bash', ['-ec', `${fn}\nrestore_startup_repositories\n/usr/bin/nice >> "$USER_WORKSPACE/priorities"`], {
+      encoding: 'utf8', env: { PATH: `${dir}:/usr/bin:/bin`, USER_WORKSPACE: dir,
+        CODEFLARE_PI_SURFACE: surface, GIT_CLONE_TARGETS: 'org/one org/two' },
+    });
+    assert.equal(r.status, 0, r.stderr);
+    const normal = getPriority(0);
+    const git = surface ? 19 : normal;
+    const observed = readFileSync(log, 'utf8').trim().split('\n').map(Number);
+    t.diagnostic(`${surface || 'unmanaged'} nice: Git ${observed[0]}, helper ${observed[1]}, launcher ${observed[4]}`);
+    assert.deepEqual(observed, [git, git, git, git, normal]);
+  }
+});
 
 // Run the actual extension in a disposable process, never change the test runner.
 const extension = new URL('../../preseed/agents/pi/extensions/input-priority.ts', import.meta.url);

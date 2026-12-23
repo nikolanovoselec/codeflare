@@ -6,6 +6,8 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 
 ## 2026-12-23
 
+- REQ-AGENT-271 AC6 and AC8: Give Pi Web and interactive Pi CPU priority from launch, not just after opening a session. Keep the boost out of child processes and lower startup repository restoration priority in managed Pi sessions.
+
 - REQ-LANDING-006 and REQ-LANDING-022: Keep the wordmark and shorten the phone CTA to Sign in. Wider screens retain Open Codeflare.
 
 - REQ-LANDING-025: Connect the two canonical pages to their structured identities and readable Markdown, expand the enterprise discovery guide, publish a public-only corpus and exclude fallback HTML from indexing.

@@ -5,6 +5,7 @@ import { syncBuiltinESMExports } from 'node:module';
 import { once } from 'node:events';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createConnection } from 'node:net';
+import { getPriority } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
@@ -112,7 +113,7 @@ async function verifyColdHealthRecovery({ omitDaemonMarker = false, exhaustBudge
     };
     if (omitDaemonMarker) {
       childProcess.spawn = (command, args, options) => spawn(command, args,
-        command === join(webPackage, 'dist/bin/pi-web-sessiond.sh') && Array.isArray(options?.stdio)
+        args?.at(-1) === join(webPackage, 'dist/bin/pi-web-sessiond.sh') && Array.isArray(options?.stdio)
           ? { ...options, stdio: [options.stdio[0], 'ignore', options.stdio[2]] } : options);
       syncBuiltinESMExports();
     }
@@ -148,6 +149,9 @@ async function verifyColdHealthRecovery({ omitDaemonMarker = false, exhaustBudge
 
 async function checkReady({ preexistingManager = false, adapterRegistration = managedAdapter } = {}) {
   assert.ok(services.running());
+  // The offline lane deliberately drops CAP_SYS_NICE. Both real services must
+  // still boot at ordinary priority and remain direct, reapable children.
+  assert.deepEqual(children().map(pid => getPriority(pid)), [getPriority(0), getPriority(0)]);
   assert.deepEqual(listeners(), [`0100007F:${PI_WEB_PORT.toString(16).toUpperCase().padStart(4, '0')}`], 'only the loopback web/API may listen on TCP');
   assert.ok(statSync(daemonSocket).isSocket(), 'sessiond must bind the private runtime socket');
   await connectToDaemon(daemonSocket);

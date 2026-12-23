@@ -259,7 +259,8 @@ while true; do
             printf '%s\n' "$BASHPID" > "$tickets/$ticket" || exit 1
             export CODEFLARE_PI_TERMINAL_PID="$BASHPID" CODEFLARE_PI_TERMINAL_TICKET="$ticket"
             export CODEFLARE_PI_TERMINAL_SESSION_PATH="$path"
-            exec /usr/local/bin/node --import /opt/codeflare/pi-web/native-preflight.mjs /usr/local/bin/pi "${args[@]}"
+            exec /bin/sh /opt/codeflare/pi-web/interactive-priority.sh \
+                /usr/local/bin/node --import /opt/codeflare/pi-web/native-preflight.mjs /usr/local/bin/pi "${args[@]}"
         ) || printf 'Codeflare: the managed Pi process exited unsuccessfully.\n' >&2
         if native_quit "$ticket"; then
             if [ "$mode" = herdr ]; then
