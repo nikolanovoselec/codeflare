@@ -9,6 +9,8 @@
  * matching copy strings. They double as the migration oracle: identical
  * structure proves the inline-to-component refactor preserved the page.
  */
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { describe, it, expect, beforeAll, vi } from 'vitest';
 import { experimental_AstroContainer as AstroContainer } from 'astro/container';
 import IndexPage from '../pages/index.astro';
@@ -24,7 +26,6 @@ import {
   EGRESS,
   FAQ_ITEMS,
   HERO,
-  IDE,
   INFERENCE_MESH,
   METHOD,
   ORCHESTRATION,
@@ -65,6 +66,40 @@ beforeAll(async () => {
 });
 
 describe('landing page composition (REQ-LANDING-001)', () => {
+  it.each([320, 390, 760, 850, 851, 1440])('matches primary terminal text to the hero at %ipx', width => {
+    const page = dom(html);
+    const doc = page.ownerDocument;
+    const view = doc.defaultView!;
+    Object.defineProperty(view, 'innerWidth', { configurable: true, value: width });
+    // Load the cascade in page order without fetching font files in Happy DOM.
+    for (const file of ['tokens', 'global', 'onboarding']) {
+      const style = doc.createElement('style');
+      style.textContent = readFileSync(resolve(process.cwd(), `src/styles/${file}.css`), 'utf8')
+        .replace(/^@import[^;]+;\s*$/gm, '');
+      doc.head.append(style);
+    }
+    const terminals = page.querySelectorAll('.terminal');
+    expect(terminals).toHaveLength(14);
+    for (const terminal of terminals) {
+      const content = terminal.querySelectorAll(
+        '.t-line, .ft-typed, .gate-actor, .gate-text, .gate-echo, .board-lane strong, .lane-note, '
+        + '.orch-details strong, [data-orch-activity], .orch-task, .ledger-row span, .total-value',
+      );
+      expect(content.length).toBeGreaterThan(0);
+      for (const item of content) {
+        const computed = view.getComputedStyle(item);
+        expect(computed.fontFamily.split(',')[0].trim().replace(/['"]/g, '')).toBe('JetBrains Mono Variable');
+        expect(['14px', '0.875rem']).toContain(computed.fontSize);
+      }
+      for (const label of terminal.querySelectorAll('.terminal-title, .orch-meta, .lane-result')) {
+        expect(['11.52px', '0.72rem']).toContain(view.getComputedStyle(label).fontSize);
+      }
+      for (const detail of terminal.querySelectorAll('.terminal-foot, .gate-state, .ledger-head, .total-label')) {
+        expect(['10.4px', '0.65rem']).toContain(view.getComputedStyle(detail).fontSize);
+      }
+    }
+  });
+
   it('server-renders the flare visual mode when the flare field exists', () => {
     expect(html).toMatch(/<html[^>]*class="flare-on"/);
     expect(html).toMatch(/<div class="flare-field"[^>]*data-flare-fluid/);
@@ -128,7 +163,7 @@ describe('landing page composition (REQ-LANDING-001)', () => {
   });
 
   it('renders the full set of terminals, each armed for the proof reveal', () => {
-    expect(body.querySelectorAll('.terminal[data-proof]')).toHaveLength(15);
+    expect(body.querySelectorAll('.terminal[data-proof]')).toHaveLength(14);
     expect(body.querySelector('#shift')).toBeNull();
   });
 });
@@ -167,6 +202,25 @@ describe('hero terminal (the reel, looping)', () => {
     expect(hero.hasAttribute('data-ft-shuffle')).toBe(true);
     // #39: the reel loops now; data-ft-once would stop it on the last beat.
     expect(hero.hasAttribute('data-ft-once')).toBe(false);
+  });
+
+  it('fits both hero transcripts and every rotating command in the same mobile row budget', () => {
+    const terminals = Array.from(body.querySelectorAll('.hero-terminal .terminal'));
+    const rows = terminals.map(term => term.querySelectorAll('.t-line:not(:last-child)'));
+    expect(rows[0].length).toBe(rows[1].length);
+    // At 320px the inner transcript fits 28 full 14px mono cells. Reserve
+    // two cells for the command prompt and one more for the typing caret.
+    for (const lines of rows) {
+      for (const line of lines) {
+        const prompt = line.classList.contains('t-cmd') ? 2 : 0;
+        expect(line.textContent!.length + prompt).toBeLessThanOrEqual(28);
+      }
+    }
+    for (const term of terminals) {
+      for (const command of JSON.parse(term.getAttribute('data-ft-loop')!)) {
+        expect(command.length + 3).toBeLessThanOrEqual(28);
+      }
+    }
   });
 
   it('renders the typed command slot resting on run[0] and the animated statusline foot', () => {
@@ -504,8 +558,8 @@ describe('inference mesh family hero (REQ-LANDING-005)', () => {
     const rows = Array.from(terminal.querySelectorAll('.t-line:not(:last-child)'), row => row.textContent?.trim());
     expect(rows).toEqual([
       'pi --session 54d0b803',
-      'Session: Inference latency audit',
-      'Provider: Codeflare Inference Mesh',
+      'Inference latency audit',
+      'Codeflare Inference Mesh',
       'Model: codeflare-mesh',
       '✓ Zero Trust agent connected',
       '✓ Node agent reachable',
@@ -513,7 +567,7 @@ describe('inference mesh family hero (REQ-LANDING-005)', () => {
       '✓ Back on warm node gpu-01',
       'Why was this turn faster?',
       '✻ Reasoning enabled',
-      '✓ Reused the cached prompt prefix',
+      '✓ Cached prefix reused',
     ]);
     const metrics = terminal.querySelector('.terminal-foot')!.textContent;
     expect(metrics).not.toContain('Demo');
@@ -550,16 +604,13 @@ describe('Infrastructure Operations (REQ-LANDING-010)', () => {
   });
 });
 
-describe('browser IDE continuity band (REQ-LANDING-007)', () => {
-  it('places the browser IDE in Workspace on the shared terminal frame', () => {
-    expect(body.querySelector('#workspace #ide figcaption')?.textContent).toContain('VS Code');
-    expect(body.querySelector('#ide .terminal.code-editor')).not.toBeNull();
-  });
-
-  it('drives the integrated terminal on the shared reel (data-ft-loop seeded on the first beat)', () => {
-    const editor = body.querySelector('#ide .terminal.code-editor')!;
-    expect(JSON.parse(editor.getAttribute('data-ft-loop')!)).toEqual(IDE.stream);
-    expect(editor.querySelector('.ce-term .ft-typed[data-ft-typed]')?.textContent).toBe(IDE.stream[0]);
-    expect(editor.querySelector('.terminal-foot.ce-status')).not.toBeNull();
+describe('VS Code gallery (REQ-LANDING-007)', () => {
+  it('links the captioned VS Code photograph to its full-size image without JavaScript', () => {
+    const editor = body.querySelector('#workspace #ide')!;
+    expect(editor.querySelector('figcaption')?.textContent).toContain('VS Code');
+    const link = editor.querySelector<HTMLAnchorElement>('a[aria-label*="VS Code"]')!;
+    const image = link.querySelector('img')!;
+    expect(image.alt).toContain('VS Code');
+    expect(link.href).toBe(image.src);
   });
 });

@@ -99,10 +99,8 @@
      between body and small, kept as its own token so every control stays uniform. */
   --fs-ui: 0.95rem;
   --fs-mono: 0.8125rem;
-  /* Two subordinate mono sizes carry ALL terminal chrome and dense-table text,
-     so the page uses three mono sizes total (body / ui / micro) instead of the
-     dozen one-off sizes that had accreted. --fs-mono-ui: bars, titles, ids,
-     chips, ledger rows. --fs-mono-micro: captions, column heads, state pills. */
+  /* Terminal bodies and ledger figures share --fs-small.
+     UI and micro sizes are for titles, metadata, column heads and badges. */
   --fs-mono-ui: 0.72rem;
   --fs-mono-micro: 0.65rem;
   --fs-kicker: 0.75rem;

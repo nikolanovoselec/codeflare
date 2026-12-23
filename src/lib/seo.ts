@@ -21,7 +21,7 @@ export const CANONICAL_ORIGIN = 'https://codeflare.ch';
  * carries auth ?status / ?error params), so it is omitted. Privacy is served
  * from the landing asset path, matching its own canonical.
  */
-const SITEMAP_PATHS = ['/', '/landing/privacy/'];
+export const SITEMAP_PATHS = ['/', '/landing/privacy/'];
 
 /** robots.txt body. Public mode allows crawling of the marketing surface (but
  *  not the app, API, auth, or setup paths) and points at the sitemap;
@@ -57,11 +57,22 @@ export function buildLlmsTxt(): string {
 
 > Codeflare is the agentic engineering engine: governed engineering agents that build, test, review, and operate inside your own estate. It is not a coding assistant. The engineer specifies, steers, and judges; the agents do everything else, subject to your identity, policy, and delivery controls.
 
-Codeflare runs spec-driven development (SDD) and test-driven development (TDD) as enforced, self-healing loops: every change is checked against its specification and acceptance criteria at the pull-request boundary, drift is a blocking finding, and a parallel board of specialist review agents converges on a single human triage gate. Agents read the open web through a throwaway isolated browser (heavy pages distilled to clean markdown), every model call is inspected at your AI Gateway with guardrails and DLP, and every token of spend is attributed. Codeflare Enterprise deploys into the customer's own estate, where their identity provider and access policies govern who can do what.
-
 ## Product
-- [Codeflare](${CANONICAL_ORIGIN}/): The agentic engineering engine, its zero-trust security model, and how one governed run moves from intent to merge.
-- [Privacy](${CANONICAL_ORIGIN}/landing/privacy/): How the demo-request contact form handles data (relayed as email, never stored).
+- [Codeflare](${CANONICAL_ORIGIN}/): Governed AI agents for software delivery and infrastructure operations in your own estate.
+- [Browser workspace](${CANONICAL_ORIGIN}/#workspace): Follow an agent in chat or a terminal and edit files in the browser.
+- [Enterprise deployment](${CANONICAL_ORIGIN}/#faq): Where code lives, supported coding agents, identity providers and model routing.
+- [Zero Trust](${CANONICAL_ORIGIN}/#security): Isolated sessions and managed credentials on supported routes.
+- [Infrastructure operations](${CANONICAL_ORIGIN}/#operations): Approve plans and target hosts for server, firewall and workload changes.
+- [Spec-driven delivery](${CANONICAL_ORIGIN}/#delivery): From human intent through review and release approval.
+- [Independent evaluation](${CANONICAL_ORIGIN}/#evaluation): How the optional Validator checks a sample of work against the original task.
+- [Cost attribution](${CANONICAL_ORIGIN}/#cost): Trace spend by user, team, agent and route.
+- [Privacy](${CANONICAL_ORIGIN}/landing/privacy/): Contact form handling and hosting.
+
+## Machine resources
+- [Product Markdown](${CANONICAL_ORIGIN}/index.md): Product overview and enterprise questions.
+- [Privacy Markdown](${CANONICAL_ORIGIN}/landing/privacy/index.md): Privacy policy.
+- [Full text](${CANONICAL_ORIGIN}/llms-full.txt): Both public pages with source links.
+- [Sitemap](${CANONICAL_ORIGIN}/sitemap.xml): Canonical HTML pages.
 
 ## Source
 - [Codeflare on GitHub](https://github.com/nikolanovoselec/codeflare): Public repository. This landing page is itself a Codeflare-governed requirement (REQ-LANDING-001).

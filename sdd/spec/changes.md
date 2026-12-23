@@ -4,6 +4,24 @@ Semantic changes to the specification. Git history captures diffs; this file cap
 
 Earlier history is retained in the [November archive](changes-archive-2026-11.md).
 
+## 2026-12-23
+
+- REQ-LANDING-025: Connect the two canonical pages to their structured identities and readable Markdown, expand the enterprise discovery guide, publish a public-only corpus and exclude fallback HTML from indexing.
+
+- REQ-LANDING-006: Rename the header CTA to Open Codeflare and add a stationary coral arrow without changing the responsive shuffle border or sign-in destination.
+
+- REQ-LANDING-019 AC2: Remove the enlarged screenshot frame and float the coral Close button above the top-right corner. Keep the shaded backdrop.
+
+- REQ-LANDING-001 AC3, AC6 and AC7: Apply the page’s Inter roles to hero descriptions and links. Use 14px JetBrains Mono body text at every width and unify label and status text across all terminal panels, including the ledger and Pipeline.
+
+- REQ-LANDING-020 AC5: Keep desktop hero terminals aligned without adding space below the last command when the headline column is taller.
+
+- REQ-LANDING-019 AC2: Show the full-size photograph with only a Close control.
+- REQ-LANDING-020 AC5: Match both mobile heroes to the Inference Mesh type size. Shorten transcript rows and commands to fit one line without stretching line spacing or leaving a blank line above the footer.
+- REQ-LANDING-007: Replace the simulated editor with matching light and dark VS Code photographs that visitors can inspect at full size.
+- REQ-LANDING-019 and REQ-LANDING-023: Place VS Code after Code Mode and move Mobile from last to first on phones, with progress and pause controls. Give Anatomy a plain caption and advance after the full theme cycle and reading pause, keeping enlarged views still.
+- REQ-LANDING-024 AC2 and AC3: Halve the gap from navigation to the rotating words in both heroes without clipping the words or moving the header.
+
 ## 2026-12-22
 
 - REQ-AGENT-352 AC5: Distinguish Validator run failures from rejected work and show the known failure category without exposing raw diagnostics.
@@ -18,7 +36,7 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 
 - REQ-AGENT-342 AC6: Keep the local disk warning current per location across compaction and failed readings, without repeating it in the transcript.
 
-- REQ-LANDING-019 AC1 and REQ-LANDING-020 AC4: Keep the selected underline during keyboard focus and settle hero text on live reduced-motion changes.
+- REQ-LANDING-023 AC1 and REQ-LANDING-020 AC4: Keep the selected underline during keyboard focus and settle hero text on live reduced-motion changes.
 
 - REQ-AGENT-360 and REQ-AGENT-357: Inspect tool images in expanded Events with tool and Source menus aligned to replies. Preserve shared media, visible thumbnails and reading position when history arrives before or alongside tool results.
 
@@ -30,15 +48,15 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 
 - REQ-LANDING-019 AC3: Use the hero headline scramble for both PHONE passes and hold the blue word for three seconds. Fade the hint out as soon as the second shuffle ends.
 
-- REQ-LANDING-001 AC1, REQ-LANDING-019 AC1 and AC3 and REQ-LANDING-007 AC1: Remove the Platform agent list and rename the last Workspace tab to VS Code. Underline only the selected view after swipes. Briefly suggest rotating a portrait phone on landscape screenshots.
+- REQ-LANDING-001 AC1, REQ-LANDING-019 AC1 and AC3, REQ-LANDING-023 AC1 and REQ-LANDING-007 AC1: Remove the Platform agent list and rename the last Workspace tab to VS Code. Underline only the selected view after swipes. Briefly suggest rotating a portrait phone on landscape screenshots.
 
-- REQ-LANDING-019 AC1 and AC7 and REQ-LANDING-007 AC1: Show Code before Anatomy and Browser IDE last. Sweep one diagonal across the three phone screenshots while preserving individual zoom.
+- REQ-LANDING-019 AC1, REQ-LANDING-023 AC4 and REQ-LANDING-007 AC1: Show Code before Anatomy and Browser IDE last. Sweep one diagonal across the three phone screenshots while preserving individual zoom.
 
 - REQ-LANDING-001 AC3: Align section headings and introduce tenancy between the ledger and cost categories.
 
 - REQ-LANDING-018 AC4 and REQ-LANDING-010: Replace the two Execution demos with a compact Infrastructure Operations rollout after Memory. Keep web reading in Context and drop the second browser demo. Retire the paired reel contracts REQ-LANDING-011 through REQ-LANDING-015.
 
-- REQ-LANDING-020 AC5: Align both hero taglines by the first visible letter, not the start of the rotating word.
+- REQ-LANDING-024 AC1: Align both hero taglines by the first visible letter, not the start of the rotating word.
 
 - REQ-LANDING-022 AC2–AC3: Wipe the header square diagonally between coral and blue and shuffle the lowercase wordmark once on hover or focus. Keep both still under reduced motion.
 
@@ -46,7 +64,7 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 
 - REQ-LANDING-019 AC5: Match the Code Mode framing to Vibe Mode in both themes, including toolbar and prompt positions.
 
-- REQ-LANDING-020 AC5: Align scrolling words, headlines, descriptions and links when switching between Codeflare and Inference Mesh.
+- REQ-LANDING-024 AC1 and REQ-LANDING-020 AC5: Align scrolling words, headlines, descriptions and links when switching between Codeflare and Inference Mesh.
 
 - REQ-LANDING-020 AC6: Match the Codeflare caption beneath the Mesh terminal, pairing the session and warm node with the four inference steps.
 

@@ -51,7 +51,7 @@ import { SETUP_KEYS } from './lib/kv-keys';
 import { verifySessionJWT, shouldRefreshJWT, signSessionJWT, SESSION_JWT_AUD, cookieDomainAttr } from './lib/session-jwt';
 import { getOrImportKey, warnIfNoEncryptionKey } from './lib/kv-crypto';
 import { isOnboardingLandingPageActive, isSaasModeActive, isSessionOidcMode } from './lib/onboarding';
-import { buildRobotsTxt, buildSitemapXml, buildLlmsTxt } from './lib/seo';
+import { buildRobotsTxt, buildSitemapXml, buildLlmsTxt, CANONICAL_ORIGIN, SITEMAP_PATHS } from './lib/seo';
 import { isActiveUser } from './lib/access-tier';
 import { getEffectiveTier, isEnterpriseMode } from './lib/subscription';
 import authApiRoutes from './routes/auth';
@@ -390,6 +390,25 @@ async function renewSessionCookie(request: Request, env: Env, response: Response
   }
 }
 
+// These are build artifacts, not arbitrary paths supplied by the requester. Fetch
+// only anonymous full responses: the SPA fallback must never become an AI source.
+async function readingDocument(env: Env, request: Request, source: string | undefined, negotiated = false) {
+  const path = source ? `${source}index.md` : '/llms-full.txt';
+  const asset = await env.ASSETS.fetch(new Request(new URL(path, request.url)));
+  if (asset.status !== 200 || asset.headers.get('Content-Type')?.startsWith('text/html')) {
+    return withSecurityHeaders(new Response('Not found', { status: 404 }));
+  }
+  const headers = new Headers({
+    'Content-Type': source ? 'text/markdown; charset=utf-8' : 'text/plain; charset=utf-8',
+    'Content-Language': 'en',
+    'Cache-Control': negotiated ? 'private, no-store' : 'public, max-age=0, must-revalidate',
+  });
+  if (source) headers.set('Link', `<${CANONICAL_ORIGIN}${source}>; rel="canonical"`);
+  if (negotiated) headers.set('Vary', 'Accept');
+  else headers.set('X-Robots-Tag', 'noindex');
+  return withSecurityHeaders(new Response(request.method === 'HEAD' ? null : asset.body, { headers }));
+}
+
 /**
  * Dispatches proxy routes before Hono, which cannot handle WebSocket upgrades.
  * See: https://github.com/cloudflare/workerd/issues/2319
@@ -487,6 +506,14 @@ const requestRouter = {
     }
 
     const path = url.pathname;
+    const publicLanding = isSaasModeActive(env.SAAS_MODE) || onboardingLandingActive;
+    const source = SITEMAP_PATHS.find(page => path === `${page}index.md`);
+    if (source || path === '/llms-full.txt') {
+      if (!publicLanding || (request.method !== 'GET' && request.method !== 'HEAD')) {
+        return withSecurityHeaders(new Response('Not found', { status: 404 }));
+      }
+      return readingDocument(env, request, source);
+    }
 
     // Discoverability documents (REQ-LANDING-003) served at the deployment root,
     // before the setup gate so crawlers reach them on a fresh instance. They are
@@ -495,13 +522,12 @@ const requestRouter = {
     // deployments are private apps and return a disallow-all robots with no
     // sitemap or llms manifest.
     if (path === '/robots.txt' || path === '/sitemap.xml' || path === '/llms.txt') {
-      const publicMode = isSaasModeActive(env.SAAS_MODE) || onboardingLandingActive;
       if (path === '/robots.txt') {
-        return withSecurityHeaders(new Response(buildRobotsTxt(publicMode), {
+        return withSecurityHeaders(new Response(buildRobotsTxt(publicLanding), {
           headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'public, max-age=3600' },
         }));
       }
-      if (!publicMode) {
+      if (!publicLanding) {
         return withSecurityHeaders(new Response('Not found', { status: 404, headers: { 'Content-Type': 'text/plain; charset=utf-8' } }));
       }
       if (path === '/sitemap.xml') {
@@ -578,6 +604,13 @@ const requestRouter = {
       assetRequest = new Request(new URL('/landing/login/', url).toString(), request);
     }
 
+    // Negotiate only on public pages, after the authenticated root redirects.
+    const publicPage = publicLanding && SITEMAP_PATHS.includes(path);
+    if (publicPage && (request.method === 'GET' || request.method === 'HEAD')
+      && request.headers.get('Accept')?.trim().toLowerCase() === 'text/markdown') {
+      return readingDocument(env, request, path, true);
+    }
+
     // For all other routes, serve from static assets
     // With not_found_handling = "single-page-application", missing routes get index.html
     // A cached asset validator knows nothing about a branding update.
@@ -593,7 +626,10 @@ const requestRouter = {
     for (const [key, value] of Object.entries(SECURITY_HEADERS)) {
       secureResponse.headers.set(key, value);
     }
-    if (path === '/login' || path === '/login/') {
+    if (publicPage) secureResponse.headers.append('Vary', 'Accept');
+    if (path === '/login' || path === '/login/' ||
+      (secureResponse.headers.get('Content-Type')?.startsWith('text/html') &&
+        (!publicPage || url.origin !== CANONICAL_ORIGIN))) {
       secureResponse.headers.set('X-Robots-Tag', 'noindex, nofollow');
     }
     // Content-hashed build assets (Astro emits under /_astro/; Vite under

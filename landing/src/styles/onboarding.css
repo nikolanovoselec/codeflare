@@ -1,4 +1,4 @@
-/* Index only. Keep the product demonstrations on their own type scales. */
+/* Index only. Hero display text and terminal panels retain their own type scales. */
 :root {
   --page-title: 680 2.625rem/2.875rem var(--font-sans);
   --page-subtitle: 550 1.25rem/1.75rem var(--font-sans);
@@ -17,7 +17,8 @@
 /* Each adjacent pair of bands contributes half the section spacing. */
 #top > .section { padding-block: var(--page-band); }
 #top > .section :is(p, a, button, label, input, select, option, textarea, figcaption, li, dd, dt span, .summary h3 span, .retry strong, .pass strong, .pass span):not(:where(.terminal, .terminal *, .shot, .shot *)),
-body .site-nav :is(.brand, .nav-links a, .nav-right a, .nav-signin .scramble-shell, button),
+#top .hero .micro-cta a,
+body .site-nav :is(.brand, .nav-links, .nav-links a, .nav-right a, .nav-signin .scramble-shell, button),
 body .site-footer .footer-copy {
   font: var(--page-body);
   letter-spacing: normal;
@@ -29,6 +30,7 @@ body .site-footer .footer-copy {
   margin: 0;
 }
 
+#top .hero .hero-def,
 #top .section :is(.section-head .lead, .contact-aside p, .faq-item summary, h3, dt, .stages strong):not(:where(.terminal *)) {
   font: var(--page-subtitle);
   letter-spacing: -0.01em;
@@ -45,7 +47,6 @@ body .site-footer .footer-copy {
 #top .section .cycles { --step-gap: 2rem; }
 #top .section .contact-grid { gap: 2rem; }
 #top .section .contact-form { gap: 1rem; }
-#top .section .phone-choices { flex-wrap: wrap; }
 #top .section .gallery nav:not([hidden]) { gap: 0 0.5rem; margin-bottom: 1.5rem; }
 #top .section .gallery nav button { padding-inline: 0.25rem; }
 #top .section .stages li { overflow-wrap: anywhere; }

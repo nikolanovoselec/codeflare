@@ -14,12 +14,22 @@ import mobileTasks from '../assets/workspace/mobile-tasks.webp';
 import mobileTasksBlue from '../assets/workspace/mobile-tasks-blue.webp';
 import mobileStorage from '../assets/workspace/mobile-storage.webp';
 import mobileStorageBlue from '../assets/workspace/mobile-storage-blue.webp';
+import vscodeLight from '../assets/workspace/vscode-light.webp';
+import vscodeDark from '../assets/workspace/vscode-dark.webp';
 
 export const WORKSPACE = {
   kicker: 'Workspace',
   title: 'Inside Codeflare.',
   lead: 'Follow the agent in chat or the terminal. Edit its files in the browser.',
   views: [
+    {
+      name: 'Anatomy',
+      shots: [{
+        image: anatomy, blue: anatomyBlue,
+        alt: 'Collapsed Vibe Mode. Coral labels the session switcher, model, tasks, Validator, Loop and Goal. Blue labels Chat & History, File Browser, Events, VS Code and reasoning.',
+      }],
+      caption: 'Explore the controls in a Vibe Mode session.',
+    },
     {
       name: 'Vibe Mode',
       shots: [{
@@ -37,12 +47,12 @@ export const WORKSPACE = {
       caption: 'Compare canary results with the control group before approving a rollout.',
     },
     {
-      name: 'Anatomy',
+      name: 'VS Code',
       shots: [{
-        image: anatomy, blue: anatomyBlue,
-        alt: 'Collapsed Vibe Mode. Coral labels the session switcher, model, tasks, Validator, Loop and Goal. Blue labels Chat & History, File Browser, Events, VS Code and reasoning.',
+        image: vscodeLight, blue: vscodeDark,
+        alt: 'VS Code with the Codeflare repository open and a terminal outlining a safe patch rollout.',
       }],
-      caption: 'Explore the controls in a Vibe Mode session.',
+      caption: 'Open VS Code in the same session.',
     },
     {
       name: 'Tasks & Graphs',
@@ -77,11 +87,6 @@ export const WORKSPACE = {
         },
       ],
       caption: 'Continue the conversation, check dependencies and browse your files from your phone.',
-    },
-    {
-      name: 'VS Code',
-      shots: [],
-      caption: 'Open VS Code in the same session.',
     },
   ],
 };

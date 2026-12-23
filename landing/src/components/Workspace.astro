@@ -1,8 +1,6 @@
 ---
 import { getImage } from 'astro:assets';
 import type { ImageMetadata } from 'astro';
-import CodeEditor from './CodeEditor.astro';
-import { IDE } from '../content/site';
 import Section from './Section.astro';
 import SectionHead from './SectionHead.astro';
 import { WORKSPACE } from '../content/workspace';
@@ -36,18 +34,12 @@ async function preview(src: ImageMetadata) {
     </nav>
     <div class="views">
       {WORKSPACE.views.map(({ name, shots, caption }) => (
-        <figure id={shots.length === 0 ? IDE.id : undefined}>
-          {shots.length === 0 && <CodeEditor />}
-          {shots.length > 1 && (
-            <div class="phone-choices" role="group" aria-label="Mobile screenshots" hidden>
-              {shots.map(shot => 'label' in shot && <button type="button">{shot.label}</button>)}
-            </div>
-          )}
-          {shots.length > 0 && <div class:list={{ phones: shots.length > 1 }}>
+        <figure id={name === 'VS Code' ? 'ide' : undefined}>
+          <div class:list={{ phones: shots.length > 1 }}>
             {shots.map(async (shot) => {
               const [base, blue] = await Promise.all([preview(shot.image), preview(shot.blue)]);
               return (
-                <a class="shot" href={base.src} aria-label={`Enlarge ${name}${'label' in shot ? ` ${shot.label}` : ''} screenshot`}>
+                <a class="shot" data-label={'label' in shot ? shot.label : undefined} href={base.src} aria-label={`Enlarge ${name}${'label' in shot ? ` ${shot.label}` : ''} screenshot`}>
                   <img {...base} alt={shot.alt} loading="lazy" decoding="async" />
                   <template>
                     <img {...blue} alt="" aria-hidden="true" decoding="async" />
@@ -58,29 +50,29 @@ async function preview(src: ImageMetadata) {
                 </a>
               );
             })}
-          </div>}
+          </div>
           <figcaption>
-            {name === 'Anatomy' ? (
-              <>
-                <div class="anatomy-tools" hidden>
-                  <span class="sr-only">{caption}</span>
-                  <div role="group" aria-label="Anatomy appearance">
-                    {['Auto', 'Coral', 'Blue'].map(label => (
-                      <button type="button" data-color={label.toLowerCase()} aria-pressed={String(label === 'Auto')}>{label}</button>
-                    ))}
-                  </div>
-                  <button type="button" data-enlarge>Enlarge</button>
-                </div>
-                <noscript>{caption} <a href={shots[0].blue.src}>Blue labels</a></noscript>
-              </>
-            ) : caption}
+            <span>{caption}</span>
+            {shots.length > 1 && (
+              <span class="phone-caption" role="group" aria-label="Mobile screenshots" hidden>
+                <strong></strong>
+                <span data-position></span>
+                <span class="track" aria-hidden="true"><span></span></span>
+              </span>
+            )}
           </figcaption>
         </figure>
       ))}
+      <div class="outgoing" aria-hidden="true" inert></div>
+      <button type="button" class="playback" aria-label="Pause automatic switching" hidden>
+        <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true">
+          <path class="pause" d="M6 3.5v11m6-11v11" />
+          <path class="play" d="M5 3.5 14 9l-9 5.5Z" />
+        </svg>
+      </button>
     </div>
     <dialog aria-label="Enlarged workspace screenshot">
       <button type="button" autofocus>Close</button>
-      <a target="_blank" rel="noopener">Full resolution ↗</a>
     </dialog>
   </div>
 </Section>
@@ -115,30 +107,71 @@ async function preview(src: ImageMetadata) {
     color: var(--text-primary);
     border-color: var(--accent);
   }
-  button:focus-visible, dialog a:focus-visible {
+  button:focus-visible {
     outline-offset: -3px;
     border-radius: 6px;
   }
   nav:not([hidden]) + .views { touch-action: pan-y pinch-zoom; }
-  .phone-choices:not([hidden]) {
+  .views { position: relative; }
+  .outgoing {
+    position: absolute;
+    top: 0;
+    left: 50%;
+    transform: translateX(-50%);
+    pointer-events: none;
     display: flex;
-    justify-content: center;
-    margin: 0 auto 0.875rem;
-    max-width: 412px;
-    border-radius: 9px;
-    background: var(--bg-elevated);
+    justify-content: space-between;
   }
-  .phone-choices button {
-    flex: 1 0 auto;
-    min-height: 44px;
-    padding-inline: 0.35rem;
+  .outgoing :global(img) {
+    border: 1px solid var(--border-default);
+    border-radius: var(--radius);
+    height: auto;
+  }
+  .playback {
+    position: absolute;
+    bottom: 0;
+    right: 0;
+    width: 44px;
+    color: var(--text-primary);
     border: 0;
-    border-radius: 9px;
-    font-size: var(--fs-mono);
   }
-  .phone-choices button[aria-pressed='true'] {
-    color: var(--accent-hover);
-    background: var(--accent-soft);
+  .playback svg {
+    display: block;
+    margin: auto;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 2.25;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+  .play { fill: currentColor; stroke: none; }
+  [data-paused] .pause, button:not([data-paused]) .play { display: none; }
+  .views:has(.playback:not([hidden])) figcaption {
+    display: grid;
+    align-content: center;
+    padding-right: 3rem;
+    min-height: 44px;
+  }
+  .phone-caption:not([hidden]) {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    align-items: center;
+    gap: 0.25rem 1.75rem;
+    font-size: 0.8125rem;
+    color: var(--text-secondary);
+  }
+  .phone-caption strong {
+    grid-column: 1 / -1;
+    color: var(--text-primary);
+    font-size: 1rem;
+  }
+  .track { height: 2px; background: var(--border-default); }
+  .track span {
+    display: block;
+    height: 100%;
+    background: var(--accent);
+    transform: scaleX(0);
+    transform-origin: left;
   }
   .phones {
     --phone-gap: 1.375rem;
@@ -198,55 +231,38 @@ async function preview(src: ImageMetadata) {
   }
   figcaption { margin-top: 0.75rem; }
   figure:not([hidden]) + figure:not([hidden]) { margin-top: var(--gap); }
-  .anatomy-tools:not([hidden]) {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    flex-wrap: wrap;
-    gap: 0.25rem;
-  }
-  button[data-color]::before {
-    content: '';
-    display: inline-block;
-    width: 0.65em;
-    height: 0.65em;
-    margin-right: 0.35em;
-    border-radius: 50%;
-    background: linear-gradient(110deg, var(--accent) 50%, #00baff 50%);
-  }
-  button[data-color='coral']::before { background: var(--accent); }
-  button[data-color='blue']::before { background: #00baff; }
-  figure a[data-color='blue'] img[aria-hidden] { clip-path: none; }
-  @media (max-width: 430px) {
-    .anatomy-tools button { font-size: 0.8rem; padding-inline: 0.23rem; }
-  }
+  :global(html:has([data-workspace] dialog[open])) { overflow: hidden; }
   dialog {
+    --close-height: max(44px, 1.5rem);
     margin: auto;
     width: fit-content;
     max-width: 98vw;
     max-height: 98dvh;
-    background: var(--bg-elevated);
-    color: var(--text-primary);
-    border: 1px solid var(--border-default);
-    border-radius: var(--radius);
-    padding: 0.5rem 1rem 1rem;
+    background: transparent;
+    border: 0;
+    padding: 0;
   }
   dialog::backdrop { background: rgb(0 0 0 / 0.85); }
-  dialog button { float: right; padding-inline: 0.875rem; font-size: var(--fs-ui); }
-  dialog a { display: inline-block; padding: 0.75rem 0.5rem; }
+  dialog button {
+    display: block;
+    margin-left: auto;
+    border: 0;
+    min-height: var(--close-height);
+    color: var(--accent);
+  }
+  dialog button:hover { color: var(--accent-hover); }
   dialog :global(img) {
-    clear: both;
-    max-height: calc(96dvh - 5.25rem);
+    max-height: calc(96dvh - var(--close-height));
     height: auto;
     width: auto;
-    margin: 0.5rem auto 0;
+    margin-inline: auto;
   }
   @media (max-width: 750px) {
-    .phones {
-      grid-template-columns: minmax(0, 1fr);
+    .phones, .views:has(.phone-caption:not([hidden])) {
       max-width: clamp(260px, 36svh, 345px);
       margin-inline: auto;
     }
+    .phones { grid-template-columns: minmax(0, 1fr); }
   }
   @media (max-width: 825px) {
     nav button span { display: none; }

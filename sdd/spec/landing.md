@@ -38,9 +38,11 @@ Public enterprise marketing landing page (codeflare.ch), its mode-aware serving,
 
 1. Without JavaScript, the page presents the ordered enterprise narrative, shared proof terminals, folded substations, orchestration, cost, platform, governance, dogfood, FAQ, and contact surfaces. Keep the Platform session example and browser features without listing agent names. <!-- @impl: landing/src/pages/index.astro::<main = <main id="top"> --> <!-- @test: landing/src/__tests__/index-page.test.ts (landing page composition (REQ-LANDING-001)) -->
 2. Client enhancements animate terminal proofs, capability text, orchestration, reveals, and the page flare while preserving the complete server-rendered resting state and honoring reduced-motion preferences. Keep the fading vertical capability reel visible on phones and desktop. Stagger terminal starts without lengthening the hold for later prompts. <!-- @impl: landing/src/styles/global.css::hero-kicker-word --> <!-- @test: landing/src/__tests__/feature-terminals.script.test.ts (feature-terminals.ts (REQ-LANDING-001)) --> <!-- @test: landing/src/__tests__/scramble.script.test.ts (scramble.ts (REQ-LANDING-001)) --> <!-- @manual -->
-3. At mobile, tablet, and desktop widths, peer and subordinate sections remain visually distinct without overlap, clipping, or hidden content. Outside heroes, terminal demonstrations and animated media, use three upright Inter roles: section title, subtitle and body/control. Preserve the excluded displays. <!-- @impl: landing/src/styles/onboarding.css::--page-title --> <!-- @manual -->
+3. At mobile, tablet, and desktop widths, peer and subordinate sections remain visually distinct without overlap, clipping, or hidden content. Preserve hero display text and animated media. <!-- @manual -->
 4. Every visible navigation, trust, disclosure, contact, sign-in, and footer control reaches its intended destination by keyboard. In “In good company”, the transparent Vibeit mark links to `https://vibeit.now/` and shares the other marks’ size, grayscale treatment and full color on hover or keyboard focus. <!-- @impl: landing/src/content/site.ts::TRUSTED --> <!-- @impl: landing/src/styles/global.css::.trusted-logo --> <!-- @test: landing/src/__tests__/index-page.test.ts (links the Vibeit mark to its site from In good company) --> <!-- @test: landing/src/__tests__/index-page.test.ts (grids, platform, nav, social proof, faq) --> <!-- @manual -->
 5. Distinguish session isolation, gateway injection of managed credentials on supported routes, isolated evaluation and usage attribution. <!-- @impl: landing/src/content/site.ts::SECURITY --> <!-- @test: landing/src/__tests__/index-page.test.ts (distinguishes the managed credential boundary from execution and evaluation) -->
+6. Outside hero display text, terminal panels and animated media, use three upright Inter roles: section title, subtitle and body/control. Hero descriptions use the subtitle role and hero links use the control role. <!-- @impl: landing/src/styles/onboarding.css::--page-title --> <!-- @manual -->
+7. Use JetBrains Mono across all 14 terminal panels, with 0.875rem primary text at every width, including ledger amounts and both Pipeline views. Keep titles, metadata and status text consistent across panels. <!-- @impl: landing/src/styles/global.css::.terminal --> <!-- @test: landing/src/__tests__/index-page.test.ts (matches primary terminal text to the hero at %ipx) --> <!-- @manual -->
 
 **Constraints:**
 
@@ -71,6 +73,7 @@ Public enterprise marketing landing page (codeflare.ch), its mode-aware serving,
 1. Show Workspace, Delivery, Eval, Memory and Security shortcuts in page order at widths of 900px and above. Below 900px they are hidden; the linked sections and Sign in remain available. Controls shown at each width do not overlap or clip. <!-- @impl: landing/src/components/Header.astro::nav-links --> <!-- @impl: landing/src/styles/global.css::@media (min-width: 900px) --> <!-- @manual -->
 2. The header square wipes diagonally from coral to blue and back over ten seconds without moving the wordmark. With reduced motion it stays coral. <!-- @impl: landing/src/styles/global.css::brand-wipe --> <!-- @manual -->
 3. Keep the lowercase Inter wordmark still until hover or keyboard focus. Shuffle its letters once, restoring them from left to right. With reduced motion it stays still. <!-- @impl: landing/src/scripts/scramble.ts::data-wordmark --> <!-- @test: landing/src/__tests__/scramble.script.test.ts (shuffles the lowercase wordmark once on hover or keyboard focus) --> <!-- @test: landing/src/__tests__/scramble.script.test.ts (keeps the wordmark still under reduced motion) -->
+4. At rest, visually align the lowercase Inter wordmark with the square and the “Open Codeflare” label without moving the button or its arrow. <!-- @impl: landing/src/styles/global.css::.brand --> <!-- @impl: landing/src/styles/onboarding.css::body .site-nav --> <!-- @impl: landing/src/styles/global.css::nav-signin--matrix --> <!-- @manual -->
 
 **Constraints:** The wordmark’s accessible name, link destination and layout remain unchanged.
 
@@ -117,23 +120,52 @@ Public enterprise marketing landing page (codeflare.ch), its mode-aware serving,
 
 **Acceptance Criteria:**
 
-1. Offer Vibe Mode, Code Mode, Anatomy, Tasks & Graphs, Dashboard, Mobile and VS Code in order via buttons, keyboard and horizontal swipe. Underline only selection in coral, even during keyboard focus. Narrow screens indicate selection among Chat, Tasks and Storage Browser controls. <!-- @impl: landing/src/scripts/workspace.ts::enhanceWorkspace --> <!-- @test: landing/src/__tests__/workspace.test.ts (moves between shots by button and keyboard, wrapping without losing focus) --> <!-- @test: landing/src/__tests__/workspace.test.ts (keeps only the visible view selected after tapping Vibe and swiping across the wrap) --> <!-- @test: landing/src/__tests__/workspace.test.ts (reaches each phone without swiping and keeps the opener across a resize) --> <!-- @manual -->
-2. Enlarge each captioned photograph in its dominant theme. Without JavaScript retain direct full-size links. <!-- @impl: landing/src/scripts/workspace.ts::enhanceWorkspace --> <!-- @test: landing/src/__tests__/workspace.test.ts (enlarges the dominant theme of each phone on the outward and return sweep) --> <!-- @test: landing/src/__tests__/workspace.test.ts (offers every captioned full-size view without scripting) -->
+1. Navigate Anatomy, Vibe Mode, Code Mode, VS Code, Tasks & Graphs, Dashboard and Mobile in order by button, keyboard or swipe. At widths up to 750px, put Mobile first. <!-- @impl: landing/src/scripts/workspace.ts::enhanceWorkspace --> <!-- @test: landing/src/__tests__/workspace.test.ts (moves between shots by button and keyboard, wrapping without losing focus) --> <!-- @test: landing/src/__tests__/workspace.test.ts (reaches each phone without swiping and keeps the opener across a resize) --> <!-- @manual -->
+2. Enlarge each photograph in its dominant theme, including during either sweep, without a surrounding frame over the shaded page. Place the sole coral Close button above the image’s top-right corner. Keep the full image and focused Close visible together without dialog scrolling in short viewports with enlarged text. <!-- @manual --> <!-- @test: landing/src/__tests__/workspace.test.ts (enlarges the selected view and restores its link on close) --> <!-- @impl: landing/src/scripts/workspace.ts::enhanceWorkspace --> <!-- @test: landing/src/__tests__/workspace.test.ts (enlarges the dominant theme of each phone on the outward and return sweep) --> <!-- @test: landing/src/__tests__/workspace.test.ts (enlarges the dominant theme during both eased single-image sweeps) -->
 3. On portrait phones briefly dim each landscape screenshot on first view. Center steady white ROTATE over PHONE in uppercase JetBrains Mono. Match the headline scramble exactly: coral to blue, hold three seconds, blue to coral, then immediately fade out. <!-- @impl: landing/src/scripts/workspace.ts::enhanceWorkspace --> <!-- @test: landing/src/__tests__/workspace.test.ts (shuffles only PHONE twice on a visible portrait phone and clears the hint) --> <!-- @manual -->
-4. Split Anatomy labels over the same collapsed workspace without a notification tray. Match the displayed terminal text size. Allow holding and enlarging either set even with reduced motion. <!-- @impl: landing/src/scripts/workspace.ts::enhanceWorkspace --> <!-- @test: landing/src/__tests__/workspace.test.ts (lets visitors hold and enlarge either Anatomy label set even with reduced motion) --> <!-- @manual -->
+4. Split Anatomy labels over the same collapsed workspace without a notification tray, matching the displayed terminal text size. <!-- @manual -->
 5. Match outer padding, header controls and first prompt position in Vibe and Code Mode. Keep both themes sharp at 3× including zoom. Use JetBrains Mono on coral and Atkinson Hyperlegible on blue for Vibe, Anatomy and Dashboard. Keep Code Mode in JetBrains Mono. <!-- @manual -->
 6. Serve fingerprinted responsive previews matched to size and density. Auto-load alternate themes only for active, visible shots with motion enabled. <!-- @impl: landing/src/scripts/workspace.ts::enhanceWorkspace --> <!-- @test: landing/src/__tests__/workspace.test.ts (offers matching smaller sources for each theme without replacing full-size links) --> <!-- @test: landing/src/__tests__/workspace.test.ts (loads one matching blue alternative per active shot, never for inactive phone siblings) -->
-7. Wipe each photograph diagonally from coral to blue. Sweep one continuous edge across all three phone shots together and back in ten seconds. <!-- @impl: landing/src/scripts/workspace.ts::enhanceWorkspace --> <!-- @test: landing/src/__tests__/workspace.test.ts (sweeps the phones as one diagonal only when ready and never advances the product view) -->
+7. Without JavaScript, keep each caption and its direct full-size photograph link available. <!-- @impl: landing/src/components/Workspace.astro::shot --> <!-- @test: landing/src/__tests__/workspace.test.ts (offers every captioned full-size view without scripting) -->
 
 **Constraints:**
 
-- Never advance views automatically.
-- Keep the live editor separate from photo zoom and wipes.
-- Skip the rotation hint for portrait shots, VS Code, zoom and reduced motion.
+- Skip the rotation hint for portrait shots, zoom and reduced motion.
 
 **Priority:** P1
 
 **Dependencies:** [REQ-LANDING-001](#req-landing-001-public-landing-content-and-interaction)
+
+**Verification:** Automated: [workspace](../../landing/src/__tests__/workspace.test.ts); Manual: [Responsive presentation](../../landing/README.md#landing-responsive-navigation-acceptance)
+
+**Status:** Implemented
+
+---
+
+### REQ-LANDING-023: Gallery playback and controls
+
+**Intent:** Give visitors time to inspect each view and keep their place during playback.
+
+**Applies To:** User
+
+**Acceptance Criteria:**
+
+1. Underline only the selected view in coral, including during keyboard focus. <!-- @impl: landing/src/scripts/workspace.ts::enhanceWorkspace --> <!-- @test: landing/src/__tests__/workspace.test.ts (keeps only the visible view selected after tapping Vibe and swiping across the wrap) --> <!-- @manual -->
+2. Use a plain Anatomy caption with enlargement on the photograph instead of separate appearance and zoom buttons. <!-- @impl: landing/src/components/Workspace.astro::figcaption --> <!-- @test: landing/src/__tests__/workspace.test.ts (offers a plain Anatomy caption and static zoom with reduced motion) -->
+3. At widths up to 750px, present Chat, Tasks and Storage Browser in turn with caption, progress and pause/resume below the image instead of a segmented selector. <!-- @impl: landing/src/scripts/workspace.ts::enhanceWorkspace --> <!-- @test: landing/src/__tests__/workspace.test.ts (gives each phone a full cycle and reading pause before Anatomy) --> <!-- @test: landing/src/__tests__/workspace.test.ts (swipes through each phone in both directions under one Mobile selection) --> <!-- @manual -->
+4. Wipe diagonally from coral to blue and back in ten seconds, switching VS Code from light to dark and back. Sweep side-by-side phones as one. <!-- @impl: landing/src/scripts/workspace.ts::enhanceWorkspace --> <!-- @test: landing/src/__tests__/workspace.test.ts (sweeps the phones as one diagonal and waits for the full reading pause before advancing) --> <!-- @manual -->
+5. After the full settled pause, transition smoothly just before the next outward sweep. Give each narrow phone shot its own cycle and wrap after the last view in navigation order. <!-- @impl: landing/src/scripts/workspace.ts::enhanceWorkspace --> <!-- @test: landing/src/__tests__/workspace.test.ts (sweeps the phones as one diagonal and waits for the full reading pause before advancing) --> <!-- @test: landing/src/__tests__/workspace.test.ts (gives each phone a full cycle and reading pause before Anatomy) --> <!-- @manual --> <!-- @test: landing/src/__tests__/workspace.test.ts (plays the full gallery in navigation order and wraps with phone layout %s) -->
+6. When playback replaces a focused photograph, keep focus on the incoming photograph without scrolling or taking focus from other controls. <!-- @impl: landing/src/scripts/workspace.ts::enhanceWorkspace --> <!-- @test: landing/src/__tests__/workspace.test.ts (keeps focus on the incoming photo only when a timed change hides the focused link) --> <!-- @manual -->
+7. While enlarged, keep the photograph, gallery and underlying page stationary, including during wheel and touch scrolling. <!-- @impl: landing/src/scripts/workspace.ts::enhanceWorkspace --> <!-- @test: landing/src/__tests__/workspace.test.ts (cancels stale advances on navigation, visibility changes and zoom) --> <!-- @manual -->
+
+**Constraints:**
+
+- Keep navigation manual with reduced motion.
+- Do not advance while paused, offscreen, in a hidden tab or while enlarged.
+
+**Priority:** P1
+
+**Dependencies:** [REQ-LANDING-019](#req-landing-019-workspace-gallery)
 
 **Verification:** Automated: [workspace](../../landing/src/__tests__/workspace.test.ts); Manual: [Responsive presentation](../../landing/README.md#landing-responsive-navigation-acceptance)
 
@@ -271,6 +303,7 @@ Public enterprise marketing landing page (codeflare.ch), its mode-aware serving,
 6. The Worker serves discoverability documents at the deployment root, gated on the public landing being active (SaaS or onboarding): `robots.txt`, `sitemap.xml`, and `llms.txt`. In a private (default/enterprise) deployment `robots.txt` disallows all crawling and `sitemap.xml` / `llms.txt` return 404. <!-- @test: src/__tests__/index.test.ts (REQ-LANDING-003: serves an indexable robots.txt with the sitemap in a public mode) --> <!-- @test: src/__tests__/index.test.ts (REQ-LANDING-003: serves a disallow-all robots.txt with no sitemap in a private (default) mode) --> <!-- @test: src/__tests__/index.test.ts (REQ-LANDING-003: serves sitemap.xml + llms.txt in a public mode and 404s them in a private mode) --> <!-- @impl: src/lib/seo.ts::CANONICAL_ORIGIN --> <!-- @test: src/__tests__/lib/seo.test.ts (SEO discoverability documents (REQ-LANDING-003)) -->
 7. The landing declares a `theme-color` and an `apple-touch-icon` for mobile share/install surfaces. <!-- @test: landing/src/__tests__/metadata.test.ts (REQ-LANDING-003 AC7: emits theme-color meta and an apple-touch-icon link) --> <!-- @manual -->
 
+
 **Constraints:**
 
 - The OG/Twitter preview image is the brand asset at `web-ui/public/og.png` (1200x630), served from the SPA asset root at `/og.png`.
@@ -283,6 +316,34 @@ Public enterprise marketing landing page (codeflare.ch), its mode-aware serving,
 **Dependencies:** [REQ-LANDING-001](#req-landing-001-mode-aware-public-landing-serving)
 
 **Verification:** Automated: [metadata.test.ts](../../landing/src/__tests__/metadata.test.ts), [SEO document generation](../../src/__tests__/lib/seo.test.ts), [Worker discoverability routes](../../src/__tests__/index.test.ts); Manual: [Landing mobile metadata acceptance](../../landing/README.md#landing-mobile-metadata-acceptance)
+
+**Status:** Implemented
+
+---
+
+### REQ-LANDING-025: Public reading formats and search identities
+
+**Intent:** Help search engines and agents identify and cite the public product and privacy pages without indexing the application shell.
+
+**Applies To:** User
+
+**Acceptance Criteria:**
+
+1. Home and privacy each have a distinct canonical page identity with the rendered title and description. <!-- @impl: landing/src/layouts/BaseLayout.astro::WebPage --> <!-- @test: landing/src/__tests__/metadata.test.ts (connects canonical pages to their Markdown and software identities) -->
+2. The homepage identifies the software as its main entity and describes its published capabilities. <!-- @impl: landing/src/pages/index.astro::featureList --> <!-- @test: landing/src/__tests__/metadata.test.ts (connects canonical pages to their Markdown and software identities) -->
+3. Both pages link to their English Markdown alternatives. <!-- @impl: landing/src/layouts/BaseLayout.astro::text/markdown --> <!-- @test: landing/src/__tests__/metadata.test.ts (connects canonical pages to their Markdown and software identities) -->
+4. The short AI guide links to enterprise use cases and machine resources. <!-- @impl: src/lib/seo.ts::buildLlmsTxt --> <!-- @test: src/__tests__/lib/seo.test.ts (links buyer questions and machine resources) -->
+5. The full text combines only the two public Markdown documents, preserving source links, approved explanations and FAQ answers. <!-- @impl: landing/scripts/discovery.mjs::publicDocuments --> <!-- @test: landing/src/__tests__/metadata.test.ts (publishes the two canonical sources without the application or demo controls) -->
+6. Serve Markdown for direct alternatives and explicit Markdown requests, and plain text for the corpus. Return 404 for missing reading files or private-mode requests to those files, never the SPA. <!-- @impl: src/index.ts::readingDocument --> <!-- @test: src/__tests__/index.test.ts (REQ-LANDING-025: serves public reading formats without SPA fallback) -->
+7. Private and fallback HTML stays noindex, including the app shell at either canonical URL. Genuine production landing pages remain indexable. <!-- @impl: src/index.ts::publicPage --> <!-- @impl: web-ui/index.html::noindex --> <!-- @test: src/__tests__/index.test.ts (REQ-LANDING-025: excludes private and fallback HTML from indexing) --> <!-- @test: landing/src/__tests__/metadata.test.ts (connects canonical pages to their Markdown and software identities) -->
+
+**Constraints:** Use the production origin for source links. Preserve authenticated redirects and keep reading alternatives out of the HTML sitemap.
+
+**Priority:** P2
+
+**Dependencies:** [REQ-LANDING-003](#req-landing-003-landing-social-share-and-search-metadata)
+
+**Verification:** Automated: [Page identities and public corpus](../../landing/src/__tests__/metadata.test.ts), [AI guide](../../src/__tests__/lib/seo.test.ts), [Worker routing](../../src/__tests__/index.test.ts)
 
 **Status:** Implemented
 
@@ -386,14 +447,17 @@ Public enterprise marketing landing page (codeflare.ch), its mode-aware serving,
 2. Keep a single coral play/pause button above the terminal’s right edge in sync with the progress line. Preserve explicit pause across keyboard selections. <!-- @impl: landing/src/scripts/hero-switcher.ts::enhanceHeroSwitcher --> <!-- @test: landing/src/__tests__/hero-switcher.test.ts (keeps the single play/pause control in sync with the progress line) --> <!-- @test: landing/src/__tests__/hero-switcher.test.ts (selects immediately with a fresh interval and carries explicit pause across selections) -->
 3. With reduced motion, disable autoplay, hide the button and allow manual selection via the line. <!-- @impl: landing/src/scripts/hero-switcher.ts::enhanceHeroSwitcher --> <!-- @test: landing/src/__tests__/hero-switcher.test.ts (supports keyboard selection and stays manual under reduced motion, including live changes) -->
 4. When motion is reduced mid-animation, restore readable static headlines, attributes, commands and footer readings. Resume once when enabled. <!-- @impl: landing/src/lib/motion.ts::withMotion --> <!-- @test: landing/src/__tests__/feature-terminals.script.test.ts (settles the active Mesh terminal when motion is reduced and resumes once) --> <!-- @test: landing/src/__tests__/scramble.script.test.ts (restores a readable headline when reduced motion interrupts the scramble) --> <!-- @manual -->
-5. Start each tagline at the left edge of its headline. Keep scrolling words on the same baseline immediately after their prefix. Align headings, descriptions, calls to action, captions and all four terminal edges between products across wrapping and resizing. <!-- @test: landing/src/__tests__/feature-terminals.script.test.ts (REQ-LANDING-020: reserves the Hero frame at its tallest command across typing) --> <!-- @impl: landing/src/styles/global.css::hero-panels --> <!-- @manual -->
+5. Align headings, descriptions, calls to action, captions and all four terminal edges between products across wrapping and resizing. <!-- @test: landing/src/__tests__/hero-switcher.test.ts (keeps desktop terminal rows at their content height at %ipx) --> <!-- @test: landing/src/__tests__/index-page.test.ts (fits both hero transcripts and every rotating command in the same mobile row budget) --> <!-- @test: landing/src/__tests__/hero-switcher.test.ts (matches both hero transcripts to the readable Mesh size at %ipx) --> <!-- @test: landing/src/__tests__/feature-terminals.script.test.ts (REQ-LANDING-020: reserves the Hero frame at its tallest command across typing) --> <!-- @impl: landing/src/styles/global.css::hero-panels --> <!-- @manual -->
 6. Match the Codeflare workflow caption beneath the Mesh frame: `54d0b803 · ROUTE · REUSE · INFER · STREAM · gpu-01`. Use the session and node from the transcript. <!-- @impl: landing/src/components/HeroSpine.astro::hero-spine --> <!-- @test: landing/src/__tests__/index-page.test.ts (pairs each hero terminal with its workflow caption below the frame) -->
 7. On selecting Mesh, keep the full transcript visible with the session name in coral and the cached-prefix answer in orange. <!-- @impl: landing/src/styles/global.css::#inference-mesh .t-info --> <!-- @manual -->
 
 **Constraints:**
 
 - On desktop place left-aligned copy opposite the proof terminal.
+- Taller desktop copy must not stretch transcript rows or add a blank line above the footer.
 - On mobile and for assistive technology present the copy first.
+- Through 850px, use the Mesh type size and standard line height in both heroes.
+- Keep each mobile transcript row and rotating command on one line without stretching rows or leaving a blank line above the footer.
 - Without JavaScript keep both heroes readable.
 
 **Priority:** P2
@@ -401,6 +465,32 @@ Public enterprise marketing landing page (codeflare.ch), its mode-aware serving,
 **Dependencies:** [REQ-LANDING-005](#req-landing-005-inference-mesh-family-hero)
 
 **Verification:** Automated: [hero-switcher](../../landing/src/__tests__/hero-switcher.test.ts), [feature-terminals.script](../../landing/src/__tests__/feature-terminals.script.test.ts), [scramble.script](../../landing/src/__tests__/scramble.script.test.ts), [index-page](../../landing/src/__tests__/index-page.test.ts); Manual: [Responsive presentation](../../landing/README.md#landing-responsive-navigation-acceptance)
+
+**Status:** Implemented
+
+---
+
+### REQ-LANDING-024: Hero tagline placement
+
+**Intent:** Move the visible word stack closer to navigation without disrupting either product introduction.
+
+**Applies To:** User
+
+**Acceptance Criteria:**
+
+1. Start each tagline at the left edge of its headline with scrolling words on the same baseline immediately after their prefix. <!-- @manual -->
+2. On phones, tablets and desktops, halve the gap from navigation to the top visible reel word for both products. <!-- @impl: landing/src/styles/global.css::hero-panels --> <!-- @test: landing/src/__tests__/hero-switcher.test.ts (sets spacing inputs for half the visible reel clearance at %ipx) --> <!-- @manual -->
+3. Keep every word clear of the header and unclipped throughout rotation. <!-- @manual -->
+
+**Constraints:**
+
+- Keep the navigation unchanged.
+
+**Priority:** P2
+
+**Dependencies:** [REQ-LANDING-020](#req-landing-020-product-hero-switching)
+
+**Verification:** Manual: [Responsive presentation](../../landing/README.md#landing-responsive-navigation-acceptance)
 
 **Status:** Implemented
 
@@ -447,29 +537,30 @@ The compact rollout in REQ-LANDING-010 replaces the paired feeds. Historical cap
 
 ---
 
-### REQ-LANDING-006: Enter-the-Matrix sign-in CTA
+<a id="req-landing-006-enter-the-matrix-sign-in-cta"></a>
+### REQ-LANDING-006: Open Codeflare sign-in CTA
 
-**Intent:** The public landing header presents its sign-in call to action as an on-theme Matrix-flavoured flourish that pays off the page's existing Metacortex / Thomas Anderson easter egg, while remaining an unmistakable and accessible sign-in entry point.
+**Intent:** The public landing header gives visitors a clear and accessible entry point to Codeflare.
 
 **Applies To:** User
 
 **Acceptance Criteria:**
 
-1. The landing header renders one sign-in CTA with the configured decode label and unchanged sign-in destination. <!-- @impl: landing/src/content/site.ts::HEADER_SIGN_IN --> <!-- @test: landing/src/__tests__/components.test.ts (renders one Enter-the-Matrix sign-in CTA: content-model label, aria-label, unchanged href, matrix modifier + hover-scramble hooks) -->
-2. The CTA carries `aria-label="Sign in"` so its accessible name and purpose stay clear regardless of the visible flourish. <!-- @test: landing/src/__tests__/components.test.ts (header sign-in CTA (REQ-LANDING-006)) --> <!-- @manual -->
+1. The landing header renders one sign-in CTA labelled “Open Codeflare” with the unchanged sign-in destination. <!-- @impl: landing/src/content/site.ts::HEADER_SIGN_IN --> <!-- @test: landing/src/__tests__/components.test.ts (offers Open Codeflare as the sign-in link without scripting) -->
+2. The CTA’s accessible name is “Open Codeflare: Sign in”. <!-- @test: landing/src/__tests__/components.test.ts (header sign-in CTA (REQ-LANDING-006)) --> <!-- @manual -->
 3. The CTA shows its text scramble on hover and focus. <!-- @impl: landing/src/components/Header.astro::nav-signin--matrix --> <!-- @impl: landing/src/styles/global.css::nav-signin--matrix --> <!-- @test: landing/src/__tests__/components.test.ts (header sign-in CTA (REQ-LANDING-006)) --> <!-- @manual -->
-4. Without JavaScript or under reduced motion, the visible sign-in label remains static and readable. <!-- @impl: landing/src/components/Header.astro::nav-signin--matrix --> <!-- @impl: landing/src/scripts/scramble.ts::initScrambleHover --> <!-- @test: landing/src/__tests__/components.test.ts (header sign-in CTA (REQ-LANDING-006)) -->
-5. During the hover decode the visible button chrome — an out-of-flow shell shrink-wrapping the churning glyphs — grows and shrinks with the churn frame, centered so growth spills symmetrically, while the CTA's in-flow layout box keeps its resting size. <!-- @impl: landing/src/scripts/scramble.ts::setupHoverElement --> <!-- @impl: landing/src/styles/global.css::scramble-shell --> <!-- @test: landing/src/__tests__/scramble.script.test.ts (REQ-LANDING-006: the hover-decode CTA hands its chrome to an out-of-flow shell that shrink-wraps the churn while an in-flow ghost holds the layout box) -->
+4. Without JavaScript or under reduced motion, the visible sign-in label remains static and readable. <!-- @manual --> <!-- @impl: landing/src/components/Header.astro::nav-signin--matrix --> <!-- @impl: landing/src/scripts/scramble.ts::initScrambleHover --> <!-- @test: landing/src/__tests__/components.test.ts (header sign-in CTA (REQ-LANDING-006)) -->
+5. During hover or keyboard focus, the visible button chrome — an out-of-flow shell shrink-wrapping the churning glyphs — grows and shrinks with the churn frame, centered so growth spills symmetrically, while the CTA's in-flow layout box keeps its resting size. <!-- @impl: landing/src/scripts/scramble.ts::setupHoverElement --> <!-- @impl: landing/src/styles/global.css::scramble-shell --> <!-- @test: landing/src/__tests__/scramble.script.test.ts (REQ-LANDING-006: the hover-decode CTA hands its chrome to an out-of-flow shell that shrink-wraps the churn while an in-flow ghost holds the layout box) -->
 6. The CTA animation leaves every navigation-link rectangle fixed. <!-- @impl: landing/src/styles/global.css::scramble-shell --> <!-- @manual: Compare visible sibling link rectangles before and during the hover decode in Landing sign-in accessibility acceptance. -->
-7. The CTA uses the page's primary white. <!-- @impl: landing/src/styles/global.css::nav-signin--matrix --> <!-- @manual -->
+7. The CTA uses primary white text and a stationary coral arrow centered vertically to its right, with a clear gap between them. <!-- @impl: landing/src/styles/global.css::nav-signin--matrix --> <!-- @manual -->
 
 **Constraints:**
 
-- The visible flourish never removes the accessible or semantic sign-in meaning (aria-label kept, href unchanged).
+- The visible flourish never removes the accessible or semantic sign-in meaning (accessible name and destination preserved).
 - Client-side scramble is enhancement-only; the button is fully readable and usable without JavaScript and under reduced-motion.
 - The CTA is content-sized at every breakpoint, with no reserved slot or width lock.
 - A fixed in-flow anchor box and an out-of-flow growing shell keep sibling links stable.
-- No new color or font: the CTA colour is the existing `--text-primary` token; no new animation system (reuses `scramble.ts`).
+- No new color or font: reuse `--text-primary` for the label and `--accent` for the arrow; no new animation system (reuses `scramble.ts`).
 
 **Priority:** P3
 
@@ -483,32 +574,29 @@ The compact rollout in REQ-LANDING-010 replaces the paired feeds. Historical cap
 
 ### REQ-LANDING-007: Browser IDE continuity band
 
-**Intent:** Engineers can see the agent’s files, editor and integrated terminal together in the VS Code view of Workspace.
+**Intent:** Show the actual Codeflare workspace in VS Code, with the editor and Pi terminal side by side.
 
 **Applies To:** User
 
 **Acceptance Criteria:**
 
-1. Offer VS Code last, after Mobile in Workspace. Support buttons, arrow keys and swipes across the editor without opening photo controls. <!-- @impl: landing/src/components/Workspace.astro::CodeEditor --> <!-- @test: landing/src/__tests__/index-page.test.ts (places the browser IDE in Workspace on the shared terminal frame) --> <!-- @test: landing/src/__tests__/workspace.test.ts (crosses the live editor by keyboard and swipe without opening zoom or activating phone controls) -->
-2. The band renders as the full VS Code workbench (an activity rail, an explorer file tree, and the editor) built on the shared `<Terminal>` chrome. <!-- @impl: landing/src/components/CodeEditor.astro::ce-tab --> <!-- @test: landing/src/__tests__/code-editor.test.ts (renders the full workbench: activity rail with an active item and the source-control change badge) -->
-3. The editor tab carries the file name and an unsaved-change dot. <!-- @test: landing/src/__tests__/code-editor.test.ts (renders the VS Code chrome on the shared terminal frame with the editor tab + modified dot) --> <!-- @manual -->
-4. The explorer renders the workspace file tree from the content model, one row per node, with the open file selected. <!-- @test: landing/src/__tests__/code-editor.test.ts (renders the explorer file tree with one row per model node and the open file selected) --> <!-- @manual -->
-5. The band shows a calm, line-numbered code pane. Gutter generation must follow the [gutter-generation contract](../../landing/README.md#landing-ide-band-acceptance). <!-- @test: landing/src/__tests__/code-editor.test.ts (renders one line-numbered code row per source line) --> <!-- @manual -->
-6. The integrated terminal command line uses the shared typed reel, one resting typed line, and the existing loop and shuffle streams. <!-- @impl: landing/src/components/CodeEditor.astro::ftLoop --> <!-- @test: landing/src/__tests__/code-editor.test.ts (wires the integrated terminal to the shared reel: data-ft-loop + data-ft-shuffle on the frame, resting log lines, one data-ft-typed line on the first beat) -->
-7. The editor status bar carries the branch and caret-position segments from the content model and is the custom foot slot, not the default prose-caption foot. <!-- @impl: landing/src/components/CodeEditor.astro::ce-status --> <!-- @test: landing/src/__tests__/code-editor.test.ts (renders the editor status bar with the branch and caret-position segments) -->
+1. Place VS Code between Code Mode and Tasks & Graphs at every width. Support the same keyboard and swipe navigation as the other views. <!-- @impl: landing/src/scripts/workspace.ts::enhanceWorkspace --> <!-- @test: landing/src/__tests__/workspace.test.ts (navigates to the VS Code photograph by keyboard and wraps by swipe) --> <!-- @test: landing/src/__tests__/workspace.test.ts (keeps the editor deep link between Code Mode and Tasks across resizing) -->
+2. Use real Enterprise Integration captures of the same workspace in light and Visual Studio Code Dark themes with matching coral and blue frames. <!-- @manual -->
+3. Keep the caption and full-resolution image link available without JavaScript. <!-- @impl: landing/src/components/Workspace.astro::shot --> <!-- @test: landing/src/__tests__/index-page.test.ts (links the captioned VS Code photograph to its full-size image without JavaScript) -->
+4. Apply the gallery’s theme cycle and static enlargement to both captures. Restore focus to the opener on close. <!-- @impl: landing/src/scripts/workspace.ts::enhanceWorkspace --> <!-- @test: landing/src/__tests__/workspace.test.ts (holds each full-resolution VS Code theme while enlarged and restores focus) -->
+5. Match the other desktop photographs in resolution, aspect ratio and framing. <!-- @manual -->
+6. Keep the editor layout and right-hand Pi terminal aligned across both captures. <!-- @manual -->
 
 **Constraints:**
 
-- The band reuses the shared `<Terminal>` chrome and the `feature-terminals.ts` reel; it introduces no new animation system or terminal frame.
-- No new color: the band reads as VS Code through shape (the rail, the file tree, the tab, the line-number gutter, the integrated terminal, the status bar); active-state accents use only the page's one locked accent, never VS Code blue.
-- The workbench fills the width on desktop; the activity rail and explorer fold away on narrow viewports, leaving the editor and integrated terminal full-width on mobile.
-- Client-side behavior is enhancement-only; the server-rendered resting state is fully legible, including under prefers-reduced-motion.
+- Exclude private information and credentials from both photographs.
+- Do not simulate the editor or terminal output.
 
 **Priority:** P3
 
-**Dependencies:** [REQ-LANDING-001](#req-landing-001-mode-aware-public-landing-serving)
+**Dependencies:** [REQ-LANDING-019](#req-landing-019-workspace-gallery)
 
-**Verification:** Automated: [code-editor.test.ts](../../landing/src/__tests__/code-editor.test.ts), [index-page.test.ts](../../landing/src/__tests__/index-page.test.ts); Manual: [Landing IDE band acceptance](../../landing/README.md#landing-ide-band-acceptance)
+**Verification:** Automated: [workspace.test.ts](../../landing/src/__tests__/workspace.test.ts), [index-page.test.ts](../../landing/src/__tests__/index-page.test.ts); Manual: [Landing IDE band acceptance](../../landing/README.md#landing-ide-band-acceptance)
 
 **Status:** Implemented
 

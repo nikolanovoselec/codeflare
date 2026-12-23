@@ -39,6 +39,15 @@ describe('SEO discoverability documents (REQ-LANDING-003)', () => {
   });
 
   describe('buildLlmsTxt', () => {
+    it('links buyer questions and machine resources', () => {
+      const links = Array.from(buildLlmsTxt().matchAll(/\]\((https:[^)]+)\)/g), match => match[1]);
+      for (const path of ['/#security', '/#operations', '/#evaluation', '/#workspace', '/#cost', '/#faq',
+        '/sitemap.xml', '/index.md', '/landing/privacy/index.md', '/llms-full.txt']) {
+        expect(links).toContain(CANONICAL_ORIGIN + path);
+      }
+      expect(links).not.toContain(`${CANONICAL_ORIGIN}/login`);
+    });
+
     it('follows the llms.txt convention: H1 title, a summary blockquote, and linked sections', () => {
       const llms = buildLlmsTxt();
       expect(llms.startsWith('# Codeflare')).toBe(true);

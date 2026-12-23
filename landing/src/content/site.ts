@@ -110,13 +110,10 @@ export const NAV_LINKS: NavLink[] = [
   { label: 'Security', href: '#security' },
 ];
 
-/** The header sign-in CTA. The visible text is an on-theme "Enter The Matrix"
- *  flourish that pays off the page's Metacortex / Thomas Anderson easter egg; the
- *  accessible name stays "Sign in" so the auth entry is unmistakable to assistive
- *  tech and scanners. The destination is APP_LINKS.signIn (config), unchanged. */
+/** The accessible name includes the visible label and identifies the sign-in action. */
 export const HEADER_SIGN_IN = {
-  label: 'Enter The Matrix',
-  a11y: 'Sign in',
+  label: 'Open Codeflare',
+  a11y: 'Open Codeflare: Sign in',
 };
 
 /**
@@ -203,8 +200,8 @@ export const INFERENCE_MESH = {
     node: meshNode,
     lines: [
       { tone: 'cmd', text: `pi --session ${meshSessionId}` },
-      { tone: 'info', text: '  Session: Inference latency audit' },
-      { tone: 'agent', text: '  Provider: Codeflare Inference Mesh' },
+      { tone: 'info', text: '  Inference latency audit' },
+      { tone: 'agent', text: '  Codeflare Inference Mesh' },
       { tone: 'agent', text: '  Model: codeflare-mesh' },
       { tone: 'ok', text: '✓ Zero Trust agent connected' },
       { tone: 'ok', text: '✓ Node agent reachable' },
@@ -212,7 +209,7 @@ export const INFERENCE_MESH = {
       { tone: 'ok', text: `✓ Back on warm node ${meshNode}` },
       { tone: 'cmd', text: 'Why was this turn faster?' },
       { tone: 'agent', text: '✻ Reasoning enabled' },
-      { tone: 'info', text: '✓ Reused the cached prompt prefix' },
+      { tone: 'info', text: '✓ Cached prefix reused' },
     ] satisfies TranscriptLine[],
     loop: ['Show GPU usage', 'Show token rate', 'List active nodes'],
   },
@@ -221,16 +218,17 @@ export const INFERENCE_MESH = {
 export const TERMINAL = {
   title: `codeflare · ${SPINE.service}`,
   lines: [
-    { tone: 'cmd', text: `${SPINE.user}@metacortex.ai $ /sdd implement ${SPINE.req}` },
-    { tone: 'agent', text: '✻ ephemeral container · your tenancy' },
-    { tone: 'agent', text: '✻ TDD enforced, tests are the contract between specs, docs and code' },
-    { tone: 'warn', text: '⚠ drift · blocking finding' },
-    { tone: 'agent', text: '✻ isolated browser launched, markdown extracted' },
+    { tone: 'cmd', text: `/sdd implement ${SPINE.req}` },
+    { tone: 'agent', text: '✻ Isolated workspace ready' },
+    { tone: 'agent', text: '✻ TDD: tests set the rules' },
+    { tone: 'warn', text: '⚠ Spec drift blocks release' },
+    { tone: 'agent', text: '✻ Browser extracted Markdown' },
     { tone: 'cmd', text: '/review --deep · 6 agents' },
-    { tone: 'deny', text: '✕ direct provider call denied' },
-    { tone: 'dim', text: '  → redirected to AI Gateway, DLP enforced, guardrails deployed' },
-    { tone: 'ok', text: '✓ spec · code · docs aligned' },
-    { tone: 'ok', text: `✓ ${SPINE.pr} ready · CI green · you merge` },
+    { tone: 'deny', text: '✕ Direct model call blocked' },
+    { tone: 'dim', text: '  → Routed via AI Gateway' },
+    { tone: 'ok', text: '✓ DLP rules enforced' },
+    { tone: 'ok', text: '✓ Spec, code and docs agree' },
+    { tone: 'ok', text: `✓ ${SPINE.pr}: CI OK, you merge` },
   ] satisfies TranscriptLine[],
   foot: {
     ctx: 'context 18%',
@@ -243,12 +241,12 @@ export const TERMINAL = {
   // looping continuously so the reel never stops. Reduced motion / no JS: run[0]
   // is the server-rendered resting state, fully legible.
   run: [
-    'spec-driven · enforced, not suggested',
-    'legacy codebase · bootstrapped to an SDD baseline',
-    'agents · inside your pipeline, not around it',
-    'drift impossible by design',
-    'knowledge graph · skills and tools · MCP',
-    'cost attributed · dynamically routed',
+    'enforce the spec',
+    'map a legacy codebase',
+    'run agents in CI',
+    'block scope drift',
+    'query the knowledge graph',
+    'track costs by task',
     'codeflare built this page',
   ],
 };
@@ -511,66 +509,6 @@ export const PLATFORM = {
       { actor: 'any agent', label: 'one engine', text: 'identical governance whichever agent does the work' },
     ],
     caption: 'every session · same context · same controls · same isolation',
-  },
-};
-
-// The Browser IDE band: the bridge between the traditional SDLC and agentic work.
-// A familiar VS Code window where a developer watches the agent move at machine
-// speed and can take the wheel to edit directly. `stream` is the integrated
-// terminal's reel (feature-terminals.ts types/deletes/shuffles it) — the agent's
-// live activity, made legible, with the human stepping in. `code` is the calm,
-// line-numbered pane; `status` is the editor status bar. No VS Code blue: the
-// page's one locked accent tints the bar instead.
-export const IDE = {
-  id: 'ide',
-  // Real files + snippet from the public codeflare-inference-mesh repo
-  // (packages/node-agent/internal/agent/proxy.go), so the mock shows actual
-  // codebase code rather than invented sample text.
-  file: 'proxy.go',
-  fileAlt: 'runtime.go',
-  folder: 'codeflare-inference-mesh',
-  // Modified-file count shown on the source-control rail badge.
-  changes: 2,
-  // Explorer file tree (depth-indented rows). Real node-agent / router-worker
-  // files from the mesh repo; proxy.go is the active, modified file.
-  explorer: [
-    { label: 'codeflare-inference-mesh', depth: 0, kind: 'root' },
-    { label: 'packages', depth: 1, kind: 'folder-open' },
-    { label: 'node-agent', depth: 2, kind: 'folder-open' },
-    { label: 'proxy.go', depth: 3, kind: 'file', active: true, dot: true },
-    { label: 'runtime.go', depth: 3, kind: 'file' },
-    { label: 'scheduler.go', depth: 3, kind: 'file' },
-    { label: 'router-worker', depth: 2, kind: 'folder' },
-    { label: 'README.md', depth: 1, kind: 'file' },
-    { label: 'go.mod', depth: 1, kind: 'file' },
-  ],
-  code: [
-    'type ActiveCounter struct {',
-    '  value int64',
-    '}',
-    'func (c *ActiveCounter) Inc() {',
-    '  atomic.AddInt64(&c.value, 1)',
-    '}',
-  ],
-  // Resting integrated-terminal output above the live command line (calm, dim).
-  termLog: [
-    '✓ node-agent · router-worker · build · vet · test',
-    '✓ 6 review lanes · 0 findings',
-  ],
-  stream: [
-    'git push  → PR Checks · GitHub Actions',
-    'agent edits proxy.go  +12 -3',
-    'gh run watch  ✓ node-agent · router-worker',
-    'review · 6 lanes · 0 findings',
-    'you edit runtime.go · agent hands off',
-    'agent picks up at machine speed',
-  ],
-  status: {
-    branch: 'main',
-    sync: '✓ synced',
-    ci: 'Actions: passing',
-    pos: 'Ln 5, Col 3',
-    lang: 'Go',
   },
 };
 

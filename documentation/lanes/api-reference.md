@@ -979,13 +979,17 @@ The jq projection emits `null` for an absent `loginUrl`; that does not add a nul
 
 ## Discoverability Documents
 
-Served at the deployment root by the Worker (in `src/index.ts`, before the setup-completion gate so crawlers reach them on a fresh instance). The response depends on deployment mode; content is built by pure functions in `src/lib/seo.ts`, with the canonical origin hardcoded to `https://codeflare.ch` so integration/staging hosts never advertise themselves as canonical.
+The Worker serves direct discovery documents before the setup-completion gate. It generates robots, the sitemap and the short guide with `src/lib/seo.ts`. The landing build produces the Markdown files and full text. Canonical links always point to `https://codeflare.ch`, not staging.
 
 | Method | Path | Auth | Public mode (SaaS / onboarding) | Private mode (neither SaaS nor onboarding) | Implements |
 |--------|------|------|----------|----------|------------|
 | GET | `/robots.txt` | None | `200` — allows the marketing surface, uses `Disallow` prefixes `/app/`, `/api/`, `/auth/`, and `/setup`, points at `/sitemap.xml`; `/login` remains crawlable so its `noindex` response directive is observed | `200` — disallow-all | [REQ-LANDING-003](../../sdd/spec/landing.md#req-landing-003-landing-social-share-and-search-metadata), [REQ-LANDING-008](../../sdd/spec/landing.md#req-landing-008-login-crawler-exclusion-controls) |
 | GET | `/sitemap.xml` | None | `200` — canonical marketing routes (login excluded, it is noindex) | `404` | [REQ-LANDING-003](../../sdd/spec/landing.md#req-landing-003-landing-social-share-and-search-metadata), [REQ-LANDING-008](../../sdd/spec/landing.md#req-landing-008-login-crawler-exclusion-controls) |
 | GET | `/llms.txt` | None | `200` — llmstxt.org-convention product summary | `404` | [REQ-LANDING-003](../../sdd/spec/landing.md#req-landing-003-landing-social-share-and-search-metadata) |
+| GET, HEAD | `/index.md`, `/landing/privacy/index.md` | None | `200` `text/markdown` with a canonical `Link` to the corresponding HTML page; `404` if missing | `404` | [REQ-LANDING-025](../../sdd/spec/landing.md#req-landing-025-public-reading-formats-and-search-identities) |
+| GET, HEAD | `/llms-full.txt` | None | `200` `text/plain` combining both public documents; `404` if missing | `404` | [REQ-LANDING-025](../../sdd/spec/landing.md#req-landing-025-public-reading-formats-and-search-identities) |
+
+Standalone reading files carry `X-Robots-Tag: noindex`. After normal setup and session routing, GET or HEAD on `/` or `/landing/privacy/` in public mode with exactly `Accept: text/markdown` selects that page’s Markdown instead of HTML. Both representations vary on `Accept`. A missing Markdown file returns `404`, not the application shell. Private and noncanonical HTML responses carry `noindex`; the shell itself declares `noindex` even when served at a canonical URL.
 
 Public mode is exactly SaaS **or** onboarding; Enterprise alone remains private, but Enterprise does not independently override combined public flags. Public documents advertise marketing only and exclude protected app routes; they do not expose user data.
 

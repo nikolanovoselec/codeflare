@@ -99,6 +99,31 @@ describe('Product hero switcher (REQ-LANDING-020)', () => {
     }
   });
 
+  it.each([851, 980, 1024, 1440, 1920])('keeps desktop terminal rows at their content height at %ipx', width => {
+    const root = dom(html);
+    root.querySelector<HTMLElement>('.hero-progress')!.hidden = false;
+    const view = applyStyles(root.ownerDocument, width);
+    const panels = root.querySelectorAll('.hero-terminal');
+    expect(panels).toHaveLength(2);
+    for (const panel of panels) {
+      const style = view.getComputedStyle(panel);
+      expect(style.alignContent).toBe('start');
+      expect(style.gridTemplateRows).toBe('auto auto');
+    }
+  });
+
+  it.each([320, 435, 680, 768, 850])('matches both hero transcripts to the readable Mesh size at %ipx', width => {
+    const root = dom(html);
+    const view = applyStyles(root.ownerDocument, width);
+    root.style.setProperty('--fs-small', '14px');
+    const bodies = root.querySelectorAll('.hero-terminal .terminal-body');
+    expect(bodies).toHaveLength(2);
+    const [codeflare, mesh] = Array.from(bodies, body => view.getComputedStyle(body));
+    expect(mesh.fontSize).toBe('14px');
+    expect(codeflare.fontSize).toBe(mesh.fontSize);
+    expect(codeflare.lineHeight).toBe(mesh.lineHeight);
+  });
+
   it.each([320, 768, 1280])('REQ-LANDING-001: keeps the full fading capability stack at %ipx', width => {
     const root = dom(html);
     const view = applyStyles(root.ownerDocument, width);
@@ -115,6 +140,24 @@ describe('Product hero switcher (REQ-LANDING-020)', () => {
       expect(opacity[0]).toBe(1);
       expect(opacity.at(-1)).toBe(0);
       opacity.slice(1).forEach((value, i) => expect(value).toBeLessThan(opacity[i]));
+    }
+  });
+
+  it.each([320, 768, 850, 851, 1280])('sets spacing inputs for half the visible reel clearance at %ipx', width => {
+    const root = dom(html);
+    const view = applyStyles(root.ownerDocument, width);
+    const panels = view.getComputedStyle(root.querySelector('.hero-panels')!);
+    // Happy DOM has no layout engine. Resolve the reel's spacing inputs at a 16px root.
+    const hero = view.getComputedStyle(root.querySelector('[data-hero-switcher]')!);
+    const pitch = Number(hero.getPropertyValue('--kicker-pitch')) * Math.min(width * 0.0285, 12);
+    const reserve = parseFloat(panels.getPropertyValue('--reel-gap'))
+      + Number(panels.getPropertyValue('--kicker-steps')) * pitch;
+    for (const kicker of root.querySelectorAll('[data-hero-kicker]')) {
+      const words = Array.from(kicker.querySelectorAll<HTMLElement>('[data-hero-kicker-word]'));
+      const visible = words.filter(word => Number(view.getComputedStyle(word).opacity) > 0);
+      const top = Math.max(...visible.map(word => Number(word.style.getPropertyValue('--ticker-offset'))));
+      expect(reserve - top * pitch).toBeCloseTo((44 + pitch) / 2);
+      expect(reserve - (words.length - 1) * pitch).toBeGreaterThan(2);
     }
   });
 

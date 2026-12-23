@@ -1,5 +1,7 @@
 // @ts-expect-error Vite raw-loader module used only by the Workers test runtime.
 import bootScript from '../../web-ui/boot.js?raw';
+// @ts-expect-error Vite raw-loader module used only by the Workers test runtime.
+import appShell from '../../web-ui/index.html?raw';
 import { createHash } from 'node:crypto';
 import { brandingDb, initializeBranding } from './helpers/branding-db';
 import { patchBranding, resetDashboardTips } from '../lib/branding-storage';
@@ -612,6 +614,54 @@ describe('Edge-level setup redirect', () => {
     expect(response.status).toBe(200);
     expect(response.headers.get('X-Robots-Tag')).toBe('noindex, nofollow');
     expect(mockAssets.fetch).toHaveBeenCalled();
+  });
+
+  it('REQ-LANDING-025: serves public reading formats without SPA fallback', async () => {
+    const { env, mockAssets, mockKV } = createMockEnv();
+    env.ONBOARDING_LANDING_PAGE = 'active';
+    mockKV.get.mockResolvedValue('true');
+    const get = (path: string, accept = '*/*') => worker.fetch(new Request(`https://codeflare.ch${path}`, {
+      headers: { Accept: accept },
+    }), env, createMockCtx());
+    for (const [path, source] of [['/index.md', '/'], ['/landing/privacy/index.md', '/landing/privacy/'], ['/llms-full.txt', '']]) {
+      mockAssets.fetch.mockResolvedValueOnce(new Response('Public prose', { headers: { 'Content-Type': 'text/plain' } }));
+      const response = await get(path);
+      expect(response.status).toBe(200);
+      expect(response.headers.get('Content-Type')).toContain(source ? 'text/markdown' : 'text/plain');
+      expect(response.headers.get('X-Robots-Tag')).toContain('noindex');
+      expect(await response.text()).toBe('Public prose');
+      if (source) {
+        expect(response.headers.get('Link')).toBe(`<https://codeflare.ch${source}>; rel="canonical"`);
+        mockAssets.fetch.mockImplementationOnce(async (r: Request) => new Response(new URL(r.url).pathname));
+        const negotiated = await get(source, 'text/markdown');
+        expect(negotiated.headers.get('Vary')).toContain('Accept');
+        expect(await negotiated.text()).toBe(path);
+      }
+      mockAssets.fetch.mockResolvedValueOnce(new Response('<html>SPA</html>', { headers: { 'Content-Type': 'text/html' } }));
+      expect((await get(path)).status).toBe(404);
+      const privateMode = createMockEnv();
+      expect((await worker.fetch(new Request(`https://codeflare.ch${path}`), privateMode.env, createMockCtx())).status).toBe(404);
+    }
+  });
+
+  it('REQ-LANDING-025: excludes private and fallback HTML from indexing', async () => {
+    const { env, mockAssets, mockKV } = createMockEnv();
+    mockKV.get.mockResolvedValue('true');
+    const html = async (path: string, document = '<html></html>') => {
+      mockAssets.fetch.mockResolvedValueOnce(new Response(document, { headers: { 'Content-Type': 'text/html' } }));
+      return worker.fetch(new Request(`https://codeflare.ch${path}`), env, createMockCtx());
+    };
+    expect((await html('/landing/')).headers.get('X-Robots-Tag')).toContain('noindex');
+    env.ONBOARDING_LANDING_PAGE = 'active';
+    expect((await html('/missing')).headers.get('X-Robots-Tag')).toContain('noindex');
+    for (const path of ['/', '/landing/privacy/']) {
+      const fallback = await html(path, appShell);
+      expect(fallback.status).toBe(200);
+      expect(await fallback.text()).toMatch(/<meta\s+name="robots"\s+content="noindex[,"]+/i);
+      const response = await html(path);
+      expect(response.headers.has('X-Robots-Tag')).toBe(false);
+      expect(response.headers.get('Vary')).toContain('Accept');
+    }
   });
 
   // REQ-LANDING-003: discoverability documents served at the deployment root,

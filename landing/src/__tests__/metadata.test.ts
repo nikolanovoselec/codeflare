@@ -13,6 +13,9 @@
 import { describe, it, expect, beforeAll } from 'vitest';
 import { experimental_AstroContainer as AstroContainer } from 'astro/container';
 import IndexPage from '../pages/index.astro';
+import PrivacyPage from '../pages/privacy.astro';
+import { publicDocuments } from '../../scripts/discovery.mjs';
+import { FAQ_ITEMS, HERO, OPERATIONS, SECURITY } from '../content/site';
 import { documentDom } from './_helpers/dom';
 
 let doc: Document;
@@ -24,6 +27,48 @@ beforeAll(async () => {
 });
 
 describe('REQ-LANDING-003: external metadata (SEO, social, structured data)', () => {
+  it('connects canonical pages to their Markdown and software identities', async () => {
+    const container = await AstroContainer.create();
+    const privacy = documentDom(await container.renderToString(PrivacyPage));
+    for (const [page, path] of [[doc, '/'], [privacy, '/landing/privacy/']] as const) {
+      const url = `https://codeflare.ch${path}`;
+      expect(page.querySelector('meta[name="robots"]')?.getAttribute('content') ?? '').not.toMatch(/noindex/i);
+      expect(page.querySelectorAll('link[rel="canonical"]')).toHaveLength(1);
+      expect(page.querySelector('link[rel="canonical"]')?.getAttribute('href')).toBe(url);
+      expect(page.querySelector('meta[property="og:url"]')?.getAttribute('content')).toBe(url);
+      expect(page.querySelector('link[rel="alternate"][type="text/markdown"]')?.getAttribute('href')).toBe(`${url}index.md`);
+      const graph = JSON.parse(page.querySelector('script[type="application/ld+json"]')!.textContent!)['@graph'];
+      const webPage = graph.find((item: Record<string, string>) => item['@type'] === 'WebPage');
+      expect(webPage).toMatchObject({ '@id': `${url}#webpage`, url, name: page.title, description: page.querySelector('meta[name="description"]')!.getAttribute('content') });
+      if (page === doc) {
+        const software = graph.find((item: Record<string, string>) => item['@type'] === 'SoftwareApplication');
+        expect(software['@id']).toBe(`${url}#software`);
+        expect(webPage.mainEntity['@id']).toBe(software['@id']);
+        expect(software.featureList).toEqual(expect.arrayContaining([SECURITY.lead, OPERATIONS.lead]));
+      } else expect(webPage.mainEntity).toBeUndefined();
+    }
+  });
+
+  it('publishes the two canonical sources without the application or demo controls', async () => {
+    const container = await AstroContainer.create();
+    const files = publicDocuments(await container.renderToString(IndexPage), await container.renderToString(PrivacyPage));
+    const home = files['index.md'];
+    const privacy = files['landing/privacy/index.md'];
+    expect(home).toContain('[Source](https://codeflare.ch/)');
+    expect(home).toContain(HERO.definition);
+    expect(home).toContain(OPERATIONS.lead);
+    expect(home).toContain(`[${HERO.primaryCta.label}](https://codeflare.ch/${HERO.primaryCta.href})`);
+    for (const item of FAQ_ITEMS) {
+      expect(home).toContain(item.question);
+      expect(home).toContain(item.answer);
+    }
+    expect(privacy).toContain('[Source](https://codeflare.ch/landing/privacy/)');
+    expect(privacy).toContain('as an email to the Codeflare team');
+    expect(privacy).toContain('Submissions are not stored by this site');
+    expect(files['llms-full.txt']).toBe(`${home}\n${privacy}`);
+    expect(files['llms-full.txt']).not.toMatch(/ROTATEPHONE|<script|\/landing\/login|\/app\//);
+  });
+
   it('REQ-LANDING-003 AC1: emits the Open Graph meta tags with their contract values', () => {
     // Fixed-value OG tags (contract, not copy).
     const ogType = doc.querySelector('meta[property="og:type"]');
