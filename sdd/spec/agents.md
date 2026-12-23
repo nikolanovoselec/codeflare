@@ -133,7 +133,7 @@ These compatibility anchors resolve dated changelog references to retired review
 4. Lower tool, subagent and maintenance priorities independently of interactive Pi. <!-- @impl: scripts/patch-pi-tool-priority.mjs::patchPiToolPriority --> <!-- @test: host/__tests__/pi-tool-priority.test.js (SDK and bundled Pi isolate shell and extension exec priorities across concurrent and resumed subagents) --> <!-- @test: host/__tests__/pi-tool-priority.test.js (Hermes live indexing lowers only the Linux worker thread, never the Pi process leader) -->
 5. Managed Pi startup repository restores request low CPU priority for Git and its helpers without lowering the launching shell or changing clone timeouts, order or failure handling. If the change is denied, restore continues at inherited priority. <!-- @impl: entrypoint.sh::restore_startup_repositories --> <!-- @test: host/__tests__/pi-input-priority.test.js (REQ-AGENT-361 AC5: managed Pi restore) -->
 
-**Constraints:** Never require additional privileges to start Pi. Restricted hosts retain ordinary scheduling when the boost is unavailable.
+**Constraints:** Pi starts without additional privileges and retains ordinary scheduling on restricted hosts when boosting is unavailable.
 
 **Priority:** P0
 
