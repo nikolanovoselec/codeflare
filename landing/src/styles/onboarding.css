@@ -18,7 +18,7 @@
 #top > .section { padding-block: var(--page-band); }
 #top > .section :is(p, a, button, label, input, select, option, textarea, figcaption, li, dd, dt span, .summary h3 span, .retry strong, .pass strong, .pass span):not(:where(.terminal, .terminal *, .shot, .shot *)),
 #top .hero .micro-cta a,
-body .site-nav :is(.brand, .nav-links a, .nav-right a, .nav-signin .scramble-shell, button),
+body .site-nav :is(.brand, .nav-links, .nav-links a, .nav-right a, .nav-signin .scramble-shell, button),
 body .site-footer .footer-copy {
   font: var(--page-body);
   letter-spacing: normal;

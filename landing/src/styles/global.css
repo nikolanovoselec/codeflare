@@ -364,11 +364,6 @@ svg {
   color: var(--text-primary);
 }
 
-/* Center the visible letterforms, not just the line box, against the square. */
-.brand [data-wordmark] {
-  transform: translateY(-1.75px);
-}
-
 .brand-mark {
   width: 0.7rem;
   height: 0.7rem;
@@ -435,8 +430,6 @@ svg {
 
 .nav-signin--matrix,
 .nav-signin--matrix .scramble-shell {
-  /* Lift the label to the wordmark without moving the border or arrow. */
-  padding-block: calc(0.55rem - 2px) calc(0.55rem + 2px);
   padding-inline-end: calc(1rem + 29px);
 }
 
