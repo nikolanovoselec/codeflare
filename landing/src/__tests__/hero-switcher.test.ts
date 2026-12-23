@@ -99,6 +99,18 @@ describe('Product hero switcher (REQ-LANDING-020)', () => {
     }
   });
 
+  it.each([320, 435, 680, 768, 850])('matches both hero transcripts to the readable Mesh size at %ipx', width => {
+    const root = dom(html);
+    const view = applyStyles(root.ownerDocument, width);
+    root.style.setProperty('--fs-small', '14px');
+    const bodies = root.querySelectorAll('.hero-terminal .terminal-body');
+    expect(bodies).toHaveLength(2);
+    const [codeflare, mesh] = Array.from(bodies, body => view.getComputedStyle(body));
+    expect(mesh.fontSize).toBe('14px');
+    expect(codeflare.fontSize).toBe(mesh.fontSize);
+    expect(codeflare.lineHeight).toBe(mesh.lineHeight);
+  });
+
   it.each([320, 768, 1280])('REQ-LANDING-001: keeps the full fading capability stack at %ipx', width => {
     const root = dom(html);
     const view = applyStyles(root.ownerDocument, width);

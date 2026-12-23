@@ -323,7 +323,6 @@ export function enhanceWorkspace(root: HTMLElement): void {
         photo.src = link.href;
         dialog.querySelector('img')?.remove();
         dialog.append(photo);
-        dialog.querySelector('a')!.href = photo.src;
         dialog.showModal();
         motion.refresh();
       });

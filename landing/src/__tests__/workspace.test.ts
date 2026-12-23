@@ -329,7 +329,6 @@ describe('Workspace photography (REQ-LANDING-019)', () => {
       time(30_000);
       expect(dialog.open).toBe(true);
       expect(dialog.querySelector('img')!.src).toBe(image.src);
-      expect(dialog.querySelector('a')!.href).toBe(image.src);
       expect(links()[0]).toBe(link);
       dialog.close();
       expect(doc.activeElement).toBe(link);
@@ -358,7 +357,8 @@ describe('Workspace photography (REQ-LANDING-019)', () => {
       link.click();
       expect(dialog.open).toBe(true);
       expect(dialog.querySelector('img')?.src).toBe(link.href);
-      expect(dialog.querySelector('a')?.href).toBe(link.href);
+      expect(dialog.querySelector('a')).toBeNull();
+      expect(dialog.querySelectorAll('button')).toHaveLength(1);
       dialog.querySelector('button')!.click();
       expect(dialog.open).toBe(false);
       expect(doc.activeElement).toBe(link);
@@ -572,7 +572,6 @@ describe('Workspace photography (REQ-LANDING-019)', () => {
         const expected = link.querySelectorAll('img')[i === 0 ? 1 : 0].src;
         link.click();
         expect(dialog.querySelector('img')!.src).toBe(expected);
-        expect(dialog.querySelector('a')!.href).toBe(expected);
         dialog.close();
       }
     }
@@ -613,7 +612,6 @@ describe('Workspace photography (REQ-LANDING-019)', () => {
       expect(dialog.querySelector('img')!.src).toBe(expected.src);
       expect(dialog.querySelector('img')!.hasAttribute('srcset')).toBe(false);
       expect(dialog.querySelector('img')!.alt).toBe(base.alt);
-      expect(dialog.querySelector('a')!.href).toBe(expected.src);
       dialog.close();
       expect(doc.activeElement).toBe(link);
       expect(running.size).toBe(1);

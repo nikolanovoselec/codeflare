@@ -783,14 +783,6 @@ svg {
 
 #inference-mesh .terminal-body { display: grid; }
 
-@media (max-width: 850px) {
-  #inference-mesh .terminal-body {
-    padding-block: 1.25rem;
-    font-size: var(--fs-small);
-  }
-  #inference-mesh .t-line { text-wrap: balance; }
-}
-
 /* Accent the saved session and its answer without using warning or error states. */
 #inference-mesh .t-info { color: var(--accent-hover); }
 #inference-mesh .t-info ~ .t-info { color: #ffab66; }
@@ -925,6 +917,16 @@ svg {
    the brighter command white (--text-primary), matching the prompt it types at. */
 .hero-terminal .terminal-body {
   overflow-x: hidden;
+}
+
+@media (max-width: 850px) {
+  /* Spread reserved command height across rows instead of leaving a blank line. */
+  .hero-terminal .terminal-body {
+    display: grid;
+    padding-block: 1.25rem;
+    font-size: var(--fs-small);
+  }
+  #inference-mesh .t-line { text-wrap: balance; }
 }
 
 .hero-terminal .t-line {
