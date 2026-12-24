@@ -1292,7 +1292,7 @@ describe('Pi web Chat wrapper (REQ-AGENT-272)', () => {
       document.dispatchEvent(new Event('visibilitychange'));
       await vi.advanceTimersByTimeAsync(40_000);
       setQuestion(false);
-      await vi.advanceTimersByTimeAsync(5500);
+      await vi.advanceTimersByTimeAsync(999);
       expect(chatFrame()).toBe(first);
       if (stall === 'late shell') {
         app.attachShadow({ mode: 'open' });
@@ -1300,15 +1300,47 @@ describe('Pi web Chat wrapper (REQ-AGENT-272)', () => {
         expect(chatFrame()).toBe(first);
         return;
       }
-      await vi.advanceTimersByTimeAsync(500);
+      await vi.advanceTimersByTimeAsync(1);
       expect(chatFrame()).not.toBe(first);
       expect(chatFrame().src).toBe(first.src);
       const second = chatFrame();
-      await vi.advanceTimersByTimeAsync(9000);
+      await vi.advanceTimersByTimeAsync(4000);
       const last = chatFrame();
       expect(last).not.toBe(second);
       await vi.advanceTimersByTimeAsync(40_000);
       expect(chatFrame()).toBe(last);
+    } finally { view.unmount(); hidden.mockRestore(); vi.useRealTimers(); }
+  });
+
+  it('preserves slow Chat startup while scripts and the document make progress', async () => {
+    vi.useFakeTimers();
+    const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(false);
+    const view = render(() => <PiWebChat sessionId={SESSION_ID} generation={GENERATION}
+      status={{ ...opening, target: 'chat', chatUrl: CHAT_URL }} />);
+    try {
+      const frame = chatFrame();
+      const doc = document.implementation.createHTMLDocument();
+      Object.defineProperty(doc, 'URL', { value: frame.src });
+      doc.documentElement.setAttribute('data-pi-web-loading', '');
+      const app = doc.body.appendChild(doc.createElement('pi-web-app'));
+      const start = Date.now();
+      let responseEnd = 3200;
+      Object.defineProperty(doc, 'defaultView', { value: { performance: {
+        now: () => Date.now() - start,
+        getEntriesByType: (type: string) => type === 'resource' ? [{ initiatorType: 'script', responseEnd }] : [],
+      } } });
+      Object.defineProperty(frame, 'contentDocument', { value: doc });
+      await vi.advanceTimersByTimeAsync(6200);
+      expect(chatFrame()).toBe(frame);
+      responseEnd = 6200;
+      await vi.advanceTimersByTimeAsync(3100);
+      expect(chatFrame()).toBe(frame);
+      fireEvent.load(frame);
+      await vi.advanceTimersByTimeAsync(3500);
+      expect(chatFrame()).toBe(frame);
+      app.attachShadow({ mode: 'open' });
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(chatFrame()).toBe(frame);
     } finally { view.unmount(); hidden.mockRestore(); vi.useRealTimers(); }
   });
 
@@ -1914,7 +1946,7 @@ describe('Pi web Chat wrapper (REQ-AGENT-272)', () => {
       Object.defineProperty(failedFrame, 'contentDocument', { value: errorDocument });
       fireEvent.load(failedFrame);
       expect(screen.queryByRole('button', { name: 'Reload Chat' })).not.toBeInTheDocument();
-      await vi.advanceTimersByTimeAsync(1000);
+      await vi.advanceTimersByTimeAsync(0);
       expect(failedFrame).not.toBeInTheDocument();
       expect(chatFrame().src).toBe(failedFrame.src);
       expect(chatFrame()).toBeVisible();

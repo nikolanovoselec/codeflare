@@ -195,7 +195,7 @@ function waitForChatStyles(doc: Document, historyReady: () => boolean, ready: ()
 function StockChatFrame(props: ConversationFeedback & {
   watchShell: boolean;
   onShellTimeout: () => void;
-  onConnectionChange?: PiWebChatProps['onConnectionChange']; src: string; workflowState?: WorkflowState; workflowBlocked: boolean; onTodoIntent: (source: string, frame: HTMLIFrameElement, doc: Document, type: 'todo-open' | 'todo-close', requestId: string, allowReconnect?: boolean) => void; keyboardInset: number; keyboardOpen: boolean; startupQuestion?: boolean; showFailure: boolean; onStartupReady?: PiWebChatProps['onStartupReady']; onStartupFailure?: (failed: boolean) => void; onPanelSize?: PiWebChatProps['onPanelSize'] }) {
+  onConnectionChange?: PiWebChatProps['onConnectionChange']; src: string; workflowState?: WorkflowState; workflowBlocked: boolean; onTodoIntent: (source: string, frame: HTMLIFrameElement, doc: Document, type: 'todo-open' | 'todo-close', requestId: string, allowReconnect?: boolean) => void; keyboardInset: number; keyboardOpen: boolean; startupQuestion?: boolean; showFailure: boolean; onStartupReady?: PiWebChatProps['onStartupReady']; onStartupFailure?: (failed: false | 'navigation' | 'bootstrap') => void; onPanelSize?: PiWebChatProps['onPanelSize'] }) {
   // Pi Web 1.202611.5 prefers a saved browser theme to the gateway default.
   // Return to the Codeflare default once per origin, before the stock frame reads storage.
   try {
@@ -414,18 +414,47 @@ function StockChatFrame(props: ConversationFeedback & {
   // Navigation and module evaluation can stall before load. Once stock mounts,
   // leave the longer transcript deadline in charge, even on a slow resume.
   let shellFrame!: HTMLIFrameElement;
-  let shellRemaining = 9000;
+  const shellIdleMs = 4000;
+  let shellRemaining = shellIdleMs;
+  let countedLoad = false;
+  const [shellLoaded, setShellLoaded] = createSignal(false);
   createEffect(() => {
+    const loaded = shellLoaded();
+    if (loaded && !countedLoad) {
+      countedLoad = true;
+      shellRemaining = shellIdleMs;
+    }
     if (!props.watchShell || props.startupQuestion || shellRemaining <= 0) return;
-    const started = Date.now();
-    const deadline = setTimeout(() => {
-      shellRemaining = 0;
+    let started = Date.now();
+    let deadline: ReturnType<typeof setTimeout>;
+    const checkShell = () => {
       if (!shellFrame.isConnected || document.hidden || !props.watchShell || props.startupQuestion) return;
       const doc = shellFrame.contentDocument;
       if (doc?.querySelector('pi-web-app')?.shadowRoot) return;
       if (loadedFrame && !doc?.documentElement.hasAttribute('data-pi-web-loading')) return;
+      // A slow Host can deliver modules in waves before load. Consult the
+      // frame's own clock only at expiry, never poll or extend for API traffic.
+      const clock = doc?.defaultView?.performance;
+      if (doc?.URL === shellFrame.src && typeof clock?.getEntriesByType === 'function') {
+        const navigation = clock.getEntriesByType('navigation')[0] as PerformanceNavigationTiming | undefined;
+        let progress = navigation?.responseEnd ?? 0;
+        for (const resource of clock.getEntriesByType('resource') as PerformanceResourceTiming[]) {
+          if (resource.initiatorType === 'script' || resource.initiatorType === 'link') {
+            progress = Math.max(progress, resource.responseEnd);
+          }
+        }
+        const remaining = shellIdleMs - (clock.now() - progress);
+        if (progress > 0 && remaining > 0) {
+          started = Date.now();
+          shellRemaining = Math.ceil(remaining);
+          deadline = setTimeout(checkShell, shellRemaining);
+          return;
+        }
+      }
+      shellRemaining = 0;
       props.onShellTimeout();
-    }, shellRemaining);
+    };
+    deadline = setTimeout(checkShell, shellRemaining);
     onCleanup(() => {
       clearTimeout(deadline);
       shellRemaining -= Date.now() - started;
@@ -526,9 +555,10 @@ function StockChatFrame(props: ConversationFeedback & {
     const documentUrl = doc && new URL(doc.URL);
     const app = doc?.querySelector<StockApp>('pi-web-app');
     if (!doc || documentUrl?.origin !== source.origin || documentUrl.pathname !== source.pathname || !app) {
-      props.onStartupFailure?.(true);
+      props.onStartupFailure?.('navigation');
       return;
     }
+    setShellLoaded(true);
     setFeedbackDocument(doc);
     firstDocument ??= doc;
     const shell = document.documentElement;
@@ -587,7 +617,7 @@ function StockChatFrame(props: ConversationFeedback & {
             && bootstrapPending()) {
             remaining = 0;
             clearInterval(transcriptPoll);
-            props.onStartupFailure?.(true);
+            props.onStartupFailure?.('bootstrap');
           }
         }, Math.max(0, remaining));
       };
@@ -750,7 +780,7 @@ export default function PiWebChat(props: PiWebChatProps) {
   const [keyboardOpen, setKeyboardOpen] = createSignal(false);
   const [frameRevision, setFrameRevision] = createSignal(0);
   const localRetryBudgets = new Map<string, { attempts: number }>();
-  const [frameFailed, setFrameFailed] = createSignal(false);
+  const [frameFailed, setFrameFailed] = createSignal<false | 'navigation' | 'bootstrap'>(false);
   const [foreground, setForeground] = createSignal(!document.hidden);
   const syncVisibility = () => setForeground(!document.hidden);
   onMount(() => {
@@ -990,7 +1020,7 @@ export default function PiWebChat(props: PiWebChatProps) {
     }
     const retry = setTimeout(() => {
       if (frameFailed()) retryFrame(source);
-    }, 1000);
+    }, frameFailed() === 'navigation' ? 0 : 1000);
     onCleanup(() => clearTimeout(retry));
   });
 
