@@ -76,6 +76,7 @@ For [OPS-007/012/014](../../sdd/spec/operations.md), apply [pipeline prerequisit
 | Scope | Required observation |
 |---|---|
 | OPS-007 AC1/2/5; OPS-014 AC1–3/6 | Compare resolved profile CPU/memory/disk and canonical defaults with effective provider configuration. Match the emitted content-addressed tag, pushed digest and final binding, with no deploy-time rebuild. Wrong allocation/binding fails. |
+| OPS-007 AC6 | Check Enterprise Integration’s effective container regions are `EEUR` and `WEUR`. Confirm other environments retain default placement. |
 | OPS-007 AC3; OPS-012 AC1–4 | Compare retained defaults and positive-integer overrides across profiles: override wins. Reject zero, negative, fractional and multiline overrides before patching. The host fixture executes allocation against disposable config; deployed Worker cap requires provider readback. |
 | OPS-007 AC4 | Compare resolved regular/admin limits with observed admission records. This is best-effort admission, not an atomic concurrency reservation or hard isolation guarantee. |
 | OPS-014 AC4/5 | In retained runs, nonempty cache-bust bypasses registry reuse; a changed token invalidates the affected agent layer. Unrelated layers may reuse; same token need not rebuild. Match bound image to selected output. Repository SSH remains disabled/key-free; persistent identity provisioning is private-owned. |

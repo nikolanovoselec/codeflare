@@ -10,14 +10,14 @@ const workflow = parse(readFileSync(new URL('../../.github/workflows/deploy.yml'
 const allocation = workflow.jobs.deploy.steps.find(step => step.name === 'Apply container resource tier');
 const original = 'name = "fixture"\n[[containers]]\nclass_name = "container"\nmax_instances = 3\ninstance_type = "basic"\n';
 
-function applyAllocation(tier, override, source = original) {
+function applyAllocation(tier, override, source = original, environment = '') {
   const directory = mkdtempSync(join(tmpdir(), 'codeflare-allocation-'));
   const config = join(directory, 'wrangler.toml');
   try {
     writeFileSync(config, source);
     const result = spawnSync('bash', ['-e', '-c', allocation.run], {
       cwd: directory, encoding: 'utf8',
-      env: { PATH: process.env.PATH, TIER: tier, MAX_INSTANCES_OVERRIDE: override },
+      env: { PATH: process.env.PATH, TIER: tier, MAX_INSTANCES_OVERRIDE: override, ENVIRONMENT_NAME: environment },
     });
     if (result.error) throw result.error;
     return { status: result.status, output: result.stdout + result.stderr, config: readFileSync(config, 'utf8') };
@@ -58,4 +58,18 @@ describe('REQ-OPS-012: Per-environment container concurrency limit', () => {
       assert.equal(result.config, original);
     }
   });
+});
+
+it('REQ-OPS-007 AC6: only Enterprise Integration places containers near its European storage', () => {
+  const source = readFileSync(new URL('../../wrangler.toml', import.meta.url), 'utf8');
+  for (const environment of ['enterprise integration', 'integration', 'enterprise', 'production']) {
+    const result = applyAllocation('high', '5', source, environment);
+    assert.equal(result.status, 0, result.output);
+    const container = result.config.split('[[containers]]')[1].split('[[', 1)[0];
+    if (environment === 'enterprise integration') {
+      assert.match(container, /^\[containers\.constraints\]\nregions = \["EEUR", "WEUR"\]$/m);
+    } else assert.doesNotMatch(container, /regions|constraints/);
+    assert.match(container, /^max_instances = 5$/m);
+    assert.match(container, /^\[containers\.instance_type\]\nvcpu = 2$/m);
+  }
 });

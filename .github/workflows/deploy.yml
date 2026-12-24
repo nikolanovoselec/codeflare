@@ -451,6 +451,7 @@ jobs:
         env:
           TIER: ${{ vars.RESSOURCE_TIER || 'default' }}
           MAX_INSTANCES_OVERRIDE: ${{ vars.MAX_INSTANCES }}
+          ENVIRONMENT_NAME: ${{ needs.prepare.outputs.env_name }}
         run: |
           MAX_INSTANCES=10
 
@@ -470,6 +471,11 @@ jobs:
               exit 1
               ;;
           esac
+
+          # Keep Enterprise Integration restores near its EEUR buckets.
+          if [[ "$ENVIRONMENT_NAME" == 'enterprise integration' ]]; then
+            INSTANCE_BLOCK+=$'\n\n[containers.constraints]\nregions = ["EEUR", "WEUR"]'
+          fi
 
           # Override max_instances if MAX_INSTANCES variable is set
           if [ -n "$MAX_INSTANCES_OVERRIDE" ]; then
