@@ -735,7 +735,7 @@ describe('Layout Component / REQ-AUTH-014 (session expiry handling on 401)', () 
     }
   });
 
-  it('resumes a stopped recovery card in Vibe without observing the old writer or opening before attachment', async () => {
+  it.each(['opening', 'complete'])('resumes a stopped recovery card in Vibe without observing the old writer or opening before attachment: %s', async phase => {
     navigationRendering.realTerminalArea = true;
     navigationRendering.realDashboard = true;
     const id = 'abcdef0123456789';
@@ -748,14 +748,17 @@ describe('Layout Component / REQ-AUTH-014 (session expiry handling on 401)', () 
       readSessionStoreVersion();
       return true;
     });
-    vi.mocked(sessionStore.getInitProgressForSession).mockReturnValue({ stage: 'ready', progress: 100, message: 'Ready' });
+    vi.mocked(sessionStore.getInitProgressForSession).mockReturnValue({ stage: 'ready', readyGeneration: 8, progress: 100, message: 'Ready' });
     vi.mocked(sessionStore.startSession).mockResolvedValueOnce(undefined);
     const observedGenerations: (string | null)[] = [];
+    const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(false);
+    const reads: string[] = [];
     vi.stubGlobal('fetch', async (input: string | Request) => {
       const url = new URL(input instanceof Request ? input.url : input, window.location.origin);
+      if (url.pathname.endsWith('/status')) reads.push(url.pathname);
       if (url.pathname !== path) return Response.json({});
       observedGenerations.push(url.searchParams.get('generation'));
-      return Response.json({ phase: 'complete', surface: 'chat', chatUrl });
+      return Response.json(phase === 'opening' ? { phase, surface: null, target: 'chat', chatUrl } : { phase, surface: 'chat', chatUrl });
     });
     try {
       render(() => <Layout />);
@@ -768,10 +771,20 @@ describe('Layout Component / REQ-AUTH-014 (session expiry handling on 401)', () 
       bumpSessionStoreVersion();
       await waitFor(() => expect(observedGenerations).toContain('8'));
       expect(observedGenerations).not.toContain('7');
-      await screen.findByTitle('Pi Chat');
+      const frame = await screen.findByTitle('Pi Chat');
+      if (!(frame instanceof HTMLIFrameElement)) throw new Error('Expected a Chat frame');
+      expect(screen.queryByRole('button', { name: /^open$/i })).not.toBeInTheDocument();
+      const doc = document.implementation.createHTMLDocument();
+      Object.defineProperty(doc, 'URL', { value: frame.src });
+      doc.documentElement.setAttribute('data-pi-web-loading', '');
+      doc.body.innerHTML = '<pi-web-app></pi-web-app>';
+      Object.defineProperty(frame, 'contentDocument', { value: doc });
+      fireEvent.load(frame);
+      expect(reads).toEqual(phase === 'opening' ? [chatUrl.split('?')[0] + 'api/machines/local/sessions/saved-pi/status'] : []);
       expect(screen.queryByRole('button', { name: /^open$/i })).not.toBeInTheDocument();
     } finally {
       cleanup();
+      hidden.mockRestore();
       vi.unstubAllGlobals();
       vi.mocked(sessionStore.getInitProgressForSession).mockReturnValue(null);
       vi.mocked(sessionStore.isSessionInitializing).mockReturnValue(false);

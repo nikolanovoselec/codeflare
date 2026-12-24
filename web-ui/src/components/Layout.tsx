@@ -1,7 +1,7 @@
 import { Component, batch, createSignal, createMemo, createEffect, createRoot, mapArray, on, onMount, onCleanup, For, Show, untrack, type Signal } from 'solid-js';
 import Header from './Header';
 import TerminalArea from './TerminalArea';
-import PiWebChat, { type ChatConversationAction, type ChatPanelSize } from './PiWebChat';
+import PiWebChat, { type ChatAttachmentBudget, type ChatConversationAction, type ChatPanelSize } from './PiWebChat';
 import PiWebSwitchControls from './PiWebSwitchControls';
 import ScrambleText from './ScrambleText';
 import { createPiWebSurface, isPiWebSwitchPending } from '../hooks/usePiWebSurface';
@@ -135,12 +135,12 @@ const Layout: Component<LayoutProps> = (props) => {
   };
   // Recovery belongs to the running identity, not its observer or iframe.
   const chatRecovery = new Map<string, { generation: number; writers: Map<string, { attempts: number; denied: boolean }>;
-    frames: Map<string, { attempts: number }> }>();
+    frames: Map<string, ChatAttachmentBudget> }>();
   const recoveryFor = (id: string, generation: number) => {
     const previous = chatRecovery.get(id);
     if (previous?.generation === generation) return previous;
     const next = { generation, writers: new Map<string, { attempts: number; denied: boolean }>(),
-      frames: new Map<string, { attempts: number }>() };
+      frames: new Map<string, ChatAttachmentBudget>() };
     chatRecovery.set(id, next);
     return next;
   };
@@ -1880,6 +1880,9 @@ const Layout: Component<LayoutProps> = (props) => {
                     onPanelSize={size => reportChatPanelSize(frame, size)}
                     fitTabletKeyboard={selected() && showOpenChatPanel()}
                     onKeyboardInset={inset => { if (selected()) setChatKeyboardFit(inset > 0 ? { frame, inset } : undefined); }}
+                    resumeSavedChat={selected() && showTerminal() && awaitingChatStart() && frame.id === sessionStore.activeSessionId
+                      && (startupSurface()?.stoppedGeneration ?? 0) > 0
+                      && sessionStore.getInitProgressForSession(frame.id)?.readyGeneration === frame.generation}
                     recoveryEnabled={selected() && showTerminal()} retryBudget={retryBudget}
                     onConnectionChange={setConnected}
                     onStartupReady={(ready, focus) => reportChatLoad(frame, ready, focus)}
