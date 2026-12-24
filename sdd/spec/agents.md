@@ -361,7 +361,7 @@ These compatibility anchors resolve dated changelog references to retired review
 **Acceptance Criteria:**
 
 1. A fresh launch of the shipped CLI with its managed preflight accepts the baked Node entrypoints and CLI chunks. <!-- @impl: image/pi-web/warm-compile-cache.mjs::warmClassic --> <!-- @test: image/pi-web/warm-compile-cache.mjs (verifyClassicReplay) -->
-2. The same launch reuses the installed Jiti transforms for Pi Web handoff, Advanced handover and the MCP adapter’s lazy onboarding dependencies without a cache miss. <!-- @impl: image/pi-web/warm-compile-cache.mjs::warmClassic --> <!-- @test: image/pi-web/warm-compile-cache.mjs (verifyClassicReplay) -->
+2. The same launch reuses the installed Jiti transforms for Pi Web handoff, Advanced handover and the MCP adapter’s deferred onboarding, initialization and OAuth modules without a cache miss. Warming imports these libraries without connecting to servers or starting authentication. <!-- @impl: image/pi-web/warm-compile-cache.mjs::warmClassic --> <!-- @test: image/pi-web/warm-compile-cache.mjs (verifyClassicReplay) -->
 3. Only the Classic CLI main thread installs the prompt counter. Code Mode workers inheriting the preload can start, discover tools and call them without a CLI script path. <!-- @impl: image/pi-web/native-preflight.mjs::installPromptPreflight --> <!-- @test: host/__tests__/pi-runtime-pins.test.js (REQ-AGENT-272 AC3: Classic Code Mode discovers and calls tools without inheriting the terminal probe) -->
 
 **Constraints:** Load resources offline without invoking handover or onboarding actions, opening a writer or calling a model.
