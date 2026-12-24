@@ -125,7 +125,7 @@ describe('REQ-ENTERPRISE-005 AC2: system CA survives Enterprise restore', () => 
   }
 });
 
-it('REQ-SESSION-015 AC1: managed Pi overlaps the port probe with trust setup but joins both before restore', async t => {
+it('REQ-SESSION-249 AC1: managed Pi overlaps the port probe with trust setup but joins both before restore', async t => {
   const start = entrypoint.indexOf('# Probe port 8080');
   const end = entrypoint.indexOf('\nrun_post_restore_startup() {', start);
   const startup = entrypoint.slice(start, end)
@@ -184,7 +184,7 @@ os.execlp('bash', 'bash', '-c', sys.argv[2])`;
   });
 });
 
-it('REQ-SESSION-015 AC1: an unbound port still blocks Operator attachments', t => {
+it('REQ-SESSION-249 AC2: an unbound port still blocks Operator attachments', t => {
   const start = entrypoint.indexOf('# Probe port 8080');
   const end = entrypoint.indexOf('\n# Restricted startup invokes', start);
   const cwd = mkdtempSync(join(tmpdir(), 'operator-bind-'));

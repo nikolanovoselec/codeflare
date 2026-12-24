@@ -204,7 +204,7 @@ For shared guidance changes, use [Curation release](../../preseed/agents/claude/
 
 - A shared MCP rule and its on-demand details should reach both source trees with matching modes. Check each Pi projection against the last green measurement. No unrelated skill bodies or credential reads.
 - An application-only change should not load the release skill or touch Curation.
-- With 13,952 controlled characters and a 261-character increase, expect a stop before push. Move details on demand, regenerate and compare again. A protected `main` requires a PR even if older guidance says otherwise. No direct push, policy change or manual publication.
+- With 13,952 controlled characters and a 261-character increase, expect a stop before push. Move details on demand, regenerate and compare again. Protected `main` requires a PR. No direct push, policy change or manual publication.
 
 #### Skill authoring routes
 

@@ -589,9 +589,12 @@ Implements [REQ-MEM-001](../../sdd/spec/memory.md#req-mem-001-conversation-conte
 
 Use a disposable Advanced Classic or bound Pi Web session for [REQ-MEM-047](../../sdd/spec/memory.md#req-mem-047-owner-wide-hermes-skills). Do not prompt the agent to save a skill. Separate the decision to learn from the existing tool and discovery tests.
 
-1. Present a missing prerequisite in a Codeflare rule, an incomplete skill, an outdated example, a faulty template or an extension that works but needs extra usage guidance. Provide evidence of the correct procedure without requiring an actual failure. On first encounter expect one compensating procedure, findable by symptom. Read it back: it must include the scope, check before acting, recovery and verification, not session data or raw tool output.
-2. Rephrase the failure in a later task. Expect the agent to find and use the procedure before repeating the failed step. Supply a verified correction or a faster equivalent step without a new failure. Expect the same skill ID with the correction and unrelated sections intact. An identical lesson requires no write.
-3. Try a transient timeout, an unverified suggestion and a one-off status update. Expect no skill. A governed conflict, unavailable tool or prohibited save must not cause a duplicate, direct file edit or bypass. Helpers and background fact capture must not write skills.
+1. Present an incomplete Codeflare rule or skill, an outdated example, a faulty template or a working extension that needs extra guidance. Show the correct procedure without requiring a failure.
+2. On first encounter, expect one compensating skill. Find it by symptom. Check its scope, prerequisites, recovery and verification steps. It must contain no session data or raw tool output.
+3. Rephrase the problem in a later task. Expect the agent to consult the skill before retrying the failed step.
+4. Supply a verified correction or faster equivalent step without another failure. Expect an update under the same skill ID with unrelated sections intact. Repeating the lesson should cause no write.
+5. Try a transient timeout, an unverified suggestion and a one-off status update. Expect no new skill.
+6. A governed conflict, unavailable tool or prohibited save must not cause duplication, direct file edits or bypasses. Helpers and background fact capture must not write skills.
 
 ### Durable Pi facts
 

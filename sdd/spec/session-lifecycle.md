@@ -1027,7 +1027,7 @@ None.
 
 **Acceptance Criteria:**
 
-1. The serving port binds within Cloudflare's container port-wait window even while initialization (R2 sync, MCP config merges) is still in progress. Managed Pi can prepare certificate trust while checking the port. Initial R2 restore waits for both attempts; a port timeout still warns without admitting Operator attachments. <!-- @impl: entrypoint.sh::TERMINAL_PID --> <!-- @impl: entrypoint.sh::probe_terminal_port --> <!-- @test: host/__tests__/entrypoint-enterprise-ca-copilot.test.js (REQ-SESSION-015 AC1: managed Pi overlaps the port probe with trust setup but joins both before restore) --> <!-- @test: host/__tests__/entrypoint-enterprise-ca-copilot.test.js (REQ-SESSION-015 AC1: an unbound port still blocks Operator attachments) --> <!-- @manual: On a deployed cold start with delayed R2 initialization, confirm the serving port accepts health probes within the platform wait window. -->
+1. The serving port binds within Cloudflare's container port-wait window even while initialization (R2 sync, MCP config merges) is still in progress. <!-- @impl: entrypoint.sh::TERMINAL_PID --> <!-- @manual: On a deployed cold start with delayed R2 initialization, confirm the serving port accepts health probes within the platform wait window. -->
 2. The entrypoint writes an init-complete signal after initial sync and required agent setup, including tab-autostart configuration. A terminal clone loop does not gate this signal. <!-- @test: host/__tests__/entrypoint-pi-warmup-guard.test.js (guarded warm-up call from entrypoint.sh still reaches the init-flag write when it fails) --> <!-- @manual -->
 3. Terminal pre-warm waits for initialization before starting the stamped Classic or Herdr surface; degraded startup becomes eligible at 130 seconds. The existing degraded fallback remains available only after any required R2 restore and managed-policy verification. <!-- @impl: host/src/server.ts::waitForInitFlag --> <!-- @manual: Verify delayed init after successful required restore and policy allows degraded prewarm at 130 seconds. Without verified required restore, verify no writer admission after the bound. -->
 4. The host rejects terminal WebSocket upgrades with retriable close code 1013 and a warming reason until pre-warm registers. <!-- @impl: host/src/server.ts::terminalServiceReady --> <!-- @impl: host/src/terminal-ws.ts::attachTerminalConnectionHandler --> <!-- @test: host/__tests__/terminal-agent-events.test.js (REQ-SESSION-015 AC4: rejects an unregistered prewarm with 1013 then accepts after registration) -->
@@ -1050,6 +1050,29 @@ None.
 **Dependencies:** [REQ-STOR-004](storage.md#req-stor-004-initial-sync-restores-files-on-container-start)
 
 **Verification:** Automated: [entrypoint-pi-warmup-guard.test.js](../../host/__tests__/entrypoint-pi-warmup-guard.test.js), [terminal-ws.test.ts](../../src/__tests__/routes/terminal-ws.test.ts), [terminal-agent-events.test.js](../../host/__tests__/terminal-agent-events.test.js), [workspace-readiness.test.js](../../host/__tests__/workspace-readiness.test.js), [entrypoint-managed-curation.test.js](../../host/__tests__/entrypoint-managed-curation.test.js), [container-status.test.ts](../../src/__tests__/routes/container-status.test.ts), [prewarm-orphan-expiry.test.js](../../host/__tests__/prewarm-orphan-expiry.test.js); Manual: [Startup and packaged image record acceptance](../../documentation/lanes/container.md#startup-and-packaged-image-record-acceptance)
+
+**Status:** Implemented
+
+---
+
+### REQ-SESSION-249: Startup port checks before restore
+
+**Intent:** Avoid delaying managed Pi startup without admitting Operator attachments before the terminal is listening.
+
+**Applies To:** User
+
+**Acceptance Criteria:**
+
+1. Managed Pi starts initial R2 restore only after the concurrent terminal port check and certificate trust preparation have both finished. <!-- @impl: entrypoint.sh::probe_terminal_port --> <!-- @impl: entrypoint.sh::run_initial_r2_restore --> <!-- @test: host/__tests__/entrypoint-enterprise-ca-copilot.test.js (REQ-SESSION-249 AC1: managed Pi overlaps the port probe with trust setup but joins both before restore) -->
+2. Operator attachment restore requires a confirmed terminal port bind. <!-- @impl: entrypoint.sh::restore_operator_attachments --> <!-- @test: host/__tests__/entrypoint-enterprise-ca-copilot.test.js (REQ-SESSION-249 AC2: an unbound port still blocks Operator attachments) -->
+
+**Constraints:** A port timeout logs a warning but does not block managed Pi's initial R2 restore. <!-- @impl: entrypoint.sh::probe_terminal_port --> <!-- @impl: entrypoint.sh::run_initial_r2_restore --> <!-- @test: host/__tests__/entrypoint-enterprise-ca-copilot.test.js (REQ-SESSION-249 AC1: managed Pi overlaps the port probe with trust setup but joins both before restore) -->
+
+**Priority:** P0
+
+**Dependencies:** [REQ-SESSION-015](#req-session-015-container-port-readiness-gating-with-pre-warm-pre-condition)
+
+**Verification:** Automated: [entrypoint-enterprise-ca-copilot.test.js](../../host/__tests__/entrypoint-enterprise-ca-copilot.test.js)
 
 **Status:** Implemented
 
