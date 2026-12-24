@@ -20,13 +20,18 @@ const workflow = resultText => message('tool', { type: 'toolExecution', toolName
 
 test('REQ-AGENT-325 AC6: hidden notices keep a single live tail and preserve saved tool order', () => {
   const notice = message('system');
-  const rows = [tool(10), notice, notice, tool(13), workflow('not completed'), tool(15), notice];
-  assert.equal(project(structuredClone(rows), false).length, rows.length);
+  const hidden = index => ({ index, message: message('system', { type: 'thinking', text: 'hidden' }).message });
+  const group = (...messages) => ({ kind: 'group', messages, startIndex: messages[0].index, endIndex: messages.at(-1).index });
+  const rows = [group(hidden(9), ...tool(10).messages, hidden(11)), notice, group(hidden(12)),
+    tool(13), workflow('not completed'), group(...tool(15).messages, hidden(16)), notice];
+  assert.deepEqual(project(structuredClone(rows), false), rows);
+  assert.equal(project([group(hidden(0))]).length, 0);
   for (const tail of [[], [message('assistant')]]) {
     const visible = project([...structuredClone(rows), ...tail]);
     const groups = visible.filter(row => row.kind === 'group');
     assert.equal(groups.length, 1);
     assert.deepEqual(Array.from(groups[0].messages, row => row.message.entryId), ['id-10', 'id-13', 'id-15']);
+    assert.deepEqual(Array.from(groups[0].messages, row => row.index), [10, 13, 15]);
     assert.equal(groups[0].startIndex, 10);
     assert.equal(groups[0].endIndex, 15);
     assert.equal(visible.at(-1), tail[0] ?? groups[0]);

@@ -113,6 +113,8 @@ function patchPiWebToolImages(source) {
     // Only fold the fresh display projection. A hidden separator must not
     // end a live group, inflate its count or reset its disclosure key.
     const groups=[];
+    const summary=({message})=>message.source==='compaction'||message.source==='branch_summary';
+    const hidden=item=>item.message.role==='system'&&!summary(item);
     let activity;
     for(const row of rows){
       if(activity&&row.kind==='message'){
@@ -120,8 +122,14 @@ function patchPiWebToolImages(source) {
         if(role==='system'||(role==='tool'&&parts.every(part=>part.type==='toolExecution'&&
           view.toolRendererSelection(part).renderer?.codeflareSilent?.(part))))continue;
       }
-      const ordinary=row.kind==='group'&&!row.messages.some(({message})=>
-        message.source==='compaction'||message.source==='branch_summary');
+      // Pi Web puts SYSTEM thinking inside groups and counts every member.
+      if(row.kind==='group'&&row.messages.some(hidden)){
+        row.messages=row.messages.filter(item=>!hidden(item));
+        if(!row.messages.length)continue;
+        row.startIndex=row.messages[0].index;
+        row.endIndex=row.messages.at(-1).index;
+      }
+      const ordinary=row.kind==='group'&&!row.messages.some(summary);
       if(ordinary&&activity){
         for(const item of row.messages)activity.messages.push(item);
         activity.endIndex=row.endIndex;

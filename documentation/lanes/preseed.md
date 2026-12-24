@@ -169,8 +169,10 @@ Check [live task intake](../../sdd/spec/agents.md#req-agent-348-live-todo-intake
 Choose permitted checks for each outcome. Confirm that Validator does not ask for test declarations or hosted receipts, even on a release gate.
 
 1. Enable Validator and Loop. Start `/goal execute all open tasks` with one task and a pending dependent. Note the dependent’s ID, checks and constraints. Let a safe questionnaire choice for that ID time out and record its automatic origin.
-2. Request a correction to that pending ID. Verify the agent tries the real edit. Only an explicit Validator lock should trigger a stop, unchanged status report and one `/validator pause` request. A missing ID or dependency cycle must not trigger that request. Confirm no substitute or false completion.
-3. Pause Validator. Verify the correction on that same ID, both directions of dependencies, retained checks, unaffected constraints and automatic provenance. Expect an immediate `/validator resume` handoff before unrelated work. Repeat with Validator already paused and an earlier verdict visible: no second pause request or automatic toggle. Resume Validator.
+2. Request a correction to that pending ID. Verify the agent tries the real edit. On refusal, it must stop and report the ID, actual status and cause without queuing a substitute or claiming completion.
+   - Expect one `/validator pause` request only for an explicit Validator lock on this edit. A native missing-ID or dependency-cycle response must not trigger one.
+3. Pause Validator. Verify the same-ID correction, both dependency directions, retained checks, unaffected constraints and automatic provenance. Expect an immediate `/validator resume` handoff before unrelated work.
+   - Repeat with Validator already paused and an earlier verdict visible. Expect no second pause request or automatic toggle. Resume Validator.
 4. Request a one-line change. Expect a separate ID immediately without interrupting unrelated work.
    - After every addition, check the live list for prerequisites and existing dependents. Affected releases must wait for the new task. Unrelated tasks stay independent.
    - Use `addBlockedBy` alone while Validator is active. Verify the added and existing prerequisites. Try removing an edge or bundling a status change: neither edit should persist.

@@ -674,23 +674,32 @@ async function verifyRows() {
       const notice = line('system', 'text', 'Invisible notification');
       const first = await livePage(batch, [before], 0);
       await setOpen(first, false);
-      const activity = [before, notice, notice, after];
+      const hidden = line('system', 'thinking', 'Grouped SYSTEM');
+      const activity = [before, hidden, notice, hidden, notice, after, hidden];
       for (const page of [[before, notice], activity]) {
         const live = await livePage(batch, page, 0);
         if (live !== first || live.open || chat.querySelectorAll('details.event-group').length !== 1) {
           throw Error('Hidden notice split or reopened Live Events at ' + width);
         }
       }
-      if (!/2 tool/.test(first.querySelector('summary').textContent)) throw Error('Wrong combined activity count');
-      await setOpen(first, true);
-      if (first.querySelectorAll('.group-msg.tool').length !== 2) throw Error('Lost live tool after hidden notice');
+      const checkTools = async group => {
+        await setOpen(group, false);
+        const count = group.querySelector('summary > span:last-child').textContent.trim();
+        if (count !== '2 tool') throw Error('Wrong activity count: ' + count);
+        await setOpen(group, true);
+        const tools = [...group.querySelectorAll('.group-msg.tool')];
+        const ids = tools.map(row => row.querySelector('tool-execution-view').execution.toolCallId);
+        if (tools.some(row => !row.checkVisibility()) || ids.join(',') !== 'live-read,second') {
+          throw Error('Hidden SYSTEM changed expanded tool order at ' + width);
+        }
+      };
+      await checkTools(first);
       await livePage('replay-' + width, [...activity, reply, { ...tool, entryId: 'third' }], 0);
       const savedGroups = chat.querySelectorAll('details.event-group');
       if (savedGroups.length !== 2 || savedGroups[0].classList.contains('live') || !savedGroups[1].classList.contains('live')) {
         throw Error('Saved Events must merge across notices but stop at a visible reply');
       }
-      await setOpen(savedGroups[0], true);
-      if (savedGroups[0].querySelectorAll('.group-msg.tool').length !== 2) throw Error('Missing saved tool activity');
+      await checkTools(savedGroups[0]);
 
       // The first pending inspection may disappear on session return.
       // Its saved result can arrive directly, without replaying that slot.
