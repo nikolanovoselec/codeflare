@@ -94,7 +94,7 @@ function warmClassic() {
   const handover = '/opt/codeflare/pi-agent/extensions/session-handover.ts';
   const adapter = '/opt/codeflare/pi-agent/npm/node_modules/pi-mcp-adapter';
   const bridge = join(scratch, 'startup-dependencies.ts');
-  writeFileSync(bridge, `import '${handover}';\nimport '${adapter}/pi-builtin-mcp.ts';\nexport default function () {}\n`);
+  writeFileSync(bridge, `import '${handover}';\nimport '${adapter}/pi-builtin-mcp.ts';\nimport '${adapter}/init.ts';\nimport '${adapter}/mcp-auth-flow.ts';\nexport default function () {}\n`);
   function launch(replay) {
     const env = { ...process.env, PI_CODING_AGENT_DIR: join(home, '.pi/agent') };
     if (!replay) {
@@ -114,7 +114,8 @@ function warmClassic() {
   }
   const firstMs = launch(false).ms;
   const replay = launch(true);
-  const chunks = verifyClassicReplay(replay, [handoff, handover, `${adapter}/pi-builtin-mcp.ts`, `${adapter}/onboarding-state.ts`]);
+  const chunks = verifyClassicReplay(replay, [handoff, handover, `${adapter}/pi-builtin-mcp.ts`, `${adapter}/onboarding-state.ts`,
+    `${adapter}/init.ts`, `${adapter}/mcp-auth-flow.ts`]);
   console.log(JSON.stringify({ result: 'PI_CLASSIC_CACHE_WARMED', firstMs, replayMs: replay.ms, chunks }));
 }
 

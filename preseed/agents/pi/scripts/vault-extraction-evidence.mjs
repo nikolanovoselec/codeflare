@@ -7,13 +7,20 @@ import {
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import {
-  EXTRACTION_MAX_TURNS, GRAPHIFY_NODE_METADATA, graphifyExtractionIssue, graphifyRecordIssue, isVaultExcludedPath, parseVaultExtractRequest, vaultAttemptId, vaultEvidenceSpoolRoot, vaultGraphRevision, vaultCandidateRevision, withVaultClaim,
+  EXTRACTION_MAX_TURNS, VAULT_BATCH_BYTES, GRAPHIFY_NODE_METADATA, graphifyExtractionIssue, graphifyRecordIssue, isVaultExcludedPath, parseVaultExtractRequest, vaultAttemptId, vaultEvidenceSpoolRoot, vaultGraphRevision, vaultCandidateRevision, withVaultClaim,
 } from '../extensions/memory-vault-helpers.ts';
 
 // Leave room below Pi Bash's 51,200-byte / 2,000-line bounds, including framing.
 const PAGE_BYTES = 50_500;
 const PAGE_LFS = 1_940;
 const PAGE_LIMIT = EXTRACTION_MAX_TURNS - 2; // Commit, then native tool-free finish.
+
+// Only a large changed source needs shorter wire rows. Never change the
+// regular prompt or the persisted format, including recovery-only receipts.
+const compactInput = `VAULT COMPACT INPUT: For this large note, shorten the prepare heredoc only. Instead of top-level nodes and edges, send one section per changed file:
+{"sources":[{"source_file":"<exact absolute path>","nodes":[["doc_id","Title","document"],["concept_topic","Topic","concept"]],"edges":[["doc_id","concept_topic","references","EXTRACTED",1]]}],"hyperedges":[],"input_tokens":0,"output_tokens":0}
+Node rows: [id,label,file_type]. Edge rows: [source,target,relation,confidence,confidence_score]. Use concise stable IDs. The helper expands rows before validation with the section path (null for concepts), null metadata and unit weights. All evidence, recovery, coverage, locked merge and rename rules still apply.
+`;
 
 const decoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
 const lineBreaks = (text) => text.split('\n').length - 1;
@@ -176,6 +183,31 @@ function normalizeNumber(row, key) {
   if (/^-?\d+(?:\.\d+)?$/.test(decimal)) row[key] = Number(decimal);
 }
 
+// Keep repeated file paths and mechanical fields out of the timed model response.
+// The existing canonical validators and coverage checks still own admission.
+function expandSources(graph, allowed) {
+  const { sources, ...result } = graph;
+  if (!Array.isArray(sources) || 'nodes' in graph || 'edges' in graph) throw new Error('Invalid compact Vault chunk');
+  result.nodes = [];
+  result.edges = [];
+  for (const section of sources) {
+    if (!allowed.has(section?.source_file)) throw new Error('Vault graph provenance is outside the frozen request');
+    const { source_file, nodes, edges } = section;
+    if (!Array.isArray(nodes) || !Array.isArray(edges)) throw new Error('Invalid compact Vault section');
+    for (const row of nodes) {
+      if (!Array.isArray(row) || row.length !== 3) throw new Error('Invalid compact Vault node');
+      const [id, label, file_type] = row;
+      result.nodes.push({ id, label, file_type, source_file: file_type === 'concept' ? null : source_file });
+    }
+    for (const row of edges) {
+      if (!Array.isArray(row) || row.length !== 5) throw new Error('Invalid compact Vault edge');
+      const [source, target, relation, confidence, confidence_score] = row;
+      result.edges.push({ source, target, relation, confidence, confidence_score, source_file });
+    }
+  }
+  return result;
+}
+
 function prepareWorkerGraph(raw, files, emit) {
   let graph;
   try { graph = JSON.parse(raw); } catch { throw new Error('Invalid Vault graph JSON'); }
@@ -184,6 +216,7 @@ function prepareWorkerGraph(raw, files, emit) {
   normalizeNumber(graph, 'input_tokens');
   normalizeNumber(graph, 'output_tokens');
   const allowed = new Set(files);
+  if (Object.hasOwn(graph, 'sources')) graph = expandSources(graph, allowed);
   let skipped;
   for (const group of ['nodes', 'edges', 'hyperedges']) {
     if (!Array.isArray(graph[group])) continue;
@@ -266,7 +299,7 @@ export function runVaultEvidence(args, { vaultRoot, tempRoot, emit, chunk, cache
       if (audit.stdout) preview = JSON.parse(audit.stdout);
     }
     const review = preview && { digest: preview.digest, questions: preview.questions.map(({ subject, sources }) => ({ subject, sources })) };
-    const prompt = readFileSync(first, 'utf8').trimEnd() + '\n'
+    let prompt = readFileSync(first, 'utf8').trimEnd() + '\n'
       + (preview ? `VAULT RECOVERY ${JSON.stringify(review)}\n` : '')
       + ((request.archived || request.reconcile) && !request.changedFiles.length ? 'VAULT RECONCILE ONLY\n' : '');
     if (!request.changedFiles.length && !request.archived && !request.reconcile) {
@@ -279,6 +312,8 @@ export function runVaultEvidence(args, { vaultRoot, tempRoot, emit, chunk, cache
     let pages;
     try {
       const inputs = reviewInputs(request.changedFiles, preview?.questions ?? [], vaultRoot, revisions);
+      const large = inputs.some(input => !input.recoveryOnly && Buffer.byteLength(input.text) > VAULT_BATCH_BYTES);
+      if (large) prompt += compactInput;
       pages = buildPages(inputs, prompt, root, attemptId);
     } catch (error) {
       if (!preview?.questions.length) throw error;

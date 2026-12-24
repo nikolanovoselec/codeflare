@@ -36,6 +36,7 @@ import { createRequestHandler, type ProxyTarget } from './request-router.js';
 import { shutdownPiMemoryOwners } from './pi-memory-shutdown.js';
 import { createPiWebProxy } from './pi-web-proxy.js';
 import { createPiWebRuntime } from './pi-web-runtime.js';
+import { startPiWebPreload } from './pi-web-preload.js';
 import { listenForPiWebAttention } from './pi-web-attention-ingress.js';
 import { createCloneHandoverInbox, createPiWebTranscriptHandover, prepareNativeHandover } from './pi-web-transcript-handover.js';
 import { createHermesShutdownRuntime } from './hermes-shutdown-runtime.js';
@@ -315,6 +316,7 @@ try { hermesShutdown = createHermesShutdownRuntime(process.env, SYNC_RUNTIME_DIR
 catch { log('warn', 'Hermes shutdown merge storage configuration is unavailable'); }
 
 const initialPiSurface = process.env.CODEFLARE_PI_SURFACE;
+let dependencyReader: ReturnType<typeof startPiWebPreload>;
 const piGeneration = Number(process.env.CODEFLARE_PI_GENERATION);
 const piSessionId = process.env.SESSION_ID ?? '';
 const primaryTerminal = () => [...sessionManager.sessions.values()].find(session => session.terminalId === '1');
@@ -509,7 +511,10 @@ server.listen(PORT, '0.0.0.0', async () => {
   // Start periodic cleanup of dead sessions
   sessionManager.startCleanup();
 
+  dependencyReader = startPiWebPreload(!!piWebRuntime && initialPiSurface === 'chat', process.env.CODEFLARE_R2_RESTORE_FLAG_FILE);
   await waitForInitFlag();
+  dependencyReader?.kill();
+  dependencyReader = undefined;
   if (startupPolicyError) return;
 
   let prewarmSession: Session | undefined;
@@ -664,6 +669,7 @@ server.listen(PORT, '0.0.0.0', async () => {
 // Graceful shutdown helper
 async function shutdown(signal: string): Promise<void> {
   log('info', `Received ${signal}, shutting down`);
+  dependencyReader?.kill();
   piWebAttention?.close();
   // Fence private Pi authentication before awaiting owned SDK cancellation.
   try { await operatorPi?.stop(); }

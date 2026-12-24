@@ -4,17 +4,17 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
-import { parse } from 'yaml';
+import { parse } from '../__fixtures__/workflow-yaml.mjs';
 
 const workflow = parse(readFileSync(new URL('../../.github/workflows/deploy.yml', import.meta.url), 'utf8'));
 const allocation = workflow.jobs.deploy.steps.find(step => step.name === 'Apply container resource tier');
 const original = 'name = "fixture"\n[[containers]]\nclass_name = "container"\nmax_instances = 3\ninstance_type = "basic"\n';
 
-function applyAllocation(tier, override) {
+function applyAllocation(tier, override, source = original) {
   const directory = mkdtempSync(join(tmpdir(), 'codeflare-allocation-'));
   const config = join(directory, 'wrangler.toml');
   try {
-    writeFileSync(config, original);
+    writeFileSync(config, source);
     const result = spawnSync('bash', ['-e', '-c', allocation.run], {
       cwd: directory, encoding: 'utf8',
       env: { PATH: process.env.PATH, TIER: tier, MAX_INSTANCES_OVERRIDE: override },
@@ -25,6 +25,17 @@ function applyAllocation(tier, override) {
     rmSync(directory, { recursive: true, force: true });
   }
 }
+
+it('REQ-STOR-268 AC1: publishes the selected resource profile to the Worker', () => {
+  const source = readFileSync(new URL('../../wrangler.toml', import.meta.url), 'utf8');
+  for (const [tier, cpu] of [['low', 'instance_type = "basic"'], ['default', 'vcpu = 1'], ['saas', 'vcpu = 1'], ['high', 'vcpu = 2']]) {
+    const result = applyAllocation(tier, '', source);
+    assert.equal(result.status, 0, result.output);
+    const vars = result.config.split('[vars]\n')[1].split('\n[')[0];
+    assert.ok(vars.split('\n').includes(`RESSOURCE_TIER = "${tier}"`), tier);
+    assert.ok(result.config.split('\n').includes(cpu), tier);
+  }
+});
 
 describe('REQ-OPS-012: Per-environment container concurrency limit', () => {
   it('keeps the default cap and applies a valid override across resource profiles', () => {

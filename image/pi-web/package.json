@@ -3,6 +3,7 @@
   "version": "1.0.0",
   "private": true,
   "dependencies": {
-    "@jmfederico/pi-web": "1.202612.4"
+    "@jmfederico/pi-web": "1.202612.4",
+    "import-meta-resolve": "4.2.0"
   }
 }

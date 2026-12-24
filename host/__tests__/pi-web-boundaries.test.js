@@ -151,3 +151,43 @@ test('REQ-AGENT-315: transient snapshot reconnect stays bounded and cannot follo
   assert.equal(await retry(fail, current, true), undefined);
   assert.deepEqual(delays, [500]);
 });
+
+test('embedded notification refresh waits for the snapshot of each selection', async () => {
+  const location = { pathname: '/api/pi-web/browserfixture/g/17/a/fixture/' };
+  const reads = [];
+  const controller = clientFragment(`new class {
+    notifications = this;
+    selectedGeneration = 0;
+    online = true;
+    machineIsReachable(){return this.online}
+    ensureSelectedProjection(){}
+    async runSelectedRefresh(operation,target){reads.push(target.sessionId)}
+    async refreshSessionNotifications(e,t){try{await this.notifications?.refreshSelectedSession(e,t)}catch(e){throw e}}
+    refreshSelectedSession(e,t){let n=this.selectedTarget;if(this.disposed||n?.machineId!==t||n.sessionId!==e.id||n.cwd!==e.cwd||!this.machineIsReachable(t))return Promise.resolve();let r=this.selectedGeneration,i=this.selectedRefresh;
+      return this.runSelectedRefresh(i,n)}
+  }`, { location, reads });
+  const select = id => {
+    controller.selectedGeneration++;
+    controller.selectedTarget = { machineId: 'local', sessionId: id, cwd: '/home/user/workspace' };
+    return { id, cwd: controller.selectedTarget.cwd };
+  };
+  const first = select('first');
+  // Machine reachability can change after selection while the snapshot is still in flight.
+  await controller.refreshSelectedSession(first, 'local');
+  assert.deepEqual(reads, []);
+  await controller.refreshSessionNotifications(first, 'local');
+  await controller.refreshSelectedSession(first, 'local');
+  assert.deepEqual(reads, ['first', 'first']);
+  const second = select('second');
+  await controller.refreshSessionNotifications(first, 'local');
+  await controller.refreshSelectedSession(second, 'local');
+  assert.deepEqual(reads, ['first', 'first']);
+  controller.online = false;
+  await controller.refreshSessionNotifications(second, 'local');
+  assert.deepEqual(reads, ['first', 'first']);
+  controller.online = true;
+  await controller.refreshSelectedSession(second, 'local');
+  location.pathname = '/';
+  await controller.refreshSelectedSession(select('standalone'), 'local');
+  assert.deepEqual(reads, ['first', 'first', 'second', 'standalone']);
+});

@@ -361,7 +361,7 @@ These compatibility anchors resolve dated changelog references to retired review
 **Acceptance Criteria:**
 
 1. A fresh launch of the shipped CLI with its managed preflight accepts the baked Node entrypoints and CLI chunks. <!-- @impl: image/pi-web/warm-compile-cache.mjs::warmClassic --> <!-- @test: image/pi-web/warm-compile-cache.mjs (verifyClassicReplay) -->
-2. The same launch reuses the installed Jiti transforms for Pi Web handoff, Advanced handover and the MCP adapter’s lazy onboarding dependencies without a cache miss. <!-- @impl: image/pi-web/warm-compile-cache.mjs::warmClassic --> <!-- @test: image/pi-web/warm-compile-cache.mjs (verifyClassicReplay) -->
+2. The same launch reuses the installed Jiti transforms for Pi Web handoff, Advanced handover and the MCP adapter’s deferred onboarding, initialization and OAuth modules without a cache miss. Warming imports these libraries without connecting to servers or starting authentication. <!-- @impl: image/pi-web/warm-compile-cache.mjs::warmClassic --> <!-- @test: image/pi-web/warm-compile-cache.mjs (verifyClassicReplay) -->
 3. Only the Classic CLI main thread installs the prompt counter. Code Mode workers inheriting the preload can start, discover tools and call them without a CLI script path. <!-- @impl: image/pi-web/native-preflight.mjs::installPromptPreflight --> <!-- @test: host/__tests__/pi-runtime-pins.test.js (REQ-AGENT-272 AC3: Classic Code Mode discovers and calls tools without inheriting the terminal probe) -->
 
 **Constraints:** Load resources offline without invoking handover or onboarding actions, opening a writer or calling a model.
@@ -755,7 +755,7 @@ These compatibility anchors resolve dated changelog references to retired review
 **Acceptance Criteria:**
 
 1. Both Pi modes register one managed Goal alongside the managed Todo Loop registration. <!-- @impl: entrypoint.sh::required --> <!-- @test: host/__tests__/pi-settings-packages.test.js (REQ-AGENT-111 / REQ-AGENT-293: loads stock Todo Loop and managed Goal once in both Pi modes) -->
-2. The image warms the installed, transformed Goal extension and verifies reuse in a fresh process; missing Goal cache fails the build. <!-- @impl: Dockerfile::goal_hit --> <!-- @impl: scripts/verify-pi-lockstep.mjs::warmAndVerifyJitiEntrypoints --> <!-- @test: host/__tests__/pi-lockstep.test.js (REQ-AGENT-293 AC2: rejects a missing managed Goal startup cache) --> <!-- @manual: Agent packaged-runtime acceptance -->
+2. The image precompiles transformed Goal modules with exact relative paths and preserves Pi bindings, tools and lifecycle behavior. Failed parity, unreduced lookup misses or missing fresh-process cache reuse reject the build. <!-- @impl: image/scripts/precompile-pi-goal.mjs::precompilePiGoal --> <!-- @test: image/scripts/precompile-pi-goal.test.mjs (REQ-AGENT-293 AC2: compiled Goal preserves Pi lifecycle and cuts warm cwd-switch misses) --> <!-- @test: image/scripts/precompile-pi-goal.test.mjs (REQ-AGENT-293 AC2: refuses ambiguous Goal module inputs without overwriting them) --> <!-- @impl: Dockerfile::goal_hit --> <!-- @impl: scripts/verify-pi-lockstep.mjs::warmAndVerifyJitiEntrypoints --> <!-- @test: host/__tests__/pi-lockstep.test.js (REQ-AGENT-293 AC2: rejects a missing managed Goal startup cache) --> <!-- @manual: Agent packaged-runtime acceptance -->
 3. Startup defaults missing preferences to Goal tools after the first Goal and unlimited automatic turns, preserving explicit preferences other than the [managed safety settings](#req-agent-294-managed-goal-continuation-safety). <!-- @impl: entrypoint.sh::configure_pi_goal_defaults --> <!-- @test: host/__tests__/entrypoint-runtime-behavior.test.js (REQ-AGENT-293: creates every Codeflare-owned Goal startup default when config is absent) --> <!-- @test: host/__tests__/entrypoint-runtime-behavior.test.js (REQ-AGENT-293: enforces three-minute pacing while preserving unrelated preferences) --> <!-- @test: host/__tests__/entrypoint-runtime-behavior.test.js (REQ-AGENT-293 AC3: treats three minutes as a floor and preserves explicit retry preferences) --> <!-- @test: host/__tests__/entrypoint-runtime-behavior.test.js (REQ-AGENT-293: repairs disabled or legacy stall safety even when cadence is already correct) -->
 4. Startup applies a three-minute floor and replaces the former five-minute managed value with three minutes. Other longer intervals are preserved. <!-- @impl: entrypoint.sh::configure_pi_goal_defaults --> <!-- @test: host/__tests__/entrypoint-runtime-behavior.test.js (REQ-AGENT-293: creates every Codeflare-owned Goal startup default when config is absent) --> <!-- @test: host/__tests__/entrypoint-runtime-behavior.test.js (REQ-AGENT-293: enforces three-minute pacing while preserving unrelated preferences) --> <!-- @test: host/__tests__/entrypoint-runtime-behavior.test.js (REQ-AGENT-293 AC3: treats three minutes as a floor and preserves explicit retry preferences) -->
 5. The compact Goal footer reports the state and shows accumulated duration only while active. <!-- @impl: scripts/patch-pi-goal-review-control.mjs::preparePiGoalSources --> <!-- @test: host/__tests__/pi-goal-review-control-patch.test.js (REQ-AGENT-111 AC7: publishes concise Goal status without changing accounting or continuation details) --> <!-- @manual: Agent packaged-runtime acceptance -->
@@ -773,7 +773,7 @@ These compatibility anchors resolve dated changelog references to retired review
 
 **Dependencies:** [REQ-AGENT-111](#req-agent-111-native-todo-loop-workflow-in-pi-sessions), [REQ-AGENT-248](#req-agent-248-managed-goal_wait-exclusion)
 
-**Verification:** Automated: [Pi package assembly](../../host/__tests__/pi-settings-packages.test.js), [Pi warm cache](../../host/__tests__/pi-lockstep.test.js), [Goal startup defaults](../../host/__tests__/entrypoint-runtime-behavior.test.js), [Prepared Goal runtime](../../host/__tests__/pi-goal-review-control-patch.test.js); Manual: [Agent packaged-runtime acceptance](../../documentation/lanes/container.md#agent-packaged-runtime-acceptance)
+**Verification:** Automated: [Pi package assembly](../../host/__tests__/pi-settings-packages.test.js), [Pi warm cache](../../host/__tests__/pi-lockstep.test.js), [Goal startup defaults](../../host/__tests__/entrypoint-runtime-behavior.test.js), [Prepared Goal runtime](../../host/__tests__/pi-goal-review-control-patch.test.js), [Goal packaging parity](../../image/scripts/precompile-pi-goal.test.mjs); Manual: [Agent packaged-runtime acceptance](../../documentation/lanes/container.md#agent-packaged-runtime-acceptance)
 
 **Status:** Implemented
 
@@ -1672,20 +1672,17 @@ The former REQ-AGENT-112, REQ-AGENT-113, REQ-AGENT-114, REQ-AGENT-117, and REQ-A
 
 **Constraints:**
 
-- Confirmed startup questions and hidden tabs pause both deadlines. Preserve progress across pauses and recheck overdue deadlines on return. <!-- @test: web-ui/src/__tests__/components/PiWebChat.test.tsx (credits script progress before and during a %s pause) --> <!-- @test: web-ui/src/__tests__/components/PiWebChat.test.tsx (rechecks an overdue Chat deadline when a startup question clears) -->
-- Retry automatically at most twice per consecutive outage on the same attachment and conversation, without a recovery button or message. <!-- @test: web-ui/src/__tests__/components/PiWebChat.test.tsx (recovers failed navigation at the same Chat URL without switching writers) -->
-- Chat-first services start after profile restore without opening a writer.
-- After container Ready, Vibe surface read conflicts refresh the session catalog; only an ordered stop or newer generation returns that launch to Dashboard without restarting it. <!-- @impl: web-ui/src/hooks/usePiWebSurface.ts::createPiWebSurface --> <!-- @impl: web-ui/src/components/Layout.tsx::Layout --> <!-- @test: web-ui/src/__tests__/components/Layout.test.tsx (reconciles a Vibe startup read conflict against the catalog: %s) --> <!-- @test: web-ui/src/__tests__/components/Layout.test.tsx (preserves Back to the current session when reselecting a superseded Vibe launch) -->
-- The scoped Chat document advertises pinned formatting, Markdown and CSS dependencies for parallel loading alongside entry chunks without requesting transcript data or a writer. <!-- @impl: image/pi-web/prepare-client.mjs::patchPiWebStartupDocument --> <!-- @impl: host/src/pi-web-proxy.ts::createPiWebProxy --> <!-- @test: scripts/ci/smoke-pi-web-candidate.mjs (verifyStartupModulePreloads) --> <!-- @test: scripts/ci/smoke-pi-web-host-handoff.mjs (verifyScopedStartupHints) -->
-- Local Chat attachment links naming a project, workspace, and conversation without a tool overlap project and workspace discovery. <!-- @impl: image/pi-web/prepare-client.mjs::patchPiWebStartupDiscovery --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyEmbeddedDiscovery) -->
-- Stock still opens the selected transcript. <!-- @impl: image/pi-web/prepare-client.mjs::patchPiWebStartupDiscovery --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyStockTranscriptControls) -->
-- The writer deadline starts on the first scoped writer-opening request, not passive preload or prior Abort. <!-- @impl: host/src/pi-web-proxy.ts::createPiWebProxy --> <!-- @test: scripts/ci/smoke-pi-web-host-handoff.mjs (qualify) -->
-- Recoverable writer-start failures retry the original handoff at most twice, including across Dashboard navigation. <!-- @impl: web-ui/src/components/Layout.tsx::recoveryFor --> <!-- @test: web-ui/src/__tests__/components/Layout.test.tsx (opens the retained Chat in place: %s) -->
-- Retry a conflict or unconfirmed switch only after fresh confirmation of the same failed handoff. <!-- @impl: web-ui/src/hooks/usePiWebSurface.ts::createPiWebSurface --> <!-- @test: web-ui/src/__tests__/components/Layout.test.tsx (opens the retained Chat in place: %s) -->
-- Never auto-retry a definitive denial or uncertain writer ownership. <!-- @impl: web-ui/src/hooks/usePiWebSurface.ts::createPiWebSurface --> <!-- @test: web-ui/src/__tests__/components/Layout.test.tsx (opens the retained Chat in place: %s) -->
+- Hidden tabs and confirmed questions pause both deadlines. <!-- @test: web-ui/src/__tests__/components/PiWebChat.test.tsx (credits script progress before and during a %s pause) -->
+- Preserve progress and recheck overdue timers on return. <!-- @test: web-ui/src/__tests__/components/PiWebChat.test.tsx (credits script progress before and during a %s pause) --> <!-- @test: web-ui/src/__tests__/components/PiWebChat.test.tsx (rechecks an overdue Chat deadline when a startup question clears) -->
+- Silently retry each outage at most twice on the same attachment and conversation. <!-- @test: web-ui/src/__tests__/components/PiWebChat.test.tsx (recovers failed navigation at the same Chat URL without switching writers) -->
+- After Ready, surface conflicts refresh the catalog. <!-- @impl: web-ui/src/hooks/usePiWebSurface.ts::createPiWebSurface --> <!-- @test: web-ui/src/__tests__/components/Layout.test.tsx (reconciles a Vibe startup read conflict against the catalog: %s) -->
+- Only an ordered stop or newer generation returns Vibe to Dashboard without restarting. <!-- @impl: web-ui/src/hooks/usePiWebSurface.ts::createPiWebSurface --> <!-- @impl: web-ui/src/components/Layout.tsx::Layout --> <!-- @test: web-ui/src/__tests__/components/Layout.test.tsx (reconciles a Vibe startup read conflict against the catalog: %s) --> <!-- @test: web-ui/src/__tests__/components/Layout.test.tsx (preserves Back to the current session when reselecting a superseded Vibe launch) -->
+- Retry recoverable writer starts twice at most on the original handoff across Dashboard visits. <!-- @impl: web-ui/src/components/Layout.tsx::recoveryFor --> <!-- @test: web-ui/src/__tests__/components/Layout.test.tsx (opens the retained Chat in place: %s) -->
+- Conflicts and unconfirmed switches require fresh confirmation of that failed handoff before retry. <!-- @impl: web-ui/src/hooks/usePiWebSurface.ts::createPiWebSurface --> <!-- @test: web-ui/src/__tests__/components/Layout.test.tsx (opens the retained Chat in place: %s) -->
+- Never auto-retry definitive denials or uncertain ownership. <!-- @impl: web-ui/src/hooks/usePiWebSurface.ts::createPiWebSurface --> <!-- @test: web-ui/src/__tests__/components/Layout.test.tsx (opens the retained Chat in place: %s) -->
 - Only revealed Vibe Chat applies compact conversation and keyboard sizing. <!-- @impl: web-ui/src/components/Layout.tsx::Layout --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->
 - [REQ-TERM-016](terminal.md#req-term-016-terminal-pane-reconnect-and-resize-authority) governs Code geometry.
-- From Start or Resume through Open, Vibe retains its header and frame with the header positioned and sized like untiled Code. <!-- @impl: web-ui/src/components/Layout.tsx::Layout --> <!-- @test: web-ui/src/__tests__/components/Layout.test.tsx (fits the Vibe startup header and retains the same Chat frame through Open (phone: %s)) --> <!-- @test: web-ui/src/__tests__/components/Layout.test.tsx (keeps Vibe visible after Host confirms Code until its terminal attaches) -->
+- Start and Resume retain the frame and header through Open, matching untiled Code header geometry. <!-- @impl: web-ui/src/components/Layout.tsx::Layout --> <!-- @test: web-ui/src/__tests__/components/Layout.test.tsx (fits the Vibe startup header and retains the same Chat frame through Open (phone: %s)) --> <!-- @test: web-ui/src/__tests__/components/Layout.test.tsx (keeps Vibe visible after Host confirms Code until its terminal attaches) -->
 - The stock-loader gate is best effort, not proof of live synchronization.
 - [REQ-TERM-049](terminal.md#req-term-049-shared-workspace-startup-progress) owns startup status copy.
 - [REQ-GITHUB-320](github.md#req-github-320-nonblocking-terminal-repository-restore-notice) owns restore outcome reporting and notice lifecycle.
@@ -1695,6 +1692,42 @@ The former REQ-AGENT-112, REQ-AGENT-113, REQ-AGENT-114, REQ-AGENT-117, and REQ-A
 **Dependencies:** [REQ-AGENT-272](#req-agent-272-pi-chat-and-terminal-transcript-handoff)
 
 **Verification:** Automated: [Ready and Open](../../web-ui/src/__tests__/components/TerminalArea.test.tsx), [Chat frame](../../web-ui/src/__tests__/components/PiWebChat.test.tsx), [Restore notification](../../web-ui/src/__tests__/components/Layout.test.tsx), [Stock document preparation](../../scripts/ci/smoke-pi-web-candidate.mjs), [Stock startup discovery](../../scripts/ci/smoke-pi-web-system-rows.mjs), [Packaged Host handoff](../../scripts/ci/smoke-pi-web-host-handoff.mjs); Manual: [Choose the starting writer](../../documentation/lanes/terminal-and-ide.md#choose-the-starting-writer), [Held startup question](../../documentation/lanes/terminal-and-ide.md#check-stale-frames-and-native-questions)
+
+**Status:** Planned
+
+---
+
+### REQ-AGENT-362: Classic Chat startup preparation
+
+**Intent:** Prepare the selected Vibe conversation while the container and browser start, without bypassing writer admission or history readiness.
+
+**Applies To:** User
+
+**Acceptance Criteria:**
+
+1. During restore, Chat may read immutable dependency files at idle priority without evaluating them, reading the profile or delaying initialization. <!-- @impl: host/src/pi-web-preload.ts::startPiWebPreload --> <!-- @impl: host/src/pi-web-preload.ts::readPiWebDependencies --> <!-- @test: host/__tests__/pi-web-preload.test.js (reads only bounded image dependencies without evaluating code or following links) --> <!-- @test: host/__tests__/pi-web-preload.test.js (restricts read-ahead to eligible Chat during pending restore) -->
+2. On Resume, only matching images use authenticated, privately cached build modules. <!-- @impl: web-ui/src/components/preloadPiClient.ts::preloadPiClient --> <!-- @impl: src/routes/pi-client.ts::useMatchingClient --> <!-- @test: src/__tests__/routes/pi-web-auth-chain.test.ts (delivers only signed-in build assets and leaves unmatched container documents scoped) -->
+3. A bounded switch read may wait for attachment publication, retaining generation and ownership checks on delivery. <!-- @impl: host/src/pi-web-proxy.ts::createPiWebProxy --> <!-- @test: src/__tests__/routes/pi-web-auth-chain.test.ts (forwards bounded attachment notification preferences only for the current switch read) --> <!-- @test: scripts/ci/smoke-pi-web-host-handoff.mjs (listenForAttachment) -->
+4. The scoped document preloads pinned formatting, Markdown and CSS dependencies alongside entry chunks using the same URLs as the selected client. <!-- @impl: image/pi-web/prepare-client.mjs::patchPiWebStartupDocument --> <!-- @impl: host/src/pi-web-proxy.ts::createPiWebProxy --> <!-- @test: scripts/ci/smoke-pi-web-candidate.mjs (verifyStartupModulePreloads) --> <!-- @test: scripts/ci/smoke-pi-web-host-handoff.mjs (verifyScopedStartupHints) --> <!-- @test: src/__tests__/routes/pi-web-auth-chain.test.ts (delivers only signed-in build assets and leaves unmatched container documents scoped) -->
+5. Exact local Chat attachments overlap machine, project, workspace and session discovery, discarding failed or stale reads without prefetching any transcript. <!-- @impl: image/pi-web/prepare-client.mjs::patchPiWebStartupDiscovery --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyEmbeddedDiscovery) -->
+6. Explicit stopped Vibe Resume may issue one scoped status read at selected foreground attachment mount, before document delivery. <!-- @impl: web-ui/src/components/PiWebChat.tsx::StockChatFrame --> <!-- @test: web-ui/src/__tests__/components/PiWebChat.test.tsx (limits early writer reads to a validated saved Chat resume: %s) --> <!-- @test: web-ui/src/__tests__/components/Layout.test.tsx (resumes a stopped recovery card in Vibe without observing the old writer or opening before attachment: %s) -->
+7. The writer deadline starts on the first scoped writer-opening request, not passive preload or prior Abort. <!-- @impl: host/src/pi-web-proxy.ts::createPiWebProxy --> <!-- @test: scripts/ci/smoke-pi-web-host-handoff.mjs (qualify) -->
+
+**Constraints:**
+
+- Chat-first services start after profile restore without opening a writer.
+- Dependency preloads never request transcript data or a writer.
+- Passive loads, startup questions, hidden tabs, retries and replacement documents cannot trigger the early status read. <!-- @test: web-ui/src/__tests__/components/PiWebChat.test.tsx (limits early writer reads to a validated saved Chat resume: %s) -->
+- The early status response never enables Open. <!-- @test: web-ui/src/__tests__/components/Layout.test.tsx (resumes a stopped recovery card in Vibe without observing the old writer or opening before attachment: %s) -->
+- Scoped documents and session data remain uncached. <!-- @impl: src/routes/pi-web.ts::scopedResponse --> <!-- @test: src/__tests__/routes/pi-web-auth-chain.test.ts (delivers only signed-in build assets and leaves unmatched container documents scoped) --> <!-- @test: src/__tests__/routes/pi-web-auth-chain.test.ts (never caches scoped Chat startup responses across generations: %s) -->
+- Stock still opens the selected transcript. <!-- @impl: image/pi-web/prepare-client.mjs::patchPiWebStartupDiscovery --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyStockTranscriptControls) -->
+- [REQ-AGENT-275](#req-agent-275-classic-pi-chat-startup) governs writer confirmation, history readiness and Open.
+
+**Priority:** P1
+
+**Dependencies:** [REQ-AGENT-275](#req-agent-275-classic-pi-chat-startup)
+
+**Verification:** Automated: [Dependency isolation](../../host/__tests__/pi-web-preload.test.js), [Worker delivery](../../src/__tests__/routes/pi-web-auth-chain.test.ts), [Document preparation](../../scripts/ci/smoke-pi-web-candidate.mjs), [Discovery](../../scripts/ci/smoke-pi-web-system-rows.mjs), [Host handoff](../../scripts/ci/smoke-pi-web-host-handoff.mjs), [Chat mount](../../web-ui/src/__tests__/components/PiWebChat.test.tsx), [Resume](../../web-ui/src/__tests__/components/Layout.test.tsx)
 
 **Status:** Planned
 
@@ -4002,10 +4035,11 @@ None.
 
 **Acceptance Criteria:**
 
-1. The default published graph surface includes the queryable graph, human-readable report, visual exploration page, generated callflow, and optional wiki tree. <!-- @impl: preseed/agents/pi/scripts/build-graphify-ast.sh::callflow.html --> <!-- @impl: preseed/agents/pi/scripts/build-graphify-architecture.sh::callflow.html --> <!-- @impl: preseed/agents/pi/scripts/local-graphify-labels.sh::graphify-out/graph.json --> <!-- @impl: preseed/agents/pi/skills/graphify/references/build.md::graphify-out/graph.json --> <!-- @manual -->
+1. The default full-build publication includes the queryable graph, human-readable report, visual exploration page, generated callflow, and optional wiki tree. <!-- @impl: preseed/agents/pi/scripts/build-graphify-ast.sh::callflow.html --> <!-- @impl: preseed/agents/pi/scripts/build-graphify-architecture.sh::callflow.html --> <!-- @impl: preseed/agents/pi/scripts/local-graphify-labels.sh::graphify-out/graph.json --> <!-- @impl: preseed/agents/pi/skills/graphify/references/build.md::graphify-out/graph.json --> <!-- @manual -->
 2. Community labels are published only when the user requests community naming. <!-- @manual -->
 3. Skipping community labels never blocks graph publication. <!-- @impl: preseed/agents/pi/skills/graphify/references/build.md::graphify_labels --> <!-- @manual -->
 4. A repository-specific persistence policy may omit regenerable HTML and callflow artifacts while retaining the queryable graph and report. <!-- @manual: Inspect the Codeflare repository graph outputs and ignore policy. -->
+5. Claude and Pi safe AST refreshes retain graph and report without generating HTML by default, even when a visualization limit is inherited. Explicit `--html` requests rendering even on unchanged inputs. <!-- @impl: preseed/agents/claude/plugins/graphify/scripts/safe-graphify-update.sh::GRAPHIFY_VIZ_NODE_LIMIT --> <!-- @impl: preseed/agents/pi/scripts/safe-graphify-update.sh::GRAPHIFY_VIZ_NODE_LIMIT --> <!-- @test: host/__tests__/safe-graphify-update.test.js (REQ-AGENT-127: ${runtime} safe refresh requires explicit HTML opt-in) -->
 
 **Constraints:** Optional labels never replace the official graph artifacts.
 
@@ -4013,7 +4047,7 @@ None.
 
 **Dependencies:** [REQ-AGENT-024](#req-agent-024-advanced-session-mode-graph-first-discipline), [REQ-AGENT-270](#req-agent-270-graphify-semantic-worker-handoff)
 
-**Verification:** Manual: [Graphify workflow acceptance](../../documentation/lanes/preseed.md#graphify-workflow-acceptance)
+**Verification:** Automated: [safe-graphify-update.test.js](../../host/__tests__/safe-graphify-update.test.js); Manual: [Graphify workflow acceptance](../../documentation/lanes/preseed.md#graphify-workflow-acceptance)
 
 **Status:** Implemented
 

@@ -921,3 +921,83 @@ for (const damage of ['duplicate path', 'malformed JSON', 'transient failure', '
     assert.equal(launches.length, 2);
   });
 }
+
+test('REQ-VAULT-039: archive receipts precede mixed note batches without advancing deferred hashes', async () => {
+  const { selectVaultBatch } = await import(new URL('../extensions/memory-vault-helpers.ts', helper));
+  const name = '2026-12-18T10-00-00Z-past.md';
+  const old = { version: 1, files: { [`Raw/Sessions/${name}`]: 'a'.repeat(64), 'a.md': 'b'.repeat(64) } };
+  const sizes = new Map([['a.md', 73420], ['b.md', 41013], ['c.md', 8200], ['d.md', 27500]]);
+  const current = Object.fromEntries([...sizes.keys()].map(key => [key, 'c'.repeat(64)]));
+  const plan = files => selectVaultBatch('/vault', { ...current }, sizes, { version: 1, files }, true);
+  const first = plan(old.files);
+  assert.deepEqual(first.archived, { [name]: old.files[`Raw/Sessions/${name}`] });
+  assert.deepEqual(first.changedFiles, []);
+  assert.deepEqual(first.hashes, { 'a.md': old.files['a.md'] });
+  let batch = first;
+  for (const key of ['c.md', 'd.md', 'b.md', 'a.md']) {
+    assert.equal(batch.more, true);
+    batch = plan(batch.hashes);
+    assert.deepEqual(batch.changedFiles, [`/vault/${key}`]);
+    assert.equal(batch.archived, undefined);
+  }
+  assert.equal(batch.more, false);
+  assert.deepEqual(batch.hashes, current);
+});
+
+test('REQ-VAULT-039: short notes drain in small groups and preserve all deferred inputs', async () => {
+  const { selectVaultBatch } = await import(new URL('../extensions/memory-vault-helpers.ts', helper));
+  const sizes = new Map(Array.from({ length: 9 }, (_, i) => [`${i}.md`, 900]));
+  const current = Object.fromEntries([...sizes.keys()].map(key => [key, 'f'.repeat(64)]));
+  let files = {};
+  for (const count of [4, 4, 1]) {
+    const batch = selectVaultBatch('/vault', { ...current }, sizes, { version: 1, files }, false);
+    assert.equal(batch.changedFiles.length, count);
+    assert.equal(Object.keys(batch.hashes).length, Object.keys(files).length + count);
+    files = batch.hashes;
+  }
+  assert.deepEqual(files, current);
+});
+
+test('REQ-VAULT-038: compact worker rows expand to the same canonical sourced graph before publication', async t => {
+  const h = await fixture(t);
+  const file = join(h.vaultRoot, 'note.md');
+  writeFileSync(file, 'topic'.repeat(6600));
+  const start = h.start([file]);
+  assert.match(start, /VAULT COMPACT INPUT/);
+  const args = ['prepare', /^VAULT SPOOL (.+)$/m.exec(start)[1], decodePage(start).receipt];
+  const section = { source_file: file, nodes: [['doc-0', file, 'document'], ['topic', 'topic', 'concept']],
+    edges: [['doc-0', 'topic', 'contains', 'EXTRACTED', 1]] };
+  const input = { sources: [section], input_tokens: 0, output_tokens: 0 };
+  const prepare = patch => h.run(args, JSON.stringify({ ...input, ...patch }));
+  assert.throws(() => prepare({ sources: [{ ...section, source_file: 'other.md' }] }), /provenance/);
+  assert.throws(() => prepare({ sources: [] }), /coverage/);
+  assert.throws(() => prepare({ sources: [{ ...section, edges: [['doc-0']] }] }), /compact/);
+  assert.throws(() => prepare({ nodes: [] }), /compact/);
+  assert.throws(() => prepare({ archived: {} }), /root-owned/);
+  assert.equal(existsSync(h.workChunk), false);
+  prepare({});
+  const expected = workerGraph(file);
+  expected.nodes[1].label = 'topic';
+  assert.deepEqual(JSON.parse(readFileSync(h.workChunk)), { ...expected, reconcile: true });
+});
+
+test('REQ-VAULT-038: ordinary capture and note retain canonical metadata, provenance and receipt checks', async t => {
+  const h = await fixture(t);
+  const note = join(h.vaultRoot, 'note.md');
+  const capture = join(h.vaultRoot, 'Raw/Sessions/2026-12-24T09-00-00Z-test.md');
+  mkdirSync(join(h.vaultRoot, 'Raw/Sessions'), { recursive: true });
+  writeFileSync(note, 'A topic');
+  writeFileSync(capture, 'Discussed topic');
+  const first = h.start([note, capture]);
+  assert.doesNotMatch(first, /VAULT COMPACT INPUT/);
+  const page = decodePage(first);
+  assert.equal(page.total, 1);
+  assert.deepEqual(page.records.map(r => r.path).sort(), [capture, note].sort());
+  const graph = workerGraph(note);
+  graph.nodes.push({ ...graph.nodes[0], id: 'capture', source_file: capture, source_location: 'L2', author: 'Pi' });
+  graph.edges.push({ ...graph.edges[0], source: 'capture', relation: 'references', source_file: capture, weight: 0.5 });
+  const spool = /^VAULT SPOOL (.+)$/m.exec(first)[1];
+  assert.throws(() => h.run(['prepare', spool, 'wrong'], JSON.stringify(graph)), /receipt/);
+  h.run(['prepare', spool, page.receipt], JSON.stringify(graph));
+  assert.deepEqual(JSON.parse(readFileSync(h.workChunk)), { ...graph, reconcile: true });
+});

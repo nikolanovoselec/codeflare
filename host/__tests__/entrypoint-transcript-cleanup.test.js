@@ -409,8 +409,8 @@ bisync_with_r2 ''
     }
   });
 
-  test('REQ-STOR-012 AC3/AC4: production Pi cleanup keeps the thirty highest-ranked transcripts without reserving a Classic binding slot', () => {
-    for (const [count, fallback] of [[20, false], [35, false], [35, true]]) {
+  test('REQ-STOR-012 AC3/AC4: production Pi cleanup keeps the fifteen highest-ranked transcripts without reserving a Classic binding slot', () => {
+    for (const [count, fallback] of [[14, false], [15, false], [16, false], [35, false], [35, true]]) {
       const scratch = makeScratch();
       try {
         const root = join(scratch.dir, '.pi', 'agent', 'sessions');
@@ -438,7 +438,7 @@ cleanup_old_pi_transcripts
           stdio: ['ignore', 'pipe', 'pipe'],
           env: shellEnv(scratch.runtimeRoot),
         });
-        assert.deepEqual(paths.filter(existsSync), fallback ? paths.slice(0, 30) : paths.slice(Math.max(0, count - 30)));
+        assert.deepEqual(paths.filter(existsSync), fallback ? paths.slice(0, 15) : paths.slice(-15));
       } finally {
         scratch.cleanup();
       }

@@ -23,6 +23,11 @@ pids=("$!")
   npm ci --omit=dev --omit=peer --prefer-offline --no-audit --no-fund
   if [[ "$PI_WEB_LANE" == services ]]; then node ../../scripts/ci/smoke-pi-web-candidate.mjs; fi
   node prepare-client.mjs
+  if [[ "$PI_WEB_LANE" == services ]]; then
+    node static-client.mjs "$RUNNER_TEMP/pi-browser"
+    node static-client.mjs
+    node ../../scripts/ci/check-pi-web-static.mjs "$RUNNER_TEMP/pi-browser"
+  fi
 ) &
 pids+=("$!")
 

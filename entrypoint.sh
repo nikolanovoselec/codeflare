@@ -585,6 +585,50 @@ RCLONE_FILTERS_COMMON=(
     --filter "- .pi/agent/extensions/review-jobs.ts"
     --filter "- .pi/agent/extensions/review-lane-guards.ts"
 
+    # Generated Pi backups, not resumable sessions. Keep unrelated recovery files.
+    --filter "- /.pi/agent/sessions/**.jsonl.pre-trim-*.gz"
+    --filter "- /.pi/agent/compact-backups/**"
+    --filter "- /.pi/agent/memory-trial-backup/**"
+    --filter "- /.pi/agent/settings.json.before-smart-compact-dedup-*.bak"
+    # The two random suffixes identify retired snapshots, not a reserved namespace.
+    --filter "- /.pi/recovery/{preseed-49b41e8-q83beate,trimmer-activation-xn3wb8bw}/**"
+    --filter "- /.pi/recovery/mcp-preseed-{{[0-9]{8}T[0-9]{6}Z}}/**"
+
+    # Obsolete local package distributions, now registered from the image npm tree.
+    --filter "- /.pi/agent/packages/{pi-smart-compact-10.6.2,pi-codex-fast-0.1.13,pi-codex-fast-0.1.16}/**"
+
+    # Retired JS Impeccable distribution (pre-native engine). Exact files only:
+    # preserve the launcher, browser helpers and custom scripts under both skills.
+    --filter "- /{.pi/agent,.claude}/skills/impeccable/scripts/.impeccable/hook.cache.json"
+    --filter "- /{.pi/agent,.claude}/skills/impeccable/scripts/{build-phase.mjs,comp-diff.mjs,comp-spec.mjs,concept-seed.mjs,context-signals.mjs,context.mjs,critique-storage.mjs}"
+    --filter "- /{.pi/agent,.claude}/skills/impeccable/scripts/{detect-csp.mjs,detect.mjs,doctor.mjs,embed-prompt.mjs,font-match.mjs,generate-image.mjs,hook-admin.mjs}"
+    --filter "- /{.pi/agent,.claude}/skills/impeccable/scripts/{hook-before-edit.mjs,hook-lib.mjs,hook.mjs,live-accept.mjs,live-commit-manual-edits.mjs,live-complete.mjs,live-copy-edit-agent.mjs}"
+    --filter "- /{.pi/agent,.claude}/skills/impeccable/scripts/{live-discard-manual-edits.mjs,live-inject.mjs,live-insert.mjs,live-manual-edit-evidence.mjs,live-poll.mjs,live-resume.mjs,live-server.mjs}"
+    --filter "- /{.pi/agent,.claude}/skills/impeccable/scripts/{live-status.mjs,live-target.mjs,live-wrap.mjs,live.mjs,palette.mjs,pin.mjs,serve-question.mjs}"
+    --filter "- /{.pi/agent,.claude}/skills/impeccable/scripts/surface-brief.mjs"
+    --filter "- /{.pi/agent,.claude}/skills/impeccable/scripts/detector/browser/injected/index.mjs"
+    --filter "- /{.pi/agent,.claude}/skills/impeccable/scripts/detector/cli/main.mjs"
+    --filter "- /{.pi/agent,.claude}/skills/impeccable/scripts/detector/{design-system.mjs,detect-antipatterns-browser.js,detect-antipatterns.mjs,findings.mjs}"
+    --filter "- /{.pi/agent,.claude}/skills/impeccable/scripts/detector/engines/browser/detect-url.mjs"
+    --filter "- /{.pi/agent,.claude}/skills/impeccable/scripts/detector/engines/regex/detect-text.mjs"
+    --filter "- /{.pi/agent,.claude}/skills/impeccable/scripts/detector/engines/static-html/{css-cascade.mjs,detect-html.mjs}"
+    --filter "- /{.pi/agent,.claude}/skills/impeccable/scripts/detector/engines/visual/screenshot-contrast.mjs"
+    --filter "- /{.pi/agent,.claude}/skills/impeccable/scripts/detector/node/file-system.mjs"
+    --filter "- /{.pi/agent,.claude}/skills/impeccable/scripts/detector/profile/profiler.mjs"
+    --filter "- /{.pi/agent,.claude}/skills/impeccable/scripts/detector/registry/antipatterns.mjs"
+    --filter "- /{.pi/agent,.claude}/skills/impeccable/scripts/detector/rules/checks.mjs"
+    --filter "- /{.pi/agent,.claude}/skills/impeccable/scripts/detector/shared/{color.mjs,constants.mjs,fonts.mjs,inline-ignores.mjs,page.mjs}"
+    --filter "- /{.pi/agent,.claude}/skills/impeccable/scripts/lib/{artifact-schema.mjs,composition-catalog.mjs,concept-catalog.mjs,design-parser.mjs,font-fingerprint.mjs,font-index.mjs,hero-checks.mjs}"
+    --filter "- /{.pi/agent,.claude}/skills/impeccable/scripts/lib/{image-metrics.mjs,impeccable-config.mjs,impeccable-paths.mjs,is-generated.mjs,live-path-globs.mjs,open-system-browser.mjs,png.mjs}"
+    --filter "- /{.pi/agent,.claude}/skills/impeccable/scripts/lib/{provider.mjs,raster.mjs,roll-selection.mjs,staleness-deep.mjs,staleness-notice.mjs,staleness.mjs,surface-briefs.mjs}"
+    --filter "- /{.pi/agent,.claude}/skills/impeccable/scripts/lib/{target-args.mjs,target-slug.mjs,template-extensions.mjs}"
+    --filter "- /{.pi/agent,.claude}/skills/impeccable/scripts/live/{accept-css.mjs,accept-verify.mjs,browser-script-parts.mjs,completion.mjs,event-validation.mjs,generation-preflight.mjs,insert-ui.mjs}"
+    --filter "- /{.pi/agent,.claude}/skills/impeccable/scripts/live/{instructions.mjs,manual-apply.mjs,manual-edit-routes.mjs,manual-edits-buffer.mjs,poll-lanes.mjs,project-ignores.mjs,roots.mjs}"
+    --filter "- /{.pi/agent,.claude}/skills/impeccable/scripts/live/{session-store.mjs,source-lock.mjs,source-search.mjs,svelte-ast.mjs,svelte-component.mjs,sveltekit-adapter.mjs,tanstack-adapter.mjs}"
+    --filter "- /{.pi/agent,.claude}/skills/impeccable/scripts/live/{ui-surfaces.mjs,vocabulary.mjs}"
+    --filter "- /{.pi/agent,.claude}/skills/impeccable/scripts/live/frameworks/{astro.mjs,detect-utils.mjs,index.mjs,journal.mjs,nextjs.mjs,nuxt.mjs,script-src.mjs}"
+    --filter "- /{.pi/agent,.claude}/skills/impeccable/scripts/live/frameworks/{static-html.mjs,sveltekit.mjs,tag-strategy.mjs,tanstack-start.mjs,vite-generic.mjs}"
+
     # Pi — context-mode FTS5 store (equivalent to .claude/context-mode/**)
     --filter "- .pi/context-mode/**"
 
@@ -604,6 +648,7 @@ RCLONE_FILTERS_COMMON=(
     # sync, so auth persists across sessions like every other agent. Exclude only
     # the agy CLI's runtime churn under antigravity-cli/ (~33MB of regenerable or
     # conflict-prone data), mirroring the .claude/.codex/.copilot exclusions above.
+    --filter "- /.gemini/context-mode/**"
     --filter "- .gemini/tmp/**"
     --filter "- .gemini/antigravity-cli/bin/**"               # agy binary (23MB, re-installed by Dockerfile/updater)
     --filter "- .gemini/antigravity-cli/conversations/**"     # session conversation recordings (7MB+, like .codex/sessions)
@@ -886,7 +931,7 @@ restore_quarantine() {
 # Compose one flag family: rclone groups --filter ahead of --filter-from,
 # regardless of argv order. Never mix the two for a protected transfer.
 compose_rclone_filters() {
-    local phase="${1:-normal}" rule_index
+    local phase="${1:-normal}" rule_index rule
     local effective="$CODEFLARE_RUNTIME_ROOT/sync/effective-${phase}.filter"
     if [ "$phase" != "bootstrap" ]; then
         prepare_managed_resource_filter || return 1
@@ -905,6 +950,11 @@ compose_rclone_filters() {
         elif [ -f "$CODEFLARE_RUNTIME_ROOT/sync/restore-quarantine.json" ]; then
             restore_quarantine filters || exit 1
         fi
+        # Agent vetoes precede every durable allow (including learned Pi skills)
+        # and the Exclude-mode catch-all. Never delete excluded destinations.
+        for rule in "${INACTIVE_AGENT_FILTERS[@]}"; do
+            printf '%s\n' "$rule" || exit 1
+        done
         for ((rule_index=1; rule_index<${#RCLONE_FILTERS[@]}; rule_index+=2)); do
             printf '%s\n' "${RCLONE_FILTERS[rule_index]}" || exit 1
         done
@@ -1143,6 +1193,12 @@ initial_sync_from_r2() {
     rm -f "$restore_dir/restore-candidate.json" "$restore_dir/restore-skipped.jsonl" "$restore_dir/restore-skipped.jsonl.replay" || return 1
     compose_rclone_filters bootstrap || return 1
     local SYNC_TIMEOUT=120  # 2 minutes max for initial sync
+    # REQ-STOR-268 AC1: use the deployed allocation, not host CPU visibility.
+    local restore_transfers=32
+    case "${RESSOURCE_TIER:-}" in
+        default|saas) restore_transfers=48 ;;
+        high) restore_transfers=96 ;;
+    esac
     # REQ-STOR-017 / AD90: use checksums when R2 exposes usable hashes. Under SSE-C,
     # use rclone's default size + modification-time comparison: unlike --size-only,
     # it materializes same-size managed-release changes without forcing full copies.
@@ -1169,7 +1225,7 @@ initial_sync_from_r2() {
             --min-size 1B \
             --multi-thread-streams 0 \
             --retries 1 --low-level-retries 1 \
-            --transfers 32 --checkers 32 \
+            --transfers "$restore_transfers" --checkers 32 \
             --contimeout 10s --timeout 30s \
             --stats 30s --stats-one-line 2>&1 | tee -a "$CODEFLARE_RUNTIME_ROOT/sync/sync.log"; then
             SYNC_RESULT=0
@@ -1242,6 +1298,16 @@ validate_coding_agent_selection() {
         canonical="$(node "$CODING_AGENT_SELECTOR" resolve)" || return 1
     fi
     export CODEFLARE_CODING_AGENTS="$canonical"
+
+    # Build once from the validated deployment, not the foreground agent.
+    INACTIVE_AGENT_FILTERS=()
+    coding_agent_is_selected claude-code || INACTIVE_AGENT_FILTERS+=(
+        '- /.claude/**' '- /.claude.json' '- /.claude.json.*' '- /.claude_unleashed_consent')
+    coding_agent_is_selected codex || INACTIVE_AGENT_FILTERS+=('- /.codex/**')
+    coding_agent_is_selected copilot || INACTIVE_AGENT_FILTERS+=('- /.copilot/**')
+    coding_agent_is_selected antigravity || INACTIVE_AGENT_FILTERS+=('- /.gemini/**')
+    coding_agent_is_selected opencode || INACTIVE_AGENT_FILTERS+=('- /.config/opencode/**' '- /.local/share/opencode/**')
+    coding_agent_is_selected pi || INACTIVE_AGENT_FILTERS+=('- /.pi/**')
 }
 
 coding_agent_is_selected() {
@@ -1547,7 +1613,7 @@ cleanup_old_transcripts() {
 }
 
 cleanup_old_pi_transcripts() {
-    cleanup_agent_transcripts "pi" "$USER_HOME/.pi/agent/sessions" 30
+    cleanup_agent_transcripts "pi" "$USER_HOME/.pi/agent/sessions" 15
 }
 
 cleanup_main_transcripts() {
@@ -1684,7 +1750,7 @@ run_daily_vault_session_compaction() {
     mkdir -p "$state_dir" || return 1
     chmod 0700 "$state_dir" || return 1
 
-    if ! node "$compactor" prepare "$sessions_dir" "$manifest" --today "$today" > "$prepare_result"; then
+    if ! node "$compactor" prepare "$sessions_dir" "$manifest" > "$prepare_result"; then
         echo "[session-compaction] WARNING: archive preparation failed" >&2
         return 1
     fi

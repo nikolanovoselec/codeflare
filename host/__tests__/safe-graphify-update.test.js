@@ -11,7 +11,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, writeFileSync, readFileSync, chmodSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, writeFileSync, readFileSync, chmodSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -35,6 +35,7 @@ function fakeGraphify() {
     `#!/usr/bin/env bash
 echo "MAX_WORKERS=\${GRAPHIFY_MAX_WORKERS:-unset}"
 echo "AS_LIMIT_KB=$(ulimit -v)"
+echo "VIZ_LIMIT=$GRAPHIFY_VIZ_NODE_LIMIT"
 echo "NICE=$(nice)"
 echo "ARGV_COUNT=$#"
 echo "ARGV=$*"
@@ -46,10 +47,10 @@ exit 0
   return { dir, cleanup: () => rmSync(dir, { recursive: true, force: true }) };
 }
 
-function runWrapper({ args = ['.'], env = {} } = {}) {
+function runWrapper({ script = SCRIPT, args = ['.'], env = {} } = {}) {
   const { dir, cleanup } = fakeGraphify();
   try {
-    const r = spawnSync('bash', [SCRIPT, ...args], {
+    const r = spawnSync('bash', [script, ...args], {
       encoding: 'utf8',
       timeout: 5_000,
       env: {
@@ -67,6 +68,39 @@ function runWrapper({ args = ['.'], env = {} } = {}) {
 // REQ-AGENT-215: Knowledge-Graph Capability (Graphify)
 
 for (const script of [SCRIPT, resolve(__dirname, '../../preseed/agents/pi/scripts/safe-graphify-update.sh')]) {
+  const runtime = script.includes('/pi/') ? 'Pi' : 'Claude';
+  test(`REQ-AGENT-127: ${runtime} safe refresh requires explicit HTML opt-in`, () => {
+    for (const [args, limit, expected] of [
+      [[], '', '0'], [[], '1234', '0'], [['--html'], '', '100000'], [['--html'], '1234', '1234'],
+    ]) {
+      const result = runWrapper({ script, args: ['repo path', ...args, '--force'],
+        env: { GRAPHIFY_VIZ_NODE_LIMIT: limit } });
+      assert.equal(result.status, 0, result.stderr);
+      assert.match(result.stdout, /^ARGV_COUNT=3$/m);
+      assert.match(result.stdout, /^ARGV=update repo path --force$/m);
+      assert.equal(result.stdout.match(/^VIZ_LIMIT=(.*)$/m)?.[1], expected);
+    }
+  });
+
+  test(`${runtime} packaged refresh writes graph and report with optional HTML`, {
+    skip: !existsSync('/usr/local/bin/graphify'),
+  }, t => {
+    const dir = mkdtempSync(join(tmpdir(), 'graphify-refresh-'));
+    t.after(() => rmSync(dir, { recursive: true, force: true }));
+    writeFileSync(join(dir, 'sample.py'), 'def foo(): return 1\ndef bar(): return foo()\n');
+    for (const html of [false, true]) {
+      const r = spawnSync('bash', [script, '.', ...(html ? ['--html'] : [])], {
+        cwd: dir, encoding: 'utf8', timeout: 15000,
+        env: { HOME: dir, PATH: '/usr/local/bin:/usr/bin:/bin', PYTHONDONTWRITEBYTECODE: '1' },
+      });
+      assert.equal(r.status, 0, r.stderr + r.stdout);
+      const out = join(dir, 'graphify-out');
+      assert.ok(JSON.parse(readFileSync(join(out, 'graph.json'))).nodes.length);
+      assert.ok(readFileSync(join(out, 'GRAPH_REPORT.md'), 'utf8').trim());
+      assert.equal(existsSync(join(out, 'graph.html')), html, r.stderr + r.stdout);
+    }
+  });
+
   test(`REQ-AGENT-215: ${script.includes('/pi/') ? 'Pi' : 'Claude'} graph update preserves managed skills against upstream auto-refresh`, () => {
     const dir = mkdtempSync(join(tmpdir(), 'graphify-managed-skill-'));
     const skill = join(dir, 'SKILL.md');

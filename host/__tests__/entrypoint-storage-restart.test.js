@@ -42,7 +42,7 @@ const bootEnd = source.indexOf('# Enable plugins', bootStart);
 assert.ok(bootStart >= 0 && bootEnd > bootStart);
 const bootRepair = source.slice(bootStart, bootEnd);
 
-function fixture(t) {
+function fixture(t, syncPolicyMode = 'include') {
   const directory = mkdtempSync(join(tmpdir(), 'storage-restart-'));
   t.after(() => rmSync(directory, { recursive: true, force: true }));
   const home = join(directory, 'home');
@@ -70,7 +70,7 @@ REMOTE_CURATION_ACTIVE=false
 SESSION_MODE=default
 SESSION_ID=restart-fixture
 SYNC_MODE=full
-SYNC_POLICY_MODE=include
+SYNC_POLICY_MODE=${syncPolicyMode}
 RCLONE_CONFIG_RESULT=0
 SYNC_ERROR=null
 ENTERPRISE_MODE=
@@ -381,3 +381,52 @@ printf 'daemon-alive:%s baseline:%s status:%s\\n' "$SYNC_DAEMON_PID" "$BASELINE_
   assert.doesNotMatch(result.stdout, /unexpected-compaction/);
   assert.match(readFileSync(join(fx.runtime, 'sync/sync.log'), 'utf8'), /ordinary transport failure after retries/);
 });
+
+const agentFiles = {
+  'claude-code': ['.claude/settings.json', '.claude.json', '.claude.json.bak.preclean', '.claude_unleashed_consent'],
+  codex: ['.codex/config.toml'],
+  copilot: ['.copilot/config.json'],
+  antigravity: ['.gemini/settings.json', '.gemini/antigravity-cli/state.json'],
+  opencode: ['.config/opencode/opencode.json', '.local/share/opencode/state.db'],
+  pi: ['.pi/agent/settings.json', '.pi/web-search.json', '.pi/agent/pi-hermes-memory/skills/example/SKILL.md'],
+};
+
+for (const mode of ['include', 'exclude']) {
+  it(`REQ-STOR-055 AC2: only enabled agent homes enter restore and sync (${mode})`, async t => {
+    const fx = fixture(t, mode);
+    const shared = ['.config/rpiv-advisor/advisor.json', '.local/share/opencode-other/user', '.impeccable/config.json',
+      'workspace/repo/.claude/settings.json', 'Uploads/.gemini/settings.json', '.vscode-oss-shared/sharedStorage/state.vscdb'];
+    for (const path of [...shared, ...Object.values(agentFiles).flat()]) fx.put(fx.home, path, 'user state');
+    for (const selected of [undefined, ...Object.keys(agentFiles), ' pi, codex,pi ']) {
+      const { stdout } = await fx.run(`
+${selected === undefined ? 'unset CODEFLARE_CODING_AGENTS' : `CODEFLARE_CODING_AGENTS=${JSON.stringify(selected)}`}
+validate_coding_agent_selection
+for phase in bootstrap normal; do
+  compose_rclone_filters "$phase"
+  rclone lsf -R --files-only --config "$RCLONE_CONFIG" "\${RCLONE_EFFECTIVE_FILTERS[@]}" "$USER_HOME"
+done`);
+      const enabled = selected?.split(',').map(name => name.trim()) ?? Object.keys(agentFiles);
+      const expected = [...shared, ...Object.entries(agentFiles).filter(([agent]) => enabled.includes(agent)).flatMap(([, paths]) => paths)];
+      assert.deepEqual(stdout.trim().split('\n').sort(), [...expected, ...expected].sort(), selected ?? 'all');
+    }
+  });
+
+  it(`REQ-STOR-055 AC2: disabled home survives baseline and bisync until re-enabled (${mode})`, async t => {
+    const fx = fixture(t, mode);
+    const remote = join(fx.directory, 'remote');
+    writeFileSync(fx.config, '[r2]\ntype = local\n');
+    const inactive = '.codex/config.toml';
+    fx.put(remote, inactive, 'saved config');
+    fx.put(remote, '.pi/agent/anchor', 'Pi');
+    const setup = `R2_BUCKET_NAME=${JSON.stringify(remote)}`;
+    await fx.run(`${setup}\nCODEFLARE_CODING_AGENTS=pi\nrun_initial_r2_restore`);
+    assert.equal(existsSync(join(fx.home, inactive)), false);
+    fx.put(fx.home, inactive, 'local only');
+    await fx.run(`${setup}\nCODEFLARE_CODING_AGENTS=pi\nvalidate_coding_agent_selection\nestablish_bisync_baseline\nprintf changed > "$USER_HOME/.pi/agent/new"\nbisync_with_r2 ''`);
+    assert.equal(readFileSync(join(remote, '.pi/agent/new'), 'utf8'), 'changed');
+    assert.equal(readFileSync(join(remote, inactive), 'utf8'), 'saved config');
+    assert.equal(readFileSync(join(fx.home, inactive), 'utf8'), 'local only');
+    await fx.run(`${setup}\nCODEFLARE_CODING_AGENTS=pi,codex\nrun_initial_r2_restore`);
+    assert.equal(readFileSync(join(fx.home, inactive), 'utf8'), 'saved config');
+  });
+}

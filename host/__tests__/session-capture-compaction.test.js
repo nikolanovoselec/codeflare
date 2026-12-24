@@ -44,13 +44,13 @@ function prepare(fx, today = TODAY) {
 }
 
 describe('session capture compaction', () => {
-  it('REQ-MEM-023 AC1: accepts only actual capture timestamp shapes and compares their calendar days', () => {
+  it('REQ-MEM-023 AC1: accepts only actual capture timestamp shapes and compares their instants', () => {
     const fx = fixture();
     const cold = [
       '2026-02-24T20-21-22.123Z-millisecond.md',
       '2026-02-25T20-21-22Z-zulu.md',
       '2026-02-26T20-21-22-naive.md',
-      '2026-02-27T23-59-59-1200-offset.md',
+      '2026-02-27T11-59-59-1200-offset.md',
     ];
     for (const name of cold) writeFileSync(join(fx.sessionsDir, name), name);
     writeFileSync(join(fx.sessionsDir, '2026-02-28T00-00-00+0000-boundary.md'), 'hot boundary');
@@ -76,6 +76,43 @@ describe('session capture compaction', () => {
 
     const selected = selectColdCaptures(fx.sessionsDir, '2026-02-28');
     assert.deepEqual(selected.map(({ filename }) => filename), cold);
+  });
+
+  it('REQ-MEM-023 AC1: archives only captures strictly older than 48 hours', () => {
+    const fx = fixture();
+    const cold = '2026-03-29T01-59-59+0200-old.md';
+    const boundary = '2026-03-29T14-00-00+1400-boundary.md';
+    const recent = '2026-03-28T23-59-59-1200-recent.md';
+    for (const name of [cold, boundary, recent]) writeFileSync(join(fx.sessionsDir, name), name);
+
+    const result = prepare(fx);
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(JSON.parse(result.stdout).cutoff_date, '2026-03-29T00:00:00.000Z');
+    const manifest = JSON.parse(readFileSync(fx.manifestPath, 'utf8'));
+    assert.equal(manifest.cutoff_date, '2026-03-29T00:00:00.000Z');
+    assert.deepEqual(manifest.sources.map(({ filename }) => filename), [cold]);
+    assert.deepEqual(deleteVerifiedSources(fx).deleted, [cold]);
+    const archive = parseSessionArchive(readFileSync(join(fx.sessionsDir, 'Archive.md')));
+    assert.deepEqual(archive.map(({ filename, content }) => [filename, content]), [[cold, Buffer.from(cold)]]);
+    for (const name of [boundary, recent]) assert.equal(readFileSync(join(fx.sessionsDir, name), 'utf8'), name);
+  });
+
+  it('REQ-MEM-023 AC1: freezes an intraday cutoff through deletion and treats unzoned timestamps as UTC', () => {
+    const fx = fixture();
+    const cold = '2026-03-29T12-30-00.499Z-old.md';
+    const exact = '2026-03-29T12-30-00.500Z-exact.md';
+    const hot = '2026-03-29T12-30-01-naive.md';
+    for (const name of [cold, exact, hot]) writeFileSync(join(fx.sessionsDir, name), name);
+    prepareArchive({ ...fx, today: new Date('2026-03-31T12:30:00.500Z') });
+    assert.deepEqual(deleteVerifiedSources(fx).deleted, [cold]);
+    for (const name of [exact, hot]) assert.ok(existsSync(join(fx.sessionsDir, name)));
+  });
+
+  it('REQ-MEM-023 AC1: the UTC cutoff crosses leap days and year boundaries', () => {
+    assert.equal(prepareArchive({ ...fixture(), today: '2024-03-02' }).cutoff_date, '2024-02-29T00:00:00.000Z');
+    const today = new Date('2026-01-01T23:30:00-08:00');
+    assert.equal(prepareArchive({ ...fixture(), today }).cutoff_date, '2025-12-31T07:30:00.000Z');
+    assert.equal(today.toISOString(), '2026-01-02T07:30:00.000Z');
   });
 
   it('REQ-MEM-024 AC1-AC4: builds a deterministic idempotent archive with recoverable source boundaries', () => {
@@ -272,7 +309,7 @@ describe('session capture compaction', () => {
     const archiveOnlyPrepare = prepare(exact);
     assert.equal(archiveOnlyPrepare.status, 0, archiveOnlyPrepare.stderr);
     assert.deepEqual(JSON.parse(archiveOnlyPrepare.stdout), {
-      cutoff_date: '2026-02-28',
+      cutoff_date: '2026-03-29T00:00:00.000Z',
       deletion_sync_completed: false,
       next_phase: null,
       phase: 'prepare',

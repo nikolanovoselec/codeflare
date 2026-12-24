@@ -1,3 +1,4 @@
+import { piClient, useMatchingClient } from '../../routes/pi-client';
 import { env as nativeEnv, runInDurableObject } from 'cloudflare:test';
 import type { DurableObject as NativeDurableObject } from 'cloudflare:workers';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -148,6 +149,54 @@ describe('Pi web Worker proxy (REQ-AGENT-272 AC5)', () => {
       ...(options.body !== undefined && { body: JSON.stringify(options.body) }),
     });
   }
+
+  it('forwards bounded attachment notification preferences only for the current switch read', async () => {
+    const read = (path: string, prefer: string) => handlePiWebRequest(request(path, { headers: { Prefer: prefer } }), env);
+    expect((await read(`${PREFIX}_switch?generation=7`, 'wait=2')).ok).toBe(true);
+    expect(ingress.at(-1)?.request.headers.get('Prefer')).toBe('wait=2');
+    await read(`${PREFIX}_switch?generation=7`, 'wait=90');
+    expect(ingress.at(-1)?.request.headers.has('Prefer')).toBe(false);
+    await read(`${APP}a/${ATTEMPT}/`, 'wait=2');
+    expect(ingress.at(-1)?.request.headers.has('Prefer')).toBe(false);
+  });
+
+  it('delivers only signed-in build assets and leaves unmatched container documents scoped', async () => {
+    const version = 'a'.repeat(64);
+    const asset = `/api/pi-client/${version}/assets/main-abcdef.js`;
+    const get = (path: string, signed = true) => piClient.fetch(new Request(ORIGIN + path,
+      { headers: signed ? { Cookie: cookie } : {} }), env);
+    const dependencies = ['icu/intl-messageformat.js', 'icu/@formatjs/icu-messageformat-parser.js',
+      'icu/@formatjs/fast-memoize.js', 'icu/@formatjs/icu-skeleton-parser.js', 'marked.esm.js', 'csstree.esm.js']
+      .map(name => `pi-web-dependencies/${name}`);
+    const prefix = `/api/pi-client/${version}/`;
+    const links = (base: string) => dependencies.map(path => `<${base}${path}>; rel=preload; as=script; crossorigin`).join(', ');
+    const files = new Map([[asset, 'export default 1']]);
+    env.ASSETS = { fetch: async (input: Request) => {
+      const path = new URL(input.url).pathname;
+      if (path === '/api/pi-client/manifest.json') return Response.json({ version, modules: [asset, ...dependencies.map(path => prefix + path)] });
+      return files.has(path) ? new Response(files.get(path), { headers: { 'Content-Type': 'text/javascript' } })
+        : new Response('<html>', { headers: { 'Content-Type': 'text/html' } });
+    } } as unknown as Fetcher;
+    expect((await get(asset, false)).ok).toBe(false);
+    const script = await get(asset);
+    expect(await script.text()).toBe('export default 1');
+    expect(script.headers.get('Cache-Control')).toContain('private, max-age=31536000, immutable');
+    expect((await get(asset + '?session=other')).ok).toBe(false);
+    expect((await get(asset.replace('main-', 'styles-'))).ok).toBe(false);
+    expect((await get('/api/pi-client/manifest.json')).headers.get('Cache-Control')).toBe('no-store');
+    const html = (id: string) => `<html data-pi-build="${id}"><head><link rel="modulepreload" href="./assets/main-abcdef.js"><script type="module" src="./assets/main-abcdef.js"></script></head></html>`;
+    const scoped = (id: string) => useMatchingClient(new Response(html(id), { headers: {
+      'Content-Type': 'text/html', 'Cache-Control': 'no-store', Link: links('./') } }), new URL(ORIGIN), env);
+    const matched = await scoped(version);
+    expect(matched.headers.get('Link')).toBe(links(prefix));
+    expect(matched.headers.get('Cache-Control')).toBe('no-store');
+    expect(await matched.text()).toContain(`src="${asset}"`);
+    const other = 'b'.repeat(64);
+    const mismatch = await scoped(other);
+    expect(mismatch.headers.get('Link')).toBe(links('./'));
+    expect(await mismatch.text()).toBe(html(other));
+    expect(ingress).toEqual([]);
+  });
 
   it('REQ-AGENT-272/274: only a current owned attachment can submit a valid transcript intent', async () => {
     const scoped = `${APP}a/${ATTEMPT}/_intent`;

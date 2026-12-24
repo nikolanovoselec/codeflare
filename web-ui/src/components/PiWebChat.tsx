@@ -82,6 +82,8 @@ function parseTodoMessage(raw: string): TodoMessage | undefined {
   } catch { /* Invalid frames never reach the editor. */ }
 }
 
+export interface ChatAttachmentBudget { attempts: number; resumeRequested?: boolean }
+
 interface PiWebChatProps extends ConversationFeedback {
   sessionId: string;
   generation: number;
@@ -94,7 +96,8 @@ interface PiWebChatProps extends ConversationFeedback {
   onConnectionChange?: (connected: boolean) => void;
   onFrameExhausted?: () => void;
   recoveryEnabled?: boolean;
-  retryBudget?: { attempts: number };
+  retryBudget?: ChatAttachmentBudget;
+  resumeSavedChat?: boolean;
   onPanelSize?: (size?: ChatPanelSize) => void;
   onKeyboardInset?: (inset: number) => void;
   fitTabletKeyboard?: boolean;
@@ -194,6 +197,7 @@ function waitForChatStyles(doc: Document, historyReady: () => boolean, ready: ()
 
 function StockChatFrame(props: ConversationFeedback & {
   watchShell: boolean;
+  resumeBudget?: ChatAttachmentBudget;
   onShellTimeout: () => void;
   onConnectionChange?: PiWebChatProps['onConnectionChange']; src: string; workflowState?: WorkflowState; workflowBlocked: boolean; onTodoIntent: (source: string, frame: HTMLIFrameElement, doc: Document, type: 'todo-open' | 'todo-close', requestId: string, allowReconnect?: boolean) => void; keyboardInset: number; keyboardOpen: boolean; startupQuestion?: boolean; showFailure: boolean; onStartupReady?: PiWebChatProps['onStartupReady']; onStartupFailure?: (failed: false | 'navigation' | 'bootstrap') => void; onPanelSize?: PiWebChatProps['onPanelSize'] }) {
   // Pi Web 1.202611.5 prefers a saved browser theme to the gateway default.
@@ -558,6 +562,28 @@ function StockChatFrame(props: ConversationFeedback & {
       }
     });
   });
+  // Host publishes the attachment only after validating the saved transcript.
+  // Start the writer alongside navigation, not from a later document load or
+  // visibility change. The status response is never a readiness signal.
+  onMount(() => {
+    const budget = props.resumeBudget;
+    if (!budget || budget.attempts || budget.resumeRequested || !props.watchShell || props.startupQuestion
+      || document.hidden || !shellFrame.isConnected || shellFrame.src !== props.src) return;
+    const source = new URL(props.src);
+    const query = source.searchParams;
+    const id = query.get('session');
+    if (source.hash || !id || !/^[a-zA-Z0-9](?:[a-zA-Z0-9_.-]{0,126}[a-zA-Z0-9])?$/.test(id)
+      || query.get('view') !== 'chat' || !query.get('project') || !query.get('workspace')
+      || (query.get('cfWorkflow') ?? '2') !== '2'
+      || [...query.keys()].some(key => !['project', 'workspace', 'session', 'view', 'cfWorkflow'].includes(key)
+        || query.getAll(key).length !== 1)) return;
+    budget.resumeRequested = true;
+    const status = new URL(`api/machines/local/sessions/${id}/status`, source);
+    status.searchParams.set('cwd', '/home/user/workspace');
+    void fetch(status.href, { cache: 'no-store', redirect: 'error', mode: 'same-origin',
+      headers: { 'X-Requested-With': 'XMLHttpRequest' }, signal: AbortSignal.timeout(15_000) })
+      .catch(() => { /* The stock snapshot still opens the session on failure. */ });
+  });
   const loaded = (frame: HTMLIFrameElement) => {
     cancel();
     props.onStartupReady?.(false);
@@ -795,7 +821,7 @@ export default function PiWebChat(props: PiWebChatProps) {
   const [innerKeyboardInset, setInnerKeyboardInset] = createSignal(0);
   const [keyboardOpen, setKeyboardOpen] = createSignal(false);
   const [frameRevision, setFrameRevision] = createSignal(0);
-  const localRetryBudgets = new Map<string, { attempts: number }>();
+  const localRetryBudgets = new Map<string, ChatAttachmentBudget>();
   const [frameFailed, setFrameFailed] = createSignal<false | 'navigation' | 'bootstrap'>(false);
   const [foreground, setForeground] = createSignal(!document.hidden);
   const syncVisibility = () => setForeground(!document.hidden);
@@ -1049,6 +1075,8 @@ export default function PiWebChat(props: PiWebChatProps) {
         <Show when={frame()} keyed
           fallback={<p role="status">{props.status.chatUrl ? 'Chat could not be opened.' : 'Preparing Chat…'}</p>}>
           {source => <StockChatFrame src={source.src}
+            resumeBudget={props.resumeSavedChat && props.status.surface === null && !props.switchingTarget
+              && !props.conversationAction ? source.budget : undefined}
             watchShell={props.status.phase === 'opening' && props.status.target === 'chat'
               && foreground() && props.recoveryEnabled !== false && !frameFailed()}
             onShellTimeout={() => retryFrame(source)}

@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { describe, it } from 'node:test';
-import { parse as parseYaml } from 'yaml';
+import { parse as parseYaml } from '../__fixtures__/workflow-yaml.mjs';
 import {
   activateExtensionWithVscode,
   createVscodeSmokeApi,

@@ -6,6 +6,24 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 
 ## 2026-12-24
 
+- REQ-AGENT-275, REQ-AGENT-293, REQ-AGENT-362: Chat can read ahead during restore, preload matching modules and overlap discovery with an early status request at visible Resume mount. The image precompiles Goal, and Open still requires writer confirmation and history readiness.
+
+- REQ-AGENT-275: Resuming a stopped Vibe session can initialize the saved conversation while Chat loads. Open still requires Host confirmation and matching history readiness.
+
+- REQ-VAULT-038/039: Reconcile archived captures independently, bound changed-note batches and compact worker responses without changing the watchdog or publication checks.
+
+- REQ-STOR-055 AC2: Apply deployment agent selection to restore and bisync in both home policies without purging disabled agents’ saved state.
+
+- REQ-AGENT-127 AC1/5: Safe Graphify refresh keeps the graph and report but generates HTML only with explicit `--html`. Full builds are unchanged.
+
+- REQ-STOR-268 AC1: Size initial restore at 48 transfers for 1 vCPU and 96 for 2 vCPU without changing checkers, comparison, filters or bisync.
+
+- REQ-STOR-011: Exclude the Gemini context cache, generated Pi backups and retired local Pi and Impeccable distributions in both Include and Exclude. Preserve unrelated recovery originals, other packages and current skill files.
+
+- REQ-MEM-023, REQ-STOR-052: Daily Vault compaction now archives session captures strictly older than 48 hours instead of using the prior month. Captures exactly 48 hours old remain individual files.
+
+- [REQ-STOR-012](storage.md#req-stor-012-main-session-transcript-cleanup): Reduce Pi main transcript retention from 30 to 15 while Claude Code keeps 10. Pruned conversations are no longer available to resume.
+
 - REQ-AGENT-275: Retry failed Chat navigation immediately. Recover an unmounted shell after four idle foreground seconds, allowing slow document and script delivery without shortening the mounted transcript budget.
 
 - REQ-AGENT-325: Keep ordinary Chat activity together across hidden notices and silent workflow results in both live and saved views.

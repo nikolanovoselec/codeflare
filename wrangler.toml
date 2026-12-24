@@ -29,6 +29,7 @@ crons = ["*/15 * * * *"]
 
 # Environment variables
 [vars]
+RESSOURCE_TIER = "default"
 ONBOARDING_LANDING_PAGE = "inactive"
 # Allowed CORS origins (comma-separated domain patterns)
 # Additional origins are managed dynamically via KV (setup:custom_domain, setup:allowed_origins)

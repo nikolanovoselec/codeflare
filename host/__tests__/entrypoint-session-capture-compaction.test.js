@@ -78,7 +78,7 @@ node() {
         return 0
       fi
       cat > "$4" <<JSON
-{"archive":{"bytes":15,"filename":"Archive.md","sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"},"archive_file":"${fx.sessions}/Archive.md","cutoff_date":"2026-02-28","deletion_sync_completed":false,"phase_state":"archive-prepared-sources-present","sources":[{"archive_marker":"<!-- capture-begin:archive:2026-01-01T00-00-00Z-old.md -->","bytes":12,"date":"2026-01-01","filename":"2026-01-01T00-00-00Z-old.md","sha256":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","source_file":"${source}","source_location":"archive:2026-01-01T00-00-00Z-old.md"}],"version":1}
+{"archive":{"bytes":15,"filename":"Archive.md","sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"},"archive_file":"${fx.sessions}/Archive.md","cutoff_date":"2026-03-29T00:00:00.000Z","deletion_sync_completed":false,"phase_state":"archive-prepared-sources-present","sources":[{"archive_marker":"<!-- capture-begin:archive:2026-01-01T00-00-00Z-old.md -->","bytes":12,"date":"2026-01-01","filename":"2026-01-01T00-00-00Z-old.md","sha256":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","source_file":"${source}","source_location":"archive:2026-01-01T00-00-00Z-old.md"}],"version":1}
 JSON
       printf '{"status":"prepared"}\\n'
       ;;

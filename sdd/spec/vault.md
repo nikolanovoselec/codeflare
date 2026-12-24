@@ -1119,8 +1119,9 @@ File ownership, synchronization artifacts and editor bootstrap mechanisms are do
 
 **Acceptance Criteria:**
 
-1. Select fitting inputs first and retain prior manifest state for deferred files. <!-- @impl: preseed/agents/pi/extensions/memory-vault.ts::nextVaultBatch --> <!-- @test: src/__tests__/lib/pi-memory-vault-delivery.test.ts (REQ-VAULT-039: fitting captures advance before oversized changes without acknowledging deferred hashes) -->
+1. Select up to four fitting inputs with a 32,000-byte target and retain prior manifest state for deferred files. <!-- @impl: preseed/agents/pi/extensions/memory-vault-helpers.ts::selectVaultBatch --> <!-- @test: host/__tests__/vault-extraction-evidence.test.js (REQ-VAULT-039: short notes drain in small groups and preserve all deferred inputs) --> <!-- @impl: preseed/agents/pi/extensions/memory-vault.ts::nextVaultBatch --> <!-- @test: src/__tests__/lib/pi-memory-vault-delivery.test.ts (REQ-VAULT-039: fitting captures advance before oversized changes without acknowledging deferred hashes) -->
 2. When a promoted batch deferred inputs, automatically rescan and deliver the next bounded batch if work remains. <!-- @impl: preseed/agents/pi/extensions/memory-vault.ts::finalizeVaultSuccess --> <!-- @test: src/__tests__/lib/pi-memory-vault-delivery.test.ts (REQ-VAULT-039: a large backlog drains automatically without promoting undelivered captures) -->
+3. Reconcile archived captures separately before note extraction. <!-- @impl: preseed/agents/pi/extensions/memory-vault-helpers.ts::selectVaultBatch --> <!-- @test: host/__tests__/vault-extraction-evidence.test.js (REQ-VAULT-039: archive receipts precede mixed note batches without advancing deferred hashes) -->
 
 **Constraints:**
 
@@ -1150,6 +1151,7 @@ File ownership, synchronization artifacts and editor bootstrap mechanisms are do
 4. A five-page native extraction publishes in one commit call and finishes without a seventh tool call. <!-- @manual: documentation/lanes/vault.md#qualify-five-page-native-pi-extraction -->
 5. Before delivering nonempty evidence, check saved provenance read-only, deliver supported recovery choices alongside evidence and report unresolved gaps by type with bounded IDs, not note text. <!-- @test: host/__tests__/vault-source-recovery.test.js (REQ-VAULT-038: extraction delivers a repair challenge and frozen note in the same attempt) --> <!-- @impl: preseed/agents/pi/scripts/vault-extraction-evidence.mjs::runVaultEvidence --> <!-- @test: host/__tests__/vault-extraction-evidence.test.js (REQ-VAULT-038: failed audit retires unread pages and reports bounded IDs without changing the graph) -->
 6. Only concept nodes may omit source attribution in a canonical chunk. <!-- @impl: preseed/agents/pi/extensions/memory-vault-helpers.ts::isGraphifyExtractionChunk --> <!-- @test: host/__tests__/vault-extraction-evidence.test.js (REQ-VAULT-038: only concepts may have null sources during prepare) -->
+7. Preserve normal canonical extraction. Only large changed notes receive compact row instructions; expand rows by frozen source before canonical validation. <!-- @test: host/__tests__/vault-extraction-evidence.test.js (REQ-VAULT-038: ordinary capture and note retain canonical metadata, provenance and receipt checks) --> <!-- @impl: preseed/agents/pi/scripts/vault-extraction-evidence.mjs::expandSources --> <!-- @test: host/__tests__/vault-extraction-evidence.test.js (REQ-VAULT-038: compact worker rows expand to the same canonical sourced graph before publication) -->
 
 **Constraints:**
 

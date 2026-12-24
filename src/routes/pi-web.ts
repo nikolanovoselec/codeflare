@@ -1,3 +1,4 @@
+import { useMatchingClient } from './pi-client';
 import { getContainer } from '@cloudflare/containers';
 import { z } from 'zod';
 import { isPiWebEligible, isPiWebStopRequest, matchesPiWebGeneration, PI_WEB_FAILURE_HEADER, PI_WEB_GENERATION_HEADER, PI_WEB_ROOT, PiModeReceiptSchema, piWebAppPrefix, piWebSessionId } from '../container/pi-web';
@@ -262,6 +263,9 @@ async function dispatchPiWebRequest(request: Request, env: Env, evidence: ProxyE
     }
 
     const headers = forwardHeaders(authenticatedRequest, url, generation, upgrade);
+    if (path === '_switch' && request.method === 'GET' && request.headers.get('Prefer') === 'wait=2') {
+      headers.set('Prefer', 'wait=2');
+    }
     const scopedNavigation = /^(g\/[1-9][0-9]*\/a\/[a-f0-9-]{36}\/)api\/machines\/[^/]+\/navigation\/projects(?:\/|$)/.exec(path);
     const hint = scopedNavigation && piWebDiagnosticId(request.headers.get(PI_WEB_REQUEST_ID));
     if (scopedNavigation && hint) {
@@ -341,6 +345,7 @@ async function dispatchPiWebRequest(request: Request, env: Env, evidence: ProxyE
           dispatchMs: Math.round(headersReceivedAt - dispatchStartedAt),
         });
       }
+      if (kind === 'document') return useMatchingClient(scoped, url, env);
     }
     return scoped;
   } catch (error) {

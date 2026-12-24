@@ -236,7 +236,10 @@ def test_recovery_archive_filters(run, root, server_root):
             for name, content in archives.items():
                 assert (bucket / name).read_bytes() == content, f"Bisync changed/deleted remote archive: {name}"
     # The actual composed production policy must also govern flat S3 keys.
-    durable = {".pi/agent/future/nested/state.opaque": b"future SDK state\0",
+    durable = {".gemini/settings.json": b"settings", ".pi/agent/skills/impeccable/scripts/live-browser.js": b"native",
+               ".claude/skills/impeccable/scripts/live/custom.mjs": b"custom",
+               ".pi/agent/packages/pi-smart-compact-10.6.2-local/main.ts": b"custom source",
+               ".pi/agent/future/nested/state.opaque": b"future SDK state\0",
                ".pi/web-search.json": b"user workflow choice\n",
                ".pi/recovery/config-archive/original.json": b"original config\n",
                ".pi/future-sdk/nested/state.opaque": b"future Pi state\0",
@@ -256,7 +259,15 @@ def test_recovery_archive_filters(run, root, server_root):
                "workspace/repo/CLAUDE.md": b"instructions\n"}
     fallback = {"unknown-home/file": b"unknown file", ".unknown-sdk/auth.json": b"unknown config",
                 "nested/.claude/settings.json": b"nested configuration"}
-    denied = {".cache/root-state": b"cache", ".cache/nested/file": b"cache",
+    denied = {".pi/agent/sessions/project/id.jsonl.pre-trim-20261103T102844Z.gz": b"pre-trim",
+              ".pi/agent/compact-backups/session.md": b"backup",
+              ".pi/agent/memory-trial-backup/settings.json": b"trial",
+              ".pi/recovery/mcp-preseed-20261103T211849Z/settings.json": b"snapshot",
+              ".gemini/context-mode/sessions/test.json": b"cache",
+              ".pi/agent/packages/pi-smart-compact-10.6.2/dist/index.js": b"retired",
+              ".claude/skills/impeccable/scripts/build-phase.mjs": b"retired",
+              ".pi/agent/skills/impeccable/scripts/live/frameworks/index.mjs": b"retired",
+              ".cache/root-state": b"cache", ".cache/nested/file": b"cache",
               ".venv/pyvenv.cfg": b"environment", ".venv-tools/bin/python": b"environment",
               ".impeccable/update-check.json": b"counter", ".impeccable/staleness-check.json": b"counter",
               ".config/other/auth.json": b"excluded config", ".local/share/chrome-devtools-mcp/telemetry_state.json": b"counter", ".pi/agent/new/.cache/file": b"cache",

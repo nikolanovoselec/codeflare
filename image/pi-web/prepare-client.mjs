@@ -528,27 +528,61 @@ function patchPiWebFilesChevron(source) {
 }
 
 function patchPiWebStartupDiscovery(source) {
-  // The scoped Chat URL already identifies its local project and workspace.
-  // Read their metadata concurrently; stock still validates the selection and
-  // opens the transcript with its normal subscription and event buffer.
+  // Host binds one saved root under this cwd before publishing the attachment.
+  // Race only passive stock catalog reads with loadMachines. Keep selection,
+  // subscriptions, transcript loading and readiness in the stock controllers.
+  requireReviewedBinding(source, 'uc={projects:');
   requireReviewedBinding(source, 'var fc={workspaceResolution:');
+  requireReviewedBinding(source, 'pc={sessions:');
+  requireReviewedBinding(source, 'Cc={...ec,...tc,...lc,...ic,...ac,...sc,...uc,...fc,...pc,');
+  requireReviewedBinding(source, 'd=++this.routeRestoreSeq;this.routeRestoreDepth+=1;');
   const start = 'async loadProjectsAndRestoreRoute(){this.restoreSettingsRoute();let e=Pu();';
   const restore = 'this.withChatScrollTransition(()=>this.restoreRouteFor(n,!1))';
   const route = 'async restoreRouteFor(e,t,n=this.readWorkspaceRouteSurface(e),r,i=`current-url`){';
   const project = 'this.workspaces.selectProject(m,{workspaceId:a.workspaceId,sessionId:a.sessionId,updateUrl:!1,navigation:u})';
   const resolution = 'let o=await this.api.workspaceResolution(e.id,r),s=[...o.workspaces];';
+  const workspace = 'this.selectWorkspace(c,{sessionId:t?.sessionId,updateUrl:t?.updateUrl,navigation:n})';
+  const sessions = 't?.signal===void 0?await this.api.sessions(e.path,r):await this.api.sessions(e.path,r,{signal:t.signal})';
   return replaceReviewed(source, [
-    [start, `${start}
-      const startupHref = location.href;
-      const startupWorkspace = /^\\/api\\/pi-web\\/[^/]+\\/g\\/[1-9][0-9]*\\/a\\/[a-f0-9-]{36}\\/$/.test(location.pathname)
-        && (e.machineId ?? 'local') === 'local'
-        && e.view === 'chat' && e.projectId && e.workspaceId && e.sessionId && !e.tool
-        ? fc.workspaceResolution(e.projectId, 'local').catch(() => undefined) : undefined;
+    [start, String.raw`${start}
+      const startupUrl = new URL(location.href), query = startupUrl.searchParams;
+      const startupSeq = this.routeRestoreSeq, cwd = '/home/user/workspace';
+      const validId = id => !!id && /^[a-zA-Z0-9](?:[a-zA-Z0-9_.-]{0,126}[a-zA-Z0-9])?$/.test(id);
+      let startup;
+      if (/^\/api\/pi-web\/[a-z0-9]{8,24}\/g\/[1-9][0-9]*\/a\/[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}\/$/.test(startupUrl.pathname)
+          && !startupUrl.hash && [...query.keys()].every(key =>
+            ['machine','project','workspace','session','view','cfWorkflow'].includes(key) && query.getAll(key).length === 1)
+          && (query.get('machine') ?? 'local') === 'local' && (query.get('cfWorkflow') ?? '2') === '2'
+          && e.view === 'chat'
+          && validId(e.projectId) && validId(e.workspaceId) && validId(e.sessionId)) {
+        const projects = Cc.projects('local').catch(() => undefined);
+        const workspaces = Cc.workspaceResolution(e.projectId, 'local').catch(() => undefined);
+        const sessions = Cc.sessions(cwd, 'local').catch(() => undefined);
+        const current = seq => location.href === startupUrl.href && this.routeRestoreSeq === seq;
+        const read = async (pending, seq) => {
+          if (!current(seq)) return;
+          const value = await pending;
+          if (current(seq)) return value;
+        };
+        startup = {
+          projects: machine => machine === 'local' ? read(projects, startupSeq) : undefined,
+          workspaces: (machine, project) => machine === 'local' && project === e.projectId
+            ? read(workspaces, startupSeq + 1) : undefined,
+          sessions: (machine, workspace) => machine === 'local' && workspace.projectId === e.projectId
+            && workspace.id === e.workspaceId && workspace.path === cwd && workspace.isMain
+            ? read(sessions, startupSeq + 1) : undefined,
+        };
+      }
     `],
-    [restore, 'this.withChatScrollTransition(()=>this.restoreRouteFor(n,!1,void 0,void 0,void 0,location.href===startupHref?startupWorkspace:void 0))'],
-    [route, route.replace('i=`current-url`)', 'i=`current-url`,startupWorkspace)')],
-    [project, project.replace('navigation:u}', 'navigation:u,startupWorkspace}')],
-    [resolution, 'let o=(t?.startupWorkspace?await t.startupWorkspace:void 0)??await this.api.workspaceResolution(e.id,r),s=[...o.workspaces];'],
+    ['this.projects.loadProjects(),this.routeLocationMatchesUrl(n)', 'this.projects.loadProjects(startup),this.routeLocationMatchesUrl(n)'],
+    ['async loadProjects(){let e=M(this.getState());', 'async loadProjects(startup){let e=M(this.getState());'],
+    ['let t=await this.api.projects(e);', 'let t=(startup?await startup.projects(e):void 0)??await this.api.projects(e);'],
+    [restore, 'this.withChatScrollTransition(()=>this.restoreRouteFor(n,!1,void 0,void 0,void 0,startup))'],
+    [route, route.replace('i=`current-url`)', 'i=`current-url`,startup)')],
+    [project, project.replace('navigation:u}', 'navigation:u,startup}')],
+    [resolution, 'let o=(t?.startup?await t.startup.workspaces(r,e.id):void 0)??await this.api.workspaceResolution(e.id,r),s=[...o.workspaces];'],
+    [workspace, workspace.replace('navigation:n}', 'navigation:n,startup:t?.startup}')],
+    [sessions, sessions.replace('?await this.api.sessions(e.path,r)', '?(t?.startup?await t.startup.sessions(r,e):void 0)??await this.api.sessions(e.path,r)')],
   ]);
 }
 
@@ -557,6 +591,12 @@ function patchPiWebStartupReads(source) {
   // opened the exact native session. Leave standalone Pi Web unchanged.
   const embedded = 'location.pathname.startsWith(`/api/pi-web/`)';
   const inbox = 'Promise.resolve().then(()=>{if(this.isCurrentRefreshTarget(e))return this.refreshSessionNotifications(e.session,e.machineId)})';
+  // Machine status changes can independently trigger an inbox refresh while
+  // the selected snapshot is pending. Admit them only after the snapshot path
+  // opens this selection, not a previous selection of the same session.
+  const notify = 'await this.notifications?.refreshSelectedSession(e,t)';
+  const refresh = 'refreshSelectedSession(e,t){let n=this.selectedTarget;if(this.disposed||n?.machineId!==t||n.sessionId!==e.id||n.cwd!==e.cwd';
+  const reachable = '||!this.machineIsReachable(t))return Promise.resolve();let r=this.selectedGeneration,i=this.selectedRefresh;';
   const earlyInbox = `${inbox},this.selectedSessionRefreshes.request(t,async()=>`;
   const endSnapshot = 'this.selectedSessionRecoveryTarget===e&&(this.selectedSessionRecoveryTarget=void 0)}}}).catch(t=>';
   // The Terminal panel's invalidation refreshes inventory independently of
@@ -568,6 +608,13 @@ function patchPiWebStartupReads(source) {
   // refresh entry point, including on browser resume, without widening Host access.
   const deletionRuns = 'async refreshWorkspaceDeletionRuns(){let e=M(this.state),t=this.state.selectedProject,n=nk(this.state);if(';
   return replaceReviewed(source, [
+    [notify, `await this.notifications?.refreshSelectedSession(e,t,${embedded})`],
+    [refresh + reachable, refresh.replace('(e,t)', '(e,t,afterSnapshot)') + `)return Promise.resolve();
+      if(${embedded}){
+        if(afterSnapshot)this.codeflareInboxGeneration=this.selectedGeneration;
+        else if(this.codeflareInboxGeneration!==this.selectedGeneration)return Promise.resolve();
+      }
+      if(${reachable.slice(2)}`],
     [earlyInbox, `(${embedded}||${inbox}),this.selectedSessionRefreshes.request(t,async()=>`],
     [endSnapshot, `this.selectedSessionRecoveryTarget===e&&(this.selectedSessionRecoveryTarget=void 0)}}if(${embedded}&&this.isCurrentRefreshTarget(e))void this.refreshSessionNotifications(e.session,e.machineId)}).catch(t=>`],
     [badge, badge.replace('=>', `=>!${terminal}&&`)],
