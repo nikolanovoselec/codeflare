@@ -416,6 +416,31 @@ function StockChatFrame(props: ConversationFeedback & {
   let shellFrame!: HTMLIFrameElement;
   const shellIdleMs = 4000;
   let shellRemaining = shellIdleMs;
+  let shellHandled = false;
+  let progressDoc: Document | undefined;
+  let lastResponse = 0;
+  // Read only at lifecycle boundaries and deadlines. A response first seen
+  // on resume spent no foreground time during the pause.
+  const creditProgress = (resuming: boolean) => {
+    const doc = shellFrame.contentDocument;
+    const clock = doc?.defaultView?.performance;
+    if (!doc || doc.URL !== shellFrame.src || typeof clock?.getEntriesByType !== 'function') return;
+    if (doc !== progressDoc) {
+      progressDoc = doc;
+      lastResponse = 0;
+    }
+    const navigation = clock.getEntriesByType('navigation')[0] as PerformanceNavigationTiming | undefined;
+    let progress = navigation?.responseEnd ?? 0;
+    for (const resource of clock.getEntriesByType('resource') as PerformanceResourceTiming[]) {
+      if (resource.initiatorType === 'script' || resource.initiatorType === 'link') {
+        progress = Math.max(progress, resource.responseEnd);
+      }
+    }
+    if (progress <= lastResponse) return;
+    lastResponse = progress;
+    const age = resuming ? 0 : Math.max(0, clock.now() - progress);
+    shellRemaining = Math.max(shellRemaining, Math.ceil(shellIdleMs - age));
+  };
   let countedLoad = false;
   const [shellLoaded, setShellLoaded] = createSignal(false);
   createEffect(() => {
@@ -424,7 +449,8 @@ function StockChatFrame(props: ConversationFeedback & {
       countedLoad = true;
       shellRemaining = shellIdleMs;
     }
-    if (!props.watchShell || props.startupQuestion || shellRemaining <= 0) return;
+    if (!props.watchShell || props.startupQuestion || shellHandled) return;
+    creditProgress(true);
     let started = Date.now();
     let deadline: ReturnType<typeof setTimeout>;
     const checkShell = () => {
@@ -432,32 +458,22 @@ function StockChatFrame(props: ConversationFeedback & {
       const doc = shellFrame.contentDocument;
       if (doc?.querySelector('pi-web-app')?.shadowRoot) return;
       if (loadedFrame && !doc?.documentElement.hasAttribute('data-pi-web-loading')) return;
-      // A slow Host can deliver modules in waves before load. Consult the
-      // frame's own clock only at expiry, never poll or extend for API traffic.
-      const clock = doc?.defaultView?.performance;
-      if (doc?.URL === shellFrame.src && typeof clock?.getEntriesByType === 'function') {
-        const navigation = clock.getEntriesByType('navigation')[0] as PerformanceNavigationTiming | undefined;
-        let progress = navigation?.responseEnd ?? 0;
-        for (const resource of clock.getEntriesByType('resource') as PerformanceResourceTiming[]) {
-          if (resource.initiatorType === 'script' || resource.initiatorType === 'link') {
-            progress = Math.max(progress, resource.responseEnd);
-          }
-        }
-        const remaining = shellIdleMs - (clock.now() - progress);
-        if (progress > 0 && remaining > 0) {
-          started = Date.now();
-          shellRemaining = Math.ceil(remaining);
-          deadline = setTimeout(checkShell, shellRemaining);
-          return;
-        }
-      }
       shellRemaining = 0;
+      creditProgress(false);
+      if (shellRemaining > 0) {
+        started = Date.now();
+        deadline = setTimeout(checkShell, shellRemaining);
+        return;
+      }
+      shellHandled = true;
       props.onShellTimeout();
     };
     deadline = setTimeout(checkShell, shellRemaining);
     onCleanup(() => {
       clearTimeout(deadline);
-      shellRemaining -= Date.now() - started;
+      if (shellHandled || !shellFrame.isConnected) return;
+      shellRemaining = Math.max(0, shellRemaining - (Date.now() - started));
+      creditProgress(false);
     });
   });
   // Retire Todo on authority changes, not on equal block flags from fresh status snapshots.

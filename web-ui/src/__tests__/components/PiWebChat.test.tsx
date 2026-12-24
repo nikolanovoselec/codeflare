@@ -1312,6 +1312,64 @@ describe('Pi web Chat wrapper (REQ-AGENT-272)', () => {
     } finally { view.unmount(); hidden.mockRestore(); vi.useRealTimers(); }
   });
 
+  it.each(['hidden', 'question'])('credits script progress before and during a %s pause', async pause => {
+    vi.useFakeTimers();
+    const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(false);
+    const [question, setQuestion] = createSignal(false);
+    const suspend = (value: boolean) => {
+      if (pause === 'question') setQuestion(value);
+      else {
+        hidden.mockReturnValue(value);
+        document.dispatchEvent(new Event('visibilitychange'));
+      }
+    };
+    const view = render(() => <PiWebChat sessionId={SESSION_ID} generation={GENERATION}
+      status={{ ...opening, target: 'chat', chatUrl: CHAT_URL, startupQuestion: question() }} />);
+    try {
+      for (const during of [false, true]) {
+        const frame = chatFrame();
+        const doc = document.implementation.createHTMLDocument();
+        Object.defineProperty(doc, 'URL', { value: frame.src });
+        const start = Date.now();
+        let responseEnd = 0;
+        Object.defineProperty(doc, 'defaultView', { value: { performance: {
+          now: () => Date.now() - start,
+          getEntriesByType: (type: string) => type === 'resource' ? [{ initiatorType: 'script', responseEnd }] : [],
+        } } });
+        Object.defineProperty(frame, 'contentDocument', { value: doc });
+        await vi.advanceTimersByTimeAsync(3000);
+        responseEnd = 2900;
+        suspend(true);
+        await vi.advanceTimersByTimeAsync(40_000);
+        if (during) responseEnd = 12_000;
+        suspend(false);
+        await vi.advanceTimersByTimeAsync(during ? 3999 : 3899);
+        expect(chatFrame()).toBe(frame);
+        await vi.advanceTimersByTimeAsync(1);
+        expect(chatFrame()).not.toBe(frame);
+      }
+    } finally { view.unmount(); hidden.mockRestore(); vi.useRealTimers(); }
+  });
+
+  it('rechecks an overdue Chat deadline when a startup question clears', async () => {
+    vi.useFakeTimers();
+    const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(false);
+    const [question, setQuestion] = createSignal(false);
+    const view = render(() => <PiWebChat sessionId={SESSION_ID} generation={GENERATION}
+      status={{ ...opening, target: 'chat', chatUrl: CHAT_URL, startupQuestion: question() }} />);
+    try {
+      const first = chatFrame();
+      vi.setSystemTime(Date.now() + 4200); // Deadline elapsed before the queued callback ran.
+      setQuestion(true);
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(chatFrame()).toBe(first);
+      setQuestion(false);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(chatFrame()).not.toBe(first);
+      expect(chatFrame().src).toBe(first.src);
+    } finally { view.unmount(); hidden.mockRestore(); vi.useRealTimers(); }
+  });
+
   it('preserves slow Chat startup while scripts and the document make progress', async () => {
     vi.useFakeTimers();
     const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(false);
