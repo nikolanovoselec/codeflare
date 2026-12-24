@@ -439,7 +439,38 @@ async function verifyRows() {
       const corrected = { ...line('assistant', 'text', 'Revised.' + probe + '\\n\\n**Same entry.**'), entryId: 'saved' };
       await update('same-key correction', [...rows, corrected, tool], 'Revised.');
       if (!formatted()) throw Error('Same-key correction must paint formatted text');
-      await update('image', [...view.messages, image]);
+      // The declared image dimensions only take effect when the nested
+      // presentation mounts. A tiny GIF alone never exceeds the 44px floor.
+      for (const [w, h] of [[1080, 620], [620, 980]]) {
+        const canvas = document.createElement('canvas');
+        canvas.width = w; canvas.height = h;
+        const photo = { type: 'image', mimeType: 'image/png', width: w, height: h, data: canvas.toDataURL().split(',')[1] };
+        const previous = view.messages;
+        await update('uploaded picture ' + w, [...previous, { role: 'user', parts: [photo] }]);
+        const picture = chat.querySelector('article.msg.user pi-web-transcript-image');
+        if (!(picture?.offsetHeight > 44)) throw Error('Upload did not expand beyond the placeholder');
+        await update('back to reply', previous);
+        await frame();
+        view.messageStart--;
+        view.messages = [{ role: 'user', parts: [photo] }, ...previous];
+        await view.updateComplete;
+        await Promise.resolve();
+        stable('earlier picture before paint ' + w);
+        await frame();
+        stable('earlier picture ' + w);
+        view.messageStart++;
+        await update('return to original page', previous);
+      }
+      // A late questionnaire classification changes the gaps on either side
+      // without resizing a single row. Check both directions before more output.
+      await update('questionnaire neighbour', [...view.messages, line('user', 'text', 'Next prompt')]);
+      const part = root.querySelector('article.msg.assistant formatted-text');
+      for (const on of [true, false]) {
+        part.classList.toggle('codeflare-questionnaire', on);
+        await frame();
+        stable('late questionnaire spacing');
+      }
+      await update('image', [...view.messages.slice(0, -1), image]);
       const events = show => changeEventsVisibility(root, () => document.documentElement.toggleAttribute('data-codeflare-events-hidden', !show));
       events(true);
       await view.updateComplete;
@@ -518,6 +549,13 @@ async function verifyRows() {
           paused = offset();
           if (paused > chat.getBoundingClientRect().top || chat.scrollHeight - chat.scrollTop <= chat.clientHeight) throw Error('Expected a paused reader inside the transcript');
           await arrivals(3, 102);
+          // Shrink past the old scroll limit without moving the text under the reader.
+          const oversized = chat.scrollHeight + 100;
+          for (const height of [oversized + 'px', '']) {
+            prompt(4).style.minHeight = height;
+            await frame(); await frame();
+            stable('late layout crossing the old scroll limit');
+          }
           for (const height of ['120px', '']) {
             prompt(4).style.minHeight = height;
             await frame(); await frame();

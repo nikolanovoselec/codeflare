@@ -797,6 +797,9 @@ function observeReadingRange(root) {
     const expected = previous.expected;
     if (clientHeight > previous.clientHeight) trackLimit(chat, previous);
     if (scrollTop !== previous.expected) {
+      // A shrinking row can clamp the viewport before ResizeObserver runs.
+      // Settle against the old landmark before recording the scroll event.
+      if (clientHeight === previous.clientHeight && scrollTop < previous.expected) range.settle();
       range.recovery = undefined; // A gesture or navigation supersedes the clamp.
     } else if (previous.deferred || (range.recovery !== undefined && clientHeight < previous.clientHeight)) {
       commitReading(flow, chat, range, previous);
@@ -834,8 +837,11 @@ function observeReadingRange(root) {
     if (!chat?.clientHeight) return;
     if (flow.followingLive) {
       if (chat.scrollHeight - chat.clientHeight - chat.scrollTop > 1) finishFollow(flow);
-    } else if (sameView(chat) && chat.clientHeight === previous.clientHeight && chat.scrollTop === previous.expected
-        && !previous.deferred && (flow.layout ? resolveLandmark(chat, previous.visible) : displacement(chat, previous.visible))) {
+    } else if (sameView(chat) && chat.clientHeight === previous.clientHeight && !previous.deferred) {
+      // Only the new lower limit is automatic. Motion past it is user input.
+      if (chat.scrollTop < previous.expected) trackLimit(chat, previous);
+      if (chat.scrollTop !== previous.expected || !(flow.layout
+        ? resolveLandmark(chat, previous.visible) : displacement(chat, previous.visible))) return;
       // Stock counts all growth in a partially visible Markdown block as
       // above the reader. Consume that adjustment, then use the actual row.
       if (flow.layout) flow.flushViewport();
@@ -862,7 +868,11 @@ function observeReadingRange(root) {
     rows = new MutationObserver(records => {
       for (const record of records) {
         for (const row of record.removedNodes) if (row.nodeType === 1) resize.unobserve(row);
-        for (const row of record.addedNodes) if (row.nodeType === 1) resize.observe(row);
+        for (const row of record.addedNodes) {
+          if (row.nodeType !== 1) continue;
+          resize.observe(row);
+          if (range.pending && !range.pictureAdded) range.pictureAdded = !!row.querySelector('.chat-image');
+        }
       }
     });
     rows.observe(chat, { childList: true });
@@ -1012,11 +1022,19 @@ export function observeHistoryPosition(root) {
   const stopRange = observeReadingRange(root);
   const handoff = questionHandoff(root);
   const range = readingRanges.get(root);
+  // Lit mounts a transcript image and its presentation in successive updates.
+  // Let both finish before measuring the 44px button as a full-sized picture.
+  // A live batch can also add an image inside an existing row.
+  const afterRows = settle => queueMicrotask(() => {
+    if (live || range.pictureAdded) queueMicrotask(settle);
+    else settle();
+  });
   let start = host.messageStart, messages = host.messages, height, reader, live, attached = true;
   const controller = {
     hostUpdate() {
       const same = session === host.sessionId && machine === host.machineId;
       const flow = host.scrollFlows;
+      range.pictureAdded = false;
       const measured = range.sample();
       if (!same) handoff.clear();
       else handoff.capture();
@@ -1070,7 +1088,7 @@ export function observeHistoryPosition(root) {
       const mark = reader;
       const { sessionId, machineId } = host;
       if (!pending && !mark) {
-        if (live) queueMicrotask(() => {
+        if (live) afterRows(() => {
           if (attached && host.scrollFlows === flow && sessionId === host.sessionId && machineId === host.machineId) range.settle();
         });
         return;
@@ -1084,7 +1102,7 @@ export function observeHistoryPosition(root) {
       const renderedTop = scroller?.scrollHeight ? scroller.scrollTop : undefined;
       const layout = { expected: renderedTop, ...range.pending };
       range.pending = layout;
-      queueMicrotask(() => {
+      afterRows(() => {
         if (range.pending !== layout) return;
         range.pending = undefined;
         if (!attached || flow.disposed || flow.restoration || host.scrollFlows !== flow
@@ -1196,14 +1214,11 @@ export function historyBackfill(root) {
     const chat = root.querySelector('.chat');
     const earlier = chat && root.querySelector('.history-load-button');
     if (!earlier || !chat.clientHeight) return;
-    // Pi Web clears loadMoreRequested in updated(), after rendering the button
-    // disabled. A hidden-only page may never cause another render. Let Lit
-    // reconcile the button even at the target or after a failed manual request.
-    if (earlier.disabled) {
-      host.requestUpdate();
-      return;
-    }
-    if (host.messageStart === requested || !doc.documentElement.hasAttribute('data-codeflare-events-hidden')) return;
+    // Pi Web clears loadMoreRequested after rendering the button disabled.
+    // Only render the list again to restore a manual control. Automatic fill
+    // can use the same guarded native request as the button on this frame.
+    const manual = () => { if (earlier.disabled) host.requestUpdate(); };
+    if (host.messageStart === requested || !doc.documentElement.hasAttribute('data-codeflare-events-hidden')) return manual();
     if (chat.scrollHeight > chat.clientHeight) {
       let lines = 0;
       const parts = chat.querySelectorAll('article :is(formatted-text.part, .generated-text, .shell-output, .codeflare-result-renderer)');
@@ -1213,11 +1228,11 @@ export function historyBackfill(root) {
         const style = doc.defaultView.getComputedStyle(text);
         const height = text.offsetHeight - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom);
         lines += height / (parseFloat(style.lineHeight) || parseFloat(style.fontSize) * 1.4);
-        if (lines >= 2_000) return;
+        if (lines >= 2_000) return manual();
       }
     }
     recordRequest();
-    earlier.click();
+    host.requestLoadMore();
   };
   fill.dispose = () => {
     host.removeController(controller);
@@ -1243,7 +1258,7 @@ export function observeUserRowSpacing(root, afterRefresh) {
   const refresh = () => {
     const transcript = root.querySelector('.chat');
     if (!transcript) return;
-    let previous;
+    let previous, spacingChanged = false;
     for (const row of transcript.children) {
       // Hidden events do not break adjacency. A mixed row can still contain a reply.
       if (row.matches('article.msg.system, details.event-group, article.tool-execution-shell:not(:has(> :not(.codeflare-silent-renderer)))')) continue;
@@ -1252,11 +1267,16 @@ export function observeUserRowSpacing(root, afterRefresh) {
       else if (row.matches('article[data-speaker="user"]')) speaker = 'user';
       else if (row.matches('article[data-speaker="assistant"], article:has(> .codeflare-result-renderer)')) speaker = 'assistant';
       const userSide = role => role === 'user' || role === 'questionnaire';
-      row.toggleAttribute(marker, userSide(speaker) && userSide(previous));
-      row.toggleAttribute(transition, (userSide(speaker) && previous === 'assistant')
-        || (speaker === 'assistant' && userSide(previous)));
+      const adjacent = userSide(speaker) && userSide(previous);
+      const changesSide = (userSide(speaker) && previous === 'assistant')
+        || (speaker === 'assistant' && userSide(previous));
+      spacingChanged ||= row.hasAttribute(marker) !== adjacent || row.hasAttribute(transition) !== changesSide;
+      row.toggleAttribute(marker, adjacent);
+      row.toggleAttribute(transition, changesSide);
       previous = speaker;
     }
+    // Margins can move the entire conversation without resizing any row.
+    if (spacingChanged) readingRanges.get(root)?.settle();
     afterRefresh?.();
   };
   root.addEventListener('content-layout-changed', onLayout, true);

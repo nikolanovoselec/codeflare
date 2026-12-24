@@ -10,6 +10,11 @@ function fixture(start = 1966, pending = {}) {
   const controllers = new Set();
   const host = { sessionId: 'A', historyReady: true, messageStart: start, hasMore: true, ...pending,
     addController(c) { controllers.add(c); }, removeController(c) { controllers.delete(c); },
+    requestLoadMore() {
+      if (host.loadMoreRequested || host.loadingMore || !host.hasMore) return;
+      requests.push(host.messageStart);
+      host.loadMoreRequested = host.loadingMore = true;
+    },
     requestUpdate() { button.disabled = host.loadMoreRequested; } };
   const chat = { clientHeight: 640, scrollHeight: 640, children: [],
     querySelectorAll: () => chat.children.flatMap(row => row.parts) };
@@ -17,9 +22,7 @@ function fixture(start = 1966, pending = {}) {
   const button = { disabled: false, click() {
     if (this.disabled) return;
     root.dispatchEvent(Object.assign(new Event('click'), { button: 0 }));
-    requests.push(host.messageStart);
-    host.loadMoreRequested = true;
-    host.loadingMore = true;
+    host.requestLoadMore();
   } };
   const root = Object.assign(new EventTarget(), { host, ownerDocument: doc,
     closest: selector => selector === '.history-load-button' ? button : null,
@@ -50,6 +53,21 @@ function fixture(start = 1966, pending = {}) {
   }
   return { host, chat, button, requests, fill, render, nativeRequest, showEvents(value) { hidden = !value; } };
 }
+
+test('REQ-AGENT-323 AC5: a settled sparse page starts the next read on its first fill frame', () => {
+  const h = fixture();
+  h.render(1966, 25);
+  h.host.messageStart = 1866;
+  h.host.loadMoreRequested = h.host.loadingMore = false;
+  h.button.disabled = true; // Last rendered before the native request settled.
+  h.fill();
+  assert.deepEqual(h.requests, [1966, 1866]);
+  h.fill();
+  assert.deepEqual(h.requests, [1966, 1866]);
+  h.render(1866, 25, { stale: true });
+  assert.equal(h.button.disabled, false);
+  assert.deepEqual(h.requests, [1966, 1866], 'stalled cursor waits for manual retry');
+});
 
 test('REQ-AGENT-323 AC5: sparse history fills without scrolling', () => {
   const h = fixture(5305);
