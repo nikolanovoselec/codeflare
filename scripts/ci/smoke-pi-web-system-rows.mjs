@@ -250,8 +250,12 @@ const fixture = `<!doctype html><title>Pi Web SYSTEM rows</title>${importMap}<bo
 <script type="module">
 let result, scenario = 'stock client startup';
 const checks = [];
-async function exercise(name, run) {
+function checkpoint(name) {
   scenario = name;
+  navigator.sendBeacon('/fixture-step/' + encodeURIComponent(name));
+}
+async function exercise(name, run) {
+  checkpoint(name);
   await run();
   checks.push(name);
 }
@@ -304,6 +308,7 @@ async function verifyRows() {
   check('section.group-msg.system', false);
   check('article.msg.user', true);
   check('article.msg.assistant', true);
+  checkpoint('user message reveal');
   await verifyUserMessageDoesNotFlashSource();
   async function verifyUserMessageDoesNotFlashSource() {
     const view = document.body.appendChild(document.createElement('chat-view'));
@@ -1046,7 +1051,7 @@ async function verifyRows() {
       document.documentElement.removeAttribute('data-codeflare-events-hidden');
     }
   }
-  scenario = 'sparse history';
+  checkpoint('sparse history');
   await verifySparseHistoryPaging();
   if (${qualifying}) {
     // Reuse the packaged scenarios without testing unrelated dashboard layouts.
@@ -1055,7 +1060,7 @@ async function verifyRows() {
     await exercise('questionnaire-dismissal', verifyQuestionnaireDismissal);
     return;
   }
-  scenario = 'packaged presentation';
+  checkpoint('packaged presentation');
   async function verifySparseHistoryPaging() {
     const view = document.createElement('chat-view');
     view.style.cssText = 'width:390px;height:720px';
@@ -1887,6 +1892,7 @@ async function verifyRows() {
       history.replaceState(null, '', url);
     }
   }
+  checkpoint('questionnaire layout');
   await verifyQuestionnaireInputLayout();
   async function verifyQuestionnaireEntrance() {
     const url = location.href;
@@ -2180,6 +2186,7 @@ async function verifyRows() {
       }
     } finally { history.replaceState(null, '', priorUrl); }
   }
+  checkpoint('private input');
   await verifyPrivateInputField();
   const dimensions = element => [element.getBoundingClientRect().width, element.getBoundingClientRect().height];
   const verifySize = (target, reference) => {
@@ -2244,6 +2251,7 @@ async function verifyRows() {
   assertTextSize(noticeRoot.querySelector('.session-warning-source'), 'session notice source');
   assertTextSize(noticeRoot.querySelector('.session-warning-path'), 'session notice path');
   notices.remove();
+  checkpoint('composer focus');
   await verifyVibeComposerFocus();
   async function verifyVibeComposerFocus() {
     const user = getComputedStyle(root.querySelector('article.msg.user'));
@@ -2368,6 +2376,7 @@ async function verifyRows() {
   ${presentationScript}
   // Use the real workspace styles with the outer header and Chat shell boxes.
   for (const width of [390, 640, 641, 660, 797, 820, 1023, 1024, 1440]) {
+    checkpoint('workspace width ' + width);
     const viewport = document.createElement('iframe');
     viewport.style.cssText = 'position:fixed;left:-3000px;top:0;border:0;width:' + width + 'px;height:844px';
     viewport.srcdoc = ${JSON.stringify(compactCloneFixture).replaceAll('<', '\\u003c')};
@@ -4172,6 +4181,7 @@ async function verifyRows() {
       history.replaceState(null, '', url);
     }
   }
+  checkpoint('questionnaire dismissal');
   await verifyQuestionnaireDismissal();
 }
 try {
@@ -4381,7 +4391,14 @@ const fixtureStartup = { documentRequests: 0, moduleRequests: 0, resultReported:
 let servedModules = 0;
 let unchangedIntent = false;
 let startupDiscovery;
+let loaderImage;
 const server = createServer(async (req, res) => {
+  if (req.method === 'POST' && req.url.startsWith('/fixture-step/')) {
+    req.resume();
+    progress.step = req.url.slice('/fixture-step/'.length, 100);
+    res.writeHead(204).end();
+    return;
+  }
   if (req.method === 'POST' && req.url === '/fixture-result') {
     fixtureStartup.resultReported = true;
     const chunks = [];
@@ -4436,7 +4453,14 @@ const server = createServer(async (req, res) => {
     return;
   }
   if (req.method === 'GET' && scoped === '') {
-    res.writeHead(200, { 'content-type': 'text/html' }).end(appHtml);
+    const html = loaderImage ? appHtml.replace('</body>', '<img src="/loader-probe.png" alt=""></body>') : appHtml;
+    res.writeHead(200, { 'content-type': 'text/html' }).end(html);
+    return;
+  }
+  if (pathname === '/loader-probe.png' && loaderImage) {
+    loaderImage.requested = true;
+    await loaderImage.promise;
+    res.writeHead(200, { 'content-type': 'image/png' }).end(previewBytes);
     return;
   }
   if (req.method === 'GET' && gateway.has(scoped)) {
@@ -7488,6 +7512,37 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
 
   progress.step = 'review triage and questionnaire history';
   await runSeparately('review triage and questionnaire history', verifyVisibleReviewTriage);
+  progress.step = 'embedded loader clearance';
+  await verifyLoaderClearance();
+  async function verifyLoaderClearance() {
+    // Keep the document load pending without delaying the real client module.
+    loaderImage = Promise.withResolvers();
+    try {
+      await page(`(() => {
+        const frame = document.createElement('iframe');
+        frame.id = 'loader-probe';
+        frame.addEventListener('load', () => { frame.dataset.loaded = 'yes'; });
+        frame.addEventListener('codeflare-loader-cleared', () => {
+          const doc = frame.contentDocument;
+          frame.dataset.clearance = doc.documentElement.hasAttribute('data-pi-web-loading') ? 'marked'
+            : frame.dataset.loaded || doc.readyState === 'complete' ? 'late' : 'early';
+        }, { once: true });
+        frame.src = ${JSON.stringify(app(bound))};
+        document.body.append(frame);
+      })()`);
+      const read = () => page(`({ ...document.getElementById('loader-probe').dataset })`);
+      const observed = await until('prepared client reports clearance before load', read, value => value.clearance || value.loaded);
+      assert.deepEqual(observed, { clearance: 'early' });
+      await until('image holds iframe load', () => loaderImage.requested, Boolean);
+      loaderImage.resolve();
+      await until('held frame finishes loading', read, value => value.loaded === 'yes');
+    } finally {
+      loaderImage.resolve();
+      loaderImage = undefined;
+      await page(`document.getElementById('loader-probe')?.remove()`);
+    }
+  }
+
   async function verifyVisibleReviewTriage() {
     const saved = await mkdtemp(join(tmpdir(), 'pi-web-questionnaire-'));
     reviewTriageFixture = true;
