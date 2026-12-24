@@ -5001,13 +5001,14 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
   }))`);
   await navigate(savedPointer);
   await verifyPassive('deep link to another conversation');
-  await verifyEmbeddedDiscovery('saved');
+  const savedReads = await verifyEmbeddedDiscovery('saved');
   await until('stock Terminal activation', () => page('window.fixtureTerminalStarted'), Boolean);
-  await until('unread catalog and bound notification read', () => startupEvents, events =>
+  await until('unread catalog and bound notification read', savedReads, events =>
     events.some(event => event.pathname.endsWith('/sessions/unread') && event.status === 200)
     && events.some(event => event.pathname.endsWith(`/${bound}/notifications`) && event.status === 200));
-  const snapshotReady = startupEvents.findIndex(event => event.pathname.endsWith(`/${bound}/transcript-snapshot`) && event.finished);
-  const firstInbox = startupEvents.findIndex(event => event.pathname.endsWith(`/${bound}/notifications`) && event.status === undefined && !event.finished);
+  const savedEvents = savedReads();
+  const snapshotReady = savedEvents.findIndex(event => event.pathname.endsWith(`/${bound}/transcript-snapshot`) && event.finished);
+  const firstInbox = savedEvents.findIndex(event => event.pathname.endsWith(`/${bound}/notifications`) && event.requested);
   assert.ok(snapshotReady >= 0 && snapshotReady < firstInbox, 'request the bound inbox after the transcript snapshot');
   await runSeparately('Vibe composer hint and caret checks', async () => {
     await applyFixtureGraphite(page);
@@ -7903,6 +7904,7 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
           retry ? [rejectEarly ? 503 : 200, 200] : [200], path);
       }
       assert.equal(beforeSnapshot.some(event => event.requested && event.pathname.endsWith('/transcript-snapshot')), false);
+      return reads;
     } finally {
       release();
       startupDiscovery = undefined;

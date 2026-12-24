@@ -591,6 +591,12 @@ function patchPiWebStartupReads(source) {
   // opened the exact native session. Leave standalone Pi Web unchanged.
   const embedded = 'location.pathname.startsWith(`/api/pi-web/`)';
   const inbox = 'Promise.resolve().then(()=>{if(this.isCurrentRefreshTarget(e))return this.refreshSessionNotifications(e.session,e.machineId)})';
+  // Machine status changes can independently trigger an inbox refresh while
+  // the selected snapshot is pending. Admit them only after the snapshot path
+  // opens this selection, not a previous selection of the same session.
+  const notify = 'await this.notifications?.refreshSelectedSession(e,t)';
+  const refresh = 'refreshSelectedSession(e,t){let n=this.selectedTarget;if(this.disposed||n?.machineId!==t||n.sessionId!==e.id||n.cwd!==e.cwd';
+  const reachable = '||!this.machineIsReachable(t))return Promise.resolve();let r=this.selectedGeneration,i=this.selectedRefresh;';
   const earlyInbox = `${inbox},this.selectedSessionRefreshes.request(t,async()=>`;
   const endSnapshot = 'this.selectedSessionRecoveryTarget===e&&(this.selectedSessionRecoveryTarget=void 0)}}}).catch(t=>';
   // The Terminal panel's invalidation refreshes inventory independently of
@@ -602,6 +608,13 @@ function patchPiWebStartupReads(source) {
   // refresh entry point, including on browser resume, without widening Host access.
   const deletionRuns = 'async refreshWorkspaceDeletionRuns(){let e=M(this.state),t=this.state.selectedProject,n=nk(this.state);if(';
   return replaceReviewed(source, [
+    [notify, `await this.notifications?.refreshSelectedSession(e,t,${embedded})`],
+    [refresh + reachable, refresh.replace('(e,t)', '(e,t,afterSnapshot)') + `)return Promise.resolve();
+      if(${embedded}){
+        if(afterSnapshot)this.codeflareInboxGeneration=this.selectedGeneration;
+        else if(this.codeflareInboxGeneration!==this.selectedGeneration)return Promise.resolve();
+      }
+      if(${reachable.slice(2)}`],
     [earlyInbox, `(${embedded}||${inbox}),this.selectedSessionRefreshes.request(t,async()=>`],
     [endSnapshot, `this.selectedSessionRecoveryTarget===e&&(this.selectedSessionRecoveryTarget=void 0)}}if(${embedded}&&this.isCurrentRefreshTarget(e))void this.refreshSessionNotifications(e.session,e.machineId)}).catch(t=>`],
     [badge, badge.replace('=>', `=>!${terminal}&&`)],
