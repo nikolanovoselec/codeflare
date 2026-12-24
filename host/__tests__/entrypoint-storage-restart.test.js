@@ -146,7 +146,6 @@ async function s3Fixture(t, fx) {
       path: decodeURIComponent(url.pathname), time: incoming.headers['x-amz-meta-codeflare-hermes-written-at'],
       status: undefined,
     } : undefined;
-    if (attempt) writes.push(attempt);
     // Same server-time emulation as the existing Python S3 fixture: the
     // filesystem backend otherwise maps client mtime metadata onto LastModified.
     const headers = { ...incoming.headers };
@@ -159,6 +158,12 @@ async function s3Fixture(t, fx) {
       response.pipe(outgoing);
     });
     forwarded.on('error', error => { outgoing.destroy(error); });
+    if (attempt) {
+      // The client can abandon a request while the backend still processes it.
+      // Close follows the final response or a terminal transport error.
+      attempt.closed = new Promise(resolve => forwarded.once('close', resolve));
+      writes.push(attempt);
+    }
     incoming.pipe(forwarded);
   });
   proxy.listen(0, '127.0.0.1');
@@ -179,7 +184,16 @@ it('REQ-MEM-042 AC2: scoped S3 upload stamps only new or changed Hermes bytes', 
   };
   for (const [key, content] of Object.entries(files)) fx.put(fx.home, key, content);
   const upload = () => fx.run(`SESSION_ID=session1234\n: > "$MANAGED_RESOURCE_FILTER_FILE"\ntransfer_pi_hermes_memory upload direct "$((SECONDS + 30))"`);
-  const checkUpload = keys => {
+  const checkUpload = async keys => {
+    let timer;
+    try {
+      await Promise.race([
+        Promise.all(writes.map(write => write.closed)),
+        new Promise((_, reject) => {
+          timer = setTimeout(() => reject(new Error('Forwarded S3 PUT did not settle')), 5000);
+        }),
+      ]);
+    } finally { clearTimeout(timer); }
     // A transport retry is not another acknowledged write. Check every attempt
     // against the unique successful PUT for its key, including its original stamp.
     const successful = writes.filter(write => write.status >= 200 && write.status < 300);
@@ -192,13 +206,13 @@ it('REQ-MEM-042 AC2: scoped S3 upload stamps only new or changed Hermes bytes', 
     return Number(stamps.get(`/bucket/${memory}`));
   };
   await upload();
-  const initial = checkUpload(Object.keys(files));
+  const initial = await checkUpload(Object.keys(files));
   writes.length = 0;
   await upload();
   assert.deepEqual(writes, [], 'unchanged files must not receive a refreshed stamp');
   fx.put(fx.home, memory, '');
   await upload();
-  assert.ok(checkUpload([memory]) > initial);
+  assert.ok(await checkUpload([memory]) > initial);
   const readback = await fx.run(`rclone cat r2:bucket/${memory} --config "$RCLONE_CONFIG"`);
   assert.equal(readback.stdout, '');
 });
