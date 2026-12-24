@@ -41,7 +41,7 @@ test('reads only bounded image dependencies without evaluating code or following
   assert.equal(readPiWebDependencies(root).files, 5);
 });
 
-test('Code reads only native CLI bundles during restore, including large chunks', t => {
+test('Code reads only native CLI bundles during restore, including large chunks', async t => {
   const { root, put } = fixture(t);
   const bundle = `${sdk}/bundle`;
   const marker = join(root, 'executed');
@@ -53,7 +53,15 @@ test('Code reads only native CLI bundles during restore, including large chunks'
   put(`${web}/server/index.js`, 'web');
   const profile = put('home/.pi/agent/settings.js', 'private');
   symlinkSync(profile, join(root, bundle, 'chunks/link.js'));
-  assert.deepEqual(readPiWebDependencies(root, 'terminal'), { files: 3, bytes: 3 * 1024 * 1024 + trap.length * 2 });
+  const helper = new URL('../src/pi-web-preload.ts', import.meta.url);
+  const result = join(root, 'totals.json');
+  const probe = put('reader.mjs', `import { writeFileSync } from 'node:fs';
+    import { readPiWebDependencies } from ${JSON.stringify(helper.href)};
+    const totals = readPiWebDependencies(${JSON.stringify(root)}, process.argv[2]);
+    writeFileSync(${JSON.stringify(result)}, JSON.stringify(totals));`);
+  const child = startPiWebPreload('terminal', join(root, 'restored'), probe);
+  assert.deepEqual(await once(child, 'close'), [0, null]);
+  assert.deepEqual(JSON.parse(readFileSync(result, 'utf8')), { files: 3, bytes: 3 * 1024 * 1024 + trap.length * 2 });
   assert.deepEqual(readPiWebDependencies(root, 'chat'), { files: 1, bytes: 3 });
   assert.equal(existsSync(marker), false);
 });
