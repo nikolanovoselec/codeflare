@@ -1120,7 +1120,7 @@ The former REQ-AGENT-112, REQ-AGENT-113, REQ-AGENT-114, REQ-AGENT-117, and REQ-A
 ---
 ### REQ-AGENT-132: PR delivery and existing-head consent
 
-**Intent:** Pi and Claude must launch review automatically only for PR delivery commands while reserving explicit consent for an eligible unacknowledged PR checkout produced by a successful clone.
+**Intent:** Pi and Claude launch review automatically on eligible deliveries and ask on eligible unacknowledged clones. Only a Pi Web prompt timeout defaults to Launch review.
 
 **Applies To:** User
 
@@ -4526,7 +4526,7 @@ None.
 - Boundary review is disabled unless the checked-out repository contains `sdd/README.md`. <!-- @impl: preseed/agents/pi/extensions/review-enforcement.ts::reviewEnabled --> <!-- @impl: preseed/agents/claude/plugins/codeflare-hooks/scripts/git-push-review-reminder.sh::sdd/README.md --> <!-- @test: src/__tests__/lib/review-enforcement.test.ts (ignores protected-base delivery in a repository without SDD) --> <!-- @test: host/__tests__/git-push-review-reminder.test.js (ignores protected-base delivery in a repository without SDD) -->
 - Draft protected-base PRs remain eligible.
 - After a qualifying push, PR creation, or PR reopen, the root ends its turn without another tool call, leaving plan emission to boundary review; non-qualifying transitions continue normally. <!-- @impl: preseed/agents/pi/rules/git-workflow.md::Review exposure --> <!-- @impl: preseed/agents/claude/rules/git-workflow.md::Review exposure --> <!-- @manual -->
-- Only verified delivery failure or a stuck, settled review with no eligible replacement permits root to push one empty commit to the same clean, exact remote PR branch, including [REQ-AGENT-171 AC5](#req-agent-171-user-scoped-review-completion-and-common-consent).
+- Only verified delivery failure or a stuck, settled review with no eligible replacement permits root to push one empty commit to the same clean, exact remote PR branch.
 - Exact-marker silence, inert events, uncertainty and conflicting review work or consent on any head preclude recovery.
 - End the turn for the normal launcher; never repeat recovery or create an empty Remediation commit. <!-- @impl: preseed/agents/pi/rules/git-workflow.md::One current round --> <!-- @manual: documentation/lanes/troubleshooting.md#resetting-review-spawn-checkpoints -->
 
@@ -6452,7 +6452,7 @@ None.
 - Each reviewer loads its lane packet once.
 - Batching never truncates scoped rows or hunks.
 - Review agents never edit or push.
-- During an active review, the root waits for every required result before changing the head. [One-shot launcher recovery](#req-agent-036-pr-boundary-review-trigger-conditions) applies only when no plan was delivered and no conflicting review work or consent is pending.
+- During an active review, the root waits for every required result before changing the head. [One-shot launcher recovery](#req-agent-036-pr-boundary-review-trigger-conditions) requires verified eligibility and no conflicting work or pending consent.
 
 **Priority:** P1
 
@@ -9136,7 +9136,7 @@ None.
 
 ### REQ-AGENT-171: User-scoped review completion and common consent
 
-**Intent:** Eligible delivery boundaries launch review automatically; other eligible exposures with no completion marker leave the choice to the user.
+**Intent:** Eligible delivery boundaries launch review automatically; other eligible exposures without completion offer a choice. Only Pi Web review prompt expiry defaults to Launch review.
 
 **Applies To:** User
 

@@ -416,6 +416,7 @@ function nativeEnrollment(holds: {
     get local() { return local; },
     get registered() { return registered; },
     setExisting: () => { existing = registration; },
+    enrollExisting: () => { existing = registration; local = current; },
     repairWith: (worker: NativeWorker) => { repairedWorker = worker; },
     holdSubscribe: (gate: Promise<void>) => { subscribeGate = gate; },
     holdSave: (gate: Promise<void>) => { saveGate = gate; },
@@ -477,6 +478,20 @@ describe('REQ-TERM-025 AC3: native registration repair and activation', () => {
       expect(native.saved).toEqual([native.local!.toJSON()]);
     },
   );
+
+  it('reconciles a late passive read of an enrolled device without writing', async () => {
+    vi.useFakeTimers();
+    let release!: () => void;
+    native = nativeEnrollment({ subscription: new Promise<void>(resolve => { release = resolve; }) });
+    native.registration.active = new NativeWorker('activated');
+    native.enrollExisting();
+    const reading = agentNotificationsEnabled();
+    await vi.advanceTimersByTimeAsync(11_000);
+    release();
+    await expect(reading).resolves.toBe(true);
+    expect(native.registered).toBe(false);
+    expect(native.requests).toEqual([]);
+  });
 
   it('reads an inactive registration as off so an explicit gesture can repair it', async () => {
     native = nativeEnrollment();

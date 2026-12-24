@@ -131,6 +131,8 @@ For REQ-LANDING-010, check the single five-line example between Memory and Secur
 
 For REQ-LANDING-006 AC1–AC7, resize from 640px to 641px and back. Check that the single button switches between Sign in and Open Codeflare, including after a shuffle. Then keyboard-focus the header CTA: its accessible name must remain Open Codeflare: Sign in. Hover/focus to trigger scrambling; compare primary-white text and the unchanged sign-in destination. Verify both border edges move equally in opposite directions and the centered coral arrow retains a clear gap from the label. At 320px with a fallback font, tab to both header links and check that both focus outlines and wide CTA shuffle frames remain fully visible. On a viewport with visible sibling links, compare their rendered rectangles before and during decoding. Repeat with reduced motion and without JavaScript: the label must remain static and readable. Authentication is not part of this check.
 
+On phone and desktop, follow the CTA to login. Compare the “Back to codeflare.ch” button with the landing CTA: same typography, border, padding and hover treatment, with the stationary coral arrow pointing left before the label. Tab to it, confirm visible focus and press Enter to return to the landing page.
+
 ### Landing IDE band acceptance
 
 For REQ-LANDING-007, compare the light and dark VS Code captures at full resolution. Check that the open repository, editor and right-hand Pi terminal line up, with no personal data, credentials or clone progress visible. On desktop and phone, open each theme, wait through a full cycle and verify the enlarged photograph does not change. Check keyboard focus on return and the direct image link with JavaScript disabled.

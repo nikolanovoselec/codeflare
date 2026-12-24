@@ -74,7 +74,7 @@ export interface AgentNotificationBrowser {
   requestPermission(): Promise<AgentNotificationEnablement>;
   registerWorker?(): Promise<AgentNotificationWorker | undefined>;
   getWorker?(): Promise<AgentNotificationWorker | undefined>;
-  currentSubscription?(): Promise<AgentNotificationSubscription | undefined>;
+  currentSubscription?(purpose?: 'toggle'): Promise<AgentNotificationSubscription | undefined>;
   getVapidPublicKey?(): Promise<string>;
   subscribe?(publicKey: string): Promise<AgentNotificationSubscription>;
   saveSubscription?(subscription: ReturnType<AgentNotificationSubscription['toJSON']>): Promise<void>;
@@ -256,7 +256,7 @@ export async function setAgentNotificationsEnabled(
 ): Promise<AgentNotificationSwitchState> {
   if (!enabled) {
     try {
-      const subscription = await browser.currentSubscription?.();
+      const subscription = await browser.currentSubscription?.('toggle');
       if (!subscription) return 'off';
       if (!validSubscription(subscription) || !browser.deleteSubscription || !browser.unsubscribe) {
         return 'unavailable';
@@ -285,7 +285,7 @@ export async function setAgentNotificationsEnabled(
     }
     const publicKey = await waitForPreparation(browser.getVapidPublicKey());
     const decodedPublicKey = decodeVapidPublicKey(publicKey);
-    const existingSubscription = await browser.currentSubscription?.();
+    const existingSubscription = await browser.currentSubscription?.('toggle');
     if (
       existingSubscription
       && validSubscription(existingSubscription)
@@ -443,12 +443,15 @@ const defaultBrowser: AgentNotificationBrowser = {
     if (!registration) return undefined;
     return registration.active ? registration : navigator.serviceWorker.ready;
   },
-  currentSubscription: async () => {
+  currentSubscription: async (purpose) => {
     if (!('serviceWorker' in navigator)) return undefined;
-    const registration = await waitForPreparation(navigator.serviceWorker.getRegistration(WORKER_SCOPE));
+    // A late passive read can still reconcile Settings unless a toggle superseded it.
+    const lookup = navigator.serviceWorker.getRegistration(WORKER_SCOPE);
+    const registration = await (purpose === 'toggle' ? waitForPreparation(lookup) : lookup);
     // Reading enrollment must not wait for activation: explicit Enable owns repair.
     if (!registration?.active) return undefined;
-    return (await waitForPreparation(registration.pushManager.getSubscription())) ?? undefined;
+    const subscription = registration.pushManager.getSubscription();
+    return (await (purpose === 'toggle' ? waitForPreparation(subscription) : subscription)) ?? undefined;
   },
   getVapidPublicKey: getAgentNotificationVapidPublicKey,
   subscribe: async (publicKey) => {

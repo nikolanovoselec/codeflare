@@ -1224,8 +1224,9 @@ export function registerReviewEnforcement(pi: ReviewPi, dependencies: Dependenci
           || rootSessionFile(ctx) !== review.file || readCompletion(identity).status === "complete") return;
         let history;
         try { history = ctx.sessionManager.getBranch?.(); } catch { return; }
-        if (!history || (recovery?.failedLaunchId && !history.some(entry => entry.type === "custom"
-          && entry.customType === "pr-boundary-launch-blocked" && entry.data?.boundaryToolUseId === recovery.failedLaunchId
+        const failedLaunchId = recovery?.failedLaunchId;
+        if (!history || (failedLaunchId && !history.some(entry => entry.type === "custom"
+          && entry.customType === "pr-boundary-launch-blocked" && entry.data?.boundaryToolUseId === failedLaunchId
           && entry.data.repo === repo && entry.data.head === identity.head))) return;
         if (!delivery) recovery = undefined;
         else if (!recovery && !consentedLaunch) ciEvent = delivery;

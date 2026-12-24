@@ -6,6 +6,8 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 
 ## 2026-12-24
 
+- REQ-TERM-025: An unanswered permission prompt or stalled preparation releases Notify this device for retry without late enrollment.
+
 - REQ-AGENT-171, REQ-AGENT-036: Pi Web review timeouts default to Launch review. A verified stuck round can use one empty recovery push after settlement.
 
 - REQ-LANDING-006: The onboarding back link mirrors the landing sign-in button with a left-facing coral arrow.
