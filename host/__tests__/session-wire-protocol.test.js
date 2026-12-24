@@ -631,6 +631,7 @@ it('REQ-AGENT-353 AC6: Chat enables plain tasks immediately and pause survives l
   assert.equal(await send('pause'), 409);
   await h.call({ action: 'update', id: 1, description: 'Check narrow widths' });
   assert.equal(h.states.at(-1).state, 'paused');
+  assert.deepEqual(h.toggles.map(m => [m.content, m.display]), [['Validator resumed.', false], ['Validator paused.', false]]);
 });
 
 it('reports a private Chat deadline when the upstream command body stalls after headers', { timeout: 5000 }, async t => {

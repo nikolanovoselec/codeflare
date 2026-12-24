@@ -158,7 +158,7 @@ The [disposable suite](../../host/__tests__/pi-smart-compact-repair.test.js) che
 
 ## Todo validation
 
-Use `/validator resume` to check subsequent task completions or `/validator pause` to stop checking. Check the current state with `/validator`. Every session [starts paused](../../sdd/spec/agents.md#req-agent-341-optional-todo-validation), including a user fork, resume or reload. Compaction within a running session preserves its setting.
+Use `/validator resume` to check subsequent task completions or `/validator pause` to stop checking. A change from the button or command notifies the agent privately. If idle, the agent wakes without a user prompt. The notice stays out of visible history. Check the current state with `/validator`. Every session [starts paused](../../sdd/spec/agents.md#req-agent-341-optional-todo-validation), including a user fork, resume or reload. Compaction within a running session preserves its setting.
 
 Subagents 27 carries the parent’s project trust decision into child settings. Validator [stays isolated from project extensions](../../sdd/spec/agents.md#req-agent-352-native-validator-subagent) even in a trusted workspace.
 

@@ -17,6 +17,7 @@ const verdict = (packet, verdict, reason) => JSON.stringify({ attempt: packet.at
 
 async function submit(h) {
   await h.session.prompt('/validator resume');
+  await h.session.waitForIdle();
   assert.equal(h.workflow().state, 'enabled');
   h.turn = h.run({ ...create, description: 'Portrait layout' }, start, { ...create, subject: 'SIBLING_WORK' }, { ...check, content: 'Send clipped' }, done);
   await h.request(0);
@@ -84,10 +85,23 @@ test('REQ-AGENT-341 AC1: completing a Todo with Validator off launches no Pi age
   assert.deepEqual(h.requests, []);
 });
 
+for (const mode of ['tui', 'rpc']) test(`Validator wakes the idle agent without a visible user prompt (${mode})`, async t => {
+  const h = await nativeValidator(t, mode);
+  for (const command of ['resume', 'pause']) {
+    await h.session.prompt(`/validator ${command}`);
+    await h.session.waitForIdle();
+  }
+  const branch = h.session.sessionManager.getBranch();
+  assert.deepEqual(branch.filter(e => e.type === 'custom_message').map(e => [e.content, e.display]),
+    [['Validator resumed.', false], ['Validator paused.', false]]);
+  assert.deepEqual(branch.filter(e => e.type === 'message' && e.message.role !== 'system').map(e => e.message.role), ['assistant', 'assistant']);
+});
+
 for (const replacement of ['missing', 'project alias', 'changed policy']) {
   test(`REQ-AGENT-352 AC2: no fallback receives evidence after registry reload (${replacement})`, async t => {
     const h = await nativeValidator(t);
     await h.session.prompt('/validator resume');
+    await h.session.waitForIdle();
     assert.equal(h.workflow().state, 'enabled');
     writeFileSync(join(h.cwd, 'result.md'), 'Send fits');
     const role = join(h.agentDir, 'agents/todo-validator.md');
@@ -148,8 +162,8 @@ for (const mode of ['tui', 'rpc']) test(`REQ-AGENT-341 AC2/3/4 and REQ-AGENT-352
     assert.match(visible[0].message, /Validator.*#1.*Phone layout.*Reopened.*Send clips at 360px/);
     assert.match(visible[1].message, /Validator.*#1.*Phone layout.*Accepted/);
     const notices = h.session.sessionManager.getBranch().filter(e => e.type === 'custom_message');
-    assert.deepEqual(notices.map(e => [e.customType, e.display]), [['codeflare:validation-result', false]]);
-    assert.match(notices[0].content, /Send clips at 360px/);
+    assert.deepEqual(notices.map(e => [e.customType, e.display]), [['codeflare:validator-state', false], ['codeflare:validation-result', false]]);
+    assert.match(notices[1].content, /Send clips at 360px/);
   });
 
 test('REQ-AGENT-341 AC6: another native child returning a valid verdict for the same attempt cannot settle A',

@@ -141,7 +141,7 @@ Check [activation](../../sdd/spec/agents.md#req-agent-341-optional-todo-validati
 
 1. Run `/validator`. Expect paused. Complete a task without validation metadata. It should stay completed without a background check. On an incompatible image expect unavailable, not a successful enable.
    - Leave open tasks with and without old validation metadata. Resume. Expect immediate activation without a repair turn or task changes. Try a plain batch and a batch with a missing prerequisite. Only the valid batch should persist. Pause again.
-2. Check `/validator` after each action in the same Chat. Tap to resume. Tap again to draft the graph request without pausing. On touch, keep holding past the preview and release when prompted to pause. Loop and Goal should stay off.
+2. Check `/validator` after each action in the same Chat. Tap to resume. Tap again to draft the graph request without pausing. On touch, keep holding past the preview and release when prompted to pause. Loop and Goal should stay off. Each actual toggle should reach the agent without another prompt. Check that neither notice appears in Chat, including after reload.
 3. Enable Validator again. Create A: “Set the Classic prompt fill to 70% opacity using the existing variable. Leave Vibe alone.” Create independent B. Start A. Use disposable files. Do not add a proof contract.
 4. Exercise each case separately. Submit completion and inspect the reason:
    - Change only a different control: **DRIFT**.

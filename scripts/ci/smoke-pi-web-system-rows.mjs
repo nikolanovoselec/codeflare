@@ -4556,6 +4556,8 @@ const server = createServer(async (req, res) => {
       { role: 'user', entryId: 'questionnaire-prompt', content: [{ type: 'text', text: 'Ask me a questionnaire' }] },
       { role: 'custom', customType: 'pr-boundary-triage-correction', entryId: 'triage-reminder', display: false, content: 'Review is ready for triage. Call `submit_review_triage`.' },
       { role: 'custom', customType: 'pr-boundary-triage-correction', entryId: 'triage-correction', content: 'Previous triage report superseded fixture' },
+      { role: 'custom', customType: 'codeflare:validator-state', entryId: 'validator-paused', display: false, content: 'Validator paused.' },
+      { role: 'custom', customType: 'codeflare:validator-state', entryId: 'validator-resumed', display: false, content: 'Validator resumed.' },
       { role: 'custom', customType: 'pr-boundary-fix-follow-up', entryId: 'triage-fix', display: false, content: 'Internal FIX handoff fixture' },
       { role: 'custom', customType: 'unrelated-diagnostic', entryId: 'other-diagnostic', content: 'Unrelated system fixture' },
       // The same committed live row is returned at the saved tail after reconnect.
@@ -7510,7 +7512,7 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
         const tables = parts.flatMap(part => [...(part.shadowRoot?.querySelectorAll('table') ?? [])])
           .filter(x => x.checkVisibility() && x.textContent.includes('Stop diagnostics'));
         const corrections = parts.filter(part => part.checkVisibility() && part.shadowRoot?.textContent.includes('Previous triage report superseded fixture'));
-        const privateMessage = parts.some(part => part.checkVisibility() && /Review is ready for triage|Internal FIX handoff fixture|Unrelated system fixture/.test(part.shadowRoot?.textContent ?? ''));
+        const privateMessage = parts.some(part => part.checkVisibility() && /Review is ready for triage|Internal FIX handoff fixture|Unrelated system fixture|Validator paused|Validator resumed/.test(part.shadowRoot?.textContent ?? ''));
         return { ready: corrections.length === 1 && !privateMessage, reports: tables.length,
           received: chat?.messages?.filter(row => row.entryId === 'triage-report').map(row => row.role),
           hasDecision: tables[0]?.querySelectorAll('tbody td').length === 5 && tables[0].textContent.includes('Add request ID | stage') };
