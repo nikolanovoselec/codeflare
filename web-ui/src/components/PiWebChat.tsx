@@ -157,7 +157,7 @@ function focusStockStartupPrompt(frame: HTMLIFrameElement, doc: Document, src: s
 
 const CHAT_STYLE_BUDGET_MS = 1500;
 
-// The plugin adopts constructed sheets, so DOM mutations alone cannot signal
+// Chat adopts constructed sheets, so DOM mutations alone cannot signal
 // that the controls and local @font-face declarations have both taken effect.
 function waitForChatStyles(doc: Document, historyReady: () => boolean, ready: () => void, remaining = CHAT_STYLE_BUDGET_MS) {
   let stopped = false;

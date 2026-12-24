@@ -4685,6 +4685,7 @@ export default { ...plugin, activate(context) {
     return;
   }
   if (scoped === 'pi-web-plugins/codeflare-chrome/fixture.js') {
+    if (loaderImage) await loaderImage.promise;
     res.writeHead(200, { 'content-type': 'text/javascript' }).end(pluginFixture);
     return;
   }
@@ -7543,6 +7544,15 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
       const observed = await until('prepared client reports clearance before load', read, value => value.clearance || value.loaded);
       assert.deepEqual(observed, { clearance: 'early' });
       await until('image holds iframe load', () => loaderImage.requested, Boolean);
+      // REQ-AGENT-340: a slow plugin must not expose stock Chat styling.
+      await until('styled Chat before plugin activation', () => page(`(() => {
+        const doc = document.getElementById('loader-probe').contentDocument;
+        const chat = doc.querySelector('pi-web-app')?.shadowRoot?.querySelector('chat-view');
+        if (!chat || doc.defaultView.fixtureSelection) return false;
+        const style = doc.defaultView.getComputedStyle(doc.documentElement);
+        return style.getPropertyValue('--codeflare-chrome-ready').trim() === '1'
+          && doc.defaultView.getComputedStyle(chat).getPropertyValue('--codeflare-speaker-edge').trim() === '2px';
+      })()`), Boolean);
       loaderImage.resolve();
       await until('held frame finishes loading', read, value => value.loaded === 'yes');
     } finally {

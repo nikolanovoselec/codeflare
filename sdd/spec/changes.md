@@ -8,7 +8,7 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 
 - REQ-AGENT-353: Explicit Validator toggles notify the agent privately, including when idle.
 
-- REQ-AGENT-340: Cover new Chat frames before document load without extending the style deadline.
+- REQ-AGENT-340: Cover new Chat frames before document load and apply Chat styles independently of plugin activation without extending the deadline.
 
 - REQ-TERM-025: An unanswered permission prompt or stalled preparation releases Notify this device for retry without late enrollment.
 

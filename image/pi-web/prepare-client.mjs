@@ -790,6 +790,41 @@ const notifyHistory = `super.update(e)}updated(e){
 const chromePatched = [patchPiWebModelPicker, patchPiWebUserText, patchPiWebFilesChevron, patchPiWebStartupDiscovery, patchPiWebStartupReads,
   patchPiWebLiveHistory, patchPiWebSnapshotRecovery, patchPiWebReviewTriage, patchPiWebQuestionnaire, patchPiWebToolImages, patchPiWebActivityPresentation, patchPiWebNavigationDiagnostics, patchPiWebMessageActions, patchPiWebTodoPopup, patchPiWebPrivateInputRenderer].reduce((asset, patch) => patch(asset), source);
 const patched = replaceReviewed(chromePatched, [[updateHistory, notifyHistory]]);
+// Serve the image-owned rules with the pinned styles chunk. Stock registers
+// document and shadow roots here long before remote plugins finish loading.
+function patchStartupStyles(name) {
+  const file = new URL(name, assets);
+  const source = readFileSync(file, 'utf8');
+  const footer = readFileSync(new URL('./codeflare-chrome/browser/footer.css', import.meta.url), 'utf8');
+  const register = 'registerRoot(e,t={}){let n=t.sharedUi===!0;';
+  const adopt = 'e.adoptedStyleSheets=[...e.adoptedStyleSheets.filter(e=>!i.has(e)),...a,...n]';
+  const prepare = `if(location.pathname.startsWith('/api/pi-web/') && document.documentElement.hasAttribute('data-codeflare-transcript-readiness')){
+    if(!this.codeflareSheet){
+      this.codeflareSheet=new CSSStyleSheet();
+      this.codeflareSheet.replaceSync(${JSON.stringify(footer)});
+      const root=document.documentElement;
+      root.setAttribute('data-codeflare-vibe-events','');
+      root.setAttribute('data-codeflare-events-hidden','');
+      root.setAttribute('data-codeflare-startup-styles','');
+      // A stalled font stylesheet must not defer the iframe load event.
+      const fonts=()=>{
+        const link=document.createElement('link');
+        link.rel='stylesheet';link.href='/fonts/mono.css';document.head.append(link);
+      };
+      if(document.readyState==='complete')fonts();else window.addEventListener('load',fonts,{once:true});
+    }
+    if(e.host?.matches('chat-view,prompt-editor'))e.host.setAttribute('data-codeflare-embedded-vibe','');
+  }`;
+  const updated = replaceReviewed(source, [
+    [register, register + prepare],
+    [adopt, `if(this.codeflareSheet){
+      i.add(this.codeflareSheet);
+      if(this.roots.has(e))a.push(this.codeflareSheet);
+    }${adopt}`],
+  ]);
+  return [file, source, updated];
+}
+
 function patchPiWebStartupDocument(documentSource) {
   const entrypoints = assetNames.filter(name => /^index-[\w-]+\.js$/.test(name));
   if (entrypoints.length !== 1) throw new Error('Expected one pinned Pi Web document entry');
@@ -816,12 +851,12 @@ function patchPiWebStartupDocument(documentSource) {
     ['<html lang="en" data-pi-web-loading>', '<html lang="en" data-pi-web-loading data-codeflare-transcript-readiness>'],
     [documentEntry, [...preloads, documentEntry].join('\n    ')],
   ]);
-  return { html, entry: [entryPath, entrySource, entryPatched] };
+  return { html, entry: [entryPath, entrySource, entryPatched], styles: patchStartupStyles(startupChunks.find(name => name.startsWith('styles-'))) };
 }
 
 const index = new URL('dist/client/index.html', root);
 const documentSource = readFileSync(index, 'utf8');
-const { html: documentPatched, entry } = patchPiWebStartupDocument(documentSource);
+const { html: documentPatched, entry, styles } = patchPiWebStartupDocument(documentSource);
 const routes = new URL('dist/server/sessions/sessionRoutes.js', root);
 const routesSource = readFileSync(routes, 'utf8');
 const snapshotRoute = '    app.get(`${prefix}/sessions/:sessionId/transcript-snapshot`, async (request, reply) => {';
@@ -901,7 +936,7 @@ const privateInput = new URL('dist/pi-packages/private-input/browser/pi-web-plug
 const privateInputSource = readFileSync(privateInput, 'utf8');
 const privateInputPatched = patchPiWebPrivateInputForm(privateInputSource);
 
-for (const [file, original, updated] of [entry, [naming, namingSource, namingPatched], [path, source, patched], [index, documentSource, documentPatched],
+for (const [file, original, updated] of [entry, styles, [naming, namingSource, namingPatched], [path, source, patched], [index, documentSource, documentPatched],
   [routes, routesSource, routesPatched], [gateway, gatewaySource, gatewayPatched], [transcript, transcriptSource, transcriptPatched], [dialogs, dialogsSource, dialogsPatched],
   [dialogService, dialogServiceSource, dialogServicePatched], [files, filesSource, filesPatched], [privateInput, privateInputSource, privateInputPatched]]) {
   if (updated !== original) writeFileSync(file, updated);

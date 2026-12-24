@@ -37,6 +37,9 @@ const drifted = [
 for (const source of drifted) assert.ok(source !== pristine, 'the fixture must introduce actual source drift');
 const fixture = mkdtempSync(join(tmpdir(), 'pi-web-candidate-'));
 try {
+  const sheet = 'codeflare-chrome/browser/footer.css';
+  mkdirSync(dirname(join(fixture, sheet)), { recursive: true });
+  copyFileSync(new URL(sheet, image), join(fixture, sheet));
   const installed = join(fixture, packagePath);
   mkdirSync(join(installed, assets), { recursive: true });
   writeFileSync(join(installed, 'package.json'), JSON.stringify({ ...manifest, version: candidate }));

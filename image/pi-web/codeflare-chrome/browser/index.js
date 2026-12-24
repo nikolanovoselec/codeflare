@@ -1413,7 +1413,7 @@ export default {
     const embedded = location.pathname.startsWith('/api/pi-web/');
     return { contributions: {
       transcriptRenderers: embedded ? [workflowResultRenderer(context.html)] : [],
-      stylesheets: [
+      stylesheets: embedded && document.documentElement.hasAttribute('data-codeflare-startup-styles') ? [] : [
         { id: 'footer', url: new URL('./footer.css', import.meta.url).href },
         ...(embedded
           ? [{ id: 'mono', url: new URL('/fonts/mono.css', import.meta.url).href }]
