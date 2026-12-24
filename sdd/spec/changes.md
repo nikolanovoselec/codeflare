@@ -6,6 +6,8 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 
 ## 2026-12-24
 
+- REQ-LANDING-006: The onboarding back link mirrors the landing sign-in button with a left-facing coral arrow.
+
 - REQ-AGENT-362: Classic Code starts and resumes warm native CLI files during restore. Fresh Chat uses the same lightweight native header as Code without loading the entire SDK in the Host.
 
 - REQ-AGENT-275, REQ-AGENT-362: Fresh Vibe starts now prepare modules and the bound conversation like Resume. Early Chat readiness cannot bypass required workspace sync.

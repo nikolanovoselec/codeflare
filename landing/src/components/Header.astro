@@ -46,21 +46,13 @@ const { variant = 'landing' } = Astro.props;
   ) : (
     <nav class="site-nav login-nav">
       <div class="container">
-        <a class="btn btn-ghost btn-sm login-back" href={LOGIN.back.href}>
-          <svg
-            class="login-back-arrow"
-            viewBox="0 0 16 16"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="1.6"
-            stroke-linecap="round"
-            stroke-linejoin="round"
-            aria-hidden="true"
-          >
-            <path d="M13 8H3.5" />
-            <path d="M8 3.5 3.5 8 8 12.5" />
-          </svg>
-          {LOGIN.back.label}
+        <a
+          class="btn btn-ghost btn-sm nav-signin--matrix login-back"
+          href={LOGIN.back.href}
+          aria-label={LOGIN.back.label}
+          data-scramble-hover
+        >
+          <span>{LOGIN.back.label}</span>
         </a>
       </div>
     </nav>

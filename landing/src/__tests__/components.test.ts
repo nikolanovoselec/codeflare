@@ -302,8 +302,11 @@ describe('Header (one nav, two variants)', () => {
   it("variant='login' renders only the back link (no pillar nav)", async () => {
     const nav = dom(await container.renderToString(Header, { props: { variant: 'login' } })).querySelector('.site-nav')!;
     expect(nav.classList.contains('login-nav')).toBe(true);
-    expect(nav.querySelector('.login-back')?.getAttribute('href')).toBe(LOGIN.back.href);
-    expect(nav.querySelector('.login-back-arrow')).not.toBeNull();
+    const back = nav.querySelector('a')!;
+    expect(back.getAttribute('href')).toBe(LOGIN.back.href);
+    expect(back.textContent?.trim()).toBe(LOGIN.back.label);
+    expect(back.getAttribute('aria-label')).toBe(LOGIN.back.label);
+    expect(back.hasAttribute('data-scramble-hover')).toBe(true);
     expect(nav.querySelector('.nav-links')).toBeNull();
   });
 });
