@@ -6,6 +6,8 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 
 ## 2026-12-24
 
+- REQ-AGENT-362: Classic Code starts and resumes warm native CLI files during restore. Fresh Chat uses the same lightweight native header as Code without loading the entire SDK in the Host.
+
 - REQ-AGENT-275, REQ-AGENT-362: Fresh Vibe starts now prepare modules and the bound conversation like Resume. Early Chat readiness cannot bypass required workspace sync.
 
 - REQ-AGENT-275, REQ-AGENT-293, REQ-AGENT-362: Chat can read ahead during restore, preload matching modules and overlap discovery with an early status request at visible Resume mount. The image precompiles Goal, and Open still requires writer confirmation and history readiness.
