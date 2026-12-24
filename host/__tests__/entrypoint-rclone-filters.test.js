@@ -451,6 +451,49 @@ describe('entrypoint.sh rclone filter behavior (real) / REQ-MEM-004 (vault in R2
     }
   });
 
+  it('REQ-STOR-011 AC4: skip Gemini context cache and retired distributions without masking custom resources', () => {
+    const skip = ['.gemini/context-mode/sessions/item.json', '.gemini/context-mode/content/index.db',
+      '.pi/agent/packages/pi-smart-compact-10.6.2/dist/index.js',
+      '.pi/agent/packages/pi-codex-fast-0.1.13/index.ts', '.pi/agent/packages/pi-codex-fast-0.1.16/package.json'];
+    const keep = ['.gemini/context-mode.json', '.gemini/settings.json', '.pi/recovery/config-archive/original.json',
+      '.pi/agent/packages/pi-smart-compact-10.6.2-extra/dist/index.js', '.pi/agent/packages/pi-codex-fast-0.1.17/index.ts',
+      'Temporary/.gemini/context-mode/item.json'];
+    for (const root of ['.pi/agent', '.claude']) {
+      const scripts = `${root}/skills/impeccable/scripts`;
+      skip.push(`${scripts}/build-phase.mjs`, `${scripts}/live/frameworks/index.mjs`,
+        `${scripts}/detector/detect-antipatterns-browser.js`, `${scripts}/.impeccable/hook.cache.json`);
+      keep.push(`${scripts}/impeccable`, `${scripts}/live-browser.js`, `${scripts}/live/custom.mjs`,
+        `${scripts}/build-phase.mjs.bak`, `${scripts}/data/font-index.json`);
+    }
+    const extraFixtures = Object.fromEntries([...skip, ...keep].map(name => [name, 'fixture']));
+    for (const sessionMode of ['default', 'advanced']) for (const syncMode of ['none', 'metadata', 'full']) {
+      for (const syncPolicyMode of ['include', 'exclude']) {
+        const v = verdictUnder({ sessionMode, syncMode, syncPolicyMode, extraFixtures });
+        for (const name of skip) assert.equal(v[name], 'EXCLUDED', name);
+        for (const name of keep) assert.equal(v[name], 'INCLUDED', name);
+      }
+    }
+  });
+
+  it('REQ-STOR-011 AC4: exclude Pi backups while preserving live transcripts and unrelated recovery paths', () => {
+    const skip = ['.pi/agent/sessions/project/id.jsonl.pre-trim-20261103T102844Z.gz',
+      '.pi/agent/compact-backups/session.md', '.pi/agent/memory-trial-backup/config.before-repair',
+      '.pi/agent/settings.json.before-smart-compact-dedup-20261019T192625333985Z.bak',
+      '.pi/recovery/mcp-preseed-20261103T211849Z/settings.json', '.pi/recovery/preseed-49b41e8-q83beate/skills/x.md',
+      '.pi/recovery/trimmer-activation-xn3wb8bw/settings.json'];
+    const keep = ['.pi/agent/sessions/project/id.jsonl', '.pi/agent/settings.json', '.pi/recovery/config-archive/original.json',
+      '.pi/agent/memory-trial-backup-notes/user.md', 'Temporary/.pi/agent/compact-backups/user.md',
+      '.pi/agent/sessions/project/notes.gz', '.pi/recovery/personal/original.md'];
+    const extraFixtures = Object.fromEntries([...skip, ...keep].map(name => [name, 'fixture']));
+    for (const sessionMode of ['default', 'advanced']) for (const syncMode of ['none', 'metadata', 'full']) {
+      for (const syncPolicyMode of ['include', 'exclude']) {
+        const v = verdictUnder({ sessionMode, syncMode, syncPolicyMode, extraFixtures });
+        for (const name of skip) assert.equal(v[name], 'EXCLUDED', name);
+        for (const name of keep) assert.equal(v[name], 'INCLUDED', name);
+      }
+    }
+  });
+
   it('REQ-STOR-011 AC4: excludes only root Pi work-evidence in every sync scope', () => {
     const evidence = '.pi/agent/work-evidence/investigation/report.json';
     const adjacent = '.pi/agent/work-evidence.json';

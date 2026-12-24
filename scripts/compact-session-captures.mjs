@@ -36,10 +36,7 @@ export const ARCHIVE_HEADER = Buffer.from(
 );
 const ENTRY_METADATA_PREFIX = Buffer.from('<!-- capture-metadata:');
 const ENTRY_METADATA_SUFFIX = Buffer.from(' -->\n');
-// Capture timestamps are classified by shape only. Their offset/Z text is not
-// converted to an instant because retention intentionally uses only the
-// leading calendar day. These are the four capture shapes emitted over time:
-// naïve, Z, millisecond-Z, and a compact numeric offset.
+// Accept legacy unzoned, Z, millisecond-Z and compact numeric offsets.
 const CAPTURE_NAME = /^(\d{4}-\d{2}-\d{2})T(?:[01]\d|2[0-3])-[0-5]\d-[0-5]\d(?:\.\d{3}Z|Z|[+-](?:(?:0\d|1[0-3])[0-5]\d|1400))?-[A-Za-z0-9][A-Za-z0-9_-]*\.md$/;
 const SHA256 = /^[0-9a-f]{64}$/;
 const MANIFEST_VERSION = 1;
@@ -127,14 +124,25 @@ function captureDay(filename) {
   }
 }
 
-export function utcMonthEarlierDay(now = new Date()) {
+function utcCaptureCutoff(now = new Date()) {
   const instant = now instanceof Date ? now : new Date(`${parseCalendarDay(now, 'today')}T00:00:00.000Z`);
   if (Number.isNaN(instant.getTime())) fail('now is not a valid date');
-  const year = instant.getUTCFullYear();
-  const month = instant.getUTCMonth();
-  const day = instant.getUTCDate();
-  const lastDayOfPriorMonth = new Date(Date.UTC(year, month, 0)).getUTCDate();
-  return new Date(Date.UTC(year, month - 1, Math.min(day, lastDayOfPriorMonth))).toISOString().slice(0, 10);
+  return new Date(instant.getTime() - 48 * 60 * 60 * 1000).toISOString();
+}
+
+function parseCutoff(value) {
+  if (typeof value === 'string' && value.length === 10) return Date.parse(parseCalendarDay(value, 'cutoff date'));
+  const time = Date.parse(value);
+  if (!Number.isFinite(time) || new Date(time).toISOString() !== value) fail('invalid UTC cutoff');
+  return time;
+}
+
+// Only called for recognized capture names. Preserve the original filename date
+// for archive ordering; use the actual instant for retention and revalidation.
+function captureTime(filename) {
+  const time = filename.slice(11, 19).replaceAll('-', ':');
+  const zone = /^(?:[.][0-9]{3}Z|Z|[+-][0-9]{4})(?=-)/.exec(filename.slice(19))?.[0] ?? 'Z';
+  return Date.parse(`${filename.slice(0, 10)}T${time}${zone}`);
 }
 
 function readDirectRegularFile(path, label) {
@@ -300,8 +308,8 @@ function readExistingArchive(path) {
   return { bytes, captures: parseSessionArchive(bytes) };
 }
 
-export function selectColdCaptures(sessionsDir, cutoffDate = utcMonthEarlierDay()) {
-  const cutoff = parseCalendarDay(cutoffDate, 'cutoff date');
+export function selectColdCaptures(sessionsDir, cutoffDate = utcCaptureCutoff()) {
+  const cutoff = parseCutoff(cutoffDate);
   const captures = [];
   let entries;
   try {
@@ -311,7 +319,7 @@ export function selectColdCaptures(sessionsDir, cutoffDate = utcMonthEarlierDay(
   }
   for (const entry of entries) {
     const date = captureDay(entry.name);
-    if (!date || date >= cutoff || !entry.isFile()) continue;
+    if (!date || !(captureTime(entry.name) < cutoff) || !entry.isFile()) continue;
     const content = readDirectRegularFile(join(sessionsDir, entry.name), 'capture candidate');
     captures.push({
       filename: entry.name,
@@ -358,7 +366,7 @@ function validateManifest(value) {
   if (typeof value.archive_file !== 'string' || basename(value.archive_file) !== ARCHIVE_FILENAME) {
     fail('manifest archive_file must resolve to Archive.md');
   }
-  const cutoff = parseCalendarDay(value.cutoff_date, 'manifest cutoff_date');
+  const cutoff = parseCutoff(value.cutoff_date);
   if (!value.archive || typeof value.archive !== 'object' || Array.isArray(value.archive)
       || Object.keys(value.archive).sort(compareText).join(',') !== 'bytes,filename,sha256'
       || value.archive.filename !== ARCHIVE_FILENAME
@@ -386,7 +394,7 @@ function validateManifest(value) {
         || source.archive_marker !== beginMarker(validated.filename).toString('ascii').trimEnd()) {
       fail(`manifest archive marker is malformed: ${validated.filename}`);
     }
-    if (validated.date >= cutoff) fail(`manifest source is inside the retention window: ${validated.filename}`);
+    if (!(captureTime(validated.filename) < cutoff)) fail(`manifest source is inside the retention window: ${validated.filename}`);
     if (seen.has(validated.filename)) fail(`manifest source is duplicated: ${validated.filename}`);
     seen.add(validated.filename);
     return validated;
@@ -456,7 +464,7 @@ export function prepareArchive({
   today = new Date(),
   beforeRevalidate = () => {},
 }) {
-  const cutoffDate = utcMonthEarlierDay(today);
+  const cutoffDate = utcCaptureCutoff(today);
   const archivePath = join(sessionsDir, ARCHIVE_FILENAME);
   const existing = readExistingArchive(archivePath);
   const cold = selectColdCaptures(sessionsDir, cutoffDate);

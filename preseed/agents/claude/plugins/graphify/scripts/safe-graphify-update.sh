@@ -23,11 +23,12 @@
 #                                              count; 1 is safest on a
 #                                              resource-constrained container)
 #
-# Forwards "$@" to `graphify update`, so any flag the underlying CLI
+# Forwards all arguments except the wrapper-only --html to `graphify update`, so any flag the underlying CLI
 # accepts (`--force`, `--no-cluster`, etc.) works unchanged.
 #
 # Usage:
-#   safe-graphify-update.sh .                       # equivalent of `graphify update .`
+#   safe-graphify-update.sh .                       # graph and report only
+#   safe-graphify-update.sh . --html                # also request graph.html
 #   safe-graphify-update.sh . --no-cluster          # forwarded flag
 #   GRAPHIFY_SAFE_RLIMIT_KB=2000000 safe-graphify-update.sh .  # raise cap to 2 GB
 
@@ -49,4 +50,18 @@ export GRAPHIFY_MAX_WORKERS="$WORKERS"
 export GRAPHIFY_NO_TIPS=1
 export GRAPHIFY_NO_AUTO_REFRESH=1
 
-exec nice -n 19 graphify update "$@"
+# Zero disables rendering. Upstream may remove graph.html on reconciliation.
+limit=0
+args=()
+for arg in "$@"; do
+    if [[ "$arg" == --html ]]; then
+        # Incremental update returns before rendering when no files changed.
+        export GRAPHIFY_FORCE=1
+        limit="${GRAPHIFY_VIZ_NODE_LIMIT:-100000}"
+    else
+        args+=("$arg")
+    fi
+done
+export GRAPHIFY_VIZ_NODE_LIMIT="$limit"
+
+exec nice -n 19 graphify update "${args[@]}"

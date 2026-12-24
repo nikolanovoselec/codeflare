@@ -10,7 +10,7 @@ Use only for the authorized operation in the selected checkout, never the Vault.
 ```
 bash /home/user/.claude/plugins/graphify/scripts/safe-graphify-update.sh .
 ```
-Re-extracts code structure only. Use after source code changes. Memory-safe (OOM-guarded).
+Re-extracts code structure only. Only append `--html` when the user requests `graph.html`. This forces a rescan even on unchanged sources. Otherwise keep `graph.json` and `GRAPH_REPORT.md` without exporting or requiring HTML or callflow. Graphify may remove an existing `graph.html` during refresh.
 
 Do not add another timeout to the AST refresh: omit the shell tool timeout and do not wrap the command in `timeout`. The Claude wrapper limits workers and memory, not elapsed time. If the refresh would hold up the main session, run it as a background task and wait for its completion notification.
 
@@ -55,7 +55,7 @@ Community labels are optional and never block graph publication. **NEVER run `gr
    The labeled `graph.html` is where names appear in the viz. If apply reports `duplicate_exact` / `numbered_duplicate` / `duplicate_base` / `placeholder`, fix those ids in `.graphify_labels.json` and re-run apply.
 4. **Keep the result in this repository.** Commit `graph.json` and `GRAPH_REPORT.md` when authorized; include `.graphify_labels.json` only if requested. Keep regenerable HTML ignored.
 
-When labeling is skipped, do not run prepare/apply. Keep Graphify's official report/html, remove `.graphify_labels.json` from the committed update, and generate `callflow.html` directly with `nice -n 19 graphify export callflow-html --graph graphify-out/graph.json --output graphify-out/callflow.html`.
+When labeling is skipped, do not run prepare/apply. For safe AST refresh, stop at Recipe 1. For full builds, keep Graphify's official report/html, remove `.graphify_labels.json` from the committed update, and generate `callflow.html` directly with `nice -n 19 graphify export callflow-html --graph graphify-out/graph.json --output graphify-out/callflow.html`.
 
 ## Codeflare-specific operational notes
 
@@ -90,7 +90,7 @@ When labeling is skipped, do not run prepare/apply. Keep Graphify's official rep
      /.graphify_labels.json
      ```
      All patterns are regenerable; only `graph.json` and `GRAPH_REPORT.md` are always committed (plus optional `wiki/`). Keep HTML local and ignored; do not force-add it. `.graphify_labels.json` is committed only when optional community labeling was requested. The leading `/` on `/.graphify_labels.json` ignores only a stray root-level marker. The `local-graphify-labels.sh prepare` worklist + batches are working intermediates - never commit them.
-   - Stage and commit `graphify-out/graph.json`, `GRAPH_REPORT.md`, optional `.graphify_labels.json` when labeling was requested, and optional `wiki/`. Generate HTML for local viewing, but keep `graph.html` and `callflow.html` ignored; never force-add them.
+   - Stage and commit `graphify-out/graph.json`, `GRAPH_REPORT.md`, optional `.graphify_labels.json` when labeling was requested, and optional `wiki/`. Keep `graph.html` and `callflow.html` ignored; never force-add them.
    - For repos the user does NOT have push permission to (cloned open-source projects, read-only forks): graphify-out/ stays in the working tree only, ephemeral, no R2 fallback. Do not try to persist via bisync.
 
 4. **Bias toward `--update` and `cluster-only` for repeat runs.** Full LLM extraction is expensive. After the first build:

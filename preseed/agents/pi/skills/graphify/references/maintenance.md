@@ -92,7 +92,7 @@ The safety wrapper bounds workers, virtual memory, and runtime before running up
 
 Do not add another timeout to the AST refresh: omit the shell tool timeout and do not wrap the command in `timeout`. The managed wrapper owns the runtime limit. If the refresh would hold up the main session, run it as a background task and wait for its completion notification.
 
-If the user requests community labels, use **Optional local main-session community labels** below. Otherwise keep Graphify's official generated report/html, export `callflow.html`, and continue without `.graphify_labels.json`.
+Only append `--html` when the user requests `graph.html`. This forces a rescan even on unchanged sources. Otherwise keep `graph.json` and `GRAPH_REPORT.md` without exporting or requiring HTML or callflow. Graphify may remove an existing `graph.html` during refresh. Apply community labels only as a separately requested operation.
 
 ## Full build/update without provider LLMs
 
@@ -102,7 +102,7 @@ If the user requests community labels, use the **Optional local main-session com
 
 ## Optional local main-session community labels
 
-Community labels are an optional presentation layer, not a graph-completion gate. Never run `graphify label` or a provider backend. When the user requests labels, the Pi main session prepares a worklist (`local-graphify-labels.sh prepare .`), inspects each community's nodes/sources, writes unique 2–6 word names to `graphify-out/.graphify_labels.json`, then applies them (`local-graphify-labels.sh apply .`) to regenerate `GRAPH_REPORT.md`, `graph.html`, and `callflow.html` without reclustering. When the user declines labels, do not prepare or apply them: retain Graphify's official report/html and run `graphify export callflow-html --graph graphify-out/graph.json --output graphify-out/callflow.html`. See [labels guidance](labels.md) for both paths.
+Community labels are an optional presentation layer, not a graph-completion gate. Never run `graphify label` or a provider backend. When the user requests labels, the Pi main session prepares a worklist (`local-graphify-labels.sh prepare .`), inspects each community's nodes/sources, writes unique 2–6 word names to `graphify-out/.graphify_labels.json`, then applies them (`local-graphify-labels.sh apply .`) to regenerate `GRAPH_REPORT.md`, `graph.html`, and `callflow.html` without reclustering. When the user declines labels, do not prepare or apply them. For safe AST refresh follow the exception above. For builds retain Graphify's official report/html and run `graphify export callflow-html --graph graphify-out/graph.json --output graphify-out/callflow.html`. See [labels guidance](labels.md) for both paths.
 
 ## Validation checklist
 
@@ -110,8 +110,7 @@ After build/refresh, verify:
 
 - `graphify-out/graph.json` exists
 - `graphify-out/GRAPH_REPORT.md` exists
-- `graphify-out/graph.html` exists
-- `graphify-out/callflow.html` exists
+- For builds, check `graphify-out/graph.html` and `graphify-out/callflow.html`. For safe refresh, check `graph.html` only with `--html`.
 - node/edge counts are nonzero
 - duplicate IDs = 0
 - dangling edges = 0
@@ -127,6 +126,6 @@ Only build or update a repository graph on explicit request. Commit the durable 
 - optional `graphify-out/.graphify_labels.json` when community labeling was requested
 - optional `graphify-out/wiki/`
 
-Keep regenerable `graphify-out/graph.html` and `graphify-out/callflow.html` local and ignored; never force-add them. This does not remove the HTML generation checks above. Do not commit caches, manifests, chunks, or `.graphify_*` intermediates other than `.graphify_labels.json` unless explicitly asked.
+Keep regenerable `graphify-out/graph.html` and `graphify-out/callflow.html` local and ignored; never force-add them. Do not commit caches, manifests, chunks, or `.graphify_*` intermediates other than `.graphify_labels.json` unless explicitly asked.
 
 Treat the generated graph as binary for Git conflicts. Never install a merge driver, watcher or hook that rewrites it automatically.

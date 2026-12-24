@@ -5,6 +5,7 @@ import { isAbsolute, join, normalize, relative, sep } from "node:path";
 export const MEMORY_EVERY_N_PROMPTS = 20;
 export const VAULT_EVERY_N_PROMPTS = 20;
 export const EXTRACTION_MAX_TURNS = 7;
+export const VAULT_BATCH_BYTES = 32_000;
 export const MEMORY_CAPTURE_MAX_TURNS = 10;
 export const MEMORY_CAPTURE_MAX_TOTAL_CHARS = 200000;
 export const MEMORY_CAPTURE_MAX_TURN_CHARS = 10000;
@@ -635,6 +636,53 @@ export function vaultManifestChanges(current: Record<string, string>, manifest: 
     .filter(([path, hash]) => manifest.files[path] !== hash)
     .map(([path]) => path)
     .sort();
+}
+
+// The scanner hands over this scan's fresh hash map for staging. Never mutate
+// committed hashes: only the root can promote a verified batch.
+export function selectVaultBatch(
+  vaultRoot: string, hashes: Record<string, string>, sizes: ReadonlyMap<string, number>,
+  committed: VaultManifest, hasArchive: boolean,
+) {
+  const delta = vaultManifestChanges(hashes, committed);
+  // Do not open the archive on the interactive path. The extraction worker
+  // verifies the removed captures against its authoritative entry hashes.
+  const removed: Record<string, string> = {};
+  if (hasArchive) {
+    for (const [key, hash] of Object.entries(committed.files)) {
+      if (!sizes.has(key) && /^Raw\/Sessions\/\d{4}-\d{2}-\d{2}T[\w.+-]+\.md$/.test(key)) {
+        removed[key.slice("Raw/Sessions/".length)] = hash;
+      }
+    }
+  }
+  const archived = Object.keys(removed).length ? removed : undefined;
+  const changedFiles: string[] = [];
+  // Bound the semantic response, not just the five-page evidence window.
+  // Archive relocation needs only a receipt, never a large note extraction.
+  let remaining = VAULT_BATCH_BYTES;
+  let smallest: { key: string; cost: number; hash: string } | undefined;
+  for (const key of delta) {
+    const path = join(vaultRoot, key);
+    const cost = Buffer.byteLength(JSON.stringify(path)) + 256
+      + (/\.(?:md|txt|json|yaml|yml)$/i.test(key) ? sizes.get(key)! : 0);
+    if (cost > VAULT_BATCH_BYTES && (!smallest || cost < smallest.cost)) smallest = { key, cost, hash: hashes[key] };
+    if (!archived && changedFiles.length < 4 && cost <= remaining) {
+      changedFiles.push(path);
+      remaining -= cost;
+    } else if (Object.hasOwn(committed.files, key)) {
+      hashes[key] = committed.files[key];
+    } else {
+      delete hashes[key];
+    }
+  }
+  // Once fitting work has drained, let the worker apply its exact page limit
+  // to one large file. A rejected file stays subject to the normal retry cap.
+  if (!changedFiles.length && !archived && smallest) {
+    changedFiles.push(join(vaultRoot, smallest.key));
+    hashes[smallest.key] = smallest.hash;
+  }
+  const reconcile = !archived && Object.keys(committed.files).some(key => /\.md$/i.test(key) && !sizes.has(key));
+  return { hashes, changedFiles, reconcile, more: changedFiles.length < delta.length, archived };
 }
 
 export function buildVaultManifest(current: Record<string, string>): VaultManifest {

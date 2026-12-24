@@ -372,6 +372,7 @@ export function buildEnvVars(
     R2_ACCOUNT_ID: accountId,
     R2_BUCKET_NAME: bucketName,
     R2_ENDPOINT: endpoint,
+    ...(env.RESSOURCE_TIER && { RESSOURCE_TIER: env.RESSOURCE_TIER }),
     WORKSPACE_SYNC_ENABLED: !restrictedOperator && state._workspaceSyncEnabled ? 'true' : 'false',
     FAST_CLI_START: state._fastStartEnabled ? 'true' : 'false',
     SYNC_MODE: !restrictedOperator && state._workspaceSyncEnabled ? 'full' : 'none',

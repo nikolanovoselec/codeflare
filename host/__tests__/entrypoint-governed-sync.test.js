@@ -452,7 +452,7 @@ describe('REQ-STOR-017 / AD90: initial-sync compare flag (entrypoint.sh initial_
   });
 });
 
-function runRcloneFilterWiring() {
+function runRcloneFilterWiring(tier = '') {
   const home = mkdtempSync(join(tmpdir(), 'rclone-filter-home-'));
   const callsFile = join(home, 'rclone-calls.txt');
   const recoveryFile = join(home, 'recovery-filters.txt');
@@ -505,11 +505,22 @@ function runRcloneFilterWiring() {
     'establish_bisync_baseline',
     'bisync_with_r2 ""',
   ].join('\n');
-  const result = spawnSync('bash', ['-c', script], { encoding: 'utf8', env: runtimeEnv(home) });
+  const result = spawnSync('bash', ['-c', script], { encoding: 'utf8', env: { ...runtimeEnv(home), RESSOURCE_TIER: tier } });
   const rawCalls = existsSync(callsFile) ? readFileSync(callsFile, 'utf8') : '';
   const calls = rawCalls.split('__CALL__\n').slice(1).map((block) => block.trim().split('\n'));
   return { code: result.status, stderr: result.stderr, calls };
 }
+
+it('REQ-STOR-004 AC8: only initial restore scales transfers by deployment tier', () => {
+  for (const [tier, transfers] of [['default', '48'], ['saas', '48'], ['high', '96'], ['low', '32'], ['', '32'], ['unknown', '32']]) {
+    const { code, stderr, calls } = runRcloneFilterWiring(tier);
+    assert.equal(code, 0, stderr);
+    const syncs = calls.filter(([command]) => command === 'sync' || command === 'bisync');
+    assert.deepEqual(syncs.map(args => [args[0], args[args.indexOf('--transfers') + 1], args[args.indexOf('--checkers') + 1]]), [
+      ['sync', transfers, '32'], ['bisync', '32', '64'], ['bisync', '32', '64'],
+    ], tier);
+  }
+});
 
 describe('REQ-STOR-017 AC6: retired Pi review extensions stay outside R2 sync', () => {
   const retired = ['review-job-helpers.ts', 'review-jobs.ts', 'review-lane-guards.ts'];

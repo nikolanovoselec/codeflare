@@ -52,7 +52,7 @@ import {
   realUserPromptFingerprint,
   sessionId,
   shouldCapture,
-  vaultManifestChanges,
+  selectVaultBatch,
   withCurrentPrompt,
   type ActiveExtractionRequest,
   type ExtractionJob,
@@ -393,46 +393,8 @@ function nextVaultBatch(paths: MemoryVaultPaths) {
   const sizes = new Map<string, number>();
   const hashes = collectVaultFileHashes(paths.vaultRoot, sizes);
   const committed = readVaultManifest(paths.vaultManifestFile);
-  const delta = vaultManifestChanges(hashes, committed);
-  const changedFiles: string[] = [];
-  // Reserve space for prompts, recovery, escaping and page boundaries. The
-  // worker still enforces the exact wire budget for a single large file.
-  const target = 180_000;
-  let remaining = target;
-  let smallest: { key: string; cost: number; hash: string } | undefined;
-  for (const key of delta) {
-    const path = join(paths.vaultRoot, key);
-    const cost = Buffer.byteLength(JSON.stringify(path)) + 256
-      + (/\.(?:md|txt|json|yaml|yml)$/i.test(key) ? sizes.get(key)! : 0);
-    if (cost > target && (!smallest || cost < smallest.cost)) smallest = { key, cost, hash: hashes[key] };
-    if (changedFiles.length < 24 && cost <= remaining) {
-      changedFiles.push(path);
-      remaining -= cost;
-    } else if (Object.hasOwn(committed.files, key)) {
-      hashes[key] = committed.files[key];
-    } else {
-      delete hashes[key];
-    }
-  }
-  // Do not open the archive on the interactive path. The extraction worker
-  // verifies the removed captures against its authoritative entry hashes.
-  const removed: Record<string, string> = {};
-  if (regularVaultFile(join(paths.vaultRoot, "Raw/Sessions/Archive.md"))) {
-    for (const [key, hash] of Object.entries(committed.files)) {
-      if (!sizes.has(key) && /^Raw\/Sessions\/\d{4}-\d{2}-\d{2}T[\w.+-]+\.md$/.test(key)) {
-        removed[key.slice("Raw/Sessions/".length)] = hash;
-      }
-    }
-  }
-  const archived = Object.keys(removed).length ? removed : undefined;
-  // Once fitting work has drained, let the worker apply its exact page limit
-  // to one large file. A rejected file stays subject to the normal retry cap.
-  if (!changedFiles.length && !archived && smallest) {
-    changedFiles.push(join(paths.vaultRoot, smallest.key));
-    hashes[smallest.key] = smallest.hash;
-  }
-  const reconcile = !archived && Object.keys(committed.files).some(key => /\.md$/i.test(key) && !sizes.has(key));
-  return { hashes, changedFiles, reconcile, more: changedFiles.length < delta.length, archived };
+  return selectVaultBatch(paths.vaultRoot, hashes, sizes, committed,
+    regularVaultFile(join(paths.vaultRoot, "Raw/Sessions/Archive.md")));
 }
 
 function cleanupVaultEvidence(requestId: string): void {

@@ -7,7 +7,7 @@ Load this only for an explicitly requested repository rebuild using `--update` o
 ## Incremental Updates
 
 Three modes:
-1. **AST-only** (default, free): `bash /home/user/.claude/plugins/graphify/scripts/safe-graphify-update.sh .` - re-extracts code structure only.
+1. **AST-only** (default, free): `bash /home/user/.claude/plugins/graphify/scripts/safe-graphify-update.sh .` - graph and report only. Append `--html` only for an explicit HTML request.
 2. **Full semantic update**: Runs the full extraction pipeline on all uncached non-code files. See Recipe 2 in `maintenance.md`.
 3. **Code-only fast path**: When `--update` detects only code file changes, semantic extraction is automatically skipped.
 

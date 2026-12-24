@@ -31,6 +31,7 @@ interface CoreEnv {
   TIMEKEEPER?: DurableObjectNamespace;
 
   // Environment variables
+  RESSOURCE_TIER?: string;
   // Only available inside containers (set via envVars)
   R2_BUCKET_NAME?: string;
   R2_ACCOUNT_ID?: string;

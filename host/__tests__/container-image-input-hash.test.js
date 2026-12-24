@@ -167,6 +167,7 @@ describe('deployment container image input hash', () => {
       'scripts/ci/smoke-openvscode-sidebar-image.mjs',
       'scripts/ci/smoke-pi-web-handoff.mjs',
       'scripts/ci/diagnose-pi-web-startup.mjs',
+      'scripts/ci/pi-web-boot-stages.mjs',
       'scripts/ci/validate-trivy-result.mjs',
       'scripts/ci/image-size-inventory.mjs',
       'scripts/ci/image-size-manifest.mjs',
@@ -247,6 +248,7 @@ describe('deployment container image input hash', () => {
       'host/__fixtures__/pi-mcp-extension-server.mjs',
       'scripts/ci/smoke-pi-web-handoff.mjs',
       'scripts/ci/diagnose-pi-web-startup.mjs',
+      'scripts/ci/pi-web-boot-stages.mjs',
     ]) {
       write(file, 'image qualification change\n');
       commit('image qualification change');

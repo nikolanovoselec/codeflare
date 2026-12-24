@@ -5,6 +5,7 @@
 //     --cap-drop=ALL --security-opt=no-new-privileges \
 //     --tmpfs /home/user:rw,mode=0700,size=64m --tmpfs /tmp:rw,mode=1777,size=256m \
 //     --mount "type=bind,src=$PWD/scripts/ci/diagnose-pi-web-startup.mjs,dst=/probe.mjs,readonly" \
+//     --mount "type=bind,src=$PWD/scripts/ci/pi-web-boot-stages.mjs,dst=/stages.mjs,readonly" \
 //     --entrypoint /usr/bin/timeout "$IMAGE" -k 10s 5m /usr/bin/env -i \
 //     PATH=/usr/local/bin:/usr/bin:/bin /usr/local/bin/node /probe.mjs
 // Do not mount real profiles, caches or credentials. Restarting this container is not a fresh placement.
@@ -135,6 +136,9 @@ async function measure(surface, profile, nodeCache, jitiCache, root) {
     else assert.ok(misses > 0);
     return;
   }
+  // Keep the inspector out of every uninstrumented cache comparison.
+  const traceStages = surface === 'web-stages';
+  if (traceStages) process.env.NODE_OPTIONS = '--import=/stages.mjs';
   const services = createPiWebServices({ runtimeDir, cwd, profileRestored: () => true });
   const info = console.info;
   const records = [];
@@ -159,6 +163,12 @@ async function measure(surface, profile, nodeCache, jitiCache, root) {
       assert.ok(ms === null || Number.isSafeInteger(ms) && ms >= launchMs && ms <= readyMs);
     }
     timing = { launchMs, sessiondListenMs, gatewayListenMs, healthyMs, listedMs, readyMs };
+    if (traceStages) {
+      const stageMs = json('/tmp/pi-web-stages.json');
+      assert.equal(Object.keys(stageMs).length, 9);
+      for (const ms of Object.values(stageMs)) assert.ok(Number.isSafeInteger(ms) && ms >= 0 && ms <= readyMs);
+      timing.stageMs = stageMs;
+    }
     assert.ok(services.running());
     stockPids = children();
     assert.equal(stockPids.length, 2);
@@ -171,6 +181,7 @@ async function measure(surface, profile, nodeCache, jitiCache, root) {
     assert.equal(health.version.piVersion, piVersion);
   } finally {
     clearTimeout(timer);
+    if (traceStages) delete process.env.NODE_OPTIONS;
     console.info = info;
     await services.close();
     assert.equal(services.running(), false);
@@ -199,6 +210,7 @@ try {
       [surface, 'restored', 'empty', 'baked'],
       [surface, 'restored', 'baked', 'empty'],
     ]),
+    ['web-stages', 'restored', 'baked', 'baked'], // separate offline trace, not a latency baseline
   ]) {
     mkdirSync(root);
     try {

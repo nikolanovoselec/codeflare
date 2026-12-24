@@ -56,6 +56,12 @@ function baseState(): ContainerEnvState {
 
 const baseEnv: Env = {} as Env;
 
+it('REQ-STOR-004 AC8: passes the deployment profile to initial restore', () => {
+  for (const tier of ['low', 'default', 'saas', 'high']) {
+    expect(buildEnvVars(baseState(), { ...baseEnv, RESSOURCE_TIER: tier }).RESSOURCE_TIER).toBe(tier);
+  }
+});
+
 it.each([false, true])('REQ-SEC-002 AC1/AC2: no deployment credential enters the container environment (strict=%s)', strict => {
   const deployment = { CLOUDFLARE_API_TOKEN: 'master-token-canary', R2_ACCESS_KEY_ID: 'deploy-access-canary', R2_SECRET_ACCESS_KEY: 'deploy-secret-canary' };
   const vars = buildEnvVars({ ...baseState(), _strictEgress: strict,
