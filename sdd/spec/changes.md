@@ -6,6 +6,8 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 
 ## 2026-12-24
 
+- REQ-AGENT-275: Recover stalled Chat navigation or missing shell after nine foreground seconds without shortening the mounted transcript budget.
+
 - REQ-AGENT-325: Keep ordinary Chat activity together across hidden notices and silent workflow results in both live and saved views.
 
 - REQ-AGENT-348: Request a Validator pause only after an explicit lock on the requested edit. Give the resume command as soon as temporary repairs and dependencies are verified.

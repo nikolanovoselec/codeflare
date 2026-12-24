@@ -1267,6 +1267,51 @@ describe('Pi web Chat wrapper (REQ-AGENT-272)', () => {
     } finally { vi.useRealTimers(); }
   });
 
+  it.each(['navigation', 'module', 'late shell'])('bounds initial Chat startup during stalled %s', async stall => {
+    vi.useFakeTimers();
+    const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(false);
+    const [question, setQuestion] = createSignal(false);
+    const view = render(() => <PiWebChat sessionId={SESSION_ID} generation={GENERATION}
+      status={{ ...opening, target: 'chat', chatUrl: CHAT_URL, startupQuestion: question() }} />);
+    try {
+      const first = chatFrame();
+      const doc = document.implementation.createHTMLDocument();
+      Object.defineProperty(doc, 'URL', { value: first.src });
+      doc.documentElement.setAttribute('data-pi-web-loading', '');
+      const app = doc.body.appendChild(doc.createElement('pi-web-app'));
+      if (stall !== 'navigation') {
+        Object.defineProperty(first, 'contentDocument', { value: doc });
+        fireEvent.load(first);
+      }
+      await vi.advanceTimersByTimeAsync(3000);
+      hidden.mockReturnValue(true);
+      document.dispatchEvent(new Event('visibilitychange'));
+      await vi.advanceTimersByTimeAsync(40_000);
+      setQuestion(true);
+      hidden.mockReturnValue(false);
+      document.dispatchEvent(new Event('visibilitychange'));
+      await vi.advanceTimersByTimeAsync(40_000);
+      setQuestion(false);
+      await vi.advanceTimersByTimeAsync(5500);
+      expect(chatFrame()).toBe(first);
+      if (stall === 'late shell') {
+        app.attachShadow({ mode: 'open' });
+        await vi.advanceTimersByTimeAsync(15_000);
+        expect(chatFrame()).toBe(first);
+        return;
+      }
+      await vi.advanceTimersByTimeAsync(500);
+      expect(chatFrame()).not.toBe(first);
+      expect(chatFrame().src).toBe(first.src);
+      const second = chatFrame();
+      await vi.advanceTimersByTimeAsync(9000);
+      const last = chatFrame();
+      expect(last).not.toBe(second);
+      await vi.advanceTimersByTimeAsync(40_000);
+      expect(chatFrame()).toBe(last);
+    } finally { view.unmount(); hidden.mockRestore(); vi.useRealTimers(); }
+  });
+
   it('recovers a stalled Chat client after its foreground bootstrap budget', async () => {
     vi.useFakeTimers();
     const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(false);

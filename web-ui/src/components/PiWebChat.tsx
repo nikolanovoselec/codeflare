@@ -192,7 +192,10 @@ function waitForChatStyles(doc: Document, historyReady: () => boolean, ready: ()
   return cancel;
 }
 
-function StockChatFrame(props: ConversationFeedback & { onConnectionChange?: PiWebChatProps['onConnectionChange']; src: string; workflowState?: WorkflowState; workflowBlocked: boolean; onTodoIntent: (source: string, frame: HTMLIFrameElement, doc: Document, type: 'todo-open' | 'todo-close', requestId: string, allowReconnect?: boolean) => void; keyboardInset: number; keyboardOpen: boolean; startupQuestion?: boolean; showFailure: boolean; onStartupReady?: PiWebChatProps['onStartupReady']; onStartupFailure?: (failed: boolean) => void; onPanelSize?: PiWebChatProps['onPanelSize'] }) {
+function StockChatFrame(props: ConversationFeedback & {
+  watchShell: boolean;
+  onShellTimeout: () => void;
+  onConnectionChange?: PiWebChatProps['onConnectionChange']; src: string; workflowState?: WorkflowState; workflowBlocked: boolean; onTodoIntent: (source: string, frame: HTMLIFrameElement, doc: Document, type: 'todo-open' | 'todo-close', requestId: string, allowReconnect?: boolean) => void; keyboardInset: number; keyboardOpen: boolean; startupQuestion?: boolean; showFailure: boolean; onStartupReady?: PiWebChatProps['onStartupReady']; onStartupFailure?: (failed: boolean) => void; onPanelSize?: PiWebChatProps['onPanelSize'] }) {
   // Pi Web 1.202611.5 prefers a saved browser theme to the gateway default.
   // Return to the Codeflare default once per origin, before the stock frame reads storage.
   try {
@@ -408,6 +411,26 @@ function StockChatFrame(props: ConversationFeedback & { onConnectionChange?: PiW
     onCleanup(() => doc.removeEventListener('codeflare-conversation-change', receive));
   });
   let loadedFrame: HTMLIFrameElement | undefined;
+  // Navigation and module evaluation can stall before load. Once stock mounts,
+  // leave the longer transcript deadline in charge, even on a slow resume.
+  let shellFrame!: HTMLIFrameElement;
+  let shellRemaining = 9000;
+  createEffect(() => {
+    if (!props.watchShell || props.startupQuestion || shellRemaining <= 0) return;
+    const started = Date.now();
+    const deadline = setTimeout(() => {
+      shellRemaining = 0;
+      if (!shellFrame.isConnected || document.hidden || !props.watchShell || props.startupQuestion) return;
+      const doc = shellFrame.contentDocument;
+      if (doc?.querySelector('pi-web-app')?.shadowRoot) return;
+      if (loadedFrame && !doc?.documentElement.hasAttribute('data-pi-web-loading')) return;
+      props.onShellTimeout();
+    }, shellRemaining);
+    onCleanup(() => {
+      clearTimeout(deadline);
+      shellRemaining -= Date.now() - started;
+    });
+  });
   // Retire Todo on authority changes, not on equal block flags from fresh status snapshots.
   const workflowBlocked = createMemo(() => props.workflowBlocked);
   createEffect(() => {
@@ -658,7 +681,7 @@ function StockChatFrame(props: ConversationFeedback & { onConnectionChange?: PiW
     check();
   };
   return <>
-    <iframe class="pi-web-chat__frame" title="Pi Chat" src={props.src}
+    <iframe ref={shellFrame} class="pi-web-chat__frame" title="Pi Chat" src={props.src}
       style={{ visibility: styling() && !props.startupQuestion && !props.showFailure ? 'hidden' : undefined }}
       onLoad={event => loaded(event.currentTarget)} />
     <Show when={!workflowBlocked() && !props.conversationAction && !props.startupQuestion && !props.showFailure && labelShell()} keyed>
@@ -948,6 +971,16 @@ export default function PiWebChat(props: PiWebChatProps) {
     return { src, budget };
   });
 
+  const retryFrame = (source: NonNullable<ReturnType<typeof frame>>) => {
+    if (frame() !== source || document.hidden || props.recoveryEnabled === false || props.status.startupQuestion) return;
+    if (source.budget.attempts >= 2) {
+      props.onFrameExhausted?.();
+      return;
+    }
+    source.budget.attempts++;
+    setFrameRevision(value => value + 1);
+  };
+
   createEffect(() => {
     const source = frame();
     if (!source || !frameFailed() || !foreground() || props.recoveryEnabled === false || props.status.startupQuestion) return;
@@ -956,9 +989,7 @@ export default function PiWebChat(props: PiWebChatProps) {
       return;
     }
     const retry = setTimeout(() => {
-      if (frame() !== source || document.hidden || !frameFailed()) return;
-      source.budget.attempts++;
-      setFrameRevision(value => value + 1);
+      if (frameFailed()) retryFrame(source);
     }, 1000);
     onCleanup(() => clearTimeout(retry));
   });
@@ -972,6 +1003,8 @@ export default function PiWebChat(props: PiWebChatProps) {
         <Show when={frame()} keyed
           fallback={<p role="status">{props.status.chatUrl ? 'Chat could not be opened.' : 'Preparing Chat…'}</p>}>
           {source => <StockChatFrame src={source.src}
+            watchShell={foreground() && props.recoveryEnabled !== false && !frameFailed()}
+            onShellTimeout={() => retryFrame(source)}
             showFailure={!!props.problem || props.status.phase === 'failed' || props.status.phase === 'uncertain'}
             onConnectionChange={props.onConnectionChange} workflowState={workflowSnapshot()?.source === source.src ? workflowSnapshot()?.state : undefined}
             workflowBlocked={!!props.switchingTarget || props.status.surface !== 'chat'
