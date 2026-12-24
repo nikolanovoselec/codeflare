@@ -755,7 +755,7 @@ describe('Layout Component / REQ-AUTH-014 (session expiry handling on 401)', () 
     const reads: string[] = [];
     vi.stubGlobal('fetch', async (input: string | Request) => {
       const url = new URL(input instanceof Request ? input.url : input, window.location.origin);
-      if (url.pathname.endsWith('/status')) reads.push(url.pathname);
+      if (url.pathname.startsWith('/api/pi-web/') && /\/sessions\/[^/]+\/status$/.test(url.pathname)) reads.push(url.pathname);
       if (url.pathname !== path) return Response.json({});
       observedGenerations.push(url.searchParams.get('generation'));
       return Response.json(phase === 'opening' ? { phase, surface: null, target: 'chat', chatUrl } : { phase, surface: 'chat', chatUrl });

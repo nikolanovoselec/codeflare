@@ -582,7 +582,8 @@ function StockChatFrame(props: ConversationFeedback & {
     // replacement document or a retry. Only stock history can unlock Open.
     const budget = props.resumeBudget;
     const sessions = source.searchParams.getAll('session');
-    if (budget && budget.attempts === 0 && !budget.resumeRequested && props.watchShell && !props.startupQuestion && !document.hidden
+    if (!firstDocument && budget && budget.attempts === 0 && !budget.resumeRequested
+      && props.watchShell && !props.startupQuestion && !document.hidden
       && frame.isConnected && documentUrl.href === source.href && source.searchParams.get('view') === 'chat'
       && sessions.length === 1 && /^[a-zA-Z0-9](?:[a-zA-Z0-9_.-]{0,126}[a-zA-Z0-9])?$/.test(sessions[0])) {
       budget.resumeRequested = true;

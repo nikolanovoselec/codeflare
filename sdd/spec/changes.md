@@ -6,6 +6,8 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 
 ## 2026-12-24
 
+- REQ-AGENT-275: Resuming a stopped Vibe session can initialize the saved conversation while Chat loads. Open still requires Host confirmation and matching history readiness.
+
 - REQ-VAULT-038/039: Reconcile archived captures independently, bound changed-note batches and compact worker responses without changing the watchdog or publication checks.
 
 - REQ-STOR-055 AC2: Apply deployment agent selection to restore and bisync in both home policies without purging disabled agents’ saved state.

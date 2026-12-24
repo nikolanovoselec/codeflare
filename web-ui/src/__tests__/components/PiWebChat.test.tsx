@@ -1988,10 +1988,10 @@ describe('Pi web Chat wrapper (REQ-AGENT-272)', () => {
     } finally { vi.useRealTimers(); }
   });
 
-  it.each(['resume', 'passive', 'hidden', 'question', 'parked', 'retry', 'mismatched', 'ambiguous', 'failed read'])(
+  it.each(['resume', 'passive', 'hidden', 'replacement', 'question', 'parked', 'retry', 'mismatched', 'ambiguous', 'failed read'])(
     'limits early writer reads to a validated saved Chat resume: %s', async scenario => {
       const reads: string[] = [];
-      const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(scenario === 'hidden');
+      const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(scenario === 'hidden' || scenario === 'replacement');
       vi.stubGlobal('fetch', async (input: string | URL, init?: RequestInit) => {
         const url = new URL(input, location.origin);
         reads.push(`${init?.method ?? 'GET'} ${url.pathname}${url.search}`);
@@ -2010,9 +2010,18 @@ describe('Pi web Chat wrapper (REQ-AGENT-272)', () => {
         Object.defineProperty(doc, 'URL', { value: scenario === 'mismatched' ? frame.src.replace('native-pi-a', 'other') : frame.src });
         doc.documentElement.setAttribute('data-pi-web-loading', '');
         doc.body.innerHTML = '<pi-web-app></pi-web-app>';
-        Object.defineProperty(frame, 'contentDocument', { value: doc });
+        Object.defineProperty(frame, 'contentDocument', { value: doc, configurable: true });
         expect(reads).toEqual([]);
         fireEvent.load(frame);
+        if (scenario === 'replacement') {
+          hidden.mockReturnValue(false);
+          document.dispatchEvent(new Event('visibilitychange'));
+          const replacement = document.implementation.createHTMLDocument();
+          Object.defineProperty(replacement, 'URL', { value: frame.src });
+          replacement.documentElement.setAttribute('data-pi-web-loading', '');
+          replacement.body.innerHTML = '<pi-web-app></pi-web-app>';
+          Object.defineProperty(frame, 'contentDocument', { value: replacement });
+        }
         fireEvent.load(frame);
         await Promise.resolve();
         expect(reads).toEqual(['resume', 'failed read'].includes(scenario)
