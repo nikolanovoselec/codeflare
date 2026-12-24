@@ -3321,20 +3321,32 @@ echo "[entrypoint] Terminal server started with PID $TERMINAL_PID (prewarm gated
 # /health is auth-exempt (host/src/server.ts authExemptPaths), so this works
 # before CONTAINER_AUTH_TOKEN is wired up. Poll up to 5s; fail-open if not
 # bound (host server may still come up while the rest of init runs).
-PORT_BOUND=0
-for _ in 1 2 3 4 5 6 7 8 9 10; do
-    if curl -fsS -o /dev/null --max-time 1 http://127.0.0.1:8080/health 2>/dev/null; then
-        PORT_BOUND=1
-        break
+probe_terminal_port() {
+    for _ in {1..10}; do
+        if curl -fsS -o /dev/null --max-time 1 http://127.0.0.1:8080/health 2>/dev/null; then
+            echo "[entrypoint] Terminal server is listening on port 8080"
+            return 0
+        fi
+        sleep 0.5
+    done
+    if kill -0 "$TERMINAL_PID" 2>/dev/null; then
+        echo "[entrypoint] WARNING: Terminal server alive (PID $TERMINAL_PID) but port 8080 not bound after 5s"
+    else
+        echo "[entrypoint] WARNING: Terminal server process died before binding port 8080!"
     fi
-    sleep 0.5
-done
-if [ "$PORT_BOUND" = "1" ]; then
-    echo "[entrypoint] Terminal server is listening on port 8080"
-elif kill -0 "$TERMINAL_PID" 2>/dev/null; then
-    echo "[entrypoint] WARNING: Terminal server alive (PID $TERMINAL_PID) but port 8080 not bound after 5s"
-else
-    echo "[entrypoint] WARNING: Terminal server process died before binding port 8080!"
+    return 1
+}
+
+# For managed Pi the loopback probe can sleep while PID 1 validates the
+# deployment and installs R2 trust. Operators need its result synchronously.
+PORT_BOUND=0
+port_probe_pid=
+if [[ ${CODEFLARE_PI_SURFACE:-} =~ ^(chat|terminal)$ && ${CODEFLARE_OPERATOR_SESSION:-} != true
+      && $RCLONE_CONFIG_RESULT == 0 ]]; then
+    probe_terminal_port &
+    port_probe_pid=$!
+elif probe_terminal_port; then
+    PORT_BOUND=1
 fi
 
 restore_operator_attachments() {
@@ -3379,6 +3391,10 @@ run_initial_r2_restore() {
                     || echo "[entrypoint] WARNING: could not install containers CA before R2 sync; strict-egress sync may fail TLS"
             fi
         fi
+
+        # Keep the probe's existing warning-only timeout and finish it before
+        # touching the restored profile or starting the restore deadline.
+        if [ -n "${port_probe_pid:-}" ]; then wait "$port_probe_pid" || true; fi
 
         # REQ-STOR-017 / AD90: in Governed Mode, lay down the image-baked agent seed locally
         # BEFORE the initial sync so --checksum can skip the unchanged seed files. Synchronous

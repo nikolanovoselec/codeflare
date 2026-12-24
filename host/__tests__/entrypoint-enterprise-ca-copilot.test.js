@@ -125,6 +125,81 @@ describe('REQ-ENTERPRISE-005 AC2: system CA survives Enterprise restore', () => 
   }
 });
 
+it('REQ-SESSION-015 AC1: managed Pi overlaps the port probe with trust setup but joins both before restore', async t => {
+  const start = entrypoint.indexOf('# Probe port 8080');
+  const end = entrypoint.indexOf('\nrun_post_restore_startup() {', start);
+  const startup = entrypoint.slice(start, end)
+    .replaceAll('/usr/local/share/ca-certificates/cloudflare-containers-ca.crt', 'installed.crt');
+  const script = `
+    set -euo pipefail
+    TERMINAL_PID=$$ RCLONE_CONFIG_RESULT=0 USER_WORKSPACE=workspace CF_CA_SRC=source.crt
+    printf mounted > source.crt
+    validate_coding_agent_selection() { :; }
+    lay_down_agent_seed_preseed() { :; }
+    update_sync_status() { :; }
+    sleep() { :; } # Skip only the probe's retry delays, not the fixture rendezvous.
+    await_file() {
+      for ((i=0; i<100; i++)); do [ ! -f "$1" ] || return 0; command sleep 0.01; done
+      return 1
+    }
+    curl() {
+      : > probing
+      [ "$scenario" != unbound ] || return 1
+      if [ "$scenario" = trust-first ]; then
+        await_file bundle.crt || { : > serialized; return 0; }
+      fi
+      : > bound
+    }
+    update-ca-certificates() {
+      await_file probing || return 1
+      if [ "$scenario" = probe-first ]; then await_file bound || return 1; fi
+      command cp installed.crt bundle.crt
+    }
+    initial_sync_from_r2() {
+      [ ! -e serialized ] && cmp source.crt bundle.crt || return 42
+      [ "$scenario" = unbound ] || [ -f bound ] || return 43
+      : > restored
+    }
+    ${startup}
+    run_initial_r2_restore`;
+  // Restrict only the fixture and its children, even on a large CI runner.
+  const launch = `import os, sys
+count = int(sys.argv[1])
+cpus = sorted(os.sched_getaffinity(0))[:count]
+if len(cpus) < count: sys.exit(77)
+os.sched_setaffinity(0, cpus)
+os.execlp('bash', 'bash', '-c', sys.argv[2])`;
+  for (const cpus of [1, 2]) await t.test(`${cpus} CPU affinity`, t => {
+    for (const surface of ['chat', 'terminal']) for (const scenario of ['trust-first', 'probe-first', 'unbound']) {
+      const cwd = mkdtempSync(join(tmpdir(), 'pi-bind-'));
+      t.after(() => rmSync(cwd, { recursive: true, force: true }));
+      const result = spawnSync('python3', ['-I', '-S', '-c', launch, String(cpus), script], {
+        cwd, encoding: 'utf8', timeout: 5000,
+        env: { PATH: process.env.PATH, CODEFLARE_PI_SURFACE: surface, ENTERPRISE_MODE: 'active', scenario } });
+      if (result.status === 77) return t.skip(`requires ${cpus} available CPUs`);
+      assert.equal(result.status, 0, `${surface} ${scenario}: ${result.stderr}`);
+      assert.equal(result.stdout.includes('port 8080 not bound'), scenario === 'unbound');
+      assert.ok(existsSync(join(cwd, 'restored')));
+    }
+  });
+});
+
+it('REQ-SESSION-015 AC1: an unbound port still blocks Operator attachments', t => {
+  const start = entrypoint.indexOf('# Probe port 8080');
+  const end = entrypoint.indexOf('\n# Restricted startup invokes', start);
+  const cwd = mkdtempSync(join(tmpdir(), 'operator-bind-'));
+  t.after(() => rmSync(cwd, { recursive: true, force: true }));
+  const result = spawnSync('bash', ['-c', `set -euo pipefail
+    TERMINAL_PID=$$ RCLONE_CONFIG_RESULT=0 CODEFLARE_OPERATOR_SESSION=true CODEFLARE_OPERATOR_ATTACHMENTS=fixture
+    curl() { return 1; }; sleep() { :; }; node() { : > admitted; }
+    ${entrypoint.slice(start, end)}
+    restore_operator_attachments`], { cwd, encoding: 'utf8', env: { PATH: process.env.PATH } });
+  assert.equal(result.status, 1);
+  assert.match(result.stdout, /port 8080 not bound/);
+  assert.match(result.stderr, /requires a bound terminal port/);
+  assert.equal(existsSync(join(cwd, 'admitted')), false);
+});
+
 describe('REQ-ENTERPRISE-005 AC2: terminal server CA inheritance', () => {
   for (const [name, mode, mounted, expected] of [
     ['Enterprise with mounted CA', 'active', true, true],

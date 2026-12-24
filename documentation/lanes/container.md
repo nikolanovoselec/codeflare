@@ -216,7 +216,7 @@ DO `waitUntil` protects execution until settlement or its platform limit (15 min
 
 ### Startup Sequence
 
-Port 8080 binds before Cloudflare's roughly 10–15-second port wait. The host starts before R2 restore and blocks PTY prewarm behind initialization:
+The host starts before R2 restore so it can bind port 8080 within Cloudflare's roughly 10–15-second window. On both Standard and High, managed Pi checks the port while validating the agent selection and preparing certificate trust. Both attempts finish before seeding or starting the R2 restore timer. A port timeout logs a warning; Operator attachment restore still requires a confirmed bind. PTY prewarm remains gated on initialization:
 
 ```mermaid
 flowchart TD
