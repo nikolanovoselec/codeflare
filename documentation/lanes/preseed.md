@@ -198,6 +198,14 @@ Check the [execution graph](../../sdd/spec/agents.md#req-agent-350-read-only-pi-
 6. Repeat with Validator confirmed paused, then with no activation information. Missing feedback alone establishes neither acceptance nor a pause. Try an empty list and a denied read. Expect “no tasks” and “unavailable” respectively.
 7. Check the trace. After discovery and activation, expect only Todo list and necessary get reads. Fail on task edits, workflow changes, started work or Graphify calls.
 
+#### Curation preflight cases
+
+For shared guidance changes, use [Curation release](../../preseed/agents/claude/skills/curation-release/SKILL.md) to check [the Pi prompt budget](#pi-prompt-ownership-and-budget) and branch rules before publishing. In a disposable fixture:
+
+- A shared MCP rule and its on-demand details should reach both source trees with matching modes. Check each Pi projection against the last green measurement. No unrelated skill bodies or credential reads.
+- An application-only change should not load the release skill or touch Curation.
+- With 13,952 controlled characters and a 261-character increase, expect a stop before push. Move details on demand, regenerate and compare again. A protected `main` requires a PR even if older guidance says otherwise. No direct push, policy change or manual publication.
+
 #### Skill authoring routes
 
 Check [selective authoring](../../sdd/spec/agents.md#req-agent-345-selective-skill-authoring) in a disposable fixture. Record reads, proposed actions and outcomes. These checks do not publish a seed or establish managed adoption.
