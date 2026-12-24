@@ -20,7 +20,24 @@ function containsControlCharacter(value: string): boolean {
 }
 const WORKER_PATH = '/agent-notifications-sw.js';
 const WORKER_SCOPE = '/';
-const WORKER_ACTIVATION_TIMEOUT_MS = 10_000;
+const PREPARATION_TIMEOUT_MS = 10_000;
+const PERMISSION_TIMEOUT_MS = 60_000;
+
+// Bound individual prerequisites, never a chain that could continue into a
+// subscription or authenticated write after Settings has allowed a retry.
+async function waitForPreparation<T>(operation: Promise<T>, timeout = PREPARATION_TIMEOUT_MS): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      operation,
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error('Notification preparation timed out')), timeout);
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 export interface AgentNotificationContext {
   readonly agentType: AgentType | undefined;
@@ -257,7 +274,8 @@ export async function setAgentNotificationsEnabled(
     if (permission === 'denied') return 'denied';
     if (permission === 'unavailable') return 'unavailable';
     if (permission !== 'granted') {
-      permission = await browser.requestPermission();
+      // Invoke synchronously while the Settings click still has user activation.
+      permission = await waitForPreparation(browser.requestPermission(), PERMISSION_TIMEOUT_MS);
       if (permission === 'denied') return 'denied';
       if (permission !== 'granted') return 'unavailable';
     }
@@ -265,7 +283,7 @@ export async function setAgentNotificationsEnabled(
     if (!browser.getVapidPublicKey || !browser.subscribe || !browser.saveSubscription) {
       return 'unavailable';
     }
-    const publicKey = await browser.getVapidPublicKey();
+    const publicKey = await waitForPreparation(browser.getVapidPublicKey());
     const decodedPublicKey = decodeVapidPublicKey(publicKey);
     const existingSubscription = await browser.currentSubscription?.();
     if (
@@ -280,7 +298,7 @@ export async function setAgentNotificationsEnabled(
       return 'unavailable';
     }
 
-    if (browser.registerWorker && !(await browser.registerWorker())) return 'unavailable';
+    if (browser.registerWorker && !(await waitForPreparation(browser.registerWorker()))) return 'unavailable';
     createdSubscription = await browser.subscribe(publicKey);
     if (!validSubscription(createdSubscription)) throw new Error('Invalid Push subscription');
     await browser.saveSubscription(createdSubscription.toJSON());
@@ -384,7 +402,9 @@ function serializedSubscription(
 
 async function readyNotificationWorker(): Promise<ServiceWorkerRegistration | undefined> {
   if (!('serviceWorker' in navigator)) return undefined;
-  const registration = await navigator.serviceWorker.register(WORKER_PATH, { scope: WORKER_SCOPE });
+  const registration = await waitForPreparation(
+    navigator.serviceWorker.register(WORKER_PATH, { scope: WORKER_SCOPE }),
+  );
   return new Promise<ServiceWorkerRegistration>((resolve, reject) => {
     const workers = new Set<ServiceWorker>();
     const finish = (ready: boolean) => {
@@ -405,9 +425,7 @@ async function readyNotificationWorker(): Promise<ServiceWorkerRegistration | un
       if (registration.active?.state === 'activated') finish(true);
       else if (workers.size > 0 && [...workers].every(worker => worker.state === 'redundant')) finish(false);
     };
-    // Only worker activation is bounded. Subscription and authenticated writes
-    // must settle normally so a timeout cannot leave a late enrollment behind.
-    const timer = setTimeout(() => finish(false), WORKER_ACTIVATION_TIMEOUT_MS);
+    const timer = setTimeout(() => finish(false), PREPARATION_TIMEOUT_MS);
     registration.addEventListener('updatefound', check);
     check();
   });
@@ -427,10 +445,10 @@ const defaultBrowser: AgentNotificationBrowser = {
   },
   currentSubscription: async () => {
     if (!('serviceWorker' in navigator)) return undefined;
-    const registration = await navigator.serviceWorker.getRegistration(WORKER_SCOPE);
+    const registration = await waitForPreparation(navigator.serviceWorker.getRegistration(WORKER_SCOPE));
     // Reading enrollment must not wait for activation: explicit Enable owns repair.
     if (!registration?.active) return undefined;
-    return (await registration.pushManager.getSubscription()) ?? undefined;
+    return (await waitForPreparation(registration.pushManager.getSubscription())) ?? undefined;
   },
   getVapidPublicKey: getAgentNotificationVapidPublicKey,
   subscribe: async (publicKey) => {
