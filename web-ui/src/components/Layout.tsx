@@ -1,3 +1,4 @@
+import { preloadPiClient } from './preloadPiClient';
 import { Component, batch, createSignal, createMemo, createEffect, createRoot, mapArray, on, onMount, onCleanup, For, Show, untrack, type Signal } from 'solid-js';
 import Header from './Header';
 import TerminalArea from './TerminalArea';
@@ -117,6 +118,7 @@ const Layout: Component<LayoutProps> = (props) => {
     const surface = requestedSurface ?? (isPiWebSession(session) && piSurfaceAllowed() ? 'terminal' : undefined);
     const selection = surface ? { id: session.id, surface, stoppedGeneration: sessionCardStatus(session) === 'stopped' ? session.generation : undefined } : undefined;
     setStartupSurface(selection);
+    if (selection?.surface === 'chat' && selection.stoppedGeneration && !document.hidden) void preloadPiClient();
     return () => setStartupSurface(current => current === selection ? undefined : current);
   };
   type ChatFrame = {

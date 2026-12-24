@@ -4308,6 +4308,8 @@ const workflowCommands = [];
 let rejectWorkflowCommand = false;
 const projectsPath = 'api/machines/local/projects';
 const workspacesPath = `${projectsPath}/fixture-project/workspaces`;
+const sessionsPath = 'api/machines/local/sessions';
+const discoveryPaths = ['api/machines', projectsPath, workspacesPath, sessionsPath];
 const gateway = new Map(Object.entries({
   'api/config': { config: {}, effectiveConfig: {}, configSources: {}, enforcedSettings: {} },
   'api/machines': { machines: [{ id: 'local', name: 'Codeflare', kind: 'local', status: 'online', createdAt: created, updatedAt: created }] },
@@ -4439,12 +4441,12 @@ const server = createServer(async (req, res) => {
   }
   if (req.method === 'GET' && gateway.has(scoped)) {
     const probe = startupDiscovery;
-    if (probe && prefix === attachment && (scoped === projectsPath || scoped === workspacesPath)) {
-      const rejectWorkspace = scoped === workspacesPath && probe.rejectEarly;
-      if (rejectWorkspace) probe.rejectEarly = false;
+    if (probe && prefix === attachment && discoveryPaths.includes(scoped)) {
+      const reject = probe.reject.delete(scoped);
+      probe.arrivals.push(scoped === sessionsPath && searchParams.get('cwd') !== cwd ? 'wrong cwd' : scoped);
       await probe.release;
-      if (rejectWorkspace) {
-        res.writeHead(503, { 'content-type': 'application/json' }).end(JSON.stringify({ error: 'Fixture workspace resolution unavailable' }));
+      if (reject) {
+        res.writeHead(503, { 'content-type': 'application/json' }).end(JSON.stringify({ error: 'Fixture metadata unavailable' }));
         return;
       }
     }
@@ -4866,7 +4868,7 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
     if (method === 'Network.requestWillBeSent') {
       const { requestId, request: { method, url, postData, headers } } = params;
       const { pathname } = new URL(url);
-      if (pathname.startsWith(attachment) && /\/(?:projects|workspaces|transcript-snapshot|notifications|unread|terminal\.list(?:-runs)?)$/.test(pathname)) {
+      if (pathname.startsWith(attachment) && /\/(?:machines|projects|workspaces|sessions|transcript-snapshot|notifications|unread|terminal\.list(?:-runs)?)$/.test(pathname)) {
         startupRequests.set(requestId, pathname);
         startupEvents.push({ pathname, requested: true, initiator: pathname.endsWith('/terminal.list')
           ? params.initiator.stack?.callFrames.map(frame => frame.functionName).filter(Boolean) : undefined });
@@ -4999,7 +5001,7 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
   }))`);
   await navigate(savedPointer);
   await verifyPassive('deep link to another conversation');
-  await verifyEmbeddedDiscovery(false);
+  await verifyEmbeddedDiscovery('saved');
   await until('stock Terminal activation', () => page('window.fixtureTerminalStarted'), Boolean);
   await until('unread catalog and bound notification read', () => startupEvents, events =>
     events.some(event => event.pathname.endsWith('/sessions/unread') && event.status === 200)
@@ -7137,7 +7139,9 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
     errors: Array(4).fill('Failed to fetch'),
   }, 'navigation diagnostics preserve the original failure and PUT body without replay, even when bounded reporting is unavailable');
   progress.step = 'embedded discovery';
-  await verifyEmbeddedDiscovery(true);
+  await verifyEmbeddedDiscovery('rejected');
+  await verifyEmbeddedDiscovery('replaced');
+  await verifyEmbeddedDiscovery('ambiguous');
 
   progress.step = 'transcript recovery and Stop';
   await verifyTranscriptSnapshotRecovery();
@@ -7853,20 +7857,28 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
     assert.deepEqual(sessionWrites.slice(writeOffset), [], 'snapshot recovery never submits session input');
   }
 
-  async function verifyEmbeddedDiscovery(rejectEarly) {
+  async function verifyEmbeddedDiscovery(scenario) {
+    const rejectEarly = scenario === 'rejected';
+    const replaceRoute = scenario === 'replaced';
+    const ambiguous = scenario === 'ambiguous';
     const offset = startupEvents.length;
     const reads = () => startupEvents.slice(offset);
-    const workspace = event => event.pathname === attachment + workspacesPath;
     const snapshot = event => event.pathname === `${attachment}api/machines/local/sessions/${bound}/transcript-snapshot`;
     let release;
-    startupDiscovery = { rejectEarly, release: new Promise(resolve => { release = resolve; }) };
+    const arrivals = [];
+    startupDiscovery = { arrivals, reject: new Set(rejectEarly ? discoveryPaths.slice(1) : []),
+      release: new Promise(resolve => { release = resolve; }) };
     try {
-      const { errorText } = await send('Page.navigate', { url: app(bound) });
+      const url = ambiguous ? `${app(bound)}&session=${savedKeyboard}`
+        : replaceRoute ? `${app(savedKeyboard)}&cfWorkflow=2` : app(bound);
+      const { errorText } = await send('Page.navigate', { url });
       assert.equal(errorText, undefined);
-      // Neither response is released until both requests have started.
-      await until('parallel embedded project and workspace reads', reads, events =>
-        events.some(event => event.pathname === attachment + projectsPath && event.requested)
-        && events.some(event => workspace(event) && event.requested));
+      // Block every response: no serial dependency, and no speculative transcript.
+      if (ambiguous) await until('stock machine discovery', () => arrivals, paths => paths.includes('api/machines'));
+      else await until('four concurrent embedded metadata reads', () => arrivals, paths =>
+        discoveryPaths.every(path => paths.includes(path)));
+      assert.equal(reads().some(event => event.requested && event.pathname.endsWith('/transcript-snapshot')), false);
+      if (replaceRoute || ambiguous) await page(`history.replaceState({}, '', ${JSON.stringify(app(bound))})`);
       release();
       await waitCurrent('embedded discovery selects the bound conversation', bound);
       await until('bound transcript is ready', () => page(`(() => {
@@ -7877,9 +7889,20 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
       const events = reads();
       const snapshotStart = events.findIndex(event => snapshot(event) && event.requested);
       assert.ok(snapshotStart >= 0, 'fetch the bound transcript');
-      const workspaceReads = events.slice(0, snapshotStart).filter(workspace);
-      assert.equal(workspaceReads.filter(event => event.requested).length, rejectEarly ? 2 : 1);
-      assert.deepEqual(workspaceReads.flatMap(event => event.status === undefined ? [] : [event.status]), rejectEarly ? [503, 200] : [200]);
+      const beforeSnapshot = events.slice(0, snapshotStart);
+      if (ambiguous) {
+        const machineReady = beforeSnapshot.findIndex(event => event.pathname === attachment + 'api/machines' && event.finished);
+        assert.ok(machineReady >= 0 && !beforeSnapshot.slice(0, machineReady).some(event => event.requested
+          && discoveryPaths.slice(1).some(path => event.pathname === attachment + path)), 'duplicate session keeps stock ordering');
+      }
+      for (const path of discoveryPaths) {
+        const metadata = beforeSnapshot.filter(event => event.pathname === attachment + path);
+        const retry = (rejectEarly || replaceRoute) && path !== 'api/machines';
+        assert.equal(metadata.filter(event => event.requested).length, retry ? 2 : 1, path);
+        assert.deepEqual(metadata.flatMap(event => event.status === undefined ? [] : [event.status]),
+          retry ? [rejectEarly ? 503 : 200, 200] : [200], path);
+      }
+      assert.equal(beforeSnapshot.some(event => event.requested && event.pathname.endsWith('/transcript-snapshot')), false);
     } finally {
       release();
       startupDiscovery = undefined;

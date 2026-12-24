@@ -1,3 +1,4 @@
+import { piClient } from './routes/pi-client';
 import { Hono } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import { HTTPException } from 'hono/http-exception';
@@ -284,6 +285,7 @@ app.route('/public', publicRoutes);
 app.route('/', operatorWebhookRoutes);
 
 // API routes
+app.route('/', piClient);
 app.route('/api/user', userRoutes);
 app.route('/api/container', containerRoutes);
 app.route('/api/sessions', sessionRoutes);

@@ -138,6 +138,7 @@ export function createPiWebRuntime(options: {
   let codeStartupComplete = false;
   let codeStartupFailed = false;
   let chatUrl: string | undefined;
+  const attachmentEvents = new EventTarget();
   let chatStartup: AbortController | undefined;
   let chatAttachDeadline: number | undefined;
   let chatAttachedAt: number | undefined;
@@ -421,6 +422,7 @@ export function createPiWebRuntime(options: {
       const query = new URLSearchParams({ project: project.id, workspace: workspace.id, session: ref.id, view: 'chat', cfWorkflow: '2' });
       chatUrl = `/api/pi-web/${sessionId}/g/${generation}/a/${attachment}/?${query}`;
       const urlPublishedAt = performance.now();
+      attachmentEvents.dispatchEvent(new Event('published'));
       startupStage = 'writer attachment';
       // The Ready screen may wait indefinitely for Open. Start the writer
       // confirmation budget only when the scoped browser frame attaches.
@@ -870,6 +872,7 @@ export function createPiWebRuntime(options: {
     get binding() { return binding; },
     get attachment() { return attachment; },
     get catalogPath() { return chatCatalog; },
+    attachmentEvents,
     onRevokeAttachment(listener: () => void) { revokeAttachment = listener; },
     onWorkflowChange(listener: () => void) { workflowChanged = listener; },
     workflowState,

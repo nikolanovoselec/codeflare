@@ -6,6 +6,8 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 
 ## 2026-12-24
 
+- REQ-AGENT-275, REQ-AGENT-293: Vibe Resume preloads matching browser modules, overlaps catalog discovery and starts the selected conversation before iframe delivery. Chat can read ahead during restore and the image precompiles Goal. Open still waits for writer confirmation and history.
+
 - REQ-AGENT-275: Resuming a stopped Vibe session can initialize the saved conversation while Chat loads. Open still requires Host confirmation and matching history readiness.
 
 - REQ-VAULT-038/039: Reconcile archived captures independently, bound changed-note batches and compact worker responses without changing the watchdog or publication checks.

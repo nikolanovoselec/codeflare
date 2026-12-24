@@ -740,7 +740,7 @@ describe('Layout Component / REQ-AUTH-014 (session expiry handling on 401)', () 
     navigationRendering.realDashboard = true;
     const id = 'abcdef0123456789';
     const path = `/api/pi-web/${id}/_switch`;
-    const chatUrl = `/api/pi-web/${id}/g/8/a/00000000-0000-4000-8000-000000000001/?session=saved-pi&view=chat`;
+    const chatUrl = `/api/pi-web/${id}/g/8/a/00000000-0000-4000-8000-000000000001/?project=project-a&workspace=workspace-a&session=saved-pi&view=chat`;
     mockPreferences = { defaultPiSurface: 'terminal' };
     mockSessions = [createMockSession({ id, name: 'Saved Pi', agentType: 'pi', workspace: 'terminal', piSurface: 'chat',
       status: 'running', lifecycle: 'stopped', generation: 7, cardStoppedGeneration: 7, shutdownPhase: 'memory-not-merged' })];
@@ -753,8 +753,13 @@ describe('Layout Component / REQ-AUTH-014 (session expiry handling on 401)', () 
     const observedGenerations: (string | null)[] = [];
     const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(false);
     const reads: string[] = [];
+    const modules: string[] = [];
+    const version = 'c'.repeat(64);
+    const script = `/api/pi-client/${version}/assets/main-abcdef.js`;
     vi.stubGlobal('fetch', async (input: string | Request) => {
       const url = new URL(input instanceof Request ? input.url : input, window.location.origin);
+      if (url.pathname === '/api/pi-client/manifest.json') return Response.json({ version, modules: [script] });
+      if (url.pathname === script) modules.push(url.pathname);
       if (url.pathname.startsWith('/api/pi-web/') && /\/sessions\/[^/]+\/status$/.test(url.pathname)) reads.push(url.pathname);
       if (url.pathname !== path) return Response.json({});
       observedGenerations.push(url.searchParams.get('generation'));
@@ -766,6 +771,8 @@ describe('Layout Component / REQ-AUTH-014 (session expiry handling on 401)', () 
       expect(sessionStore.startSession).toHaveBeenCalledWith(id, 'chat');
       expect(window.location.pathname).toBe(`/app/session/${id}`);
       expect(observedGenerations).toEqual([]);
+      await waitFor(() => expect(modules).toEqual([script]));
+      expect(observedGenerations).toEqual([]);
       mockSessions = [{ ...mockSessions[0], lifecycle: 'running', generation: 8,
         shutdownPhase: undefined, cardStoppedGeneration: undefined }];
       bumpSessionStoreVersion();
@@ -774,6 +781,7 @@ describe('Layout Component / REQ-AUTH-014 (session expiry handling on 401)', () 
       const frame = await screen.findByTitle('Pi Chat');
       if (!(frame instanceof HTMLIFrameElement)) throw new Error('Expected a Chat frame');
       expect(screen.queryByRole('button', { name: /^open$/i })).not.toBeInTheDocument();
+      expect(reads).toEqual(phase === 'opening' ? [chatUrl.split('?')[0] + 'api/machines/local/sessions/saved-pi/status'] : []);
       const doc = document.implementation.createHTMLDocument();
       Object.defineProperty(doc, 'URL', { value: frame.src });
       doc.documentElement.setAttribute('data-pi-web-loading', '');

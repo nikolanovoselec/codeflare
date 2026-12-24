@@ -562,6 +562,28 @@ function StockChatFrame(props: ConversationFeedback & {
       }
     });
   });
+  // Host publishes the attachment only after validating the saved transcript.
+  // Start the writer alongside navigation, not from a later document load or
+  // visibility change. The status response is never a readiness signal.
+  onMount(() => {
+    const budget = props.resumeBudget;
+    if (!budget || budget.attempts || budget.resumeRequested || !props.watchShell || props.startupQuestion
+      || document.hidden || !shellFrame.isConnected || shellFrame.src !== props.src) return;
+    const source = new URL(props.src);
+    const query = source.searchParams;
+    const id = query.get('session');
+    if (source.hash || !id || !/^[a-zA-Z0-9](?:[a-zA-Z0-9_.-]{0,126}[a-zA-Z0-9])?$/.test(id)
+      || query.get('view') !== 'chat' || !query.get('project') || !query.get('workspace')
+      || (query.get('cfWorkflow') ?? '2') !== '2'
+      || [...query.keys()].some(key => !['project', 'workspace', 'session', 'view', 'cfWorkflow'].includes(key)
+        || query.getAll(key).length !== 1)) return;
+    budget.resumeRequested = true;
+    const status = new URL(`api/machines/local/sessions/${id}/status`, source);
+    status.searchParams.set('cwd', '/home/user/workspace');
+    void fetch(status.href, { cache: 'no-store', redirect: 'error', mode: 'same-origin',
+      headers: { 'X-Requested-With': 'XMLHttpRequest' }, signal: AbortSignal.timeout(15_000) })
+      .catch(() => { /* The stock snapshot still opens the session on failure. */ });
+  });
   const loaded = (frame: HTMLIFrameElement) => {
     cancel();
     props.onStartupReady?.(false);
@@ -577,21 +599,6 @@ function StockChatFrame(props: ConversationFeedback & {
     if (!doc || documentUrl?.origin !== source.origin || documentUrl.pathname !== source.pathname || !app) {
       props.onStartupFailure?.('navigation');
       return;
-    }
-    // This GET can acquire the writer. Never send it for a passive frame, a
-    // replacement document or a retry. Only stock history can unlock Open.
-    const budget = props.resumeBudget;
-    const sessions = source.searchParams.getAll('session');
-    if (!firstDocument && budget && budget.attempts === 0 && !budget.resumeRequested
-      && props.watchShell && !props.startupQuestion && !document.hidden
-      && frame.isConnected && documentUrl.href === source.href && source.searchParams.get('view') === 'chat'
-      && sessions.length === 1 && /^[a-zA-Z0-9](?:[a-zA-Z0-9_.-]{0,126}[a-zA-Z0-9])?$/.test(sessions[0])) {
-      budget.resumeRequested = true;
-      const status = new URL(`api/machines/local/sessions/${sessions[0]}/status`, source);
-      status.searchParams.set('cwd', '/home/user/workspace');
-      void fetch(status.href, { cache: 'no-store', redirect: 'error', mode: 'same-origin',
-        headers: { 'X-Requested-With': 'XMLHttpRequest' }, signal: AbortSignal.timeout(15_000) })
-        .catch(() => { /* The stock snapshot still opens the session on failure. */ });
     }
     setShellLoaded(true);
     setFeedbackDocument(doc);

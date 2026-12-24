@@ -26,7 +26,7 @@ const options = { credentials: 'same-origin', schema: statusSchema } as const;
 
 export function getPiWebStatus(sessionId: string, generation: number, signal: AbortSignal): Promise<PiWebStatus> {
   return baseFetch(`${piWebPrefix(sessionId)}_switch?generation=${generation}`, {
-    cache: 'no-store', signal,
+    cache: 'no-store', headers: { Prefer: 'wait=2' }, signal,
   }, options);
 }
 

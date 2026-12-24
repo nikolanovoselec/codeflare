@@ -1988,7 +1988,7 @@ describe('Pi web Chat wrapper (REQ-AGENT-272)', () => {
     } finally { vi.useRealTimers(); }
   });
 
-  it.each(['resume', 'passive', 'hidden', 'replacement', 'question', 'parked', 'retry', 'mismatched', 'ambiguous', 'failed read'])(
+  it.each(['resume', 'passive', 'hidden', 'replacement', 'question', 'parked', 'retry', 'foreign view', 'ambiguous', 'failed read'])(
     'limits early writer reads to a validated saved Chat resume: %s', async scenario => {
       const reads: string[] = [];
       const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(scenario === 'hidden' || scenario === 'replacement');
@@ -1998,7 +1998,8 @@ describe('Pi web Chat wrapper (REQ-AGENT-272)', () => {
         if (scenario === 'failed read') throw new Error('offline');
         return Response.json({});
       });
-      const chatUrl = CHAT_URL + (scenario === 'ambiguous' ? '&session=other' : '');
+      const chatUrl = scenario === 'foreign view' ? CHAT_URL.replace('view=chat', 'view=files')
+        : CHAT_URL + (scenario === 'ambiguous' ? '&session=other' : '');
       let ready = false;
       const view = render(() => <PiWebChat sessionId={SESSION_ID} generation={GENERATION}
         resumeSavedChat={scenario !== 'passive'} recoveryEnabled={scenario !== 'parked'} retryBudget={{ attempts: scenario === 'retry' ? 1 : 0 }}
@@ -2007,11 +2008,13 @@ describe('Pi web Chat wrapper (REQ-AGENT-272)', () => {
       try {
         const frame = chatFrame();
         const doc = document.implementation.createHTMLDocument();
-        Object.defineProperty(doc, 'URL', { value: scenario === 'mismatched' ? frame.src.replace('native-pi-a', 'other') : frame.src });
+        Object.defineProperty(doc, 'URL', { value: frame.src });
         doc.documentElement.setAttribute('data-pi-web-loading', '');
         doc.body.innerHTML = '<pi-web-app></pi-web-app>';
         Object.defineProperty(frame, 'contentDocument', { value: doc, configurable: true });
-        expect(reads).toEqual([]);
+        expect(reads).toEqual(['resume', 'failed read'].includes(scenario)
+          ? [`GET ${SCOPE}api/machines/local/sessions/native-pi-a/status?cwd=%2Fhome%2Fuser%2Fworkspace`] : []);
+        expect(ready).toBe(false);
         fireEvent.load(frame);
         if (scenario === 'replacement') {
           hidden.mockReturnValue(false);

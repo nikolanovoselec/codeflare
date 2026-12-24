@@ -303,6 +303,7 @@ async function qualify(ambiguous, triageOnly = false) {
   let activeApp = appPrefix;
   let refuseFirstFrame = exerciseStartupWaits;
   const server = createServer((req, res) => {
+    if (req.headers.prefer === 'wait=2') subscribed.resolve();
     if (refuseFirstFrame && req.method === 'GET' && req.url?.startsWith(`${activeApp}/?`)) {
       refuseFirstFrame = false;
       res.writeHead(503).end();
@@ -335,6 +336,8 @@ async function qualify(ambiguous, triageOnly = false) {
   let packageListHoldMs;
   let startedStockSessionLookup = false;
   let checkedMetadataOverlap = false;
+  let listenForAttachment, announcement;
+  const subscribed = Promise.withResolvers();
   console.info = (...args) => { startupLogs.push(args.join(' ')); info(...args); };
   globalThis.fetch = async (input, init) => {
     const url = new URL(String(input));
@@ -342,6 +345,8 @@ async function qualify(ambiguous, triageOnly = false) {
     const response = await nativeFetch(input, init);
     if (String(input) === `${stock}/api/projects` && !init?.method && !checkedMetadataOverlap && response.ok) {
       checkedMetadataOverlap = true;
+      announcement = listenForAttachment();
+      await Promise.race([subscribed.promise, delay(3000).then(() => { throw new Error('Missing attachment observer'); })]);
       await until('transcript lookup starts before the project response is released', () => startedStockSessionLookup, 3000);
     }
     if (String(input) === `${stock}/api/pi-packages` && response.ok && packageListHoldMs === undefined) {
@@ -460,6 +465,10 @@ export default function (pi) {
     const api = (path, expected, body, timeoutMs) => request(origin, (path.startsWith('/_switch') || path.startsWith('/_cancel') ? prefix : activeApp) + path, expected, body, {
       'x-forwarded-host': new URL(origin).host, 'x-forwarded-proto': 'http', 'x-codeflare-pi-generation': String(generation),
     }, timeoutMs);
+    listenForAttachment = () => request(origin, `${prefix}/_switch?generation=${generation}`, 200, undefined, {
+      'x-forwarded-host': new URL(origin).host, 'x-forwarded-proto': 'http', 'x-codeflare-pi-generation': String(generation),
+      Prefer: 'wait=2',
+    });
     const boot = runtime.initialize();
     void boot.catch(() => {});
     const readSwitch = async () => {
@@ -531,6 +540,7 @@ export default function (pi) {
       return state.chatUrl;
     }, 35_000);
     const afterUrl = performance.now();
+    assert.equal((await announcement).chatUrl, chatUrl, 'pending observer receives the exact attachment without polling again');
     assert.ok(checkedMetadataOverlap, 'qualify parallel stock metadata reads before publishing the attachment');
     const { id, path } = runtime.binding;
     assert.equal((await request(stock, '/api/sessiond/health')).activeSessions, 0, 'service preparation must not acquire a writer');

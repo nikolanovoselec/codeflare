@@ -273,7 +273,25 @@ export function createPiWebProxy(options: { sessionId: string; runtime: PiWebRun
   async function control(req: IncomingMessage, res: ServerResponse, path: string, url: URL): Promise<void> {
     if (req.method === 'GET' && path === '/_switch') {
       if (url.searchParams.get('generation') !== String(runtime.generation)) { send(res, 409, { error: 'Stale Pi workspace' }); return; }
-      const status = runtime.status();
+      let status = runtime.status();
+      if (req.headers.prefer === 'wait=2' && status.phase === 'opening' && !status.chatUrl && !status.startupQuestion
+        && (status.target ?? status.surface) === 'chat') {
+        // One bounded observation on the existing generation-fenced read. A
+        // publication is only a wakeup, never authority to deliver a stale URL.
+        await new Promise<void>(resolve => {
+          const finish = () => {
+            clearTimeout(deadline);
+            res.off('close', finish);
+            runtime.attachmentEvents.removeEventListener('published', finish);
+            resolve();
+          };
+          const deadline = setTimeout(finish, 2000);
+          res.once('close', finish);
+          runtime.attachmentEvents.addEventListener('published', finish);
+        });
+        if (res.destroyed) return;
+        status = runtime.status();
+      }
       const receipt = runtime.handoff.modeReceipt();
       const receiptHeaders = status.phase === 'complete' && receipt && receipt.surface === status.surface
         ? { 'x-codeflare-pi-mode-receipt': JSON.stringify(receipt) } : {};

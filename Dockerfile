@@ -24,10 +24,10 @@ RUN npm prune --omit=dev && \
 # Stock pi-web uses Codeflare's selected Pi SDK, not a second runtime.
 ARG CODEFLARE_CODING_AGENTS=claude-code,codex,copilot,antigravity,opencode,pi
 COPY scripts/ci/coding-agent-selection-core.mjs scripts/ci/coding-agent-selection.mjs /tmp/
-COPY image/pi-web/package.json image/pi-web/package-lock.json image/pi-web/prepare-client.mjs /opt/codeflare/pi-web/
+COPY image/pi-web/package.json image/pi-web/package-lock.json image/pi-web/prepare-client.mjs image/pi-web/static-client.mjs /opt/codeflare/pi-web/
 RUN if node /tmp/coding-agent-selection.mjs has "$CODEFLARE_CODING_AGENTS" pi; then \
       cd /opt/codeflare/pi-web && npm ci --omit=dev --omit=peer --no-audit --no-fund && \
-      node prepare-client.mjs && \
+      node prepare-client.mjs && node static-client.mjs && \
       node /tmp/prune-npm-platform-artifacts.mjs node_modules; \
     fi
 
@@ -927,6 +927,12 @@ EOF
 COPY image/pi-classic-theme.mjs /opt/codeflare/pi-agent/pi-classic-theme.mjs
 RUN node /opt/codeflare/pi-agent/pi-classic-theme.mjs && \
     /opt/codeflare/pi-agent/npm/node_modules/.bin/pi --version
+
+# Package only the digest-checked, Codeflare-transformed Goal installation.
+# Keep src/index.ts on Pi's host loader and the normal warm/replay gate below.
+RUN --network=none --mount=type=bind,source=image/scripts,target=/goal-packaging,readonly \
+    node /goal-packaging/precompile-pi-goal.mjs /opt/codeflare/pi-agent/npm/node_modules/@narumitw/pi-goal && \
+    NODE_DISABLE_COMPILE_CACHE=1 node --test /goal-packaging/precompile-pi-goal.test.mjs
 
 # Local Pi extensions are copied only after dependency/tool installation, so an
 # extension-only edit invalidates Jiti prewarm and later assembly rather than the
