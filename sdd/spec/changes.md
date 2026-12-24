@@ -6,6 +6,8 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 
 ## 2026-12-24
 
+- REQ-AGENT-171, REQ-AGENT-036: Pi Web review timeouts default to Launch review. A verified stuck round can use one empty recovery push after settlement.
+
 - REQ-LANDING-006: The onboarding back link mirrors the landing sign-in button with a left-facing coral arrow.
 
 - REQ-AGENT-362: Classic Code starts and resumes warm native CLI files during restore. Fresh Chat uses the same lightweight native header as Code without loading the entire SDK in the Host.
