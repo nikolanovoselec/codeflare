@@ -142,9 +142,11 @@ async function s3Fixture(t, fx) {
     if (incoming.method === 'GET' && !url.searchParams.has('list-type') && !url.searchParams.has('delimiter')) {
       reads.push(decodeURIComponent(url.pathname));
     }
-    if (incoming.method === 'PUT') writes.push({
+    const attempt = incoming.method === 'PUT' ? {
       path: decodeURIComponent(url.pathname), time: incoming.headers['x-amz-meta-codeflare-hermes-written-at'],
-    });
+      status: undefined,
+    } : undefined;
+    if (attempt) writes.push(attempt);
     // Same server-time emulation as the existing Python S3 fixture: the
     // filesystem backend otherwise maps client mtime metadata onto LastModified.
     const headers = { ...incoming.headers };
@@ -152,6 +154,7 @@ async function s3Fixture(t, fx) {
     delete headers.authorization;
     const forwarded = request({ hostname: '127.0.0.1', port, path: incoming.url,
       method: incoming.method, headers }, response => {
+      if (attempt) attempt.status = response.statusCode;
       outgoing.writeHead(response.statusCode, response.headers);
       response.pipe(outgoing);
     });
@@ -176,18 +179,26 @@ it('REQ-MEM-042 AC2: scoped S3 upload stamps only new or changed Hermes bytes', 
   };
   for (const [key, content] of Object.entries(files)) fx.put(fx.home, key, content);
   const upload = () => fx.run(`SESSION_ID=session1234\n: > "$MANAGED_RESOURCE_FILTER_FILE"\ntransfer_pi_hermes_memory upload direct "$((SECONDS + 30))"`);
+  const checkUpload = keys => {
+    // A transport retry is not another acknowledged write. Check every attempt
+    // against the unique successful PUT for its key, including its original stamp.
+    const successful = writes.filter(write => write.status >= 200 && write.status < 300);
+    assert.deepEqual(successful.map(write => write.path).sort(), keys.map(key => `/bucket/${key}`).sort());
+    const stamps = new Map(successful.map(write => [write.path, write.time]));
+    for (const write of writes) {
+      assert.match(write.time ?? '', /^\d{13}$/);
+      assert.equal(write.time, stamps.get(write.path), write.path);
+    }
+    return Number(stamps.get(`/bucket/${memory}`));
+  };
   await upload();
-  assert.deepEqual(writes.map(write => write.path).sort(), Object.keys(files).map(key => `/bucket/${key}`).sort());
-  for (const write of writes) assert.match(write.time ?? '', /^\d{13}$/);
-  const initial = writes.find(write => write.path === `/bucket/${memory}`);
+  const initial = checkUpload(Object.keys(files));
   writes.length = 0;
   await upload();
   assert.deepEqual(writes, [], 'unchanged files must not receive a refreshed stamp');
   fx.put(fx.home, memory, '');
   await upload();
-  assert.equal(writes.length, 1);
-  assert.equal(writes[0].path, `/bucket/${memory}`);
-  assert.ok(Number(writes[0].time) > Number(initial.time));
+  assert.ok(checkUpload([memory]) > initial);
   const readback = await fx.run(`rclone cat r2:bucket/${memory} --config "$RCLONE_CONFIG"`);
   assert.equal(readback.stdout, '');
 });
