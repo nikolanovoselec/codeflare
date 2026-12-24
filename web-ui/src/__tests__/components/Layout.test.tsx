@@ -735,20 +735,33 @@ describe('Layout Component / REQ-AUTH-014 (session expiry handling on 401)', () 
     }
   });
 
-  it.each(['opening', 'complete'])('resumes a stopped recovery card in Vibe without observing the old writer or opening before attachment: %s', async phase => {
+  it.each(['resume opening', 'resume complete', 'fresh opening', 'fresh complete'])('prepares only the selected Vibe start without opening before attachment: %s', async scenario => {
+    const fresh = scenario.startsWith('fresh');
+    const phase = scenario.endsWith('opening') ? 'opening' : 'complete';
+    const generation = fresh ? 1 : 8;
     navigationRendering.realTerminalArea = true;
-    navigationRendering.realDashboard = true;
+    navigationRendering.realDashboard = !fresh;
     const id = 'abcdef0123456789';
     const path = `/api/pi-web/${id}/_switch`;
-    const chatUrl = `/api/pi-web/${id}/g/8/a/00000000-0000-4000-8000-000000000001/?project=project-a&workspace=workspace-a&session=saved-pi&view=chat`;
+    const chatUrl = `/api/pi-web/${id}/g/${generation}/a/00000000-0000-4000-8000-000000000001/?project=project-a&workspace=workspace-a&session=saved-pi&view=chat`;
     mockPreferences = { defaultPiSurface: 'terminal' };
     mockSessions = [createMockSession({ id, name: 'Saved Pi', agentType: 'pi', workspace: 'terminal', piSurface: 'chat',
       status: 'running', lifecycle: 'stopped', generation: 7, cardStoppedGeneration: 7, shutdownPhase: 'memory-not-merged' })];
+    if (fresh) {
+      mockSessions = [];
+      vi.mocked(sessionStore.createSession).mockImplementationOnce(async () => {
+        const session = createMockSession({ id, agentType: 'pi', workspace: 'terminal', terminalMode: 'classic',
+          piSurface: 'chat', status: 'stopped', lifecycle: 'stopped', generation: 0 }) as SessionWithStatus;
+        mockSessions = [session];
+        bumpSessionStoreVersion();
+        return session;
+      });
+    }
     vi.mocked(sessionStore.isSessionInitializing).mockImplementation(() => {
       readSessionStoreVersion();
       return true;
     });
-    vi.mocked(sessionStore.getInitProgressForSession).mockReturnValue({ stage: 'ready', readyGeneration: 8, progress: 100, message: 'Ready' });
+    vi.mocked(sessionStore.getInitProgressForSession).mockReturnValue({ stage: 'ready', readyGeneration: generation, progress: 100, message: 'Ready' });
     vi.mocked(sessionStore.startSession).mockResolvedValueOnce(undefined);
     const observedGenerations: (string | null)[] = [];
     const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(false);
@@ -767,17 +780,18 @@ describe('Layout Component / REQ-AUTH-014 (session expiry handling on 401)', () 
     });
     try {
       render(() => <Layout />);
-      fireEvent.click(screen.getByRole('button', { name: 'Resume session Saved Pi' }));
-      expect(sessionStore.startSession).toHaveBeenCalledWith(id, 'chat');
+      fireEvent.click(screen.getByRole('button', { name: fresh ? 'Start fresh Vibe' : 'Resume session Saved Pi' }));
+      if (fresh) await waitFor(() => expect(sessionStore.startSession).toHaveBeenCalledWith(id, 'chat', true));
+      else expect(sessionStore.startSession).toHaveBeenCalledWith(id, 'chat');
       expect(window.location.pathname).toBe(`/app/session/${id}`);
       expect(observedGenerations).toEqual([]);
       await waitFor(() => expect(modules).toEqual([script]));
       expect(observedGenerations).toEqual([]);
-      mockSessions = [{ ...mockSessions[0], lifecycle: 'running', generation: 8,
+      mockSessions = [{ ...mockSessions[0], status: 'running', lifecycle: 'running', generation,
         shutdownPhase: undefined, cardStoppedGeneration: undefined }];
       bumpSessionStoreVersion();
-      await waitFor(() => expect(observedGenerations).toContain('8'));
-      expect(observedGenerations).not.toContain('7');
+      await waitFor(() => expect(observedGenerations).toContain(String(generation)));
+      expect(observedGenerations).not.toContain(String(generation - 1));
       const frame = await screen.findByTitle('Pi Chat');
       if (!(frame instanceof HTMLIFrameElement)) throw new Error('Expected a Chat frame');
       expect(screen.queryByRole('button', { name: /^open$/i })).not.toBeInTheDocument();

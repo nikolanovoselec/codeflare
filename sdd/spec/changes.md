@@ -6,6 +6,8 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 
 ## 2026-12-24
 
+- REQ-AGENT-275, REQ-AGENT-362: Fresh Vibe starts now prepare modules and the bound conversation like Resume. Early Chat readiness cannot bypass required workspace sync.
+
 - REQ-AGENT-275, REQ-AGENT-293, REQ-AGENT-362: Chat can read ahead during restore, preload matching modules and overlap discovery with an early status request at visible Resume mount. The image precompiles Goal, and Open still requires writer confirmation and history readiness.
 
 - REQ-AGENT-275: Resuming a stopped Vibe session can initialize the saved conversation while Chat loads. Open still requires Host confirmation and matching history readiness.

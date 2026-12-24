@@ -189,7 +189,7 @@ Session catalog and batch status return `effectivePiSurface` when known for the 
 
 See [REQ-AGENT-276 AC6](../../sdd/spec/agents.md#req-agent-276-vibe-and-code-workspace-preference) for saved-mode selection. Start accepts an empty request body. Malformed nonempty JSON returns `400 VALIDATION_ERROR` before claiming the session. <!-- @impl: src/routes/container/lifecycle.ts::app.post -->
 
-On stopped Vibe Resume, the browser can fetch build files before a running generation exists. These reads grant no session access. <!-- @impl: src/routes/pi-client.ts::piClient -->
+On Vibe Start or Resume, the browser can fetch build files before a running generation exists. These reads grant no session access. <!-- @impl: src/routes/pi-client.ts::piClient -->
 
 | Method | Path | Auth | Implements | Description |
 |---|---|---|---|---|

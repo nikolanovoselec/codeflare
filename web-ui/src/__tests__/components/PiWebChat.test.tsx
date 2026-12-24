@@ -1989,7 +1989,7 @@ describe('Pi web Chat wrapper (REQ-AGENT-272)', () => {
   });
 
   it.each(['resume', 'passive', 'hidden', 'replacement', 'question', 'parked', 'retry', 'foreign view', 'ambiguous', 'failed read'])(
-    'limits early writer reads to a validated saved Chat resume: %s', async scenario => {
+    'limits early writer reads to a validated Chat start: %s', async scenario => {
       const reads: string[] = [];
       const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(scenario === 'hidden' || scenario === 'replacement');
       vi.stubGlobal('fetch', async (input: string | URL, init?: RequestInit) => {
@@ -2002,7 +2002,7 @@ describe('Pi web Chat wrapper (REQ-AGENT-272)', () => {
         : CHAT_URL + (scenario === 'ambiguous' ? '&session=other' : '');
       let ready = false;
       const view = render(() => <PiWebChat sessionId={SESSION_ID} generation={GENERATION}
-        resumeSavedChat={scenario !== 'passive'} recoveryEnabled={scenario !== 'parked'} retryBudget={{ attempts: scenario === 'retry' ? 1 : 0 }}
+        prepareChatStart={scenario !== 'passive'} recoveryEnabled={scenario !== 'parked'} retryBudget={{ attempts: scenario === 'retry' ? 1 : 0 }}
         status={{ ...opening, target: 'chat', chatUrl, startupQuestion: scenario === 'question' }}
         onStartupReady={value => { ready = value; }} />);
       try {

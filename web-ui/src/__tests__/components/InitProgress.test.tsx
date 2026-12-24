@@ -143,6 +143,16 @@ describe('InitProgress Component', () => {
       expect(progressFill).toHaveStyle({ width: '50%' });
     });
 
+    it.each(['ready', 'error'] as const)('keeps ready Chat covered until workspace sync resolves: %s', stage => {
+      const [progress, setProgress] = createSignal<InitProgress>({ stage: 'syncing', progress: 40, message: 'Syncing workspace' });
+      render(() => <InitProgressComponent sessionName="Pi" progress={progress()} openReady={true} />);
+      expect(screen.queryByRole('button', { name: 'Open' })).not.toBeInTheDocument();
+      setProgress({ stage, progress: 100, message: stage === 'ready' ? 'Ready' : 'Restore failed' });
+      const open = screen.queryByRole('button', { name: 'Open' });
+      if (stage === 'ready') expect(open).toBeVisible();
+      else expect(open).not.toBeInTheDocument();
+    });
+
     it.each(['Vibe', 'Code'])('reserves the full bar and 100% for Open in %s', mode => {
       const [attached, setAttached] = createSignal(false);
       const [progress, setProgress] = createSignal<InitProgress>({ stage: 'ready', progress: 100, message: 'Container ready' });

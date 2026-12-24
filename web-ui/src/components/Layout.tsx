@@ -118,7 +118,7 @@ const Layout: Component<LayoutProps> = (props) => {
     const surface = requestedSurface ?? (isPiWebSession(session) && piSurfaceAllowed() ? 'terminal' : undefined);
     const selection = surface ? { id: session.id, surface, stoppedGeneration: sessionCardStatus(session) === 'stopped' ? session.generation : undefined } : undefined;
     setStartupSurface(selection);
-    if (selection?.surface === 'chat' && selection.stoppedGeneration && !document.hidden) void preloadPiClient();
+    if (selection?.surface === 'chat' && !document.hidden) void preloadPiClient();
     return () => setStartupSurface(current => current === selection ? undefined : current);
   };
   type ChatFrame = {
@@ -1882,8 +1882,7 @@ const Layout: Component<LayoutProps> = (props) => {
                     onPanelSize={size => reportChatPanelSize(frame, size)}
                     fitTabletKeyboard={selected() && showOpenChatPanel()}
                     onKeyboardInset={inset => { if (selected()) setChatKeyboardFit(inset > 0 ? { frame, inset } : undefined); }}
-                    resumeSavedChat={selected() && showTerminal() && awaitingChatStart() && frame.id === sessionStore.activeSessionId
-                      && (startupSurface()?.stoppedGeneration ?? 0) > 0
+                    prepareChatStart={selected() && showTerminal() && awaitingChatStart() && frame.id === sessionStore.activeSessionId
                       && sessionStore.getInitProgressForSession(frame.id)?.readyGeneration === frame.generation}
                     recoveryEnabled={selected() && showTerminal()} retryBudget={retryBudget}
                     onConnectionChange={setConnected}
