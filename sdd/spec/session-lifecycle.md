@@ -1055,6 +1055,29 @@ None.
 
 ---
 
+### REQ-SESSION-249: Startup port checks before restore
+
+**Intent:** Avoid delaying managed Pi startup without admitting Operator attachments before the terminal is listening.
+
+**Applies To:** User
+
+**Acceptance Criteria:**
+
+1. Managed Pi starts initial R2 restore only after the concurrent terminal port check and certificate trust preparation have both finished. <!-- @impl: entrypoint.sh::probe_terminal_port --> <!-- @impl: entrypoint.sh::run_initial_r2_restore --> <!-- @test: host/__tests__/entrypoint-enterprise-ca-copilot.test.js (REQ-SESSION-249 AC1: managed Pi overlaps the port probe with trust setup but joins both before restore) -->
+2. Operator attachment restore requires a confirmed terminal port bind. <!-- @impl: entrypoint.sh::restore_operator_attachments --> <!-- @test: host/__tests__/entrypoint-enterprise-ca-copilot.test.js (REQ-SESSION-249 AC2: an unbound port still blocks Operator attachments) -->
+
+**Constraints:** A port timeout logs a warning but does not block managed Pi's initial R2 restore. <!-- @impl: entrypoint.sh::probe_terminal_port --> <!-- @impl: entrypoint.sh::run_initial_r2_restore --> <!-- @test: host/__tests__/entrypoint-enterprise-ca-copilot.test.js (REQ-SESSION-249 AC1: managed Pi overlaps the port probe with trust setup but joins both before restore) -->
+
+**Priority:** P0
+
+**Dependencies:** [REQ-SESSION-015](#req-session-015-container-port-readiness-gating-with-pre-warm-pre-condition)
+
+**Verification:** Automated: [entrypoint-enterprise-ca-copilot.test.js](../../host/__tests__/entrypoint-enterprise-ca-copilot.test.js)
+
+**Status:** Implemented
+
+---
+
 ### REQ-SESSION-246: Packaged Pi extension cache construction
 
 **Intent:** The image packages the complete pre-transpiled Pi extension cache and fails closed on incomplete cache construction.

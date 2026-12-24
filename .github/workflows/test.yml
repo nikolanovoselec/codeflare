@@ -1402,6 +1402,7 @@ jobs:
             --mount "type=bind,src=$GITHUB_WORKSPACE/image/pi-web/handoff-extension.ts,dst=/opt/codeflare/pi-web/handoff-extension.ts,readonly" \
             --mount "type=bind,src=$GITHUB_WORKSPACE/image/pi-web/enterprise-pi-startup.ts,dst=/opt/codeflare/pi-web/enterprise-pi-startup.ts,readonly" \
             --mount "type=bind,src=$GITHUB_WORKSPACE/image/pi-web/classic-session-state.mjs,dst=/opt/codeflare/pi-web/classic-session-state.mjs,readonly" \
+            --mount "type=bind,src=$GITHUB_WORKSPACE/image/pi-web/interactive-priority.sh,dst=/opt/codeflare/pi-web/interactive-priority.sh,readonly" \
             --mount "type=bind,src=$GITHUB_WORKSPACE/image/pi-web/native-preflight.mjs,dst=/opt/codeflare/pi-web/native-preflight.mjs,readonly" \
             --mount "type=bind,src=$GITHUB_WORKSPACE/preseed/agents/pi/node_modules,dst=/opt/codeflare/npm-tools/node_modules,readonly" \
             --mount "type=bind,src=$GITHUB_WORKSPACE/scripts/ci,dst=/qualification/scripts/ci,readonly" \

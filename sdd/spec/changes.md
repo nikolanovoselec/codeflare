@@ -4,7 +4,15 @@ Semantic changes to the specification. Git history captures diffs; this file cap
 
 Earlier history is retained in the [November archive](changes-archive-2026-11.md).
 
+## 2026-12-24
+
+- REQ-AGENT-325: Keep ordinary Chat activity together across hidden notices and silent workflow results in both live and saved views.
+
+- REQ-AGENT-348: Request a Validator pause only after an explicit lock on the requested edit. Give the resume command as soon as temporary repairs and dependencies are verified.
+
 ## 2026-12-23
+
+- REQ-AGENT-361: Give Pi Web and interactive Pi CPU priority from launch, not just after opening a session. Keep the boost out of child processes and lower startup repository restoration priority in managed Pi sessions.
 
 - REQ-LANDING-006 and REQ-LANDING-022: Keep the wordmark and shorten the phone CTA to Sign in. Wider screens retain Open Codeflare.
 
@@ -124,7 +132,7 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 
 - REQ-AGENT-359 and REQ-AGENT-267 AC1: Group Goal, Loop and Validator before MCP, separate from the repository label. Loop and Validator show active or paused without timers.
 
-- REQ-AGENT-271 AC6: Favor the interactive Pi input thread over workspace processes without passing that priority to children.
+- REQ-AGENT-361 AC2: Favor the interactive Pi input thread over workspace processes without passing that priority to children.
 
 - REQ-AGENT-104 AC3: Keep related acceptance fixes on the current delivery head and PR, including `develop` during promotion.
 
@@ -441,7 +449,7 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 
 - REQ-AGENT-023, REQ-AGENT-024, REQ-AGENT-025, REQ-AGENT-091, REQ-AGENT-245, REQ-VAULT-004 and REQ-VAULT-014: Graphify is on demand. Startup, prompt assembly, ordinary tools and repository changes no longer inspect or reconcile graphs. Queries join the Vault and current checkout only for the lifetime of the request.
 - REQ-MEM-001, REQ-MEM-009, REQ-MEM-023, REQ-MEM-034, REQ-VAULT-002, REQ-VAULT-003, REQ-VAULT-016 and REQ-STOR-052: only semantic extraction updates the Vault graph. Capture and compaction write Markdown without invoking Graphify. Explicit repository builds commit to that checkout. Readiness marks the workspace for sync, not publication.
-- REQ-AGENT-271: Pi 1.10.0 shares its SDK with Pi Web and extensions. Run tool subprocesses and maintenance below interactive priority.
+- REQ-AGENT-271 and REQ-AGENT-361: Pi 1.10.0 shares its SDK with Pi Web and extensions. Run tool subprocesses and maintenance below interactive priority.
 
 ## 2026-12-14: Keep session boundaries visible during shutdown
 

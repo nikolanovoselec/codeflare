@@ -5,7 +5,7 @@ import { dirname, join } from 'node:path';
 import { afterEach, describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
-import { parse as parseYaml } from 'yaml';
+import { parse as parseYaml } from '../__fixtures__/workflow-yaml.mjs';
 
 const ROOT = dirname(dirname(dirname(fileURLToPath(import.meta.url))));
 const SCRIPT = join(ROOT, 'scripts', 'ci', 'verify-container-provenance.sh');
@@ -47,7 +47,7 @@ function selectReuse(ghStatus, digest = `sha256:${'a'.repeat(64)}`) {
       FAKE_GH_LOG: log,
       FAKE_GH_STATUS: String(ghStatus),
       NODE_OPTIONS: `--import=data:text/javascript,${encodeURIComponent(`globalThis.Date = class extends Date {
-        constructor(...args) { super(...(args.length ? args : ['2026-12-23T23:59:59Z'])); }
+        constructor(...args) { super(...(args.length ? args : ['2026-12-30T23:59:59Z'])); }
       };`)}`,
       GITHUB_OUTPUT: output,
       REGISTRY: 'dockerhub',
@@ -161,7 +161,7 @@ describe('REQ-OPS-042: retained deployment image provenance', () => {
     const attempts = join(cwd, 'attempts');
     const clock = `import { existsSync } from 'node:fs'; globalThis.Date = class extends Date {
       constructor(...args) { super(...(args.length ? args : [existsSync(process.env.ATTEMPTS)
-        ? '2026-12-24T00:00:00Z' : '2026-12-23T23:59:59Z'])); }
+        ? '2026-12-31T00:00:00Z' : '2026-12-30T23:59:59Z'])); }
     };`;
     writeFileSync(join(cwd, 'npx'), '#!/bin/sh\necho attempt >> "$ATTEMPTS"\nexit 1\n', { mode: 0o755 });
     writeFileSync(join(cwd, 'sleep'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });

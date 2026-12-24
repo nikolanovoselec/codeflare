@@ -252,6 +252,8 @@ Check centering without an active [repository restore notice](#repository-restor
 - Check equal-width, square, full-height edges: right for prompts, left for ordinary agent replies.
 - At phone and desktop widths, attach an image. Ask the agent to inspect several images, then share an image and a file link in a reply.
 - Hide Events. Confirm the attachment, shared image and file link remain accessible, with no gaps for [inspection outputs](../../sdd/spec/agents.md#req-agent-360-vibe-tool-image-presentation). Repeat after reopening the session.
+- Show Events and collapse Live Events while two tools run. A hidden SYSTEM notice or silent workflow result between them must not add a bar, reopen the group or inflate the two-tool count.
+  - Expand the group and verify tool order. Reopen saved history and verify the same count and order. A visible reply must still separate groups.
 - Show Events. Confirm inspection thumbnails appear alongside their tools only in open groups, including Live events. Enlarge an image and expand grouped **Sources**.
 - Collapse and reopen the group. Verify the same outputs remain in order. Reopen **Sources** if needed.
 - Compare the right edges of the reply, tool and Source menu buttons. Tab to each and press Enter. Its menu should open without moving the trigger. Press Escape before continuing.
@@ -519,7 +521,9 @@ With Events hidden, open and reload a conversation where the last 200 records sh
 
 Scroll up and pick a line of text **before** the next load starts. With the viewport fixed, it should stay within 1 px of its original position while the loading label appears, the page arrives and Events above it appear or disappear. Repeat while scrolling: only the gesture should move the text. Reaching the beginning or end can limit how far Chat can compensate ([REQ-AGENT-357 AC1](../../sdd/spec/agents.md#req-agent-357-vibe-reading-position-during-history-loading)).
 
-For [live updates](../../sdd/spec/agents.md#req-agent-357-vibe-reading-position-during-history-loading), record a long Chat at phone and desktop widths with Events hidden. Have the agent stream a formatted reply, run several tools and return single and grouped images. Step through the recording: formatted paragraphs should never revert to Markdown source, even as the last words arrive. Look for hidden rows flashing, thumbnails disappearing or the latest reply jumping away from the bottom. Show Events, open an image and the grouped Sources disclosure, then hide Events. Only deliberately shared images should remain in Chat.
+For [live updates](../../sdd/spec/agents.md#req-agent-357-vibe-reading-position-during-history-loading), record a long Chat at phone and desktop widths with Events hidden. Upload a landscape picture and a portrait picture, including one while earlier pages are loading. Check the first frame of each upload and the arrival of older pictures: the live edge should stay within 1 px of the bottom.
+
+Have the agent stream a formatted reply, run several tools and return single and grouped images. Step through the recording: formatted paragraphs should never revert to Markdown source, even as the last words arrive. Look for hidden rows flashing, thumbnails disappearing or the latest reply jumping away from the bottom. Show Events, open an image and the grouped Sources disclosure, then hide Events. Only deliberately shared images should remain in Chat.
 
 Repeat with a message or image at the top of the viewport. The same row should stay within 1 px while content above it finishes loading and new outputs arrive below. Scroll during an update, then jump back to the end. Only the gesture should move the reader before the jump, and the next output should follow again.
 

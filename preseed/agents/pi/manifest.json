@@ -353,6 +353,11 @@
       "advanced"
     ]
   },
+  "rules/learned-skills.md": {
+    "modes": [
+      "advanced"
+    ]
+  },
   "rules/git-workflow.md": {
     "modes": [
       "default",

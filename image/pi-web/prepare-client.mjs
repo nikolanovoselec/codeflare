@@ -85,6 +85,7 @@ export function patchPiWebUserText(source) {
 function patchPiWebToolImages(source) {
   requireReviewedBinding(source, 'function A7(e){let t=[];for(let n of e){if(n.kind!==`tool-image`)');
   requireReviewedBinding(source, 'function z7(e,t,n){let{outputs:r}=t');
+  requireReviewedBinding(source, 'this.toolRendererSelection(e).renderer?.placement===`standalone`');
   requireReviewedBinding(source, 'c2(n,(e,t)=>i[t],(e,r)=>e.kind===`group`');
   requireReviewedBinding(source, 'function aC(e,t){return oC(t)??String(e)}');
   requireReviewedBinding(source, 'this.renderKeys=new z9,');
@@ -107,8 +108,36 @@ function patchPiWebToolImages(source) {
     if(groupStart?.message.entryId&&(!saved||saved.index<groupStart.index))return groupStart;
     return saved??outputs.at(-1);
   }
-  function codeflareActivity(view,groups){
-    if(!location.pathname.startsWith('/api/pi-web/'))return groups;
+  function codeflareActivity(view,rows){
+    if(!location.pathname.startsWith('/api/pi-web/'))return rows;
+    // Only fold the fresh display projection. A hidden separator must not
+    // end a live group, inflate its count or reset its disclosure key.
+    const groups=[];
+    const summary=({message})=>message.source==='compaction'||message.source==='branch_summary';
+    const hidden=item=>item.message.role==='system'&&!summary(item);
+    let activity;
+    for(const row of rows){
+      if(activity&&row.kind==='message'){
+        const {role,parts}=row.message;
+        if(role==='system'||(role==='tool'&&parts.every(part=>part.type==='toolExecution'&&
+          view.toolRendererSelection(part).renderer?.codeflareSilent?.(part))))continue;
+      }
+      // Pi Web puts SYSTEM thinking inside groups and counts every member.
+      if(row.kind==='group'&&row.messages.some(hidden)){
+        row.messages=row.messages.filter(item=>!hidden(item));
+        if(!row.messages.length)continue;
+        row.startIndex=row.messages[0].index;
+        row.endIndex=row.messages.at(-1).index;
+      }
+      const ordinary=row.kind==='group'&&!row.messages.some(summary);
+      if(ordinary&&activity){
+        for(const item of row.messages)activity.messages.push(item);
+        activity.endIndex=row.endIndex;
+        continue;
+      }
+      groups.push(row);
+      activity=ordinary?row:undefined;
+    }
     const session=Jl(view.machineId,view.sessionId);
     const previous=view.codeflareActivity?.session===session?view.codeflareActivity:void 0;
     const imageKeys=previous?.imageKeys??new z9();

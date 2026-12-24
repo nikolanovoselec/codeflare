@@ -1099,14 +1099,22 @@ Persistence and derived-graph artifact identities are documented in [Vault](../.
 3. Pi discovers eligible learned skills at startup and on reload, retaining its selected same-name governed winner. <!-- @impl: scripts/patch-pi-hermes-live-index.mjs::main --> <!-- @test: host/__tests__/pi-hermes-native.test.js (REQ-MEM-047: Classic and bound Pi Web discover and improve owner-wide skills across repositories) -->
 4. After the first prompt, `capability` searches Pi's eligible skills. After a successful local create, patch or update in Classic Pi or bound Pi Web, the next lookup and file read in the same run see the eligible new skill or revision without a reload. <!-- @impl: preseed/agents/pi/extensions/capability.ts::capabilityExtension --> <!-- @impl: preseed/agents/pi/extensions/capability-helpers.ts::liveLearnedSkills --> <!-- @test: host/__tests__/pi-hermes-native.test.js (REQ-MEM-047: Classic and bound Pi Web discover and improve owner-wide skills across repositories) -->
 5. Hermes rejects a learned-skill patch or update when the current or saved name conflicts with Pi’s selected governed skill. Deletion checks the current name only. A rejection leaves both documents unchanged. <!-- @impl: scripts/patch-pi-hermes-live-index.mjs::skillStore --> <!-- @test: host/__tests__/pi-hermes-native.test.js (REQ-MEM-047: Classic and bound Pi Web discover and improve owner-wide skills across repositories) -->
+6. At the first confirmed gap in Codeflare skill, rule, template, example or extension guidance, foreground Pi proactively patches the matching learned skill with verified improvements or creates a Hermes supplement if none fits. <!-- @impl: preseed/agents/pi/rules/learned-skills.md::Learned procedures --> <!-- @manual: documentation/lanes/vault.md#check-foreground-learning -->
+7. Before retrying a failed step, foreground Pi looks up applicable procedures by symptom. <!-- @impl: preseed/agents/pi/rules/learned-skills.md::Learned procedures --> <!-- @manual: documentation/lanes/vault.md#check-foreground-learning -->
 
-**Constraints:** Keep signed adapters, governed seeding and session fact isolation unchanged. No implicit legacy skill import. Hermes owns skill revisions; lookup does not rewrite files or change invocation settings.
+**Constraints:**
+
+- Exclude transient failures, unverified advice and private session details from learned skills.
+- Never edit governed skills through Hermes.
+- Keep signed adapters, governed seeding and session fact isolation unchanged.
+- No implicit legacy skill import.
+- Hermes owns skill revisions; lookup does not rewrite files or change invocation settings.
 
 **Priority:** P1
 
 **Dependencies:** [REQ-MEM-035](#req-mem-035-durable-pi-facts-with-disposable-local-search), [REQ-STOR-057](storage.md#req-stor-057-learned-skill-persistence)
 
-**Verification:** Automated: [pi-hermes-native.test.js](../../host/__tests__/pi-hermes-native.test.js), [pi-hermes-startup.test.js](../../host/__tests__/pi-hermes-startup.test.js)
+**Verification:** Automated: [pi-hermes-native.test.js](../../host/__tests__/pi-hermes-native.test.js), [pi-hermes-startup.test.js](../../host/__tests__/pi-hermes-startup.test.js); Manual: [Check foreground learning](../../documentation/lanes/vault.md#check-foreground-learning)
 
 **Status:** Implemented
 

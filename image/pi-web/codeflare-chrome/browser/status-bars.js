@@ -1,13 +1,15 @@
 // These tools can end a turn without another assistant reply. Rejections can
 // have a successful tool status too, so render only the confirmed result.
 export function workflowResultRenderer(html) {
+  const result = (entry, pattern) => entry.status === 'success' && typeof entry.resultText === 'string'
+    ? pattern.exec(entry.resultText)?.[1] : undefined;
   const outcome = (label, pattern) => ({
     placement: 'standalone',
+    codeflareSilent: entry => !result(entry, pattern)?.trim(),
     render({ entry }) {
       // Returning undefined would expose the underlying tool and its arguments.
       // A silent result must also leave no disclosure or space in the transcript.
-      const message = entry.status === 'success' && typeof entry.resultText === 'string'
-        ? pattern.exec(entry.resultText)?.[1] : undefined;
+      const message = result(entry, pattern);
       return message?.trim()
         ? html`<div class="codeflare-workflow-result" role="status">${label ? html`<strong>${label}</strong> · ` : ''}${message}</div>`
         : html`<span class="codeflare-workflow-silent" hidden></span>`;

@@ -516,7 +516,7 @@ function session(pi: ExtensionAPI, ctx: ExtensionContext, register: Register | u
     hint(systemPrompt: string) {
       if (ready !== available()) activate();
       if (enabled && ready) return {
-        systemPrompt: systemPrompt + '\nValidator checks task intent, scope expansion and overengineering, not implementation quality. Keep one outcome per task. No evidence declarations. Definitions are locked. Add only independent work separately. For a requested replacement, stop and ask for /validator pause first. Add prerequisites via standalone addBlockedBy. Verify the outcome normally. Do not reread private files for Validator. Complete one task at a time. Fix concrete deviations on that task before advancing.',
+        systemPrompt: systemPrompt + '\nValidator checks task intent, scope expansion and overengineering, not implementation quality. Keep one outcome per task. No evidence declarations. Add independent work separately. Try requested corrections on the original ID. Ask once for /validator pause only on an explicit Validator lock. Add prerequisites via standalone addBlockedBy. Verify the outcome normally. Do not reread private files for Validator. Complete one task at a time. Fix concrete deviations on that task before advancing.',
       };
     },
     control(args: string) {

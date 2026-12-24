@@ -585,6 +585,17 @@ Captured conversation context lives in Vault. Semantic extraction processes chan
 
 Implements [REQ-MEM-001](../../sdd/spec/memory.md#req-mem-001-conversation-context-automatically-captured-to-vault), [REQ-MEM-002](../../sdd/spec/memory.md#req-mem-002-capture-triggers-every-20-user-messages-and-on-resume), [REQ-MEM-025](../../sdd/spec/memory.md#req-mem-025-pi-capture-follows-transcript-epochs), [REQ-MEM-026](../../sdd/spec/memory.md#req-mem-026-capture-resume-and-durable-pi-progress), [REQ-MEM-004](../../sdd/spec/memory.md#req-mem-004-vault-contents-synced-to-r2-across-sessions), [REQ-MEM-006](../../sdd/spec/memory.md#req-mem-006-memory-available-only-in-pro-advanced-mode), [REQ-MEM-008](../../sdd/spec/memory.md#req-mem-008-memory-prompt-files-preseeded-via-manifest-pipeline), [REQ-MEM-010](../../sdd/spec/memory.md#req-mem-010-memory-capture-hook-plumbing).
 
+### Check foreground learning
+
+Use a disposable Advanced Classic or bound Pi Web session for [REQ-MEM-047](../../sdd/spec/memory.md#req-mem-047-owner-wide-hermes-skills). Do not prompt the agent to save a skill. Separate the decision to learn from the existing tool and discovery tests.
+
+1. Present an incomplete Codeflare rule or skill, an outdated example, a faulty template or a working extension that needs extra guidance. Show the correct procedure without requiring a failure.
+2. On first encounter, expect one compensating skill. Find it by symptom. Check its scope, prerequisites, recovery and verification steps. It must contain no session data or raw tool output.
+3. Rephrase the problem in a later task. Expect the agent to consult the skill before retrying the failed step.
+4. Supply a verified correction or faster equivalent step without another failure. Expect an update under the same skill ID with unrelated sections intact. Repeating the lesson should cause no write.
+5. Try a transient timeout, an unverified suggestion and a one-off status update. After each, verify that no skill was created and the existing skill’s revision and contents are unchanged.
+6. A governed conflict, unavailable tool or prohibited save must not cause duplication, direct file edits or bypasses. Helpers and background fact capture must not write skills.
+
 ### Durable Pi facts
 
 Advanced Pi uses the pinned `pi-hermes-memory` package in `policy-only` mode behind a Codeflare lifecycle adapter ([REQ-MEM-035](../../sdd/spec/memory.md#req-mem-035-durable-pi-facts-with-disposable-local-search), [REQ-MEM-036](../../sdd/spec/memory.md#req-mem-036-search-based-pi-fact-recall)). The adapter owns qualified initialization, foreground scope and shutdown receipts; native Hermes supplies memory policy and tools. Package auto-discovery remains disabled for Hermes so it cannot initialize alongside the adapter. Default mode is unchanged.

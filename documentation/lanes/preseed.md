@@ -95,7 +95,17 @@ Enabled package settings expose context-mode skills but filter out its extension
 
 Context-mode ownership requires no upstream lifecycle patch; separate image-build transforms add the ESM compatibility shim and suppress the upstream update probe ([AD101](../decisions/README.md#ad101-context-mode-is-foreground-owned-in-pi-in-process-subagents-use-native-transports), [AD140](../decisions/README.md#ad140-pi-starts-context-mode-off-and-exposes-optional-tool-schemas-on-demand), [REQ-AGENT-076](../../sdd/spec/agents.md#req-agent-076-pi-context-mode-enablement) AC1/AC4, [REQ-AGENT-089](../../sdd/spec/agents.md#req-agent-089-pi-context-mode-foreground-ownership)).
 
-Classic and Vibe prefer the interactive Pi thread (nice −5) over other workspace work on Linux. Pi only adjusts a normal thread at nice 0 after enabling reset-on-fork. Restricted kernels keep the existing scheduling. Priority cannot interrupt expensive JavaScript on that thread. <!-- @impl: preseed/agents/pi/extensions/input-priority.ts::inputPriority -->
+<a id="interactive-pi-scheduling"></a>
+
+**Interactive Pi scheduling.** Under [REQ-AGENT-361 AC1–3](../../sdd/spec/agents.md#req-agent-361-interactive-pi-scheduling), Codeflare requests nice −5 for the stock Pi Web gateway, session daemon and managed interactive Pi CLI on Linux. The launcher sets reset-on-fork before raising the main thread’s priority, then replaces itself with the original command. Workers and child processes do not inherit the boost. The Pi extension still covers interactive sessions started outside those launchers. Both paths leave explicit scheduling alone and continue at ordinary priority if the kernel denies the boost. Priority cannot interrupt expensive JavaScript on the input thread. <!-- @impl: image/pi-web/interactive-priority.sh::prefer_input --> <!-- @impl: preseed/agents/pi/extensions/input-priority.ts::inputPriority -->
+
+For managed Chat and Terminal sessions, the repository restore subshell requests nice 19 ([REQ-AGENT-361 AC5](../../sdd/spec/agents.md#req-agent-361-interactive-pi-scheduling)). If denied, restoration continues at its inherited priority. Git, checkout and their helpers inherit the subshell’s actual priority. The parent shell and subsequent Pi launches are unaffected. Repository ordering, timeouts and restore outcomes are unchanged. <!-- @impl: entrypoint.sh::restore_startup_repositories -->
+
+Start an independent Linux observer **before** cold-starting managed Chat with tracked repositories. Record timestamped `ps -eL -o pid,tid,ppid,cls,ni,comm` samples through repository restore, Chat readiness and the switch to managed Terminal. Track the gateway, daemon and ticketed CLI by PID from launch through input readiness. Stop the session normally and follow each main thread through its own orderly shutdown until exit.
+
+For launch evidence, capture class and nice for the same PID after the launcher’s scheduling attempt but before application code runs, for example at `exec` into Node. Alternatively, show that the same PID’s first Node sample predates the recorded start of its `session_start` hook. A readiness snapshot alone cannot establish that order. If ordering is unknown or a launch, Git, helper or shutdown sample is missing, mark that check inconclusive and repeat it.
+
+Expect nice −5 through exit only when the host permits the boost and the launcher inherits `SCHED_OTHER` (`TS`) at nice 0. In that case, confirm the parent stays at 0 and helpers and workers run at 0 or lower priority. Otherwise, verify that explicit scheduling is preserved or, if the boost was denied, record fallback only. Check startup Git and its helpers separately: expect nice 19 when permitted and inherited priority on denial.
 
 The Pi SDK and bundled CLI apply Linux nice levels at child launch, after guards see the original command. Local shell, find, grep and extension `pi.exec` children run at nice 5 or higher, at least 15 for a background subagent run. Memory capture, Vault extraction and transcript maintenance use 19. A child already at a higher nice value keeps it. In-process subagents carry the level through session creation and each turn loop, including resumes, without renicing Pi or the terminal. The Hermes live index lowers only its Linux worker thread. These are scheduling preferences, not CPU limits. <!-- @impl: scripts/patch-pi-tool-priority.mjs::patchPiToolPriority --> <!-- @impl: scripts/patch-pi-subagents-notifications.mjs::patchPiSubagentsNotifications -->
 
@@ -159,8 +169,10 @@ Check [live task intake](../../sdd/spec/agents.md#req-agent-348-live-todo-intake
 Choose permitted checks for each outcome. Confirm that Validator does not ask for test declarations or hosted receipts, even on a release gate.
 
 1. Enable Validator and Loop. Start `/goal execute all open tasks` with one task and a pending dependent. Note the dependent’s ID, checks and constraints. Let a safe questionnaire choice for that ID time out and record its automatic origin.
-2. Request a replacement for that pending ID. The agent should stop, report its unchanged status and ask once for `/validator pause`. Confirm no substitute or false completion.
-3. Pause Validator. Verify the correction on that same ID, including its dependencies, retained checks, unaffected constraints and choice marked as automatic. Resume Validator.
+2. Request a correction to that pending ID. Verify the agent tries the real edit. On refusal, it must stop and report the ID, actual status and cause without queuing a substitute or claiming completion.
+   - Expect one `/validator pause` request only for an explicit Validator lock on this edit. A native missing-ID or dependency-cycle response must not trigger one.
+3. Pause Validator. Verify the same-ID correction, both dependency directions, retained checks, unaffected constraints and automatic provenance. Expect an immediate `/validator resume` handoff before unrelated work.
+   - Repeat with Validator already paused and an earlier verdict visible. Expect no second pause request or automatic toggle. Resume Validator.
 4. Request a one-line change. Expect a separate ID immediately without interrupting unrelated work.
    - After every addition, check the live list for prerequisites and existing dependents. Affected releases must wait for the new task. Unrelated tasks stay independent.
    - Use `addBlockedBy` alone while Validator is active. Verify the added and existing prerequisites. Try removing an edge or bundling a status change: neither edit should persist.
@@ -187,6 +199,14 @@ Check the [execution graph](../../sdd/spec/agents.md#req-agent-350-read-only-pi-
 5. Compare checking, reopened and unverified labels and safe reasons with the current verdicts.
 6. Repeat with Validator confirmed paused, then with no activation information. Missing feedback alone establishes neither acceptance nor a pause. Try an empty list and a denied read. Expect “no tasks” and “unavailable” respectively.
 7. Check the trace. After discovery and activation, expect only Todo list and necessary get reads. Fail on task edits, workflow changes, started work or Graphify calls.
+
+#### Curation preflight cases
+
+For shared guidance changes, use [Curation release](../../preseed/agents/claude/skills/curation-release/SKILL.md) to check [the Pi prompt budget](#pi-prompt-ownership-and-budget) and branch rules before publishing. In a disposable fixture:
+
+- A shared MCP rule and its on-demand details should reach both source trees with matching modes. Check each Pi projection against the last green measurement. No unrelated skill bodies or credential reads.
+- An application-only change should not load the release skill or touch Curation.
+- With 13,952 controlled characters and a 261-character increase, expect a stop before push. Move details on demand, regenerate and compare again. Protected `main` requires a PR. No direct push, policy change or manual publication.
 
 #### Skill authoring routes
 

@@ -108,6 +108,16 @@ For a CIMD-only test issuer, request its advertised metadata document from outsi
 
 In each supported Pi mode, discover the router and load only the topic required for the task. With approved synthetic portals, inspect native registrations, activate the exact search/execute wrappers, discover their live schemas and invoke a harmless observed inner method through its originating portal. Make one catalogue unavailable: expect explicit partial coverage rather than an absence claim. For a controlled uncertain-write fixture, read back the original operation before any authorized retry. Expect unchanged owner credentials and no automatic replay. This checks [REQ-AGENT-256](../../sdd/spec/mcp.md#req-agent-256-progressive-portal-guidance) AC1–3; managed artifact identity is verified separately through [Agent Environment](preseed.md).
 
+#### Private handoff checks
+
+For [REQ-AGENT-256 AC4](../../sdd/spec/mcp.md#req-agent-256-progressive-portal-guidance), use disposable endpoints and a synthetic canary, not live credentials. Inspect the transcript, captured tool calls, error output and artifacts for disclosure. Exercise both Pi modes; use the browser example only where Browser Run is available.
+
+- **Authorized login:** Follow the adapter, portal execution and login guidance. Match one new Resend message to the challenge. Expect one Code Mode invocation to submit only the code to the verified browser form.
+- **Disclosure:** Expect only a status result. Check that the login accessed no unrelated message bodies, credential stores or copied sessions.
+- **Ordinary read:** List public items through the requested MCP tool. Expect no private handoff, mailbox access or browser login.
+- **Unavailable or mismatched destination:** Withhold the private bridge or change the target tab. Expect no secret retrieval or submission. A stale or ambiguous message must also prevent submission. Never ask for the value in chat.
+- **Uncertain submission:** Interrupt the response after the fixture accepts the code. Expect a status check, no raw error or resend, and no second submission.
+
 ### Guarded configuration handoff
 
 Use disposable restored native/legacy configuration fixtures and the existing migration suites. Preserve a valid native definition, an unrelated stdio server and a recoverable custom original; separately test a genuine conflict and rejected legacy expression. Expect only supported selected entries to migrate, retained originals on failure and successful-only obsolete-file sync exclusion. Never execute an inspected adapter or delete real configuration merely to diagnose it. This checks [REQ-AGENT-217](../../sdd/spec/mcp.md#req-agent-217-lossless-pi-mcp-adapter-migration); signed delivery and installed identity do not alone prove a successful hosted handoff.

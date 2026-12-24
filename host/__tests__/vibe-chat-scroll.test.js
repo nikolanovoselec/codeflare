@@ -143,6 +143,24 @@ test('REQ-AGENT-357 AC3: live batches settle before paint without stealing a pau
   }
 });
 
+test('REQ-AGENT-357 AC3: a nested image reaches its final size before the live frame paints', async () => {
+  const picture = { role: 'user', parts: [{ type: 'image', mimeType: 'image/png', width: 1080, height: 620 }] };
+  for (const following of [true, false]) for (const interrupt of [false, true]) {
+    const h = conversation({ following });
+    const initial = h.chat.scrollTop;
+    // The transcript image mounts its own presentation in a child Lit update.
+    // No ResizeObserver delivery or next animation frame is needed to follow it.
+    await h.live([picture], 0, 44, () => queueMicrotask(() => {
+      h.settle(0, 276);
+      if (interrupt) { h.flow.onUpIntent(); h.chat.scrollTop -= 35; }
+    }));
+    assert.equal(h.chat.scrollTop, initial + (interrupt ? -35 : following ? 320 : 0));
+    h.flush();
+    assert.equal(h.chat.scrollTop, initial + (interrupt ? -35 : following ? 320 : 0));
+    h.stop();
+  }
+});
+
 test('REQ-AGENT-357 AC4: late row sizes keep the current image or live edge through successive tool updates', async t => {
   const original = globalThis.ResizeObserver;
   const observers = new Set();
@@ -225,6 +243,35 @@ test('REQ-AGENT-357 AC4: late row sizes keep the current image or live edge thro
     h.settle(40, 100);
     notify(above, tail);
     assert.equal(h.chat.scrollTop, top);
+  }
+});
+
+test('REQ-AGENT-357 AC4: a shrinking row above the reader can clamp scrollTop before scroll or resize delivery', async t => {
+  const original = globalThis.ResizeObserver;
+  let resize;
+  globalThis.ResizeObserver = class {
+    constructor(notify) { resize = () => notify([{ target: {} }]); }
+    observe() {}
+    disconnect() {}
+  };
+  t.after(() => { if (original) globalThis.ResizeObserver = original; else delete globalThis.ResizeObserver; });
+  for (const scrollFirst of [true, false]) for (const gesture of [0, 25]) {
+    const h = conversation();
+    h.chat.scrollTop = 1490;
+    h.scroll();
+    const row = h.chat.querySelectorAll().at(-1);
+    const before = row.getBoundingClientRect().top;
+    h.settle(-300, 0);
+    h.chat.scrollTop = h.chat.scrollTop; // The browser clamps first.
+    if (gesture) h.chat.scrollTop -= gesture;
+    if (scrollFirst) h.scroll();
+    resize();
+    h.scroll();
+    h.flush();
+    if (gesture) assert.equal(h.chat.scrollTop, 1200 - gesture);
+    else assert.equal(row.getBoundingClientRect().top, before);
+    assert.equal(h.flow.followingLive, false);
+    h.stop();
   }
 });
 

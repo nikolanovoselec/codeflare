@@ -2748,6 +2748,8 @@ configure_tab_autostart() {
     local managed_pi_primary=0
     local classic_binding_dir classic_binding_file classic_binding_tmp configured_primary
     local classic_pi_state_script="${CLASSIC_PI_STATE_SCRIPT:-/opt/codeflare/pi-web/classic-session-state.mjs}"
+    local interactive_pi
+    printf -v interactive_pi '/bin/sh %q pi' "${classic_pi_state_script%/*}/interactive-priority.sh"
 
     # A Classic session owns one native Pi/Claude conversation UUID. The UUID is
     # created only after initial restore and is scoped by the immutable Codeflare
@@ -2787,8 +2789,8 @@ configure_tab_autostart() {
             # transcript since bootstrap. Pass an exact path, never an ID prefix
             # or a fuzzy lookup. Native Pi can still create at that path if
             # the file disappears after this check but before it opens.
-            printf -v classic_agent_launch 'if classic_pi_path=$(node %q resume %q %q) && [ -f "$classic_pi_path" ]; then pi --session "$classic_pi_path"; else printf "%%s\\n" "Codeflare: saved Classic agent transcript is unavailable; start or resume it manually." >&2; fi' \
-                "$classic_pi_state_script" "$USER_HOME" "$SESSION_ID"
+            printf -v classic_agent_launch 'if classic_pi_path=$(node %q resume %q %q) && [ -f "$classic_pi_path" ]; then %s --session "$classic_pi_path"; else printf "%%s\\n" "Codeflare: saved Classic agent transcript is unavailable; start or resume it manually." >&2; fi' \
+                "$classic_pi_state_script" "$USER_HOME" "$SESSION_ID" "$interactive_pi"
         elif [ "$classic_agent_kind" = claude ]; then
             classic_binding_dir="$USER_HOME/.codeflare/classic/sessions/cf-$SESSION_ID"
             classic_binding_file="$classic_binding_dir/agent-session-id"
@@ -2951,13 +2953,13 @@ CASE_EOF
 CASE_EOF
                     ;;
                 pi)
-                    local pi_launch=pi
+                    local pi_launch="$interactive_pi"
                     if [ "$key" = 1 ]; then
                         if [ "$managed_pi_primary" = 1 ]; then
                             # An explicit IDE terminal is not the primary writer.
-                            pi_launch='if [ "${CODEFLARE_IDE_SESSION_AGENT:-}" = 1 ]; then pi; else /usr/local/bin/codeflare-terminal-writer; fi'
+                            printf -v pi_launch 'if [ "${CODEFLARE_IDE_SESSION_AGENT:-}" = 1 ]; then %s; else /usr/local/bin/codeflare-terminal-writer; fi' "$interactive_pi"
                         else
-                            pi_launch="${classic_agent_launch:-pi}"
+                            pi_launch="${classic_agent_launch:-$interactive_pi}"
                         fi
                     fi
                     cat >> "$BASHRC_FILE" << CASE_EOF
@@ -3319,20 +3321,32 @@ echo "[entrypoint] Terminal server started with PID $TERMINAL_PID (prewarm gated
 # /health is auth-exempt (host/src/server.ts authExemptPaths), so this works
 # before CONTAINER_AUTH_TOKEN is wired up. Poll up to 5s; fail-open if not
 # bound (host server may still come up while the rest of init runs).
-PORT_BOUND=0
-for _ in 1 2 3 4 5 6 7 8 9 10; do
-    if curl -fsS -o /dev/null --max-time 1 http://127.0.0.1:8080/health 2>/dev/null; then
-        PORT_BOUND=1
-        break
+probe_terminal_port() {
+    for _ in {1..10}; do
+        if curl -fsS -o /dev/null --max-time 1 http://127.0.0.1:8080/health 2>/dev/null; then
+            echo "[entrypoint] Terminal server is listening on port 8080"
+            return 0
+        fi
+        sleep 0.5
+    done
+    if kill -0 "$TERMINAL_PID" 2>/dev/null; then
+        echo "[entrypoint] WARNING: Terminal server alive (PID $TERMINAL_PID) but port 8080 not bound after 5s"
+    else
+        echo "[entrypoint] WARNING: Terminal server process died before binding port 8080!"
     fi
-    sleep 0.5
-done
-if [ "$PORT_BOUND" = "1" ]; then
-    echo "[entrypoint] Terminal server is listening on port 8080"
-elif kill -0 "$TERMINAL_PID" 2>/dev/null; then
-    echo "[entrypoint] WARNING: Terminal server alive (PID $TERMINAL_PID) but port 8080 not bound after 5s"
-else
-    echo "[entrypoint] WARNING: Terminal server process died before binding port 8080!"
+    return 1
+}
+
+# For managed Pi the loopback probe can sleep while PID 1 validates the
+# deployment and installs R2 trust. Operators need its result synchronously.
+PORT_BOUND=0
+port_probe_pid=
+if [[ ${CODEFLARE_PI_SURFACE:-} =~ ^(chat|terminal)$ && ${CODEFLARE_OPERATOR_SESSION:-} != true
+      && $RCLONE_CONFIG_RESULT == 0 ]]; then
+    probe_terminal_port &
+    port_probe_pid=$!
+elif probe_terminal_port; then
+    PORT_BOUND=1
 fi
 
 restore_operator_attachments() {
@@ -3377,6 +3391,10 @@ run_initial_r2_restore() {
                     || echo "[entrypoint] WARNING: could not install containers CA before R2 sync; strict-egress sync may fail TLS"
             fi
         fi
+
+        # Keep the probe's existing warning-only timeout and finish it before
+        # touching the restored profile or starting the restore deadline.
+        if [ -n "${port_probe_pid:-}" ]; then wait "$port_probe_pid" || true; fi
 
         # REQ-STOR-017 / AD90: in Governed Mode, lay down the image-baked agent seed locally
         # BEFORE the initial sync so --checksum can skip the unchanged seed files. Synchronous
@@ -6042,6 +6060,11 @@ fi
 outcome=complete
 attempted=0
 if [ -n "$clone_targets" ]; then
+    # This function owns a subshell. Git and its helpers inherit its nice
+    # level without slowing the entrypoint or the interactive Pi launchers.
+    case "${CODEFLARE_PI_SURFACE:-}" in
+        chat|terminal) renice -n 19 "$BASHPID" >/dev/null 2>&1 || true ;;
+    esac
     clone_per_repo_timeout="${GIT_CLONE_PER_REPO_TIMEOUT_SECONDS:-120}"
     # A malformed override must not abort startup under `set -euo pipefail`
     # (this block is documented as fail-open); fall back to the default.

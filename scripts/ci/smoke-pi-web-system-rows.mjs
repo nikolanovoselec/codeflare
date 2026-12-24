@@ -439,7 +439,38 @@ async function verifyRows() {
       const corrected = { ...line('assistant', 'text', 'Revised.' + probe + '\\n\\n**Same entry.**'), entryId: 'saved' };
       await update('same-key correction', [...rows, corrected, tool], 'Revised.');
       if (!formatted()) throw Error('Same-key correction must paint formatted text');
-      await update('image', [...view.messages, image]);
+      // The declared image dimensions only take effect when the nested
+      // presentation mounts. A tiny GIF alone never exceeds the 44px floor.
+      for (const [w, h] of [[1080, 620], [620, 980]]) {
+        const canvas = document.createElement('canvas');
+        canvas.width = w; canvas.height = h;
+        const photo = { type: 'image', mimeType: 'image/png', width: w, height: h, data: canvas.toDataURL().split(',')[1] };
+        const previous = view.messages;
+        await update('uploaded picture ' + w, [...previous, { role: 'user', parts: [photo] }]);
+        const picture = chat.querySelector('article.msg.user pi-web-transcript-image');
+        if (!(picture?.offsetHeight > 44)) throw Error('Upload did not expand beyond the placeholder');
+        await update('back to reply', previous);
+        await frame();
+        view.messageStart--;
+        view.messages = [{ role: 'user', parts: [photo] }, ...previous];
+        await view.updateComplete;
+        await Promise.resolve();
+        stable('earlier picture before paint ' + w);
+        await frame();
+        stable('earlier picture ' + w);
+        view.messageStart++;
+        await update('return to original page', previous);
+      }
+      // A late questionnaire classification changes the gaps on either side
+      // without resizing a single row. Check both directions before more output.
+      await update('questionnaire neighbour', [...view.messages, line('user', 'text', 'Next prompt')]);
+      const part = root.querySelector('article.msg.assistant formatted-text');
+      for (const on of [true, false]) {
+        part.classList.toggle('codeflare-questionnaire', on);
+        await frame();
+        stable('late questionnaire spacing');
+      }
+      await update('image', [...view.messages.slice(0, -1), image]);
       const events = show => changeEventsVisibility(root, () => document.documentElement.toggleAttribute('data-codeflare-events-hidden', !show));
       events(true);
       await view.updateComplete;
@@ -518,6 +549,13 @@ async function verifyRows() {
           paused = offset();
           if (paused > chat.getBoundingClientRect().top || chat.scrollHeight - chat.scrollTop <= chat.clientHeight) throw Error('Expected a paused reader inside the transcript');
           await arrivals(3, 102);
+          // Shrink past the old scroll limit without moving the text under the reader.
+          const oversized = chat.scrollHeight + 100;
+          for (const height of [oversized + 'px', '']) {
+            prompt(4).style.minHeight = height;
+            await frame(); await frame();
+            stable('late layout crossing the old scroll limit');
+          }
           for (const height of ['120px', '']) {
             prompt(4).style.minHeight = height;
             await frame(); await frame();
@@ -628,6 +666,41 @@ async function verifyRows() {
           throw Error('Wrong Sources choice for ' + view.sessionId + ' at start ' + view.messageStart);
         }
       };
+      // A hidden background notice between two batches used to leave two
+      // adjacent bars and reopen a collapsed Live Events disclosure.
+      const batch = 'activity-' + width;
+      const before = { ...tool, entryId: 'before' };
+      const after = { ...tool, entryId: 'after', parts: [{ ...tool.parts[0], toolCallId: 'second' }] };
+      const notice = line('system', 'text', 'Invisible notification');
+      const first = await livePage(batch, [before], 0);
+      await setOpen(first, false);
+      const hidden = line('system', 'thinking', 'Grouped SYSTEM');
+      const activity = [before, hidden, notice, hidden, notice, after, hidden];
+      for (const page of [[before, notice], activity]) {
+        const live = await livePage(batch, page, 0);
+        if (live !== first || live.open || chat.querySelectorAll('details.event-group').length !== 1) {
+          throw Error('Hidden notice split or reopened Live Events at ' + width);
+        }
+      }
+      const checkTools = async group => {
+        await setOpen(group, false);
+        const count = group.querySelector('summary > span:last-child').textContent.trim();
+        if (count !== '2 tool') throw Error('Wrong activity count: ' + count);
+        await setOpen(group, true);
+        const tools = [...group.querySelectorAll('.group-msg.tool')];
+        const ids = tools.map(row => row.querySelector('tool-execution-view').execution.toolCallId);
+        if (tools.some(row => !row.checkVisibility()) || ids.join(',') !== 'live-read,second') {
+          throw Error('Hidden SYSTEM changed expanded tool order at ' + width);
+        }
+      };
+      await checkTools(first);
+      await livePage('replay-' + width, [...activity, reply, { ...tool, entryId: 'third' }], 0);
+      const savedGroups = chat.querySelectorAll('details.event-group');
+      if (savedGroups.length !== 2 || savedGroups[0].classList.contains('live') || !savedGroups[1].classList.contains('live')) {
+        throw Error('Saved Events must merge across notices but stop at a visible reply');
+      }
+      await checkTools(savedGroups[0]);
+
       // The first pending inspection may disappear on session return.
       // Its saved result can arrive directly, without replaying that slot.
       const pendingSession = 'first-pending-' + width;

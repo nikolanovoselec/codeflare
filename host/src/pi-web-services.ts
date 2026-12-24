@@ -108,7 +108,7 @@ export function createPiWebServices(options: {
   }
 
   function launch(name: string, env: NodeJS.ProcessEnv, isListenMarker: (line: string) => boolean, onListen: () => void): void {
-    const child = spawn(`${dist}/bin/${name}`, [], {
+    const child = spawn('/bin/sh', [`${installRoot}/interactive-priority.sh`, `${dist}/bin/${name}`], {
       env, cwd: options.cwd, stdio: ['ignore', 'pipe', options.observeBuildOutput ? 'pipe' : 'ignore'],
     });
     if (child.stderr && child.stdout) options.observeBuildOutput?.(name, child.stderr, child.stdout);

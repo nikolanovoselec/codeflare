@@ -361,7 +361,7 @@ async function qualify(ambiguous, triageOnly = false) {
     if (ambiguous) {
       // Keep the real listener and private HTTP path; discard only gateway stdout.
       childProcess.spawn = (command, args, options) => nativeSpawn(command, args,
-        command.endsWith('/@jmfederico/pi-web/dist/bin/pi-web-server.sh') && Array.isArray(options?.stdio)
+        args?.at(-1)?.endsWith('/@jmfederico/pi-web/dist/bin/pi-web-server.sh') && Array.isArray(options?.stdio)
           ? { ...options, stdio: [options.stdio[0], 'ignore', options.stdio[2]] } : options);
       syncBuiltinESMExports();
     }

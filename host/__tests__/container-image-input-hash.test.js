@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { chmodSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join, matchesGlob, resolve } from 'node:path';
 import { after, describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { parse } from '../__fixtures__/workflow-yaml.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const workflow = readFileSync(join(ROOT, '.github', 'workflows', 'container-image.yml'), 'utf8');
@@ -68,7 +68,6 @@ function imageHashResult(cwd = root, codingAgents = 'claude-code,codex,copilot,a
 }
 
 it('selects Pi qualification for shared Host and container lifecycle changes', () => {
-  const { parse } = createRequire(import.meta.url)('yaml');
   const workflow = parse(readFileSync(join(ROOT, '.github/workflows/test.yml'), 'utf8'));
   const filter = workflow.jobs.changes.steps.find(step => step.id === 'filter');
   const patterns = parse(filter.with.filters).pi.flat();
