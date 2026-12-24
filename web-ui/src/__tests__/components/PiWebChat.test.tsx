@@ -1,3 +1,4 @@
+import { loadChatFrame } from '../helpers/loadChatFrame';
 import { fireEvent, render, screen } from '@solidjs/testing-library';
 import { createSignal } from 'solid-js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -895,27 +896,27 @@ describe('stock Chat theme startup (REQ-AGENT-288 AC1–3)', () => {
 
   it('lets a fresh browser use the stock gateway theme default', () => {
     openChat();
-    expect(chatFrame()).toBeVisible();
+    expect(loadChatFrame(chatFrame())).toBeVisible();
     expect(localStorage.getItem(themeKey)).toBeNull();
   });
 
   it('returns a previously saved alternate theme to the gateway default on first open', () => {
     localStorage.setItem(themeKey, alternate);
     openChat();
-    expect(chatFrame()).toBeVisible();
+    expect(loadChatFrame(chatFrame())).toBeVisible();
     expect(localStorage.getItem(themeKey)).toBeNull();
   });
 
   it.each([null, alternate])('keeps a later browser theme choice on reopening Chat (%s)', prior => {
     if (prior !== null) localStorage.setItem(themeKey, prior);
     const first = openChat();
-    expect(chatFrame()).toBeVisible();
+    expect(loadChatFrame(chatFrame())).toBeVisible();
     expect(localStorage.getItem(themeKey)).toBeNull();
     // Stock Appearance's "Use in this browser" writes this preference.
     localStorage.setItem(themeKey, alternate);
     first.unmount();
     openChat();
-    expect(chatFrame()).toBeVisible();
+    expect(loadChatFrame(chatFrame())).toBeVisible();
     expect(JSON.parse(localStorage.getItem(themeKey) ?? 'null')).toEqual({ themeId: 'themes:pi-web-light', auto: true });
   });
 });
@@ -931,7 +932,7 @@ describe('Pi web Chat wrapper (REQ-AGENT-272)', () => {
     expect(Object.fromEntries(location.searchParams)).toMatchObject({
       project: 'project-a', workspace: 'workspace-a', session: 'native-pi-a', view: 'chat',
     });
-    expect(frame).toBeVisible();
+    expect(frame).not.toBeVisible();
     expect(screen.queryByRole('button', { name: /terminal/i })).not.toBeInTheDocument();
   });
 
@@ -942,7 +943,7 @@ describe('Pi web Chat wrapper (REQ-AGENT-272)', () => {
     if (saved !== null) localStorage.setItem(key, saved);
     try {
       render(() => <PiWebChat sessionId={SESSION_ID} generation={GENERATION} status={active} />);
-      expect(chatFrame()).toBeVisible();
+      expect(loadChatFrame(chatFrame())).toBeVisible();
       expect(localStorage.getItem(key)).toBe(saved ?? '{"pinnedIds":["chat","files:workspace.files"],"mobileCollapsed":false}');
     } finally { localStorage.removeItem(key); }
   });
@@ -954,7 +955,7 @@ describe('Pi web Chat wrapper (REQ-AGENT-272)', () => {
     const open = () => render(() => <PiWebChat sessionId={SESSION_ID} generation={GENERATION} status={active} />);
     try {
       const fresh = open();
-      expect(chatFrame()).toBeVisible();
+      expect(loadChatFrame(chatFrame())).toBeVisible();
       expect(JSON.parse(localStorage.getItem(key) ?? 'null')).toEqual({
         version: 1, navigationPanelCollapsed: true, workspacePanelCollapsed: true,
       });
@@ -963,7 +964,7 @@ describe('Pi web Chat wrapper (REQ-AGENT-272)', () => {
       const saved = '{"version":1,"navigationPanelCollapsed":false,"workspacePanelCollapsed":false}';
       localStorage.setItem(key, saved);
       open();
-      expect(chatFrame()).toBeVisible();
+      expect(loadChatFrame(chatFrame())).toBeVisible();
       expect(localStorage.getItem(key)).toBe(saved);
     } finally { localStorage.removeItem(key); }
   });
@@ -1018,6 +1019,47 @@ describe('Pi web Chat wrapper (REQ-AGENT-272)', () => {
     }
   });
 
+  it.each([700, 2000])('bounds the Chat cover from loader clearance with load delayed by %i ms', async delay => {
+    vi.useFakeTimers();
+    try {
+      let open = false;
+      render(() => <PiWebChat sessionId={SESSION_ID} generation={GENERATION} status={active}
+        onStartupReady={value => { open = value; }} />);
+      const frame = chatFrame();
+      const doc = document.implementation.createHTMLDocument();
+      Object.defineProperties(doc, {
+        URL: { value: frame.src }, fonts: { value: {} }, defaultView: { value: new EventTarget() },
+      });
+      Object.defineProperty(frame, 'contentDocument', { value: doc });
+      doc.body.appendChild(doc.createElement('pi-web-app'));
+      const root = doc.documentElement;
+      root.setAttribute('data-codeflare-transcript-readiness', '');
+      root.setAttribute('data-pi-web-loading', '');
+      await vi.advanceTimersByTimeAsync(2000);
+      expect(frame).not.toBeVisible();
+      root.removeAttribute('data-pi-web-loading');
+      document.documentElement.dataset.brandFont = 'source-sans-3';
+      try {
+        frame.dispatchEvent(new Event('codeflare-loader-cleared'));
+        expect(root.dataset.brandFont).toBe('source-sans-3');
+      } finally { delete document.documentElement.dataset.brandFont; }
+      if (delay < 1500) {
+        await vi.advanceTimersByTimeAsync(delay);
+        fireEvent.load(frame);
+      }
+      await vi.advanceTimersByTimeAsync(1499 - (delay < 1500 ? delay : 0));
+      expect(frame).not.toBeVisible();
+      await vi.advanceTimersByTimeAsync(1);
+      expect(frame).toBeVisible();
+      if (delay > 1500) {
+        await vi.advanceTimersByTimeAsync(delay - 1500);
+        fireEvent.load(frame);
+        expect(frame).toBeVisible();
+      }
+      expect(open).toBe(false);
+    } finally { vi.useRealTimers(); }
+  });
+
   it.each([
     'ready', 'missing CSS', 'failed font', 'stalled font', 'code font', 'late history', 'late code', 'stalled late code',
   ])('keeps the first Chat reveal stable across background return: %s', async outcome => {
@@ -1029,6 +1071,11 @@ describe('Pi web Chat wrapper (REQ-AGENT-272)', () => {
       render(() => <PiWebChat sessionId={SESSION_ID} generation={GENERATION} status={{ ...active, startupQuestion: question() }}
         onStartupReady={value => { open = value; }} />);
       const frame = chatFrame();
+      expect(frame).not.toBeVisible();
+      setQuestion(true);
+      expect(frame).toBeVisible();
+      setQuestion(false);
+      expect(frame).not.toBeVisible();
       const doc = document.implementation.createHTMLDocument();
       const root = doc.documentElement;
       let finishFont!: () => void;
@@ -1068,6 +1115,7 @@ describe('Pi web Chat wrapper (REQ-AGENT-272)', () => {
       if (outcome === 'ready') {
         await vi.advanceTimersByTimeAsync(5000);
         expect(open).toBe(false);
+        expect(frame).not.toBeVisible();
         root.removeAttribute('data-pi-web-loading');
         await vi.advanceTimersByTimeAsync(100);
         expect(frame).not.toBeVisible(); // The stock loader can clear before the selected history arrives.
@@ -2053,7 +2101,7 @@ describe('Pi web Chat wrapper (REQ-AGENT-272)', () => {
       await vi.advanceTimersByTimeAsync(0);
       expect(failedFrame).not.toBeInTheDocument();
       expect(chatFrame().src).toBe(failedFrame.src);
-      expect(chatFrame()).toBeVisible();
+      expect(chatFrame()).not.toBeVisible();
       const second = chatFrame();
       Object.defineProperty(second, 'contentDocument', { value: errorDocument });
       fireEvent.load(second);
@@ -2085,7 +2133,7 @@ describe('Pi web Chat wrapper (REQ-AGENT-272)', () => {
   it('REQ-AGENT-273 AC1: announces the destination without replacing the source frame', async () => {
     const [status, setStatus] = createSignal<typeof active | typeof waiting | typeof stopping>(active);
     render(() => <PiWebChat sessionId={SESSION_ID} generation={GENERATION} status={status()} />);
-    const source = chatFrame();
+    const source = loadChatFrame(chatFrame());
     const sourceUrl = source.src;
     expect(screen.queryByText(ENTERING_CODE, { exact: true })).not.toBeInTheDocument();
 
@@ -2106,7 +2154,7 @@ describe('Pi web Chat wrapper (REQ-AGENT-272)', () => {
   it('REQ-AGENT-272 AC7: mounts the known stock row during startup without admitting another switch', () => {
     render(() => <PiWebChat sessionId={SESSION_ID} generation={GENERATION}
       status={{ phase: 'opening', target: 'chat', surface: null, chatUrl: CHAT_URL }} />);
-    expect(chatFrame()).toBeVisible();
+    expect(chatFrame()).not.toBeVisible();
     expect(new URL(chatFrame().src).searchParams.get('session')).toBe('native-pi-a');
     expect(screen.queryByRole('button', { name: /terminal/i })).not.toBeInTheDocument();
   });
@@ -2143,7 +2191,7 @@ it('REQ-AGENT-272 AC5: never mounts an old, foreign, or malformed Chat frame for
   const [status, setStatus] = createSignal(active);
   const [generation, setGeneration] = createSignal(GENERATION);
   render(() => <PiWebChat sessionId={SESSION_ID} generation={generation()} status={status()} />);
-  expect(chatFrame()).toBeVisible();
+  expect(loadChatFrame(chatFrame())).toBeVisible();
   setGeneration(GENERATION + 1);
   expect(screen.queryByTitle('Pi Chat')).not.toBeInTheDocument();
   expect(screen.getByText('Chat could not be opened.')).toBeVisible();

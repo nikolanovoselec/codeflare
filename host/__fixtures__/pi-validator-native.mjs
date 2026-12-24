@@ -126,7 +126,12 @@ export async function nativeValidator(t, mode = 'rpc') {
   let actions = [];
   function respond({ messages }, options, _state, model) {
     faux.appendResponses([respond]);
-    if (options.sessionId === session.sessionId) return fauxAssistantMessage(actions.shift() ?? 'PARENT_REPLY');
+    if (options.sessionId === session.sessionId) {
+      if (messages.at(-1)?.role === 'user' && /Validator (resumed|paused)\./.test(JSON.stringify(messages.at(-1).content))) {
+        return fauxAssistantMessage('STATE_RECEIVED');
+      }
+      return fauxAssistantMessage(actions.shift() ?? 'PARENT_REPLY');
+    }
     const reply = Promise.withResolvers();
     const request = { messages, tools: getCurrentTools(messages), model, reasoning: options.reasoning,
       sessionId: options.sessionId, answer: text => reply.resolve(fauxAssistantMessage(text)) };

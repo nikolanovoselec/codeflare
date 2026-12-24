@@ -403,6 +403,22 @@ describe('SettingsPanel Component / REQ-AGENT-019 (branded settings UI)', () => 
       expect(screen.getByTestId('settings-agent-notifications-status')).toHaveTextContent('Blocked in browser site settings');
     });
 
+    it('keeps a successful enable when an earlier passive read resolves off', async () => {
+      let finish!: (value: boolean) => void;
+      const initial = new Promise<boolean>(resolve => { finish = resolve; });
+      mockAgentNotificationsEnabled.mockReturnValueOnce(initial);
+      render(() => <SettingsPanel isOpen={true} onClose={() => {}} />);
+      fireEvent.click(screen.getByTestId('accordion-header-session'));
+      const control = await screen.findByTestId('settings-agent-notifications');
+      expect(control).toHaveAttribute('aria-checked', 'false');
+      fireEvent.click(control);
+      await waitFor(() => expect(control).toHaveAttribute('aria-checked', 'true'));
+      finish(false);
+      await initial;
+      expect(control).toHaveAttribute('aria-checked', 'true');
+      expect(screen.getByTestId('settings-agent-notifications-status')).toHaveTextContent('Enabled for this device');
+    });
+
     it('reports pending enable, ignores duplicates, and waits for success before switching on', async () => {
       let finish!: (value: 'on') => void;
       mockSetAgentNotificationsEnabled.mockImplementationOnce(() => {

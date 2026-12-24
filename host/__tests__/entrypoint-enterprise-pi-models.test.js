@@ -700,12 +700,16 @@ describe('REQ-ENTERPRISE-089: authorized saved Pi defaults', () => {
       modelsStorePath: join(fixture.agentDir, 'models-store.json'), allowModelNetwork: false });
     assert.ok(modelRuntime.getModel('codeflare-gateway', 'bedrock_opus'));
     assert.ok(modelRuntime.hasConfiguredAuth('codeflare-gateway'));
-    const implicit = SessionManager.create(fixture.home, join(fixture.home, 'sessions'));
-    implicit.appendCustomEntry('codeflare:implicit-chat-start');
-    const emptyFile = implicit.getSessionFile();
+    const { createClassicPiSeed } = await import('../../image/pi-web/classic-session-state.mjs');
+    const seed = createClassicPiSeed(fixture.home, join(fixture.home, 'sessions'), true);
+    const emptyFile = seed.path;
     boundPath = emptyFile;
     mkdirSync(dirname(emptyFile), { recursive: true });
-    writeFileSync(emptyFile, [implicit.getHeader(), ...implicit.getEntries()].map(entry => JSON.stringify(entry)).join('\n') + '\n');
+    writeFileSync(emptyFile, seed.bytes);
+    const restored = SessionManager.open(emptyFile);
+    assert.equal(restored.getSessionId(), seed.id);
+    assert.equal(restored.getHeader().cwd, fixture.home);
+    assert.deepEqual(restored.getBranch().map(entry => entry.customType), ['codeflare:implicit-chat-start']);
     const options = { cwd: fixture.home, agentDir: fixture.agentDir, modelRuntime, settingsManager, tools: [] };
     const start = async extra => {
       const resourceLoader = resourceLoaderFor();

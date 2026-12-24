@@ -352,6 +352,7 @@ async function validationScenario(t) {
   const { harness } = s;
   const control = command => harness.commands.get('validator').handler(command, harness.ctx);
   await control('resume');
+  assert.equal(harness.messages.pop()?.custom.customType, 'codeflare:validator-state');
   await s.begin();
   const criterion = { id: 'A1', requirement: 'Show the outcome', edges: ['Events hidden'], check: 'check history' };
   await harness.dispatch('input', { source: 'interactive', text: criterion.requirement });
@@ -388,7 +389,10 @@ for (const outcome of ['accept', 'reject', 'unverified', 'pause', 'clear', 'disa
     const s = await validationScenario(t);
     const { harness } = s;
     if (outcome === 'abort') await harness.dispatch('agent_settled', { aborted: true });
-    if (outcome === 'disable') await s.control('pause');
+    if (outcome === 'disable') {
+      await s.control('pause');
+      assert.equal(harness.messages.pop()?.custom.customType, 'codeflare:validator-state');
+    }
     if (outcome === 'pause' || outcome === 'clear') await harness.commands.get('goal').handler(outcome, harness.ctx);
     await s.settle(outcome);
     if (!['accept', 'reject', 'unverified'].includes(outcome)) {

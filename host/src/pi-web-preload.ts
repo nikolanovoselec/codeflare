@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 
 // Prime Linux's shared file cache, not a throwaway JS module cache. Never
 // import the SDK, service entrypoints or extension factories during restore.
-export function readPiWebDependencies(root: string): { files: number; bytes: number } {
+export function readPiWebDependencies(root: string, surface: 'chat' | 'terminal' = 'chat'): { files: number; bytes: number } {
   const web = 'pi-web/node_modules/@jmfederico/pi-web/dist';
   const pi = 'npm-tools/node_modules/@earendil-works';
   const sdk = `${pi}/pi-coding-agent/dist`;
@@ -16,8 +16,12 @@ export function readPiWebDependencies(root: string): { files: number; bytes: num
   let bytes = 0;
   // Fixed image directories only. Do not resolve via PATH, home, package
   // metadata or restored links. Reject links even in intermediate components.
-  for (const relative of [web, `${web}/server`, `${web}/server/sessions`, `${web}/server/sessiond`, `${web}/shared`,
-    sdk, `${sdk}/core`, `${sdk}/utils`, `${pi}/pi-agent-core/dist`, `${pi}/pi-ai/dist`, fastify, `${fastify}/lib`]) {
+  const directories = surface === 'terminal' ? [`${sdk}/bundle`, `${sdk}/bundle/chunks`]
+    : [web, `${web}/server`, `${web}/server/sessions`, `${web}/server/sessiond`, `${web}/shared`,
+      sdk, `${sdk}/core`, `${sdk}/utils`, `${pi}/pi-agent-core/dist`, `${pi}/pi-ai/dist`, fastify, `${fastify}/lib`];
+  // The bundled CLI has multi-MiB chunks. Keep the same total read budget.
+  const maxFileBytes = surface === 'terminal' ? 4 * 1024 * 1024 : 512 * 1024;
+  for (const relative of directories) {
     let dir = root;
     if (!relative.split('/').every(part => {
       dir = join(dir, part);
@@ -29,7 +33,7 @@ export function readPiWebDependencies(root: string): { files: number; bytes: num
       const fd = openSync(join(dir, entry.name), constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
       try {
         const stat = fstatSync(fd);
-        if (!stat.isFile() || stat.size > 512 * 1024 || stat.size > maxBytes - bytes) continue;
+        if (!stat.isFile() || stat.size > maxFileBytes || stat.size > maxBytes - bytes) continue;
         let remaining = stat.size;
         while (remaining > 0) {
           const count = readSync(fd, buffer, 0, Math.min(remaining, buffer.length), null);
@@ -46,11 +50,11 @@ export function readPiWebDependencies(root: string): { files: number; bytes: num
 
 // No inherited NODE_OPTIONS, compile cache, profile, credentials or workspace.
 // A single serial reader yields both CPU and disk to restore on small machines.
-export function startPiWebPreload(eligibleChat: boolean, restoreFlag: string | undefined,
+export function startPiWebPreload(surface: 'chat' | 'terminal' | undefined, restoreFlag: string | undefined,
   script = fileURLToPath(import.meta.url)): ChildProcess | undefined {
-  if (!eligibleChat || !restoreFlag || existsSync(restoreFlag)) return;
+  if (!surface || !restoreFlag || existsSync(restoreFlag)) return;
   try {
-    const child = spawn('/usr/bin/nice', ['-n', '19', '/usr/bin/ionice', '-c', '3', process.execPath, script], {
+    const child = spawn('/usr/bin/nice', ['-n', '19', '/usr/bin/ionice', '-c', '3', process.execPath, script, surface], {
       cwd: '/', env: { NODE_V8_COVERAGE: '' }, stdio: 'ignore', timeout: 5000, killSignal: 'SIGKILL',
     });
     child.on('error', () => { /* An unavailable scheduler is a cold launch. */ });
@@ -59,4 +63,4 @@ export function startPiWebPreload(eligibleChat: boolean, restoreFlag: string | u
   } catch { return undefined; } // A synchronous spawn failure must not block init either.
 }
 
-if (import.meta.main) readPiWebDependencies('/opt/codeflare');
+if (import.meta.main) readPiWebDependencies('/opt/codeflare', process.argv[2] === 'terminal' ? 'terminal' : 'chat');

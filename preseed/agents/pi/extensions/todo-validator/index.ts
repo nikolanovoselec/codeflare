@@ -521,6 +521,7 @@ function session(pi: ExtensionAPI, ctx: ExtensionContext, register: Register | u
     },
     control(args: string) {
       const command = args.trim();
+      const wasEnabled = enabled;
       if (available() && command === 'resume' && !enabled) {
         enabled = true;
         save({ enabled, activation });
@@ -534,6 +535,10 @@ function session(pi: ExtensionAPI, ctx: ExtensionContext, register: Register | u
         activate();
       }
       const state = !available() ? 'unavailable' : enabled ? 'enabled' : 'paused';
+      if (wasEnabled !== enabled) {
+        pi.sendMessage({ customType: 'codeflare:validator-state', display: false,
+          content: enabled ? 'Validator resumed.' : 'Validator paused.' }, { deliverAs: 'steer', triggerTurn: true });
+      }
       const findings = command ? [] : [...results.values()].filter(r => r.reason).map(r => `#${r.id}: ${r.reason!.slice(0, 240)}`);
       ctx.ui.notify([`Validator ${state}.`, ...findings].join('\n'), available() ? 'info' : 'warning');
     },

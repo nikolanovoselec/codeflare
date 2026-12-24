@@ -41,6 +41,31 @@ test('reads only bounded image dependencies without evaluating code or following
   assert.equal(readPiWebDependencies(root).files, 5);
 });
 
+test('Code reads only native CLI bundles during restore, including large chunks', async t => {
+  const { root, put } = fixture(t);
+  const bundle = `${sdk}/bundle`;
+  const marker = join(root, 'executed');
+  const trap = `require('node:fs').writeFileSync(${JSON.stringify(marker)}, 'executed');`;
+  put(`${bundle}/cli.js`, trap);
+  put(`${bundle}/cli-runtime.js`, trap);
+  put(`${bundle}/chunks/main.js`, Buffer.alloc(3 * 1024 * 1024));
+  put(`${bundle}/chunks/main.js.map`, 'map');
+  put(`${web}/server/index.js`, 'web');
+  const profile = put('home/.pi/agent/settings.js', 'private');
+  symlinkSync(profile, join(root, bundle, 'chunks/link.js'));
+  const helper = new URL('../src/pi-web-preload.ts', import.meta.url);
+  const result = join(root, 'totals.json');
+  const probe = put('reader.mjs', `import { writeFileSync } from 'node:fs';
+    import { readPiWebDependencies } from ${JSON.stringify(helper.href)};
+    const totals = readPiWebDependencies(${JSON.stringify(root)}, process.argv[2]);
+    writeFileSync(${JSON.stringify(result)}, JSON.stringify(totals));`);
+  const child = startPiWebPreload('terminal', join(root, 'restored'), probe);
+  assert.deepEqual(await once(child, 'close'), [0, null]);
+  assert.deepEqual(JSON.parse(readFileSync(result, 'utf8')), { files: 3, bytes: 3 * 1024 * 1024 + trap.length * 2 });
+  assert.deepEqual(readPiWebDependencies(root, 'chat'), { files: 1, bytes: 3 });
+  assert.equal(existsSync(marker), false);
+});
+
 test('runs one disposable idle reader without inherited Node hooks or profile environment', async t => {
   const { root, put } = fixture(t);
   const hook = put('trap.cjs', 'process.exit(51)');
@@ -50,7 +75,7 @@ test('runs one disposable idle reader without inherited Node hooks or profile en
   process.env.NODE_OPTIONS = `--require=${hook}`;
   try {
     const priority = getPriority(0);
-    const start = script => startPiWebPreload(true, join(root, 'restored'), script);
+    const start = script => startPiWebPreload('chat', join(root, 'restored'), script);
     const reader = start(probe);
     assert.deepEqual(await once(reader, 'close'), [0, null]);
     assert.equal(getPriority(0), priority);
@@ -92,7 +117,7 @@ test('moves cold file reads off the launch path on a disposable cache fixture', 
   if (!fill()) return t.skip('unable to reset disposable pages');
   const before = resident();
   const start = performance.now();
-  assert.deepEqual(await once(startPiWebPreload(true, join(root, 'restored'), script), 'close'), [0, null]);
+  assert.deepEqual(await once(startPiWebPreload('chat', join(root, 'restored'), script), 'close'), [0, null]);
   const preloadMs = performance.now() - start;
   const after = resident();
   const warm = sample();
@@ -102,20 +127,21 @@ test('moves cold file reads off the launch path on a disposable cache fixture', 
   if (cold.blocks) assert.ok(warm.blocks < cold.blocks);
 });
 
-test('restricts read-ahead to eligible Chat during pending restore', t => {
+test('restricts read-ahead to eligible Classic Pi during pending restore', t => {
   const { root, put } = fixture(t);
   const flag = join(root, 'restored');
-  assert.equal(startPiWebPreload(false, flag), undefined);
-  assert.equal(startPiWebPreload(true, undefined), undefined);
+  assert.equal(startPiWebPreload(undefined, flag), undefined);
+  assert.equal(startPiWebPreload('chat', undefined), undefined);
   put('restored', '');
-  assert.equal(startPiWebPreload(true, flag), undefined);
+  assert.equal(startPiWebPreload('chat', flag), undefined);
+  assert.equal(startPiWebPreload('terminal', flag), undefined);
 });
 
 if (existsSync(`/opt/codeflare/${web}/server/sessiond.js`)) {
   test('reads the installed image within the serial read-ahead budget', async t => {
     const { root } = fixture(t);
     const start = performance.now();
-    assert.deepEqual(await once(startPiWebPreload(true, join(root, 'restored')), 'close'), [0, null]);
+    assert.deepEqual(await once(startPiWebPreload('chat', join(root, 'restored')), 'close'), [0, null]);
     const elapsedMs = performance.now() - start;
     const { files, bytes } = readPiWebDependencies('/opt/codeflare');
     t.diagnostic(JSON.stringify({ elapsedMs, files, bytes }));

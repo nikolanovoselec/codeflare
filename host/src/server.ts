@@ -511,7 +511,9 @@ server.listen(PORT, '0.0.0.0', async () => {
   // Start periodic cleanup of dead sessions
   sessionManager.startCleanup();
 
-  dependencyReader = startPiWebPreload(!!piWebRuntime && initialPiSurface === 'chat', process.env.CODEFLARE_R2_RESTORE_FLAG_FILE);
+  if (piWebRuntime && (initialPiSurface === 'chat' || initialPiSurface === 'terminal')) {
+    dependencyReader = startPiWebPreload(initialPiSurface, process.env.CODEFLARE_R2_RESTORE_FLAG_FILE);
+  }
   await waitForInitFlag();
   dependencyReader?.kill();
   dependencyReader = undefined;

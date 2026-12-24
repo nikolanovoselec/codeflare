@@ -233,7 +233,8 @@ exec '${realGit}' "$@"\n`, { mode: 0o755 });
       app.ctx.ui.select = async (_title, choices, opts) => { options = choices; opts.onCodeflareReviewTimeout(); };
       await app.emit('session_start');
       assert.deepEqual(options, ['Launch review']);
-      assert.deepEqual(app.messages.map(m => m.customType), scenario === 'managed wrapper' ? ['pr-boundary-recovery'] : []);
+      assert.deepEqual(app.messages.map(m => m.customType), ['pr-boundary-launch-plan']);
+      assert.equal(app.messages[0].details.ciEvent, scenario === 'managed wrapper' ? 'push' : undefined);
       assert.equal(f.status(), 'missing');
     });
   }
@@ -288,7 +289,8 @@ test('REQ-AGENT-171 AC5: timeout requires one attributable branch update and a l
       app.ctx.ui.select = async (_title, choices, opts) => { options = choices; opts.onCodeflareReviewTimeout(); };
       await app.emit('session_start');
       assert.deepEqual(options, ['Launch review']);
-      assert.deepEqual(app.messages.map(m => m.customType), eligible ? ['pr-boundary-recovery'] : []);
+      assert.deepEqual(app.messages.map(m => m.customType), ['pr-boundary-launch-plan']);
+      assert.equal(app.messages[0].details.ciEvent, eligible ? 'push' : undefined);
       assert.equal(f.status(), 'missing');
     });
   }
@@ -332,14 +334,15 @@ test('REQ-AGENT-171 AC5: automatic recovery binds the original push destination 
       };
       await app.emit('session_start');
       const eligible = ['converged', 'stale refresh', 'pinned'].includes(scenario);
-      assert.deepEqual(app.messages.map(m => m.customType), eligible ? ['pr-boundary-recovery'] : []);
+      assert.deepEqual(app.messages.map(m => m.customType), scenario === 'still stale' ? [] : ['pr-boundary-launch-plan']);
+      assert.equal(app.messages[0]?.details.ciEvent, eligible ? 'push' : undefined);
       assert.equal(f.status(), 'missing');
     });
   }
 });
 
-test('REQ-AGENT-171 AC5: only verified delivery expiry wakes root once without choosing review', async t => {
-  for (const scenario of ['timeout', 'cancel', 'ordinary', 'dirty', 'moved', 'completed', 'already launched', 'CI recovery', 'shutdown', 'different repository', 'branch changed', 'conflicting round', 'unverified host']) {
+test('REQ-AGENT-171 AC5: expiry defaults to review and only verified delivery inherits CI', async t => {
+  for (const scenario of ['timeout', 'cancel', 'ordinary', 'dirty', 'moved', 'completed', 'interrupted', 'CI recovery', 'shutdown', 'different repository', 'branch changed', 'conflicting round', 'unverified host']) {
     await t.test(scenario, async t => {
       const f = fixture(t);
       let offline = true;
@@ -351,7 +354,7 @@ test('REQ-AGENT-171 AC5: only verified delivery expiry wakes root once without c
       recoveryRemote(f);
       if (scenario !== 'ordinary') await app.emit('tool_result', deliveredPush(f));
       offline = false;
-      if (scenario === 'already launched') f.entries.push({ type: 'custom_message', customType: 'pr-boundary-launch-plan',
+      if (scenario === 'interrupted') f.entries.push({ type: 'custom_message', customType: 'pr-boundary-launch-plan',
         details: { repo: f.repo, head: f.identity.head, prNumber: 42 } });
       if (scenario === 'CI recovery') Object.assign(f.entries.at(-1).data, { pr: 42, repository: 'owner/repo', reason: 'ci-monitor' });
       const expire = async (_title, _options, opts) => {
@@ -370,16 +373,14 @@ test('REQ-AGENT-171 AC5: only verified delivery expiry wakes root once without c
       };
       app.ctx.ui.select = expire;
       await app.emit('session_start');
-      if (scenario === 'timeout') {
+      if (['timeout', 'ordinary', 'CI recovery', 'interrupted'].includes(scenario)) {
+        assert.deepEqual(app.messages.map(m => m.customType), ['pr-boundary-launch-plan']);
+        const [plan] = app.messages;
+        assert.deepEqual(plan.options, { deliverAs: 'followUp', triggerTurn: true });
+        assert.equal(plan.details.head, f.identity.head);
+        assert.equal(plan.details.ciEvent, ['timeout', 'interrupted'].includes(scenario) ? 'push' : undefined);
+        await app.emit('tool_result', { toolName: 'bash', toolCallId: 'current', input: { command: 'git switch feature' } });
         assert.equal(app.messages.length, 1);
-        const [wake] = app.messages;
-        assert.equal(wake.customType, 'pr-boundary-recovery');
-        assert.deepEqual(wake.options, { deliverAs: 'followUp', triggerTurn: true });
-        assert.deepEqual(wake.details, { repo: f.repo, ...f.identity });
-        const resumed = f.application(deps);
-        resumed.ctx.ui.select = expire;
-        await resumed.emit('session_start');
-        assert.deepEqual(resumed.messages, []);
       } else if (scenario === 'conflicting round') {
         assert.deepEqual(app.messages.map(m => m.customType), ['pr-boundary-launch-plan']);
         assert.equal(app.messages[0].details.head, 'b'.repeat(40));
@@ -389,7 +390,7 @@ test('REQ-AGENT-171 AC5: only verified delivery expiry wakes root once without c
   }
 });
 
-test('REQ-AGENT-171 AC5: promotion timeout requires a matching reviewed merge into the checked-out head', async t => {
+test('REQ-AGENT-171 AC5: promotion timeout includes CI only for a matching reviewed merge into the checked-out head', async t => {
   for (const scenario of ['reviewed merge', 'unreviewed', 'wrong base', 'wrong receipt', 'failed merge', 'cancel']) {
     await t.test(scenario, async t => {
       const f = fixture(t);
@@ -413,7 +414,8 @@ test('REQ-AGENT-171 AC5: promotion timeout requires a matching reviewed merge in
         if (scenario !== 'cancel') opts?.onCodeflareReviewTimeout?.();
       };
       await app.emit('tool_result', { toolName: 'bash', toolCallId: 'switch', input: { command: 'git switch develop' } });
-      assert.deepEqual(app.messages.map(m => m.customType), scenario === 'reviewed merge' ? ['pr-boundary-recovery'] : []);
+      assert.deepEqual(app.messages.map(m => m.customType), scenario === 'cancel' ? [] : ['pr-boundary-launch-plan']);
+      assert.equal(app.messages[0]?.details.ciEvent, scenario === 'reviewed merge' ? 'push' : undefined);
       assert.equal(f.status(), 'missing');
     });
   }

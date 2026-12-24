@@ -25,6 +25,7 @@ RUN npm prune --omit=dev && \
 ARG CODEFLARE_CODING_AGENTS=claude-code,codex,copilot,antigravity,opencode,pi
 COPY scripts/ci/coding-agent-selection-core.mjs scripts/ci/coding-agent-selection.mjs /tmp/
 COPY image/pi-web/package.json image/pi-web/package-lock.json image/pi-web/prepare-client.mjs image/pi-web/static-client.mjs /opt/codeflare/pi-web/
+COPY image/pi-web/codeflare-chrome/browser/footer.css /opt/codeflare/pi-web/codeflare-chrome/browser/
 RUN if node /tmp/coding-agent-selection.mjs has "$CODEFLARE_CODING_AGENTS" pi; then \
       cd /opt/codeflare/pi-web && npm ci --omit=dev --omit=peer --no-audit --no-fund && \
       node prepare-client.mjs && node static-client.mjs && \

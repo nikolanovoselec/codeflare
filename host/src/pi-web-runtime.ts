@@ -4,7 +4,7 @@ import { basename, join, relative } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
 import { createPiWebHandoff, type PiSurface, type PiSwitchStatus, type PiTranscript } from './pi-web-handoff.js';
-import { createPiWebServices, isTransientPiWebRequest, managedPiPackage } from './pi-web-services.js';
+import { createPiWebServices, isTransientPiWebRequest } from './pi-web-services.js';
 
 interface NativeReceipt extends PiTranscript {
   generation: number;
@@ -338,28 +338,17 @@ export function createPiWebRuntime(options: {
   }
 
   async function seedChat(): Promise<PiTranscript> {
-    const sdk = await import(pathToFileURL(join(managedPiPackage(), 'dist/index.js')).href) as {
-      SessionManager: { create(cwd: string, sessionDir: string): {
-        getHeader(): NativeReceipt['header'] | null; getSessionFile(): string | undefined; getSessionId(): string;
-        appendCustomEntry(customType: string): void; getEntries(): unknown[];
-      } };
+    // Import only the image's native seed helper. Loading the whole SDK here
+    // holds up the loopback port probe and both service launches.
+    const { createClassicPiSeed } = await import(pathToFileURL('/opt/codeflare/pi-web/classic-session-state.mjs').href) as {
+      createClassicPiSeed(cwd: string, sessionDir: string, implicitChat: boolean): { id: string; path: string; bytes: string };
     };
-    const manager = sdk.SessionManager.create(cwd, sessionDir);
-    const header = manager.getHeader();
-    const path = manager.getSessionFile();
-    const id = manager.getSessionId();
-    if (!header || !path || header.id !== id || header.cwd !== cwd || header.type !== 'session') {
-      throw new Error('Managed SDK did not create an exact native session header');
-    }
+    const implicitChat = existsSync(join(process.env.CODEFLARE_RUNTIME_ROOT ?? '/run/codeflare', 'enterprise-pi-startup.json'));
+    const { id, path, bytes } = createClassicPiSeed(cwd, sessionDir, implicitChat);
     const ref = { id, cwd, path };
     validate(ref);
-    // Make the known row discoverable before session_start runs. Only stock
-    // pi-web will open a runtime for this file; this is not a second writer.
-    if (existsSync(join(process.env.CODEFLARE_RUNTIME_ROOT ?? '/run/codeflare', 'enterprise-pi-startup.json'))) {
-      manager.appendCustomEntry('codeflare:implicit-chat-start');
-    }
     ensureSessionDirectory();
-    writeFileSync(path, `${[header, ...manager.getEntries()].map(entry => JSON.stringify(entry)).join('\n')}\n`, { mode: 0o600, flag: 'wx' });
+    writeFileSync(path, bytes, { mode: 0o600, flag: 'wx' });
     return ref;
   }
 

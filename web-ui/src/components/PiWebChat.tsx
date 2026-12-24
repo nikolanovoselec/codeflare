@@ -155,9 +155,11 @@ function focusStockStartupPrompt(frame: HTMLIFrameElement, doc: Document, src: s
   } catch { /* The normal Open already revealed Chat. Never retry focus. */ }
 }
 
-// The plugin adopts constructed sheets, so DOM mutations alone cannot signal
+const CHAT_STYLE_BUDGET_MS = 1500;
+
+// Chat adopts constructed sheets, so DOM mutations alone cannot signal
 // that the controls and local @font-face declarations have both taken effect.
-function waitForChatStyles(doc: Document, historyReady: () => boolean, ready: () => void) {
+function waitForChatStyles(doc: Document, historyReady: () => boolean, ready: () => void, remaining = CHAT_STYLE_BUDGET_MS) {
   let stopped = false;
   let retry: ReturnType<typeof setTimeout> | undefined;
   let layoutFrame: number | undefined;
@@ -172,7 +174,7 @@ function waitForChatStyles(doc: Document, historyReady: () => boolean, ready: ()
     cancel();
     ready();
   };
-  const deadline = setTimeout(finish, 1500);
+  const deadline = setTimeout(finish, remaining);
   const checkStyles = () => {
     // Sample used faces only after the selected transcript can contribute code.
     const style = historyReady() ? doc.defaultView?.getComputedStyle(doc.documentElement) : undefined;
@@ -238,7 +240,9 @@ function StockChatFrame(props: ConversationFeedback & {
   let stopCompactWatch: (() => void) | undefined;
   let sampleCompactHistory: (() => void) | undefined;
   createEffect(on(() => props.keyboardInset, () => sampleCompactHistory?.()));
-  const [styling, setStyling] = createSignal(false);
+  // The embedded document can paint before the iframe load event. Keep it
+  // laid out, but covered from mount through the existing style check.
+  const [styling, setStyling] = createSignal(true);
   const [labelShell, setLabelShell] = createSignal<ShadowRoot | null>(null);
   let stopStyling: (() => void) | undefined;
   let brandingObserver: MutationObserver | undefined;
@@ -249,7 +253,6 @@ function StockChatFrame(props: ConversationFeedback & {
     observer?.disconnect(); brandingObserver?.disconnect(); clearTimeout(timer); clearInterval(transcriptPoll);
     stopStyling?.(); stopStyling = undefined;
     setLabelShell(null);
-    setStyling(false);
     stopHistorySignal?.(); stopHistorySignal = undefined;
     stopConnectionWatch?.(); stopConnectionWatch = undefined;
     stopBootstrapWatch?.(); stopBootstrapWatch = undefined;
@@ -584,6 +587,31 @@ function StockChatFrame(props: ConversationFeedback & {
       headers: { 'X-Requested-With': 'XMLHttpRequest' }, signal: AbortSignal.timeout(15_000) })
       .catch(() => { /* The stock snapshot still opens the session on failure. */ });
   });
+  // A slow subresource can keep load pending after the stock loader clears.
+  // Hand the same deadline to the style check, never a new hold on late load.
+  let earlyCover: { doc: Document; until: number } | undefined;
+  const applyChatBranding = (doc: Document) => {
+    const shell = document.documentElement;
+    if (shell.dataset.brandFont) doc.documentElement.dataset.brandFont = shell.dataset.brandFont;
+    else delete doc.documentElement.dataset.brandFont;
+    doc.documentElement.style.setProperty('--codeflare-ui-scale', String(readUiScale() / 100));
+    doc.documentElement.style.setProperty('--codeflare-prompt-focus', getComputedStyle(shell).getPropertyValue('--color-accent').trim());
+  };
+  onMount(() => {
+    const cleared = () => {
+      const doc = shellFrame.contentDocument;
+      if (loadedFrame || earlyCover || !doc || doc.URL !== shellFrame.src
+        || doc.documentElement.hasAttribute('data-pi-web-loading')) return;
+      applyChatBranding(doc);
+      earlyCover = { doc, until: performance.now() + CHAT_STYLE_BUDGET_MS };
+      const deadline = setTimeout(() => {
+        if (shellFrame.contentDocument === doc) setStyling(false);
+      }, CHAT_STYLE_BUDGET_MS);
+      stopStyling = () => clearTimeout(deadline);
+    };
+    shellFrame.addEventListener('codeflare-loader-cleared', cleared);
+    onCleanup(() => shellFrame.removeEventListener('codeflare-loader-cleared', cleared));
+  });
   const loaded = (frame: HTMLIFrameElement) => {
     cancel();
     props.onStartupReady?.(false);
@@ -597,6 +625,7 @@ function StockChatFrame(props: ConversationFeedback & {
     const documentUrl = doc && new URL(doc.URL);
     const app = doc?.querySelector<StockApp>('pi-web-app');
     if (!doc || documentUrl?.origin !== source.origin || documentUrl.pathname !== source.pathname || !app) {
+      setStyling(false);
       props.onStartupFailure?.('navigation');
       return;
     }
@@ -606,17 +635,14 @@ function StockChatFrame(props: ConversationFeedback & {
     const shell = document.documentElement;
     const updateChatBranding = () => {
       if (frame.contentDocument !== doc) return;
-      if (shell.dataset.brandFont) doc.documentElement.dataset.brandFont = shell.dataset.brandFont;
-      else delete doc.documentElement.dataset.brandFont;
-      doc.documentElement.style.setProperty('--codeflare-ui-scale', String(readUiScale() / 100));
-      doc.documentElement.style.setProperty('--codeflare-prompt-focus', getComputedStyle(shell).getPropertyValue('--color-accent').trim());
+      applyChatBranding(doc);
     };
     updateChatBranding();
     brandingObserver = new MutationObserver(updateChatBranding);
     brandingObserver.observe(shell, { attributes: true, attributeFilter: ['style', 'data-brand-font', 'data-brand-scale'] });
     props.onStartupFailure?.(false);
     if (props.onPanelSize) watchCompactHistory(frame, doc, app);
-    if (!props.onStartupReady) return;
+    if (!props.onStartupReady) { setStyling(false); return; }
     // Publish a handle to this document; only the startup Open gesture calls it.
     const focusPrompt = () => focusStockStartupPrompt(frame, doc, props.src);
     const root = doc.documentElement;
@@ -672,7 +698,10 @@ function StockChatFrame(props: ConversationFeedback & {
       document.addEventListener('visibilitychange', update);
       update();
     }
-    let styled = !reportsTranscriptReadiness || !doc.fonts || !doc.defaultView;
+    const styleBudget = earlyCover?.doc === doc ? earlyCover.until - performance.now() : CHAT_STYLE_BUDGET_MS;
+    earlyCover = undefined;
+    let styled = !reportsTranscriptReadiness || !doc.fonts || !doc.defaultView || styleBudget <= 0;
+    setStyling(!styled);
     let transcriptReady = false;
     let observedShell: ShadowRoot | null = null;
     const check = () => {
@@ -696,15 +725,14 @@ function StockChatFrame(props: ConversationFeedback & {
         };
       }
       readyForPresence = !bootstrapPending();
-      // Running sessions have no outer startup overlay. Cover the first paint
-      // as soon as the stock loader clears, even if history is still pending.
+      // Start the bounded style wait at loader clearance, not at mount,
+      // even if history is still pending.
       if (!styled && !stopStyling && !root.hasAttribute('data-pi-web-loading')) {
-        setStyling(true);
         stopStyling = waitForChatStyles(doc, () => readyForPresence, () => {
           styled = true;
           setStyling(false);
           check(); // The presentation deadline never grants transcript readiness.
-        });
+        }, styleBudget);
       }
       // Do not spend the hint interval under the loader or before the selected
       // transcript and its styles are ready. Open can still be gated outside.

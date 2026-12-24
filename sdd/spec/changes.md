@@ -6,6 +6,20 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 
 ## 2026-12-24
 
+- REQ-OPS-007: Keep Enterprise Integration containers in Europe to avoid transatlantic workspace restores.
+
+- REQ-AGENT-353: Explicit Validator toggles notify the agent privately, including when idle.
+
+- REQ-AGENT-340: Cover new Chat frames before document load and apply Chat styles independently of plugin activation without extending the deadline.
+
+- REQ-TERM-025: An unanswered permission prompt or stalled preparation releases Notify this device for retry without late enrollment.
+
+- REQ-AGENT-171, REQ-AGENT-036: Pi Web review timeouts default to Launch review. A verified stuck round can use one empty recovery push after settlement.
+
+- REQ-LANDING-006: The onboarding back link mirrors the landing sign-in button with a left-facing coral arrow.
+
+- REQ-AGENT-362: Classic Code starts and resumes warm native CLI files during restore. Fresh Chat uses the same lightweight native header as Code without loading the entire SDK in the Host.
+
 - REQ-AGENT-275, REQ-AGENT-362: Fresh Vibe starts now prepare modules and the bound conversation like Resume. Early Chat readiness cannot bypass required workspace sync.
 
 - REQ-AGENT-275, REQ-AGENT-293, REQ-AGENT-362: Chat can read ahead during restore, preload matching modules and overlap discovery with an early status request at visible Resume mount. The image precompiles Goal, and Open still requires writer confirmation and history readiness.

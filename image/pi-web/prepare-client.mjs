@@ -795,7 +795,13 @@ function patchPiWebStartupDocument(documentSource) {
   if (entrypoints.length !== 1) throw new Error('Expected one pinned Pi Web document entry');
   const [entrypoint] = entrypoints;
   const documentEntry = `<script type="module" crossorigin src="./assets/${entrypoint}"></script>`;
-  const entrySource = readFileSync(new URL(entrypoint, assets), 'utf8');
+  const entryPath = new URL(entrypoint, assets);
+  const entrySource = readFileSync(entryPath, 'utf8');
+  // The client can reveal before iframe load. Signal the embedding frame at
+  // the actual marker removal, without sending session data across origins.
+  const clear = 'delete document.documentElement.dataset.piWebLoading';
+  const entryPatched = replaceReviewed(entrySource, [[clear,
+    clear + ",window.frameElement?.dispatchEvent(new Event('codeflare-loader-cleared'))"]]);
   const startupChunks = ['main', 'styles', 'vendor-editor-core', 'vendor-editor-languages'].map(prefix => {
     const matches = assetNames.filter(name => new RegExp(`^${prefix}-[\\w-]+\\.js$`).test(name));
     if (matches.length !== 1 || !entrySource.includes(`"./${matches[0]}"`)) {
@@ -806,15 +812,53 @@ function patchPiWebStartupDocument(documentSource) {
   // Start the stock entrypoint's own startup fetches with the document, not
   // after the entrypoint's network round trip. These are static scoped reads.
   const preloads = startupChunks.map(name => `<link rel="modulepreload" crossorigin href="./assets/${name}">`);
-  return replaceReviewed(documentSource, [
+  const html = replaceReviewed(documentSource, [
     ['<html lang="en" data-pi-web-loading>', '<html lang="en" data-pi-web-loading data-codeflare-transcript-readiness>'],
     [documentEntry, [...preloads, documentEntry].join('\n    ')],
   ]);
+  return { html, entry: [entryPath, entrySource, entryPatched], styles: patchStartupStyles(startupChunks.find(name => name.startsWith('styles-'))) };
+}
+
+// Serve the image-owned rules with the pinned styles chunk. Stock registers
+// document and shadow roots here long before remote plugins finish loading.
+function patchStartupStyles(name) {
+  const file = new URL(name, assets);
+  const source = readFileSync(file, 'utf8');
+  const footer = readFileSync(new URL('./codeflare-chrome/browser/footer.css', import.meta.url), 'utf8');
+  const register = 'registerRoot(e,t={}){let n=t.sharedUi===!0;';
+  const adopt = 'e.adoptedStyleSheets=[...e.adoptedStyleSheets.filter(e=>!i.has(e)),...a,...n]';
+  const prepare = `if(location.pathname.startsWith('/api/pi-web/') && document.documentElement.hasAttribute('data-codeflare-transcript-readiness')){
+    if(!this.codeflareSheet){
+      this.codeflareSheet=new CSSStyleSheet();
+      this.codeflareSheet.replaceSync(${JSON.stringify(footer)});
+      const root=document.documentElement;
+      root.setAttribute('data-codeflare-vibe-events','');
+      root.setAttribute('data-codeflare-events-hidden','');
+      root.setAttribute('data-codeflare-startup-styles','');
+      // Fetch independently of window load: neither slow images nor a stalled
+      // font response should hold up the other startup milestones.
+      fetch('/fonts/mono.css',{mode:'same-origin',redirect:'error'}).then(async response=>{
+        if(!response.ok)return;
+        const fonts=new CSSStyleSheet();
+        fonts.replaceSync((await response.text()).replaceAll("url('./", "url('/fonts/"));
+        document.adoptedStyleSheets=[...document.adoptedStyleSheets,fonts];
+      }).catch(()=>{});
+    }
+    if(e.host?.matches('chat-view,prompt-editor'))e.host.setAttribute('data-codeflare-embedded-vibe','');
+  }`;
+  const updated = replaceReviewed(source, [
+    [register, register + prepare],
+    [adopt, `if(this.codeflareSheet){
+      i.add(this.codeflareSheet);
+      if(this.roots.has(e))a.push(this.codeflareSheet);
+    }${adopt}`],
+  ]);
+  return [file, source, updated];
 }
 
 const index = new URL('dist/client/index.html', root);
 const documentSource = readFileSync(index, 'utf8');
-const documentPatched = patchPiWebStartupDocument(documentSource);
+const { html: documentPatched, entry, styles } = patchPiWebStartupDocument(documentSource);
 const routes = new URL('dist/server/sessions/sessionRoutes.js', root);
 const routesSource = readFileSync(routes, 'utf8');
 const snapshotRoute = '    app.get(`${prefix}/sessions/:sessionId/transcript-snapshot`, async (request, reply) => {';
@@ -894,7 +938,7 @@ const privateInput = new URL('dist/pi-packages/private-input/browser/pi-web-plug
 const privateInputSource = readFileSync(privateInput, 'utf8');
 const privateInputPatched = patchPiWebPrivateInputForm(privateInputSource);
 
-for (const [file, original, updated] of [[naming, namingSource, namingPatched], [path, source, patched], [index, documentSource, documentPatched],
+for (const [file, original, updated] of [entry, styles, [naming, namingSource, namingPatched], [path, source, patched], [index, documentSource, documentPatched],
   [routes, routesSource, routesPatched], [gateway, gatewaySource, gatewayPatched], [transcript, transcriptSource, transcriptPatched], [dialogs, dialogsSource, dialogsPatched],
   [dialogService, dialogServiceSource, dialogServicePatched], [files, filesSource, filesPatched], [privateInput, privateInputSource, privateInputPatched]]) {
   if (updated !== original) writeFileSync(file, updated);

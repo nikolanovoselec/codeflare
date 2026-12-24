@@ -253,6 +253,21 @@ test('REQ-AGENT-341 AC6: recovery never reopens an unrelated completion reusing 
   assert.deepEqual(await h.list(), []);
 });
 
+test('REQ-AGENT-353 AC6: only explicit Validator transitions steer the agent privately', async t => {
+  const h = await fixture(t);
+  for (const command of ['', 'pause', 'resume', 'resume', '', 'unknown']) await h.control(command);
+  await h.emit('session_before_compact');
+  await h.emit('session_compact');
+  h.ctx.isIdle = () => false;
+  await h.control('pause');
+  await h.control('pause');
+  assert.deepEqual(h.toggles.map(m => [m.content, m.display, m.deliverAs, m.triggerTurn]), [
+    ['Validator resumed.', false, 'steer', true],
+    ['Validator paused.', false, 'steer', true],
+  ]);
+  assert.deepEqual(h.messages, []);
+});
+
 test('REQ-AGENT-353 AC6: plain and legacy tasks activate together without repair', async t => {
   const h = await fixture(t);
   await h.call({ action: 'create', subject: 'Plain task' });

@@ -74,7 +74,11 @@ If the container stops or another launch replaces it during **Loading Vibes**, t
 
 For running reopen, retained background return and a discarded page, time from selection or foregrounding to usable Chat. Note whether the document survived. A retained Chat must not restart its loader, discard unsent text or jump in history.
 
-On a slow network, check the selected font, fixed-width code, prompt, accent and geometry from the first visible frame. Repeat with a saved theme. Block the font and plugin stylesheet separately. When the stock loader clears, [`waitForChatStyles`](../../web-ui/src/components/PiWebChat.tsx) allows up to 1.5 seconds for presentation, not a target for time to **Open**. Startup questions and failures must remain accessible. The fallback cannot bypass writer or history checks. Report unobserved cases separately.
+On a slow network, record from iframe creation with the phone keyboard open. Check that the stock header and composer never flash before document load. Verify the selected font, code, prompt, accent and geometry from the first visible frame. Repeat with a saved theme.
+
+Delay the Codeflare plugin. Check that the embedded styles already apply to the composer and transcript before its controls arrive. Separately block the font.
+
+When the stock loader clears, [`waitForChatStyles`](../../web-ui/src/components/PiWebChat.tsx) allows up to 1.5 seconds for presentation, not a target for time to **Open**. Startup questions and failures must remain accessible. The fallback cannot bypass writer or history checks. Report unobserved cases separately.
 
 #### Choose the starting writer
 

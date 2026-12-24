@@ -250,8 +250,12 @@ const fixture = `<!doctype html><title>Pi Web SYSTEM rows</title>${importMap}<bo
 <script type="module">
 let result, scenario = 'stock client startup';
 const checks = [];
-async function exercise(name, run) {
+function checkpoint(name) {
   scenario = name;
+  navigator.sendBeacon('/fixture-step/' + encodeURIComponent(name));
+}
+async function exercise(name, run) {
+  checkpoint(name);
   await run();
   checks.push(name);
 }
@@ -304,6 +308,7 @@ async function verifyRows() {
   check('section.group-msg.system', false);
   check('article.msg.user', true);
   check('article.msg.assistant', true);
+  checkpoint('user message reveal');
   await verifyUserMessageDoesNotFlashSource();
   async function verifyUserMessageDoesNotFlashSource() {
     const view = document.body.appendChild(document.createElement('chat-view'));
@@ -1046,7 +1051,7 @@ async function verifyRows() {
       document.documentElement.removeAttribute('data-codeflare-events-hidden');
     }
   }
-  scenario = 'sparse history';
+  checkpoint('sparse history');
   await verifySparseHistoryPaging();
   if (${qualifying}) {
     // Reuse the packaged scenarios without testing unrelated dashboard layouts.
@@ -1055,7 +1060,7 @@ async function verifyRows() {
     await exercise('questionnaire-dismissal', verifyQuestionnaireDismissal);
     return;
   }
-  scenario = 'packaged presentation';
+  checkpoint('packaged presentation');
   async function verifySparseHistoryPaging() {
     const view = document.createElement('chat-view');
     view.style.cssText = 'width:390px;height:720px';
@@ -1887,6 +1892,7 @@ async function verifyRows() {
       history.replaceState(null, '', url);
     }
   }
+  checkpoint('questionnaire layout');
   await verifyQuestionnaireInputLayout();
   async function verifyQuestionnaireEntrance() {
     const url = location.href;
@@ -2180,6 +2186,7 @@ async function verifyRows() {
       }
     } finally { history.replaceState(null, '', priorUrl); }
   }
+  checkpoint('private input');
   await verifyPrivateInputField();
   const dimensions = element => [element.getBoundingClientRect().width, element.getBoundingClientRect().height];
   const verifySize = (target, reference) => {
@@ -2244,6 +2251,7 @@ async function verifyRows() {
   assertTextSize(noticeRoot.querySelector('.session-warning-source'), 'session notice source');
   assertTextSize(noticeRoot.querySelector('.session-warning-path'), 'session notice path');
   notices.remove();
+  checkpoint('composer focus');
   await verifyVibeComposerFocus();
   async function verifyVibeComposerFocus() {
     const user = getComputedStyle(root.querySelector('article.msg.user'));
@@ -2368,6 +2376,7 @@ async function verifyRows() {
   ${presentationScript}
   // Use the real workspace styles with the outer header and Chat shell boxes.
   for (const width of [390, 640, 641, 660, 797, 820, 1023, 1024, 1440]) {
+    checkpoint('workspace width ' + width);
     const viewport = document.createElement('iframe');
     viewport.style.cssText = 'position:fixed;left:-3000px;top:0;border:0;width:' + width + 'px;height:844px';
     viewport.srcdoc = ${JSON.stringify(compactCloneFixture).replaceAll('<', '\\u003c')};
@@ -4092,6 +4101,8 @@ async function verifyRows() {
     }
   }
   async function verifyQuestionnaireDismissal() {
+    // Start the separate watchdog before mounting cards with real expiry timers.
+    await fetch('/fixture-dismissal', { method: 'POST' });
     const url = location.href;
     history.replaceState(null, '', '/api/pi-web/questionnaire-fixture/');
     const view = document.body.appendChild(document.createElement('chat-view'));
@@ -4172,6 +4183,7 @@ async function verifyRows() {
       history.replaceState(null, '', url);
     }
   }
+  checkpoint('questionnaire dismissal');
   await verifyQuestionnaireDismissal();
 }
 try {
@@ -4377,11 +4389,25 @@ const analyticsFiles = qualifying ? new Map() : await analyticsAssets();
 
 let reportResult;
 const browserResult = new Promise(resolve => { reportResult = resolve; });
+const dismissalStarted = Promise.withResolvers();
 const fixtureStartup = { documentRequests: 0, moduleRequests: 0, resultReported: false };
 let servedModules = 0;
 let unchangedIntent = false;
 let startupDiscovery;
+let loaderImage;
 const server = createServer(async (req, res) => {
+  if (req.method === 'POST' && req.url.startsWith('/fixture-step/')) {
+    req.resume();
+    progress.step = req.url.slice('/fixture-step/'.length, 100);
+    res.writeHead(204).end();
+    return;
+  }
+  if (req.method === 'POST' && req.url === '/fixture-dismissal') {
+    req.resume();
+    dismissalStarted.resolve();
+    res.writeHead(204).end();
+    return;
+  }
   if (req.method === 'POST' && req.url === '/fixture-result') {
     fixtureStartup.resultReported = true;
     const chunks = [];
@@ -4436,7 +4462,14 @@ const server = createServer(async (req, res) => {
     return;
   }
   if (req.method === 'GET' && scoped === '') {
-    res.writeHead(200, { 'content-type': 'text/html' }).end(appHtml);
+    const html = loaderImage ? appHtml.replace('</body>', '<img src="/loader-probe.png" alt=""></body>') : appHtml;
+    res.writeHead(200, { 'content-type': 'text/html' }).end(html);
+    return;
+  }
+  if (pathname === '/loader-probe.png' && loaderImage) {
+    loaderImage.requested = true;
+    await loaderImage.promise;
+    res.writeHead(200, { 'content-type': 'image/png' }).end(previewBytes);
     return;
   }
   if (req.method === 'GET' && gateway.has(scoped)) {
@@ -4556,6 +4589,8 @@ const server = createServer(async (req, res) => {
       { role: 'user', entryId: 'questionnaire-prompt', content: [{ type: 'text', text: 'Ask me a questionnaire' }] },
       { role: 'custom', customType: 'pr-boundary-triage-correction', entryId: 'triage-reminder', display: false, content: 'Review is ready for triage. Call `submit_review_triage`.' },
       { role: 'custom', customType: 'pr-boundary-triage-correction', entryId: 'triage-correction', content: 'Previous triage report superseded fixture' },
+      { role: 'custom', customType: 'codeflare:validator-state', entryId: 'validator-paused', display: false, content: 'Validator paused.' },
+      { role: 'custom', customType: 'codeflare:validator-state', entryId: 'validator-resumed', display: false, content: 'Validator resumed.' },
       { role: 'custom', customType: 'pr-boundary-fix-follow-up', entryId: 'triage-fix', display: false, content: 'Internal FIX handoff fixture' },
       { role: 'custom', customType: 'unrelated-diagnostic', entryId: 'other-diagnostic', content: 'Unrelated system fixture' },
       // The same committed live row is returned at the saved tail after reconnect.
@@ -4650,6 +4685,7 @@ export default { ...plugin, activate(context) {
     return;
   }
   if (scoped === 'pi-web-plugins/codeflare-chrome/fixture.js') {
+    if (loaderImage) await loaderImage.promise;
     res.writeHead(200, { 'content-type': 'text/javascript' }).end(pluginFixture);
     return;
   }
@@ -7486,6 +7522,58 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
 
   progress.step = 'review triage and questionnaire history';
   await runSeparately('review triage and questionnaire history', verifyVisibleReviewTriage);
+  progress.step = 'embedded loader clearance';
+  await verifyLoaderClearance();
+  async function verifyLoaderClearance() {
+    // Keep the document load pending without delaying the real client module.
+    loaderImage = Promise.withResolvers();
+    try {
+      await page(`(() => {
+        const frame = document.createElement('iframe');
+        frame.id = 'loader-probe';
+        frame.addEventListener('load', () => { frame.dataset.loaded = 'yes'; });
+        frame.addEventListener('codeflare-loader-cleared', () => {
+          const doc = frame.contentDocument;
+          doc.documentElement.dataset.brandFont = 'source-sans-3';
+          frame.dataset.clearance = doc.documentElement.hasAttribute('data-pi-web-loading') ? 'marked'
+            : frame.dataset.loaded || doc.readyState === 'complete' ? 'late' : 'early';
+        }, { once: true });
+        frame.src = ${JSON.stringify(app(bound))};
+        document.body.append(frame);
+      })()`);
+      const read = () => page(`({ ...document.getElementById('loader-probe').dataset })`);
+      const observed = await until('prepared client reports clearance before load', read, value => value.clearance || value.loaded);
+      assert.deepEqual(observed, { clearance: 'early' });
+      await until('image holds iframe load', () => loaderImage.requested, Boolean);
+      // REQ-AGENT-340: a slow plugin must not expose stock Chat styling.
+      await until('styled Chat before plugin activation', () => page(`(() => {
+        const doc = document.getElementById('loader-probe').contentDocument;
+        const chat = doc.querySelector('pi-web-app')?.shadowRoot?.querySelector('chat-view');
+        if (!chat?.shadowRoot || doc.defaultView.fixtureSelection) return false;
+        const style = node => doc.defaultView.getComputedStyle(node);
+        if (style(doc.documentElement).getPropertyValue('--codeflare-chrome-ready').trim() !== '1'
+            || style(chat).getPropertyValue('--codeflare-speaker-edge').trim() !== '2px') return false;
+        let probe = chat.shadowRoot.querySelector('#font-probe');
+        if (!probe) {
+          probe = doc.createElement('span');
+          probe.id = 'font-probe';
+          probe.append('Text', doc.createElement('code'));
+          probe.lastChild.textContent = 'Code';
+          chat.shadowRoot.append(probe);
+        }
+        return [[probe, 'Source Sans 3'], [probe.lastChild, 'JetBrains Mono']].every(([node, family]) =>
+          style(node).fontFamily.includes(family)
+          && [...doc.fonts].some(face => face.family.includes(family) && face.status === 'loaded'));
+      })()`), Boolean);
+      loaderImage.resolve();
+      await until('held frame finishes loading', read, value => value.loaded === 'yes');
+    } finally {
+      loaderImage.resolve();
+      loaderImage = undefined;
+      await page(`document.getElementById('loader-probe')?.remove()`);
+    }
+  }
+
   async function verifyVisibleReviewTriage() {
     const saved = await mkdtemp(join(tmpdir(), 'pi-web-questionnaire-'));
     reviewTriageFixture = true;
@@ -7510,7 +7598,7 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
         const tables = parts.flatMap(part => [...(part.shadowRoot?.querySelectorAll('table') ?? [])])
           .filter(x => x.checkVisibility() && x.textContent.includes('Stop diagnostics'));
         const corrections = parts.filter(part => part.checkVisibility() && part.shadowRoot?.textContent.includes('Previous triage report superseded fixture'));
-        const privateMessage = parts.some(part => part.checkVisibility() && /Review is ready for triage|Internal FIX handoff fixture|Unrelated system fixture/.test(part.shadowRoot?.textContent ?? ''));
+        const privateMessage = parts.some(part => part.checkVisibility() && /Review is ready for triage|Internal FIX handoff fixture|Unrelated system fixture|Validator paused|Validator resumed/.test(part.shadowRoot?.textContent ?? ''));
         return { ready: corrections.length === 1 && !privateMessage, reports: tables.length,
           received: chat?.messages?.filter(row => row.entryId === 'triage-report').map(row => row.role),
           hasDecision: tables[0]?.querySelectorAll('tbody td').length === 5 && tables[0].textContent.includes('Add request ID | stage') };
@@ -8245,7 +8333,10 @@ try {
         }
       }),
     ]);
-    const result = await runPhase('stock SYSTEM row fixture', () => browserResult);
+    // Dismissal is last in both modes. Preserve failures reported before it starts.
+    const earlyResult = await runPhase('stock SYSTEM row fixture', () =>
+      Promise.race([browserResult, dismissalStarted.promise]));
+    const result = earlyResult ?? await runPhase('questionnaire dismissal', () => browserResult, 16_000);
     if (result.startsWith('fail:')) throw new Error(result);
     if (qualifying) completed.push(...JSON.parse(result));
     else assert.equal(result, 'pass', 'stock SYSTEM row fixture');

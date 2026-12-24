@@ -92,16 +92,28 @@ export function writeClassicPiBinding(home, sessionId, id, path, { rootOnly = fa
   publishFile(state.bindingFile, `${id}\n`, false);
 }
 
+// Build the same native root for both writers without loading the agent SDK
+// into the Host. Each caller validates and publishes in its own workspace.
+export function createClassicPiSeed(cwd, sessionDir, implicitChat = false) {
+  const id = randomUUID();
+  const timestamp = new Date().toISOString();
+  const path = join(sessionDir, `${timestamp.replace(/[:.]/g, '-')}_${id}.jsonl`);
+  const header = { type: 'session', version: 3, id, timestamp, cwd };
+  let bytes = `${JSON.stringify(header)}\n`;
+  if (implicitChat) {
+    const marker = { type: 'custom', customType: 'codeflare:implicit-chat-start', id: randomUUID().slice(0, 8), parentId: null, timestamp };
+    bytes += `${JSON.stringify(marker)}\n`;
+  }
+  return { id, path, bytes };
+}
+
 function prepareClassicPi(home, sessionId) {
   const state = classicPiState(home, sessionId);
   // Known bindings are never replaced just because their transcript aged out.
   if (lstatSync(state.bindingFile, { throwIfNoEntry: false })) return;
   stateDirectory(state.home, state.store, true);
-  const id = randomUUID();
-  const timestamp = new Date().toISOString();
-  const path = join(state.sessionDir, `${timestamp.replace(/[:.]/g, '-')}_${id}.jsonl`);
-  const header = { type: 'session', version: 3, id, timestamp, cwd: state.cwd };
-  publishFile(path, `${JSON.stringify(header)}\n`, true);
+  const { id, path, bytes } = createClassicPiSeed(state.cwd, state.sessionDir);
+  publishFile(path, bytes, true);
   if (exactTranscript(state, id, true) !== path) throw new Error('Classic Pi seeded a different native transcript');
   stateDirectory(state.home, state.binding, true);
   publishFile(state.bindingFile, `${id}\n`, true);

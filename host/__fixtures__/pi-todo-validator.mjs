@@ -126,7 +126,7 @@ async function fixture(t, { queued = false, missing = '', child = false, persist
     const { AskParentTool } = await createJiti(import.meta.url).import(join(modules, '@gotgenes/pi-subagents/src/session/ask-parent-tool.ts'));
     tools.push(new AskParentTool(() => {}).toToolDefinition());
   }
-  const states = [], notices = [], messages = [];
+  const states = [], notices = [], messages = [], toggles = [];
   const model = { api: 'fixture', id: 'current-model', provider: 'offline', reasoning: true, contextWindow: 128000, maxTokens: 4096 };
   bus.on('codeflare:workflow:validator', event => { if (event.session === manager) states.push(structuredClone({ ...event, session: undefined })); });
   const loaded = await loadExtensions([join(pkg, 'index.ts'), join(target, 'index.ts')], cwd, bus);
@@ -139,7 +139,10 @@ async function fixture(t, { queued = false, missing = '', child = false, persist
     getSystemPrompt: () => 'PARENT_SYSTEM_SENTINEL' };
   Object.assign(loaded.runtime, {
     appendEntry: (type, data) => manager.appendCustomEntry(type, data),
-    getAllTools: () => tools, sendMessage: (message, options) => messages.push({ ...message, ...options }),
+    getAllTools: () => tools, sendMessage: (message, options) => {
+      const channel = message.customType === 'codeflare:validator-state' ? toggles : messages;
+      channel.push({ ...message, ...options });
+    },
   });
   const agents = controlledValidators(t, bus, manager, { queued, missing: missing === 'service' });
   async function emit(type, payload = {}) {
@@ -204,7 +207,7 @@ async function fixture(t, { queued = false, missing = '', child = false, persist
     await emit('tool_result', { toolName, toolCallId: `file-${++sequence}`, input: { path, offset: line },
       details: { firstChangedLine: line }, content: [], isError });
   }
-  return { ...agents, file, manager, ctx, bus, states, messages, notices, cwd, control, emit, input, call, revise, prepare, settle,
+  return { ...agents, file, manager, ctx, bus, states, messages, toggles, notices, cwd, control, emit, input, call, revise, prepare, settle,
     workflow, gate: () => globalThis[gateKey]?.get(manager), list: async () => (await call({ action: 'list' })).tasks };
 }
 

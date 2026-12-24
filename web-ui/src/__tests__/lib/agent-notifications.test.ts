@@ -350,13 +350,18 @@ class NativeWorker extends EventTarget {
   }
 }
 
-function nativeEnrollment() {
+function nativeEnrollment(holds: {
+  config?: Promise<void>;
+  lookup?: Promise<void>;
+  subscription?: Promise<void>;
+  registration?: Promise<void>;
+} = {}) {
   const registration = Object.assign(new EventTarget(), {
     active: null as NativeWorker | null,
     installing: null as NativeWorker | null,
     waiting: null as NativeWorker | null,
     pushManager: {
-      getSubscription: async () => local,
+      getSubscription: async () => { await holds.subscription; return local; },
       subscribe: async () => {
         await subscribeGate;
         local = current;
@@ -380,8 +385,9 @@ function nativeEnrollment() {
   const serviceWorker = {
     // Intentionally never settles, even when register returns an active worker.
     ready: new Promise<never>(() => {}),
-    getRegistration: async () => existing,
+    getRegistration: async () => { await holds.lookup; return existing; },
     register: async () => {
+      await holds.registration;
       registered = true;
       if (repairedWorker) registration.active = repairedWorker;
       return registration;
@@ -392,6 +398,7 @@ function nativeEnrollment() {
   Object.defineProperty(navigator, 'serviceWorker', { configurable: true, value: serviceWorker });
   vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
     if (url === '/api/notifications/config') {
+      await holds.config;
       return new Response(JSON.stringify({ vapidPublicKey: VAPID_PUBLIC_KEY }));
     }
     if (url === '/api/notifications/subscription') {
@@ -409,6 +416,7 @@ function nativeEnrollment() {
     get local() { return local; },
     get registered() { return registered; },
     setExisting: () => { existing = registration; },
+    enrollExisting: () => { existing = registration; local = current; },
     repairWith: (worker: NativeWorker) => { repairedWorker = worker; },
     holdSubscribe: (gate: Promise<void>) => { subscribeGate = gate; },
     holdSave: (gate: Promise<void>) => { saveGate = gate; },
@@ -427,6 +435,88 @@ describe('REQ-TERM-025 AC3: native registration repair and activation', () => {
     vi.unstubAllGlobals();
     vi.useRealTimers();
   });
+
+  it('requests permission in the click stack and ignores a late grant after timeout', async () => {
+    vi.useFakeTimers();
+    native = nativeEnrollment();
+    native.registration.active = new NativeWorker('activated');
+    let grant: (() => void) | undefined;
+    vi.stubGlobal('Notification', {
+      permission: 'default',
+      requestPermission: () => new Promise(resolve => { grant = () => resolve('granted'); }),
+    });
+    let state = 'pending';
+    const work = setAgentNotificationsEnabled(true).then(value => { state = value; });
+    expect(grant).toBeDefined();
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(state).toBe('unavailable');
+    grant!();
+    await work;
+    await vi.advanceTimersByTimeAsync(0);
+    expect(native.local).toBeNull();
+    expect(native.requests).toEqual([]);
+  });
+
+  it.each(['config', 'lookup', 'subscription', 'registration'] as const)(
+    'releases stalled %s without late enrollment and allows retry', async stage => {
+      vi.useFakeTimers();
+      let release!: () => void;
+      const gate = new Promise<void>(resolve => { release = resolve; });
+      native = nativeEnrollment({ [stage]: gate });
+      native.registration.active = new NativeWorker('activated');
+      if (stage === 'subscription') native.setExisting();
+      let state = 'pending';
+      const work = setAgentNotificationsEnabled(true).then(value => { state = value; });
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(state).toBe('unavailable');
+      release();
+      await work;
+      await vi.advanceTimersByTimeAsync(0);
+      expect(native.local).toBeNull();
+      expect(native.requests).toEqual([]);
+      await expect(setAgentNotificationsEnabled(true)).resolves.toBe('on');
+      expect(native.saved).toEqual([native.local!.toJSON()]);
+    },
+  );
+
+  it.each(['lookup', 'subscription'] as const)(
+    'reconciles a late passive %s on an enrolled device without writing', async stage => {
+      vi.useFakeTimers();
+      let release!: () => void;
+      native = nativeEnrollment({ [stage]: new Promise<void>(resolve => { release = resolve; }) });
+      native.registration.active = new NativeWorker('activated');
+      native.enrollExisting();
+      const reading = agentNotificationsEnabled();
+      await vi.advanceTimersByTimeAsync(11_000);
+      release();
+      await expect(reading).resolves.toBe(true);
+      expect(native.registered).toBe(false);
+      expect(native.requests).toEqual([]);
+    },
+  );
+
+  it.each(['lookup', 'subscription'] as const)(
+    'retains enrollment after stalled disable %s and allows retry', async stage => {
+      vi.useFakeTimers();
+      let release!: () => void;
+      native = nativeEnrollment({ [stage]: new Promise<void>(resolve => { release = resolve; }) });
+      native.registration.active = new NativeWorker('activated');
+      native.enrollExisting();
+      const enrolled = native.local;
+      let state = 'pending';
+      const work = setAgentNotificationsEnabled(false).then(value => { state = value; });
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(state).toBe('unavailable');
+      release();
+      await work;
+      await vi.advanceTimersByTimeAsync(0);
+      expect(native.requests).toEqual([]);
+      expect(native.local).toBe(enrolled);
+      await expect(setAgentNotificationsEnabled(false)).resolves.toBe('off');
+      expect(native.requests.map(request => request.method)).toEqual(['DELETE']);
+      expect(native.local).toBeNull();
+    },
+  );
 
   it('reads an inactive registration as off so an explicit gesture can repair it', async () => {
     native = nativeEnrollment();
