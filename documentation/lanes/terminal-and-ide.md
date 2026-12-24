@@ -252,6 +252,7 @@ Check centering without an active [repository restore notice](#repository-restor
 - Check equal-width, square, full-height edges: right for prompts, left for ordinary agent replies.
 - At phone and desktop widths, attach an image. Ask the agent to inspect several images, then share an image and a file link in a reply.
 - Hide Events. Confirm the attachment, shared image and file link remain accessible, with no gaps for [inspection outputs](../../sdd/spec/agents.md#req-agent-360-vibe-tool-image-presentation). Repeat after reopening the session.
+- With Events visible, collapse Live Events while tools run. A hidden SYSTEM notice or silent workflow result between tools must not add another bar or reopen the group. Expand it and verify tool order and count. Reopen saved history and check that a visible reply still separates groups.
 - Show Events. Confirm inspection thumbnails appear alongside their tools only in open groups, including Live events. Enlarge an image and expand grouped **Sources**.
 - Collapse and reopen the group. Verify the same outputs remain in order. Reopen **Sources** if needed.
 - Compare the right edges of the reply, tool and Source menu buttons. Tab to each and press Enter. Its menu should open without moving the trigger. Press Escape before continuing.

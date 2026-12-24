@@ -4,6 +4,12 @@ Semantic changes to the specification. Git history captures diffs; this file cap
 
 Earlier history is retained in the [November archive](changes-archive-2026-11.md).
 
+## 2026-12-24
+
+- REQ-AGENT-325: Keep ordinary Chat activity together across hidden notices and silent workflow results in both live and saved views.
+
+- REQ-AGENT-348: Request a Validator pause only after an explicit lock on the requested edit. Give the resume command as soon as temporary repairs and dependencies are verified.
+
 ## 2026-12-23
 
 - REQ-AGENT-361: Give Pi Web and interactive Pi CPU priority from launch, not just after opening a session. Keep the boost out of child processes and lower startup repository restoration priority in managed Pi sessions.

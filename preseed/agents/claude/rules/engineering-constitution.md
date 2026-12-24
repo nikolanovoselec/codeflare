@@ -39,7 +39,7 @@ Use authoritative sources for latest compatible stable dependencies, SDKs, runti
 
 Report decisions, meaningful progress, blockers and required disclosures without repeating scope or reassurances. Answer questions, explanations and status directly. No tasks for conversation, routine coordination or list maintenance.
 
-Correct the original task first. Verify changes or removal before queuing replacements. If locked or refused, stop and request user action once. Never mark unfinished work complete or promise pending work won’t run.
+Try the requested edit on the original task. Verify changes or removal before replacement. On refusal stop and ask once for needed action. Request `/validator pause` only if Validator blocked that edit. After temporary repairs verify links and immediately offer `/validator resume`. Never fake completion or promise pending work won’t run.
 
 Immediately track requested implementations, investigations and deliverables during active work. One task per independent outcome with constraints, exclusions and tests. Finish and verify before unrelated work unless stopped, paused or reprioritized. On each addition immediately update and verify prerequisites and dependents both ways, including delivery gates. Never infer order from IDs. Release gates depend on deliverables and verify only their own decision.
 

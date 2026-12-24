@@ -666,6 +666,32 @@ async function verifyRows() {
           throw Error('Wrong Sources choice for ' + view.sessionId + ' at start ' + view.messageStart);
         }
       };
+      // A hidden background notice between two batches used to leave two
+      // adjacent bars and reopen a collapsed Live Events disclosure.
+      const batch = 'activity-' + width;
+      const before = { ...tool, entryId: 'before' };
+      const after = { ...tool, entryId: 'after', parts: [{ ...tool.parts[0], toolCallId: 'second' }] };
+      const notice = line('system', 'text', 'Invisible notification');
+      const first = await livePage(batch, [before], 0);
+      await setOpen(first, false);
+      const activity = [before, notice, notice, after];
+      for (const page of [[before, notice], activity]) {
+        const live = await livePage(batch, page, 0);
+        if (live !== first || live.open || chat.querySelectorAll('details.event-group').length !== 1) {
+          throw Error('Hidden notice split or reopened Live Events at ' + width);
+        }
+      }
+      if (!/2 tool/.test(first.querySelector('summary').textContent)) throw Error('Wrong combined activity count');
+      await setOpen(first, true);
+      if (first.querySelectorAll('.group-msg.tool').length !== 2) throw Error('Lost live tool after hidden notice');
+      await livePage('replay-' + width, [...activity, reply, { ...tool, entryId: 'third' }], 0);
+      const savedGroups = chat.querySelectorAll('details.event-group');
+      if (savedGroups.length !== 2 || savedGroups[0].classList.contains('live') || !savedGroups[1].classList.contains('live')) {
+        throw Error('Saved Events must merge across notices but stop at a visible reply');
+      }
+      await setOpen(savedGroups[0], true);
+      if (savedGroups[0].querySelectorAll('.group-msg.tool').length !== 2) throw Error('Missing saved tool activity');
+
       // The first pending inspection may disappear on session return.
       // Its saved result can arrive directly, without replaying that slot.
       const pendingSession = 'first-pending-' + width;

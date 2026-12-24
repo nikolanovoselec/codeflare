@@ -12,7 +12,7 @@ Provides the **`todo`** tool: create / update / list / get / delete / clear task
 
 For bulk deletions, use native `delete` calls grouped together. Reserve standalone `clear` for an explicit full reset, which includes open tasks when Validator is paused or disabled.
 
-Active Validator permits deleting only completed tasks that passed or never required validation. A reset requires every task to qualify. For a subset, remove only eligible matches, recheck the list and explain blocked IDs. Never mark unfinished work complete or pause Validator yourself. If needed, ask once for `/validator pause`.
+Active Validator permits deleting only completed tasks that passed or never required validation. A reset requires every task to qualify. For a subset, remove only eligible matches, recheck the list and explain blocked IDs. Never mark unfinished work complete or pause Validator yourself. Follow [Changes during execution](#changes-during-execution) for refusals and temporary pauses.
 
 ## When to use
 
@@ -74,9 +74,11 @@ Example: if fix #34 must ship with release #32, update #32 with `addBlockedBy: [
 
 Track the requested work, not the message. “Why did CI fail?” needs an answer, not a Todo. “Explain the failure and fix it” adds only the fix. “Investigate the intermittent failure” is a task. During active work, record each new deliverable immediately, even a one-line fix.
 
-For a correction or replacement, read the original with `todo get`. Correct the same ID when editable. If the user requests removal, verify it in `todo list` before creating a replacement. Recheck affected dependencies. Only independent additions or changes after acceptance need a follow-up.
+Read the original with `todo get`. Try the authorized correction on that ID, not a test edit. Honor an existing pause. Task status, prior verdicts, old refusals and Loop wakes do not establish a current lock. Verify requested removal in `todo list` before replacement. Only independent additions or changes after acceptance need a follow-up.
 
-If the original is locked or the change fails, stop. Report the ID and actual status. For a Validator lock, ask the user to run `/validator pause` and wait for confirmation. Never queue a substitute, mark undone work complete, or treat a chat promise as cancellation. After unlock, apply and verify the requested change before resuming work.
+On refusal, stop and report the ID, actual status and cause. Ask once for `/validator pause` only if Validator explicitly blocked this operation. Wait for confirmation, then reread and apply the correction. Never queue a substitute, fake completion or promise cancellation.
+
+Verify the result and both directions of affected dependencies with `get` and `list`. After the last repair requiring a temporary pause, immediately tell the user once: “You can turn Validator back on now with `/validator resume`.” Do not toggle it or prompt if intentionally left off.
 
 Apply verified questionnaire answers, automatic or manual, without reconfirming. Keep automatic provenance. Continue the current task unless the user changes priority. Do not restart unrelated work.
 
@@ -88,7 +90,7 @@ Include additions in the very next authorized push and review, together with any
 
 ## Validator in Default and Advanced
 
-Validator starts paused on startup, reload, resume and fork. `/validator` shows status. Use `/validator resume` or `/validator pause` only on request. It does not enable Loop or Goal or replace permission, required checks, `/evaluate` or PR Review.
+Validator starts paused on startup, reload, session resume and fork. Compaction preserves its state. `/validator` shows status. Use `/validator resume` or `/validator pause` only on request. It does not enable Loop or Goal or replace permission, required checks, `/evaluate` or PR Review.
 
 Validator asks whether the work matches the locked task and its named plan passages. It checks, in order, for **drift**, **unrequested scope** and **overengineering**. It does not review implementation details, judge test coverage or certify delivery. It needs no validation metadata. A normal subject and concise description are enough.
 
