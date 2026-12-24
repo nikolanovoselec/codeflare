@@ -1003,7 +1003,8 @@ export default function PiWebChat(props: PiWebChatProps) {
         <Show when={frame()} keyed
           fallback={<p role="status">{props.status.chatUrl ? 'Chat could not be opened.' : 'Preparing Chat…'}</p>}>
           {source => <StockChatFrame src={source.src}
-            watchShell={foreground() && props.recoveryEnabled !== false && !frameFailed()}
+            watchShell={props.status.phase === 'opening' && props.status.target === 'chat'
+              && foreground() && props.recoveryEnabled !== false && !frameFailed()}
             onShellTimeout={() => retryFrame(source)}
             showFailure={!!props.problem || props.status.phase === 'failed' || props.status.phase === 'uncertain'}
             onConnectionChange={props.onConnectionChange} workflowState={workflowSnapshot()?.source === source.src ? workflowSnapshot()?.state : undefined}
