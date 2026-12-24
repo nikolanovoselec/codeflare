@@ -790,41 +790,6 @@ const notifyHistory = `super.update(e)}updated(e){
 const chromePatched = [patchPiWebModelPicker, patchPiWebUserText, patchPiWebFilesChevron, patchPiWebStartupDiscovery, patchPiWebStartupReads,
   patchPiWebLiveHistory, patchPiWebSnapshotRecovery, patchPiWebReviewTriage, patchPiWebQuestionnaire, patchPiWebToolImages, patchPiWebActivityPresentation, patchPiWebNavigationDiagnostics, patchPiWebMessageActions, patchPiWebTodoPopup, patchPiWebPrivateInputRenderer].reduce((asset, patch) => patch(asset), source);
 const patched = replaceReviewed(chromePatched, [[updateHistory, notifyHistory]]);
-// Serve the image-owned rules with the pinned styles chunk. Stock registers
-// document and shadow roots here long before remote plugins finish loading.
-function patchStartupStyles(name) {
-  const file = new URL(name, assets);
-  const source = readFileSync(file, 'utf8');
-  const footer = readFileSync(new URL('./codeflare-chrome/browser/footer.css', import.meta.url), 'utf8');
-  const register = 'registerRoot(e,t={}){let n=t.sharedUi===!0;';
-  const adopt = 'e.adoptedStyleSheets=[...e.adoptedStyleSheets.filter(e=>!i.has(e)),...a,...n]';
-  const prepare = `if(location.pathname.startsWith('/api/pi-web/') && document.documentElement.hasAttribute('data-codeflare-transcript-readiness')){
-    if(!this.codeflareSheet){
-      this.codeflareSheet=new CSSStyleSheet();
-      this.codeflareSheet.replaceSync(${JSON.stringify(footer)});
-      const root=document.documentElement;
-      root.setAttribute('data-codeflare-vibe-events','');
-      root.setAttribute('data-codeflare-events-hidden','');
-      root.setAttribute('data-codeflare-startup-styles','');
-      // A stalled font stylesheet must not defer the iframe load event.
-      const fonts=()=>{
-        const link=document.createElement('link');
-        link.rel='stylesheet';link.href='/fonts/mono.css';document.head.append(link);
-      };
-      if(document.readyState==='complete')fonts();else window.addEventListener('load',fonts,{once:true});
-    }
-    if(e.host?.matches('chat-view,prompt-editor'))e.host.setAttribute('data-codeflare-embedded-vibe','');
-  }`;
-  const updated = replaceReviewed(source, [
-    [register, register + prepare],
-    [adopt, `if(this.codeflareSheet){
-      i.add(this.codeflareSheet);
-      if(this.roots.has(e))a.push(this.codeflareSheet);
-    }${adopt}`],
-  ]);
-  return [file, source, updated];
-}
-
 function patchPiWebStartupDocument(documentSource) {
   const entrypoints = assetNames.filter(name => /^index-[\w-]+\.js$/.test(name));
   if (entrypoints.length !== 1) throw new Error('Expected one pinned Pi Web document entry');
@@ -852,6 +817,43 @@ function patchPiWebStartupDocument(documentSource) {
     [documentEntry, [...preloads, documentEntry].join('\n    ')],
   ]);
   return { html, entry: [entryPath, entrySource, entryPatched], styles: patchStartupStyles(startupChunks.find(name => name.startsWith('styles-'))) };
+}
+
+// Serve the image-owned rules with the pinned styles chunk. Stock registers
+// document and shadow roots here long before remote plugins finish loading.
+function patchStartupStyles(name) {
+  const file = new URL(name, assets);
+  const source = readFileSync(file, 'utf8');
+  const footer = readFileSync(new URL('./codeflare-chrome/browser/footer.css', import.meta.url), 'utf8');
+  const register = 'registerRoot(e,t={}){let n=t.sharedUi===!0;';
+  const adopt = 'e.adoptedStyleSheets=[...e.adoptedStyleSheets.filter(e=>!i.has(e)),...a,...n]';
+  const prepare = `if(location.pathname.startsWith('/api/pi-web/') && document.documentElement.hasAttribute('data-codeflare-transcript-readiness')){
+    if(!this.codeflareSheet){
+      this.codeflareSheet=new CSSStyleSheet();
+      this.codeflareSheet.replaceSync(${JSON.stringify(footer)});
+      const root=document.documentElement;
+      root.setAttribute('data-codeflare-vibe-events','');
+      root.setAttribute('data-codeflare-events-hidden','');
+      root.setAttribute('data-codeflare-startup-styles','');
+      // Fetch independently of window load: neither slow images nor a stalled
+      // font response should hold up the other startup milestones.
+      fetch('/fonts/mono.css',{mode:'same-origin',redirect:'error'}).then(async response=>{
+        if(!response.ok)return;
+        const fonts=new CSSStyleSheet();
+        fonts.replaceSync((await response.text()).replaceAll("url('./", "url('/fonts/"));
+        document.adoptedStyleSheets=[...document.adoptedStyleSheets,fonts];
+      }).catch(()=>{});
+    }
+    if(e.host?.matches('chat-view,prompt-editor'))e.host.setAttribute('data-codeflare-embedded-vibe','');
+  }`;
+  const updated = replaceReviewed(source, [
+    [register, register + prepare],
+    [adopt, `if(this.codeflareSheet){
+      i.add(this.codeflareSheet);
+      if(this.roots.has(e))a.push(this.codeflareSheet);
+    }${adopt}`],
+  ]);
+  return [file, source, updated];
 }
 
 const index = new URL('dist/client/index.html', root);

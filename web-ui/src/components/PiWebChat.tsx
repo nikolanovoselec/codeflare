@@ -590,11 +590,19 @@ function StockChatFrame(props: ConversationFeedback & {
   // A slow subresource can keep load pending after the stock loader clears.
   // Hand the same deadline to the style check, never a new hold on late load.
   let earlyCover: { doc: Document; until: number } | undefined;
+  const applyChatBranding = (doc: Document) => {
+    const shell = document.documentElement;
+    if (shell.dataset.brandFont) doc.documentElement.dataset.brandFont = shell.dataset.brandFont;
+    else delete doc.documentElement.dataset.brandFont;
+    doc.documentElement.style.setProperty('--codeflare-ui-scale', String(readUiScale() / 100));
+    doc.documentElement.style.setProperty('--codeflare-prompt-focus', getComputedStyle(shell).getPropertyValue('--color-accent').trim());
+  };
   onMount(() => {
     const cleared = () => {
       const doc = shellFrame.contentDocument;
       if (loadedFrame || earlyCover || !doc || doc.URL !== shellFrame.src
         || doc.documentElement.hasAttribute('data-pi-web-loading')) return;
+      applyChatBranding(doc);
       earlyCover = { doc, until: performance.now() + CHAT_STYLE_BUDGET_MS };
       const deadline = setTimeout(() => {
         if (shellFrame.contentDocument === doc) setStyling(false);
@@ -627,10 +635,7 @@ function StockChatFrame(props: ConversationFeedback & {
     const shell = document.documentElement;
     const updateChatBranding = () => {
       if (frame.contentDocument !== doc) return;
-      if (shell.dataset.brandFont) doc.documentElement.dataset.brandFont = shell.dataset.brandFont;
-      else delete doc.documentElement.dataset.brandFont;
-      doc.documentElement.style.setProperty('--codeflare-ui-scale', String(readUiScale() / 100));
-      doc.documentElement.style.setProperty('--codeflare-prompt-focus', getComputedStyle(shell).getPropertyValue('--color-accent').trim());
+      applyChatBranding(doc);
     };
     updateChatBranding();
     brandingObserver = new MutationObserver(updateChatBranding);

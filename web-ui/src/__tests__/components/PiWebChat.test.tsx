@@ -1038,7 +1038,11 @@ describe('Pi web Chat wrapper (REQ-AGENT-272)', () => {
       await vi.advanceTimersByTimeAsync(2000);
       expect(frame).not.toBeVisible();
       root.removeAttribute('data-pi-web-loading');
-      frame.dispatchEvent(new Event('codeflare-loader-cleared'));
+      document.documentElement.dataset.brandFont = 'source-sans-3';
+      try {
+        frame.dispatchEvent(new Event('codeflare-loader-cleared'));
+        expect(root.dataset.brandFont).toBe('source-sans-3');
+      } finally { delete document.documentElement.dataset.brandFont; }
       if (delay < 1500) {
         await vi.advanceTimersByTimeAsync(delay);
         fireEvent.load(frame);

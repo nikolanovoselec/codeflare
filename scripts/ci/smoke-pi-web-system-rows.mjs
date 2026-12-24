@@ -7534,6 +7534,7 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
         frame.addEventListener('load', () => { frame.dataset.loaded = 'yes'; });
         frame.addEventListener('codeflare-loader-cleared', () => {
           const doc = frame.contentDocument;
+          doc.documentElement.dataset.brandFont = 'source-sans-3';
           frame.dataset.clearance = doc.documentElement.hasAttribute('data-pi-web-loading') ? 'marked'
             : frame.dataset.loaded || doc.readyState === 'complete' ? 'late' : 'early';
         }, { once: true });
@@ -7548,10 +7549,21 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
       await until('styled Chat before plugin activation', () => page(`(() => {
         const doc = document.getElementById('loader-probe').contentDocument;
         const chat = doc.querySelector('pi-web-app')?.shadowRoot?.querySelector('chat-view');
-        if (!chat || doc.defaultView.fixtureSelection) return false;
-        const style = doc.defaultView.getComputedStyle(doc.documentElement);
-        return style.getPropertyValue('--codeflare-chrome-ready').trim() === '1'
-          && doc.defaultView.getComputedStyle(chat).getPropertyValue('--codeflare-speaker-edge').trim() === '2px';
+        if (!chat?.shadowRoot || doc.defaultView.fixtureSelection) return false;
+        const style = node => doc.defaultView.getComputedStyle(node);
+        if (style(doc.documentElement).getPropertyValue('--codeflare-chrome-ready').trim() !== '1'
+            || style(chat).getPropertyValue('--codeflare-speaker-edge').trim() !== '2px') return false;
+        let probe = chat.shadowRoot.querySelector('#font-probe');
+        if (!probe) {
+          probe = doc.createElement('span');
+          probe.id = 'font-probe';
+          probe.append('Text', doc.createElement('code'));
+          probe.lastChild.textContent = 'Code';
+          chat.shadowRoot.append(probe);
+        }
+        return [[probe, 'Source Sans 3'], [probe.lastChild, 'JetBrains Mono']].every(([node, family]) =>
+          style(node).fontFamily.includes(family)
+          && [...doc.fonts].some(face => face.family.includes(family) && face.status === 'loaded'));
       })()`), Boolean);
       loaderImage.resolve();
       await until('held frame finishes loading', read, value => value.loaded === 'yes');
