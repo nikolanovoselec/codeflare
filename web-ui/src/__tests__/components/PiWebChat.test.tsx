@@ -1019,6 +1019,43 @@ describe('Pi web Chat wrapper (REQ-AGENT-272)', () => {
     }
   });
 
+  it.each([700, 2000])('bounds the Chat cover from loader clearance with load delayed by %i ms', async delay => {
+    vi.useFakeTimers();
+    try {
+      let open = false;
+      render(() => <PiWebChat sessionId={SESSION_ID} generation={GENERATION} status={active}
+        onStartupReady={value => { open = value; }} />);
+      const frame = chatFrame();
+      const doc = document.implementation.createHTMLDocument();
+      Object.defineProperties(doc, {
+        URL: { value: frame.src }, fonts: { value: {} }, defaultView: { value: new EventTarget() },
+      });
+      Object.defineProperty(frame, 'contentDocument', { value: doc });
+      doc.body.appendChild(doc.createElement('pi-web-app'));
+      const root = doc.documentElement;
+      root.setAttribute('data-codeflare-transcript-readiness', '');
+      root.setAttribute('data-pi-web-loading', '');
+      await vi.advanceTimersByTimeAsync(2000);
+      expect(frame).not.toBeVisible();
+      root.removeAttribute('data-pi-web-loading');
+      frame.dispatchEvent(new Event('codeflare-loader-cleared'));
+      if (delay < 1500) {
+        await vi.advanceTimersByTimeAsync(delay);
+        fireEvent.load(frame);
+      }
+      await vi.advanceTimersByTimeAsync(1499 - (delay < 1500 ? delay : 0));
+      expect(frame).not.toBeVisible();
+      await vi.advanceTimersByTimeAsync(1);
+      expect(frame).toBeVisible();
+      if (delay > 1500) {
+        await vi.advanceTimersByTimeAsync(delay - 1500);
+        fireEvent.load(frame);
+        expect(frame).toBeVisible();
+      }
+      expect(open).toBe(false);
+    } finally { vi.useRealTimers(); }
+  });
+
   it.each([
     'ready', 'missing CSS', 'failed font', 'stalled font', 'code font', 'late history', 'late code', 'stalled late code',
   ])('keeps the first Chat reveal stable across background return: %s', async outcome => {

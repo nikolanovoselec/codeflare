@@ -795,7 +795,13 @@ function patchPiWebStartupDocument(documentSource) {
   if (entrypoints.length !== 1) throw new Error('Expected one pinned Pi Web document entry');
   const [entrypoint] = entrypoints;
   const documentEntry = `<script type="module" crossorigin src="./assets/${entrypoint}"></script>`;
-  const entrySource = readFileSync(new URL(entrypoint, assets), 'utf8');
+  const entryPath = new URL(entrypoint, assets);
+  const entrySource = readFileSync(entryPath, 'utf8');
+  // The client can reveal before iframe load. Signal the embedding frame at
+  // the actual marker removal, without sending session data across origins.
+  const clear = 'delete document.documentElement.dataset.piWebLoading';
+  const entryPatched = replaceReviewed(entrySource, [[clear,
+    clear + ",window.frameElement?.dispatchEvent(new Event('codeflare-loader-cleared'))"]]);
   const startupChunks = ['main', 'styles', 'vendor-editor-core', 'vendor-editor-languages'].map(prefix => {
     const matches = assetNames.filter(name => new RegExp(`^${prefix}-[\\w-]+\\.js$`).test(name));
     if (matches.length !== 1 || !entrySource.includes(`"./${matches[0]}"`)) {
@@ -806,15 +812,16 @@ function patchPiWebStartupDocument(documentSource) {
   // Start the stock entrypoint's own startup fetches with the document, not
   // after the entrypoint's network round trip. These are static scoped reads.
   const preloads = startupChunks.map(name => `<link rel="modulepreload" crossorigin href="./assets/${name}">`);
-  return replaceReviewed(documentSource, [
+  const html = replaceReviewed(documentSource, [
     ['<html lang="en" data-pi-web-loading>', '<html lang="en" data-pi-web-loading data-codeflare-transcript-readiness>'],
     [documentEntry, [...preloads, documentEntry].join('\n    ')],
   ]);
+  return { html, entry: [entryPath, entrySource, entryPatched] };
 }
 
 const index = new URL('dist/client/index.html', root);
 const documentSource = readFileSync(index, 'utf8');
-const documentPatched = patchPiWebStartupDocument(documentSource);
+const { html: documentPatched, entry } = patchPiWebStartupDocument(documentSource);
 const routes = new URL('dist/server/sessions/sessionRoutes.js', root);
 const routesSource = readFileSync(routes, 'utf8');
 const snapshotRoute = '    app.get(`${prefix}/sessions/:sessionId/transcript-snapshot`, async (request, reply) => {';
@@ -894,7 +901,7 @@ const privateInput = new URL('dist/pi-packages/private-input/browser/pi-web-plug
 const privateInputSource = readFileSync(privateInput, 'utf8');
 const privateInputPatched = patchPiWebPrivateInputForm(privateInputSource);
 
-for (const [file, original, updated] of [[naming, namingSource, namingPatched], [path, source, patched], [index, documentSource, documentPatched],
+for (const [file, original, updated] of [entry, [naming, namingSource, namingPatched], [path, source, patched], [index, documentSource, documentPatched],
   [routes, routesSource, routesPatched], [gateway, gatewaySource, gatewayPatched], [transcript, transcriptSource, transcriptPatched], [dialogs, dialogsSource, dialogsPatched],
   [dialogService, dialogServiceSource, dialogServicePatched], [files, filesSource, filesPatched], [privateInput, privateInputSource, privateInputPatched]]) {
   if (updated !== original) writeFileSync(file, updated);

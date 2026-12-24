@@ -190,7 +190,9 @@ async function exerciseDispatch(t, order, { nested = false, accept = false, pend
     settingsManager, sessionManager: sdk.SessionManager.create(cwd, directory) });
   try {
     await session.bindExtensions({});
+    faux.setResponses([fauxAssistantMessage('Validator resumed')]);
     await session.prompt('/validator resume');
+    await session.waitForIdle();
     const request = 'Check my saved artifact.';
     const payload = { action: 'create', subject: 'A', metadata: { validation: { files: ['artifact.md'],
       criteria: [{ id: 'R', requirement: request, edges: ['empty file'], check: 'cat artifact.md' }] } } };

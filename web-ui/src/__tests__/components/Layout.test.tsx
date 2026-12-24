@@ -1857,7 +1857,7 @@ describe('Layout Component / REQ-AUTH-014 (session expiry handling on 401)', () 
     });
     try {
       render(() => <Layout />);
-      const source = await screen.findByTitle('Pi Chat');
+      const source = loadChatFrame(await screen.findByTitle('Pi Chat'));
       const vibe = screen.getByRole('button', { name: 'Workspace mode: Vibe Mode' });
       await waitFor(() => expect(vibe).toBeEnabled());
       fireEvent.click(vibe);

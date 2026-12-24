@@ -155,9 +155,11 @@ function focusStockStartupPrompt(frame: HTMLIFrameElement, doc: Document, src: s
   } catch { /* The normal Open already revealed Chat. Never retry focus. */ }
 }
 
+const CHAT_STYLE_BUDGET_MS = 1500;
+
 // The plugin adopts constructed sheets, so DOM mutations alone cannot signal
 // that the controls and local @font-face declarations have both taken effect.
-function waitForChatStyles(doc: Document, historyReady: () => boolean, ready: () => void) {
+function waitForChatStyles(doc: Document, historyReady: () => boolean, ready: () => void, remaining = CHAT_STYLE_BUDGET_MS) {
   let stopped = false;
   let retry: ReturnType<typeof setTimeout> | undefined;
   let layoutFrame: number | undefined;
@@ -172,7 +174,7 @@ function waitForChatStyles(doc: Document, historyReady: () => boolean, ready: ()
     cancel();
     ready();
   };
-  const deadline = setTimeout(finish, 1500);
+  const deadline = setTimeout(finish, remaining);
   const checkStyles = () => {
     // Sample used faces only after the selected transcript can contribute code.
     const style = historyReady() ? doc.defaultView?.getComputedStyle(doc.documentElement) : undefined;
@@ -585,6 +587,23 @@ function StockChatFrame(props: ConversationFeedback & {
       headers: { 'X-Requested-With': 'XMLHttpRequest' }, signal: AbortSignal.timeout(15_000) })
       .catch(() => { /* The stock snapshot still opens the session on failure. */ });
   });
+  // A slow subresource can keep load pending after the stock loader clears.
+  // Hand the same deadline to the style check, never a new hold on late load.
+  let earlyCover: { doc: Document; until: number } | undefined;
+  onMount(() => {
+    const cleared = () => {
+      const doc = shellFrame.contentDocument;
+      if (loadedFrame || earlyCover || !doc || doc.URL !== shellFrame.src
+        || doc.documentElement.hasAttribute('data-pi-web-loading')) return;
+      earlyCover = { doc, until: performance.now() + CHAT_STYLE_BUDGET_MS };
+      const deadline = setTimeout(() => {
+        if (shellFrame.contentDocument === doc) setStyling(false);
+      }, CHAT_STYLE_BUDGET_MS);
+      stopStyling = () => clearTimeout(deadline);
+    };
+    shellFrame.addEventListener('codeflare-loader-cleared', cleared);
+    onCleanup(() => shellFrame.removeEventListener('codeflare-loader-cleared', cleared));
+  });
   const loaded = (frame: HTMLIFrameElement) => {
     cancel();
     props.onStartupReady?.(false);
@@ -674,7 +693,9 @@ function StockChatFrame(props: ConversationFeedback & {
       document.addEventListener('visibilitychange', update);
       update();
     }
-    let styled = !reportsTranscriptReadiness || !doc.fonts || !doc.defaultView;
+    const styleBudget = earlyCover?.doc === doc ? earlyCover.until - performance.now() : CHAT_STYLE_BUDGET_MS;
+    earlyCover = undefined;
+    let styled = !reportsTranscriptReadiness || !doc.fonts || !doc.defaultView || styleBudget <= 0;
     setStyling(!styled);
     let transcriptReady = false;
     let observedShell: ShadowRoot | null = null;
@@ -706,7 +727,7 @@ function StockChatFrame(props: ConversationFeedback & {
           styled = true;
           setStyling(false);
           check(); // The presentation deadline never grants transcript readiness.
-        });
+        }, styleBudget);
       }
       // Do not spend the hint interval under the loader or before the selected
       // transcript and its styles are ready. Open can still be gated outside.
