@@ -189,12 +189,19 @@ Session catalog and batch status return `effectivePiSurface` when known for the 
 
 See [REQ-AGENT-276 AC6](../../sdd/spec/agents.md#req-agent-276-vibe-and-code-workspace-preference) for saved-mode selection. Start accepts an empty request body. Malformed nonempty JSON returns `400 VALIDATION_ERROR` before claiming the session. <!-- @impl: src/routes/container/lifecycle.ts::app.post -->
 
+On stopped Vibe Resume, the browser can fetch build files before a running generation exists. These reads grant no session access. <!-- @impl: src/routes/pi-client.ts::piClient -->
+
+| Method | Path | Auth | Implements | Description |
+|---|---|---|---|---|
+| GET | `/api/pi-client/manifest.json` | Signed in, Pi allowed | [REQ-AGENT-362](../../sdd/spec/agents.md#req-agent-362-classic-chat-startup-preparation) | Return the build fingerprint and module URLs with `no-store`. |
+| GET | `/api/pi-client/:fingerprint/*` | Signed in, Pi allowed | [REQ-AGENT-362](../../sdd/spec/agents.md#req-agent-362-classic-chat-startup-preparation) | Serve packaged JavaScript modules with private, immutable caching for one year. |
+
 Under [REQ-AGENT-272](../../sdd/spec/agents.md#req-agent-272-pi-chat-and-terminal-transcript-handoff), controls require the authenticated owner and current running generation. Mutations require the same origin and session CSRF protection. <!-- @impl: src/routes/pi-web.ts::handlePiWebRequest -->
 
 | Method | Path | Auth | Implements | Description |
 |---|---|---|---|---|
 | POST | `/api/pi-web/:sessionId/_switch` | Owner session | [REQ-AGENT-272](../../sdd/spec/agents.md#req-agent-272-pi-chat-and-terminal-transcript-handoff) | Begin or reconcile a switch with `{ generation, requestId, target }`. |
-| GET | `/api/pi-web/:sessionId/_switch` | Owner session | [REQ-AGENT-272](../../sdd/spec/agents.md#req-agent-272-pi-chat-and-terminal-transcript-handoff) | Observe current status without acquiring a writer; an exact late Code receipt can confirm the original switch. |
+| GET | `/api/pi-web/:sessionId/_switch` | Owner session | [REQ-AGENT-272](../../sdd/spec/agents.md#req-agent-272-pi-chat-and-terminal-transcript-handoff) | Observe status without acquiring a writer. An exact late Code receipt can confirm the original switch. During Chat opening without an attachment URL or startup question, `Prefer: wait=2` allows up to two seconds for attachment publication. <!-- @impl: host/src/pi-web-proxy.ts::control --> |
 | POST | `/api/pi-web/:sessionId/_cancel` | Owner session | [REQ-AGENT-272](../../sdd/spec/agents.md#req-agent-272-pi-chat-and-terminal-transcript-handoff) | API-only cancellation before Abort is committed, with `{ generation, requestId }`. |
 | POST | `/api/pi-web/:sessionId/g/:generation/a/:attachment/_intent` | Owner session | [REQ-AGENT-286](../../sdd/spec/agents.md#req-agent-286-classic-chat-conversation-selection) | In the active Chat attachment, submit `{ generation, cwd, action: "new" }` or `{ generation, cwd, action: "select", id }` for an eligible saved conversation. `202 Accepted` starts a change; observe `_switch` for the replacement attachment. Selecting the bound transcript returns `204 No Content` without replacing the attachment. <!-- @impl: host/src/pi-web-proxy.ts::createPiWebProxy --> |
 

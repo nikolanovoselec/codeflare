@@ -1,4 +1,4 @@
-import { mkdirSync, readFileSync, readdirSync, renameSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { stripTypeScriptTypes } from 'node:module';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -25,9 +25,11 @@ export function precompilePiGoal(directory) {
     });
     outputs.set(name, code);
   }
-  renameSync(src, join(directory, 'reviewed-src'));
-  mkdirSync(src);
-  for (const [name, code] of outputs) writeFileSync(join(src, name), code, { flag: 'wx' });
+  // A directory in an earlier Docker layer cannot always be renamed (EXDEV).
+  const reviewed = join(directory, 'reviewed-src');
+  mkdirSync(reviewed);
+  for (const [name, source] of sources) writeFileSync(join(reviewed, name), source, { flag: 'wx' });
+  for (const [name, code] of outputs) writeFileSync(join(src, name), code);
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

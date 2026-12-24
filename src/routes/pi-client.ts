@@ -27,19 +27,37 @@ piClient.get('/api/pi-client/*', authMiddleware, async c => {
 
 export async function useMatchingClient(response: Response, url: URL, env: Env): Promise<Response> {
   if (response.headers.get('Content-Type')?.split(';')[0] !== 'text/html') return response;
+  let transformed: Response;
+  let matched = false;
+  let links: string | undefined;
   try {
     const asset = await env.ASSETS.fetch(new Request(new URL(manifest, url)));
     if (!asset.ok || !asset.headers.get('Content-Type')?.startsWith('application/json')) return response;
     const { version, modules } = await asset.json<{ version: string; modules: string[] }>();
     if (!/^[a-f0-9]{64}$/.test(version) || !Array.isArray(modules)) return response;
     const scope = `html[data-pi-build="${version}"] head`;
+    const targetFor = (path: string) => {
+      const target = `/api/pi-client/${version}/${path.slice(2)}`;
+      return modules.includes(target) ? target : path;
+    };
+    links = response.headers.get('Link')?.replace(/<(\.\/pi-web-dependencies\/[^>]+)>/g,
+      (_, path: string) => `<${targetFor(path)}>`);
     const rewrite = (attr: string) => ({ element(el: Element) {
       const path = el.getAttribute(attr);
       if (!path?.startsWith('./assets/')) return;
-      const target = `/api/pi-client/${version}/${path.slice(2)}`;
-      if (modules.includes(target)) el.setAttribute(attr, target);
+      const target = targetFor(path);
+      if (target === path) return;
+      el.setAttribute(attr, target);
+      if (attr === 'src') matched = true;
     } });
-    return new HTMLRewriter().on(`${scope} link[rel="modulepreload"]`, rewrite('href'))
+    transformed = new HTMLRewriter().on(`${scope} link[rel="modulepreload"]`, rewrite('href'))
       .on(`${scope} script[type="module"]`, rewrite('src')).transform(response);
   } catch { return response; } // No client artifact on older deployments.
+  if (!links) return transformed;
+  // Only the stock HTML shell has these hints. Finish its streaming rewrite
+  // before committing headers so mismatched images keep their scoped hints.
+  const body = await transformed.arrayBuffer();
+  const result = new Response(body, transformed);
+  if (matched) result.headers.set('Link', links);
+  return result;
 }

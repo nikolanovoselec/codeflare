@@ -37,6 +37,18 @@ test('REQ-AGENT-293 AC2: refuses ambiguous Goal module inputs without overwritin
   assert.equal(fs.readFileSync(collision, 'utf8'), 'existing');
 });
 
+test('Goal packaging preserves originals and refuses an existing review directory', t => {
+  const dir = join(fixture(t), 'source');
+  const src = join(dir, 'src');
+  const copy = join(dir, 'reviewed-src');
+  const original = fs.readdirSync(src).map(name => [name, fs.readFileSync(join(src, name))]);
+  fs.mkdirSync(copy);
+  assert.throws(() => precompilePiGoal(dir), { code: 'EEXIST' });
+  fs.rmdirSync(copy);
+  precompilePiGoal(dir);
+  for (const [name, bytes] of original) assert.deepEqual(fs.readFileSync(join(copy, name)), bytes);
+});
+
 async function exercise({ extensions: [extension], runtime }, events, cwd) {
   const entries = [];
   let active = ['read'];

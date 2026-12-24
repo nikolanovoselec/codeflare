@@ -773,7 +773,7 @@ These compatibility anchors resolve dated changelog references to retired review
 
 **Dependencies:** [REQ-AGENT-111](#req-agent-111-native-todo-loop-workflow-in-pi-sessions), [REQ-AGENT-248](#req-agent-248-managed-goal_wait-exclusion)
 
-**Verification:** Automated: [Pi package assembly](../../host/__tests__/pi-settings-packages.test.js), [Pi warm cache](../../host/__tests__/pi-lockstep.test.js), [Goal startup defaults](../../host/__tests__/entrypoint-runtime-behavior.test.js), [Prepared Goal runtime](../../host/__tests__/pi-goal-review-control-patch.test.js); Manual: [Agent packaged-runtime acceptance](../../documentation/lanes/container.md#agent-packaged-runtime-acceptance)
+**Verification:** Automated: [Pi package assembly](../../host/__tests__/pi-settings-packages.test.js), [Pi warm cache](../../host/__tests__/pi-lockstep.test.js), [Goal startup defaults](../../host/__tests__/entrypoint-runtime-behavior.test.js), [Prepared Goal runtime](../../host/__tests__/pi-goal-review-control-patch.test.js), [Goal packaging parity](../../image/scripts/precompile-pi-goal.test.mjs); Manual: [Agent packaged-runtime acceptance](../../documentation/lanes/container.md#agent-packaged-runtime-acceptance)
 
 **Status:** Implemented
 
@@ -1672,24 +1672,15 @@ The former REQ-AGENT-112, REQ-AGENT-113, REQ-AGENT-114, REQ-AGENT-117, and REQ-A
 
 **Constraints:**
 
-- Only explicit stopped Vibe Resume may initiate one scoped status read when mounting the selected foreground attachment, before document delivery but never during a startup question, passive load, retry or document replacement; it cannot enable Open. <!-- @impl: web-ui/src/components/PiWebChat.tsx::StockChatFrame --> <!-- @test: web-ui/src/__tests__/components/PiWebChat.test.tsx (limits early writer reads to a validated saved Chat resume: %s) --> <!-- @test: web-ui/src/__tests__/components/Layout.test.tsx (resumes a stopped recovery card in Vibe without observing the old writer or opening before attachment: %s) -->
-- Confirmed startup questions and hidden tabs pause both deadlines. Preserve progress across pauses and recheck overdue deadlines on return. <!-- @test: web-ui/src/__tests__/components/PiWebChat.test.tsx (credits script progress before and during a %s pause) --> <!-- @test: web-ui/src/__tests__/components/PiWebChat.test.tsx (rechecks an overdue Chat deadline when a startup question clears) -->
-- Retry automatically at most twice per consecutive outage on the same attachment and conversation, without a recovery button or message. <!-- @test: web-ui/src/__tests__/components/PiWebChat.test.tsx (recovers failed navigation at the same Chat URL without switching writers) -->
-- Chat-first services start after profile restore without opening a writer.
-- During restore, Chat may read immutable dependency files at idle priority without evaluating them, reading the profile or delaying initialization. <!-- @impl: host/src/pi-web-preload.ts::startPiWebPreload --> <!-- @impl: host/src/pi-web-preload.ts::readPiWebDependencies --> <!-- @test: host/__tests__/pi-web-preload.test.js (reads only bounded image dependencies without evaluating code or following links) --> <!-- @test: host/__tests__/pi-web-preload.test.js (restricts read-ahead to eligible Chat during pending restore) -->
-- Resume can preload authenticated, privately cached build modules; only a matching image may use them, and the scoped document and session data stay uncached. <!-- @impl: web-ui/src/components/preloadPiClient.ts::preloadPiClient --> <!-- @impl: src/routes/pi-client.ts::useMatchingClient --> <!-- @test: src/__tests__/routes/pi-web-auth-chain.test.ts (delivers only signed-in build assets and leaves unmatched container documents scoped) -->
-- A bounded switch read may wait for attachment publication, retaining generation and ownership checks on delivery. <!-- @impl: host/src/pi-web-proxy.ts::createPiWebProxy --> <!-- @test: src/__tests__/routes/pi-web-auth-chain.test.ts (forwards bounded attachment notification preferences only for the current switch read) --> <!-- @test: scripts/ci/smoke-pi-web-host-handoff.mjs (listenForAttachment) -->
-- After container Ready, Vibe surface read conflicts refresh the session catalog; only an ordered stop or newer generation returns that launch to Dashboard without restarting it. <!-- @impl: web-ui/src/hooks/usePiWebSurface.ts::createPiWebSurface --> <!-- @impl: web-ui/src/components/Layout.tsx::Layout --> <!-- @test: web-ui/src/__tests__/components/Layout.test.tsx (reconciles a Vibe startup read conflict against the catalog: %s) --> <!-- @test: web-ui/src/__tests__/components/Layout.test.tsx (preserves Back to the current session when reselecting a superseded Vibe launch) -->
-- The scoped Chat document advertises pinned formatting, Markdown and CSS dependencies for parallel loading alongside entry chunks without requesting transcript data or a writer. <!-- @impl: image/pi-web/prepare-client.mjs::patchPiWebStartupDocument --> <!-- @impl: host/src/pi-web-proxy.ts::createPiWebProxy --> <!-- @test: scripts/ci/smoke-pi-web-candidate.mjs (verifyStartupModulePreloads) --> <!-- @test: scripts/ci/smoke-pi-web-host-handoff.mjs (verifyScopedStartupHints) -->
-- Exact local Chat attachments overlap machine, project, workspace and session discovery, discarding failed or stale reads without prefetching any transcript. <!-- @impl: image/pi-web/prepare-client.mjs::patchPiWebStartupDiscovery --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyEmbeddedDiscovery) -->
-- Stock still opens the selected transcript. <!-- @impl: image/pi-web/prepare-client.mjs::patchPiWebStartupDiscovery --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyStockTranscriptControls) -->
-- The writer deadline starts on the first scoped writer-opening request, not passive preload or prior Abort. <!-- @impl: host/src/pi-web-proxy.ts::createPiWebProxy --> <!-- @test: scripts/ci/smoke-pi-web-host-handoff.mjs (qualify) -->
-- Recoverable writer-start failures retry the original handoff at most twice, including across Dashboard navigation. <!-- @impl: web-ui/src/components/Layout.tsx::recoveryFor --> <!-- @test: web-ui/src/__tests__/components/Layout.test.tsx (opens the retained Chat in place: %s) -->
-- Retry a conflict or unconfirmed switch only after fresh confirmation of the same failed handoff. <!-- @impl: web-ui/src/hooks/usePiWebSurface.ts::createPiWebSurface --> <!-- @test: web-ui/src/__tests__/components/Layout.test.tsx (opens the retained Chat in place: %s) -->
-- Never auto-retry a definitive denial or uncertain writer ownership. <!-- @impl: web-ui/src/hooks/usePiWebSurface.ts::createPiWebSurface --> <!-- @test: web-ui/src/__tests__/components/Layout.test.tsx (opens the retained Chat in place: %s) -->
+- Hidden tabs and confirmed questions pause both deadlines. Preserve progress and recheck overdue timers on return. <!-- @test: web-ui/src/__tests__/components/PiWebChat.test.tsx (credits script progress before and during a %s pause) --> <!-- @test: web-ui/src/__tests__/components/PiWebChat.test.tsx (rechecks an overdue Chat deadline when a startup question clears) -->
+- Silently retry each outage at most twice on the same attachment and conversation. <!-- @test: web-ui/src/__tests__/components/PiWebChat.test.tsx (recovers failed navigation at the same Chat URL without switching writers) -->
+- After Ready, surface conflicts refresh the catalog. Only an ordered stop or newer generation returns Vibe to Dashboard without restarting. <!-- @impl: web-ui/src/hooks/usePiWebSurface.ts::createPiWebSurface --> <!-- @impl: web-ui/src/components/Layout.tsx::Layout --> <!-- @test: web-ui/src/__tests__/components/Layout.test.tsx (reconciles a Vibe startup read conflict against the catalog: %s) --> <!-- @test: web-ui/src/__tests__/components/Layout.test.tsx (preserves Back to the current session when reselecting a superseded Vibe launch) -->
+- Retry recoverable writer starts twice at most on the original handoff across Dashboard visits. <!-- @impl: web-ui/src/components/Layout.tsx::recoveryFor --> <!-- @test: web-ui/src/__tests__/components/Layout.test.tsx (opens the retained Chat in place: %s) -->
+- Conflicts and unconfirmed switches require fresh confirmation of that failed handoff before retry. <!-- @impl: web-ui/src/hooks/usePiWebSurface.ts::createPiWebSurface --> <!-- @test: web-ui/src/__tests__/components/Layout.test.tsx (opens the retained Chat in place: %s) -->
+- Never auto-retry definitive denials or uncertain ownership. <!-- @impl: web-ui/src/hooks/usePiWebSurface.ts::createPiWebSurface --> <!-- @test: web-ui/src/__tests__/components/Layout.test.tsx (opens the retained Chat in place: %s) -->
 - Only revealed Vibe Chat applies compact conversation and keyboard sizing. <!-- @impl: web-ui/src/components/Layout.tsx::Layout --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->
 - [REQ-TERM-016](terminal.md#req-term-016-terminal-pane-reconnect-and-resize-authority) governs Code geometry.
-- From Start or Resume through Open, Vibe retains its header and frame with the header positioned and sized like untiled Code. <!-- @impl: web-ui/src/components/Layout.tsx::Layout --> <!-- @test: web-ui/src/__tests__/components/Layout.test.tsx (fits the Vibe startup header and retains the same Chat frame through Open (phone: %s)) --> <!-- @test: web-ui/src/__tests__/components/Layout.test.tsx (keeps Vibe visible after Host confirms Code until its terminal attaches) -->
+- Start and Resume retain the frame and header through Open, matching untiled Code header geometry. <!-- @impl: web-ui/src/components/Layout.tsx::Layout --> <!-- @test: web-ui/src/__tests__/components/Layout.test.tsx (fits the Vibe startup header and retains the same Chat frame through Open (phone: %s)) --> <!-- @test: web-ui/src/__tests__/components/Layout.test.tsx (keeps Vibe visible after Host confirms Code until its terminal attaches) -->
 - The stock-loader gate is best effort, not proof of live synchronization.
 - [REQ-TERM-049](terminal.md#req-term-049-shared-workspace-startup-progress) owns startup status copy.
 - [REQ-GITHUB-320](github.md#req-github-320-nonblocking-terminal-repository-restore-notice) owns restore outcome reporting and notice lifecycle.
@@ -1699,6 +1690,40 @@ The former REQ-AGENT-112, REQ-AGENT-113, REQ-AGENT-114, REQ-AGENT-117, and REQ-A
 **Dependencies:** [REQ-AGENT-272](#req-agent-272-pi-chat-and-terminal-transcript-handoff)
 
 **Verification:** Automated: [Ready and Open](../../web-ui/src/__tests__/components/TerminalArea.test.tsx), [Chat frame](../../web-ui/src/__tests__/components/PiWebChat.test.tsx), [Restore notification](../../web-ui/src/__tests__/components/Layout.test.tsx), [Stock document preparation](../../scripts/ci/smoke-pi-web-candidate.mjs), [Stock startup discovery](../../scripts/ci/smoke-pi-web-system-rows.mjs), [Packaged Host handoff](../../scripts/ci/smoke-pi-web-host-handoff.mjs); Manual: [Choose the starting writer](../../documentation/lanes/terminal-and-ide.md#choose-the-starting-writer), [Held startup question](../../documentation/lanes/terminal-and-ide.md#check-stale-frames-and-native-questions)
+
+**Status:** Planned
+
+---
+
+### REQ-AGENT-362: Classic Chat startup preparation
+
+**Intent:** Prepare the selected Vibe conversation while the container and browser start, without bypassing writer admission or history readiness.
+
+**Applies To:** User
+
+**Acceptance Criteria:**
+
+1. During restore, Chat may read immutable dependency files at idle priority without evaluating them, reading the profile or delaying initialization. <!-- @impl: host/src/pi-web-preload.ts::startPiWebPreload --> <!-- @impl: host/src/pi-web-preload.ts::readPiWebDependencies --> <!-- @test: host/__tests__/pi-web-preload.test.js (reads only bounded image dependencies without evaluating code or following links) --> <!-- @test: host/__tests__/pi-web-preload.test.js (restricts read-ahead to eligible Chat during pending restore) -->
+2. On Resume, only matching images use authenticated, privately cached build modules. Scoped documents and session data remain uncached. <!-- @impl: web-ui/src/components/preloadPiClient.ts::preloadPiClient --> <!-- @impl: src/routes/pi-client.ts::useMatchingClient --> <!-- @test: src/__tests__/routes/pi-web-auth-chain.test.ts (delivers only signed-in build assets and leaves unmatched container documents scoped) -->
+3. A bounded switch read may wait for attachment publication, retaining generation and ownership checks on delivery. <!-- @impl: host/src/pi-web-proxy.ts::createPiWebProxy --> <!-- @test: src/__tests__/routes/pi-web-auth-chain.test.ts (forwards bounded attachment notification preferences only for the current switch read) --> <!-- @test: scripts/ci/smoke-pi-web-host-handoff.mjs (listenForAttachment) -->
+4. The scoped document preloads pinned formatting, Markdown and CSS dependencies alongside entry chunks using the same URLs as the selected client. <!-- @impl: image/pi-web/prepare-client.mjs::patchPiWebStartupDocument --> <!-- @impl: host/src/pi-web-proxy.ts::createPiWebProxy --> <!-- @test: scripts/ci/smoke-pi-web-candidate.mjs (verifyStartupModulePreloads) --> <!-- @test: scripts/ci/smoke-pi-web-host-handoff.mjs (verifyScopedStartupHints) --> <!-- @test: src/__tests__/routes/pi-web-auth-chain.test.ts (delivers only signed-in build assets and leaves unmatched container documents scoped) -->
+5. Exact local Chat attachments overlap machine, project, workspace and session discovery, discarding failed or stale reads without prefetching any transcript. <!-- @impl: image/pi-web/prepare-client.mjs::patchPiWebStartupDiscovery --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyEmbeddedDiscovery) -->
+6. Explicit stopped Vibe Resume may issue one scoped status read at selected foreground attachment mount, before document delivery. <!-- @impl: web-ui/src/components/PiWebChat.tsx::StockChatFrame --> <!-- @test: web-ui/src/__tests__/components/PiWebChat.test.tsx (limits early writer reads to a validated saved Chat resume: %s) --> <!-- @test: web-ui/src/__tests__/components/Layout.test.tsx (resumes a stopped recovery card in Vibe without observing the old writer or opening before attachment: %s) -->
+7. The writer deadline starts on the first scoped writer-opening request, not passive preload or prior Abort. <!-- @impl: host/src/pi-web-proxy.ts::createPiWebProxy --> <!-- @test: scripts/ci/smoke-pi-web-host-handoff.mjs (qualify) -->
+
+**Constraints:**
+
+- Chat-first services start after profile restore without opening a writer.
+- Dependency preloads never request transcript data or a writer.
+- Passive loads, startup questions, hidden tabs, retries and replacement documents cannot trigger the early status read. Its response never enables Open.
+- Stock still opens the selected transcript. <!-- @impl: image/pi-web/prepare-client.mjs::patchPiWebStartupDiscovery --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyStockTranscriptControls) -->
+- [REQ-AGENT-275](#req-agent-275-classic-pi-chat-startup) governs writer confirmation, history readiness and Open.
+
+**Priority:** P1
+
+**Dependencies:** [REQ-AGENT-275](#req-agent-275-classic-pi-chat-startup)
+
+**Verification:** Automated: [Dependency isolation](../../host/__tests__/pi-web-preload.test.js), [Worker delivery](../../src/__tests__/routes/pi-web-auth-chain.test.ts), [Document preparation](../../scripts/ci/smoke-pi-web-candidate.mjs), [Discovery](../../scripts/ci/smoke-pi-web-system-rows.mjs), [Host handoff](../../scripts/ci/smoke-pi-web-host-handoff.mjs), [Chat mount](../../web-ui/src/__tests__/components/PiWebChat.test.tsx), [Resume](../../web-ui/src/__tests__/components/Layout.test.tsx); Manual: [Compare Vibe startup and return](../../documentation/lanes/terminal-and-ide.md#compare-vibe-startup-and-return)
 
 **Status:** Planned
 
