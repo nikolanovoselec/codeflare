@@ -479,19 +479,44 @@ describe('REQ-TERM-025 AC3: native registration repair and activation', () => {
     },
   );
 
-  it('reconciles a late passive read of an enrolled device without writing', async () => {
-    vi.useFakeTimers();
-    let release!: () => void;
-    native = nativeEnrollment({ subscription: new Promise<void>(resolve => { release = resolve; }) });
-    native.registration.active = new NativeWorker('activated');
-    native.enrollExisting();
-    const reading = agentNotificationsEnabled();
-    await vi.advanceTimersByTimeAsync(11_000);
-    release();
-    await expect(reading).resolves.toBe(true);
-    expect(native.registered).toBe(false);
-    expect(native.requests).toEqual([]);
-  });
+  it.each(['lookup', 'subscription'] as const)(
+    'reconciles a late passive %s on an enrolled device without writing', async stage => {
+      vi.useFakeTimers();
+      let release!: () => void;
+      native = nativeEnrollment({ [stage]: new Promise<void>(resolve => { release = resolve; }) });
+      native.registration.active = new NativeWorker('activated');
+      native.enrollExisting();
+      const reading = agentNotificationsEnabled();
+      await vi.advanceTimersByTimeAsync(11_000);
+      release();
+      await expect(reading).resolves.toBe(true);
+      expect(native.registered).toBe(false);
+      expect(native.requests).toEqual([]);
+    },
+  );
+
+  it.each(['lookup', 'subscription'] as const)(
+    'retains enrollment after stalled disable %s and allows retry', async stage => {
+      vi.useFakeTimers();
+      let release!: () => void;
+      native = nativeEnrollment({ [stage]: new Promise<void>(resolve => { release = resolve; }) });
+      native.registration.active = new NativeWorker('activated');
+      native.enrollExisting();
+      const enrolled = native.local;
+      let state = 'pending';
+      const work = setAgentNotificationsEnabled(false).then(value => { state = value; });
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(state).toBe('unavailable');
+      release();
+      await work;
+      await vi.advanceTimersByTimeAsync(0);
+      expect(native.requests).toEqual([]);
+      expect(native.local).toBe(enrolled);
+      await expect(setAgentNotificationsEnabled(false)).resolves.toBe('off');
+      expect(native.requests.map(request => request.method)).toEqual(['DELETE']);
+      expect(native.local).toBeNull();
+    },
+  );
 
   it('reads an inactive registration as off so an explicit gesture can repair it', async () => {
     native = nativeEnrollment();
