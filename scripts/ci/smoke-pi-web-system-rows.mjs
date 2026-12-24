@@ -4101,6 +4101,8 @@ async function verifyRows() {
     }
   }
   async function verifyQuestionnaireDismissal() {
+    // Start the separate watchdog before mounting cards with real expiry timers.
+    await fetch('/fixture-dismissal', { method: 'POST' });
     const url = location.href;
     history.replaceState(null, '', '/api/pi-web/questionnaire-fixture/');
     const view = document.body.appendChild(document.createElement('chat-view'));
@@ -4387,6 +4389,7 @@ const analyticsFiles = qualifying ? new Map() : await analyticsAssets();
 
 let reportResult;
 const browserResult = new Promise(resolve => { reportResult = resolve; });
+const dismissalStarted = Promise.withResolvers();
 const fixtureStartup = { documentRequests: 0, moduleRequests: 0, resultReported: false };
 let servedModules = 0;
 let unchangedIntent = false;
@@ -4396,6 +4399,12 @@ const server = createServer(async (req, res) => {
   if (req.method === 'POST' && req.url.startsWith('/fixture-step/')) {
     req.resume();
     progress.step = req.url.slice('/fixture-step/'.length, 100);
+    res.writeHead(204).end();
+    return;
+  }
+  if (req.method === 'POST' && req.url === '/fixture-dismissal') {
+    req.resume();
+    dismissalStarted.resolve();
     res.writeHead(204).end();
     return;
   }
@@ -8302,7 +8311,10 @@ try {
         }
       }),
     ]);
-    const result = await runPhase('stock SYSTEM row fixture', () => browserResult);
+    // Dismissal is last in both modes. Preserve failures reported before it starts.
+    const earlyResult = await runPhase('stock SYSTEM row fixture', () =>
+      Promise.race([browserResult, dismissalStarted.promise]));
+    const result = earlyResult ?? await runPhase('questionnaire dismissal', () => browserResult, 16_000);
     if (result.startsWith('fail:')) throw new Error(result);
     if (qualifying) completed.push(...JSON.parse(result));
     else assert.equal(result, 'pass', 'stock SYSTEM row fixture');
