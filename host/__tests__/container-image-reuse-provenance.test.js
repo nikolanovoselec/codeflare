@@ -5,7 +5,7 @@ import { dirname, join } from 'node:path';
 import { afterEach, describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
-import { parse as parseYaml } from 'yaml';
+import { parse as parseYaml } from '../__fixtures__/workflow-yaml.mjs';
 
 const ROOT = dirname(dirname(dirname(fileURLToPath(import.meta.url))));
 const SCRIPT = join(ROOT, 'scripts', 'ci', 'verify-container-provenance.sh');
