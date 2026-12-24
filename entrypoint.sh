@@ -590,7 +590,9 @@ RCLONE_FILTERS_COMMON=(
     --filter "- /.pi/agent/compact-backups/**"
     --filter "- /.pi/agent/memory-trial-backup/**"
     --filter "- /.pi/agent/settings.json.before-smart-compact-dedup-*.bak"
-    --filter "- /.pi/recovery/{mcp-preseed-*,preseed-*,trimmer-activation-*}/**"
+    # The two random suffixes identify retired snapshots, not a reserved namespace.
+    --filter "- /.pi/recovery/{preseed-49b41e8-q83beate,trimmer-activation-xn3wb8bw}/**"
+    --filter "- /.pi/recovery/mcp-preseed-{{[0-9]{8}T[0-9]{6}Z}}/**"
 
     # Obsolete local package distributions, now registered from the image npm tree.
     --filter "- /.pi/agent/packages/{pi-smart-compact-10.6.2,pi-codex-fast-0.1.13,pi-codex-fast-0.1.16}/**"
@@ -1191,7 +1193,7 @@ initial_sync_from_r2() {
     rm -f "$restore_dir/restore-candidate.json" "$restore_dir/restore-skipped.jsonl" "$restore_dir/restore-skipped.jsonl.replay" || return 1
     compose_rclone_filters bootstrap || return 1
     local SYNC_TIMEOUT=120  # 2 minutes max for initial sync
-    # REQ-STOR-004 AC8: use the deployed allocation, not host CPU visibility.
+    # REQ-STOR-268 AC1: use the deployed allocation, not host CPU visibility.
     local restore_transfers=32
     case "${RESSOURCE_TIER:-}" in
         default|saas) restore_transfers=48 ;;

@@ -170,7 +170,6 @@ R2 persistence, rclone bisync, quotas, and file browser.
 5. Vanished non-workspace files enter the recovery filter before retry; vanished workspace files retry without exclusion. <!-- @impl: entrypoint.sh::establish_bisync_baseline --> <!-- @test: host/__tests__/entrypoint-vanished-file-recovery.test.js (adds a vanished NON-workspace file to the session recovery filter and signals retry (REQ-STOR-004 AC5)) -->
 6. Known per-session ephemeral agent-state files are statically excluded from all sync operations, including Codex plugin/general caches and SQLite WAL/SHM companions, Copilot SQLite temporary files, Claude workflow/daemon caches, code-server logs, and desktop Trash. <!-- @impl: entrypoint.sh::RCLONE_FILTERS_COMMON --> <!-- @test: host/__tests__/entrypoint-rclone-filters.test.js (statically excludes ephemeral caches, repo graphify-out, and R2 secrets in both modes (REQ-STOR-004 AC6 / REQ-AGENT-026 AC1)) -->
 7. The bisync daemon starts unconditionally after the baseline phase, even if all baseline attempts fail; a dead daemon would mean zero sync for the entire session, and the daemon already has its own recovery path (vanishing-file recovery plus resync fallback). <!-- @test: host/__tests__/entrypoint-storage-restart.test.js (REQ-STOR-004 AC7: exhausted ordinary baseline failure still starts a live sync daemon) --> <!-- @impl: entrypoint.sh::start_sync_daemon --> <!-- @test: host/__tests__/entrypoint-vault-boot.test.js (entrypoint.sh vault boot behavior (real) / REQ-MEM-004 (vault R2 sync + idempotent init) / REQ-VAULT-007 (preseeded plugs)) -->
-8. Only the initial one-way restore (including any admitted replay) uses 48 transfers on default/saas (1 vCPU) and 96 on high (2 vCPU). Low, absent or unknown profiles retain 32 transfers. Restore keeps 32 checkers; baseline and steady-state bisync keep 32 transfers and 64 checkers. <!-- @impl: .github/workflows/deploy.yml::Apply container resource tier --> <!-- @impl: src/container/container-env.ts::buildEnvVars --> <!-- @impl: entrypoint.sh::initial_sync_from_r2 --> <!-- @test: host/__tests__/workflow-deploy-max-instances.test.js (REQ-STOR-004 AC8: publishes the selected resource profile to the Worker) --> <!-- @test: src/__tests__/container/container-env.test.ts (REQ-STOR-004 AC8: passes the deployment profile to initial restore) --> <!-- @test: host/__tests__/entrypoint-governed-sync.test.js (REQ-STOR-004 AC8: only initial restore scales transfers by deployment tier) -->
 
 **Notes:** The per-agent file enumeration is documented in [Configuration](../../documentation/lanes/configuration.md). The full per-path inventory is documented in [Storage and Sync](../../documentation/lanes/storage-and-sync.md#whats-synced-vs-excluded-req-stor-011).
 
@@ -184,6 +183,28 @@ R2 persistence, rclone bisync, quotas, and file browser.
 **Dependencies:** [REQ-STOR-001](#req-stor-001-dedicated-per-user-r2-bucket)
 
 **Verification:** Automated: [entrypoint-managed-curation.test.js](../../host/__tests__/entrypoint-managed-curation.test.js), [entrypoint-vault-boot.test.js](../../host/__tests__/entrypoint-vault-boot.test.js), [entrypoint-hooks-merge.test.js](../../host/__tests__/entrypoint-hooks-merge.test.js), [entrypoint-vanished-file-recovery.test.js](../../host/__tests__/entrypoint-vanished-file-recovery.test.js), [entrypoint-rclone-filters.test.js](../../host/__tests__/entrypoint-rclone-filters.test.js), [entrypoint-storage-restart.test.js](../../host/__tests__/entrypoint-storage-restart.test.js); Manual: [startup restore acceptance](../../documentation/lanes/storage-and-sync.md#req-stor-004-startup-restore-acceptance)
+
+**Status:** Implemented
+
+---
+
+### REQ-STOR-268: Initial restore concurrency
+
+**Intent:** Match initial transfer concurrency to the deployed CPU allocation without increasing background sync load.
+
+**Applies To:** System
+
+**Acceptance Criteria:**
+
+1. Only the initial one-way restore (including any admitted replay) uses 48 transfers on default/saas (1 vCPU) and 96 on high (2 vCPU). Low, absent or unknown profiles retain 32 transfers. Restore keeps 32 checkers; baseline and steady-state bisync keep 32 transfers and 64 checkers. <!-- @impl: .github/workflows/deploy.yml::Apply container resource tier --> <!-- @impl: src/container/container-env.ts::buildEnvVars --> <!-- @impl: entrypoint.sh::initial_sync_from_r2 --> <!-- @test: host/__tests__/workflow-deploy-max-instances.test.js (REQ-STOR-268 AC1: publishes the selected resource profile to the Worker) --> <!-- @test: src/__tests__/container/container-env.test.ts (REQ-STOR-268 AC1: passes the deployment profile to initial restore) --> <!-- @test: host/__tests__/entrypoint-governed-sync.test.js (REQ-STOR-268 AC1: only initial restore scales transfers by deployment tier) -->
+
+**Constraints:** Use the deployment profile, not the CPU count visible inside the container.
+
+**Priority:** P1
+
+**Dependencies:** [REQ-STOR-004](#req-stor-004-initial-sync-restores-files-on-container-start)
+
+**Verification:** Automated: [deployment profile](../../host/__tests__/workflow-deploy-max-instances.test.js), [container environment](../../src/__tests__/container/container-env.test.ts), [restore flags](../../host/__tests__/entrypoint-governed-sync.test.js)
 
 **Status:** Implemented
 
@@ -2313,13 +2334,12 @@ The migration integrity, safe retry, termination and session-creation constraint
 **Acceptance Criteria:**
 
 1. Exclude is the compatible default and admits home paths unless explicitly restricted; Include denies paths outside root-anchored durable namespaces. <!-- @impl: entrypoint.sh::RCLONE_FILTERS_COMMON --> <!-- @test: host/__tests__/entrypoint-rclone-filters.test.js (REQ-STOR-002/004/011/031/032: production persistence policy matrix) -->
-2. Selected agent and approved application-data namespaces admit new nested files without filename inventories, including Pi base configuration and recovery archives; transient and managed restrictions still apply. <!-- @impl: entrypoint.sh::RCLONE_FILTERS_COMMON --> <!-- @test: host/__tests__/entrypoint-rclone-filters.test.js (REQ-STOR-002/004/011/031/032: production persistence policy matrix) -->
+2. Both policies admit nested files without inventories in shared application data and selected agent homes, including Pi configuration and recovery archives, subject to transient and managed restrictions. Restore, baseline and bisync skip disabled homes and companion files until re-enabled; ordinary remote state then restores. <!-- @impl: entrypoint.sh::RCLONE_FILTERS_COMMON --> <!-- @test: host/__tests__/entrypoint-rclone-filters.test.js (REQ-STOR-002/004/011/031/032: production persistence policy matrix) --> <!-- @impl: entrypoint.sh::validate_coding_agent_selection --> <!-- @impl: entrypoint.sh::compose_rclone_filters --> <!-- @test: host/__tests__/entrypoint-storage-restart.test.js (REQ-STOR-055 AC2: only enabled agent homes enter restore and sync) --> <!-- @test: host/__tests__/entrypoint-storage-restart.test.js (REQ-STOR-055 AC2: disabled home survives baseline and bisync until re-enabled) -->
 3. Personal npm manifests, locks and local package source, MCP recovery archives, shared IDE state and getting-started documentation remain eligible under the existing session and workspace gates. <!-- @impl: entrypoint.sh::RCLONE_FILTERS_COMMON --> <!-- @test: host/__tests__/entrypoint-rclone-filters.test.js (REQ-STOR-002/004/011/031/032: production persistence policy matrix) -->
 4. A scope transition preserves newly excluded local and remote objects. <!-- @impl: entrypoint.sh::establish_bisync_baseline --> <!-- @test: host/__tests__/entrypoint-rclone-filters.test.js (REQ-STOR-011/045: restart scope migration keeps excluded old data while admitted deletions still propagate) --> <!-- @test: scripts/ci/rclone-bisync-s3.py (test_recovery_archive_filters) -->
 5. Subsequent ordinary synchronization propagates deletions of admitted files. <!-- @impl: entrypoint.sh::bisync_with_r2 --> <!-- @test: host/__tests__/entrypoint-rclone-filters.test.js (REQ-STOR-011/045: restart scope migration keeps excluded old data while admitted deletions still propagate) --> <!-- @test: scripts/ci/rclone-bisync-s3.py (test_recovery_archive_filters) -->
 6. Ordinary synchronization rejects missing, invalid or incomplete required protected policy without treating authoritative bootstrap restoration as a verified baseline. <!-- @impl: entrypoint.sh::prepare_managed_resource_filter --> <!-- @impl: entrypoint.sh::compose_rclone_filters --> <!-- @test: host/__tests__/entrypoint-rclone-filters.test.js (REQ-STOR-003/004/031: recovery veto wins over namespace positives and invalid policy prevents baseline and ordinary sync I/O) -->
 7. A scope transition uses the existing newest-side-wins baseline for admitted objects. <!-- @impl: entrypoint.sh::establish_bisync_baseline --> <!-- @test: host/__tests__/entrypoint-rclone-filters.test.js (REQ-STOR-011/045: restart scope migration keeps excluded old data while admitted deletions still propagate) -->
-8. Both home policies exclude disabled coding agents’ root namespaces and companion files during restore, baseline and subsequent bisync. Shared paths remain eligible and re-enabling an agent restores its ordinary remote state. <!-- @impl: entrypoint.sh::validate_coding_agent_selection --> <!-- @impl: entrypoint.sh::compose_rclone_filters --> <!-- @test: host/__tests__/entrypoint-storage-restart.test.js (REQ-STOR-055 AC8: only enabled agent homes enter restore and sync) --> <!-- @test: host/__tests__/entrypoint-storage-restart.test.js (REQ-STOR-055 AC8: disabled home survives baseline and bisync until re-enabled) -->
 
 **Constraints:** Exclusion does not authorize deletion.
 

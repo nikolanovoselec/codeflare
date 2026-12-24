@@ -26,7 +26,7 @@ function applyAllocation(tier, override, source = original) {
   }
 }
 
-it('REQ-STOR-004 AC8: publishes the selected resource profile to the Worker', () => {
+it('REQ-STOR-268 AC1: publishes the selected resource profile to the Worker', () => {
   const source = readFileSync(new URL('../../wrangler.toml', import.meta.url), 'utf8');
   for (const [tier, cpu] of [['low', 'instance_type = "basic"'], ['default', 'vcpu = 1'], ['saas', 'vcpu = 1'], ['high', 'vcpu = 2']]) {
     const result = applyAllocation(tier, '', source);

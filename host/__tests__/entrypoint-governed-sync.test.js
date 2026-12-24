@@ -511,7 +511,7 @@ function runRcloneFilterWiring(tier = '') {
   return { code: result.status, stderr: result.stderr, calls };
 }
 
-it('REQ-STOR-004 AC8: only initial restore scales transfers by deployment tier', () => {
+it('REQ-STOR-268 AC1: only initial restore scales transfers by deployment tier', () => {
   for (const [tier, transfers] of [['default', '48'], ['saas', '48'], ['high', '96'], ['low', '32'], ['', '32'], ['unknown', '32']]) {
     const { code, stderr, calls } = runRcloneFilterWiring(tier);
     assert.equal(code, 0, stderr);

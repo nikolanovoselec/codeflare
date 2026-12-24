@@ -56,7 +56,7 @@ function baseState(): ContainerEnvState {
 
 const baseEnv: Env = {} as Env;
 
-it('REQ-STOR-004 AC8: passes the deployment profile to initial restore', () => {
+it('REQ-STOR-268 AC1: passes the deployment profile to initial restore', () => {
   for (const tier of ['low', 'default', 'saas', 'high']) {
     expect(buildEnvVars(baseState(), { ...baseEnv, RESSOURCE_TIER: tier }).RESSOURCE_TIER).toBe(tier);
   }

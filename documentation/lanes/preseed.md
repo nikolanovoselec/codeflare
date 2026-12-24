@@ -1446,8 +1446,8 @@ semantic, and an explicit no-graph option.
   own modules.
 - AST-only refresh uses `safe-graphify-update.sh .` for graph and report only.
   Both wrappers override the inherited visualization limit with zero. Graphify
-  may remove `graph.html` during reconciliation. Only on explicit request, add
-  `--html` to force a rescan even on unchanged sources and use the configured
+  may remove `graph.html` during reconciliation.
+- Only on explicit request, add `--html` to force a rescan even on unchanged sources and use the configured
   limit (default `100000`). The wrapper does not export callflow.
 - Full semantic merge starts from a freshly recreated AST-only baseline and adds
   cached/new semantic chunks without passing those source files as `prune_sources`,

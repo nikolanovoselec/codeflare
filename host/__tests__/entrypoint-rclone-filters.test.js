@@ -483,7 +483,9 @@ describe('entrypoint.sh rclone filter behavior (real) / REQ-MEM-004 (vault in R2
       '.pi/recovery/trimmer-activation-xn3wb8bw/settings.json'];
     const keep = ['.pi/agent/sessions/project/id.jsonl', '.pi/agent/settings.json', '.pi/recovery/config-archive/original.json',
       '.pi/agent/memory-trial-backup-notes/user.md', 'Temporary/.pi/agent/compact-backups/user.md',
-      '.pi/agent/sessions/project/notes.gz', '.pi/recovery/personal/original.md'];
+      '.pi/agent/sessions/project/notes.gz', '.pi/recovery/personal/original.md',
+      '.pi/recovery/preseed-manual/original.json', '.pi/recovery/mcp-preseed-manual/original.json',
+      '.pi/recovery/trimmer-activation-personal/original.json', '.pi/recovery/preseed-49b41e8-q83beate-copy/user.md'];
     const extraFixtures = Object.fromEntries([...skip, ...keep].map(name => [name, 'fixture']));
     for (const sessionMode of ['default', 'advanced']) for (const syncMode of ['none', 'metadata', 'full']) {
       for (const syncPolicyMode of ['include', 'exclude']) {

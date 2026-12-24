@@ -392,7 +392,7 @@ const agentFiles = {
 };
 
 for (const mode of ['include', 'exclude']) {
-  it(`REQ-STOR-055 AC8: only enabled agent homes enter restore and sync (${mode})`, async t => {
+  it(`REQ-STOR-055 AC2: only enabled agent homes enter restore and sync (${mode})`, async t => {
     const fx = fixture(t, mode);
     const shared = ['.config/rpiv-advisor/advisor.json', '.local/share/opencode-other/user', '.impeccable/config.json',
       'workspace/repo/.claude/settings.json', 'Uploads/.gemini/settings.json', '.vscode-oss-shared/sharedStorage/state.vscdb'];
@@ -411,7 +411,7 @@ done`);
     }
   });
 
-  it(`REQ-STOR-055 AC8: disabled home survives baseline and bisync until re-enabled (${mode})`, async t => {
+  it(`REQ-STOR-055 AC2: disabled home survives baseline and bisync until re-enabled (${mode})`, async t => {
     const fx = fixture(t, mode);
     const remote = join(fx.directory, 'remote');
     writeFileSync(fx.config, '[r2]\ntype = local\n');
