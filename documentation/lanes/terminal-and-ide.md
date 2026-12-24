@@ -78,9 +78,9 @@ On a slow network, check the selected font, fixed-width code, prompt, accent and
 
 #### Choose the starting writer
 
-[REQ-AGENT-275](../../sdd/spec/agents.md#req-agent-275-classic-pi-chat-startup) covers startup and frame recovery. [Resuming a stopped workspace in Vibe](../../sdd/spec/agents.md#req-agent-362-classic-chat-startup-preparation) preloads authenticated application modules while the container starts. The browser uses them only when the image fingerprint matches; otherwise the attachment serves its own client. Session data and HTML stay uncached.
+[REQ-AGENT-275](../../sdd/spec/agents.md#req-agent-275-classic-pi-chat-startup) covers startup and frame recovery. [Starting or resuming a workspace in Vibe](../../sdd/spec/agents.md#req-agent-362-classic-chat-startup-preparation) preloads authenticated application modules while the container starts. The browser uses them only when the image fingerprint matches; otherwise the attachment serves its own client. Session data and HTML stay uncached.
 
-The Host can notify a pending surface read as soon as the attachment is available. Vibe starts the saved conversation alongside iframe navigation and overlaps machine, project, workspace and session discovery. Only the selected, visible launch issues this attachment-scoped status read. If it fails, normal Chat loading continues. Open still waits for Host confirmation and history readiness.
+The Host can notify a pending surface read as soon as the attachment is available. Vibe starts the new or restored conversation alongside iframe navigation and overlaps machine, project, workspace and session discovery. Only the selected, visible launch issues this attachment-scoped status read. If it fails, normal Chat loading continues. Open waits for workspace readiness, Host confirmation and matching history, even for an empty conversation.
 
 Startup **Details** shows **User** when the signed-in profile is available ([REQ-TERM-050](../../sdd/spec/terminal.md#req-term-050-workspace-startup-display)). The startup-status response does not carry the email ([REQ-SESSION-017](../../sdd/spec/session-lifecycle.md#req-session-017-container-health-and-startup-status-api)). <!-- @impl: web-ui/src/components/InitProgress.tsx::InitProgressComponent -->
 
