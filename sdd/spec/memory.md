@@ -1102,7 +1102,13 @@ Persistence and derived-graph artifact identities are documented in [Vault](../.
 6. At the first confirmed gap in Codeflare skill, rule, template, example or extension guidance, foreground Pi proactively patches the matching learned skill with verified improvements or creates a Hermes supplement if none fits. <!-- @impl: preseed/agents/pi/rules/learned-skills.md::Learned procedures --> <!-- @manual: documentation/lanes/vault.md#check-foreground-learning -->
 7. Before retrying a failed step, foreground Pi looks up applicable procedures by symptom. <!-- @impl: preseed/agents/pi/rules/learned-skills.md::Learned procedures --> <!-- @manual: documentation/lanes/vault.md#check-foreground-learning -->
 
-**Constraints:** Exclude transient failures, unverified advice and private session details from learned skills. Never edit governed skills through Hermes. Keep signed adapters, governed seeding and session fact isolation unchanged. No implicit legacy skill import. Hermes owns skill revisions; lookup does not rewrite files or change invocation settings.
+**Constraints:**
+
+- Exclude transient failures, unverified advice and private session details from learned skills.
+- Never edit governed skills through Hermes.
+- Keep signed adapters, governed seeding and session fact isolation unchanged.
+- No implicit legacy skill import.
+- Hermes owns skill revisions; lookup does not rewrite files or change invocation settings.
 
 **Priority:** P1
 

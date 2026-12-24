@@ -593,7 +593,7 @@ Use a disposable Advanced Classic or bound Pi Web session for [REQ-MEM-047](../.
 2. On first encounter, expect one compensating skill. Find it by symptom. Check its scope, prerequisites, recovery and verification steps. It must contain no session data or raw tool output.
 3. Rephrase the problem in a later task. Expect the agent to consult the skill before retrying the failed step.
 4. Supply a verified correction or faster equivalent step without another failure. Expect an update under the same skill ID with unrelated sections intact. Repeating the lesson should cause no write.
-5. Try a transient timeout, an unverified suggestion and a one-off status update. Expect no new skill.
+5. Try a transient timeout, an unverified suggestion and a one-off status update. After each, verify that no skill was created and the existing skill’s revision and contents are unchanged.
 6. A governed conflict, unavailable tool or prohibited save must not cause duplication, direct file edits or bypasses. Helpers and background fact capture must not write skills.
 
 ### Durable Pi facts
