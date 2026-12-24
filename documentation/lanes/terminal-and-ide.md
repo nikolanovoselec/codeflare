@@ -105,8 +105,11 @@ When **VS Code** is the effective workspace, Dashboard **New Session** starts Pi
 - Before starting Vibe in a disposable browser, set up capture on one clock for the initial iframe’s `load` event, frame identity and URL, tab visibility changes, and any frame replacement.
 - Block only the initial Chat document’s stock client module request. Start Vibe, confirm the iframe loaded the stock document with `data-pi-web-loading` still present, and verify no startup question is active.
 - Hide the tab for more than 30 seconds. After returning, confirm no frame replacement occurred during the hidden interval.
-- Starting at the initial stock iframe’s `load` event, add the visible time before hiding and after returning. At 30 seconds total, keep the tab visible for the separate one-second delay before the automatic same-URL replacement.
+- With the shell still missing, expect same-URL replacement after four visible seconds without progress. Exclude confirmed startup questions and hidden time.
 - Let the replacement request its module without blocking it. Verify the original conversation becomes ready without a manual reload or recovery UI.
+- In a separate run, fail the first frame navigation with an invalid document. Expect immediate same-URL replacement.
+- On a one-vCPU host, delay scripts individually. Verify the document response, each script or link completion and frame load renew the four-second budget while the shell is missing.
+- In another run, let the shell mount but delay history. Expect replacement after 30 foreground seconds from frame load plus the one-second retry delay.
 - The [Layout regression](../../web-ui/src/__tests__/components/Layout.test.tsx) simulates a failed Host writer start and verifies the same request retries with Open gated. Hosted writer-start recovery is unexercised.
 - Separately, the [Host smoke](../../scripts/ci/smoke-pi-web-host-handoff.mjs) waits beyond the 25-second writer budget after passive preload. That budget does not start until a request can open the writer. The smoke does not establish browser visibility.
 - Mark hosted recovery unexercised if you cannot confirm visibility, the loading state, frame identity, or the relevant timing.
