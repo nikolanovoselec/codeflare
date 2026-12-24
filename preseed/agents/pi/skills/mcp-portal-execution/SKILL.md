@@ -6,7 +6,13 @@ disable-model-invocation: true
 
 # Execute portal workflows
 
-Complete [bootstrap](../mcp-portal-connect/SKILL.md) and [live discovery](../mcp-portal-discovery/SKILL.md) first. Discover the actual originating portal's execute tool and read its current JSON schema. Use the native `mcp` proxy with `tool` and `args`, or activate a verified deferred wrapper through `capability`. Every method name and argument object must come from that portal's live definitions.
+For portal calls, complete [bootstrap](../mcp-portal-connect/SKILL.md) and [live discovery](../mcp-portal-discovery/SKILL.md) first. Discover the actual originating portal's execute tool and read its current JSON schema. Use the native `mcp` proxy with `tool` and `args`, or activate a verified deferred wrapper through `capability`. Every method name and argument object must come from that portal's live definitions.
+
+## Private Code Mode transfer
+
+When an authorized task requires passing a secret between MCP servers or endpoints, verify the source, destination, identity and permissions **before reading**. Use one Code Mode invocation that can privately call both tools. Within a single portal use its execute wrapper. Across portals or to a separate MCP server, use Pi’s `codemode` with the activated tools and each portal’s own wrapper. A portal cannot call another server merely because Pi can. For direct MCP tools only, use their live schemas; no portal setup is needed.
+
+Read, validate and pass only the required value as data in memory. Recheck the destination before submitting. Never put the value in submitted source, transcript-visible arguments or results, logs, snapshots, files or saved state. Catch errors inside the invocation and return only a fixed status, never raw responses or exceptions. If either tool can expose the value or no private bridge exists, stop before retrieval and request private user entry. Never relay through chat. This does not authorize exporting credentials, cookies or grants.
 
 ## Single call and dependent steps
 
