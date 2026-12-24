@@ -238,7 +238,9 @@ function StockChatFrame(props: ConversationFeedback & {
   let stopCompactWatch: (() => void) | undefined;
   let sampleCompactHistory: (() => void) | undefined;
   createEffect(on(() => props.keyboardInset, () => sampleCompactHistory?.()));
-  const [styling, setStyling] = createSignal(false);
+  // The embedded document can paint before the iframe load event. Keep it
+  // laid out, but covered from mount through the existing style check.
+  const [styling, setStyling] = createSignal(true);
   const [labelShell, setLabelShell] = createSignal<ShadowRoot | null>(null);
   let stopStyling: (() => void) | undefined;
   let brandingObserver: MutationObserver | undefined;
@@ -249,7 +251,6 @@ function StockChatFrame(props: ConversationFeedback & {
     observer?.disconnect(); brandingObserver?.disconnect(); clearTimeout(timer); clearInterval(transcriptPoll);
     stopStyling?.(); stopStyling = undefined;
     setLabelShell(null);
-    setStyling(false);
     stopHistorySignal?.(); stopHistorySignal = undefined;
     stopConnectionWatch?.(); stopConnectionWatch = undefined;
     stopBootstrapWatch?.(); stopBootstrapWatch = undefined;
@@ -597,6 +598,7 @@ function StockChatFrame(props: ConversationFeedback & {
     const documentUrl = doc && new URL(doc.URL);
     const app = doc?.querySelector<StockApp>('pi-web-app');
     if (!doc || documentUrl?.origin !== source.origin || documentUrl.pathname !== source.pathname || !app) {
+      setStyling(false);
       props.onStartupFailure?.('navigation');
       return;
     }
@@ -616,7 +618,7 @@ function StockChatFrame(props: ConversationFeedback & {
     brandingObserver.observe(shell, { attributes: true, attributeFilter: ['style', 'data-brand-font', 'data-brand-scale'] });
     props.onStartupFailure?.(false);
     if (props.onPanelSize) watchCompactHistory(frame, doc, app);
-    if (!props.onStartupReady) return;
+    if (!props.onStartupReady) { setStyling(false); return; }
     // Publish a handle to this document; only the startup Open gesture calls it.
     const focusPrompt = () => focusStockStartupPrompt(frame, doc, props.src);
     const root = doc.documentElement;
@@ -673,6 +675,7 @@ function StockChatFrame(props: ConversationFeedback & {
       update();
     }
     let styled = !reportsTranscriptReadiness || !doc.fonts || !doc.defaultView;
+    setStyling(!styled);
     let transcriptReady = false;
     let observedShell: ShadowRoot | null = null;
     const check = () => {
@@ -696,10 +699,9 @@ function StockChatFrame(props: ConversationFeedback & {
         };
       }
       readyForPresence = !bootstrapPending();
-      // Running sessions have no outer startup overlay. Cover the first paint
-      // as soon as the stock loader clears, even if history is still pending.
+      // Start the bounded style wait at loader clearance, not at mount,
+      // even if history is still pending.
       if (!styled && !stopStyling && !root.hasAttribute('data-pi-web-loading')) {
-        setStyling(true);
         stopStyling = waitForChatStyles(doc, () => readyForPresence, () => {
           styled = true;
           setStyling(false);

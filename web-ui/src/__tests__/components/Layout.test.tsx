@@ -1,3 +1,4 @@
+import { loadChatFrame } from '../helpers/loadChatFrame';
 import { readFileSync } from 'node:fs';
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 import { render, screen, fireEvent, cleanup, waitFor, within } from '@solidjs/testing-library';
@@ -690,7 +691,7 @@ describe('Layout Component / REQ-AUTH-014 (session expiry handling on 401)', () 
       render(() => <Layout />);
       fireEvent.click(await screen.findByRole('button', { name: /^Activate session/ }));
       if (action === 'Open') {
-        expect(await screen.findByTitle('Pi Chat')).toBeVisible();
+        expect(loadChatFrame(await screen.findByTitle('Pi Chat'))).toBeVisible();
         expect(handoffs).toEqual([]);
       } else {
         expect(sessionStore.startSession).toHaveBeenCalledWith(id, 'terminal');
@@ -1436,7 +1437,7 @@ describe('Layout Component / REQ-AUTH-014 (session expiry handling on 401)', () 
     });
     try {
       render(() => <Layout />);
-      const frame = await screen.findByTitle('Pi Chat');
+      const frame = loadChatFrame(await screen.findByTitle('Pi Chat'));
       expect(within(screen.getByRole('group', { name: 'Vibe Chat' })).getByTitle('Pi Chat')).toBe(frame);
       // A batch-status update for the same launch must not reload the prepared frame.
       mockSessions = [{ ...mockSessions[0], lifecycle: 'running', revision: 2 }];
@@ -1500,10 +1501,14 @@ describe('Layout Component / REQ-AUTH-014 (session expiry handling on 401)', () 
     const select = async (name: string) => fireEvent.click(await screen.findByRole('button', { name }));
     try {
       render(() => <Layout />);
-      const a = await waitFor(() => { const frame = frameFor(first); expect(frame).toBeVisible(); return frame; });
+      await waitFor(() => expect(frameFor(first)).toBeInTheDocument());
+      const a = loadChatFrame(frameFor(first)!);
+      expect(a).toBeVisible();
       fireEvent.click(screen.getByTestId('session-switcher'));
       fireEvent.click(within(screen.getByTestId('session-dropdown')).getByRole('button', { name: 'Activate session Chat 2' }));
-      const b = await waitFor(() => { const frame = frameFor(second); expect(frame).toBeVisible(); return frame; });
+      await waitFor(() => expect(frameFor(second)).toBeInTheDocument());
+      const b = loadChatFrame(frameFor(second)!);
+      expect(b).toBeVisible();
       expect(a).toBeInTheDocument();
       expect(a).not.toBeVisible();
 
@@ -1689,7 +1694,7 @@ describe('Layout Component / REQ-AUTH-014 (session expiry handling on 401)', () 
     });
     try {
       render(() => <App />);
-      const frame = await screen.findByTitle('Pi Chat');
+      const frame = loadChatFrame(await screen.findByTitle('Pi Chat'));
       await waitFor(() => expect(frame).toBeVisible());
       const src = frame.getAttribute('src');
       if (origin === 'Dashboard') {
