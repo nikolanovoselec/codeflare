@@ -289,7 +289,8 @@ function animateSession(track: HTMLElement, animations: Animation[], duration: n
       animations.push(overlay.animate([
         { ...hidden, offset: 0 }, { ...hidden, offset: start / seconds, easing: ease },
         { ...open, offset: (start + .4) / seconds }, { ...open, offset: end / seconds, easing: ease },
-        { ...hidden, offset: (end + .4) / seconds },
+        // Hold closed through reset instead of interpolating back to the visible base style.
+        { ...hidden, offset: (end + .4) / seconds }, { ...hidden, offset: 1 },
       ], timing));
     }
   }
