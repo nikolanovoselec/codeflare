@@ -6,6 +6,10 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 
 ## 2026-12-25
 
+- REQ-LANDING-019/023: Distinguish all three mobile stories. Follow VMware P-31 from read-only discovery in Anatomy through migration dependencies and mobile pilot rollback planning.
+
+- REQ-LANDING-007/019/023: Keep all animated views live in the dialog, isolating the selected phone.
+
 - REQ-LANDING-023: Contrast checkout dependencies with webhook key rotation in Tasks & Graphs, including the enlarged still.
 
 - REQ-LANDING-023: Use one smaller chat scale per theme for prompts and replies across all three phone views.

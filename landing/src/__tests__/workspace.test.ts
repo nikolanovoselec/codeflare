@@ -348,8 +348,8 @@ describe('Workspace photography (REQ-LANDING-019)', () => {
       link.click();
       time(30_000);
       expect(dialog.open).toBe(true);
-      expect(dialog.querySelector('img')!.src).toBe(image.src);
-      expect(links()[0]).toBe(link);
+      expect(dialog.contains(image)).toBe(true);
+      expect(dialog.querySelector('[role=slider]')!.getAttribute('aria-valuenow')).toBe(key === 'End' ? '100' : '0');
       dialog.close();
       expect(doc.activeElement).toBe(link);
     }
@@ -376,9 +376,8 @@ describe('Workspace photography (REQ-LANDING-019)', () => {
       link.focus();
       link.click();
       expect(dialog.open).toBe(true);
-      expect(dialog.querySelector('img')?.src).toBe(link.href);
-      expect(dialog.querySelector('a')).toBeNull();
-      expect(dialog.querySelectorAll('button')).toHaveLength(1);
+      expect(dialog.querySelector('a:not([hidden])')).toBe(link);
+      expect(dialog.querySelectorAll('a:not([hidden])')).toHaveLength(1);
       dialog.querySelector('button')!.click();
       expect(dialog.open).toBe(false);
       expect(doc.activeElement).toBe(link);
@@ -491,8 +490,8 @@ describe('Workspace photography (REQ-LANDING-019)', () => {
     const mobile = ['A payment request timed out.', 'Check the payment first.'];
     for (const [index, exchanges] of [
       [4, [['Turn those tests into five tasks.', 'All five tasks are pending.'],
-           ['Rotate the webhook signing key', 'Keep the old key until retries expire.']]],
-      [6, [mobile, mobile]],
+           ['Plan the VMware P-31 migration', 'No cutover until the pilot passes.']]],
+      [6, [mobile, ['VMware P-31', 'Start with one VM.']]],
     ] as const) {
       g.buttons[index].click();
       g.time(2_000);
@@ -504,18 +503,21 @@ describe('Workspace photography (REQ-LANDING-019)', () => {
     }
   });
 
-  it('keeps the checkout exchange in the live chat behind both phone panels', () => {
+  it('keeps distinct checkout and fleet stories behind both phone panels', () => {
     const g = gallery();
     g.visible(true);
     g.buttons[6].click();
     g.time(10_000);
     for (const link of g.links()) {
-      for (const theme of link.querySelectorAll('[data-track]')) {
-        expect(theme.textContent).toContain('A payment request timed out.');
-        expect(theme.textContent).toContain('Check the payment first.');
-        expect(theme.textContent).toContain('so the customer is only charged once.');
-      }
+      const [coral, blue] = link.querySelectorAll('[data-track]');
+      expect(coral.textContent).toMatch(/A payment request timed out.*Check the payment first.*only charged once/s);
+      expect(blue.textContent).toMatch(/VMware P-31.*Start with one VM.*error rate/s);
+      expect(blue.textContent).not.toContain('payment');
     }
+    const [checkout, rollout] = g.links()[2].querySelectorAll('[data-track]');
+    expect(checkout.textContent).toContain('retry.test.ts');
+    expect(rollout.textContent).toContain('rollback.yml');
+    expect(rollout.textContent).not.toContain('checkout.ts');
   });
 
   it('compares a server rollout with checkout recovery in the VS Code terminal', () => {
@@ -556,8 +558,8 @@ describe('Workspace photography (REQ-LANDING-019)', () => {
       expect(text.length).toBeGreaterThan(middle[i].length);
     });
     expect(prompts()[0]).toContain('A payment request timed out.');
-    expect(prompts()[1]).toContain('roll out a patch to 30 servers');
-    expect(prompts()[1]).toMatch(/no tools\.$/);
+    expect(prompts()[1]).toContain('VMware P-31');
+    expect(prompts()[1]).toMatch(/read-only\.$/);
     expect(prompts()[0]).toMatch(/gone through\?$/);
     g.time(17_000);
     expect(prompts()).toEqual(opening);
@@ -586,7 +588,7 @@ describe('Workspace photography (REQ-LANDING-019)', () => {
     expect(transcript()).toBe(finished);
   });
 
-  it('separates checkout concurrency from a staged webhook key rotation', () => {
+  it('separates checkout concurrency from a VMware migration to EC2', () => {
     const g = gallery();
     g.visible(true);
     g.buttons[4].click();
@@ -594,9 +596,11 @@ describe('Workspace photography (REQ-LANDING-019)', () => {
     expect(plan.textContent).not.toContain('4 open · 1 done');
     expect(preview.textContent).toContain('4 open · 1 done');
     expect(plan.textContent).toContain('Concurrency tests');
-    expect(plan.textContent).not.toContain('Dual verification');
+    expect(plan.textContent).not.toContain('Landing zone');
     expect(preview.textContent).not.toContain('Retry contract');
-    expect(preview.textContent).toMatch(/New signing key.*Complete.*Dual verification.*Pending.*Switch signer.*Waiting for #2.*Drain retries.*Waiting for #3.*Retire old key.*Waiting for #4/s);
+    g.time(2_000);
+    expect(preview.textContent).toContain('AWS Network Firewall');
+    expect(preview.textContent).toMatch(/P-31 inventory.*Complete.*Landing zone.*Pending.*Security groups.*Waiting for #2.*Network Firewall.*Waiting for #3.*EC2 pilot.*Waiting for #4/s);
     expect(preview.textContent).not.toContain('0 open · 5 done');
   });
 
@@ -736,8 +740,8 @@ describe('Workspace photography (REQ-LANDING-019)', () => {
     const agents = review.querySelector('[aria-label="Agents"]')!;
     expect(agents.textContent).toMatch(/Plan.*Plan/s);
     expect(answer.querySelector('[aria-label="Agents"]')).toBeNull();
-    expect(answer.textContent).toContain('How do we avoid charging twice?');
-    expect(answer.textContent).toContain('idempotency key');
+    expect(answer.textContent).toContain('EC2 pilot');
+    expect(answer.textContent).toContain('roll back');
   });
 
   it('gives each phone a full cycle and reading pause before Anatomy', () => {
@@ -796,8 +800,10 @@ describe('Workspace photography (REQ-LANDING-019)', () => {
     for (const [index, link] of g.links().entries()) {
       const expected = link.querySelectorAll('img')[index === 2 ? 1 : 0];
       link.click();
-      expect(g.dialog.querySelector('img')!.src).toBe(expected.src);
-      expect(g.dialog.querySelector('img')!.hasAttribute('srcset')).toBe(false);
+      expect(g.dialog.contains(expected)).toBe(true);
+      expect(expected.hasAttribute('srcset')).toBe(false);
+      expect(g.dialog.querySelector('[role=slider]')!.getAttribute('aria-valuenow')).toBe(index === 2 ? '0' : '100');
+      expect([...g.moving].some(n => link.contains(n))).toBe(true);
       g.dialog.close();
       expect(g.doc.activeElement).toBe(link);
     }
@@ -824,21 +830,28 @@ describe('Workspace photography (REQ-LANDING-019)', () => {
     expect(playing()).toBe(false);
   });
 
-  it('freezes the matching still for enlargement at either split endpoint', () => {
+  it('keeps every landscape replay moving at either enlarged split endpoint', () => {
     const g = gallery();
     g.visible(true);
-    const link = g.links()[0];
-    const slider = link.parentElement!.querySelector<HTMLElement>('[role=slider]')!;
-    const [base, blue] = link.querySelectorAll('img');
-    for (const [key, expected] of [['Home', blue], ['End', base]] as const) {
-      g.key(slider, key);
-      link.click();
-      g.time(30_000);
-      expect(g.dialog.querySelector('img')!.src).toBe(expected.src);
-      expect(g.dialog.querySelector('img')!.alt).toBe(base.alt);
-      expect([...g.moving].some(node => link.contains(node))).toBe(false);
-      g.dialog.close();
-      expect(g.doc.activeElement).toBe(link);
+    for (const button of g.buttons.slice(0, 6)) {
+      button.click();
+      const link = g.links()[0];
+      const slider = link.parentElement!.querySelector<HTMLElement>('[role=slider]')!;
+      for (const [key, theme] of [['Home', 'blue'], ['End', 'coral']]) {
+        g.key(slider, key);
+        link.click();
+        const track = g.dialog.querySelector(`[data-track="${theme}"]`)!;
+        const playing = () => [...g.moving].some(n => track.contains(n));
+        expect(playing()).toBe(true);
+        g.pause.click();
+        expect(playing()).toBe(false);
+        g.pause.click();
+        g.time(30_000);
+        expect(g.dialog.contains(link)).toBe(true);
+        expect(playing()).toBe(true);
+        g.dialog.close();
+        expect(g.doc.activeElement).toBe(link);
+      }
     }
   });
 });

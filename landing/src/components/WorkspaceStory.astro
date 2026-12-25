@@ -8,19 +8,19 @@ import AnatomyLabels from './AnatomyLabels.astro';
 interface Props { scene: string; blue: boolean }
 const { scene, blue } = Astro.props;
 const stops: Record<string, number[][]> = {
-  Tasks: [[1,2,49,96,6.5],[5,2,55.5,96,13],[11,2,68.5,96,6.5],[16,2,75,96,6]],
-  'Storage Browser': [[.5,2,82,96,5.8],[2,2,88,96,5.8]],
+  Tasks: blue ? [[1,2,49,96,6.5],[4,2,55.5,96,6.5],[9,2,62,96,6.5],[14,2,68.5,96,13]] : [[1,2,49,96,6.5],[5,2,55.5,96,13],[11,2,68.5,96,6.5],[16,2,75,96,6]],
+  'Storage Browser': blue ? [[.5,2,76,96,5.8],[1.8,2,88,96,5.8]] : [[.5,2,82,96,5.8],[2,2,88,96,5.8]],
 };
 const phone = scene === 'Chat' || scene === 'Tasks' || scene === 'Storage Browser';
 const panelOpen = phone && scene !== 'Chat';
 const payment = 'A payment request timed out. What should the customer see if the charge may have gone through?';
 const rollout = 'How would you roll out a patch to 30 servers safely? Three short steps, no tools.';
 const prompts: Record<string, string> = {
-  Anatomy: blue ? rollout : payment,
+  Anatomy: blue ? 'Inventory VMware P-31 for an EC2 migration. Use the vCenter connection read-only.' : payment,
   'VS Code': blue ? payment : rollout,
-  'Tasks & Graphs': blue ? 'Rotate the webhook signing key without losing deliveries. Map the rollout and show what can start once the new key is ready.'
+  'Tasks & Graphs': blue ? 'Plan the VMware P-31 migration to EC2. Map the AWS landing zone, security groups and AWS Network Firewall before the pilot.'
     : 'Turn those tests into five tasks. Start with the retry contract, split the work on idempotency and customer status, then join both paths at concurrency testing. Finish with release sign-off. Show the dependencies and leave all five tasks pending.',
-  Chat: payment,
+  Chat: blue ? 'For VMware P-31, which workload should we move to EC2 first? What would make us stop?' : payment,
 };
 const steps = [
   ['Prepare:', 'Test the patch in staging, back up critical data, and confirm a rollback plan.'],
@@ -28,11 +28,11 @@ const steps = [
   ['Roll out in batches:', 'Patch the remaining servers gradually, checking each batch before proceeding. Pause and roll back if problems appear.'],
 ];
 const tasks = blue ? [
-  ['New signing key', '', 0],
-  ['Dual verification', '#1', 2.8],
-  ['Switch signer', '#2', 4.6],
-  ['Drain retries', '#3', 7.2],
-  ['Retire old key', '#4', 9.8],
+  ['P-31 inventory', '', 0],
+  ['Landing zone', '#1', 2.8],
+  ['Security groups', '#2', 4.6],
+  ['Network Firewall', '#3', 7.2],
+  ['EC2 pilot', '#4', 9.8],
 ] as const : [
   ['Retry contract', '', 0],
   ['Idempotency keys', '#1', 3.4],
@@ -42,6 +42,15 @@ const tasks = blue ? [
 ] as const;
 // Show the dependency consequence on blue, not a claim that tests ran.
 const previewAt = 15;
+const mobileReplies = blue ? [
+  ['Start with one VM.', 'Choose a stateless service with a clear owner and a tested rollback path.'],
+  ['Before cutover', 'Compare its normal latency and error rate with the EC2 pilot.'],
+  ['Traffic shift', 'Route a small share of requests to EC2. Keep the VMware instance ready.'],
+  ['Stop condition', 'If errors rise, send traffic back to P-31 and pause the next wave.'],
+] : replies;
+const files = blue
+  ? ['inventory', 'network', 'runbooks', 'terraform', 'p31.csv', 'ec2-pilot.tf', 'rollback.yml', 'cutover.md']
+  : ['docs', 'specs', 'src', 'tests', 'README.md', 'checkout.ts', 'retry.test.ts', 'release.md'];
 const replies = [
   ['Check the payment first.', 'Retry with the same idempotency key so the customer is only charged once.'],
   ['Pending', 'Show “Checking your payment...” and keep the pay button disabled.'],
@@ -59,12 +68,12 @@ const replies = [
   </span>}
   {scene === 'Tasks & Graphs' && <>
     <span class="dependencies">
-      <span data-at="1.65">{blue ? 'Webhook signing key rotation:' : 'Here’s the dependency graph for checkout:'}</span>
+      <span data-at="1.65">{blue ? 'VMware P-31 to Amazon EC2:' : 'Here’s the dependency graph for checkout:'}</span>
       {tasks.map(([task,blockers,at],i) => <span class="entry" data-at={at || 2 + i}>
         {i+1}. <b>{task}</b>: {blockers ? `needs ${blockers.replace(', ', ' and ')}.` : 'start here.'}
       </span>)}
-      <span class="entry" data-at="12" data-until={blue ? previewAt : undefined}>{blue ? 'Keep the old key until retries expire.' : 'All five tasks are pending.'}</span>
-      {blue && <span class="what-if" data-at={previewAt}>With #1 done, receivers can accept both keys.</span>}
+      <span class="entry" data-at="12" data-until={blue ? previewAt : undefined}>{blue ? 'No cutover until the pilot passes.' : 'All five tasks are pending.'}</span>
+      {blue && <span class="what-if" data-at={previewAt}>Inventory ready. Plan the landing zone next.</span>}
     </span>
     <span class="task-panel">
       {blue && <span class="preview-tag" data-at={previewAt}>Dependency preview</span>}
@@ -84,15 +93,15 @@ const replies = [
       </span>)}
     </span>
   </>}
-  {panelOpen && <span class="question">{payment}</span>}
+  {panelOpen && <span class="question">{prompts.Chat}</span>}
   {phone && <span class="answer">
-    {replies.map(([title,body],i) => <span class="entry" data-at={panelOpen ? undefined : [1.65, 3.7, 5.6, 7.4][i]}>
+    {mobileReplies.map(([title,body],i) => <span class="entry" data-at={panelOpen ? undefined : [1.65, 3.7, 5.6, 7.4][i]}>
       <b>{title}</b><br/><span data-type={panelOpen ? undefined : [1.8, 3.85, 5.75, 7.55][i]}>{body}</span>
     </span>)}
   </span>}
   {scene === 'Dashboard' && <DashboardTour blue={blue} />}
   {scene === 'Storage Browser' && <span class="files">
-    {['docs','specs','src','tests','README.md','checkout.ts','retry.test.ts','release.md'].map((file,i) => <span class="row">
+    {files.map((file,i) => <span class="row">
       <span><span class="file-icon">{i < 4 ? '■' : '▤'}</span>　{file}</span>
       <span>{['12 files | 64 KB','8 files | 32 KB','46 files | 1.2 MB','23 files | 98 KB','10:24 | 4 KB','10:18 | 12 KB','09:57 | 8 KB','09:36 | 3 KB'][i]}</span>
     </span>)}

@@ -109,7 +109,7 @@ export function enhanceWorkspace(root: HTMLElement): void {
     views.forEach(({ figure, links, button }, i) => {
       figure.hidden = i !== current;
       button.setAttribute('aria-pressed', String(i === current));
-      links.forEach((link, j) => { link.hidden = narrow.matches && i === current && j !== shot; });
+      links.forEach((link, j) => { link.hidden = (narrow.matches || dialog.contains(link)) && i === current && j !== shot; });
     });
     phoneViews.hidden = !narrow.matches || views[current] !== mobile;
     (phoneViews.previousElementSibling as HTMLElement).hidden = !phoneViews.hidden;
@@ -180,41 +180,17 @@ export function enhanceWorkspace(root: HTMLElement): void {
     if (Math.abs(dx) > Math.max(50, Math.abs(dy))) step(dx < 0 ? 1 : -1);
   });
 
-  let opener: HTMLAnchorElement | undefined;
   for (const { links } of views) {
     links.forEach((link, index) => {
       link.addEventListener('focus', () => { shot = index; });
-      if (link.closest('.live')) return;
+      link.addEventListener('click', () => { if (dialog.contains(link)) shot = index; });
       const matchStill = () => { link.href = motion.still(link).src; };
       link.addEventListener('contextmenu', matchStill);
       link.addEventListener('auxclick', matchStill);
-      link.addEventListener('click', (event) => {
-        if (event.defaultPrevented) return;
-        matchStill();
-        if (typeof dialog.showModal !== 'function' || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
-        event.preventDefault();
-        shot = index;
-        opener = link;
-        // Do not copy the thumbnail's responsive candidates into the zoom view.
-        const photo = link.ownerDocument.createElement('img');
-        photo.alt = link.querySelector('img')!.alt;
-        photo.src = link.href;
-        dialog.querySelector('img')?.remove();
-        dialog.append(photo);
-        dialog.showModal();
-        motion.refresh();
-      });
     });
   }
   dialog.querySelector('button')!.addEventListener('click', () => dialog.close());
-  dialog.addEventListener('close', () => {
-    if (opener) {
-      opener.href = motion.still(opener).src;
-      opener.focus({ preventScroll: true });
-      opener = undefined;
-    }
-    motion.refresh();
-  });
+  dialog.addEventListener('close', motion.refresh);
   const selectEditor = () => {
     const index = views.findIndex(({ figure }) => figure.id && `#${figure.id}` === root.ownerDocument.location.hash);
     if (index >= 0) select(index);

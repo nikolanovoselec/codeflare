@@ -16,6 +16,7 @@ export function comparisons(strip: HTMLElement, dialog: HTMLDialogElement, toggl
   let manual = false;
   let clock: Animation | undefined;
   let enlarged: HTMLElement | undefined;
+  let phoneSplit: number | undefined;
   const stages = Array.from(strip.querySelectorAll<HTMLElement>('.comparison'));
   let current: HTMLElement[] = [];
   let animations: Animation[] = [];
@@ -36,19 +37,21 @@ export function comparisons(strip: HTMLElement, dialog: HTMLDialogElement, toggl
     refresh();
   });
 
-  function render(stage: HTMLElement, value = choice ?? (narrow.matches ? 100 : 50)) {
+  function render(stage: HTMLElement, value = (stage === enlarged ? phoneSplit : undefined) ?? choice ?? (narrow.matches ? 100 : 50)) {
     const slider = stage.querySelector<HTMLElement>('[role=slider]')!;
     stage.style.setProperty('--fraction', String(value / 100));
     stage.style.setProperty('--tilt', String(Math.min(7, value, 100 - value) / 100));
     stage.style.setProperty('--split', `${value}%`);
     stage.style.setProperty('--slant', `${Math.min(7, value, 100 - value)}%`);
     slider.setAttribute('aria-valuenow', String(value));
-    const ide = stage.closest('#ide');
+    const ide = stage.hasAttribute('data-ide');
     slider.setAttribute('aria-valuetext', ide ? `${value}% light, ${100 - value}% dark` : `${value}% coral, ${100 - value}% blue`);
   }
 
   for (const stage of stages) {
     const links = Array.from(stage.querySelectorAll('a'));
+    let opener: HTMLAnchorElement;
+    const candidates = new Map<HTMLImageElement, string>();
     const link = links[0];
     const surface = links.length > 1 ? stage : link;
     const slider = stage.querySelector<HTMLElement>('[role=slider]')!;
@@ -57,7 +60,9 @@ export function comparisons(strip: HTMLElement, dialog: HTMLDialogElement, toggl
     const value = () => Number(slider.getAttribute('aria-valuenow'));
     const choose = (amount: number) => {
       holdDesktop();
-      choice = Math.min(100, Math.max(0, Math.round(amount)));
+      const split = Math.min(100, Math.max(0, Math.round(amount)));
+      if (stage === enlarged && phoneSplit !== undefined) phoneSplit = split;
+      else choice = split;
       stages.forEach(item => render(item));
     };
     render(stage);
@@ -89,7 +94,7 @@ export function comparisons(strip: HTMLElement, dialog: HTMLDialogElement, toggl
     slider.addEventListener('pointerdown', event => {
       if (drag || event.button > 0) return;
       slider.setPointerCapture(event.pointerId);
-      drag = { id: event.pointerId, previous: choice };
+      drag = { id: event.pointerId, previous: phoneSplit ?? choice };
       holdDesktop();
     });
     slider.addEventListener('pointermove', event => {
@@ -100,7 +105,8 @@ export function comparisons(strip: HTMLElement, dialog: HTMLDialogElement, toggl
     slider.addEventListener('pointerup', event => { if (drag?.id === event.pointerId) drag = undefined; });
     const cancel = (event: PointerEvent) => {
       if (!drag || drag.id !== event.pointerId) return;
-      choice = drag.previous;
+      if (stage === enlarged && phoneSplit !== undefined) phoneSplit = drag.previous;
+      else choice = drag.previous;
       drag = undefined;
       stages.forEach(item => render(item));
     };
@@ -116,13 +122,21 @@ export function comparisons(strip: HTMLElement, dialog: HTMLDialogElement, toggl
         choose((event.clientX - rect.left) / rect.width * 100 < edge ? 100 : 0);
         if (!touchView()) { event.preventDefault(); return; }
       }
-      if (!stage.classList.contains('live')) return;
       event.preventDefault();
       if (enlarged) return;
       clock?.pause();
-      enlarged = stage;
+      opener = item;
       figure.style.minHeight = `${figure.offsetHeight}px`;
-      dialog.querySelector(':scope > img')?.remove();
+      if (links.length > 1) {
+        // The wide divider crosses three phones. Zoom only the chosen phone.
+        if (!narrow.matches) phoneSplit = (links.indexOf(item) + .5) * 100 > value() * links.length ? 0 : 100;
+        for (const sibling of links) sibling.hidden = sibling !== item;
+      }
+      enlarged = stage;
+      for (const image of item.querySelectorAll('img[srcset]')) {
+        candidates.set(image, image.srcset);
+        image.removeAttribute('srcset');
+      }
       dialog.append(stage, toggle);
       dialog.showModal();
       refresh();
@@ -130,10 +144,14 @@ export function comparisons(strip: HTMLElement, dialog: HTMLDialogElement, toggl
     dialog.addEventListener('close', () => {
       if (enlarged !== stage) return;
       enlarged = undefined;
+      phoneSplit = undefined;
+      for (const [image, srcset] of candidates) image.srcset = srcset;
+      candidates.clear();
+      for (const sibling of links) sibling.hidden = narrow.matches && sibling !== opener;
       figure.prepend(stage);
       figure.style.minHeight = '';
       strip.append(toggle);
-      link.focus({ preventScroll: true });
+      opener.focus({ preventScroll: true });
     });
   }
 

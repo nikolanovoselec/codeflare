@@ -69,9 +69,9 @@ export const WORKSPACE = {
       shots: [{
         image: tasks, blue: tasksBlue,
         opening: 'Concurrency tests · Waiting for #2, #3',
-        alt: 'Coral shows checkout concurrency tests. Blue shows a webhook signing key rotation.',
+        alt: 'Coral shows checkout concurrency tests. Blue shows a VMware migration to EC2.',
       }],
-      caption: 'Compare parallel checkout work with a webhook key rotation that must happen in order.',
+      caption: 'Compare parallel checkout work with a staged VMware P-31 migration to Amazon EC2.',
     },
     {
       name: 'Dashboard',
@@ -88,20 +88,20 @@ export const WORKSPACE = {
         {
           label: 'Chat', image: mobile, blue: mobileBlue,
           opening: 'A payment request timed out. What should the customer see if the charge may have gone through?',
-          alt: 'Mobile chat with a payment question in blue and labels for Tasks & Graphs, Validator, Loop and Goal.',
+          alt: 'Mobile chat with a checkout question or a VMware migration plan and labels for Tasks & Graphs, Validator, Loop and Goal.',
         },
         {
           label: 'Tasks', image: mobileTasks, blue: mobileTasksBlue,
           opening: 'Tasks · 5 open · 0 done',
-          alt: 'Mobile Tasks panel showing five checkout tasks and their dependencies.',
+          alt: 'Mobile Tasks panel showing checkout dependencies or the EC2 pilot checklist.',
         },
         {
           label: 'Storage Browser', image: mobileStorage, blue: mobileStorageBlue,
           opening: 'Storage Browser · checkout.ts · retry.test.ts',
-          alt: 'Mobile Storage Browser showing project folders, checkout code and retry tests.',
+          alt: 'Mobile Storage Browser showing checkout tests or migration runbooks.',
         },
       ],
-      caption: 'Follow a payment timeout from chat to checkout tests, then compare a parallel review with the payment recovery advice in Code Mode.',
+      caption: 'Follow a payment timeout on coral or plan a VMware to EC2 pilot on blue. Both continue in Code Mode.',
     },
   ],
 };

@@ -4,9 +4,9 @@
 interface Props { blue: boolean }
 const { blue } = Astro.props;
 const advice = [
-  'Save one idempotency key per payment attempt before sending the charge.',
-  'Treat a timeout as unknown. Check the provider’s status and retry only with the same key while it’s still valid.',
-  'Don’t let late webhooks overwrite a confirmed payment. Start a new attempt only if the provider confirms the first didn’t charge and can’t still succeed.',
+  'Capture baseline latency and errors on P-31. Verify EC2 health checks and the return route.',
+  'Shift 5% of traffic to the pilot. Compare error rates and latency against the baseline.',
+  'If either exceeds the agreed limit, roll back to VMware and stop the migration.',
 ];
 const reviews = ['Review payment retries', 'Review payment webhooks'];
 ---
@@ -19,9 +19,9 @@ const reviews = ['Review payment retries', 'Review payment webhooks'];
 <span class:list={['phone-code',{blue}]} data-at={blue ? 3.6 : 8.4}>
   <span class="chrome"></span>
   {blue ? <>
-    <span class="previous">- <b>Webhooks:</b> A late failure event can overwrite a recorded success and incorrectly allow another payment attempt.</span>
-    <span class="request">A checkout request timed out after payment. How do we avoid charging twice? Three short steps, no tools.</span>
-    <em data-at="5">Saving attempts before charging</em>
+    <span class="previous">- <b>P-31:</b> Keep the source VM available until the pilot passes its health checks.</span>
+    <span class="request">Draft a rollback runbook for the EC2 pilot. Include the traffic split and a stop condition. Don’t change anything.</span>
+    <em data-at="5">EC2 pilot · rollback plan</em>
     {advice.map((text,i) => <span class="step" data-at={[6,10,15][i]}><b>{i+1}.</b>{text}</span>)}
   </> : <>
     <span class="request">Review this checkout design in parallel. Use two read-only background agents: one for retries, one for webhooks. No files or external requests. Give one risk each.</span>
