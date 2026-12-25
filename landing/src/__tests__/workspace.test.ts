@@ -503,16 +503,18 @@ describe('Workspace photography (REQ-LANDING-019)', () => {
     expect(opening).toHaveLength(2);
     expect(opening[0]).not.toEqual(opening[1]);
     expect(opening.every(text => text.length > 0)).toBe(true);
-    g.time(4_000);
+    g.time(250);
     const middle = prompts();
-    g.time(10_000);
+    g.time(4_750);
     prompts().forEach((text, i) => {
-      expect(middle[i].length).toBeGreaterThan(opening[i].length);
+      expect(middle[i].length - opening[i].length).toBeGreaterThanOrEqual(3);
       expect(text.length).toBeGreaterThan(middle[i].length);
     });
     expect(prompts()[0]).toContain('A payment request timed out.');
     expect(prompts()[1]).toContain('roll out a patch to 30 servers');
-    g.time(8_000);
+    expect(prompts()[1]).toMatch(/no tools\.$/);
+    expect(prompts()[0]).toMatch(/gone through\?$/);
+    g.time(17_000);
     expect(prompts()).toEqual(opening);
   });
 

@@ -13,7 +13,7 @@ const stops: Record<string, number[][]> = {
 const payment = 'A payment request timed out. What should the customer see if the charge may have gone through?';
 const rollout = 'How would you roll out a patch to 30 servers safely? Three short steps, no tools.';
 const prompts: Record<string, string> = {
-  Anatomy: blue ? 'How would you roll out a patch to 30 servers safely?' : payment,
+  Anatomy: blue ? rollout : payment,
   'VS Code': rollout,
   'Tasks & Graphs': 'Turn those tests into five tasks. Start with the retry contract, split the work on idempotency and customer status, then join both paths at concurrency testing. Finish with release sign-off. Show the dependencies and leave all five tasks pending.',
   Chat: payment,
@@ -38,7 +38,7 @@ const replies = [
 ];
 ---
 <span class:list={['story', { blue, anatomy: scene === 'Anatomy', 'rollout-chat': scene === 'VS Code', mobile: scene === 'Chat' }]} aria-hidden="true">
-  {prompts[scene] && <span class="question"><span data-type={scene === 'Anatomy' ? '-4 18' : '-3 4.5'}>{prompts[scene]}</span></span>}
+  {prompts[scene] && <span class="question"><span data-type={scene === 'Anatomy' ? '-1 5' : '-3 4.5'}>{prompts[scene]}</span></span>}
   {scene === 'Anatomy' && <AnatomyLabels blue={blue} />}
   {scene === 'VS Code' && <span class="rollout">
     {steps.map(([title,body],i) => <span class="step" data-at={[1.65, 3.2, 6][i]}>
@@ -93,19 +93,9 @@ const replies = [
   .blue .task-panel { line-height: 1.22; }
   .blue .entry { margin-top: .24em; }
   .anatomy .question {
-    /* Mask the original placeholder even as the divider moves. Reserve the
-       handle radius on the inside edge so both carets stay in view. */
+    /* Each replay uses the original full editor. Only the outer mask moves. */
     inset: 46.9% 7% 45% 3.7%; text-align: left; overflow: hidden;
-    display: flex; flex-direction: column; justify-content: flex-start; align-items: flex-start;
-    padding: .4cqw .6cqw 0; background: var(--panel); line-height: 1.08;
-  }
-  .anatomy.blue .question { align-items: flex-end; }
-  .anatomy .question > span {
-    width: max(32cqw, calc(45cqw - 22px));
-    max-width: 100%; overflow-wrap: anywhere;
-  }
-  .anatomy.blue .question > span {
-    width: max(30cqw, calc(41cqw - 22px));
+    display: block; padding: .4cqw .6cqw 0; background: var(--panel); line-height: 1.08;
   }
   .anatomy .question > span::after {
     content: ''; border-right: .12em solid var(--signal);

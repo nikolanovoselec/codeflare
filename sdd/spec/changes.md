@@ -6,6 +6,8 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 
 ## 2026-12-25
 
+- REQ-LANDING-019: Type Anatomy prompts from the native left margin at a faster cadence.
+
 - REQ-AGENT-065: Require a confirmed success and failure notification path for async work, including an exact-run standalone deployment watcher that wakes the owning Pi session.
 
 - REQ-AGENT-341/347/348/349/353/356: Validate work against self-contained tasks only. Plan references guide execution, never admission or settlement. Screen unsafe or oversized proposals before locking tasks, without changing native graph or approval rules.
