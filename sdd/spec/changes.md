@@ -4,6 +4,10 @@ Semantic changes to the specification. Git history captures diffs; this file cap
 
 Earlier history is retained in the [November archive](changes-archive-2026-11.md).
 
+## 2026-12-26
+
+- REQ-LANDING-019/023: drag anywhere on the image to move the split, share native desktop header geometry and show the actual Code Mode browser band.
+
 ## 2026-12-25
 
 - Landing gallery: draft messages before sending, match workspace mode selection and Code browsers, and fade automatic changes without swipe navigation.

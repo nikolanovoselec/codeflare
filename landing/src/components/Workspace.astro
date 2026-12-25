@@ -126,7 +126,7 @@ async function preview(src: ImageMetadata) {
     outline-offset: -3px;
     border-radius: 6px;
   }
-  nav:not([hidden]) + .views { touch-action: pan-y pinch-zoom; }
+  .comparison[data-ready] { touch-action: pan-y pinch-zoom; }
   .views { position: relative; }
   /* Replay font choices. Keep the terminal fixed-pitch. */
   .comparison {

@@ -952,6 +952,38 @@ describe('Recorded workspace comparisons (REQ-LANDING-019)', () => {
     expect(g.links()[0].closest('figure')!.querySelector('[role=slider]')!.getAttribute('aria-valuenow')).toBe('95');
   });
 
+  it('moves the divider by swipe distance anywhere on a shot without navigating or opening zoom', () => {
+    const g = demo(true);
+    g.visible(true);
+    const win = g.doc.defaultView!;
+    g.link.getBoundingClientRect = () => new win.DOMRect(10, 0, 400, 285);
+    Object.assign(g.link, { setPointerCapture: () => {} });
+    const swipe = (x: number, dx: number, dy = 0, finish = 'pointerup') => {
+      for (const [type, moved] of [['pointerdown', false], ['pointermove', true], [finish, true]] as const) {
+        g.link.dispatchEvent(new win.PointerEvent(type, { bubbles: true, pointerId: 5, pointerType: 'touch',
+          clientX: x + (moved ? dx : 0), clientY: 80 + (moved ? dy : 0) }));
+      }
+    };
+    swipe(190, -120);
+    expect(g.value()).toBe(70);
+    g.link.dispatchEvent(new win.MouseEvent('click', { detail: 1, bubbles: true, cancelable: true }));
+    expect(g.dialog.open).toBe(false);
+    swipe(35, 40);
+    expect(g.value()).toBe(80);
+    swipe(160, -70, 125);
+    swipe(240, -100, 0, 'pointercancel');
+    expect(g.value()).toBe(80);
+    expect(g.links()[0]).toBe(g.link);
+    g.key(g.slider, 'Home');
+    g.link.click();
+    expect(g.dialog.open).toBe(true);
+    swipe(170, 140);
+    expect(g.value()).toBe(35);
+    expect(g.dialog.open).toBe(true);
+    g.dialog.close();
+    expect(g.value()).toBe(35);
+  });
+
   it('separates touch drag and cancellation from tap, swipe and zoom', () => {
     const g = demo(true);
     g.visible(true);

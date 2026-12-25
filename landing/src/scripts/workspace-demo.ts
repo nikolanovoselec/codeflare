@@ -92,19 +92,45 @@ export function comparisons(strip: HTMLElement, dialog: HTMLDialogElement, toggl
       event.stopPropagation();
       choose(target[event.key as keyof typeof target]);
     });
-    let drag: { id: number; previous?: number } | undefined;
-    slider.addEventListener('pointerdown', event => {
+    let drag: { id: number; previous?: number; start: number; x: number; y: number; grip: boolean; moved: boolean } | undefined;
+    let suppressClick = false;
+    stage.addEventListener('pointerdown', event => {
       if (drag || event.button > 0) return;
-      slider.setPointerCapture(event.pointerId);
-      drag = { id: event.pointerId, previous: phoneSplit ?? choice };
-      holdDesktop();
+      suppressClick = false;
+      const grip = slider.contains(event.target as Node);
+      if (!grip && (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey || containsSelection(stage))) return;
+      drag = { id: event.pointerId, previous: phoneSplit ?? choice, start: value(),
+        x: event.clientX, y: event.clientY, grip, moved: false };
+      if (grip) {
+        slider.setPointerCapture(event.pointerId);
+        holdDesktop();
+      }
     });
-    slider.addEventListener('pointermove', event => {
+    stage.addEventListener('dragstart', event => { if (drag) event.preventDefault(); });
+    stage.addEventListener('pointermove', event => {
       if (!drag || drag.id !== event.pointerId) return;
+      const dx = event.clientX - drag.x;
+      if (!drag.grip && !drag.moved) {
+        const dy = event.clientY - drag.y;
+        if (Math.max(Math.abs(dx), Math.abs(dy)) < 8) return;
+        if (Math.abs(dx) <= Math.abs(dy) || containsSelection(stage)) {
+          drag = undefined;
+          return;
+        }
+        surface.setPointerCapture(event.pointerId);
+      }
       const rect = surface.getBoundingClientRect();
-      choose((event.clientX - rect.left) / rect.width * 100);
+      if (!rect.width) return;
+      drag.moved = true;
+      // Only the grip tracks the absolute pointer. Anywhere else, keep the
+      // starting offset so placing a finger on the image never jumps the split.
+      choose(drag.grip ? (event.clientX - rect.left) / rect.width * 100 : drag.start + dx / rect.width * 100);
     });
-    slider.addEventListener('pointerup', event => { if (drag?.id === event.pointerId) drag = undefined; });
+    stage.addEventListener('pointerup', event => {
+      if (drag?.id !== event.pointerId) return;
+      suppressClick = drag.moved && !drag.grip;
+      drag = undefined;
+    });
     const cancel = (event: PointerEvent) => {
       if (!drag || drag.id !== event.pointerId) return;
       if (stage === enlarged && phoneSplit !== undefined) phoneSplit = drag.previous;
@@ -112,9 +138,18 @@ export function comparisons(strip: HTMLElement, dialog: HTMLDialogElement, toggl
       drag = undefined;
       stages.forEach(item => render(item));
     };
-    slider.addEventListener('pointercancel', cancel);
-    slider.addEventListener('lostpointercapture', cancel);
+    stage.addEventListener('pointercancel', cancel);
+    stage.addEventListener('lostpointercapture', event => {
+      // Touch initially captures the child under the finger, then transfers
+      // capture to the comparison when a horizontal gesture is recognized.
+      if (event.target === slider || event.target === surface) cancel(event);
+    });
     for (const item of links) item.addEventListener('click', event => {
+      if (suppressClick && event.detail) {
+        suppressClick = false;
+        event.preventDefault();
+        return;
+      }
       if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey || !zoomable) return;
       if (containsSelection(stage)) { event.preventDefault(); return; }
       const rect = surface.getBoundingClientRect();
