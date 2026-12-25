@@ -4,16 +4,16 @@
 interface Props { surface: 'dashboard' | 'chat' | 'terminal' | 'inline' | 'collapsed'; code?: boolean }
 const { surface, code = false } = Astro.props;
 ---
-<span class:list={['mode-slot', surface]}><span data-sweep={code ? 'code' : 'vibe'}>{code ? 'Code Mode' : 'Vibe Mode'}</span></span>
+<span class="mode-slot" data-surface={surface}><span data-sweep={code ? 'code' : 'vibe'}>{code ? 'Code Mode' : 'Vibe Mode'}</span></span>
 <style>
   .mode-slot { display: inline-grid; position: absolute; background: #251511; color: #f4f2f1; text-transform: uppercase; font-weight: 600; white-space: nowrap; line-height: 1.3; text-align: right; }
   :global([data-track=blue]) .mode-slot { background: #0d2029; }
   .mode-slot > span { justify-self: end; }
-  .dashboard { top: 12%; right: 23.15%; width: 7.25%; font-size: 1.16cqw; }
-  .chat { top: 4.25%; right: 28.5%; width: 7.1%; font-size: 1.16cqw; }
-  .collapsed { top: 36.05%; right: 28.5%; width: 7.1%; font-size: 1.16cqw; }
-  .terminal { top: 2.15%; right: 42.7%; width: 11.5%; font: 600 1.93cqw/1.3 var(--replay-vibe-coral); }
-  .mode-slot.inline { position: static; background: none; }
+  [data-surface=dashboard] { top: 12%; right: 23.15%; width: 7.25%; font-size: 1.16cqw; }
+  [data-surface=chat] { top: 4.25%; right: 28.5%; width: 7.1%; font-size: 1.16cqw; }
+  [data-surface=collapsed] { top: 36.05%; right: 28.5%; width: 7.1%; font-size: 1.16cqw; }
+  [data-surface=terminal] { top: 2.15%; right: 42.7%; width: 11.5%; font: 600 1.93cqw/1.3 var(--replay-vibe-coral); }
+  .mode-slot[data-surface=inline] { position: static; background: none; }
   @media (forced-colors: none) {
     .mode-slot > span {
       background-image: linear-gradient(90deg,currentColor 42%,var(--signal,var(--ink)) 48% 52%,currentColor 58%);
