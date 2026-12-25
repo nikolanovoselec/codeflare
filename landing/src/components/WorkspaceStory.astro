@@ -203,6 +203,10 @@ const files = blue
     background: #014a65; color: #eee;
   }
   .mobile .question { inset: 15.5% .75% 73.3% .2%; padding-inline: 9% 4%; line-height: inherit; background: #123544; }
+  /* Mask the posted text baked into the still without painting an empty bubble. */
+  .question[data-submit]:empty { background: var(--panel); }
+  .rollout-chat .question:empty { background: #fafafa; }
+  .rollout-chat.blue .question:empty { background: #222; }
   .files { position: absolute; display: grid; grid-auto-rows: 1fr; background: var(--panel); }
   /* Pi #23: 338 × 311 popup, six pixels above the Tasks button at 1280 × 800.
      Keep the photographed frame and action buttons. Only the count and rows change. */
