@@ -43,7 +43,7 @@ async function preview(src: ImageMetadata) {
             {shots.map(async (shot) => {
               const [base, blue] = await Promise.all([preview(shot.image), preview(shot.blue)]);
               return (
-                <a class="shot" data-label={'label' in shot ? shot.label : undefined} href={base.src} aria-label={`Enlarge ${name}${'label' in shot ? ` ${shot.label}` : ''} screenshot`}>
+                <a class="shot" data-opening={'opening' in shot ? shot.opening : undefined} data-label={'label' in shot ? shot.label : undefined} href={base.src} aria-label={`Enlarge ${name}${'label' in shot ? ` ${shot.label}` : ''} screenshot`}>
                   <img {...base} alt={shot.alt} loading="lazy" decoding="async" />
                   <template>
                     <img {...blue} alt="" aria-hidden="true" decoding="async" />
@@ -203,6 +203,20 @@ async function preview(src: ImageMetadata) {
     background: var(--bg-terminal);
     overflow: hidden;
   }
+  /* A cold tab can open before the poster has decoded. Keep its story
+     readable in that gap rather than showing disconnected overlays. */
+  .shot[data-pending]::before {
+    content: attr(data-opening);
+    grid-area: 1 / 1;
+    max-width: 40ch;
+    padding: 1rem;
+    text-align: left;
+    color: var(--text-primary);
+    font: 500 clamp(.875rem, 1.6vw, 1.25rem)/1.45 var(--font-sans);
+  }
+  .shot[data-pending] > :is(img, [data-track]) { opacity: 0; }
+  .comparison[data-ready] .shot[data-pending]::after { display: none; }
+  .comparison:has(.shot[data-pending]:not([hidden])) [role=slider] { visibility: hidden; }
   figure img {
     grid-area: 1 / 1;
     width: 100%;

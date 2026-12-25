@@ -26,9 +26,10 @@ export const WORKSPACE = {
       name: 'Anatomy',
       shots: [{
         image: anatomy, blue: anatomyBlue,
+        opening: 'Payment Reliability · Vibe Mode',
         alt: 'Collapsed Vibe Mode. Coral labels the session switcher, model, tasks, Validator, Loop and Goal. Blue labels Chat & History, File Browser, Events, VS Code and reasoning.',
       }],
-      caption: 'Explore the controls in a Vibe Mode session.',
+      caption: 'Explore the controls in a Vibe Mode session. Drag the divider to follow each label.',
     },
     {
       name: 'Vibe Mode',
@@ -40,7 +41,7 @@ export const WORKSPACE = {
           blue: { name: 'Bakery website' },
         },
       }],
-      caption: 'Session replays: take the beginner tour or decide how neighbors will order bread.',
+      caption: 'Session replays: plan a neighborhood cleanup or decide how a bakery takes pickup orders.',
     },
     {
       name: 'Code Mode',
@@ -52,49 +53,55 @@ export const WORKSPACE = {
         },
         alt: 'Code Mode: a push to develop starts code, spec, documentation and CI checks above the prompt.',
       }],
-      caption: 'Session replays: push to develop and watch four agents start, or check how a site responds over HTTP and HTTPS.',
+      caption: 'Session replays: a push starts four checks. In the other terminal, HTTPS works but HTTP times out.',
     },
     {
       name: 'VS Code',
       shots: [{
         image: vscodeLight, blue: vscodeDark,
+        opening: 'How would you roll out a patch to 30 servers safely?',
         alt: 'VS Code with the Codeflare repository open and a terminal outlining a safe patch rollout.',
       }],
-      caption: 'Plan a rollout to 30 servers without leaving VS Code.',
+      caption: 'Two servers first or all 30 at once? Follow the rollout plan in the VS Code terminal.',
     },
     {
       name: 'Tasks & Graphs',
       shots: [{
         image: tasks, blue: tasksBlue,
+        opening: 'Concurrency tests · Waiting for #2, #3',
         alt: 'Checkout task list showing the two prerequisites for concurrency tests.',
       }],
-      caption: 'Concurrency tests need both idempotency keys and customer status. Watch the task list link them.',
+      caption: 'What blocks concurrency testing? Follow the two checkout tasks that have to finish first.',
     },
     {
       name: 'Dashboard',
       shots: [{
         image: dashboard, blue: dashboardBlue,
+        opening: 'Recent sessions · Payment Reliability',
         alt: 'Payment Reliability running beside recent GitHub repositories and storage usage.',
       }],
-      caption: 'Reopen Payment Reliability from the dashboard and pick up the checkout investigation. Demo activity.',
+      caption: 'Reopen Payment Reliability to see where the checkout investigation left off. Demo activity.',
     },
     {
       name: 'Mobile',
       shots: [
         {
           label: 'Chat', image: mobile, blue: mobileBlue,
+          opening: 'A payment request timed out. What should the customer see if the charge may have gone through?',
           alt: 'Mobile chat with a payment question in blue and labels for Tasks & Graphs, Validator, Loop and Goal.',
         },
         {
           label: 'Tasks', image: mobileTasks, blue: mobileTasksBlue,
+          opening: 'Tasks · 5 open · 0 done',
           alt: 'Mobile Tasks panel showing five checkout tasks and their dependencies.',
         },
         {
           label: 'Storage Browser', image: mobileStorage, blue: mobileStorageBlue,
+          opening: 'Storage Browser · checkout.ts · retry.test.ts',
           alt: 'Mobile Storage Browser showing project folders, checkout code and retry tests.',
         },
       ],
-      caption: 'Follow a payment timeout from the customer response to the retry test on your phone.',
+      caption: 'A payment times out. What should the customer see, and how do you prevent a second charge?',
     },
   ],
 };

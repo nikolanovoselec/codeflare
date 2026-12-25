@@ -14,11 +14,10 @@ const stops: Record<string, number[][]> = {
 };
 // Reuse the responsive Tasks artwork when the active session opens.
 const session = scene === 'Dashboard' ? await getImage({ src: blue ? checkoutBlue : checkout, width: 1440, format: 'webp', quality: 92 }) : null;
-const paymentQuestion = 'A payment request timed out. What should the customer see if the charge may have gone through?';
 const prompts: Record<string, string> = {
   'VS Code': 'How would you roll out a patch to 30 servers safely? Three short steps, no tools.',
   'Tasks & Graphs': 'Turn those tests into five tasks. Start with the retry contract, split the work on idempotency and customer status, then join both paths at concurrency testing. Finish with release sign-off. Show the dependencies and leave all five tasks pending.',
-  Chat: paymentQuestion,
+  Chat: 'A payment request timed out. What should the customer see if the charge may have gone through?',
 };
 const steps = [
   ['Prepare:', 'Test the patch in staging, back up critical data, and confirm a rollback plan.'],
@@ -27,8 +26,8 @@ const steps = [
 ];
 const tasks = [
   ['Retry contract', '', 0],
-  ['Idempotency keys', '#1', 2],
-  ['Customer status', '#1', 3.5],
+  ['Idempotency keys', '#1', 0],
+  ['Customer status', '#1', 0],
   ['Concurrency tests', '#2, #3', 7],
   ['Release sign-off', '#4', 12],
 ] as const;
@@ -43,8 +42,8 @@ const replies = [
   {prompts[scene] && <span class="question">{prompts[scene]}</span>}
   {scene === 'Anatomy' && <AnatomyLabels blue={blue} />}
   {scene === 'VS Code' && <span class="rollout">
-    {steps.map(([title,body],i) => <span class="step" data-at={i ? i*6-4 : undefined}>
-      <span class="number">{i+1}.</span> <b>{title}</b> <span data-type={i ? `${i*6-3.75} ${i === 2 ? 8 : 4.8}` : undefined}>{body}</span>
+    {steps.map(([title,body],i) => <span class="step" data-at={i === 2 ? 2 : undefined}>
+      <span class="number">{i+1}.</span> <b>{title}</b> <span data-type={i === 2 ? "2.25 12" : undefined}>{body}</span>
     </span>)}
   </span>}
   {scene === 'Tasks & Graphs' && <>
@@ -56,16 +55,16 @@ const replies = [
       <span class="entry" data-at="15">All five tasks are pending.</span>
     </span>
     <span class="task-panel">
-      <span class="task-head"><b>Tasks</b> <span>{[1,2,3,4,5].map((count,i) => <span data-at={tasks[i][2]} data-until={tasks[i+1]?.[2]}>{count} open · 0 done</span>)}</span> ⟳　＋</span>
-      {tasks.map(([task,blockers,at],i) => <span class="task-row" data-at={at}>
+      <span class="task-head"><b>Tasks</b> <span>{tasks.map(([,,at],i) => at !== tasks[i+1]?.[2] ? <span data-at={at} data-until={tasks[i+1]?.[2]}>{i+1} open · 0 done</span> : null)}</span> ⟳　＋</span>
+      {tasks.map(([task,blockers,at],i) => <span class="task-row" data-at={at || undefined}>
         <span>Ⅱ</span><span>{task}<span class="detail">#{i+1}{blockers && ` · Waiting for ${blockers}`}</span></span>
         <span class="detail">{blockers ? 'Blocked' : 'Pending'}</span>
       </span>)}
     </span>
   </>}
   {scene === 'Chat' && <span class="answer">
-    {replies.map(([title,body],i) => <span class="entry" data-at={i ? i*5-3 : undefined}>
-      <b>{title}</b><br/><span data-type={i ? `${i*5-2.75} 3.8` : undefined}>{body}</span>
+    {replies.map(([title,body],i) => <span class="entry" data-at={i > 1 ? (i-2)*7+2 : undefined}>
+      <b>{title}</b><br/><span data-type={i > 1 ? `${(i-2)*7+2.25} 5` : undefined}>{body}</span>
     </span>)}
   </span>}
   {session && <>
@@ -75,7 +74,7 @@ const replies = [
     <span class="resumed" data-session-view style={{ backgroundImage: `url(${session.src})` }}></span>
   </>}
   {scene === 'Storage Browser' && <span class="files">
-    {['docs','specs','src','tests','README.md','checkout.ts','retry.test.ts','release.md'].map((file,i) => <span class="row" data-at={i < 4 ? undefined : (i-3)*.6}>
+    {['docs','specs','src','tests','README.md','checkout.ts','retry.test.ts','release.md'].map((file,i) => <span class="row">
       <span><span class="file-icon">{i < 4 ? '■' : '▤'}</span>　{file}</span>
       <span>{['12 files | 64 KB','8 files | 32 KB','46 files | 1.2 MB','23 files | 98 KB','10:24 | 4 KB','10:18 | 12 KB','09:57 | 8 KB','09:36 | 3 KB'][i]}</span>
     </span>)}
@@ -86,15 +85,15 @@ const replies = [
 <style>
   .story {
     position: absolute; inset: 0; color: #f5f5f6; text-align: left;
-    font: 400 1.09375cqw/1.62 var(--replay-vibe-coral); letter-spacing: 0;
+    font: 400 1.25cqw/1.35 var(--replay-vibe-coral); letter-spacing: 0;
     --panel: #231513;
     --signal: #ff684c;
   }
-  .blue { font-family: var(--replay-vibe-blue); font-size: 1.21cqw; --panel: #101e26; --signal: #00baff; }
+  .blue { font-family: var(--replay-vibe-blue); font-size: 1.36cqw; --panel: #101e26; --signal: #00baff; }
   /* Both speakers inherit one type scale. Only the bubble geometry differs. */
-  .rollout-chat { font: 400 .87cqw/1.25 var(--replay-terminal); }
-  .mobile { font-size: 3.2cqw; line-height: 1.4; }
-  .mobile.blue { font-size: 3.7cqw; }
+  .rollout-chat { font: 400 .99cqw/1.19 var(--replay-terminal); }
+  .mobile { font-size: 3.65cqw; line-height: 1.33; }
+  .mobile.blue { font-size: 4cqw; }
   .question {
     position: absolute; display: grid; align-content: center; text-align: right;
     inset: 41% 3.5% 50.2%; padding-inline: 1.6cqw; background: #12313f;
@@ -117,7 +116,7 @@ const replies = [
   .task-row { border-top: 1px solid #ffffff26; }
   .detail,.task-head > span { display: block; color: #ccc; }
   .task-head > span { display: grid; }
-  .files { left: .6%; top: 52.6%; width: 98.8%; bottom: 0; padding: 0 3cqw; font-size: 3.3cqw; background: #181c21; }
+  .files { left: .6%; top: 52.6%; width: 98.8%; bottom: 0; padding: 0 3cqw; font-size: 3.65cqw; background: #181c21; }
   .file-icon { color: var(--signal); }
   .row { display: flex; justify-content: space-between; align-items: center; padding: 0 1cqw; border-top: 1px solid #fff2; }
   .row > span:last-child { opacity: .75; }
@@ -128,8 +127,8 @@ const replies = [
   .rollout { top: 42.6%; left: 79.2%; width: 17.3%; height: 36%; padding: .65cqw .5cqw;
     background: #fafafa; color: #333; }
   .blue .rollout { background: #1e1e1e; color: #eee; }
-  .step { display: block; margin-bottom: 1.5em; padding-left: 1.6em; }
+  .step { display: block; margin-bottom: .85em; padding-left: 1.6em; }
   .number { float: left; margin-left: -1.6em; color: #9363d9; }
   .answer { left: 1%; width: 98%; top: 27%; height: 44%; padding: 2cqw 3cqw; background: var(--panel); }
-  .answer .entry { margin-bottom: 1.1em; }
+  .answer .entry { margin-bottom: .75em; }
 </style>

@@ -60,7 +60,16 @@ export function comparisons(strip: HTMLElement, dialog: HTMLDialogElement, toggl
     slider.hidden = false;
     const zoomable = typeof dialog.showModal === 'function';
     if (fallback) fallback.hidden = zoomable;
-    links.forEach(item => { item.draggable = false; });
+    for (const item of links) {
+      item.draggable = false;
+      const poster = item.querySelector('img')!;
+      if (item.dataset.opening && !poster.naturalWidth) {
+        item.dataset.pending = '';
+        const ready = () => { delete item.dataset.pending; };
+        poster.addEventListener('load', ready, { once: true });
+        poster.addEventListener('error', ready, { once: true });
+      }
+    }
 
     slider.addEventListener('focus', () => {
       manual = true;
@@ -198,9 +207,11 @@ function animateSession(track: HTMLElement, animations: Animation[]) {
     const shown = { opacity: 1, visibility: 'visible', transform: 'none' };
     const entry = 'ownerSVGElement' in node ? 'none' : 'translateY(.55em)';
     animations.push(node.animate([
-      { ...hidden, offset: 0 },
-      { ...hidden, offset: start, transform: entry, easing: ease },
-      { ...shown, offset: start + .016 },
+      ...(start === 0 ? [{ ...shown, offset: 0 }] : [
+        { ...hidden, offset: 0 },
+        { ...hidden, offset: start, transform: entry, easing: ease },
+        { ...shown, offset: start + .016 },
+      ]),
       { ...shown, offset: end - .009 },
       { ...hidden, offset: end },
       { ...hidden, offset: 1 },

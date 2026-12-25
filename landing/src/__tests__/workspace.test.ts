@@ -529,6 +529,27 @@ describe('Workspace photography (REQ-LANDING-019)', () => {
     }
   });
 
+  it('keeps the earlier decisions readable before the first cue and on replay', () => {
+    const g = gallery();
+    g.visible(true);
+    for (const [index, excerpt] of [
+      [3, 'monitor health and application behavior.'], [4, 'Customer status'],
+      [6, 'keep the pay button disabled.'],
+    ] as const) {
+      g.buttons[index].click();
+      const opening = () => {
+        // Ignore entering elements: happy-dom has no visual timeline.
+        const read = (node: Node): string => node.nodeType === 3 ? node.textContent! :
+          g.moving.has(node as Element) ? '' : Array.from(node.childNodes, read).join('');
+        return read(g.links()[0]);
+      };
+      expect(opening()).toContain(excerpt);
+      g.key(g.links()[0].parentElement!.querySelector<HTMLElement>('[role=slider]')!, 'Home');
+      g.time(22_000);
+      expect(opening()).toContain(excerpt);
+    }
+  });
+
   it('runs only the visible workspace story and pauses it on demand', () => {
     const g = gallery();
     g.visible(true);

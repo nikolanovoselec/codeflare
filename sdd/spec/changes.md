@@ -6,6 +6,8 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 
 ## 2026-12-25
 
+- REQ-LANDING-023: Keep decisions visible through replay resets and enlarge live gallery text.
+
 - REQ-LANDING-023: Resume conversations in progress, show checkout blockers and reopen the running session from Dashboard.
 
 - REQ-LANDING-019: Guide Anatomy through its existing labels and connectors instead of typing into the workspace.

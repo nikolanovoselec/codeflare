@@ -42,7 +42,7 @@ const tools = ['M10 1 2 5v6q0 6 8 8 8-2 8-8V5zM7 9h6m-8 5q5-5 10 0', 'M5 2v16m10
   <span class="tabs">{terminal ? <><span>⊡ Terminal 1</span> ＋</> : <> 〉<span>☷ Chat</span> ▢ Files</>}</span>
   {!terminal && <>
     <span class="history">
-      <span class="messages" data-scroll={blue ? '14.9 10' : undefined}>
+      <span class="messages" data-scroll={blue ? '14.9 16' : undefined}>
         <span class="user">{prompt}</span>
         {blue && <>
           <span class="reply">First we’ll figure out who the site is for and what visitors should be able to do. Then we’ll decide what belongs in the first version and where it should live.</span>
@@ -148,13 +148,13 @@ const tools = ['M10 1 2 5v6q0 6 8 8 8-2 8-8V5zM7 9h6m-8 5q5-5 10 0', 'M5 2v16m10
     font-weight: 700;
     font-display: swap;
   }
-  /* 14px chat and terminal, 16px switchers and 12px tabs at 1280px. */
+  /* Scale chat, terminal and chrome together with the workspace. */
   .session {
     --ink: #ff6748;
     display: block; position: absolute; inset: 0; padding: 1.5cqw 3.2cqw;
     background: linear-gradient(125deg,#100b0a,#301a15 72%,#20110f);
     color: #f4f2f1; text-align: left; cursor: text;
-    font: 400 1.09375cqw/1.45 var(--replay-vibe-coral); letter-spacing: 0;
+    font: 400 1.35cqw/1.38 var(--replay-vibe-coral); letter-spacing: 0;
     overflow: hidden; -webkit-user-select: text; user-select: text;
   }
   .blue { --ink: #00baff; background: linear-gradient(125deg,#080f13,#142a34 76%,#0e1c23); }
@@ -163,16 +163,16 @@ const tools = ['M10 1 2 5v6q0 6 8 8 8-2 8-8V5zM7 9h6m-8 5q5-5 10 0', 'M5 2v16m10
   .code-session.blue { font-family: var(--replay-code-blue); }
   .jobs,.console {
     font-family: var(--replay-terminal);
-    line-height: 1.5; font-variant-ligatures: none; color: #e4e4f0;
+    line-height: 1.36; font-variant-ligatures: none; color: #e4e4f0;
   }
-  .bar b { font-size: 1.25cqw; font-weight: 600; line-height: 1.25; }
+  .bar b { font-size: 1.5cqw; font-weight: 600; line-height: 1.25; }
   .bar,.tabs,.model,.foot { display: flex; align-items: center; }
   .bar { height: 3.8cqw; gap: 1.8cqw; padding: 0 1.3cqw; }
   .bar svg { width: 1.6cqw; height: 1.6cqw; fill: none; stroke: currentColor; stroke-width: 1.6; }
   .bar svg:first-child { color: var(--ink); }
   .mode { margin-left: auto; }
   .mode::first-letter { color: var(--ink); }
-  .muted,.foot,.start,.output { color: #adb7c4; }
+  .muted,.foot,.output { color: #adb7c4; }
   .green { color: #35db82; }
   .tabs,.history,.model,.foot { border: 1px solid #ffffff30; background: #0b101540; }
   .tabs { height: 3.6cqw; border-radius: .55cqw .55cqw 0 0; gap: 1cqw; }
@@ -182,8 +182,8 @@ const tools = ['M10 1 2 5v6q0 6 8 8 8-2 8-8V5zM7 9h6m-8 5q5-5 10 0', 'M5 2v16m10
   .user { padding: .85cqw 1cqw; background: #07567480; text-align: right; border-right: .18cqw solid var(--ink); }
   .reply { padding: .8cqw 1cqw; margin: .4cqw 0; border-left: .2cqw solid #aaa; }
   .exchange,.option,.editor,.console { position: relative; }
-  .options { position: absolute; inset: 0 0 auto; }
-  .option { width: 65%; margin: .45cqw 0 0 auto; border: 1px solid #ffffff59; background: #0003; border-radius: .35cqw; text-align: left; padding: .55cqw .8cqw; }
+  .options { position: absolute; inset: 0 0 auto; padding-block: .5cqw; }
+  .option { position: relative; width: 72%; margin: .33cqw 0 0 auto; border: .09cqw solid #ffffff59; background: #0003; border-radius: .35cqw; text-align: left; padding: .55cqw .8cqw; }
   .selection { position: absolute; inset: 0; border-radius: inherit; outline: .16cqw solid var(--ink); background: #fff1; }
   .line { margin-top: .68cqw; }
   .editor { display: block; height: 5.7cqw; border: .16cqw solid var(--ink); background: #1115; }
@@ -192,8 +192,8 @@ const tools = ['M10 1 2 5v6q0 6 8 8 8-2 8-8V5zM7 9h6m-8 5q5-5 10 0', 'M5 2v16m10
   .model { height: 3.6cqw; border-block: 0; }
   .foot { height: 2.6cqw; border-radius: 0 0 .5cqw .5cqw; }
   .code-session .tabs { background: transparent; border: none; border-bottom: 1px solid #fff2; height: 2.9cqw; }
-  .code-session .tabs span { padding: .3cqw .8cqw; font-size: .9375cqw; border: 1px solid var(--ink); border-radius: .35cqw; background: #0002; }
-  .delivery { display: flex; flex-direction: column; height: 61cqw; font-family: var(--replay-terminal); line-height: 1.5; }
+  .code-session .tabs span { padding: .3cqw .8cqw; font-size: 1.14cqw; border: 1px solid var(--ink); border-radius: .35cqw; background: #0002; }
+  .delivery { display: flex; flex-direction: column; height: 61cqw; font-family: var(--replay-terminal); line-height: 1.36; }
   .diff { display: block; white-space: pre-wrap; margin-top: .8em; }
   .tool { background: #173324ba; }
   .dock { margin-top: auto; }
