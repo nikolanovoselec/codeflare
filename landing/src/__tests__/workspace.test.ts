@@ -620,9 +620,10 @@ describe('Workspace photography (REQ-LANDING-019)', () => {
       else expect(cues).not.toMatch(/Rename|Stop|Kill|Delete/);
       if (side.getAttribute('data-track') === 'blue') {
         expect(cues).toMatch(/Vibe Mode.*Code Mode/s);
-        expect(cues).toMatch(/GitHub Browser.*Storage Browser/s);
+
         const panels = [...g.moving].filter(node => side.contains(node) && node.getAttribute('role') === 'img');
         expect(panels.map(node => node.getAttribute('aria-label'))).toEqual(expect.arrayContaining([
+          'GitHub Browser: repositories, visibility and size. Storage Browser: Temporary, Uploads, Vault and Workspace.',
           'Settings: Appearance, accent color, font and UI scale',
           'Session Defaults: Default workspace, Agent or VS Code, Terminal Experience, Fast Start and Agent Notifications',
         ]));
