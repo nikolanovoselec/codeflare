@@ -488,15 +488,19 @@ describe('Workspace photography (REQ-LANDING-019)', () => {
   it('renders both speakers as text in each active conversation theme', () => {
     const g = gallery();
     g.visible(true);
-    for (const [index, question, reply] of [
-      [4, 'Turn those tests into five tasks.', 'All five tasks are pending.'],
-      [6, 'A payment request timed out.', 'Check the payment first.'],
+    const mobile = ['A payment request timed out.', 'Check the payment first.'];
+    for (const [index, exchanges] of [
+      [4, [['Turn those tests into five tasks.', 'All five tasks are pending.'],
+           ['Rotate the webhook signing key', 'Keep the old key until retries expire.']]],
+      [6, [mobile, mobile]],
     ] as const) {
       g.buttons[index].click();
       g.time(2_000);
-      const text = g.links()[0].textContent!;
-      expect(text.split(question)).toHaveLength(3);
-      expect(text.split(reply)).toHaveLength(3);
+      const tracks = g.links()[0].querySelectorAll('[data-track]');
+      exchanges.forEach(([question, reply], i) => {
+        expect(tracks[i].textContent).toContain(question);
+        expect(tracks[i].textContent).toContain(reply);
+      });
     }
   });
 
@@ -582,14 +586,17 @@ describe('Workspace photography (REQ-LANDING-019)', () => {
     expect(transcript()).toBe(finished);
   });
 
-  it('previews what completing the retry contract unblocks without claiming a release', () => {
+  it('separates checkout concurrency from a staged webhook key rotation', () => {
     const g = gallery();
     g.visible(true);
     g.buttons[4].click();
     const [plan, preview] = g.links()[0].querySelectorAll('[data-track]');
     expect(plan.textContent).not.toContain('4 open · 1 done');
     expect(preview.textContent).toContain('4 open · 1 done');
-    expect(preview.textContent).toMatch(/Idempotency keys.*Pending.*Customer status.*Pending.*Concurrency tests.*Waiting for #2, #3/s);
+    expect(plan.textContent).toContain('Concurrency tests');
+    expect(plan.textContent).not.toContain('Dual verification');
+    expect(preview.textContent).not.toContain('Retry contract');
+    expect(preview.textContent).toMatch(/New signing key.*Complete.*Dual verification.*Pending.*Switch signer.*Waiting for #2.*Drain retries.*Waiting for #3.*Retire old key.*Waiting for #4/s);
     expect(preview.textContent).not.toContain('0 open · 5 done');
   });
 

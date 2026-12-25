@@ -69,9 +69,9 @@ export const WORKSPACE = {
       shots: [{
         image: tasks, blue: tasksBlue,
         opening: 'Concurrency tests · Waiting for #2, #3',
-        alt: 'Checkout task list showing the two prerequisites for concurrency tests.',
+        alt: 'Coral shows checkout concurrency tests. Blue shows a webhook signing key rotation.',
       }],
-      caption: 'Follow the checkout dependencies. Blue previews which tasks can start once the retry contract is complete.',
+      caption: 'Compare parallel checkout work with a webhook key rotation that must happen in order.',
     },
     {
       name: 'Dashboard',

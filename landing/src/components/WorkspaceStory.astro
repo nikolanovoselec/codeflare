@@ -18,7 +18,8 @@ const rollout = 'How would you roll out a patch to 30 servers safely? Three shor
 const prompts: Record<string, string> = {
   Anatomy: blue ? rollout : payment,
   'VS Code': blue ? payment : rollout,
-  'Tasks & Graphs': 'Turn those tests into five tasks. Start with the retry contract, split the work on idempotency and customer status, then join both paths at concurrency testing. Finish with release sign-off. Show the dependencies and leave all five tasks pending.',
+  'Tasks & Graphs': blue ? 'Rotate the webhook signing key without losing deliveries. Map the rollout and show what can start once the new key is ready.'
+    : 'Turn those tests into five tasks. Start with the retry contract, split the work on idempotency and customer status, then join both paths at concurrency testing. Finish with release sign-off. Show the dependencies and leave all five tasks pending.',
   Chat: payment,
 };
 const steps = [
@@ -26,7 +27,13 @@ const steps = [
   ['Canary:', 'Patch one or two servers first; monitor health and application behavior.'],
   ['Roll out in batches:', 'Patch the remaining servers gradually, checking each batch before proceeding. Pause and roll back if problems appear.'],
 ];
-const tasks = [
+const tasks = blue ? [
+  ['New signing key', '', 0],
+  ['Dual verification', '#1', 2.8],
+  ['Switch signer', '#2', 4.6],
+  ['Drain retries', '#3', 7.2],
+  ['Retire old key', '#4', 9.8],
+] as const : [
   ['Retry contract', '', 0],
   ['Idempotency keys', '#1', 3.4],
   ['Customer status', '#1', 5.3],
@@ -52,12 +59,12 @@ const replies = [
   </span>}
   {scene === 'Tasks & Graphs' && <>
     <span class="dependencies">
-      <span data-at="1.65">Here’s the dependency graph for checkout:</span>
+      <span data-at="1.65">{blue ? 'Webhook signing key rotation:' : 'Here’s the dependency graph for checkout:'}</span>
       {tasks.map(([task,blockers,at],i) => <span class="entry" data-at={at || 2 + i}>
         {i+1}. <b>{task}</b>: {blockers ? `needs ${blockers.replace(', ', ' and ')}.` : 'start here.'}
       </span>)}
-      <span class="entry" data-at="12" data-until={blue ? previewAt : undefined}>All five tasks are pending.</span>
-      {blue && <span class="what-if" data-at={previewAt}>If #1 is complete, #2 and #3 can start.</span>}
+      <span class="entry" data-at="12" data-until={blue ? previewAt : undefined}>{blue ? 'Keep the old key until retries expire.' : 'All five tasks are pending.'}</span>
+      {blue && <span class="what-if" data-at={previewAt}>With #1 done, receivers can accept both keys.</span>}
     </span>
     <span class="task-panel">
       {blue && <span class="preview-tag" data-at={previewAt}>Dependency preview</span>}
@@ -66,11 +73,11 @@ const replies = [
         {blue && <span data-at={previewAt}>4 open · 1 done</span>}
       </span> ⟳　＋</span>
       {tasks.map(([task,blockers,at],i) => <span class="task-slot">
-        <span class="task-row" data-at={at} data-until={blue && i < 3 ? previewAt : undefined}>
+        <span class="task-row" data-at={at} data-until={blue && i < 2 ? previewAt : undefined}>
           <span>Ⅱ</span><span>{task}<span class="detail">#{i+1}{blockers && ` · Waiting for ${blockers}`}</span></span>
           <span class="detail">{blockers ? 'Blocked' : 'Pending'}</span>
         </span>
-        {blue && i < 3 && <span class="task-row unlocked" data-at={previewAt + i * .25}>
+        {blue && i < 2 && <span class="task-row unlocked" data-at={previewAt + i * .25}>
           <span>{i ? 'Ⅱ' : '✓'}</span><span>{task}<span class="detail">#{i+1}</span></span>
           <span>{i ? 'Pending' : 'Complete'}</span>
         </span>}
