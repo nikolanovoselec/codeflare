@@ -136,7 +136,7 @@ const tools = ['M10 1 2 5v6q0 6 8 8 8-2 8-8V5zM7 9h6m-8 5q5-5 10 0', 'M5 2v16m10
       <span class="reply" data-at="16"><span data-type="16.2">I’ll measure the first hop without following redirects so an HTTPS response can’t hide the timeout.</span></span>
       <span class="tool" data-at="19"><span data-type="19.1">$ {probe}</span></span>
     </span></span></span>
-    <span class="dock"><span class="command" aria-label="Terminal prompt"><span data-at="12.8" data-until="15.4"><span data-input data-type="15.35">Separate DNS lookup from TCP connect time. Retry IPv4 and IPv6 independently.</span></span>▌</span></span>
+    <span class="dock"><span class="command" aria-label="Terminal prompt"><span data-at="0" data-until="12.8">▌</span><span data-at="12.8" data-until="15.4"><span data-input data-type="15.35">Separate DNS lookup from TCP connect time. Retry IPv4 and IPv6 independently.</span>▌</span><span data-at="15.4">▌</span></span></span>
   </span>}
 </span>
 
@@ -223,7 +223,8 @@ const tools = ['M10 1 2 5v6q0 6 8 8 8-2 8-8V5zM7 9h6m-8 5q5-5 10 0', 'M5 2v16m10
   .delivery .decisions > b { color: var(--ink); }
   .dock { margin-top: auto; }
   .command { position: relative; }
-  .command > [data-at] { display: inline; }
+  .console .command { display: grid; }
+  .console .command > [data-at] { grid-area: 1 / 1; }
   .command .busy { position: absolute; left: 2cqw; top: -.85em; background: #251713; color: #bd8dff; padding-inline: .5em; }
   .dock .command { border-color: #ac78ef; margin-bottom: .25cqw; }
   .heading,.job { display: grid; grid-template-columns: auto 1fr; }

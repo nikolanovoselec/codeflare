@@ -19,7 +19,7 @@ const reviews = ['Review payment retries', 'Review payment webhooks'];
 </>}
 <span class:list={['phone-code',{blue}]} data-at={blue ? 3.6 : 8.4}>
   <span class="chrome"></span>
-  <span class="terminal-body"><span class="scroll" data-scroll={blue ? '16.7 53' : '16.8 34'}>
+  <span class="phone-transcript"><span class="scroll" data-scroll={blue ? '16.7 17.3' : '16.8 11.5'}>
   {blue ? <>
     <span class="previous">- <b>P-31:</b> Keep the source VM available until the pilot passes its health checks.</span>
     <span class="request">Draft a rollback runbook for the EC2 pilot. Include the traffic split and a stop condition. Don’t change anything.</span>
@@ -31,7 +31,7 @@ const reviews = ['Review payment retries', 'Review payment webhooks'];
     <span class="request">Review this checkout design in parallel. Use two read-only background agents: one for retries, one for webhooks. No files or external requests. Give one risk each.</span>
     {reviews.map((task,i) => <span class="tool" data-at={10+i*2}>▸ <b>Plan</b>　{task}<br/>　└ Running in background</span>)}
     <span class="tool waiting" data-at="15">▸ <b>Get Agent Result</b><br/><span class="outcome"><span data-at="15" data-until="17.2">(waiting)</span><span data-at="17.2">Retry review returned</span></span></span>
-    <span class="result" data-type="17.3">The retry key must survive a timeout. I’m checking the webhook path for a second risk: a delayed failure event that replaces a confirmed payment with a decline.</span>
+    <span class="result" data-type="17.3">The retry key must survive a timeout. I’m checking the webhook path for a second risk: a delayed failure event that replaces a confirmed payment with a decline. I’ll trace which handler writes the final state.</span>
   </>}
   </span></span>
   {!blue && <span class="agents" role="group" aria-label="Agents" data-at="10">● Agents
@@ -51,7 +51,7 @@ const reviews = ['Review payment retries', 'Review payment webhooks'];
   .blue { background: linear-gradient(120deg,#080f12,#142d38); }
   .chrome { flex: none; height: 9.94%; background: url('../assets/workspace/pi-phone.webp') center / 100% 100%; }
   .blue .chrome { background-image: url('../assets/workspace/pi-phone-blue.webp'); }
-  .terminal-body { flex: 1; min-height: 0; overflow: hidden; }
+  .phone-transcript { flex: 1; min-height: 0; overflow: hidden; }
   .scroll,.request,.tool,.previous,.step,em,.result { display: block; }
   .result { padding: 0 2.2cqw; }
   .request.more { margin-top: 4cqw; padding-block: 2cqw; margin-bottom: 3cqw; }
