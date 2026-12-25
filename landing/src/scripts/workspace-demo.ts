@@ -171,7 +171,7 @@ function animateSession(track: HTMLElement, animations: Animation[]) {
   const ease = 'cubic-bezier(.2,.7,.2,1)';
   for (const node of track.querySelectorAll<HTMLElement>('[data-at]')) {
     const start = Number(node.dataset.at) / seconds;
-    const end = Number(node.dataset.until ?? seconds) / seconds;
+    const end = Number(node.closest<HTMLElement>('[data-until]')?.dataset.until ?? seconds) / seconds;
     const hidden = { opacity: 0, visibility: 'hidden' };
     const shown = { opacity: 1, visibility: 'visible', transform: 'none' };
     animations.push(node.animate([
