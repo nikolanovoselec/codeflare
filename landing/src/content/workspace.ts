@@ -68,7 +68,7 @@ export const WORKSPACE = {
         image: tasks, blue: tasksBlue,
         alt: 'Checkout task list showing the two prerequisites for concurrency tests.',
       }],
-      caption: 'Follow a checkout retry from the first task to the two checks that must finish before concurrency testing.',
+      caption: 'Concurrency tests need both idempotency keys and customer status. Watch the task list link them.',
     },
     {
       name: 'Dashboard',
@@ -76,7 +76,7 @@ export const WORKSPACE = {
         image: dashboard, blue: dashboardBlue,
         alt: 'Payment Reliability running beside recent GitHub repositories and storage usage.',
       }],
-      caption: 'Find the active payment session and its repository. Dashboard activity is illustrative.',
+      caption: 'Reopen Payment Reliability from the dashboard and pick up the checkout investigation. Demo activity.',
     },
     {
       name: 'Mobile',

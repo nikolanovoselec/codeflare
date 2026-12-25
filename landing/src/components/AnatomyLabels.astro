@@ -1,0 +1,44 @@
+---
+interface Props { blue: boolean }
+const { blue } = Astro.props;
+// Trace the original 4x artwork in its own coordinate system. Stagger the
+// two routes so the initial half-and-half view never has a long quiet stretch.
+type Guide = [label: string, x: number, y: number, width: number, route: string];
+const guides: Guide[] = blue ? [
+  ['Conversations',34,88,103,'M85.5 108V149L15 182V241H48V249'],
+  ['Chat & History',254,146,104,'M306 166V238H95V249'],
+  ['Events',549,146,54,'M576 166V240H879V249'],
+  ['Profile & Usage',682,146,109,'M736.5 166V214'],
+  ['VS Code IDE',765,88,81,'M805.5 108V214'],
+  ['Workspace Panel',827,146,116,'M885 166V172L945 194V259.5H923'],
+  ['File Browser',395,146,92,'M441 166V259.5H191'],
+  ['Prompt',354,435,57,'M382.5 435V308'],
+  ['Reasoning',426,493,77,'M465 493V430L417.5 395V361'],
+  ['Attach File',620,435,80,'M660 435V361L688 316H901'],
+  ['Send',776,435,41,'M796.5 435V400L858 361H879'],
+  ['Stop',878,435,41,'M898.5 435V422L938 398V361H912'],
+] : [
+  ['Dashboard',16,146,69,'M50.5 166V214'],
+  ['Session switcher',117,146,112,'M173 166V214'],
+  ['Vibe / Code Mode',571,146,112,'M627 166V179L672 201V214'],
+  ['Knowledge Vault',670,88,107,'M724 108V140L772.5 187V214'],
+  ['Operators',761,146,69,'M795 166V176L838.5 198V214'],
+  ['Storage Browser',799,88,106,'M852 108V173L871.5 195V214'],
+  ['Settings',873,146,63,'M904.5 166V214'],
+  ['Model',206,435,44,'M228 435V361'],
+  ['Tasks & Graphs',423,435,56,'M450.5 435V361'],
+  ['Validator',449,493,69,'M484 493V361'],
+  ['Loop',498,435,38,'M517 435V361'],
+  ['Goal',531,493,38,'M550 493V361'],
+  ['Context Usage',842,435,94,'M889 435V388'],
+];
+---
+<svg viewBox="0 0 960 600" width="100%" height="100%" fill="none" stroke="var(--signal)" stroke-width="1.5">
+  {guides.map(([label,x,y,width,route],i) => {
+    const at = .15 + i * 1.6;
+    return <g aria-label={label} data-at={at} data-until={at + 2}>
+      <rect x={x} y={y} width={width} height={label === 'Tasks & Graphs' ? 36 : 20} rx="3" fill="var(--signal)" fill-opacity=".16" />
+      <path d={route} pathLength="1" stroke-dasharray="1" stroke-linejoin="round" data-trace={at + .22} />
+    </g>;
+  })}
+</svg>

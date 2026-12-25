@@ -42,7 +42,7 @@ function gallery(narrow = false, reduced = false, portrait = false) {
   }
   let intersect: (visible: boolean, ratio: number) => void;
   const timeline = new Set<{ advance: (ms: number) => void }>();
-  const moving = new Set<HTMLElement>();
+  const moving = new Set<Element>();
   const running = new Map<HTMLImageElement, { frames: Keyframe[]; timing: KeyframeAnimationOptions }>();
   let paint: FrameRequestCallback | undefined;
   Object.assign(win, {
@@ -58,8 +58,8 @@ function gallery(narrow = false, reduced = false, portrait = false) {
       }
     },
   });
-  Object.assign(win.HTMLElement.prototype, {
-    animate(this: HTMLElement, frames: Keyframe[], timing: KeyframeAnimationOptions) {
+  Object.assign(win.Element.prototype, {
+    animate(this: Element, frames: Keyframe[], timing: KeyframeAnimationOptions) {
       const image = this instanceof win.HTMLImageElement ? this : null;
       moving.add(this);
       if (image) running.set(image, { frames, timing });
@@ -478,6 +478,57 @@ describe('Workspace photography (REQ-LANDING-019)', () => {
     expect(g.links()[0].parentElement!.querySelector('[role=slider]')!.getAttribute('aria-valuenow')).toBe('45');
   });
 
+  it('renders both speakers as text in each active conversation theme', () => {
+    const g = gallery();
+    g.visible(true);
+    for (const [index, question, reply] of [
+      [3, 'How would you roll out a patch', 'Roll out in batches:'],
+      [4, 'Turn those tests into five tasks.', 'All five tasks are pending.'],
+      [6, 'A payment request timed out.', 'Check the payment first.'],
+    ] as const) {
+      g.buttons[index].click();
+      const text = g.links()[0].textContent!;
+      expect(text.split(question)).toHaveLength(3);
+      expect(text.split(reply)).toHaveLength(3);
+    }
+  });
+
+  it('guides Anatomy through the labels without typing a chat message', () => {
+    const g = gallery();
+    g.visible(true);
+    const activeLabels = () => [...g.moving].filter(node => g.links()[0].contains(node))
+      .map(node => node.getAttribute('aria-label')).filter(Boolean);
+    expect(activeLabels()).toEqual(expect.arrayContaining(['Session switcher', 'Tasks & Graphs', 'VS Code IDE', 'Send']));
+    g.time(5_000);
+    expect(g.links()[0].textContent).not.toContain('A payment request');
+    g.reduce(true);
+    expect(activeLabels()).toHaveLength(0);
+  });
+
+  it('opens the checkout session from Dashboard and shows both concurrency prerequisites', () => {
+    const g = gallery();
+    g.visible(true);
+    g.buttons[5].click();
+    const visibleCues = () => [...g.moving].filter(node => g.links()[0].contains(node));
+    expect(visibleCues().some(node => node.getAttribute('aria-label') === 'Open Payment Reliability')).toBe(true);
+    g.buttons[4].click();
+    const rows = visibleCues().map(node => node.textContent);
+    expect(rows.some(row => row?.includes('Concurrency tests') && row.includes('Waiting for #2, #3'))).toBe(true);
+    expect(rows.some(row => row?.includes('Release sign-off') && row.includes('Waiting for #4'))).toBe(true);
+  });
+
+  it('opens mid-answer before new text arrives', () => {
+    const g = gallery();
+    g.visible(true);
+    for (const [index, excerpt] of [
+      [1, 'our next community cleanup'], [2, 'curl -sS -L'],
+      [3, 'confirm a rollback plan'], [6, 'same idempotency key'],
+    ] as const) {
+      g.buttons[index].click();
+      expect(g.links()[0].textContent).toContain(excerpt);
+    }
+  });
+
   it('runs only the visible workspace story and pauses it on demand', () => {
     const g = gallery();
     g.visible(true);
@@ -683,10 +734,10 @@ describe('Recorded workspace comparisons (REQ-LANDING-019)', () => {
   it('keeps typed text selectable without triggering a reveal, zoom or swipe', () => {
     const g = demo();
     g.visible(true);
-    g.time(1_000);
+    g.time(3_000);
     const prompt = g.link.querySelector('.editor [data-type]')!;
-    expect(prompt.textContent).toMatch(/^What/);
-    expect(prompt.textContent).not.toBe('What can you do?');
+    expect(prompt.textContent).toMatch(/^Yes,/);
+    expect(prompt.textContent).not.toContain('in a questionnaire.');
     const range = g.doc.createRange();
     range.setStart(prompt.firstChild!, 0);
     range.setEnd(prompt.firstChild!, 4);
@@ -696,21 +747,23 @@ describe('Recorded workspace comparisons (REQ-LANDING-019)', () => {
     g.link.click();
     g.swipe(-160);
     g.time(23_000);
-    expect(selection.toString()).toBe('What');
+    expect(selection.toString()).toBe('Yes,');
     expect(g.dialog.open).toBe(false);
     expect(g.value()).toBe(50);
     expect(g.links()[0]).toBe(g.link);
     selection.removeAllRanges();
     g.doc.dispatchEvent(new g.doc.defaultView!.Event('selectionchange'));
-    g.time(1_100);
-    expect(prompt.textContent).toBe('What can you do?');
+    g.time(4_000);
+    expect(prompt.textContent).toContain('in a questionnaire.');
   });
 
   it('animates both text sessions only in view and preserves visible playback time', () => {
     const g = demo();
     expect(g.playing()).toHaveLength(0);
     g.visible(true);
-    expect(g.playing().some(node => node.textContent === 'What can you do?')).toBe(true);
+    expect(g.link.textContent).not.toContain('Beginning of session');
+    expect(g.link.textContent).toContain('Answer: Beginner: Vibe coding');
+    expect(g.playing().some(node => node.textContent?.includes('Deliver.'))).toBe(true);
     expect(g.link.textContent).toContain('I want to make a website.');
     expect(g.playing().some(node => node.textContent?.includes('neighborhood bakery'))).toBe(true);
     expect(g.link.querySelectorAll('img')).toHaveLength(2);

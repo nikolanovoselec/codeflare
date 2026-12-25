@@ -6,6 +6,12 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 
 ## 2026-12-25
 
+- REQ-LANDING-023: Resume conversations in progress, show checkout blockers and reopen the running session from Dashboard.
+
+- REQ-LANDING-019: Guide Anatomy through its existing labels and connectors instead of typing into the workspace.
+
+- REQ-LANDING-019: Render prompts and replies with the same scene typography.
+
 - REQ-LANDING-007/019/023: Extend manual comparison and visible-only browser playback to all Inside Codeflare screens, including the three mobile views.
 
 - REQ-LANDING-019: Open the bakery and delivery replays mid-workflow. Show PR #1813 agent activity above the terminal editor.

@@ -191,18 +191,47 @@ export function comparisons(strip: HTMLElement, dialog: HTMLDialogElement, toggl
 function animateSession(track: HTMLElement, animations: Animation[]) {
   const timing = { duration: loop, iterations: Infinity };
   const ease = 'cubic-bezier(.2,.7,.2,1)';
-  for (const node of track.querySelectorAll<HTMLElement>('[data-at]')) {
+  for (const node of track.querySelectorAll<HTMLElement | SVGElement>('[data-at]')) {
     const start = Number(node.dataset.at) / seconds;
     const end = Number(node.closest<HTMLElement>('[data-until]')?.dataset.until ?? seconds) / seconds;
     const hidden = { opacity: 0, visibility: 'hidden' };
     const shown = { opacity: 1, visibility: 'visible', transform: 'none' };
+    const entry = 'ownerSVGElement' in node ? 'none' : 'translateY(.55em)';
     animations.push(node.animate([
       { ...hidden, offset: 0 },
-      { ...hidden, offset: start, transform: 'translateY(.55em)', easing: ease },
+      { ...hidden, offset: start, transform: entry, easing: ease },
       { ...shown, offset: start + .016 },
       { ...shown, offset: end - .009 },
       { ...hidden, offset: end },
       { ...hidden, offset: 1 },
+    ], timing));
+  }
+  const pointer = track.querySelector('[data-open-session]');
+  const workspace = track.querySelector('[data-session-view]');
+  if (pointer && workspace) {
+    animations.push(pointer.animate([
+      { opacity: 0, transform: 'translate(28cqw, 6cqw)', offset: 0 },
+      { opacity: 1, transform: 'translate(28cqw, 6cqw)', offset: .08, easing: ease },
+      { transform: 'none', offset: .22 }, { transform: 'scale(.78)', offset: .24 },
+      { opacity: 1, transform: 'none', offset: .25 }, { opacity: 0, offset: .27 }, { opacity: 0, offset: 1 },
+    ], timing), workspace.animate([
+      { opacity: 0, transform: 'scale(.85)', offset: 0 },
+      { opacity: 0, transform: 'scale(.85)', offset: .25, easing: ease },
+      { opacity: 1, transform: 'none', offset: .28 },
+      { opacity: 1, transform: 'none', offset: .69, easing: ease },
+      { opacity: 0, transform: 'scale(.85)', offset: .72 },
+      { opacity: 0, offset: 1 },
+    ], timing));
+  }
+  // Follow the existing leader from the label to its control. The parent
+  // fades the whole annotation out before the stroke resets on the next loop.
+  for (const line of track.querySelectorAll<SVGPathElement>('path[data-trace]')) {
+    const start = Number(line.dataset.trace) / seconds;
+    animations.push(line.animate([
+      { strokeDashoffset: '1', offset: 0 },
+      { strokeDashoffset: '1', offset: start, easing: 'ease-in-out' },
+      { strokeDashoffset: '0', offset: start + .033 },
+      { strokeDashoffset: '0', offset: 1 },
     ], timing));
   }
   for (const icon of track.querySelectorAll<HTMLElement>('.spinner')) {
