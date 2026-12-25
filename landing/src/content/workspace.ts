@@ -80,7 +80,7 @@ export const WORKSPACE = {
         opening: 'Recent sessions · Payment Reliability',
         alt: 'Payment Reliability running beside recent GitHub repositories and storage usage.',
       }],
-      caption: 'Reopen Payment Reliability to see where the checkout investigation left off. Demo activity.',
+      caption: 'Stop a session to see memory consolidation, or switch modes, check Settings and reopen Payment Reliability.',
     },
     {
       name: 'Mobile',

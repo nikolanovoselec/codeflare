@@ -217,21 +217,43 @@ function animateSession(track: HTMLElement, animations: Animation[]) {
       { ...hidden, offset: 1 },
     ], timing));
   }
-  const pointer = track.querySelector('[data-open-session]');
-  const workspace = track.querySelector('[data-session-view]');
-  if (pointer && workspace) {
-    animations.push(pointer.animate([
-      { opacity: 1, transform: 'translate(11cqw, 4cqw)', offset: 0, easing: ease },
-      { transform: 'none', offset: .09 }, { transform: 'scale(.78)', offset: .11 },
-      { opacity: 1, transform: 'none', offset: .12 }, { opacity: 0, offset: .14 }, { opacity: 0, offset: 1 },
-    ], timing), workspace.animate([
-      { opacity: 0, transform: 'scale(.85)', offset: 0 },
-      { opacity: 0, transform: 'scale(.85)', offset: .12, easing: ease },
-      { opacity: 1, transform: 'none', offset: .15 },
-      { opacity: 1, transform: 'none', offset: .69, easing: ease },
-      { opacity: 0, transform: 'scale(.85)', offset: .72 },
-      { opacity: 0, offset: 1 },
-    ], timing));
+  const pointer = track.querySelector('[data-dashboard-pointer]');
+  if (pointer) {
+    // Cursor coordinates use the same 100 x 62.5 space as the artwork.
+    const path: [number, number, number, number?][] = [
+      [0,30,29], [1.35,46.4,23.9], [1.5,46.4,23.9,.76], [1.7,46.4,23.9],
+      [2.6,57,29], [3.8,57,29],
+    ];
+    if (track.dataset.track === 'coral') path.push(
+      [4.8,53,29], [5,53,29,.76], [5.2,53,29], [6.3,38,36], [20,38,36], [22,30,29],
+    );
+    else path.push(
+      [4.8,63,22], [5,63,22,.8],
+      [6.1,78.2,8.6], [6.3,78.2,8.6,.76], [6.5,78.2,8.6],
+      [7.4,73,15.8], [8,73,15.8,.76], [8.2,73,15.8],
+      [9.2,78.2,8.6], [9.4,78.2,8.6,.76], [9.6,78.2,8.6],
+      [10.5,73,12.6], [11.1,73,12.6,.76], [11.3,73,12.6],
+      [12.1,89.2,8.6], [12.3,89.2,8.6,.76], [12.5,89.2,8.6],
+      [13.8,92,19], [15.6,92,19], [16.9,97.6,2.5], [17.2,97.6,2.5,.76],
+      [17.4,97.6,2.5], [18.6,30,29], [18.8,30,29,.76], [19,30,29], [22,30,29],
+    );
+    animations.push(pointer.animate(path.map(([t,x,y,scale = 1]) => ({
+      offset: t / seconds, transform: `translate(${x}cqw,${y}cqw) scale(${scale})`, easing: ease,
+    })), timing));
+    for (const [target,start,end,closed] of [
+      ['[data-settings]',12.3,17,'translateX(101%)'],
+      ['[data-session-view]',18.8,21.6,'scale(.85)'],
+    ] as const) {
+      const overlay = track.querySelector(target);
+      if (!overlay) continue;
+      const hidden = { opacity: 0, transform: closed };
+      const open = { opacity: 1, transform: 'none' };
+      animations.push(overlay.animate([
+        { ...hidden, offset: 0 }, { ...hidden, offset: start / seconds, easing: ease },
+        { ...open, offset: (start + .4) / seconds }, { ...open, offset: end / seconds, easing: ease },
+        { ...hidden, offset: (end + .4) / seconds },
+      ], timing));
+    }
   }
   // Follow the existing leader from the label to its control. The parent
   // fades the whole annotation out before the stroke resets on the next loop.

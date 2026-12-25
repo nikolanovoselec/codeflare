@@ -1,7 +1,5 @@
 ---
-import { getImage } from 'astro:assets';
-import checkout from '../assets/workspace/tasks.webp';
-import checkoutBlue from '../assets/workspace/tasks-blue.webp';
+import DashboardTour from './DashboardTour.astro';
 import AnatomyLabels from './AnatomyLabels.astro';
 
 // Coordinates are percentages of the original uncropped capture. The labels
@@ -12,12 +10,11 @@ const stops: Record<string, number[][]> = {
   Tasks: [[1,2,49,96,6.5],[5,2,55.5,96,13],[11,2,68.5,96,6.5],[16,2,75,96,6]],
   'Storage Browser': [[1,2,60,96,5.8],[5,2,66,96,5.8],[10,2,82,96,5.8],[15,2,88,96,5.8]],
 };
-// Reuse the responsive Tasks artwork when the active session opens.
-const session = scene === 'Dashboard' ? await getImage({ src: blue ? checkoutBlue : checkout, width: 1440, format: 'webp', quality: 92 }) : null;
 const payment = 'A payment request timed out. What should the customer see if the charge may have gone through?';
+const rollout = 'How would you roll out a patch to 30 servers safely? Three short steps, no tools.';
 const prompts: Record<string, string> = {
-  Anatomy: payment,
-  'VS Code': 'How would you roll out a patch to 30 servers safely? Three short steps, no tools.',
+  Anatomy: blue ? 'How would you roll out a patch to 30 servers safely?' : payment,
+  'VS Code': rollout,
   'Tasks & Graphs': 'Turn those tests into five tasks. Start with the retry contract, split the work on idempotency and customer status, then join both paths at concurrency testing. Finish with release sign-off. Show the dependencies and leave all five tasks pending.',
   Chat: payment,
 };
@@ -69,12 +66,7 @@ const replies = [
       <b>{title}</b><br/><span data-type={i > 1 ? `${(i-2)*6+6.25} 5` : undefined}>{body}</span>
     </span>)}
   </span>}
-  {session && <>
-    <svg class="pointer" data-open-session viewBox="0 0 18 24" aria-label="Open Payment Reliability">
-      <path d="M1 1 16 15H9L13 22 10 23 6 16 1 21Z" fill="#111" stroke="white" stroke-linejoin="round" />
-    </svg>
-    <span class="resumed" data-session-view style={{ backgroundImage: `url(${session.src})` }}></span>
-  </>}
+  {scene === 'Dashboard' && <DashboardTour blue={blue} />}
   {scene === 'Storage Browser' && <span class="files">
     {['docs','specs','src','tests','README.md','checkout.ts','retry.test.ts','release.md'].map((file,i) => <span class="row">
       <span><span class="file-icon">{i < 4 ? '■' : '▤'}</span>　{file}</span>
@@ -104,16 +96,16 @@ const replies = [
     /* Mask the original placeholder even as the divider moves. Reserve the
        handle radius on the inside edge so both carets stay in view. */
     inset: 46.9% 7% 45% 3.7%; text-align: left; overflow: hidden;
-    display: flex; flex-direction: column; justify-content: center; align-items: flex-start;
-    padding: 0 .6cqw; background: var(--panel); line-height: 1.08;
+    display: flex; flex-direction: column; justify-content: flex-start; align-items: flex-start;
+    padding: .4cqw .6cqw 0; background: var(--panel); line-height: 1.08;
   }
   .anatomy.blue .question { align-items: flex-end; }
   .anatomy .question > span {
-    width: max(32cqw, calc(100cqw * var(--fraction, .5) - 5cqw - 22px));
+    width: max(32cqw, calc(45cqw - 22px));
     max-width: 100%; overflow-wrap: anywhere;
   }
   .anatomy.blue .question > span {
-    width: max(30cqw, calc(91cqw - 100cqw * var(--fraction, .5) - 22px));
+    width: max(30cqw, calc(41cqw - 22px));
   }
   .anatomy .question > span::after {
     content: ''; border-right: .12em solid var(--signal);
@@ -132,8 +124,6 @@ const replies = [
   }
   .mobile .question { inset: 15.5% .75% 73.3% .2%; padding-inline: 18% 4%; background: #123544; }
   .files { position: absolute; display: grid; grid-auto-rows: 1fr; background: var(--panel); }
-  .pointer { position: absolute; top: 43%; left: 32%; width: 1.6cqw; filter: drop-shadow(0 1px 2px #0009); }
-  .resumed { position: absolute; inset: 0; background-size: cover; transform-origin: 31% 43%; }
   .task-panel {
     position: absolute; inset: 51% 28% 11.8% 45%; padding: 0 .85cqw;
     display: grid; grid-template-rows: .86fr repeat(5,1fr); border-radius: .8cqw;

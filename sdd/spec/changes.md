@@ -6,6 +6,12 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 
 ## 2026-12-25
 
+- REQ-LANDING-023: Show Stop and memory consolidation on the coral Dashboard track.
+
+- REQ-LANDING-023: Replay Dashboard session actions, mode switching and Settings before opening Payment Reliability.
+
+- REQ-LANDING-019: Anchor distinct Anatomy prompts independently of the comparison divider.
+
 - REQ-LANDING-023: Pin the prompt under the blue terminal output.
 
 - REQ-LANDING-023: Continue the delivery replay into joint triage and the first remediation edit.

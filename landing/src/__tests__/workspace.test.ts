@@ -501,6 +501,7 @@ describe('Workspace photography (REQ-LANDING-019)', () => {
     const prompts = () => Array.from(g.links()[0].querySelectorAll('[data-track]'), side => side.textContent!.trim());
     const opening = prompts();
     expect(opening).toHaveLength(2);
+    expect(opening[0]).not.toEqual(opening[1]);
     expect(opening.every(text => text.length > 0)).toBe(true);
     g.time(4_000);
     const middle = prompts();
@@ -509,6 +510,8 @@ describe('Workspace photography (REQ-LANDING-019)', () => {
       expect(middle[i].length).toBeGreaterThan(opening[i].length);
       expect(text.length).toBeGreaterThan(middle[i].length);
     });
+    expect(prompts()[0]).toContain('A payment request timed out.');
+    expect(prompts()[1]).toContain('roll out a patch to 30 servers');
     g.time(8_000);
     expect(prompts()).toEqual(opening);
   });
@@ -523,6 +526,32 @@ describe('Workspace photography (REQ-LANDING-019)', () => {
     expect(g.links()[0].textContent).toContain('A payment request timed out.');
     g.reduce(true);
     expect(activeLabels()).toHaveLength(0);
+  });
+
+  it('shows session actions and previews workspace modes and settings on blue', () => {
+    const g = gallery();
+    g.visible(true);
+    g.buttons[5].click();
+    for (const side of g.links()[0].querySelectorAll('[data-track]')) {
+      const cues = [...g.moving].filter(node => side.contains(node)).map(node => node.textContent).join(' ');
+      expect(cues).toMatch(/Rename.*Stop.*Kill.*Delete/s);
+      if (side.getAttribute('data-track') === 'blue') {
+        expect(cues).toMatch(/Vibe Mode.*Code Mode/s);
+        expect(cues).toMatch(/Settings.*Appearance.*Session Defaults/s);
+      }
+      expect(side.querySelector('button,input,a')).toBeNull();
+      expect(cues).not.toContain('Are you sure?');
+    }
+  });
+
+  it('shows memory consolidation after Stop on coral only', () => {
+    const g = gallery();
+    g.visible(true);
+    g.buttons[5].click();
+    const [coral,blue] = g.links()[0].querySelectorAll('[data-track]');
+    expect(coral.textContent).toMatch(/Stop.*Memory consolidation pending.*Consolidating memory.*Shutting down/s);
+    expect(blue.textContent).not.toContain('Shutting down');
+    expect(blue.querySelector('[aria-label="Open Payment Reliability"]')).not.toBeNull();
   });
 
   it('opens the checkout session from Dashboard and shows both concurrency prerequisites', () => {
