@@ -132,8 +132,8 @@ async function preview(src: ImageMetadata) {
   .comparison {
     --replay-vibe-coral: 'Brand Intel One Mono', var(--font-mono);
     --replay-vibe-blue: 'Brand Atkinson Hyperlegible', var(--font-sans);
-    --replay-code-coral: var(--replay-vibe-coral);
-    --replay-code-blue: var(--replay-vibe-blue);
+    --replay-title-size: 1.25cqw;
+    --replay-tab-size: 1.09375cqw;
     --replay-terminal: var(--font-mono);
     --replay-mono-size: 1.39cqw;
     --replay-atkinson-size: 1.67cqw;
@@ -247,6 +247,18 @@ async function preview(src: ImageMetadata) {
   }
   .comparison[data-ready] img[aria-hidden], .comparison [data-track="blue"] {
     clip-path: polygon(calc(var(--split) - var(--slant)) 0,100% 0,100% 100%,calc(var(--split) + var(--slant)) 100%);
+  }
+  [data-track] {
+    --replay-family: var(--replay-vibe-coral);
+    --replay-size: var(--replay-mono-size);
+    --replay-line: var(--replay-leading);
+    --replay-weight: 600;
+  }
+  [data-track="blue"] {
+    --replay-family: var(--replay-vibe-blue);
+    --replay-size: var(--replay-atkinson-size);
+    --replay-line: var(--replay-blue-leading);
+    --replay-weight: 700;
   }
   [data-track] { position: absolute; inset: 0; overflow: hidden; container-type: inline-size; }
   .comparison .shot { isolation: isolate; }

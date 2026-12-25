@@ -1,5 +1,4 @@
 ---
-import { mdiChevronRight, mdiChatOutline, mdiFolderOutline } from '@mdi/js';
 import WorkspaceHeader from './WorkspaceHeader.astro';
 import { jobs } from '../content/review-jobs';
 // Session excerpts, including an API discoverability exchange. Times are editorial cues, not latency measurements.
@@ -29,11 +28,6 @@ const workflow = [
 ---
 <span class:list={['session', { blue, 'code-session': terminal }]} aria-hidden="true">
   <WorkspaceHeader blue={blue} terminal={terminal} name={`PI #${blue && !terminal ? 24 : 23}`} />
-  {terminal ? <span class="native-bar"></span> : <span class="tabs">
-    <svg viewBox="0 0 24 24"><path d={mdiChevronRight}/></svg>
-    <span><svg viewBox="0 0 24 24"><path d={mdiChatOutline}/></svg>Chat</span>
-    <span><svg viewBox="0 0 24 24"><path d={mdiFolderOutline}/></svg>Files</span>
-  </span>}
   {!terminal && <>
     <span class="history">
       <span class="messages" data-scroll="16.3 11">
@@ -163,32 +157,23 @@ const workflow = [
   /* Scale chat, terminal and chrome together with the workspace. */
   .session {
     --ink: #ff6748;
-    display: block; position: absolute; inset: 0; padding: 5.3125cqw 3.2cqw 0;
+    display: block; position: absolute; inset: 0; padding: 8.90625cqw 3.2cqw 0;
     background: linear-gradient(125deg,#100b0a,#301a15 72%,#20110f);
     color: #f4f2f1; text-align: left; cursor: text;
-    font: 400 var(--replay-mono-size)/var(--replay-leading) var(--replay-vibe-coral); letter-spacing: 0;
+    font: 400 var(--replay-size)/var(--replay-line) var(--replay-family); letter-spacing: 0;
     overflow: hidden; -webkit-user-select: text; user-select: text;
   }
   .blue { --ink: #00baff; background: linear-gradient(125deg,#080f13,#142a34 76%,#0e1c23); }
-  .blue { font-family: var(--replay-vibe-blue); }
-  .blue:not(.code-session) { font-size: var(--replay-atkinson-size); line-height: var(--replay-blue-leading); }
   .blue .user,.blue .reply { padding-block: .55cqw; }
-  .code-session { font-family: var(--replay-code-coral); }
-  .code-session.blue { font-family: var(--replay-code-blue); }
+  .code-session { font: 400 var(--replay-mono-size)/var(--replay-leading) var(--replay-terminal); }
   .jobs,.console {
     font-family: var(--replay-terminal);
     line-height: var(--replay-leading); font-variant-ligatures: none; color: #e4e4f0;
   }
-  .tabs,.model,.foot { display: flex; align-items: center; }
+  .model,.foot { display: flex; align-items: center; }
   .muted,.foot,.output { color: #adb7c4; }
   .green { color: #35db82; }
-  .tabs,.history,.model,.foot { border: 1px solid #ffffff30; background: #0b101540; }
-  .tabs { height: 3.6cqw; border-radius: .55cqw .55cqw 0 0; gap: 1cqw; }
-  .tabs { font-size: 1.1cqw; gap: 0; }
-  .tabs span { display: flex; align-items: center; gap: .5cqw; height: 100%; padding-inline: 1.25cqw; }
-  .tabs span:first-of-type { background: #ffffff18; }
-  .tabs svg { width: 1.25cqw; height: 1.25cqw; fill: currentColor; }
-  .tabs > svg { margin-inline: 1.1cqw; }
+  .history,.model,.foot { border: 1px solid #ffffff30; background: #0b101540; }
   .history,.console { display: block; height: 48.9cqw; overflow: hidden; border-block: 0; }
   .messages,.reply,.user,.line,.command,.sent,.tool,.output,[data-scroll],[data-at] { display: block; }
   .user { padding: .85cqw 1cqw; background: #07567480; text-align: right; border-right: .18cqw solid var(--ink); }
@@ -197,18 +182,15 @@ const workflow = [
   .line { margin-top: .68cqw; }
   .editor { display: block; height: 5.7cqw; border: .16cqw solid var(--ink); background: #1115; }
   .editor > span { position: absolute; inset: .85cqw 1cqw; }
-  .model,.foot { justify-content: space-between; padding-inline: 1cqw; }
+  .model,.foot { font-size: var(--replay-tab-size); justify-content: space-between; padding-inline: 1cqw; }
   .workflow { display: flex; margin: 0 auto 0 1cqw; height: 100%; }
   .workflow svg { box-sizing: content-box; width: 1.47cqw; height: 1.47cqw; padding: 1.06cqw; fill: currentColor; border-left: 1px solid #fff2; }
   .workflow svg:nth-child(2) { background: color-mix(in srgb, var(--ink) 25%, transparent); }
   .workflow svg:nth-child(n+3) { opacity: .28; }
   .model { height: 3.6cqw; border-block: 0; }
   .foot { height: 2.6cqw; border-radius: 0 0 .5cqw .5cqw; }
-  .code-session { padding-block: 0; }
-  .native-bar,.code-session::after { display: block; width: 100%; height: 9.87cqw; background: url('../assets/workspace/pi-coral.webp') center / 100% 100%; }
-  .native-bar { clip-path: inset(5.3125cqw 0 0); }
-  .blue .native-bar { background-image: url('../assets/workspace/pi-blue.webp'); }
-  .code-session::after { content: ''; height: 5.24cqw; background-image: url('../assets/workspace/pi-status-coral.webp'); }
+  .code-session { padding-top: 9.87cqw; }
+  .code-session::after { content: ''; display: block; width: 100%; height: 5.24cqw; background: url('../assets/workspace/pi-status-coral.webp') center / 100% 100%; }
   .blue.code-session::after { background-image: url('../assets/workspace/pi-status-blue.webp'); }
   .delivery { display: flex; flex-direction: column; height: 55.8cqw; font-family: var(--replay-terminal); line-height: var(--replay-leading); }
   .diff { display: block; white-space: pre-wrap; margin-top: .3em; line-height: 1.19; }

@@ -519,6 +519,7 @@ describe('Workspace photography (REQ-LANDING-019)', () => {
         const actions = Array.from(header.querySelectorAll('svg[aria-label]'), icon => icon.getAttribute('aria-label'));
         expect(actions).toEqual(index === 5 ? ['Profile', 'Operators', 'Settings'] : session);
         expect(header.textContent).toContain(index === 2 ? 'Code Mode' : 'Vibe Mode');
+        if (index !== 5) expect(header.textContent).toMatch(index === 2 ? /π pi/ : /Chat\s*Files/);
       }
     }
   });
@@ -585,6 +586,8 @@ describe('Workspace photography (REQ-LANDING-019)', () => {
     g.visible(true);
     g.buttons[4].click();
     const [plan, preview] = g.links()[0].querySelectorAll('[data-track]');
+    expect(plan.textContent).toContain('Charge accepted, response lost');
+    expect(preview.textContent).toContain('Migration constraints');
     expect(plan.textContent).not.toContain('4 open · 1 done');
     expect(preview.textContent).toContain('4 open · 1 done');
     expect(plan.textContent).toContain('Concurrency tests');
