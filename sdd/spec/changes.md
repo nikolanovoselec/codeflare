@@ -6,6 +6,8 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 
 ## 2026-12-25
 
+- REQ-LANDING-007/019/023: Unify gallery type and pacing, expand the IDE terminal, coordinate the phone sequence and preview task dependencies.
+
 - REQ-LANDING-007/019/023: Contrast rollout and payment recovery in VS Code, replay enterprise discovery with native workflow icons, separate review updates and expand Session Defaults.
 
 - REQ-LANDING-019: Type Anatomy prompts from the native left margin at a faster cadence.

@@ -200,19 +200,25 @@ export function comparisons(strip: HTMLElement, dialog: HTMLDialogElement, toggl
 function animateSession(track: HTMLElement, animations: Animation[]) {
   const timing = { duration: loop, iterations: Infinity };
   const ease = 'cubic-bezier(.2,.7,.2,1)';
+  // On wide screens the phone triptych hands off from Chat to Tasks to Files.
+  // Each phone still gets a full cycle when it is the only visible one.
+  const phase = track.closest('[data-label]')?.getAttribute('data-label');
+  const grouped = track.closest('.phones')?.querySelectorAll('a:not([hidden])').length === 3;
+  const [offset, span] = grouped && phase === 'Tasks' ? [6, 5] : grouped && phase === 'Storage Browser' ? [10, 12] : [0, seconds];
+  const position = (t: number) => (offset + t * span / seconds) / seconds;
   for (const node of track.querySelectorAll<HTMLElement | SVGElement>('[data-at]')) {
-    const start = Number(node.dataset.at) / seconds;
-    const end = Number(node.closest<HTMLElement>('[data-until]')?.dataset.until ?? seconds) / seconds;
+    const start = position(Number(node.dataset.at));
+    const end = position(Number(node.closest<HTMLElement>('[data-until]')?.dataset.until ?? seconds));
     const hidden = { opacity: 0, visibility: 'hidden' };
     const shown = { opacity: 1, visibility: 'visible', transform: 'none' };
-    const entry = 'ownerSVGElement' in node ? 'none' : 'translateY(.55em)';
+    const entry = node.hasAttribute('data-sheet') ? 'translateY(100%)' : 'ownerSVGElement' in node ? 'none' : 'translateY(.32em)';
     animations.push(node.animate([
       ...(start === 0 ? [{ ...shown, offset: 0 }] : [
         { ...hidden, offset: 0 },
         { ...hidden, offset: start, transform: entry, easing: ease },
-        { ...shown, offset: start + .016 },
+        { ...shown, offset: Math.min(start + .016, (start + end) / 2) },
       ]),
-      { ...shown, offset: end - .009 },
+      { ...shown, offset: Math.max(end - .009, (start + end) / 2) },
       { ...hidden, offset: end },
       { ...hidden, offset: 1 },
     ], timing));
@@ -234,9 +240,20 @@ function animateSession(track: HTMLElement, animations: Animation[]) {
       [9.2,78.2,8.6], [9.4,78.2,8.6,.76], [9.6,78.2,8.6],
       [10.5,73,12.6], [11.1,73,12.6,.76], [11.3,73,12.6],
       [12.1,89.2,8.6], [12.3,89.2,8.6,.76], [12.5,89.2,8.6],
-      [13.9,85,37.5], [14.2,85,37.5,.76], [14.4,85,37.5], [15,96,16], [16.75,96,16], [17.2,97.6,2.5,.76],
+      [13.9,85,35.5], [14.2,85,35.5,.76], [14.4,85,35.5], [15,96,16], [16.75,96,16], [17.2,97.6,2.5,.76],
       [17.4,97.6,2.5], [18.6,30,29], [18.8,30,29,.76], [19,30,29], [22,30,29],
     );
+    // Keep the tip planted through each click and release before moving on.
+    const ripples = path.flatMap(([at,x,y,scale]) => {
+      if (!scale) return [];
+      const center = `translate(${x}cqw,${y}cqw) translate(-50%,-50%)`;
+      return [
+        { opacity: 0, transform: `${center} scale(.3)`, offset: at / seconds },
+        { opacity: .85, transform: `${center} scale(.4)`, offset: (at + .04) / seconds, easing: ease },
+        { opacity: 0, transform: `${center} scale(1.4)`, offset: (at + .48) / seconds },
+      ];
+    });
+    animations.push(track.querySelector('[data-click]')!.animate(ripples, timing));
     animations.push(pointer.animate(path.map(([t,x,y,scale = 1]) => ({
       offset: t / seconds, transform: `translate(${x}cqw,${y}cqw) scale(${scale})`, easing: ease,
     })), timing));
@@ -281,23 +298,43 @@ function animateSession(track: HTMLElement, animations: Animation[]) {
   }
 }
 
+// A request opens mid-keystroke and names its submit time. Replies name their
+// start time. Precompute beats so pause, seek and replay never resample jitter.
+function typingBeats(source: string, cue: number, input: boolean) {
+  const beats: number[] = [];
+  let time = 0;
+  for (let i = 0; i < source.length; i++) {
+    const char = source[i];
+    if (input) {
+      const delay = 35 + (i * 13 + char.charCodeAt(0)) % 17;
+      time += delay + (/[.,?]/.test(char) ? 48 : char === ' ' ? 9 : 0);
+      beats.push(time);
+    } else {
+      // Stream small groups, pausing briefly between clauses.
+      time += /[.,:;]/.test(char) ? 58 : 23;
+      beats.push(Math.ceil(time / 68) * 68);
+    }
+  }
+  return beats.map(beat => cue * 1000 + beat - (input ? time : 0));
+}
+
 /** Append real characters without replacing the text node under the cursor. */
 function typePrompts(stage: HTMLElement, timeline: Animation) {
   const win = stage.ownerDocument.defaultView!;
   const prompts = Array.from(stage.querySelectorAll<HTMLElement>('[data-type]'), node => {
-    // Negative starts open partway through a real request, including at loop reset.
-    const [start, duration] = node.dataset.type!.split(' ').map(Number);
+    const cue = Number(node.dataset.type);
     const source = node.textContent ?? '';
     const text = node.ownerDocument.createTextNode('');
     node.replaceChildren(text);
-    return { text, source, start, duration };
+    return { text, source, beats: typingBeats(source, cue, node.hasAttribute('data-input')) };
   });
   let frame = 0;
   function tick() {
-    const elapsed = Number(timeline.currentTime ?? 0) % loop / 1000;
-    for (const { text, source, start, duration } of prompts) {
-      const progress = Math.min(1, Math.max(0, (elapsed - start) / duration));
-      const count = Math.floor(source.length * progress);
+    const elapsed = Number(timeline.currentTime ?? 0) % loop;
+    for (const { text, source, beats } of prompts) {
+      let count = text.length;
+      while (count && beats[count - 1] > elapsed) count--;
+      while (count < beats.length && beats[count] <= elapsed) count++;
       if (count < text.length) text.deleteData(count, text.length - count);
       if (count > text.length) text.appendData(source.slice(text.length, count));
     }

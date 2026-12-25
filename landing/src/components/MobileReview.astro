@@ -1,0 +1,63 @@
+---
+import { jobs } from '../content/review-jobs';
+---
+<span class="phone-review">
+  <span class="tap" data-at="3.5" data-until="4.3"></span>
+  <span class="shade" data-at="4" data-until="8.6"></span>
+  <span class="picker" data-sheet data-at="4" data-until="8.6">
+    <span class="new">＋ New Session</span>
+    <span class="card current">π Payment Reliability <b>●　⋮</b>
+      <small>CPU 24/100%　 MEM 0.7/3.2G</small>
+      <small>Transcript　93.3 KB　 Repos　0</small>
+    </span>
+    <span class="card">π PI #23 <b>●　⋮</b>
+      <small>CPU …　　 MEM …　　 HDD …</small>
+      <small>Transcript　…　　 Repos　…</small>
+      <span class="tap select" data-at="7.5" data-until="8.4"></span>
+    </span>
+  </span>
+  <span class="phone-code" data-at="8.4">
+    <span class="bar">π PI #23 ﹀<b>Code Mode</b></span>
+    <span class="tabs">⊡ Terminal 1　＋</span>
+    <span class="push">$ git push origin develop<br/>1c742771..7bc967bf<br/>develop → develop</span>
+    <span data-at="9.6">Launching review for PR #1813 at 7bc967bf. I’ll run the three reviewers and CI in parallel.</span>
+    <span data-at="19.5" class="failure">✗ CI failed · Host tests<br/>shard-4 · REQ-MEM-042 AC2</span>
+    <span class="agents" role="group" aria-label="Agents">
+      <b>Agents</b>
+      {jobs.map(([name,task,finish],i) => <span class="job" data-at={10.4 + i * .7}>
+        <span class="state">
+          <span data-at={10.4 + i * .7} data-until={finish+5}><span class="spinner">⠋</span></span>
+          <span data-at={finish+5} class:list={{failure: i === 3}}>{i === 3 ? '✗' : '✓'}</span>
+        </span>
+        <span>{name}<small>{task}</small></span>
+      </span>)}
+    </span>
+    <span class="command" aria-label="Terminal prompt">▌</span>
+  </span>
+</span>
+<style>
+  .phone-review { font-size: var(--replay-mono-phone); line-height: 1.32; }
+  :global(.story.blue) .phone-review { font-size: var(--replay-atkinson-phone); }
+  .tap { position: absolute; left: 17.5%; top: 2.7%; translate: -50% -50%; width: 10cqw; aspect-ratio: 1; border: .55cqw solid var(--signal); border-radius: 50%; background: #fff3; }
+  .select { left: 78%; top: 40%; }
+  .shade,.phone-code { position: absolute; inset: 0; background: #0008; }
+  .picker { position: absolute; inset: auto 0 0; background: #1f1f22; padding: 3cqw; border-radius: 4cqw 4cqw 0 0; }
+  .new,.card { display: block; padding: 4cqw; border: 1px solid #ffffff35; text-transform: uppercase; position: relative; }
+  .new { margin-bottom: 3cqw; text-align: center; border-radius: 1.5cqw; }
+  .current { background: var(--signal); color: #101010; }
+  .card b { float: right; }
+  small { display: block; font-size: .9em; color: inherit; }
+  .card small { margin-top: 3cqw; text-transform: none; }
+  .phone-code { display: flex; flex-direction: column; background: var(--panel); font: 400 var(--replay-mono-phone)/1.36 var(--replay-terminal); padding: 3cqw; gap: 4cqw; }
+  .bar { display: flex; justify-content: space-between; text-transform: uppercase; }
+  .tabs { border-bottom: 1px solid #fff3; padding-bottom: 2cqw; }
+  .push { background: #173324; padding: 3cqw; }
+  .agents { margin-top: auto; color: var(--signal); }
+  .job { display: flex; gap: 2cqw; margin-top: 3cqw; color: #f4f2f1; }
+  .job small { color: #adb7c4; }
+  .state { display: grid; align-content: start; color: #35db82; }
+  .state > span { grid-area: 1 / 1; }
+  .spinner { display: inline-block; color: var(--signal); }
+  .failure { color: #ff927d; }
+  .command { padding: 3cqw; border: 1px solid var(--signal); border-radius: 1cqw; }
+</style>

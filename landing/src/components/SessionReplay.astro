@@ -1,4 +1,5 @@
 ---
+import { jobs } from '../content/review-jobs';
 // Session excerpts, including an API discoverability exchange. Times are editorial cues, not latency measurements.
 interface Props { terminal: boolean; blue: boolean }
 const { terminal, blue } = Astro.props;
@@ -11,14 +12,6 @@ const tour = [
   ['Build and check.', 'I’ll write the code and guide verification of search results, permissions, and read-only behavior.'],
   ['Deliver.', 'Review the working directory together, document its use, and obtain enterprise approval before deployment.'],
 ];
-// PR #1813, develop at 7bc967bf. Preserve launch and finish order even
-// though the waits between the eight events are compressed for playback.
-const jobs = [
-  ['code-reviewer', 'Review Chat font startup', 9, '4 tool uses · 24.6k token · 28.6s'],
-  ['spec-reviewer', 'Review first-paint acceptance criteria', 12, '6 tool uses · 69.5k token · 69.2s'],
-  ['doc-updater', 'Check Chat startup documentation', 10.5, '5 tool uses · 35.8k token · 54.4s'],
-  ['ci-monitor', 'Monitor PR #1813 CI', 14, '1 tool use · 5.4k token · 141.0s'],
-] as const;
 const command = String.raw`$ for url in http://codeflare.ch https://codeflare.ch; do printf '\n%s\n' "$url"; curl -sS -L --max-redirs 10 --max-time 25 -D - -o /dev/null -w 'final_url: %{url_effective}\n' "$url" | grep -Ei '^(HTTP/|location:|cache-control:|cdn-cache-control:|cloudflare-cdn-cache-control:|cf-cache-status:|age:|expires:|pragma:|etag:|last-modified:|vary:|final_url:)'; done`;
 // Same 24-unit workflow paths and 18:44 glyph ratio as Pi Web’s composer.
 const workflow = [
@@ -45,10 +38,10 @@ const tools = ['M10 1 2 5v6q0 6 8 8 8-2 8-8V5zM7 9h6m-8 5q5-5 10 0', 'M5 2v16m10
           <span class="reply">First we’ll figure out who the site is for and what visitors should be able to do. Then we’ll decide what belongs in the first version and where it should live.</span>
           <span class="user">It’s a developer portal for our API. How can search engines find our docs and AI agents discover the right endpoints? Should we add llms.txt?</span>
           <span class="reply">
-            <b>1. Help search engines find your docs.</b> <span data-type="-1 5">Publish public, readable HTML pages, link them together, and submit an XML sitemap to Google Search Console.</span>
-            <span class="line" data-at="4.5"><b>2. Help AI agents understand your API.</b> <span data-type="4.6 4">Publish an OpenAPI file describing endpoints, authentication, parameters, and example responses.</span></span>
-            <span class="line" data-at="9"><b>3. Add llms.txt as an optional guide.</b> <span data-type="9.1 4">Link to key documentation and your OpenAPI file. It’s useful, but adoption isn’t universal.</span></span>
-            <span class="line" data-at="14"><b>Verify:</b> <span data-type="14.1 5.8">Use Google Search Console to inspect /docs/users, then ask a web-enabled AI agent which endpoint creates a user. Confirm it correctly identifies POST /users.</span></span>
+            <b>1. Help search engines find your docs.</b> <span data-type="-.5">Publish public, readable HTML pages, link them together, and submit an XML sitemap to Google Search Console.</span>
+            <span class="line" data-at="4.5"><b>2. Help AI agents understand your API.</b> <span data-type="4.6">Publish an OpenAPI file describing endpoints, authentication, parameters, and example responses.</span></span>
+            <span class="line" data-at="9"><b>3. Add llms.txt as an optional guide.</b> <span data-type="9.1">Link to key documentation and your OpenAPI file. It’s useful, but adoption isn’t universal.</span></span>
+            <span class="line" data-at="14"><b>Verify:</b> <span data-type="14.1">Use Google Search Console to inspect /docs/users, then ask a web-enabled AI agent which endpoint creates a user. Confirm it correctly identifies POST /users.</span></span>
           </span>
         </>}
         {!blue && <>
@@ -57,7 +50,7 @@ const tools = ['M10 1 2 5v6q0 6 8 8 8-2 8-8V5zM7 9h6m-8 5q5-5 10 0', 'M5 2v16m10
           <span class="reply">
             <b>Vibe coding: from idea to delivery</b>
 
-            {tour.map(([label, text],i) => <span class="line" data-at={i >= 2 ? (i-2)*5 + 1 : undefined}>{i+1}. <b>{label}</b> <span data-type={i >= 2 ? `${(i-2)*5 + 1.15} 4.5` : undefined}>{text}</span></span>)}
+            {tour.map(([label, text],i) => <span class="line" data-at={i >= 2 ? (i-2)*5 + 1 : undefined}>{i+1}. <b>{label}</b> <span data-type={i >= 2 ? (i-2)*5 + 1.15 : undefined}>{text}</span></span>)}
             <span class="line" data-at="17"><b>Try it:</b> “I want to build __ for __. Help me work out what the first version should do.”</span>
           </span>
         </>}
@@ -72,7 +65,7 @@ const tools = ['M10 1 2 5v6q0 6 8 8 8-2 8-8V5zM7 9h6m-8 5q5-5 10 0', 'M5 2v16m10
     <span class="foot">© 2026 Codeflare Inc.</span>
   </>}
   {terminal && !blue && <span class="delivery">
-    <span class="transcript"><span data-scroll="14.1 20">
+    <span class="transcript"><span data-scroll="14.1 22">
     <span class="tool">
       <b>$ git show --stat --oneline 7bc967bf</b>
       <span class="diff muted">{`7bc967bf fix: start Chat fonts and branding independently of iframe load
@@ -84,11 +77,11 @@ const tools = ['M10 1 2 5v6q0 6 8 8 8-2 8-8V5zM7 9h6m-8 5q5-5 10 0', 'M5 2v16m10
  5 files changed, 69 insertions(+), 45 deletions(-)`}</span>
     </span>
     <span class="tool">
-      <b>$ <span data-type="-1.8 3.5">git push origin develop</span></b>
+      <b>$ <span data-input data-type="0.56">git push origin develop</span></b>
       <span class="line muted" data-at="2.2">To https://github.com/nikolanovoselec/codeflare.git</span>
       <span class="line" data-at="2.65">1c742771..7bc967bf　{'develop -> develop'}</span>
     </span>
-    <span class="reply" data-at="3"><span data-type="3.05 1.9">Launching review for PR #1813 at 7bc967bf. I’ll run the three reviewers and CI in parallel.</span></span>
+    <span class="reply" data-at="3"><span data-type="3.05">Launching review for PR #1813 at 7bc967bf. I’ll run the three reviewers and CI in parallel.</span></span>
     {/* PR #1813: failed Host shard 4 at 7bc967bf, fixture change in 24bd8705. */}
     <span class="triage" role="group" aria-label="PR boundary: joint triage" data-at="14.6">
       <b>PR boundary: joint triage</b>
@@ -98,10 +91,10 @@ const tools = ['M10 1 2 5v6q0 6 8 8 8-2 8-8V5zM7 9h6m-8 5q5-5 10 0', 'M5 2v16m10
         <span>Upload attempts counted as writes</span><span>Confirmed</span><span>Count acknowledged S3 writes</span><span>Test fixture only</span><span>Fix</span>
       </span>
     </span>
-    <span class="reply" data-at="17"><span data-type="17.05 1.75">Starting remediation. I’ll fix the storage test fixture and leave the upload code unchanged.</span></span>
-    <span class="remedy" data-at="19">
+    <span class="reply" data-at="16.65"><span data-type="16.75">Starting remediation. I’ll fix the storage test fixture and leave the upload code unchanged.</span></span>
+    <span class="remedy" data-at="19.15">
       <b>Review remediation</b> · host/__tests__/entrypoint-storage-restart.test.js
-      <span class="line green" data-type="19.1 1.7">+ if (attempt) attempt.status = response.statusCode;</span>
+      <span class="line green" data-type="19.25">+ if (attempt) attempt.status = response.statusCode;</span>
     </span>
     </span></span>
     <span class="dock">
@@ -117,7 +110,7 @@ const tools = ['M10 1 2 5v6q0 6 8 8 8-2 8-8V5zM7 9h6m-8 5q5-5 10 0', 'M5 2v16m10
     </span>
   </span>}
   {terminal && blue && <span class="console">
-    <span class="transcript"><span data-scroll="4.5 6">
+    <span class="transcript"><span data-scroll="4.5 10">
       <span class="sent">{prompt}</span>
       <span class="tool"><b>{command}</b>
         <span class="output">… (5 earlier lines, ctrl+o to expand)<br/>HTTP/1.1 200 OK<br/>Cache-Control: public, max-age=0, must-revalidate<br/>CF-Cache-Status: HIT<br/>Vary: Accept, accept-encoding<br/>final_url: https://codeflare.ch<br/><br/>Took 26.3s</span>
@@ -126,8 +119,8 @@ const tools = ['M10 1 2 5v6q0 6 8 8 8-2 8-8V5zM7 9h6m-8 5q5-5 10 0', 'M5 2v16m10
         <b>URL</b><b>Status</b><b>Redirect</b><b>Cache headers</b>
         {['http://codeflare.ch','Connection timed out after 25 s','Unknown; no response','None received','https://codeflare.ch','200 OK','None','Cache-Control: public, max-age=0, must-revalidate; CF-Cache-Status: HIT; Vary: Accept, accept-encoding'].map((text,i) => <span data-at={i<4 ? 2.2 : 5.4}>{text}</span>)}
       </span>
-      <span class="line" data-at="8"><span data-type="8.1 7">Checked with read-only curl GET requests with redirect following enabled. The HTTP timeout means an HTTP-to-HTTPS redirect could not be verified.</span></span>
-      <span class="green" data-at="15.8">+ done 32s</span>
+      <span class="line" data-at="8"><span data-type="8.1">Checked with read-only curl GET requests with redirect following enabled. The HTTP timeout means an HTTP-to-HTTPS redirect could not be verified.</span></span>
+      <span class="green" data-at="12.5">+ done 32s</span>
     </span></span>
     <span class="dock"><span class="command" aria-label="Terminal prompt">▌</span></span>
   </span>}
@@ -160,18 +153,18 @@ const tools = ['M10 1 2 5v6q0 6 8 8 8-2 8-8V5zM7 9h6m-8 5q5-5 10 0', 'M5 2v16m10
     display: block; position: absolute; inset: 0; padding: 1.5cqw 3.2cqw;
     background: linear-gradient(125deg,#100b0a,#301a15 72%,#20110f);
     color: #f4f2f1; text-align: left; cursor: text;
-    font: 400 1.35cqw/1.38 var(--replay-vibe-coral); letter-spacing: 0;
+    font: 400 var(--replay-mono-size)/var(--replay-leading) var(--replay-vibe-coral); letter-spacing: 0;
     overflow: hidden; -webkit-user-select: text; user-select: text;
   }
   .blue { --ink: #00baff; background: linear-gradient(125deg,#080f13,#142a34 76%,#0e1c23); }
   .blue { font-family: var(--replay-vibe-blue); }
-  .blue:not(.code-session) { font-size: var(--replay-atkinson-size); line-height: 1.3; }
+  .blue:not(.code-session) { font-size: var(--replay-atkinson-size); line-height: var(--replay-blue-leading); }
   .blue .user,.blue .reply { padding-block: .55cqw; }
   .code-session { font-family: var(--replay-code-coral); }
   .code-session.blue { font-family: var(--replay-code-blue); }
   .jobs,.console {
     font-family: var(--replay-terminal);
-    line-height: 1.36; font-variant-ligatures: none; color: #e4e4f0;
+    line-height: var(--replay-leading); font-variant-ligatures: none; color: #e4e4f0;
   }
   .bar b { font-size: 1.5cqw; font-weight: 600; line-height: 1.25; }
   .bar,.tabs,.model,.foot { display: flex; align-items: center; }
@@ -204,7 +197,7 @@ const tools = ['M10 1 2 5v6q0 6 8 8 8-2 8-8V5zM7 9h6m-8 5q5-5 10 0', 'M5 2v16m10
   .foot { height: 2.6cqw; border-radius: 0 0 .5cqw .5cqw; }
   .code-session .tabs { background: transparent; border: none; border-bottom: 1px solid #fff2; height: 2.9cqw; }
   .code-session .tabs span { padding: .3cqw .8cqw; font-size: 1.14cqw; border: 1px solid var(--ink); border-radius: .35cqw; background: #0002; }
-  .delivery { display: flex; flex-direction: column; height: 61cqw; font-family: var(--replay-terminal); line-height: 1.36; }
+  .delivery { display: flex; flex-direction: column; height: 61cqw; font-family: var(--replay-terminal); line-height: var(--replay-leading); }
   .diff { display: block; white-space: pre-wrap; margin-top: .8em; }
   .tool { background: #173324ba; }
   .transcript { flex: 1; overflow: hidden; }
@@ -219,7 +212,7 @@ const tools = ['M10 1 2 5v6q0 6 8 8 8-2 8-8V5zM7 9h6m-8 5q5-5 10 0', 'M5 2v16m10
   .heading { color: var(--ink); margin-bottom: .4em; }
   .heading > span { grid-area: 1 / 1; }
   .job > [data-at] { grid-area: 1 / 2; }
-  .job { padding: .33em 0; }
+  .job { padding: .27em 0; }
   .branch { color: #8992a1; padding-right: .65em; }
   .spinner { color: var(--ink); display: inline-block; }
   .console { display: flex; flex-direction: column; height: 61cqw; overflow-wrap: anywhere; }

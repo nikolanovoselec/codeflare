@@ -71,7 +71,7 @@ export const WORKSPACE = {
         opening: 'Concurrency tests · Waiting for #2, #3',
         alt: 'Checkout task list showing the two prerequisites for concurrency tests.',
       }],
-      caption: 'What blocks concurrency testing? Follow the two checkout tasks that have to finish first.',
+      caption: 'Follow the checkout dependencies. Blue previews which tasks can start once the retry contract is complete.',
     },
     {
       name: 'Dashboard',
@@ -101,7 +101,7 @@ export const WORKSPACE = {
           alt: 'Mobile Storage Browser showing project folders, checkout code and retry tests.',
         },
       ],
-      caption: 'A payment times out. What should the customer see, and how do you prevent a second charge?',
+      caption: 'Follow a payment timeout from chat to checkout tests, then switch sessions to watch a pull request review on mobile.',
     },
   ],
 };

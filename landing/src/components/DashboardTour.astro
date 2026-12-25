@@ -64,12 +64,13 @@ const preferences = [
     <span data-at="7.5" data-until="15.5">Consolidating memory</span>
     <span data-at="15.5">Shutting down</span>
   </span>}
+  <span class="click" data-click></span>
   <svg class="pointer" data-dashboard-pointer viewBox="0 0 18 24" aria-label={blue ? 'Open Payment Reliability' : 'Stop Payment Reliability'}>
     <path d="M1 1 16 15H9L13 22 10 23 6 16 1 21Z" fill="#111" stroke="white" stroke-linejoin="round" />
   </svg>
 </span>
 <style>
-  .tour { position: absolute; inset: 0; overflow: hidden; line-height: 1.32; }
+  .tour { position: absolute; inset: 0; overflow: hidden; }
   .menu,.panel { position: absolute; background: #1b1c1f; border: .08cqw solid #ffffff30; box-shadow: 0 .7cqw 2.2cqw #0007; }
   .menu { width: 15cqw; padding: .35cqw; border-radius: .75cqw; }
   .actions { left: 46.4%; top: 38.2%; }
@@ -89,7 +90,7 @@ const preferences = [
   .mode { position: absolute; top: 12%; right: 22.9%; width: 8.2%; height: 3.4%; background: #2b1711; text-align: right; font-size: 1.14cqw; line-height: 2.1cqw; }
   .blue .mode { background: #0d212b; font-weight: 700; font-size: 1.22cqw; }
   .shade,.resumed { position: absolute; inset: 0; background: #0008; }
-  .panel { inset: 0 0 0 auto; width: 34.4%; padding: 0 1.55cqw; }
+  .panel { line-height: 1.2; inset: 0 0 0 auto; width: 34.4%; padding: 0 1.55cqw; }
   .settings-page { position: absolute; inset: 5cqw 1.55cqw 0; }
   .settings-page > b { display: block; margin-top: 1cqw; }
   .setting em { font-size: .8em; margin: 0 auto 0 .6em; color: var(--signal); }
@@ -106,5 +107,6 @@ const preferences = [
   .toggle::after { content: ''; width: 1.2cqw; height: 1.2cqw; background: white; border-radius: 50%; }
   .on { background: var(--signal); justify-content: flex-end; }
   .resumed { background-size: cover; transform-origin: 31% 43%; }
+  .click { position: absolute; top: 0; left: 0; opacity: 0; width: 2.5cqw; aspect-ratio: 1; border-radius: 50%; border: .15cqw solid var(--signal); }
   .pointer { position: absolute; top: 0; left: 0; width: 1.65cqw; transform-origin: top left; filter: drop-shadow(0 1px 2px #0009); }
 </style>

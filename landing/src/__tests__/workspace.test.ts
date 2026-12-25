@@ -538,6 +538,40 @@ describe('Workspace photography (REQ-LANDING-019)', () => {
     expect(prompts()).toEqual(opening);
   });
 
+  it('paces long and short requests alike and streams the IDE reply before holding it', () => {
+    const g = gallery();
+    g.visible(true);
+    for (const i of [3, 4, 6]) {
+      g.buttons[i].click();
+      const request = () => g.links()[0].querySelector('[data-track] [data-type]')!.textContent!;
+      const start = request();
+      g.time(1_000);
+      expect(request().length - start.length).toBeGreaterThanOrEqual(18);
+      expect(request().length - start.length).toBeLessThanOrEqual(26);
+    }
+    g.buttons[3].click();
+    const transcript = () => g.links()[0].querySelector('[data-track]')!.textContent!;
+    g.time(2_600);
+    expect(transcript()).toContain('Test the patch');
+    expect(transcript()).not.toContain('confirm a rollback plan.');
+    g.time(14_000);
+    expect(transcript()).toContain('roll back if problems appear.');
+    const finished = transcript();
+    g.time(4_000);
+    expect(transcript()).toBe(finished);
+  });
+
+  it('previews what completing the retry contract unblocks without claiming a release', () => {
+    const g = gallery();
+    g.visible(true);
+    g.buttons[4].click();
+    const [plan, preview] = g.links()[0].querySelectorAll('[data-track]');
+    expect(plan.textContent).not.toContain('4 open · 1 done');
+    expect(preview.textContent).toContain('4 open · 1 done');
+    expect(preview.textContent).toMatch(/Idempotency keys.*Pending.*Customer status.*Pending.*Concurrency tests.*Waiting for #2, #3/s);
+    expect(preview.textContent).not.toContain('0 open · 5 done');
+  });
+
   it('guides Anatomy through the labels over a populated prompt', () => {
     const g = gallery();
     g.visible(true);
@@ -662,6 +696,19 @@ describe('Workspace photography (REQ-LANDING-019)', () => {
     time(22_000);
     expect(links()[0].getAttribute('aria-label')).toContain('Vibe Mode');
     expect(doc.activeElement).toBe(buttons[1]);
+  });
+
+  it('switches from checkout files to a mobile Code review with agents above the prompt', () => {
+    const g = gallery();
+    g.visible(true);
+    g.buttons[6].click();
+    for (const side of g.links()[2].querySelectorAll('[data-track]')) {
+      const cues = [...g.moving].filter(node => side.contains(node)).map(node => node.textContent).join(' ');
+      expect(cues).toMatch(/New Session.*Payment Reliability.*PI #23.*Code Mode.*PR #1813/s);
+      const footer = side.querySelector('[aria-label="Agents"]')!;
+      expect(footer.textContent).toMatch(/code-reviewer.*spec-reviewer.*doc-updater.*ci-monitor/s);
+      expect(footer.nextElementSibling?.textContent).toContain('▌');
+    }
   });
 
   it('gives each phone a full cycle and reading pause before Anatomy', () => {
