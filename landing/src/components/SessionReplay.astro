@@ -7,13 +7,13 @@ const prompt = terminal ? 'Check https://codeflare.ch. Compare HTTP and HTTPS st
 const followup = 'Yes, the neighborhood bakery. People should be able to order bread. Show me ordering options in a questionnaire.';
 const question = blue ? 'How should neighbors order bread in the first version?' : 'Are you a beginner or an expert in agentic engineering?';
 const options = blue ? [
-  'Pickup request form — Customers choose bread, quantity, and a pickup day. You confirm availability, and they pay at pickup. This matches the earlier brief.',
-  'Order by text or email — Customers browse the menu and message you their order. No website form or checkout to manage.',
-  'Reserve online, pay at pickup — Customers get an immediate confirmation. The site tracks how many loaves are left for each pickup day.',
-  'Order and pay online — Customers choose bread and a pickup date, then pay at checkout. This requires a payment provider and a refund policy.',
+  'Pickup request form: Customers choose bread, quantity, and a pickup day. You confirm availability, and they pay at pickup. This matches the earlier brief.',
+  'Order by text or email: Customers browse the menu and message you their order. No website form or checkout to manage.',
+  'Reserve online, pay at pickup: Customers get an immediate confirmation. The site tracks how many loaves are left for each pickup day.',
+  'Order and pay online: Customers choose bread and a pickup date, then pay at checkout. This requires a payment provider and a refund policy.',
 ] : [
-  'Beginner: Vibe coding — Learn how to turn an idea into a working project with an agent.',
-  'Expert: Full Codeflare tour — Explore the workspace, engineering workflows, integrations, and security controls.',
+  'Beginner: Vibe coding: Learn how to turn an idea into a working project with an agent.',
+  'Expert: Full Codeflare tour: Explore the workspace, engineering workflows, integrations, and security controls.',
 ];
 const tour = [
   ['Idea.', 'Tell me what you wish existed. For example: “I want a page where neighbors can find our next community cleanup.”'],
@@ -65,7 +65,7 @@ const tools = ['M10 1 2 5v6q0 6 8 8 8-2 8-8V5zM7 9h6m-8 5q5-5 10 0', 'M5 2v16m10
         {blue ? <>
           <span class="reply" data-at="14.3">Neighbors will choose their bread, quantity, and pickup day. The bakery will confirm availability, and customers will pay at pickup. The form sends a request, not a confirmed order.</span>
           <span class="user" data-at="15.5">Where should the first version go?
-            {['Private GitHub + live site — You keep a private copy of the code, and neighbors get a public link to request bread. The private repository doesn’t restrict who can visit the site.', 'Private GitHub only — Keep the code in a private repository without launching the website yet.', 'Live site only — Give neighbors a public link without publishing the code to GitHub.', 'Keep it local — Preview the first version privately before deciding where to publish it.', 'Type something.'].map((label,i) => <span class="option" data-at={15.8 + i*.19}>{i+1}. {label}</span>)}
+            {['Private GitHub + live site: You keep a private copy of the code, and neighbors get a public link to request bread. The private repository doesn’t restrict who can visit the site.', 'Private GitHub only: Keep the code in a private repository without launching the website yet.', 'Live site only: Give neighbors a public link without publishing the code to GitHub.', 'Keep it local: Preview the first version privately before deciding where to publish it.', 'Type something.'].map((label,i) => <span class="option" data-at={15.8 + i*.19}>{i+1}. {label}</span>)}
           </span>
         </> : <span class="reply" data-at="7.4">
           <b>Vibe coding: from idea to delivery</b>

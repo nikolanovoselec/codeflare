@@ -703,7 +703,7 @@ describe('Recorded workspace comparisons (REQ-LANDING-019)', () => {
     const g = demo();
     g.visible(true);
     g.time(1_000);
-    const prompt = g.link.querySelector('[data-type]')!;
+    const prompt = g.link.querySelector('.editor [data-type]')!;
     expect(prompt.textContent).toMatch(/^What/);
     expect(prompt.textContent).not.toBe('What can you do?');
     const range = g.doc.createRange();
