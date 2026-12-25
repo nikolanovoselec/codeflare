@@ -119,6 +119,13 @@ describe('Workspace photography (REQ-LANDING-019)', () => {
         const image = link.querySelector('img')!;
         expect(image.alt.length).toBeGreaterThan(20);
         expect(link.getAttribute('href')).toBe(image.getAttribute('src'));
+        if (i === 1 || i === 2) {
+          expect([image.width, image.height]).toEqual([1280, 912]);
+          expect(photo.querySelector('figcaption')?.textContent).toMatch(/Recorded/);
+          expect(photo.querySelector('figcaption a')?.getAttribute('href')).toBeTruthy();
+          urls.add(image.src);
+          continue;
+        }
         // A full-size capture must resolve three device pixels per layout pixel.
         const [width, height] = views[i] === 'Mobile' ? [412, 892] : [1280, 800];
         expect(image.width).toBeGreaterThanOrEqual(3 * width);
@@ -167,7 +174,7 @@ describe('Workspace photography (REQ-LANDING-019)', () => {
     visible(true);
     const label = hint()!;
     expect(label.getAttribute('aria-hidden')).toBe('true');
-    expect(links()[0].getAttribute('aria-label')).toContain('Enlarge Vibe Mode');
+    expect(links()[0].getAttribute('aria-label')).toContain('Vibe Mode');
     const phone = label.lastElementChild!;
     // Use predictable glyphs so an early random match cannot mask a timing error.
     const random = vi.spyOn(Math, 'random').mockReturnValue(0);
@@ -211,7 +218,7 @@ describe('Workspace photography (REQ-LANDING-019)', () => {
     expect(hint()).toBeNull();
     reduce(false);
     expect(hint()).not.toBeNull();
-    links()[0].click();
+    links()[0].closest('figure')!.querySelector<HTMLButtonElement>('[data-enlarge]')!.click();
     expect(dialog.open).toBe(true);
     expect(hint()).toBeNull();
     dialog.close();
@@ -310,7 +317,9 @@ describe('Workspace photography (REQ-LANDING-019)', () => {
     for (const name of sequence) {
       expect(links()[0].getAttribute('aria-label')).toContain(name);
       for (const link of links()) load(link.querySelector('img[aria-hidden]')!);
-      time(12_400);
+      const demo = links()[0].closest('figure')!.querySelector('[role=slider]');
+      if (demo) links()[0].querySelectorAll<HTMLImageElement>('[data-reel]').forEach(load);
+      time(demo ? 22_000 : 12_400);
     }
     expect(links()[0].getAttribute('aria-label')).toContain(sequence[0]);
   });
@@ -550,10 +559,10 @@ describe('Workspace photography (REQ-LANDING-019)', () => {
     background(false);
     expect(links()[0]).toBe(link);
     time(5_000);
-    link.click();
+    link.closest('figure')!.querySelector<HTMLButtonElement>('[data-enlarge]')!.click();
     time(30_000);
     expect(dialog.querySelector('img')!.src).toBe(link.href);
-    expect(links()[0]).toBe(link);
+    expect(dialog.contains(link)).toBe(true);
     dialog.close();
     reduce(true);
     time(30_000);
@@ -589,7 +598,7 @@ describe('Workspace photography (REQ-LANDING-019)', () => {
     expect(running.size).toBe(1);
     background(true);
     expect(running.size).toBe(0);
-    buttons[2].click();
+    buttons[3].click();
     expect(blue()).toHaveLength(1);
     background(false);
     load(blue()[1]);
@@ -616,5 +625,113 @@ describe('Workspace photography (REQ-LANDING-019)', () => {
       expect(doc.activeElement).toBe(link);
       expect(running.size).toBe(1);
     }
+  });
+});
+
+function demo(narrow = false, reduced = false) {
+  const g = gallery(narrow, reduced);
+  g.buttons[narrow ? 2 : 1].click();
+  const link = g.links()[0];
+  const figure = link.closest('figure')!;
+  const slider = figure.querySelector<HTMLElement>('[role=slider]')!;
+  const enlarge = figure.querySelector<HTMLButtonElement>('[data-enlarge]')!;
+  const value = () => Number(slider.getAttribute('aria-valuenow'));
+  const reels = () => Array.from(link.querySelectorAll<HTMLImageElement>('[data-reel]'));
+  return { ...g, link, slider, enlarge, value, reels };
+}
+
+describe('Recorded workspace comparisons (REQ-LANDING-019)', () => {
+  it('shares a manual split across modes without timed movement or automatic navigation', () => {
+    const g = demo();
+    expect(g.value()).toBe(50);
+    expect(g.slider.getAttribute('aria-label')).toMatch(/coral/i);
+    g.visible(true);
+    g.reels().forEach(g.load);
+    g.time(6_000);
+    expect(g.value()).toBe(50);
+    g.key(g.slider, 'Home');
+    expect(g.value()).toBe(0);
+    g.key(g.slider, 'End');
+    expect(g.value()).toBe(100);
+    g.key(g.slider, 'ArrowLeft');
+    expect(g.value()).toBe(95);
+    g.time(28_000);
+    expect(g.links()[0]).toBe(g.link);
+    g.buttons[2].click();
+    expect(g.links()[0].closest('figure')!.querySelector('[role=slider]')!.getAttribute('aria-valuenow')).toBe('95');
+  });
+
+  it('separates touch drag and cancellation from tap, swipe and zoom', () => {
+    const g = demo(true);
+    g.visible(true);
+    expect(g.value()).toBe(100);
+    const win = g.doc.defaultView!;
+    Object.assign(g.slider, { setPointerCapture: () => {} });
+    g.link.getBoundingClientRect = () => new win.DOMRect(0, 0, 400, 285);
+    const drag = (type: string, clientX: number) => g.slider.dispatchEvent(new win.PointerEvent(type,
+      { bubbles: true, pointerId: 3, pointerType: 'touch', clientX }));
+    drag('pointerdown', 390);
+    drag('pointermove', 100);
+    expect(g.value()).toBe(25);
+    drag('pointercancel', 100);
+    expect(g.value()).toBe(100);
+    drag('pointerdown', 390);
+    drag('pointermove', 160);
+    drag('pointerup', 160);
+    g.slider.click();
+    expect(g.value()).toBe(40);
+    expect(g.dialog.open).toBe(false);
+    g.link.dispatchEvent(new win.MouseEvent('click', { clientX: 330, clientY: 142, bubbles: true, cancelable: true }));
+    expect(g.value()).toBe(0);
+    g.resize(false);
+    expect(g.value()).toBe(0);
+    g.enlarge.click();
+    expect(g.dialog.contains(g.slider)).toBe(true);
+    g.key(g.slider, 'ArrowRight');
+    expect(g.value()).toBe(5);
+    g.dialog.close();
+    expect(g.doc.activeElement).toBe(g.enlarge);
+    expect(g.value()).toBe(5);
+    g.swipe(-150);
+    expect(g.links()[0]).not.toBe(g.link);
+  });
+
+  it('loads both recordings only in view and preserves visible playback time', () => {
+    const g = demo();
+    expect(g.reels()).toHaveLength(0);
+    g.visible(true);
+    expect(g.reels()).toHaveLength(2);
+    expect(g.reels()[0].src).not.toEqual(g.reels()[1].src);
+    g.reels().forEach(g.load);
+    expect(g.running.size).toBe(2);
+    g.time(10_000);
+    g.pause.click();
+    g.time(30_000);
+    g.pause.click();
+    g.visible(false);
+    g.time(30_000);
+    g.visible(true);
+    g.background(true);
+    g.time(30_000);
+    g.background(false);
+    g.time(11_999);
+    expect(g.links()[0]).toBe(g.link);
+    g.time(1);
+    expect(g.links()[0]).not.toBe(g.link);
+  });
+
+  it('keeps manual posters usable with reduced motion or a failed recording', () => {
+    const g = demo(false, true);
+    g.visible(true);
+    expect(g.reels()).toHaveLength(0);
+    g.key(g.slider, 'Home');
+    expect(g.value()).toBe(0);
+    expect(g.link.querySelectorAll('img')).toHaveLength(2);
+    g.reduce(false);
+    g.reels()[0].dispatchEvent(new g.doc.defaultView!.Event('error'));
+    expect(g.running.size).toBe(0);
+    expect(g.link.querySelector('img')!.src).toBe(g.link.href);
+    g.enlarge.click();
+    expect(g.dialog.open).toBe(true);
   });
 });

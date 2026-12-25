@@ -1,3 +1,4 @@
+import { comparisons } from './workspace-demo';
 import { animateWord } from '../lib/shuffle';
 
 const duration = 10_000;
@@ -89,6 +90,8 @@ function appearance(strip: HTMLElement, dialog: HTMLDialogElement, prepare: () =
   const outgoing = strip.querySelector<HTMLElement>('.outgoing')!;
   let transition: Animation[] = [];
 
+  const demos = comparisons(strip, dialog, toggle, advance, refresh);
+
   function layer(link: HTMLAnchorElement) {
     const template = link.querySelector('template')!;
     const image = template.content.querySelector('img');
@@ -103,8 +106,10 @@ function appearance(strip: HTMLElement, dialog: HTMLDialogElement, prepare: () =
   }
 
   function start() {
+    if (demos.sync(visible, paused, reduced.matches || typeof strip.animate !== 'function')) return;
     if (clock || paused || !visible || doc.hidden || dialog.open || reduced.matches) return;
     const links = strip.querySelectorAll<HTMLAnchorElement>('figure:not([hidden]) .shot:not([hidden])');
+    if (!links.length) return;
     const layers = Array.from(links, layer);
     if (layers.every((image) => ready.has(image))) {
       prepare();
@@ -189,6 +194,7 @@ function appearance(strip: HTMLElement, dialog: HTMLDialogElement, prepare: () =
   }
   toggle.addEventListener('click', () => {
     paused = !paused;
+    if (!paused) demos.resume();
     toggle.toggleAttribute('data-paused', paused);
     toggle.setAttribute('aria-label', paused ? 'Resume automatic switching' : 'Pause automatic switching');
     updateHint(mostlyVisible && !paused);
@@ -251,7 +257,7 @@ export function enhanceWorkspace(root: HTMLElement): void {
     // Warm only the next base preview, never the hidden alternate themes.
     const { index, position } = destination(1);
     views[index].links.forEach((link, i) => {
-      if (!narrow.matches || i === position) link.querySelector('img')!.loading = 'eager';
+      if (!link.closest('.comparison') && (!narrow.matches || i === position)) link.querySelector('img')!.loading = 'eager';
     });
   }
 
@@ -308,6 +314,7 @@ export function enhanceWorkspace(root: HTMLElement): void {
   for (const { links } of views) {
     links.forEach((link, index) => {
       link.addEventListener('focus', () => { shot = index; });
+      if (link.closest('.comparison')) return;
       const matchStill = () => { link.href = motion.still(link).src; };
       link.addEventListener('contextmenu', matchStill);
       link.addEventListener('auxclick', matchStill);
@@ -333,6 +340,7 @@ export function enhanceWorkspace(root: HTMLElement): void {
     if (opener) {
       opener.href = motion.still(opener).src;
       opener.focus({ preventScroll: true });
+      opener = undefined;
     }
     motion.refresh();
   });

@@ -4,6 +4,10 @@ Semantic changes to the specification. Git history captures diffs; this file cap
 
 Earlier history is retained in the [November archive](changes-archive-2026-11.md).
 
+## 2026-12-25
+
+- REQ-LANDING-019: Replace timed theme wipes only for Vibe and Code Mode with visitor-controlled comparisons of recorded work.
+
 ## 2026-12-24
 
 - REQ-OPS-007: Keep Enterprise Integration containers in Europe to avoid transatlantic workspace restores.
