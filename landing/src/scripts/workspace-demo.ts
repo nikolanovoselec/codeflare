@@ -201,8 +201,7 @@ export function comparisons(strip: HTMLElement, dialog: HTMLDialogElement, toggl
         if (!manual && !dialog.open && !doc.hidden && current === links) next();
       };
       animations.push(clock);
-      const editor = links.find(link => link.querySelector('[data-type]'));
-      if (editor) typing = typePrompts(editor, animations[0], duration);
+      typing = typePrompts(links, animations[0], duration);
     }
     for (const animation of animations) {
       if (!playing || (animation === clock && (manual || enlarged))) animation.pause();
@@ -232,9 +231,11 @@ function animateSession(track: HTMLElement, animations: Animation[], duration: n
         { ...hidden, offset: start, transform: entry, easing: ease },
         { ...shown, offset: Math.min(start + .016, (start + end) / 2) },
       ]),
-      { ...shown, offset: Math.max(end - .009, (start + end) / 2) },
-      { ...hidden, offset: end },
-      { ...hidden, offset: 1 },
+      // Ongoing output cuts straight to the next frame; only timed dismissals fade.
+      ...(end === 1 ? [{ ...shown, offset: 1 }] : [
+        { ...shown, offset: Math.max(end - .009, (start + end) / 2) },
+        { ...hidden, offset: end }, { ...hidden, offset: 1 },
+      ]),
     ], timing));
   }
   const pointer = track.querySelector('[data-dashboard-pointer]');
@@ -242,9 +243,10 @@ function animateSession(track: HTMLElement, animations: Animation[], duration: n
     // Cursor coordinates use the same 100 x 62.5 space as the artwork.
     const path: [number, number, number, number?][] = [[0,30,29]];
     if (track.dataset.track === 'coral') path.push(
-      [1.35,46.4,23.9], [1.5,46.4,23.9,.76], [1.7,46.4,23.9],
-      [2.6,57,29], [3.8,57,29],
-      [4.8,53,29], [5,53,29,.76], [5.2,53,29], [6.3,38,36], [20,38,36], [22,30,29],
+      [.5,30,29,.76], [.7,30,29], [1.6,67,39], [6,67,39],
+      [7,5.2,4.3], [7.2,5.2,4.3,.76], [7.45,5.2,4.3],
+      [8.6,46.4,23.9], [8.8,46.4,23.9,.76], [9,46.4,23.9],
+      [10,57,29], [11,53,29], [11.2,53,29,.76], [11.4,53,29], [12.4,38,36], [22,38,36],
     );
     else path.push(
       [1.9,78.2,8.6], [2.2,78.2,8.6,.76], [2.4,78.2,8.6], [3.5,73,12.6],
@@ -255,7 +257,7 @@ function animateSession(track: HTMLElement, animations: Animation[], duration: n
       // Measured in the native drawer: Session Defaults (1060,691), Close (1246,26).
       [13.35,88,35], [14.4,82.8,54], [14.65,82.8,54,.76], [14.85,82.8,54],
       [15.55,93,18], [16.5,93,45.4], [17.3,93,45.4], [17.9,97.34,2.03],
-      [18,97.34,2.03,.76], [18.2,97.34,2.03], [19.15,30,29], [19.35,30,29,.76], [19.55,30,29], [22,30,29],
+      [18,97.34,2.03,.76], [18.2,97.34,2.03], [19.15,30,29], [19.35,30,29,.76], [19.55,30,29], [20.15,65,34], [22,65,34],
     );
     // Keep the tip planted through each click and release before moving on.
     const ripples = path.flatMap(([at,x,y,scale]) => {
@@ -273,7 +275,6 @@ function animateSession(track: HTMLElement, animations: Animation[], duration: n
     })), timing));
     for (const [target,start,end,closed] of [
       ['[data-settings]',12.3,18,'translateX(101%)'],
-      ['[data-session-view]',19.35,21.6,'scale(.85)'],
     ] as const) {
       const overlay = track.querySelector(target);
       if (!overlay) continue;
@@ -334,9 +335,12 @@ function typingBeats(source: string, cue: number, input: boolean, characterMs: n
 }
 
 /** Append real characters without replacing the text node under the cursor. */
-function typePrompts(stage: HTMLElement, timeline: Animation, duration: number) {
-  const win = stage.ownerDocument.defaultView!;
-  const prompts = Array.from(stage.querySelectorAll<HTMLElement>('[data-type]'), node => {
+function typePrompts(links: HTMLElement[], timeline: Animation, duration: number) {
+  const win = links[0].ownerDocument.defaultView!;
+  // One clock for every visible phone; hidden siblings must not advance in zoom.
+  const fields = (selector: string) => links.flatMap(link => Array.from(link.querySelectorAll<HTMLElement>(selector)));
+  const clocks = fields('[data-elapsed]');
+  const prompts = fields('[data-type]').map(node => {
     const cue = Number(node.dataset.type);
     const source = node.textContent ?? '';
     const text = node.ownerDocument.createTextNode('');
@@ -346,6 +350,10 @@ function typePrompts(stage: HTMLElement, timeline: Animation, duration: number) 
   let frame = 0;
   function tick() {
     const elapsed = Number(timeline.currentTime ?? 0) % duration * (loop / duration);
+    for (const clock of clocks) {
+      const value = `${Math.max(0, Math.floor((elapsed / 1000 - Number(clock.dataset.elapsed)) * duration / loop))}s`;
+      if (clock.textContent !== value) clock.textContent = value;
+    }
     for (const { text, source, beats } of prompts) {
       let count = text.length;
       while (count && beats[count - 1] > elapsed) count--;
@@ -356,7 +364,7 @@ function typePrompts(stage: HTMLElement, timeline: Animation, duration: number) 
     frame = win.requestAnimationFrame(tick);
   }
   function play(enabled: boolean) {
-    if (enabled && !frame) tick();
+    if (enabled && !frame && (clocks.length || prompts.length)) tick();
     if (!enabled && frame) {
       win.cancelAnimationFrame(frame);
       frame = 0;

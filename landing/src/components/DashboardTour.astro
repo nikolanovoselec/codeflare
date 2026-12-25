@@ -11,7 +11,7 @@ const actions = [
 ];
 ---
 <span class:list={['tour', { blue }]}>
-  {!blue && <span class="menu actions" data-at="1.5" data-until="5">
+  {!blue && <span class="menu actions" data-at="8.8" data-until="11.2">
     {actions.map(([label,path]) => <span class="item"><svg viewBox="0 0 24 24"><path d={path} /></svg>{label}</span>)}
   </span>}
   {blue ? <>
@@ -28,12 +28,21 @@ const actions = [
       <span class="defaults" data-at="14.65" role="img" aria-label="Session Defaults: Default workspace, Agent or VS Code, Terminal Experience, Fast Start and Agent Notifications"></span>
     </span>
   </span>
-  <span class="resumed" data-session-view style={{ backgroundImage: `url(${checkoutBlue.src})` }}></span>
-  </> : <span class="shutdown" data-at="5">
-    <span data-at="5" data-until="7.5">Memory consolidation pending</span>
-    <span data-at="7.5" data-until="15.5">Consolidating memory</span>
-    <span data-at="15.5">Shutting down</span>
-  </span>}
+  <span class="resumed" data-at="19.35" style={{ backgroundImage: `url(${checkoutBlue.src})` }}>
+    <span class="follow" data-at="19.9">Start the retry contract. Cover duplicate requests.</span>
+    <span class="draft" data-type="20.4">I’m checking that two concurrent requests with one key resolve to the same charge and return the same receipt.</span>
+  </span>
+  </> : <>
+    <span class="resumed handoff" data-at=".5" data-until="7.5">
+      <span class="follow">Save the checkout handoff before I stop this session.</span>
+      <span class="draft" data-type="1.1">Recording the open retry contract, the two blockers for concurrency testing and the release sign-off owner in the session handoff.</span>
+    </span>
+    <span class="shutdown" data-at="11.2">
+    <span data-at="11.2" data-until="13.5">Memory consolidation pending</span>
+    <span data-at="13.5" data-until="20.2">Consolidating memory</span>
+    <span data-at="20.2"><span class="spinner">⠋</span> Shutting down · <span data-elapsed="20.2">0s</span></span>
+    </span>
+  </>}
   <span class="click" data-click></span>
   <svg class="pointer" data-dashboard-pointer viewBox="0 0 18 24" aria-label={blue ? 'Open Payment Reliability' : 'Stop Payment Reliability'}>
     <path d="M1 1 16 15H9L13 22 10 23 6 16 1 21Z" fill="#111" stroke="white" stroke-linejoin="round" />
@@ -66,6 +75,11 @@ const actions = [
   .appearance { position: absolute; inset: 0 0 auto; height: 66.484375cqw; background: url('../assets/workspace/settings-appearance.webp') top / 100% 100%; }
   .defaults { position: absolute; inset: auto 0 0; height: 62.5cqw; }
   .resumed { background-size: cover; transform-origin: 31% 43%; }
+  .handoff { background-image: url('../assets/workspace/tasks.webp'); }
+  .follow,.draft { position: absolute; left: 3.4%; width: 41.45%; padding: .9cqw; }
+  .follow { top: 50%; height: 9.5%; background: #123544; text-align: right; border-right: .15cqw solid var(--signal); }
+  .draft { top: 59.5%; height: 19.5%; background: var(--panel); }
+  .spinner { display: inline-block; }
   .click { position: absolute; top: 0; left: 0; opacity: 0; width: 2.5cqw; aspect-ratio: 1; border-radius: 50%; border: .15cqw solid var(--signal); }
   .pointer { position: absolute; top: 0; left: 0; width: 1.65cqw; transform-origin: top left; filter: drop-shadow(0 1px 2px #0009); }
 </style>

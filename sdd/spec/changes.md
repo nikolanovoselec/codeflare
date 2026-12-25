@@ -6,6 +6,10 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 
 ## 2026-12-25
 
+- REQ-AGENT-287 AC6: Refit the retained Vibe frame after composer dismissal even when the last viewport resize precedes keyboard closure.
+
+- REQ-LANDING-019/023: Continue every gallery theme into its next action and match phone chrome, terminal width, picker layering and Working motion to the session.
+
 - REQ-LANDING-019/023: Use one PHONE shuffle, concurrent grouped phones, native task popup geometry and status icons, coral-only session actions and earlier Vibe reading holds.
 
 - REQ-LANDING-023: Replay the actual Dashboard Settings drawer, its scroll and expanded Session Defaults. Keep the checkout session independent from migration artwork.

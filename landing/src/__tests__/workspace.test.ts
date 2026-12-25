@@ -537,7 +537,7 @@ describe('Workspace photography (REQ-LANDING-019)', () => {
     const g = gallery();
     g.visible(true);
     g.key(g.links()[0].parentElement!.querySelector<HTMLElement>('[role=slider]')!, 'End');
-    const prompts = () => Array.from(g.links()[0].querySelectorAll('[data-track]'), side => side.textContent!.trim());
+    const prompts = () => Array.from(g.links()[0].querySelectorAll('[data-track]'), side => side.querySelector('.question')!.textContent!.trim());
     const opening = prompts();
     expect(opening).toHaveLength(2);
     expect(opening[0]).not.toEqual(opening[1]);
@@ -557,7 +557,7 @@ describe('Workspace photography (REQ-LANDING-019)', () => {
     expect(prompts()).toEqual(opening);
   });
 
-  it('paces long and short requests alike and streams the IDE reply before holding it', () => {
+  it('paces long and short requests alike and continues the IDE reply into the next request', () => {
     const g = gallery();
     g.visible(true);
     for (const i of [3, 4, 6]) {
@@ -577,7 +577,7 @@ describe('Workspace photography (REQ-LANDING-019)', () => {
     expect(transcript()).toContain('roll back if problems appear.');
     const finished = transcript();
     g.time(4_000);
-    expect(transcript()).toBe(finished);
+    expect(transcript()).not.toBe(finished);
   });
 
   it('separates checkout concurrency from a VMware migration to EC2', () => {
@@ -698,6 +698,19 @@ describe('Workspace photography (REQ-LANDING-019)', () => {
     }
   });
 
+  it('continues every conversation in both themes during the last second', () => {
+    const g = gallery();
+    g.visible(true);
+    for (const button of g.buttons) {
+      button.click();
+      const excerpts = () => g.links().flatMap(link => Array.from(link.querySelectorAll('[data-track]'), side => side.textContent));
+      g.time(21_000);
+      const before = excerpts();
+      g.time(800);
+      excerpts().forEach((text, i) => expect(text, `${button.textContent} track ${i}`).not.toEqual(before[i]));
+    }
+  });
+
   it('runs only the visible workspace story and pauses it on demand', () => {
     const g = gallery();
     g.visible(true);
@@ -742,6 +755,25 @@ describe('Workspace photography (REQ-LANDING-019)', () => {
     expect(answer.querySelector('[aria-label="Agents"]')).toBeNull();
     expect(answer.textContent).toContain('EC2 pilot');
     expect(answer.textContent).toContain('roll back');
+  });
+
+  it('advances both live mobile terminal clocks and freezes them on pause', () => {
+    const g = gallery();
+    g.visible(true);
+    g.buttons[6].click();
+    const clocks = () => Array.from(g.links()[2].querySelectorAll('[aria-label="Terminal prompt"]'), n => n.textContent);
+    g.time(14_000);
+    const before = clocks();
+    g.time(2_000);
+    const after = clocks();
+    expect(after).toHaveLength(2);
+    after.forEach((value, i) => {
+      expect(value).toMatch(/Working.*\d+s/s);
+      expect(value).not.toBe(before[i]);
+    });
+    g.pause.click();
+    g.time(3_000);
+    expect(clocks()).toEqual(after);
   });
 
   it('gives each phone a full cycle and reading pause before Anatomy', () => {
@@ -937,7 +969,7 @@ describe('Recorded workspace comparisons (REQ-LANDING-019)', () => {
     expect(g.links()[0].dataset.label).toBe('Storage Browser');
   });
 
-  it('finishes both Vibe answers before the reading hold', () => {
+  it('finishes both Vibe explanations before starting the requested work', () => {
     const g = demo();
     g.visible(true);
     g.time(12_000);
@@ -946,7 +978,9 @@ describe('Recorded workspace comparisons (REQ-LANDING-019)', () => {
     expect(blue.textContent).toContain('correctly identifies POST /users.');
     const answers = g.link.textContent;
     g.time(9_000);
-    expect(g.link.textContent).toBe(answers);
+    expect(g.link.textContent).not.toBe(answers);
+    expect(coral.textContent).toContain('CODEOWNERS');
+    expect(blue.textContent).toContain('openapi.yaml');
   });
 
   it('keeps typed text selectable without triggering a reveal, zoom or swipe', () => {

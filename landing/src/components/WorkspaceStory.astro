@@ -1,4 +1,5 @@
 ---
+import ChatTurn from './ChatTurn.astro';
 import MobileReview from './MobileReview.astro';
 import DashboardTour from './DashboardTour.astro';
 import AnatomyLabels from './AnatomyLabels.astro';
@@ -65,11 +66,24 @@ const files = blue
 ---
 <span class:list={['story', { blue, anatomy: scene === 'Anatomy', 'rollout-chat': scene === 'VS Code', mobile: phone, 'behind-tasks': scene === 'Tasks', 'behind-files': scene === 'Storage Browser' }]} aria-hidden="true">
   {prompts[scene] && <span class="question"><span data-input data-type={scene === 'Anatomy' ? 3.35 : 1.45}>{prompts[scene]}</span></span>}
-  {scene === 'Anatomy' && <AnatomyLabels blue={blue} />}
+  {scene === 'Anatomy' && <>
+    <AnatomyLabels blue={blue} />
+    <span class="expanded" data-at="14.2">
+      <ChatTurn blue={blue} request={prompts.Anatomy} start={14.75}
+        answer={blue ? 'I’ll read the P-31 inventory and group VMs by network and owner. I’ll flag shared disks before proposing a pilot.' : 'Show “Payment pending” and disable Pay. Keep the original request key until the provider confirms the outcome.'}
+        follow={blue ? 'Draft the EC2 migration plan and save it in the Vault.' : 'Turn that into a regression test for a lost response.'}
+        work={blue ? 'Drafting Plans/P-31 to EC2.md with an inventory table, a landing zone checklist and rollback criteria for each migration wave.' : 'I’m simulating a successful charge followed by a dropped response, then replaying the request with the original key and checking the receipt.'}/>
+    </span>
+  </>}
   {scene === 'VS Code' && <span class="rollout">
+    <span class="terminal-history" data-scroll="14.6 14">
     {(blue ? replies.slice(0, 3) : steps).map(([title,body],i) => <span class="step" data-at={[1.85, 5.8, 10.1][i]}>
       <span class="number">{i+1}.</span> <b>{title}</b> <span data-type={[2, 6, 10.3][i]}>{body}</span>
     </span>)}
+    <span class="ide-next" data-at="15">{blue ? 'Add a test for two retries.' : 'Write the canary preflight.'}</span>
+    <span class="ide-log" data-at="16"><span data-type="16.1">{blue ? 'I’ll send two requests with the same key and assert that they share a single charge.' : 'I’ll check disk space and snapshot age on both canaries before scheduling the patch.'}</span></span>
+    <span class="ide-log" data-at="19.65"><span data-type="19.75">{blue ? '+ const results = await Promise.all([retry(key), retry(key)]); expect(results[0].chargeId).toEqual(results[1].chargeId);' : '- name: Check free space before patching the canary hosts\n  ansible.builtin.assert:\n    that: available_mb > required_mb'}</span></span>
+    </span>
   </span>}
   {scene === 'Tasks & Graphs' && <>
     <span class="dependencies">
@@ -79,6 +93,11 @@ const files = blue
       </span>)}
       <span class="entry" data-at="12" data-until={blue ? previewAt : undefined}>{blue ? 'No cutover until the pilot passes.' : 'All five tasks are pending.'}</span>
       {blue && <span class="what-if" data-at={previewAt}>Inventory ready. Planning the landing zone.</span>}
+    </span>
+    <span class="next-task" data-at="16.4">
+      <span class="sent">{blue ? 'Run read-only pre-migration checks on P-31.' : 'Draft the retry contract without changing task status.'}</span>
+      <span class="progress" data-type="17.25">{blue ? 'Comparing the VM subnets with the proposed VPC ranges.' : 'Reusing a key returns the original receipt. A new amount requires a new key.'}</span>
+      <span class="progress" data-type="19.9">{blue ? 'Checking for overlapping CIDRs, then tracing the route from the pilot subnet to the firewall endpoint.' : 'Adding a timeout case: the first charge succeeds, the response is lost, and the client retries with the original key.'}</span>
     </span>
     <span class="task-panel">
       <span class="task-head"><b>Tasks</b><span>
@@ -106,6 +125,17 @@ const files = blue
     {mobileReplies.map(([title,body],i) => <span class="entry" data-at={panelOpen ? undefined : [1.65, 3.7, 5.6, 7.4][i]}>
       <b>{title}</b><br/><span data-type={panelOpen ? undefined : [1.8, 3.85, 5.75, 7.55][i]}>{body}</span>
     </span>)}
+  </span>}
+  {(scene === 'Chat' || scene === 'Tasks') && <span class="next-phone" data-at="13.5">
+    <span class="sent">{scene === 'Tasks'
+      ? blue ? 'Check the pilot subnet routes.' : 'Which test unblocks sign-off?'
+      : blue ? 'Save the pilot plan in the Vault.' : 'Write the pending payment copy.'}</span>
+    <span class="progress" data-type="14.4">{scene === 'Tasks'
+      ? blue ? 'Tracing the return path through the firewall.' : 'I’ll check both prerequisites for test #4.'
+      : blue ? 'Drafting the rollback checklist in Plans/P-31.md.' : '“We’re checking your payment. Don’t pay again.”'}</span>
+    <span class="progress" data-type="19.85">{scene === 'Tasks'
+      ? blue ? 'Checking the NAT route against the inspection subnet.' : 'Comparing both retry keys against the receipt ID.'
+      : blue ? 'Adding the baseline latency and the rollback owner.' : 'Adding a link to check the receipt without retrying.'}</span>
   </span>}
   {scene === 'Dashboard' && <DashboardTour blue={blue} />}
   {scene === 'Storage Browser' && <span class="files">
@@ -171,22 +201,32 @@ const files = blue
   .task-row + .task-row { box-shadow: inset 0 .078125cqw #383838; }
   .task-row svg { width: 100%; margin-top: .15625cqw; fill: currentColor; }
   .detail { display: block; color: #aaa; }
-  .what-if { position: absolute; inset: auto 1cqw 0; color: #8fe2ff; }
+  .what-if { position: absolute; inset: auto 1cqw .3cqw; color: #8fe2ff; }
   .files { left: .6%; top: 52.6%; width: 98.8%; bottom: 0; padding: 0 3cqw; background: #181c21; }
   .file-icon { color: var(--signal); }
   .row { display: flex; justify-content: space-between; align-items: center; padding: 0 1cqw; border-top: 1px solid #fff2; }
   .row > span:last-child { opacity: .75; }
   .spot { position: absolute; border-radius: .45cqw; outline: max(1px,.13cqw) solid var(--signal); background: color-mix(in srgb,var(--signal) 9%,transparent); }
   .rollout,.dependencies,.answer { position: absolute; display: block; }
-  .dependencies { top: 50%; left: 4%; width: 40.8%; height: 33%; padding: .65cqw; background: var(--panel); line-height: 1.06; }
+  .dependencies { top: 50%; left: 4%; width: 40.8%; height: 28.9%; padding: .65cqw; background: var(--panel); line-height: 1.06; }
   .dependencies .entry { margin-top: .14em; }
   .entry { display: block; margin-top: .42em; }
-  .rollout { top: 42.6%; left: 79.2%; width: 17.3%; height: 36%; padding: .65cqw .5cqw;
+  .rollout { overflow: hidden; top: 42.6%; left: 79.2%; width: 17.3%; height: 36%; padding: .65cqw .5cqw;
     background: #fafafa; color: #333; }
   .blue .rollout { background: #1e1e1e; color: #eee; }
   .step { display: block; margin-bottom: .85em; padding-left: 1.6em; }
   .number { float: left; margin-left: -1.6em; color: #9363d9; }
   .answer { left: 1%; width: 98%; top: 27%; height: 44%; padding: 2cqw 3cqw; background: var(--panel); }
+  .expanded { position: absolute; inset: 0; }
+  .terminal-history,.ide-next,.ide-log,.progress,.sent { display: block; }
+  .ide-next,.ide-log { margin-top: .65em; padding: .35em; overflow-wrap: anywhere; white-space: pre-wrap; }
+  .ide-next { background: #014a65; color: white; }
+  .next-task,.next-phone { position: absolute; background: var(--panel); overflow: hidden; }
+  .next-task { inset: 50% 55% 21.5% 3.5%; font-size: .91em; line-height: 1.2; }
+  .next-phone { inset: 37% .6% 29% .8%; }
+  .behind-tasks .next-phone { inset: 15.5% .5% 53.8% .5%; }
+  .sent { background: #123544; padding: .5em .8em; text-align: right; border-right: .12em solid var(--signal); }
+  .progress { padding: .45em .8em 0; }
   .answer .entry { margin: 0 0 1em; }
   /* Keep the foreground panels from the captures, but render their chat
      history with the same metrics and wrapping as the animated first phone. */
