@@ -271,6 +271,16 @@ async function preview(src: ImageMetadata) {
     box-shadow: 0 2px 10px #0008; cursor: ew-resize; touch-action: none; user-select: none;
   }
   [role=slider] svg { width: 26px; margin: 8px; fill: none; stroke: currentColor; stroke-width: 2; }
+  /* Keep the 44px drag target without masking text in a fully revealed view. */
+  [role=slider]:is([aria-valuenow="0"], [aria-valuenow="100"]) {
+    background: transparent; border: none; box-shadow: none;
+  }
+  [role=slider]:is([aria-valuenow="0"], [aria-valuenow="100"]) svg {
+    position: absolute; top: 0; width: 18px; height: 100%; margin: 0;
+    border: 1px solid #fffb; background: #101319ed; stroke-width: 3;
+  }
+  [role=slider][aria-valuenow="0"] svg { left: 0; border-radius: 0 8px 8px 0; }
+  [role=slider][aria-valuenow="100"] svg { right: 0; border-radius: 8px 0 0 8px; }
   [role=slider]:focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
   .comparison + figcaption a:not([hidden]) { display: block; }
   dialog:has(.comparison) { width: min(98vw, (96dvh - var(--close-height)) * 8 / 5); }
