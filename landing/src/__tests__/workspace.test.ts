@@ -509,6 +509,20 @@ describe('Workspace photography (REQ-LANDING-019)', () => {
     expect(dark.textContent).not.toContain('30 servers');
   });
 
+  it('shows native session tools on all desktop headers and only dashboard actions outside sessions', () => {
+    const g = gallery();
+    const session = ['Profile', 'Knowledge Vault', 'VS Code IDE', 'Operators', 'Storage', 'Settings'];
+    for (const index of [0, 1, 2, 4, 5]) {
+      g.buttons[index].click();
+      for (const side of g.links()[0].querySelectorAll('[data-track]')) {
+        const header = side.querySelector('[aria-label="Workspace header"]')!;
+        const actions = Array.from(header.querySelectorAll('svg[aria-label]'), icon => icon.getAttribute('aria-label'));
+        expect(actions).toEqual(index === 5 ? ['Profile', 'Operators', 'Settings'] : session);
+        expect(header.textContent).toContain(index === 2 ? 'Code Mode' : 'Vibe Mode');
+      }
+    }
+  });
+
   it('shows all four workflow controls in each Vibe toolbar', () => {
     const g = gallery();
     g.visible(true);

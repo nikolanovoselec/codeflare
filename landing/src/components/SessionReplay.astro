@@ -1,5 +1,6 @@
 ---
-import ModeLabel from './ModeLabel.astro';
+import { mdiChevronRight, mdiChatOutline, mdiFolderOutline } from '@mdi/js';
+import WorkspaceHeader from './WorkspaceHeader.astro';
 import { jobs } from '../content/review-jobs';
 // Session excerpts, including an API discoverability exchange. Times are editorial cues, not latency measurements.
 interface Props { terminal: boolean; blue: boolean }
@@ -25,18 +26,14 @@ const workflow = [
   ['Loop', 'M17,17H7V14L3,18L7,22V19H19V13H17M7,7H17V10L21,6L17,2V5H5V11H7V7Z'],
   ['Goal', 'M14.4,6H20V16H13L12.6,14H7V21H5V4H14L14.4,6M14,14H16V12H18V10H16V8H14V10L13,8V6H11V8H9V6H7V8H9V10H7V12H9V10H11V12H13V10L14,12V14M11,10V8H13V10H11M14,10H16V12H14V10Z'],
 ];
-const tools = ['M10 1 2 5v6q0 6 8 8 8-2 8-8V5zM7 9h6m-8 5q5-5 10 0', 'M5 2v16m10-16v16M2 7h6m4 6h6', 'M2 6l3-2 12 11V3L5 16l-3-2 6-5', 'M2 3h16v14H2zM9 3v14M2 10h7', 'M4 2h12v7H4zM4 11h12v7H4zM7 5h1m-1 9h1', 'M10 1v4m0 10v4M1 10h4m10 0h4M4 4l3 3m6 6 3 3M4 16l3-3m6-6 3-3M10 5a5 5 0 1 0 .01 0'];
 ---
 <span class:list={['session', { blue, 'code-session': terminal }]} aria-hidden="true">
-  {terminal ? <span class="native-bar"><ModeLabel surface="terminal" code /></span> : <>
-  <span class="bar">
-    <svg viewBox="0 0 20 20"><path d="M2 2h6v9H2zM12 2h6v4h-6zM2 15h6v3H2zM12 10h6v8h-6z" /></svg>
-    <b><span class="green">●</span> PI #{blue ? 24 : 23} ﹀</b>
-    <b class="mode"><ModeLabel surface="inline" /></b>
-    {tools.map(path => <svg viewBox="0 0 20 20"><path d={path} /></svg>)}
-  </span>
-  <span class="tabs"> 〉<span>☷ Chat</span> ▢ Files</span>
-  </>}
+  <WorkspaceHeader blue={blue} terminal={terminal} name={`PI #${blue && !terminal ? 24 : 23}`} />
+  {terminal ? <span class="native-bar"></span> : <span class="tabs">
+    <svg viewBox="0 0 24 24"><path d={mdiChevronRight}/></svg>
+    <span><svg viewBox="0 0 24 24"><path d={mdiChatOutline}/></svg>Chat</span>
+    <span><svg viewBox="0 0 24 24"><path d={mdiFolderOutline}/></svg>Files</span>
+  </span>}
   {!terminal && <>
     <span class="history">
       <span class="messages" data-scroll="16.3 11">
@@ -166,7 +163,7 @@ const tools = ['M10 1 2 5v6q0 6 8 8 8-2 8-8V5zM7 9h6m-8 5q5-5 10 0', 'M5 2v16m10
   /* Scale chat, terminal and chrome together with the workspace. */
   .session {
     --ink: #ff6748;
-    display: block; position: absolute; inset: 0; padding: 1.5cqw 3.2cqw;
+    display: block; position: absolute; inset: 0; padding: 5.3125cqw 3.2cqw 0;
     background: linear-gradient(125deg,#100b0a,#301a15 72%,#20110f);
     color: #f4f2f1; text-align: left; cursor: text;
     font: 400 var(--replay-mono-size)/var(--replay-leading) var(--replay-vibe-coral); letter-spacing: 0;
@@ -182,18 +179,16 @@ const tools = ['M10 1 2 5v6q0 6 8 8 8-2 8-8V5zM7 9h6m-8 5q5-5 10 0', 'M5 2v16m10
     font-family: var(--replay-terminal);
     line-height: var(--replay-leading); font-variant-ligatures: none; color: #e4e4f0;
   }
-  .bar b { font-size: 1.5cqw; font-weight: 600; line-height: 1.25; }
-  .bar,.tabs,.model,.foot { display: flex; align-items: center; }
-  .bar { height: 3.8cqw; gap: 1.8cqw; padding: 0 1.3cqw; }
-  .bar svg { width: 1.6cqw; height: 1.6cqw; fill: none; stroke: currentColor; stroke-width: 1.6; }
-  .bar svg:first-child { color: var(--ink); }
-  .mode { display: flex; align-items: center; margin-left: auto; }
-
+  .tabs,.model,.foot { display: flex; align-items: center; }
   .muted,.foot,.output { color: #adb7c4; }
   .green { color: #35db82; }
   .tabs,.history,.model,.foot { border: 1px solid #ffffff30; background: #0b101540; }
   .tabs { height: 3.6cqw; border-radius: .55cqw .55cqw 0 0; gap: 1cqw; }
-  .tabs span { background: #ffffff18; padding: .6cqw 1cqw; }
+  .tabs { font-size: 1.1cqw; gap: 0; }
+  .tabs span { display: flex; align-items: center; gap: .5cqw; height: 100%; padding-inline: 1.25cqw; }
+  .tabs span:first-of-type { background: #ffffff18; }
+  .tabs svg { width: 1.25cqw; height: 1.25cqw; fill: currentColor; }
+  .tabs > svg { margin-inline: 1.1cqw; }
   .history,.console { display: block; height: 48.9cqw; overflow: hidden; border-block: 0; }
   .messages,.reply,.user,.line,.command,.sent,.tool,.output,[data-scroll],[data-at] { display: block; }
   .user { padding: .85cqw 1cqw; background: #07567480; text-align: right; border-right: .18cqw solid var(--ink); }
@@ -211,6 +206,7 @@ const tools = ['M10 1 2 5v6q0 6 8 8 8-2 8-8V5zM7 9h6m-8 5q5-5 10 0', 'M5 2v16m10
   .foot { height: 2.6cqw; border-radius: 0 0 .5cqw .5cqw; }
   .code-session { padding-block: 0; }
   .native-bar,.code-session::after { display: block; width: 100%; height: 9.87cqw; background: url('../assets/workspace/pi-coral.webp') center / 100% 100%; }
+  .native-bar { clip-path: inset(5.3125cqw 0 0); }
   .blue .native-bar { background-image: url('../assets/workspace/pi-blue.webp'); }
   .code-session::after { content: ''; height: 5.24cqw; background-image: url('../assets/workspace/pi-status-coral.webp'); }
   .blue.code-session::after { background-image: url('../assets/workspace/pi-status-blue.webp'); }

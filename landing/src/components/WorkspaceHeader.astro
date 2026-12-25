@@ -1,0 +1,53 @@
+---
+// Header.tsx, Dashboard.tsx and PiWorkspaceMode.tsx use the same 1280px grid.
+import { mdiViewDashboardOutline, mdiChevronDown, mdiShieldAccount, mdiChartGantt,
+  mdiMicrosoftVisualStudioCode, mdiDeveloperBoard, mdiFileCabinet, mdiCogOutline } from '@mdi/js';
+interface Props { blue: boolean; name?: string; dashboard?: boolean; collapsed?: boolean; terminal?: boolean }
+const { blue, name, dashboard, collapsed, terminal } = Astro.props;
+const actions = [
+  ['Profile', mdiShieldAccount, 24], ['Knowledge Vault', mdiChartGantt, 20],
+  ['VS Code IDE', mdiMicrosoftVisualStudioCode, 20], ['Operators', mdiDeveloperBoard, 22],
+  ['Storage', mdiFileCabinet, 20], ['Settings', mdiCogOutline, 20],
+] as const;
+const modes = dashboard && blue ? [[false,0,4.6],[true,4.6,11.1],[false,11.1]] as const : [[terminal,undefined,undefined]] as const;
+---
+<span class:list={['chrome', { blue, dashboard, collapsed }]} aria-label="Workspace header">
+  {dashboard ? <span class="company">CDFLR Enterprise</span> : <>
+    <svg class="home" viewBox="0 0 24 24"><path d={mdiViewDashboardOutline}/></svg>
+    <span class="picker"><span class="online"></span>{name ?? (blue ? 'P-31 Migration' : 'Payment Reliability')}
+      <svg viewBox="0 0 24 24"><path d={mdiChevronDown}/></svg>
+    </span>
+  </>}
+  <span class="mode">
+    {modes.map(([code,start,end]) => <span data-at={start} data-until={end}><span data-sweep={code ? 'code' : 'vibe'}>{code ? 'Code Mode' : 'Vibe Mode'}</span></span>)}
+    <svg viewBox="0 0 24 24"><path d={mdiChevronDown}/></svg>
+  </span>
+  {actions.map(([label,path,size],i) => (!dashboard || [0,3,5].includes(i)) &&
+    <svg aria-label={label} style={{'--center': `${(982 + (i ? 4 : 0) + 44*i)/12.8}cqw`, '--size': `${size/12.8}cqw`}} viewBox="0 0 24 24"><path d={path}/></svg>)}
+</span>
+<style>
+  .chrome {
+    --accent: #ff6748; position: absolute; inset: 0 0 auto; height: 5.3125cqw;
+    background: linear-gradient(110deg,#110b0a,#261510); color: #eee;
+    font: 600 1.25cqw/1 var(--replay-vibe-coral); letter-spacing: normal;
+    white-space: nowrap; text-transform: uppercase; text-align: left;
+  }
+  .blue { --accent: #00baff; background: linear-gradient(110deg,#080f13,#102631); font-family: var(--replay-vibe-blue); font-weight: 700; }
+  .collapsed { top: 22.3cqw; height: 2.93cqw; }
+  .dashboard { height: 11.2cqw; }
+  .chrome > * { position: absolute; top: 3.4375cqw; translate: 0 -50%; }
+  .collapsed > * { top: 1.0625cqw; }
+  svg { display: block; fill: currentColor; width: var(--size,1.40625cqw); height: var(--size,1.40625cqw); }
+  .chrome > svg { left: var(--center); translate: -50% -50%; }
+  .home { --center: 5.234375cqw; --size: 1.71875cqw; color: var(--accent); }
+  .company { left: 4.375cqw; text-box: trim-both cap alphabetic; }
+  .picker,.mode { display: flex; gap: .625cqw; align-items: center; }
+  .picker { left: 7.9cqw; }
+  .online { width: .625cqw; height: .625cqw; border-radius: 50%; background: #35ce76; }
+  .mode { right: 26.5625cqw; display: grid; grid-template-columns: auto auto; }
+  .mode > span { grid-area: 1 / 1; display: flex; align-items: center; justify-content: flex-end; }
+  [data-sweep] { display: inline-block; text-box: trim-both cap alphabetic; padding-block: .2em; vertical-align: middle; }
+  @media (forced-colors: none) {
+    [data-sweep] { background-image: linear-gradient(90deg,currentColor 42%,var(--accent) 48% 52%,currentColor 58%); background-size: 300% 100%; background-clip: text; -webkit-text-fill-color: transparent; }
+  }
+</style>

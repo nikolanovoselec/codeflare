@@ -1,5 +1,5 @@
 ---
-import ModeLabel from './ModeLabel.astro';
+import WorkspaceHeader from './WorkspaceHeader.astro';
 import ChatTurn from './ChatTurn.astro';
 import MobileReview from './MobileReview.astro';
 import DashboardTour from './DashboardTour.astro';
@@ -72,7 +72,7 @@ const files = blue
     <span class="question" data-submit="1.45">{prompts[scene]}</span>
   </>}
   {scene === 'Anatomy' && <>
-    <ModeLabel surface="collapsed" />
+    <WorkspaceHeader blue={blue} collapsed />
     <AnatomyLabels blue={blue} />
     <span class="expanded" data-at="14.2">
       <ChatTurn blue={blue} request={prompts.Anatomy} start={14.75}
@@ -93,7 +93,7 @@ const files = blue
     </span>
   </span>}
   {scene === 'Tasks & Graphs' && <>
-    <ModeLabel surface="chat" />
+    <WorkspaceHeader blue={blue} />
     <span class="task-close" data-at="0" data-until="1.5"></span>
     <span class="dependencies">
       <span data-at="1.65">{blue ? 'VMware P-31 to Amazon EC2:' : 'Here’s the dependency graph for checkout:'}</span>

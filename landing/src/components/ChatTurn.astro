@@ -1,11 +1,11 @@
 ---
-import ModeLabel from './ModeLabel.astro';
+import WorkspaceHeader from './WorkspaceHeader.astro';
 // Reuse the full-size session frame. The conversation area replaces the captured transcript.
 interface Props { blue: boolean; request: string; answer: string; follow: string; work: string; start: number }
 const { blue, request, answer, follow, work, start } = Astro.props;
 ---
 <span class:list={['session-frame', {blue}]}>
-  <ModeLabel surface="chat" />
+  <WorkspaceHeader blue={blue} />
   <span class="history">
     <span class="sent" data-submit="14.2">{request}</span>
     <span class="answer" data-type={start}>{answer}</span>

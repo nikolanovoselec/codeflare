@@ -1,5 +1,5 @@
 ---
-import ModeLabel from './ModeLabel.astro';
+import WorkspaceHeader from './WorkspaceHeader.astro';
 import checkoutBlue from '../assets/workspace/dashboard-checkout.webp';
 interface Props { blue: boolean }
 const { blue } = Astro.props;
@@ -12,14 +12,12 @@ const actions = [
 ];
 ---
 <span class:list={['tour', { blue }]}>
-  {!blue && <ModeLabel surface="dashboard" />}
+  <WorkspaceHeader blue={blue} dashboard />
   {!blue && <span class="menu actions" data-at="8.8" data-until="11.2">
     {actions.map(([label,path]) => <span class="item"><svg viewBox="0 0 24 24"><path d={path} /></svg>{label}</span>)}
   </span>}
   {blue ? <>
-  <span data-at="0" data-until="4.6"><ModeLabel surface="dashboard" /></span>
   <span data-at="4.6" data-until="11.1">
-    <ModeLabel surface="dashboard" code />
     <span class="dashboard-viewport">
       <span class="page" data-scroll="5 24">
         <span class="overview"></span>
@@ -38,7 +36,6 @@ const actions = [
       </span>
     </span>
   </span>
-  <span data-at="11.1"><ModeLabel surface="dashboard" /></span>
   {[false,true].map(code => <span class="shade" data-at={code ? 9.4 : 2.2} data-until={code ? 11.1 : 4.6}>
     <span class="menu choices">
       {['Vibe Mode','Code Mode'].map((label,i) => <span class:list={['item',{chosen: Boolean(i) === code}]}>{label}
@@ -63,7 +60,7 @@ const actions = [
   </>}
   <span class:list={['resumed', {handoff: !blue}]} data-at={blue ? 19.35 : .5} data-until={blue ? undefined : 7.5}
     style={blue ? { backgroundImage: `url(${checkoutBlue.src})` } : undefined}>
-    <ModeLabel surface="chat" />
+    <WorkspaceHeader blue={blue} name="Payment Reliability" />
     <span class="checkout-history">
       <span class="reply"><b>Test cases</b><br/>
         1. Drop the response after capture. A retry must return the original receipt.<br/>
@@ -91,7 +88,7 @@ const actions = [
   .item svg { width: 1.45cqw; fill: none; stroke: currentColor; stroke-width: 2; stroke-linejoin: round; }
   .item:nth-child(2) svg { fill: currentColor; }
   .actions .item:nth-child(n+3) { color: #ff807a; }
-  .choices { top: 17.2%; right: 20.6%; width: max-content; background: rgba(31,31,34,.9); padding: .3125cqw; border-radius: .625cqw; font-size: 1.016cqw; text-transform: uppercase; }
+  .choices { top: 6cqw; right: 25.6%; width: max-content; background: rgba(31,31,34,.9); padding: .3125cqw; border-radius: .625cqw; font-size: 1.016cqw; text-transform: uppercase; }
   .choices .item { height: 2.5cqw; padding-inline: .9375cqw; gap: .625cqw; border-radius: .469cqw; }
   .choices .chosen { background: var(--signal); color: #160a06; }
   .choices .chosen svg { width: 1.25cqw; fill: currentColor; stroke: none; }
