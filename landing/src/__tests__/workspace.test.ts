@@ -14,7 +14,8 @@ const views = ['Anatomy', 'Vibe Mode', 'Code Mode', 'VS Code', 'Tasks & Graphs',
 const phones = ['Chat', 'Tasks', 'Storage Browser'];
 
 function gallery(narrow = false, reduced = false, portrait = false) {
-  const root = dom(html).querySelector<HTMLElement>('[data-workspace]')!;
+  // about:blank rejects relative recording URLs before the test can deliver load/error.
+  const root = dom(html, 'https://workspace.test/landing/').querySelector<HTMLElement>('[data-workspace]')!;
   const doc = root.ownerDocument;
   const win = doc.defaultView!;
   const dialog = root.querySelector('dialog')!;

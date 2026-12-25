@@ -218,7 +218,11 @@ async function preview(src: ImageMetadata) {
     clip-path: inset(100%);
     pointer-events: none;
   }
-  .comparison { position: relative; --split: 50%; --slant: 7%; }
+  .comparison {
+    --split: 50%;
+    --slant: 7%;
+    position: relative;
+  }
   .comparison .shot { position: relative; aspect-ratio: 80 / 57; }
   .comparison[data-ready] .shot { cursor: pointer; }
   .comparison img[aria-hidden] { pointer-events: none; clip-path: inset(100%); }
