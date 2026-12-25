@@ -42,6 +42,12 @@ const tasks = blue ? [
 ] as const;
 // Show the dependency consequence on blue, not a claim that tests ran.
 const previewAt = 15;
+const replies = [
+  ['Check the payment first.', 'Retry with the same idempotency key so the customer is only charged once.'],
+  ['Pending', 'Show “Checking your payment...” and keep the pay button disabled.'],
+  ['Confirmed', 'Show the original receipt. Don’t charge the customer again.'],
+  ['Declined', 'Keep the cart intact. Ask for a different card or payment method.'],
+];
 const mobileReplies = blue ? [
   ['Start with one VM.', 'Choose a stateless service with a clear owner and a tested rollback path.'],
   ['Before cutover', 'Compare its normal latency and error rate with the EC2 pilot.'],
@@ -51,12 +57,6 @@ const mobileReplies = blue ? [
 const files = blue
   ? ['inventory', 'network', 'runbooks', 'terraform', 'p31.csv', 'ec2-pilot.tf', 'rollback.yml', 'cutover.md']
   : ['docs', 'specs', 'src', 'tests', 'README.md', 'checkout.ts', 'retry.test.ts', 'release.md'];
-const replies = [
-  ['Check the payment first.', 'Retry with the same idempotency key so the customer is only charged once.'],
-  ['Pending', 'Show “Checking your payment...” and keep the pay button disabled.'],
-  ['Confirmed', 'Show the original receipt. Don’t charge the customer again.'],
-  ['Declined', 'Keep the cart intact. Ask for a different card or payment method.'],
-];
 ---
 <span class:list={['story', { blue, anatomy: scene === 'Anatomy', 'rollout-chat': scene === 'VS Code', mobile: phone, 'behind-tasks': scene === 'Tasks', 'behind-files': scene === 'Storage Browser' }]} aria-hidden="true">
   {prompts[scene] && <span class="question"><span data-input data-type={scene === 'Anatomy' ? 3.35 : 1.45}>{prompts[scene]}</span></span>}
