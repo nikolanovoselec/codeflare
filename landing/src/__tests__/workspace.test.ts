@@ -494,6 +494,25 @@ describe('Workspace photography (REQ-LANDING-019)', () => {
     }
   });
 
+  it('types on both sides of Anatomy through the label tour and resets with text', () => {
+    const g = gallery();
+    g.visible(true);
+    g.key(g.links()[0].parentElement!.querySelector<HTMLElement>('[role=slider]')!, 'End');
+    const prompts = () => Array.from(g.links()[0].querySelectorAll('[data-track]'), side => side.textContent!.trim());
+    const opening = prompts();
+    expect(opening).toHaveLength(2);
+    expect(opening.every(text => text.length > 0)).toBe(true);
+    g.time(4_000);
+    const middle = prompts();
+    g.time(10_000);
+    prompts().forEach((text, i) => {
+      expect(middle[i].length).toBeGreaterThan(opening[i].length);
+      expect(text.length).toBeGreaterThan(middle[i].length);
+    });
+    g.time(8_000);
+    expect(prompts()).toEqual(opening);
+  });
+
   it('guides Anatomy through the labels over a populated prompt', () => {
     const g = gallery();
     g.visible(true);
@@ -523,7 +542,6 @@ describe('Workspace photography (REQ-LANDING-019)', () => {
     g.visible(true);
     g.key(g.links()[0].parentElement!.querySelector<HTMLElement>('[role=slider]')!, 'End');
     for (const [index, start, end] of [
-      [0, 'A payment request timed out.', 'gone through?'],
       [3, 'How would you roll out a patch', 'no tools.'],
       [4, 'Turn those tests into five tasks.', 'leave all five tasks pending.'],
       [6, 'A payment request timed out.', 'gone through?'],
@@ -830,6 +848,34 @@ describe('Recorded workspace comparisons (REQ-LANDING-019)', () => {
     expect(code.textContent).toContain('git push origin');
     expect(code.textContent).toContain('develop -> develop');
     expect(code.textContent).toContain('HTTP/1.1 200 OK');
+  });
+
+  it('publishes the failed Host check in joint triage before beginning remediation', () => {
+    const g = gallery();
+    g.visible(true);
+    g.buttons[2].click();
+    const code = g.links()[0];
+    const report = () => code.querySelector('[aria-label="PR boundary — joint triage"]')!;
+    expect(report().textContent).toContain('Host tests');
+    expect(report().textContent).toContain('acknowledged');
+    expect(code.textContent).not.toContain('attempt.status = response.statusCode');
+    g.time(21_000);
+    expect(code.textContent).toMatch(/joint triage[\s\S]*Review remediation[\s\S]*attempt.status = response.statusCode/);
+    expect(code.querySelector('[aria-label=Agents]')!.textContent).not.toContain('joint triage');
+  });
+
+  it('keeps a prompt available under both terminals while output changes', () => {
+    const g = gallery();
+    g.visible(true);
+    g.buttons[2].click();
+    for (const elapsed of [0, 9_000, 12_000]) {
+      g.time(elapsed);
+      for (const side of g.links()[0].querySelectorAll('[data-track]')) {
+        const prompt = side.querySelector('[aria-label="Terminal prompt"]')!;
+        expect(prompt.textContent).toContain('▌');
+        expect(g.moving.has(prompt)).toBe(false);
+      }
+    }
   });
 
   it('keeps manual posters usable with reduced motion', () => {

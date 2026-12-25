@@ -6,6 +6,12 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 
 ## 2026-12-25
 
+- REQ-LANDING-023: Pin the prompt under the blue terminal output.
+
+- REQ-LANDING-023: Continue the delivery replay into joint triage and the first remediation edit.
+
+- REQ-LANDING-019: Show simultaneous coral and blue Anatomy typing beside the divider.
+
 - REQ-LANDING-023: Keep prior chat and command output visible on Vibe and Code entry and loop reset.
 
 - REQ-LANDING-019/023: Lead with user input on every replay and enlarge Atkinson chat independently of terminal metrics.

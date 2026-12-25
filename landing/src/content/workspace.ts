@@ -53,7 +53,7 @@ export const WORKSPACE = {
         },
         alt: 'Code Mode: a push to develop starts code, spec, documentation and CI checks above the prompt.',
       }],
-      caption: 'Session replays: a push starts four checks. In the other terminal, HTTPS works but HTTP times out.',
+      caption: 'Session replays: a push starts four checks. See why CI failed and how the fix begins, or compare HTTP and HTTPS.',
     },
     {
       name: 'VS Code',

@@ -41,7 +41,7 @@ const replies = [
 ];
 ---
 <span class:list={['story', { blue, anatomy: scene === 'Anatomy', 'rollout-chat': scene === 'VS Code', mobile: scene === 'Chat' }]} aria-hidden="true">
-  {prompts[scene] && <span class="question"><span data-type="-3 4.5">{prompts[scene]}</span></span>}
+  {prompts[scene] && <span class="question"><span data-type={scene === 'Anatomy' ? '-4 18' : '-3 4.5'}>{prompts[scene]}</span></span>}
   {scene === 'Anatomy' && <AnatomyLabels blue={blue} />}
   {scene === 'VS Code' && <span class="rollout">
     {steps.map(([title,body],i) => <span class="step" data-at={[1.65, 3.2, 6][i]}>
@@ -101,8 +101,22 @@ const replies = [
   .blue .task-panel { line-height: 1.22; }
   .blue .entry { margin-top: .24em; }
   .anatomy .question {
-    inset: 46.9% 8% auto 4%; height: 6%; padding-inline: .5cqw; text-align: left;
-    background: var(--panel);
+    /* Mask the original placeholder even as the divider moves. Reserve the
+       handle radius on the inside edge so both carets stay in view. */
+    inset: 46.9% 7% 45% 3.7%; text-align: left; overflow: hidden;
+    display: flex; flex-direction: column; justify-content: center; align-items: flex-start;
+    padding: 0 .6cqw; background: var(--panel); line-height: 1.08;
+  }
+  .anatomy.blue .question { align-items: flex-end; }
+  .anatomy .question > span {
+    width: max(32cqw, calc(100cqw * var(--fraction, .5) - 5cqw - 22px));
+    max-width: 100%; overflow-wrap: anywhere;
+  }
+  .anatomy.blue .question > span {
+    width: max(32cqw, calc(94cqw - 100cqw * var(--fraction, .5) - 22px));
+  }
+  .anatomy .question > span::after {
+    content: ''; border-right: .12em solid var(--signal);
   }
   .touch {
     position: absolute; top: 2.7%; translate: -50% -50%; width: 10cqw; aspect-ratio: 1;
