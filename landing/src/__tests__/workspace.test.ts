@@ -176,7 +176,7 @@ describe('Workspace photography (REQ-LANDING-019)', () => {
     }
   });
 
-  it('shuffles only PHONE twice on a visible portrait phone and clears the hint', ({ onTestFinished }) => {
+  it('shuffles only PHONE once on a visible portrait phone and clears the hint', ({ onTestFinished }) => {
     vi.useFakeTimers();
     onTestFinished(() => { vi.useRealTimers(); });
     const { visible, hint, links, buttons } = gallery(true, false, true);
@@ -192,22 +192,14 @@ describe('Workspace photography (REQ-LANDING-019)', () => {
     const random = vi.spyOn(Math, 'random').mockReturnValue(0);
     onTestFinished(() => { random.mockRestore(); });
     vi.advanceTimersByTime(350);
-    for (let pass = 0; pass < 2; pass++) {
-      if (pass) {
-        for (let i = 0; i < 60; i++) {
-          vi.advanceTimersByTime(50);
-          expect(phone.textContent).toBe('PHONE');
-        }
-      }
-      // Same 27 scramble, 23 decrypt and 13 swap frames as the hero.
-      for (let frame = 1; frame <= 63; frame++) {
-        vi.advanceTimersByTime(50);
-        expect(hint()).toBe(label);
-        expect(label.firstElementChild?.textContent).toBe('ROTATE');
-        if (frame <= 27) expect(phone.textContent).toBe('AAAAA');
-      }
-      expect(phone.textContent).toBe('PHONE');
+    // Same 27 scramble, 23 decrypt and 13 swap frames as the hero.
+    for (let frame = 1; frame <= 63; frame++) {
+      vi.advanceTimersByTime(50);
+      expect(hint()).toBe(label);
+      expect(label.firstElementChild?.textContent).toBe('ROTATE');
+      if (frame <= 27) expect(phone.textContent).toBe('AAAAA');
     }
+    expect(phone.textContent).toBe('PHONE');
     vi.advanceTimersByTime(300);
     expect(hint()).toBeNull();
     visible(false);
@@ -600,8 +592,10 @@ describe('Workspace photography (REQ-LANDING-019)', () => {
     expect(preview.textContent).not.toContain('Retry contract');
     g.time(2_000);
     expect(preview.textContent).toContain('AWS Network Firewall');
-    expect(preview.textContent).toMatch(/P-31 inventory.*Complete.*Landing zone.*Pending.*Security groups.*Waiting for #2.*Network Firewall.*Waiting for #3.*EC2 pilot.*Waiting for #4/s);
+    expect(preview.textContent).toMatch(/Landing zone.*In progress.*Security groups.*Waiting for #2.*Network Firewall.*Waiting for #3.*EC2 pilot.*Waiting for #4.*P-31 inventory.*Complete/s);
     expect(preview.textContent).not.toContain('0 open · 5 done');
+    expect(plan.textContent).toMatch(/Retry contract.*Pending.*Idempotency keys.*Blocked/s);
+    expect(plan.textContent).not.toContain('In progress');
   });
 
   it('guides Anatomy through the labels over a populated prompt', () => {
@@ -622,7 +616,8 @@ describe('Workspace photography (REQ-LANDING-019)', () => {
     g.buttons[5].click();
     for (const side of g.links()[0].querySelectorAll('[data-track]')) {
       const cues = [...g.moving].filter(node => side.contains(node)).map(node => node.textContent).join(' ');
-      expect(cues).toMatch(/Rename.*Stop.*Kill.*Delete/s);
+      if (side.getAttribute('data-track') === 'coral') expect(cues).toMatch(/Rename.*Stop.*Kill.*Delete/s);
+      else expect(cues).not.toMatch(/Rename|Stop|Kill|Delete/);
       if (side.getAttribute('data-track') === 'blue') {
         expect(cues).toMatch(/Vibe Mode.*Code Mode/s);
         const panels = [...g.moving].filter(node => side.contains(node) && node.getAttribute('role') === 'img');
@@ -940,6 +935,18 @@ describe('Recorded workspace comparisons (REQ-LANDING-019)', () => {
     expect(g.links()[0].dataset.label).toBe('Tasks');
     g.time(1);
     expect(g.links()[0].dataset.label).toBe('Storage Browser');
+  });
+
+  it('finishes both Vibe answers before the reading hold', () => {
+    const g = demo();
+    g.visible(true);
+    g.time(12_000);
+    const [coral, blue] = g.link.querySelectorAll('[data-track]');
+    expect(coral.textContent).toContain('enterprise approval before deployment.');
+    expect(blue.textContent).toContain('correctly identifies POST /users.');
+    const answers = g.link.textContent;
+    g.time(9_000);
+    expect(g.link.textContent).toBe(answers);
   });
 
   it('keeps typed text selectable without triggering a reveal, zoom or swipe', () => {

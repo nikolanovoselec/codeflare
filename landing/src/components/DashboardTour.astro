@@ -11,12 +11,12 @@ const actions = [
 ];
 ---
 <span class:list={['tour', { blue }]}>
-  <span class="menu actions" data-at="1.5" data-until="5">
+  {!blue && <span class="menu actions" data-at="1.5" data-until="5">
     {actions.map(([label,path]) => <span class="item"><svg viewBox="0 0 24 24"><path d={path} /></svg>{label}</span>)}
-  </span>
+  </span>}
   {blue ? <>
   <span class="mode" data-at="8" data-until="11.1">CODE MODE</span>
-  {[false,true].map(code => <span class="menu choices" data-at={code ? 9.4 : 6.3} data-until={code ? 11.1 : 8}>
+  {[false,true].map(code => <span class="menu choices" data-at={code ? 9.4 : 2.2} data-until={code ? 11.1 : 8}>
     <span class="item">Vibe Mode { !code && <b>✓</b> }</span>
     <span class="item">Code Mode { code && <b>✓</b> }</span>
   </span>)}

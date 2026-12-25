@@ -29,18 +29,13 @@ function rotationHint(strip: HTMLElement, dialog: HTMLDialogElement, reduced: Me
     hint.hidden = false;
     const phone = hint.lastElementChild!;
     const word = phone.textContent!;
-    const shuffle = (blue: boolean) => {
-      hint.toggleAttribute('data-blue', blue);
+    timer = setTimeout(() => {
+      hint.setAttribute('data-blue', '');
       stopShuffle = animateWord(phone, word, () => {
-        if (blue) {
-          timer = setTimeout(() => shuffle(false), 3000);
-        } else {
-          hint.setAttribute('data-fading', '');
-          timer = setTimeout(dismiss, 300);
-        }
+        hint.setAttribute('data-fading', '');
+        timer = setTimeout(dismiss, 300);
       });
-    };
-    timer = setTimeout(() => shuffle(true), 350);
+    }, 350);
   };
 }
 

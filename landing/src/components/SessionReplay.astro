@@ -41,9 +41,9 @@ const tools = ['M10 1 2 5v6q0 6 8 8 8-2 8-8V5zM7 9h6m-8 5q5-5 10 0', 'M5 2v16m10
           <span class="user">It’s a developer portal for our API. How can search engines find our docs and AI agents discover the right endpoints? Should we add llms.txt?</span>
           <span class="reply">
             <b>1. Help search engines find your docs.</b> <span data-type="-.5">Publish public, readable HTML pages, link them together, and submit an XML sitemap to Google Search Console.</span>
-            <span class="line" data-at="4.5"><b>2. Help AI agents understand your API.</b> <span data-type="4.6">Publish an OpenAPI file describing endpoints, authentication, parameters, and example responses.</span></span>
-            <span class="line" data-at="9"><b>3. Add llms.txt as an optional guide.</b> <span data-type="9.1">Link to key documentation and your OpenAPI file. It’s useful, but adoption isn’t universal.</span></span>
-            <span class="line" data-at="14"><b>Verify:</b> <span data-type="14.1">Use Google Search Console to inspect /docs/users, then ask a web-enabled AI agent which endpoint creates a user. Confirm it correctly identifies POST /users.</span></span>
+            <span class="line" data-at="2.7"><b>2. Help AI agents understand your API.</b> <span data-type="2.8">Publish an OpenAPI file describing endpoints, authentication, parameters, and example responses.</span></span>
+            <span class="line" data-at="5.4"><b>3. Add llms.txt as an optional guide.</b> <span data-type="5.5">Link to key documentation and your OpenAPI file. It’s useful, but adoption isn’t universal.</span></span>
+            <span class="line" data-at="8.3"><b>Verify:</b> <span data-type="8.4">Use Google Search Console to inspect /docs/users, then ask a web-enabled AI agent which endpoint creates a user. Confirm it correctly identifies POST /users.</span></span>
           </span>
         </>}
         {!blue && <>
@@ -52,8 +52,8 @@ const tools = ['M10 1 2 5v6q0 6 8 8 8-2 8-8V5zM7 9h6m-8 5q5-5 10 0', 'M5 2v16m10
           <span class="reply">
             <b>Vibe coding: from idea to delivery</b>
 
-            {tour.map(([label, text],i) => <span class="line" data-at={i >= 2 ? (i-2)*5 + 1 : undefined}>{i+1}. <b>{label}</b> <span data-type={i >= 2 ? (i-2)*5 + 1.15 : undefined}>{text}</span></span>)}
-            <span class="line" data-at="17"><b>Try it:</b> “I want to build __ for __. Help me work out what the first version should do.”</span>
+            {tour.map(([label, text],i) => <span class="line" data-at={i >= 2 ? (i-2)*3.35 + 1 : undefined}>{i+1}. <b>{label}</b> <span data-type={i >= 2 ? (i-2)*3.35 + 1.15 : undefined}>{text}</span></span>)}
+            <span class="line" data-at="11.5"><b>Try it:</b> “I want to build __ for __. Help me work out what the first version should do.”</span>
           </span>
         </>}
       </span>

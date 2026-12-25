@@ -8,7 +8,8 @@ import AnatomyLabels from './AnatomyLabels.astro';
 interface Props { scene: string; blue: boolean }
 const { scene, blue } = Astro.props;
 const stops: Record<string, number[][]> = {
-  Tasks: blue ? [[1,2,49,96,6.5],[4,2,55.5,96,6.5],[9,2,62,96,6.5],[14,2,68.5,96,13]] : [[1,2,49,96,6.5],[5,2,55.5,96,13],[11,2,68.5,96,6.5],[16,2,75,96,6]],
+  Tasks: blue ? [[1,2,51.5,96,6],[5,2,57.5,96,6],[10,2,63.5,96,6],[15,2,69.5,96,6]]
+    : [[1,2,51.5,96,6],[5,2,57.5,96,12],[11,2,69.5,96,6],[16,2,75.5,96,6]],
   'Storage Browser': blue ? [[.5,2,76,96,5.8],[1.8,2,88,96,5.8]] : [[.5,2,82,96,5.8],[2,2,88,96,5.8]],
 };
 const phone = scene === 'Chat' || scene === 'Tasks' || scene === 'Storage Browser';
@@ -42,6 +43,10 @@ const tasks = blue ? [
 ] as const;
 // Show the dependency consequence on blue, not a claim that tests ran.
 const previewAt = 15;
+// Same Material Design Icons as the Pi Web composer (codeflare-chrome/browser/index.js).
+const pause = 'M14,19H18V5H14M6,19H10V5H6V19Z';
+const play = 'M8,5.14V19.14L19,12.14L8,5.14Z';
+const done = 'M9,20.42L2.79,14.21L5.62,11.38L9,14.77L18.88,4.88L21.71,7.71L9,20.42Z';
 const replies = [
   ['Check the payment first.', 'Retry with the same idempotency key so the customer is only charged once.'],
   ['Pending', 'Show “Checking your payment...” and keep the pay button disabled.'],
@@ -73,24 +78,27 @@ const files = blue
         {i+1}. <b>{task}</b>: {blockers ? `needs ${blockers.replace(', ', ' and ')}.` : 'start here.'}
       </span>)}
       <span class="entry" data-at="12" data-until={blue ? previewAt : undefined}>{blue ? 'No cutover until the pilot passes.' : 'All five tasks are pending.'}</span>
-      {blue && <span class="what-if" data-at={previewAt}>Inventory ready. Plan the landing zone next.</span>}
+      {blue && <span class="what-if" data-at={previewAt}>Inventory ready. Planning the landing zone.</span>}
     </span>
     <span class="task-panel">
-      {blue && <span class="preview-tag" data-at={previewAt}>Dependency preview</span>}
-      <span class="task-head"><b>Tasks</b> <span>
+      <span class="task-head"><b>Tasks</b><span>
         {tasks.map(([,,at],i) => <span data-at={at} data-until={tasks[i+1]?.[2] ?? (blue ? previewAt : undefined)}>{i+1} open · 0 done</span>)}
         {blue && <span data-at={previewAt}>4 open · 1 done</span>}
-      </span> ⟳　＋</span>
-      {tasks.map(([task,blockers,at],i) => <span class="task-slot">
-        <span class="task-row" data-at={at} data-until={blue && i < 2 ? previewAt : undefined}>
-          <span>Ⅱ</span><span>{task}<span class="detail">#{i+1}{blockers && ` · Waiting for ${blockers}`}</span></span>
+      </span></span>
+      <span class="task-list">
+        {tasks.map(([task,blockers,at],i) => <span class="task-row" data-at={at} data-until={blue ? previewAt : undefined}>
+          <svg viewBox="0 0 24 24"><path d={pause}/></svg>
+          <span>{task}<span class="detail">#{i+1}{blockers && ` · Waiting for ${blockers}`}</span></span>
           <span class="detail">{blockers ? 'Blocked' : 'Pending'}</span>
-        </span>
-        {blue && i < 2 && <span class="task-row unlocked" data-at={previewAt + i * .25}>
-          <span>{i ? 'Ⅱ' : '✓'}</span><span>{task}<span class="detail">#{i+1}</span></span>
-          <span>{i ? 'Pending' : 'Complete'}</span>
+        </span>)}
+        {blue && <span class="active-first" data-at={previewAt}>
+          {[1,2,3,4,0].map(i => <span class="task-row">
+            <svg viewBox="0 0 24 24"><path d={i === 0 ? done : i === 1 ? play : pause}/></svg>
+            <span>{tasks[i][0]}<span class="detail">#{i+1}{i > 1 && ` · Waiting for ${tasks[i][1]}`}</span></span>
+            <span class="detail">{i === 0 ? 'Complete' : i === 1 ? 'In progress' : 'Blocked'}</span>
+          </span>)}
         </span>}
-      </span>)}
+      </span>
     </span>
   </>}
   {panelOpen && <span class="question">{prompts.Chat}</span>}
@@ -123,7 +131,6 @@ const files = blue
   .rollout-chat { font: 400 .99cqw/1.19 var(--replay-terminal); }
   .mobile { font-size: var(--replay-mono-phone); line-height: 1.4; }
   .mobile.blue { font-size: var(--replay-atkinson-phone); line-height: 1.32; }
-  .task-panel .detail { font-size: .94em; }
   .blue .entry { margin-top: .24em; }
   .anatomy .question {
     /* Each replay uses the original full editor. Only the outer mask moves. */
@@ -139,7 +146,7 @@ const files = blue
   }
   .question {
     position: absolute; display: grid; align-content: center; text-align: right;
-    inset: 41% 3.5% 50.2%; padding-inline: 1.1cqw; line-height: 1.07; background: #12313f;
+    inset: 41% 3.5% 51.4%; padding-inline: 1.1cqw; line-height: 1.07; background: #12313f;
   }
   .rollout-chat .question {
     inset: 33.7% 3.9% 57.7% 79.6%; padding-inline: .48cqw;
@@ -147,20 +154,24 @@ const files = blue
   }
   .mobile .question { inset: 15.5% .75% 73.3% .2%; padding-inline: 9% 4%; line-height: inherit; background: #123544; }
   .files { position: absolute; display: grid; grid-auto-rows: 1fr; background: var(--panel); }
+  /* Pi #23: 338 × 311 popup, six pixels above the Tasks button at 1280 × 800.
+     Keep the photographed frame and action buttons. Only the count and rows change. */
   .task-panel {
-    position: absolute; inset: 51% 22% 10.2% 45%; padding: 0 .85cqw;
-    display: grid; grid-template-rows: .86fr repeat(5,1fr); border-radius: .8cqw;
-    background: #222; border: .08cqw solid #ffffff4d; line-height: 1.08;
+    position: absolute; left: 45.234375%; bottom: 12.5%; width: 26.40625%; height: 38.875%;
+    font-size: 1.09375cqw; line-height: 1.42857; color: #e8e8e8;
+    border-radius: .46875cqw; overflow: hidden; box-shadow: 0 .625cqw 1.875cqw #0006;
   }
-  .task-head,.task-row { display: grid; align-items: center; grid-template-columns: auto 1fr auto; gap: .6cqw; }
+  .task-head,.task-list { position: absolute; left: .078125cqw; background: #222; }
+  .task-head { top: .078125cqw; right: 7cqw; height: 3.4375cqw; padding-left: .78125cqw; display: flex; align-items: center; gap: .46875cqw; }
+  .task-head > span { display: grid; color: #aaa; }
   .task-head > span > span { grid-area: 1 / 1; }
-  .task-slot { display: grid; border-top: .08cqw solid #ffffff26; }
-  .task-row { grid-area: 1 / 1; }
-  .unlocked { color: #8fe2ff; }
+  .task-list { inset: 3.59375cqw .078125cqw .078125cqw; }
+  .active-first { position: absolute; inset: 0; }
+  .task-row { display: grid; grid-template-columns: 1.25cqw 1fr auto; gap: .46875cqw; padding: .46875cqw .78125cqw; height: 4.140625cqw; }
+  .task-row + .task-row { box-shadow: inset 0 .078125cqw #383838; }
+  .task-row svg { width: 100%; margin-top: .15625cqw; fill: currentColor; }
+  .detail { display: block; color: #aaa; }
   .what-if { position: absolute; inset: auto 1cqw 0; color: #8fe2ff; }
-  .preview-tag { position: absolute; left: 100%; top: 0; padding: .5cqw; background: #12313f; color: #8fe2ff; }
-  .detail,.task-head > span { display: block; color: #ccc; }
-  .task-head > span { display: grid; }
   .files { left: .6%; top: 52.6%; width: 98.8%; bottom: 0; padding: 0 3cqw; background: #181c21; }
   .file-icon { color: var(--signal); }
   .row { display: flex; justify-content: space-between; align-items: center; padding: 0 1cqw; border-top: 1px solid #fff2; }
@@ -179,7 +190,7 @@ const files = blue
   .answer .entry { margin: 0 0 1em; }
   /* Keep the foreground panels from the captures, but render their chat
      history with the same metrics and wrapping as the animated first phone. */
-  .behind-tasks .answer { height: 16.25%; overflow: hidden; }
+  .behind-tasks .answer { height: 19.25%; overflow: hidden; }
   .behind-files .answer { height: 10.9%; overflow: hidden; }
   .behind-files :is(.question,.answer) { filter: brightness(.5); }
 </style>

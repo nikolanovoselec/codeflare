@@ -218,12 +218,8 @@ export function comparisons(strip: HTMLElement, dialog: HTMLDialogElement, toggl
 function animateSession(track: HTMLElement, animations: Animation[], duration: number) {
   const timing = { duration, iterations: Infinity };
   const ease = 'cubic-bezier(.2,.7,.2,1)';
-  // On wide screens the phone triptych hands off from Chat to Tasks to Files.
-  // Each phone still gets a full cycle when it is the only visible one.
-  const phase = track.closest('[data-label]')?.getAttribute('data-label');
-  const grouped = track.closest('.phones')?.querySelectorAll('a:not([hidden])').length === 3;
-  const [offset, span] = grouped && phase === 'Tasks' ? [6, 5] : grouped && phase === 'Storage Browser' ? [10, 12] : [0, seconds];
-  const position = (t: number) => (offset + t * span / seconds) / seconds;
+  // All visible phones start together. Single-phone navigation supplies its own shorter duration.
+  const position = (t: number) => t / seconds;
   for (const node of track.querySelectorAll<HTMLElement | SVGElement>('[data-at]')) {
     const start = position(Number(node.dataset.at));
     const end = position(Number(node.closest<HTMLElement>('[data-until]')?.dataset.until ?? seconds));
@@ -244,16 +240,14 @@ function animateSession(track: HTMLElement, animations: Animation[], duration: n
   const pointer = track.querySelector('[data-dashboard-pointer]');
   if (pointer) {
     // Cursor coordinates use the same 100 x 62.5 space as the artwork.
-    const path: [number, number, number, number?][] = [
-      [0,30,29], [1.35,46.4,23.9], [1.5,46.4,23.9,.76], [1.7,46.4,23.9],
-      [2.6,57,29], [3.8,57,29],
-    ];
+    const path: [number, number, number, number?][] = [[0,30,29]];
     if (track.dataset.track === 'coral') path.push(
+      [1.35,46.4,23.9], [1.5,46.4,23.9,.76], [1.7,46.4,23.9],
+      [2.6,57,29], [3.8,57,29],
       [4.8,53,29], [5,53,29,.76], [5.2,53,29], [6.3,38,36], [20,38,36], [22,30,29],
     );
     else path.push(
-      [4.8,63,22], [5,63,22,.8],
-      [6.1,78.2,8.6], [6.3,78.2,8.6,.76], [6.5,78.2,8.6],
+      [1.9,78.2,8.6], [2.2,78.2,8.6,.76], [2.4,78.2,8.6], [3.5,73,12.6],
       [7.4,73,15.8], [8,73,15.8,.76], [8.2,73,15.8],
       [9.2,78.2,8.6], [9.4,78.2,8.6,.76], [9.6,78.2,8.6],
       [10.5,73,12.6], [11.1,73,12.6,.76], [11.3,73,12.6],
@@ -321,7 +315,7 @@ function animateSession(track: HTMLElement, animations: Animation[], duration: n
 
 // A request opens mid-keystroke and names its submit time. Replies name their
 // start time. Precompute beats so pause, seek and replay never resample jitter.
-function typingBeats(source: string, cue: number, input: boolean) {
+function typingBeats(source: string, cue: number, input: boolean, characterMs: number) {
   const beats: number[] = [];
   let time = 0;
   for (let i = 0; i < source.length; i++) {
@@ -332,7 +326,7 @@ function typingBeats(source: string, cue: number, input: boolean) {
       beats.push(time);
     } else {
       // Stream small groups, pausing briefly between clauses.
-      time += /[.,:;]/.test(char) ? 58 : 23;
+      time += /[.,:;]/.test(char) ? 58 : characterMs;
       beats.push(Math.ceil(time / 68) * 68);
     }
   }
@@ -347,7 +341,7 @@ function typePrompts(stage: HTMLElement, timeline: Animation, duration: number) 
     const source = node.textContent ?? '';
     const text = node.ownerDocument.createTextNode('');
     node.replaceChildren(text);
-    return { text, source, beats: typingBeats(source, cue, node.hasAttribute('data-input')) };
+    return { text, source, beats: typingBeats(source, cue, node.hasAttribute('data-input'), node.closest('.messages') ? 18 : 23) };
   });
   let frame = 0;
   function tick() {

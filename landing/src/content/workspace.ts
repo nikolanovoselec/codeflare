@@ -93,7 +93,7 @@ export const WORKSPACE = {
         {
           label: 'Tasks', image: mobileTasks, blue: mobileTasksBlue,
           opening: 'Tasks · 5 open · 0 done',
-          alt: 'Mobile Tasks panel showing checkout dependencies or the EC2 pilot checklist.',
+          alt: 'Mobile Tasks shows the retry contract in progress on coral or landing zone planning in progress on blue.',
         },
         {
           label: 'Storage Browser', image: mobileStorage, blue: mobileStorageBlue,

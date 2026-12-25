@@ -6,6 +6,8 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 
 ## 2026-12-25
 
+- REQ-LANDING-019/023: Use one PHONE shuffle, concurrent grouped phones, native task popup geometry and status icons, coral-only session actions and earlier Vibe reading holds.
+
 - REQ-LANDING-023: Replay the actual Dashboard Settings drawer, its scroll and expanded Session Defaults. Keep the checkout session independent from migration artwork.
 
 - REQ-LANDING-019/023: Distinguish all three mobile stories. Follow VMware P-31 from read-only discovery in Anatomy through migration dependencies and mobile pilot rollback planning.
