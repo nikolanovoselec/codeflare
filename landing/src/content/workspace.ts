@@ -38,10 +38,10 @@ export const WORKSPACE = {
         alt: 'Vibe Mode: a beginner asks what Codeflare can do and chooses the introductory tour.',
         demo: {
           coral: { name: 'Beginner tour' },
-          blue: { name: 'Bakery website' },
+          blue: { name: 'API discoverability' },
         },
       }],
-      caption: 'Session replays: plan a neighborhood cleanup or decide how a bakery takes pickup orders.',
+      caption: 'Session replays: plan an internal service directory or make public API docs discoverable to search engines and AI agents.',
     },
     {
       name: 'Code Mode',
@@ -62,7 +62,7 @@ export const WORKSPACE = {
         opening: 'How would you roll out a patch to 30 servers safely?',
         alt: 'VS Code with the Codeflare repository open and a terminal outlining a safe patch rollout.',
       }],
-      caption: 'Two servers first or all 30 at once? Follow the rollout plan in the VS Code terminal.',
+      caption: 'Compare a staged rollout to 30 servers with recovery from a payment timeout in the VS Code terminal.',
     },
     {
       name: 'Tasks & Graphs',

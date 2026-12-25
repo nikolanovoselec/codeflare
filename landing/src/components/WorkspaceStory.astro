@@ -14,7 +14,7 @@ const payment = 'A payment request timed out. What should the customer see if th
 const rollout = 'How would you roll out a patch to 30 servers safely? Three short steps, no tools.';
 const prompts: Record<string, string> = {
   Anatomy: blue ? rollout : payment,
-  'VS Code': rollout,
+  'VS Code': blue ? payment : rollout,
   'Tasks & Graphs': 'Turn those tests into five tasks. Start with the retry contract, split the work on idempotency and customer status, then join both paths at concurrency testing. Finish with release sign-off. Show the dependencies and leave all five tasks pending.',
   Chat: payment,
 };
@@ -41,7 +41,7 @@ const replies = [
   {prompts[scene] && <span class="question"><span data-type={scene === 'Anatomy' ? '-1 5' : '-3 4.5'}>{prompts[scene]}</span></span>}
   {scene === 'Anatomy' && <AnatomyLabels blue={blue} />}
   {scene === 'VS Code' && <span class="rollout">
-    {steps.map(([title,body],i) => <span class="step" data-at={[1.65, 3.2, 6][i]}>
+    {(blue ? replies.slice(0, 3) : steps).map(([title,body],i) => <span class="step" data-at={[1.65, 3.2, 6][i]}>
       <span class="number">{i+1}.</span> <b>{title}</b> <span data-type={i === 2 ? '6.2 10' : undefined}>{body}</span>
     </span>)}
   </span>}

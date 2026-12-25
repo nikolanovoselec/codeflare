@@ -30,6 +30,7 @@ const preferences = [
   <span class="shade" data-at="12.3" data-until="17.4"></span>
   <span class="panel" data-settings>
     <span class="title">Settings <span>×</span></span>
+    <span class="settings-page" data-at="12.3" data-until="14.3">
     <span class="settings-heading">Appearance <span>⌃</span></span>
     {preferences.map(([name,hint],i) => <span class="setting">
       <span>{name}<i class:list={['toggle',{on:i === 1}]}></i></span>
@@ -41,6 +42,21 @@ const preferences = [
     <small>Connect Cloudflare for resource management &amp; deploys</small>
     <span class="settings-heading">Model Context Protocol <span>⌄</span></span>
     <small>Connect portals &amp; manage tool access</small>
+    </span>
+    <span class="settings-page" data-at="14.2">
+      <span class="settings-heading">Appearance <span>⌄</span></span>
+      <small>Tips &amp; display preferences</small>
+      <span class="settings-heading">Session Defaults <span>⌃</span></span>
+      <b>Default workspace</b>
+      <span class="workspace-choice"><span>Agent</span><span>VS Code</span></span>
+      <small>Applies to new sessions. Existing sessions keep their current workspace.</small>
+      <b>Terminal Experience</b>
+      <span class="setting"><span>Use Herdr terminal <em>beta</em><i class="toggle"></i></span></span>
+      <small>Use Herdr for terminal workspaces, splits, panes, and built-in agent status. Leave off to use Codeflare’s standard terminal tabs and tiling. Enabling Herdr disables Vibe mode and applies only to newly started sessions.</small>
+      <b>Agent Startup</b>
+      <span class="setting"><span>Fast Start<i class="toggle on"></i></span></span>
+      <small>Launch pre-installed CLI versions for instant startup. Turn off to allow tools to auto-update on launch (slower startup, latest features).</small>
+    </span>
   </span>
   <span class="resumed" data-session-view style={{ backgroundImage: `url(${session.src})` }}></span>
   </> : <span class="shutdown" data-at="5">
@@ -74,6 +90,12 @@ const preferences = [
   .blue .mode { background: #0d212b; font-weight: 700; font-size: 1.22cqw; }
   .shade,.resumed { position: absolute; inset: 0; background: #0008; }
   .panel { inset: 0 0 0 auto; width: 34.4%; padding: 0 1.55cqw; }
+  .settings-page { position: absolute; inset: 5cqw 1.55cqw 0; }
+  .settings-page > b { display: block; margin-top: 1cqw; }
+  .setting em { font-size: .8em; margin: 0 auto 0 .6em; color: var(--signal); }
+  .workspace-choice { display: flex; margin: .5cqw 0; }
+  .workspace-choice > span { flex: 1; text-align: center; padding: .45cqw; border: 1px solid #fff3; }
+  .workspace-choice > span:first-child { background: #006b91; border-color: var(--signal); }
   .title,.settings-heading,.setting > span { display: flex; justify-content: space-between; align-items: center; }
   .title { font-size: 1.8cqw; height: 5cqw; font-weight: 600; }
   .title > span { font-size: 2.1cqw; }

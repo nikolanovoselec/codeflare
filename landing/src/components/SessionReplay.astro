@@ -1,23 +1,15 @@
 ---
-// Transcribed from the four approved sessions. Times are editorial cues, not latency measurements.
+// Session excerpts, including an API discoverability exchange. Times are editorial cues, not latency measurements.
 interface Props { terminal: boolean; blue: boolean }
 const { terminal, blue } = Astro.props;
 const prompt = terminal ? 'Check https://codeflare.ch. Compare HTTP and HTTPS status, redirects and cache headers with curl. Read only. Use a short table.'
   : blue ? 'I want to make a website.' : 'What can you do?';
-const followup = 'Yes, the neighborhood bakery. People should be able to order bread. Show me ordering options in a questionnaire.';
-const question = 'How should neighbors order bread in the first version?';
-const options = [
-  'Pickup request form: Customers choose bread, quantity, and a pickup day. You confirm availability, and they pay at pickup. This matches the earlier brief.',
-  'Order by text or email: Customers browse the menu and message you their order. No website form or checkout to manage.',
-  'Reserve online, pay at pickup: Customers get an immediate confirmation. The site tracks how many loaves are left for each pickup day.',
-  'Order and pay online: Customers choose bread and a pickup date, then pay at checkout. This requires a payment provider and a refund policy.',
-];
 const tour = [
-  ['Idea.', 'Tell me what you wish existed. For example: “I want a page where neighbors can find our next community cleanup.”'],
-  ['Intent.', 'We’ll get clear on who it’s for and what they should be able to do. For the cleanup page, visitors need to find the time, meeting place, and what to bring.'],
-  ['Plan.', 'We’ll choose a small first version, where to save it, who can visit it, and how updates should go live. You can change the plan before I build anything.'],
-  ['Build and check.', 'Once you approve the plan, I’ll build a first version. Try it and tell me what feels off. “Make the meeting place easier to find” is enough to guide the next revision.'],
-  ['Deliver.', 'When you approve publishing, I’ll check the saved source and the live link you chose. If you requested automatic updates, I’ll verify those separately.'],
+  ['Idea.', 'Describe what you want in plain English: “Help employees find who owns each internal service.”'],
+  ['Intent.', 'Define the boundaries: read-only, internal users only, approved data sources, and existing access controls.'],
+  ['Plan.', 'We’ll agree on searchable fields, data sources, security requirements, and success criteria before I build anything.'],
+  ['Build and check.', 'I’ll write the code and guide verification of search results, permissions, and read-only behavior.'],
+  ['Deliver.', 'Review the working directory together, document its use, and obtain enterprise approval before deployment.'],
 ];
 // PR #1813, develop at 7bc967bf. Preserve launch and finish order even
 // though the waits between the eight events are compressed for playback.
@@ -28,7 +20,13 @@ const jobs = [
   ['ci-monitor', 'Monitor PR #1813 CI', 14, '1 tool use · 5.4k token · 141.0s'],
 ] as const;
 const command = String.raw`$ for url in http://codeflare.ch https://codeflare.ch; do printf '\n%s\n' "$url"; curl -sS -L --max-redirs 10 --max-time 25 -D - -o /dev/null -w 'final_url: %{url_effective}\n' "$url" | grep -Ei '^(HTTP/|location:|cache-control:|cdn-cache-control:|cloudflare-cdn-cache-control:|cf-cache-status:|age:|expires:|pragma:|etag:|last-modified:|vary:|final_url:)'; done`;
-const answer = 6;
+// Same 24-unit workflow paths and 18:44 glyph ratio as Pi Web’s composer.
+const workflow = [
+  ['Tasks & Graphs', 'M10 21H5C3.89 21 3 20.11 3 19V5C3 3.89 3.89 3 5 3H19C20.11 3 21 3.89 21 5V10.33C20.7 10.21 20.37 10.14 20.04 10.14C19.67 10.14 19.32 10.22 19 10.37V5H5V19H10.11L10 19.11V21M7 9H17V7H7V9M7 17H12.11L14 15.12V15H7V17M7 13H16.12L17 12.12V11H7V13M21.7 13.58L20.42 12.3C20.21 12.09 19.86 12.09 19.65 12.3L18.65 13.3L20.7 15.35L21.7 14.35C21.91 14.14 21.91 13.79 21.7 13.58M12 22H14.06L20.11 15.93L18.06 13.88L12 19.94V22Z'],
+  ['Validator', 'M18,11H14.82C14.4,9.84 13.3,9 12,9C10.7,9 9.6,9.84 9.18,11H6C5.67,11 4,10.9 4,9V8C4,6.17 5.54,6 6,6H16.18C16.6,7.16 17.7,8 19,8A3,3 0 0,0 22,5A3,3 0 0,0 19,2C17.7,2 16.6,2.84 16.18,4H6C4.39,4 2,5.06 2,8V9C2,11.94 4.39,13 6,13H9.18C9.6,14.16 10.7,15 12,15C13.3,15 14.4,14.16 14.82,13H18C18.33,13 20,13.1 20,15V16C20,17.83 18.46,18 18,18H7.82C7.4,16.84 6.3,16 5,16A3,3 0 0,0 2,19A3,3 0 0,0 5,22C6.3,22 7.4,21.16 7.82,20H18C19.61,20 22,18.93 22,16V15C22,12.07 19.61,11 18,11M19,4A1,1 0 0,1 20,5A1,1 0 0,1 19,6A1,1 0 0,1 18,5A1,1 0 0,1 19,4M5,20A1,1 0 0,1 4,19A1,1 0 0,1 5,18A1,1 0 0,1 6,19A1,1 0 0,1 5,20Z'],
+  ['Loop', 'M17,17H7V14L3,18L7,22V19H19V13H17M7,7H17V10L21,6L17,2V5H5V11H7V7Z'],
+  ['Goal', 'M14.4,6H20V16H13L12.6,14H7V21H5V4H14L14.4,6M14,14H16V12H18V10H16V8H14V10L13,8V6H11V8H9V6H7V8H9V10H7V12H9V10H11V12H13V10L14,12V14M11,10V8H13V10H11M14,10H16V12H14V10Z'],
+];
 const tools = ['M10 1 2 5v6q0 6 8 8 8-2 8-8V5zM7 9h6m-8 5q5-5 10 0', 'M5 2v16m10-16v16M2 7h6m4 6h6', 'M2 6l3-2 12 11V3L5 16l-3-2 6-5', 'M2 3h16v14H2zM9 3v14M2 10h7', 'M4 2h12v7H4zM4 11h12v7H4zM7 5h1m-1 9h1', 'M10 1v4m0 10v4M1 10h4m10 0h4M4 4l3 3m6 6 3 3M4 16l3-3m6-6 3-3M10 5a5 5 0 1 0 .01 0'];
 ---
 <span class:list={['session', { blue, 'code-session': terminal }]} aria-hidden="true">
@@ -41,31 +39,24 @@ const tools = ['M10 1 2 5v6q0 6 8 8 8-2 8-8V5zM7 9h6m-8 5q5-5 10 0', 'M5 2v16m10
   <span class="tabs">{terminal ? <><span>⊡ Terminal 1</span> ＋</> : <> 〉<span>☷ Chat</span> ▢ Files</>}</span>
   {!terminal && <>
     <span class="history">
-      <span class="messages" data-scroll={blue ? '12 12' : undefined}>
+      <span class="messages">
         <span class="user">{prompt}</span>
         {blue && <>
           <span class="reply">First we’ll figure out who the site is for and what visitors should be able to do. Then we’ll decide what belongs in the first version and where it should live.</span>
-          <span class="reply">Is this the neighborhood bakery site we discussed, or a new idea? If it’s new, tell me what it’s about and what you’d like visitors to do there.</span>
-          <span class="user">{followup}</span>
-          <span class="exchange">
-            <span class="user options" data-at="0" data-until={answer}>
-              {question}
-              {[...options, 'Type something.'].map((label,i) => <span class="option">
-                {i === 0 && <span class="selection" data-at=".4"></span>}{i + 1}. {label}
-              </span>)}
-            </span>
-            <span class="user" data-at={answer}><b>Questionnaire</b><br/>{question}<br/>Answer: Pickup request form (Recommended)</span>
-          </span>
-          <span class="reply" data-at="6.5"><span data-type="6.6 5">Neighbors will choose their bread, quantity, and pickup day. The bakery will confirm availability, and customers will pay at pickup. The form sends a request, not a confirmed order.</span></span>
-          <span class="user" data-at="12.8">Where should the first version go?
-            {['Private GitHub + live site: You keep a private copy of the code, and neighbors get a public link to request bread. The private repository doesn’t restrict who can visit the site.', 'Private GitHub only: Keep the code in a private repository without launching the website yet.', 'Live site only: Give neighbors a public link without publishing the code to GitHub.', 'Keep it local: Preview the first version privately before deciding where to publish it.', 'Type something.'].map((label,i) => <span class="option" data-at={13.1 + i*.85}>{i+1}. {label}</span>)}
+          <span class="user">It’s a developer portal for our API. How can search engines find our docs and AI agents discover the right endpoints? Should we add llms.txt?</span>
+          <span class="reply">
+            <b>1. Help search engines find your docs.</b> <span data-type="-1 5">Publish public, readable HTML pages, link them together, and submit an XML sitemap to Google Search Console.</span>
+            <span class="line" data-at="4.5"><b>2. Help AI agents understand your API.</b> <span data-type="4.6 4">Publish an OpenAPI file describing endpoints, authentication, parameters, and example responses.</span></span>
+            <span class="line" data-at="9"><b>3. Add llms.txt as an optional guide.</b> <span data-type="9.1 4">Link to key documentation and your OpenAPI file. It’s useful, but adoption isn’t universal.</span></span>
+            <span class="line" data-at="14"><b>Verify:</b> <span data-type="14.1 5.8">Use Google Search Console to inspect /docs/users, then ask a web-enabled AI agent which endpoint creates a user. Confirm it correctly identifies POST /users.</span></span>
           </span>
         </>}
         {!blue && <>
           <span class="user"><b>Questionnaire</b><br/>Are you a beginner or an expert in agentic engineering?<br/>Answer: Beginner: Vibe coding</span>
+          <span class="user">Show me how to start with a read-only internal service ownership directory.</span>
           <span class="reply">
             <b>Vibe coding: from idea to delivery</b>
-            <span class="line">Tell me what you want to build. You don’t need to know how to build it before we start. In Vibe, describe the result you want in your own words. I’ll guide you from start to finish.</span>
+
             {tour.map(([label, text],i) => <span class="line" data-at={i >= 2 ? (i-2)*5 + 1 : undefined}>{i+1}. <b>{label}</b> <span data-type={i >= 2 ? `${(i-2)*5 + 1.15} 4.5` : undefined}>{text}</span></span>)}
             <span class="line" data-at="17"><b>Try it:</b> “I want to build __ for __. Help me work out what the first version should do.”</span>
           </span>
@@ -75,11 +66,13 @@ const tools = ['M10 1 2 5v6q0 6 8 8 8-2 8-8V5zM7 9h6m-8 5q5-5 10 0', 'M5 2v16m10
     <span class="editor">
       <span class="muted">What would you like to do? Use / for commands, @ for files and # for models...</span>
     </span>
-    <span class="model">openai-codex/gpt-6.2-sol　 ▥　 ◫　 ↻　 ⚑ <span>➤　 ▪</span></span>
+    <span class="model">openai-codex/gpt-6.2-sol
+      <span class="workflow">{workflow.map(([name,d]) => <svg viewBox="0 0 24 24"><title>{name}</title><path d={d} /></svg>)}</span>
+      <span>➤　 ▪</span></span>
     <span class="foot">© 2026 Codeflare Inc.</span>
   </>}
   {terminal && !blue && <span class="delivery">
-    <span class="transcript"><span data-scroll="14.1 11">
+    <span class="transcript"><span data-scroll="14.1 20">
     <span class="tool">
       <b>$ git show --stat --oneline 7bc967bf</b>
       <span class="diff muted">{`7bc967bf fix: start Chat fonts and branding independently of iframe load
@@ -95,6 +88,7 @@ const tools = ['M10 1 2 5v6q0 6 8 8 8-2 8-8V5zM7 9h6m-8 5q5-5 10 0', 'M5 2v16m10
       <span class="line muted" data-at="2.2">To https://github.com/nikolanovoselec/codeflare.git</span>
       <span class="line" data-at="2.65">1c742771..7bc967bf　{'develop -> develop'}</span>
     </span>
+    <span class="reply" data-at="3"><span data-type="3.05 1.9">Launching review for PR #1813 at 7bc967bf. I’ll run the three reviewers and CI in parallel.</span></span>
     {/* PR #1813: failed Host shard 4 at 7bc967bf, fixture change in 24bd8705. */}
     <span class="triage" role="group" aria-label="PR boundary: joint triage" data-at="14.6">
       <b>PR boundary: joint triage</b>
@@ -104,9 +98,10 @@ const tools = ['M10 1 2 5v6q0 6 8 8 8-2 8-8V5zM7 9h6m-8 5q5-5 10 0', 'M5 2v16m10
         <span>Upload attempts counted as writes</span><span>Confirmed</span><span>Count acknowledged S3 writes</span><span>Test fixture only</span><span>Fix</span>
       </span>
     </span>
-    <span class="remedy" data-at="18">
+    <span class="reply" data-at="17"><span data-type="17.05 1.75">Starting remediation. I’ll fix the storage test fixture and leave the upload code unchanged.</span></span>
+    <span class="remedy" data-at="19">
       <b>Review remediation</b> · host/__tests__/entrypoint-storage-restart.test.js
-      <span class="line green" data-type="18.4 2.3">+ if (attempt) attempt.status = response.statusCode;</span>
+      <span class="line green" data-type="19.1 1.7">+ if (attempt) attempt.status = response.statusCode;</span>
     </span>
     </span></span>
     <span class="dock">
@@ -171,7 +166,6 @@ const tools = ['M10 1 2 5v6q0 6 8 8 8-2 8-8V5zM7 9h6m-8 5q5-5 10 0', 'M5 2v16m10
   .blue { --ink: #00baff; background: linear-gradient(125deg,#080f13,#142a34 76%,#0e1c23); }
   .blue { font-family: var(--replay-vibe-blue); }
   .blue:not(.code-session) { font-size: var(--replay-atkinson-size); line-height: 1.3; }
-  .blue .option { width: 78%; padding: .36cqw .6cqw; }
   .blue .user,.blue .reply { padding-block: .55cqw; }
   .code-session { font-family: var(--replay-code-coral); }
   .code-session.blue { font-family: var(--replay-code-blue); }
@@ -192,19 +186,20 @@ const tools = ['M10 1 2 5v6q0 6 8 8 8-2 8-8V5zM7 9h6m-8 5q5-5 10 0', 'M5 2v16m10
   .tabs { height: 3.6cqw; border-radius: .55cqw .55cqw 0 0; gap: 1cqw; }
   .tabs span { background: #ffffff18; padding: .6cqw 1cqw; }
   .history,.console { display: block; height: 48.9cqw; overflow: hidden; border-block: 0; }
-  .messages,.reply,.user,.option,.line,.exchange,.command,.sent,.tool,.output,[data-scroll],[data-at] { display: block; }
+  .messages,.reply,.user,.line,.command,.sent,.tool,.output,[data-scroll],[data-at] { display: block; }
   .user { padding: .85cqw 1cqw; background: #07567480; text-align: right; border-right: .18cqw solid var(--ink); }
   /* Keep the first request on the visible side of the split. */
   .session:not(.blue) .messages > .user:first-child { width: clamp(30%,calc(var(--split) - var(--slant)),100%); }
   .reply { padding: .8cqw 1cqw; margin: .4cqw 0; border-left: .2cqw solid #aaa; }
-  .exchange,.option,.editor,.console { position: relative; }
-  .options { position: absolute; inset: 0 0 auto; padding-block: .5cqw; }
-  .option { position: relative; width: 72%; margin: .33cqw 0 0 auto; border: .09cqw solid #ffffff59; background: #0003; border-radius: .35cqw; text-align: left; padding: .55cqw .8cqw; }
-  .selection { position: absolute; inset: 0; border-radius: inherit; outline: .16cqw solid var(--ink); background: #fff1; }
+  .editor,.console { position: relative; }
   .line { margin-top: .68cqw; }
   .editor { display: block; height: 5.7cqw; border: .16cqw solid var(--ink); background: #1115; }
   .editor > span { position: absolute; inset: .85cqw 1cqw; }
   .model,.foot { justify-content: space-between; padding-inline: 1cqw; }
+  .workflow { display: flex; margin: 0 auto 0 1cqw; height: 100%; }
+  .workflow svg { box-sizing: content-box; width: 1.47cqw; height: 1.47cqw; padding: 1.06cqw; fill: currentColor; border-left: 1px solid #fff2; }
+  .workflow svg:nth-child(2) { background: color-mix(in srgb, var(--ink) 25%, transparent); }
+  .workflow svg:nth-child(n+3) { opacity: .28; }
   .model { height: 3.6cqw; border-block: 0; }
   .foot { height: 2.6cqw; border-radius: 0 0 .5cqw .5cqw; }
   .code-session .tabs { background: transparent; border: none; border-bottom: 1px solid #fff2; height: 2.9cqw; }

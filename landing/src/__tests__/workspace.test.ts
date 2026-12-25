@@ -482,7 +482,6 @@ describe('Workspace photography (REQ-LANDING-019)', () => {
     const g = gallery();
     g.visible(true);
     for (const [index, question, reply] of [
-      [3, 'How would you roll out a patch', 'Roll out in batches:'],
       [4, 'Turn those tests into five tasks.', 'All five tasks are pending.'],
       [6, 'A payment request timed out.', 'Check the payment first.'],
     ] as const) {
@@ -491,6 +490,27 @@ describe('Workspace photography (REQ-LANDING-019)', () => {
       const text = g.links()[0].textContent!;
       expect(text.split(question)).toHaveLength(3);
       expect(text.split(reply)).toHaveLength(3);
+    }
+  });
+
+  it('compares a server rollout with checkout recovery in the VS Code terminal', () => {
+    const g = gallery();
+    g.visible(true);
+    g.buttons[3].click();
+    g.time(17_000);
+    const [light, dark] = g.links()[0].querySelectorAll('[data-track]');
+    expect(light.textContent).toMatch(/30 servers.*Canary:.*Roll out in batches:/s);
+    expect(dark.textContent).toMatch(/payment request timed out.*idempotency key.*receipt/s);
+    expect(dark.textContent).not.toContain('30 servers');
+  });
+
+  it('shows all four workflow controls in each Vibe toolbar', () => {
+    const g = gallery();
+    g.visible(true);
+    g.buttons[1].click();
+    for (const side of g.links()[0].querySelectorAll('[data-track]')) {
+      const labels = Array.from(side.querySelectorAll('svg title'), node => node.textContent);
+      expect(labels).toEqual(['Tasks & Graphs', 'Validator', 'Loop', 'Goal']);
     }
   });
 
@@ -539,7 +559,7 @@ describe('Workspace photography (REQ-LANDING-019)', () => {
       expect(cues).toMatch(/Rename.*Stop.*Kill.*Delete/s);
       if (side.getAttribute('data-track') === 'blue') {
         expect(cues).toMatch(/Vibe Mode.*Code Mode/s);
-        expect(cues).toMatch(/Settings.*Appearance.*Session Defaults/s);
+        expect(cues).toMatch(/Settings.*Appearance.*Session Defaults.*Default workspace.*Agent.*VS Code.*Fast Start/s);
       }
       expect(side.querySelector('button,input,a')).toBeNull();
       expect(cues).not.toContain('Are you sure?');
@@ -593,7 +613,7 @@ describe('Workspace photography (REQ-LANDING-019)', () => {
     const g = gallery();
     g.visible(true);
     for (const [index, history] of [
-      [1, ['What can you do?', 'community cleanup', 'I want to make a website.', 'ordering options in a questionnaire.']],
+      [1, ['What can you do?', 'internal service ownership directory', 'I want to make a website.', 'Should we add llms.txt?']],
       [2, ['5 files changed', 'git push', 'Use a short table.', 'HTTP/1.1 200 OK', 'CF-Cache-Status: HIT']],
     ] as const) {
       g.buttons[index].click();
@@ -848,7 +868,7 @@ describe('Recorded workspace comparisons (REQ-LANDING-019)', () => {
     expect(g.link.textContent).toContain('Answer: Beginner: Vibe coding');
     expect(g.playing().some(node => node.textContent?.includes('Deliver.'))).toBe(true);
     expect(g.link.textContent).toContain('I want to make');
-    expect(g.link.textContent).toContain('neighborhood bakery');
+    expect(g.link.textContent).toContain('developer portal for our API');
     expect(g.link.querySelectorAll('img')).toHaveLength(2);
     g.time(10_000);
     g.pause.click();
@@ -890,7 +910,12 @@ describe('Recorded workspace comparisons (REQ-LANDING-019)', () => {
     expect(report().textContent).toContain('Host tests');
     expect(report().textContent).toContain('acknowledged');
     expect(code.textContent).not.toContain('attempt.status = response.statusCode');
-    g.time(21_000);
+    g.time(6_000);
+    expect(code.textContent).toContain('Launching review for PR #1813');
+    expect(code.textContent).not.toContain('Starting remediation');
+    g.time(13_000);
+    expect(code.textContent).toContain('Starting remediation');
+    g.time(2_000);
     expect(code.textContent).toMatch(/joint triage[\s\S]*Review remediation[\s\S]*attempt.status = response.statusCode/);
     expect(code.querySelector('[aria-label=Agents]')!.textContent).not.toContain('joint triage');
   });
