@@ -9,7 +9,7 @@ interface Props { scene: string; blue: boolean }
 const { scene, blue } = Astro.props;
 const stops: Record<string, number[][]> = {
   Tasks: [[1,2,49,96,6.5],[5,2,55.5,96,13],[11,2,68.5,96,6.5],[16,2,75,96,6]],
-  'Storage Browser': [[1,2,60,96,5.8],[5,2,66,96,5.8],[10,2,82,96,5.8],[15,2,88,96,5.8]],
+  'Storage Browser': [[.5,2,82,96,5.8],[2,2,88,96,5.8]],
 };
 const payment = 'A payment request timed out. What should the customer see if the charge may have gone through?';
 const rollout = 'How would you roll out a patch to 30 servers safely? Three short steps, no tools.';
@@ -57,7 +57,7 @@ const replies = [
     <span class="dependencies">
       <span data-at="1.65">Here’s the dependency graph for checkout:</span>
       {tasks.map(([task,blockers,at],i) => <span class="entry" data-at={at || 2 + i}>
-        {i+1}. <b>{task}</b>: {blockers ? `blocked by ${blockers.replace(', ', ' and ')}.` : 'start here.'}
+        {i+1}. <b>{task}</b>: {blockers ? `needs ${blockers.replace(', ', ' and ')}.` : 'start here.'}
       </span>)}
       <span class="entry" data-at="12" data-until={blue ? previewAt : undefined}>All five tasks are pending.</span>
       {blue && <span class="what-if" data-at={previewAt}>If #1 is complete, #2 and #3 can start.</span>}
@@ -110,7 +110,7 @@ const replies = [
   .mobile { font-size: var(--replay-mono-phone); line-height: 1.21; }
   .mobile.blue { font-size: var(--replay-atkinson-phone); line-height: 1.14; }
   .blue .files { font-size: var(--replay-atkinson-phone); }
-  .blue .task-panel { line-height: 1.1; }
+  .task-panel .detail { font-size: .94em; }
   .blue .entry { margin-top: .24em; }
   .anatomy .question {
     /* Each replay uses the original full editor. Only the outer mask moves. */
@@ -146,9 +146,9 @@ const replies = [
   .mobile .question { inset: 15.5% .75% 73.3% .2%; padding-inline: 5% 3%; line-height: 1.12; background: #123544; }
   .files { position: absolute; display: grid; grid-auto-rows: 1fr; background: var(--panel); }
   .task-panel {
-    position: absolute; inset: 51% 22% 11.8% 45%; padding: 0 .85cqw;
+    position: absolute; inset: 51% 22% 10.2% 45%; padding: 0 .85cqw;
     display: grid; grid-template-rows: .86fr repeat(5,1fr); border-radius: .8cqw;
-    background: #222; border: 1px solid #ffffff4d; line-height: 1.16;
+    background: #222; border: .08cqw solid #ffffff4d; line-height: 1.08;
   }
   .task-head,.task-row { display: grid; align-items: center; grid-template-columns: auto 1fr auto; gap: .6cqw; }
   .task-head > span > span { grid-area: 1 / 1; }
@@ -165,7 +165,8 @@ const replies = [
   .row > span:last-child { opacity: .75; }
   .spot { position: absolute; border-radius: .45cqw; outline: max(1px,.13cqw) solid var(--signal); background: color-mix(in srgb,var(--signal) 9%,transparent); }
   .rollout,.dependencies,.answer { position: absolute; display: block; }
-  .dependencies { top: 50%; left: 4%; width: 40.8%; height: 28.5%; padding: .65cqw; background: var(--panel); line-height: 1.16; }
+  .dependencies { top: 50%; left: 4%; width: 40.8%; height: 33%; padding: .65cqw; background: var(--panel); line-height: 1.06; }
+  .dependencies .entry { margin-top: .14em; }
   .entry { display: block; margin-top: .42em; }
   .rollout { top: 34.5%; left: 54%; width: 41.5%; height: 46%; color: #333; }
   .blue .rollout { color: #eee; }

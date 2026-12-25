@@ -65,7 +65,7 @@ const tools = ['M10 1 2 5v6q0 6 8 8 8-2 8-8V5zM7 9h6m-8 5q5-5 10 0', 'M5 2v16m10
     <span class="foot">© 2026 Codeflare Inc.</span>
   </>}
   {terminal && !blue && <span class="delivery">
-    <span class="transcript"><span data-scroll="14.1 22">
+    <span class="transcript"><span data-scroll="14.1 24">
     <span class="tool">
       <b>$ git show --stat --oneline 7bc967bf</b>
       <span class="diff muted">{`7bc967bf fix: start Chat fonts and branding independently of iframe load
@@ -81,7 +81,7 @@ const tools = ['M10 1 2 5v6q0 6 8 8 8-2 8-8V5zM7 9h6m-8 5q5-5 10 0', 'M5 2v16m10
       <span class="line muted" data-at="2.2">To https://github.com/nikolanovoselec/codeflare.git</span>
       <span class="line" data-at="2.65">1c742771..7bc967bf　{'develop -> develop'}</span>
     </span>
-    <span class="reply" data-at="3"><span data-type="3.05">Launching review for PR #1813 at 7bc967bf. I’ll run the three reviewers and CI in parallel.</span></span>
+    <span class="reply" data-at="3"><span data-type="3.05">Launching review for PR #1813 at 7bc967bf. Three reviewers and CI in parallel.</span></span>
     {/* PR #1813: failed Host shard 4 at 7bc967bf, fixture change in 24bd8705. */}
     <span class="triage" role="group" aria-label="PR boundary: joint triage" data-at="14.6">
       <b>PR boundary: joint triage</b>
@@ -198,7 +198,7 @@ const tools = ['M10 1 2 5v6q0 6 8 8 8-2 8-8V5zM7 9h6m-8 5q5-5 10 0', 'M5 2v16m10
   .code-session .tabs { background: transparent; border: none; border-bottom: 1px solid #fff2; height: 2.9cqw; }
   .code-session .tabs span { padding: .3cqw .8cqw; font-size: 1.14cqw; border: 1px solid var(--ink); border-radius: .35cqw; background: #0002; }
   .delivery { display: flex; flex-direction: column; height: 61cqw; font-family: var(--replay-terminal); line-height: var(--replay-leading); }
-  .diff { display: block; white-space: pre-wrap; margin-top: .8em; }
+  .diff { display: block; white-space: pre-wrap; margin-top: .3em; line-height: 1.19; }
   .tool { background: #173324ba; }
   .transcript { flex: 1; overflow: hidden; }
   .triage,.remedy { padding: .65cqw 1cqw; }
@@ -212,7 +212,10 @@ const tools = ['M10 1 2 5v6q0 6 8 8 8-2 8-8V5zM7 9h6m-8 5q5-5 10 0', 'M5 2v16m10
   .heading { color: var(--ink); margin-bottom: .4em; }
   .heading > span { grid-area: 1 / 1; }
   .job > [data-at] { grid-area: 1 / 2; }
-  .job { padding: .27em 0; }
+  .job { padding: .17em 0; }
+  .job .muted { font-size: .92em; }
+  .delivery .tool { padding-block: .55cqw; margin-block: .45cqw; }
+  .delivery .reply { padding-block: .55cqw; margin: 0; }
   .branch { color: #8992a1; padding-right: .65em; }
   .spinner { color: var(--ink); display: inline-block; }
   .console { display: flex; flex-direction: column; height: 61cqw; overflow-wrap: anywhere; }

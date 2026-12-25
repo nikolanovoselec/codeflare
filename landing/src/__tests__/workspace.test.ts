@@ -60,6 +60,13 @@ function gallery(narrow = false, reduced = false, portrait = false) {
   });
   Object.assign(win.Element.prototype, {
     animate(this: Element, frames: Keyframe[], timing: KeyframeAnimationOptions) {
+      // Browsers reject reversed keyframes before creating the animation.
+      let last = 0;
+      for (const { offset } of frames) {
+        if (offset == null) continue;
+        if (offset < last || offset > 1) throw new TypeError(`Invalid animation offset ${offset} after ${last}`);
+        last = offset;
+      }
       const image = this instanceof win.HTMLImageElement ? this : null;
       moving.add(this);
       if (image) running.set(image, { frames, timing });
