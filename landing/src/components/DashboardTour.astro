@@ -30,16 +30,16 @@ const preferences = [
   <span class="shade" data-at="12.3" data-until="17.4"></span>
   <span class="panel" data-settings>
     <span class="title">Settings <span>×</span></span>
-    <span class="section">Appearance <span>⌃</span></span>
+    <span class="settings-heading">Appearance <span>⌃</span></span>
     {preferences.map(([name,hint],i) => <span class="setting">
       <span>{name}<i class:list={['toggle',{on:i === 1}]}></i></span>
       <small>{hint}</small>
     </span>)}
-    <span class="section">Session Defaults <span>⌄</span></span>
+    <span class="settings-heading">Session Defaults <span>⌄</span></span>
     <small>Startup behavior &amp; workspace sync</small>
-    <span class="section">Integrations <span>⌄</span></span>
+    <span class="settings-heading">Integrations <span>⌄</span></span>
     <small>Connect Cloudflare for resource management &amp; deploys</small>
-    <span class="section">Model Context Protocol <span>⌄</span></span>
+    <span class="settings-heading">Model Context Protocol <span>⌄</span></span>
     <small>Connect portals &amp; manage tool access</small>
   </span>
   <span class="resumed" data-session-view style={{ backgroundImage: `url(${session.src})` }}></span>
@@ -74,10 +74,10 @@ const preferences = [
   .blue .mode { background: #0d212b; font-weight: 700; font-size: 1.22cqw; }
   .shade,.resumed { position: absolute; inset: 0; background: #0008; }
   .panel { inset: 0 0 0 auto; width: 34.4%; padding: 0 1.55cqw; }
-  .title,.section,.setting > span { display: flex; justify-content: space-between; align-items: center; }
+  .title,.settings-heading,.setting > span { display: flex; justify-content: space-between; align-items: center; }
   .title { font-size: 1.8cqw; height: 5cqw; font-weight: 600; }
   .title > span { font-size: 2.1cqw; }
-  .section { border-top: 1px solid #fff2; padding-top: 1cqw; font-weight: 600; font-size: 1.15em; }
+  .settings-heading { border-top: 1px solid #fff2; padding-top: 1cqw; font-weight: 600; font-size: 1.15em; }
   .setting { display: block; margin-top: 1cqw; }
   small { display: block; font-size: .88em; color: #bcbcbc; margin: .25cqw 0 1.2cqw; }
   .toggle { display: flex; width: 2.8cqw; border-radius: 1cqw; padding: .2cqw; background: #555; }
