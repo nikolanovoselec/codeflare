@@ -11,6 +11,8 @@ const stops: Record<string, number[][]> = {
   Tasks: [[1,2,49,96,6.5],[5,2,55.5,96,13],[11,2,68.5,96,6.5],[16,2,75,96,6]],
   'Storage Browser': [[.5,2,82,96,5.8],[2,2,88,96,5.8]],
 };
+const phone = scene === 'Chat' || scene === 'Tasks' || scene === 'Storage Browser';
+const panelOpen = phone && scene !== 'Chat';
 const payment = 'A payment request timed out. What should the customer see if the charge may have gone through?';
 const rollout = 'How would you roll out a patch to 30 servers safely? Three short steps, no tools.';
 const prompts: Record<string, string> = {
@@ -40,7 +42,7 @@ const replies = [
   ['Declined', 'Keep the cart intact. Ask for a different card or payment method.'],
 ];
 ---
-<span class:list={['story', { blue, anatomy: scene === 'Anatomy', 'rollout-chat': scene === 'VS Code', mobile: scene === 'Chat' }]} aria-hidden="true">
+<span class:list={['story', { blue, anatomy: scene === 'Anatomy', 'rollout-chat': scene === 'VS Code', mobile: phone, 'behind-tasks': scene === 'Tasks', 'behind-files': scene === 'Storage Browser' }]} aria-hidden="true">
   {prompts[scene] && <span class="question"><span data-input data-type={scene === 'Anatomy' ? 3.35 : 1.45}>{prompts[scene]}</span></span>}
   {scene === 'Anatomy' && <AnatomyLabels blue={blue} />}
   {scene === 'VS Code' && <span class="rollout">
@@ -75,9 +77,10 @@ const replies = [
       </span>)}
     </span>
   </>}
-  {scene === 'Chat' && <span class="answer">
-    {replies.map(([title,body],i) => <span class="entry" data-at={[1.65, 3.7, 5.6, 7.4][i]}>
-      <b>{title}</b><br/><span data-type={[1.8, 3.85, 5.75, 7.55][i]}>{body}</span>
+  {panelOpen && <span class="question">{payment}</span>}
+  {phone && <span class="answer">
+    {replies.map(([title,body],i) => <span class="entry" data-at={panelOpen ? undefined : [1.65, 3.7, 5.6, 7.4][i]}>
+      <b>{title}</b><br/><span data-type={panelOpen ? undefined : [1.8, 3.85, 5.75, 7.55][i]}>{body}</span>
     </span>)}
   </span>}
   {scene === 'Dashboard' && <DashboardTour blue={blue} />}
@@ -102,9 +105,8 @@ const replies = [
   .blue { font-family: var(--replay-vibe-blue); font-size: var(--replay-atkinson-size); line-height: var(--replay-blue-leading); --panel: #101e26; --signal: #00baff; }
   /* Both speakers inherit one type scale. Only the bubble geometry differs. */
   .rollout-chat { font: 400 .99cqw/1.19 var(--replay-terminal); }
-  .mobile { font-size: var(--replay-mono-phone); line-height: 1.21; }
-  .mobile.blue { font-size: var(--replay-atkinson-phone); line-height: 1.14; }
-  .blue .files { font-size: var(--replay-atkinson-phone); }
+  .mobile { font-size: var(--replay-mono-phone); line-height: 1.4; }
+  .mobile.blue { font-size: var(--replay-atkinson-phone); line-height: 1.32; }
   .task-panel .detail { font-size: .94em; }
   .blue .entry { margin-top: .24em; }
   .anatomy .question {
@@ -127,7 +129,7 @@ const replies = [
     inset: 33.7% 3.9% 57.7% 79.6%; padding-inline: .48cqw;
     background: #014a65; color: #eee; text-align: left;
   }
-  .mobile .question { inset: 15.5% .75% 73.3% .2%; padding-inline: 5% 3%; line-height: 1.12; background: #123544; }
+  .mobile .question { inset: 15.5% .75% 73.3% .2%; padding-inline: 9% 4%; line-height: inherit; background: #123544; }
   .files { position: absolute; display: grid; grid-auto-rows: 1fr; background: var(--panel); }
   .task-panel {
     position: absolute; inset: 51% 22% 10.2% 45%; padding: 0 .85cqw;
@@ -143,7 +145,7 @@ const replies = [
   .preview-tag { position: absolute; left: 100%; top: 0; padding: .5cqw; background: #12313f; color: #8fe2ff; }
   .detail,.task-head > span { display: block; color: #ccc; }
   .task-head > span { display: grid; }
-  .files { left: .6%; top: 52.6%; width: 98.8%; bottom: 0; padding: 0 3cqw; font-size: var(--replay-mono-phone); background: #181c21; }
+  .files { left: .6%; top: 52.6%; width: 98.8%; bottom: 0; padding: 0 3cqw; background: #181c21; }
   .file-icon { color: var(--signal); }
   .row { display: flex; justify-content: space-between; align-items: center; padding: 0 1cqw; border-top: 1px solid #fff2; }
   .row > span:last-child { opacity: .75; }
@@ -158,5 +160,10 @@ const replies = [
   .step { display: block; margin-bottom: .85em; padding-left: 1.6em; }
   .number { float: left; margin-left: -1.6em; color: #9363d9; }
   .answer { left: 1%; width: 98%; top: 27%; height: 44%; padding: 2cqw 3cqw; background: var(--panel); }
-  .answer .entry { margin-bottom: .35em; }
+  .answer .entry { margin: 0 0 1em; }
+  /* Keep the foreground panels from the captures, but render their chat
+     history with the same metrics and wrapping as the animated first phone. */
+  .behind-tasks .answer { height: 16.25%; overflow: hidden; }
+  .behind-files .answer { height: 10.9%; overflow: hidden; }
+  .behind-files :is(.question,.answer) { filter: brightness(.5); }
 </style>

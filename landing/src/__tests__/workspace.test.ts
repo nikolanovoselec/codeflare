@@ -500,6 +500,20 @@ describe('Workspace photography (REQ-LANDING-019)', () => {
     }
   });
 
+  it('keeps the checkout exchange in the live chat behind both phone panels', () => {
+    const g = gallery();
+    g.visible(true);
+    g.buttons[6].click();
+    g.time(10_000);
+    for (const link of g.links()) {
+      for (const theme of link.querySelectorAll('[data-track]')) {
+        expect(theme.textContent).toContain('A payment request timed out.');
+        expect(theme.textContent).toContain('Check the payment first.');
+        expect(theme.textContent).toContain('so the customer is only charged once.');
+      }
+    }
+  });
+
   it('compares a server rollout with checkout recovery in the VS Code terminal', () => {
     const g = gallery();
     g.visible(true);

@@ -6,6 +6,8 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 
 ## 2026-12-25
 
+- REQ-LANDING-023: Use one smaller chat scale per theme for prompts and replies across all three phone views.
+
 - REQ-LANDING-007/019/023: Restore the small VS Code terminal, use native 4× Code captures, open touch selections directly and run each individual phone for 11 seconds.
 
 - REQ-LANDING-007/019/023: Unify gallery type and pacing, expand the IDE terminal, coordinate the phone sequence and preview task dependencies.
