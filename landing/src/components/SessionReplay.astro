@@ -183,8 +183,6 @@ const tools = ['M10 1 2 5v6q0 6 8 8 8-2 8-8V5zM7 9h6m-8 5q5-5 10 0', 'M5 2v16m10
   .history,.console { display: block; height: 48.9cqw; overflow: hidden; border-block: 0; }
   .messages,.reply,.user,.line,.command,.sent,.tool,.output,[data-scroll],[data-at] { display: block; }
   .user { padding: .85cqw 1cqw; background: #07567480; text-align: right; border-right: .18cqw solid var(--ink); }
-  /* Keep the first request on the visible side of the split. */
-  .session:not(.blue) .messages > .user:first-child { width: clamp(30%,calc(var(--split) - var(--slant)),100%); }
   .reply { padding: .8cqw 1cqw; margin: .4cqw 0; border-left: .2cqw solid #aaa; }
   .editor,.console { position: relative; }
   .line { margin-top: .68cqw; }

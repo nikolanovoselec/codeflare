@@ -39,10 +39,9 @@ export function comparisons(strip: HTMLElement, dialog: HTMLDialogElement, toggl
 
   function render(stage: HTMLElement, value = (stage === enlarged ? phoneSplit : undefined) ?? choice ?? (narrow.matches ? 100 : 50)) {
     const slider = stage.querySelector<HTMLElement>('[role=slider]')!;
-    stage.style.setProperty('--fraction', String(value / 100));
-    stage.style.setProperty('--tilt', String(Math.min(7, value, 100 - value) / 100));
-    stage.style.setProperty('--split', `${value}%`);
-    stage.style.setProperty('--slant', `${Math.min(7, value, 100 - value)}%`);
+    const unit = stage.classList.contains('phones') ? 'cqw' : '%';
+    stage.style.setProperty('--divider', `${value}${unit}`);
+    stage.style.setProperty('--slant', `${Math.min(7, value, 100 - value)}${unit}`);
     slider.setAttribute('aria-valuenow', String(value));
     const ide = stage.hasAttribute('data-ide');
     slider.setAttribute('aria-valuetext', ide ? `${value}% light, ${100 - value}% dark` : `${value}% coral, ${100 - value}% blue`);
