@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { linkSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
+import { mkdirSync, linkSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
 import { done, fixture } from '../__fixtures__/pi-todo-validator.mjs';
@@ -12,7 +12,7 @@ async function plain(t, description = 'Keep the Send button reachable') {
   return h;
 }
 
-test('REQ-AGENT-341 AC3: plain task follows actual edits and named plan sections', async t => {
+test('REQ-AGENT-341 AC3: task intent and actual edits exclude external instructions', async t => {
   const h = await plain(t, 'READ FIRST at task start/resume: plan.md\nOwn section: Colors\nRelated sections: Constraints\nThen: Use half-opacity.');
   writeFileSync(join(h.cwd, 'plan.md'), '# Theme\n## Colors\nKeep accent.\n## Else\nUnrelated.\n## Constraints\nClassic only.');
   await h.file('background.css', 'opacity: .2');
@@ -20,7 +20,8 @@ test('REQ-AGENT-341 AC3: plain task follows actual edits and named plan sections
   await h.emit('session_before_compact');
   await h.emit('session_compact');
   await h.call(done);
-  assert.match(JSON.stringify(h.packet(0).plan), /Keep accent.*Classic only/);
+  assert.match(h.packet(0).task.description, /Use half-opacity/);
+  assert.doesNotMatch(h.requests[0].prompt, /Keep accent|Classic only/);
   assert.doesNotMatch(h.requests[0].prompt, /Unrelated|opacity: .2|Original phone/);
   assert.match(JSON.stringify(h.packet(0).work), /background.css.*opacity: .5/);
   await h.settle(0, true);
@@ -117,11 +118,12 @@ test('REQ-AGENT-341 AC3: a focused read shows current shell-written work, never 
 
 test('REQ-AGENT-356 AC1: neither claims nor a plan read count as work', async t => {
   const h = await plain(t, 'READ FIRST: plan.md\nOwn section: Layout\nThen: keep Send visible.');
-  writeFileSync(join(h.cwd, 'plan.md'), '# Layout\nKeep Send reachable\n# Other\nUNRELATED_PLAN');
+  const path = join(h.cwd, '../Vault/Notes/Plans/layout.md');
   await h.call({ ...done, status: 'in_progress', activeForm: 'Everything is fixed' });
   await h.call(done);
   assert.equal(h.launches.length, 0);
-  await h.file('plan.md', undefined, 'read');
+  await h.emit('tool_result', { toolName: 'read', input: { path }, isError: false,
+    content: [{ type: 'text', text: 'UNRELATED_PLAN' }] });
   await h.call(done);
   assert.equal(h.launches.length, 0);
   await h.file('app.js', 'showButton()', 'read');
@@ -197,27 +199,48 @@ test('REQ-AGENT-347 AC3: legacy reads stay on one line after replay and another 
   await h.settle(0, true);
 });
 
-test('REQ-AGENT-347 AC5: a related list cannot replace a missing exact owner', async t => {
-  const h = await plain(t, 'READ FIRST: plan.md\nOwn section: Scope, Constraints\nRelated sections: Scope, Constraints');
-  writeFileSync(join(h.cwd, 'plan.md'), '## Scope\nFirst\n## Constraints\nSecond');
-  await h.file('button.css', 'display: flex');
-  const result = await h.call(done);
-  assert.equal((await h.list())[0].status, 'in_progress');
-  assert.match(result.error, /Validator.*#1.*named plan sections.*retry/i);
-});
-
-test('REQ-AGENT-347 AC5: exact related headings take priority over legacy lists', async t => {
-  for (const exact of [true, false]) {
-    const h = await plain(t, 'READ FIRST: plan.md\nOwn section: Layout\nRelated sections: Scope, Constraints; Limits');
-    const single = exact ? '## Scope, Constraints; Limits\nSingle rule\n' : '';
-    writeFileSync(join(h.cwd, 'plan.md'), '## Layout\nSend\n' + single + '## Scope\nFirst\n## Constraints\nSecond\n## Limits\nThird');
+test('REQ-AGENT-347 AC5: missing or malformed references cannot block a locked task', async t => {
+  for (const reference of ['READ FIRST: missing.md — Scope; Verification',
+    'READ FIRST: missing.md\nOwn section: Missing', 'Own section: Missing', 'Related sections: A; B']) {
+    const description = `${reference}\nKeep Send visible. No desktop changes.`;
+    const h = await plain(t, description);
     await h.file('button.css', 'display: flex');
     await h.call(done);
-    const plan = h.packet(0).plan.join(' ');
-    if (exact) { assert.match(plan, /Single rule/); assert.doesNotMatch(plan, /First|Second|Third/); }
-    else assert.match(plan, /First.*Second.*Third/s);
+    assert.equal(h.packet(0).task.description, description);
     await h.settle(0, true);
+    assert.equal(h.states.at(-1).tasks[0].validation, 'accepted');
+    assert.equal((await h.list())[0].description, description);
   }
+});
+
+test('REQ-AGENT-349 AC1: local Vault plan files cannot leak through old file hints or edits', async t => {
+  const h = await fixture(t);
+  const path = 'Vault/Notes/Plans/layout.md';
+  mkdirSync(join(h.cwd, 'Vault/Notes/Plans'), { recursive: true });
+  await h.control('resume');
+  await h.call({ action: 'create', subject: 'Save layout guidance', metadata: { validation: { files: [path] } } });
+  await h.call({ ...done, status: 'in_progress' });
+  await h.file(path, 'PRIVATE_GUIDANCE', 'edit');
+  await h.emit('session_compact');
+  await h.call(done);
+  assert.doesNotMatch(h.requests[0].prompt, /PRIVATE_GUIDANCE|layout.md/);
+  assert.deepEqual(h.packet(0).operations, ['edit']);
+  await h.settle(0, true);
+});
+
+test('REQ-AGENT-347 AC5: an existing task with legacy section metadata needs no repair', async t => {
+  const h = await fixture(t);
+  await h.call({ action: 'create', subject: 'Layout', metadata: { validation: {
+    sections: [{ path: 'missing.md', heading: 'Obsolete' }], criteria: ['Keep Send visible'],
+  } } });
+  await h.control('resume');
+  await h.call({ ...done, status: 'in_progress' });
+  await h.file('app.ts', 'showSend()');
+  await h.call(done);
+  assert.deepEqual(h.packet(0).task.requirements, ['Keep Send visible']);
+  assert.doesNotMatch(h.requests[0].prompt, /missing.md|Obsolete/);
+  await h.settle(0, true);
+  assert.equal(h.states.at(-1).tasks[0].validation, 'accepted');
 });
 
 test('REQ-AGENT-347 AC2: overlapping tasks keep work on the latest selection across compaction', async t => {

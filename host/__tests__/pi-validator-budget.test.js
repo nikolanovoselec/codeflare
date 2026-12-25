@@ -23,11 +23,43 @@ test('REQ-AGENT-347 AC1: even large manuals and tool results use one small assig
   assert.deepEqual((await h.list())[0].metadata, before[0].metadata);
 });
 
-test('REQ-AGENT-347 AC1: an oversized intent stays locked and is not dispatched partially', async t => {
+test('REQ-AGENT-353 AC7: reject unsafe or oversized proposals before locking any batch item', async t => {
   const h = await fixture(t);
   await h.control('resume');
+  const large = { subject: 'Large', description: '🌐'.repeat(5000) };
+  const single = await h.call({ action: 'create', ...large }, { allowBlock: true });
+  assert.match(single, /16 KiB/);
+  const batch = await h.call({ action: 'create', tasks: [{ subject: 'One' }, large] }, { nested: true, allowBlock: true });
+  assert.match(batch, /2.*16 KiB/);
+  const legacy = await h.call({ action: 'create', subject: 'One', metadata: { validation: {
+    criteria: ['"'.repeat(9000)],
+  } } }, { allowBlock: true });
+  assert.match(legacy, /16 KiB/);
+  const unsafe = await h.call({ action: 'create', subject: 'One', description: 'password=SYNTHETIC' }, { allowBlock: true });
+  assert.match(unsafe, /unsafe/i);
+  assert.doesNotMatch(unsafe, /SYNTHETIC/);
+  assert.deepEqual(await h.list(), []);
+  await h.call({ action: 'create', subject: 'Small', description: 'Keep Send visible.' });
+  assert.deepEqual((await h.list()).map(task => task.id), [1]);
+});
+
+test('REQ-AGENT-353 AC7: dependency subjects count before creation and standalone additions', async t => {
+  const h = await fixture(t);
+  await h.control('resume');
+  await h.call({ action: 'create', subject: 'a'.repeat(9000) });
+  const proposal = { action: 'create', subject: 'Delivery', description: 'b'.repeat(8000) };
+  assert.match(await h.call({ ...proposal, blockedBy: [1] }, { allowBlock: true }), /16 KiB/);
+  await h.call(proposal);
+  const before = await h.list();
+  assert.match(await h.call({ action: 'update', id: 2, addBlockedBy: [1] }, { allowBlock: true }), /16 KiB/);
+  assert.deepEqual(await h.list(), before);
+});
+
+test('REQ-AGENT-347 AC1: an oversized intent stays locked and is not dispatched partially', async t => {
+  const h = await fixture(t);
   const description = '🌐'.repeat(5000);
   await h.call({ action: 'create', subject: 'Large task', description });
+  await h.control('resume');
   await h.call({ ...done, status: 'in_progress' });
   await h.file('actual.txt', 'Current work');
   await h.call(done);

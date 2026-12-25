@@ -2,7 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { blockTool, executableShellCommands, shellCommandArguments, shellCommandExecutable, warnPolicy } from '../guard-helpers.ts';
 import type { ExtensionAPI, ExtensionContext, SessionEntry } from '@earendil-works/pi-coding-agent';
 import { questionnaireDecisions } from '../questionnaire-timeout-authorization.ts';
-import { assess, buildPacket, focus, safeText, type Focus, type Candidate, type Packet, type Task } from './packet.ts';
+import { assess, buildPacket, focus, intakeProblem, isPlanPath, operationNames, safeText, type Focus, type Candidate, type Packet, type Task } from './packet.ts';
 
 const journal = 'codeflare:todo-validation';
 const native = 'rpiv-todo-state';
@@ -33,7 +33,6 @@ const interrupted = 'Validation interrupted. Resume the task and retry.';
 
 // A successful operation can be the whole task. Keep its kind even when
 // there is no shareable file, never the command, external path or output.
-const operationName = /^(?:read|write|edit|shell|questionnaire answered(?: automatically)?|git (?:commit|merge|push|rebase|revert|tag)|gh (?:pr|release|workflow))$/;
 function operation(name: string, input: Record<string, unknown>, details: unknown) {
   if (name === 'ask_user_question') {
     const decisions = questionnaireDecisions(input, details);
@@ -47,7 +46,7 @@ function operation(name: string, input: Record<string, unknown>, details: unknow
   const bin = shellCommandExecutable(commands[0]);
   if (bin !== 'git' && bin !== 'gh') return 'shell';
   const action = `${bin} ${shellCommandArguments(commands[0], bin)[0]}`;
-  return operationName.test(action) ? action : 'shell';
+  return operationNames.has(action) ? action : 'shell';
 }
 
 function snapshot(entry?: SessionEntry): Snapshot | undefined {
@@ -355,13 +354,28 @@ function session(pi: ExtensionAPI, ctx: ExtensionContext, register: Register | u
 
   function taskPolicy(input: Record<string, unknown>, callId: string, nested: boolean) {
     const { action, status, id } = input;
-    if (action !== 'update' && action !== 'delete' && action !== 'clear') return;
     const { tasks } = current(manager);
+    if (action === 'create') {
+      const proposals = Array.isArray(input.tasks) ? input.tasks : [input];
+      for (const [index, proposal] of proposals.entries()) {
+        if (typeof proposal?.subject !== 'string') continue; // Native shape validation.
+        const dependencies = Array.isArray(proposal.blockedBy) ? tasks.filter(t => proposal.blockedBy.includes(t.id)) : [];
+        const problem = intakeProblem(proposal, dependencies);
+        if (problem) return `Validator · proposal ${index + 1}: ${problem} Correct the proposal before creation.`;
+      }
+      return;
+    }
+    if (action !== 'update' && action !== 'delete' && action !== 'clear') return;
     const task = tasks.find(t => t.id === id);
     if (action === 'update' && task && open(task)) {
       // Native Todo validates IDs, merges edges and rejects cycles atomically.
       if (Array.isArray(input.addBlockedBy) && input.addBlockedBy.length
-        && Object.keys(input).every(key => ['action', 'id', 'addBlockedBy'].includes(key))) return;
+        && Object.keys(input).every(key => ['action', 'id', 'addBlockedBy'].includes(key))) {
+        const ids = new Set([...(task.blockedBy ?? []), ...input.addBlockedBy]);
+        const problem = intakeProblem(task, tasks.filter(t => ids.has(t.id)));
+        if (problem) return `Validator · prerequisite addition for #${id}: ${problem}`;
+        return;
+      }
     }
     if (action === 'update' && (Object.keys(input).some(k => !['action', 'id', 'status', 'activeForm'].includes(k))
       || (task?.status === 'completed' && input.activeForm !== undefined))) {
@@ -398,8 +412,8 @@ function session(pi: ExtensionAPI, ctx: ExtensionContext, register: Register | u
       const assignment = submission(candidate.after, current(manager).tasks, attempt);
       return { allow: true, onCommitted: reopen => launch(candidate.toolCallId, assignment, candidate.after, reopen, service) };
     } catch (error) {
-      const detail = error instanceof Error && /^(?:No usable local work|Task intent exceeds)/.test(error.message)
-        ? error.message : 'Check the task context and named plan sections, then retry completion.';
+      const detail = error instanceof Error && /^(?:No usable local work|Task intent (?:exceeds|contains))/.test(error.message)
+        ? error.message : 'Cannot prepare a safe assignment. Check the current workspace and task context, then retry completion.';
       const reason = `Validator · Todo #${id}: ${detail}`;
       feedback({ id, validation: 'unverified', reason }, attempt, digest(candidate.before));
       return { allow: false, reason };
@@ -497,7 +511,7 @@ function session(pi: ExtensionAPI, ctx: ExtensionContext, register: Register | u
           return [{ kind: loc.kind, path: loc.path, line: loc.line, limit }];
         }) : [];
         const operations = Array.isArray(data.checkpoint.operations)
-          ? [...new Set(data.checkpoint.operations.filter(op => typeof op === 'string' && operationName.test(op)))] : [];
+          ? [...new Set(data.checkpoint.operations.filter(op => typeof op === 'string' && operationNames.has(op)))] : [];
         checkpoints.set(id, { id, revision, locations, operations });
       } else if ('feedback' in data) {
         const row = data.feedback;
@@ -516,7 +530,7 @@ function session(pi: ExtensionAPI, ctx: ExtensionContext, register: Register | u
     hint(systemPrompt: string) {
       if (ready !== available()) activate();
       if (enabled && ready) return {
-        systemPrompt: systemPrompt + '\nValidator checks task intent, scope expansion and overengineering, not implementation quality. Keep one outcome per task. No evidence declarations. Add independent work separately. Try requested corrections on the original ID. Ask once for /validator pause only on an explicit Validator lock. Add prerequisites via standalone addBlockedBy. Verify the outcome normally. Do not reread private files for Validator. Complete one task at a time. Fix concrete deviations on that task before advancing.',
+        systemPrompt: systemPrompt + '\nValidator checks only the locked task for drift, scope expansion and overengineering. Write self-contained tasks. Plans guide execution only. No evidence declarations. Add independent work separately. Try requested corrections on the original ID. Ask once for /validator pause only on an explicit Validator lock. Add prerequisites via standalone addBlockedBy. Verify the outcome normally. Do not reread private files for Validator. Complete one task at a time. Fix concrete deviations on that task before advancing.',
       };
     },
     control(args: string) {
@@ -588,6 +602,8 @@ function session(pi: ExtensionAPI, ctx: ExtensionContext, register: Register | u
     },
     observe(name: string, input: Record<string, unknown>, details: unknown) {
       if (!enabled) return;
+      // Reading execution guidance is not work. Do not open or resolve any reference from a task.
+      if (name === 'read' && typeof input.path === 'string' && isPlanPath(cwd, input.path)) return;
       const item = focus(cwd, name, input, details);
       const action = item ? undefined : operation(name, input, details);
       if (!item && !action) return;

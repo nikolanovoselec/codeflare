@@ -1,7 +1,6 @@
 import { createHash } from 'node:crypto';
 import { closeSync, constants, fstatSync, lstatSync, openSync, readSync, realpathSync } from 'node:fs';
-import { homedir } from 'node:os';
-import { isAbsolute, join, relative, resolve } from 'node:path';
+import { join, relative, resolve } from 'node:path';
 
 export interface Task {
   id: number;
@@ -19,7 +18,6 @@ export type Focus = { path: string; kind: 'edit' | 'write' | 'read' | 'file'; li
 export interface Packet {
   attempt: string;
   task: Pick<Task, 'id' | 'subject' | 'description'> & { requirements?: string[] };
-  plan: string[];
   dependencies: Pick<Task, 'id' | 'subject' | 'status'>[];
   acceptedDependencyIds: number[];
   operations: string[];
@@ -41,8 +39,13 @@ function ensure(ok: unknown, reason = 'Unsafe local context.'): asserts ok {
   if (!ok) throw new Error(reason);
 }
 const nonempty = (v: unknown): v is string => typeof v === 'string' && !!v.trim();
-function localPath(path: string) {
-  return nonempty(path) && safeText(path) && path.length <= 512 && path.split('/').every(part =>
+// Exclude plan content even for a workspace containing the Vault or a legacy hint.
+export function isPlanPath(cwd: string, path: string) {
+  return resolve(cwd, path).includes('/Vault/Notes/Plans/');
+}
+
+function localPath(cwd: string, path: string) {
+  return nonempty(path) && safeText(path) && path.length <= 512 && !isPlanPath(cwd, path) && path.split('/').every(part =>
     /^(?:[\w@][\w .@+()[\]-]*|\.github|\.gitignore)$/.test(part) && part === part.trim()
     && !/^(?:transcripts?|sessions?|credentials?|auth|secrets?|tokens?|passwords?|id_rsa|id_ed25519|system)(?:\.|$)|\.(?:jsonl|key|pem|pfx|p12|keystore|kdbx)$/i.test(part));
 }
@@ -52,7 +55,7 @@ export function focus(cwd: string, name: string, input: Record<string, unknown>,
   if (name !== 'edit' && name !== 'write' && name !== 'read') return;
   if (typeof input.path !== 'string' || input.path.split('/').includes('..')) return;
   const path = relative(cwd, resolve(cwd, input.path));
-  if (!localPath(path)) return;
+  if (!localPath(cwd, path)) return;
   const line = name === 'edit' ? (details as { firstChangedLine?: number })?.firstChangedLine : input.offset;
   if (name === 'read') {
     const offset = line ?? 1;
@@ -85,80 +88,6 @@ function readRegular(path: string, limit: number) {
   } finally { closeSync(fd); }
 }
 
-// Match ATX headings outside fenced code, including their children but no sibling passages.
-function extract(document: string, headings: string[], related?: string): Map<string, string> {
-  const ranges = new Map<string, { start: number; end: number; level: number }>();
-  let fence = '';
-  for (const line of document.matchAll(/^ {0,3}(?:(`{3,}|~{3,})[^\n]*|(#{1,6})[ \t]+([^\n]*))/gm)) {
-    const [, marker, hashes, title] = line;
-    if (marker) {
-      if (!fence) fence = marker;
-      else if (marker.startsWith(fence) && line[0].trim() === marker) fence = '';
-      continue;
-    }
-    if (fence) continue;
-    for (const range of ranges.values()) {
-      if (hashes.length <= range.level && range.end === document.length) range.end = line.index;
-    }
-    const heading = title.trim().replace(/[ \t]#+$/, '').trimEnd();
-    if (headings.includes(heading)) {
-      ensure(!ranges.has(heading), 'Ambiguous plan heading.');
-      ranges.set(heading, { start: line.index, end: document.length, level: hashes.length });
-    }
-  }
-  // A comma or semicolon can belong to a real heading. Only a missing
-  // exact heading permits interpreting the legacy list syntax.
-  if (related && !ranges.has(related) && /[,;]/.test(related)) {
-    const names = headings.filter(name => name !== related);
-    return extract(document, [...new Set([...names, ...related.split(/[,;]/).map(name => name.trim())])]);
-  }
-  ensure(!fence && ranges.size === headings.length, 'Missing or ambiguous plan section.');
-  return new Map<string, string>([...ranges].map(([heading, range]) => {
-    const text = document.slice(range.start, range.end);
-    ensure(safeText(text) && text.includes('\n') && text.slice(text.indexOf('\n')).trim(),
-      'Empty, unsafe or oversized plan section.');
-    return [heading, text];
-  }));
-}
-
-// A READ FIRST reference is sufficient. Old tasks may also have explicit section hints.
-function planFor(cwd: string, description: string, sections: unknown, hash: ReturnType<typeof createHash>) {
-  const first = /^READ FIRST[^\r\n:]*:([^\r\n]*)$/im.exec(description)?.[1].trim();
-  const owner = /^Own section:([^\r\n]*)$/im.exec(description)?.[1].trim();
-  const related = /^Related sections?:([^\r\n]*)$/im.exec(description)?.[1].trim();
-  const refs = new Map<string, Set<string>>();
-  function add(path: string, heading: string) {
-    ensure(nonempty(path) && !path.split('/').includes('..') && nonempty(heading) && safeText(heading));
-    const file = resolve(cwd, path);
-    const plans = join(homedir(), 'Vault/Notes/Plans');
-    ensure(localPath(isAbsolute(path) ? relative(cwd, path) : path)
-      || (path === first && path === file && file.endsWith('.md') && localPath(relative(plans, file))));
-    if (!refs.has(file)) refs.set(file, new Set());
-    refs.get(file)!.add(heading);
-  }
-  if (first || owner || related) {
-    ensure(first && owner, 'Check the referenced plan and owning heading.');
-    add(first, owner);
-    if (related !== undefined) add(first, related);
-  } else if (Array.isArray(sections)) {
-    for (const item of sections) if (nonempty(item?.path) && nonempty(item?.heading)) add(item.path, item.heading);
-  }
-  const plan: string[] = [];
-  let remaining = 4 * 1024 * 1024;
-  for (const [path, names] of refs) {
-    const file = readRegular(path, remaining);
-    ensure(file, 'Referenced plan is unavailable.');
-    remaining -= Buffer.byteLength(file.text);
-    // A required owner must match exactly, even when repeated as a related heading.
-    const selected = extract(file.text, [...names], related === owner ? undefined : related);
-    for (const [heading, text] of selected) {
-      hash.update(JSON.stringify([path, heading, text]));
-      plan.push(text.slice(0, 1500));
-    }
-  }
-  return { plan, refs };
-}
-
 // Bind a live assignment to the workspace and its containing checkouts, without invoking Git.
 function checkout(cwd: string, path: string) {
   const ids = [];
@@ -187,34 +116,59 @@ function excerpt(text: string, { line, limit }: Focus) {
 
 type Activity = { locations?: Focus[]; operations?: string[] } | Packet;
 
+type Intent = Pick<Task, 'id' | 'subject' | 'description' | 'metadata'>;
+
+// Use the same serialization and legacy criteria at intake and submission.
+// References in the description are ordinary text, never file capabilities.
+function assignment(task: Intent, attempt: string, dependencies: Task[], acceptedDependencyIds: number[], operations: string[]) {
+  const { id, subject, description = '' } = task;
+  // Retain already-authored intent, never legacy check commands, results or arbitrary metadata.
+  const old = task.metadata?.validation as { criteria?: unknown } | undefined;
+  const requirements = Array.isArray(old?.criteria) ? old.criteria.flatMap(c => typeof c === 'string' ? [c] :
+    [c?.requirement, ...(Array.isArray(c?.edges) ? c.edges : [])].filter(nonempty)) : [];
+  const packet: Packet = {
+    attempt, task: { id, subject, description, ...(requirements.length ? { requirements } : {}) }, work: [], operations,
+    dependencies: dependencies.map(({ id, subject, status }) => ({ id, subject, status })), acceptedDependencyIds,
+  };
+  ensure([subject, description, ...requirements, ...dependencies.map(d => d.subject)].every(safeText),
+    'Task intent contains unsafe text.');
+  ensure(size(packet) <= LIMIT, 'Task intent exceeds the 16 KiB context limit.');
+  return packet;
+}
+
+export const operationNames = new Set(['read', 'write', 'edit', 'shell', 'questionnaire answered',
+  'questionnaire answered automatically', 'git commit', 'git merge', 'git push', 'git rebase', 'git revert',
+  'git tag', 'gh pr', 'gh release', 'gh workflow']);
+
+export function intakeProblem(task: Omit<Intent, 'id'>, dependencies: Task[]) {
+  // Native Todo owns ID allocation, shape and graph checks. Reserve the longest
+  // status, all possible operation labels and acceptance IDs before locking.
+  try {
+    assignment({ ...task, id: Number.MAX_SAFE_INTEGER }, '0'.repeat(36),
+      dependencies.map(d => ({ ...d, status: 'in_progress' })), dependencies.map(d => d.id), [...operationNames]);
+  } catch (error) {
+    return error instanceof Error && error.message.startsWith('Task intent') ? error.message : 'Invalid task intent.';
+  }
+}
+
 export function buildPacket(cwd: string, task: Task, attempt: string, source: Activity, dependencies: Task[], acceptedDependencyIds: number[]) {
   // At settlement, only the original samples can authorize a file recheck.
   const rechecking = 'work' in source;
   const locations: Focus[] = rechecking ? source.work : source.locations ?? [];
   const operations = source.operations ?? [];
-  const { id, subject, description = '' } = task;
-  // Retain already-authored intent, never legacy check commands, results or arbitrary metadata.
-  const old = task.metadata?.validation as { criteria?: unknown; files?: unknown; sections?: unknown } | undefined;
-  const requirements = Array.isArray(old?.criteria) ? old.criteria.flatMap(c => typeof c === 'string' ? [c] :
-    [c?.requirement, ...(Array.isArray(c?.edges) ? c.edges : [])].filter(nonempty)) : [];
-  const packet: Packet = {
-    attempt, task: { id, subject, description, ...(requirements.length ? { requirements } : {}) }, plan: [], work: [], operations,
-    dependencies: dependencies.map(({ id, subject, status }) => ({ id, subject, status })), acceptedDependencyIds,
-  };
-  ensure(realpathSync(cwd) === cwd && cwd !== '/' && [subject, description, ...requirements, ...dependencies.map(d => d.subject)].every(safeText));
+  ensure(realpathSync(cwd) === cwd && cwd !== '/');
+  const packet = assignment(task, attempt, dependencies, acceptedDependencyIds, operations);
   const hash = createHash('sha256');
-  const { plan, refs } = planFor(cwd, description, old?.sections, hash);
-  packet.plan = plan;
-  ensure(size(packet) <= LIMIT, 'Task intent exceeds the 16 KiB context limit.');
+  const old = task.metadata?.validation as { files?: unknown } | undefined;
   const files = new Map<string, Focus[]>();
   for (const item of locations) {
-    if (!localPath(item.path) || refs.has(join(cwd, item.path))) continue;
+    if (!localPath(cwd, item.path)) continue;
     const samples = files.get(item.path) ?? [];
     samples.push(item);
     files.set(item.path, samples);
   }
   if (!rechecking && Array.isArray(old?.files)) for (const path of old.files) {
-    if (localPath(path) && !files.has(path) && !refs.has(join(cwd, path))) files.set(path, [{ path, kind: 'file', line: 1 }]);
+    if (localPath(cwd, path) && !files.has(path)) files.set(path, [{ path, kind: 'file', line: 1 }]);
   }
   // Reserve room for operation-only activity before excerpts consume the budget.
   // Only successful observations qualify, never plan references or legacy file hints.

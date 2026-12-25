@@ -258,7 +258,7 @@ test('REQ-AGENT-347 AC2/3: only choices recorded on the current task reach revie
   assert.equal(h.states.at(-1).tasks[0].validation, 'accepted');
 });
 
-test('REQ-AGENT-347 AC4/5: an edit replaces paths, sections, checks and edges on the same ID', async t => {
+test('REQ-AGENT-347 AC4/5: a task correction preserves criteria but ignores section hints', async t => {
   const h = await fixture(t);
   await h.prepare();
   const updated = { ...criterion, requirement: 'Show source links', edges: ['offline'], check: 'verify links' };
@@ -271,7 +271,7 @@ test('REQ-AGENT-347 AC4/5: an edit replaces paths, sections, checks and edges on
   const packet = await submit(h, 1);
   assert.match(JSON.stringify(packet), /Show source links/);
   assert.deepEqual(packet.work.map(e => e.path), ['links.md']);
-  assert.match(JSON.stringify(packet), /Working links/);
+  assert.doesNotMatch(JSON.stringify(packet), /Working links/);
   assert.doesNotMatch(JSON.stringify(packet), /result.md|360px|Unrelated|No desktop changes/);
   writeFileSync(join(h.cwd, 'result.md'), 'Unrelated change');
   await h.settle(0, true);
