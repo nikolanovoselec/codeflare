@@ -28,8 +28,7 @@ const jobs = [
   ['ci-monitor', 'Monitor PR #1813 CI', 17, '1 tool use · 5.4k token · 141.0s'],
 ] as const;
 const command = String.raw`$ for url in http://codeflare.ch https://codeflare.ch; do printf '\n%s\n' "$url"; curl -sS -L --max-redirs 10 --max-time 25 -D - -o /dev/null -w 'final_url: %{url_effective}\n' "$url" | grep -Ei '^(HTTP/|location:|cache-control:|cdn-cache-control:|cloudflare-cdn-cache-control:|cf-cache-status:|age:|expires:|pragma:|etag:|last-modified:|vary:|final_url:)'; done`;
-const ask = 8;
-const answer = 13.5;
+const answer = 6;
 const tools = ['M10 1 2 5v6q0 6 8 8 8-2 8-8V5zM7 9h6m-8 5q5-5 10 0', 'M5 2v16m10-16v16M2 7h6m4 6h6', 'M2 6l3-2 12 11V3L5 16l-3-2 6-5', 'M2 3h16v14H2zM9 3v14M2 10h7', 'M4 2h12v7H4zM4 11h12v7H4zM7 5h1m-1 9h1', 'M10 1v4m0 10v4M1 10h4m10 0h4M4 4l3 3m6 6 3 3M4 16l3-3m6-6 3-3M10 5a5 5 0 1 0 .01 0'];
 ---
 <span class:list={['session', { blue, 'code-session': terminal }]} aria-hidden="true">
@@ -42,41 +41,39 @@ const tools = ['M10 1 2 5v6q0 6 8 8 8-2 8-8V5zM7 9h6m-8 5q5-5 10 0', 'M5 2v16m10
   <span class="tabs">{terminal ? <><span>⊡ Terminal 1</span> ＋</> : <> 〉<span>☷ Chat</span> ▢ Files</>}</span>
   {!terminal && <>
     <span class="history">
-      <span class="messages" data-scroll={blue ? '14.9 16' : undefined}>
-        <span class="user"><span data-type="-3 4.5">{prompt}</span></span>
+      <span class="messages" data-scroll={blue ? '12 12' : undefined}>
+        <span class="user">{prompt}</span>
         {blue && <>
-          <span class="reply" data-at="1.6">First we’ll figure out who the site is for and what visitors should be able to do. Then we’ll decide what belongs in the first version and where it should live.</span>
-          <span class="reply" data-at="2">Is this the neighborhood bakery site we discussed, or a new idea? If it’s new, tell me what it’s about and what you’d like visitors to do there.</span>
-          <span class="user" data-at="7.2">{followup}</span>
+          <span class="reply">First we’ll figure out who the site is for and what visitors should be able to do. Then we’ll decide what belongs in the first version and where it should live.</span>
+          <span class="reply">Is this the neighborhood bakery site we discussed, or a new idea? If it’s new, tell me what it’s about and what you’d like visitors to do there.</span>
+          <span class="user">{followup}</span>
           <span class="exchange">
-            <span class="user options" data-at={ask} data-until={answer}>
+            <span class="user options" data-at="0" data-until={answer}>
               {question}
-              {[...options, 'Type something.'].map((label,i) => <span class="option" data-at={ask + .2 + i*.12}>
-                {i === 0 && <span class="selection" data-at={answer - .8}></span>}{i + 1}. {label}
+              {[...options, 'Type something.'].map((label,i) => <span class="option">
+                {i === 0 && <span class="selection" data-at=".4"></span>}{i + 1}. {label}
               </span>)}
             </span>
             <span class="user" data-at={answer}><b>Questionnaire</b><br/>{question}<br/>Answer: Pickup request form (Recommended)</span>
           </span>
-          <span class="reply" data-at="14.3">Neighbors will choose their bread, quantity, and pickup day. The bakery will confirm availability, and customers will pay at pickup. The form sends a request, not a confirmed order.</span>
-          <span class="user" data-at="15.5">Where should the first version go?
-            {['Private GitHub + live site: You keep a private copy of the code, and neighbors get a public link to request bread. The private repository doesn’t restrict who can visit the site.', 'Private GitHub only: Keep the code in a private repository without launching the website yet.', 'Live site only: Give neighbors a public link without publishing the code to GitHub.', 'Keep it local: Preview the first version privately before deciding where to publish it.', 'Type something.'].map((label,i) => <span class="option" data-at={15.8 + i*.19}>{i+1}. {label}</span>)}
+          <span class="reply" data-at="6.5"><span data-type="6.6 5">Neighbors will choose their bread, quantity, and pickup day. The bakery will confirm availability, and customers will pay at pickup. The form sends a request, not a confirmed order.</span></span>
+          <span class="user" data-at="12.8">Where should the first version go?
+            {['Private GitHub + live site: You keep a private copy of the code, and neighbors get a public link to request bread. The private repository doesn’t restrict who can visit the site.', 'Private GitHub only: Keep the code in a private repository without launching the website yet.', 'Live site only: Give neighbors a public link without publishing the code to GitHub.', 'Keep it local: Preview the first version privately before deciding where to publish it.', 'Type something.'].map((label,i) => <span class="option" data-at={13.1 + i*.85}>{i+1}. {label}</span>)}
           </span>
         </>}
         {!blue && <>
-          <span class="user" data-at="1.7"><b>Questionnaire</b><br/>Are you a beginner or an expert in agentic engineering?<br/>Answer: Beginner: Vibe coding</span>
-          <span class="reply" data-at="2.6">
+          <span class="user"><b>Questionnaire</b><br/>Are you a beginner or an expert in agentic engineering?<br/>Answer: Beginner: Vibe coding</span>
+          <span class="reply">
             <b>Vibe coding: from idea to delivery</b>
             <span class="line">Tell me what you want to build. You don’t need to know how to build it before we start. In Vibe, describe the result you want in your own words. I’ll guide you from start to finish.</span>
-            {tour.map(([label, text],i) => <span class="line" data-at={i ? i*3 + 1 : undefined}>{i+1}. <b>{label}</b> <span data-type={i ? `${i*3 + 1.15} 2.9` : undefined}>{text}</span></span>)}
+            {tour.map(([label, text],i) => <span class="line" data-at={i >= 2 ? (i-2)*5 + 1 : undefined}>{i+1}. <b>{label}</b> <span data-type={i >= 2 ? `${(i-2)*5 + 1.15} 4.5` : undefined}>{text}</span></span>)}
             <span class="line" data-at="17"><b>Try it:</b> “I want to build __ for __. Help me work out what the first version should do.”</span>
           </span>
         </>}
       </span>
     </span>
     <span class="editor">
-      {blue && <span data-at="2" data-until="7.15"><span data-type="2.1 4.8">{followup}</span></span>}
-      <span class="muted" data-at={blue ? 0 : undefined} data-until={blue ? 1.95 : undefined}>What would you like to do? Use / for commands, @ for files and # for models...</span>
-      {blue && <span class="muted" data-at="7.3">What would you like to do? Use / for commands, @ for files and # for models...</span>}
+      <span class="muted">What would you like to do? Use / for commands, @ for files and # for models...</span>
     </span>
     <span class="model">openai-codex/gpt-6.2-sol　 ▥　 ◫　 ↻　 ⚑ <span>➤　 ▪</span></span>
     <span class="foot">© 2026 Codeflare Inc.</span>
@@ -110,17 +107,16 @@ const tools = ['M10 1 2 5v6q0 6 8 8 8-2 8-8V5zM7 9h6m-8 5q5-5 10 0', 'M5 2v16m10
     </span>
   </span>}
   {terminal && blue && <span class="console">
-    <span data-scroll="10.9 8">
-      <span class="sent"><span data-type="-3 4.5">{prompt}</span></span>
-      <span class="tool" data-at="1.65"><b>{command}</b>
-        <span class="line muted" data-at="2.1" data-until="5.7">http://codeflare.ch</span>
-        <span class="output" data-at="5.8">… (5 earlier lines, ctrl+o to expand)<br/>HTTP/1.1 200 OK<br/>Cache-Control: public, max-age=0, must-revalidate<br/>CF-Cache-Status: HIT<br/>Vary: Accept, accept-encoding<br/>final_url: https://codeflare.ch<br/><br/>Took 26.3s</span>
+    <span data-scroll="4.5 6">
+      <span class="sent">{prompt}</span>
+      <span class="tool"><b>{command}</b>
+        <span class="output">… (5 earlier lines, ctrl+o to expand)<br/>HTTP/1.1 200 OK<br/>Cache-Control: public, max-age=0, must-revalidate<br/>CF-Cache-Status: HIT<br/>Vary: Accept, accept-encoding<br/>final_url: https://codeflare.ch<br/><br/>Took 26.3s</span>
       </span>
-      <span class="grid" data-at="11.4">
+      <span class="grid" data-at="1.2">
         <b>URL</b><b>Status</b><b>Redirect</b><b>Cache headers</b>
-        {['http://codeflare.ch','Connection timed out after 25 s','Unknown; no response','None received','https://codeflare.ch','200 OK','None','Cache-Control: public, max-age=0, must-revalidate; CF-Cache-Status: HIT; Vary: Accept, accept-encoding'].map((text,i) => <span data-at={i<4 ? 12.1 : 13.3}>{text}</span>)}
+        {['http://codeflare.ch','Connection timed out after 25 s','Unknown; no response','None received','https://codeflare.ch','200 OK','None','Cache-Control: public, max-age=0, must-revalidate; CF-Cache-Status: HIT; Vary: Accept, accept-encoding'].map((text,i) => <span data-at={i<4 ? 2.2 : 5.4}>{text}</span>)}
       </span>
-      <span class="line" data-at="14.6">Checked with read-only curl GET requests with redirect following enabled. The HTTP timeout means an HTTP-to-HTTPS redirect could not be verified.</span>
+      <span class="line" data-at="8"><span data-type="8.1 7">Checked with read-only curl GET requests with redirect following enabled. The HTTP timeout means an HTTP-to-HTTPS redirect could not be verified.</span></span>
       <span class="command" data-at="15.4">▌</span>
       <span class="green" data-at="15.8">+ done 32s</span>
     </span>

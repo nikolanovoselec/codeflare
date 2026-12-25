@@ -524,8 +524,6 @@ describe('Workspace photography (REQ-LANDING-019)', () => {
     g.key(g.links()[0].parentElement!.querySelector<HTMLElement>('[role=slider]')!, 'End');
     for (const [index, start, end] of [
       [0, 'A payment request timed out.', 'gone through?'],
-      [1, 'What can', 'What can you do?'],
-      [2, 'Check https://codeflare.ch', 'Use a short table.'],
       [3, 'How would you roll out a patch', 'no tools.'],
       [4, 'Turn those tests into five tasks.', 'leave all five tasks pending.'],
       [6, 'A payment request timed out.', 'gone through?'],
@@ -539,6 +537,29 @@ describe('Workspace photography (REQ-LANDING-019)', () => {
       g.time(20_000);
       expect(link.textContent).toContain(start);
       expect(link.textContent).not.toContain(end);
+    }
+  });
+
+  it('retains the prior conversation and command output through every session reset', () => {
+    const g = gallery();
+    g.visible(true);
+    for (const [index, history] of [
+      [1, ['What can you do?', 'community cleanup', 'I want to make a website.', 'ordering options in a questionnaire.']],
+      [2, ['5 files changed', 'git push', 'Use a short table.', 'HTTP/1.1 200 OK', 'CF-Cache-Status: HIT']],
+    ] as const) {
+      g.buttons[index].click();
+      const link = g.links()[0];
+      g.key(link.parentElement!.querySelector<HTMLElement>('[role=slider]')!, 'Home');
+      const persistent = (node: Node): string => {
+        if (node.nodeType === 3) return node.textContent!;
+        // Exclude delayed reveals, but not scrolling containers.
+        if (node instanceof g.doc.defaultView!.Element && Number(node.getAttribute('data-at')) > 0) return '';
+        return Array.from(node.childNodes, persistent).join('');
+      };
+      for (const elapsed of [0, 22_000]) {
+        g.time(elapsed);
+        for (const excerpt of history) expect(persistent(link)).toContain(excerpt);
+      }
     }
   });
 
@@ -748,9 +769,9 @@ describe('Recorded workspace comparisons (REQ-LANDING-019)', () => {
     const g = demo();
     g.visible(true);
     g.time(3_000);
-    const prompt = g.link.querySelector('.editor [data-type]')!;
-    expect(prompt.textContent).toMatch(/^Yes,/);
-    expect(prompt.textContent).not.toContain('in a questionnaire.');
+    const prompt = g.link.querySelector('.reply [data-type]')!;
+    expect(prompt.textContent).toMatch(/^We’ll/);
+    expect(prompt.textContent).not.toContain('before I build anything.');
     const range = g.doc.createRange();
     range.setStart(prompt.firstChild!, 0);
     range.setEnd(prompt.firstChild!, 4);
@@ -760,14 +781,14 @@ describe('Recorded workspace comparisons (REQ-LANDING-019)', () => {
     g.link.click();
     g.swipe(-160);
     g.time(23_000);
-    expect(selection.toString()).toBe('Yes,');
+    expect(selection.toString()).toBe('We’l');
     expect(g.dialog.open).toBe(false);
     expect(g.value()).toBe(50);
     expect(g.links()[0]).toBe(g.link);
     selection.removeAllRanges();
     g.doc.dispatchEvent(new g.doc.defaultView!.Event('selectionchange'));
     g.time(4_000);
-    expect(prompt.textContent).toContain('in a questionnaire.');
+    expect(prompt.textContent).toContain('before I build anything.');
   });
 
   it('animates both text sessions only in view and preserves visible playback time', () => {
@@ -778,7 +799,7 @@ describe('Recorded workspace comparisons (REQ-LANDING-019)', () => {
     expect(g.link.textContent).toContain('Answer: Beginner: Vibe coding');
     expect(g.playing().some(node => node.textContent?.includes('Deliver.'))).toBe(true);
     expect(g.link.textContent).toContain('I want to make');
-    expect(g.playing().some(node => node.textContent?.includes('neighborhood bakery'))).toBe(true);
+    expect(g.link.textContent).toContain('neighborhood bakery');
     expect(g.link.querySelectorAll('img')).toHaveLength(2);
     g.time(10_000);
     g.pause.click();
@@ -808,7 +829,7 @@ describe('Recorded workspace comparisons (REQ-LANDING-019)', () => {
     g.time(2_000);
     expect(code.textContent).toContain('git push origin');
     expect(code.textContent).toContain('develop -> develop');
-    expect(output).toContain('HTTP/1.1 200 OK');
+    expect(code.textContent).toContain('HTTP/1.1 200 OK');
   });
 
   it('keeps manual posters usable with reduced motion', () => {
