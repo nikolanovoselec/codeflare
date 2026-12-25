@@ -1,4 +1,5 @@
 ---
+import ModeLabel from './ModeLabel.astro';
 import { jobs } from '../content/review-jobs';
 // Session excerpts, including an API discoverability exchange. Times are editorial cues, not latency measurements.
 interface Props { terminal: boolean; blue: boolean }
@@ -27,11 +28,11 @@ const workflow = [
 const tools = ['M10 1 2 5v6q0 6 8 8 8-2 8-8V5zM7 9h6m-8 5q5-5 10 0', 'M5 2v16m10-16v16M2 7h6m4 6h6', 'M2 6l3-2 12 11V3L5 16l-3-2 6-5', 'M2 3h16v14H2zM9 3v14M2 10h7', 'M4 2h12v7H4zM4 11h12v7H4zM7 5h1m-1 9h1', 'M10 1v4m0 10v4M1 10h4m10 0h4M4 4l3 3m6 6 3 3M4 16l3-3m6-6 3-3M10 5a5 5 0 1 0 .01 0'];
 ---
 <span class:list={['session', { blue, 'code-session': terminal }]} aria-hidden="true">
-  {terminal ? <span class="native-bar"></span> : <>
+  {terminal ? <span class="native-bar"><ModeLabel surface="terminal" code /></span> : <>
   <span class="bar">
     <svg viewBox="0 0 20 20"><path d="M2 2h6v9H2zM12 2h6v4h-6zM2 15h6v3H2zM12 10h6v8h-6z" /></svg>
     <b><span class="green">●</span> PI #{blue ? 24 : 23} ﹀</b>
-    <b class="mode">VIBE MODE ﹀</b>
+    <b class="mode"><ModeLabel surface="inline" /> ﹀</b>
     {tools.map(path => <svg viewBox="0 0 20 20"><path d={path} /></svg>)}
   </span>
   <span class="tabs"> 〉<span>☷ Chat</span> ▢ Files</span>
@@ -60,13 +61,13 @@ const tools = ['M10 1 2 5v6q0 6 8 8 8-2 8-8V5zM7 9h6m-8 5q5-5 10 0', 'M5 2v16m10
             <span class="line" data-at="11.5"><b>Try it:</b> “I want to build __ for __. Help me work out what the first version should do.”</span>
           </span>
         </>}
-        <span class="user" data-at="16.5">{next[0]}</span>
+        <span class="user" data-submit="16.5" data-at="16.5">{next[0]}</span>
         <span class="reply" data-at="17.2"><span data-type="17.55">{next[1]}</span></span>
       </span>
     </span>
     <span class="editor">
       <span data-at="0" data-until="12.35" class="muted">What would you like to do? Use / for commands, @ for files and # for models...</span>
-      <span data-at="12.45" data-until="16.5"><span data-input data-type="16.2">{next[0]}</span></span>
+      <span data-at="12.45" data-until="16.5"><span data-input data-type="16.5"></span></span>
       <span class="muted" data-at="16.6">What would you like to do? Use / for commands, @ for files and # for models...</span>
     </span>
     <span class="model">openai-codex/gpt-6.2-sol
@@ -75,7 +76,7 @@ const tools = ['M10 1 2 5v6q0 6 8 8 8-2 8-8V5zM7 9h6m-8 5q5-5 10 0', 'M5 2v16m10
     <span class="foot">© 2026 Codeflare Inc.</span>
   </>}
   {terminal && !blue && <span class="delivery">
-    <span class="transcript"><span data-scroll="19.8 6"><span data-scroll="3 8"><span data-scroll="14.1 7">
+    <span class="transcript"><span data-scroll="19.8 10"><span data-scroll="3 8"><span data-scroll="14.1 7">
     <span class="tool">
       <b>$ git show --stat --oneline 7bc967bf</b>
       <span class="diff muted">{`7bc967bf fix: start Chat fonts and branding independently of iframe load
@@ -86,8 +87,9 @@ const tools = ['M10 1 2 5v6q0 6 8 8 8-2 8-8V5zM7 9h6m-8 5q5-5 10 0', 'M5 2v16m10
  web-ui/src/components/PiWebChat.tsx                | 13 ++--
  5 files changed, 69 insertions(+), 45 deletions(-)`}</span>
     </span>
+    <span class="user" data-at=".48" data-submit="0.48">git push origin develop</span>
     <span class="tool">
-      <b>$ <span data-input data-type="0.56">git push origin develop</span></b>
+      <b data-at=".8">$ git push origin develop</b>
       <span class="line muted" data-at="2.2">To https://github.com/nikolanovoselec/codeflare.git</span>
       <span class="line" data-at="2.65">1c742771..7bc967bf　{'develop -> develop'}</span>
     </span>
@@ -117,7 +119,7 @@ const tools = ['M10 1 2 5v6q0 6 8 8 8-2 8-8V5zM7 9h6m-8 5q5-5 10 0', 'M5 2v16m10
           <span class="muted" data-at={finish}><span class="green">✓</span> {name}　{task} · {stats}</span>
         </span>)}
       </span>
-      <span class="command" aria-label="Terminal prompt"><span class="busy" data-at="20.45"><span class="spinner">⠋</span> Working</span>▌</span>
+      <span class="command" aria-label="Terminal prompt"><span data-input data-type="0.48"></span><span class="busy" data-at="20.45"><span class="spinner">⠋</span> Working</span>▌</span>
     </span>
   </span>}
   {terminal && blue && <span class="console">
@@ -132,11 +134,11 @@ const tools = ['M10 1 2 5v6q0 6 8 8 8-2 8-8V5zM7 9h6m-8 5q5-5 10 0', 'M5 2v16m10
       </span>
       <span class="line" data-at="8"><span data-type="8.1">Checked with read-only curl GET requests with redirect following enabled. The HTTP timeout means an HTTP-to-HTTPS redirect could not be verified.</span></span>
       <span class="green" data-at="12.5">+ done 32s</span>
-      <span class="sent" data-at="15.4">Separate DNS lookup from TCP connect time. Retry IPv4 and IPv6 independently.</span>
+      <span class="sent" data-submit="15.4" data-at="15.4">Separate DNS lookup from TCP connect time. Retry IPv4 and IPv6 independently.</span>
       <span class="reply" data-at="16"><span data-type="16.2">I’ll measure the first hop without following redirects so an HTTPS response can’t hide the timeout.</span></span>
       <span class="tool" data-at="19"><span data-type="19.1">$ {probe}</span></span>
     </span></span></span>
-    <span class="dock"><span class="command" aria-label="Terminal prompt"><span data-at="0" data-until="12.8">▌</span><span data-at="12.8" data-until="15.4"><span data-input data-type="15.35">Separate DNS lookup from TCP connect time. Retry IPv4 and IPv6 independently.</span>▌</span><span data-at="15.4">▌</span></span></span>
+    <span class="dock"><span class="command" aria-label="Terminal prompt"><span data-at="0" data-until="11.8">▌</span><span data-at="11.8" data-until="15.4"><span data-input data-type="15.4"></span>▌</span><span data-at="15.4">▌</span></span></span>
   </span>}
 </span>
 
@@ -186,7 +188,7 @@ const tools = ['M10 1 2 5v6q0 6 8 8 8-2 8-8V5zM7 9h6m-8 5q5-5 10 0', 'M5 2v16m10
   .bar svg { width: 1.6cqw; height: 1.6cqw; fill: none; stroke: currentColor; stroke-width: 1.6; }
   .bar svg:first-child { color: var(--ink); }
   .mode { margin-left: auto; }
-  .mode::first-letter { color: var(--ink); }
+
   .muted,.foot,.output { color: #adb7c4; }
   .green { color: #35db82; }
   .tabs,.history,.model,.foot { border: 1px solid #ffffff30; background: #0b101540; }
@@ -240,7 +242,7 @@ const tools = ['M10 1 2 5v6q0 6 8 8 8-2 8-8V5zM7 9h6m-8 5q5-5 10 0', 'M5 2v16m10
   .console { display: flex; flex-direction: column; height: 55.8cqw; overflow-wrap: anywhere; }
   .tool,.sent,.command { padding: 1cqw; margin-block: 1cqw; }
   .command { min-height: 4cqw; border-radius: .4cqw; border: 1px solid var(--ink); }
-  .sent { background: #007ca1; color: white; margin: 0; }
+  .sent { text-align: right; background: #007ca1; color: white; margin: 0; }
   .console .tool { margin-top: 1cqw; }
   .output { margin-top: 1cqw; }
   .grid { display: grid; grid-template-columns: 19% 20% 15% 46%; border: solid #cfd5df; border-width: 1px 0 0 1px; margin: 2cqw 0; }

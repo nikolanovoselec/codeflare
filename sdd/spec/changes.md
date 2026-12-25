@@ -6,6 +6,8 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 
 ## 2026-12-25
 
+- Landing gallery: draft messages before sending, match workspace mode selection and Code browsers, and fade automatic changes without swipe navigation.
+
 - REQ-AGENT-287 AC6: Refit the retained Vibe frame after composer dismissal even when the last viewport resize precedes keyboard closure.
 
 - REQ-LANDING-019/023: Continue every gallery theme into its next action and match phone chrome, terminal width, picker layering and Working motion to the session.

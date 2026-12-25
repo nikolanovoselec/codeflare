@@ -1,4 +1,5 @@
 ---
+import ModeLabel from './ModeLabel.astro';
 import ChatTurn from './ChatTurn.astro';
 import MobileReview from './MobileReview.astro';
 import DashboardTour from './DashboardTour.astro';
@@ -65,8 +66,13 @@ const files = blue
   : ['docs', 'specs', 'src', 'tests', 'README.md', 'checkout.ts', 'retry.test.ts', 'release.md'];
 ---
 <span class:list={['story', { blue, anatomy: scene === 'Anatomy', 'rollout-chat': scene === 'VS Code', mobile: phone, 'behind-tasks': scene === 'Tasks', 'behind-files': scene === 'Storage Browser' }]} aria-hidden="true">
-  {prompts[scene] && <span class="question"><span data-input data-type={scene === 'Anatomy' ? 3.35 : 1.45}>{prompts[scene]}</span></span>}
+  {scene === 'Anatomy' && <span class="question"><span data-input data-type="14.2" data-finish="3.35"></span></span>}
+  {prompts[scene] && scene !== 'Anatomy' && <>
+    <span class="composer opening" data-at="0" data-until="1.45"><span data-input data-type="1.45"></span></span>
+    <span class="question" data-submit="1.45">{prompts[scene]}</span>
+  </>}
   {scene === 'Anatomy' && <>
+    <ModeLabel surface="collapsed" />
     <AnatomyLabels blue={blue} />
     <span class="expanded" data-at="14.2">
       <ChatTurn blue={blue} request={prompts.Anatomy} start={14.75}
@@ -75,17 +81,20 @@ const files = blue
         work={blue ? 'Drafting Plans/P-31 to EC2.md with an inventory table, a landing zone checklist and rollback criteria for each migration wave.' : 'I’m simulating a successful charge followed by a dropped response, then replaying the request with the original key and checking the receipt.'}/>
     </span>
   </>}
+  {scene === 'VS Code' && <span class="composer" data-at="13.55" data-until="15"><span data-input data-type="15"></span></span>}
   {scene === 'VS Code' && <span class="rollout">
     <span class="terminal-history" data-scroll="14.6 14">
     {(blue ? replies.slice(0, 3) : steps).map(([title,body],i) => <span class="step" data-at={[1.85, 5.8, 10.1][i]}>
       <span class="number">{i+1}.</span> <b>{title}</b> <span data-type={[2, 6, 10.3][i]}>{body}</span>
     </span>)}
-    <span class="ide-next" data-at="15">{blue ? 'Add a test for two retries.' : 'Write the canary preflight.'}</span>
+    <span class="ide-next" data-at="15" data-submit="15">{blue ? 'Add a test for two retries.' : 'Write the canary preflight.'}</span>
     <span class="ide-log" data-at="16"><span data-type="16.1">{blue ? 'I’ll send two requests with the same key and assert that they share a single charge.' : 'I’ll check disk space and snapshot age on both canaries before scheduling the patch.'}</span></span>
     <span class="ide-log" data-at="19.65"><span data-type="19.75">{blue ? '+ const results = await Promise.all([retry(key), retry(key)]); expect(results[0].chargeId).toEqual(results[1].chargeId);' : '- name: Check free space before patching the canary hosts\n  ansible.builtin.assert:\n    that: available_mb > required_mb'}</span></span>
     </span>
   </span>}
   {scene === 'Tasks & Graphs' && <>
+    <ModeLabel surface="chat" />
+    <span class="task-close" data-at="0" data-until="1.5"></span>
     <span class="dependencies">
       <span data-at="1.65">{blue ? 'VMware P-31 to Amazon EC2:' : 'Here’s the dependency graph for checkout:'}</span>
       {tasks.map(([task,blockers,at],i) => <span class="entry" data-at={at || 2 + i}>
@@ -94,12 +103,14 @@ const files = blue
       <span class="entry" data-at="12" data-until={blue ? previewAt : undefined}>{blue ? 'No cutover until the pilot passes.' : 'All five tasks are pending.'}</span>
       {blue && <span class="what-if" data-at={previewAt}>Inventory ready. Planning the landing zone.</span>}
     </span>
+    <span class="task-close" data-at="15.65"></span>
+    <span class="composer" data-at="13.6" data-until="16.4"><span data-input data-type="16.4"></span></span>
     <span class="next-task" data-at="16.4">
-      <span class="sent">{blue ? 'Run read-only pre-migration checks on P-31.' : 'Draft the retry contract without changing task status.'}</span>
+      <span class="sent" data-submit="16.4">{blue ? 'Run read-only pre-migration checks on P-31.' : 'Draft the retry contract without changing task status.'}</span>
       <span class="progress" data-type="17.25">{blue ? 'Comparing the VM subnets with the proposed VPC ranges.' : 'Reusing a key returns the original receipt. A new amount requires a new key.'}</span>
       <span class="progress" data-type="19.9">{blue ? 'Checking for overlapping CIDRs, then tracing the route from the pilot subnet to the firewall endpoint.' : 'Adding a timeout case: the first charge succeeds, the response is lost, and the client retries with the original key.'}</span>
     </span>
-    <span class="task-panel">
+    <span class="task-panel" data-at="1.5" data-until="15.65">
       <span class="task-head"><b>Tasks</b><span>
         {tasks.map(([,,at],i) => <span data-at={at} data-until={tasks[i+1]?.[2] ?? (blue ? previewAt : undefined)}>{i+1} open · 0 done</span>)}
         {blue && <span data-at={previewAt}>4 open · 1 done</span>}
@@ -126,8 +137,9 @@ const files = blue
       <b>{title}</b><br/><span data-type={panelOpen ? undefined : [1.8, 3.85, 5.75, 7.55][i]}>{body}</span>
     </span>)}
   </span>}
+  {(scene === 'Chat' || scene === 'Tasks') && <span class="composer" data-at="11.65" data-until="13.5"><span data-input data-type="13.5"></span></span>}
   {(scene === 'Chat' || scene === 'Tasks') && <span class="next-phone" data-at="13.5">
-    <span class="sent">{scene === 'Tasks'
+    <span class="sent" data-submit="13.5">{scene === 'Tasks'
       ? blue ? 'Check the pilot subnet routes.' : 'Which test unblocks sign-off?'
       : blue ? 'Save the pilot plan in the Vault.' : 'Write the pending payment copy.'}</span>
     <span class="progress" data-type="14.4">{scene === 'Tasks'
@@ -170,6 +182,14 @@ const files = blue
   .anatomy .question > span::after {
     content: ''; border-right: .12em solid var(--signal);
   }
+  .composer { position: absolute; z-index: 1; inset: 79.3% 7% 12.2% 3.55%; background: var(--panel); padding: .6cqw; text-align: left; }
+  .composer > span::after { content: '▌'; }
+  .composer.opening { top: auto; min-height: 8.5%; }
+  .mobile .composer { inset: auto 9% 9% .5%; min-height: 8.7%; padding: 3cqw; }
+  .rollout-chat .composer { inset: auto 4.1% 17.4% 79.7%; min-height: 3.6%; background: #fafafa; color: #222; border: .1cqw solid #00aaca; padding: .35cqw; overflow-wrap: anywhere; }
+  .rollout-chat.blue .composer { background: #222; color: #eee; }
+  .task-close { position: absolute; inset: 48.5% 3.4% 12% 3.4%; background: var(--panel); }
+  .task-close::after { content: 'What would you like to do? Use / for commands, @ for files and # for models...'; position: absolute; inset: auto 0 0; height: 5.8cqw; border: .14cqw solid var(--signal); padding: .8cqw; color: #bbb; }
   .touch {
     position: absolute; top: 2.7%; translate: -50% -50%; width: 10cqw; aspect-ratio: 1;
     border-radius: 50%; border: .5cqw solid var(--signal); background: #fff3;
@@ -180,7 +200,7 @@ const files = blue
   }
   .rollout-chat .question {
     inset: 33.7% 3.9% 57.7% 79.6%; padding-inline: .48cqw;
-    background: #014a65; color: #eee; text-align: left;
+    background: #014a65; color: #eee;
   }
   .mobile .question { inset: 15.5% .75% 73.3% .2%; padding-inline: 9% 4%; line-height: inherit; background: #123544; }
   .files { position: absolute; display: grid; grid-auto-rows: 1fr; background: var(--panel); }
@@ -220,9 +240,9 @@ const files = blue
   .expanded { position: absolute; inset: 0; }
   .terminal-history,.ide-next,.ide-log,.progress,.sent { display: block; }
   .ide-next,.ide-log { margin-top: .65em; padding: .35em; overflow-wrap: anywhere; white-space: pre-wrap; }
-  .ide-next { background: #014a65; color: white; }
+  .ide-next { text-align: right; background: #014a65; color: white; }
   .next-task,.next-phone { position: absolute; background: var(--panel); overflow: hidden; }
-  .next-task { inset: 50% 55% 21.5% 3.5%; font-size: .91em; line-height: 1.2; }
+  .next-task { inset: 49% 3.4% 21% 3.4%; line-height: 1.2; }
   .next-phone { inset: 37% .6% 29% .8%; }
   .behind-tasks .next-phone { inset: 15.5% .5% 53.8% .5%; }
   .sent { background: #123544; padding: .5em .8em; text-align: right; border-right: .12em solid var(--signal); }

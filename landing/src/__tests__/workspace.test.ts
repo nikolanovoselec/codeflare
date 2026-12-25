@@ -151,7 +151,7 @@ describe('Workspace photography (REQ-LANDING-019)', () => {
   });
 
   it('offers matching smaller sources for each theme without replacing full-size links', () => {
-    const { visible, links, swipe } = gallery(true);
+    const { visible, links, key } = gallery(true);
     visible(true);
     const candidates = (image: HTMLImageElement) => {
       const sources = (image.getAttribute('srcset') ?? '').split(', ').map(candidate => {
@@ -172,7 +172,7 @@ describe('Workspace photography (REQ-LANDING-019)', () => {
       expect(candidates(base)).toEqual(candidates(alternate));
       expect(base.getAttribute('sizes')).toBe(alternate.getAttribute('sizes'));
       expect(link.href).toBe(base.src);
-      swipe(-150);
+      key(links()[0], 'ArrowRight');
     }
   });
 
@@ -208,7 +208,7 @@ describe('Workspace photography (REQ-LANDING-019)', () => {
   });
 
   it('dismisses the hint on rotation, reduced motion and zoom and skips portrait shots', () => {
-    const { visible, hint, portrait, reduce, links, dialog, buttons, swipe } = gallery(true);
+    const { visible, hint, portrait, reduce, links, dialog, buttons, key } = gallery(true);
     visible(true);
     expect(hint()).toBeNull();
     buttons[1].click();
@@ -231,30 +231,23 @@ describe('Workspace photography (REQ-LANDING-019)', () => {
     for (const name of phones) {
       expect(links()[0].getAttribute('aria-label')).toContain(name);
       expect(hint()).toBeNull();
-      swipe(-160);
+      key(links()[0], 'ArrowRight');
     }
     buttons[4].click();
     expect(hint()).not.toBeNull();
     portrait(false);
   });
 
-  it('keeps only the visible view selected after tapping Vibe and swiping across the wrap', () => {
+  it('keeps the selected view on horizontal swipes in either direction', () => {
     const { buttons, swipe, links } = gallery(true);
     const selected = () => buttons.filter(button => button.getAttribute('aria-pressed') === 'true');
     expect(buttons.map(button => button.textContent)).toEqual(['Mobile', ...views.slice(0, -1)]);
     buttons[2].click();
-    swipe(160);
-    expect(selected()).toEqual([buttons[1]]);
-    swipe(160);
-    expect(links()[0].getAttribute('aria-label')).toContain('Storage Browser');
-    expect(selected()).toEqual([buttons[0]]);
-    swipe(160);
-    swipe(160);
-    swipe(160);
-    expect(selected()).toEqual([buttons[6]]);
-    swipe(-160);
-    expect(links()[0].getAttribute('aria-label')).toContain('Chat');
-    expect(selected()).toEqual([buttons[0]]);
+    for (const dx of [160, -160]) {
+      swipe(dx);
+      expect(selected()).toEqual([buttons[2]]);
+      expect(links()[0].getAttribute('aria-label')).toContain('Vibe Mode');
+    }
   });
 
   it('moves between shots by button and keyboard, wrapping without losing focus', () => {
@@ -277,8 +270,8 @@ describe('Workspace photography (REQ-LANDING-019)', () => {
     expect(doc.activeElement).toBe(buttons[0]);
   });
 
-  it('navigates to the VS Code photograph by keyboard and wraps by swipe', () => {
-    const { visible, buttons, links, doc, key, swipe, phoneViews, dialog } = gallery(true);
+  it('navigates to the VS Code photograph and wraps by keyboard', () => {
+    const { visible, buttons, links, doc, key, phoneViews, dialog } = gallery(true);
     visible(true);
     buttons[3].click();
     key(links()[0], 'ArrowRight');
@@ -287,30 +280,30 @@ describe('Workspace photography (REQ-LANDING-019)', () => {
     expect(links()[0].getAttribute('aria-label')).toContain('VS Code');
     expect(phoneViews.hidden).toBe(true);
     expect(dialog.open).toBe(false);
-    swipe(-150);
+    key(links()[0], 'ArrowRight');
     expect(links()[0].getAttribute('aria-label')).toContain('Tasks & Graphs');
-    swipe(-150);
+    key(links()[0], 'ArrowRight');
     expect(links()[0].getAttribute('aria-label')).toContain('Dashboard');
-    swipe(-150);
+    key(links()[0], 'ArrowRight');
     expect(links()[0].getAttribute('aria-label')).toContain('Chat');
-    swipe(150);
+    key(links()[0], 'ArrowLeft');
     expect(links()[0].getAttribute('aria-label')).toContain('Dashboard');
   });
 
   it('keeps the editor deep link between Code Mode and Tasks across resizing', () => {
-    const { doc, links, resize, swipe } = gallery();
+    const { doc, links, resize, key, buttons } = gallery();
     const win = doc.defaultView!;
     win.location.hash = '#ide';
     win.dispatchEvent(new win.Event('hashchange'));
     expect(links()[0].getAttribute('aria-label')).toContain('VS Code');
     resize(true);
     expect(links()[0].getAttribute('aria-label')).toContain('VS Code');
-    swipe(160);
+    key(links()[0], 'ArrowLeft');
     expect(links()[0].getAttribute('aria-label')).toContain('Code Mode');
     resize(false);
-    swipe(-160);
+    key(buttons[2], 'ArrowRight');
     expect(links()[0].getAttribute('aria-label')).toContain('VS Code');
-    swipe(-160);
+    key(buttons[3], 'ArrowRight');
     expect(links()[0].getAttribute('aria-label')).toContain('Tasks & Graphs');
   });
 
@@ -376,7 +369,7 @@ describe('Workspace photography (REQ-LANDING-019)', () => {
     }
   });
 
-  it('ignores vertical scrolling and responds to a deliberate horizontal swipe', () => {
+  it('ignores vertical scrolling and horizontal swipes', () => {
     const { links, swipe, touch } = gallery();
     swipe(-20, 170);
     touch('touchstart', 210, 80);
@@ -384,35 +377,28 @@ describe('Workspace photography (REQ-LANDING-019)', () => {
     touch('touchend', 50, 80);
     expect(links()[0].getAttribute('aria-label')).toContain('Anatomy');
     swipe(-160, 10);
-    expect(links()[0].querySelector('img')!.alt).toMatch(/Vibe/);
-    swipe(-160);
-    expect(links()[0].querySelector('img')!.alt).toMatch(/Code Mode/);
     swipe(160);
-    swipe(160);
-    swipe(160);
-    expect(links()).toHaveLength(3);
-    swipe(160);
-    expect(links()[0].getAttribute('aria-label')).toContain('Dashboard');
+    expect(links()[0].getAttribute('aria-label')).toContain('Anatomy');
   });
 
-  it('swipes through each phone in both directions under one Mobile selection', () => {
-    const { buttons, links, swipe, phoneViews } = gallery(true);
+  it('steps through each phone by keyboard under one Mobile selection', () => {
+    const { buttons, links, key, phoneViews } = gallery(true);
     buttons[6].click();
     for (const [i, name] of phones.entries()) {
-      swipe(-160);
+      key(links()[0], 'ArrowRight');
       expect(links()).toHaveLength(1);
       expect(links()[0].getAttribute('aria-label')).toContain(name);
       expect(buttons[0].getAttribute('aria-pressed')).toBe('true');
       expect(phoneViews.textContent).toContain(name);
       expect(phoneViews.textContent).toContain(`${i + 1} of 3`);
     }
-    swipe(-160);
+    key(links()[0], 'ArrowRight');
     expect(buttons[1].getAttribute('aria-pressed')).toBe('true');
     for (const name of [...phones].reverse()) {
-      swipe(160);
+      key(links()[0], 'ArrowLeft');
       expect(links()[0].getAttribute('aria-label')).toContain(name);
     }
-    swipe(160);
+    key(links()[0], 'ArrowLeft');
     expect(buttons[6].getAttribute('aria-pressed')).toBe('true');
   });
 
@@ -444,12 +430,12 @@ describe('Workspace photography (REQ-LANDING-019)', () => {
   });
 
   it('loads one matching blue alternative per active shot, never for inactive phone siblings', () => {
-    const { buttons, links, blue, visible, swipe } = gallery(true);
+    const { buttons, links, blue, visible, key } = gallery(true);
     expect(blue()).toHaveLength(0);
     visible(true);
     const urls = new Set<string>();
     for (let i = 0; i < 9; i++) {
-      if (i) swipe(-150);
+      if (i) key(links()[0], 'ArrowRight');
       expect(blue()).toHaveLength(i + 1);
       const [base, alternate] = links()[0].querySelectorAll('img');
       expect(alternate.alt).toBe('');
@@ -620,6 +606,7 @@ describe('Workspace photography (REQ-LANDING-019)', () => {
       else expect(cues).not.toMatch(/Rename|Stop|Kill|Delete/);
       if (side.getAttribute('data-track') === 'blue') {
         expect(cues).toMatch(/Vibe Mode.*Code Mode/s);
+        expect(cues).toMatch(/GitHub Browser.*Storage Browser/s);
         const panels = [...g.moving].filter(node => side.contains(node) && node.getAttribute('role') === 'img');
         expect(panels.map(node => node.getAttribute('aria-label'))).toEqual(expect.arrayContaining([
           'Settings: Appearance, accent color, font and UI scale',
@@ -694,6 +681,36 @@ describe('Workspace photography (REQ-LANDING-019)', () => {
       for (const elapsed of [0, 22_000]) {
         g.time(elapsed);
         for (const excerpt of history) expect(persistent(link)).toContain(excerpt);
+      }
+    }
+  });
+
+  it('drafts into the composer before submitting the same request to each history', () => {
+    const g = gallery();
+    g.visible(true);
+    for (const button of g.buttons) {
+      button.click();
+      g.key(g.links()[0].parentElement!.querySelector<HTMLElement>('[role=slider]')!, 'End');
+      for (const link of g.links()) for (const side of link.querySelectorAll('[data-track]')) {
+        const turns = side.querySelectorAll<HTMLElement>('[data-submit]');
+        expect(turns.length).toBeGreaterThan(0);
+        for (const turn of turns) {
+          const at = Number(turn.dataset.submit);
+          const input = side.querySelector(`[data-input][data-type="${at}"]`)!;
+          const seek = (ms: number) => {
+            g.time(ms);
+            const texts = [input.textContent, turn.textContent];
+            g.time(22_000 - ms);
+            return texts;
+          };
+          const [partial, prior] = seek(Number(input.getAttribute('data-finish') ?? at) * 1000 - 300);
+          expect(prior).toBe('');
+          expect(partial!.length).toBeGreaterThan(0);
+          const [draft, posted] = seek(at * 1000 + 50);
+          expect(draft).toBe('');
+          expect(posted!.startsWith(partial!)).toBe(true);
+          expect(posted!.length).toBeGreaterThan(partial!.length);
+        }
       }
     }
   });
@@ -798,11 +815,11 @@ describe('Workspace photography (REQ-LANDING-019)', () => {
   });
 
   it('cancels stale advances on navigation, visibility changes and zoom', () => {
-    const { visible, links, load, time, swipe, dialog, background, reduce } = gallery();
+    const { visible, links, load, time, buttons, dialog, background, reduce } = gallery();
     visible(true);
     load(links()[0].querySelector('img[aria-hidden]')!);
     time(21_999);
-    swipe(-160);
+    buttons[1].click();
     const [link] = links();
     load(link.querySelector('img[aria-hidden]')!);
     time(1);
@@ -952,21 +969,21 @@ describe('Recorded workspace comparisons (REQ-LANDING-019)', () => {
     expect(g.doc.activeElement).toBe(g.link);
     expect(g.value()).toBe(5);
     g.swipe(-150);
-    expect(g.links()[0]).not.toBe(g.link);
+    expect(g.links()[0]).toBe(g.link);
   });
 
-  it('keeps advancing after a phone divider gesture and a swipe', () => {
+  it('keeps automatic timing after a phone divider gesture and an ignored swipe', () => {
     const g = gallery(true);
     g.visible(true);
     const slider = g.links()[0].parentElement!.querySelector<HTMLElement>('[role=slider]')!;
     slider.focus();
     g.key(slider, 'ArrowLeft');
     g.swipe(-120);
-    expect(g.links()[0].dataset.label).toBe('Tasks');
+    expect(g.links()[0].dataset.label).toBe('Chat');
     g.time(10_999);
-    expect(g.links()[0].dataset.label).toBe('Tasks');
+    expect(g.links()[0].dataset.label).toBe('Chat');
     g.time(1);
-    expect(g.links()[0].dataset.label).toBe('Storage Browser');
+    expect(g.links()[0].dataset.label).toBe('Tasks');
   });
 
   it('finishes both Vibe explanations before starting the requested work', () => {

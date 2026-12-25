@@ -10,11 +10,14 @@ export function comparisons(strip: HTMLElement, dialog: HTMLDialogElement, toggl
   function holdDesktop() {
     if (touchView()) return;
     manual = true;
+    fade?.cancel();
     clock?.pause();
   }
   let choice: number | undefined;
   let manual = false;
   let clock: Animation | undefined;
+  let fade: Animation | undefined;
+  let automatic = false;
   let enlarged: HTMLElement | undefined;
   let phoneSplit: number | undefined;
   const stages = Array.from(strip.querySelectorAll<HTMLElement>('.comparison'));
@@ -111,7 +114,6 @@ export function comparisons(strip: HTMLElement, dialog: HTMLDialogElement, toggl
     };
     slider.addEventListener('pointercancel', cancel);
     slider.addEventListener('lostpointercapture', cancel);
-    slider.addEventListener('touchstart', event => event.stopPropagation(), { passive: true });
     for (const item of links) item.addEventListener('click', event => {
       if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey || !zoomable) return;
       if (containsSelection(stage)) { event.preventDefault(); return; }
@@ -172,6 +174,7 @@ export function comparisons(strip: HTMLElement, dialog: HTMLDialogElement, toggl
       typing?.stop();
       typing = undefined;
       clock = undefined;
+      fade = undefined;
       current[0].parentElement!.querySelectorAll<HTMLElement>('[data-track]').forEach(track => { track.hidden = true; });
       current = [];
     }
@@ -197,19 +200,35 @@ export function comparisons(strip: HTMLElement, dialog: HTMLDialogElement, toggl
       }
       clock = progress.closest('[hidden]') ? stage.animate([], { duration })
         : progress.animate([{ transform: 'scaleX(0)' }, { transform: 'scaleX(1)' }], { duration });
+      // Fade the outgoing image to the page, then bring up the next image.
+      // Keep nav, captions and the progress clock outside the opacity effect.
+      fade = stage.animate([
+        { opacity: automatic ? 0 : 1, offset: 0, easing: 'ease-out' },
+        { opacity: 1, offset: 180 / duration },
+        { opacity: 1, offset: 1 - 120 / duration, easing: 'ease-in' },
+        { opacity: 0, offset: 1 },
+      ], { duration, fill: 'forwards' });
+      animations.push(fade);
       clock.onfinish = () => {
-        if (!manual && !dialog.open && !doc.hidden && current === links) next();
+        if (manual || dialog.open || doc.hidden || current !== links) return;
+        automatic = true;
+        next();
+        automatic = false;
       };
       animations.push(clock);
       typing = typePrompts(links, animations[0], duration);
     }
     for (const animation of animations) {
-      if (!playing || (animation === clock && (manual || enlarged))) animation.pause();
-      else if (animation.playState !== 'finished') animation.play();
+      if (animation === fade && (manual || enlarged)) animation.cancel();
+      else if (!playing || (animation === clock && (manual || enlarged))) animation.pause();
+      else if (animation.playState !== 'finished') {
+        if (animation === fade && animation.playState === 'idle') animation.currentTime = clock?.currentTime ?? 0;
+        animation.play();
+      }
     }
     typing?.play(playing);
   }
-  return { sync, still, selectingText: () => stages.some(containsSelection), resume: () => { manual = false; } };
+  return { sync, still, resume: () => { manual = false; } };
 }
 
 // Each cue uses the same document timeline. Moving the stage into the dialog
@@ -238,6 +257,10 @@ function animateSession(track: HTMLElement, animations: Animation[], duration: n
       ]),
     ], timing));
   }
+  for (const label of track.querySelectorAll<HTMLElement>('[data-sweep]')) {
+    animations.push(label.animate([{ backgroundPosition: '100% 0' }, { backgroundPosition: '0% 0' }],
+      { duration: 9600, iterations: Infinity, direction: label.dataset.sweep === 'vibe' ? 'reverse' : 'normal' }));
+  }
   const pointer = track.querySelector('[data-dashboard-pointer]');
   if (pointer) {
     // Cursor coordinates use the same 100 x 62.5 space as the artwork.
@@ -250,7 +273,7 @@ function animateSession(track: HTMLElement, animations: Animation[], duration: n
     );
     else path.push(
       [1.9,78.2,8.6], [2.2,78.2,8.6,.76], [2.4,78.2,8.6], [3.5,73,12.6],
-      [7.4,73,15.8], [8,73,15.8,.76], [8.2,73,15.8],
+      [4.2,73,14.9], [4.6,73,14.9,.76], [4.8,73,14.9], [5.5,58,43], [8.45,58,43],
       [9.2,78.2,8.6], [9.4,78.2,8.6,.76], [9.6,78.2,8.6],
       [10.5,73,12.6], [11.1,73,12.6,.76], [11.3,73,12.6],
       [12.1,89.2,8.6], [12.3,89.2,8.6,.76], [12.5,89.2,8.6],
@@ -331,7 +354,7 @@ function typingBeats(source: string, cue: number, input: boolean, characterMs: n
       beats.push(Math.ceil(time / 68) * 68);
     }
   }
-  return beats.map(beat => cue * 1000 + beat - (input ? time : 0));
+  return beats.map(beat => cue * 1000 + beat - (input ? time + 100 : 0));
 }
 
 /** Append real characters without replacing the text node under the cursor. */
@@ -342,10 +365,15 @@ function typePrompts(links: HTMLElement[], timeline: Animation, duration: number
   const clocks = fields('[data-elapsed]');
   const prompts = fields('[data-type]').map(node => {
     const cue = Number(node.dataset.type);
-    const source = node.textContent ?? '';
+    const input = node.hasAttribute('data-input');
+    const sent = input ? node.closest('[data-track]')!.querySelector(`[data-submit="${cue}"]`) : null;
+    // The transcript owns the copy; move it between editor and history at Send.
+    const source = sent?.textContent ?? node.textContent ?? '';
+    if (sent) sent.textContent = '';
+
     const text = node.ownerDocument.createTextNode('');
     node.replaceChildren(text);
-    return { text, source, beats: typingBeats(source, cue, node.hasAttribute('data-input'), node.closest('.messages') ? 18 : 23) };
+    return { text, source, sent, submit: cue * 1000, beats: typingBeats(source, Number(node.dataset.finish ?? cue), input, node.closest('.messages') ? 18 : 23) };
   });
   let frame = 0;
   function tick() {
@@ -354,7 +382,15 @@ function typePrompts(links: HTMLElement[], timeline: Animation, duration: number
       const value = `${Math.max(0, Math.floor((elapsed / 1000 - Number(clock.dataset.elapsed)) * duration / loop))}s`;
       if (clock.textContent !== value) clock.textContent = value;
     }
-    for (const { text, source, beats } of prompts) {
+    for (const { text, source, beats, sent, submit } of prompts) {
+      if (sent) {
+        const posted = elapsed >= submit;
+        if (posted !== !!sent.textContent) sent.textContent = posted ? source : '';
+        if (posted) {
+          if (text.length) text.data = '';
+          continue;
+        }
+      }
       let count = text.length;
       while (count && beats[count - 1] > elapsed) count--;
       while (count < beats.length && beats[count] <= elapsed) count++;
@@ -372,6 +408,9 @@ function typePrompts(links: HTMLElement[], timeline: Animation, duration: number
   }
   return { play, stop() {
     play(false);
-    for (const { text, source } of prompts) text.data = source;
+    for (const { text, source, sent } of prompts) {
+      if (sent) sent.textContent = source;
+      else text.data = source;
+    }
   } };
 }

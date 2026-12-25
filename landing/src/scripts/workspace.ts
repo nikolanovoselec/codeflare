@@ -74,7 +74,7 @@ function appearance(strip: HTMLElement, dialog: HTMLDialogElement, advance: () =
     toggle.setAttribute('aria-label', paused ? 'Resume automatic switching' : 'Pause automatic switching');
     refresh();
   });
-  return { refresh, selectingText: demos.selectingText, still: demos.still };
+  return { refresh, still: demos.still };
 }
 
 /** Native links remain usable without scripting, including full-resolution zoom. */
@@ -158,21 +158,6 @@ export function enhanceWorkspace(root: HTMLElement): void {
     event.preventDefault();
     step(event.key === 'ArrowRight' ? 1 : -1);
     views[current].links[shot].focus({ preventScroll: true });
-  });
-
-  let start: Touch | undefined;
-  strip.addEventListener('touchstart', (event) => {
-    start = event.touches.length === 1 ? event.changedTouches[0] : undefined;
-  }, { passive: true });
-  strip.addEventListener('touchcancel', () => { start = undefined; });
-  strip.addEventListener('touchend', (event) => {
-    if (!start) return;
-    const end = event.changedTouches[0];
-    const dx = end.clientX - start.clientX;
-    const dy = end.clientY - start.clientY;
-    start = undefined;
-    if (motion.selectingText()) return;
-    if (Math.abs(dx) > Math.max(50, Math.abs(dy))) step(dx < 0 ? 1 : -1);
   });
 
   for (const { links } of views) {

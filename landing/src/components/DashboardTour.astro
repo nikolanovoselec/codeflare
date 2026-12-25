@@ -1,4 +1,5 @@
 ---
+import ModeLabel from './ModeLabel.astro';
 import checkoutBlue from '../assets/workspace/dashboard-checkout.webp';
 interface Props { blue: boolean }
 const { blue } = Astro.props;
@@ -11,14 +12,39 @@ const actions = [
 ];
 ---
 <span class:list={['tour', { blue }]}>
+  {!blue && <ModeLabel surface="dashboard" />}
   {!blue && <span class="menu actions" data-at="8.8" data-until="11.2">
     {actions.map(([label,path]) => <span class="item"><svg viewBox="0 0 24 24"><path d={path} /></svg>{label}</span>)}
   </span>}
   {blue ? <>
-  <span class="mode" data-at="8" data-until="11.1">CODE MODE</span>
-  {[false,true].map(code => <span class="menu choices" data-at={code ? 9.4 : 2.2} data-until={code ? 11.1 : 8}>
-    <span class="item">Vibe Mode { !code && <b>✓</b> }</span>
-    <span class="item">Code Mode { code && <b>✓</b> }</span>
+  <span data-at="0" data-until="4.6"><ModeLabel surface="dashboard" /></span>
+  <span data-at="4.6" data-until="11.1">
+    <ModeLabel surface="dashboard" code />
+    <span class="dashboard-viewport">
+      <span class="page" data-scroll="5 20">
+        <span class="overview"></span>
+        <span class="browsers">
+          <span>GitHub Browser
+            <span class="browser"><span class="tools">METACORTEX <span>⌕　　 ⟳　　 ⏻</span></span>
+              {['payment-reliability', 'inference-routing', 'fleet-health'].map(repo => <span class="row">{repo}</span>)}
+            </span>
+          </span>
+          <span>Storage Browser
+            <span class="browser"><span class="tools">Sync now　 Hidden　 Select　 New folder　 Upload　 Refresh</span>
+              {['docs','specs','src'].map(folder => <span class="row"><svg viewBox="0 0 24 24"><path d="M2 5h8l2 2h10v13H2Z"/></svg>{folder}</span>)}
+            </span>
+          </span>
+        </span>
+      </span>
+    </span>
+  </span>
+  <span data-at="11.1"><ModeLabel surface="dashboard" /></span>
+  {[false,true].map(code => <span class="shade" data-at={code ? 9.4 : 2.2} data-until={code ? 11.1 : 4.6}>
+    <span class="menu choices">
+      {['Vibe Mode','Code Mode'].map((label,i) => <span class:list={['item',{chosen: Boolean(i) === code}]}>{label}
+        {Boolean(i) === code && <svg viewBox="0 0 24 24"><path d="M9 16.17 4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41Z"/></svg>}
+      </span>)}
+    </span>
   </span>)}
   <span class="shade" data-at="12.3" data-until="18.4"></span>
   {/* Native 1280×800 dashboard at 3×. Scroll the body independently of the 53px header. */}
@@ -29,13 +55,17 @@ const actions = [
     </span>
   </span>
   <span class="resumed" data-at="19.35" style={{ backgroundImage: `url(${checkoutBlue.src})` }}>
-    <span class="follow" data-at="19.9">Start the retry contract. Cover duplicate requests.</span>
-    <span class="draft" data-type="20.4">I’m checking that two concurrent requests with one key resolve to the same charge and return the same receipt.</span>
+    <ModeLabel surface="chat" />
+    <span class="composer"><span data-input data-type="20.65"></span></span>
+    <span class="follow" data-submit="20.65" data-at="20.65">Test duplicate requests.</span>
+    <span class="draft" data-type="20.8">I’m checking that two concurrent requests with one key resolve to the same charge and return the same receipt.</span>
   </span>
   </> : <>
     <span class="resumed handoff" data-at=".5" data-until="7.5">
-      <span class="follow">Save the checkout handoff before I stop this session.</span>
-      <span class="draft" data-type="1.1">Recording the open retry contract, the two blockers for concurrency testing and the release sign-off owner in the session handoff.</span>
+      <ModeLabel surface="chat" />
+      <span class="composer"><span data-input data-type="3.2"></span></span>
+      <span class="follow" data-submit="3.2" data-at="3.2">Save the checkout handoff before I stop this session.</span>
+      <span class="draft" data-type="3.4">Recording the open retry contract, the two blockers for concurrency testing and the release sign-off owner in the session handoff.</span>
     </span>
     <span class="shutdown" data-at="11.2">
     <span data-at="11.2" data-until="13.5">Memory consolidation pending</span>
@@ -57,17 +87,25 @@ const actions = [
   .item svg { width: 1.45cqw; fill: none; stroke: currentColor; stroke-width: 2; stroke-linejoin: round; }
   .item:nth-child(2) svg { fill: currentColor; }
   .actions .item:nth-child(n+3) { color: #ff807a; }
-  .choices { top: 17%; right: 20.6%; }
-  .choices .item { justify-content: space-between; }
-  .choices b { color: var(--signal); }
+  .choices { top: 17.2%; right: 20.6%; width: max-content; background: rgba(31,31,34,.9); padding: .3125cqw; border-radius: .625cqw; font-size: 1.016cqw; text-transform: uppercase; }
+  .choices .item { height: 2.5cqw; padding-inline: .9375cqw; gap: .625cqw; border-radius: .469cqw; }
+  .choices .chosen { background: var(--signal); color: #160a06; }
+  .choices .chosen svg { width: 1.25cqw; fill: currentColor; stroke: none; }
+  .dashboard-viewport { position: absolute; inset: 18% 0 0; overflow: hidden; background: linear-gradient(125deg,#080f13,#142a34); }
+  .page,.overview,.browser { display: block; }
+  .overview { height: 39cqw; background: url('../assets/workspace/dashboard-blue.webp') center -11.25cqw / 100% auto no-repeat; }
+  .browsers { display: grid; grid-template-columns: 1fr 1fr; gap: 2cqw; margin: 1.8cqw 10%; text-transform: uppercase; font-weight: 600; font-size: 1.24cqw; }
+  .browser { margin-top: .94cqw; border: .078cqw solid #555; border-radius: .625cqw; padding: 1.25cqw; text-transform: none; font-size: 1.1cqw; font-weight: 400; min-height: 19cqw; }
+  .tools,.row { display: flex; align-items: center; gap: .7cqw; min-height: 3.4cqw; }
+  .tools { justify-content: space-between; }
+  .row { border-top: 1px solid #fff2; }
+  .row svg { width: 1.3cqw; fill: var(--signal); }
   .shutdown {
     position: absolute; left: 10.1%; width: 38.8%; top: 40.5%; height: 12.9%;
     display: grid; place-items: center; background: #ff6041; color: #141010;
     text-transform: uppercase; text-align: center; font: 600 1.55cqw/1.1 var(--replay-terminal);
   }
   .shutdown > span { grid-area: 1 / 1; }
-  .mode { position: absolute; top: 12%; right: 22.9%; width: 8.2%; height: 3.4%; background: #2b1711; text-align: right; font-size: 1.14cqw; line-height: 2.1cqw; }
-  .blue .mode { background: #0d212b; font-weight: 700; font-size: 1.22cqw; }
   .shade,.resumed { position: absolute; inset: 0; background: #0008; }
   .panel { position: absolute; inset: 0 0 0 auto; width: 34.375%; }
   .panel,.defaults { background: url('../assets/workspace/settings-defaults.webp') top / 100% 100%; }
@@ -76,9 +114,13 @@ const actions = [
   .defaults { position: absolute; inset: auto 0 0; height: 62.5cqw; }
   .resumed { background-size: cover; transform-origin: 31% 43%; }
   .handoff { background-image: url('../assets/workspace/tasks.webp'); }
-  .follow,.draft { position: absolute; left: 3.4%; width: 41.45%; padding: .9cqw; }
-  .follow { top: 50%; height: 9.5%; background: #123544; text-align: right; border-right: .15cqw solid var(--signal); }
-  .draft { top: 59.5%; height: 19.5%; background: var(--panel); }
+  .resumed::before { content: ''; position: absolute; inset: 48.5% 3.3% 12%; background: var(--panel); }
+  .follow,.draft,.composer { position: absolute; left: 3.35%; right: 3.35%; padding: .8cqw; }
+  .composer { top: 78.9%; height: 9.3%; background: var(--panel); border: .14cqw solid var(--signal); }
+  .composer > :empty::before { content: 'What would you like to do? Use / for commands, @ for files and # for models...'; color: #bbb; }
+  .composer > :not(:empty)::after { content: '▌'; }
+  .follow { top: 50%; height: 6.5%; background: #123544; text-align: right; border-right: .15cqw solid var(--signal); }
+  .draft { top: 57%; height: 20%; background: var(--panel); }
   .spinner { display: inline-block; }
   .click { position: absolute; top: 0; left: 0; opacity: 0; width: 2.5cqw; aspect-ratio: 1; border-radius: 50%; border: .15cqw solid var(--signal); }
   .pointer { position: absolute; top: 0; left: 0; width: 1.65cqw; transform-origin: top left; filter: drop-shadow(0 1px 2px #0009); }

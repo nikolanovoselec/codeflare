@@ -1,16 +1,18 @@
 ---
+import ModeLabel from './ModeLabel.astro';
 // Reuse the full-size session frame. The conversation area replaces the captured transcript.
 interface Props { blue: boolean; request: string; answer: string; follow: string; work: string; start: number }
 const { blue, request, answer, follow, work, start } = Astro.props;
 ---
 <span class:list={['session-frame', {blue}]}>
+  <ModeLabel surface="chat" />
   <span class="history">
-    <span class="sent">{request}</span>
+    <span class="sent" data-submit="14.2">{request}</span>
     <span class="answer" data-type={start}>{answer}</span>
-    <span class="sent" data-at={start + 3.45}>{follow}</span>
+    <span class="sent" data-submit="18.2" data-at="18.2">{follow}</span>
     <span class="answer" data-type={start + 4.2}>{work}</span>
   </span>
-  <span class="input">What would you like to do? Use / for commands, @ for files and # for models...</span>
+  <span class="input"><span data-input data-type="18.2"></span></span>
 </span>
 <style>
   .session-frame { position: absolute; inset: 0; background: url('../assets/workspace/tasks.webp') center / cover; }
@@ -20,5 +22,7 @@ const { blue, request, answer, follow, work, start } = Astro.props;
   .sent,.answer { display: block; padding: .85cqw 1cqw; }
   .sent { text-align: right; background: #07567480; border-right: .16cqw solid var(--signal); }
   .answer { border-left: .16cqw solid #aaa; margin-block: .4cqw; }
-  .input { bottom: 11.8%; height: 9.3%; padding: .85cqw 1cqw; border: .13cqw solid var(--signal); color: #bbb; }
+  .input > :empty::before { content: 'What would you like to do? Use / for commands, @ for files and # for models...'; color: #bbb; }
+  .input > :not(:empty)::after { content: '▌'; }
+  .input { bottom: 11.8%; height: 9.3%; padding: .85cqw 1cqw; border: .13cqw solid var(--signal); }
 </style>

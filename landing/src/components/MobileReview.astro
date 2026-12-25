@@ -22,24 +22,27 @@ const reviews = ['Review payment retries', 'Review payment webhooks'];
   <span class="phone-transcript"><span class="scroll" data-scroll={blue ? '16.7 17.3' : '16.8 11.5'}>
   {blue ? <>
     <span class="previous">- <b>P-31:</b> Keep the source VM available until the pilot passes its health checks.</span>
-    <span class="request">Draft a rollback runbook for the EC2 pilot. Include the traffic split and a stop condition. Don’t change anything.</span>
-    <em data-at="5">EC2 pilot · rollback plan</em>
+    <span class="request" data-at="5.55" data-submit="5.55">Plan EC2 pilot rollback. When do we stop?</span>
+    <em data-at="5.85">EC2 pilot · rollback plan</em>
     {advice.map((text,i) => <span class="step" data-at={[6,10,15][i]}><b>{i+1}.</b>{text}</span>)}
-    <span class="request more" data-at="17.2">Draft the Vault runbook. Include the rollback trigger.</span>
+    <span class="request more" data-at="17.2" data-submit="17.2">Save the runbook in the Vault.</span>
     <span class="result" data-type="18.25">Drafting Plans/P-31 rollback.md. If the pilot exceeds its error budget, restore the VMware route and verify the original service before draining EC2. I’ll include the command to check the active route and the owner who must approve failback.</span>
   </> : <>
-    <span class="request">Review this checkout design in parallel. Use two read-only background agents: one for retries, one for webhooks. No files or external requests. Give one risk each.</span>
-    {reviews.map((task,i) => <span class="tool" data-at={10+i*2}>▸ <b>Plan</b>　{task}<br/>　└ Running in background</span>)}
+    <span class="previous">Use the original key after a timeout. Ignore late failures for a settled charge.</span>
+    <span class="request" data-at="10.4" data-submit="10.4">Review retries and webhooks in parallel.</span>
+    {reviews.map((task,i) => <span class="tool" data-at={10.65+i*2}>▸ <b>Plan</b>　{task}<br/>　└ Running in background</span>)}
     <span class="tool waiting" data-at="15">▸ <b>Get Agent Result</b><br/><span class="outcome"><span data-at="15" data-until="17.2">(waiting)</span><span data-at="17.2">Retry review returned</span></span></span>
     <span class="result" data-type="17.3">The retry key must survive a timeout. I’m checking the webhook path for a second risk: a delayed failure event that replaces a confirmed payment with a decline. I’ll trace which handler writes the final state.</span>
   </>}
   </span></span>
-  {!blue && <span class="agents" role="group" aria-label="Agents" data-at="10">● Agents
-      {reviews.map((task,i) => <span class="job" data-at={10+i*2}>{i ? '└─' : '├─'} <b>Plan</b> {task}<br/>　　 └ {i ? <><span class="spinner">⠋</span> checking event order…</> : <span class="outcome"><span data-at="10" data-until="17.2">thinking…</span><span data-at="17.2">✓ complete</span></span>}</span>)}
+  {!blue && <span class="agents" role="group" aria-label="Agents" data-at="10.65">● Agents
+      {reviews.map((task,i) => <span class="job" data-at={10.65+i*2}>{i ? '└─' : '├─'} <b>Plan</b> {task}<br/>　　 └ {i ? <><span class="spinner">⠋</span> checking event order…</> : <span class="outcome"><span data-at="10.65" data-until="17.2">thinking…</span><span data-at="17.2">✓ complete</span></span>}</span>)}
     </span>}
+  <span class="phone-draft" data-at={blue ? 3.6 : 8.4} data-until={blue ? 5.55 : 10.4}><span data-input data-type={blue ? 5.55 : 10.4}></span>▌</span>
+  {blue && <span class="phone-draft" data-at="15.7" data-until="17.2"><span data-input data-type="17.2"></span>▌</span>}
   <span class="status" aria-label="Terminal prompt">
-    <span class="input"><span class="legend"><span class="spinner">⠋</span> Working</span>▌</span>
-    <span class="activity">○ working <span data-elapsed={blue ? 3.6 : 8.4}>0s</span><span># {blue ? '1.1%' : '1.8%'}</span></span>
+    <span class="input"><span class="legend" data-at={blue ? 5.6 : 10.55}><span class="spinner">⠋</span> Working</span>▌</span>
+    <span class="activity" data-at={blue ? 5.6 : 10.55}>○ working <span data-elapsed={blue ? 5.55 : 10.4}>0s</span><span># {blue ? '1.1%' : '1.8%'}</span></span>
   </span>
 </span>
 <style>
@@ -57,7 +60,9 @@ const reviews = ['Review payment retries', 'Review payment webhooks'];
   .request.more { margin-top: 4cqw; padding-block: 2cqw; margin-bottom: 3cqw; }
   .request,.tool,.waiting,.agents,.previous,.step,em { width: 100%; padding: 0 2.2cqw; }
   .request,.tool { background: #bb482e; padding-block: 5.8cqw; margin-bottom: 5.8cqw; }
-  .request { color: white; }
+  .request { color: white; text-align: right; }
+  .phone-draft { position: absolute; z-index: 1; bottom: 13.4%; left: 1%; right: 1%; min-height: 11.6cqw; padding: 2.7cqw 2cqw; background: #231310; border: .22cqw solid #b488ea; }
+  .blue .phone-draft { background: #122731; }
   .blue .request { background: #007ca1; }
   .tool { background: #19271b; color: #99abc2; padding-block: 3cqw; margin-bottom: 3cqw; }
   .outcome { display: grid; }

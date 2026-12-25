@@ -113,7 +113,7 @@ async function preview(src: ImageMetadata) {
     font: inherit;
     font-weight: 550;
   }
-  /* A tap can leave :hover on the previous tab after a swipe. */
+  /* A tap can leave :hover on the previous tab after auto-advance. */
   @media (hover: hover) {
     button:hover { color: var(--text-primary); }
     button:not([aria-pressed]):hover { border-color: var(--accent); }
