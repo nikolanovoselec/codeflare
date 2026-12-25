@@ -730,7 +730,8 @@ describe('Recorded workspace comparisons (REQ-LANDING-019)', () => {
     expect(g.playing()).toHaveLength(0);
     g.visible(true);
     expect(g.playing().some(node => node.textContent === 'What can you do?')).toBe(true);
-    expect(g.playing().some(node => node.textContent === 'I want to make a website.')).toBe(true);
+    expect(g.link.textContent).toContain('I want to make a website.');
+    expect(g.playing().some(node => node.textContent?.includes('neighborhood bakery'))).toBe(true);
     expect(g.link.querySelectorAll('img')).toHaveLength(2);
     g.time(10_000);
     g.pause.click();
@@ -753,6 +754,13 @@ describe('Recorded workspace comparisons (REQ-LANDING-019)', () => {
     const code = g.links()[0];
     const output = [...g.moving].filter(node => code.contains(node)).map(node => node.textContent).join(' ');
     expect(output).toContain('Review Chat font startup');
+    const footer = code.querySelector('[role=group][aria-label=Agents]')!;
+    expect(footer.textContent).toContain('Review first-paint acceptance criteria');
+    expect(footer.textContent).toContain('Monitor PR #1813 CI');
+    expect(footer.textContent).not.toContain('git push');
+    g.time(2_000);
+    expect(code.textContent).toContain('git push origin');
+    expect(code.textContent).toContain('develop -> develop');
     expect(output).toContain('HTTP/1.1 200 OK');
   });
 

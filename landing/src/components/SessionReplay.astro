@@ -22,16 +22,16 @@ const tour = [
   ['Build and check.', 'Once you approve the plan, I’ll build a first version. Try it and tell me what feels off. “Make the meeting place easier to find” is enough to guide the next revision.'],
   ['Deliver.', 'When you approve publishing, I’ll check the saved source and the live link you chose. If you requested automatic updates, I’ll verify those separately.'],
 ];
+// PR #1813, develop at 7bc967bf. Preserve launch and finish order even
+// though the waits between the eight events are compressed for playback.
 const jobs = [
-  ['code-reviewer', 'Review Chat font startup'], ['spec-reviewer', 'Review first-paint acceptance criteria'],
-  ['doc-updater', 'Check Chat startup documentation'], ['ci-monitor', 'Monitor PR #1813 CI'],
-];
-const results = [
-  [0, 7, '↻5 · 4 tool uses · 24.6k token · 28.6s'], [2, 10, '↻6 · 5 tool uses · 35.8k token · 54.4s'],
-  [1, 11, '↻7 · 6 tool uses · 69.5k token · 69.2s'], [3, 14, '↻2 · 1 tool use · 5.4k token · 141.0s'],
+  ['code-reviewer', 'Review Chat font startup', 9, '4 tool uses · 24.6k token · 28.6s'],
+  ['spec-reviewer', 'Review first-paint acceptance criteria', 14, '6 tool uses · 69.5k token · 69.2s'],
+  ['doc-updater', 'Check Chat startup documentation', 12, '5 tool uses · 35.8k token · 54.4s'],
+  ['ci-monitor', 'Monitor PR #1813 CI', 17, '1 tool use · 5.4k token · 141.0s'],
 ] as const;
 const command = String.raw`$ for url in http://codeflare.ch https://codeflare.ch; do printf '\n%s\n' "$url"; curl -sS -L --max-redirs 10 --max-time 25 -D - -o /dev/null -w 'final_url: %{url_effective}\n' "$url" | grep -Ei '^(HTTP/|location:|cache-control:|cdn-cache-control:|cloudflare-cdn-cache-control:|cf-cache-status:|age:|expires:|pragma:|etag:|last-modified:|vary:|final_url:)'; done`;
-const ask = blue ? 9 : 3;
+const ask = blue ? 8 : 3;
 const answer = blue ? 13.5 : 6.8;
 const tools = ['M10 1 2 5v6q0 6 8 8 8-2 8-8V5zM7 9h6m-8 5q5-5 10 0', 'M5 2v16m10-16v16M2 7h6m4 6h6', 'M2 6l3-2 12 11V3L5 16l-3-2 6-5', 'M2 3h16v14H2zM9 3v14M2 10h7', 'M4 2h12v7H4zM4 11h12v7H4zM7 5h1m-1 9h1', 'M10 1v4m0 10v4M1 10h4m10 0h4M4 4l3 3m6 6 3 3M4 16l3-3m6-6 3-3M10 5a5 5 0 1 0 .01 0'];
 ---
@@ -46,12 +46,12 @@ const tools = ['M10 1 2 5v6q0 6 8 8 8-2 8-8V5zM7 9h6m-8 5q5-5 10 0', 'M5 2v16m10
   {!terminal && <>
     <span class="history">
       <span class="messages" data-scroll={blue ? '14.9 10' : undefined}>
-        <span class="start">Beginning of session</span>
-        <span class="user" data-at="2.3">{prompt}</span>
+        {!blue && <span class="start">Beginning of session</span>}
+        <span class="user" data-at={blue ? undefined : 2.3}>{prompt}</span>
         {blue && <>
-          <span class="reply" data-at="3">First we’ll figure out who the site is for and what visitors should be able to do. Then we’ll decide what belongs in the first version and where it should live.</span>
-          <span class="reply" data-at="4.1">Is this the neighborhood bakery site we discussed, or a new idea? If it’s new, tell me what it’s about and what you’d like visitors to do there.</span>
-          <span class="user" data-at="8.5">{followup}</span>
+          <span class="reply" data-at="0">First we’ll figure out who the site is for and what visitors should be able to do. Then we’ll decide what belongs in the first version and where it should live.</span>
+          <span class="reply" data-at=".75">Is this the neighborhood bakery site we discussed, or a new idea? If it’s new, tell me what it’s about and what you’d like visitors to do there.</span>
+          <span class="user" data-at="7.2">{followup}</span>
         </>}
         <span class="exchange">
           <span class="user options" data-at={ask} data-until={answer}>
@@ -76,23 +76,41 @@ const tools = ['M10 1 2 5v6q0 6 8 8 8-2 8-8V5zM7 9h6m-8 5q5-5 10 0', 'M5 2v16m10
       </span>
     </span>
     <span class="editor">
-      <span data-at="0" data-until="2.25"><span data-type="0.15 1.85">{prompt}</span></span>
-      {blue && <span data-at="5" data-until="8.45"><span data-type="5.1 3.15">{followup}</span></span>}
-      <span class="muted" data-at="2.35" data-until={blue ? 4.95 : undefined}>What would you like to do? Use / for commands, @ for files and # for models...</span>
-      {blue && <span class="muted" data-at="8.6">What would you like to do? Use / for commands, @ for files and # for models...</span>}
+      {!blue && <span data-at="0" data-until="2.25"><span data-type="0.15 1.85">{prompt}</span></span>}
+      {blue && <span data-at="2" data-until="7.15"><span data-type="2.1 4.8">{followup}</span></span>}
+      <span class="muted" data-at={blue ? 0 : 2.35} data-until={blue ? 1.95 : undefined}>What would you like to do? Use / for commands, @ for files and # for models...</span>
+      {blue && <span class="muted" data-at="7.3">What would you like to do? Use / for commands, @ for files and # for models...</span>}
     </span>
     <span class="model">openai-codex/gpt-6.2-sol　 ▥　 ◫　 ↻　 ⚑ <span>➤　 ▪</span></span>
     <span class="foot">© 2026 Codeflare Inc.</span>
   </>}
-  {terminal && !blue && <span class="jobs">
-    {jobs.map(([name,task],i) => <span class="job" data-at={.1 + i*1.45}>
-      ▸ <b>{name}</b>　<span class="muted">{task}</span><br/>
-      <span class="muted" data-at={.5+i*1.45}>　 ⎿　Running in background</span>
-    </span>)}
-    {results.map(([index,at,stats]) => <span class="job result" data-at={at}>
-      <span class="green">✓</span> <b>{jobs[index][1]}</b> <span class="muted">completed</span><br/>
-      <span class="muted" data-at={at+.3}>　 {stats}</span>
-    </span>)}
+  {terminal && !blue && <span class="delivery">
+    <span class="tool">
+      <b>$ git show --stat --oneline 7bc967bf</b>
+      <span class="diff muted">{`7bc967bf fix: start Chat fonts and branding independently of iframe load
+ image/pi-web/prepare-client.mjs                    | 72 +++++++++++-----------
+ scripts/ci/smoke-pi-web-system-rows.mjs            | 20 ++++--
+ sdd/spec/agents.md                                 |  3 +-
+ web-ui/src/__tests__/components/PiWebChat.test.tsx |  6 +-
+ web-ui/src/components/PiWebChat.tsx                | 13 ++--
+ 5 files changed, 69 insertions(+), 45 deletions(-)`}</span>
+    </span>
+    <span class="tool" data-at=".15">
+      <b>$ <span data-type="0.2 1.7">git push origin develop</span></b>
+      <span class="line muted" data-at="2.2">To https://github.com/nikolanovoselec/codeflare.git</span>
+      <span class="line" data-at="2.65">1c742771..7bc967bf　{'develop -> develop'}</span>
+    </span>
+    <span class="dock">
+      <span class="jobs" role="group" aria-label="Agents" data-at="3.3">
+        <span class="heading"><span data-at="3.3" data-until="17">● Agents</span><span data-at="17">○ Agents</span></span>
+        {jobs.map(([name,task,finish,stats],i) => <span class="job" data-at={3.6+i*1.15}>
+          <span class="branch">{i === jobs.length-1 ? '└─' : '├─'}</span>
+          <span data-at={3.6+i*1.15} data-until={finish}><span class="spinner">⠋</span> <b>{name}</b>　<span class="muted">{task}</span></span>
+          <span class="muted" data-at={finish}><span class="green">✓</span> {name}　{task} · {stats}</span>
+        </span>)}
+      </span>
+      <span class="command">▌</span>
+    </span>
   </span>}
   {terminal && blue && <span class="console">
     <span data-scroll="10.9 8">
@@ -189,16 +207,23 @@ const tools = ['M10 1 2 5v6q0 6 8 8 8-2 8-8V5zM7 9h6m-8 5q5-5 10 0', 'M5 2v16m10
   .foot { height: 2.6cqw; border-radius: 0 0 .5cqw .5cqw; }
   .code-session .tabs { background: transparent; border: none; border-bottom: 1px solid #fff2; height: 2.9cqw; }
   .code-session .tabs span { padding: .3cqw .8cqw; font-size: .9375cqw; border: 1px solid var(--ink); border-radius: .35cqw; background: #0002; }
-  .job { margin-bottom: 1.5em; padding: .75em .6em; }
-  .job:not(.result),.tool { background: #173324ba; }
-  .job .muted { color: #abb8d2; }
-  .job [data-at] { display: inline-block; }
-  .jobs { display: block; }
+  .delivery { display: flex; flex-direction: column; height: 61cqw; font-family: var(--replay-terminal); line-height: 1.5; }
+  .diff { display: block; white-space: pre-wrap; margin-top: .8em; }
+  .tool { background: #173324ba; }
+  .dock { margin-top: auto; }
+  .dock .command { border-color: var(--ink); margin-bottom: 0; }
+  .heading,.job { display: grid; grid-template-columns: auto 1fr; }
+  .heading { color: var(--ink); margin-bottom: .4em; }
+  .heading > span { grid-area: 1 / 1; }
+  .job > [data-at] { grid-area: 1 / 2; }
+  .job { padding: .33em 0; }
+  .branch { color: #8992a1; padding-right: .65em; }
+  .spinner { color: var(--ink); display: inline-block; }
   .console { height: 61.5cqw; overflow-wrap: anywhere; }
   .tool,.sent,.command { padding: 1cqw; margin-block: 1cqw; }
   .command { min-height: 4cqw; border-radius: .4cqw; border: 1px solid var(--ink); }
   .sent { background: #006f9f; position: absolute; inset: 0 0 auto; margin: 0; }
-  .tool { margin-top: 2.6cqw; }
+  .console .tool { margin-top: 2.6cqw; }
   .output { margin-top: 1cqw; }
   .grid { display: grid; grid-template-columns: 19% 20% 15% 46%; border: solid #cfd5df; border-width: 1px 0 0 1px; margin: 2cqw 0; }
   .grid > * { padding: .75cqw; border: solid #cfd5df; border-width: 0 1px 1px 0; }

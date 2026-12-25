@@ -183,6 +183,10 @@ function animateSession(track: HTMLElement, animations: Animation[]) {
       { ...hidden, offset: 1 },
     ], timing));
   }
+  for (const icon of track.querySelectorAll<HTMLElement>('.spinner')) {
+    animations.push(icon.animate([{ transform: 'rotate(0)' }, { transform: 'rotate(1turn)' }],
+      { duration: 850, iterations: Infinity }));
+  }
   for (const node of track.querySelectorAll<HTMLElement>('[data-scroll]')) {
     const [start, distance] = node.dataset.scroll!.split(' ').map(Number);
     animations.push(node.animate([

@@ -40,7 +40,7 @@ export const WORKSPACE = {
           blue: { name: 'Bakery website' },
         },
       }],
-      caption: 'Session replays: take the beginner tour or choose how a bakery accepts orders.',
+      caption: 'Session replays: take the beginner tour or decide how neighbors will order bread.',
     },
     {
       name: 'Code Mode',
@@ -50,9 +50,9 @@ export const WORKSPACE = {
           coral: { name: 'Parallel review' },
           blue: { name: 'HTTP vs HTTPS' },
         },
-        alt: 'Code Mode: four parallel agents check code, requirements, documentation and CI.',
+        alt: 'Code Mode: a push to develop starts code, spec, documentation and CI checks above the prompt.',
       }],
-      caption: 'Session replays: follow a parallel review or compare HTTP and HTTPS responses.',
+      caption: 'Session replays: push to develop and watch four agents start, or check how a site responds over HTTP and HTTPS.',
     },
     {
       name: 'VS Code',
