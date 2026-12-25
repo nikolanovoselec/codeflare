@@ -65,7 +65,7 @@ const files = blue
   ? ['inventory', 'network', 'runbooks', 'terraform', 'p31.csv', 'ec2-pilot.tf', 'rollback.yml', 'cutover.md']
   : ['docs', 'specs', 'src', 'tests', 'README.md', 'checkout.ts', 'retry.test.ts', 'release.md'];
 ---
-<span class:list={['story', { blue, anatomy: scene === 'Anatomy', 'rollout-chat': scene === 'VS Code', mobile: phone, 'behind-tasks': scene === 'Tasks', 'behind-files': scene === 'Storage Browser' }]} aria-hidden="true">
+<span class:list={['story', { blue, anatomy: scene === 'Anatomy', 'rollout-chat': scene === 'VS Code', 'task-chat': scene === 'Tasks & Graphs', mobile: phone, 'behind-tasks': scene === 'Tasks', 'behind-files': scene === 'Storage Browser' }]} aria-hidden="true">
   {scene === 'Anatomy' && <span class="question"><span data-input data-type="14.2" data-finish="3.35"></span></span>}
   {prompts[scene] && scene !== 'Anatomy' && <>
     <span class="composer opening" data-at="0" data-until="1.45"><span data-input data-type="1.45"></span></span>
@@ -184,7 +184,14 @@ const files = blue
   }
   .composer { position: absolute; z-index: 1; inset: 79.3% 7% 12.2% 3.55%; background: var(--panel); padding: .6cqw; text-align: left; }
   .composer > span::after { content: '▌'; }
-  .composer.opening { top: auto; min-height: 8.5%; }
+  /* Grow the outline with the draft, rather than painting a taller text
+     layer over the fixed border in the poster. Keep the toolbar edge fixed. */
+  .task-chat .composer {
+    inset: auto 3.3% 11.9%; min-height: 5.9cqw; padding: .75cqw 4cqw .75cqw .95cqw;
+    border: .14cqw solid var(--signal); overflow-wrap: anywhere;
+  }
+  .task-chat .composer > span::after { content: ''; border-right: .12em solid currentColor; }
+  .mobile .composer.opening { inset: auto .1% 8.7%; min-height: 9.35%; padding-right: 10cqw; border: .35cqw solid var(--signal); }
   .mobile .composer { inset: auto 9% 9% .5%; min-height: 8.7%; padding: 3cqw; }
   .rollout-chat .composer { inset: auto 4.1% 17.4% 79.7%; min-height: 3.6%; background: #fafafa; color: #222; border: .1cqw solid #00aaca; padding: .35cqw; overflow-wrap: anywhere; }
   .rollout-chat.blue .composer { background: #222; color: #eee; }

@@ -54,25 +54,29 @@ const actions = [
       <span class="defaults" data-at="14.65" role="img" aria-label="Session Defaults: Default workspace, Agent or VS Code, Terminal Experience, Fast Start and Agent Notifications"></span>
     </span>
   </span>
-  <span class="resumed" data-at="19.35" style={{ backgroundImage: `url(${checkoutBlue.src})` }}>
-    <ModeLabel surface="chat" />
-    <span class="composer"><span data-input data-type="20.65"></span></span>
-    <span class="follow" data-submit="20.65" data-at="20.65">Test duplicate requests.</span>
-    <span class="draft" data-type="20.8">I’m checking that two concurrent requests with one key resolve to the same charge and return the same receipt.</span>
-  </span>
   </> : <>
-    <span class="resumed handoff" data-at=".5" data-until="7.5">
-      <ModeLabel surface="chat" />
-      <span class="composer"><span data-input data-type="3.2"></span></span>
-      <span class="follow" data-submit="3.2" data-at="3.2">Save the checkout handoff before I stop this session.</span>
-      <span class="draft" data-type="3.4">Recording the open retry contract, the two blockers for concurrency testing and the release sign-off owner in the session handoff.</span>
-    </span>
     <span class="shutdown" data-at="11.2">
     <span data-at="11.2" data-until="13.5">Memory consolidation pending</span>
     <span data-at="13.5" data-until="20.2">Consolidating memory</span>
     <span data-at="20.2"><span class="spinner">⠋</span> Shutting down · <span data-elapsed="20.2">0s</span></span>
     </span>
   </>}
+  <span class:list={['resumed', {handoff: !blue}]} data-at={blue ? 19.35 : .5} data-until={blue ? undefined : 7.5}
+    style={blue ? { backgroundImage: `url(${checkoutBlue.src})` } : undefined}>
+    <ModeLabel surface="chat" />
+    <span class="checkout-history">
+      <span class="reply"><b>Test cases</b><br/>
+        1. Drop the response after capture. A retry must return the original receipt.<br/>
+        2. Send two requests for the same order. Both must resolve to one payment ID.<br/>
+        3. Interrupt the request before capture. Verify a retry charges only once.
+      </span>
+      <span class="follow">Turn those tests into five tasks. Show the dependencies and leave all five tasks pending.</span>
+      <span class="reply">Start with the retry contract. Idempotency keys and customer status can then proceed in parallel. Both block concurrency tests, which must pass before release sign-off.</span>
+      <span class="follow" data-submit={blue ? 20.65 : 3.2} data-at={blue ? 20.65 : 3.2}>{blue ? 'Test duplicate requests.' : 'Save the checkout handoff before I stop this session.'}</span>
+      <span class="reply" data-at={blue ? 20.8 : 3.4}><span data-type={blue ? 20.8 : 3.4}>{blue ? 'I’m checking that two concurrent requests with one key resolve to the same charge and return the same receipt.' : 'Recording the open retry contract, the two blockers for concurrency testing and the release sign-off owner in the session handoff.'}</span></span>
+    </span>
+    <span class="composer"><span data-input data-type={blue ? 20.65 : 3.2}></span></span>
+  </span>
   <span class="click" data-click></span>
   <svg class="pointer" data-dashboard-pointer viewBox="0 0 18 24" aria-label={blue ? 'Open Payment Reliability' : 'Stop Payment Reliability'}>
     <path d="M1 1 16 15H9L13 22 10 23 6 16 1 21Z" fill="#111" stroke="white" stroke-linejoin="round" />
@@ -114,13 +118,14 @@ const actions = [
   .defaults { position: absolute; inset: auto 0 0; height: 62.5cqw; }
   .resumed { background-size: cover; transform-origin: 31% 43%; }
   .handoff { background-image: url('../assets/workspace/tasks.webp'); }
-  .resumed::before { content: ''; position: absolute; inset: 48.5% 3.3% 12%; background: var(--panel); }
-  .follow,.draft,.composer { position: absolute; left: 3.35%; right: 3.35%; padding: .8cqw; }
-  .composer { top: 78.9%; height: 9.3%; background: var(--panel); border: .14cqw solid var(--signal); }
+  .checkout-history,.composer { position: absolute; left: 3.32%; right: 3.32%; background: var(--panel); }
+  .checkout-history { inset-block: 14.25% 20.95%; }
+  .follow,.reply { display: block; padding: .76cqw 1cqw; font: inherit; }
+  .follow { background: #123544; text-align: right; border-right: .15cqw solid var(--signal); }
+  .reply { border-left: .15cqw solid #aaa; margin-block: .4cqw; }
+  .composer { top: 78.9%; height: 9.3%; padding: .8cqw; border: .14cqw solid var(--signal); }
   .composer > :empty::before { content: 'What would you like to do? Use / for commands, @ for files and # for models...'; color: #bbb; }
   .composer > :not(:empty)::after { content: '▌'; }
-  .follow { top: 50%; height: 6.5%; background: #123544; text-align: right; border-right: .15cqw solid var(--signal); }
-  .draft { top: 57%; height: 20%; background: var(--panel); }
   .spinner { display: inline-block; }
   .click { position: absolute; top: 0; left: 0; opacity: 0; width: 2.5cqw; aspect-ratio: 1; border-radius: 50%; border: .15cqw solid var(--signal); }
   .pointer { position: absolute; top: 0; left: 0; width: 1.65cqw; transform-origin: top left; filter: drop-shadow(0 1px 2px #0009); }

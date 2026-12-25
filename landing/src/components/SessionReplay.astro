@@ -32,7 +32,7 @@ const tools = ['M10 1 2 5v6q0 6 8 8 8-2 8-8V5zM7 9h6m-8 5q5-5 10 0', 'M5 2v16m10
   <span class="bar">
     <svg viewBox="0 0 20 20"><path d="M2 2h6v9H2zM12 2h6v4h-6zM2 15h6v3H2zM12 10h6v8h-6z" /></svg>
     <b><span class="green">●</span> PI #{blue ? 24 : 23} ﹀</b>
-    <b class="mode"><ModeLabel surface="inline" /> ﹀</b>
+    <b class="mode"><ModeLabel surface="inline" /></b>
     {tools.map(path => <svg viewBox="0 0 20 20"><path d={path} /></svg>)}
   </span>
   <span class="tabs"> 〉<span>☷ Chat</span> ▢ Files</span>
@@ -187,7 +187,7 @@ const tools = ['M10 1 2 5v6q0 6 8 8 8-2 8-8V5zM7 9h6m-8 5q5-5 10 0', 'M5 2v16m10
   .bar { height: 3.8cqw; gap: 1.8cqw; padding: 0 1.3cqw; }
   .bar svg { width: 1.6cqw; height: 1.6cqw; fill: none; stroke: currentColor; stroke-width: 1.6; }
   .bar svg:first-child { color: var(--ink); }
-  .mode { margin-left: auto; }
+  .mode { display: flex; align-items: center; margin-left: auto; }
 
   .muted,.foot,.output { color: #adb7c4; }
   .green { color: #35db82; }
