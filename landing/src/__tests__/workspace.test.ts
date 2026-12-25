@@ -855,7 +855,7 @@ describe('Recorded workspace comparisons (REQ-LANDING-019)', () => {
     g.visible(true);
     g.buttons[2].click();
     const code = g.links()[0];
-    const report = () => code.querySelector('[aria-label="PR boundary — joint triage"]')!;
+    const report = () => code.querySelector('[aria-label="PR boundary: joint triage"]')!;
     expect(report().textContent).toContain('Host tests');
     expect(report().textContent).toContain('acknowledged');
     expect(code.textContent).not.toContain('attempt.status = response.statusCode');
