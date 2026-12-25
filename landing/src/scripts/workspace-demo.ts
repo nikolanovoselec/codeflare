@@ -259,8 +259,10 @@ function animateSession(track: HTMLElement, animations: Animation[], duration: n
       [9.2,78.2,8.6], [9.4,78.2,8.6,.76], [9.6,78.2,8.6],
       [10.5,73,12.6], [11.1,73,12.6,.76], [11.3,73,12.6],
       [12.1,89.2,8.6], [12.3,89.2,8.6,.76], [12.5,89.2,8.6],
-      [13.9,85,35.5], [14.2,85,35.5,.76], [14.4,85,35.5], [15,96,16], [16.75,96,16], [17.2,97.6,2.5,.76],
-      [17.4,97.6,2.5], [18.6,30,29], [18.8,30,29,.76], [19,30,29], [22,30,29],
+      // Measured in the native drawer: Session Defaults (1060,691), Close (1246,26).
+      [13.35,88,35], [14.4,82.8,54], [14.65,82.8,54,.76], [14.85,82.8,54],
+      [15.55,93,18], [16.5,93,45.4], [17.3,93,45.4], [17.9,97.34,2.03],
+      [18,97.34,2.03,.76], [18.2,97.34,2.03], [19.15,30,29], [19.35,30,29,.76], [19.55,30,29], [22,30,29],
     );
     // Keep the tip planted through each click and release before moving on.
     const ripples = path.flatMap(([at,x,y,scale]) => {
@@ -277,8 +279,8 @@ function animateSession(track: HTMLElement, animations: Animation[], duration: n
       offset: t / seconds, transform: `translate(${x}cqw,${y}cqw) scale(${scale})`, easing: ease,
     })), timing));
     for (const [target,start,end,closed] of [
-      ['[data-settings]',12.3,17,'translateX(101%)'],
-      ['[data-session-view]',18.8,21.6,'scale(.85)'],
+      ['[data-settings]',12.3,18,'translateX(101%)'],
+      ['[data-session-view]',19.35,21.6,'scale(.85)'],
     ] as const) {
       const overlay = track.querySelector(target);
       if (!overlay) continue;

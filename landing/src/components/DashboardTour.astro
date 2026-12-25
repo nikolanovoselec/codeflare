@@ -1,9 +1,7 @@
 ---
-import { getImage } from 'astro:assets';
-import checkoutBlue from '../assets/workspace/tasks-blue.webp';
+import checkoutBlue from '../assets/workspace/dashboard-checkout.webp';
 interface Props { blue: boolean }
 const { blue } = Astro.props;
-const session = blue ? await getImage({ src: checkoutBlue, width: 1440, format: 'webp', quality: 92 }) : null;
 // Read-only replay of SessionContextMenu, PiWorkspaceMode and SettingsPanel.
 const actions = [
   ['Rename', 'M3 17L16 4l4 4L7 21H3zM13 7l4 4'],
@@ -11,54 +9,26 @@ const actions = [
   ['Kill', 'M3 3H21V21H3ZM8 8l8 8m0-8-8 8'],
   ['Delete', 'M3 6H21M9 3h6M6 6v15h12V6M10 10v7m4-7v7'],
 ];
-const preferences = [
-  ['Show tips on dashboard', 'Show the tip strip and guides on Dashboard cards and browsers.'],
-  ['Show pointer splash animation', 'Show the splash animation when you move or click the pointer. When disabled, the background stays still.'],
-  ['Show button labels', 'Show labels briefly when you open or return to Vibe, or open the on-screen keyboard in Terminal or Vibe.'],
-];
 ---
 <span class:list={['tour', { blue }]}>
   <span class="menu actions" data-at="1.5" data-until="5">
     {actions.map(([label,path]) => <span class="item"><svg viewBox="0 0 24 24"><path d={path} /></svg>{label}</span>)}
   </span>
-  {session ? <>
+  {blue ? <>
   <span class="mode" data-at="8" data-until="11.1">CODE MODE</span>
   {[false,true].map(code => <span class="menu choices" data-at={code ? 9.4 : 6.3} data-until={code ? 11.1 : 8}>
     <span class="item">Vibe Mode { !code && <b>✓</b> }</span>
     <span class="item">Code Mode { code && <b>✓</b> }</span>
   </span>)}
-  <span class="shade" data-at="12.3" data-until="17.4"></span>
+  <span class="shade" data-at="12.3" data-until="18.4"></span>
+  {/* Native 1280×800 dashboard at 3×. Scroll the body independently of the 53px header. */}
   <span class="panel" data-settings>
-    <span class="title">Settings <span>×</span></span>
-    <span class="settings-page" data-at="12.3" data-until="14.3">
-    <span class="settings-heading">Appearance <span>⌃</span></span>
-    {preferences.map(([name,hint],i) => <span class="setting">
-      <span>{name}<i class:list={['toggle',{on:i === 1}]}></i></span>
-      <small>{hint}</small>
-    </span>)}
-    <span class="settings-heading">Session Defaults <span>⌄</span></span>
-    <small>Startup behavior &amp; workspace sync</small>
-    <span class="settings-heading">Integrations <span>⌄</span></span>
-    <small>Connect Cloudflare for resource management &amp; deploys</small>
-    <span class="settings-heading">Model Context Protocol <span>⌄</span></span>
-    <small>Connect portals &amp; manage tool access</small>
-    </span>
-    <span class="settings-page" data-at="14.2">
-      <span class="settings-heading">Appearance <span>⌄</span></span>
-      <small>Tips &amp; display preferences</small>
-      <span class="settings-heading">Session Defaults <span>⌃</span></span>
-      <b>Default workspace</b>
-      <span class="workspace-choice"><span>Agent</span><span>VS Code</span></span>
-      <small>Applies to new sessions. Existing sessions keep their current workspace.</small>
-      <b>Terminal Experience</b>
-      <span class="setting"><span>Use Herdr terminal <em>beta</em><i class="toggle"></i></span></span>
-      <small>Use Herdr for terminal workspaces, splits, panes, and built-in agent status. Leave off to use Codeflare’s standard terminal tabs and tiling. Enabling Herdr disables Vibe mode and applies only to newly started sessions.</small>
-      <b>Agent Startup</b>
-      <span class="setting"><span>Fast Start<i class="toggle on"></i></span></span>
-      <small>Launch pre-installed CLI versions for instant startup. Turn off to allow tools to auto-update on launch (slower startup, latest features).</small>
+    <span class="settings-body">
+      <span class="appearance" data-scroll="13.35 8.125" role="img" aria-label="Settings: Appearance, accent color, font and UI scale"></span>
+      <span class="defaults" data-at="14.65" role="img" aria-label="Session Defaults: Default workspace, Agent or VS Code, Terminal Experience, Fast Start and Agent Notifications"></span>
     </span>
   </span>
-  <span class="resumed" data-session-view style={{ backgroundImage: `url(${session.src})` }}></span>
+  <span class="resumed" data-session-view style={{ backgroundImage: `url(${checkoutBlue.src})` }}></span>
   </> : <span class="shutdown" data-at="5">
     <span data-at="5" data-until="7.5">Memory consolidation pending</span>
     <span data-at="7.5" data-until="15.5">Consolidating memory</span>
@@ -71,7 +41,7 @@ const preferences = [
 </span>
 <style>
   .tour { position: absolute; inset: 0; overflow: hidden; }
-  .menu,.panel { position: absolute; background: #1b1c1f; border: .08cqw solid #ffffff30; box-shadow: 0 .7cqw 2.2cqw #0007; }
+  .menu { position: absolute; background: #1b1c1f; border: .08cqw solid #ffffff30; box-shadow: 0 .7cqw 2.2cqw #0007; }
   .menu { width: 15cqw; padding: .35cqw; border-radius: .75cqw; }
   .actions { left: 46.4%; top: 38.2%; }
   .item { display: flex; align-items: center; gap: .7cqw; padding-inline: .9cqw; height: 3.2cqw; }
@@ -90,22 +60,11 @@ const preferences = [
   .mode { position: absolute; top: 12%; right: 22.9%; width: 8.2%; height: 3.4%; background: #2b1711; text-align: right; font-size: 1.14cqw; line-height: 2.1cqw; }
   .blue .mode { background: #0d212b; font-weight: 700; font-size: 1.22cqw; }
   .shade,.resumed { position: absolute; inset: 0; background: #0008; }
-  .panel { line-height: 1.2; inset: 0 0 0 auto; width: 34.4%; padding: 0 1.55cqw; }
-  .settings-page { position: absolute; inset: 5cqw 1.55cqw 0; }
-  .settings-page > b { display: block; margin-top: 1cqw; }
-  .setting em { font-size: .8em; margin: 0 auto 0 .6em; color: var(--signal); }
-  .workspace-choice { display: flex; margin: .5cqw 0; }
-  .workspace-choice > span { flex: 1; text-align: center; padding: .45cqw; border: 1px solid #fff3; }
-  .workspace-choice > span:first-child { background: #006b91; border-color: var(--signal); }
-  .title,.settings-heading,.setting > span { display: flex; justify-content: space-between; align-items: center; }
-  .title { font-size: 1.8cqw; height: 5cqw; font-weight: 600; }
-  .title > span { font-size: 2.1cqw; }
-  .settings-heading { border-top: 1px solid #fff2; padding-top: 1cqw; font-weight: 600; font-size: 1.15em; }
-  .setting { display: block; margin-top: 1cqw; }
-  small { display: block; font-size: .88em; color: #bcbcbc; margin: .25cqw 0 1.2cqw; }
-  .toggle { display: flex; width: 2.8cqw; border-radius: 1cqw; padding: .2cqw; background: #555; }
-  .toggle::after { content: ''; width: 1.2cqw; height: 1.2cqw; background: white; border-radius: 50%; }
-  .on { background: var(--signal); justify-content: flex-end; }
+  .panel { position: absolute; inset: 0 0 0 auto; width: 34.375%; }
+  .panel,.defaults { background: url('../assets/workspace/settings-defaults.webp') top / 100% 100%; }
+  .settings-body { position: absolute; inset: 6.625% 0 0; overflow: hidden; }
+  .appearance { position: absolute; inset: 0 0 auto; height: 66.484375cqw; background: url('../assets/workspace/settings-appearance.webp') top / 100% 100%; }
+  .defaults { position: absolute; inset: auto 0 0; height: 62.5cqw; }
   .resumed { background-size: cover; transform-origin: 31% 43%; }
   .click { position: absolute; top: 0; left: 0; opacity: 0; width: 2.5cqw; aspect-ratio: 1; border-radius: 50%; border: .15cqw solid var(--signal); }
   .pointer { position: absolute; top: 0; left: 0; width: 1.65cqw; transform-origin: top left; filter: drop-shadow(0 1px 2px #0009); }
