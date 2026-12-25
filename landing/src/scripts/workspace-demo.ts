@@ -221,14 +221,13 @@ function animateSession(track: HTMLElement, animations: Animation[]) {
   const workspace = track.querySelector('[data-session-view]');
   if (pointer && workspace) {
     animations.push(pointer.animate([
-      { opacity: 0, transform: 'translate(28cqw, 6cqw)', offset: 0 },
-      { opacity: 1, transform: 'translate(28cqw, 6cqw)', offset: .08, easing: ease },
-      { transform: 'none', offset: .22 }, { transform: 'scale(.78)', offset: .24 },
-      { opacity: 1, transform: 'none', offset: .25 }, { opacity: 0, offset: .27 }, { opacity: 0, offset: 1 },
+      { opacity: 1, transform: 'translate(11cqw, 4cqw)', offset: 0, easing: ease },
+      { transform: 'none', offset: .09 }, { transform: 'scale(.78)', offset: .11 },
+      { opacity: 1, transform: 'none', offset: .12 }, { opacity: 0, offset: .14 }, { opacity: 0, offset: 1 },
     ], timing), workspace.animate([
       { opacity: 0, transform: 'scale(.85)', offset: 0 },
-      { opacity: 0, transform: 'scale(.85)', offset: .25, easing: ease },
-      { opacity: 1, transform: 'none', offset: .28 },
+      { opacity: 0, transform: 'scale(.85)', offset: .12, easing: ease },
+      { opacity: 1, transform: 'none', offset: .15 },
       { opacity: 1, transform: 'none', offset: .69, easing: ease },
       { opacity: 0, transform: 'scale(.85)', offset: .72 },
       { opacity: 0, offset: 1 },
@@ -264,6 +263,7 @@ function animateSession(track: HTMLElement, animations: Animation[]) {
 function typePrompts(stage: HTMLElement, timeline: Animation) {
   const win = stage.ownerDocument.defaultView!;
   const prompts = Array.from(stage.querySelectorAll<HTMLElement>('[data-type]'), node => {
+    // Negative starts open partway through a real request, including at loop reset.
     const [start, duration] = node.dataset.type!.split(' ').map(Number);
     const source = node.textContent ?? '';
     const text = node.ownerDocument.createTextNode('');

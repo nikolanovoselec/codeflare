@@ -43,10 +43,10 @@ const tools = ['M10 1 2 5v6q0 6 8 8 8-2 8-8V5zM7 9h6m-8 5q5-5 10 0', 'M5 2v16m10
   {!terminal && <>
     <span class="history">
       <span class="messages" data-scroll={blue ? '14.9 16' : undefined}>
-        <span class="user">{prompt}</span>
+        <span class="user"><span data-type="-3 4.5">{prompt}</span></span>
         {blue && <>
-          <span class="reply">First we’ll figure out who the site is for and what visitors should be able to do. Then we’ll decide what belongs in the first version and where it should live.</span>
-          <span class="reply">Is this the neighborhood bakery site we discussed, or a new idea? If it’s new, tell me what it’s about and what you’d like visitors to do there.</span>
+          <span class="reply" data-at="1.6">First we’ll figure out who the site is for and what visitors should be able to do. Then we’ll decide what belongs in the first version and where it should live.</span>
+          <span class="reply" data-at="2">Is this the neighborhood bakery site we discussed, or a new idea? If it’s new, tell me what it’s about and what you’d like visitors to do there.</span>
           <span class="user" data-at="7.2">{followup}</span>
           <span class="exchange">
             <span class="user options" data-at={ask} data-until={answer}>
@@ -63,12 +63,12 @@ const tools = ['M10 1 2 5v6q0 6 8 8 8-2 8-8V5zM7 9h6m-8 5q5-5 10 0', 'M5 2v16m10
           </span>
         </>}
         {!blue && <>
-          <span class="user"><b>Questionnaire</b><br/>Are you a beginner or an expert in agentic engineering?<br/>Answer: Beginner: Vibe coding</span>
-          <span class="reply">
+          <span class="user" data-at="1.7"><b>Questionnaire</b><br/>Are you a beginner or an expert in agentic engineering?<br/>Answer: Beginner: Vibe coding</span>
+          <span class="reply" data-at="2.6">
             <b>Vibe coding: from idea to delivery</b>
             <span class="line">Tell me what you want to build. You don’t need to know how to build it before we start. In Vibe, describe the result you want in your own words. I’ll guide you from start to finish.</span>
-            {tour.map(([label, text],i) => <span class="line" data-at={i ? i*3.4 - 2 : undefined}>{i+1}. <b>{label}</b> <span data-type={i ? `${i*3.4 - 1.85} 2.9` : undefined}>{text}</span></span>)}
-            <span class="line" data-at="16"><b>Try it:</b> “I want to build __ for __. Help me work out what the first version should do.”</span>
+            {tour.map(([label, text],i) => <span class="line" data-at={i ? i*3 + 1 : undefined}>{i+1}. <b>{label}</b> <span data-type={i ? `${i*3 + 1.15} 2.9` : undefined}>{text}</span></span>)}
+            <span class="line" data-at="17"><b>Try it:</b> “I want to build __ for __. Help me work out what the first version should do.”</span>
           </span>
         </>}
       </span>
@@ -92,8 +92,8 @@ const tools = ['M10 1 2 5v6q0 6 8 8 8-2 8-8V5zM7 9h6m-8 5q5-5 10 0', 'M5 2v16m10
  web-ui/src/components/PiWebChat.tsx                | 13 ++--
  5 files changed, 69 insertions(+), 45 deletions(-)`}</span>
     </span>
-    <span class="tool" data-at=".15">
-      <b>$ <span data-type="0.2 1.7">git push origin develop</span></b>
+    <span class="tool">
+      <b>$ <span data-type="-1.8 3.5">git push origin develop</span></b>
       <span class="line muted" data-at="2.2">To https://github.com/nikolanovoselec/codeflare.git</span>
       <span class="line" data-at="2.65">1c742771..7bc967bf　{'develop -> develop'}</span>
     </span>
@@ -111,9 +111,9 @@ const tools = ['M10 1 2 5v6q0 6 8 8 8-2 8-8V5zM7 9h6m-8 5q5-5 10 0', 'M5 2v16m10
   </span>}
   {terminal && blue && <span class="console">
     <span data-scroll="10.9 8">
-      <span class="sent">{prompt}</span>
-      <span class="tool"><b>{command}</b>
-        <span class="line muted" data-at="0" data-until="5.7">http://codeflare.ch</span>
+      <span class="sent"><span data-type="-3 4.5">{prompt}</span></span>
+      <span class="tool" data-at="1.65"><b>{command}</b>
+        <span class="line muted" data-at="2.1" data-until="5.7">http://codeflare.ch</span>
         <span class="output" data-at="5.8">… (5 earlier lines, ctrl+o to expand)<br/>HTTP/1.1 200 OK<br/>Cache-Control: public, max-age=0, must-revalidate<br/>CF-Cache-Status: HIT<br/>Vary: Accept, accept-encoding<br/>final_url: https://codeflare.ch<br/><br/>Took 26.3s</span>
       </span>
       <span class="grid" data-at="11.4">
@@ -159,6 +159,9 @@ const tools = ['M10 1 2 5v6q0 6 8 8 8-2 8-8V5zM7 9h6m-8 5q5-5 10 0', 'M5 2v16m10
   }
   .blue { --ink: #00baff; background: linear-gradient(125deg,#080f13,#142a34 76%,#0e1c23); }
   .blue { font-family: var(--replay-vibe-blue); }
+  .blue:not(.code-session) { font-size: var(--replay-atkinson-size); line-height: 1.3; }
+  .blue .option { width: 78%; padding: .36cqw .6cqw; }
+  .blue .user,.blue .reply { padding-block: .55cqw; }
   .code-session { font-family: var(--replay-code-coral); }
   .code-session.blue { font-family: var(--replay-code-blue); }
   .jobs,.console {
@@ -180,6 +183,8 @@ const tools = ['M10 1 2 5v6q0 6 8 8 8-2 8-8V5zM7 9h6m-8 5q5-5 10 0', 'M5 2v16m10
   .history,.console { display: block; height: 48.9cqw; overflow: hidden; border-block: 0; }
   .messages,.reply,.user,.option,.line,.exchange,.command,.sent,.tool,.output,[data-scroll],[data-at] { display: block; }
   .user { padding: .85cqw 1cqw; background: #07567480; text-align: right; border-right: .18cqw solid var(--ink); }
+  /* Keep the first request on the visible side of the split. */
+  .session:not(.blue) .messages > .user:first-child { width: clamp(30%,calc(var(--split) - var(--slant)),100%); }
   .reply { padding: .8cqw 1cqw; margin: .4cqw 0; border-left: .2cqw solid #aaa; }
   .exchange,.option,.editor,.console { position: relative; }
   .options { position: absolute; inset: 0 0 auto; padding-block: .5cqw; }

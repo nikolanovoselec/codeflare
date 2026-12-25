@@ -487,20 +487,21 @@ describe('Workspace photography (REQ-LANDING-019)', () => {
       [6, 'A payment request timed out.', 'Check the payment first.'],
     ] as const) {
       g.buttons[index].click();
+      g.time(2_000);
       const text = g.links()[0].textContent!;
       expect(text.split(question)).toHaveLength(3);
       expect(text.split(reply)).toHaveLength(3);
     }
   });
 
-  it('guides Anatomy through the labels without typing a chat message', () => {
+  it('guides Anatomy through the labels over a populated prompt', () => {
     const g = gallery();
     g.visible(true);
     const activeLabels = () => [...g.moving].filter(node => g.links()[0].contains(node))
       .map(node => node.getAttribute('aria-label')).filter(Boolean);
     expect(activeLabels()).toEqual(expect.arrayContaining(['Session switcher', 'Tasks & Graphs', 'VS Code IDE', 'Send']));
     g.time(5_000);
-    expect(g.links()[0].textContent).not.toContain('A payment request');
+    expect(g.links()[0].textContent).toContain('A payment request timed out.');
     g.reduce(true);
     expect(activeLabels()).toHaveLength(0);
   });
@@ -517,36 +518,27 @@ describe('Workspace photography (REQ-LANDING-019)', () => {
     expect(rows.some(row => row?.includes('Release sign-off') && row.includes('Waiting for #4'))).toBe(true);
   });
 
-  it('opens mid-answer before new text arrives', () => {
+  it('starts with a populated user request and finishes typing it before the reply', () => {
     const g = gallery();
     g.visible(true);
-    for (const [index, excerpt] of [
-      [1, 'our next community cleanup'], [2, 'curl -sS -L'],
-      [3, 'confirm a rollback plan'], [6, 'same idempotency key'],
+    g.key(g.links()[0].parentElement!.querySelector<HTMLElement>('[role=slider]')!, 'End');
+    for (const [index, start, end] of [
+      [0, 'A payment request timed out.', 'gone through?'],
+      [1, 'What can', 'What can you do?'],
+      [2, 'Check https://codeflare.ch', 'Use a short table.'],
+      [3, 'How would you roll out a patch', 'no tools.'],
+      [4, 'Turn those tests into five tasks.', 'leave all five tasks pending.'],
+      [6, 'A payment request timed out.', 'gone through?'],
     ] as const) {
       g.buttons[index].click();
-      expect(g.links()[0].textContent).toContain(excerpt);
-    }
-  });
-
-  it('keeps the earlier decisions readable before the first cue and on replay', () => {
-    const g = gallery();
-    g.visible(true);
-    for (const [index, excerpt] of [
-      [3, 'monitor health and application behavior.'], [4, 'Customer status'],
-      [6, 'keep the pay button disabled.'],
-    ] as const) {
-      g.buttons[index].click();
-      const opening = () => {
-        // Ignore entering elements: happy-dom has no visual timeline.
-        const read = (node: Node): string => node.nodeType === 3 ? node.textContent! :
-          g.moving.has(node as Element) ? '' : Array.from(node.childNodes, read).join('');
-        return read(g.links()[0]);
-      };
-      expect(opening()).toContain(excerpt);
-      g.key(g.links()[0].parentElement!.querySelector<HTMLElement>('[role=slider]')!, 'Home');
-      g.time(22_000);
-      expect(opening()).toContain(excerpt);
+      const link = g.links()[0];
+      expect(link.textContent).toContain(start);
+      expect(link.textContent).not.toContain(end);
+      g.time(2_000);
+      expect(link.textContent).toContain(end);
+      g.time(20_000);
+      expect(link.textContent).toContain(start);
+      expect(link.textContent).not.toContain(end);
     }
   });
 
@@ -785,7 +777,7 @@ describe('Recorded workspace comparisons (REQ-LANDING-019)', () => {
     expect(g.link.textContent).not.toContain('Beginning of session');
     expect(g.link.textContent).toContain('Answer: Beginner: Vibe coding');
     expect(g.playing().some(node => node.textContent?.includes('Deliver.'))).toBe(true);
-    expect(g.link.textContent).toContain('I want to make a website.');
+    expect(g.link.textContent).toContain('I want to make');
     expect(g.playing().some(node => node.textContent?.includes('neighborhood bakery'))).toBe(true);
     expect(g.link.querySelectorAll('img')).toHaveLength(2);
     g.time(10_000);
