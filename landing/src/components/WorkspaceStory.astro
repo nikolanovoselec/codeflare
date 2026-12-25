@@ -1,0 +1,91 @@
+---
+// Coordinates are percentages of the original uncropped capture. The labels
+// and values underneath are the source, not a second set of live metrics.
+interface Props { scene: string; blue: boolean }
+const { scene, blue } = Astro.props;
+const stops: Record<string, number[][]> = {
+  Anatomy: blue ? [[1,9,40,9,6],[5,34,71,12,6],[10,64,71,11,6],[15,79,71,6,6]]
+    : [[1,7,34,20,7],[5,59,34,15,7],[10,45,55,4,7],[15,86,62,11,5]],
+  Dashboard: blue ? [[1,51,34,39,12],[7,51,46,39,12],[13,51,66,39,24]]
+    : [[1,10,34,39,19],[8,11,41,37,6],[14,11,47,37,6]],
+  'Tasks & Graphs': [[2,45.5,56.5,26,6],[5,45.5,62.5,26,12.5],[10,45.5,75,26,6],[15,45.5,81,26,6]],
+  Tasks: [[1,2,49,96,6.5],[5,2,55.5,96,13],[11,2,68.5,96,6.5],[16,2,75,96,6]],
+  'Storage Browser': [[1,2,60,96,5.8],[5,2,66,96,5.8],[10,2,82,96,5.8],[15,2,88,96,5.8]],
+};
+const steps = [
+  ['Prepare:', 'Test the patch in staging, back up critical data, and confirm a rollback plan.'],
+  ['Canary:', 'Patch one or two servers first; monitor health and application behavior.'],
+  ['Roll out in batches:', 'Patch the remaining servers gradually, checking each batch before proceeding. Pause and roll back if problems appear.'],
+];
+const tasks = ['Retry contract', 'Idempotency keys', 'Customer status', 'Concurrency tests', 'Release sign-off'];
+const replies = [
+  ['Check the payment first.', 'Retry with the same idempotency key so the customer is only charged once.'],
+  ['Pending', 'Show “Checking your payment...” and keep the pay button disabled.'],
+  ['Confirmed', 'Show the original receipt. Don’t charge the customer again.'],
+  ['Declined', 'Keep the cart intact. Ask for a different card or payment method.'],
+];
+---
+<span class:list={['story', { blue }]} aria-hidden="true">
+  {scene === 'Anatomy' && <span class="prompt" data-at=".2">
+    <span data-type=".3 4.3">A payment request timed out. What should the customer see if the charge may have gone through?</span>
+  </span>}
+  {scene === 'VS Code' && <span class="rollout">
+    {steps.map(([title,body],i) => <span class="step" data-at={.3+i*5}>
+      <span class="number">{i+1}.</span> <b>{title}</b> <span data-type={`${.55+i*5} ${i === 2 ? 6 : 3.7}`}>{body}</span>
+    </span>)}
+  </span>}
+  {scene === 'Tasks & Graphs' && <span class="dependencies">
+    Here’s the dependency graph for checkout:
+    {tasks.map((task,i) => <span class="entry" data-at={[1,4,5,9,14][i]}>
+      {i+1}. <b>{task}</b>: {['start here.', 'blocked by #1.', 'blocked by #1.', 'blocked by #2 and #3.', 'blocked by #4.'][i]}
+    </span>)}
+    <span class="entry" data-at="17">All five tasks are pending.</span>
+  </span>}
+  {scene === 'Chat' && <span class="answer">
+    {replies.map(([title,body],i) => <span class="entry" data-at={.2+i*4.5}>
+      <b>{title}</b><br/><span data-type={`${.5+i*4.5} 3.3`}>{body}</span>
+    </span>)}
+  </span>}
+  {scene === 'Dashboard' && <span class="dashboard-rows">
+    {['payment-reliability', 'inference-routing', 'fleet-health'].map((repo,i) => <span class="row" data-at={.4+i*1.4}>
+      <span>⑂　{repo}</span><span>{['8m ago', '42m ago', '2h ago'][i]}</span>
+    </span>)}
+  </span>}
+  {scene === 'Storage Browser' && <span class="files">
+    {['docs','specs','src','tests','README.md','checkout.ts','retry.test.ts','release.md'].map((file,i) => <span class="row" data-at={i*.35}>
+      <span><span class="file-icon">{i < 4 ? '■' : '▤'}</span>　{file}</span>
+      <span>{['12 files | 64 KB','8 files | 32 KB','46 files | 1.2 MB','23 files | 98 KB','10:24 | 4 KB','10:18 | 12 KB','09:57 | 8 KB','09:36 | 3 KB'][i]}</span>
+    </span>)}
+  </span>}
+  {stops[scene]?.map(([at,x,y,w,h],i,all) => <span class="spot" data-at={at} data-until={all[i+1]?.[0] ?? 21}
+    style={`left:${x}%;top:${y}%;width:${w}%;height:${h}%`}></span>)}
+</span>
+<style>
+  .story {
+    position: absolute; inset: 0; color: #f5f5f6; text-align: left;
+    font: 400 1.09375cqw/1.62 var(--replay-vibe-coral); letter-spacing: 0;
+    --panel: #231513;
+    --signal: #ff684c;
+  }
+  .blue { font-family: var(--replay-vibe-blue); font-size: 1.21cqw; --panel: #101e26; --signal: #00baff; }
+  .dashboard-rows,.files { position: absolute; display: grid; grid-auto-rows: 1fr; background: var(--panel); }
+  .dashboard-rows { left: 51.2%; top: 40.6%; width: 38.5%; height: 17.5%; }
+  .files { left: .6%; top: 52.6%; width: 98.8%; bottom: 0; padding: 0 3cqw; font-size: 3.3cqw; background: #181c21; }
+  .file-icon { color: var(--signal); }
+  .row { display: flex; justify-content: space-between; align-items: center; padding: 0 1cqw; border-top: 1px solid #fff2; }
+  .row > span:last-child { opacity: .75; }
+  .spot { position: absolute; border-radius: .45cqw; outline: max(1px,.13cqw) solid var(--signal); background: color-mix(in srgb,var(--signal) 9%,transparent); }
+  .prompt,.rollout,.dependencies,.answer { position: absolute; display: block; }
+  .prompt { inset: 46.9% 9% auto 4%; padding: .45cqw; height: 5.5%; background: var(--panel); white-space: nowrap; }
+  .prompt span::after { content: ''; border-right: .13em solid var(--signal); }
+  .dependencies { top: 50%; left: 4%; width: 40.8%; height: 28.5%; padding: 1cqw; background: var(--panel); }
+  .entry { display: block; margin-top: .42em; }
+  .rollout { top: 42.6%; left: 79.2%; width: 17.3%; height: 36%; padding: .65cqw .5cqw;
+    background: #fafafa; color: #333; font: 400 .87cqw/1.25 var(--replay-terminal); }
+  .blue .rollout { background: #1e1e1e; color: #eee; }
+  .step { display: block; margin-bottom: 1.5em; padding-left: 1.6em; }
+  .number { float: left; margin-left: -1.6em; color: #9363d9; }
+  .answer { left: 1%; width: 98%; top: 27%; height: 44%; padding: 2cqw 3cqw; background: var(--panel); font-size: 3.2cqw; line-height: 1.4; }
+  .blue .answer { font-size: 3.7cqw; }
+  .answer .entry { margin-bottom: 1.1em; }
+</style>

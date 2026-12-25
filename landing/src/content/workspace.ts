@@ -60,7 +60,7 @@ export const WORKSPACE = {
         image: vscodeLight, blue: vscodeDark,
         alt: 'VS Code with the Codeflare repository open and a terminal outlining a safe patch rollout.',
       }],
-      caption: 'Open VS Code in the same session.',
+      caption: 'Plan a rollout to 30 servers without leaving VS Code.',
     },
     {
       name: 'Tasks & Graphs',
@@ -68,7 +68,7 @@ export const WORKSPACE = {
         image: tasks, blue: tasksBlue,
         alt: 'Checkout task list showing the two prerequisites for concurrency tests.',
       }],
-      caption: 'See which tasks can start and which are waiting on a dependency.',
+      caption: 'Follow a checkout retry from the first task to the two checks that must finish before concurrency testing.',
     },
     {
       name: 'Dashboard',
@@ -76,7 +76,7 @@ export const WORKSPACE = {
         image: dashboard, blue: dashboardBlue,
         alt: 'Payment Reliability running beside recent GitHub repositories and storage usage.',
       }],
-      caption: 'Check active sessions and recent repositories at a glance. Demo repository activity.',
+      caption: 'Find the active payment session and its repository. Dashboard activity is illustrative.',
     },
     {
       name: 'Mobile',
@@ -94,7 +94,7 @@ export const WORKSPACE = {
           alt: 'Mobile Storage Browser showing project folders, checkout code and retry tests.',
         },
       ],
-      caption: 'Continue the conversation, check dependencies and browse your files from your phone.',
+      caption: 'Follow a payment timeout from the customer response to the retry test on your phone.',
     },
   ],
 };

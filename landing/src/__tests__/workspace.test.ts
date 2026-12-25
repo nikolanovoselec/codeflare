@@ -322,8 +322,8 @@ describe('Workspace photography (REQ-LANDING-019)', () => {
     for (const name of sequence) {
       expect(links()[0].getAttribute('aria-label')).toContain(name);
       for (const link of links()) load(link.querySelector('img[aria-hidden]')!);
-      const demo = links()[0].closest('figure')!.querySelector('[role=slider]');
-      time(demo ? 22_000 : 12_400);
+      expect(links()[0].closest('figure')!.querySelector('[role=slider]')!.getAttribute('aria-valuenow')).toBe(narrow ? '100' : '50');
+      time(22_000);
     }
     expect(links()[0].getAttribute('aria-label')).toContain(sequence[0]);
   });
@@ -336,8 +336,8 @@ describe('Workspace photography (REQ-LANDING-019)', () => {
     const [light, dark] = link.querySelectorAll('img');
     expect(light.src).not.toBe(dark.src);
     load(dark);
-    for (const [ms, image] of [[1_000, light], [5_000, dark]] as const) {
-      time(ms);
+    for (const [key, image] of [['End', light], ['Home', dark]] as const) {
+      link.parentElement!.querySelector('[role=slider]')!.dispatchEvent(new doc.defaultView!.KeyboardEvent('keydown', { key }));
       link.click();
       time(30_000);
       expect(dialog.open).toBe(true);
@@ -464,33 +464,33 @@ describe('Workspace photography (REQ-LANDING-019)', () => {
     expect(blue()).toHaveLength(9);
   });
 
-  it('sweeps the phones as one diagonal and waits for the full reading pause before advancing', () => {
-    const { visible, buttons, blue, load, running, links, time } = gallery();
-    buttons[6].click();
-    visible(true);
-    const layers = blue();
-    expect(layers).toHaveLength(3);
-    load(layers[1]);
-    load(layers[0]);
-    expect(running.size).toBe(0);
-    load(layers[2]);
-    expect(running.size).toBe(3);
-    for (const { frames, timing } of running.values()) {
-      expect(timing).toMatchObject({ duration: 10_000 });
-      expect(frames.map((frame) => frame.offset)).toEqual([0, 0.24, 0.37, 0.75, 0.89, 1]);
-      expect(frames[0].clipPath).not.toBe(frames[2].clipPath);
+  it('shares a manual diagonal across the three phones and holds the selected view', () => {
+    const g = gallery();
+    g.buttons[6].click();
+    g.visible(true);
+    const slider = g.links()[0].parentElement!.querySelector<HTMLElement>('[role=slider]')!;
+    expect(g.links()).toHaveLength(3);
+    g.key(slider, 'ArrowLeft');
+    expect(slider.getAttribute('aria-valuenow')).toBe('45');
+    g.time(25_000);
+    expect(g.links()).toHaveLength(3);
+    g.buttons[0].click();
+    expect(g.links()[0].parentElement!.querySelector('[role=slider]')!.getAttribute('aria-valuenow')).toBe('45');
+  });
+
+  it('runs only the visible workspace story and pauses it on demand', () => {
+    const g = gallery();
+    g.visible(true);
+    for (const button of g.buttons) {
+      button.click();
+      for (const link of g.links()) {
+        expect([...g.moving].some(node => link.contains(node))).toBe(true);
+      }
+      expect([...g.moving].some(node => node.closest('figure[hidden]'))).toBe(false);
+      g.pause.click();
+      expect([...g.moving].some(node => node.closest('.shot'))).toBe(false);
+      g.pause.click();
     }
-    expect(new Set([...running.values()].map(({ frames }) => frames[0].clipPath)).size).toBe(3);
-    time(8_900);
-    expect(links()).toHaveLength(3);
-    time(3_499);
-    expect(buttons[6].getAttribute('aria-pressed')).toBe('true');
-    time(1);
-    expect(buttons[0].getAttribute('aria-pressed')).toBe('true');
-    expect(running.size).toBe(0);
-    load(links()[0].querySelector('img[aria-hidden]')!);
-    time(12_400);
-    expect(buttons[1].getAttribute('aria-pressed')).toBe('true');
   });
 
   it('keeps focus on the incoming photo only when a timed change hides the focused link', () => {
@@ -499,46 +499,32 @@ describe('Workspace photography (REQ-LANDING-019)', () => {
     links()[0].focus();
     for (const name of ['Tasks', 'Storage Browser', 'Anatomy']) {
       load(links()[0].querySelector('img[aria-hidden]')!);
-      time(12_400);
+      time(22_000);
       expect(links()[0].getAttribute('aria-label')).toContain(name);
       expect(doc.activeElement).toBe(links()[0]);
     }
     buttons[1].focus();
     load(links()[0].querySelector('img[aria-hidden]')!);
-    time(12_400);
+    time(22_000);
     expect(links()[0].getAttribute('aria-label')).toContain('Vibe Mode');
     expect(doc.activeElement).toBe(buttons[1]);
   });
 
-  it('enlarges the dominant theme during both eased single-image sweeps', () => {
-    const { visible, links, load, time, dialog } = gallery();
-    visible(true);
-    const [link] = links();
-    const [base, alternate] = link.querySelectorAll('img');
-    load(alternate);
-    for (const [ms, expected] of [[3_000, alternate], [8_150, base]] as const) {
-      time(ms);
-      link.click();
-      expect(dialog.querySelector('img')!.src).toBe(expected.src);
-      dialog.close();
-    }
-  });
-
   it('gives each phone a full cycle and reading pause before Anatomy', () => {
-    const { visible, links, load, time, pause, running } = gallery(true);
+    const { visible, links, load, time, pause, moving } = gallery(true);
     visible(true);
     for (const name of phones) {
       const [link] = links();
       expect(link.getAttribute('aria-label')).toContain(name);
       load(link.querySelector('img[aria-hidden]')!);
-      expect(running.size).toBe(1);
+      expect([...moving].some(node => link.contains(node))).toBe(true);
       time(5_000);
       pause.click();
       expect(pause.getAttribute('aria-label')).toMatch(/Resume/);
       time(25_000);
       expect(links()[0]).toBe(link);
       pause.click();
-      time(7_399);
+      time(16_999);
       expect(links()[0]).toBe(link);
       time(1);
     }
@@ -549,7 +535,7 @@ describe('Workspace photography (REQ-LANDING-019)', () => {
     const { visible, links, load, time, swipe, dialog, background, reduce } = gallery();
     visible(true);
     load(links()[0].querySelector('img[aria-hidden]')!);
-    time(12_399);
+    time(21_999);
     swipe(-160);
     const [link] = links();
     load(link.querySelector('img[aria-hidden]')!);
@@ -573,61 +559,56 @@ describe('Workspace photography (REQ-LANDING-019)', () => {
     expect(links()[0]).toBe(link);
   });
 
-  it('enlarges the dominant theme of each phone on the outward and return sweep', () => {
-    const { visible, buttons, links, blue, load, dialog, time } = gallery();
-    buttons[6].click();
-    visible(true);
-    blue().forEach(load);
-    for (const ms of [3050, 8200]) {
-      for (const i of [0, 2]) {
-        time(ms);
-        const link = links()[i];
-        const expected = link.querySelectorAll('img')[i === 0 ? 1 : 0].src;
-        link.click();
-        expect(dialog.querySelector('img')!.src).toBe(expected);
-        dialog.close();
-      }
+  it('opens each phone in its dominant theme and restores focus', () => {
+    const g = gallery();
+    g.buttons[6].click();
+    g.visible(true);
+    for (const [index, link] of g.links().entries()) {
+      const expected = link.querySelectorAll('img')[index === 2 ? 1 : 0];
+      link.click();
+      expect(g.dialog.querySelector('img')!.src).toBe(expected.src);
+      expect(g.dialog.querySelector('img')!.hasAttribute('srcset')).toBe(false);
+      g.dialog.close();
+      expect(g.doc.activeElement).toBe(link);
     }
   });
 
   it('keeps reduced, hidden and offscreen views still, including late loads', () => {
-    const { visible, reduce, background, running, blue, load, buttons } = gallery(false, true);
-    visible(true);
-    expect(blue()).toHaveLength(0);
-    reduce(false);
-    visible(false);
-    load(blue()[0]);
-    expect(running.size).toBe(0);
-    visible(true);
-    expect(running.size).toBe(1);
-    background(true);
-    expect(running.size).toBe(0);
-    buttons[3].click();
-    expect(blue()).toHaveLength(1);
-    background(false);
-    load(blue()[1]);
-    expect(running.size).toBe(1);
-    reduce(true);
-    expect(running.size).toBe(0);
+    const g = gallery(false, true);
+    const playing = () => [...g.moving].some(node => node.closest('.shot'));
+    g.visible(true);
+    expect(playing()).toBe(false);
+    g.reduce(false);
+    g.visible(false);
+    g.load(g.blue()[0]);
+    expect(playing()).toBe(false);
+    g.visible(true);
+    expect(playing()).toBe(true);
+    g.background(true);
+    expect(playing()).toBe(false);
+    g.buttons[3].click();
+    expect(g.blue()).toHaveLength(1);
+    g.background(false);
+    expect(playing()).toBe(true);
+    g.reduce(true);
+    expect(playing()).toBe(false);
   });
 
-  it('freezes the matching still for enlargement and full resolution on either hold', () => {
-    const { visible, links, dialog, running, blue, load, time, doc } = gallery();
-    visible(true);
-    load(blue()[0]);
-    const link = links()[0];
-    const base = link.querySelector('img')!;
-    for (const [ms, expected] of [[5_000, blue()[0]], [11_500, base]] as const) {
-      time(ms);
+  it('freezes the matching still for enlargement at either split endpoint', () => {
+    const g = gallery();
+    g.visible(true);
+    const link = g.links()[0];
+    const slider = link.parentElement!.querySelector<HTMLElement>('[role=slider]')!;
+    const [base, blue] = link.querySelectorAll('img');
+    for (const [key, expected] of [['Home', blue], ['End', base]] as const) {
+      g.key(slider, key);
       link.click();
-      expect(running.size).toBe(0);
-      expect(dialog.querySelectorAll('img')).toHaveLength(1);
-      expect(dialog.querySelector('img')!.src).toBe(expected.src);
-      expect(dialog.querySelector('img')!.hasAttribute('srcset')).toBe(false);
-      expect(dialog.querySelector('img')!.alt).toBe(base.alt);
-      dialog.close();
-      expect(doc.activeElement).toBe(link);
-      expect(running.size).toBe(1);
+      g.time(30_000);
+      expect(g.dialog.querySelector('img')!.src).toBe(expected.src);
+      expect(g.dialog.querySelector('img')!.alt).toBe(base.alt);
+      expect([...g.moving].some(node => link.contains(node))).toBe(false);
+      g.dialog.close();
+      expect(g.doc.activeElement).toBe(link);
     }
   });
 });

@@ -11,7 +11,9 @@ export function comparisons(strip: HTMLElement, dialog: HTMLDialogElement, toggl
   let clock: Animation | undefined;
   let enlarged: HTMLElement | undefined;
   const stages = Array.from(strip.querySelectorAll<HTMLElement>('.comparison'));
-  const players = new Map<HTMLElement, Animation[]>();
+  let current: HTMLElement[] = [];
+  let animations: Animation[] = [];
+  const progress = strip.querySelector<HTMLElement>('.track span')!;
   let typing: ReturnType<typeof typePrompts> | undefined;
   let selecting: HTMLElement | undefined;
 
@@ -30,14 +32,19 @@ export function comparisons(strip: HTMLElement, dialog: HTMLDialogElement, toggl
 
   function render(stage: HTMLElement, value = choice ?? (narrow.matches ? 100 : 50)) {
     const slider = stage.querySelector<HTMLElement>('[role=slider]')!;
+    stage.style.setProperty('--fraction', String(value / 100));
+    stage.style.setProperty('--tilt', String(Math.min(7, value, 100 - value) / 100));
     stage.style.setProperty('--split', `${value}%`);
     stage.style.setProperty('--slant', `${Math.min(7, value, 100 - value)}%`);
     slider.setAttribute('aria-valuenow', String(value));
-    slider.setAttribute('aria-valuetext', `${value}% coral, ${100 - value}% blue`);
+    const ide = stage.closest('#ide');
+    slider.setAttribute('aria-valuetext', ide ? `${value}% light, ${100 - value}% dark` : `${value}% coral, ${100 - value}% blue`);
   }
 
   for (const stage of stages) {
-    const link = stage.querySelector('a')!;
+    const links = Array.from(stage.querySelectorAll('a'));
+    const link = links[0];
+    const surface = links.length > 1 ? stage : link;
     const slider = stage.querySelector<HTMLElement>('[role=slider]')!;
     const figure = stage.closest('figure')!;
     const fallback = figure.querySelector('figcaption a') as HTMLAnchorElement;
@@ -52,8 +59,8 @@ export function comparisons(strip: HTMLElement, dialog: HTMLDialogElement, toggl
     stage.dataset.ready = '';
     slider.hidden = false;
     const zoomable = typeof dialog.showModal === 'function';
-    fallback.hidden = zoomable;
-    link.draggable = false;
+    if (fallback) fallback.hidden = zoomable;
+    links.forEach(item => { item.draggable = false; });
 
     slider.addEventListener('focus', () => {
       manual = true;
@@ -77,7 +84,7 @@ export function comparisons(strip: HTMLElement, dialog: HTMLDialogElement, toggl
     });
     slider.addEventListener('pointermove', event => {
       if (!drag || drag.id !== event.pointerId) return;
-      const rect = link.getBoundingClientRect();
+      const rect = surface.getBoundingClientRect();
       choose((event.clientX - rect.left) / rect.width * 100);
     });
     slider.addEventListener('pointerup', event => { if (drag?.id === event.pointerId) drag = undefined; });
@@ -90,16 +97,18 @@ export function comparisons(strip: HTMLElement, dialog: HTMLDialogElement, toggl
     slider.addEventListener('pointercancel', cancel);
     slider.addEventListener('lostpointercapture', cancel);
     slider.addEventListener('touchstart', event => event.stopPropagation(), { passive: true });
-    link.addEventListener('click', event => {
+    for (const item of links) item.addEventListener('click', event => {
       if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey || !zoomable) return;
-      event.preventDefault();
-      if (containsSelection(stage)) return;
-      const rect = link.getBoundingClientRect();
+      if (containsSelection(stage)) { event.preventDefault(); return; }
+      const rect = surface.getBoundingClientRect();
       if (rect.width && value() > 0 && value() < 100 && (event.detail || event.clientX)) {
+        event.preventDefault();
         const edge = value() + Math.min(7, value(), 100 - value()) * (2 * (event.clientY - rect.top) / rect.height - 1);
         choose((event.clientX - rect.left) / rect.width * 100 < edge ? 100 : 0);
         return;
       }
+      if (!stage.classList.contains('live')) return;
+      event.preventDefault();
       if (enlarged) return;
       manual = true;
       clock?.pause();
@@ -120,48 +129,61 @@ export function comparisons(strip: HTMLElement, dialog: HTMLDialogElement, toggl
     });
   }
 
+  function still(link: HTMLAnchorElement) {
+    const stage = link.parentElement!;
+    const links = Array.from(stage.querySelectorAll('a:not([hidden])'));
+    const split = Number(stage.querySelector('[role=slider]')!.getAttribute('aria-valuenow'));
+    const blue = (links.indexOf(link) + .5) * 100 > split * links.length;
+    return (blue && link.querySelector<HTMLImageElement>('img[aria-hidden]')) || link.querySelector('img')!;
+  }
+
   function sync(active: boolean, paused: boolean, reduced: boolean) {
     const stage = enlarged ?? strip.querySelector<HTMLElement>('figure:not([hidden]) .comparison');
-    for (const [item, animations] of players) {
-      if (item !== stage || reduced) {
-        animations.forEach(animation => animation.cancel());
-        typing?.stop();
-        typing = undefined;
-        players.delete(item);
-        clock = undefined;
-        item.querySelectorAll<HTMLElement>('[data-track]').forEach(track => { track.hidden = true; });
-      }
+    const links = Array.from(stage?.querySelectorAll<HTMLElement>('a:not([hidden])') ?? []);
+    // Changing phone shots keeps the same figure, but replaces the active timeline.
+    if (current.length && (reduced || current.length !== links.length || current.some((link, i) => link !== links[i]))) {
+      animations.forEach(animation => animation.cancel());
+      animations = [];
+      typing?.stop();
+      typing = undefined;
+      clock = undefined;
+      current[0].parentElement!.querySelectorAll<HTMLElement>('[data-track]').forEach(track => { track.hidden = true; });
+      current = [];
     }
-    if (!stage) return false;
+    if (!stage || !links.length) return;
     render(stage);
     const visible = (active || !!enlarged) && !doc.hidden;
     const playing = visible && !paused && !reduced && selecting !== stage;
     if (visible || !doc.defaultView!.IntersectionObserver) {
-      const template = stage.querySelector('template')!;
-      if (template.content.childElementCount) template.after(template.content);
-    }
-    if (playing && !players.has(stage)) {
-      const animations: Animation[] = [];
-      players.set(stage, animations);
-      for (const track of stage.querySelectorAll<HTMLElement>('[data-track]')) {
-        track.hidden = false;
-        animateSession(track, animations);
+      for (const link of links) {
+        const template = link.querySelector('template')!;
+        if (template.content.childElementCount) template.after(template.content);
       }
-      clock = stage.animate([], { duration: loop });
+    }
+    if (playing && !current.length) {
+      current = links;
+      for (const link of links) {
+        for (const track of link.querySelectorAll<HTMLElement>('[data-track]')) {
+          track.hidden = false;
+          animateSession(track, animations);
+        }
+      }
+      clock = progress.closest('[hidden]') ? stage.animate([], { duration: loop })
+        : progress.animate([{ transform: 'scaleX(0)' }, { transform: 'scaleX(1)' }], { duration: loop });
       clock.onfinish = () => {
-        if (!manual && !enlarged && !doc.hidden && players.get(stage) === animations) next();
+        if (!manual && !dialog.open && !doc.hidden && current === links) next();
       };
       animations.push(clock);
-      typing = typePrompts(stage, animations[0]);
+      const editor = links.find(link => link.querySelector('[data-type]'));
+      if (editor) typing = typePrompts(editor, animations[0]);
     }
-    for (const animation of players.get(stage) ?? []) {
+    for (const animation of animations) {
       if (!playing || (animation === clock && (manual || enlarged))) animation.pause();
       else if (animation.playState !== 'finished') animation.play();
     }
     typing?.play(playing);
-    return true;
   }
-  return { sync, selectingText: () => stages.some(containsSelection), resume: () => { manual = false; } };
+  return { sync, still, selectingText: () => stages.some(containsSelection), resume: () => { manual = false; } };
 }
 
 // Each cue uses the same document timeline. Moving the stage into the dialog
