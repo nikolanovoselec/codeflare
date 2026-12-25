@@ -134,19 +134,32 @@ const tools = ['M10 1 2 5v6q0 6 8 8 8-2 8-8V5zM7 9h6m-8 5q5-5 10 0', 'M5 2v16m10
     font-weight: 700;
     font-display: swap;
   }
+  /* Replay font choices. Keep the terminal fixed-pitch. */
+  .session {
+    --replay-vibe-coral: 'Brand Intel One Mono', var(--font-mono);
+    --replay-vibe-blue: 'Brand Atkinson Hyperlegible', var(--font-sans);
+    --replay-code-coral: var(--font-mono);
+    --replay-code-blue: 'Brand Atkinson Hyperlegible', var(--font-sans);
+    --replay-terminal: var(--font-mono);
+  }
+
   /* 14px chat and terminal, 16px switchers and 12px tabs at 1280px. */
   .session {
     --ink: #ff6748;
     display: block; position: absolute; inset: 0; padding: 1.5cqw 3.2cqw;
     background: linear-gradient(125deg,#100b0a,#301a15 72%,#20110f);
     color: #f4f2f1; text-align: left; cursor: text;
-    font: 400 1.09375cqw/1.45 'Brand Intel One Mono', var(--font-mono); letter-spacing: 0;
+    font: 400 1.09375cqw/1.45 var(--replay-vibe-coral); letter-spacing: 0;
     overflow: hidden; -webkit-user-select: text; user-select: text;
   }
   .blue { --ink: #00baff; background: linear-gradient(125deg,#080f13,#142a34 76%,#0e1c23); }
-  .blue { font-family: 'Brand Atkinson Hyperlegible', var(--font-sans); }
-  .code-session:not(.blue),.jobs,.console { font-family: var(--font-mono); }
-  .jobs,.console { line-height: 1.5; font-variant-ligatures: none; color: #e4e4f0; }
+  .blue { font-family: var(--replay-vibe-blue); }
+  .code-session { font-family: var(--replay-code-coral); }
+  .code-session.blue { font-family: var(--replay-code-blue); }
+  .jobs,.console {
+    font-family: var(--replay-terminal);
+    line-height: 1.5; font-variant-ligatures: none; color: #e4e4f0;
+  }
   .bar b { font-size: 1.25cqw; font-weight: 600; line-height: 1.25; }
   .bar,.tabs,.model,.foot { display: flex; align-items: center; }
   .bar { height: 3.8cqw; gap: 1.8cqw; padding: 0 1.3cqw; }
