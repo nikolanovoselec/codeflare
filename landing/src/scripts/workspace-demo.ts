@@ -6,6 +6,12 @@ export function comparisons(strip: HTMLElement, dialog: HTMLDialogElement, toggl
   next: () => void, refresh: () => void) {
   const doc = strip.ownerDocument;
   const narrow = doc.defaultView!.matchMedia('(max-width: 750px)');
+  const touchView = () => narrow.matches || doc.defaultView!.matchMedia('(pointer: coarse)').matches;
+  function holdDesktop() {
+    if (touchView()) return;
+    manual = true;
+    clock?.pause();
+  }
   let choice: number | undefined;
   let manual = false;
   let clock: Animation | undefined;
@@ -50,8 +56,7 @@ export function comparisons(strip: HTMLElement, dialog: HTMLDialogElement, toggl
     const fallback = figure.querySelector('figcaption a') as HTMLAnchorElement;
     const value = () => Number(slider.getAttribute('aria-valuenow'));
     const choose = (amount: number) => {
-      manual = true;
-      clock?.pause();
+      holdDesktop();
       choice = Math.min(100, Math.max(0, Math.round(amount)));
       stages.forEach(item => render(item));
     };
@@ -71,10 +76,7 @@ export function comparisons(strip: HTMLElement, dialog: HTMLDialogElement, toggl
       }
     }
 
-    slider.addEventListener('focus', () => {
-      manual = true;
-      clock?.pause();
-    });
+    slider.addEventListener('focus', holdDesktop);
     slider.addEventListener('keydown', event => {
       const target = { ArrowLeft: value() - 5, ArrowDown: value() - 5, ArrowRight: value() + 5,
         ArrowUp: value() + 5, Home: 0, End: 100 };
@@ -88,8 +90,7 @@ export function comparisons(strip: HTMLElement, dialog: HTMLDialogElement, toggl
       if (drag || event.button > 0) return;
       slider.setPointerCapture(event.pointerId);
       drag = { id: event.pointerId, previous: choice };
-      manual = true;
-      clock?.pause();
+      holdDesktop();
     });
     slider.addEventListener('pointermove', event => {
       if (!drag || drag.id !== event.pointerId) return;
@@ -111,15 +112,13 @@ export function comparisons(strip: HTMLElement, dialog: HTMLDialogElement, toggl
       if (containsSelection(stage)) { event.preventDefault(); return; }
       const rect = surface.getBoundingClientRect();
       if (rect.width && value() > 0 && value() < 100 && (event.detail || event.clientX)) {
-        event.preventDefault();
         const edge = value() + Math.min(7, value(), 100 - value()) * (2 * (event.clientY - rect.top) / rect.height - 1);
         choose((event.clientX - rect.left) / rect.width * 100 < edge ? 100 : 0);
-        return;
+        if (!touchView()) { event.preventDefault(); return; }
       }
       if (!stage.classList.contains('live')) return;
       event.preventDefault();
       if (enlarged) return;
-      manual = true;
       clock?.pause();
       enlarged = stage;
       figure.style.minHeight = `${figure.offsetHeight}px`;
@@ -160,6 +159,7 @@ export function comparisons(strip: HTMLElement, dialog: HTMLDialogElement, toggl
       current = [];
     }
     if (!stage || !links.length) return;
+    if (touchView()) manual = false;
     render(stage);
     const visible = (active || !!enlarged) && !doc.hidden;
     const playing = visible && !paused && !reduced && selecting !== stage;
@@ -171,20 +171,21 @@ export function comparisons(strip: HTMLElement, dialog: HTMLDialogElement, toggl
     }
     if (playing && !current.length) {
       current = links;
+      const duration = links.length === 1 && stage.classList.contains('phones') ? loop / 2 : loop;
       for (const link of links) {
         for (const track of link.querySelectorAll<HTMLElement>('[data-track]')) {
           track.hidden = false;
-          animateSession(track, animations);
+          animateSession(track, animations, duration);
         }
       }
-      clock = progress.closest('[hidden]') ? stage.animate([], { duration: loop })
-        : progress.animate([{ transform: 'scaleX(0)' }, { transform: 'scaleX(1)' }], { duration: loop });
+      clock = progress.closest('[hidden]') ? stage.animate([], { duration })
+        : progress.animate([{ transform: 'scaleX(0)' }, { transform: 'scaleX(1)' }], { duration });
       clock.onfinish = () => {
         if (!manual && !dialog.open && !doc.hidden && current === links) next();
       };
       animations.push(clock);
       const editor = links.find(link => link.querySelector('[data-type]'));
-      if (editor) typing = typePrompts(editor, animations[0]);
+      if (editor) typing = typePrompts(editor, animations[0], duration);
     }
     for (const animation of animations) {
       if (!playing || (animation === clock && (manual || enlarged))) animation.pause();
@@ -197,8 +198,8 @@ export function comparisons(strip: HTMLElement, dialog: HTMLDialogElement, toggl
 
 // Each cue uses the same document timeline. Moving the stage into the dialog
 // or pausing it does not create a new set of animations.
-function animateSession(track: HTMLElement, animations: Animation[]) {
-  const timing = { duration: loop, iterations: Infinity };
+function animateSession(track: HTMLElement, animations: Animation[], duration: number) {
+  const timing = { duration, iterations: Infinity };
   const ease = 'cubic-bezier(.2,.7,.2,1)';
   // On wide screens the phone triptych hands off from Chat to Tasks to Files.
   // Each phone still gets a full cycle when it is the only visible one.
@@ -319,7 +320,7 @@ function typingBeats(source: string, cue: number, input: boolean) {
 }
 
 /** Append real characters without replacing the text node under the cursor. */
-function typePrompts(stage: HTMLElement, timeline: Animation) {
+function typePrompts(stage: HTMLElement, timeline: Animation, duration: number) {
   const win = stage.ownerDocument.defaultView!;
   const prompts = Array.from(stage.querySelectorAll<HTMLElement>('[data-type]'), node => {
     const cue = Number(node.dataset.type);
@@ -330,7 +331,7 @@ function typePrompts(stage: HTMLElement, timeline: Animation) {
   });
   let frame = 0;
   function tick() {
-    const elapsed = Number(timeline.currentTime ?? 0) % loop;
+    const elapsed = Number(timeline.currentTime ?? 0) % duration * (loop / duration);
     for (const { text, source, beats } of prompts) {
       let count = text.length;
       while (count && beats[count - 1] > elapsed) count--;

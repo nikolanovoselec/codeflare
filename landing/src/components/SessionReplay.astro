@@ -23,13 +23,15 @@ const workflow = [
 const tools = ['M10 1 2 5v6q0 6 8 8 8-2 8-8V5zM7 9h6m-8 5q5-5 10 0', 'M5 2v16m10-16v16M2 7h6m4 6h6', 'M2 6l3-2 12 11V3L5 16l-3-2 6-5', 'M2 3h16v14H2zM9 3v14M2 10h7', 'M4 2h12v7H4zM4 11h12v7H4zM7 5h1m-1 9h1', 'M10 1v4m0 10v4M1 10h4m10 0h4M4 4l3 3m6 6 3 3M4 16l3-3m6-6 3-3M10 5a5 5 0 1 0 .01 0'];
 ---
 <span class:list={['session', { blue, 'code-session': terminal }]} aria-hidden="true">
+  {terminal ? <span class="native-bar"></span> : <>
   <span class="bar">
     <svg viewBox="0 0 20 20"><path d="M2 2h6v9H2zM12 2h6v4h-6zM2 15h6v3H2zM12 10h6v8h-6z" /></svg>
-    <b><span class="green">●</span> PI #{blue && !terminal ? 24 : 23} ﹀</b>
-    <b class="mode">{terminal ? 'CODE' : 'VIBE'} MODE ﹀</b>
+    <b><span class="green">●</span> PI #{blue ? 24 : 23} ﹀</b>
+    <b class="mode">VIBE MODE ﹀</b>
     {tools.map(path => <svg viewBox="0 0 20 20"><path d={path} /></svg>)}
   </span>
-  <span class="tabs">{terminal ? <><span>⊡ Terminal 1</span> ＋</> : <> 〉<span>☷ Chat</span> ▢ Files</>}</span>
+  <span class="tabs"> 〉<span>☷ Chat</span> ▢ Files</span>
+  </>}
   {!terminal && <>
     <span class="history">
       <span class="messages">
@@ -65,7 +67,7 @@ const tools = ['M10 1 2 5v6q0 6 8 8 8-2 8-8V5zM7 9h6m-8 5q5-5 10 0', 'M5 2v16m10
     <span class="foot">© 2026 Codeflare Inc.</span>
   </>}
   {terminal && !blue && <span class="delivery">
-    <span class="transcript"><span data-scroll="14.1 24">
+    <span class="transcript"><span data-scroll="3 8"><span data-scroll="14.1 24">
     <span class="tool">
       <b>$ git show --stat --oneline 7bc967bf</b>
       <span class="diff muted">{`7bc967bf fix: start Chat fonts and branding independently of iframe load
@@ -96,7 +98,7 @@ const tools = ['M10 1 2 5v6q0 6 8 8 8-2 8-8V5zM7 9h6m-8 5q5-5 10 0', 'M5 2v16m10
       <b>Review remediation</b> · host/__tests__/entrypoint-storage-restart.test.js
       <span class="line green" data-type="19.25">+ if (attempt) attempt.status = response.statusCode;</span>
     </span>
-    </span></span>
+    </span></span></span>
     <span class="dock">
       <span class="jobs" role="group" aria-label="Agents" data-at="3.3">
         <span class="heading"><span data-at="3.3" data-until="14">● Agents</span><span data-at="14">○ Agents</span></span>
@@ -110,7 +112,7 @@ const tools = ['M10 1 2 5v6q0 6 8 8 8-2 8-8V5zM7 9h6m-8 5q5-5 10 0', 'M5 2v16m10
     </span>
   </span>}
   {terminal && blue && <span class="console">
-    <span class="transcript"><span data-scroll="4.5 10">
+    <span class="transcript"><span data-scroll="4.5 17">
       <span class="sent">{prompt}</span>
       <span class="tool"><b>{command}</b>
         <span class="output">… (5 earlier lines, ctrl+o to expand)<br/>HTTP/1.1 200 OK<br/>Cache-Control: public, max-age=0, must-revalidate<br/>CF-Cache-Status: HIT<br/>Vary: Accept, accept-encoding<br/>final_url: https://codeflare.ch<br/><br/>Took 26.3s</span>
@@ -195,9 +197,12 @@ const tools = ['M10 1 2 5v6q0 6 8 8 8-2 8-8V5zM7 9h6m-8 5q5-5 10 0', 'M5 2v16m10
   .workflow svg:nth-child(n+3) { opacity: .28; }
   .model { height: 3.6cqw; border-block: 0; }
   .foot { height: 2.6cqw; border-radius: 0 0 .5cqw .5cqw; }
-  .code-session .tabs { background: transparent; border: none; border-bottom: 1px solid #fff2; height: 2.9cqw; }
-  .code-session .tabs span { padding: .3cqw .8cqw; font-size: 1.14cqw; border: 1px solid var(--ink); border-radius: .35cqw; background: #0002; }
-  .delivery { display: flex; flex-direction: column; height: 61cqw; font-family: var(--replay-terminal); line-height: var(--replay-leading); }
+  .code-session { padding-block: 0; }
+  .native-bar,.code-session::after { display: block; width: 100%; height: 9.87cqw; background: url('../assets/workspace/pi-coral.webp') center / 100% 100%; }
+  .blue .native-bar { background-image: url('../assets/workspace/pi-blue.webp'); }
+  .code-session::after { content: ''; height: 5.24cqw; background-image: url('../assets/workspace/pi-status-coral.webp'); }
+  .blue.code-session::after { background-image: url('../assets/workspace/pi-status-blue.webp'); }
+  .delivery { display: flex; flex-direction: column; height: 55.8cqw; font-family: var(--replay-terminal); line-height: var(--replay-leading); }
   .diff { display: block; white-space: pre-wrap; margin-top: .3em; line-height: 1.19; }
   .tool { background: #173324ba; }
   .transcript { flex: 1; overflow: hidden; }
@@ -207,21 +212,21 @@ const tools = ['M10 1 2 5v6q0 6 8 8 8-2 8-8V5zM7 9h6m-8 5q5-5 10 0', 'M5 2v16m10
   .delivery .decisions > * { padding: .4cqw; color: inherit; }
   .delivery .decisions > b { color: var(--ink); }
   .dock { margin-top: auto; }
-  .dock .command { border-color: var(--ink); margin-bottom: 0; }
+  .dock .command { border-color: #ac78ef; margin-bottom: .25cqw; }
   .heading,.job { display: grid; grid-template-columns: auto 1fr; }
-  .heading { color: var(--ink); margin-bottom: .4em; }
+  .heading { color: #bd8dff; margin-bottom: .4em; }
   .heading > span { grid-area: 1 / 1; }
   .job > [data-at] { grid-area: 1 / 2; }
   .job { padding: .17em 0; }
   .job .muted { font-size: .92em; }
   .delivery .tool { padding-block: .55cqw; margin-block: .45cqw; }
-  .delivery .reply { padding-block: .55cqw; margin: 0; }
+  .delivery .reply { padding: .55cqw .8cqw; margin: 0; border: none; }
   .branch { color: #8992a1; padding-right: .65em; }
   .spinner { color: var(--ink); display: inline-block; }
-  .console { display: flex; flex-direction: column; height: 61cqw; overflow-wrap: anywhere; }
+  .console { display: flex; flex-direction: column; height: 55.8cqw; overflow-wrap: anywhere; }
   .tool,.sent,.command { padding: 1cqw; margin-block: 1cqw; }
   .command { min-height: 4cqw; border-radius: .4cqw; border: 1px solid var(--ink); }
-  .sent { background: #006f9f; margin: 0; }
+  .sent { background: #008db7; margin: 0; }
   .console .tool { margin-top: 1cqw; }
   .output { margin-top: 1cqw; }
   .grid { display: grid; grid-template-columns: 19% 20% 15% 46%; border: solid #cfd5df; border-width: 1px 0 0 1px; margin: 2cqw 0; }

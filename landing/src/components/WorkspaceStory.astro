@@ -41,11 +41,6 @@ const replies = [
 ];
 ---
 <span class:list={['story', { blue, anatomy: scene === 'Anatomy', 'rollout-chat': scene === 'VS Code', mobile: scene === 'Chat' }]} aria-hidden="true">
-  {scene === 'VS Code' && <span class="ide-panel">
-    <span class="ide-brand"></span>
-    <span class="ide-input">▌</span>
-    <span class="ide-footer">~/workspace <span>main</span></span>
-  </span>}
   {prompts[scene] && <span class="question"><span data-input data-type={scene === 'Anatomy' ? 3.35 : 1.45}>{prompts[scene]}</span></span>}
   {scene === 'Anatomy' && <AnatomyLabels blue={blue} />}
   {scene === 'VS Code' && <span class="rollout">
@@ -95,7 +90,7 @@ const replies = [
   {stops[scene] && <span class="touch" data-at="0" data-until="1.1" style={{left: scene === 'Tasks' ? '41%' : '82%'}}></span>}
   {stops[scene]?.map(([at,x,y,w,h],i,all) => <span class="spot" data-at={at} data-until={all[i+1]?.[0] ?? (scene === 'Storage Browser' ? 3.5 : 21)}
     style={`left:${x}%;top:${y}%;width:${w}%;height:${h}%`}></span>)}
-  {scene === 'Storage Browser' && <MobileReview />}
+  {scene === 'Storage Browser' && <MobileReview blue={blue} />}
 </span>
 <style>
   .story {
@@ -106,7 +101,7 @@ const replies = [
   }
   .blue { font-family: var(--replay-vibe-blue); font-size: var(--replay-atkinson-size); line-height: var(--replay-blue-leading); --panel: #101e26; --signal: #00baff; }
   /* Both speakers inherit one type scale. Only the bubble geometry differs. */
-  .rollout-chat { font: 400 var(--replay-mono-size)/var(--replay-leading) var(--replay-terminal); }
+  .rollout-chat { font: 400 .99cqw/1.19 var(--replay-terminal); }
   .mobile { font-size: var(--replay-mono-phone); line-height: 1.21; }
   .mobile.blue { font-size: var(--replay-atkinson-phone); line-height: 1.14; }
   .blue .files { font-size: var(--replay-atkinson-phone); }
@@ -128,19 +123,8 @@ const replies = [
     position: absolute; display: grid; align-content: center; text-align: right;
     inset: 41% 3.5% 50.2%; padding-inline: 1.1cqw; line-height: 1.07; background: #12313f;
   }
-  /* Only the terminal expands; the photographed editor stays at native scale. */
-  .ide-panel {
-    position: absolute; inset: 9.55% 3.1% 5.85% 52.6%; padding: 1.2cqw;
-    background: #fff; color: #565560; border-left: 1px solid #8885;
-    display: flex; flex-direction: column; gap: .6cqw;
-  }
-  .blue .ide-panel { background: #252525; color: #dedde8; }
-  .ide-brand { height: 5cqw; background: url('../assets/workspace/terminal-light.webp') left center / auto 100% no-repeat; }
-  .blue .ide-brand { background-image: url('../assets/workspace/terminal-dark.webp'); }
-  .ide-input { border: 1px solid #0096ca; padding: .38cqw .6cqw; margin-top: auto; }
-  .ide-footer { font-size: .92em; display: flex; justify-content: space-between; }
   .rollout-chat .question {
-    inset: 21.5% 4.25% 67% 53.85%; padding: .6cqw .9cqw; align-content: start;
+    inset: 33.7% 3.9% 57.7% 79.6%; padding-inline: .48cqw;
     background: #014a65; color: #eee; text-align: left;
   }
   .mobile .question { inset: 15.5% .75% 73.3% .2%; padding-inline: 5% 3%; line-height: 1.12; background: #123544; }
@@ -168,9 +152,10 @@ const replies = [
   .dependencies { top: 50%; left: 4%; width: 40.8%; height: 33%; padding: .65cqw; background: var(--panel); line-height: 1.06; }
   .dependencies .entry { margin-top: .14em; }
   .entry { display: block; margin-top: .42em; }
-  .rollout { top: 34.5%; left: 54%; width: 41.5%; height: 46%; color: #333; }
-  .blue .rollout { color: #eee; }
-  .step { display: block; margin-bottom: .65em; padding-left: 1.6em; }
+  .rollout { top: 42.6%; left: 79.2%; width: 17.3%; height: 36%; padding: .65cqw .5cqw;
+    background: #fafafa; color: #333; }
+  .blue .rollout { background: #1e1e1e; color: #eee; }
+  .step { display: block; margin-bottom: .85em; padding-left: 1.6em; }
   .number { float: left; margin-left: -1.6em; color: #9363d9; }
   .answer { left: 1%; width: 98%; top: 27%; height: 44%; padding: 2cqw 3cqw; background: var(--panel); }
   .answer .entry { margin-bottom: .35em; }

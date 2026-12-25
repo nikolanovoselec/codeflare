@@ -709,13 +709,14 @@ describe('Workspace photography (REQ-LANDING-019)', () => {
     const g = gallery();
     g.visible(true);
     g.buttons[6].click();
-    for (const side of g.links()[2].querySelectorAll('[data-track]')) {
-      const cues = [...g.moving].filter(node => side.contains(node)).map(node => node.textContent).join(' ');
-      expect(cues).toMatch(/New Session.*Payment Reliability.*PI #23.*Code Mode.*PR #1813/s);
-      const footer = side.querySelector('[aria-label="Agents"]')!;
-      expect(footer.textContent).toMatch(/code-reviewer.*spec-reviewer.*doc-updater.*ci-monitor/s);
-      expect(footer.nextElementSibling?.textContent).toContain('▌');
-    }
+    const [review, answer] = g.links()[2].querySelectorAll('[data-track]');
+    expect(review.querySelector('[aria-label="Sessions"]')).not.toBeNull();
+    expect(review.textContent).toMatch(/Review payment retries.*Review payment webhooks/s);
+    const agents = review.querySelector('[aria-label="Agents"]')!;
+    expect(agents.textContent).toMatch(/Plan.*Plan/s);
+    expect(answer.querySelector('[aria-label="Agents"]')).toBeNull();
+    expect(answer.textContent).toContain('How do we avoid charging twice?');
+    expect(answer.textContent).toContain('idempotency key');
   });
 
   it('gives each phone a full cycle and reading pause before Anatomy', () => {
@@ -732,7 +733,7 @@ describe('Workspace photography (REQ-LANDING-019)', () => {
       time(25_000);
       expect(links()[0]).toBe(link);
       pause.click();
-      time(16_999);
+      time(5_999);
       expect(links()[0]).toBe(link);
       time(1);
     }
@@ -875,9 +876,9 @@ describe('Recorded workspace comparisons (REQ-LANDING-019)', () => {
     expect(g.dialog.open).toBe(false);
     g.link.dispatchEvent(new win.MouseEvent('click', { clientX: 330, clientY: 142, bubbles: true, cancelable: true }));
     expect(g.value()).toBe(0);
+    expect(g.dialog.open).toBe(true);
     g.resize(false);
     expect(g.value()).toBe(0);
-    g.link.click();
     expect(g.dialog.contains(g.slider)).toBe(true);
     g.key(g.slider, 'ArrowRight');
     expect(g.value()).toBe(5);
@@ -886,6 +887,20 @@ describe('Recorded workspace comparisons (REQ-LANDING-019)', () => {
     expect(g.value()).toBe(5);
     g.swipe(-150);
     expect(g.links()[0]).not.toBe(g.link);
+  });
+
+  it('keeps advancing after a phone divider gesture and a swipe', () => {
+    const g = gallery(true);
+    g.visible(true);
+    const slider = g.links()[0].parentElement!.querySelector<HTMLElement>('[role=slider]')!;
+    slider.focus();
+    g.key(slider, 'ArrowLeft');
+    g.swipe(-120);
+    expect(g.links()[0].dataset.label).toBe('Tasks');
+    g.time(10_999);
+    expect(g.links()[0].dataset.label).toBe('Tasks');
+    g.time(1);
+    expect(g.links()[0].dataset.label).toBe('Storage Browser');
   });
 
   it('keeps typed text selectable without triggering a reveal, zoom or swipe', () => {

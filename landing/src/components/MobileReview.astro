@@ -1,63 +1,59 @@
 ---
-import { jobs } from '../content/review-jobs';
+// Pi #23, 390 × 844. Keep the native terminal controls at 4x; replay text
+// separately so each theme can follow its own conversation and clock.
+interface Props { blue: boolean }
+const { blue } = Astro.props;
+const advice = [
+  'Save one idempotency key per payment attempt before sending the charge.',
+  'Treat a timeout as unknown. Check the provider’s status and retry only with the same key while it’s still valid.',
+  'Don’t let late webhooks overwrite a confirmed payment. Start a new attempt only if the provider confirms the first didn’t charge and can’t still succeed.',
+];
+const reviews = ['Review payment retries', 'Review payment webhooks'];
 ---
-<span class="phone-review">
+{!blue && <>
   <span class="tap" data-at="3.5" data-until="4.3"></span>
-  <span class="shade" data-at="4" data-until="8.6"></span>
-  <span class="picker" data-sheet data-at="4" data-until="8.6">
-    <span class="new">＋ New Session</span>
-    <span class="card current">π Payment Reliability <b>●　⋮</b>
-      <small>CPU 24/100%　 MEM 0.7/3.2G</small>
-      <small>Transcript　93.3 KB　 Repos　0</small>
-    </span>
-    <span class="card">π PI #23 <b>●　⋮</b>
-      <small>CPU …　　 MEM …　　 HDD …</small>
-      <small>Transcript　…　　 Repos　…</small>
-      <span class="tap select" data-at="7.5" data-until="8.4"></span>
-    </span>
+  <span class="picker" aria-label="Sessions" data-sheet data-at="4" data-until="8.6">
+    <span class="tap select" data-at="7.35" data-until="8.4"></span>
   </span>
-  <span class="phone-code" data-at="8.4">
-    <span class="bar">π PI #23 ﹀<b>Code Mode</b></span>
-    <span class="tabs">⊡ Terminal 1　＋</span>
-    <span class="push">$ git push origin develop<br/>1c742771..7bc967bf<br/>develop → develop</span>
-    <span data-at="9.6">Launching review for PR #1813 at 7bc967bf. I’ll run the three reviewers and CI in parallel.</span>
-    <span data-at="19.5" class="failure">✗ CI failed · Host tests<br/>shard-4 · REQ-MEM-042 AC2</span>
-    <span class="agents" role="group" aria-label="Agents">
-      <b>Agents</b>
-      {jobs.map(([name,task,finish],i) => <span class="job" data-at={10.4 + i * .7}>
-        <span class="state">
-          <span data-at={10.4 + i * .7} data-until={finish+5}><span class="spinner">⠋</span></span>
-          <span data-at={finish+5} class:list={{failure: i === 3}}>{i === 3 ? '✗' : '✓'}</span>
-        </span>
-        <span>{name}<small>{task}</small></span>
-      </span>)}
+</>}
+<span class:list={['phone-code',{blue}]} data-at={blue ? 3.6 : 8.4}>
+  <span class="chrome"></span>
+  {blue ? <>
+    <span class="previous">- <b>Webhooks:</b> A late failure event can overwrite a recorded success and incorrectly allow another payment attempt.</span>
+    <span class="request">A checkout request timed out after payment. How do we avoid charging twice? Three short steps, no tools.</span>
+    <em data-at="5">Saving attempts before charging</em>
+    {advice.map((text,i) => <span class="step" data-at={[6,10,15][i]}><b>{i+1}.</b>{text}</span>)}
+  </> : <>
+    <span class="request">Review this checkout design in parallel. Use two read-only background agents: one for retries, one for webhooks. No files or external requests. Give one risk each.</span>
+    {reviews.map((task,i) => <span class="tool" data-at={10+i*2}>▸ <b>Plan</b>　{task}<br/>　└ Running in background</span>)}
+    <span class="tool waiting" data-at="15">▸ <b>Get Agent Result</b><br/>(waiting)</span>
+    <span class="agents" role="group" aria-label="Agents" data-at="10">● Agents
+      {reviews.map((task,i) => <span class="job" data-at={10+i*2}>{i ? '└─' : '├─'} <span class="spinner">⠋</span> <b>Plan</b> [openai-codex/gpt-6.2-sol] Re...<br/>　　 └ thinking…</span>)}
     </span>
-    <span class="command" aria-label="Terminal prompt">▌</span>
-  </span>
+  </>}
+  <span class="status" aria-label="Terminal prompt"></span>
 </span>
 <style>
-  .phone-review { font-size: var(--replay-mono-phone); line-height: 1.32; }
-  :global(.story.blue) .phone-review { font-size: var(--replay-atkinson-phone); }
-  .tap { position: absolute; left: 17.5%; top: 2.7%; translate: -50% -50%; width: 10cqw; aspect-ratio: 1; border: .55cqw solid var(--signal); border-radius: 50%; background: #fff3; }
-  .select { left: 78%; top: 40%; }
-  .shade,.phone-code { position: absolute; inset: 0; background: #0008; }
-  .picker { position: absolute; inset: auto 0 0; background: #1f1f22; padding: 3cqw; border-radius: 4cqw 4cqw 0 0; }
-  .new,.card { display: block; padding: 4cqw; border: 1px solid #ffffff35; text-transform: uppercase; position: relative; }
-  .new { margin-bottom: 3cqw; text-align: center; border-radius: 1.5cqw; }
-  .current { background: var(--signal); color: #101010; }
-  .card b { float: right; }
-  small { display: block; font-size: .9em; color: inherit; }
-  .card small { margin-top: 3cqw; text-transform: none; }
-  .phone-code { display: flex; flex-direction: column; background: var(--panel); font: 400 var(--replay-mono-phone)/1.36 var(--replay-terminal); padding: 3cqw; gap: 4cqw; }
-  .bar { display: flex; justify-content: space-between; text-transform: uppercase; }
-  .tabs { border-bottom: 1px solid #fff3; padding-bottom: 2cqw; }
-  .push { background: #173324; padding: 3cqw; }
-  .agents { margin-top: auto; color: var(--signal); }
-  .job { display: flex; gap: 2cqw; margin-top: 3cqw; color: #f4f2f1; }
-  .job small { color: #adb7c4; }
-  .state { display: grid; align-content: start; color: #35db82; }
-  .state > span { grid-area: 1 / 1; }
-  .spinner { display: inline-block; color: var(--signal); }
-  .failure { color: #ff927d; }
-  .command { padding: 3cqw; border: 1px solid var(--signal); border-radius: 1cqw; }
+  .tap { position: absolute; left: 18%; top: 2.7%; translate: -50% -50%; width: 10cqw; aspect-ratio: 1; border: .55cqw solid var(--signal); border-radius: 50%; background: #fff3; }
+  .picker { position: absolute; inset: 10% 0 0; background: url('../assets/workspace/session-sheet.webp') center / 100% 100%; }
+  .select { left: 70%; top: 18%; border-color: white; }
+  .phone-code { position: absolute; inset: 0; display: flex; flex-direction: column; background: linear-gradient(120deg,#100a09,#341914); color: #e4e4f0; font: 400 3.69cqw/1.56 var(--replay-terminal); }
+  .blue { background: linear-gradient(120deg,#080f12,#142d38); }
+  .chrome { flex: none; height: 10%; background: url('../assets/workspace/pi-phone.webp') center / 100% 100%; }
+  .blue .chrome { background-image: url('../assets/workspace/pi-phone-blue.webp'); }
+  .request,.tool,.waiting,.agents,.previous,.step,em { width: 95%; padding: 0 2.2cqw; }
+  .request,.tool { background: #bb482e; padding-block: 5.8cqw; margin-bottom: 5.8cqw; }
+  .blue .request { background: #008db7; }
+  .tool { background: #19271b; color: #99abc2; }
+  .waiting { background: #272527; }
+  .previous { margin-bottom: 5.8cqw; }
+  .step { padding-left: 8.8cqw; }
+  .step b { float: left; margin-left: -6.6cqw; color: #bd8dff; }
+  em { margin-bottom: 5.8cqw; color: #97a8c1; font-weight: bold; }
+  .agents { margin-top: auto; padding: 0; color: #bd8dff; }
+  .job { display: block; color: #92a1b5; white-space: nowrap; overflow: hidden; }
+  .job b,.tool b { color: #e4e4f0; }
+  .spinner { display: inline-block; color: #bd8dff; }
+  .status { flex: none; height: 19.55%; background: url('../assets/workspace/pi-working.webp') center / 100% 100%; }
+  .blue .status { margin-top: auto; height: 19.8%; background-image: url('../assets/workspace/pi-done.webp'); }
 </style>

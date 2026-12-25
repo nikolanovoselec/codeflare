@@ -101,7 +101,7 @@ export const WORKSPACE = {
           alt: 'Mobile Storage Browser showing project folders, checkout code and retry tests.',
         },
       ],
-      caption: 'Follow a payment timeout from chat to checkout tests, then switch sessions to watch a pull request review on mobile.',
+      caption: 'Follow a payment timeout from chat to checkout tests, then compare a parallel review with the payment recovery advice in Code Mode.',
     },
   ],
 };
