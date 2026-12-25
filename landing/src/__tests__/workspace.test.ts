@@ -14,7 +14,6 @@ const views = ['Anatomy', 'Vibe Mode', 'Code Mode', 'VS Code', 'Tasks & Graphs',
 const phones = ['Chat', 'Tasks', 'Storage Browser'];
 
 function gallery(narrow = false, reduced = false, portrait = false) {
-  // about:blank rejects relative recording URLs before the test can deliver load/error.
   const root = dom(html, 'https://workspace.test/landing/').querySelector<HTMLElement>('[data-workspace]')!;
   const doc = root.ownerDocument;
   const win = doc.defaultView!;
@@ -43,8 +42,12 @@ function gallery(narrow = false, reduced = false, portrait = false) {
   }
   let intersect: (visible: boolean, ratio: number) => void;
   const timeline = new Set<{ advance: (ms: number) => void }>();
+  const moving = new Set<HTMLElement>();
   const running = new Map<HTMLImageElement, { frames: Keyframe[]; timing: KeyframeAnimationOptions }>();
+  let paint: FrameRequestCallback | undefined;
   Object.assign(win, {
+    requestAnimationFrame: (fn: FrameRequestCallback) => { paint = fn; return 1; },
+    cancelAnimationFrame: () => { paint = undefined; },
     matchMedia: (query: string) => query.includes('reduced-motion') ? motion : query.includes('orientation') ? upright : phone,
     IntersectionObserver: class {
       constructor(private callback: IntersectionObserverCallback) {}
@@ -58,14 +61,15 @@ function gallery(narrow = false, reduced = false, portrait = false) {
   Object.assign(win.HTMLElement.prototype, {
     animate(this: HTMLElement, frames: Keyframe[], timing: KeyframeAnimationOptions) {
       const image = this instanceof win.HTMLImageElement ? this : null;
+      moving.add(this);
       if (image) running.set(image, { frames, timing });
       let paused = false;
       const animation = {
         currentTime: 0,
         onfinish: null as (() => void) | null,
-        cancel: () => { timeline.delete(animation); if (image) running.delete(image); },
-        pause: () => { paused = true; },
-        play: () => { paused = false; },
+        cancel: () => { timeline.delete(animation); moving.delete(this); if (image) running.delete(image); },
+        pause: () => { paused = true; moving.delete(this); },
+        play: () => { paused = false; moving.add(this); },
         advance(ms: number) {
           if (paused || !timeline.has(animation)) return;
           animation.currentTime += ms;
@@ -90,7 +94,7 @@ function gallery(narrow = false, reduced = false, portrait = false) {
   return {
     buttons: Array.from(root.querySelectorAll<HTMLButtonElement>('nav button')),
     pause: root.querySelector<HTMLButtonElement>('button[aria-label="Pause automatic switching"]')!,
-    doc, dialog, links, key, swipe, touch, blue, load, running, background,
+    doc, dialog, links, key, swipe, touch, blue, load, running, moving, background,
     phoneViews: root.querySelector<HTMLElement>('[aria-label="Mobile screenshots"]')!,
     visible: (visible: boolean, ratio = 1) => intersect(visible, ratio),
     portrait: (matches: boolean) => change(upright, matches),
@@ -98,7 +102,7 @@ function gallery(narrow = false, reduced = false, portrait = false) {
     resize: (narrow: boolean) => change(phone, narrow),
     reduce: (reduced: boolean) => change(motion, reduced),
     // Animations created at this boundary start at zero on the next tick.
-    time: (ms: number) => Array.from(timeline).forEach(animation => animation.advance(ms)),
+    time: (ms: number) => { Array.from(timeline).forEach(animation => animation.advance(ms)); paint?.(ms); },
   };
 }
 
@@ -122,7 +126,7 @@ describe('Workspace photography (REQ-LANDING-019)', () => {
         expect(link.getAttribute('href')).toBe(image.getAttribute('src'));
         if (i === 1 || i === 2) {
           expect([image.width, image.height]).toEqual([1280, 912]);
-          expect(photo.querySelector('figcaption')?.textContent).toMatch(/Recorded/);
+          expect(photo.querySelector('figcaption')?.textContent).toMatch(/Session replays/);
           expect(photo.querySelector('figcaption a')?.getAttribute('href')).toBeTruthy();
           urls.add(image.src);
           continue;
@@ -219,7 +223,7 @@ describe('Workspace photography (REQ-LANDING-019)', () => {
     expect(hint()).toBeNull();
     reduce(false);
     expect(hint()).not.toBeNull();
-    links()[0].closest('figure')!.querySelector<HTMLButtonElement>('[data-enlarge]')!.click();
+    links()[0].click();
     expect(dialog.open).toBe(true);
     expect(hint()).toBeNull();
     dialog.close();
@@ -319,7 +323,6 @@ describe('Workspace photography (REQ-LANDING-019)', () => {
       expect(links()[0].getAttribute('aria-label')).toContain(name);
       for (const link of links()) load(link.querySelector('img[aria-hidden]')!);
       const demo = links()[0].closest('figure')!.querySelector('[role=slider]');
-      if (demo) links()[0].querySelectorAll<HTMLImageElement>('[data-reel]').forEach(load);
       time(demo ? 22_000 : 12_400);
     }
     expect(links()[0].getAttribute('aria-label')).toContain(sequence[0]);
@@ -560,7 +563,7 @@ describe('Workspace photography (REQ-LANDING-019)', () => {
     background(false);
     expect(links()[0]).toBe(link);
     time(5_000);
-    link.closest('figure')!.querySelector<HTMLButtonElement>('[data-enlarge]')!.click();
+    link.click();
     time(30_000);
     expect(dialog.querySelector('img')!.src).toBe(link.href);
     expect(dialog.contains(link)).toBe(true);
@@ -635,19 +638,18 @@ function demo(narrow = false, reduced = false) {
   const link = g.links()[0];
   const figure = link.closest('figure')!;
   const slider = figure.querySelector<HTMLElement>('[role=slider]')!;
-  const enlarge = figure.querySelector<HTMLButtonElement>('[data-enlarge]')!;
   const value = () => Number(slider.getAttribute('aria-valuenow'));
-  const reels = () => Array.from(link.querySelectorAll<HTMLImageElement>('[data-reel]'));
-  return { ...g, link, slider, enlarge, value, reels };
+  const playing = () => [...g.moving].filter(node => link.contains(node));
+  return { ...g, link, slider, figure, value, playing };
 }
 
 describe('Recorded workspace comparisons (REQ-LANDING-019)', () => {
   it('shares a manual split across modes without timed movement or automatic navigation', () => {
     const g = demo();
     expect(g.value()).toBe(50);
+    expect(g.figure.querySelector('button')).toBeNull();
     expect(g.slider.getAttribute('aria-label')).toMatch(/coral/i);
     g.visible(true);
-    g.reels().forEach(g.load);
     g.time(6_000);
     expect(g.value()).toBe(50);
     g.key(g.slider, 'Home');
@@ -686,53 +688,88 @@ describe('Recorded workspace comparisons (REQ-LANDING-019)', () => {
     expect(g.value()).toBe(0);
     g.resize(false);
     expect(g.value()).toBe(0);
-    g.enlarge.click();
+    g.link.click();
     expect(g.dialog.contains(g.slider)).toBe(true);
     g.key(g.slider, 'ArrowRight');
     expect(g.value()).toBe(5);
     g.dialog.close();
-    expect(g.doc.activeElement).toBe(g.enlarge);
+    expect(g.doc.activeElement).toBe(g.link);
     expect(g.value()).toBe(5);
     g.swipe(-150);
     expect(g.links()[0]).not.toBe(g.link);
   });
 
-  it('loads both recordings only in view and preserves visible playback time', () => {
+  it('keeps typed text selectable without triggering a reveal, zoom or swipe', () => {
     const g = demo();
-    expect(g.reels()).toHaveLength(0);
     g.visible(true);
-    expect(g.reels()).toHaveLength(2);
-    expect(g.reels()[0].src).not.toEqual(g.reels()[1].src);
-    g.reels().forEach(g.load);
-    expect(g.running.size).toBe(2);
+    g.time(1_000);
+    const prompt = g.link.querySelector('[data-type]')!;
+    expect(prompt.textContent).toMatch(/^What/);
+    expect(prompt.textContent).not.toBe('What can you do?');
+    const range = g.doc.createRange();
+    range.setStart(prompt.firstChild!, 0);
+    range.setEnd(prompt.firstChild!, 4);
+    const selection = g.doc.getSelection()!;
+    selection.addRange(range);
+    g.doc.dispatchEvent(new g.doc.defaultView!.Event('selectionchange'));
+    g.link.click();
+    g.swipe(-160);
+    g.time(23_000);
+    expect(selection.toString()).toBe('What');
+    expect(g.dialog.open).toBe(false);
+    expect(g.value()).toBe(50);
+    expect(g.links()[0]).toBe(g.link);
+    selection.removeAllRanges();
+    g.doc.dispatchEvent(new g.doc.defaultView!.Event('selectionchange'));
+    g.time(1_100);
+    expect(prompt.textContent).toBe('What can you do?');
+  });
+
+  it('animates both text sessions only in view and preserves visible playback time', () => {
+    const g = demo();
+    expect(g.playing()).toHaveLength(0);
+    g.visible(true);
+    expect(g.playing().some(node => node.textContent === 'What can you do?')).toBe(true);
+    expect(g.playing().some(node => node.textContent === 'I want to make a website.')).toBe(true);
+    expect(g.link.querySelectorAll('img')).toHaveLength(2);
     g.time(10_000);
     g.pause.click();
+    expect(g.playing()).toHaveLength(0);
     g.time(30_000);
     g.pause.click();
     g.visible(false);
+    expect(g.playing()).toHaveLength(0);
     g.time(30_000);
     g.visible(true);
     g.background(true);
+    expect(g.playing()).toHaveLength(0);
     g.time(30_000);
     g.background(false);
     g.time(11_999);
     expect(g.links()[0]).toBe(g.link);
     g.time(1);
     expect(g.links()[0]).not.toBe(g.link);
+    expect(g.playing()).toHaveLength(0);
+    const code = g.links()[0];
+    const output = [...g.moving].filter(node => code.contains(node)).map(node => node.textContent).join(' ');
+    expect(output).toContain('Review Chat font startup');
+    expect(output).toContain('HTTP/1.1 200 OK');
   });
 
-  it('keeps manual posters usable with reduced motion or a failed recording', () => {
+  it('keeps manual posters usable with reduced motion', () => {
     const g = demo(false, true);
     g.visible(true);
-    expect(g.reels()).toHaveLength(0);
+    expect(g.playing()).toHaveLength(0);
     g.key(g.slider, 'Home');
     expect(g.value()).toBe(0);
     expect(g.link.querySelectorAll('img')).toHaveLength(2);
     g.reduce(false);
-    g.reels()[0].dispatchEvent(new g.doc.defaultView!.Event('error'));
+    expect(g.playing().length).toBeGreaterThan(0);
+    g.reduce(true);
+    expect(g.playing()).toHaveLength(0);
     expect(g.running.size).toBe(0);
     expect(g.link.querySelector('img')!.src).toBe(g.link.href);
-    g.enlarge.click();
+    g.link.click();
     expect(g.dialog.open).toBe(true);
   });
 });

@@ -6,7 +6,7 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 
 ## 2026-12-25
 
-- REQ-LANDING-019: Replace timed theme wipes only for Vibe and Code Mode with visitor-controlled comparisons of recorded work.
+- REQ-LANDING-019/023: Replace timed theme wipes only for Vibe and Code Mode with visitor-controlled browser text replays of recorded work. Zoom directly without a separate button.
 
 ## 2026-12-24
 

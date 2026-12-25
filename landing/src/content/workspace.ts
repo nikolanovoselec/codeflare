@@ -1,7 +1,3 @@
-import tour from '../assets/workspace/vibe-frames.webp';
-import bakery from '../assets/workspace/vibe-blue-frames.webp';
-import review from '../assets/workspace/code-frames.webp';
-import headers from '../assets/workspace/code-blue-frames.webp';
 import vibe from '../assets/workspace/vibe.webp';
 import vibeBlue from '../assets/workspace/vibe-blue.webp';
 import code from '../assets/workspace/code.webp';
@@ -40,23 +36,23 @@ export const WORKSPACE = {
         image: vibe, blue: vibeBlue,
         alt: 'Vibe Mode: a beginner asks what Codeflare can do and chooses the introductory tour.',
         demo: {
-          coral: { name: 'Beginner tour', sheet: tour, seconds: [0, .5, 1, 1.6, 2.5, 4, 8, 9] },
-          blue: { name: 'Bakery website', sheet: bakery, seconds: [0, .4, .9, 1.4, 2, 3, 5, 6, 7, 8, 13, 14] },
+          coral: { name: 'Beginner tour' },
+          blue: { name: 'Bakery website' },
         },
       }],
-      caption: 'Recorded demos: take the beginner tour or choose how a bakery accepts orders.',
+      caption: 'Session replays: take the beginner tour or choose how a bakery accepts orders.',
     },
     {
       name: 'Code Mode',
       shots: [{
         image: code, blue: codeBlue,
         demo: {
-          coral: { name: 'Parallel review', sheet: review, seconds: [0, 1.2, 2.5, 4, 7, 10, 11, 14] },
-          blue: { name: 'HTTP vs HTTPS', sheet: headers, seconds: [0, .7, 1.6, 2.6, 4, 5, 6, 7, 8, 9, 10, 11] },
+          coral: { name: 'Parallel review' },
+          blue: { name: 'HTTP vs HTTPS' },
         },
         alt: 'Code Mode: four parallel agents check code, requirements, documentation and CI.',
       }],
-      caption: 'Recorded demos: replay a parallel review or compare HTTP and HTTPS responses.',
+      caption: 'Session replays: follow a parallel review or compare HTTP and HTTPS responses.',
     },
     {
       name: 'VS Code',

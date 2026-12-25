@@ -206,7 +206,7 @@ function appearance(strip: HTMLElement, dialog: HTMLDialogElement, prepare: () =
       else animation.play();
     }
   });
-  return { refresh, still };
+  return { refresh, still, selectingText: demos.selectingText };
 }
 
 /** Native links remain usable without scripting, including full-resolution zoom. */
@@ -307,6 +307,7 @@ export function enhanceWorkspace(root: HTMLElement): void {
     const dx = end.clientX - start.clientX;
     const dy = end.clientY - start.clientY;
     start = undefined;
+    if (motion.selectingText()) return;
     if (Math.abs(dx) > Math.max(50, Math.abs(dy))) step(dx < 0 ? 1 : -1);
   });
 

@@ -1,4 +1,5 @@
-const loop = 22_000;
+const seconds = 22;
+const loop = seconds * 1000;
 
 /** Keep the same DOM and animation timelines when the comparison moves into the dialog. */
 export function comparisons(strip: HTMLElement, dialog: HTMLDialogElement, toggle: HTMLButtonElement,
@@ -11,7 +12,21 @@ export function comparisons(strip: HTMLElement, dialog: HTMLDialogElement, toggl
   let enlarged: HTMLElement | undefined;
   const stages = Array.from(strip.querySelectorAll<HTMLElement>('.comparison'));
   const players = new Map<HTMLElement, Animation[]>();
-  const failed = new WeakSet<HTMLElement>();
+  let typing: ReturnType<typeof typePrompts> | undefined;
+  let selecting: HTMLElement | undefined;
+
+  function containsSelection(stage: HTMLElement) {
+    const selection = doc.getSelection();
+    return selection && !selection.isCollapsed && stage.contains(selection.anchorNode);
+  }
+
+  // Keep the selected characters stable, including across the loop boundary.
+  doc.addEventListener('selectionchange', () => {
+    const selected = stages.find(containsSelection);
+    if (selected === selecting) return;
+    selecting = selected;
+    refresh();
+  });
 
   function render(stage: HTMLElement, value = choice ?? (narrow.matches ? 100 : 50)) {
     const slider = stage.querySelector<HTMLElement>('[role=slider]')!;
@@ -25,7 +40,6 @@ export function comparisons(strip: HTMLElement, dialog: HTMLDialogElement, toggl
     const link = stage.querySelector('a')!;
     const slider = stage.querySelector<HTMLElement>('[role=slider]')!;
     const figure = stage.closest('figure')!;
-    const enlarge = figure.querySelector<HTMLButtonElement>('[data-enlarge]')!;
     const fallback = figure.querySelector('figcaption a') as HTMLAnchorElement;
     const value = () => Number(slider.getAttribute('aria-valuenow'));
     const choose = (amount: number) => {
@@ -37,11 +51,10 @@ export function comparisons(strip: HTMLElement, dialog: HTMLDialogElement, toggl
     render(stage);
     stage.dataset.ready = '';
     slider.hidden = false;
-    enlarge.hidden = typeof dialog.showModal !== 'function';
-    fallback.hidden = !enlarge.hidden;
+    const zoomable = typeof dialog.showModal === 'function';
+    fallback.hidden = zoomable;
     link.draggable = false;
-    link.tabIndex = -1;
-    link.setAttribute('aria-label', slider.getAttribute('aria-label')!);
+
     slider.addEventListener('focus', () => {
       manual = true;
       clock?.pause();
@@ -78,14 +91,16 @@ export function comparisons(strip: HTMLElement, dialog: HTMLDialogElement, toggl
     slider.addEventListener('lostpointercapture', cancel);
     slider.addEventListener('touchstart', event => event.stopPropagation(), { passive: true });
     link.addEventListener('click', event => {
-      if (failed.has(stage)) return;
-      if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey || enlarge.hidden) return;
+      if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey || !zoomable) return;
       event.preventDefault();
+      if (containsSelection(stage)) return;
       const rect = link.getBoundingClientRect();
-      const edge = value() + Math.min(7, value(), 100 - value()) * (2 * (event.clientY - rect.top) / rect.height - 1);
-      choose((event.clientX - rect.left) / rect.width * 100 < edge ? 100 : 0);
-    });
-    enlarge.addEventListener('click', () => {
+      if (rect.width && value() > 0 && value() < 100 && (event.detail || event.clientX)) {
+        const edge = value() + Math.min(7, value(), 100 - value()) * (2 * (event.clientY - rect.top) / rect.height - 1);
+        choose((event.clientX - rect.left) / rect.width * 100 < edge ? 100 : 0);
+        return;
+      }
+      if (enlarged) return;
       manual = true;
       clock?.pause();
       enlarged = stage;
@@ -101,7 +116,7 @@ export function comparisons(strip: HTMLElement, dialog: HTMLDialogElement, toggl
       figure.prepend(stage);
       figure.style.minHeight = '';
       strip.append(toggle);
-      enlarge.focus({ preventScroll: true });
+      link.focus({ preventScroll: true });
     });
   }
 
@@ -110,66 +125,105 @@ export function comparisons(strip: HTMLElement, dialog: HTMLDialogElement, toggl
     for (const [item, animations] of players) {
       if (item !== stage || reduced) {
         animations.forEach(animation => animation.cancel());
+        typing?.stop();
+        typing = undefined;
         players.delete(item);
         clock = undefined;
-        item.querySelectorAll('[data-reel]').forEach(image => image.remove());
+        item.querySelectorAll<HTMLElement>('[data-track]').forEach(track => { track.hidden = true; });
       }
     }
     if (!stage) return false;
     render(stage);
     const visible = (active || !!enlarged) && !doc.hidden;
-    const playing = visible && !paused && !reduced;
+    const playing = visible && !paused && !reduced && selecting !== stage;
     if (visible || !doc.defaultView!.IntersectionObserver) {
       const template = stage.querySelector('template')!;
       if (template.content.childElementCount) template.after(template.content);
     }
-    if (playing && !players.has(stage) && !failed.has(stage)) {
+    if (playing && !players.has(stage)) {
       const animations: Animation[] = [];
       players.set(stage, animations);
-      const tracks = Array.from(stage.querySelectorAll<HTMLElement>('[data-track]'));
-      let loaded = 0;
-      for (const track of tracks) {
-        const image = doc.createElement('img');
-        image.alt = '';
-        image.dataset.reel = '';
-        image.hidden = true;
-        image.onerror = () => {
-          if (players.get(stage) !== animations) return;
-          failed.add(stage);
-          const link = stage.querySelector('a')!;
-          link.tabIndex = 0;
-          link.setAttribute('aria-label', link.querySelector('img')!.alt);
-          stage.querySelectorAll('[data-reel]').forEach(frame => frame.remove());
-          (stage.closest('figure') ?? strip.querySelector('figure:not([hidden])'))!.querySelector<HTMLElement>('figcaption a')!.hidden = false;
-        };
-        image.onload = () => {
-          if (failed.has(stage) || players.get(stage) !== animations || ++loaded !== tracks.length) return;
-          for (const layer of tracks) {
-            const sheet = layer.querySelector('img')!;
-            const seconds = layer.dataset.seconds!.split(',').map(Number);
-            const rows = Math.ceil(seconds.length / 3);
-            sheet.hidden = false;
-            const frames = seconds.map((second, i) => ({
-              offset: second * 1000 / loop, easing: 'steps(1, end)',
-              transform: `translate(${-100 * (i % 3) / 3}%, ${-100 * Math.floor(i / 3) / rows}%)`,
-            }));
-            frames.push({ ...frames[frames.length - 1], offset: 1 });
-            animations.push(sheet.animate(frames, { duration: loop, iterations: Infinity }));
-          }
-          clock = stage.animate([], { duration: loop });
-          clock.onfinish = () => { if (!manual && !enlarged && !doc.hidden && players.get(stage) === animations) next(); };
-          animations.push(clock);
-          refresh();
-        };
-        track.append(image);
-        image.src = track.dataset.track!;
+      for (const track of stage.querySelectorAll<HTMLElement>('[data-track]')) {
+        track.hidden = false;
+        animateSession(track, animations);
       }
+      clock = stage.animate([], { duration: loop });
+      clock.onfinish = () => {
+        if (!manual && !enlarged && !doc.hidden && players.get(stage) === animations) next();
+      };
+      animations.push(clock);
+      typing = typePrompts(stage, animations[0]);
     }
     for (const animation of players.get(stage) ?? []) {
       if (!playing || (animation === clock && (manual || enlarged))) animation.pause();
       else if (animation.playState !== 'finished') animation.play();
     }
+    typing?.play(playing);
     return true;
   }
-  return { sync, resume: () => { manual = false; } };
+  return { sync, selectingText: () => stages.some(containsSelection), resume: () => { manual = false; } };
+}
+
+// Each cue uses the same document timeline. Moving the stage into the dialog
+// or pausing it does not create a new set of animations.
+function animateSession(track: HTMLElement, animations: Animation[]) {
+  const timing = { duration: loop, iterations: Infinity };
+  const ease = 'cubic-bezier(.2,.7,.2,1)';
+  for (const node of track.querySelectorAll<HTMLElement>('[data-at]')) {
+    const start = Number(node.dataset.at) / seconds;
+    const end = Number(node.dataset.until ?? seconds) / seconds;
+    const hidden = { opacity: 0, visibility: 'hidden' };
+    const shown = { opacity: 1, visibility: 'visible', transform: 'none' };
+    animations.push(node.animate([
+      { ...hidden, offset: 0 },
+      { ...hidden, offset: start, transform: 'translateY(.55em)', easing: ease },
+      { ...shown, offset: start + .016 },
+      { ...shown, offset: end - .009 },
+      { ...hidden, offset: end },
+      { ...hidden, offset: 1 },
+    ], timing));
+  }
+  for (const node of track.querySelectorAll<HTMLElement>('[data-scroll]')) {
+    const [start, distance] = node.dataset.scroll!.split(' ').map(Number);
+    animations.push(node.animate([
+      { transform: 'none', offset: 0 },
+      { transform: 'none', offset: start / seconds, easing: ease },
+      { transform: `translateY(-${distance}cqw)`, offset: (start + .85) / seconds },
+      { transform: `translateY(-${distance}cqw)`, offset: 1 },
+    ], timing));
+  }
+}
+
+/** Append real characters without replacing the text node under the cursor. */
+function typePrompts(stage: HTMLElement, timeline: Animation) {
+  const win = stage.ownerDocument.defaultView!;
+  const prompts = Array.from(stage.querySelectorAll<HTMLElement>('[data-type]'), node => {
+    const [start, duration] = node.dataset.type!.split(' ').map(Number);
+    const source = node.textContent ?? '';
+    const text = node.ownerDocument.createTextNode('');
+    node.replaceChildren(text);
+    return { text, source, start, duration };
+  });
+  let frame = 0;
+  function tick() {
+    const elapsed = Number(timeline.currentTime ?? 0) % loop / 1000;
+    for (const { text, source, start, duration } of prompts) {
+      const progress = Math.min(1, Math.max(0, (elapsed - start) / duration));
+      const count = Math.floor(source.length * progress);
+      if (count < text.length) text.deleteData(count, text.length - count);
+      if (count > text.length) text.appendData(source.slice(text.length, count));
+    }
+    frame = win.requestAnimationFrame(tick);
+  }
+  function play(enabled: boolean) {
+    if (enabled && !frame) tick();
+    if (!enabled && frame) {
+      win.cancelAnimationFrame(frame);
+      frame = 0;
+    }
+  }
+  return { play, stop() {
+    play(false);
+    for (const { text, source } of prompts) text.data = source;
+  } };
 }
