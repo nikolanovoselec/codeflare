@@ -217,8 +217,22 @@ const command = String.raw`$ for url in http://codeflare.ch https://codeflare.ch
   .decisions { grid-template-columns: 24% 13% 23% 20% 20%; }
   .delivery .decisions > * { color: inherit; }
   .dock { flex: none; }
-  .command { --terminal-surface: #251713; --terminal-border: #ad80dc; position: relative; display: flex; align-items: center; height: calc(2 * var(--row)); border: .1cqw solid var(--terminal-border); border-radius: .3cqw; padding-inline: 1ch; margin: .83cqw .4cqw; }
-  .blue .command { --terminal-surface: #122731; --terminal-border: #00baff; }
+  .command  {
+    --terminal-surface: #251713;
+    --terminal-border: #ad80dc;
+    position: relative;
+    display: flex;
+    align-items: center;
+    height: calc(2 * var(--row));
+    border: .1cqw solid var(--terminal-border);
+    border-radius: .3cqw;
+    padding-inline: 1ch;
+    margin: .83cqw .4cqw;
+  }
+  .blue .command  {
+    --terminal-surface: #122731;
+    --terminal-border: #00baff;
+  }
   .jobs { display: block; margin-bottom: var(--row); }
   .job { display: grid; margin-top: var(--row); }
   .job > span { grid-area: 1 / 1; padding: .83cqw 1ch; }

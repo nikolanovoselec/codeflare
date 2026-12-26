@@ -77,8 +77,19 @@ const reviews = ['Review payment retries', 'Review payment webhooks'];
   .job { display: block; color: #92a1b5; white-space: nowrap; overflow: hidden; }
   .job b,.tool b { color: #e4e4f0; }
   .spinner { display: inline-block; color: #bd8dff; }
-  .status { --terminal-border: #b488ea; --terminal-surface: #271611; flex: none; padding-top: 2.9cqw; padding-bottom: 20.6cqw; background: url('../assets/workspace/pi-working.webp') bottom / 100% auto no-repeat; }
-  .blue .status { --terminal-surface: #122731; margin-top: auto; background-image: url('../assets/workspace/pi-done.webp'); }
+  .status  {
+    --terminal-border: #b488ea;
+    --terminal-surface: #271611;
+    flex: none;
+    padding-top: 2.9cqw;
+    padding-bottom: 20.6cqw;
+    background: url('../assets/workspace/pi-working.webp') bottom / 100% auto no-repeat;
+  }
+  .blue .status  {
+    --terminal-surface: #122731;
+    margin-top: auto;
+    background-image: url('../assets/workspace/pi-done.webp');
+  }
   .input { display: block; position: relative; margin: 0 1cqw 2.6cqw; padding: 2.8cqw 2cqw; border: .22cqw solid var(--terminal-border); border-radius: .6cqw; }
   .activity { display: block; color: #99abc2; }
   .activity span { color: #bd8dff; }
