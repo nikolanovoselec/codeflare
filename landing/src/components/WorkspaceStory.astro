@@ -262,7 +262,11 @@ const files = blue
   .task-row svg { width: 100%; margin-top: calc(2 * var(--unit)); fill: currentColor; }
   .detail { display: block; color: #aaa; }
   .what-if { display: block; color: #8fe2ff; }
-  .storage-tools { display: grid; grid-template-columns: repeat(6,1fr); height: 15.05cqw; font: 400 2.9cqw/1.12 var(--font-sans); color: #c3ced3; }
+  .storage-tools {
+    /* Keep both end labels clear of the fixed-width divider grip. */
+    display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); padding-inline: 16px;
+    height: 15.05cqw; font: 400 2.9cqw/1.12 var(--font-sans); color: #c3ced3;
+  }
   .storage-tools > span { display: flex; flex-direction: column; align-items: center; padding: 1.5cqw 1.9cqw 0; gap: 1.45cqw; text-align: center; }
   .row { position: relative; display: flex; gap: 2.91cqw; align-items: center; height: 12.62cqw; margin-inline: 2.91cqw; box-shadow: inset 0 var(--unit) #36464d; }
   .row > span:not(.spot) { margin-left: auto; color: #afbec5; }
