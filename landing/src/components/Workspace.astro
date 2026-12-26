@@ -39,11 +39,13 @@ async function preview(src: ImageMetadata) {
         const demo = 'demo' in shots[0] ? shots[0].demo : null;
         return (
         <figure id={name === 'VS Code' ? 'ide' : undefined}>
-          <div data-seconds={name === 'Code Mode' ? 33.5 : name === 'Dashboard' ? 26 : 22} data-ide={name === 'VS Code' || undefined} class:list={['comparison', { phones: shots.length > 1, live: !!demo }]}>
+          <div data-ide={name === 'VS Code' || undefined} class:list={['comparison', { phones: shots.length > 1, live: !!demo }]}>
             {shots.map(async (shot) => {
+              const scene = 'label' in shot ? shot.label : name;
+              const seconds = scene === 'Storage Browser' ? 28 : scene === 'Code Mode' ? 33.5 : scene === 'Dashboard' ? 26 : 22;
               const [base, blue] = await Promise.all([preview(shot.image), preview(shot.blue)]);
               return (
-                <a class="shot" data-opening={'opening' in shot ? shot.opening : undefined} data-label={'label' in shot ? shot.label : undefined} href={base.src} aria-label={`Enlarge ${name}${'label' in shot ? ` ${shot.label}` : ''} screenshot`}>
+                <a class="shot" data-seconds={seconds} data-opening={'opening' in shot ? shot.opening : undefined} data-label={'label' in shot ? shot.label : undefined} href={base.src} aria-label={`Enlarge ${name}${'label' in shot ? ` ${shot.label}` : ''} screenshot`}>
                   <img {...base} alt={shot.alt} loading="lazy" decoding="async" />
                   <template>
                     <img {...blue} alt="" aria-hidden="true" decoding="async" />
@@ -51,7 +53,7 @@ async function preview(src: ImageMetadata) {
                   {[false, true].map(blue => (
                     <span data-track={blue ? 'blue' : 'coral'} hidden>
                       {demo ? <SessionReplay terminal={name === 'Code Mode'} blue={blue} />
-                        : <WorkspaceStory scene={'label' in shot ? shot.label : name} blue={blue} />}
+                        : <WorkspaceStory scene={scene} blue={blue} />}
                     </span>
                   ))}
                   {base.width > base.height && (

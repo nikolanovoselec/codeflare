@@ -63,12 +63,8 @@ const files = blue
   ? ['inventory', 'network', 'runbooks', 'terraform', 'p31.csv', 'ec2-pilot.tf', 'rollback.yml', 'cutover.md']
   : ['docs', 'specs', 'src', 'tests', 'README.md', 'checkout.ts', 'retry.test.ts', 'release.md'];
 ---
-<span class:list={['story', { blue, anatomy: scene === 'Anatomy', 'rollout-chat': scene === 'VS Code', 'task-chat': scene === 'Tasks & Graphs', mobile: phone, 'phone-chat': scene === 'Chat', 'behind-tasks': scene === 'Tasks', 'behind-files': scene === 'Storage Browser' }]} aria-hidden="true">
+<span class:list={['story', { blue, anatomy: scene === 'Anatomy', 'rollout-chat': scene === 'VS Code', 'task-chat': scene === 'Tasks & Graphs', mobile: phone, 'phone-chat': scene === 'Chat', 'behind-files': scene === 'Storage Browser' }]} aria-hidden="true">
   {scene === 'Anatomy' && <span class="anatomy-editor" data-control="Prompt"><span data-input data-type="14.2" data-finish="3.35"></span></span>}
-  {prompts[scene] && scene !== 'Anatomy' && scene !== 'VS Code' && scene !== 'Tasks & Graphs' && <>
-    <span class="composer opening" data-at="0" data-until="3.4"><span data-input data-type="3.4"></span></span>
-    <span class="question" data-submit="3.4">{prompts[scene]}</span>
-  </>}
   {scene === 'Anatomy' && <>
     <WorkspaceHeader blue={blue} collapsed />
     <span class="anatomy-footer"><ChatFooter /></span>
@@ -127,24 +123,29 @@ const files = blue
     <span class="task-editor"><span data-input data-type="3.4"></span><span data-input data-type="16.4"></span></span>
     <span class="task-footer"><ChatFooter /></span>
   </>}
-  {panelOpen && <span class="question">{prompts.Chat}</span>}
-  {phone && <span class="answer">
-    {mobileReplies.map(([title,body],i) => <span class="entry" data-at={panelOpen ? undefined : [4.3, 6.2, 7.9, 9.6][i]}>
-      <b>{title}</b><br/><span data-type={panelOpen ? undefined : [4.4, 6.3, 8, 9.7][i]}>{body}</span>
-    </span>)}
-  </span>}
-  {(scene === 'Chat' || scene === 'Tasks') && <span class="composer" data-at="8.85" data-until="13.5"><span data-input data-type="13.5"></span></span>}
-  {(scene === 'Chat' || scene === 'Tasks') && <span class="next-phone" data-at="13.5">
-    <span class="sent" data-submit="13.5">{scene === 'Tasks'
-      ? blue ? 'Check the pilot subnet routes.' : 'Which test unblocks sign-off?'
-      : blue ? 'Save the pilot plan in the Vault.' : 'Write the pending payment copy.'}</span>
-    <span class="progress" data-type="14.4">{scene === 'Tasks'
-      ? blue ? 'Tracing the return path through the firewall.' : 'I’ll check both prerequisites for test #4.'
-      : blue ? 'Drafting the rollback checklist in Plans/P-31.md.' : '“We’re checking your payment. Don’t pay again.”'}</span>
-    <span class="progress" data-type="19.85">{scene === 'Tasks'
-      ? blue ? 'Checking the NAT route against the inspection subnet.' : 'Comparing both retry keys against the receipt ID.'
-      : blue ? 'Adding the baseline latency and the rollback owner.' : 'Adding a link to check the receipt without retrying.'}</span>
-  </span>}
+  {phone && <>
+    {scene === 'Chat' && <span class="composer opening" data-at="0" data-until="3.4"><span data-input data-type="3.4"></span></span>}
+    <span class="phone-history"><span class="turns">
+      <span class="question" data-submit={panelOpen ? undefined : 3.4}>{prompts.Chat}</span>
+      <span class="answer" data-feed>
+        {mobileReplies.map(([title,body],i) => <span class="entry" data-at={panelOpen ? undefined : [4.3, 6.2, 7.9, 9.6][i]}>
+          <b>{title}</b><br/><span data-type={panelOpen ? undefined : [4.4, 6.3, 8, 9.7][i]}>{body}</span>
+        </span>)}
+      </span>
+      {scene !== 'Storage Browser' && <span class="next-phone">
+        <span class="sent" data-submit="13.5">{scene === 'Tasks'
+          ? blue ? 'Check the pilot subnet routes.' : 'Which test unblocks sign-off?'
+          : blue ? 'Save the pilot plan in the Vault.' : 'Write the pending payment copy.'}</span>
+        <span class="progress" data-type="14.4">{scene === 'Tasks'
+          ? blue ? 'Tracing the return path through the firewall.' : 'I’ll check both prerequisites for test #4.'
+          : blue ? 'Drafting the rollback checklist in Plans/P-31.md.' : '“We’re checking your payment. Don’t pay again.”'}</span>
+        <span class="progress" data-type="19.85" data-through-cut>{scene === 'Tasks'
+          ? blue ? 'Checking the NAT route against the inspection subnet.' : 'Comparing both retry keys against the receipt ID.'
+          : blue ? 'Adding the baseline latency and the rollback owner.' : 'Adding a link to check the receipt without retrying.'}</span>
+      </span>}
+    </span></span>
+    {scene !== 'Storage Browser' && <span class="composer" data-at="8.85" data-until="13.5"><span data-input data-type="13.5"></span></span>}
+  </>}
   {scene === 'Dashboard' && <DashboardTour blue={blue} />}
   {(scene === 'Tasks' || scene === 'Tasks & Graphs') && <WorkspaceOverlay title="Tasks" icon={mdiTextBoxEditOutline}
     phone={phone} at={phone ? 0 : 4.3} until={phone ? 8.7 : 14.65}>
@@ -241,13 +242,7 @@ const files = blue
     position: absolute; left: 82%; top: 2.7%; translate: -50% -50%; width: 10cqw; aspect-ratio: 1;
     border-radius: 50%; border: .5cqw solid var(--signal); background: #fff3;
   }
-  .question {
-    position: absolute; display: grid; align-content: center; text-align: right;
-    inset: 41% 3.5% 51.4%; padding-inline: 1.1cqw; line-height: 1.07; background: #12313f;
-  }
-  .mobile .question { inset: 15.5% .75% 73.3% .2%; padding-inline: 9% 4%; line-height: inherit; background: #123544; }
-  /* Mask the posted text baked into the still without painting an empty bubble. */
-  .question[data-submit]:empty { background: var(--panel); }
+  .question { text-align: right; background: #12313f; }
   .task-head { display: flex; align-items: center; margin-left: calc(6 * var(--unit)); flex: 1; color: #aaa; }
   .task-head > span { display: grid; margin-right: auto; }
   .task-head > span > span { grid-area: 1 / 1; }
@@ -273,10 +268,9 @@ const files = blue
   .row svg,.storage-tools svg { width: 4.61cqw; fill: #afbec5; }
   .row .folder { fill: var(--signal); }
   .spot { position: absolute; inset: 1px; border-radius: .45cqw; outline: max(1px,.13cqw) solid var(--signal); background: color-mix(in srgb,var(--signal) 9%,transparent); }
-  .rollout,.answer { position: absolute; display: block; }
   .dependencies .entry { margin-top: .08em; }
   .entry { display: block; margin-top: .42em; }
-  .rollout { inset: 32% 3.55% 17.1% 79.15%; overflow: hidden; padding: 0 .42cqw .12cqw;
+  .rollout { position: absolute; inset: 32% 3.55% 17.1% 79.15%; overflow: hidden; padding: 0 .42cqw .12cqw;
     display: flex; flex-direction: column; justify-content: flex-end; background: #fafafa; color: #333; }
   .blue .rollout { background: #242424; color: #eee; }
   .ide-output { display: flex; flex-direction: column; justify-content: flex-end; min-height: 0; overflow: hidden; margin-bottom: .7cqw; }
@@ -287,34 +281,32 @@ const files = blue
   .terminal-history .ide-next { margin-bottom: .85em; }
   .step { display: block; margin-bottom: .85em; padding-left: 1.6em; }
   .number { float: left; margin-left: -1.6em; color: #9363d9; }
-  .answer { left: 1%; width: 98%; top: 27%; height: 44%; padding: 2cqw 3cqw; background: var(--panel); }
   .expanded { position: absolute; inset: 0; }
   .terminal-history,.ide-next,.ide-log,.progress,.sent { display: block; }
   .ide-next,.ide-log { margin-top: .65em; padding: .35em; overflow-wrap: anywhere; white-space: pre-wrap; }
   .ide-next { text-align: right; background: #014a65; color: white; }
-  .next-phone { position: absolute; background: var(--panel); overflow: hidden; }
-  .next-phone { inset: 37% .6% 29% .8%; }
-  /* Cover both photographed rails when the follow-up replaces the Tasks history. */
-  .behind-tasks .next-phone { inset: 15.5% -1px 18.3%; padding-inline: 1px; }
-  .behind-tasks::before { content: ''; position: absolute; inset: 46% auto 18.5% -1px; width: 1.5%; background: var(--panel); }
-  .next-phone .progress:not(:empty) { box-shadow: inset .55cqw 0 #aaa; }
   .sent { background: #123544; padding: .5em .8em; text-align: right; border-right: .12em solid var(--signal); }
   .progress { padding: .45em .8em 0; }
-  .answer .entry { margin: 0 0 1em; }
-  /* Cover the photographed message rails, including the strip beside the footer guides.
-     The live request and each timed reply entry own their respective borders. */
-  .phone-chat::before {
-    content: ''; position: absolute; inset: 15.5% -1px 18.5%; background: var(--panel);
-    clip-path: polygon(0 0, 100% 0, 100% 84%, 1.2% 84%, 1.2% 100%, 0 100%);
+  /* Mask the photographed transcript. Keep both turns in normal flow,
+     following the bottom only once they outgrow the available space. */
+  .phone-history {
+    position: absolute; inset: 15.5% -1px 18.3%; padding-inline: 1px; background: var(--panel);
+    display: flex; flex-direction: column; justify-content: flex-end; overflow: hidden;
   }
-  .phone-chat .question { inset-inline: 0; padding-inline: 9.2% 4.75%; }
-  .phone-chat .question:not(:empty) { box-shadow: inset -.55cqw 0 var(--signal); }
-  .phone-chat .answer { left: 0; width: 100%; padding-inline: 0; }
-  .phone-chat .answer .entry { margin: 0; border-left: .55cqw solid #aaa; padding-inline: 3.45cqw 4cqw; }
-  .phone-chat .entry + .entry { padding-top: 1em; }
-  .phone-chat .next-phone { inset-inline: 0; box-shadow: 0 -1px var(--panel); }
-  /* Clear the photographed panel before drawing a single translucent sheet. */
-  .behind-tasks .answer, .behind-files .answer { inset: 26.7% -1px 18.3%; width: auto; height: auto; overflow: hidden; }
+  .turns { flex: none; min-height: 100%; }
+  .phone-history .question {
+    display: grid; align-content: center; min-height: 24.2cqw; padding-inline: 9.2% 4.75%;
+    background: #123544; box-shadow: inset -.55cqw 0 var(--signal);
+  }
+  .answer { display: block; padding-block: 2cqw; }
+  .answer .entry { margin: 0; border-left: .55cqw solid #aaa; padding-inline: 3.45cqw 4cqw; }
+  .answer .entry + .entry { padding-top: 1em; }
+  .next-phone { display: block; }
+  .next-phone .progress { box-shadow: inset .55cqw 0 #aaa; }
+  .phone-history .question:empty,.answer [hidden],.next-phone > :empty { display: none; }
+  /* Leave the footer guides exposed, but mask the old rail beside them. */
+  .phone-chat .phone-history { bottom: 29%; }
+  .phone-chat::before { content: ''; position: absolute; inset: 70% auto 18.5% -1px; width: 1.5%; background: var(--panel); }
   .behind-files { background: url('../assets/workspace/mobile.webp') center / 100% 100%; }
   .behind-files.blue { background-image: url('../assets/workspace/mobile-blue.webp'); }
 </style>

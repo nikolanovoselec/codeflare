@@ -12,7 +12,10 @@ beforeAll(async () => {
 
 const views = ['Anatomy', 'Vibe Mode', 'Code Mode', 'VS Code', 'Tasks & Graphs', 'Dashboard', 'Mobile'];
 const phones = ['Chat', 'Tasks', 'Storage Browser'];
-const cycleMs = (name: string) => name === 'Code Mode' ? 33_500 : name === 'Dashboard' ? 26_000 : 22_000;
+function cycleMs(name: string) {
+  if (name === 'Mobile' || name === 'Storage Browser') return 28_000;
+  return name === 'Code Mode' ? 33_500 : name === 'Dashboard' ? 26_000 : 22_000;
+}
 
 function gallery(narrow = false, reduced = false, portrait = false) {
   const root = dom(html, 'https://workspace.test/landing/').querySelector<HTMLElement>('[data-workspace]')!;
@@ -474,7 +477,7 @@ describe('Workspace photography (REQ-LANDING-019)', () => {
     expect(g.links()).toHaveLength(3);
     g.key(slider, 'ArrowLeft');
     expect(slider.getAttribute('aria-valuenow')).toBe('45');
-    g.time(25_000);
+    g.time(cycleMs('Mobile') + 1_000);
     expect(g.links()).toHaveLength(3);
     g.buttons[0].click();
     expect(g.links()[0].parentElement!.querySelector('[role=slider]')!.getAttribute('aria-valuenow')).toBe('45');
@@ -779,7 +782,7 @@ describe('Workspace photography (REQ-LANDING-019)', () => {
       expect(link.textContent).not.toContain(end);
       g.time(2_000);
       expect(link.textContent).toContain(end);
-      g.time(20_000);
+      g.time(cycleMs(views[index]) - 2_000);
       expect(link.textContent).toContain(start);
       expect(link.textContent).not.toContain(end);
     }
@@ -857,6 +860,7 @@ describe('Workspace photography (REQ-LANDING-019)', () => {
       button.click();
       const name = button.textContent!.trim();
       const excerpts = () => g.links().flatMap(link => Array.from(link.querySelectorAll('[data-track]'), side => {
+        if (name === 'Mobile') return side.querySelector('.next-phone, .phone-code .result')!.textContent!;
         if (name !== 'Code Mode') return side.textContent!;
         // Only the terminal commands count, never the elapsed clocks or spinners.
         return side.querySelector('.remedy .line:last-child, .tool.pending')!.textContent!;
@@ -865,7 +869,7 @@ describe('Workspace photography (REQ-LANDING-019)', () => {
       const before = excerpts();
       g.time(800);
       excerpts().forEach((text, i) => {
-        if (name === 'Code Mode') expect(text.length, `${name} track ${i}`).toBeGreaterThan(before[i].length);
+        if (name === 'Code Mode' || name === 'Mobile') expect(text.length, `${name} track ${i}`).toBeGreaterThan(before[i].length);
         else expect(text, `${name} track ${i}`).not.toEqual(before[i]);
       });
     }
@@ -892,7 +896,7 @@ describe('Workspace photography (REQ-LANDING-019)', () => {
     links()[0].focus();
     for (const name of ['Tasks', 'Storage Browser', 'Anatomy']) {
       load(links()[0].querySelector('img[aria-hidden]')!);
-      time(22_000);
+      time(cycleMs(links()[0].dataset.label!));
       expect(links()[0].getAttribute('aria-label')).toContain(name);
       expect(doc.activeElement).toBe(links()[0]);
     }
@@ -915,14 +919,27 @@ describe('Workspace photography (REQ-LANDING-019)', () => {
     g.time(14_000);
     expect(active()).toHaveLength(2);
     expect(active().map(row => row.textContent)).toEqual([
-      expect.stringMatching(/spec-reviewer.*openai-codex.*thinking/s),
-      expect.stringMatching(/code-reviewer.*openai-codex.*thinking/s),
+      expect.stringMatching(/spec-reviewer.*openai-codex/s),
+      expect.stringMatching(/code-reviewer.*openai-codex/s),
     ]);
+    const running = () => active().filter(row => row.querySelector('[data-spinner]'));
+    g.time(5_000);
+    expect(running()).toHaveLength(2);
+    expect(active()[0].textContent).toContain('Ignore late failures after confirmation.');
+    g.time(1_000);
+    expect(active()[0].textContent).toMatch(/✓ spec-reviewer/);
+    expect(running()).toHaveLength(1);
+    expect(running()[0].textContent).toContain('code-reviewer');
     g.time(4_000);
+    expect(running()).toHaveLength(1);
+    expect(running()[0].textContent).toContain('Keep the same key after a timeout.');
+    g.time(500);
+    expect(active().map(row => row.textContent)).toEqual([
+      expect.stringMatching(/✓ spec-reviewer/), expect.stringMatching(/✓ code-reviewer/),
+    ]);
+    g.time(1_499);
     expect(active()).toHaveLength(2);
-    expect(active()[0].textContent).toMatch(/✓ code-reviewer/);
-    expect(active()[1].textContent).toContain('spec-reviewer');
-    g.time(2_500);
+    g.time(1);
     expect(active()).toHaveLength(0);
     expect(answer.querySelector('[aria-label="Agents"]')).toBeNull();
     expect(answer.textContent).toContain('EC2 pilot');
@@ -934,7 +951,11 @@ describe('Workspace photography (REQ-LANDING-019)', () => {
     g.visible(true);
     for (const [screen, panel] of [[2, 0], [6, 2]]) {
       g.buttons[screen].click();
-      g.time(14_000);
+      g.time(screen === 2 ? 28_000 : 14_000);
+      const borderText = () => Array.from(g.links()[panel].querySelectorAll('[aria-label="Terminal border status"]'), n => n.textContent);
+      const before = borderText();
+      g.time(100);
+      borderText().forEach((text, i) => expect(text).not.toEqual(before[i]));
       const prompts = g.links()[panel].querySelectorAll('[aria-label="Terminal prompt"]');
       expect(prompts).toHaveLength(2);
       for (const prompt of prompts) {
@@ -969,9 +990,16 @@ describe('Workspace photography (REQ-LANDING-019)', () => {
     g.visible(true);
     g.buttons[6].click();
     const clocks = () => Array.from(g.links()[2].querySelectorAll('[aria-label="Terminal activity"]'), n => n.textContent);
+    const indicators = () => Array.from(g.links()[2].querySelectorAll(
+      '[data-track="coral"] [aria-label="Terminal border status"], .job:not([hidden]) [data-spinner]',
+    ), node => node.textContent);
     g.time(14_000);
     const before = clocks();
+    const initial = indicators();
     g.time(2_000);
+    const spinning = indicators();
+    expect(spinning).toHaveLength(3);
+    spinning.forEach((value, i) => expect(value).not.toBe(initial[i]));
     const after = clocks();
     expect(after).toHaveLength(2);
     after.forEach((value, i) => {
@@ -981,6 +1009,7 @@ describe('Workspace photography (REQ-LANDING-019)', () => {
     g.pause.click();
     g.time(3_000);
     expect(clocks()).toEqual(after);
+    expect(indicators()).toEqual(spinning);
   });
 
   it('gives each phone a full cycle and reading pause before Anatomy', () => {
@@ -997,7 +1026,7 @@ describe('Workspace photography (REQ-LANDING-019)', () => {
       time(25_000);
       expect(links()[0]).toBe(link);
       pause.click();
-      time(16_999);
+      time(cycleMs(name) - 5_001);
       expect(links()[0]).toBe(link);
       time(1);
     }

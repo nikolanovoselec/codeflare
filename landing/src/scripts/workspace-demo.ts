@@ -241,7 +241,9 @@ export function comparisons(strip: HTMLElement, dialog: HTMLDialogElement, toggl
     }
     if (playing && !current.length) {
       current = links;
-      const duration = Number(stage.dataset.seconds) * 1000;
+      // Grouped phones share the longest visible story; Chat and Tasks keep
+      // their shorter cycle when shown alone.
+      const duration = Math.max(...links.map(link => Number(link.dataset.seconds))) * 1000;
       for (const link of links) {
         for (const track of link.querySelectorAll<HTMLElement>('[data-track]')) {
           track.hidden = false;
@@ -460,7 +462,11 @@ function typePrompts(links: HTMLElement[], timeline: Animation, duration: number
     const stream = node.hasAttribute('data-stream') ? node : null;
     // Anatomy keeps the finished draft visible throughout the label tour.
     const finish = input ? Number(node.dataset.finish ?? cue - readingPauseSeconds) : cue;
-    const beats = typingBeats(source, finish, input, node.closest('.messages') ? 18 : 23);
+    // Let the other phones keep streaming while the reviewers finish.
+    const characterMs = node.hasAttribute('data-through-cut')
+      ? Math.max(23, (duration - cue * 1000) / source.length)
+      : node.closest('.messages') ? 18 : 23;
+    const beats = typingBeats(source, finish, input, characterMs);
     return { text, source, sent, stream, submit: cue * 1000, beats };
   });
   let frame = 0;

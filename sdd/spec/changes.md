@@ -6,6 +6,8 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 
 ## 2026-12-26
 
+- REQ-LANDING-023, REQ-LANDING-027, REQ-LANDING-028 and REQ-LANDING-030: Give mobile reviews time to finish, steady terminal spinners across screen sizes and preserve both phone conversations through follow-up submissions.
+
 - REQ-LANDING-023, REQ-LANDING-026 and REQ-LANDING-027: Give Code Mode 33.5 seconds to type the prompt from the first character and show the review results, keep active reviewers stationary and group the Dashboard controls without empty slots.
 
 - REQ-LANDING-018, REQ-LANDING-027 and REQ-LANDING-029: Align Agentic Delivery with adjacent sections, show active desktop reviews above the prompt with a running count below it, and bring linked FAQ answers into view.
