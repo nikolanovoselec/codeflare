@@ -13,14 +13,19 @@ const { scene, blue } = Astro.props;
 const phone = scene === 'Chat' || scene === 'Tasks' || scene === 'Storage Browser';
 const panelOpen = phone && scene !== 'Chat';
 const payment = 'A payment request timed out. What should the customer see if the charge may have gone through?';
+const fleet = !blue && scene === 'Tasks';
+const inspectFleet = 'Check the entire fleet. Read-only.';
 const rollout = 'How would you roll out a patch to 30 servers safely? Three short steps, no tools.';
 const prompts: Record<string, string> = {
   Anatomy: blue ? 'Inventory VMware P-31 for an EC2 migration. Use the vCenter connection read-only.' : payment,
   'VS Code': blue ? payment : rollout,
   'Tasks & Graphs': blue ? 'Plan the VMware P-31 migration to EC2. Map the AWS landing zone, security groups and AWS Network Firewall before the pilot.'
     : 'Turn those tests into five tasks. Start with the retry contract, split the work on idempotency and customer status, then join both paths at concurrency testing. Finish with release sign-off. Show the dependencies and leave all five tasks pending.',
-  Chat: blue ? 'For VMware P-31, which workload should we move to EC2 first? What would make us stop?' : payment,
+  Chat: 'Where did we leave off? Check the latest commits and open issues.',
+  Tasks: inspectFleet,
+  'Storage Browser': payment,
 };
+const phoneQuestion = blue ? 'For VMware P-31, which workload should we move to EC2 first? What would make us stop?' : prompts[scene];
 const steps = [
   ['Prepare:', 'Test the patch in staging, back up critical data, and confirm a rollback plan.'],
   ['Canary:', 'Patch one or two servers first; monitor health and application behavior.'],
@@ -51,12 +56,34 @@ const replies = [
   ['Confirmed', 'Show the original receipt. Don’t charge the customer again.'],
   ['Declined', 'Keep the cart intact. Ask for a different card or payment method.'],
 ];
+const fleetChecks = [
+  { id: 2, title: 'Check WARP connectivity', status: 'In progress' },
+  { id: 3, title: 'Validate network config', status: 'In progress' },
+  { id: 5, title: 'Check inference runtimes', status: 'In progress' },
+  { id: 1, title: 'Verify managed devices', status: 'Complete' },
+  { id: 4, title: 'Compare agent versions', status: 'Complete' },
+];
+// Both task overlays put active work first and completed checks last.
+const activeTasks = fleet ? fleetChecks : [1, 2, 3, 4, 0].map(i => ({
+  id: i + 1, title: tasks[i][0], status: i === 1 ? 'In progress' : i === 0 ? 'Complete' : 'Blocked',
+}));
 const mobileReplies = blue ? [
   ['Start with one VM.', 'Choose a stateless service with a clear owner and a tested rollback path.'],
   ['Before cutover', 'Compare its normal latency and error rate with the EC2 pilot.'],
   ['Traffic shift', 'Route a small share of requests to EC2. Keep the VMware instance ready.'],
   ['Stop condition', 'If errors rise, send traffic back to P-31 and pause the next wave.'],
+] : fleet ? [
+  ['Managed devices', '6 enrolled · 6 online · 5 reachable over WARP'],
+  ['Node agents', 'All six match the target version, v0.1.167.'],
+  ['Inference runtimes', 'Strata: 4 ready · llama.cpp: 2 ready'],
+  ['GPU-03 · Network', 'Heartbeat 8s ago. Strata is ready locally, but the router’s connection to its Mesh IP timed out.'],
+] : scene === 'Chat' ? [
+  ['Latest commits', 'Improved Mesh reachability checks and updated Strata.'],
+  ['GitHub', 'No open issues. Five dependency PRs await review.'],
+  ['Last session', 'GPU-03 kept sending heartbeats but stopped serving requests.'],
+  ['Next check', 'Can the router still reach GPU-03 over WARP?'],
 ] : replies;
+const replyTimes = fleet ? [0, 2, 5, 8.7] : panelOpen ? undefined : [4.3, 6.2, 7.9, 9.6];
 const toolbar = [[mdiCloudDownload, 'Sync now'], [mdiEyeOff, 'Hidden'], [mdiSelect, 'Select'],
   [mdiFolderPlus, 'New folder'], [mdiUpload, 'Upload'], [mdiSync, 'Refresh']];
 const files = blue
@@ -127,32 +154,32 @@ const files = blue
     {scene === 'Chat' && <span class="composer opening" data-at="0" data-until="3.4"><span data-input data-type="3.4"></span></span>}
     <span class="phone-history"><span class="turns">
       {scene === 'Chat' && <>
-        <span class="question">{blue ? 'What did you find in the P-31 inventory?' : 'Can you trace the two charges on order #4821?'}</span>
+        <span class="question">{blue ? 'What did you find in the P-31 inventory?' : 'Clone codeflare-inference-mesh and walk me through the architecture.'}</span>
         <span class="answer">
-          <span class="entry"><b>{blue ? 'Web servers' : 'First attempt'}</b><br/>{blue
+          <span class="entry"><b>{blue ? 'Web servers' : 'Cloned on main'}</b><br/>{blue
             ? 'Both web servers keep sessions in Redis. Either server can handle the next request.'
-            : 'The bank approved the payment at 10:42, but checkout never received the response.'}</span>
-          <span class="entry"><b>{blue ? 'Billing database' : 'Retry'}</b><br/>{blue
+            : 'The Worker routes inference requests to private GPU nodes over Cloudflare Mesh and WARP.'}</span>
+          <span class="entry"><b>{blue ? 'Billing database' : 'Node agents'}</b><br/>{blue
             ? 'The billing VM writes to a shared disk. Moving it means coordinating downtime with the finance team.'
-            : 'Eight seconds later, checkout retried with a different payment key. The bank treated it as a second purchase.'}</span>
+            : 'Each agent runs the model locally and reports GPU and runtime health in its heartbeat.'}</span>
         </span>
       </>}
-      <span class="question" data-submit={panelOpen ? undefined : 3.4}>{prompts.Chat}</span>
+      <span class="question" data-submit={panelOpen ? undefined : 3.4}>{phoneQuestion}</span>
       <span class="answer" data-feed>
-        {mobileReplies.map(([title,body],i) => <span class="entry" data-at={panelOpen ? undefined : [4.3, 6.2, 7.9, 9.6][i]}>
-          <b>{title}</b><br/><span data-type={panelOpen ? undefined : [4.4, 6.3, 8, 9.7][i]}>{body}</span>
+        {mobileReplies.map(([title,body],i) => <span class="entry" data-at={replyTimes?.[i]}>
+          <b>{title}</b><br/><span data-type={replyTimes && replyTimes[i] + 0.1}>{body}</span>
         </span>)}
       </span>
       {scene !== 'Storage Browser' && <span class="next-phone">
         <span class="sent" data-submit="13.5">{scene === 'Tasks'
-          ? blue ? 'Check the pilot subnet routes.' : 'Which test unblocks sign-off?'
-          : blue ? 'Save the pilot plan in the Vault.' : 'Write the pending payment copy.'}</span>
+          ? blue ? 'Check the pilot subnet routes.' : 'Compare GPU-03 with GPU-02 on WARP.'
+          : blue ? 'Save the pilot plan in the Vault.' : inspectFleet}</span>
         <span class="progress" data-type="14.4">{scene === 'Tasks'
-          ? blue ? 'Tracing the return path through the firewall.' : 'I’ll check both prerequisites for test #4.'
-          : blue ? 'Drafting the rollback checklist in Plans/P-31.md.' : '“We’re checking your payment. Don’t pay again.”'}</span>
+          ? blue ? 'Tracing the return path through the firewall.' : 'GPU-02 routes the Mesh subnet through WARP. GPU-03 excludes it.'
+          : blue ? 'Drafting the rollback checklist in Plans/P-31.md.' : 'All six nodes are online. I’ll check which ones the router can reach.'}</span>
         <span class="progress" data-type="19.85" data-through-cut>{scene === 'Tasks'
-          ? blue ? 'Checking the NAT route against the inspection subnet.' : 'Comparing both retry keys against the receipt ID.'
-          : blue ? 'Adding the baseline latency and the rollback owner.' : 'Adding a link to check the receipt without retrying.'}</span>
+          ? blue ? 'Checking the NAT route against the inspection subnet.' : 'Comparing the WARP device policies assigned to both nodes.'
+          : blue ? 'Adding the baseline latency and the rollback owner.' : 'Checking private routes and runtime health on GPU-03.'}</span>
       </span>}
     </span></span>
     {scene !== 'Storage Browser' && <span class="composer" data-at="8.85" data-until="13.5"><span data-input data-type="13.5"></span></span>}
@@ -162,7 +189,7 @@ const files = blue
     phone={phone} at={phone ? 0 : 4.3} until={phone ? 8.7 : 14.65}>
     <span slot="actions" class="task-head">
       <span>
-        {phone ? (blue ? '4 open · 1 done' : '5 open · 0 done') : <>
+        {phone ? (blue ? '4 open · 1 done' : '3 open · 2 done') : <>
           {tasks.map(([,,at],i) => <span data-at={at} data-until={tasks[i+1]?.[2] ?? (blue ? previewAt : undefined)}>{i+1} open · 0 done</span>)}
           {blue && <span data-at={previewAt}>4 open · 1 done</span>}
         </>}
@@ -176,10 +203,10 @@ const files = blue
         <span class="detail">{blockers ? 'Blocked' : 'Pending'}</span>
       </span>)}
       {(phone || blue) && <span class="active-first" data-at={phone ? 0 : previewAt}>
-        {(blue ? [1,2,3,4,0] : [0,1,2,3,4]).map((i,j) => <span class="task-row">
-          <svg viewBox="0 0 24 24"><path d={j === 0 ? play : i === 0 ? done : pause}/></svg>
-          <span>{tasks[i][0]}<span class="detail">#{i+1}{j > 0 && i > 0 && ` · Waiting for ${tasks[i][1]}`}</span></span>
-          <span class="detail">{j === 0 ? 'In progress' : i === 0 ? 'Complete' : 'Blocked'}</span>
+        {activeTasks.map(({id,title,status},j) => <span class="task-row">
+          <svg viewBox="0 0 24 24"><path d={status === 'In progress' ? play : status === 'Complete' ? done : pause}/></svg>
+          <span>{title}<span class="detail">#{id}{status === 'Blocked' && ` · Waiting for ${tasks[id-1][1]}`}</span></span>
+          <span class="detail">{status}</span>
           {phone && j < 4 && <span class="spot" data-at={1+j*1.9} data-until={2.9+j*1.9}></span>}
         </span>)}
       </span>}

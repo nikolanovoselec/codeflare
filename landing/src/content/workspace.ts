@@ -8,7 +8,7 @@ import anatomy from '../assets/workspace/anatomy.webp';
 import anatomyBlue from '../assets/workspace/anatomy-blue.webp';
 import dashboard from '../assets/workspace/dashboard.webp';
 import dashboardBlue from '../assets/workspace/dashboard-blue.webp';
-import mobile from '../assets/workspace/mobile.webp';
+import mobile from '../assets/workspace/mobile-chat.webp';
 import mobileBlue from '../assets/workspace/mobile-blue.webp';
 import mobileTasks from '../assets/workspace/mobile-tasks.webp';
 import mobileTasksBlue from '../assets/workspace/mobile-tasks-blue.webp';
@@ -87,13 +87,13 @@ export const WORKSPACE = {
       shots: [
         {
           label: 'Chat', image: mobile, blue: mobileBlue,
-          opening: 'A payment request timed out. What should the customer see if the charge may have gone through?',
-          alt: 'Mobile chat with a checkout question or a VMware migration plan and labels for Tasks & Graphs, Validator, Loop and Goal.',
+          opening: 'Inference Mesh · Where did we leave off? Check the latest commits and open issues.',
+          alt: 'Mobile Chat resumes an Inference Mesh investigation on coral or a VMware migration on blue, with Tasks & Graphs, Validator, Loop and Goal labeled.',
         },
         {
           label: 'Tasks', image: mobileTasks, blue: mobileTasksBlue,
-          opening: 'Tasks · 5 open · 0 done',
-          alt: 'Mobile Tasks shows the retry contract in progress on coral or landing zone planning in progress on blue.',
+          opening: 'Fleet Diagnostics · 3 open · 2 done',
+          alt: 'Mobile Tasks checks WARP connectivity, network configuration and inference runtimes on coral or plans a landing zone on blue.',
         },
         {
           label: 'Storage Browser', image: mobileStorage, blue: mobileStorageBlue,
@@ -101,7 +101,7 @@ export const WORKSPACE = {
           alt: 'Mobile Storage Browser showing checkout tests or migration runbooks.',
         },
       ],
-      caption: 'Follow a payment timeout on coral or plan a VMware to EC2 pilot on blue. Both continue in Code Mode.',
+      caption: 'Find out why a GPU node stopped serving requests, plan a VMware migration to EC2 or follow a code review from your phone.',
     },
   ],
 };

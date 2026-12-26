@@ -486,7 +486,7 @@ describe('Workspace photography (REQ-LANDING-019)', () => {
   it('renders both speakers as text in each active conversation theme', () => {
     const g = gallery();
     g.visible(true);
-    const mobile = ['A payment request timed out.', 'Check the payment first.'];
+    const mobile = ['Clone codeflare-inference-mesh', 'Cloned on main'];
     for (const [index, exchanges] of [
       [4, [['Turn those tests into five tasks.', 'All five tasks are pending.'],
            ['Plan the VMware P-31 migration', 'No cutover until the pilot passes.']]],
@@ -502,18 +502,25 @@ describe('Workspace photography (REQ-LANDING-019)', () => {
     }
   });
 
-  it('keeps distinct checkout and fleet stories behind both phone panels', () => {
+  it('follows Inference Mesh from Chat to fleet checks alongside the VMware pilot and separate checkout review', () => {
     const g = gallery();
     g.visible(true);
     g.buttons[6].click();
-    g.time(10_000);
+    const [chat, fleet, checkout] = g.links().map(link => link.querySelector('[data-track="coral"]')!);
+    g.time(2_000);
+    const panel = fleet.querySelector('[aria-label="Tasks"]')!;
+    expect(panel.textContent).toMatch(/3 open · 2 done.*WARP.*In progress.*network.*In progress.*runtime.*In progress.*devices.*Complete.*agent.*Complete/s);
+    g.time(15_000);
+    expect(chat.textContent).toMatch(/latest commits and open issues.*Strata.*No open issues.*GPU-03.*Check the entire fleet\. Read-only\./s);
+    expect(fleet.textContent).toMatch(/Check the entire fleet\. Read-only\..*6 enrolled.*5 reachable.*v\d+\.\d+\.\d+.*Strata.*llama\.cpp.*GPU-03.*timed out/s);
+    expect(fleet.textContent).toMatch(/Compare GPU-03 with GPU-02.*GPU-02 routes the Mesh subnet through WARP\. GPU-03 excludes it\./s);
     for (const link of g.links()) {
-      const [coral, blue] = link.querySelectorAll('[data-track]');
-      expect(coral.textContent).toMatch(/A payment request timed out.*Check the payment first.*only charged once/s);
+      const blue = link.querySelector('[data-track="blue"]')!;
       expect(blue.textContent).toMatch(/VMware P-31.*Start with one VM.*error rate/s);
       expect(blue.textContent).not.toContain('payment');
     }
-    const [checkout, rollout] = g.links()[2].querySelectorAll('[data-track]');
+    expect(checkout.textContent).toMatch(/A payment request timed out.*Check the payment first.*only charged once/s);
+    const rollout = g.links()[2].querySelector('[data-track="blue"]')!;
     expect(checkout.textContent).toContain('retry.test.ts');
     expect(rollout.textContent).toContain('rollback.yml');
     expect(rollout.textContent).not.toContain('checkout.ts');
@@ -774,7 +781,7 @@ describe('Workspace photography (REQ-LANDING-019)', () => {
     for (const [index, start, end] of [
       [3, 'How would you roll out a patch', 'no tools.'],
       [4, 'Turn those tests into five tasks.', 'leave all five tasks pending.'],
-      [6, 'A payment request timed out.', 'gone through?'],
+      [6, 'Where did we leave off?', 'open issues.'],
     ] as const) {
       g.buttons[index].click();
       const link = g.links()[0];
@@ -794,7 +801,7 @@ describe('Workspace photography (REQ-LANDING-019)', () => {
     for (const [index, history] of [
       [1, ['What can you do?', 'a landing page for our launch', 'I want to make a website.', 'Should we add llms.txt?']],
       [2, ['5 files changed', 'Use a short table.', 'HTTP/1.1 200 OK', 'CF-Cache-Status: HIT']],
-      [6, ['two charges on order #4821', 'a second purchase', 'P-31 inventory', 'shared disk']],
+      [6, ['Clone codeflare-inference-mesh', 'Cloned on main', 'P-31 inventory', 'shared disk']],
     ] as const) {
       g.buttons[index].click();
       const link = g.links()[0];
