@@ -183,15 +183,13 @@ const command = String.raw`$ for url in http://codeflare.ch https://codeflare.ch
      occupies 93.6% of the artwork. Use complete rows for vertical gaps. */
   .code-session {
     --row: 1.66cqw;
-    --success: #1c281a;
+    --success: #162b20;
     --request: #b9432a;
-    color: #e4e4f0; font: 400 1.107cqw/var(--row) var(--replay-vibe-coral);
+    color: #e4e4f0; font: 400 1.107cqw/var(--row) var(--replay-terminal);
     font-variant-ligatures: none; padding-top: 9.1cqw;
   }
   .code-session.blue {
-    --success: #162c21;
-    --request: #0074a8;
-    font-family: var(--replay-terminal);
+    --request: #008ab8;
   }
   .delivery,.console { display: flex; flex-direction: column; height: 55.85cqw; }
   .transcript { display: flex; flex-direction: column; justify-content: flex-end; flex: 1; min-height: 0; overflow: hidden; }
@@ -217,7 +215,7 @@ const command = String.raw`$ for url in http://codeflare.ch https://codeflare.ch
   .decisions { grid-template-columns: 24% 13% 23% 20% 20%; }
   .delivery .decisions > * { color: inherit; }
   .dock { flex: none; }
-  .command  {
+  .command {
     --terminal-surface: #251713;
     --terminal-border: #ad80dc;
     position: relative;
@@ -229,7 +227,7 @@ const command = String.raw`$ for url in http://codeflare.ch https://codeflare.ch
     padding-inline: 1ch;
     margin: .83cqw .4cqw;
   }
-  .blue .command  {
+  .blue .command {
     --terminal-surface: #122731;
     --terminal-border: #00baff;
   }

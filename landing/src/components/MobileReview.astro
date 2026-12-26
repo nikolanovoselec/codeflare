@@ -20,8 +20,10 @@ const reviews = ['Review payment retries', 'Review payment webhooks'];
 </>}
 <span class:list={['phone-code',{blue}]} data-at={blue ? 3.6 : 8.4}>
   <span class="chrome"></span>
-  <span class="phone-transcript"><span class="scroll" data-scroll={blue ? '16.7 17.3' : '16.8 11.5'}>
+  <span class="phone-transcript"><span class="scroll" data-feed>
   {blue ? <>
+    <span class="tool"><b>read</b> infrastructure/p31/pilot.tf<br/><br/>resource "aws_lb_target_group" "pilot" {'{'}<br/>　health_check {'{'}<br/>　　path = "/ready"<br/>　　healthy_threshold = 3<br/>　{'}'}<br/>{'}'}</span>
+    <span class="tool"><b>read</b> runbooks/p31.md<br/><br/>## Pilot gates<br/>• Error budget: 0.1% of requests<br/>• p95 latency: 250 ms<br/>• Route back to VMware before draining EC2</span>
     <span class="previous">- <b>P-31:</b> Keep the source VM available until the pilot passes its health checks.</span>
     <span class="request" data-at="5.55" data-submit="5.55">Plan EC2 pilot rollback. When do we stop?</span>
     <em data-at="5.85">EC2 pilot · rollback plan</em>
@@ -29,6 +31,8 @@ const reviews = ['Review payment retries', 'Review payment webhooks'];
     <span class="request more" data-at="17.2" data-submit="17.2">Save the runbook in the Vault.</span>
     <span class="result" data-type="18.25">Drafting Plans/P-31 rollback.md. If the pilot exceeds its error budget, restore the VMware route and verify the original service before draining EC2. I’ll include the command to check the active route and the owner who must approve failback.</span>
   </> : <>
+    <span class="tool"><b>read</b> src/payments/retry.ts<br/><br/>const payment = await payments.create(order, {'{'}<br/>　idempotencyKey: attempt.key,<br/>{'}'});</span>
+    <span class="tool"><b>read</b> src/payments/webhook.ts<br/><br/>if (event.type === "payment.failed") {'{'}<br/>　await updateStatus(event.id, "failed");<br/>{'}'}</span>
     <span class="previous">Use the original key after a timeout. Ignore late failures for a settled charge.</span>
     <span class="request" data-at="10.4" data-submit="10.4">Review retries and webhooks in parallel.</span>
     {reviews.map((task,i) => <span class="tool" data-at={10.65+i*2}>▸ <b>Plan</b>　{task}<br/>　└ Running in background</span>)}
@@ -44,7 +48,12 @@ const reviews = ['Review payment retries', 'Review payment webhooks'];
       <TerminalBorder at={blue ? 5.6 : 10.55} />
       <span aria-label="Terminal prompt"><span data-input data-type={blue ? 5.55 : 10.4}></span>{blue && <span data-input data-type="17.2"></span>}▌</span>
     </span>
-    <span class="activity" aria-label="Terminal activity" data-at={blue ? 5.6 : 10.55}>○ working <span data-elapsed={blue ? 5.55 : 10.4}>0s</span><span># {blue ? '1.1%' : '1.8%'}</span></span>
+    <span class="activity" aria-label="Terminal activity">
+      <span data-at={blue ? 5.6 : 10.55}>○ working <span class="accent" data-elapsed={blue ? 5.55 : 10.4}>0s</span></span>
+      <span class="usage"><span class="accent">#</span> [──────────] <span class="accent">{blue ? '1.1%' : '1.8%'}</span> · {blue ? '5.5k' : '9.0k'}/500k</span>
+    </span>
+    <span class="model-line"><span class="accent">M</span> · <span class="provider">openai-codex</span> · GPT-6.2 Sol · <span class="effort">~ {blue ? 'medium' : 'xhigh'}</span></span>
+    <span class="flags"><span class="accent">&amp; Fast</span> | loop - paused | validator - paused | <span class="accent">MCP: 3 servers enabled</span></span>
   </span>
 </span>
 <style>
@@ -52,46 +61,53 @@ const reviews = ['Review payment retries', 'Review payment webhooks'];
   .backdrop { position: absolute; inset: 0; background: linear-gradient(#0006,#0006), url('../assets/workspace/pi-phone.webp') top / 100% 10% no-repeat #110d0d; }
   .picker { position: absolute; inset: 10% 0 0; background-color: #181c21; background-image: url('../assets/workspace/session-sheet.webp'); background-size: 100% 100%; }
   .select { left: 70%; top: 18%; border-color: white; }
-  .phone-code { position: absolute; inset: 0; display: flex; flex-direction: column; background: linear-gradient(120deg,#100a09,#341914); color: #e4e4f0; font: 400 3.69cqw/1.56 var(--replay-terminal); }
-  .blue { background: linear-gradient(120deg,#080f12,#142d38); }
+  /* The native grid is about 56 columns wide, with one blank row
+     around tool output. Use the whole terminal, not a scrollbar gutter. */
+  .phone-code {
+    --cell-row: 4.76cqw;
+    position: absolute; inset: 0; display: flex; flex-direction: column;
+    background: linear-gradient(120deg,#100a09,#341914); color: #e4e4f0;
+    font: 400 2.96cqw/var(--cell-row) var(--replay-terminal);
+    font-variant-ligatures: none;
+  }
+  .blue { background: linear-gradient(120deg,#070e10,#142b30); }
   .chrome { flex: none; height: 9.94%; background: url('../assets/workspace/pi-phone.webp') center / 100% 100%; }
   .blue .chrome { background-image: url('../assets/workspace/pi-phone-blue.webp'); }
-  .phone-transcript { flex: 1; min-height: 0; overflow: hidden; }
-  .scroll,.request,.tool,.previous,.step,em,.result { display: block; }
-  .result { padding: 0 2.2cqw; }
-  .request.more { margin-top: 4cqw; padding-block: 2cqw; margin-bottom: 3cqw; }
-  .request,.tool,.waiting,.agents,.previous,.step,em { width: 100%; padding: 0 2.2cqw; }
-  .request,.tool { background: #bb482e; padding-block: 5.8cqw; margin-bottom: 5.8cqw; }
-  .request { color: white; text-align: right; }
-  .blue .request { background: #007ca1; }
-  .tool { background: #19271b; color: #99abc2; padding-block: 3cqw; margin-bottom: 3cqw; }
+  .phone-transcript { flex: 1; min-height: 0; display: flex; flex-direction: column; justify-content: flex-end; overflow: hidden; }
+  .scroll { flex: none; min-height: 100%; overflow-wrap: anywhere; }
+  .scroll > * { display: block; padding-inline: 1ch; }
+  .scroll > [hidden] { display: none; }
+  .request,.tool,.previous,em { margin-bottom: var(--cell-row); }
+  .request.more { margin-top: var(--cell-row); }
+  .request,.tool { padding-block: var(--cell-row); }
+  .request { color: white; text-align: right; background: #be472d; }
+  .blue .request { background: #008ab8; }
+  .tool { background: #162b20; color: #99a9bf; }
   .outcome { display: grid; }
   .job .outcome { display: inline-grid; vertical-align: top; }
   .outcome > span { grid-area: 1 / 1; }
   .waiting { background: #272527; }
-  .previous { margin-bottom: 5.8cqw; }
-  .step { padding-left: 8.8cqw; }
-  .step b { float: left; margin-left: -6.6cqw; color: #bd8dff; }
-  em { margin-bottom: 5.8cqw; color: #97a8c1; font-weight: bold; }
+  .step { padding-left: 4ch; }
+  .step b { float: left; margin-left: -3ch; color: #bd8dff; }
+  em { color: #97a8c1; font-weight: bold; }
   .agents { flex: none; margin-top: auto; padding: 0; color: #bd8dff; }
   .job { display: block; color: #92a1b5; white-space: nowrap; overflow: hidden; }
   .job b,.tool b { color: #e4e4f0; }
   .spinner { display: inline-block; color: #bd8dff; }
-  .status  {
+  .status {
     --terminal-border: #b488ea;
     --terminal-surface: #271611;
     flex: none;
-    padding-top: 2.9cqw;
-    padding-bottom: 20.6cqw;
-    background: url('../assets/workspace/pi-working.webp') bottom / 100% auto no-repeat;
+    padding-top: calc(var(--cell-row) / 2);
   }
-  .blue .status  {
-    --terminal-surface: #122731;
-    margin-top: auto;
-    background-image: url('../assets/workspace/pi-done.webp');
-  }
-  .input { display: block; position: relative; margin: 0 1cqw 2.6cqw; padding: 2.8cqw 2cqw; border: .22cqw solid var(--terminal-border); border-radius: .6cqw; }
-  .activity { display: block; color: #99abc2; }
-  .activity span { color: #bd8dff; }
-  .activity span:last-child { float: right; padding-right: 1cqw; }
+  .blue .status { --terminal-surface: #122731; }
+  .input { display: block; position: relative; margin: 0 .5ch calc(var(--cell-row) / 2); padding: calc(var(--cell-row) / 2) .5ch; border: .22cqw solid var(--terminal-border); border-radius: .6cqw; }
+  .activity,.flags { color: #93a4bb; }
+  .activity { display: grid; }
+  .activity > span { grid-area: 1 / 1; }
+  .usage { justify-self: end; }
+  .model-line,.flags { display: block; }
+  .provider { color: #35db82; }
+  .effort { color: #00bfd5; }
+  .accent { color: #bd8dff; }
 </style>

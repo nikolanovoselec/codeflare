@@ -113,6 +113,8 @@ On a portrait phone, scroll a landscape screenshot into view. White ROTATE stays
 
 In Anatomy, verify a plain caption instead of appearance and enlargement buttons. Open the photograph at each end of the split and leave it enlarged beyond the next cycle. Verify that neither the view nor the theme advances. With reduced motion, check manual navigation and static enlargement. Verify 13 coral and 12 blue labels on the same collapsed interface without notifications. Check “Chat & History” and “File Browser”, with the latter guide entering from the right.
 
+In both Code Mode themes, check terminal blocks to the right edge without a scrollbar. On the third phone compare the roughly 56-column JetBrains Mono grid, one-row tool padding and live model and usage lines with the native reference. Check the latest output remains above the prompt while the transcript grows.
+
 At 12.6s on Mobile, check both colors: the Chat and Tasks drafts must leave the bottom edge and attachment visible, and the Working spinner and label must interrupt the third phone’s top prompt border, not the typing line or the elapsed clock below. Check the blue follow-up draft at 16.8s. Check again on entry and submission. Check both desktop terminals at 21s for the same separation.
 
 In blue Code Mode, pause at 1.8s, 4s and 6s. The left edge must end at the bottom of the header, HTTP row and HTTPS row respectively. Check the reset and compare the complete five-column coral triage table at 16s.

@@ -909,6 +909,18 @@ describe('Workspace photography (REQ-LANDING-019)', () => {
     }
   });
 
+  it('shows context usage, model and session status as mobile terminal text in both themes', () => {
+    const g = gallery();
+    g.visible(true);
+    g.buttons[6].click();
+    g.time(14_000);
+    for (const side of g.links()[2].querySelectorAll('[data-track]')) {
+      const activity = side.querySelector('[aria-label="Terminal activity"]')!;
+      expect(activity.textContent).toMatch(/working.*\d+s.*%.*\/500k/s);
+      expect(side.textContent).toMatch(/openai-codex.*GPT-6.2 Sol.*loop.*validator.*MCP:/s);
+    }
+  });
+
   it('advances both live mobile terminal clocks and freezes them on pause', () => {
     const g = gallery();
     g.visible(true);
