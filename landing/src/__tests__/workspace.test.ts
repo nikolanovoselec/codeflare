@@ -1285,7 +1285,9 @@ describe('Recorded workspace comparisons (REQ-LANDING-019)', () => {
     expect(g.link.textContent).not.toBe(answers);
     expect(coral.textContent).toContain('Build and publish');
     expect(coral.textContent).toContain('Join the waitlist');
-    expect(blue.textContent).toContain('openapi.yaml');
+    const submitted = blue.querySelector<HTMLElement>('[data-submit]')!;
+    expect(submitted.hidden).toBe(false);
+    expect(submitted.textContent).toContain('draft the missing index entries');
   });
 
   it('keeps typed text selectable without triggering a reveal, zoom or swipe', () => {

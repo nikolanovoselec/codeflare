@@ -36,9 +36,9 @@ const command = String.raw`$ for url in http://codeflare.ch https://codeflare.ch
           <span class="reply">Let’s make the guide public. A developer should be able to read the request and response before signing up for a key. Do you have an API description I can use?</span>
           <span class="user">Yes, openapi.yaml. What should someone see before making their first API call?</span>
           <span class="reply"><b>Create a user</b><br/>Start with a request they can try in the sandbox. Here’s an example:<br/>
-            <b>POST /users</b> — Send an email address and a display name.<br/>
-            <b>201 Created</b> — Save the returned user ID for the next request.<br/>
-            <b>409 Conflict</b> — That email is already registered. Try another address or look up the existing user.
+            <b>POST /users:</b> Send an email address and a display name.<br/>
+            <b>201 Created:</b> Save the returned user ID for the next request.<br/>
+            <b>409 Conflict:</b> That email is already registered. Try another address or look up the existing user.
           </span>
           <span class="user">How can search engines find our docs and AI agents discover the right endpoints? Should we add llms.txt?</span>
           <span class="reply">
