@@ -2,7 +2,7 @@
 import TerminalBorder from './TerminalBorder.astro';
 import ChatFooter from './ChatFooter.astro';
 import WorkspaceHeader from './WorkspaceHeader.astro';
-import { jobs } from '../content/review-jobs';
+import { counts, jobs, reviewEnd } from '../content/review-jobs';
 // Session excerpts, including an API discoverability exchange. Times are editorial cues, not latency measurements.
 interface Props { terminal: boolean; blue: boolean }
 const { terminal, blue } = Astro.props;
@@ -93,11 +93,16 @@ const command = String.raw`$ for url in http://codeflare.ch https://codeflare.ch
     </span>
     </span></span>
     <span class="dock">
-      <span class="jobs" role="group" aria-label="Agents" data-at="5.9">
-        {jobs.map(([name,task,finish,stats],i) => <span class="job" data-at={6.1+i*.55}>
-          <span class="running" data-at={6.1+i*.55} data-until={finish}>▸ <b>{name}</b>　{task}<br/>　└　Running in background</span>
-          <span class="completed" data-at={finish}><span class="green">✓</span> <b>{task}</b> completed<br/>　↻ · {stats}</span>
-        </span>)}
+      <span class="agents" role="group" aria-label="Agents" data-at={jobs[0].start} data-until={reviewEnd}>● Agents
+        {jobs.filter(job => job.finish < reviewEnd).map(({ name, task, finish, stats }) => (
+          <span class="job" data-at={finish} data-until={reviewEnd}><span class="green">✓</span> {name} [openai-codex/gpt-6.2-sol]　{task} · {stats}</span>
+        ))}
+        {jobs.slice().reverse().map(({ name, task, start, finish, activity }) => (
+          <span class="job" data-at={start} data-until={finish}>
+            <span data-spinner>⠋</span> <b>{name}</b> [openai-codex/gpt-6.2-sol]　{task} · <span data-elapsed={start}>0s</span>
+            <span class="work"><span data-type={start + .12}>{activity}</span></span>
+          </span>
+        ))}
       </span>
       <span class="command"><TerminalBorder at={2.65}><span data-input data-type="2.65"></span></TerminalBorder></span>
     </span>
@@ -129,7 +134,9 @@ const command = String.raw`$ for url in http://codeflare.ch https://codeflare.ch
       <span class="usage"># <span class="muted">[──────────]</span> 0.9% · 4.4k/500k</span>
     </span>
     <span class="model-line">M · <span class="green">openai-codex</span> · GPT-6.2 Sol · <span class="effort">~ medium</span></span>
-    <span class="muted"><span class="accent">&amp; Ultrafast</span> | loop - paused | validator - paused | <span class="accent">MCP: 2 servers enabled</span></span>
+    <span class="muted"><span class="accent">&amp; Ultrafast</span> | loop - paused | validator - paused | <span class="accent">MCP: 2 servers enabled</span>{!blue && <span class="count">{counts.map(({ at, until, active }) => (
+      <span data-at={at} data-until={until}> | {active} running {active === 1 ? 'agent' : 'agents'}</span>
+    ))}</span>}</span>
   </span>}
 </span>
 
@@ -230,11 +237,19 @@ const command = String.raw`$ for url in http://codeflare.ch https://codeflare.ch
     --terminal-surface: #122731;
     --terminal-border: #00baff;
   }
-  .jobs { display: block; margin-bottom: var(--row); }
-  .job { display: grid; margin-top: var(--row); }
-  .job > span { grid-area: 1 / 1; padding: .83cqw 1ch; }
-  .running { background: var(--success); }
+  .agents,.job [data-spinner] { color: #bd8dff; }
+  .agents:not(:has(.job:not([hidden]))) { display: none; }
+  .job { white-space: nowrap; }
+  .job::before,.work::before { white-space: pre; }
+  .job::before { content: '└─ '; }
+  .job:has(~ .job:not([hidden]))::before { content: '├─ '; }
   .job b { color: #e4e4f0; }
+  .work { display: block; }
+  .work::before { content: '     └  '; }
+  .job:has(~ .job:not([hidden])) .work::before { content: '│    └  '; }
+  .work > :empty::before { content: 'thinking…'; }
+  .count { display: inline-grid; white-space: pre; }
+  .count > span { grid-area: 1 / 1; }
   .terminal-status,.model-line { display: block; }
   .activity { display: grid; color: #93a4bb; }
   .activity > span { grid-area: 1 / 1; }

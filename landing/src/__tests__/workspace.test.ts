@@ -1265,12 +1265,27 @@ describe('Recorded workspace comparisons (REQ-LANDING-019)', () => {
     const footer = code.querySelector('[role=group][aria-label=Agents]')!;
     expect(footer.textContent).toContain('Review first-paint acceptance criteria');
     expect(footer.textContent).toContain('Monitor PR #1813 CI');
-    expect(footer.textContent).toContain('Running in background');
+    expect(footer.textContent).not.toContain('Running in background');
     expect(footer.textContent).not.toContain('git push');
     g.time(2_000);
     expect(code.textContent).toContain('git push origin');
     expect(code.textContent).toContain('develop -> develop');
     expect(code.textContent).toContain('HTTP/1.1 200 OK');
+
+    const rows = () => Array.from(footer.children).filter(row => !row.hasAttribute('hidden'));
+    g.time(6_500);
+    expect(rows()).toHaveLength(4);
+    expect(rows().map(row => row.textContent)).toEqual([
+      expect.stringMatching(/ci-monitor.*openai-codex.*PR #1813/s),
+      expect.stringMatching(/doc-updater.*openai-codex.*documentation/s),
+      expect.stringMatching(/spec-reviewer.*openai-codex.*agents\.md/s),
+      expect.stringMatching(/code-reviewer.*openai-codex.*prepare-client\.mjs/s),
+    ]);
+    g.time(1_000);
+    expect(rows()[0].textContent).toContain('✓ code-reviewer');
+    expect(rows().filter(row => row.querySelector('[data-spinner]'))).toHaveLength(3);
+    g.time(4_600);
+    expect(rows()).toHaveLength(0);
   });
 
   it('publishes the failed Host check in joint triage before beginning remediation', () => {

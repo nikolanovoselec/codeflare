@@ -83,7 +83,7 @@ Public enterprise marketing landing page (codeflare.ch), its mode-aware serving,
 
 **Constraints:**
 
-- Keep the guidance available without JavaScript.
+- Keep the guidance available without JavaScript. Direct visits to `#try` and `#docs` must reveal the answer below the sticky header.
 - Integrate it into existing sections and FAQ answers without a standalone promotional band or repeated navigation groups.
 
 **Priority:** P1
@@ -137,7 +137,10 @@ Public enterprise marketing landing page (codeflare.ch), its mode-aware serving,
 6. Repeat independent review after remediation until triage has no accepted fixes. <!-- @impl: landing/src/content/delivery.ts::triage --> <!-- @test: landing/src/__tests__/delivery.test.ts (routes accepted fixes through execution and a fresh review until triage is clear) -->
 7. Show passing CI and human approval as prerequisites for delivery. <!-- @impl: landing/src/content/delivery.ts::release --> <!-- @test: landing/src/__tests__/delivery.test.ts (reads from Define through execution and review to Release with CI and approval before delivery) -->
 
-**Constraints:** Keep the graph legible without scripting.
+**Constraints:**
+
+- Keep the graph legible without scripting.
+- Align Agentic Delivery with the left gutter shared by Workspace and Evaluation.
 
 **Priority:** P1
 
@@ -250,7 +253,7 @@ Public enterprise marketing landing page (codeflare.ch), its mode-aware serving,
 2. Use different typing and streaming cadences with reading holds. Continue each conversation in its own surface into the next action through the cut. <!-- @test: landing/src/__tests__/workspace.test.ts (continues every conversation in both themes during the last second) --> <!-- @test: landing/src/__tests__/workspace.test.ts (paces long and short requests alike and continues the IDE reply into the next request) --> <!-- @impl: landing/src/scripts/workspace-demo.ts::typingBeats -->
 3. Finish both Vibe explanations by 12 seconds. Pair a beginner’s landing page and waitlist launch with public API discovery via sitemap, OpenAPI and optional llms.txt. Grow history rails only with visible text. <!-- @test: landing/src/__tests__/workspace.test.ts (finishes both Vibe explanations before starting the requested work) --> <!-- @test: landing/src/__tests__/workspace.test.ts (does not allocate history rows for future Vibe steps or empty responses) --> <!-- @impl: landing/src/components/SessionReplay.astro::tour --> <!-- @impl: landing/src/scripts/workspace-demo.ts::typePrompts --> <!-- @impl: landing/src/components/WorkspaceStory.astro::phone-chat --> <!-- @manual: landing/README.md#manual-browser-acceptance -->
 4. Keep both terminal prompts visible as output scrolls. On desktop and mobile embed the Working spinner and label in the top prompt border with the elapsed clock below. <!-- @test: landing/src/__tests__/workspace.test.ts (keeps a prompt available under both terminals while output changes) --> <!-- @test: landing/src/__tests__/workspace.test.ts (keeps Working on the terminal border separate from drafts and elapsed time) --> <!-- @impl: landing/src/components/TerminalBorder.astro::border-status --> <!-- @impl: landing/src/scripts/workspace-demo.ts::typePrompts -->
-5. On coral, push to develop and announce review launch. Show parallel agents in the footer above the editor, not in history. After reviews finish, publish joint triage before announcing remediation. <!-- @test: landing/src/__tests__/workspace.test.ts (publishes the failed Host check in joint triage before beginning remediation) --> <!-- @impl: landing/src/components/SessionReplay.astro::triage --> <!-- @impl: landing/src/components/SessionReplay.astro::jobs -->
+5. On coral, push to develop and announce review launch. Show the live agent tree above the prompt instead of in history, with a running count in the status line until the last agent finishes. After reviews finish, publish joint triage before announcing remediation. <!-- @test: landing/src/__tests__/workspace.test.ts (publishes the failed Host check in joint triage before beginning remediation) --> <!-- @impl: landing/src/components/SessionReplay.astro::triage --> <!-- @impl: landing/src/components/SessionReplay.astro::jobs --> <!-- @test: landing/src/__tests__/workspace.test.ts (animates both text sessions only in view and preserves visible playback time) --> <!-- @manual: landing/README.md#manual-browser-acceptance -->
 6. On blue investigate HTTP behavior. Reveal each table row and its borders together. <!-- @manual: landing/README.md#manual-browser-acceptance -->
 
 **Constraints:** None.

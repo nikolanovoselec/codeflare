@@ -1234,6 +1234,8 @@ svg {
   .sso-item[open]::details-content {
     block-size: auto;
   }
+  /* Fragment navigation needs the answer laid out before the browser scrolls. */
+  .faq-item:has(:target)::details-content { transition: none; }
 }
 
 .faq-item summary {
@@ -1266,7 +1268,7 @@ svg {
   transform: rotate(45deg);
 }
 
-.faq-answer[id] { scroll-margin-top: 5rem; }
+.faq-answer[id] { scroll-margin-top: 7rem; }
 .faq-answer a { color: var(--text-primary); text-decoration: underline; text-underline-offset: .2em; }
 .faq-answer a:hover { color: var(--accent); }
 

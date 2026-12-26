@@ -437,7 +437,7 @@ function typePrompts(links: HTMLElement[], timeline: Animation, duration: number
   // One clock for every visible phone; hidden siblings must not advance in zoom.
   const fields = (selector: string) => links.flatMap(link => Array.from(link.querySelectorAll<HTMLElement>(selector)));
   // Unsent turns and future output must not take up terminal rows.
-  const rows = fields('[data-feed] > [data-at], .jobs > [data-at]').map(node => ({ node, at: Number(node.dataset.at) * 1000 }));
+  const rows = fields('[data-feed] > [data-at]').map(node => ({ node, at: Number(node.dataset.at) * 1000 }));
   // Visibility alone still lays out future lines and extends the reply rail.
   const history = fields('.messages [data-at], .task-history [data-at], .task-list > [data-at], .agents > [data-at]').map(node => ({
     node, start: Number(node.dataset.at) * 1000, end: Number(node.dataset.until ?? seconds) * 1000,
