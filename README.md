@@ -54,7 +54,7 @@ Each animation shows two sessions with the divider fixed in the middle. [Open th
 
 [![Code Mode following a pull request review and investigating an HTTP timeout](assets/documentation/workspace-code.gif)](https://codeflare.ch/#workspace)
 
-**VS Code** gives you the full editor in your browser, with nothing to install or configure locally. Edit files directly in your running session. With Pi, ask about a selection in Inline Chat or request a review from the editor.
+**VS Code** — Ready to put the pedal to the metal? In a running Advanced session, one click on the Visual Studio Code icon opens the full editor in your browser. You’re working on the same files as your agent, with nothing to install or configure locally. Edit the code yourself, ask Pi about a selection in Inline Chat or request a review from the editor.
 
 [![Light and dark VS Code workspaces with Pi investigating checkout retries in the terminal](assets/documentation/workspace-editor.gif)](https://codeflare.ch/#workspace)
 

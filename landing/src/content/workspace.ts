@@ -62,7 +62,7 @@ export const WORKSPACE = {
         opening: 'How would you roll out a patch to 30 servers safely?',
         alt: 'VS Code with the Codeflare repository open and a terminal outlining a safe patch rollout.',
       }],
-      caption: 'Compare a staged rollout to 30 servers with recovery from a payment timeout in the VS Code terminal.',
+      caption: 'Ready to put the pedal to the metal? In a running Advanced session, one click on the VS Code icon opens Visual Studio Code in your browser, right where your agent is working.',
     },
     {
       name: 'Tasks & Graphs',
