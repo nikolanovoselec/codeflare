@@ -1,0 +1,37 @@
+---
+import { mdiPi, mdiPlus } from '@mdi/js';
+interface Props { phone?: boolean }
+const { phone } = Astro.props;
+---
+<span class:list={['pi-tabs', { phone }]}>
+  <span aria-label="Active terminal"><svg viewBox="0 0 24 24"><path d={mdiPi}/></svg>pi</span>
+  <svg viewBox="0 0 24 24"><path d={mdiPlus}/></svg>
+</span>
+<style>
+  /* Scale web-ui's terminal-tabs.css against the depicted workspace, not the viewer's viewport. */
+  .pi-tabs {
+    --px: calc(100cqw / 1280);
+    --accent: var(--ink);
+    display: flex; flex: none; align-items: center; gap: calc(2 * var(--px));
+    height: calc(36 * var(--px)); padding-left: calc(8 * var(--px));
+    border-bottom: var(--px) solid #ffffff1a; color: #fafafa;
+    font: 400 calc(12 * var(--px))/1 var(--replay-terminal); text-transform: none;
+  }
+  .pi-tabs.phone { --px: calc(100cqw / 453); --accent: var(--signal); font-size: calc(11 * var(--px)); overflow: hidden; }
+  .pi-tabs > span {
+    position: relative; display: flex; align-items: center; justify-content: center;
+    gap: calc(6 * var(--px)); width: calc(80 * var(--px)); height: calc(28 * var(--px));
+    border: var(--px) solid color-mix(in srgb,var(--accent) 30%,transparent);
+    border-radius: calc(4 * var(--px)) calc(4 * var(--px)) 0 0;
+    background: linear-gradient(135deg,color-mix(in srgb,var(--accent) 15%,transparent),color-mix(in srgb,var(--accent) 5%,transparent));
+    box-shadow: 0 0 calc(20 * var(--px)) color-mix(in srgb,var(--accent) 20%,transparent), inset 0 var(--px) #ffffff0d;
+  }
+  .phone > span { width: calc(52 * var(--px)); height: 100%; }
+  .pi-tabs > span::after {
+    content: ''; position: absolute; inset: auto 20% 0; height: calc(2 * var(--px));
+    background: linear-gradient(90deg,transparent,var(--accent),transparent);
+  }
+  svg { width: calc(14 * var(--px)); height: auto; fill: currentColor; }
+  .pi-tabs > svg { width: calc(16 * var(--px)); margin-inline: calc(6 * var(--px)); color: #a1a1aa; }
+  .phone > svg { margin-inline: calc(10 * var(--px)); }
+</style>

@@ -6,6 +6,8 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 
 ## 2026-12-26
 
+- REQ-LANDING-026 and REQ-LANDING-027: Match the active Pi tab across desktop and mobile Code Mode. Give both Vibe conversations prior exchanges and scroll only when their histories overflow.
+
 - REQ-LANDING-030: Replace checkout on the first two coral phones with an Inference Mesh handoff and read-only fleet diagnosis. Keep the third phone’s checkout review separate.
 
 - REQ-LANDING-030: Start each mobile Chat replay with a completed checkout or inventory exchange visible while the next question is typed.

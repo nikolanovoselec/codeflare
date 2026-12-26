@@ -28,11 +28,19 @@ const command = String.raw`$ for url in http://codeflare.ch https://codeflare.ch
   <WorkspaceHeader blue={blue} terminal={terminal} name={`PI #${blue && !terminal ? 24 : 23}`} />
   {!terminal && <>
     <span class="history">
-      <span class="messages" data-scroll="16.3 11">
+      <span class="messages">
         <span class="user">{prompt}</span>
         {blue && <>
           <span class="reply">First we’ll figure out who the site is for and what visitors should be able to do. Then we’ll decide what belongs in the first version and where it should live.</span>
-          <span class="user">It’s a developer portal for our API. How can search engines find our docs and AI agents discover the right endpoints? Should we add llms.txt?</span>
+          <span class="user">It’s a developer portal for our API. Partners keep asking how to create a user. They have to sign in just to see the example.</span>
+          <span class="reply">Let’s make the guide public. A developer should be able to read the request and response before signing up for a key. Do you have an API description I can use?</span>
+          <span class="user">Yes, openapi.yaml. What should someone see before making their first API call?</span>
+          <span class="reply"><b>Create a user</b><br/>Start with a request they can try in the sandbox. Here’s an example:<br/>
+            <b>POST /users</b> — Send an email address and a display name.<br/>
+            <b>201 Created</b> — Save the returned user ID for the next request.<br/>
+            <b>409 Conflict</b> — That email is already registered. Try another address or look up the existing user.
+          </span>
+          <span class="user">How can search engines find our docs and AI agents discover the right endpoints? Should we add llms.txt?</span>
           <span class="reply">
             <b>1. Help search engines find your docs.</b> <span data-type="-.5">Publish public, readable HTML pages, link them together, and submit an XML sitemap to Google Search Console.</span>
             <span class="line" data-at="2.7"><b>2. Help AI agents understand your API.</b> <span data-type="2.8">Publish an OpenAPI file describing endpoints, authentication, parameters, and example responses.</span></span>
@@ -42,6 +50,9 @@ const command = String.raw`$ for url in http://codeflare.ch https://codeflare.ch
         </>}
         {!blue && <>
           <span class="user"><b>Questionnaire</b><br/>Are you a beginner or an expert in agentic engineering?<br/>Answer: Beginner: Vibe coding</span>
+          <span class="reply">Tell me about a problem you want to solve. I can turn your idea into a working website and show you each change as we go.</span>
+          <span class="user">We track launch dates in three different calendars. We’re building a tool that puts them all in one place. How can we find teams to try it?</span>
+          <span class="reply">Invite a few teams to join a waitlist. Show one example: a launch moves from Tuesday to Friday and everyone sees the new date. Ask for just an email address.<br/><b>After signup:</b> “You’re on the list. We’ll email you when your team can try it.”</span>
           <span class="user">I’ve never built a website. How do I make a landing page for our launch?</span>
           <span class="reply">
             <b>Vibe coding: from idea to delivery</b>
@@ -179,12 +190,17 @@ const command = String.raw`$ for url in http://codeflare.ch https://codeflare.ch
   .muted,.output { color: #adb7c4; }
   .green { color: #35db82; }
   .messages [hidden] { display: none; }
-  .history { border: 1px solid #ffffff30; background: #0b101540; }
-  .history,.console { display: block; height: 48.9cqw; overflow: hidden; border-block: 0; }
-  .messages,.reply,.user,.line,.command,.sent,.tool,.output,[data-scroll],[data-at] { display: block; }
+  .history {
+    display: flex; flex-direction: column; justify-content: flex-end;
+    height: 48.9cqw; overflow: hidden; border-inline: 1px solid #ffffff30; background: #0b101540;
+  }
+  /* Like the phone transcript, follow the newest line only after the available space fills. */
+  .messages { flex: none; min-height: 100%; }
+  .reply,.user,.line,.command,.sent,.tool,.output,[data-at] { display: block; }
   .user { padding: .85cqw 1cqw; background: #07567480; text-align: right; border-right: .18cqw solid var(--ink); }
   .reply { padding: .8cqw 1cqw; margin: .4cqw 0; border-left: .2cqw solid #aaa; }
   .editor,.console { position: relative; }
+  .console { overflow: hidden; }
   .line { margin-top: .68cqw; }
   .editor { display: block; height: 5.7cqw; border: .16cqw solid var(--ink); background: #1115; }
   .editor > span { position: absolute; inset: .65cqw 4cqw .65cqw 1cqw; }

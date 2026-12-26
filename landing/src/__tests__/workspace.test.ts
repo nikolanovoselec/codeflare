@@ -581,7 +581,8 @@ describe('Workspace photography (REQ-LANDING-019)', () => {
         const actions = Array.from(header.querySelectorAll('svg[aria-label]'), icon => icon.getAttribute('aria-label'));
         expect(actions).toEqual(index === 5 ? ['Profile', 'Operators', 'Settings'] : session);
         expect(header.textContent).toContain(index === 2 ? 'Code Mode' : 'Vibe Mode');
-        if (index !== 5) expect(header.textContent).toMatch(index === 2 ? /Terminal 1/ : /Chat\s*Files/);
+        if (index === 2) expect(header.querySelector('[aria-label="Active terminal"]')?.textContent?.trim()).toBe('pi');
+        else if (index !== 5) expect(header.textContent).toMatch(/Chat\s*Files/);
       }
     }
   });
@@ -825,7 +826,8 @@ describe('Workspace photography (REQ-LANDING-019)', () => {
     const g = gallery();
     g.visible(true);
     for (const [index, history] of [
-      [1, ['What can you do?', 'a landing page for our launch', 'I want to make a website.', 'Should we add llms.txt?']],
+      [1, ['What can you do?', 'three different calendars', 'a landing page for our launch',
+        'I want to make a website.', 'first API call', 'Should we add llms.txt?']],
       [2, ['5 files changed', 'Use a short table.', 'HTTP/1.1 200 OK', 'CF-Cache-Status: HIT']],
       [6, ['Clone codeflare-inference-mesh', 'Cloned on main', 'P-31 inventory', 'shared disk']],
     ] as const) {
@@ -1014,7 +1016,7 @@ describe('Workspace photography (REQ-LANDING-019)', () => {
     for (const side of g.links()[2].querySelectorAll('[data-track]')) {
       const activity = side.querySelector('[aria-label="Terminal activity"]')!;
       expect(activity.textContent).toMatch(/\+ done.*working.*\d+s.*%.*\/500k/s);
-      expect(side.textContent).toContain('Terminal 1');
+      expect(side.querySelector('[aria-label="Active terminal"]')?.textContent?.trim()).toBe('pi');
       expect(side.textContent).toMatch(/openai-codex.*GPT-6.2 Sol.*loop.*validator.*MCP:/s);
     }
   });

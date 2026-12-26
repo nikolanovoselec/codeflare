@@ -1,6 +1,7 @@
 ---
 import WorkspaceOverlay from './WorkspaceOverlay.astro';
-import { mdiConsole, mdiPlus, mdiLayersTripleOutline } from '@mdi/js';
+import TerminalTabs from './TerminalTabs.astro';
+import { mdiLayersTripleOutline } from '@mdi/js';
 import TerminalBorder from './TerminalBorder.astro';
 // Pi #23, 390 × 844. Keep the native terminal controls at 4x; replay text
 // separately so each theme can follow its own conversation and clock.
@@ -32,10 +33,7 @@ const reviews = [
 </>}
 <span class:list={['phone-code',{blue}]} data-at={blue ? 3.6 : 8.4}>
   <span class="chrome"></span>
-  <span class="terminal-tabs">
-    <span><svg viewBox="0 0 24 24"><path d={mdiConsole}/></svg>Terminal 1</span>
-    <svg viewBox="0 0 24 24"><path d={mdiPlus}/></svg>
-  </span>
+  <TerminalTabs phone />
   <span class="phone-transcript"><span class="scroll" data-feed>
   {blue ? <>
     <span class="tool"><b>read</b> infrastructure/p31/pilot.tf<br/><br/>resource "aws_lb_target_group" "pilot" {'{'}<br/>　health_check {'{'}<br/>　　path = "/ready"<br/>　　healthy_threshold = 3<br/>　{'}'}<br/>{'}'}</span>
@@ -97,9 +95,6 @@ const reviews = [
   }
   .blue { background: linear-gradient(120deg,#070e10,#142b30); }
   .chrome { flex: none; height: 9.95cqw; background: url('../assets/workspace/pi-phone.webp') top / 100% auto no-repeat; }
-  .terminal-tabs { display: flex; align-items: center; gap: 2.6cqw; padding-left: 1.7cqw; border-bottom: .16cqw solid #ffffff26; color: #99a9bf; }
-  .terminal-tabs > span { display: flex; align-items: center; gap: 1.25cqw; height: 7.4cqw; padding-inline: 2cqw; font-size: 2.45cqw; color: white; border: .16cqw solid color-mix(in srgb,var(--signal) 30%,transparent); border-radius: .5cqw .5cqw 0 0; background: color-mix(in srgb,var(--signal) 7%,transparent); }
-  .terminal-tabs svg { width: 2.8cqw; height: 2.8cqw; fill: currentColor; }
   .blue .chrome { background-image: url('../assets/workspace/pi-phone-blue.webp'); }
   .phone-transcript { flex: 1; min-height: 0; display: flex; flex-direction: column; justify-content: flex-end; overflow: hidden; }
   .scroll { flex: none; min-height: 100%; overflow-wrap: anywhere; }
