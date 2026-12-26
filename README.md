@@ -24,6 +24,7 @@
 <p align="center">
   <strong><a href="https://codeflare.ch/">Visit codeflare.ch</a></strong> ·
   <a href="https://codeflare.ch/#workspace">Interactive tour</a> ·
+  <a href="#default-self-operated-deployment">Default deployment</a> ·
   <a href="#enterprise-deployment">Enterprise deployment</a> ·
   <a href="documentation/README.md">Documentation</a> ·
   <a href="documentation/lanes/architecture.md">Architecture</a> ·
@@ -189,9 +190,23 @@ Read [Security](documentation/lanes/security.md), [Authentication](documentation
 
 ### Before you begin
 
-Confirm your [license](#license), Cloudflare Workers and Containers access, and GitHub Actions environment. Licensed administrators should follow the private [deployment quick start](https://github.com/nikolanovoselec/codeflare-private/blob/main/docs/deployment/quickstarts.md) and [Enterprise deployment runbook](https://github.com/nikolanovoselec/codeflare-private/blob/main/docs/deployment/enterprise.md). Both require access.
+**Default** is free for personal, noncommercial use under the [PolyForm Noncommercial license](LICENSE). You can inspect, modify and deploy the public source without access to a private repository. Cloudflare and model providers may charge for usage.
+
+**Enterprise** is the advanced deployment option for organizations. It requires a separate license and access to the private Codeflare deployment repository. [Go to Enterprise deployment](#enterprise-deployment).
+
+### Default self-operated deployment
+
+1. **Fork this repository** and enable GitHub Actions in your fork. Use a Cloudflare account with Workers and Containers enabled.
+2. **Create a Cloudflare API token.** Start with the **Edit Cloudflare Workers** template and apply the [required deployment permissions](documentation/lanes/configuration.md#cloudflare-api-token-operator), including **D1: Edit** for database creation and migrations. Copy your account ID from the Cloudflare dashboard.
+3. **Add two GitHub Actions secrets** in your fork under **Settings → Secrets and variables → Actions**. Set `CLOUDFLARE_API_TOKEN` to the token and `CLOUDFLARE_ACCOUNT_ID` to your account ID. You can also scope these secrets to the `production` environment.
+4. **Run the initial deployment.** In your fork, open **Actions → Deploy → Run workflow**. Select `main`, change the target from `integration` to `production` and run the workflow. It provisions the Worker, KV namespace, D1 database and session container image in your account.
+5. **Complete setup promptly.** Open the deployed Worker URL and follow the wizard to configure your domain, users, administrators, R2 storage and Cloudflare Access. Configure the [`ENCRYPTION_KEY` Worker secret](documentation/lanes/configuration.md#default-mode) before storing credentials or using the Vault. Protect the initialization hostname after setup.
+
+Check `/api/health` and `/public/auth/providers` on your deployed domain. Sign in, start a disposable session, open its terminal and delete the session. See [standard deployment and recovery](documentation/lanes/deployment.md#standard-deployment) and [how Codeflare creates storage](documentation/lanes/architecture.md#bucket-creation-and-seeding).
 
 ### Enterprise deployment
+
+Licensed administrators with private repository access should start with the [deployment quick start](https://github.com/nikolanovoselec/codeflare-private/blob/main/docs/deployment/quickstarts.md) and follow the [Enterprise deployment runbook](https://github.com/nikolanovoselec/codeflare-private/blob/main/docs/deployment/enterprise.md).
 
 1. **Define access.** Connect Cloudflare Access to your identity provider and configure admission and administrator groups. Review [Enterprise provisioning](documentation/lanes/authentication.md#enterprise-jit-provisioning) before inviting users.
 2. **Configure Codeflare.** Connect your GitHub organization and AI Gateway. Select the model routes and tools your teams can use. Set storage, encryption and optional Gateway egress policies with your security team.
@@ -199,7 +214,9 @@ Confirm your [license](#license), Cloudflare Workers and Containers access, and 
 
 The private [deployment library](https://github.com/nikolanovoselec/codeflare-private/blob/main/docs/README.md) covers environment layouts, promotion checks and recovery. The public [configuration reference](documentation/lanes/configuration.md#enterprise-mode) describes how Enterprise mode behaves.
 
-### Verify the deployment
+<a id="verify-the-deployment"></a>
+
+### Verify the Enterprise deployment
 
 Record the workflow run and commit. Sign in through Cloudflare Access as an authorized user, start a disposable Codeflare session using the Pi runtime and confirm it can use an approved model route. Exercise the changed workflow, then stop and delete the test session. A healthy endpoint alone does not establish that your team can work. Follow the Enterprise runbook for rollback and repeat the original user flow after recovery.
 
