@@ -1,4 +1,5 @@
 ---
+import TerminalBorder from './TerminalBorder.astro';
 import ChatFooter from './ChatFooter.astro';
 import WorkspaceHeader from './WorkspaceHeader.astro';
 import { jobs } from '../content/review-jobs';
@@ -100,7 +101,7 @@ const command = String.raw`$ for url in http://codeflare.ch https://codeflare.ch
           <span class="completed" data-at={finish}><span class="green">✓</span> <b>{task}</b> completed<br/>　↻ · {stats}</span>
         </span>)}
       </span>
-      <span class="command" aria-label="Terminal prompt"><span data-input data-type="0.48"></span>▌</span>
+      <span class="command"><TerminalBorder at={.48} /><span aria-label="Terminal prompt"><span data-input data-type="0.48"></span>▌</span></span>
     </span>
   </span>}
   {terminal && blue && <span class="console">
@@ -119,12 +120,14 @@ const command = String.raw`$ for url in http://codeflare.ch https://codeflare.ch
       <span class="reply" data-at="16"><span data-type="16.2">I’ll measure the first hop without following redirects so an HTTPS response can’t hide the timeout.</span></span>
       <span class="tool pending" data-at="19"><span data-type="19.1">$ {probe}</span></span>
     </span></span>
-    <span class="dock"><span class="command" aria-label="Terminal prompt"><span data-at="0" data-until="11.8">▌</span><span data-at="11.8" data-until="15.4"><span data-input data-type="15.4"></span>▌</span><span data-at="15.4">▌</span></span></span>
+    <span class="dock">
+      <span class="command"><TerminalBorder at={15.4} /><span aria-label="Terminal prompt"><span data-input data-type="15.4"></span>▌</span></span>
+    </span>
   </span>}
   {terminal && <span class="terminal-status">
     <span class="activity" aria-label="Terminal activity">
       <span data-at="0" data-until={blue ? 15.4 : .48}><span class="green">+ done</span> {blue ? '32s' : '3s'}</span>
-      <span data-at={blue ? 15.4 : .48}><span class="spinner">⠋</span> Working <span data-elapsed={blue ? 15.4 : .48}>0s</span></span>
+      <span data-at={blue ? 15.4 : .48}>○ working <span data-elapsed={blue ? 15.4 : .48}>0s</span></span>
       <span class="usage"># <span class="muted">[──────────]</span> 0.9% · 4.4k/500k</span>
     </span>
     <span class="model-line">M · <span class="green">openai-codex</span> · GPT-6.2 Sol · <span class="effort">~ medium</span></span>
@@ -214,16 +217,13 @@ const command = String.raw`$ for url in http://codeflare.ch https://codeflare.ch
   .decisions { grid-template-columns: 24% 13% 23% 20% 20%; }
   .delivery .decisions > * { color: inherit; }
   .dock { flex: none; }
-  .command { position: relative; display: grid; align-items: center; height: calc(2 * var(--row)); border: .1cqw solid #ad80dc; border-radius: .3cqw; padding-inline: 1ch; margin: .83cqw .4cqw; }
-  .blue .command { border-color: #00baff; }
-  .delivery .command { display: flex; }
-  .console .command > [data-at] { grid-area: 1 / 1; }
+  .command { --terminal-surface: #251713; --terminal-border: #ad80dc; position: relative; display: flex; align-items: center; height: calc(2 * var(--row)); border: .1cqw solid var(--terminal-border); border-radius: .3cqw; padding-inline: 1ch; margin: .83cqw .4cqw; }
+  .blue .command { --terminal-surface: #122731; --terminal-border: #00baff; }
   .jobs { display: block; margin-bottom: var(--row); }
   .job { display: grid; margin-top: var(--row); }
   .job > span { grid-area: 1 / 1; padding: .83cqw 1ch; }
   .running { background: var(--success); }
   .job b { color: #e4e4f0; }
-  .spinner { display: inline-block; }
   .terminal-status,.model-line { display: block; }
   .activity { display: grid; color: #93a4bb; }
   .activity > span { grid-area: 1 / 1; }

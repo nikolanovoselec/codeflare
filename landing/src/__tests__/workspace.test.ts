@@ -887,7 +887,7 @@ describe('Workspace photography (REQ-LANDING-019)', () => {
     expect(answer.textContent).toContain('roll back');
   });
 
-  it('keeps Working in the activity line outside desktop and mobile terminal prompts', () => {
+  it('keeps Working on the terminal border separate from drafts and elapsed time', () => {
     const g = gallery();
     g.visible(true);
     for (const [screen, panel] of [[2, 0], [6, 2]]) {
@@ -899,7 +899,11 @@ describe('Workspace photography (REQ-LANDING-019)', () => {
         expect(prompt.textContent).not.toContain('Working');
         expect(prompt.textContent).toContain('▌');
         const activity = prompt.closest('[data-track]')!.querySelector('[aria-label="Terminal activity"]')!;
-        expect(activity.textContent).toMatch(/Working.*\d+s/s);
+        const indicator = prompt.parentElement!.querySelector('[aria-label="Terminal border status"]')!;
+        expect(indicator.textContent).toContain('Working');
+        expect(prompt.contains(indicator)).toBe(false);
+        expect(activity.textContent).not.toContain('Working');
+        expect(activity.textContent).toMatch(/working.*\d+s/s);
         expect(prompt.contains(activity)).toBe(false);
       }
     }
@@ -916,7 +920,7 @@ describe('Workspace photography (REQ-LANDING-019)', () => {
     const after = clocks();
     expect(after).toHaveLength(2);
     after.forEach((value, i) => {
-      expect(value).toMatch(/Working.*\d+s/s);
+      expect(value).toMatch(/working.*\d+s/s);
       expect(value).not.toBe(before[i]);
     });
     g.pause.click();

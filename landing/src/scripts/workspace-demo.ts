@@ -297,7 +297,7 @@ function animateSession(track: HTMLElement, animations: Animation[], duration: n
     const end = position(Number(node.closest<HTMLElement>('[data-until]')?.dataset.until ?? seconds));
     const hidden = { opacity: 0, visibility: 'hidden' };
     const shown = { opacity: 1, visibility: 'visible', transform: 'none' };
-    const entry = node.hasAttribute('data-sheet') ? 'translateY(100%)' : 'ownerSVGElement' in node || node.matches('.mobile .composer') ? 'none' : 'translateY(.32em)';
+    const entry = node.hasAttribute('data-sheet') ? 'translateY(100%)' : 'ownerSVGElement' in node || node.matches('.mobile .composer, .border-status') ? 'none' : 'translateY(.32em)';
     // A replacement count and its rows must change in the same frame.
     // Fading both sides to zero leaves a blank popup at the handoff.
     if (node.matches('.task-head > span > span, .task-list > .task-row, .active-first')) {

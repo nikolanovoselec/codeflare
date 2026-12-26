@@ -1,4 +1,5 @@
 ---
+import TerminalBorder from './TerminalBorder.astro';
 // Pi #23, 390 × 844. Keep the native terminal controls at 4x; replay text
 // separately so each theme can follow its own conversation and clock.
 interface Props { blue: boolean }
@@ -38,11 +39,12 @@ const reviews = ['Review payment retries', 'Review payment webhooks'];
   {!blue && <span class="agents" role="group" aria-label="Agents" data-at="10.65">● Agents
       {reviews.map((task,i) => <span class="job" data-at={10.65+i*2}>{i ? '└─' : '├─'} <b>Plan</b> {task}<br/>　　 └ {i ? <><span class="spinner">⠋</span> checking event order…</> : <span class="outcome"><span data-at="10.65" data-until="17.2">thinking…</span><span data-at="17.2">✓ complete</span></span>}</span>)}
     </span>}
-  <span class="phone-draft" data-at={blue ? 3.6 : 8.4} data-until={blue ? 5.55 : 10.4}><span data-input data-type={blue ? 5.55 : 10.4}></span>▌</span>
-  {blue && <span class="phone-draft" data-at="15.7" data-until="17.2"><span data-input data-type="17.2"></span>▌</span>}
   <span class="status">
-    <span class="input" aria-label="Terminal prompt">▌</span>
-    <span class="activity" aria-label="Terminal activity" data-at={blue ? 5.6 : 10.55}><span class="spinner">⠋</span> Working <span data-elapsed={blue ? 5.55 : 10.4}>0s</span><span># {blue ? '1.1%' : '1.8%'}</span></span>
+    <span class="input">
+      <TerminalBorder at={blue ? 5.6 : 10.55} />
+      <span aria-label="Terminal prompt"><span data-input data-type={blue ? 5.55 : 10.4}></span>{blue && <span data-input data-type="17.2"></span>}▌</span>
+    </span>
+    <span class="activity" aria-label="Terminal activity" data-at={blue ? 5.6 : 10.55}>○ working <span data-elapsed={blue ? 5.55 : 10.4}>0s</span><span># {blue ? '1.1%' : '1.8%'}</span></span>
   </span>
 </span>
 <style>
@@ -61,8 +63,6 @@ const reviews = ['Review payment retries', 'Review payment webhooks'];
   .request,.tool,.waiting,.agents,.previous,.step,em { width: 100%; padding: 0 2.2cqw; }
   .request,.tool { background: #bb482e; padding-block: 5.8cqw; margin-bottom: 5.8cqw; }
   .request { color: white; text-align: right; }
-  .phone-draft { position: absolute; z-index: 1; bottom: 13.4%; left: 1%; right: 1%; min-height: 11.6cqw; padding: 2.7cqw 2cqw; background: #231310; border: .22cqw solid #b488ea; }
-  .blue .phone-draft { background: #122731; }
   .blue .request { background: #007ca1; }
   .tool { background: #19271b; color: #99abc2; padding-block: 3cqw; margin-bottom: 3cqw; }
   .outcome { display: grid; }
@@ -77,9 +77,9 @@ const reviews = ['Review payment retries', 'Review payment webhooks'];
   .job { display: block; color: #92a1b5; white-space: nowrap; overflow: hidden; }
   .job b,.tool b { color: #e4e4f0; }
   .spinner { display: inline-block; color: #bd8dff; }
-  .status { flex: none; height: 19.55%; padding-top: 1.1cqw; background: url('../assets/workspace/pi-working.webp') bottom / 100% auto no-repeat; }
-  .blue .status { margin-top: auto; background-image: url('../assets/workspace/pi-done.webp'); }
-  .input { display: block; position: relative; margin: 0 1cqw 2.6cqw; padding: 2.8cqw 2cqw; border: .22cqw solid #b488ea; border-radius: .6cqw; }
+  .status { --terminal-border: #b488ea; --terminal-surface: #271611; flex: none; padding-top: 2.9cqw; padding-bottom: 20.6cqw; background: url('../assets/workspace/pi-working.webp') bottom / 100% auto no-repeat; }
+  .blue .status { --terminal-surface: #122731; margin-top: auto; background-image: url('../assets/workspace/pi-done.webp'); }
+  .input { display: block; position: relative; margin: 0 1cqw 2.6cqw; padding: 2.8cqw 2cqw; border: .22cqw solid var(--terminal-border); border-radius: .6cqw; }
   .activity { display: block; color: #99abc2; }
   .activity span { color: #bd8dff; }
   .activity span:last-child { float: right; padding-right: 1cqw; }
