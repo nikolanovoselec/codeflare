@@ -3,7 +3,7 @@
   Codeflare
 </h1>
 
-<p align="center">Give your engineering agents a browser workspace in your own Cloudflare account. Build software, operate infrastructure and keep control of releases.</p>
+<p align="center"><strong>The agentic engineering engine</strong><br>Run engineering agents in your own Cloudflare account. Your team decides what ships and which systems agents can reach.</p>
 
 <p align="center">
   <a href="https://github.com/nikolanovoselec/codeflare/releases/latest"><img src="https://img.shields.io/github/v/release/nikolanovoselec/codeflare?display_name=tag&amp;sort=semver" alt="Latest release"></a>
@@ -29,7 +29,12 @@
   <a href="SECURITY.md">Security</a>
 </p>
 
-Start with a request like “Find out why checkout charged a customer twice.” In Codeflare, you can follow the investigation in chat, inspect the failing test in a terminal and edit the fix in VS Code without moving the project between machines. Your GitHub rules and CI checks still govern the pull request. You decide when to merge or deploy.
+Codeflare takes a change from [intent to verified delivery](https://codeflare.ch/#delivery). You set the goal, acceptance criteria and limits. Agents work in isolated sessions with your repositories, tools and project rules. You can follow the work from your desktop or phone.
+
+- **Software delivery:** Ask why checkout charged a customer twice. The agent can reproduce the failure, fix the retry logic and open a pull request with the specification, regression test and documentation. Independent reviewers and CI check the same revision. You decide whether to merge and deploy.
+- **Infrastructure operations:** Ask which workload to migrate first. Approve the target hosts, pilot and rollback conditions. The agent can run the pilot, compare error rates and latency with the baseline, and stop before a wider rollout if the checks fail.
+
+You choose where inference runs. Use a hosted provider or run open models on your own GPUs and CPUs with [Codeflare Inference Mesh](https://github.com/nikolanovoselec/codeflare-inference-mesh).
 
 ## Anatomy of a Codeflare session
 
@@ -76,7 +81,11 @@ Open **Tasks & Graphs** to see why a release is waiting. Here, concurrency testi
 | **Loop** | Continues with the next ready task. Pause it when you want to intervene. |
 | **Goal** | Tracks an outcome across turns and reports completion or a blocker that needs your attention. |
 
-If a payment retry fix also changes refund behavior outside the task’s scope, Validator can reopen it. [Task validation](https://codeflare.ch/#evaluation) complements pull-request review and CI. It does not replace either.
+### How Codeflare evaluates the work
+
+**The agent doesn’t grade its own work.** When [task validation](https://codeflare.ch/#evaluation) is enabled, Validator checks sampled work against the locked request without the implementing agent’s conversation or tools. If a retry fix also changes refund behavior, Validator can reopen the task even when the tests pass.
+
+At the pull request, isolated reviewers check the code, specification and documentation against the acceptance criteria. CI runs against that same revision. Accepted findings go back to the working session for correction and another review. Your branch protections and release approvals still apply.
 
 ## What the agent remembers
 
@@ -86,24 +95,26 @@ If a payment retry fix also changes refund behavior outside the task’s scope, 
 
 [Follow the example across sessions](https://codeflare.ch/#memory). Available memory features depend on the agent and deployment configuration.
 
+<a id="what-changes-when-the-agent-has-the-whole-environment"></a>
+
+## From intent to verified delivery
+
 <p align="center">
   <img src="assets/documentation/execution-software.gif" width="49%" alt="A Codeflare software delivery run">
   <img src="assets/documentation/execution-infrastructure.gif" width="49%" alt="A Codeflare infrastructure operation">
 </p>
 
-## What changes when the agent has the whole environment
+### Software delivery
 
-A coding assistant can suggest a patch. Codeflare gives an agent the repository, terminal, tools, project rules, specialist agents, persistent context, GitHub access, and an optional Browser VS Code workspace. The same session can carry work from investigation to deployed verification instead of handing every boundary back to the engineer.
+For the checkout fix, the acceptance criterion is concrete: if a payment succeeds but the response is lost, retrying must return the original receipt without charging the customer again. Codeflare’s spec-driven workflow connects that requirement to the implementation, the test that reproduces the failure and the documentation that explains the behavior.
 
-For software delivery, that means architecture, implementation, behavioral tests, documentation, pull requests, review responses, CI, deployment, and live checks can remain one traceable run.
+After an approved deployment, the agent can verify the checkout flow in the same session that produced the fix. With Cloudflare Browser Rendering configured, Browser Run can read JavaScript-rendered pages as Markdown or use Chrome DevTools to inspect the live flow at desktop and phone sizes. Screenshots complement the [deterministic checks in CI](documentation/lanes/ci-cd.md).
 
-For infrastructure operations, the agent can discover the estate, plan a bounded change, work through canaries and rollout gates, stop on defined conditions, and publish evidence. It does not receive a flat path around the organization's network or approval model. That would be automation theatre with a larger blast radius.
+### Infrastructure operations
 
-Deployed verification belongs in the same run. With Cloudflare Browser Rendering configured, Browser Run can read JavaScript-rendered public pages as Markdown or drive a live flow through Chrome DevTools for responsive checks, screenshots, and semantic investigation. Deterministic assertions remain in CI; the evidence model is documented in [CI/CD and Testing](documentation/lanes/ci-cd.md).
+For a migration, the plan defines which hosts the agent may reach through Zero Trust, how much traffic to move and when to stop. Start with one service and a small share of traffic. If the pilot exceeds the agreed latency limit, the agent can halt the rollout and report the measurements. Your team decides whether to proceed or roll back.
 
 ![Codeflare governed execution terminals](assets/documentation/bottleneck-grid.gif)
-
-Codeflare's spec-driven development framework links requirements and acceptance criteria to implementation and behavioral evidence. Review happens at the pull-request boundary against the same change that CI sees. Findings return to the working session for correction. The engineer retains merge, production promotion, and consequential operational approval.
 
 ## Why run it in your own estate
 
@@ -117,7 +128,9 @@ The customer chooses the identity provider, GitHub organization, storage regime,
 
 Default, Onboarding, and SaaS deployments support Claude Code, Codex, GitHub Copilot, Pi, Google Antigravity, OpenCode, and Bash. Enterprise administrators choose from gateway-capable Pi and GitHub Copilot agents, with Bash always available.
 
-Hosted model providers remain first-class. Supported enterprise traffic can be routed through Cloudflare AI Gateway in the customer's account, with route catalogs, model policy, context limits, and user attribution controlled there. [Codeflare Inference Mesh](https://github.com/nikolanovoselec/codeflare-inference-mesh) is an optional, separately deployed source for open models on customer-controlled GPU or CPU capacity.
+Hosted providers can remain your default. For supported Enterprise traffic, you can use Cloudflare AI Gateway in your account to manage model routes, policies, context limits and user attribution.
+
+**[Codeflare Inference Mesh](https://github.com/nikolanovoselec/codeflare-inference-mesh)** pools spare GPU and CPU capacity across machines you own. Deploy it separately to serve open models privately and reuse warm sessions. You can route sensitive work to your own hardware while keeping hosted models available for other tasks.
 
 <p align="center">
   <img src="assets/documentation/inference-mesh.gif" width="46%" alt="Codeflare Inference Mesh serving an agent session">
