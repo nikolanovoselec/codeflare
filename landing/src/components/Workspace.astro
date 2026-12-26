@@ -5,6 +5,8 @@ import WorkspaceStory from './WorkspaceStory.astro';
 import SessionReplay from './SessionReplay.astro';
 import Section from './Section.astro';
 import SectionHead from './SectionHead.astro';
+import { HOSTED, RESOURCES } from '../content/site';
+import MicroCta from './MicroCta.astro';
 import { WORKSPACE } from '../content/workspace';
 
 // Match the padded container and the phone grid below. The largest candidate
@@ -27,7 +29,9 @@ async function preview(src: ImageMetadata) {
 ---
 
 <Section id="workspace">
-  <SectionHead kicker={WORKSPACE.kicker} title={WORKSPACE.title} lead={WORKSPACE.lead} />
+  <SectionHead kicker={WORKSPACE.kicker} title={WORKSPACE.title} lead={WORKSPACE.lead}>
+    <p class="guidance">{WORKSPACE.handoff}</p>
+  </SectionHead>
   <div class="gallery" data-workspace>
     <nav hidden aria-label="Workspace views">
       {WORKSPACE.views.map(({ name }) => (
@@ -89,6 +93,10 @@ async function preview(src: ImageMetadata) {
     <dialog aria-label="Enlarged workspace screenshot">
       <button type="button" autofocus>Close</button>
     </dialog>
+  </div>
+  <div class="resource-links">
+    <MicroCta href={`#${HOSTED.id}`} label={HOSTED.invitation} />
+    <MicroCta href={`#${RESOURCES.id}`} label={RESOURCES.invitation} />
   </div>
 </Section>
 

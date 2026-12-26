@@ -55,17 +55,21 @@ export function buildSitemapXml(): string {
 export function buildLlmsTxt(): string {
   return `# Codeflare
 
-> Codeflare is the agentic engineering engine: governed engineering agents that build, test, review, and operate inside your own estate. It is not a coding assistant. The engineer specifies, steers, and judges; the agents do everything else, subject to your identity, policy, and delivery controls.
+> Codeflare is the agentic engineering engine for software delivery and infrastructure operations. Try the hosted demo or deploy Enterprise in your Cloudflare account.
 
 ## Product
-- [Codeflare](${CANONICAL_ORIGIN}/): Governed AI agents for software delivery and infrastructure operations in your own estate.
-- [Browser workspace](${CANONICAL_ORIGIN}/#workspace): Follow an agent in chat or a terminal and edit files in the browser.
-- [Enterprise deployment](${CANONICAL_ORIGIN}/#faq): Where code lives, supported coding agents, identity providers and model routing.
-- [Zero Trust](${CANONICAL_ORIGIN}/#security): Isolated sessions and managed credentials on supported routes.
-- [Infrastructure operations](${CANONICAL_ORIGIN}/#operations): Approve plans and target hosts for server, firewall and workload changes.
-- [Spec-driven delivery](${CANONICAL_ORIGIN}/#delivery): From human intent through review and release approval.
+- [Codeflare](${CANONICAL_ORIGIN}/): Product overview and interactive demonstrations.
+- [Hosted evaluation](${CANONICAL_ORIGIN}/#try): Request GitHub access, then connect your own supported inference provider in a session. Enterprise controls that require your Zero Trust configuration are disabled here.
+- [Enterprise deployment](${CANONICAL_ORIGIN}/#enterprise): Licensing, customer-owned infrastructure, identity and network policies.
+- [Workspace](${CANONICAL_ORIGIN}/#workspace): Vibe Mode, Code Mode and the VS Code IDE in Enterprise Pi sessions.
+- [Agentic delivery lifecycle](${CANONICAL_ORIGIN}/#delivery): From intent through independent review, CI and human release approval to verification.
 - [Independent evaluation](${CANONICAL_ORIGIN}/#evaluation): How the optional Validator checks a sample of work against the original task.
-- [Cost attribution](${CANONICAL_ORIGIN}/#cost): Trace spend by user, team, agent and route.
+- [Infrastructure operations](${CANONICAL_ORIGIN}/#operations): Separate host authorization from plan approval, test canaries and prepare rollback.
+- [Zero Trust](${CANONICAL_ORIGIN}/#security): Session isolation, managed credentials and optional egress inspection.
+- [Cost attribution](${CANONICAL_ORIGIN}/#cost): Infrastructure, tools and inference costs illustrated by one pull request.
+- [Inference Mesh](${CANONICAL_ORIGIN}/#inference-mesh): Route selected work to open models on your own GPUs and CPUs.
+- [Technical resources](${CANONICAL_ORIGIN}/#docs): Public documentation, architecture, repositories, releases and talk.
+- [FAQ](${CANONICAL_ORIGIN}/#faq): Identity, data, model routing and costs.
 - [Privacy](${CANONICAL_ORIGIN}/landing/privacy/): Contact form handling and hosting.
 
 ## Machine resources

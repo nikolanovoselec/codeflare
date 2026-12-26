@@ -164,8 +164,6 @@
   max-width: calc(100vw - 16px);
   max-height: calc(100dvh - 16px);
   padding: 0;
-  background: #191f23;
-  border-color: #53656d;
   overflow: hidden;
   animation: none;
 }
@@ -212,18 +210,9 @@
     max-width: 100%;
     right: 0;
     bottom: 0;
-    padding: 10px 14px max(16px, env(safe-area-inset-bottom));
+    padding: 0 12px max(12px, env(safe-area-inset-bottom));
     border-radius: var(--radius-xl) var(--radius-xl) 0 0;
     z-index: 210;
-  }
-  .create-session-dialog--agent .csd-section::before {
-    content: '';
-    align-self: center;
-    flex: none;
-    width: 36px;
-    height: 4px;
-    border-radius: 2px;
-    background: #59666a;
   }
   .create-session-dialog--agent .csd-section-header {
     display: flex;

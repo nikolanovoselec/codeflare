@@ -15,7 +15,7 @@ import { experimental_AstroContainer as AstroContainer } from 'astro/container';
 import IndexPage from '../pages/index.astro';
 import PrivacyPage from '../pages/privacy.astro';
 import { publicDocuments } from '../../scripts/discovery.mjs';
-import { FAQ_ITEMS, HERO, OPERATIONS, SECURITY } from '../content/site';
+import { FAQ_ITEMS, HERO, HOSTED, OPERATIONS, SECURITY, TENANCY } from '../content/site';
 import { documentDom } from './_helpers/dom';
 
 let doc: Document;
@@ -57,6 +57,13 @@ describe('REQ-LANDING-003: external metadata (SEO, social, structured data)', ()
     expect(home).toContain('[Source](https://codeflare.ch/)');
     expect(home).toContain(HERO.definition);
     expect(home).toContain(OPERATIONS.lead);
+    expect(home).toContain(HOSTED.provider);
+    expect(home).toContain(HOSTED.boundary);
+    expect(home).toContain(TENANCY.setup);
+    for (const id of ['workspace', 'delivery', 'evaluation', 'operations', 'security', 'cost', 'try', 'enterprise', 'docs', 'inference-mesh']) {
+      expect(home.split('\n').filter(line => line.startsWith('##') && line.endsWith(`](https://codeflare.ch/#${id})`))).toHaveLength(1);
+    }
+    expect(home).not.toMatch(/\]\(https:\/\/codeflare\.ch\/(login|app|auth)\b|Patch OpenSSH on the approved hosts|ROTATEPHONE/);
     expect(home).toContain(`[${HERO.primaryCta.label}](https://codeflare.ch/${HERO.primaryCta.href})`);
     for (const item of FAQ_ITEMS) {
       expect(home).toContain(item.question);
@@ -67,6 +74,23 @@ describe('REQ-LANDING-003: external metadata (SEO, social, structured data)', ()
     expect(privacy).toContain('Submissions are not stored by this site');
     expect(files['llms-full.txt']).toBe(`${home}\n${privacy}`);
     expect(files['llms-full.txt']).not.toMatch(/ROTATEPHONE|<script|\/landing\/login|\/app\//);
+  });
+
+  it('preserves editorial lists, links and table cells once without hidden or interactive content', () => {
+    const page = (path: string, content: string) => `<html><head><title>Public</title>
+      <link rel="canonical" href="https://codeflare.ch${path}"><meta name="description" content="Intro"></head>
+      <body><main>${content}</main></body></html>`;
+    const home = publicDocuments(page('/', `
+      <ol><li><p>First step</p></li><li>Next <a href="#docs">resource</a></li></ol>
+      <ul><li>Standalone item</li></ul>
+      <table><tr><th>Plan</th><th>Owner</th></tr><tr><td>A|B</td><td><p>Platform team</p></td></tr></table>
+      <p hidden>Excluded</p><form><p>Excluded</p></form><div class="terminal"><p>Excluded</p></div>`),
+      page('/landing/privacy/', '<p>Privacy</p>'))['index.md'];
+    expect(home).toContain('1. First step\n2. Next [resource](https://codeflare.ch/#docs)');
+    expect(home).toContain('- Standalone item');
+    expect(home).toContain('| Plan | Owner |\n| --- | --- |\n| A\\|B | Platform team |');
+    for (const phrase of ['First step', 'resource', 'Platform team']) expect(home.split(phrase)).toHaveLength(2);
+    expect(home).not.toContain('Excluded');
   });
 
   it('REQ-LANDING-003 AC1: emits the Open Graph meta tags with their contract values', () => {
@@ -134,7 +158,7 @@ describe('REQ-LANDING-003: external metadata (SEO, social, structured data)', ()
   it('REQ-LANDING-003 AC4: emits a meta description with non-empty content', () => {
     const desc = doc.querySelector('meta[name="description"]');
     expect(desc, 'meta description exists').not.toBeNull();
-    const summary = 'Not a coding assistant. Codeflare runs governed engineering agents that build, test, review, and operate inside your own estate.';
+    const summary = 'Codeflare is the agentic engineering engine for software delivery and infrastructure operations. Try the hosted demo or deploy Enterprise in your Cloudflare account.';
     for (const selector of ['meta[name="description"]', 'meta[property="og:description"]', 'meta[name="twitter:description"]']) {
       expect(doc.querySelector(selector)?.getAttribute('content')).toBe(summary);
     }
@@ -144,7 +168,7 @@ describe('REQ-LANDING-003: external metadata (SEO, social, structured data)', ()
       'The agentic engineering engine: governed engineering agents that build, test, review, and operate inside your own estate.',
     );
     expect(graph.find(node => node['@type'] === 'SoftwareApplication')?.description).toBe(
-      'The agentic engineering engine: governed engineering agents that build, test, review, and operate inside your own estate, under spec-driven and test-driven enforcement, attributed, and encrypted.',
+      'Codeflare is the agentic engineering engine for software delivery and infrastructure operations. Try the hosted demo or deploy Enterprise in your Cloudflare account.',
     );
   });
 

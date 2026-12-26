@@ -3,7 +3,7 @@
   position: fixed;
   inset: 0;
   z-index: 94;
-  background: rgb(0 0 0 / 50%);
+  background: var(--color-overlay-backdrop);
 }
 .storage-panel-backdrop:not(.open), .storage-panel:not(.open) { display: none; }
 .header-storage-button[aria-expanded="true"] {
@@ -28,10 +28,6 @@
   --storage-secondary: #afbec5;
   overflow-y: auto;
   overscroll-behavior: contain;
-  border: 1px solid #53656d;
-  border-radius: var(--radius-lg);
-  box-shadow: var(--shadow-lg);
-  background: rgb(25 31 35 / 90%);
   color: var(--color-text-primary);
   font: var(--text-base)/var(--leading-normal) var(--font-mono);
 }
@@ -52,20 +48,12 @@
   grid-auto-rows: 44px;
   align-items: center;
   min-height: var(--storage-title-height);
-  padding: 0 16px;
+  padding: 0 12px;
   border-bottom: 1px solid var(--storage-divider);
   flex: none;
 }
-.storage-panel-title {
-  grid-column: 1 / -1;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  margin: 0;
-  font: 600 var(--text-lg)/var(--leading-tight) var(--font-mono);
-  text-transform: uppercase;
-}
-.storage-panel-title svg, .storage-panel .storage-item--folder .storage-item-icon { color: var(--color-accent); }
+.storage-panel-title { grid-column: 1 / -1; }
+.storage-panel .storage-item--folder .storage-item-icon { color: var(--color-accent); }
 .storage-panel-header > .storage-icon-btn { margin-left: -12px; }
 .storage-panel-header > .storage-breadcrumbs {
   border-left: 1px solid var(--storage-divider);
@@ -144,13 +132,13 @@
   align-content: center;
   gap: 0;
   min-height: var(--storage-row-height);
-  padding: 0 16px;
+  padding: 0 12px;
   border-radius: 0;
 }
 .storage-panel .storage-item + .storage-item::before {
   content: '';
   position: absolute;
-  inset: 0 16px auto;
+  inset: 0 12px auto;
   border-top: 1px solid var(--storage-divider);
 }
 .storage-panel .storage-item--selected:has(.storage-item-checkbox) { background: #122126; }
@@ -215,7 +203,7 @@
   align-items: center;
   gap: 10px;
   min-height: var(--storage-footer-height);
-  padding: 8px 16px;
+  padding: 8px 12px;
   border-top: 1px solid var(--storage-divider);
   font-weight: var(--font-medium);
 }
@@ -252,16 +240,5 @@
     right: 0;
     --storage-safe-area: env(safe-area-inset-bottom, 0px);
     --storage-handle: 14px;
-    border-radius: var(--radius-xl) var(--radius-xl) 0 0;
-  }
-  .storage-panel::before {
-    content: '';
-    flex: none;
-    align-self: center;
-    margin-top: 10px;
-    width: 36px;
-    height: 4px;
-    border-radius: 2px;
-    background: #59666a;
   }
 }

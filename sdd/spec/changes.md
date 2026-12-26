@@ -6,6 +6,18 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 
 ## 2026-12-26
 
+- REQ-LANDING-003 and REQ-LANDING-025: Align public summaries and reading formats with visible section links, hosted access and customer-operated Enterprise.
+
+- REQ-LANDING-020: Follow product fragments through browser history while preserving pause and reduced motion.
+
+- REQ-LANDING-001, REQ-LANDING-010 and REQ-LANDING-018: Explain Pi handoff and release authority, separate host access from rollout approval and qualify policy and cost examples.
+
+- REQ-LANDING-001 and REQ-AUTH-021: Separate hosted evaluation and Enterprise responsibilities, link public technical resources and align the onboarding sign-in explanation.
+
+- REQ-LANDING-028: Render Storage, Sessions and Tasks with the application’s 90% surfaces, continuous top edge and shared sheet motion.
+
+- REQ-TERM-052, REQ-GITHUB-331 and REQ-AGENT-332: Match Storage, Sessions and Tasks surfaces and phone sheets. Apply 90% backing to Code launchers too.
+
 - REQ-LANDING-027: Reveal mobile Chat message borders with their content, not while drafting.
 
 - REQ-AGENT-347/349: Exclude referenced local plans from work sampling and settlement, including legacy references.

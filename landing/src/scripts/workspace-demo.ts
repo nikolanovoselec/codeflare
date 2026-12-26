@@ -297,7 +297,17 @@ function animateSession(track: HTMLElement, animations: Animation[], duration: n
     const end = position(Number(node.closest<HTMLElement>('[data-until]')?.dataset.until ?? seconds));
     const hidden = { opacity: 0, visibility: 'hidden' };
     const shown = { opacity: 1, visibility: 'visible', transform: 'none' };
-    const entry = node.hasAttribute('data-sheet') ? 'translateY(100%)' : 'ownerSVGElement' in node || node.matches('.mobile .composer, .border-status') ? 'none' : 'translateY(.32em)';
+    if (node.hasAttribute('data-panel')) {
+      // Match the app's short slide without fading text or the top stroke.
+      animations.push(node.animate([
+        ...(start ? [{ ...hidden, offset: 0, easing: 'step-end' }] : []),
+        { ...shown, transform: 'translateY(calc(8 * var(--unit)))', offset: start, easing: 'ease-out' },
+        { ...shown, offset: start + 200 / duration }, { ...shown, offset: end - 200 / duration },
+        { ...hidden, offset: end }, { ...hidden, offset: 1 },
+      ], timing));
+      continue;
+    }
+    const entry = 'ownerSVGElement' in node || node.matches('.mobile .composer, .border-status, .veil, .spot') ? 'none' : 'translateY(.32em)';
     // A replacement count and its rows must change in the same frame.
     // Fading both sides to zero leaves a blank popup at the handoff.
     if (node.matches('.task-head > span > span, .task-list > .task-row, .active-first')) {
@@ -429,7 +439,7 @@ function typePrompts(links: HTMLElement[], timeline: Animation, duration: number
   // Unsent turns and future output must not take up terminal rows.
   const rows = fields('[data-feed] > [data-at], .jobs > [data-at]').map(node => ({ node, at: Number(node.dataset.at) * 1000 }));
   // Visibility alone still lays out future lines and extends the reply rail.
-  const history = fields('.messages [data-at], .task-history [data-at]').map(node => ({
+  const history = fields('.messages [data-at], .task-history [data-at], .task-list > [data-at]').map(node => ({
     node, start: Number(node.dataset.at) * 1000, end: Number(node.dataset.until ?? seconds) * 1000,
   }));
   const clocks = fields('[data-elapsed]');

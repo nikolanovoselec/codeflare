@@ -1,4 +1,6 @@
 ---
+import { mdiTextBoxEditOutline, mdiUpdate, mdiPlus, mdiDatabase, mdiCloudDownload, mdiEyeOff, mdiSelect, mdiFolderPlus, mdiUpload, mdiSync, mdiFolderOutline, mdiFileDocumentOutline } from '@mdi/js';
+import WorkspaceOverlay from './WorkspaceOverlay.astro';
 import WorkspaceHeader from './WorkspaceHeader.astro';
 import ChatFooter from './ChatFooter.astro';
 import ChatTurn from './ChatTurn.astro';
@@ -6,15 +8,8 @@ import MobileReview from './MobileReview.astro';
 import DashboardTour from './DashboardTour.astro';
 import AnatomyLabels from './AnatomyLabels.astro';
 
-// Coordinates are percentages of the original uncropped capture. The labels
-// and values underneath are the source, not a second set of live metrics.
 interface Props { scene: string; blue: boolean }
 const { scene, blue } = Astro.props;
-const stops: Record<string, number[][]> = {
-  Tasks: blue ? [[1,2,51.5,96,6],[5,2,57.5,96,6],[10,2,63.5,96,6],[15,2,69.5,96,6]]
-    : [[1,2,51.5,96,6],[5,2,57.5,96,12],[11,2,69.5,96,6],[16,2,75.5,96,6]],
-  'Storage Browser': blue ? [[.5,2,76,96,5.8],[1.8,2,88,96,5.8]] : [[.5,2,82,96,5.8],[2,2,88,96,5.8]],
-};
 const phone = scene === 'Chat' || scene === 'Tasks' || scene === 'Storage Browser';
 const panelOpen = phone && scene !== 'Chat';
 const payment = 'A payment request timed out. What should the customer see if the charge may have gone through?';
@@ -62,6 +57,8 @@ const mobileReplies = blue ? [
   ['Traffic shift', 'Route a small share of requests to EC2. Keep the VMware instance ready.'],
   ['Stop condition', 'If errors rise, send traffic back to P-31 and pause the next wave.'],
 ] : replies;
+const toolbar = [[mdiCloudDownload, 'Sync now'], [mdiEyeOff, 'Hidden'], [mdiSelect, 'Select'],
+  [mdiFolderPlus, 'New folder'], [mdiUpload, 'Upload'], [mdiSync, 'Refresh']];
 const files = blue
   ? ['inventory', 'network', 'runbooks', 'terraform', 'p31.csv', 'ec2-pilot.tf', 'rollback.yml', 'cutover.md']
   : ['docs', 'specs', 'src', 'tests', 'README.md', 'checkout.ts', 'retry.test.ts', 'release.md'];
@@ -129,26 +126,6 @@ const files = blue
     </span>
     <span class="task-editor"><span data-input data-type="1.45"></span><span data-input data-type="16.4"></span></span>
     <span class="task-footer"><ChatFooter /></span>
-    <span class="task-panel" data-at="1.5" data-until="15.65">
-      <span class="task-head"><b>Tasks</b><span>
-        {tasks.map(([,,at],i) => <span data-at={at} data-until={tasks[i+1]?.[2] ?? (blue ? previewAt : undefined)}>{i+1} open · 0 done</span>)}
-        {blue && <span data-at={previewAt}>4 open · 1 done</span>}
-      </span></span>
-      <span class="task-list">
-        {tasks.map(([task,blockers,at],i) => <span class="task-row" data-at={at} data-until={blue ? previewAt : undefined}>
-          <svg viewBox="0 0 24 24"><path d={pause}/></svg>
-          <span>{task}<span class="detail">#{i+1}{blockers && ` · Waiting for ${blockers}`}</span></span>
-          <span class="detail">{blockers ? 'Blocked' : 'Pending'}</span>
-        </span>)}
-        {blue && <span class="active-first" data-at={previewAt}>
-          {[1,2,3,4,0].map(i => <span class="task-row">
-            <svg viewBox="0 0 24 24"><path d={i === 0 ? done : i === 1 ? play : pause}/></svg>
-            <span>{tasks[i][0]}<span class="detail">#{i+1}{i > 1 && ` · Waiting for ${tasks[i][1]}`}</span></span>
-            <span class="detail">{i === 0 ? 'Complete' : i === 1 ? 'In progress' : 'Blocked'}</span>
-          </span>)}
-        </span>}
-      </span>
-    </span>
   </>}
   {panelOpen && <span class="question">{prompts.Chat}</span>}
   {phone && <span class="answer">
@@ -169,28 +146,60 @@ const files = blue
       : blue ? 'Adding the baseline latency and the rollback owner.' : 'Adding a link to check the receipt without retrying.'}</span>
   </span>}
   {scene === 'Dashboard' && <DashboardTour blue={blue} />}
-  {scene === 'Storage Browser' && <span class="files">
+  {(scene === 'Tasks' || scene === 'Tasks & Graphs') && <WorkspaceOverlay title="Tasks" icon={mdiTextBoxEditOutline}
+    phone={phone} at={phone ? 0 : 1.5} until={phone ? 11.45 : 15.65}>
+    <span slot="actions" class="task-head">
+      <span>
+        {phone ? (blue ? '4 open · 1 done' : '5 open · 0 done') : <>
+          {tasks.map(([,,at],i) => <span data-at={at} data-until={tasks[i+1]?.[2] ?? (blue ? previewAt : undefined)}>{i+1} open · 0 done</span>)}
+          {blue && <span data-at={previewAt}>4 open · 1 done</span>}
+        </>}
+      </span>
+      {[mdiUpdate,mdiPlus].map(icon => <svg viewBox="0 0 24 24"><path d={icon}/></svg>)}
+    </span>
+    <span class="task-list">
+      {!phone && tasks.map(([task,blockers,at],i) => <span class="task-row" data-at={at} data-until={blue ? previewAt : undefined}>
+        <svg viewBox="0 0 24 24"><path d={pause}/></svg>
+        <span>{task}<span class="detail">#{i+1}{blockers && ` · Waiting for ${blockers}`}</span></span>
+        <span class="detail">{blockers ? 'Blocked' : 'Pending'}</span>
+      </span>)}
+      {(phone || blue) && <span class="active-first" data-at={phone ? 0 : previewAt}>
+        {(blue ? [1,2,3,4,0] : [0,1,2,3,4]).map((i,j) => <span class="task-row">
+          <svg viewBox="0 0 24 24"><path d={j === 0 ? play : i === 0 ? done : pause}/></svg>
+          <span>{tasks[i][0]}<span class="detail">#{i+1}{j > 0 && i > 0 && ` · Waiting for ${tasks[i][1]}`}</span></span>
+          <span class="detail">{j === 0 ? 'In progress' : i === 0 ? 'Complete' : 'Blocked'}</span>
+          {phone && j < 4 && <span class="spot" data-at={1+j*2.6} data-until={3.6+j*2.6}></span>}
+        </span>)}
+      </span>}
+    </span>
+  </WorkspaceOverlay>}
+  {scene === 'Storage Browser' && <WorkspaceOverlay title="Storage Browser" icon={mdiDatabase} at={0} until={blue ? 4 : 3.85}>
+    <span class="storage-tools">
+      {toolbar.map(([icon,label]) => <span><svg viewBox="0 0 24 24"><path d={icon}/></svg>{label}</span>)}
+    </span>
     {files.map((file,i) => <span class="row">
-      <span><span class="file-icon">{i < 4 ? '■' : '▤'}</span>　{file}</span>
+      <svg viewBox="0 0 24 24" class:list={{ folder: i < 4 }}><path d={i < 4 ? mdiFolderOutline : mdiFileDocumentOutline}/></svg>
+      {file}
       <span>{['12 files | 64 KB','8 files | 32 KB','46 files | 1.2 MB','23 files | 98 KB','10:24 | 4 KB','10:18 | 12 KB','09:57 | 8 KB','09:36 | 3 KB'][i]}</span>
+      {i === (blue ? 4 : 5) && <span class="spot" data-at=".5" data-until={blue ? 1.8 : 2}></span>}
+      {i === 6 && <span class="spot" data-at={blue ? 1.8 : 2} data-until="3.5"></span>}
     </span>)}
-  </span>}
-  {stops[scene] && <span class="touch" data-at="0" data-until="1.1" style={{left: scene === 'Tasks' ? '41%' : '82%'}}></span>}
-  {stops[scene]?.map(([at,x,y,w,h],i,all) => <span class="spot" data-at={at} data-until={all[i+1]?.[0] ?? (scene === 'Storage Browser' ? 3.5 : 21)}
-    style={`left:${x}%;top:${y}%;width:${w}%;height:${h}%`}></span>)}
+  </WorkspaceOverlay>}
+  {scene === 'Storage Browser' && <span class="touch" data-at="0" data-until="1.1"></span>}
   {scene === 'Storage Browser' && <MobileReview blue={blue} />}
 </span>
 <style>
   .story {
     position: absolute; inset: 0; color: #f5f5f6; text-align: left;
     font: 400 var(--replay-size)/var(--replay-line) var(--replay-family); letter-spacing: 0;
+    --unit: calc(100cqw / 1280);
     --panel: #231513;
     --signal: #ff684c;
   }
   .blue { --panel: #101e26; --signal: #00baff; }
   /* Both speakers inherit one type scale. Only the bubble geometry differs. */
   .rollout-chat { font: 400 .99cqw/1.19 var(--replay-terminal); }
-  .mobile { font-size: var(--replay-mono-phone); line-height: 1.4; }
+  .mobile { --unit: calc(100cqw / 412); font-size: var(--replay-mono-phone); line-height: 1.4; }
   .mobile.blue { font-size: var(--replay-atkinson-phone); line-height: 1.32; }
   .blue .entry { margin-top: .24em; }
   .anatomy { background: linear-gradient(125deg,#100b0a,#301a15 72%,#20110f); }
@@ -229,7 +238,7 @@ const files = blue
   .task-chat .next-task { display: block; }
   .task-history > [hidden] { display: none !important; }
   .touch {
-    position: absolute; top: 2.7%; translate: -50% -50%; width: 10cqw; aspect-ratio: 1;
+    position: absolute; left: 82%; top: 2.7%; translate: -50% -50%; width: 10cqw; aspect-ratio: 1;
     border-radius: 50%; border: .5cqw solid var(--signal); background: #fff3;
   }
   .question {
@@ -239,37 +248,27 @@ const files = blue
   .mobile .question { inset: 15.5% .75% 73.3% .2%; padding-inline: 9% 4%; line-height: inherit; background: #123544; }
   /* Mask the posted text baked into the still without painting an empty bubble. */
   .question[data-submit]:empty { background: var(--panel); }
-  .files { position: absolute; display: grid; grid-auto-rows: 1fr; background: var(--panel); }
-  /* Pi #23: 338 × 311 popup, six pixels above the Tasks button at 1280 × 800.
-     Keep the photographed frame and action buttons. Only the count and rows change. */
-  .task-panel {
-    position: absolute; left: 45.234375%; bottom: 12.5%; width: 26.40625%; height: 38.875%;
-    font-size: var(--replay-tab-size); line-height: 1.42857; color: #e8e8e8;
-    border-radius: .46875cqw; overflow: hidden; box-shadow: 0 .625cqw 1.875cqw #0006;
-  }
-  /* Reuse only the captured popup chrome, not the composer below it. */
-  .task-panel::before {
-    content: ''; position: absolute; width: calc(1280 / 338 * 100%); height: calc(800 / 311 * 100%);
-    left: calc(-579 / 338 * 100%); top: calc(-389 / 311 * 100%);
-    background: url('../assets/workspace/tasks.webp') center / 100% 100%;
-  }
-  .blue .task-panel::before { background-image: url('../assets/workspace/tasks-blue.webp'); }
-  .task-head,.task-list { position: absolute; left: .078125cqw; background: #222; }
-  .task-head { top: .078125cqw; right: 7cqw; height: 3.4375cqw; padding-left: .78125cqw; display: flex; align-items: center; gap: .46875cqw; }
-  .task-head > span { display: grid; color: #aaa; }
+  .task-head { display: flex; align-items: center; margin-left: calc(6 * var(--unit)); flex: 1; color: #aaa; }
+  .task-head > span { display: grid; margin-right: auto; }
   .task-head > span > span { grid-area: 1 / 1; }
-  .task-list { inset: 3.59375cqw .078125cqw .078125cqw; }
-  .active-first { position: absolute; inset: 0; }
-  .task-row { display: grid; grid-template-columns: 1.25cqw 1fr auto; gap: .46875cqw; padding: .46875cqw .78125cqw; height: 4.140625cqw; }
-  .task-row + .task-row { box-shadow: inset 0 .078125cqw #383838; }
-  .task-row svg { width: 100%; margin-top: .15625cqw; fill: currentColor; }
+  .task-head svg { width: calc(44 * var(--unit)); padding: calc(13 * var(--unit)); fill: currentColor; }
+  .task-list, .active-first { display: block; }
+  .task-list [hidden] { display: none; }
+  .task-row {
+    position: relative; display: grid; grid-template-columns: calc(16 * var(--unit)) 1fr auto;
+    gap: calc(6 * var(--unit)); padding: calc(6 * var(--unit)) calc(12 * var(--unit));
+  }
+  .task-row + .task-row { box-shadow: inset 0 var(--unit) #36464d; padding-top: calc(7 * var(--unit)); }
+  .task-row svg { width: 100%; margin-top: calc(2 * var(--unit)); fill: currentColor; }
   .detail { display: block; color: #aaa; }
   .what-if { display: block; color: #8fe2ff; }
-  .files { left: .6%; top: 52.6%; width: 98.8%; bottom: 0; padding: 0 3cqw; background: #181c21; }
-  .file-icon { color: var(--signal); }
-  .row { display: flex; justify-content: space-between; align-items: center; padding: 0 1cqw; border-top: 1px solid #fff2; }
-  .row > span:last-child { opacity: .75; }
-  .spot { position: absolute; border-radius: .45cqw; outline: max(1px,.13cqw) solid var(--signal); background: color-mix(in srgb,var(--signal) 9%,transparent); }
+  .storage-tools { display: grid; grid-template-columns: repeat(6,1fr); height: 15.05cqw; font: 400 2.9cqw/1.12 var(--font-sans); color: #c3ced3; }
+  .storage-tools > span { display: flex; flex-direction: column; align-items: center; padding: 1.5cqw 1.9cqw 0; gap: 1.45cqw; text-align: center; }
+  .row { position: relative; display: flex; gap: 2.91cqw; align-items: center; height: 12.62cqw; margin-inline: 2.91cqw; box-shadow: inset 0 var(--unit) #36464d; }
+  .row > span:not(.spot) { margin-left: auto; color: #afbec5; }
+  .row svg,.storage-tools svg { width: 4.61cqw; fill: #afbec5; }
+  .row .folder { fill: var(--signal); }
+  .spot { position: absolute; inset: 1px; border-radius: .45cqw; outline: max(1px,.13cqw) solid var(--signal); background: color-mix(in srgb,var(--signal) 9%,transparent); }
   .rollout,.answer { position: absolute; display: block; }
   .dependencies .entry { margin-top: .08em; }
   .entry { display: block; margin-top: .42em; }
@@ -292,7 +291,7 @@ const files = blue
   .next-phone { position: absolute; background: var(--panel); overflow: hidden; }
   .next-phone { inset: 37% .6% 29% .8%; }
   /* Cover both photographed rails when the follow-up replaces the Tasks history. */
-  .behind-tasks .next-phone { inset: 15.5% -1px 53.8%; padding-inline: 1px; }
+  .behind-tasks .next-phone { inset: 15.5% -1px 18.3%; padding-inline: 1px; }
   .behind-tasks::before { content: ''; position: absolute; inset: 46% auto 18.5% -1px; width: 1.5%; background: var(--panel); }
   .next-phone .progress:not(:empty) { box-shadow: inset .55cqw 0 #aaa; }
   .sent { background: #123544; padding: .5em .8em; text-align: right; border-right: .12em solid var(--signal); }
@@ -310,9 +309,8 @@ const files = blue
   .phone-chat .answer .entry { margin: 0; border-left: .55cqw solid #aaa; padding-inline: 3.45cqw 4cqw; }
   .phone-chat .entry + .entry { padding-top: 1em; }
   .phone-chat .next-phone { inset-inline: 0; box-shadow: 0 -1px var(--panel); }
-  /* Keep the foreground panels from the captures, but render their chat
-     history with the same metrics and wrapping as the animated first phone. */
-  .behind-tasks .answer { height: 19.25%; overflow: hidden; }
-  .behind-files .answer { height: 10.9%; overflow: hidden; }
-  .behind-files :is(.question,.answer) { filter: brightness(.5); }
+  /* Clear the photographed panel before drawing a single translucent sheet. */
+  .behind-tasks .answer, .behind-files .answer { inset: 26.7% -1px 18.3%; width: auto; height: auto; overflow: hidden; }
+  .behind-files { background: url('../assets/workspace/mobile.webp') center / 100% 100%; }
+  .behind-files.blue { background-image: url('../assets/workspace/mobile-blue.webp'); }
 </style>

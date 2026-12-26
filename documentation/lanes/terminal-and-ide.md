@@ -426,8 +426,8 @@ The [Chromium fixture](../../scripts/ci/smoke-pi-web-system-rows.mjs) checks the
 - The header **Update Tasks** icon appears only with open tasks. With Validator off it appends `update and consolidate tasks if necessary, delete completed tasks`. Both actions close the popup and focus the editor without sending.
 - Enable Validator and repeat inactive **Tasks & Graphs** and **Update Tasks**. **Update Tasks** starts with `review open tasks, ` while active. Both end with `delete completed tasks that passed Validator or never required validation`.
 - Verify the original draft, newline and editor focus remain intact without sending or deleting tasks.
-- On desktop and tablet, confirm the popup anchors above **Tasks & Graphs** and the uncovered draft stays clickable. Compare its theme, accent and typography with Attachment Sources.
-- On a phone, confirm expanded Chat anchors above the editor and compact Chat above **Tasks & Graphs**. While the popup fits, opening leaves the frame and keyboard unchanged, including when the frame is docked.
+- On desktop and tablet, confirm the popup anchors above **Tasks & Graphs** and the uncovered draft stays clickable. Compare its header, padding and backing with Sessions and Storage.
+- At Chat widths up to 640px, confirm the sheet spans the bottom of the visible frame, with room above to tap outside and dismiss. While the popup fits, opening leaves the frame and keyboard unchanged, including when the frame is docked.
 - On a physical phone, start with compact Chat and confirm the popup fits without moving the frame. Repeat with the keyboard already open.
 - With two tasks and enough room, verify the popup shows just two rows without scrolling. With seven or more, verify it shows six full rows plus half of the seventh, even when its title wraps.
 - On a short tablet or phone with a repository restore in progress, open a long task list. Check the popup stays below the header and visible notice. Swipe the list; the workspace stays still and both header actions remain usable.
@@ -800,7 +800,7 @@ In [Storage Browser](../../sdd/spec/storage.md#req-stor-261-storage-breadcrumb-n
 
 Check white (`#E8E8E8`) headings, profile, bucket, session, repository, file and folder names, plus Files, Folders, Storage, Transcript and Repos labels. On stopped Dashboard and switcher cards, CPU, MEM and HDD labels and icons match the white session name. Check gray (`#BCBCBC`) readings, other values, counts, timestamps, public visibility, separators, sizes, tips and guides. Check `private` and `internal` in the selected accent at rest. Running rows keep contrasting ink on their accent fill.
 
-In Code, open the agent picker. Its right edge follows the launcher where space allows. The picker is opaque. Check the last-used label and scroll to the last allowed choice on both the phone sheet and the anchored menu.
+In Code, open the agent picker. Its right edge follows the launcher where space allows. The picker has a 90%-opaque background. Check the last-used label and scroll to the last allowed choice on both the phone sheet and the anchored menu.
 
 Move the pointer across GitHub Latest, Storage Usage, both Code browsers and Recent Sessions. Scroll under a stationary pointer. Check that the 50% gray shade follows the whole row without separate cell shading or underlined links, with the running accent still visible. Storage counts remain informational. Check the separate clone, session menu and keyboard focus actions still work.
 
@@ -1335,9 +1335,9 @@ In Vibe, check that the dashed **+ NEW SESSION** uses the same white as inactive
 
 On desktop and tablet check that a mixed-case running session name appears in capitals on the closed trigger but keeps its original case in the list. The phone trigger remains icon-only.
 
-After opening motion settles, inspect the painted layers from workspace to picker. Check exposed padding and inactive cards for a single picker background at full opacity in Code and 90% opacity in Vibe. Exclude the opaque 3 px strips between accented rows. Reject a second backing, blur or reduced group opacity.
+After opening motion settles, inspect the painted layers from workspace to picker. Check exposed padding and inactive cards for a single picker background at 90% opacity in Code and Vibe. Exclude the opaque 3 px strips between accented rows. Reject a second backing, blur or reduced group opacity.
 
-Open Operators, Profile, workspace mode, clone and other header popups. After motion settles, check each [floating panel](../../sdd/spec/terminal.md#req-term-052-floating-panel-presentation), including phone sheets, has a 90%-opaque background without blur or faded controls. In Profile inspect the action panel, not its wrapper. Clone and restore notices use that same backing. Standalone Storage uses a 90%-opaque background. Code’s session switcher and its agent picker stay fully opaque. Check the panel itself, not the outside dimmer.
+Open Operators, Profile, workspace mode, clone and other header popups. After motion settles, check each [floating panel](../../sdd/spec/terminal.md#req-term-052-floating-panel-presentation), including phone sheets, has a 90%-opaque background without blur or faded controls. In Profile inspect the action panel, not its wrapper. Clone and restore notices use that same backing. Compare Storage, Sessions and Tasks in coral and blue: one 90%-opaque #191f23 surface, 1px #53656d border, 12px side insets, accented uppercase heading and a short slide without fading controls. Check 8px corners on desktop, 12px top corners and a centered 36 × 4px handle on phone sheets. Check reduced motion without the slide. Check the panel itself, not the outside dimmer.
 
 On desktop and phone, compare the area outside each open overlay with Storage’s 50% black backdrop. Check the header and Dashboard menus, session launch and limit dialogs, clone and sign-in, downloads notice, tiling and tab actions, and the Administration drawer and month picker. Open **Session actions** over the switcher and role help inside **Operators**. Only the top panel stays undimmed. Closing it restores the parent without darkening the page twice. Close the parent and check that shading disappears. Confirm the same outside-click, Escape, scrolling and bottom-sheet behavior as before.
 

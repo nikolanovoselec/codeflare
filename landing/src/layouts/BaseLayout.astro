@@ -3,6 +3,7 @@
 // which global.css pulls in first. The latin variable files are also preloaded
 // from the layout so a cold browser does not paint fallback text and then shift.
 import '../styles/global.css';
+import { PRODUCT_DESCRIPTION } from '../content/site';
 import interLatinFont from '@fontsource-variable/inter/files/inter-latin-wght-normal.woff2?url';
 import jetbrainsMonoLatinFont from '@fontsource-variable/jetbrains-mono/files/jetbrains-mono-latin-wght-normal.woff2?url';
 import { DESIGN_READY_SCRIPT } from '../../../src/lib/design-ready';
@@ -28,7 +29,7 @@ interface Props {
 // for the enterprise positioning. og.png is served from the SPA asset root.
 const {
   title = 'Codeflare: The Agentic Engineering Engine',
-  description = 'Not a coding assistant. Codeflare runs governed engineering agents that build, test, review, and operate inside your own estate.',
+  description = PRODUCT_DESCRIPTION,
   canonical = 'https://codeflare.ch/',
   robots,
   jsonLd,

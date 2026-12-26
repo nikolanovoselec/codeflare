@@ -21,6 +21,7 @@ export const WORKSPACE = {
   kicker: 'Workspace',
   title: 'Inside Codeflare.',
   lead: 'Describe what you need in plain language. From your first website to a fleet migration, Vibe Mode gives you the same agent, tools and safeguards as Code Mode.',
+  handoff: 'In Enterprise sessions using Pi and Classic Terminal, switch from Vibe Mode to the Code Mode terminal without repeating the conversation. Open the full VS Code IDE in your browser to edit the same files, with nothing to install or configure locally.',
   views: [
     {
       name: 'Anatomy',

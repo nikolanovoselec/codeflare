@@ -16,6 +16,7 @@
  * are <FeatureGrid>. Content lives in content/site.ts; styling in global.css +
  * tokens.css; behaviour in the page scripts. Nothing here is tuned per-instance.
  */
+import { APP_LINKS } from '../config';
 import { WORKSPACE } from '../content/workspace';
 import { DELIVERY } from '../content/delivery';
 import { EVALUATION } from '../content/evaluation';
@@ -41,6 +42,7 @@ import ContactForm from '../components/ContactForm.astro';
 import Footer from '../components/Footer.astro';
 import {
   SECTION_KICKERS,
+  PRODUCT_DESCRIPTION,
   METHOD,
   LEGACY,
   SECURITY,
@@ -52,6 +54,8 @@ import {
   PIPELINE,
   COST,
   TENANCY,
+  HOSTED,
+  RESOURCES,
   FAQ_SECTION,
   FAQ_ITEMS,
   CONTACT_FORM,
@@ -102,13 +106,13 @@ const mcpRows = MCP.portal.rows.map((row) => ({
   jsonLd={{
     '@type': 'SoftwareApplication',
     '@id': 'https://codeflare.ch/#software',
-    featureList: [WORKSPACE.lead, DELIVERY.lead, EVALUATION.validation, OPERATIONS.lead, SECURITY.lead, METHOD.title, COST.lead, MCP.title],
+    featureList: [WORKSPACE.lead, WORKSPACE.handoff, DELIVERY.lifecycle, EVALUATION.validation, OPERATIONS.lead,
+      SECURITY.lead, METHOD.title, COST.lead, MCP.title, TENANCY.lead, HOSTED.lead, HOSTED.boundary],
     name: 'Codeflare',
     applicationCategory: 'DeveloperApplication',
     operatingSystem: 'Cloud',
     url: 'https://codeflare.ch/',
-    description:
-      'The agentic engineering engine: governed engineering agents that build, test, review, and operate inside your own estate, under spec-driven and test-driven enforcement, attributed, and encrypted.',
+    description: PRODUCT_DESCRIPTION,
     publisher: { '@id': 'https://codeflare.ch/#organization' },
   }}
 >
@@ -123,7 +127,12 @@ const mcpRows = MCP.portal.rows.map((row) => ({
 
     <Section id={OPERATIONS.id}>
       <div class="split-band">
-        <SectionHead kicker={SECTION_KICKERS.operations} title={OPERATIONS.title} lead={OPERATIONS.lead} />
+        <SectionHead kicker={SECTION_KICKERS.operations} title={OPERATIONS.title} lead={OPERATIONS.lead}>
+          <p class="guidance">{OPERATIONS.example}</p>
+          <div class="resource-links">
+            {OPERATIONS.links.map(link => <MicroCta {...link} />)}
+          </div>
+        </SectionHead>
         <Terminal variant="proof-terminal" title={OPERATIONS.terminal.title} foot={OPERATIONS.terminal.foot}>
           <Transcript lines={OPERATIONS.terminal.lines} animate="cursor" />
         </Terminal>
@@ -132,6 +141,7 @@ const mcpRows = MCP.portal.rows.map((row) => ({
 
     <Section id={SECURITY.id} alt>
       <SectionHead kicker={SECTION_KICKERS.security} title={SECURITY.title} lead={SECURITY.lead}>
+        <p class="guidance">{SECURITY.controls}</p>
         <MicroCta href="#contact" label={SECURITY.microCta} dataTopic="security-compliance" />
       </SectionHead>
       <Terminal variant="gate boundary" foot={SECURITY.boundary.caption}>
@@ -204,7 +214,12 @@ const mcpRows = MCP.portal.rows.map((row) => ({
     <Section id={COST.id}>
       <SectionHead kicker={SECTION_KICKERS.cost} title={COST.title} lead={COST.lead} />
       <LedgerTable />
-      <SectionHead substation kicker={TENANCY.tag} title={TENANCY.title} leadHtml={TENANCY.lead} />
+      <SectionHead id={TENANCY.id} substation kicker={TENANCY.tag} title={TENANCY.title} lead={TENANCY.lead}>
+        <p class="guidance">{TENANCY.setup}</p>
+        <div class="resource-links">
+          {TENANCY.links.map(link => <MicroCta {...link} dataTopic={link.href === '#contact' ? 'enterprise-deployment' : undefined} />)}
+        </div>
+      </SectionHead>
       <FeatureGrid cards={COST.cards} cols={3} />
     </Section>
 
@@ -257,6 +272,24 @@ const mcpRows = MCP.portal.rows.map((row) => ({
             </details>
           ))
         }
+      </div>
+    </Section>
+
+    <Section id={HOSTED.id} alt>
+      <div class="split-band">
+        <SectionHead kicker={HOSTED.tag} title={HOSTED.title} lead={HOSTED.lead}>
+          <p class="guidance">{HOSTED.provider}</p>
+          <p class="guidance">{HOSTED.boundary}</p>
+          <div class="resource-links">
+            <MicroCta href={APP_LINKS.signIn} label={HOSTED.signIn} />
+            <MicroCta href={`#${TENANCY.id}`} label={HOSTED.compare} />
+          </div>
+        </SectionHead>
+        <SectionHead id={RESOURCES.id} kicker={RESOURCES.tag} title={RESOURCES.title}>
+          <div class="resource-links resource-links--stacked">
+            {RESOURCES.links.map(link => <MicroCta {...link} external />)}
+          </div>
+        </SectionHead>
       </div>
     </Section>
 

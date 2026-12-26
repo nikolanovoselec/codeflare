@@ -51,6 +51,7 @@ const SECTION_ORDER = [
   'mcp',
   'dogfood',
   'faq',
+  'try',
   'contact',
 ];
 
@@ -152,6 +153,22 @@ describe('landing page composition (REQ-LANDING-001)', () => {
         `#${section.id} has a top-level h2`
       ).not.toBeNull();
     }
+  });
+
+  it('links hosted access, enterprise ownership and public resources without JavaScript', () => {
+    for (const id of ['try', 'enterprise', 'docs']) {
+      expect(body.querySelectorAll(`#${id}`)).toHaveLength(1);
+      expect(body.querySelector(`#${id} :is(h2,h3)`)?.textContent?.trim()).toBeTruthy();
+      expect(body.querySelector(`a[href="#${id}"]`)).not.toBeNull();
+    }
+    expect(body.querySelector('#try a[href="/login"]')).not.toBeNull();
+    expect(body.querySelector('#try')?.textContent).toMatch(/GitHub[\s\S]*\/login[\s\S]*API key/);
+    expect(body.querySelector('#enterprise')?.textContent).toContain('Cloudflare account');
+    for (const destination of ['#security', '#cost', '#contact']) {
+      expect(body.querySelector(`#enterprise a[href="${destination}"]`)).not.toBeNull();
+    }
+    expect(body.querySelector('#docs a[href$="/releases"]')).not.toBeNull();
+    expect(body.querySelector('#docs a[href*="codeflare-private"]')).toBeNull();
   });
 
   it('renders two folded substations (tenancy and runs-everywhere)', () => {
@@ -594,6 +611,8 @@ describe('Infrastructure Operations (REQ-LANDING-010)', () => {
   it('shows the approved scope and verifies the fleet after canaries', () => {
     const run = body.querySelector('#operations')!;
     expect(run.querySelector('.lead')?.textContent).toMatch(/approve.*hosts.*Zero Trust/i);
+    expect(run.textContent).toMatch(/rollback|roll back/i);
+    for (const target of ['security', 'delivery']) expect(run.querySelector(`a[href="#${target}"]`)).not.toBeNull();
     const rows = Array.from(run.querySelectorAll('.t-line'), row => row.textContent);
     expect(rows).toEqual([
       'Patch OpenSSH on the approved hosts.', '✻ 31 affected hosts · 3 canaries',

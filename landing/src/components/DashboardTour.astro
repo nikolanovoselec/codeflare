@@ -13,9 +13,9 @@ const actions = [
 ---
 <span class:list={['tour', { blue }]}>
   <WorkspaceHeader blue={blue} dashboard />
-  {!blue && <span class="menu actions" data-at="8.8" data-until="11.2">
+  {!blue && <span class="shade" data-at="8.8" data-until="11.2"><span class="menu actions">
     {actions.map(([label,path]) => <span class="item"><svg viewBox="0 0 24 24"><path d={path} /></svg>{label}</span>)}
-  </span>}
+  </span></span>}
   {blue ? <>
   <span data-at="4.6" data-until="11.1">
     <span class="dashboard-viewport">
@@ -71,7 +71,7 @@ const actions = [
 </span>
 <style>
   .tour { position: absolute; inset: 0; overflow: hidden; }
-  .menu { position: absolute; background: #1b1c1f; border: .08cqw solid #ffffff30; box-shadow: 0 .7cqw 2.2cqw #0007; }
+  .menu { position: absolute; background: rgb(31 31 34 / 90%); border: .08cqw solid #ffffff30; box-shadow: 0 .7cqw 2.2cqw #0007; }
   .menu { width: 15cqw; padding: .35cqw; border-radius: .75cqw; }
   .actions { left: 46.4%; top: 38.2%; }
   .item { display: flex; align-items: center; gap: .7cqw; padding-inline: .9cqw; height: 3.2cqw; }
@@ -92,7 +92,7 @@ const actions = [
     text-transform: uppercase; text-align: center; font: 600 1.55cqw/1.1 var(--replay-terminal);
   }
   .shutdown > span { grid-area: 1 / 1; }
-  .shade,.resumed { position: absolute; inset: 0; background: #0008; }
+  .shade,.resumed { position: absolute; inset: 0; background: rgb(0 0 0 / 50%); }
   .panel { position: absolute; inset: 0 0 0 auto; width: 34.375%; }
   .panel,.defaults { background: url('../assets/workspace/settings-defaults.webp') top / 100% 100%; }
   .settings-body { position: absolute; inset: 6.625% 0 0; overflow: hidden; }

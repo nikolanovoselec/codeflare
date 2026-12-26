@@ -1,5 +1,6 @@
 ---
-import { mdiConsole, mdiPlus } from '@mdi/js';
+import WorkspaceOverlay from './WorkspaceOverlay.astro';
+import { mdiConsole, mdiPlus, mdiLayersTripleOutline } from '@mdi/js';
 import TerminalBorder from './TerminalBorder.astro';
 // Pi #23, 390 × 844. Keep the native terminal controls at 4x; replay text
 // separately so each theme can follow its own conversation and clock.
@@ -14,10 +15,9 @@ const reviews = ['Review payment retries', 'Review payment webhooks'];
 ---
 {!blue && <>
   <span class="tap" data-at="3.5" data-until="4.3"></span>
-  <span class="backdrop" data-at="3.85" data-until="8.85"></span>
-  <span class="picker" aria-label="Sessions" data-sheet data-at="4" data-until="8.85">
-    <span class="tap select" data-at="7.35" data-until="8.4"></span>
-  </span>
+  <WorkspaceOverlay title="Sessions" icon={mdiLayersTripleOutline} at={4} until={8.85}>
+    <span class="picker"><span class="tap select" data-at="7.35" data-until="8.4"></span></span>
+  </WorkspaceOverlay>
 </>}
 <span class:list={['phone-code',{blue}]} data-at={blue ? 3.6 : 8.4}>
   <span class="chrome"></span>
@@ -63,8 +63,11 @@ const reviews = ['Review payment retries', 'Review payment webhooks'];
 </span>
 <style>
   .tap { position: absolute; left: 18%; top: 2.7%; translate: -50% -50%; width: 10cqw; aspect-ratio: 1; border: .55cqw solid var(--signal); border-radius: 50%; background: #fff3; }
-  .backdrop { position: absolute; inset: 0; background: linear-gradient(#0006,#0006), url('../assets/workspace/pi-phone.webp') top / 100% 10% no-repeat #110d0d; }
-  .picker { position: absolute; inset: 10% 0 0; background-color: #181c21; background-image: url('../assets/workspace/session-sheet.webp'); background-size: 100% 100%; }
+  /* Original 4× controls and rows with the old panel background removed. */
+  .picker {
+    display: block; position: relative; margin: 2.91cqw 2.91cqw 0; height: 173cqw;
+    background: url('../assets/workspace/session-sheet.webp') top / 100% auto no-repeat;
+  }
   .select { left: 70%; top: 18%; border-color: white; }
   /* The native grid is about 56 columns wide, with one blank row
      around tool output. Use the whole terminal, not a scrollbar gutter. */

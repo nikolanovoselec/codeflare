@@ -31,7 +31,7 @@
   <a href="SECURITY.md">Security</a>
 </p>
 
-Codeflare runs engineering work in isolated sessions on your infrastructure. In Enterprise mode, Pi is the agent runtime. Your platform team chooses which repositories, models and systems Codeflare can reach. Your team sets the acceptance criteria and decides when to release.
+Codeflare runs engineering work in isolated sessions on your infrastructure. Codeflare Enterprise is built around Pi. Your platform team chooses which repositories, models and systems Codeflare can reach. Your team sets the acceptance criteria and decides when to release.
 
 - **Software delivery:** Ask Codeflare why checkout charged a customer twice. It can reproduce the failure, fix the retry logic and open a pull request with the specification, regression test and documentation. Independent reviewers and CI check the same revision before your team decides whether to merge.
 - **Infrastructure operations:** Ask Codeflare which workload to migrate first. Approve the target hosts, pilot and rollback conditions. Codeflare can run the pilot, compare error rates and latency with the baseline, and stop before a wider rollout if the checks fail.
@@ -120,7 +120,7 @@ After an approved deployment, Codeflare can verify the checkout flow in the same
 
 ### Infrastructure operations
 
-For a migration, the plan defines which hosts Codeflare may reach through Zero Trust, how much traffic to move and when to stop. Start with one service and a small share of traffic. If the pilot exceeds the agreed latency limit, Codeflare can halt the rollout and report the measurements. Your team decides whether to proceed or roll back.
+The migration plan names the target hosts and specifies how much traffic to move and when to stop. Administrators separately authorize access to those hosts through Zero Trust. Start with one service and a small share of traffic. If the pilot exceeds the agreed latency limit, Codeflare can halt the rollout and report the measurements. Your team decides whether to proceed or roll back.
 
 ![Codeflare governed execution terminals](assets/documentation/bottleneck-grid.gif)
 
@@ -164,7 +164,7 @@ With [Managed Environment](documentation/lanes/architecture.md#managed-environme
 
 ![Codeflare session preload](assets/documentation/platform-preload.gif)
 
-For an existing service, `/sdd init` derives a reviewable requirements baseline and a knowledge graph linked to the code. Use `/sdd clean` to reconcile specifications that have drifted from the implementation.
+For an existing service, `/sdd init` derives a reviewable set of requirements from the source code. To build a knowledge graph, explicitly ask Codeflare to run Graphify. Use `/sdd clean` to reconcile specifications that have drifted from the implementation.
 
 ![Codeflare deriving a specification baseline from an existing repository](assets/documentation/legacy-baseline.gif)
 

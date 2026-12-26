@@ -35,7 +35,7 @@ const workspaceCss = await Promise.all(['layout', 'header', 'animations', 'float
 const bootStyle = (await readFile(new URL('../../web-ui/index.html', import.meta.url), 'utf8'))
   .match(/<style id="boot-style">([\s\S]*?)<\/style>/)?.[1];
 assert.ok(bootStyle, 'first-paint loader styles');
-const dashboardCss = await Promise.all(['design-tokens', 'typography', 'icon-button', 'stat-cards', 'session-switcher', 'session-stat-card', 'session-dropdown', 'create-session-dialog', 'github-panel',
+const dashboardCss = await Promise.all(['design-tokens', 'workspace-overlay', 'typography', 'icon-button', 'stat-cards', 'session-switcher', 'session-stat-card', 'session-dropdown', 'create-session-dialog', 'github-panel',
   'operator-dropdown', 'session-limit-popup', 'session-context-menu', 'downloads-disabled-popup', 'terminal-tabs', 'tiling-overlay', 'settings-panel'].map(file =>
   readFile(new URL(`../../web-ui/src/styles/${file}.css`, import.meta.url), 'utf8')));
 dashboardCss.push(await readFile(new URL('../../web-ui/src/components/admin/AnalyticsFilters.css', import.meta.url), 'utf8'));
@@ -2921,7 +2921,9 @@ async function verifyRows() {
       storage.style.maxHeight = fullFrame.height + 'px';
       storage.style.setProperty('--storage-available', storage.style.maxHeight);
       const sheet = box(storage);
-      if (Math.abs(sheet.bottom - doc.defaultView.innerHeight) > 1 || Math.abs(sheet.height - small) > 1
+      const handle = doc.defaultView.getComputedStyle(storage, '::before');
+      if (handle.width !== '36px' || handle.height !== '4px' || storageStyle.borderTopLeftRadius !== '12px'
+          || storageStyle.borderTopColor !== 'rgb(83, 101, 109)' || Math.abs(sheet.bottom - doc.defaultView.innerHeight) > 1 || Math.abs(sheet.height - small) > 1
           || sheet.bottom - box(zone.lastElementChild).bottom > 20) {
         throw Error(width + ': short phone Storage must hug the list at the visible bottom');
       }
@@ -3612,7 +3614,7 @@ async function verifyRows() {
     const description = agent.querySelector('.csd-agent-desc');
     if (box(agent).width > width || (!phone && box(agent).width <= box(button).width)
         || description.scrollWidth > description.clientWidth + 1 || agent.scrollWidth > agent.clientWidth + 1
-        || !textStyle(agent).backgroundColor.startsWith('rgb(') || textStyle(agent).opacity !== '1') {
+        || textStyle(agent).backgroundColor !== 'rgba(25, 31, 35, 0.9)' || textStyle(agent).opacity !== '1') {
       throw Error(width + ': agent picker width, text wrapping or backing');
     }
     agent.style.setProperty('max-height', '240px', 'important');
@@ -3844,11 +3846,24 @@ async function verifyRows() {
     const create = doc.createElement('button');
     create.className = 'session-dropdown__new-session';
     create.style.transition = 'none'; // Compare both steady-state colors on the same button.
-    picker.prepend(create);
-    if (!textStyle(picker).backgroundColor.startsWith('rgb(')) throw Error(width + ': translucent session switcher');
+    const heading = doc.createElement('h2');
+    heading.className = 'session-dropdown__title';
+    heading.textContent = 'Sessions';
+    picker.prepend(heading, create);
+    const checkSwitcher = () => {
+      const surface = textStyle(picker);
+      if (surface.backgroundColor !== 'rgba(25, 31, 35, 0.9)' || surface.borderTopColor !== 'rgb(83, 101, 109)'
+          || surface.opacity !== '1' || surface.paddingLeft !== '12px' || box(heading).height !== 56) throw Error(width + ': inconsistent session surface');
+      const handle = doc.defaultView.getComputedStyle(picker, '::before');
+      if (phone && (handle.width !== '36px' || handle.height !== '4px' || surface.borderTopLeftRadius !== '12px')) {
+        throw Error(width + ': missing switcher sheet handle or radius');
+      }
+    };
+    checkSwitcher();
     checkLaunchLabels(create, ['New Session', 'Updating', 'Update pending']);
     // REQ-TERM-051: Vibe uses the dashed launcher, not Code's filled picker toggle.
     picker.classList.remove('session-dropdown--code');
+    checkSwitcher();
     create.innerHTML = '<svg width="16" height="16" fill="currentColor"></svg><span>New Session</span>';
     const nameStyle = textStyle(picker.querySelector('.session-stat-card__name'));
     const launchStyle = textStyle(create.lastElementChild);
@@ -5460,7 +5475,7 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
         title: getComputedStyle(title).color, details: getComputedStyle(details).color, foregroundOpaque: foreground.every(opaque) };
     })()`);
     assert.deepEqual(appearance.icons, expectedTodoIcons);
-    assert.equal(appearance.background, 'rgba(34, 34, 34, 0.9)');
+    assert.equal(appearance.background, 'rgba(25, 31, 35, 0.9)');
     assert.equal(appearance.opacity, '1');
     assert.equal(appearance.foregroundOpaque, true, 'Todo text and glyphs are opaque through their wrappers');
     assert.equal(appearance.details, 'rgb(170, 170, 170)', 'secondary details use Graphite muted text');
@@ -5726,12 +5741,14 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
         const popup = ${todoPanel};
         if (!popup?.matches(':popover-open')) return null;
         const bounds = popup.getBoundingClientRect();
-        const editor = ${workflowEditor};
         const trigger = (${workflowButton('Tasks & Graphs')}).getBoundingClientRect();
-        const reference = ${width <= 640 && !compact} ? editor.shadowRoot.querySelector('.editor-input').getBoundingClientRect() : trigger;
+        const editor = ${workflowEditor};
+        const sheet = ${width <= 640};
+        const surface = getComputedStyle(popup);
+        const handle = getComputedStyle(popup, '::before');
         const title = [...popup.querySelectorAll('span')].find(el => el.textContent === 'Review <scope>');
         const style = title && getComputedStyle(title);
-        const clearance = reference.top - 6 - 8;
+        const clearance = sheet ? innerHeight - 44 : trigger.top - 6 - 8;
         const subjects = [...popup.querySelectorAll('span > span:first-child')];
         const rows = subjects.map(subject => subject.parentElement.parentElement);
         const list = rows[0]?.parentElement;
@@ -5746,8 +5763,13 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
         if (!(bounds.width > 0 && Math.abs(bounds.height - Math.min(natural, clearance)) <= 2
           && (${width} !== 1198 || Math.abs(bounds.bottom - (seventh.top + seventh.height / 2)) <= 2
             && subjects[6].getBoundingClientRect().height > subjects[0].getBoundingClientRect().height)
-          && bounds.left >= 0 && bounds.right <= innerWidth && Math.abs(reference.top - bounds.bottom - 6) <= 1
-          && getComputedStyle(popup).borderRadius === '6px' && style?.fontSize === '14px' && style.fontWeight === '400'
+          && bounds.left >= 0 && bounds.right <= innerWidth && (sheet
+            ? bounds.left === 0 && bounds.width === innerWidth && Math.abs(bounds.bottom - innerHeight) <= 1
+              && handle.width === '36px' && handle.height === '4px' && surface.borderBottomLeftRadius === '0px'
+            : Math.abs(trigger.top - bounds.bottom - 6) <= 1)
+          && surface.borderTopLeftRadius === (sheet ? '12px' : '8px')
+          && surface.borderTopColor === 'rgb(83, 101, 109)' && getComputedStyle(popup, '::backdrop').backgroundColor === 'rgba(0, 0, 0, 0.5)'
+          && style?.fontSize === '14px' && style.fontWeight === '400'
           && [...popup.querySelectorAll('span')].every(label => getComputedStyle(label).fontSize === style.fontSize)
           && Math.abs(mid(countBox) - mid(titleBox)) <= 1
           && rows.every((row, i) => {
