@@ -291,7 +291,10 @@ const files = blue
   .ide-next { text-align: right; background: #014a65; color: white; }
   .next-phone { position: absolute; background: var(--panel); overflow: hidden; }
   .next-phone { inset: 37% .6% 29% .8%; }
-  .behind-tasks .next-phone { inset: 15.5% .5% 53.8% .5%; }
+  /* Cover both photographed rails when the follow-up replaces the Tasks history. */
+  .behind-tasks .next-phone { inset: 15.5% -1px 53.8%; padding-inline: 1px; }
+  .behind-tasks::before { content: ''; position: absolute; inset: 46% auto 18.5% -1px; width: 1.5%; background: var(--panel); }
+  .next-phone .progress:not(:empty) { box-shadow: inset .55cqw 0 #aaa; }
   .sent { background: #123544; padding: .5em .8em; text-align: right; border-right: .12em solid var(--signal); }
   .progress { padding: .45em .8em 0; }
   .answer .entry { margin: 0 0 1em; }
@@ -306,7 +309,7 @@ const files = blue
   .phone-chat .answer { left: 0; width: 100%; padding-inline: 0; }
   .phone-chat .answer .entry { margin: 0; border-left: .55cqw solid #aaa; padding-inline: 3.45cqw 4cqw; }
   .phone-chat .entry + .entry { padding-top: 1em; }
-  .phone-chat .next-phone { inset-inline: 0; }
+  .phone-chat .next-phone { inset-inline: 0; box-shadow: 0 -1px var(--panel); }
   /* Keep the foreground panels from the captures, but render their chat
      history with the same metrics and wrapping as the animated first phone. */
   .behind-tasks .answer { height: 19.25%; overflow: hidden; }
