@@ -6,6 +6,8 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 
 ## 2026-12-26
 
+- REQ-LANDING-023, REQ-LANDING-026 and REQ-LANDING-027: Give Code Mode time for the full prompt and review results, keep active reviewers stationary and group the Dashboard controls without empty slots.
+
 - REQ-LANDING-018, REQ-LANDING-027 and REQ-LANDING-029: Align Agentic Delivery with adjacent sections, show active desktop reviews above the prompt with a running count below it, and bring linked FAQ answers into view.
 
 - REQ-LANDING-003 and REQ-LANDING-025: Align public summaries and reading formats with visible section links, hosted access and customer-operated Enterprise.

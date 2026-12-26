@@ -2,10 +2,11 @@
 import TerminalBorder from './TerminalBorder.astro';
 import ChatFooter from './ChatFooter.astro';
 import WorkspaceHeader from './WorkspaceHeader.astro';
-import { counts, jobs, reviewEnd } from '../content/review-jobs';
+import { counts, jobs, dismissAt } from '../content/review-jobs';
 // Session excerpts, including an API discoverability exchange. Times are editorial cues, not latency measurements.
 interface Props { terminal: boolean; blue: boolean }
 const { terminal, blue } = Astro.props;
+const sendAt = blue ? 20.5 : 4.5;
 const prompt = terminal ? 'Check https://codeflare.ch. Compare HTTP and HTTPS status, redirects and cache headers with curl. Read only. Use a short table.'
   : blue ? 'I want to make a website.' : 'What can you do?';
 const next = blue
@@ -69,15 +70,15 @@ const command = String.raw`$ for url in http://codeflare.ch https://codeflare.ch
  web-ui/src/components/PiWebChat.tsx                | 13 ++--
  5 files changed, 69 insertions(+), 45 deletions(-)`}</span>
     </span>
-    <span class="sent" data-at="2.65" data-submit="2.65">git push origin develop</span>
-    <span class="tool" data-at="3.55">
+    <span class="sent" data-at={sendAt} data-submit={sendAt}>Push all local changes, get reviews and CI green, update PR and merge to main once everything is ready</span>
+    <span class="tool" data-at="5.4">
       <b>$ git push origin develop</b>
-      <span class="line muted" data-at="4.15">To https://github.com/nikolanovoselec/codeflare.git</span>
-      <span class="line" data-at="4.5">1c742771..7bc967bf　{'develop -> develop'}</span>
+      <span class="line muted" data-at="6">To https://github.com/nikolanovoselec/codeflare.git</span>
+      <span class="line" data-at="6.35">1c742771..7bc967bf　{'develop -> develop'}</span>
     </span>
-    <span class="reply" data-at="4.8"><span data-type="4.85">Launching review for PR #1813 at 7bc967bf. Three reviewers and CI in parallel.</span></span>
+    <span class="reply" data-at="6.65"><span data-type="6.7">Launching review for PR #1813 at 7bc967bf. Three reviewers and CI in parallel.</span></span>
     {/* PR #1813: failed Host shard 4 at 7bc967bf, fixture change in 24bd8705. */}
-    <span class="triage" role="group" aria-label="PR boundary: joint triage" data-at="14.6">
+    <span class="triage" role="group" aria-label="PR boundary: joint triage" data-at="20.4">
       <b>PR boundary: joint triage</b>
       <span class="line"><span class="failed">✗ CI failed</span> · Host tests (shard-4) · REQ-MEM-042 AC2</span>
       <span class="grid decisions">
@@ -85,26 +86,28 @@ const command = String.raw`$ for url in http://codeflare.ch https://codeflare.ch
         <span>Upload attempts counted as writes</span><span>Confirmed</span><span>Count acknowledged S3 writes</span><span>Test fixture only</span><span>Fix</span>
       </span>
     </span>
-    <span class="reply" data-at="16.65"><span data-type="16.75">Starting remediation. I’ll fix the storage test fixture and leave the upload code unchanged.</span></span>
-    <span class="remedy" data-at="19.15">
+    <span class="reply" data-at="22.5"><span data-type="22.6">Starting remediation. I’ll fix the storage test fixture and leave the upload code unchanged.</span></span>
+    <span class="remedy" data-at="25">
       <b>Review remediation</b> · host/__tests__/entrypoint-storage-restart.test.js
-      <span class="line green" data-type="19.25">+ if (attempt) attempt.status = response.statusCode;</span>
-      <span class="line" data-type="20.6">$ node --test --test-reporter=spec host/__tests__/entrypoint-storage-restart.test.js</span>
+      <span class="line green" data-type="25.1">+ if (attempt) attempt.status = response.statusCode;</span>
+      <span class="line" data-type="26.6">$ node --test --test-reporter=spec host/__tests__/entrypoint-storage-restart.test.js</span>
     </span>
     </span></span>
     <span class="dock">
-      <span class="agents" role="group" aria-label="Agents" data-at={jobs[0].start} data-until={reviewEnd}>● Agents
-        {jobs.filter(job => job.finish < reviewEnd).map(({ name, task, finish, stats }) => (
-          <span class="job" data-at={finish} data-until={reviewEnd}><span class="green">✓</span> {name} [openai-codex/gpt-6.2-sol]　{task} · {stats}</span>
-        ))}
-        {jobs.slice().reverse().map(({ name, task, start, finish, activity }) => (
+      <span class="agents" role="group" aria-label="Agents" data-at={jobs[0].start} data-until={dismissAt}>● Agents
+        {/* Replace each two-line row in place so running spinners never move. */}
+        {jobs.slice().reverse().map(({ name, task, start, finish, activity, stats }) => <>
           <span class="job" data-at={start} data-until={finish}>
             <span data-spinner>⠋</span> <b>{name}</b> [openai-codex/gpt-6.2-sol]　{task} · <span data-elapsed={start}>0s</span>
             <span class="work"><span data-type={start + .12}>{activity}</span></span>
           </span>
-        ))}
+          <span class="job" data-at={finish} data-until={dismissAt}>
+            <span class="green">✓</span> <b>{name}</b> [openai-codex/gpt-6.2-sol]　{task}
+            <span class="work">{stats}</span>
+          </span>
+        </>)}
       </span>
-      <span class="command"><TerminalBorder at={2.65}><span data-input data-type="2.65"></span></TerminalBorder></span>
+      <span class="command"><TerminalBorder at={sendAt} braille><span data-input data-type={sendAt}></span></TerminalBorder></span>
     </span>
   </span>}
   {terminal && blue && <span class="console">
@@ -119,18 +122,18 @@ const command = String.raw`$ for url in http://codeflare.ch https://codeflare.ch
       </span>
       <span class="line" data-at="8"><span data-type="8.1">Checked with read-only curl GET requests with redirect following enabled. The HTTP timeout means an HTTP-to-HTTPS redirect could not be verified.</span></span>
 
-      <span class="sent" data-submit="15.4" data-at="15.4">Separate DNS lookup from TCP connect time. Retry IPv4 and IPv6 independently.</span>
-      <span class="reply" data-at="16.3"><span data-type="16.35">I’ll measure the first hop without following redirects so an HTTPS response can’t hide the timeout.</span></span>
-      <span class="tool pending" data-at="19"><span data-type="19.1">$ {probe}</span></span>
+      <span class="sent" data-submit={sendAt} data-at={sendAt}>Separate DNS lookup from TCP connect time. Retry IPv4 and IPv6 independently.</span>
+      <span class="reply" data-at="21.4"><span data-type="21.45">I’ll measure the first hop without following redirects so an HTTPS response can’t hide the timeout.</span></span>
+      <span class="tool pending" data-at="24.5"><span data-type="24.6">$ {probe}</span></span>
     </span></span>
     <span class="dock">
-      <span class="command"><TerminalBorder at={15.4}><span data-input data-type="15.4"></span></TerminalBorder></span>
+      <span class="command"><TerminalBorder at={sendAt}><span data-input data-type={sendAt}></span></TerminalBorder></span>
     </span>
   </span>}
   {terminal && <span class="terminal-status">
     <span class="activity" aria-label="Terminal activity">
-      <span data-at="0" data-until={blue ? 15.4 : 2.65}><span class="green">+ done</span> {blue ? '32s' : '3s'}</span>
-      <span data-at={blue ? 15.4 : 2.65}>○ working <span data-elapsed={blue ? 15.4 : 2.65}>0s</span></span>
+      <span data-at="0" data-until={sendAt}><span class="green">+ done</span> {blue ? '32s' : '3s'}</span>
+      <span data-at={sendAt}>○ working <span data-elapsed={sendAt}>0s</span></span>
       <span class="usage"># <span class="muted">[──────────]</span> 0.9% · 4.4k/500k</span>
     </span>
     <span class="model-line">M · <span class="green">openai-codex</span> · GPT-6.2 Sol · <span class="effort">~ medium</span></span>
@@ -240,6 +243,7 @@ const command = String.raw`$ for url in http://codeflare.ch https://codeflare.ch
   .agents,.job [data-spinner] { color: #bd8dff; }
   .agents:not(:has(.job:not([hidden]))) { display: none; }
   .job { white-space: nowrap; }
+  .job > :is([data-spinner],.green) { display: inline-block; width: 1ch; text-align: center; }
   .job::before,.work::before { white-space: pre; }
   .job::before { content: '└─ '; }
   .job:has(~ .job:not([hidden]))::before { content: '├─ '; }

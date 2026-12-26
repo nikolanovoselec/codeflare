@@ -12,6 +12,7 @@ beforeAll(async () => {
 
 const views = ['Anatomy', 'Vibe Mode', 'Code Mode', 'VS Code', 'Tasks & Graphs', 'Dashboard', 'Mobile'];
 const phones = ['Chat', 'Tasks', 'Storage Browser'];
+const cycleMs = (name: string) => name === 'Code Mode' ? 28_000 : name === 'Dashboard' ? 26_000 : 22_000;
 
 function gallery(narrow = false, reduced = false, portrait = false) {
   const root = dom(html, 'https://workspace.test/landing/').querySelector<HTMLElement>('[data-workspace]')!;
@@ -317,7 +318,7 @@ describe('Workspace photography (REQ-LANDING-019)', () => {
       expect(links()[0].getAttribute('aria-label')).toContain(name);
       for (const link of links()) load(link.querySelector('img[aria-hidden]')!);
       expect(links()[0].closest('figure')!.querySelector('[role=slider]')!.getAttribute('aria-valuenow')).toBe(narrow ? '100' : '50');
-      time(name === 'Dashboard' ? 26_000 : 22_000);
+      time(cycleMs(name));
     }
     expect(links()[0].getAttribute('aria-label')).toContain(sequence[0]);
   });
@@ -789,7 +790,7 @@ describe('Workspace photography (REQ-LANDING-019)', () => {
     g.visible(true);
     for (const [index, history] of [
       [1, ['What can you do?', 'a landing page for our launch', 'I want to make a website.', 'Should we add llms.txt?']],
-      [2, ['5 files changed', 'git push', 'Use a short table.', 'HTTP/1.1 200 OK', 'CF-Cache-Status: HIT']],
+      [2, ['5 files changed', 'Push all local changes', 'Use a short table.', 'HTTP/1.1 200 OK', 'CF-Cache-Status: HIT']],
     ] as const) {
       g.buttons[index].click();
       const link = g.links()[0];
@@ -800,7 +801,7 @@ describe('Workspace photography (REQ-LANDING-019)', () => {
         if (node instanceof g.doc.defaultView!.Element && Number(node.getAttribute('data-at')) > 0) return '';
         return Array.from(node.childNodes, persistent).join('');
       };
-      for (const elapsed of [0, 22_000]) {
+      for (const elapsed of [0, cycleMs(views[index])]) {
         g.time(elapsed);
         for (const excerpt of history) expect(persistent(link)).toContain(excerpt);
       }
@@ -822,7 +823,7 @@ describe('Workspace photography (REQ-LANDING-019)', () => {
           const seek = (ms: number) => {
             g.time(ms);
             const texts = [input.textContent, turn.textContent];
-            g.time((button.textContent?.trim() === 'Dashboard' ? 26_000 : 22_000) - ms);
+            g.time(cycleMs(button.textContent!.trim()) - ms);
             return texts;
           };
           const finish = Number(input.getAttribute('data-finish') ?? at - 1.5) * 1000;
@@ -846,7 +847,7 @@ describe('Workspace photography (REQ-LANDING-019)', () => {
     for (const button of g.buttons) {
       button.click();
       const excerpts = () => g.links().flatMap(link => Array.from(link.querySelectorAll('[data-track]'), side => side.textContent));
-      g.time(button.textContent?.trim() === 'Dashboard' ? 25_000 : 21_000);
+      g.time(cycleMs(button.textContent!.trim()) - 1_000);
       const before = excerpts();
       g.time(800);
       excerpts().forEach((text, i) => expect(text, `${button.textContent} track ${i}`).not.toEqual(before[i]));
@@ -1267,13 +1268,18 @@ describe('Recorded workspace comparisons (REQ-LANDING-019)', () => {
     expect(footer.textContent).toContain('Monitor PR #1813 CI');
     expect(footer.textContent).not.toContain('Running in background');
     expect(footer.textContent).not.toContain('git push');
-    g.time(2_000);
-    expect(code.textContent).toContain('git push origin');
-    expect(code.textContent).toContain('develop -> develop');
+    g.time(3_500);
+    expect(code.querySelector('[aria-label="Terminal prompt"]')!.textContent).toContain(
+      'Push all local changes, get reviews and CI green, update PR and merge to main once everything is ready',
+    );
     expect(code.textContent).toContain('HTTP/1.1 200 OK');
 
     const rows = () => Array.from(footer.children).filter(row => !row.hasAttribute('hidden'));
-    g.time(6_500);
+    g.time(5_300);
+    expect(code.textContent).toContain('develop -> develop');
+    expect(code.textContent).toContain('Three reviewers and CI in parallel.');
+    expect(rows()).toHaveLength(0);
+    g.time(3_500);
     expect(rows()).toHaveLength(4);
     expect(rows().map(row => row.textContent)).toEqual([
       expect.stringMatching(/ci-monitor.*openai-codex.*PR #1813/s),
@@ -1281,10 +1287,16 @@ describe('Recorded workspace comparisons (REQ-LANDING-019)', () => {
       expect.stringMatching(/spec-reviewer.*openai-codex.*agents\.md/s),
       expect.stringMatching(/code-reviewer.*openai-codex.*prepare-client\.mjs/s),
     ]);
-    g.time(1_000);
-    expect(rows()[0].textContent).toContain('✓ code-reviewer');
+    g.time(1_500);
+    expect(rows()[3].textContent).toContain('✓ code-reviewer');
     expect(rows().filter(row => row.querySelector('[data-spinner]'))).toHaveLength(3);
-    g.time(4_600);
+    g.time(5_000);
+    expect(rows()).toHaveLength(4);
+    expect(rows().every(row => !row.querySelector('[data-spinner]'))).toBe(true);
+    expect(rows()[0].textContent).toContain('CI failed');
+    g.time(1_000);
+    expect(rows()).toHaveLength(4);
+    g.time(500);
     expect(rows()).toHaveLength(0);
   });
 
@@ -1297,12 +1309,15 @@ describe('Recorded workspace comparisons (REQ-LANDING-019)', () => {
     expect(report().textContent).toContain('Host tests');
     expect(report().textContent).toContain('acknowledged');
     expect(code.textContent).not.toContain('attempt.status = response.statusCode');
-    g.time(6_000);
+    g.time(9_000);
     expect(code.textContent).toContain('Launching review for PR #1813');
+    expect(report().hasAttribute('hidden')).toBe(true);
+    g.time(12_000);
+    expect(report().hasAttribute('hidden')).toBe(false);
     expect(code.textContent).not.toContain('Starting remediation');
-    g.time(13_000);
+    g.time(3_000);
     expect(code.textContent).toContain('Starting remediation');
-    g.time(2_000);
+    g.time(3_000);
     expect(code.textContent).toMatch(/joint triage[\s\S]*Review remediation[\s\S]*attempt.status = response.statusCode/);
     expect(code.querySelector('[aria-label=Agents]')!.textContent).not.toContain('joint triage');
   });

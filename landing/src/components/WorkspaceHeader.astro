@@ -9,6 +9,8 @@ const actions = [
   ['VS Code IDE', mdiMicrosoftVisualStudioCode, 20], ['Operators', mdiDeveloperBoard, 22],
   ['Storage', mdiFileCabinet, 20], ['Settings', mdiCogOutline, 20],
 ] as const;
+// Pack the native Dashboard controls against Settings, without session-only slots.
+const controls = dashboard ? [actions[0], actions[3], actions[5]] : actions;
 const modes = dashboard && blue ? [[false,0,4.6],[true,4.6,11.1],[false,11.1]] as const : [[terminal,undefined,undefined]] as const;
 ---
 <span class:list={['chrome', { blue, dashboard, collapsed }]} aria-label="Workspace header">
@@ -22,8 +24,8 @@ const modes = dashboard && blue ? [[false,0,4.6],[true,4.6,11.1],[false,11.1]] a
     {modes.map(([code,start,end]) => <span data-at={start} data-until={end}><span data-sweep={code ? 'code' : 'vibe'}>{code ? 'Code Mode' : 'Vibe Mode'}</span></span>)}
     <svg viewBox="0 0 24 24"><path d={mdiChevronDown}/></svg>
   </span>
-  {actions.map(([label,path,size],i) => (!dashboard || [0,3,5].includes(i)) &&
-    <svg data-control={label === 'Storage' ? 'Storage Browser' : label === 'Profile' ? 'Profile & Usage' : label} aria-label={label} style={{'--center': `${(982 + (i ? 4 : 0) + 44*i)/12.8}cqw`, '--size': `${size/12.8}cqw`}} viewBox="0 0 24 24"><path d={path}/></svg>)}
+  {controls.map(([label,path,size],i) =>
+    <svg data-control={label === 'Storage' ? 'Storage Browser' : label === 'Profile' ? 'Profile & Usage' : label} aria-label={label} style={{'--center': `${(1206 - 44 * (controls.length - 1 - i) - (i === 0 ? 4 : 0))/12.8}cqw`, '--size': `${size/12.8}cqw`}} viewBox="0 0 24 24"><path d={path}/></svg>)}
   {!dashboard && <span class:list={['tabs', {terminalTab: terminal}]}>
     {terminal ? <><span><svg viewBox="0 0 24 24"><path d={mdiConsole}/></svg>Terminal 1</span><svg viewBox="0 0 24 24"><path d={mdiPlus}/></svg></> : <>
       <svg data-control="Conversations" viewBox="0 0 24 24"><path d={mdiChevronRight}/></svg>
@@ -69,6 +71,7 @@ const modes = dashboard && blue ? [[false,0,4.6],[true,4.6,11.1],[false,11.1]] a
   .picker { left: 7.9cqw; }
   .online { width: .625cqw; height: .625cqw; border-radius: 50%; background: #35ce76; }
   .mode { right: 26.5625cqw; display: grid; grid-template-columns: auto auto; }
+  .dashboard .mode { right: 16.25cqw; }
   .mode > span { grid-area: 1 / 1; display: flex; align-items: center; justify-content: flex-end; }
   [data-sweep] { display: inline-block; text-box: trim-both cap alphabetic; padding-block: .2em; vertical-align: middle; }
   @media (forced-colors: none) {
