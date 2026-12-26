@@ -43,6 +43,7 @@ function gallery(narrow = false, reduced = false, portrait = false) {
   let intersect: (visible: boolean, ratio: number) => void;
   const timeline = new Set<{ advance: (ms: number) => void }>();
   const moving = new Set<Element>();
+  const transitions = new Map<Element, Keyframe[]>();
   const running = new Map<HTMLImageElement, { frames: Keyframe[]; timing: KeyframeAnimationOptions }>();
   let paint: FrameRequestCallback | undefined;
   Object.assign(win, {
@@ -68,6 +69,7 @@ function gallery(narrow = false, reduced = false, portrait = false) {
         last = offset;
       }
       const image = this instanceof win.HTMLImageElement ? this : null;
+      if (frames.some(frame => frame.opacity === 0) && this.matches('.comparison')) transitions.set(this, frames);
       moving.add(this);
       if (image) running.set(image, { frames, timing });
       let paused = false;
@@ -101,7 +103,7 @@ function gallery(narrow = false, reduced = false, portrait = false) {
   return {
     buttons: Array.from(root.querySelectorAll<HTMLButtonElement>('nav button')),
     pause: root.querySelector<HTMLButtonElement>('button[aria-label="Pause automatic switching"]')!,
-    doc, dialog, links, key, swipe, touch, blue, load, running, moving, background,
+    doc, dialog, links, key, swipe, touch, blue, load, running, moving, background, transitions,
     phoneViews: root.querySelector<HTMLElement>('[aria-label="Mobile screenshots"]')!,
     visible: (visible: boolean, ratio = 1) => intersect(visible, ratio),
     portrait: (matches: boolean) => change(upright, matches),
@@ -320,6 +322,21 @@ describe('Workspace photography (REQ-LANDING-019)', () => {
     expect(links()[0].getAttribute('aria-label')).toContain(sequence[0]);
   });
 
+  it('fades in both selected and automatically advanced views unless motion is reduced', () => {
+    const g = gallery();
+    g.visible(true);
+    const entry = () => g.transitions.get(g.links()[0].closest('.comparison')!)?.[0].opacity;
+    g.buttons[1].click();
+    expect(entry()).toBe(0);
+    g.time(22_000);
+    expect(g.links()[0].getAttribute('aria-label')).toContain('Code Mode');
+    expect(entry()).toBe(0);
+    g.reduce(true);
+    g.transitions.clear();
+    g.buttons[4].click();
+    expect(g.transitions.size).toBe(0);
+  });
+
   it('holds each full-resolution VS Code theme while enlarged and restores focus', () => {
     const { visible, buttons, links, dialog, doc, load, time } = gallery();
     buttons[3].click();
@@ -502,6 +519,9 @@ describe('Workspace photography (REQ-LANDING-019)', () => {
     const g = gallery();
     g.visible(true);
     g.buttons[3].click();
+    const [fleet, checkout] = g.links()[0].querySelectorAll('[data-track]');
+    expect(fleet.textContent).toContain('30 Linux servers');
+    expect(checkout.textContent).toContain('checkout logs');
     g.time(17_000);
     const [light, dark] = g.links()[0].querySelectorAll('[data-track]');
     expect(light.textContent).toMatch(/30 servers.*Canary:.*Roll out in batches:/s);
@@ -519,7 +539,7 @@ describe('Workspace photography (REQ-LANDING-019)', () => {
         const actions = Array.from(header.querySelectorAll('svg[aria-label]'), icon => icon.getAttribute('aria-label'));
         expect(actions).toEqual(index === 5 ? ['Profile', 'Operators', 'Settings'] : session);
         expect(header.textContent).toContain(index === 2 ? 'Code Mode' : 'Vibe Mode');
-        if (index !== 5) expect(header.textContent).toMatch(index === 2 ? /π pi/ : /Chat\s*Files/);
+        if (index !== 5) expect(header.textContent).toMatch(index === 2 ? /Terminal 1/ : /Chat\s*Files/);
       }
     }
   });
@@ -606,7 +626,17 @@ describe('Workspace photography (REQ-LANDING-019)', () => {
     g.visible(true);
     const activeLabels = () => [...g.moving].filter(node => g.links()[0].contains(node))
       .map(node => node.getAttribute('aria-label')).filter(Boolean);
-    expect(activeLabels()).toEqual(expect.arrayContaining(['Session switcher', 'Tasks & Graphs', 'VS Code IDE', 'Send']));
+    const labels = ['Dashboard','Session switcher','Vibe / Code Mode','Knowledge Vault','Operators','Storage Browser','Settings',
+      'Model','Tasks & Graphs','Validator','Loop','Goal','Context Usage','Conversations','Chat & History','Events',
+      'Profile & Usage','VS Code IDE','Workspace Panel','File Browser','Prompt','Reasoning','Attach File','Send','Stop'];
+    expect(activeLabels()).toEqual(expect.arrayContaining(labels));
+    for (const side of g.links()[0].querySelectorAll('[data-track]')) {
+      for (const guide of side.querySelectorAll('g[aria-label]')) {
+        const label = guide.getAttribute('aria-label');
+        expect(side.querySelector(`[data-control="${label}"]`), label!).not.toBeNull();
+        expect(guide.textContent).toContain(label);
+      }
+    }
     g.time(5_000);
     expect(g.links()[0].textContent).toContain('A payment request timed out.');
     g.reduce(true);
@@ -684,7 +714,7 @@ describe('Workspace photography (REQ-LANDING-019)', () => {
     const g = gallery();
     g.visible(true);
     for (const [index, history] of [
-      [1, ['What can you do?', 'internal service ownership directory', 'I want to make a website.', 'Should we add llms.txt?']],
+      [1, ['What can you do?', 'a landing page for our launch', 'I want to make a website.', 'Should we add llms.txt?']],
       [2, ['5 files changed', 'git push', 'Use a short table.', 'HTTP/1.1 200 OK', 'CF-Cache-Status: HIT']],
     ] as const) {
       g.buttons[index].click();
@@ -1041,12 +1071,13 @@ describe('Recorded workspace comparisons (REQ-LANDING-019)', () => {
     g.visible(true);
     g.time(12_000);
     const [coral, blue] = g.link.querySelectorAll('[data-track]');
-    expect(coral.textContent).toContain('enterprise approval before deployment.');
+    expect(coral.textContent).toContain('share the live link.');
     expect(blue.textContent).toContain('correctly identifies POST /users.');
     const answers = g.link.textContent;
     g.time(9_000);
     expect(g.link.textContent).not.toBe(answers);
-    expect(coral.textContent).toContain('CODEOWNERS');
+    expect(coral.textContent).toContain('Build and publish');
+    expect(coral.textContent).toContain('Join the waitlist');
     expect(blue.textContent).toContain('openapi.yaml');
   });
 
@@ -1110,6 +1141,7 @@ describe('Recorded workspace comparisons (REQ-LANDING-019)', () => {
     const footer = code.querySelector('[role=group][aria-label=Agents]')!;
     expect(footer.textContent).toContain('Review first-paint acceptance criteria');
     expect(footer.textContent).toContain('Monitor PR #1813 CI');
+    expect(footer.textContent).toContain('Running in background');
     expect(footer.textContent).not.toContain('git push');
     g.time(2_000);
     expect(code.textContent).toContain('git push origin');

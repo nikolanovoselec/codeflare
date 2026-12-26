@@ -1,46 +1,51 @@
 ---
 interface Props { blue: boolean }
 const { blue } = Astro.props;
-// Trace the original 4x artwork in its own coordinate system. Stagger the
-// two routes so the initial half-and-half view never has a long quiet stretch.
+// All guides, including their inactive strokes, sit above the live controls.
+// The last segment ends at the edge of the target, not over its glyph.
 type Guide = [label: string, x: number, y: number, width: number, route: string];
 const guides: Guide[] = blue ? [
-  ['Conversations',34,88,103,'M85.5 108V149L15 182V241H48V249'],
-  ['Chat & History',254,146,104,'M306 166V238H95V249'],
-  ['Events',549,146,54,'M576 166V240H879V249'],
-  ['Profile & Usage',682,146,109,'M736.5 166V214'],
-  ['VS Code IDE',765,88,81,'M805.5 108V214'],
-  ['Workspace Panel',827,146,116,'M885 166V172L945 194V259.5H923'],
-  ['File Browser',395,146,92,'M441 166V259.5H191'],
-  ['Prompt',354,435,57,'M382.5 435V308'],
-  ['Reasoning',426,493,77,'M465 493V430L417.5 395V361'],
-  ['Attach File',620,435,80,'M660 435V361L688 316H901'],
-  ['Send',776,435,41,'M796.5 435V400L858 361H879'],
-  ['Stop',878,435,41,'M898.5 435V422L938 398V361H912'],
+  ['Conversations',14,94,114,'M71 116V147L15 180V259H40'],
+  ['Chat & History',249,146,114,'M306 168V237H95V250'],
+  ['File Browser',385,146,106,'M438 168V241H159V250'],
+  ['Events',531,146,68,'M565 168V239H880V250'],
+  ['Profile & Usage',670,146,133,'M736.5 168V215'],
+  ['VS Code IDE',756,87,99,'M805.5 109V215'],
+  ['Workspace Panel',820,146,134,'M887 168V176L945 195V259H920'],
+  ['Prompt',331,437,74,'M368 437V329'],
+  ['Reasoning',428,492,90,'M473 492V426L418 393V358'],
+  ['Attach File',644,437,95,'M691.5 437V410L745 396V325L901 316'],
+  ['Send',778,437,54,'M805 437V406L861 360H879'],
+  ['Stop',876,437,54,'M903 437V410L941 389V360H913'],
 ] : [
-  ['Dashboard',16,146,69,'M50.5 166V214'],
-  ['Session switcher',117,146,112,'M173 166V214'],
-  ['Vibe / Code Mode',571,146,112,'M627 166V179L672 201V214'],
-  ['Knowledge Vault',670,88,107,'M724 108V140L772.5 187V214'],
-  ['Operators',761,146,69,'M795 166V176L838.5 198V214'],
-  ['Storage Browser',799,88,106,'M852 108V173L871.5 195V214'],
-  ['Settings',873,146,63,'M904.5 166V214'],
-  ['Model',206,435,44,'M228 435V361'],
-  ['Tasks & Graphs',423,435,56,'M450.5 435V361'],
-  ['Validator',449,493,69,'M484 493V361'],
-  ['Loop',498,435,38,'M517 435V361'],
-  ['Goal',531,493,38,'M550 493V361'],
-  ['Context Usage',842,435,94,'M889 435V388'],
+  ['Dashboard',10,146,81,'M50.5 168V215'],
+  ['Session switcher',105,146,136,'M173 168V215'],
+  ['Vibe / Code Mode',550,146,132,'M616 168V177L665 201V215'],
+  ['Knowledge Vault',642,87,124,'M704 109V136L772.5 188V215'],
+  ['Operators',749,146,84,'M791 168V177L838.5 199V215'],
+  ['Storage Browser',782,87,122,'M843 109V166L871.5 191V215'],
+  ['Settings',866,146,77,'M904.5 168V215'],
+  ['Model',192,437,62,'M223 437V358'],
+  ['Tasks & Graphs',387,437,122,'M448 437V404L451 394V358'],
+  ['Validator',430,492,80,'M470 492V473L523 463V429L484 395V358'],
+  ['Loop',539,437,52,'M565 437V420L517 392V358'],
+  ['Goal',553,492,48,'M577 492V476L609 460V421L550 390V358'],
+  ['Context Usage',808,437,116,'M866 437V405L891 389'],
 ];
 ---
-<svg viewBox="0 0 960 600" width="100%" height="100%" fill="none" stroke="var(--signal)" stroke-width="1.5">
+<svg class="guides" viewBox="0 0 960 600" width="100%" height="100%" fill="none" stroke-linejoin="round">
   {guides.map(([label,x,y,width,route],i) => {
-    // Follow typing with the prompt and send guides before touring the shell.
-    const step = blue ? [5,6,7,8,9,10,11,0,2,1,3,4][i] : i;
+    const step = blue ? (i+5)%12 : i;
     const at = .15 + step * 1.03;
-    return <g aria-label={label} data-at={at} data-until={at + 1.55}>
-      <rect x={x} y={y} width={width} height={label === 'Tasks & Graphs' ? 36 : 20} rx="3" fill="var(--signal)" fill-opacity=".16" />
-      <path d={route} pathLength="1" stroke-dasharray="1" stroke-linejoin="round" data-trace={at + .22} />
+    return <g aria-label={label}>
+      <path d={route} stroke="#ffffff82" stroke-width=".8" />
+      <rect x={x} y={y} width={width} height="22" rx="3" fill="#070809" />
+      <rect x={x} y={y} width={width} height="22" rx="3" aria-label={label} data-at={at} data-until={at+1.55} stroke="var(--signal)" stroke-width="1.4" fill="var(--signal)" fill-opacity=".18" />
+      <text x={x+width/2} y={y+11.5} text-anchor="middle" dominant-baseline="middle" fill="white">{label}</text>
+      <path d={route} stroke="var(--signal)" stroke-width="1.6" pathLength="1" stroke-dasharray="1" data-at={at} data-until={at+1.55} data-trace={at+.1} />
     </g>;
   })}
 </svg>
+<style>
+  .guides { position: absolute; inset: 0; pointer-events: none; font-size: 11.5px; text-transform: uppercase; }
+</style>

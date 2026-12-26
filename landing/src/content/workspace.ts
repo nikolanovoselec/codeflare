@@ -35,13 +35,13 @@ export const WORKSPACE = {
       name: 'Vibe Mode',
       shots: [{
         image: vibe, blue: vibeBlue,
-        alt: 'Vibe Mode: a beginner asks what Codeflare can do and chooses the introductory tour.',
+        alt: 'Vibe Mode: a beginner asks Codeflare to build and publish a landing page with a waitlist.',
         demo: {
           coral: { name: 'Beginner tour' },
           blue: { name: 'API discoverability' },
         },
       }],
-      caption: 'Session replays: plan an internal service directory or make public API docs discoverable to search engines and AI agents.',
+      caption: 'Session replays: build and publish a launch page or make public API docs discoverable to search engines and AI agents.',
     },
     {
       name: 'Code Mode',

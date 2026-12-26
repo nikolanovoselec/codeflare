@@ -17,7 +17,7 @@ export function comparisons(strip: HTMLElement, dialog: HTMLDialogElement, toggl
   let manual = false;
   let clock: Animation | undefined;
   let fade: Animation | undefined;
-  let automatic = false;
+  let lastShot: HTMLElement | undefined;
   let enlarged: HTMLElement | undefined;
   let phoneSplit: number | undefined;
   const stages = Array.from(strip.querySelectorAll<HTMLElement>('.comparison'));
@@ -235,20 +235,23 @@ export function comparisons(strip: HTMLElement, dialog: HTMLDialogElement, toggl
       }
       clock = progress.closest('[hidden]') ? stage.animate([], { duration })
         : progress.animate([{ transform: 'scaleX(0)' }, { transform: 'scaleX(1)' }], { duration });
-      // Fade the outgoing image to the page, then bring up the next image.
-      // Keep nav, captions and the progress clock outside the opacity effect.
+      // Exit follows the progress clock. Entrance is independent so a manual
+      // change still fades in after the visitor has held the desktop split.
       fade = stage.animate([
-        { opacity: automatic ? 0 : 1, offset: 0, easing: 'ease-out' },
-        { opacity: 1, offset: 180 / duration },
-        { opacity: 1, offset: 1 - 120 / duration, easing: 'ease-in' },
+        { opacity: 1, offset: 0 },
+        { opacity: 1, offset: 1 - 420 / duration, easing: 'ease-in-out' },
         { opacity: 0, offset: 1 },
       ], { duration, fill: 'forwards' });
       animations.push(fade);
+      if (lastShot && lastShot !== links[0] && !enlarged) {
+        animations.push(stage.animate([
+          { opacity: 0, transform: 'translateY(12px)' },
+          { opacity: 1, transform: 'none' },
+        ], { duration: 560, easing: 'cubic-bezier(.22,.61,.36,1)' }));
+      }
+      lastShot = links[0];
       clock.onfinish = () => {
-        if (manual || dialog.open || doc.hidden || current !== links) return;
-        automatic = true;
-        next();
-        automatic = false;
+        if (!manual && !dialog.open && !doc.hidden && current === links) next();
       };
       animations.push(clock);
       typing = typePrompts(links, animations[0], duration);
@@ -397,6 +400,8 @@ function typePrompts(links: HTMLElement[], timeline: Animation, duration: number
   const win = links[0].ownerDocument.defaultView!;
   // One clock for every visible phone; hidden siblings must not advance in zoom.
   const fields = (selector: string) => links.flatMap(link => Array.from(link.querySelectorAll<HTMLElement>(selector)));
+  // Unsent turns and future output must not take up terminal rows.
+  const rows = fields('[data-feed] > [data-at], .jobs > [data-at]').map(node => ({ node, at: Number(node.dataset.at) * 1000 }));
   const clocks = fields('[data-elapsed]');
   const prompts = fields('[data-type]').map(node => {
     const cue = Number(node.dataset.type);
@@ -413,6 +418,9 @@ function typePrompts(links: HTMLElement[], timeline: Animation, duration: number
   let frame = 0;
   function tick() {
     const elapsed = Number(timeline.currentTime ?? 0) % duration * (loop / duration);
+    for (const { node, at } of rows) {
+      if (node.hidden !== (elapsed < at)) node.hidden = elapsed < at;
+    }
     for (const clock of clocks) {
       const value = `${Math.max(0, Math.floor((elapsed / 1000 - Number(clock.dataset.elapsed)) * duration / loop))}s`;
       if (clock.textContent !== value) clock.textContent = value;

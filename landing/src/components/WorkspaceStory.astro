@@ -1,5 +1,6 @@
 ---
 import WorkspaceHeader from './WorkspaceHeader.astro';
+import ChatFooter from './ChatFooter.astro';
 import ChatTurn from './ChatTurn.astro';
 import MobileReview from './MobileReview.astro';
 import DashboardTour from './DashboardTour.astro';
@@ -66,13 +67,14 @@ const files = blue
   : ['docs', 'specs', 'src', 'tests', 'README.md', 'checkout.ts', 'retry.test.ts', 'release.md'];
 ---
 <span class:list={['story', { blue, anatomy: scene === 'Anatomy', 'rollout-chat': scene === 'VS Code', 'task-chat': scene === 'Tasks & Graphs', mobile: phone, 'behind-tasks': scene === 'Tasks', 'behind-files': scene === 'Storage Browser' }]} aria-hidden="true">
-  {scene === 'Anatomy' && <span class="question"><span data-input data-type="14.2" data-finish="3.35"></span></span>}
+  {scene === 'Anatomy' && <span class="question" data-control="Prompt"><span data-input data-type="14.2" data-finish="3.35"></span></span>}
   {prompts[scene] && scene !== 'Anatomy' && <>
     <span class="composer opening" data-at="0" data-until="1.45"><span data-input data-type="1.45"></span></span>
-    <span class="question" data-submit="1.45">{prompts[scene]}</span>
+    {scene !== 'VS Code' && <span class="question" data-submit="1.45">{prompts[scene]}</span>}
   </>}
   {scene === 'Anatomy' && <>
     <WorkspaceHeader blue={blue} collapsed />
+    <span class="anatomy-footer"><ChatFooter /></span>
     <AnatomyLabels blue={blue} />
     <span class="expanded" data-at="14.2">
       <ChatTurn blue={blue} request={prompts.Anatomy} start={14.75}
@@ -83,7 +85,9 @@ const files = blue
   </>}
   {scene === 'VS Code' && <span class="composer" data-at="13.55" data-until="15"><span data-input data-type="15"></span></span>}
   {scene === 'VS Code' && <span class="rollout">
-    <span class="terminal-history" data-scroll="14.6 14">
+    <span class="terminal-history" data-feed>
+    <span class="prior-work">{blue ? 'The checkout logs show a timeout after the payment request left the app. I’ll check the provider’s response before suggesting a retry.' : 'The inventory lists 30 Linux servers in three zones. Two hosts can rotate out of service without taking a zone offline.'}</span>
+    <span class="ide-next" data-submit="1.45" data-at="1.45">{prompts[scene]}</span>
     {(blue ? replies.slice(0, 3) : steps).map(([title,body],i) => <span class="step" data-at={[1.85, 5.8, 10.1][i]}>
       <span class="number">{i+1}.</span> <b>{title}</b> <span data-type={[2, 6, 10.3][i]}>{body}</span>
     </span>)}
@@ -187,10 +191,12 @@ const files = blue
   .mobile { font-size: var(--replay-mono-phone); line-height: 1.4; }
   .mobile.blue { font-size: var(--replay-atkinson-phone); line-height: 1.32; }
   .blue .entry { margin-top: .24em; }
+  .anatomy { background: linear-gradient(125deg,#100b0a,#301a15 72%,#20110f); }
+  .anatomy.blue { background: linear-gradient(125deg,#080f13,#142a34 76%,#0e1c23); }
+  .anatomy-footer { position: absolute; inset: 34.66cqw 3.125% auto; }
   .anatomy .question {
-    /* Each replay uses the original full editor. Only the outer mask moves. */
-    inset: 46.9% 7% 45% 3.7%; text-align: left; overflow: hidden;
-    display: block; align-content: start; padding: .65cqw .6cqw 0; background: var(--panel); line-height: inherit;
+    inset: 28.82cqw 3.125% auto; height: 5.84cqw; text-align: left; display: block;
+    border: .15cqw solid var(--signal); padding: .65cqw 4cqw .65cqw 1cqw; background: var(--panel); line-height: inherit;
   }
   .anatomy .question > span::after {
     content: ''; border-right: .12em solid var(--signal);
@@ -206,7 +212,7 @@ const files = blue
   .task-chat .composer > span::after { content: ''; border-right: .12em solid currentColor; }
   .mobile .composer.opening { inset: auto .1% 8.7%; min-height: 9.35%; padding-right: 10cqw; border: .35cqw solid var(--signal); }
   .mobile .composer { inset: auto 9% 9% .5%; min-height: 8.7%; padding: 3cqw; }
-  .rollout-chat .composer { inset: auto 4.1% 17.4% 79.7%; min-height: 3.6%; background: #fafafa; color: #222; border: .1cqw solid #00aaca; padding: .35cqw; overflow-wrap: anywhere; }
+  .rollout-chat .composer { inset: auto 4% 17.25% 79.65%; min-height: 3.6%; background: #fafafa; color: #222; border: .1cqw solid #00aaca; padding: .35cqw; overflow-wrap: anywhere; }
   .rollout-chat.blue .composer { background: #222; color: #eee; }
   .prior { position: absolute; inset: 14.2% 3.3% auto; height: 23%; padding: .8cqw 1cqw; background: var(--panel); border-left: .15cqw solid #aaa; }
   .prior > span { display: block; margin-top: .38cqw; }
@@ -222,15 +228,9 @@ const files = blue
     position: absolute; display: grid; align-content: center; text-align: right;
     inset: 41% 3.5% 51.4%; padding-inline: 1.1cqw; line-height: 1.07; background: #12313f;
   }
-  .rollout-chat .question {
-    inset: 33.7% 3.9% 57.7% 79.6%; padding-inline: .48cqw;
-    background: #014a65; color: #eee;
-  }
   .mobile .question { inset: 15.5% .75% 73.3% .2%; padding-inline: 9% 4%; line-height: inherit; background: #123544; }
   /* Mask the posted text baked into the still without painting an empty bubble. */
   .question[data-submit]:empty { background: var(--panel); }
-  .rollout-chat .question:empty { background: #fafafa; }
-  .rollout-chat.blue .question:empty { background: #222; }
   .files { position: absolute; display: grid; grid-auto-rows: 1fr; background: var(--panel); }
   /* Pi #23: 338 × 311 popup, six pixels above the Tasks button at 1280 × 800.
      Keep the photographed frame and action buttons. Only the count and rows change. */
@@ -259,9 +259,13 @@ const files = blue
   .dependencies { top: 50%; left: 4%; width: 40.8%; height: 28.9%; padding: .65cqw; background: var(--panel); }
   .dependencies .entry { margin-top: .08em; }
   .entry { display: block; margin-top: .42em; }
-  .rollout { overflow: hidden; top: 42.6%; left: 79.2%; width: 17.3%; height: 36%; padding: .65cqw .5cqw;
-    background: #fafafa; color: #333; }
-  .blue .rollout { background: #1e1e1e; color: #eee; }
+  .rollout { inset: 32% 3.55% 21.5% 79.15%; overflow: hidden; padding: .6cqw .42cqw;
+    display: flex; flex-direction: column; justify-content: flex-end; background: #fafafa; color: #333; }
+  .blue .rollout { background: #242424; color: #eee; }
+  .terminal-history { flex: none; }
+  .terminal-history > [hidden],.terminal-history .ide-next:empty { display: none; }
+  .prior-work { display: block; margin-bottom: 1em; }
+  .terminal-history .ide-next { margin-bottom: .85em; }
   .step { display: block; margin-bottom: .85em; padding-left: 1.6em; }
   .number { float: left; margin-left: -1.6em; color: #9363d9; }
   .answer { left: 1%; width: 98%; top: 27%; height: 44%; padding: 2cqw 3cqw; background: var(--panel); }
