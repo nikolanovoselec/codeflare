@@ -916,7 +916,8 @@ describe('Workspace photography (REQ-LANDING-019)', () => {
     g.time(14_000);
     for (const side of g.links()[2].querySelectorAll('[data-track]')) {
       const activity = side.querySelector('[aria-label="Terminal activity"]')!;
-      expect(activity.textContent).toMatch(/working.*\d+s.*%.*\/500k/s);
+      expect(activity.textContent).toMatch(/\+ done.*working.*\d+s.*%.*\/500k/s);
+      expect(side.textContent).toContain('Terminal 1');
       expect(side.textContent).toMatch(/openai-codex.*GPT-6.2 Sol.*loop.*validator.*MCP:/s);
     }
   });

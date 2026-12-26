@@ -5,6 +5,7 @@ const { at } = Astro.props;
 {/* Pi's renderTopBorder leaves two strokes and a space before the spinner.
     Anchor the label independently of the replay's animated transform. */}
 <span class="border-status" aria-label="Terminal border status" data-at={at}><span class="spinner">⠋</span> Working</span>
+<span aria-label="Terminal prompt"><slot /><span class="cursor">▌</span></span>
 <style>
   .border-status {
     position: absolute; top: 0; left: 2ch; translate: 0 -50%;
@@ -12,4 +13,5 @@ const { at } = Astro.props;
     background: var(--terminal-surface); color: var(--terminal-border);
   }
   .spinner { display: inline-block; }
+  .cursor { display: inline-block; width: 1ch; background: currentColor; }
 </style>

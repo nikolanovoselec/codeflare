@@ -101,7 +101,7 @@ const command = String.raw`$ for url in http://codeflare.ch https://codeflare.ch
           <span class="completed" data-at={finish}><span class="green">✓</span> <b>{task}</b> completed<br/>　↻ · {stats}</span>
         </span>)}
       </span>
-      <span class="command"><TerminalBorder at={.48} /><span aria-label="Terminal prompt"><span data-input data-type="0.48"></span>▌</span></span>
+      <span class="command"><TerminalBorder at={.48}><span data-input data-type="0.48"></span></TerminalBorder></span>
     </span>
   </span>}
   {terminal && blue && <span class="console">
@@ -121,7 +121,7 @@ const command = String.raw`$ for url in http://codeflare.ch https://codeflare.ch
       <span class="tool pending" data-at="19"><span data-type="19.1">$ {probe}</span></span>
     </span></span>
     <span class="dock">
-      <span class="command"><TerminalBorder at={15.4} /><span aria-label="Terminal prompt"><span data-input data-type="15.4"></span>▌</span></span>
+      <span class="command"><TerminalBorder at={15.4}><span data-input data-type="15.4"></span></TerminalBorder></span>
     </span>
   </span>}
   {terminal && <span class="terminal-status">
@@ -189,7 +189,7 @@ const command = String.raw`$ for url in http://codeflare.ch https://codeflare.ch
     font-variant-ligatures: none; padding-top: 9.1cqw;
   }
   .code-session.blue {
-    --request: #008ab8;
+    --request: #408ab5;
   }
   .delivery,.console { display: flex; flex-direction: column; height: 55.85cqw; }
   .transcript { display: flex; flex-direction: column; justify-content: flex-end; flex: 1; min-height: 0; overflow: hidden; }
@@ -224,8 +224,8 @@ const command = String.raw`$ for url in http://codeflare.ch https://codeflare.ch
     height: calc(2 * var(--row));
     border: .1cqw solid var(--terminal-border);
     border-radius: .3cqw;
-    padding-inline: 1ch;
-    margin: .83cqw .4cqw;
+    padding-inline: 1.35ch;
+    margin: .83cqw .5ch;
   }
   .blue .command {
     --terminal-surface: #122731;

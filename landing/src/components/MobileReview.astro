@@ -1,4 +1,5 @@
 ---
+import { mdiConsole, mdiPlus } from '@mdi/js';
 import TerminalBorder from './TerminalBorder.astro';
 // Pi #23, 390 × 844. Keep the native terminal controls at 4x; replay text
 // separately so each theme can follow its own conversation and clock.
@@ -20,6 +21,10 @@ const reviews = ['Review payment retries', 'Review payment webhooks'];
 </>}
 <span class:list={['phone-code',{blue}]} data-at={blue ? 3.6 : 8.4}>
   <span class="chrome"></span>
+  <span class="terminal-tabs">
+    <span><svg viewBox="0 0 24 24"><path d={mdiConsole}/></svg>Terminal 1</span>
+    <svg viewBox="0 0 24 24"><path d={mdiPlus}/></svg>
+  </span>
   <span class="phone-transcript"><span class="scroll" data-feed>
   {blue ? <>
     <span class="tool"><b>read</b> infrastructure/p31/pilot.tf<br/><br/>resource "aws_lb_target_group" "pilot" {'{'}<br/>　health_check {'{'}<br/>　　path = "/ready"<br/>　　healthy_threshold = 3<br/>　{'}'}<br/>{'}'}</span>
@@ -45,11 +50,11 @@ const reviews = ['Review payment retries', 'Review payment webhooks'];
     </span>}
   <span class="status">
     <span class="input">
-      <TerminalBorder at={blue ? 5.6 : 10.55} />
-      <span aria-label="Terminal prompt"><span data-input data-type={blue ? 5.55 : 10.4}></span>{blue && <span data-input data-type="17.2"></span>}▌</span>
+      <TerminalBorder at={blue ? 5.6 : 10.55}><span data-input data-type={blue ? 5.55 : 10.4}></span>{blue && <span data-input data-type="17.2"></span>}</TerminalBorder>
     </span>
     <span class="activity" aria-label="Terminal activity">
-      <span data-at={blue ? 5.6 : 10.55}>○ working <span class="accent" data-elapsed={blue ? 5.55 : 10.4}>0s</span></span>
+      <span data-at="0" data-until={blue ? 5.6 : 10.55}><span class="provider">+ done</span> 1s</span>
+      <span data-at={blue ? 5.6 : 10.55}><span class="accent">○</span> working <span class="accent" data-elapsed={blue ? 5.55 : 10.4}>0s</span></span>
       <span class="usage"><span class="accent">#</span> [──────────] <span class="accent">{blue ? '1.1%' : '1.8%'}</span> · {blue ? '5.5k' : '9.0k'}/500k</span>
     </span>
     <span class="model-line"><span class="accent">M</span> · <span class="provider">openai-codex</span> · GPT-6.2 Sol · <span class="effort">~ {blue ? 'medium' : 'xhigh'}</span></span>
@@ -71,7 +76,10 @@ const reviews = ['Review payment retries', 'Review payment webhooks'];
     font-variant-ligatures: none;
   }
   .blue { background: linear-gradient(120deg,#070e10,#142b30); }
-  .chrome { flex: none; height: 9.94%; background: url('../assets/workspace/pi-phone.webp') center / 100% 100%; }
+  .chrome { flex: none; height: 9.95cqw; background: url('../assets/workspace/pi-phone.webp') top / 100% auto no-repeat; }
+  .terminal-tabs { display: flex; align-items: center; gap: 2.6cqw; padding-left: 1.7cqw; border-bottom: .16cqw solid #ffffff26; color: #99a9bf; }
+  .terminal-tabs > span { display: flex; align-items: center; gap: 1.25cqw; height: 7.4cqw; padding-inline: 2cqw; font-size: 2.45cqw; color: white; border: .16cqw solid color-mix(in srgb,var(--signal) 30%,transparent); border-radius: .5cqw .5cqw 0 0; background: color-mix(in srgb,var(--signal) 7%,transparent); }
+  .terminal-tabs svg { width: 2.8cqw; height: 2.8cqw; fill: currentColor; }
   .blue .chrome { background-image: url('../assets/workspace/pi-phone-blue.webp'); }
   .phone-transcript { flex: 1; min-height: 0; display: flex; flex-direction: column; justify-content: flex-end; overflow: hidden; }
   .scroll { flex: none; min-height: 100%; overflow-wrap: anywhere; }
@@ -81,7 +89,7 @@ const reviews = ['Review payment retries', 'Review payment webhooks'];
   .request.more { margin-top: var(--cell-row); }
   .request,.tool { padding-block: var(--cell-row); }
   .request { color: white; text-align: right; background: #be472d; }
-  .blue .request { background: #008ab8; }
+  .blue .request { background: #408ab5; }
   .tool { background: #162b20; color: #99a9bf; }
   .outcome { display: grid; }
   .job .outcome { display: inline-grid; vertical-align: top; }
@@ -100,14 +108,17 @@ const reviews = ['Review payment retries', 'Review payment webhooks'];
     flex: none;
     padding-top: calc(var(--cell-row) / 2);
   }
-  .blue .status { --terminal-surface: #122731; }
-  .input { display: block; position: relative; margin: 0 .5ch calc(var(--cell-row) / 2); padding: calc(var(--cell-row) / 2) .5ch; border: .22cqw solid var(--terminal-border); border-radius: .6cqw; }
+  .blue .status {
+    --terminal-surface: #142a30;
+    --terminal-border: #458fa2;
+  }
+  .input { position: relative; margin: 0 .5ch calc(var(--cell-row) / 2); padding-inline: 1.35ch; height: calc(2 * var(--cell-row)); display: flex; align-items: center; border: .22cqw solid var(--terminal-border); border-radius: .6cqw; }
   .activity,.flags { color: #93a4bb; }
   .activity { display: grid; }
   .activity > span { grid-area: 1 / 1; }
   .usage { justify-self: end; }
   .model-line,.flags { display: block; }
   .provider { color: #35db82; }
-  .effort { color: #00bfd5; }
+  .effort { color: #559bad; }
   .accent { color: #bd8dff; }
 </style>
