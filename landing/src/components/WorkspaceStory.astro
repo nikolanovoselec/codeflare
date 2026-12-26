@@ -126,6 +126,17 @@ const files = blue
   {phone && <>
     {scene === 'Chat' && <span class="composer opening" data-at="0" data-until="3.4"><span data-input data-type="3.4"></span></span>}
     <span class="phone-history"><span class="turns">
+      {scene === 'Chat' && <>
+        <span class="question">{blue ? 'What did you find in the P-31 inventory?' : 'Can you trace the two charges on order #4821?'}</span>
+        <span class="answer">
+          <span class="entry"><b>{blue ? 'Web servers' : 'First attempt'}</b><br/>{blue
+            ? 'Both web servers keep sessions in Redis. Either server can handle the next request.'
+            : 'The bank approved the payment at 10:42, but checkout never received the response.'}</span>
+          <span class="entry"><b>{blue ? 'Billing database' : 'Retry'}</b><br/>{blue
+            ? 'The billing VM writes to a shared disk. Moving it means coordinating downtime with the finance team.'
+            : 'Eight seconds later, checkout retried with a different payment key. The bank treated it as a second purchase.'}</span>
+        </span>
+      </>}
       <span class="question" data-submit={panelOpen ? undefined : 3.4}>{prompts.Chat}</span>
       <span class="answer" data-feed>
         {mobileReplies.map(([title,body],i) => <span class="entry" data-at={panelOpen ? undefined : [4.3, 6.2, 7.9, 9.6][i]}>
@@ -287,7 +298,7 @@ const files = blue
   .ide-next { text-align: right; background: #014a65; color: white; }
   .sent { background: #123544; padding: .5em .8em; text-align: right; border-right: .12em solid var(--signal); }
   .progress { padding: .45em .8em 0; }
-  /* Mask the photographed transcript. Keep both turns in normal flow,
+  /* Mask the photographed transcript. Keep all turns in normal flow,
      following the bottom only once they outgrow the available space. */
   .phone-history {
     position: absolute; inset: 15.5% -1px 18.3%; padding-inline: 1px; background: var(--panel);

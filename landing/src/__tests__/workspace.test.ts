@@ -794,6 +794,7 @@ describe('Workspace photography (REQ-LANDING-019)', () => {
     for (const [index, history] of [
       [1, ['What can you do?', 'a landing page for our launch', 'I want to make a website.', 'Should we add llms.txt?']],
       [2, ['5 files changed', 'Use a short table.', 'HTTP/1.1 200 OK', 'CF-Cache-Status: HIT']],
+      [6, ['two charges on order #4821', 'a second purchase', 'P-31 inventory', 'shared disk']],
     ] as const) {
       g.buttons[index].click();
       const link = g.links()[0];
