@@ -6,7 +6,7 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 
 ## 2026-12-26
 
-- REQ-LANDING-026: Reveal mobile Chat message borders with their content, not while drafting.
+- REQ-LANDING-027: Reveal mobile Chat message borders with their content, not while drafting.
 
 - REQ-AGENT-347/349: Exclude referenced local plans from work sampling and settlement, including legacy references.
 - REQ-AGENT-363: Verify the selected deployment workflow and reject PR checks before reporting an outcome.
