@@ -68,9 +68,9 @@ const files = blue
 ---
 <span class:list={['story', { blue, anatomy: scene === 'Anatomy', 'rollout-chat': scene === 'VS Code', 'task-chat': scene === 'Tasks & Graphs', mobile: phone, 'behind-tasks': scene === 'Tasks', 'behind-files': scene === 'Storage Browser' }]} aria-hidden="true">
   {scene === 'Anatomy' && <span class="question" data-control="Prompt"><span data-input data-type="14.2" data-finish="3.35"></span></span>}
-  {prompts[scene] && scene !== 'Anatomy' && <>
+  {prompts[scene] && scene !== 'Anatomy' && scene !== 'VS Code' && <>
     <span class="composer opening" data-at="0" data-until="1.45"><span data-input data-type="1.45"></span></span>
-    {scene !== 'VS Code' && <span class="question" data-submit="1.45">{prompts[scene]}</span>}
+    <span class="question" data-submit="1.45">{prompts[scene]}</span>
   </>}
   {scene === 'Anatomy' && <>
     <WorkspaceHeader blue={blue} collapsed />
@@ -83,9 +83,8 @@ const files = blue
         work={blue ? 'Drafting Plans/P-31 to EC2.md with an inventory table, a landing zone checklist and rollback criteria for each migration wave.' : 'I’m simulating a successful charge followed by a dropped response, then replaying the request with the original key and checking the receipt.'}/>
     </span>
   </>}
-  {scene === 'VS Code' && <span class="composer" data-at="13.55" data-until="15"><span data-input data-type="15"></span></span>}
   {scene === 'VS Code' && <span class="rollout">
-    <span class="terminal-history" data-feed>
+    <span class="ide-output"><span class="terminal-history" data-feed>
     <span class="prior-work">{blue ? 'The checkout logs show a timeout after the payment request left the app. I’ll check the provider’s response before suggesting a retry.' : 'The inventory lists 30 Linux servers in three zones. Two hosts can rotate out of service without taking a zone offline.'}</span>
     <span class="ide-next" data-submit="1.45" data-at="1.45">{prompts[scene]}</span>
     {(blue ? replies.slice(0, 3) : steps).map(([title,body],i) => <span class="step" data-at={[1.85, 5.8, 10.1][i]}>
@@ -94,9 +93,11 @@ const files = blue
     <span class="ide-next" data-at="15" data-submit="15">{blue ? 'Add a test for two retries.' : 'Write the canary preflight.'}</span>
     <span class="ide-log" data-at="16"><span data-type="16.1">{blue ? 'I’ll send two requests with the same key and assert that they share a single charge.' : 'I’ll check disk space and snapshot age on both canaries before scheduling the patch.'}</span></span>
     <span class="ide-log" data-at="19.65"><span data-type="19.75">{blue ? '+ const results = await Promise.all([retry(key), retry(key)]); expect(results[0].chargeId).toEqual(results[1].chargeId);' : '- name: Check free space before patching the canary hosts\n  ansible.builtin.assert:\n    that: available_mb > required_mb'}</span></span>
-    </span>
+    </span></span>
+    <span class="ide-input" aria-label="Terminal prompt"><span data-input data-type="1.45"></span><span data-input data-type="15"></span>▌</span>
   </span>}
   {scene === 'Tasks & Graphs' && <>
+    <span class="task-footer"><ChatFooter /></span>
     <WorkspaceHeader blue={blue} />
     <span class="prior">
       {blue ? <>
@@ -212,8 +213,7 @@ const files = blue
   .task-chat .composer > span::after { content: ''; border-right: .12em solid currentColor; }
   .mobile .composer.opening { inset: auto .1% 8.7%; min-height: 9.35%; padding-right: 10cqw; border: .35cqw solid var(--signal); }
   .mobile .composer { inset: auto 9% 9% .5%; min-height: 8.7%; padding: 3cqw; }
-  .rollout-chat .composer { inset: auto 4% 17.25% 79.65%; min-height: 3.6%; background: #fafafa; color: #222; border: .1cqw solid #00aaca; padding: .35cqw; overflow-wrap: anywhere; }
-  .rollout-chat.blue .composer { background: #222; color: #eee; }
+  .task-footer { position: absolute; inset: auto 3.2% 0; height: 11.9%; background: var(--panel); }
   .prior { position: absolute; inset: 14.2% 3.3% auto; height: 23%; padding: .8cqw 1cqw; background: var(--panel); border-left: .15cqw solid #aaa; }
   .prior > span { display: block; margin-top: .38cqw; }
   .task-chat .question { inset: 37.2% 3.3% 51%; line-height: inherit; border-right: .15cqw solid var(--signal); }
@@ -259,9 +259,11 @@ const files = blue
   .dependencies { top: 50%; left: 4%; width: 40.8%; height: 28.9%; padding: .65cqw; background: var(--panel); }
   .dependencies .entry { margin-top: .08em; }
   .entry { display: block; margin-top: .42em; }
-  .rollout { inset: 32% 3.55% 21.5% 79.15%; overflow: hidden; padding: .6cqw .42cqw;
+  .rollout { inset: 32% 3.55% 17.1% 79.15%; overflow: hidden; padding: 0 .42cqw .12cqw;
     display: flex; flex-direction: column; justify-content: flex-end; background: #fafafa; color: #333; }
   .blue .rollout { background: #242424; color: #eee; }
+  .ide-output { display: flex; flex-direction: column; justify-content: flex-end; min-height: 0; overflow: hidden; margin-bottom: .7cqw; }
+  .ide-input { flex: none; border: .1cqw solid #00aaca; padding: .35cqw; min-height: 2.3cqw; overflow-wrap: anywhere; }
   .terminal-history { flex: none; }
   .terminal-history > [hidden],.terminal-history .ide-next:empty { display: none; }
   .prior-work { display: block; margin-bottom: 1em; }

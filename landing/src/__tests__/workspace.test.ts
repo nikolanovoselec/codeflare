@@ -522,6 +522,11 @@ describe('Workspace photography (REQ-LANDING-019)', () => {
     const [fleet, checkout] = g.links()[0].querySelectorAll('[data-track]');
     expect(fleet.textContent).toContain('30 Linux servers');
     expect(checkout.textContent).toContain('checkout logs');
+    for (const terminal of [fleet, checkout]) {
+      const prompt = terminal.querySelector('[aria-label="Terminal prompt"]')!;
+      expect(prompt.textContent!.length).toBeGreaterThan(10);
+      expect(terminal.querySelector('[data-submit]')!.textContent).toBe('');
+    }
     g.time(17_000);
     const [light, dark] = g.links()[0].querySelectorAll('[data-track]');
     expect(light.textContent).toMatch(/30 servers.*Canary:.*Roll out in batches:/s);
@@ -540,6 +545,18 @@ describe('Workspace photography (REQ-LANDING-019)', () => {
         expect(actions).toEqual(index === 5 ? ['Profile', 'Operators', 'Settings'] : session);
         expect(header.textContent).toContain(index === 2 ? 'Code Mode' : 'Vibe Mode');
         if (index !== 5) expect(header.textContent).toMatch(index === 2 ? /Terminal 1/ : /Chat\s*Files/);
+      }
+    }
+  });
+
+  it('keeps the model and attachment available in expanded Anatomy, Vibe, Tasks and resumed Dashboard sessions', () => {
+    const g = gallery();
+    g.visible(true);
+    for (const index of [0, 1, 4, 5]) {
+      g.buttons[index].click();
+      for (const side of g.links()[0].querySelectorAll('[data-track]')) {
+        expect(side.querySelectorAll('[data-control="Model"]')).toHaveLength(index === 0 ? 2 : 1);
+        expect(side.querySelectorAll('[data-control="Attach File"]')).toHaveLength(index === 0 ? 2 : 1);
       }
     }
   });
@@ -583,7 +600,7 @@ describe('Workspace photography (REQ-LANDING-019)', () => {
     g.visible(true);
     for (const i of [3, 4, 6]) {
       g.buttons[i].click();
-      const request = () => g.links()[0].querySelector('[data-track] [data-type]')!.textContent!;
+      const request = () => g.links()[0].querySelector('[data-track] [data-input]')!.textContent!;
       const start = request();
       g.time(1_000);
       expect(request().length - start.length).toBeGreaterThanOrEqual(18);
