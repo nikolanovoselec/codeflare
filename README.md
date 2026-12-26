@@ -55,7 +55,7 @@ Codeflare runs engineering work in isolated sessions on your infrastructure. In 
 
 [![Code Mode following a pull request review and investigating an HTTP timeout](assets/documentation/workspace-code.gif)](https://codeflare.ch/#workspace)
 
-**VS Code** — Ready to put the pedal to the metal? Click the Visual Studio Code icon in your running session to open the full editor in your browser. Work on the same files as Codeflare, with nothing to install or configure locally. Ask Codeflare about a selection in Inline Chat or choose **Review with Codeflare** to request a review.
+**VS Code** — Ready to put the pedal to the metal? Click the Visual Studio Code icon in your running session to open the full editor in your browser. Work on the same files as Codeflare, with nothing to install or configure locally. With the Pi runtime, ask Codeflare about a selection in Inline Chat or choose **Review with Codeflare** to request a review.
 
 [![VS Code terminals showing a staged server rollout and recovery from a checkout timeout](assets/documentation/workspace-editor.gif)](https://codeflare.ch/#workspace)
 
