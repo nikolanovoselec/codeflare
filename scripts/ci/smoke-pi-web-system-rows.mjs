@@ -5924,6 +5924,8 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
         const frame = ${frame};
         const panel = (${editor}).shadowRoot.querySelector('[data-ui-context="composer-todo"]');
         if (!panel?.matches(':popover-open')) return null;
+        // The actions are reachable before the entrance slide settles.
+        if (panel.getAnimations().some(a => a.animationName === 'codeflare-tasks-in' && a.playState !== 'finished')) return null;
         const toolbar = panel.getBoundingClientRect();
         const outer = frame.getBoundingClientRect();
         const notice = frame.ownerDocument.querySelector('.repository-restore-notice').getBoundingClientRect();

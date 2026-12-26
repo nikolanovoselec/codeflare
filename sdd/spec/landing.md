@@ -86,7 +86,7 @@ Public enterprise marketing landing page (codeflare.ch), its mode-aware serving,
 
 **Dependencies:** [REQ-LANDING-001](#req-landing-001-public-landing-content-and-interaction)
 
-**Verification:** Automated: [Page sections](../../landing/src/__tests__/index-page.test.ts); Manual: [Rendered guidance](../../landing/README.md#landing-responsive-navigation-acceptance)
+**Verification:** Manual: [Rendered guidance](../../landing/README.md#landing-responsive-navigation-acceptance)
 
 **Status:** Implemented
 
