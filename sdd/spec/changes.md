@@ -12,7 +12,7 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 
 - REQ-LANDING-001, REQ-LANDING-010 and REQ-LANDING-018: Explain Pi handoff and release authority, separate host access from rollout approval and qualify policy and cost examples.
 
-- REQ-LANDING-001 and REQ-AUTH-021: Separate hosted evaluation and Enterprise responsibilities, link public technical resources and align the onboarding sign-in explanation.
+- REQ-LANDING-001, REQ-LANDING-029 and REQ-AUTH-021: Separate hosted evaluation and Enterprise responsibilities, link public technical resources and align the onboarding sign-in explanation.
 
 - REQ-LANDING-028: Render Storage, Sessions and Tasks with the application’s 90% surfaces, continuous top edge and shared sheet motion.
 

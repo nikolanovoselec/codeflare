@@ -36,11 +36,11 @@ Public enterprise marketing landing page (codeflare.ch), its mode-aware serving,
 
 **Acceptance Criteria:**
 
-1. Without JavaScript, `#try` explains approved hosted GitHub access, in-session provider login and disabled Enterprise controls. `#enterprise` covers account ownership, licensing, policies and costs. `#docs` links to public technical resources. <!-- @test: landing/src/__tests__/index-page.test.ts (links hosted access, enterprise ownership and public resources without JavaScript) --> The page presents the ordered enterprise narrative, shared proof terminals, folded substations, orchestration, cost, platform, governance, dogfood, FAQ, and contact surfaces. Keep the Platform session example and browser features without listing agent names. <!-- @impl: landing/src/pages/index.astro::<main = <main id="top"> --> <!-- @test: landing/src/__tests__/index-page.test.ts (landing page composition (REQ-LANDING-001)) -->
+1. Present the ordered enterprise narrative with shared proof terminals, folded substations, orchestration, cost, Platform session and browser examples without agent names, governance, dogfood, FAQ and contact surfaces. <!-- @impl: landing/src/pages/index.astro::<main = <main id="top"> --> <!-- @test: landing/src/__tests__/index-page.test.ts (landing page composition (REQ-LANDING-001)) -->
 2. Client enhancements animate terminal proofs, capability text, orchestration, reveals, and the page flare while preserving the complete server-rendered resting state and honoring reduced-motion preferences. Keep the fading vertical capability reel visible on phones and desktop. Stagger terminal starts without lengthening the hold for later prompts. <!-- @impl: landing/src/styles/global.css::hero-kicker-word --> <!-- @test: landing/src/__tests__/feature-terminals.script.test.ts (feature-terminals.ts (REQ-LANDING-001)) --> <!-- @test: landing/src/__tests__/scramble.script.test.ts (scramble.ts (REQ-LANDING-001)) --> <!-- @manual -->
 3. At mobile, tablet, and desktop widths, peer and subordinate sections remain visually distinct without overlap, clipping, or hidden content. Preserve hero display text and animated media. <!-- @manual -->
 4. Every visible navigation, trust, disclosure, contact, sign-in, and footer control reaches its intended destination by keyboard. In “In good company”, the transparent Vibeit mark links to `https://vibeit.now/` and shares the other marks’ size, grayscale treatment and full color on hover or keyboard focus. <!-- @impl: landing/src/content/site.ts::TRUSTED --> <!-- @impl: landing/src/styles/global.css::.trusted-logo --> <!-- @test: landing/src/__tests__/index-page.test.ts (links the Vibeit mark to its site from In good company) --> <!-- @test: landing/src/__tests__/index-page.test.ts (grids, platform, nav, social proof, faq) --> <!-- @manual -->
-5. Distinguish session isolation, gateway injection of managed credentials on supported routes, isolated evaluation and usage attribution. Qualify Enterprise egress, failover and costs by configuration. Explain the Pi handoff between chat and Classic Terminal and shared workspace files in VS Code. <!-- @impl: landing/src/content/site.ts::SECURITY --> <!-- @test: landing/src/__tests__/index-page.test.ts (distinguishes the managed credential boundary from execution and evaluation) -->
+5. Distinguish session isolation, gateway injection of managed credentials on supported routes, isolated evaluation and usage attribution. <!-- @impl: landing/src/content/site.ts::SECURITY --> <!-- @test: landing/src/__tests__/index-page.test.ts (distinguishes the managed credential boundary from execution and evaluation) -->
 6. Outside hero display text, terminal panels and animated media, use three upright Inter roles: section title, subtitle and body/control. Hero descriptions use the subtitle role and hero links use the control role. <!-- @impl: landing/src/styles/onboarding.css::--page-title --> <!-- @manual -->
 7. Use JetBrains Mono across all 14 terminal panels, with 0.875rem primary text at every width, including ledger amounts and both Pipeline views. Keep titles, metadata and status text consistent across panels. <!-- @impl: landing/src/styles/global.css::.terminal --> <!-- @test: landing/src/__tests__/index-page.test.ts (matches primary terminal text to the hero at %ipx) --> <!-- @manual -->
 
@@ -48,7 +48,9 @@ Public enterprise marketing landing page (codeflare.ch), its mode-aware serving,
 
 - Build landing assets after the web UI.
 - Follow [REQ-LANDING-017](#req-landing-017-mode-aware-landing-dispatch) for eligibility and fallback.
-- Name infrastructure and identity providers where necessary to explain deployment or access. Keep trust marks relationship-neutral and link to public resources only.
+- Name infrastructure and identity providers where necessary to explain deployment or access.
+- Keep trust marks relationship-neutral.
+- Link to public resources only.
 - The [Landing README](../../landing/README.md) owns composition and enhancement details.
 - [Architecture](../../documentation/lanes/architecture.md#landing-composition-implementation) owns the system boundary.
 
@@ -57,6 +59,34 @@ Public enterprise marketing landing page (codeflare.ch), its mode-aware serving,
 **Dependencies:** None.
 
 **Verification:** Automated: [index-page](../../landing/src/__tests__/index-page.test.ts), [hero-switcher](../../landing/src/__tests__/hero-switcher.test.ts), [feature-terminals.script](../../landing/src/__tests__/feature-terminals.script.test.ts), [scramble.script](../../landing/src/__tests__/scramble.script.test.ts); Manual: [Responsive presentation](../../landing/README.md#landing-responsive-navigation-acceptance)
+
+**Status:** Implemented
+
+---
+
+### REQ-LANDING-029: Hosted and Enterprise guidance
+
+**Intent:** Help visitors distinguish hosted evaluation from a licensed deployment in their own account.
+
+**Applies To:** User
+
+**Acceptance Criteria:**
+
+1. `#try` explains GitHub approval, in-session provider login and the unavailability of Enterprise controls requiring customer Zero Trust configuration. <!-- @impl: landing/src/content/site.ts::HOSTED --> <!-- @test: landing/src/__tests__/index-page.test.ts (links hosted access, enterprise ownership and public resources without JavaScript) --> <!-- @manual: landing/README.md#landing-responsive-navigation-acceptance -->
+2. `#enterprise` explains the license, private repository access and customer responsibility for the Cloudflare account, policies and usage charges. <!-- @impl: landing/src/content/site.ts::TENANCY --> <!-- @test: landing/src/__tests__/index-page.test.ts (links hosted access, enterprise ownership and public resources without JavaScript) --> <!-- @manual: landing/README.md#landing-responsive-navigation-acceptance -->
+3. `#docs` links to public technical resources. <!-- @impl: landing/src/content/site.ts::RESOURCES --> <!-- @test: landing/src/__tests__/index-page.test.ts (links hosted access, enterprise ownership and public resources without JavaScript) --> <!-- @manual: landing/README.md#landing-responsive-navigation-acceptance -->
+4. Security describes Strict Gateway Egress as optional and off by default. <!-- @impl: landing/src/content/site.ts::SECURITY --> <!-- @manual: landing/README.md#landing-responsive-navigation-acceptance -->
+5. Explain that model failover requires a configured, available fallback. <!-- @impl: landing/src/content/site.ts::COST --> <!-- @impl: landing/src/content/site.ts::FAQ_ITEMS --> <!-- @manual: landing/README.md#landing-responsive-navigation-acceptance -->
+6. Distinguish illustrative costs from actual infrastructure and inference charges based on usage, provider rates and configuration. <!-- @impl: landing/src/content/site.ts::COST --> <!-- @impl: landing/src/content/site.ts::FAQ_ITEMS --> <!-- @manual: landing/README.md#landing-responsive-navigation-acceptance -->
+7. Explain that Pi with Classic Terminal shares the saved conversation between Vibe and Code Mode, whereas VS Code opens the same workspace files. <!-- @impl: landing/src/content/workspace.ts::handoff --> <!-- @impl: landing/src/content/site.ts::FAQ_ITEMS --> <!-- @manual: landing/README.md#landing-responsive-navigation-acceptance -->
+
+**Constraints:** Keep the guidance available without JavaScript.
+
+**Priority:** P1
+
+**Dependencies:** [REQ-LANDING-001](#req-landing-001-public-landing-content-and-interaction)
+
+**Verification:** Automated: [Page sections](../../landing/src/__tests__/index-page.test.ts); Manual: [Rendered guidance](../../landing/README.md#landing-responsive-navigation-acceptance)
 
 **Status:** Implemented
 
@@ -95,10 +125,13 @@ Public enterprise marketing landing page (codeflare.ch), its mode-aware serving,
 
 **Acceptance Criteria:**
 
-1. Route reopened tasks and accepted findings back to execution with two arrows and matching 16px Reopen and Remediation icons. Repeat independent review after remediation until triage has no accepted fixes. Explain the agentic delivery lifecycle, distinguishing optional sampling from independent review. Require CI and human approval before delivery. <!-- @impl: landing/src/components/Delivery.astro::cycles --> <!-- @test: landing/src/__tests__/delivery.test.ts (Agentic Delivery (REQ-LANDING-018)) -->
+1. Route reopened tasks and accepted findings back to execution with two arrows and matching 16px Reopen and Remediation icons. <!-- @impl: landing/src/components/Delivery.astro::cycles --> <!-- @test: landing/src/__tests__/delivery.test.ts (Agentic Delivery (REQ-LANDING-018)) -->
 2. In the frameless graph, place Define and Release beside execution on desktop and above it on mobile. On phones start the short return at the Validator heading with 16px of straight line between arrowhead and bend. <!-- @manual -->
 3. Highlight execution, validation, review and triage in coral in order, then follow the outer remediation path back to execution. Keep the entire diagram readable without motion. <!-- @manual -->
 4. Omit the four-terminal recap. In Pipeline, show six review outcomes and live activity for three remaining agents as selectable views of one PR. Keep controls keyboard-accessible and expose both views without JavaScript. <!-- @impl: landing/src/components/ReviewBoard.astro::review-results --> <!-- @impl: landing/src/scripts/proof-views.ts::enhanceProofViews --> <!-- @test: landing/src/__tests__/index-page.test.ts (presents the review results and running agents in one pipeline frame) --> <!-- @test: landing/src/__tests__/index-page.test.ts (switches Pipeline in place by keyboard and pointer) -->
+5. Distinguish optional Validator sampling from independent review in the agentic delivery lifecycle. <!-- @impl: landing/src/content/delivery.ts::validator --> <!-- @test: landing/src/__tests__/delivery.test.ts (distinguishes reopening a drifting task from advancing ready work in the optional Validator) -->
+6. Repeat independent review after remediation until triage has no accepted fixes. <!-- @impl: landing/src/content/delivery.ts::triage --> <!-- @test: landing/src/__tests__/delivery.test.ts (routes accepted fixes through execution and a fresh review until triage is clear) -->
+7. Show passing CI and human approval as prerequisites for delivery. <!-- @impl: landing/src/content/delivery.ts::release --> <!-- @test: landing/src/__tests__/delivery.test.ts (reads from Define through execution and review to Release with CI and approval before delivery) -->
 
 **Constraints:** Keep the graph legible without scripting.
 
@@ -242,10 +275,15 @@ Public enterprise marketing landing page (codeflare.ch), its mode-aware serving,
 3. Highlight the current mode in the blue Dashboard switcher. Scroll to the native GitHub and Storage browsers only in Code Mode, showing repository metadata, toolbars and root folders. <!-- @test: landing/src/__tests__/workspace.test.ts (shows session actions and previews workspace modes and settings on blue) --> <!-- @impl: landing/src/components/DashboardTour.astro::browsers -->
 4. Return to Vibe on blue, scroll the native Settings drawer from Appearance to Session Defaults and reopen the active checkout session. <!-- @test: landing/src/__tests__/workspace.test.ts (opens the checkout session from Dashboard and shows both concurrency prerequisites) --> <!-- @manual: landing/README.md#manual-browser-acceptance -->
 5. Only coral opens the session menu and demonstrates Stop and memory consolidation without making a request. <!-- @test: landing/src/__tests__/workspace.test.ts (shows memory consolidation after Stop on coral only) --> <!-- @impl: landing/src/components/DashboardTour.astro::actions -->
-6. Match mobile headers and distinguish chat, tasks, files and Code Mode. Match Storage, Tasks and Sessions to the application’s 90% surface, heading, padding, shade and motion. Keep Storage’s top border continuous through both corners, including during entry. Dismiss Tasks before the next mobile draft. <!-- @impl: landing/src/components/WorkspaceOverlay.astro::sheet --> <!-- @manual: landing/README.md#manual-browser-acceptance --> Obscure Storage behind the real session picker. Show checkout review with two parallel agents on coral and a VMware P-31 to EC2 pilot on blue. <!-- @test: landing/src/__tests__/workspace.test.ts (switches from checkout files to a mobile Code review with agents above the prompt) --> <!-- @impl: landing/src/components/MobileReview.astro::reviews --> <!-- @impl: landing/src/components/MobileReview.astro::advice -->
+6. On mobile, coral moves from Storage through the native session picker to a checkout review with two parallel agents; blue moves directly to a VMware P-31 to EC2 pilot. <!-- @test: landing/src/__tests__/workspace.test.ts (switches from checkout files to a mobile Code review with agents above the prompt) --> <!-- @impl: landing/src/components/MobileReview.astro::reviews --> <!-- @impl: landing/src/components/MobileReview.astro::advice -->
 7. Use full-width mobile terminal turns without a scrollbar gutter. Keep context usage, model and session status in the live terminal grid. Animate Working and its clock with playback. <!-- @test: landing/src/__tests__/workspace.test.ts (shows context usage, model and session status as mobile terminal text in both themes) --> <!-- @test: landing/src/__tests__/workspace.test.ts (advances both live mobile terminal clocks and freezes them on pause) --> <!-- @impl: landing/src/components/MobileReview.astro::phone-code --> <!-- @impl: landing/src/scripts/workspace-demo.ts::typePrompts -->
 
-**Constraints:** None.
+**Constraints:**
+
+- Match mobile headers across the distinct chat, tasks, files and Code Mode views. <!-- @manual: landing/README.md#manual-browser-acceptance -->
+- Match Storage, Tasks and Sessions to the application’s 90% surface, opaque controls, heading, padding, shade and motion throughout playback. <!-- @impl: landing/src/components/WorkspaceOverlay.astro::sheet --> <!-- @impl: landing/src/scripts/workspace-demo.ts::animateSession --> <!-- @manual: landing/README.md#manual-browser-acceptance -->
+- Keep Storage’s top border continuous through both corners, including during entry. <!-- @impl: landing/src/components/WorkspaceOverlay.astro::sheet --> <!-- @manual: landing/README.md#manual-browser-acceptance -->
+- Dismiss Tasks before the next mobile draft. <!-- @impl: landing/src/components/WorkspaceStory.astro::WorkspaceOverlay --> <!-- @manual: landing/README.md#manual-browser-acceptance -->
 
 **Priority:** P1
 
@@ -589,8 +627,11 @@ Public enterprise marketing landing page (codeflare.ch), its mode-aware serving,
 **Acceptance Criteria:**
 
 1. Place Infrastructure Operations between Memory Engineering and Security instead of the paired Execution examples. Keep only the web-reading example in Context. <!-- @impl: landing/src/pages/index.astro::OPERATIONS --> <!-- @test: landing/src/__tests__/index-page.test.ts (shows one infrastructure example between Memory and Security and keeps web reading in Context) -->
-2. Distinguish approved host scope from separately authorized Zero Trust access. Explain rollback or escalation and change evidence. Link to Security and Delivery. The five-line OpenSSH example shows canaries, SSH health, the batch outcome and a final rescan. <!-- @impl: landing/src/content/site.ts::OPERATIONS --> <!-- @test: landing/src/__tests__/index-page.test.ts (shows the approved scope and verifies the fleet after canaries) -->
+2. The five-line OpenSSH example shows canaries, SSH health, the batch outcome and a final rescan. <!-- @impl: landing/src/content/site.ts::OPERATIONS --> <!-- @test: landing/src/__tests__/index-page.test.ts (shows the approved scope and verifies the fleet after canaries) -->
 3. Display copy beside the terminal on desktop and before it on phones. Use the shared proof entrance and last-line typing, with the full example readable without scripting or motion. <!-- @impl: landing/src/components/Transcript.astro::cursorLast --> <!-- @test: landing/src/__tests__/index-page.test.ts (every proof transcript ends with one caret and a [data-typeline] last line) --> <!-- @manual -->
+4. Distinguish approval of target hosts from separate authorization to reach them through Zero Trust. <!-- @impl: landing/src/content/site.ts::OPERATIONS --> <!-- @manual: landing/README.md#infrastructure-operations-acceptance -->
+5. Explain rollback or escalation and the evidence to attach to the change record. <!-- @impl: landing/src/content/site.ts::OPERATIONS --> <!-- @manual: landing/README.md#infrastructure-operations-acceptance -->
+6. Link the rollout to Security and Delivery. <!-- @impl: landing/src/pages/index.astro::OPERATIONS --> <!-- @test: landing/src/__tests__/index-page.test.ts (shows the approved scope and verifies the fleet after canaries) -->
 
 **Constraints:** Show an illustrative transcript, not host addresses or credentials.
 

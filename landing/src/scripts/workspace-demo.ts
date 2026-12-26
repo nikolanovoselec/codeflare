@@ -302,7 +302,7 @@ function animateSession(track: HTMLElement, animations: Animation[], duration: n
       animations.push(node.animate([
         ...(start ? [{ ...hidden, offset: 0, easing: 'step-end' }] : []),
         { ...shown, transform: 'translateY(calc(8 * var(--unit)))', offset: start, easing: 'ease-out' },
-        { ...shown, offset: start + 200 / duration }, { ...shown, offset: end - 200 / duration },
+        { ...shown, offset: start + 200 / duration, easing: 'step-end' },
         { ...hidden, offset: end }, { ...hidden, offset: 1 },
       ], timing));
       continue;

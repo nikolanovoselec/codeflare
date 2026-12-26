@@ -3846,14 +3846,14 @@ async function verifyRows() {
     const create = doc.createElement('button');
     create.className = 'session-dropdown__new-session';
     create.style.transition = 'none'; // Compare both steady-state colors on the same button.
-    const heading = doc.createElement('h2');
-    heading.className = 'session-dropdown__title';
-    heading.textContent = 'Sessions';
-    picker.prepend(heading, create);
+    const sessionHeading = doc.createElement('h2');
+    sessionHeading.className = 'session-dropdown__title';
+    sessionHeading.textContent = 'Sessions';
+    picker.prepend(sessionHeading, create);
     const checkSwitcher = () => {
       const surface = textStyle(picker);
       if (surface.backgroundColor !== 'rgba(25, 31, 35, 0.9)' || surface.borderTopColor !== 'rgb(83, 101, 109)'
-          || surface.opacity !== '1' || surface.paddingLeft !== '12px' || box(heading).height !== 56) throw Error(width + ': inconsistent session surface');
+          || surface.opacity !== '1' || surface.paddingLeft !== '12px' || box(sessionHeading).height !== 56) throw Error(width + ': inconsistent session surface');
       const handle = doc.defaultView.getComputedStyle(picker, '::before');
       if (phone && (handle.width !== '36px' || handle.height !== '4px' || surface.borderTopLeftRadius !== '12px')) {
         throw Error(width + ': missing switcher sheet handle or radius');

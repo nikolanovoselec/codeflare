@@ -427,7 +427,7 @@ The [Chromium fixture](../../scripts/ci/smoke-pi-web-system-rows.mjs) checks the
 - Enable Validator and repeat inactive **Tasks & Graphs** and **Update Tasks**. **Update Tasks** starts with `review open tasks, ` while active. Both end with `delete completed tasks that passed Validator or never required validation`.
 - Verify the original draft, newline and editor focus remain intact without sending or deleting tasks.
 - On desktop and tablet, confirm the popup anchors above **Tasks & Graphs** and the uncovered draft stays clickable. Compare its header, padding and backing with Sessions and Storage.
-- At Chat widths up to 640px, confirm the sheet spans the bottom of the visible frame, with room above to tap outside and dismiss. While the popup fits, opening leaves the frame and keyboard unchanged, including when the frame is docked.
+- At Chat widths up to 640px, check that the sheet reaches the visible frame’s bottom and leaves room above for tap dismissal. When it fits, opening it leaves the frame and keyboard unchanged, even when docked.
 - On a physical phone, start with compact Chat and confirm the popup fits without moving the frame. Repeat with the keyboard already open.
 - With two tasks and enough room, verify the popup shows just two rows without scrolling. With seven or more, verify it shows six full rows plus half of the seventh, even when its title wraps.
 - On a short tablet or phone with a repository restore in progress, open a long task list. Check the popup stays below the header and visible notice. Swipe the list; the workspace stays still and both header actions remain usable.

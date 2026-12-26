@@ -33,7 +33,9 @@ describe('onboarding login page (REQ-AUTH-020 / REQ-AUTH-021)', () => {
     expect(gh.getAttribute('href')).toBe(LOGIN.github.href);
     expect(LOGIN.github.href).toBe('/auth/github/login');
     expect(body.querySelector('.login-sub')?.textContent).toMatch(/hosted/i);
-    expect(body.querySelector('.login-helper')?.textContent).toContain('/login');
+    const helper = body.querySelector('.login-helper')?.textContent;
+    expect(helper).toContain('/login');
+    expect(helper).toMatch(/Enterprise controls[^.]*Zero Trust[^.]*are disabled/i);
     expect(gh.classList.contains('btn-primary')).toBe(true);
   });
 
