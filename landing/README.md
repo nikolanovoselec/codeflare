@@ -93,10 +93,16 @@ Use existing approved targets and content. Protected access, authentication, del
 
 ### Gallery speakers and submissions
 
-On the hosted page, inspect coral and blue inline and enlarged. Check Vibe, Code, the VS Code terminal, Tasks, the reopened Dashboard session and all three phone panels, including the chat behind overlays.
+On the hosted page, inspect coral and blue inline and enlarged. Check Anatomy, Vibe, Code, the VS Code terminal, Tasks, both Dashboard turns and all three phone panels, including the chat behind overlays.
 
 - For REQ-LANDING-026 AC5, match computed family, size and line height across draft, submission and reply. Expect Intel One Mono on coral chat, larger Atkinson Hyperlegible on blue and JetBrains Mono in terminals.
-- For REQ-LANDING-027 AC2, watch a draft during streaming. Before Send, expect no empty message outline. Sending must clear the editor and place the same text at the full conversation’s right inset, not the reply column’s.
+
+For [REQ-LANDING-030](../sdd/spec/landing.md#req-landing-030-gallery-prompt-submission), use the browser’s animation timeline at normal speed. Check each turn in the views above, including follow-ups typed while a reply streams:
+
+1. Count new characters over a second of continuous typing in the active composer. Expect 10–14.
+2. From the last character to Send, check that the complete draft stays visible for 1.5 seconds and the caret alternates between visible and hidden. In Anatomy, keep watching through the remaining labels before Send.
+3. Before Send, expect no empty message outline. At Send, the editor clears and the same text appears at the full conversation’s right inset, not the reply column’s.
+4. Measure from Send to the first visible character of the new reply or the start of its tool action. Expect 0.8–1.2 seconds. Do not count the Working indicator or text still arriving from the previous turn.
 
 ### Landing responsive navigation acceptance
 

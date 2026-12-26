@@ -39,7 +39,7 @@ Public enterprise marketing landing page (codeflare.ch), its mode-aware serving,
 1. Present the ordered enterprise narrative with shared proof terminals, folded substations, orchestration, cost, Platform session and browser examples without agent names, governance, dogfood, FAQ and contact surfaces. <!-- @impl: landing/src/pages/index.astro::<main = <main id="top"> --> <!-- @test: landing/src/__tests__/index-page.test.ts (landing page composition (REQ-LANDING-001)) -->
 2. Client enhancements animate terminal proofs, capability text, orchestration, reveals, and the page flare while preserving the complete server-rendered resting state and honoring reduced-motion preferences. Keep the fading vertical capability reel visible on phones and desktop. Stagger terminal starts without lengthening the hold for later prompts. <!-- @impl: landing/src/styles/global.css::hero-kicker-word --> <!-- @test: landing/src/__tests__/feature-terminals.script.test.ts (feature-terminals.ts (REQ-LANDING-001)) --> <!-- @test: landing/src/__tests__/scramble.script.test.ts (scramble.ts (REQ-LANDING-001)) --> <!-- @manual -->
 3. At mobile, tablet, and desktop widths, peer and subordinate sections remain visually distinct without overlap, clipping, or hidden content. Preserve hero display text and animated media. <!-- @manual -->
-4. Every visible navigation, trust, disclosure, contact, sign-in, and footer control reaches its intended destination by keyboard. In “In good company”, the transparent Vibeit mark links to `https://vibeit.now/` and shares the other marks’ size, grayscale treatment and full color on hover or keyboard focus. <!-- @impl: landing/src/content/site.ts::TRUSTED --> <!-- @impl: landing/src/styles/global.css::.trusted-logo --> <!-- @test: landing/src/__tests__/index-page.test.ts (links the Vibeit mark to its site from In good company) --> <!-- @test: landing/src/__tests__/index-page.test.ts (grids, platform, nav, social proof, faq) --> <!-- @manual -->
+4. Every visible navigation, trust, disclosure, contact, sign-in, and footer control reaches its intended destination by keyboard. In “In good company”, the transparent Vibeit mark links to `https://vibeit.now/` and shares the other marks’ size, grayscale treatment and full color on hover or keyboard focus. <!-- @impl: landing/src/components/Footer.astro::DOCS_URL --> <!-- @test: landing/src/__tests__/index-page.test.ts (links hosted access, enterprise ownership and public resources without JavaScript) --> <!-- @impl: landing/src/content/site.ts::TRUSTED --> <!-- @impl: landing/src/styles/global.css::.trusted-logo --> <!-- @test: landing/src/__tests__/index-page.test.ts (links the Vibeit mark to its site from In good company) --> <!-- @test: landing/src/__tests__/index-page.test.ts (grids, platform, nav, social proof, faq) --> <!-- @manual -->
 5. Distinguish session isolation, gateway injection of managed credentials on supported routes, isolated evaluation and usage attribution. <!-- @impl: landing/src/content/site.ts::SECURITY --> <!-- @test: landing/src/__tests__/index-page.test.ts (distinguishes the managed credential boundary from execution and evaluation) -->
 6. Outside hero display text, terminal panels and animated media, use three upright Inter roles: section title, subtitle and body/control. Hero descriptions use the subtitle role and hero links use the control role. <!-- @impl: landing/src/styles/onboarding.css::--page-title --> <!-- @manual -->
 7. Use JetBrains Mono across all 14 terminal panels, with 0.875rem primary text at every width, including ledger amounts and both Pipeline views. Keep titles, metadata and status text consistent across panels. <!-- @impl: landing/src/styles/global.css::.terminal --> <!-- @test: landing/src/__tests__/index-page.test.ts (matches primary terminal text to the hero at %ipx) --> <!-- @manual -->
@@ -51,6 +51,7 @@ Public enterprise marketing landing page (codeflare.ch), its mode-aware serving,
 - Name infrastructure and identity providers where necessary to explain deployment or access.
 - Keep trust marks relationship-neutral.
 - Link to public resources only.
+- The landing footer’s Docs link opens the public documentation directly.
 - The [Landing README](../../landing/README.md) owns composition and enhancement details.
 - [Architecture](../../documentation/lanes/architecture.md#landing-composition-implementation) owns the system boundary.
 
@@ -74,13 +75,16 @@ Public enterprise marketing landing page (codeflare.ch), its mode-aware serving,
 
 1. The hosted demo FAQ answer at `#try` explains GitHub approval, in-session provider login and the unavailability of Enterprise controls requiring customer Zero Trust configuration. <!-- @impl: landing/src/content/site.ts::HOSTED --> <!-- @test: landing/src/__tests__/index-page.test.ts (links hosted access, enterprise ownership and public resources without JavaScript) --> <!-- @manual: landing/README.md#landing-responsive-navigation-acceptance -->
 2. In Cost, `#enterprise` explains the license, private repository access and customer responsibility for the Cloudflare account, policies and usage charges. <!-- @impl: landing/src/content/site.ts::TENANCY --> <!-- @test: landing/src/__tests__/index-page.test.ts (links hosted access, enterprise ownership and public resources without JavaScript) --> <!-- @manual: landing/README.md#landing-responsive-navigation-acceptance -->
-3. The technical FAQ answer at `#docs` links to public sources. The landing footer links directly to Docs. <!-- @impl: landing/src/content/site.ts::RESOURCES --> <!-- @test: landing/src/__tests__/index-page.test.ts (links hosted access, enterprise ownership and public resources without JavaScript) --> <!-- @manual: landing/README.md#landing-responsive-navigation-acceptance -->
+3. The technical FAQ answer at `#docs` links to public sources. <!-- @impl: landing/src/content/site.ts::RESOURCES --> <!-- @test: landing/src/__tests__/index-page.test.ts (links hosted access, enterprise ownership and public resources without JavaScript) --> <!-- @manual: landing/README.md#landing-responsive-navigation-acceptance -->
 4. The agent access FAQ describes Strict Gateway Egress as optional and off by default. <!-- @impl: landing/src/content/site.ts::FAQ_ITEMS --> <!-- @manual: landing/README.md#landing-responsive-navigation-acceptance -->
 5. Explain that model failover requires a configured, available fallback. <!-- @impl: landing/src/content/site.ts::COST --> <!-- @impl: landing/src/content/site.ts::FAQ_ITEMS --> <!-- @manual: landing/README.md#landing-responsive-navigation-acceptance -->
 6. Distinguish illustrative costs from actual infrastructure and inference charges based on usage, provider rates and configuration. <!-- @impl: landing/src/content/site.ts::COST --> <!-- @impl: landing/src/content/site.ts::FAQ_ITEMS --> <!-- @manual: landing/README.md#landing-responsive-navigation-acceptance -->
 7. Explain that Pi with Classic Terminal shares the saved conversation between Vibe and Code Mode, whereas VS Code opens the same workspace files. <!-- @impl: landing/src/content/workspace.ts::WORKSPACE --> <!-- @impl: landing/src/content/site.ts::FAQ_ITEMS --> <!-- @manual: landing/README.md#landing-responsive-navigation-acceptance -->
 
-**Constraints:** Keep the guidance available without JavaScript. Integrate it into existing sections and FAQ answers without a standalone promotional band or repeated navigation groups.
+**Constraints:**
+
+- Keep the guidance available without JavaScript.
+- Integrate it into existing sections and FAQ answers without a standalone promotional band or repeated navigation groups.
 
 **Priority:** P1
 
@@ -243,12 +247,11 @@ Public enterprise marketing landing page (codeflare.ch), its mode-aware serving,
 **Acceptance Criteria:**
 
 1. Render distinct Vibe and Code session excerpts as browser text with continuous motion and smooth scrolling. Begin with user input; preserve prior exchanges, diff and HTTP output on opening and reset. <!-- @test: landing/src/__tests__/workspace.test.ts (retains the prior conversation and command output through every session reset) --> <!-- @test: landing/src/__tests__/workspace.test.ts (starts with a populated user request and finishes typing it before the reply) --> <!-- @impl: landing/src/components/SessionReplay.astro::prompt --> <!-- @impl: landing/src/scripts/workspace-demo.ts::animateSession -->
-2. Type each request in its own composer at 10–14 characters per second, including while the agent streams. Hold the completed draft with a blinking caret for 1.5 seconds or through the remaining Anatomy labels. Start the reply or tool action 0.8–1.2 seconds after Send. Clear the draft on Send and only then show the submitted message right-aligned across the full conversation. <!-- @test: landing/src/__tests__/workspace.test.ts (drafts into the composer before submitting the same request to each history) --> <!-- @impl: landing/src/scripts/workspace-demo.ts::typePrompts --> <!-- @impl: landing/src/components/SessionReplay.astro::sent --> <!-- @impl: landing/src/components/WorkspaceStory.astro::question --> <!-- @manual: landing/README.md#gallery-speakers-and-submissions -->
-3. Use different typing and streaming cadences with reading holds. Continue each conversation in its own surface into the next action through the cut. <!-- @test: landing/src/__tests__/workspace.test.ts (continues every conversation in both themes during the last second) --> <!-- @test: landing/src/__tests__/workspace.test.ts (paces long and short requests alike and continues the IDE reply into the next request) --> <!-- @impl: landing/src/scripts/workspace-demo.ts::typingBeats -->
-4. Finish both Vibe explanations by 12 seconds. Pair a beginner’s landing page and waitlist launch with public API discovery via sitemap, OpenAPI and optional llms.txt. Grow history rails only with visible text. <!-- @test: landing/src/__tests__/workspace.test.ts (finishes both Vibe explanations before starting the requested work) --> <!-- @test: landing/src/__tests__/workspace.test.ts (does not allocate history rows for future Vibe steps or empty responses) --> <!-- @impl: landing/src/components/SessionReplay.astro::tour --> <!-- @impl: landing/src/scripts/workspace-demo.ts::typePrompts --> <!-- @impl: landing/src/components/WorkspaceStory.astro::phone-chat --> <!-- @manual: landing/README.md#manual-browser-acceptance -->
-5. Keep both terminal prompts visible as output scrolls. On desktop and mobile embed the Working spinner and label in the top prompt border with the elapsed clock below. <!-- @test: landing/src/__tests__/workspace.test.ts (keeps a prompt available under both terminals while output changes) --> <!-- @test: landing/src/__tests__/workspace.test.ts (keeps Working on the terminal border separate from drafts and elapsed time) --> <!-- @impl: landing/src/components/TerminalBorder.astro::border-status --> <!-- @impl: landing/src/scripts/workspace-demo.ts::typePrompts -->
-6. On coral, push to develop and announce review launch. Show parallel agents in the footer above the editor, not in history. After reviews finish, publish joint triage before announcing remediation. <!-- @test: landing/src/__tests__/workspace.test.ts (publishes the failed Host check in joint triage before beginning remediation) --> <!-- @impl: landing/src/components/SessionReplay.astro::triage --> <!-- @impl: landing/src/components/SessionReplay.astro::jobs -->
-7. On blue investigate HTTP behavior. Reveal each table row and its borders together. <!-- @manual: landing/README.md#manual-browser-acceptance -->
+2. Use different typing and streaming cadences with reading holds. Continue each conversation in its own surface into the next action through the cut. <!-- @test: landing/src/__tests__/workspace.test.ts (continues every conversation in both themes during the last second) --> <!-- @test: landing/src/__tests__/workspace.test.ts (paces long and short requests alike and continues the IDE reply into the next request) --> <!-- @impl: landing/src/scripts/workspace-demo.ts::typingBeats -->
+3. Finish both Vibe explanations by 12 seconds. Pair a beginner’s landing page and waitlist launch with public API discovery via sitemap, OpenAPI and optional llms.txt. Grow history rails only with visible text. <!-- @test: landing/src/__tests__/workspace.test.ts (finishes both Vibe explanations before starting the requested work) --> <!-- @test: landing/src/__tests__/workspace.test.ts (does not allocate history rows for future Vibe steps or empty responses) --> <!-- @impl: landing/src/components/SessionReplay.astro::tour --> <!-- @impl: landing/src/scripts/workspace-demo.ts::typePrompts --> <!-- @impl: landing/src/components/WorkspaceStory.astro::phone-chat --> <!-- @manual: landing/README.md#manual-browser-acceptance -->
+4. Keep both terminal prompts visible as output scrolls. On desktop and mobile embed the Working spinner and label in the top prompt border with the elapsed clock below. <!-- @test: landing/src/__tests__/workspace.test.ts (keeps a prompt available under both terminals while output changes) --> <!-- @test: landing/src/__tests__/workspace.test.ts (keeps Working on the terminal border separate from drafts and elapsed time) --> <!-- @impl: landing/src/components/TerminalBorder.astro::border-status --> <!-- @impl: landing/src/scripts/workspace-demo.ts::typePrompts -->
+5. On coral, push to develop and announce review launch. Show parallel agents in the footer above the editor, not in history. After reviews finish, publish joint triage before announcing remediation. <!-- @test: landing/src/__tests__/workspace.test.ts (publishes the failed Host check in joint triage before beginning remediation) --> <!-- @impl: landing/src/components/SessionReplay.astro::triage --> <!-- @impl: landing/src/components/SessionReplay.astro::jobs -->
+6. On blue investigate HTTP behavior. Reveal each table row and its borders together. <!-- @manual: landing/README.md#manual-browser-acceptance -->
 
 **Constraints:** None.
 
@@ -257,6 +260,31 @@ Public enterprise marketing landing page (codeflare.ch), its mode-aware serving,
 **Dependencies:** [REQ-LANDING-019](#req-landing-019-workspace-gallery)
 
 **Verification:** Automated: [workspace](../../landing/src/__tests__/workspace.test.ts); Manual: [Gallery acceptance](../../landing/README.md#manual-browser-acceptance), [Speakers and submissions](../../landing/README.md#gallery-speakers-and-submissions)
+
+**Status:** Implemented
+
+---
+
+### REQ-LANDING-030: Gallery prompt submission
+
+**Intent:** Let viewers read each request before it moves into the conversation and the next response begins.
+
+**Applies To:** User
+
+**Acceptance Criteria:**
+
+1. Type each request in its own composer at 10–14 characters per second, including while the agent streams. <!-- @impl: landing/src/scripts/workspace-demo.ts::typingBeats --> <!-- @test: landing/src/__tests__/workspace.test.ts (paces long and short requests alike and continues the IDE reply into the next request) --> <!-- @test: landing/src/__tests__/workspace.test.ts (drafts into the composer before submitting the same request to each history) -->
+2. Hold the completed draft with a blinking caret for 1.5 seconds before Send, or through the remaining Anatomy labels. <!-- @impl: landing/src/scripts/workspace-demo.ts::typePrompts --> <!-- @impl: landing/src/components/Workspace.astro::data-blink --> <!-- @test: landing/src/__tests__/workspace.test.ts (drafts into the composer before submitting the same request to each history) --> <!-- @manual: landing/README.md#gallery-speakers-and-submissions -->
+3. On Send, transfer the draft from the composer to the full conversation’s right edge without showing the submitted message earlier. <!-- @impl: landing/src/scripts/workspace-demo.ts::typePrompts --> <!-- @impl: landing/src/components/SessionReplay.astro::sent --> <!-- @impl: landing/src/components/WorkspaceStory.astro::question --> <!-- @test: landing/src/__tests__/workspace.test.ts (drafts into the composer before submitting the same request to each history) --> <!-- @manual: landing/README.md#gallery-speakers-and-submissions -->
+4. Start the reply or tool action 0.8–1.2 seconds after Send. <!-- @impl: landing/src/scripts/workspace-demo.ts::typePrompts --> <!-- @impl: landing/src/components/SessionReplay.astro::data-stream --> <!-- @test: landing/src/__tests__/workspace.test.ts (does not allocate history rows for future Vibe steps or empty responses) --> <!-- @manual: landing/README.md#gallery-speakers-and-submissions -->
+
+**Constraints:** None.
+
+**Priority:** P1
+
+**Dependencies:** [REQ-LANDING-019](#req-landing-019-workspace-gallery)
+
+**Verification:** Automated: [workspace](../../landing/src/__tests__/workspace.test.ts); Manual: [Speakers and submissions](../../landing/README.md#gallery-speakers-and-submissions)
 
 **Status:** Implemented
 
@@ -631,7 +659,7 @@ Public enterprise marketing landing page (codeflare.ch), its mode-aware serving,
 3. Display copy beside the terminal on desktop and before it on phones. Use the shared proof entrance and last-line typing, with the full example readable without scripting or motion. <!-- @impl: landing/src/components/Transcript.astro::cursorLast --> <!-- @test: landing/src/__tests__/index-page.test.ts (every proof transcript ends with one caret and a [data-typeline] last line) --> <!-- @manual -->
 4. Distinguish approval of target hosts from separate authorization to reach them through Zero Trust. <!-- @impl: landing/src/content/site.ts::OPERATIONS --> <!-- @manual: landing/README.md#infrastructure-operations-acceptance -->
 5. Explain rollback or escalation and the evidence to attach to the change record. <!-- @impl: landing/src/content/site.ts::OPERATIONS --> <!-- @manual: landing/README.md#infrastructure-operations-acceptance -->
-6. Keep the rollout guidance beside its example without a separate navigation group. <!-- @impl: landing/src/pages/index.astro::OPERATIONS --> <!-- @test: landing/src/__tests__/index-page.test.ts (shows the approved scope and verifies the fleet after canaries) -->
+6. Keep the rollout guidance beside its example without a separate navigation group. <!-- @impl: landing/src/pages/index.astro::OPERATIONS --> <!-- @test: landing/src/__tests__/index-page.test.ts (links hosted access, enterprise ownership and public resources without JavaScript) --> <!-- @manual: landing/README.md#infrastructure-operations-acceptance -->
 
 **Constraints:** Show an illustrative transcript, not host addresses or credentials.
 

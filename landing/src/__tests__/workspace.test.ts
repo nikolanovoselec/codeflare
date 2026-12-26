@@ -666,13 +666,22 @@ describe('Workspace photography (REQ-LANDING-019)', () => {
     g.time(10_000);
     expect(step(coral,'Deliver.').hasAttribute('hidden')).toBe(false);
     expect(step(blue,'Verify:').hasAttribute('hidden')).toBe(false);
-    for (const side of [coral, blue]) {
-      const reply = side.querySelector('[data-submit]')!.nextElementSibling!;
+    const turns = [coral, blue].map(side => side.querySelector<HTMLElement>('[data-submit]')!);
+    const replies = turns.map(turn => turn.nextElementSibling!);
+    for (const reply of replies) expect(reply.hasAttribute('hidden')).toBe(true);
+
+    // Both themes share the same clock. Measure from Send to the first visible text.
+    g.time(Number(turns[0].dataset.submit) * 1000 - 12_000);
+    for (const turn of turns) expect(turn.textContent!.trim()).not.toBe('');
+    g.time(799);
+    for (const reply of replies) {
       expect(reply.hasAttribute('hidden')).toBe(true);
-      g.time(6_000);
+      expect(reply.textContent).toBe('');
+    }
+    g.time(1_200 - 799);
+    for (const reply of replies) {
       expect(reply.hasAttribute('hidden')).toBe(false);
       expect(reply.textContent!.trim().length).toBeGreaterThan(0);
-      g.time(16_000);
     }
   });
 
