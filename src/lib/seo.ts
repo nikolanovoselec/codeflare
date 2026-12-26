@@ -68,7 +68,7 @@ export function buildLlmsTxt(): string {
 - [Zero Trust](${CANONICAL_ORIGIN}/#security): Session isolation, managed credentials and optional egress inspection.
 - [Cost attribution](${CANONICAL_ORIGIN}/#cost): Infrastructure, tools and inference costs illustrated by one pull request.
 - [Inference Mesh](${CANONICAL_ORIGIN}/#inference-mesh): Route selected work to open models on your own GPUs and CPUs.
-- [Technical resources](${CANONICAL_ORIGIN}/#docs): Public documentation, architecture, repositories, releases and talk.
+- [Technical resources](${CANONICAL_ORIGIN}/#docs): Public documentation, architecture, release notes and the Cloudflare Connect talk.
 - [FAQ](${CANONICAL_ORIGIN}/#faq): Identity, data, model routing and costs.
 - [Privacy](${CANONICAL_ORIGIN}/landing/privacy/): Contact form handling and hosting.
 

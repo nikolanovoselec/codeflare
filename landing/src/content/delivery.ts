@@ -1,9 +1,7 @@
 export const DELIVERY = {
   kicker: 'Agentic Delivery',
   title: 'From intent to verified delivery.',
-  lead: 'Codeflare is an agentic engineering engine for software delivery, infrastructure engineering and operations.',
-  lifecycle: 'In the agentic delivery lifecycle (ADLC), you define the goal and scope. Codeflare runs the tasks. Independent reviewers and CI check the same revision. You decide whether to release, then verify the result.',
-  workspace: 'Explore the workspace',
+  lead: 'The agentic delivery lifecycle (ADLC) starts with your goal. Codeflare runs the tasks. Independent reviewers and CI check the same revision before you approve the release and verify the result.',
   graphLabel: 'codeflare · delivery graph',
   define: {
     title: 'Define',

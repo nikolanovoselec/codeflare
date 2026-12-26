@@ -23,7 +23,11 @@ const { title, icon, at, until, phone = true } = Astro.props;
   }
   /* Native 338px popup, 6px above the Tasks trigger at 1280 × 800. */
   .overlay:not(.sheet) { left: 45.234375%; bottom: 12.5%; width: 26.40625%; border-radius: .625cqw; }
-  .sheet { inset: auto 0 0; border-radius: calc(12 * var(--unit)) calc(12 * var(--unit)) 0 0; }
+  .sheet {
+    inset: auto 0 0;
+    /* Follow the inside of the gallery frame’s 1px border. */
+    border-radius: calc(12 * var(--unit)) calc(12 * var(--unit)) calc(var(--radius) - 1px) calc(var(--radius) - 1px);
+  }
   .sheet::before {
     content: ''; display: block; margin: calc(10 * var(--unit)) auto 0;
     width: calc(36 * var(--unit)); height: calc(4 * var(--unit)); border-radius: 2px; background: #59666a;

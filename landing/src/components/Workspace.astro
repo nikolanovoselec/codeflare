@@ -5,8 +5,6 @@ import WorkspaceStory from './WorkspaceStory.astro';
 import SessionReplay from './SessionReplay.astro';
 import Section from './Section.astro';
 import SectionHead from './SectionHead.astro';
-import { HOSTED, RESOURCES } from '../content/site';
-import MicroCta from './MicroCta.astro';
 import { WORKSPACE } from '../content/workspace';
 
 // Match the padded container and the phone grid below. The largest candidate
@@ -29,9 +27,7 @@ async function preview(src: ImageMetadata) {
 ---
 
 <Section id="workspace">
-  <SectionHead kicker={WORKSPACE.kicker} title={WORKSPACE.title} lead={WORKSPACE.lead}>
-    <p class="guidance">{WORKSPACE.handoff}</p>
-  </SectionHead>
+  <SectionHead kicker={WORKSPACE.kicker} title={WORKSPACE.title} lead={WORKSPACE.lead} />
   <div class="gallery" data-workspace>
     <nav hidden aria-label="Workspace views">
       {WORKSPACE.views.map(({ name }) => (
@@ -43,7 +39,7 @@ async function preview(src: ImageMetadata) {
         const demo = 'demo' in shots[0] ? shots[0].demo : null;
         return (
         <figure id={name === 'VS Code' ? 'ide' : undefined}>
-          <div data-ide={name === 'VS Code' || undefined} class:list={['comparison', { phones: shots.length > 1, live: !!demo }]}>
+          <div data-seconds={name === 'Dashboard' ? 26 : 22} data-ide={name === 'VS Code' || undefined} class:list={['comparison', { phones: shots.length > 1, live: !!demo }]}>
             {shots.map(async (shot) => {
               const [base, blue] = await Promise.all([preview(shot.image), preview(shot.blue)]);
               return (
@@ -93,10 +89,6 @@ async function preview(src: ImageMetadata) {
     <dialog aria-label="Enlarged workspace screenshot">
       <button type="button" autofocus>Close</button>
     </dialog>
-  </div>
-  <div class="resource-links">
-    <MicroCta href={`#${HOSTED.id}`} label={HOSTED.invitation} />
-    <MicroCta href={`#${RESOURCES.id}`} label={RESOURCES.invitation} />
   </div>
 </Section>
 
@@ -269,6 +261,9 @@ async function preview(src: ImageMetadata) {
     --replay-weight: 700;
   }
   [data-track] { position: absolute; inset: 0; overflow: hidden; container-type: inline-size; }
+  /* The replay clock freezes the caret on pause, selection and hidden tabs. */
+  [data-track][data-blink] :global([data-input])::after,
+  [data-track][data-blink] :global(.cursor) { opacity: 0; }
   .comparison .shot { isolation: isolate; }
   @media (min-width: 751px) {
     /* The grip and masks share the grid width. Translate only the local origin. */

@@ -28,19 +28,19 @@ const steps = [
 ];
 const tasks = blue ? [
   ['P-31 inventory', '', 0],
-  ['Landing zone', '#1', 2.8],
-  ['Security groups', '#2', 4.6],
-  ['Network Firewall', '#3', 7.2],
+  ['Landing zone', '#1', 5.7],
+  ['Security groups', '#2', 7.2],
+  ['Network Firewall', '#3', 8.8],
   ['EC2 pilot', '#4', 9.8],
 ] as const : [
   ['Retry contract', '', 0],
-  ['Idempotency keys', '#1', 3.4],
-  ['Customer status', '#1', 5.3],
-  ['Concurrency tests', '#2, #3', 8],
+  ['Idempotency keys', '#1', 5.9],
+  ['Customer status', '#1', 7.6],
+  ['Concurrency tests', '#2, #3', 9.1],
   ['Release sign-off', '#4', 10.5],
 ] as const;
 // Show the dependency consequence on blue, not a claim that tests ran.
-const previewAt = 15;
+const previewAt = 13.5;
 // Same Material Design Icons as the Pi Web composer (codeflare-chrome/browser/index.js).
 const pause = 'M14,19H18V5H14M6,19H10V5H6V19Z';
 const play = 'M8,5.14V19.14L19,12.14L8,5.14Z';
@@ -66,32 +66,32 @@ const files = blue
 <span class:list={['story', { blue, anatomy: scene === 'Anatomy', 'rollout-chat': scene === 'VS Code', 'task-chat': scene === 'Tasks & Graphs', mobile: phone, 'phone-chat': scene === 'Chat', 'behind-tasks': scene === 'Tasks', 'behind-files': scene === 'Storage Browser' }]} aria-hidden="true">
   {scene === 'Anatomy' && <span class="anatomy-editor" data-control="Prompt"><span data-input data-type="14.2" data-finish="3.35"></span></span>}
   {prompts[scene] && scene !== 'Anatomy' && scene !== 'VS Code' && scene !== 'Tasks & Graphs' && <>
-    <span class="composer opening" data-at="0" data-until="1.45"><span data-input data-type="1.45"></span></span>
-    <span class="question" data-submit="1.45">{prompts[scene]}</span>
+    <span class="composer opening" data-at="0" data-until="3.4"><span data-input data-type="3.4"></span></span>
+    <span class="question" data-submit="3.4">{prompts[scene]}</span>
   </>}
   {scene === 'Anatomy' && <>
     <WorkspaceHeader blue={blue} collapsed />
     <span class="anatomy-footer"><ChatFooter /></span>
     <AnatomyLabels blue={blue} />
     <span class="expanded" data-at="14.2">
-      <ChatTurn blue={blue} request={prompts.Anatomy} start={14.75}
+      <ChatTurn blue={blue} request={prompts.Anatomy} start={15.1}
         answer={blue ? 'I’ll read the P-31 inventory and group VMs by network and owner. I’ll flag shared disks before proposing a pilot.' : 'Show “Payment pending” and disable Pay. Keep the original request key until the provider confirms the outcome.'}
-        follow={blue ? 'Draft the EC2 migration plan and save it in the Vault.' : 'Turn that into a regression test for a lost response.'}
+        follow={blue ? 'Save the plan in the Vault.' : 'Test a lost response.'}
         work={blue ? 'Drafting Plans/P-31 to EC2.md with an inventory table, a landing zone checklist and rollback criteria for each migration wave.' : 'I’m simulating a successful charge followed by a dropped response, then replaying the request with the original key and checking the receipt.'}/>
     </span>
   </>}
   {scene === 'VS Code' && <span class="rollout">
     <span class="ide-output"><span class="terminal-history" data-feed>
     <span class="prior-work">{blue ? 'The checkout logs show a timeout after the payment request left the app. I’ll check the provider’s response before suggesting a retry.' : 'The inventory lists 30 Linux servers in three zones. Two hosts can rotate out of service without taking a zone offline.'}</span>
-    <span class="ide-next" data-submit="1.45" data-at="1.45">{prompts[scene]}</span>
-    {(blue ? replies.slice(0, 3) : steps).map(([title,body],i) => <span class="step" data-at={[1.85, 5.8, 10.1][i]}>
-      <span class="number">{i+1}.</span> <b>{title}</b> <span data-type={[2, 6, 10.3][i]}>{body}</span>
+    <span class="ide-next" data-submit="3.4" data-at="3.4">{prompts[scene]}</span>
+    {(blue ? replies.slice(0, 3) : steps).map(([title,body],i) => <span class="step" data-at={[4.3, 6.7, 10.1][i]}>
+      <span class="number">{i+1}.</span> <b>{title}</b> <span data-type={[4.4, 6.8, 10.3][i]}>{body}</span>
     </span>)}
     <span class="ide-next" data-at="15" data-submit="15">{blue ? 'Add a test for two retries.' : 'Write the canary preflight.'}</span>
     <span class="ide-log" data-at="16"><span data-type="16.1">{blue ? 'I’ll send two requests with the same key and assert that they share a single charge.' : 'I’ll check disk space and snapshot age on both canaries before scheduling the patch.'}</span></span>
     <span class="ide-log" data-at="19.65"><span data-type="19.75">{blue ? '+ const results = await Promise.all([retry(key), retry(key)]); expect(results[0].chargeId).toEqual(results[1].chargeId);' : '- name: Check free space before patching the canary hosts\n  ansible.builtin.assert:\n    that: available_mb > required_mb'}</span></span>
     </span></span>
-    <span class="ide-input" aria-label="Terminal prompt"><span data-input data-type="1.45"></span><span data-input data-type="15"></span>▌</span>
+    <span class="ide-input" aria-label="Terminal prompt"><span data-input data-type="3.4"></span><span data-input data-type="15"></span><span class="cursor">▌</span></span>
   </span>}
   {scene === 'Tasks & Graphs' && <>
     <WorkspaceHeader blue={blue} />
@@ -109,10 +109,10 @@ const files = blue
         <span>3. <b>Timeout before capture.</b> Retry with the original key. Expect a single payment.</span>
       </>}
     </span>
-    <span class="question" data-submit="1.45">{prompts[scene]}</span>
-    <span class="dependencies" data-at="1.65" data-until="16.4">
+    <span class="question" data-submit="3.4">{prompts[scene]}</span>
+    <span class="dependencies" data-at="4.3" data-until="16.4">
       <span>{blue ? 'VMware P-31 to Amazon EC2:' : 'Checkout dependencies:'}</span>
-      {tasks.map(([task,blockers,at],i) => <span class="entry" data-at={at || 2 + i}>
+      {tasks.map(([task,blockers,at],i) => <span class="entry" data-at={at || 4.3}>
         {i+1}. <b>{task}</b>: {blockers ? `needs ${blockers.replace(', ', ' and ')}.` : 'start here.'}
       </span>)}
       <span class="entry" data-at="12" data-until={blue ? previewAt : undefined}>{blue ? 'No cutover until the pilot passes.' : 'All five tasks are pending.'}</span>
@@ -124,16 +124,16 @@ const files = blue
       <span class="progress" data-stream data-type="19.9">{blue ? 'Checking for overlapping CIDRs, then tracing the route from the pilot subnet to the firewall endpoint.' : 'Adding a timeout case: the first charge succeeds, the response is lost, and the client retries with the original key.'}</span>
     </span>
     </span>
-    <span class="task-editor"><span data-input data-type="1.45"></span><span data-input data-type="16.4"></span></span>
+    <span class="task-editor"><span data-input data-type="3.4"></span><span data-input data-type="16.4"></span></span>
     <span class="task-footer"><ChatFooter /></span>
   </>}
   {panelOpen && <span class="question">{prompts.Chat}</span>}
   {phone && <span class="answer">
-    {mobileReplies.map(([title,body],i) => <span class="entry" data-at={panelOpen ? undefined : [1.65, 3.7, 5.6, 7.4][i]}>
-      <b>{title}</b><br/><span data-type={panelOpen ? undefined : [1.8, 3.85, 5.75, 7.55][i]}>{body}</span>
+    {mobileReplies.map(([title,body],i) => <span class="entry" data-at={panelOpen ? undefined : [4.3, 6.2, 7.9, 9.6][i]}>
+      <b>{title}</b><br/><span data-type={panelOpen ? undefined : [4.4, 6.3, 8, 9.7][i]}>{body}</span>
     </span>)}
   </span>}
-  {(scene === 'Chat' || scene === 'Tasks') && <span class="composer" data-at="11.65" data-until="13.5"><span data-input data-type="13.5"></span></span>}
+  {(scene === 'Chat' || scene === 'Tasks') && <span class="composer" data-at="8.85" data-until="13.5"><span data-input data-type="13.5"></span></span>}
   {(scene === 'Chat' || scene === 'Tasks') && <span class="next-phone" data-at="13.5">
     <span class="sent" data-submit="13.5">{scene === 'Tasks'
       ? blue ? 'Check the pilot subnet routes.' : 'Which test unblocks sign-off?'
@@ -147,7 +147,7 @@ const files = blue
   </span>}
   {scene === 'Dashboard' && <DashboardTour blue={blue} />}
   {(scene === 'Tasks' || scene === 'Tasks & Graphs') && <WorkspaceOverlay title="Tasks" icon={mdiTextBoxEditOutline}
-    phone={phone} at={phone ? 0 : 1.5} until={phone ? 11.45 : 15.65}>
+    phone={phone} at={phone ? 0 : 4.3} until={phone ? 8.7 : 14.65}>
     <span slot="actions" class="task-head">
       <span>
         {phone ? (blue ? '4 open · 1 done' : '5 open · 0 done') : <>
@@ -168,7 +168,7 @@ const files = blue
           <svg viewBox="0 0 24 24"><path d={j === 0 ? play : i === 0 ? done : pause}/></svg>
           <span>{tasks[i][0]}<span class="detail">#{i+1}{j > 0 && i > 0 && ` · Waiting for ${tasks[i][1]}`}</span></span>
           <span class="detail">{j === 0 ? 'In progress' : i === 0 ? 'Complete' : 'Blocked'}</span>
-          {phone && j < 4 && <span class="spot" data-at={1+j*2.6} data-until={3.6+j*2.6}></span>}
+          {phone && j < 4 && <span class="spot" data-at={1+j*1.9} data-until={2.9+j*1.9}></span>}
         </span>)}
       </span>}
     </span>

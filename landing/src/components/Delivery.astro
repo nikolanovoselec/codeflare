@@ -1,5 +1,4 @@
 ---
-import MicroCta from './MicroCta.astro';
 import Section from './Section.astro';
 import SectionHead from './SectionHead.astro';
 import DeliverySteps from './DeliverySteps.astro';
@@ -11,10 +10,7 @@ const cycles = [execution, validator, review, triage];
 
 <Section id="delivery">
   <div class="layout">
-    <SectionHead kicker={DELIVERY.kicker} title={DELIVERY.title} lead={DELIVERY.lead}>
-      <p class="guidance">{DELIVERY.lifecycle}</p>
-      <MicroCta href="#workspace" label={DELIVERY.workspace} />
-    </SectionHead>
+    <SectionHead kicker={DELIVERY.kicker} title={DELIVERY.title} lead={DELIVERY.lead} />
     <DeliverySteps phase="define" />
     <div class="diagram" data-proof>
       <ol class="cycles" role="list" aria-label={DELIVERY.graphLabel}>

@@ -60,7 +60,8 @@ function markdown(html, canonical) {
         if (!label) continue;
         const prefix = el.matches('h1,h2') ? '## ' : el.matches('h3,h4,dt,summary') ? '### ' : '';
         const source = el.matches('h1,h2') ? el.closest('header[id],.section-head[id],section[id]')
-          : el.matches('h3') ? el.closest('.section-head[id]') : null;
+          : el.matches('h3') ? el.closest('.section-head[id]')
+          : el.matches('summary') && el.nextElementSibling?.id ? el.nextElementSibling : null;
         blocks.push(prefix + (source ? `[${label}](${canonical}#${source.id})` : label));
       }
     }

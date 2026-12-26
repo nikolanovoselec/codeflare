@@ -317,7 +317,7 @@ describe('Workspace photography (REQ-LANDING-019)', () => {
       expect(links()[0].getAttribute('aria-label')).toContain(name);
       for (const link of links()) load(link.querySelector('img[aria-hidden]')!);
       expect(links()[0].closest('figure')!.querySelector('[role=slider]')!.getAttribute('aria-valuenow')).toBe(narrow ? '100' : '50');
-      time(22_000);
+      time(name === 'Dashboard' ? 26_000 : 22_000);
     }
     expect(links()[0].getAttribute('aria-label')).toContain(sequence[0]);
   });
@@ -584,7 +584,7 @@ describe('Workspace photography (REQ-LANDING-019)', () => {
     const middle = prompts();
     g.time(4_750);
     prompts().forEach((text, i) => {
-      expect(middle[i].length - opening[i].length).toBeGreaterThanOrEqual(3);
+      expect(middle[i].length - opening[i].length).toBeGreaterThanOrEqual(2);
       expect(text.length).toBeGreaterThan(middle[i].length);
     });
     expect(prompts()[0]).toContain('A payment request timed out.');
@@ -603,15 +603,15 @@ describe('Workspace photography (REQ-LANDING-019)', () => {
       const request = () => g.links()[0].querySelector('[data-track] [data-input]')!.textContent!;
       const start = request();
       g.time(1_000);
-      expect(request().length - start.length).toBeGreaterThanOrEqual(18);
-      expect(request().length - start.length).toBeLessThanOrEqual(26);
+      expect(request().length - start.length).toBeGreaterThanOrEqual(10);
+      expect(request().length - start.length).toBeLessThanOrEqual(14);
     }
     g.buttons[3].click();
     const transcript = () => g.links()[0].querySelector('[data-track]')!.textContent!;
-    g.time(2_600);
+    g.time(5_100);
     expect(transcript()).toContain('Test the patch');
     expect(transcript()).not.toContain('confirm a rollback plan.');
-    g.time(14_000);
+    g.time(11_500);
     expect(transcript()).toContain('roll back if problems appear.');
     const finished = transcript();
     g.time(4_000);
@@ -813,14 +813,17 @@ describe('Workspace photography (REQ-LANDING-019)', () => {
           const seek = (ms: number) => {
             g.time(ms);
             const texts = [input.textContent, turn.textContent];
-            g.time(22_000 - ms);
+            g.time((button.textContent?.trim() === 'Dashboard' ? 26_000 : 22_000) - ms);
             return texts;
           };
-          const [partial, prior] = seek(Number(input.getAttribute('data-finish') ?? at) * 1000 - 300);
+          const finish = Number(input.getAttribute('data-finish') ?? at - 1.5) * 1000;
+          const [partial, prior] = seek(finish - 300);
           expect(prior).toBe('');
           expect(partial!.length).toBeGreaterThan(0);
           const [draft, posted] = seek(at * 1000 + 50);
           expect(draft).toBe('');
+          expect(seek(at * 1000 - 1490)).toEqual([posted, '']);
+          expect(seek(at * 1000 - 20)).toEqual([posted, '']);
           expect(posted!.startsWith(partial!)).toBe(true);
           expect(posted!.length).toBeGreaterThan(partial!.length);
         }
@@ -834,7 +837,7 @@ describe('Workspace photography (REQ-LANDING-019)', () => {
     for (const button of g.buttons) {
       button.click();
       const excerpts = () => g.links().flatMap(link => Array.from(link.querySelectorAll('[data-track]'), side => side.textContent));
-      g.time(21_000);
+      g.time(button.textContent?.trim() === 'Dashboard' ? 25_000 : 21_000);
       const before = excerpts();
       g.time(800);
       excerpts().forEach((text, i) => expect(text, `${button.textContent} track ${i}`).not.toEqual(before[i]));
@@ -881,7 +884,19 @@ describe('Workspace photography (REQ-LANDING-019)', () => {
     expect(review.querySelector('[aria-label="Sessions"]')).not.toBeNull();
     expect(review.textContent).toMatch(/Review payment retries.*Review payment webhooks/s);
     const agents = review.querySelector('[aria-label="Agents"]')!;
-    expect(agents.textContent).toMatch(/Plan.*Plan/s);
+    const active = () => Array.from(agents.children).filter(row => !row.hasAttribute('hidden'));
+    g.time(14_000);
+    expect(active()).toHaveLength(2);
+    expect(active().map(row => row.textContent)).toEqual([
+      expect.stringMatching(/spec-reviewer.*openai-codex.*thinking/s),
+      expect.stringMatching(/code-reviewer.*openai-codex.*thinking/s),
+    ]);
+    g.time(4_000);
+    expect(active()).toHaveLength(2);
+    expect(active()[0].textContent).toMatch(/✓ code-reviewer/);
+    expect(active()[1].textContent).toContain('spec-reviewer');
+    g.time(2_500);
+    expect(active()).toHaveLength(0);
     expect(answer.querySelector('[aria-label="Agents"]')).toBeNull();
     expect(answer.textContent).toContain('EC2 pilot');
     expect(answer.textContent).toContain('roll back');
@@ -955,7 +970,7 @@ describe('Workspace photography (REQ-LANDING-019)', () => {
       time(25_000);
       expect(links()[0]).toBe(link);
       pause.click();
-      time(5_999);
+      time(16_999);
       expect(links()[0]).toBe(link);
       time(1);
     }
@@ -1160,7 +1175,7 @@ describe('Recorded workspace comparisons (REQ-LANDING-019)', () => {
     g.key(slider, 'ArrowLeft');
     g.swipe(-120);
     expect(g.links()[0].dataset.label).toBe('Chat');
-    g.time(10_999);
+    g.time(21_999);
     expect(g.links()[0].dataset.label).toBe('Chat');
     g.time(1);
     expect(g.links()[0].dataset.label).toBe('Tasks');

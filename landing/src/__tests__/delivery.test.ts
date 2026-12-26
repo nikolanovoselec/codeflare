@@ -23,8 +23,8 @@ describe('Agentic Delivery (REQ-LANDING-018)', () => {
   it('explains both release paths in a single frameless graph without scripting', () => {
     expect(section.querySelector('.kicker')?.textContent).toBe('Agentic Delivery');
     expect(section.querySelector('h2')?.textContent).toBe('From intent to verified delivery.');
-    expect(section.querySelector('.lead')?.textContent).toMatch(/agentic engineering engine.*software delivery.*infrastructure engineering.*operations/i);
-    expect(section.querySelector('a[href="#workspace"]')).not.toBeNull();
+    expect(section.querySelector('.lead')?.textContent).toMatch(/agentic delivery lifecycle.*review.*CI.*release/i);
+    expect(section.querySelector('a[href="#workspace"]')).toBeNull();
     expect(section.querySelector('.terminal, .terminal-bar, .terminal-foot')).toBeNull();
     expect(flow.querySelector('ol')?.getAttribute('aria-label')).toBe('codeflare · delivery graph');
     expect(section.querySelector('[data-roll], [data-typeline], script')).toBeNull();

@@ -53,9 +53,7 @@ const command = String.raw`$ for url in http://codeflare.ch https://codeflare.ch
       </span>
     </span>
     <span class="editor">
-      <span data-at="0" data-until="12.35" class="muted">What would you like to do? Use / for commands, @ for files and # for models...</span>
-      <span data-at="12.45" data-until="16.5"><span data-input data-type="16.5"></span></span>
-      <span class="muted" data-at="16.6">What would you like to do? Use / for commands, @ for files and # for models...</span>
+      <span data-input data-type="16.5"></span>
     </span>
     <ChatFooter />
   </>}
@@ -71,13 +69,13 @@ const command = String.raw`$ for url in http://codeflare.ch https://codeflare.ch
  web-ui/src/components/PiWebChat.tsx                | 13 ++--
  5 files changed, 69 insertions(+), 45 deletions(-)`}</span>
     </span>
-    <span class="sent" data-at=".48" data-submit="0.48">git push origin develop</span>
-    <span class="tool" data-at=".8">
+    <span class="sent" data-at="2.65" data-submit="2.65">git push origin develop</span>
+    <span class="tool" data-at="3.55">
       <b>$ git push origin develop</b>
-      <span class="line muted" data-at="2.2">To https://github.com/nikolanovoselec/codeflare.git</span>
-      <span class="line" data-at="2.65">1c742771..7bc967bf　{'develop -> develop'}</span>
+      <span class="line muted" data-at="4.15">To https://github.com/nikolanovoselec/codeflare.git</span>
+      <span class="line" data-at="4.5">1c742771..7bc967bf　{'develop -> develop'}</span>
     </span>
-    <span class="reply" data-at="3"><span data-type="3.05">Launching review for PR #1813 at 7bc967bf. Three reviewers and CI in parallel.</span></span>
+    <span class="reply" data-at="4.8"><span data-type="4.85">Launching review for PR #1813 at 7bc967bf. Three reviewers and CI in parallel.</span></span>
     {/* PR #1813: failed Host shard 4 at 7bc967bf, fixture change in 24bd8705. */}
     <span class="triage" role="group" aria-label="PR boundary: joint triage" data-at="14.6">
       <b>PR boundary: joint triage</b>
@@ -95,13 +93,13 @@ const command = String.raw`$ for url in http://codeflare.ch https://codeflare.ch
     </span>
     </span></span>
     <span class="dock">
-      <span class="jobs" role="group" aria-label="Agents" data-at="3.3">
-        {jobs.map(([name,task,finish,stats],i) => <span class="job" data-at={3.6+i*1.15}>
-          <span class="running" data-at={3.6+i*1.15} data-until={finish}>▸ <b>{name}</b>　{task}<br/>　└　Running in background</span>
+      <span class="jobs" role="group" aria-label="Agents" data-at="5.9">
+        {jobs.map(([name,task,finish,stats],i) => <span class="job" data-at={6.1+i*.55}>
+          <span class="running" data-at={6.1+i*.55} data-until={finish}>▸ <b>{name}</b>　{task}<br/>　└　Running in background</span>
           <span class="completed" data-at={finish}><span class="green">✓</span> <b>{task}</b> completed<br/>　↻ · {stats}</span>
         </span>)}
       </span>
-      <span class="command"><TerminalBorder at={.48}><span data-input data-type="0.48"></span></TerminalBorder></span>
+      <span class="command"><TerminalBorder at={2.65}><span data-input data-type="2.65"></span></TerminalBorder></span>
     </span>
   </span>}
   {terminal && blue && <span class="console">
@@ -117,7 +115,7 @@ const command = String.raw`$ for url in http://codeflare.ch https://codeflare.ch
       <span class="line" data-at="8"><span data-type="8.1">Checked with read-only curl GET requests with redirect following enabled. The HTTP timeout means an HTTP-to-HTTPS redirect could not be verified.</span></span>
 
       <span class="sent" data-submit="15.4" data-at="15.4">Separate DNS lookup from TCP connect time. Retry IPv4 and IPv6 independently.</span>
-      <span class="reply" data-at="16"><span data-type="16.2">I’ll measure the first hop without following redirects so an HTTPS response can’t hide the timeout.</span></span>
+      <span class="reply" data-at="16.3"><span data-type="16.35">I’ll measure the first hop without following redirects so an HTTPS response can’t hide the timeout.</span></span>
       <span class="tool pending" data-at="19"><span data-type="19.1">$ {probe}</span></span>
     </span></span>
     <span class="dock">
@@ -126,8 +124,8 @@ const command = String.raw`$ for url in http://codeflare.ch https://codeflare.ch
   </span>}
   {terminal && <span class="terminal-status">
     <span class="activity" aria-label="Terminal activity">
-      <span data-at="0" data-until={blue ? 15.4 : .48}><span class="green">+ done</span> {blue ? '32s' : '3s'}</span>
-      <span data-at={blue ? 15.4 : .48}>○ working <span data-elapsed={blue ? 15.4 : .48}>0s</span></span>
+      <span data-at="0" data-until={blue ? 15.4 : 2.65}><span class="green">+ done</span> {blue ? '32s' : '3s'}</span>
+      <span data-at={blue ? 15.4 : 2.65}>○ working <span data-elapsed={blue ? 15.4 : 2.65}>0s</span></span>
       <span class="usage"># <span class="muted">[──────────]</span> 0.9% · 4.4k/500k</span>
     </span>
     <span class="model-line">M · <span class="green">openai-codex</span> · GPT-6.2 Sol · <span class="effort">~ medium</span></span>
@@ -179,6 +177,7 @@ const command = String.raw`$ for url in http://codeflare.ch https://codeflare.ch
   .line { margin-top: .68cqw; }
   .editor { display: block; height: 5.7cqw; border: .16cqw solid var(--ink); background: #1115; }
   .editor > span { position: absolute; inset: .65cqw 4cqw .65cqw 1cqw; }
+  .editor > :empty::before { content: 'What would you like to do? Use / for commands, @ for files and # for models...'; color: #adb7c4; }
   /* Native Pi at 1184px: 14px glyphs in a 21px cell. The terminal
      occupies 93.6% of the artwork. Use complete rows for vertical gaps. */
   .code-session {
@@ -241,5 +240,5 @@ const command = String.raw`$ for url in http://codeflare.ch https://codeflare.ch
   .activity > span { grid-area: 1 / 1; }
   .usage { justify-self: end; }
   .effort { color: #00bfd5; }
-  .editor [data-type]::after { content: ''; display: inline-block; width: .55em; height: 1.15em; vertical-align: text-bottom; background: currentColor; }
+  .editor > :not(:empty)::after { content: ''; display: inline-block; width: .55em; height: 1.15em; vertical-align: text-bottom; background: currentColor; }
 </style>

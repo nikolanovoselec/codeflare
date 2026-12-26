@@ -57,9 +57,9 @@ describe('REQ-LANDING-003: external metadata (SEO, social, structured data)', ()
     expect(home).toContain('[Source](https://codeflare.ch/)');
     expect(home).toContain(HERO.definition);
     expect(home).toContain(OPERATIONS.lead);
-    expect(home).toContain(HOSTED.provider);
-    expect(home).toContain(HOSTED.boundary);
-    expect(home).toContain(TENANCY.setup);
+    expect(home).toContain(HOSTED.answer);
+    expect(home).toContain(TENANCY.lead);
+    expect(home).toContain('https://github.com/nikolanovoselec/codeflare/releases');
     for (const id of ['workspace', 'delivery', 'evaluation', 'operations', 'security', 'cost', 'try', 'enterprise', 'docs', 'inference-mesh']) {
       expect(home.split('\n').filter(line => line.startsWith('##') && line.endsWith(`](https://codeflare.ch/#${id})`))).toHaveLength(1);
     }

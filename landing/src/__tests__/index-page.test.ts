@@ -51,7 +51,6 @@ const SECTION_ORDER = [
   'mcp',
   'dogfood',
   'faq',
-  'try',
   'contact',
 ];
 
@@ -156,19 +155,18 @@ describe('landing page composition (REQ-LANDING-001)', () => {
   });
 
   it('links hosted access, enterprise ownership and public resources without JavaScript', () => {
-    for (const id of ['try', 'enterprise', 'docs']) {
+    for (const id of ['try', 'docs']) {
       expect(body.querySelectorAll(`#${id}`)).toHaveLength(1);
-      expect(body.querySelector(`#${id} :is(h2,h3)`)?.textContent?.trim()).toBeTruthy();
-      expect(body.querySelector(`a[href="#${id}"]`)).not.toBeNull();
+      expect(body.querySelector(`#${id}`)?.closest('details')?.querySelector('summary')?.textContent).toBeTruthy();
     }
-    expect(body.querySelector('#try a[href="/login"]')).not.toBeNull();
-    expect(body.querySelector('#try')?.textContent).toMatch(/GitHub[\s\S]*\/login[\s\S]*API key/);
-    expect(body.querySelector('#enterprise')?.textContent).toContain('Cloudflare account');
-    for (const destination of ['#security', '#cost', '#contact']) {
-      expect(body.querySelector(`#enterprise a[href="${destination}"]`)).not.toBeNull();
-    }
+    const hosted = body.querySelector('#try')?.textContent;
+    expect(hosted).toMatch(/GitHub.*\/login.*API key/);
+    expect(hosted).toMatch(/demo disables.*Zero Trust/i);
+    expect(body.querySelector('#cost #enterprise')?.textContent).toMatch(/license.*private.*Cloudflare account.*pay/i);
     expect(body.querySelector('#docs a[href$="/releases"]')).not.toBeNull();
     expect(body.querySelector('#docs a[href*="codeflare-private"]')).toBeNull();
+    expect(body.querySelector('footer a[href$="/documentation/README.md"]')?.textContent).toBe('Docs');
+    expect(body.querySelector('#workspace a[href="#try"], #workspace a[href="#docs"], #enterprise a, #operations a')).toBeNull();
   });
 
   it('renders two folded substations (tenancy and runs-everywhere)', () => {
@@ -612,7 +610,7 @@ describe('Infrastructure Operations (REQ-LANDING-010)', () => {
     const run = body.querySelector('#operations')!;
     expect(run.querySelector('.lead')?.textContent).toMatch(/approve.*hosts.*Zero Trust/i);
     expect(run.textContent).toMatch(/rollback|roll back/i);
-    for (const target of ['security', 'delivery']) expect(run.querySelector(`a[href="#${target}"]`)).not.toBeNull();
+    expect(run.textContent).toMatch(/health checks.*rescan.*change ticket/i);
     const rows = Array.from(run.querySelectorAll('.t-line'), row => row.textContent);
     expect(rows).toEqual([
       'Patch OpenSSH on the approved hosts.', '✻ 31 affected hosts · 3 canaries',

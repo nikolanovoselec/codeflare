@@ -1,5 +1,4 @@
-const seconds = 22;
-const loop = seconds * 1000;
+const readingPauseSeconds = 1.5;
 
 /** Keep the same DOM and animation timelines when the comparison moves into the dialog. */
 export function comparisons(strip: HTMLElement, dialog: HTMLDialogElement, toggle: HTMLButtonElement,
@@ -242,7 +241,7 @@ export function comparisons(strip: HTMLElement, dialog: HTMLDialogElement, toggl
     }
     if (playing && !current.length) {
       current = links;
-      const duration = links.length === 1 && stage.classList.contains('phones') ? loop / 2 : loop;
+      const duration = Number(stage.dataset.seconds) * 1000;
       for (const link of links) {
         for (const track of link.querySelectorAll<HTMLElement>('[data-track]')) {
           track.hidden = false;
@@ -290,7 +289,7 @@ export function comparisons(strip: HTMLElement, dialog: HTMLDialogElement, toggl
 function animateSession(track: HTMLElement, animations: Animation[], duration: number) {
   const timing = { duration, iterations: Infinity };
   const ease = 'cubic-bezier(.2,.7,.2,1)';
-  // All visible phones start together. Single-phone navigation supplies its own shorter duration.
+  const seconds = duration / 1000;
   const position = (t: number) => t / seconds;
   for (const node of track.querySelectorAll<HTMLElement | SVGElement>('[data-at]')) {
     const start = position(Number(node.dataset.at));
@@ -310,7 +309,7 @@ function animateSession(track: HTMLElement, animations: Animation[], duration: n
     const entry = 'ownerSVGElement' in node || node.matches('.mobile .composer, .border-status, .veil, .spot') ? 'none' : 'translateY(.32em)';
     // A replacement count and its rows must change in the same frame.
     // Fading both sides to zero leaves a blank popup at the handoff.
-    if (node.matches('.task-head > span > span, .task-list > .task-row, .active-first')) {
+    if (node.matches('.task-head > span > span, .task-list > .task-row, .active-first, .mobile .composer, .agents, .agents > .job, .count > span')) {
       animations.push(node.animate([
         ...(start ? [{ ...hidden, offset: 0, easing: 'step-end' }] : []),
         { ...shown, offset: start, easing: 'step-end' }, { ...hidden, offset: end },
@@ -343,7 +342,7 @@ function animateSession(track: HTMLElement, animations: Animation[], duration: n
       [.5,30,29,.76], [.7,30,29], [1.6,67,39], [6,67,39],
       [7,5.2,3.45], [7.2,5.2,3.45,.76], [7.45,5.2,3.45],
       [8.6,46.4,23.9], [8.8,46.4,23.9,.76], [9,46.4,23.9],
-      [10,57,29], [11,53,29], [11.2,53,29,.76], [11.4,53,29], [12.4,38,36], [22,38,36],
+      [10,57,29], [11,53,29], [11.2,53,29,.76], [11.4,53,29], [12.4,38,36], [seconds,38,36],
     );
     else path.push(
       [1.9,72.7,3.45], [2.2,72.7,3.45,.76], [2.4,72.7,3.45], [3.5,69,7.55],
@@ -354,7 +353,7 @@ function animateSession(track: HTMLElement, animations: Animation[], duration: n
       // Measured in the native drawer: Session Defaults (1060,691), Close (1246,26).
       [13.35,88,35], [14.4,82.8,54], [14.65,82.8,54,.76], [14.85,82.8,54],
       [15.55,93,18], [16.5,93,45.4], [17.3,93,45.4], [17.9,97.34,2.03],
-      [18,97.34,2.03,.76], [18.2,97.34,2.03], [19.15,30,29], [19.35,30,29,.76], [19.55,30,29], [20.15,65,34], [22,65,34],
+      [18,97.34,2.03,.76], [18.2,97.34,2.03], [19.15,30,29], [19.35,30,29,.76], [19.55,30,29], [20.15,65,34], [seconds,65,34],
     );
     // Keep the tip planted through each click and release before moving on.
     const ripples = path.flatMap(([at,x,y,scale]) => {
@@ -411,7 +410,7 @@ function animateSession(track: HTMLElement, animations: Animation[], duration: n
   }
 }
 
-// A request opens mid-keystroke and names its submit time. Replies name their
+// Drafts are timed backward from the last keystroke. Replies name their
 // start time. Precompute beats so pause, seek and replay never resample jitter.
 function typingBeats(source: string, cue: number, input: boolean, characterMs: number) {
   const beats: number[] = [];
@@ -419,7 +418,7 @@ function typingBeats(source: string, cue: number, input: boolean, characterMs: n
   for (let i = 0; i < source.length; i++) {
     const char = source[i];
     if (input) {
-      const delay = 35 + (i * 13 + char.charCodeAt(0)) % 17;
+      const delay = 72 + (i * 13 + char.charCodeAt(0)) % 19;
       time += delay + (/[.,?]/.test(char) ? 48 : char === ' ' ? 9 : 0);
       beats.push(time);
     } else {
@@ -428,21 +427,25 @@ function typingBeats(source: string, cue: number, input: boolean, characterMs: n
       beats.push(Math.ceil(time / 68) * 68);
     }
   }
-  return beats.map(beat => cue * 1000 + beat - (input ? time + 100 : 0));
+  return beats.map(beat => cue * 1000 + beat - (input ? time : 0));
 }
 
 /** Append real characters without replacing the text node under the cursor. */
 function typePrompts(links: HTMLElement[], timeline: Animation, duration: number) {
+  const seconds = duration / 1000;
   const win = links[0].ownerDocument.defaultView!;
   // One clock for every visible phone; hidden siblings must not advance in zoom.
   const fields = (selector: string) => links.flatMap(link => Array.from(link.querySelectorAll<HTMLElement>(selector)));
   // Unsent turns and future output must not take up terminal rows.
   const rows = fields('[data-feed] > [data-at], .jobs > [data-at]').map(node => ({ node, at: Number(node.dataset.at) * 1000 }));
   // Visibility alone still lays out future lines and extends the reply rail.
-  const history = fields('.messages [data-at], .task-history [data-at], .task-list > [data-at]').map(node => ({
+  const history = fields('.messages [data-at], .task-history [data-at], .task-list > [data-at], .agents > [data-at]').map(node => ({
     node, start: Number(node.dataset.at) * 1000, end: Number(node.dataset.until ?? seconds) * 1000,
   }));
+  const tracks = fields('[data-track]');
   const clocks = fields('[data-elapsed]');
+  const spinners = fields('[data-spinner]');
+  const frames = '⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏';
   const prompts = fields('[data-type]').map(node => {
     const cue = Number(node.dataset.type);
     const input = node.hasAttribute('data-input');
@@ -454,11 +457,15 @@ function typePrompts(links: HTMLElement[], timeline: Animation, duration: number
     const text = node.ownerDocument.createTextNode('');
     node.replaceChildren(text);
     const stream = node.hasAttribute('data-stream') ? node : null;
-    return { text, source, sent, stream, submit: cue * 1000, beats: typingBeats(source, Number(node.dataset.finish ?? cue), input, node.closest('.messages') ? 18 : 23) };
+    // Anatomy keeps the finished draft visible throughout the label tour.
+    const finish = input ? Number(node.dataset.finish ?? cue - readingPauseSeconds) : cue;
+    const beats = typingBeats(source, finish, input, node.closest('.messages') ? 18 : 23);
+    return { text, source, sent, stream, submit: cue * 1000, beats };
   });
   let frame = 0;
   function tick() {
-    const elapsed = Number(timeline.currentTime ?? 0) % duration * (loop / duration);
+    const elapsed = Number(timeline.currentTime ?? 0) % duration;
+    for (const track of tracks) track.toggleAttribute('data-blink', elapsed % 1000 >= 550);
     for (const { node, at } of rows) {
       if (node.hidden !== (elapsed < at)) node.hidden = elapsed < at;
     }
@@ -466,8 +473,10 @@ function typePrompts(links: HTMLElement[], timeline: Animation, duration: number
       const hidden = elapsed < start || elapsed >= end;
       if (node.hidden !== hidden) node.hidden = hidden;
     }
+    const glyph = frames[Math.floor(elapsed / 80) % frames.length];
+    for (const icon of spinners) if (icon.textContent !== glyph) icon.textContent = glyph;
     for (const clock of clocks) {
-      const value = `${Math.max(0, Math.floor((elapsed / 1000 - Number(clock.dataset.elapsed)) * duration / loop))}s`;
+      const value = `${Math.max(0, Math.floor(elapsed / 1000 - Number(clock.dataset.elapsed)))}s`;
       if (clock.textContent !== value) clock.textContent = value;
     }
     for (const { text, source, beats, sent, stream, submit } of prompts) {
@@ -497,6 +506,7 @@ function typePrompts(links: HTMLElement[], timeline: Animation, duration: number
   }
   return { play, stop() {
     play(false);
+    for (const track of tracks) track.removeAttribute('data-blink');
     for (const { text, source, sent } of prompts) {
       if (sent) sent.textContent = source;
       else text.data = source;

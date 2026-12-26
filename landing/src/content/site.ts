@@ -21,6 +21,8 @@ export interface Card {
 }
 
 export interface FaqItem {
+  id?: string;
+  references?: (string | NavLink)[];
   question: string;
   answer: string;
 }
@@ -254,16 +256,9 @@ export const OPERATIONS = {
   id: 'operations',
   title: 'Roll out changes across your fleet.',
   lead:
-    'Go beyond generating a Terraform file. You approve a rollout plan naming the target hosts. ' +
-    'Your administrator separately authorizes access through Zero Trust.',
-  example:
-    'Example: patch OpenSSH on 31 servers. Codeflare tests fresh SSH connections on three canaries before ' +
-    'continuing in batches. If a check fails, stop and roll back under the approved plan or escalate to the operator. ' +
-    'Attach the health checks and rescan to the change ticket to show the vulnerable version is gone.',
-  links: [
-    { label: 'Access controls', href: '#security' },
-    { label: 'Delivery lifecycle', href: '#delivery' },
-  ],
+    'You approve the target hosts. Your administrator authorizes access separately through Zero Trust. ' +
+    'Codeflare tests the patch on canaries before rolling it out in batches. If a check fails, roll back or escalate. ' +
+    'Attach the health checks and rescan results to the change ticket.',
   terminal: {
     title: 'example · infrastructure',
     lines: [
@@ -347,10 +342,6 @@ export const SECURITY = {
     'In Enterprise, your team configures identity and access policies. Each session runs in an isolated container. ' +
     'On supported routes, Codeflare keeps managed credentials outside the agent’s environment. ' +
     'The agent uses a placeholder. The gateway checks the session and destination before it injects the credential.',
-  controls:
-    'Choose approved model routes in AI Gateway and review usage logs. Optional Strict Gateway Egress routes supported ' +
-    'web traffic through Cloudflare Gateway. It is off by default and has exceptions for your own account. ' +
-    'Test allowed and denied destinations separately from checking whether a task met its goal.',
   microCta: 'Request the security architecture briefing',
   // The boundary as one proof artifact: the approved paths (pass) and the paths
   // the architecture makes impossible (deny), in the same gate grammar as the
@@ -651,47 +642,31 @@ export const TENANCY = {
   tag: 'cost/enterprise',
   title: 'Deployed in your own estate.',
   lead:
-    'Your team deploys Codeflare Enterprise in your Cloudflare account. You configure identity, ' +
-    'network policies and model routes. You choose how far to scale and pay for infrastructure ' +
-    'and inference on your own accounts.',
-  setup:
-    'Enterprise requires a license and access to the private deployment repository. ' +
-    'Start with a conversation about your identity provider, security requirements and first workload.',
-  links: [
-    { label: 'Security controls', href: '#security' },
-    { label: 'Example costs', href: '#cost' },
-    { label: 'Discuss deployment', href: '#contact' },
-  ],
+    'Codeflare Enterprise requires a license and access to the private deployment repository. ' +
+    'You deploy in your Cloudflare account, set identity and network policies, and choose model routes. ' +
+    'You pay your providers directly for infrastructure and inference.',
 };
 
 export const HOSTED = {
   id: 'try',
-  tag: 'Hosted evaluation',
-  title: 'Try Codeflare.',
-  lead:
-    'Request access with GitHub. Once approved, sign in with the same GitHub account and start a Codeflare session.',
-  provider:
-    'Run /login inside the session to connect a supported inference provider with your own subscription or API key.',
-  boundary:
-    'The hosted demo is not an Enterprise deployment. Enterprise controls that depend on your Zero Trust configuration are disabled here.',
-  signIn: 'Continue with GitHub',
-  compare: 'Compare Enterprise',
-  invitation: 'Try the hosted demo',
+  question: 'How does the hosted demo differ from Enterprise?',
+  answer:
+    'Enterprise runs in your Cloudflare account. The hosted demo disables controls that require your own Zero Trust configuration. ' +
+    'Request access with GitHub. Once approved, sign in with the same account. In your session, run /login to connect ' +
+    'a supported provider with your subscription or API key.',
 };
 
-export const RESOURCES = {
+export const DOCS_URL = `${GITHUB_URL}/blob/main/documentation/README.md`;
+export const RESOURCES: FaqItem = {
   id: 'docs',
-  tag: 'Resources',
-  title: 'Docs and talks.',
-  invitation: 'Technical resources',
-  links: [
-    { label: 'Documentation', href: `${GITHUB_URL}/blob/main/documentation/README.md` },
-    { label: 'Codeflare source', href: GITHUB_URL },
-    { label: 'Release notes', href: `${GITHUB_URL}/releases` },
-    { label: 'Architecture', href: `${GITHUB_URL}/blob/main/documentation/lanes/architecture.md` },
-    { label: 'Codeflare Inference Mesh', href: INFERENCE_MESH.primaryCta.href },
-    { label: 'Cloudflare Connect 2026: From YOLO Mode to Zero Trust',
+  question: 'Where can we review the technical details?',
+  answer: 'Our technical guides are public.',
+  references: [
+    ' Browse the ', { label: 'docs', href: DOCS_URL }, ' or start with the ', { label: 'architecture guide', href: `${GITHUB_URL}/blob/main/documentation/lanes/architecture.md` },
+    ' to see how sessions run. Read the ', { label: 'release notes', href: `${GITHUB_URL}/releases` },
+    ' for changes or watch ', { label: 'From YOLO Mode to Zero Trust',
       href: 'https://www.cloudflare.com/connect/2026/session/from-yolo-mode-to-zero-trust-building-an-agentic-engineering-control-plane/' },
+    ' from Cloudflare Connect 2026.',
   ],
 };
 
@@ -701,6 +676,7 @@ export const FAQ_SECTION = {
 };
 
 export const FAQ_ITEMS: FaqItem[] = [
+  HOSTED,
   {
     question: 'Where do our code and data live?',
     answer:
@@ -726,7 +702,7 @@ export const FAQ_ITEMS: FaqItem[] = [
   {
     question: 'How do we limit what an agent can reach?',
     answer:
-      'Use isolated sessions, restrict the credentials and tools available to each session, and configure network policies. Verify the restrictions against your own destinations.',
+      'Limit the tools and credentials in each session. Optional Strict Gateway Egress routes supported web traffic through Cloudflare Gateway. It is off by default and has exceptions for your own account. Test both allowed and denied destinations.',
   },
   {
     question: 'Can agents operate infrastructure, not just write code?',
@@ -736,12 +712,12 @@ export const FAQ_ITEMS: FaqItem[] = [
   {
     question: 'Can we switch between chat, the terminal and the IDE?',
     answer:
-      'Yes. The full Enterprise handoff uses Pi with Classic Terminal. Vibe Mode and Code Mode share the saved conversation. VS Code opens the same workspace files.',
+      'Yes. In Enterprise sessions using Pi with Classic Terminal, Vibe Mode and Code Mode share the saved conversation. VS Code opens the same workspace files in your browser.',
   },
   {
     question: 'What does it cost to run?',
     answer:
-      'Enterprise requires a license. Contact us for terms. You control the scale of your deployment and pay your infrastructure and inference providers for usage.',
+      'The ledger shows one example, not a quote. Beyond the Enterprise license, costs depend on the resources you use, your model configuration and your providers’ rates.',
   },
   {
     question: 'Does this replace our existing SDLC tooling?',
@@ -750,6 +726,7 @@ export const FAQ_ITEMS: FaqItem[] = [
       'git, run your CI, and obey your branch protections; the review pipeline layers extra gates ' +
       'on top and removes none of yours.',
   },
+  RESOURCES,
 ];
 
 /** A logo in the social-proof strip. */
