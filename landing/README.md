@@ -117,6 +117,8 @@ At 12.6s on Mobile, check both colors: the Chat and Tasks drafts must leave the 
 
 In blue Code Mode, pause at 1.8s, 4s and 6s. The left edge must end at the bottom of the header, HTTP row and HTTPS row respectively. Check the reset and compare the complete five-column coral triage table at 16s.
 
+Compare both Vibe footers with the Enterprise Integration model picker. Reasoning immediately follows the model text and padding. Center only Tasks, Validator, Loop and Goal on wide shots. Check the blue Reasoning guide and all four coral workflow guides; inspect both mobile captures for the compact row.
+
 Compare Anatomy labels with the displayed terminal text size. At 1280 × 800, Anatomy and Dashboard should use 14px JetBrains Mono on coral and 15.5px Atkinson Hyperlegible on blue with matching lowercase heights. Code Mode must retain JetBrains Mono in both themes.
 
 At 3× device density, inspect both themes in the gallery and in full-resolution zoom. Compare fine strokes in labels and text against the original 3840 × 2400 desktop and 1236 × 2676 phone captures. Reject blurred or pixelated upscales.

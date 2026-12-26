@@ -9,9 +9,13 @@ const workflow = [
 ];
 ---
 <span class="controls">
-  <span class="model" data-control="Model">openai-codex/gpt-6.2-sol</span>
-  <svg data-control="Reasoning" viewBox="0 0 24 24"><path d={mdiSignal}/></svg>
-  {workflow.map(([name,d]) => <svg data-control={name} viewBox="0 0 24 24"><title>{name}</title><path d={d}/></svg>)}
+  <span class="selection">
+    <span class="model" data-control="Model">openai-codex/gpt-6.2-sol</span>
+    <svg data-control="Reasoning" viewBox="0 0 24 24"><path d={mdiSignal}/></svg>
+  </span>
+  <span class="workflow">
+    {workflow.map(([name,d]) => <svg data-control={name} viewBox="0 0 24 24"><title>{name}</title><path d={d}/></svg>)}
+  </span>
   <svg data-control="Attach File" viewBox="0 0 24 24"><path d={mdiPaperclip}/></svg>
   <svg data-control="Send" viewBox="0 0 24 24"><path d={mdiSendOutline}/></svg>
   <svg data-control="Stop" viewBox="0 0 24 24"><path d={mdiStop}/></svg>
@@ -20,10 +24,12 @@ const workflow = [
 <style>
   .controls,.foot { display: flex; align-items: center; height: 3.44cqw; border: .08cqw solid #ffffff30; background: #10101036; }
   .controls { position: relative; border-block: none; }
-  .model { width: 38.55cqw; padding-left: .9cqw; white-space: nowrap; }
+  .selection,.workflow { display: flex; align-items: center; }
+  .model { padding-inline: .9cqw; white-space: nowrap; }
+  .workflow { position: absolute; left: 50%; translate: -50% 0; }
   svg { box-sizing: border-box; width: 3.44cqw; height: 3.44cqw; padding: .95cqw; fill: currentColor; border-left: .08cqw solid #ffffff25; }
   [data-control="Validator"] { background: color-mix(in srgb,var(--signal,var(--ink)) 25%,transparent); }
-  [data-control="Goal"] { border-right: .08cqw solid #ffffff25; }
+  [data-control="Reasoning"],[data-control="Goal"] { border-right: .08cqw solid #ffffff25; }
   [data-control="Attach File"] { position: absolute; bottom: 100%; right: 0; border-top: .08cqw solid #ffffff25; }
   [data-control="Send"] { margin-left: auto; }
   .foot { justify-content: space-between; padding-inline: .9cqw; border-radius: 0 0 .5cqw .5cqw; height: 2.7cqw; font-size: var(--replay-tab-size); }
