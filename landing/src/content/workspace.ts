@@ -20,7 +20,7 @@ import vscodeDark from '../assets/workspace/vscode-dark.webp';
 export const WORKSPACE = {
   kicker: 'Workspace',
   title: 'Inside Codeflare.',
-  lead: 'Follow the agent in chat or the terminal. Edit its files in the browser.',
+  lead: 'Describe what you need in plain language. From your first website to a fleet migration, Vibe Mode gives you the same agent, tools and safeguards as Code Mode.',
   views: [
     {
       name: 'Anatomy',

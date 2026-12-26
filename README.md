@@ -44,11 +44,13 @@ Each animation shows two sessions with the divider fixed in the middle. [Open th
 
 ## Vibe & Code Mode
 
-**Vibe Mode** starts with a conversation. Describe what you want, attach a file and steer Pi as it works. Open the file browser to inspect changes without leaving chat.
+**Vibe Mode** lets you direct an engineering agent in plain language. You don’t need to know terminal commands to ask Pi to build a landing page, attach a design or inspect the changes in the file browser.
+
+**Vibe Mode simplifies the interface, not the engineering.** Stay in chat for an entire migration, from mapping dependencies to checking latency after a pilot. Pi keeps the same tools, memory and permissions as in Code Mode. Your organization controls where the work runs, which systems Pi can reach and which changes need approval.
 
 [![Vibe Mode conversations about launching a landing page and making an API discoverable](assets/documentation/workspace-vibe.gif)](https://codeflare.ch/#workspace)
 
-**Code Mode** puts the terminal in front of you. Inspect commands, diffs and test output. In a [supported Pi workspace](documentation/lanes/terminal-and-ide.md#pi-chat-handoff-acceptance), switch between chat and terminal with the same saved conversation.
+**Code Mode** puts the terminal in front of you when you prefer to run commands, inspect diffs or follow test output directly. In a [supported Pi workspace](documentation/lanes/terminal-and-ide.md#pi-chat-handoff-acceptance), switch between chat and terminal with the same saved conversation.
 
 [![Code Mode following a pull request review and investigating an HTTP timeout](assets/documentation/workspace-code.gif)](https://codeflare.ch/#workspace)
 
