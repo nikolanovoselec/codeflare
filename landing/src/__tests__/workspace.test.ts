@@ -496,10 +496,34 @@ describe('Workspace photography (REQ-LANDING-019)', () => {
       g.time(2_000);
       const tracks = g.links()[0].querySelectorAll('[data-track]');
       exchanges.forEach(([question, reply], i) => {
+        if (index === 6) expect(tracks[i].textContent).toContain(i ? 'VMware P-31 to EC2' : 'Inference Mesh');
         expect(tracks[i].textContent).toContain(question);
         expect(tracks[i].textContent).toContain(reply);
       });
     }
+  });
+
+  it('clears the mobile control guide before showing the draft and restores it only on reset', () => {
+    const g = gallery();
+    g.visible(true);
+    g.buttons[6].click();
+    g.key(g.links()[0].parentElement!.querySelector<HTMLElement>('[role=slider]')!, 'End');
+    const check = (opening: boolean) => {
+      for (const side of g.links()[0].querySelectorAll('[data-track]')) {
+        const guide = side.querySelector<HTMLElement>('[aria-label="Chat controls"]')!;
+        expect(guide.hidden).toBe(!opening);
+        const draft = Array.from(side.querySelectorAll('[data-input]')).find(input => !input.closest('[hidden]'));
+        if (opening) expect(draft).toBeUndefined();
+        else expect(draft?.textContent).toBeTruthy();
+      }
+    };
+    check(true);
+    g.time(1_600);
+    check(false);
+    g.time(10_800);
+    check(false);
+    g.time(cycleMs('Mobile') - 12_400);
+    check(true);
   });
 
   it('follows Inference Mesh from Chat to fleet checks alongside the VMware pilot and separate checkout review', () => {

@@ -294,6 +294,8 @@ function animateSession(track: HTMLElement, animations: Animation[], duration: n
   const seconds = duration / 1000;
   const position = (t: number) => t / seconds;
   for (const node of track.querySelectorAll<HTMLElement | SVGElement>('[data-at]')) {
+    // Guide, draft and placeholder swap atomically on the typing clock.
+    if (node.closest('.phone-editor')) continue;
     const start = position(Number(node.dataset.at));
     const end = position(Number(node.closest<HTMLElement>('[data-until]')?.dataset.until ?? seconds));
     const hidden = { opacity: 0, visibility: 'hidden' };
@@ -308,10 +310,10 @@ function animateSession(track: HTMLElement, animations: Animation[], duration: n
       ], timing));
       continue;
     }
-    const entry = 'ownerSVGElement' in node || node.matches('.mobile .composer, .border-status, .veil, .spot') ? 'none' : 'translateY(.32em)';
+    const entry = 'ownerSVGElement' in node || node.matches('.border-status, .veil, .spot') ? 'none' : 'translateY(.32em)';
     // A replacement count and its rows must change in the same frame.
     // Fading both sides to zero leaves a blank popup at the handoff.
-    if (node.matches('.task-head > span > span, .task-list > .task-row, .active-first, .mobile .composer, .agents, .agents > .job, .count > span')) {
+    if (node.matches('.task-head > span > span, .task-list > .task-row, .active-first, .agents, .agents > .job, .count > span')) {
       animations.push(node.animate([
         ...(start ? [{ ...hidden, offset: 0, easing: 'step-end' }] : []),
         { ...shown, offset: start, easing: 'step-end' }, { ...hidden, offset: end },
@@ -442,7 +444,7 @@ function typePrompts(links: HTMLElement[], timeline: Animation, duration: number
   // Unsent turns and future output must not take up terminal rows.
   const rows = fields('[data-feed] > [data-at]').map(node => ({ node, at: Number(node.dataset.at) * 1000 }));
   // Visibility alone still lays out future lines and extends the reply rail.
-  const history = fields('.messages [data-at], .task-history [data-at], .task-list > [data-at], .agents > [data-at]').map(node => ({
+  const history = fields('.phone-editor [data-at], .messages [data-at], .task-history [data-at], .task-list > [data-at], .agents > [data-at]').map(node => ({
     node, start: Number(node.dataset.at) * 1000, end: Number(node.dataset.until ?? seconds) * 1000,
   }));
   const tracks = fields('[data-track]');

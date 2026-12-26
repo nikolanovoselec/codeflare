@@ -1,5 +1,5 @@
 ---
-import { mdiTextBoxEditOutline, mdiUpdate, mdiPlus, mdiDatabase, mdiCloudDownload, mdiEyeOff, mdiSelect, mdiFolderPlus, mdiUpload, mdiSync, mdiFolderOutline, mdiFileDocumentOutline } from '@mdi/js';
+import { mdiPaperclip, mdiTextBoxEditOutline, mdiUpdate, mdiPlus, mdiDatabase, mdiCloudDownload, mdiEyeOff, mdiSelect, mdiFolderPlus, mdiUpload, mdiSync, mdiFolderOutline, mdiFileDocumentOutline } from '@mdi/js';
 import WorkspaceOverlay from './WorkspaceOverlay.astro';
 import WorkspaceHeader from './WorkspaceHeader.astro';
 import ChatFooter from './ChatFooter.astro';
@@ -11,8 +11,11 @@ import AnatomyLabels from './AnatomyLabels.astro';
 interface Props { scene: string; blue: boolean }
 const { scene, blue } = Astro.props;
 const phone = scene === 'Chat' || scene === 'Tasks' || scene === 'Storage Browser';
+const guideEnd = 1.2;
 const panelOpen = phone && scene !== 'Chat';
 const payment = 'A payment request timed out. What should the customer see if the charge may have gone through?';
+const phoneTitle = blue ? 'VMware P-31 to EC2' : scene === 'Chat' ? 'Inference Mesh'
+  : scene === 'Tasks' ? 'Fleet Diagnostics' : 'A payment provider can time out';
 const fleet = !blue && scene === 'Tasks';
 const inspectFleet = 'Check the entire fleet. Read-only.';
 const rollout = 'How would you roll out a patch to 30 servers safely? Three short steps, no tools.';
@@ -90,7 +93,7 @@ const files = blue
   ? ['inventory', 'network', 'runbooks', 'terraform', 'p31.csv', 'ec2-pilot.tf', 'rollback.yml', 'cutover.md']
   : ['docs', 'specs', 'src', 'tests', 'README.md', 'checkout.ts', 'retry.test.ts', 'release.md'];
 ---
-<span class:list={['story', { blue, anatomy: scene === 'Anatomy', 'rollout-chat': scene === 'VS Code', 'task-chat': scene === 'Tasks & Graphs', mobile: phone, 'phone-chat': scene === 'Chat', 'behind-files': scene === 'Storage Browser' }]} aria-hidden="true">
+<span class:list={['story', { blue, anatomy: scene === 'Anatomy', 'rollout-chat': scene === 'VS Code', 'task-chat': scene === 'Tasks & Graphs', mobile: phone }]} aria-hidden="true">
   {scene === 'Anatomy' && <span class="anatomy-editor" data-control="Prompt"><span data-input data-type="14.2" data-finish="3.35"></span></span>}
   {scene === 'Anatomy' && <>
     <WorkspaceHeader blue={blue} collapsed />
@@ -151,7 +154,8 @@ const files = blue
     <span class="task-footer"><ChatFooter /></span>
   </>}
   {phone && <>
-    {scene === 'Chat' && <span class="composer opening" data-at="0" data-until="3.4"><span data-input data-type="3.4"></span></span>}
+    <span class="phone-title">{phoneTitle}</span>
+    <span class="phone-tabs"><span>Chat</span><span>Files</span></span>
     <span class="phone-history"><span class="turns">
       {scene === 'Chat' && <>
         <span class="question">{blue ? 'What did you find in the P-31 inventory?' : 'Clone codeflare-inference-mesh and walk me through the architecture.'}</span>
@@ -182,7 +186,16 @@ const files = blue
           : blue ? 'Adding the baseline latency and the rollback owner.' : 'Checking private routes and runtime health on GPU-03.'}</span>
       </span>}
     </span></span>
-    {scene !== 'Storage Browser' && <span class="composer" data-at="8.85" data-until="13.5"><span data-input data-type="13.5"></span></span>}
+    <span class="phone-editor">
+      {scene === 'Chat' && <>
+        <span class="phone-guides" aria-label="Chat controls" data-at="0" data-until={guideEnd}>
+          <span>Tasks &amp;<br/>Graphs</span><span>Validator</span><span>Loop</span><span>Goal</span>
+        </span>
+        <span data-at={guideEnd} data-until="3.4"><span data-input data-type="3.4"></span></span>
+      </>}
+      {scene !== 'Storage Browser' && <span data-at="8.85" data-until="13.5"><span data-input data-type="13.5"></span></span>}
+      <svg viewBox="0 0 24 24"><path d={mdiPaperclip}/></svg>
+    </span>
   </>}
   {scene === 'Dashboard' && <DashboardTour blue={blue} />}
   {(scene === 'Tasks' || scene === 'Tasks & Graphs') && <WorkspaceOverlay title="Tasks" icon={mdiTextBoxEditOutline}
@@ -238,8 +251,21 @@ const files = blue
   .blue { --panel: #101e26; --signal: #00baff; }
   /* Both speakers inherit one type scale. Only the bubble geometry differs. */
   .rollout-chat { font: 400 .99cqw/1.19 var(--replay-terminal); }
-  .mobile { --unit: calc(100cqw / 412); font-size: var(--replay-mono-phone); line-height: 1.4; }
-  .mobile.blue { font-size: var(--replay-atkinson-phone); line-height: 1.32; }
+  .mobile {
+    --unit: calc(100cqw / 412);
+    --editor-top: calc(729 / 892 * 100%);
+    font-size: var(--replay-mono-phone); line-height: calc(20.5 * var(--unit));
+    background: url('../assets/workspace/mobile-frame.webp') center / 100% 100%;
+  }
+  .mobile.blue { font-size: var(--replay-atkinson-phone); background-image: url('../assets/workspace/mobile-frame-blue.webp'); }
+  /* Preserve the native header icons and rules, not rasterized type. */
+  .phone-title {
+    position: absolute; inset: 5.55% 0 89.7%; padding-left: calc(12 * var(--unit));
+    display: flex; align-items: center;
+  }
+  .phone-tabs > span { position: absolute; top: 10.6%; height: 4.6%; display: flex; align-items: center; }
+  .phone-tabs > :first-child { left: 7.95%; }
+  .phone-tabs > :last-child { left: 28%; }
   .blue .entry { margin-top: .24em; }
   .anatomy { background: linear-gradient(125deg,#100b0a,#301a15 72%,#20110f); }
   .anatomy.blue { background: linear-gradient(125deg,#080f13,#142a34 76%,#0e1c23); }
@@ -252,8 +278,6 @@ const files = blue
   .anatomy-editor > span::after {
     content: ''; border-right: .12em solid var(--signal);
   }
-  .composer { position: absolute; z-index: 1; inset: 79.3% 7% 12.2% 3.55%; background: var(--panel); padding: .6cqw; text-align: left; }
-  .composer > span::after { content: '▌'; }
   .task-chat { background: var(--panel); }
   .task-editor {
     position: absolute; inset: auto 3.2% 11.9%; min-height: 5.9cqw;
@@ -264,9 +288,6 @@ const files = blue
     content: 'What would you like to do? Use / for commands, @ for files and # for models...'; color: #bbb;
   }
   .task-editor > span:not(:empty)::after { content: ''; border-right: .12em solid currentColor; }
-  .mobile .composer.opening { inset: auto .1% 8.7%; min-height: 9.35%; padding-right: 10cqw; border: .35cqw solid var(--signal); }
-  /* The captured border spans rows 2190–2195 and 2433–2438 of 2676. */
-  .mobile .composer { inset: 82.1% 9% 9.2% .65%; padding: 3cqw; }
   .task-footer { position: absolute; inset: auto 3.2% 0; height: 11.9%; }
   .task-history { position: absolute; inset: 8.90625cqw 3.2% 21%; background: var(--panel); overflow: hidden; }
   .task-history [hidden],.task-history .next-task [hidden],.task-history .question:empty { display: none; }
@@ -325,26 +346,64 @@ const files = blue
   .ide-next { text-align: right; background: #014a65; color: white; }
   .sent { background: #123544; padding: .5em .8em; text-align: right; border-right: .12em solid var(--signal); }
   .progress { padding: .45em .8em 0; }
-  /* Mask the photographed transcript. Keep all turns in normal flow,
-     following the bottom only once they outgrow the available space. */
+  /* The 412 × 892 phone has a shared 84px editor above the 79px control strip.
+     Paint one uninterrupted outline independently of drafts and the caret. */
+  .phone-editor {
+    position: absolute; inset: var(--editor-top) 0 calc(79 / 892 * 100%); box-sizing: border-box;
+    padding: calc(10 * var(--unit)) calc(45 * var(--unit)) 0 calc(15 * var(--unit));
+    --outline: #fe5d3d; background: #291f1e;
+  }
+  .blue .phone-editor { background: #1a272c; --outline: #3dcbff; }
+  .phone-editor::after {
+    content: ''; position: absolute; inset: 0; box-shadow: inset 0 0 0 calc(2 * var(--unit)) var(--outline);
+  }
+  .phone-editor > svg {
+    position: absolute; right: calc(2 * var(--unit)); bottom: calc(2 * var(--unit));
+    width: calc(39 * var(--unit)); height: calc(39 * var(--unit)); padding: calc(9 * var(--unit));
+    box-sizing: border-box; fill: #ddd; border: solid #ffffff28; border-width: 1px 0 0 1px;
+  }
+  .phone-editor path { transform-origin: center; transform: rotate(45deg); }
+  .phone-editor:not(:has([data-at]:not([hidden])))::before {
+    content: 'What would you like to do? Use / for commands, @ for files and # for models…'; color: #bbb;
+  }
+  .phone-editor [data-input]::after {
+    content: ''; display: inline-block; width: calc(7 * var(--unit)); height: 1em;
+    vertical-align: text-bottom; background: currentColor;
+  }
+  /* Labels share their visibility with their leaders, each centered on a native control. */
+  .phone-guides { position: absolute; inset: auto 0 100%; height: calc(96 * var(--unit)); background: var(--panel); }
+  .phone-guides > span {
+    position: absolute; bottom: calc(9 * var(--unit)); transform: translateX(-50%);
+    padding: 1cqw 2cqw; color: white; background: #050505; border-radius: 1cqw;
+    text-transform: uppercase; text-align: center; font-size: 3.15cqw; line-height: 1.35;
+  }
+  .phone-guides > :nth-child(1) { left: 41.1%; }
+  .phone-guides > :nth-child(2) { left: 51.9%; }
+  .phone-guides > :nth-child(3) { left: 62.5%; }
+  .phone-guides > :nth-child(4) { left: 73.25%; }
+  .phone-guides > :nth-child(even) { bottom: calc(60 * var(--unit)); }
+  .phone-guides > span::after {
+    content: ''; position: absolute; top: 100%; left: 50%; width: var(--unit);
+    height: calc(104 * var(--unit)); background: #ffffff75;
+  }
+  .phone-guides > :nth-child(even)::after { height: calc(155 * var(--unit)); }
+  /* Scroll only once the conversation outgrows the space above the editor. */
   .phone-history {
-    position: absolute; inset: 15.5% -1px 18.3%; padding-inline: 1px; background: var(--panel);
+    position: absolute; inset: 15.5% 0 calc(100% - var(--editor-top)); background: var(--panel);
     display: flex; flex-direction: column; justify-content: flex-end; overflow: hidden;
   }
   .turns { flex: none; min-height: 100%; }
-  .phone-history .question {
-    display: grid; align-content: center; min-height: 24.2cqw; padding-inline: 9.2% 4.75%;
-    background: #123544; box-shadow: inset -.55cqw 0 var(--signal);
+  .phone-history .question,.phone-history .sent {
+    display: block; padding: 1.77cqw 5.9cqw 1.77cqw 4.2cqw; border: 0;
+    background: #173543; box-shadow: inset -.45cqw 0 var(--signal);
   }
-  .answer { display: block; padding-block: 2cqw; }
-  .answer .entry { margin: 0; border-left: .55cqw solid #aaa; padding-inline: 3.45cqw 4cqw; }
-  .answer .entry + .entry { padding-top: 1em; }
+  .answer { display: block; padding-block: 1.5cqw; }
+  .answer .entry,.next-phone .progress {
+    margin: 0; padding-inline: calc(15 * var(--unit)) 3.1cqw; box-shadow: inset .45cqw 0 #aaa;
+  }
+  .answer .entry + .entry { padding-top: 2cqw; }
   .next-phone { display: block; }
-  .next-phone .progress { box-shadow: inset .55cqw 0 #aaa; }
+  .next-phone .progress { padding-block: 1.6cqw; }
+  .next-phone .progress + .progress { padding-top: 0; }
   .phone-history .question:empty,.answer [hidden],.next-phone > :empty { display: none; }
-  /* Leave the footer guides exposed, but mask the old rail beside them. */
-  .phone-chat .phone-history { bottom: 29%; }
-  .phone-chat::before { content: ''; position: absolute; inset: 70% auto 18.5% -1px; width: 1.5%; background: var(--panel); }
-  .behind-files { background: url('../assets/workspace/mobile.webp') center / 100% 100%; }
-  .behind-files.blue { background-image: url('../assets/workspace/mobile-blue.webp'); }
 </style>
