@@ -64,7 +64,7 @@ export function referencedPlans(cwd: string, task: Task) {
     const bare = tail.split(boundary, 1)[0].trim().replace(/^\((.*)\)$|^\[(.*)\]$/, '$1$2');
     // “Read first:” introduces an instruction, not a literal filename field.
     // A temporal clause ends the path regardless of how its verb is spelled.
-    const field = /[:=]/.test(match[0]) && !/^read first\b/i.test(match[1]);
+    const field = match[0].includes('=') || (match[0].includes(':') && !/^read first\b/i.test(match[1]));
     const action = /(\.\w+)\s+(?:(?:before|after|while)\s+\S+|for\s+[a-z]+ing|(?:to|then|and)\s+[a-z]+)(?:\s+.*)?$/i;
     const value = quoted?.[2] ?? (field ? bare : bare.replace(action, '$1'));
     if (!value) continue;
