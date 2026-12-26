@@ -83,7 +83,8 @@ Public enterprise marketing landing page (codeflare.ch), its mode-aware serving,
 
 **Constraints:**
 
-- Keep the guidance available without JavaScript. Direct visits to `#try` and `#docs` must reveal the answer below the sticky header.
+- Keep the guidance available without JavaScript.
+- Direct visits to `#try` and `#docs` must reveal the answer below the sticky header with or without JavaScript.
 - Integrate it into existing sections and FAQ answers without a standalone promotional band or repeated navigation groups.
 
 **Priority:** P1
