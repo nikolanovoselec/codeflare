@@ -91,6 +91,13 @@ Tests assert rendered structure, behavior, and focused content passthrough rathe
 
 Use existing approved targets and content. Protected access, authentication, delivery and writes need separate current authorization. These are observation methods, not execution evidence; missing prerequisites remain unverified. CI, deployment, promotion and capture/asset-replacement approval remain separately owned.
 
+### Gallery speakers and submissions
+
+On the hosted page, inspect coral and blue inline and enlarged. Check Vibe, Code, the VS Code terminal, Tasks, the reopened Dashboard session and all three phone panels, including the chat behind overlays.
+
+- For REQ-LANDING-026 AC5, match computed family, size and line height across draft, submission and reply. Expect Intel One Mono on coral chat, larger Atkinson Hyperlegible on blue and JetBrains Mono in terminals.
+- For REQ-LANDING-027 AC2, watch a draft during streaming. Before Send, expect no empty message outline. Sending must clear the editor and place the same text at the full conversation’s right inset, not the reply column’s.
+
 ### Landing responsive navigation acceptance
 
 Check [Design](#design) for the responsive typography and spacing values at each width.

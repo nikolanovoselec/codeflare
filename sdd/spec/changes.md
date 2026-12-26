@@ -7,8 +7,7 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 ## 2026-12-26
 
 - REQ-AGENT-347/349: Exclude referenced local plans from work sampling and settlement, including legacy references.
-- REQ-AGENT-065/363: Separate deployment notification policy from runtime checks and verify the selected workflow before reporting an outcome.
-- REQ-LANDING-007/019/023/026/027/028: Separate gallery interaction, conversation and task stories. Preserve the captured IDE with playback in its right terminal.
+- REQ-AGENT-363: Verify the selected deployment workflow and reject PR checks before reporting an outcome.
 
 - REQ-LANDING-019/023: drag anywhere on the image to move the split, share native desktop header geometry and show the actual Code Mode browser band.
 

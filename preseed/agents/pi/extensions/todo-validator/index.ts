@@ -618,9 +618,10 @@ function session(pi: ExtensionAPI, ctx: ExtensionContext, register: Register | u
       }
       const task = active.length === 1 ? active[0] : active.find(t => t.id === lastStarted);
       if (!task) return;
-      if (typeof input.path === 'string' && referencedPlans(cwd, task)(input.path)) {
-        // A requested plan edit can count as an operation, never as an excerpt.
-        if (name === 'read') return;
+      const plan = typeof input.path === 'string' && referencedPlans(cwd, task)(input.path);
+      if (plan) {
+        // Guidance never qualifies. A requested document edit is operation-only.
+        if (plan === 'guidance' || name === 'read') return;
         if (item) { action = operation(name, input, details); item = undefined; }
       }
       const checkpoint = checkpoints.get(task.id);

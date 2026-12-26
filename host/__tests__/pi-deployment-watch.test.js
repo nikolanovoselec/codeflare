@@ -4,7 +4,7 @@ import { setImmediate } from 'node:timers/promises';
 import { deploymentWatch } from '../../preseed/agents/pi/extensions/deployment-watch/watch.ts';
 
 const input = { repository: 'org/site', workflowId: 456, run: 123, branch: 'develop', head: 'a'.repeat(40) };
-const run = { id: input.run, workflow_id: input.workflowId, head_branch: input.branch, head_sha: input.head, repository: { full_name: input.repository },
+const run = { event: 'workflow_dispatch', id: input.run, workflow_id: input.workflowId, head_branch: input.branch, head_sha: input.head, repository: { full_name: input.repository },
   name: 'Deploy integration (develop)', status: 'queued' };
 function fixture(t) {
   t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1000 });
@@ -90,4 +90,15 @@ test('rejects missing or different workflow identity on a successful matching re
     assert.doesNotMatch(w.alerts.at(-1).content, /success/);
   }
   assert.equal(w.alerts.length, 2);
+});
+
+test('distinguishes PR checks from standalone deployments on the same workflow and revision', async t => {
+  const w = fixture(t);
+  for (const event of ['pull_request', 'pull_request_target', 'merge_group', undefined, 'workflow_run', 'workflow_dispatch', 'push']) {
+    w.set({ ...run, event, status: 'completed', conclusion: 'success' });
+    w.start(); await w.tick(0);
+    const standalone = ['workflow_run', 'workflow_dispatch', 'push'].includes(event);
+    assert.match(w.alerts.at(-1).content, standalone ? /Deployment success/ : /unconfirmed/);
+  }
+  assert.equal(w.alerts.length, 7);
 });

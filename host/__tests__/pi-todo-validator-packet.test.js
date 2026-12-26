@@ -355,3 +355,31 @@ test('REQ-AGENT-349 AC2: legacy plan locations and file hints never enter a rest
   await h.settle(0, true);
   assert.equal(h.states.at(-1).tasks[0].validation, 'accepted');
 });
+
+test('REQ-AGENT-349 AC1: complete execution paths in prose and labels exclude reads and edits', async t => {
+  const h = await plain(t, 'Follow the implementation plan in layout.md. Update app.md.\nExecution reference: "Layout - mobile.md"\nREAD FIRST: Screen - tablet.md — Layout');
+  const plans = ['layout.md', 'Layout - mobile.md', 'Screen - tablet.md'];
+  for (const path of plans) await h.file(path, 'GUIDANCE_ONLY', 'read');
+  await h.call(done);
+  assert.equal(h.launches.length, 0);
+  for (const path of plans) await h.file(path, 'REVISED_GUIDANCE', 'edit');
+  await h.call(done);
+  assert.equal(h.launches.length, 0);
+  await h.file('app.md', 'Show the Send button', 'edit');
+  await h.call(done);
+  assert.deepEqual(h.packet(0).work.map(item => item.path), ['app.md']);
+  assert.doesNotMatch(h.requests[0].prompt, /GUIDANCE/);
+  for (const path of plans) writeFileSync(join(h.cwd, path), 'New guidance');
+  await h.settle(0, true);
+  assert.equal(h.states.at(-1).tasks[0].validation, 'accepted');
+});
+
+test('REQ-AGENT-349 AC1: a requested local plan deliverable counts only as an operation', async t => {
+  const h = await plain(t, 'Write the implementation plan in rollout.md.');
+  await h.file('rollout.md', 'PRIVATE_ROLLOUT', 'write');
+  await h.call(done);
+  assert.deepEqual(h.packet(0).operations, ['write']);
+  assert.deepEqual(h.packet(0).work, []);
+  assert.doesNotMatch(h.requests[0].prompt, /PRIVATE_ROLLOUT/);
+  await h.settle(0, true);
+});

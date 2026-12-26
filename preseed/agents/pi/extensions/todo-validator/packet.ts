@@ -52,11 +52,28 @@ export function referencedPlans(cwd: string, task: Task) {
   if (Array.isArray(sections)) for (const section of sections) {
     if (nonempty(section?.path)) paths.add(resolve(cwd, section.path));
   }
-  const pointers = /(?:read first(?: at task start\/resume)?|execution reference|(?:vault )?plan(?: reference)?)\s*:\s*[`"']?([^`"'\r\n]+?)(?=[`"'#;,\r\n]| [—–-] |$)/gi;
-  for (const match of (task.description ?? '').matchAll(pointers)) {
-    paths.add(resolve(cwd, match[1].trim()));
-  }
-  return (path: string) => isPlanPath(cwd, path) || paths.has(resolve(cwd, path));
+  // Match the observed filename before interpreting punctuation as commentary.
+  // A spaced dash can be part of the filename, even in an unquoted pointer.
+  const intent = `${task.subject}\n${task.description ?? ''}`;
+  const label = /\b(read first(?: at task start\/resume)?|execution reference|plan(?: reference)?)\b(?:[ \t]*[:=]|[ \t]+(?:in|at|from|under|is|to)\b|(?=[ \t]))[ \t]*[`"'([]*/gi;
+  const references = Array.from(intent.matchAll(label), match => ({
+    value: intent.slice(match.index + match[0].length),
+    output: match[1].toLowerCase() === 'plan' &&
+      /\b(?:write|create|save|draft|update|edit) (?:the |a )?(?:implementation )?$/i.test(intent.slice(0, match.index)),
+  }));
+  return (path: string) => {
+    const absolute = resolve(cwd, path);
+    if (paths.has(absolute)) return 'guidance';
+    const local = relative(cwd, absolute);
+    let output = false;
+    for (const ref of references) {
+      if (![absolute, local, `./${local}`].some(candidate => ref.value.startsWith(candidate)
+        && /^(?:$|[\s`"'#,;:)\]]|\.(?:\s|$))/.test(ref.value.slice(candidate.length)))) continue;
+      if (!ref.output) return 'guidance';
+      output = true;
+    }
+    if (output || isPlanPath(cwd, path)) return 'document';
+  };
 }
 
 function localPath(cwd: string, path: string) {

@@ -43,6 +43,10 @@ export function deploymentWatch(pi: ExtensionAPI) {
         if (!row || typeof row !== 'object' || !Number.isSafeInteger(row.id)) throw new Error('invalid response');
         if (!Number.isSafeInteger(w.workflowId) || row.workflow_id !== w.workflowId || row.id !== w.run || row.repository?.full_name?.toLowerCase() !== w.repository.toLowerCase()
           || row.head_sha !== w.head || row.head_branch !== w.branch) return finish('unconfirmed: identity mismatch');
+        // A shared workflow may run checks but skip deployment on a PR.
+        if (typeof row.event !== 'string' || !row.event.trim() || /^(pull_request(?:_|$)|merge_group$)/.test(row.event)) {
+          return finish('unconfirmed: not a standalone deployment event');
+        }
         if (row.status === 'completed') {
           const verdict = row.conclusion;
           return finish(typeof verdict === 'string' && /^(success|failure|cancelled|timed_out|skipped|neutral|stale|startup_failure|action_required)$/.test(verdict)
