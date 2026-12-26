@@ -385,6 +385,9 @@ test('REQ-AGENT-349 AC1: a requested local plan deliverable counts only as an op
 });
 
 for (const [reference, guidance, work] of [
+  ['Execution reference: Layout.md for mobile.md', 'Layout.md for mobile.md', 'Layout.md'],
+  ['Use "Layout. Mobile.md" as the execution reference.', 'Layout. Mobile.md', 'Layout'],
+  ['Follow the plan in layout.md to fix app.ts.', 'layout.md', 'app.ts'],
   ['Use layout.md as the execution reference.', 'layout.md', 'app.ts'],
   ['Follow the plan in docs/./guide.md before editing app.ts.', 'docs/guide.md', 'app.ts'],
   ['Use layout.md as the implementation plan.', 'layout.md', 'app.ts'],

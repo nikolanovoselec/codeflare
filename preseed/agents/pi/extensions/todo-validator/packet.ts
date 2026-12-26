@@ -62,19 +62,20 @@ export function referencedPlans(cwd: string, task: Task) {
     const quoted = tail.match(/^([`"'])([^\r\n]+?)\1/);
     const boundary = /[\r\n#;,]|\.(?=\s|$)|\s+[—–]\s+/;
     const bare = tail.split(boundary, 1)[0].trim().replace(/^\((.*)\)$|^\[(.*)\]$/, '$1$2');
-    const value = quoted?.[2] ?? bare.replace(/(\.\w+)\s+(?:before|after|while|then|and|for)\s+.*/i, '$1');
+    // A connector alone can belong to a filename (Layout.md for mobile.md).
+    // Only separate an instruction when it introduces an action after the path.
+    const action = /(\.\w+)\s+(?:(?:before|after|while|for)\s+[a-z]+ing|(?:to|then|and)\s+[a-z]+)\s+.+$/i;
+    const value = quoted?.[2] ?? bare.replace(action, '$1');
     if (!value) continue;
     const output = match[1].toLowerCase() === 'plan' &&
       /\b(?:write|create|save|draft|update|edit) (?:the |a )?(?:implementation )?$/i.test(intent.slice(0, match.index));
     (output ? outputs : paths).add(resolve(cwd, value));
   }
   // Prose can put the file before its role: “Use layout.md as the plan”.
-  const reversed = /\b(?:use|read|follow|consult|treat)\s+(.+?)\s+(?:as|for)\s+(?:(?:the|an?)\s+)?(?:implementation plan|execution reference|plan)\b/gi;
-  for (const clause of intent.split(/[\r\n;,]|\.(?=\s|$)/)) {
-    for (const match of clause.matchAll(reversed)) {
-      const value = match[1].trim().replace(/^([`"'])(.*)\1$/, '$2');
-      paths.add(resolve(cwd, value));
-    }
+  // Consume quoted paths intact; sentence punctuation delimits only bare paths.
+  const reversed = /\b(?:use|read|follow|consult|treat)\s+(?:([`"'])([^`"'\r\n]+)\1|((?:[^`"'\r\n;,.]|\.(?!\s))+?))\s+(?:as|for)\s+(?:(?:the|an?)\s+)?(?:implementation plan|execution reference|plan)\b/gi;
+  for (const match of intent.matchAll(reversed)) {
+    paths.add(resolve(cwd, (match[2] ?? match[3]).trim()));
   }
   return (path: string) => {
     const absolute = resolve(cwd, path);
