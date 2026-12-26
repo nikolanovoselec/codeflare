@@ -12,7 +12,7 @@ beforeAll(async () => {
 
 const views = ['Anatomy', 'Vibe Mode', 'Code Mode', 'VS Code', 'Tasks & Graphs', 'Dashboard', 'Mobile'];
 const phones = ['Chat', 'Tasks', 'Storage Browser'];
-const cycleMs = (name: string) => name === 'Code Mode' ? 28_000 : name === 'Dashboard' ? 26_000 : 22_000;
+const cycleMs = (name: string) => name === 'Code Mode' ? 33_500 : name === 'Dashboard' ? 26_000 : 22_000;
 
 function gallery(narrow = false, reduced = false, portrait = false) {
   const root = dom(html, 'https://workspace.test/landing/').querySelector<HTMLElement>('[data-workspace]')!;
@@ -790,7 +790,7 @@ describe('Workspace photography (REQ-LANDING-019)', () => {
     g.visible(true);
     for (const [index, history] of [
       [1, ['What can you do?', 'a landing page for our launch', 'I want to make a website.', 'Should we add llms.txt?']],
-      [2, ['5 files changed', 'Push all local changes', 'Use a short table.', 'HTTP/1.1 200 OK', 'CF-Cache-Status: HIT']],
+      [2, ['5 files changed', 'Use a short table.', 'HTTP/1.1 200 OK', 'CF-Cache-Status: HIT']],
     ] as const) {
       g.buttons[index].click();
       const link = g.links()[0];
@@ -801,10 +801,19 @@ describe('Workspace photography (REQ-LANDING-019)', () => {
         if (node instanceof g.doc.defaultView!.Element && Number(node.getAttribute('data-at')) > 0) return '';
         return Array.from(node.childNodes, persistent).join('');
       };
-      for (const elapsed of [0, cycleMs(views[index])]) {
-        g.time(elapsed);
+      const checkOpening = () => {
         for (const excerpt of history) expect(persistent(link)).toContain(excerpt);
-      }
+        if (index !== 2) return;
+        const draft = link.querySelector('[data-track="coral"] [data-input]')!;
+        expect(draft.textContent).toBe('');
+        g.time(100);
+        expect(draft.textContent).toBe('P');
+        g.time(1_900);
+        expect(draft.textContent).toMatch(/^Push all local changes/);
+      };
+      checkOpening();
+      g.time(cycleMs(views[index]) - (index === 2 ? 2_000 : 0));
+      checkOpening();
     }
   });
 
@@ -846,11 +855,19 @@ describe('Workspace photography (REQ-LANDING-019)', () => {
     g.visible(true);
     for (const button of g.buttons) {
       button.click();
-      const excerpts = () => g.links().flatMap(link => Array.from(link.querySelectorAll('[data-track]'), side => side.textContent));
-      g.time(cycleMs(button.textContent!.trim()) - 1_000);
+      const name = button.textContent!.trim();
+      const excerpts = () => g.links().flatMap(link => Array.from(link.querySelectorAll('[data-track]'), side => {
+        if (name !== 'Code Mode') return side.textContent!;
+        // Only the terminal commands count, never the elapsed clocks or spinners.
+        return side.querySelector('.remedy .line:last-child, .tool.pending')!.textContent!;
+      }));
+      g.time(cycleMs(name) - 1_000);
       const before = excerpts();
       g.time(800);
-      excerpts().forEach((text, i) => expect(text, `${button.textContent} track ${i}`).not.toEqual(before[i]));
+      excerpts().forEach((text, i) => {
+        if (name === 'Code Mode') expect(text.length, `${name} track ${i}`).toBeGreaterThan(before[i].length);
+        else expect(text, `${name} track ${i}`).not.toEqual(before[i]);
+      });
     }
   });
 
@@ -1268,7 +1285,7 @@ describe('Recorded workspace comparisons (REQ-LANDING-019)', () => {
     expect(footer.textContent).toContain('Monitor PR #1813 CI');
     expect(footer.textContent).not.toContain('Running in background');
     expect(footer.textContent).not.toContain('git push');
-    g.time(3_500);
+    g.time(9_000);
     expect(code.querySelector('[aria-label="Terminal prompt"]')!.textContent).toContain(
       'Push all local changes, get reviews and CI green, update PR and merge to main once everything is ready',
     );
@@ -1309,7 +1326,7 @@ describe('Recorded workspace comparisons (REQ-LANDING-019)', () => {
     expect(report().textContent).toContain('Host tests');
     expect(report().textContent).toContain('acknowledged');
     expect(code.textContent).not.toContain('attempt.status = response.statusCode');
-    g.time(9_000);
+    g.time(14_500);
     expect(code.textContent).toContain('Launching review for PR #1813');
     expect(report().hasAttribute('hidden')).toBe(true);
     g.time(12_000);

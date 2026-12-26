@@ -6,7 +6,8 @@ import { counts, jobs, dismissAt } from '../content/review-jobs';
 // Session excerpts, including an API discoverability exchange. Times are editorial cues, not latency measurements.
 interface Props { terminal: boolean; blue: boolean }
 const { terminal, blue } = Astro.props;
-const sendAt = blue ? 20.5 : 4.5;
+// Leave 8.5s for the full coral draft before the shared 1.5s reading hold.
+const sendAt = blue ? 26 : 10;
 const prompt = terminal ? 'Check https://codeflare.ch. Compare HTTP and HTTPS status, redirects and cache headers with curl. Read only. Use a short table.'
   : blue ? 'I want to make a website.' : 'What can you do?';
 const next = blue
@@ -71,14 +72,14 @@ const command = String.raw`$ for url in http://codeflare.ch https://codeflare.ch
  5 files changed, 69 insertions(+), 45 deletions(-)`}</span>
     </span>
     <span class="sent" data-at={sendAt} data-submit={sendAt}>Push all local changes, get reviews and CI green, update PR and merge to main once everything is ready</span>
-    <span class="tool" data-at="5.4">
+    <span class="tool" data-at="10.9">
       <b>$ git push origin develop</b>
-      <span class="line muted" data-at="6">To https://github.com/nikolanovoselec/codeflare.git</span>
-      <span class="line" data-at="6.35">1c742771..7bc967bf　{'develop -> develop'}</span>
+      <span class="line muted" data-at="11.5">To https://github.com/nikolanovoselec/codeflare.git</span>
+      <span class="line" data-at="11.85">1c742771..7bc967bf　{'develop -> develop'}</span>
     </span>
-    <span class="reply" data-at="6.65"><span data-type="6.7">Launching review for PR #1813 at 7bc967bf. Three reviewers and CI in parallel.</span></span>
+    <span class="reply" data-at="12.15"><span data-type="12.2">Launching review for PR #1813 at 7bc967bf. Three reviewers and CI in parallel.</span></span>
     {/* PR #1813: failed Host shard 4 at 7bc967bf, fixture change in 24bd8705. */}
-    <span class="triage" role="group" aria-label="PR boundary: joint triage" data-at="20.4">
+    <span class="triage" role="group" aria-label="PR boundary: joint triage" data-at="25.9">
       <b>PR boundary: joint triage</b>
       <span class="line"><span class="failed">✗ CI failed</span> · Host tests (shard-4) · REQ-MEM-042 AC2</span>
       <span class="grid decisions">
@@ -86,11 +87,11 @@ const command = String.raw`$ for url in http://codeflare.ch https://codeflare.ch
         <span>Upload attempts counted as writes</span><span>Confirmed</span><span>Count acknowledged S3 writes</span><span>Test fixture only</span><span>Fix</span>
       </span>
     </span>
-    <span class="reply" data-at="22.5"><span data-type="22.6">Starting remediation. I’ll fix the storage test fixture and leave the upload code unchanged.</span></span>
-    <span class="remedy" data-at="25">
+    <span class="reply" data-at="28"><span data-type="28.1">Starting remediation. I’ll fix the storage test fixture and leave the upload code unchanged.</span></span>
+    <span class="remedy" data-at="30.5">
       <b>Review remediation</b> · host/__tests__/entrypoint-storage-restart.test.js
-      <span class="line green" data-type="25.1">+ if (attempt) attempt.status = response.statusCode;</span>
-      <span class="line" data-type="26.6">$ node --test --test-reporter=spec host/__tests__/entrypoint-storage-restart.test.js</span>
+      <span class="line green" data-type="30.6">+ if (attempt) attempt.status = response.statusCode;</span>
+      <span class="line" data-type="32.1">$ node --test --test-reporter=spec host/__tests__/entrypoint-storage-restart.test.js</span>
     </span>
     </span></span>
     <span class="dock">
@@ -120,11 +121,11 @@ const command = String.raw`$ for url in http://codeflare.ch https://codeflare.ch
         <b>URL</b><b>Status</b><b>Redirect</b><b>Cache headers</b>
         {['http://codeflare.ch','Connection timed out after 25 s','Unknown; no response','None received','https://codeflare.ch','200 OK','None','Cache-Control: public, max-age=0, must-revalidate; CF-Cache-Status: HIT; Vary: Accept, accept-encoding'].map((text,i) => <span data-at={i<4 ? 2.2 : 5.4}>{text}</span>)}
       </span>
-      <span class="line" data-at="8"><span data-type="8.1">Checked with read-only curl GET requests with redirect following enabled. The HTTP timeout means an HTTP-to-HTTPS redirect could not be verified.</span></span>
+      <span class="line" data-at="11"><span data-type="11.1">Checked with read-only curl GET requests with redirect following enabled. The HTTP timeout means an HTTP-to-HTTPS redirect could not be verified.</span></span>
 
       <span class="sent" data-submit={sendAt} data-at={sendAt}>Separate DNS lookup from TCP connect time. Retry IPv4 and IPv6 independently.</span>
-      <span class="reply" data-at="21.4"><span data-type="21.45">I’ll measure the first hop without following redirects so an HTTPS response can’t hide the timeout.</span></span>
-      <span class="tool pending" data-at="24.5"><span data-type="24.6">$ {probe}</span></span>
+      <span class="reply" data-at="26.9"><span data-type="26.95">I’ll measure the first hop without following redirects so an HTTPS response can’t hide the timeout.</span></span>
+      <span class="tool pending" data-at="30"><span data-type="30.1">$ {probe}</span></span>
     </span></span>
     <span class="dock">
       <span class="command"><TerminalBorder at={sendAt}><span data-input data-type={sendAt}></span></TerminalBorder></span>

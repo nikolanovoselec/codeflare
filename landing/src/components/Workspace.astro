@@ -39,7 +39,7 @@ async function preview(src: ImageMetadata) {
         const demo = 'demo' in shots[0] ? shots[0].demo : null;
         return (
         <figure id={name === 'VS Code' ? 'ide' : undefined}>
-          <div data-seconds={name === 'Code Mode' ? 28 : name === 'Dashboard' ? 26 : 22} data-ide={name === 'VS Code' || undefined} class:list={['comparison', { phones: shots.length > 1, live: !!demo }]}>
+          <div data-seconds={name === 'Code Mode' ? 33.5 : name === 'Dashboard' ? 26 : 22} data-ide={name === 'VS Code' || undefined} class:list={['comparison', { phones: shots.length > 1, live: !!demo }]}>
             {shots.map(async (shot) => {
               const [base, blue] = await Promise.all([preview(shot.image), preview(shot.blue)]);
               return (
