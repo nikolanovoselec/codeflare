@@ -227,7 +227,7 @@ Public enterprise marketing landing page (codeflare.ch), its mode-aware serving,
 3. Use one desktop header grid and native icon sizes across Anatomy, Vibe, Code, Tasks and Dashboard. Group Profile, Operators and Settings together on Dashboard without gaps for session-only actions. Show selection or touch on navigation surfaces and the native directional accent sweep on mode labels. <!-- @test: landing/src/__tests__/workspace.test.ts (shows native session tools on all desktop headers and only dashboard actions outside sessions) --> <!-- @manual: landing/README.md#manual-browser-acceptance -->
 4. Both Anatomy themes immediately type distinct prompts from the same fixed top-left editor inset and finish within four seconds, independently of the divider. <!-- @test: landing/src/__tests__/workspace.test.ts (types on both sides of Anatomy through the label tour and resets with text) --> <!-- @impl: landing/src/components/WorkspaceStory.astro::anatomy-editor --> <!-- @impl: landing/src/scripts/workspace-demo.ts::typePrompts -->
 5. Scale coral Intel One Mono and larger blue Atkinson Hyperlegible chat with the replay. Use JetBrains Mono for terminals. Match draft and reply typography within each theme, including VS Code and Tasks. <!-- @test: landing/src/__tests__/workspace.test.ts (renders both speakers as text in each active conversation theme) --> <!-- @impl: landing/src/components/Workspace.astro::replay-vibe-coral --> <!-- @impl: landing/src/components/Workspace.astro::replay-vibe-blue --> <!-- @manual: landing/README.md#gallery-speakers-and-submissions -->
-6. Use each phone theme’s chat type for the session title, tabs, drafts and both speakers, including behind Tasks and Storage. Match insets and line spacing across themes. Size user messages to their lines. Keep the entire prompt outline visible throughout typing and Send. <!-- @test: landing/src/__tests__/workspace.test.ts (renders both speakers as text in each active conversation theme) --> <!-- @impl: landing/src/components/WorkspaceStory.astro::mobile --> <!-- @manual: landing/README.md#gallery-speakers-and-submissions --> <!-- @manual: landing/README.md#manual-browser-acceptance -->
+6. Use each phone theme’s chat type for the session title, tabs, drafts and both speakers, including behind Tasks and Storage. <!-- @test: landing/src/__tests__/workspace.test.ts (renders both speakers as text in each active conversation theme) --> <!-- @impl: landing/src/components/WorkspaceStory.astro::mobile --> <!-- @manual: landing/README.md#gallery-speakers-and-submissions --> <!-- @manual: landing/README.md#manual-browser-acceptance -->
 7. Keep Reasoning beside the model. Center the four native Tasks, Validator, Loop and Goal controls separately on wide Vibe shots. <!-- @manual: landing/README.md#manual-browser-acceptance --> <!-- @test: landing/src/__tests__/workspace.test.ts (shows all four workflow controls in each Vibe toolbar) -->
 
 **Constraints:** None.
@@ -235,6 +235,30 @@ Public enterprise marketing landing page (codeflare.ch), its mode-aware serving,
 **Priority:** P1
 
 **Dependencies:** [REQ-LANDING-019](#req-landing-019-workspace-gallery)
+
+**Verification:** Automated: [workspace](../../landing/src/__tests__/workspace.test.ts); Manual: [Gallery acceptance](../../landing/README.md#manual-browser-acceptance), [Speakers and submissions](../../landing/README.md#gallery-speakers-and-submissions)
+
+**Status:** Implemented
+
+---
+
+### REQ-LANDING-031: Mobile chat layout
+
+**Intent:** Keep the conversation and prompt easy to read as visitors compare the two phone themes.
+
+**Applies To:** User
+
+**Acceptance Criteria:**
+
+1. Match insets and line spacing across themes. <!-- @impl: landing/src/components/WorkspaceStory.astro::mobile --> <!-- @manual: landing/README.md#manual-browser-acceptance -->
+2. Size user messages to their lines. <!-- @impl: landing/src/components/WorkspaceStory.astro::phone-history --> <!-- @manual: landing/README.md#manual-browser-acceptance -->
+3. Keep the entire prompt outline visible throughout typing and Send. <!-- @impl: landing/src/components/WorkspaceStory.astro::phone-editor --> <!-- @manual: landing/README.md#manual-browser-acceptance -->
+
+**Constraints:** None.
+
+**Priority:** P1
+
+**Dependencies:** [REQ-LANDING-026](#req-landing-026-comparison-and-presentation)
 
 **Verification:** Automated: [workspace](../../landing/src/__tests__/workspace.test.ts); Manual: [Gallery acceptance](../../landing/README.md#manual-browser-acceptance), [Speakers and submissions](../../landing/README.md#gallery-speakers-and-submissions)
 
@@ -252,7 +276,7 @@ Public enterprise marketing landing page (codeflare.ch), its mode-aware serving,
 
 1. Render distinct Vibe and Code session excerpts as browser text with continuous motion and smooth scrolling. Begin with user input; preserve prior exchanges, diff and HTTP output on opening and reset. <!-- @test: landing/src/__tests__/workspace.test.ts (retains the prior conversation and command output through every session reset) --> <!-- @test: landing/src/__tests__/workspace.test.ts (starts with a populated user request and finishes typing it before the reply) --> <!-- @impl: landing/src/components/SessionReplay.astro::prompt --> <!-- @impl: landing/src/scripts/workspace-demo.ts::animateSession -->
 2. Use different typing and streaming cadences with reading holds. Continue each conversation in its own surface into the next action through the cut. <!-- @test: landing/src/__tests__/workspace.test.ts (continues every conversation in both themes during the last second) --> <!-- @test: landing/src/__tests__/workspace.test.ts (paces long and short requests alike and continues the IDE reply into the next request) --> <!-- @impl: landing/src/scripts/workspace-demo.ts::typingBeats -->
-3. Finish both Vibe explanations by 12 seconds. Pair a beginner’s landing page and waitlist launch with public API discovery via sitemap, OpenAPI and optional llms.txt. Grow history rails only with visible text. <!-- @test: landing/src/__tests__/workspace.test.ts (finishes both Vibe explanations before starting the requested work) --> <!-- @test: landing/src/__tests__/workspace.test.ts (does not allocate history rows for future Vibe steps or empty responses) --> <!-- @impl: landing/src/components/SessionReplay.astro::tour --> <!-- @impl: landing/src/scripts/workspace-demo.ts::typePrompts --> <!-- @impl: landing/src/components/WorkspaceStory.astro::phone-chat --> <!-- @manual: landing/README.md#manual-browser-acceptance -->
+3. Finish both Vibe explanations by 12 seconds. Pair a beginner’s landing page and waitlist launch with public API discovery via sitemap, OpenAPI and optional llms.txt. Grow history rails only with visible text. <!-- @test: landing/src/__tests__/workspace.test.ts (finishes both Vibe explanations before starting the requested work) --> <!-- @test: landing/src/__tests__/workspace.test.ts (does not allocate history rows for future Vibe steps or empty responses) --> <!-- @impl: landing/src/components/SessionReplay.astro::tour --> <!-- @impl: landing/src/scripts/workspace-demo.ts::typePrompts --> <!-- @impl: landing/src/components/WorkspaceStory.astro::phone-history --> <!-- @manual: landing/README.md#manual-browser-acceptance -->
 4. Keep both terminal prompts visible as output scrolls. On desktop and mobile, animate the Working spinner in a fixed cell on the top prompt border beside its label, with the elapsed clock below. <!-- @test: landing/src/__tests__/workspace.test.ts (keeps a prompt available under both terminals while output changes) --> <!-- @test: landing/src/__tests__/workspace.test.ts (keeps Working on the terminal border separate from drafts and elapsed time) --> <!-- @impl: landing/src/components/TerminalBorder.astro::border-status --> <!-- @manual: landing/README.md#manual-browser-acceptance --> <!-- @impl: landing/src/scripts/workspace-demo.ts::typePrompts -->
 5. On desktop coral, type the full delivery request from the first character on opening and reset. Push to develop and finish announcing review before showing agents. <!-- @test: landing/src/__tests__/workspace.test.ts (retains the prior conversation and command output through every session reset) --> <!-- @test: landing/src/__tests__/workspace.test.ts (animates both text sessions only in view and preserves visible playback time) --> <!-- @impl: landing/src/components/SessionReplay.astro::sendAt --> <!-- @manual: landing/README.md#manual-browser-acceptance -->
 6. On blue investigate HTTP behavior. Reveal each table row and its borders together. <!-- @manual: landing/README.md#manual-browser-acceptance -->
