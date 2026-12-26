@@ -217,7 +217,8 @@ const files = blue
   }
   .task-editor > span:not(:empty)::after { content: ''; border-right: .12em solid currentColor; }
   .mobile .composer.opening { inset: auto .1% 8.7%; min-height: 9.35%; padding-right: 10cqw; border: .35cqw solid var(--signal); }
-  .mobile .composer { inset: auto 9% 9% .5%; min-height: 8.7%; padding: 3cqw; }
+  /* The captured border spans rows 2190–2195 and 2433–2438 of 2676. */
+  .mobile .composer { inset: 82.1% 9% 9.2% .65%; padding: 3cqw; }
   .task-footer { position: absolute; inset: auto 3.2% 0; height: 11.9%; }
   .task-history { position: absolute; inset: 8.90625cqw 3.2% 21%; background: var(--panel); overflow: hidden; }
   .task-history [hidden],.task-history .next-task [hidden],.task-history .question:empty { display: none; }

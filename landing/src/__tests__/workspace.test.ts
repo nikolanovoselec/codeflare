@@ -887,11 +887,29 @@ describe('Workspace photography (REQ-LANDING-019)', () => {
     expect(answer.textContent).toContain('roll back');
   });
 
+  it('keeps Working in the activity line outside desktop and mobile terminal prompts', () => {
+    const g = gallery();
+    g.visible(true);
+    for (const [screen, panel] of [[2, 0], [6, 2]]) {
+      g.buttons[screen].click();
+      g.time(14_000);
+      const prompts = g.links()[panel].querySelectorAll('[aria-label="Terminal prompt"]');
+      expect(prompts).toHaveLength(2);
+      for (const prompt of prompts) {
+        expect(prompt.textContent).not.toContain('Working');
+        expect(prompt.textContent).toContain('▌');
+        const activity = prompt.closest('[data-track]')!.querySelector('[aria-label="Terminal activity"]')!;
+        expect(activity.textContent).toMatch(/Working.*\d+s/s);
+        expect(prompt.contains(activity)).toBe(false);
+      }
+    }
+  });
+
   it('advances both live mobile terminal clocks and freezes them on pause', () => {
     const g = gallery();
     g.visible(true);
     g.buttons[6].click();
-    const clocks = () => Array.from(g.links()[2].querySelectorAll('[aria-label="Terminal prompt"]'), n => n.textContent);
+    const clocks = () => Array.from(g.links()[2].querySelectorAll('[aria-label="Terminal activity"]'), n => n.textContent);
     g.time(14_000);
     const before = clocks();
     g.time(2_000);

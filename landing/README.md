@@ -113,6 +113,10 @@ On a portrait phone, scroll a landscape screenshot into view. White ROTATE stays
 
 In Anatomy, verify a plain caption instead of appearance and enlargement buttons. Open the photograph at each end of the split and leave it enlarged beyond the next cycle. Verify that neither the view nor the theme advances. With reduced motion, check manual navigation and static enlargement. Verify 13 coral and 12 blue labels on the same collapsed interface without notifications. Check “Chat & History” and “File Browser”, with the latter guide entering from the right.
 
+At 12.6s on Mobile, check both colors: the Chat and Tasks drafts must leave the bottom edge and attachment visible, and Working belongs below the third phone’s prompt next to elapsed time. Check again on entry and submission. Check both desktop terminals at 21s for the same separation.
+
+In blue Code Mode, pause at 1.8s, 4s and 6s. The left edge must end at the bottom of the header, HTTP row and HTTPS row respectively. Check the reset and compare the complete five-column coral triage table at 16s.
+
 Compare Anatomy labels with the displayed terminal text size. At 1280 × 800, Anatomy and Dashboard should use 14px JetBrains Mono on coral and 15.5px Atkinson Hyperlegible on blue with matching lowercase heights. Code Mode must retain JetBrains Mono in both themes.
 
 At 3× device density, inspect both themes in the gallery and in full-resolution zoom. Compare fine strokes in labels and text against the original 3840 × 2400 desktop and 1236 × 2676 phone captures. Reject blurred or pixelated upscales.

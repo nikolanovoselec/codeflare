@@ -100,7 +100,7 @@ const command = String.raw`$ for url in http://codeflare.ch https://codeflare.ch
           <span class="completed" data-at={finish}><span class="green">✓</span> <b>{task}</b> completed<br/>　↻ · {stats}</span>
         </span>)}
       </span>
-      <span class="command" aria-label="Terminal prompt"><span data-input data-type="0.48"></span><span class="busy" data-at="20.45"><span class="spinner">⠋</span> Working</span>▌</span>
+      <span class="command" aria-label="Terminal prompt"><span data-input data-type="0.48"></span>▌</span>
     </span>
   </span>}
   {terminal && blue && <span class="console">
@@ -119,12 +119,12 @@ const command = String.raw`$ for url in http://codeflare.ch https://codeflare.ch
       <span class="reply" data-at="16"><span data-type="16.2">I’ll measure the first hop without following redirects so an HTTPS response can’t hide the timeout.</span></span>
       <span class="tool pending" data-at="19"><span data-type="19.1">$ {probe}</span></span>
     </span></span>
-    <span class="dock"><span class="command" aria-label="Terminal prompt"><span class="busy" data-at="15.5"><span class="spinner">⠋</span> Working</span><span data-at="0" data-until="11.8">▌</span><span data-at="11.8" data-until="15.4"><span data-input data-type="15.4"></span>▌</span><span data-at="15.4">▌</span></span></span>
+    <span class="dock"><span class="command" aria-label="Terminal prompt"><span data-at="0" data-until="11.8">▌</span><span data-at="11.8" data-until="15.4"><span data-input data-type="15.4"></span>▌</span><span data-at="15.4">▌</span></span></span>
   </span>}
   {terminal && <span class="terminal-status">
-    <span class="activity">
+    <span class="activity" aria-label="Terminal activity">
       <span data-at="0" data-until={blue ? 15.4 : .48}><span class="green">+ done</span> {blue ? '32s' : '3s'}</span>
-      <span data-at={blue ? 15.4 : .48}>○ working <span data-elapsed={blue ? 15.4 : .48}>0s</span></span>
+      <span data-at={blue ? 15.4 : .48}><span class="spinner">⠋</span> Working <span data-elapsed={blue ? 15.4 : .48}>0s</span></span>
       <span class="usage"># <span class="muted">[──────────]</span> 0.9% · 4.4k/500k</span>
     </span>
     <span class="model-line">M · <span class="green">openai-codex</span> · GPT-6.2 Sol · <span class="effort">~ medium</span></span>
@@ -207,6 +207,9 @@ const command = String.raw`$ for url in http://codeflare.ch https://codeflare.ch
   .failed { color: #ff927d; }
   .grid { display: grid; grid-template-columns: 17% 20% 14% 49%; margin: var(--row) 1ch; border: .1cqw solid #cfd5df; border-width: .1cqw 0 0 .1cqw; }
   .grid > * { padding: .83cqw 1ch; border: .1cqw solid #cfd5df; border-width: 0 .1cqw .1cqw 0; }
+  /* Each timed row paints its own left edge, not the reserved grid height. */
+  .console .grid { border-left: 0; }
+  .console .grid > :nth-child(4n + 1) { border-left-width: .1cqw; }
   .grid > :is(:nth-child(5),:nth-child(9),:nth-child(10),:last-child),.accent,.usage { color: #bd8dff; }
   .decisions { grid-template-columns: 24% 13% 23% 20% 20%; }
   .delivery .decisions > * { color: inherit; }
@@ -215,8 +218,6 @@ const command = String.raw`$ for url in http://codeflare.ch https://codeflare.ch
   .blue .command { border-color: #00baff; }
   .delivery .command { display: flex; }
   .console .command > [data-at] { grid-area: 1 / 1; }
-  .command .busy { position: absolute; left: 3ch; top: -.83cqw; padding-inline: 1ch; color: #bd8dff; background: #251713; }
-  .blue .busy { background: #122731; color: #00baff; }
   .jobs { display: block; margin-bottom: var(--row); }
   .job { display: grid; margin-top: var(--row); }
   .job > span { grid-area: 1 / 1; padding: .83cqw 1ch; }
