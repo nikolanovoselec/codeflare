@@ -510,9 +510,11 @@ describe('Workspace photography (REQ-LANDING-019)', () => {
     g.time(2_000);
     const panel = fleet.querySelector('[aria-label="Tasks"]')!;
     expect(panel.textContent).toMatch(/3 open · 2 done.*WARP.*In progress.*network.*In progress.*runtime.*In progress.*devices.*Complete.*agent.*Complete/s);
-    g.time(15_000);
+    g.time(11_000); // Read the diagnosis before the comparison is sent at 13.5s.
+    expect(fleet.textContent).toMatch(/Check the entire fleet\. Read-only\..*6 enrolled.*5 reachable.*v\d+\.\d+\.\d+.*Strata.*llama\.cpp/s);
+    expect(fleet.textContent).toMatch(/GPU-03 · Network.*Heartbeat \d+s ago.*Strata is ready locally.*router.*timed out/s);
+    g.time(4_000);
     expect(chat.textContent).toMatch(/latest commits and open issues.*Strata.*No open issues.*GPU-03.*Check the entire fleet\. Read-only\./s);
-    expect(fleet.textContent).toMatch(/Check the entire fleet\. Read-only\..*6 enrolled.*5 reachable.*v\d+\.\d+\.\d+.*Strata.*llama\.cpp.*GPU-03.*timed out/s);
     expect(fleet.textContent).toMatch(/Compare GPU-03 with GPU-02.*GPU-02 routes the Mesh subnet through WARP\. GPU-03 excludes it\./s);
     for (const link of g.links()) {
       const blue = link.querySelector('[data-track="blue"]')!;
