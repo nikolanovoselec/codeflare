@@ -122,6 +122,8 @@ In Anatomy, verify a plain caption instead of appearance and enlargement buttons
 
 In both Code Mode themes, check terminal blocks to the right edge without a scrollbar. On the third phone compare the roughly 56-column JetBrains Mono grid, one-row tool padding and live model and usage lines with the native reference. Check the latest output remains above the prompt while the transcript grows.
 
+On the Chat phone in both colors, watch the first draft and the loop reset. Neither edge should show a message line. The right accent appears on Send. The gray left line starts with the reply and grows only alongside visible entries.
+
 At 12.6s on Mobile, check both colors: the Chat and Tasks drafts must leave the bottom edge and attachment visible, and the Working spinner and label must interrupt the third phone’s top prompt border, not the typing line or the elapsed clock below. Check the Terminal 1 tab, full-cell cursor and uninterrupted border with + done during the first draft. During the blue follow-up at 16.8s, typing and Working must coexist. Check again on entry and submission. Check both desktop terminals at 21s for the same separation.
 
 In blue Code Mode, pause at 1.8s, 4s and 6s. The left edge must end at the bottom of the header, HTTP row and HTTPS row respectively. Check the reset and compare the complete five-column coral triage table at 16s.

@@ -66,7 +66,7 @@ const files = blue
   ? ['inventory', 'network', 'runbooks', 'terraform', 'p31.csv', 'ec2-pilot.tf', 'rollback.yml', 'cutover.md']
   : ['docs', 'specs', 'src', 'tests', 'README.md', 'checkout.ts', 'retry.test.ts', 'release.md'];
 ---
-<span class:list={['story', { blue, anatomy: scene === 'Anatomy', 'rollout-chat': scene === 'VS Code', 'task-chat': scene === 'Tasks & Graphs', mobile: phone, 'behind-tasks': scene === 'Tasks', 'behind-files': scene === 'Storage Browser' }]} aria-hidden="true">
+<span class:list={['story', { blue, anatomy: scene === 'Anatomy', 'rollout-chat': scene === 'VS Code', 'task-chat': scene === 'Tasks & Graphs', mobile: phone, 'phone-chat': scene === 'Chat', 'behind-tasks': scene === 'Tasks', 'behind-files': scene === 'Storage Browser' }]} aria-hidden="true">
   {scene === 'Anatomy' && <span class="anatomy-editor" data-control="Prompt"><span data-input data-type="14.2" data-finish="3.35"></span></span>}
   {prompts[scene] && scene !== 'Anatomy' && scene !== 'VS Code' && scene !== 'Tasks & Graphs' && <>
     <span class="composer opening" data-at="0" data-until="1.45"><span data-input data-type="1.45"></span></span>
@@ -295,6 +295,18 @@ const files = blue
   .sent { background: #123544; padding: .5em .8em; text-align: right; border-right: .12em solid var(--signal); }
   .progress { padding: .45em .8em 0; }
   .answer .entry { margin: 0 0 1em; }
+  /* Cover the photographed message rails, including the strip beside the footer guides.
+     The live request and each timed reply entry own their respective borders. */
+  .phone-chat::before {
+    content: ''; position: absolute; inset: 15.5% -1px 18.5%; background: var(--panel);
+    clip-path: polygon(0 0, 100% 0, 100% 84%, 1.2% 84%, 1.2% 100%, 0 100%);
+  }
+  .phone-chat .question { inset-inline: 0; padding-inline: 9.2% 4.75%; }
+  .phone-chat .question:not(:empty) { box-shadow: inset -.55cqw 0 var(--signal); }
+  .phone-chat .answer { left: 0; width: 100%; padding-inline: 0; }
+  .phone-chat .answer .entry { margin: 0; border-left: .55cqw solid #aaa; padding-inline: 3.45cqw 4cqw; }
+  .phone-chat .entry + .entry { padding-top: 1em; }
+  .phone-chat .next-phone { inset-inline: 0; }
   /* Keep the foreground panels from the captures, but render their chat
      history with the same metrics and wrapping as the animated first phone. */
   .behind-tasks .answer { height: 19.25%; overflow: hidden; }
