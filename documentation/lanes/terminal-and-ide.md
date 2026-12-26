@@ -145,7 +145,8 @@ When **VS Code** is the effective workspace, Dashboard **New Session** starts Pi
 - Tap **Open** once. The OS keyboard should appear and typing should land in the retained stock composer without a second tap. DOM focus or desktop emulation does not verify the OS keyboard.
 - On both platforms, repeat after waiting at **Open** and after creating a new session with an authorized disposable clone target. Record missing device coverage separately.
 - Tap startup **Open** after resuming an empty session on a phone, and return separately to a live Chat. Neither should bring up the keyboard without a composer tap.
-- On a phone with populated Vibe history, send a prompt by tapping Send. When the keyboard disappears, verify the frame footer returns to the bottom without waiting for the reply. Repeat while immediately refocusing: the reopened keyboard must not cover the composer.
+- On a phone with populated Vibe history, send a prompt by tapping Send. When the keyboard disappears, verify the frame footer returns to the bottom without waiting for the reply.
+- Send another prompt and immediately refocus: the reopened keyboard must not cover the composer.
 - On a phone with the keyboard closed, switch from a live Terminal to Chat. Verify the composer does not take focus and the keyboard stays closed until you tap the composer.
 - On desktop, activate startup **Open** and confirm it does not claim composer focus.
 - The [Layout suite](../../web-ui/src/__tests__/components/Layout.test.tsx) separately checks that keyboard activation and unknown or populated history do not trigger startup composer focus. It does not verify the phone’s OS keyboard.

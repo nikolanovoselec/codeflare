@@ -2,7 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { blockTool, executableShellCommands, shellCommandArguments, shellCommandExecutable, warnPolicy } from '../guard-helpers.ts';
 import type { ExtensionAPI, ExtensionContext, SessionEntry } from '@earendil-works/pi-coding-agent';
 import { questionnaireDecisions } from '../questionnaire-timeout-authorization.ts';
-import { assess, buildPacket, focus, intakeProblem, isPlanPath, operationNames, safeText, type Focus, type Candidate, type Packet, type Task } from './packet.ts';
+import { assess, buildPacket, focus, intakeProblem, referencedPlans, operationNames, safeText, type Focus, type Candidate, type Packet, type Task } from './packet.ts';
 
 const journal = 'codeflare:todo-validation';
 const native = 'rpiv-todo-state';
@@ -602,10 +602,8 @@ function session(pi: ExtensionAPI, ctx: ExtensionContext, register: Register | u
     },
     observe(name: string, input: Record<string, unknown>, details: unknown) {
       if (!enabled) return;
-      // Reading execution guidance is not work. Do not open or resolve any reference from a task.
-      if (name === 'read' && typeof input.path === 'string' && isPlanPath(cwd, input.path)) return;
-      const item = focus(cwd, name, input, details);
-      const action = item ? undefined : operation(name, input, details);
+      let item = focus(cwd, name, input, details);
+      let action = item ? undefined : operation(name, input, details);
       if (!item && !action) return;
       const active = current(manager).tasks.filter(t => t.status === 'in_progress');
       // Compaction clears transient focus. Use native starts on this branch, not
@@ -620,6 +618,11 @@ function session(pi: ExtensionAPI, ctx: ExtensionContext, register: Register | u
       }
       const task = active.length === 1 ? active[0] : active.find(t => t.id === lastStarted);
       if (!task) return;
+      if (typeof input.path === 'string' && referencedPlans(cwd, task)(input.path)) {
+        // A requested plan edit can count as an operation, never as an excerpt.
+        if (name === 'read') return;
+        if (item) { action = operation(name, input, details); item = undefined; }
+      }
       const checkpoint = checkpoints.get(task.id);
       if (!checkpoint || checkpoint.revision !== revision(task)) return;
       if (action) {

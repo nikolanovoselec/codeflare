@@ -323,3 +323,35 @@ test('REQ-AGENT-347 AC2: a completed interview is work, not permission or raw an
   assert.doesNotMatch(h.requests[1].prompt, /PRIVATE_/);
   await h.settle(1, true);
 });
+
+test('REQ-AGENT-349 AC1: observed local plan references cannot qualify as work or affect settlement', async t => {
+  const h = await plain(t, 'READ FIRST at task start/resume: plan.md\nExecution reference: ./layout notes.md\nThen: keep Send visible.');
+  await h.file('plan.md', 'PRIVATE_PLAN', 'read');
+  await h.file('layout notes.md', 'PRIVATE_LAYOUT', 'read');
+  await h.call(done);
+  assert.equal(h.launches.length, 0);
+  await h.file('app.js', 'showSend()', 'edit');
+  await h.call(done);
+  assert.match(h.requests[0].prompt, /showSend/);
+  assert.doesNotMatch(h.requests[0].prompt, /PRIVATE_PLAN|PRIVATE_LAYOUT/);
+  writeFileSync(join(h.cwd, 'plan.md'), 'Revised plan');
+  await h.settle(0, true);
+  assert.equal(h.states.at(-1).tasks[0].validation, 'accepted');
+});
+
+test('REQ-AGENT-349 AC2: legacy plan locations and file hints never enter a restored assignment', async t => {
+  const h = await fixture(t);
+  await h.call({ action: 'create', subject: 'Fix layout', metadata: { validation: {
+    sections: [{ path: 'guide.md', heading: 'Layout' }], files: ['guide.md'],
+  } } });
+  await h.control('resume');
+  await h.call({ ...done, status: 'in_progress' });
+  await h.file('guide.md', 'PRIVATE_GUIDANCE', 'read');
+  await h.file('app.ts', 'fitLayout()');
+  await h.emit('session_compact');
+  await h.call(done);
+  assert.doesNotMatch(h.requests[0].prompt, /PRIVATE_GUIDANCE|guide.md/);
+  writeFileSync(join(h.cwd, 'guide.md'), 'Changed');
+  await h.settle(0, true);
+  assert.equal(h.states.at(-1).tasks[0].validation, 'accepted');
+});

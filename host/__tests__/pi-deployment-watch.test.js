@@ -3,8 +3,8 @@ import test from 'node:test';
 import { setImmediate } from 'node:timers/promises';
 import { deploymentWatch } from '../../preseed/agents/pi/extensions/deployment-watch/watch.ts';
 
-const input = { repository: 'org/site', run: 123, branch: 'develop', head: 'a'.repeat(40) };
-const run = { id: input.run, head_branch: input.branch, head_sha: input.head, repository: { full_name: input.repository },
+const input = { repository: 'org/site', workflowId: 456, run: 123, branch: 'develop', head: 'a'.repeat(40) };
+const run = { id: input.run, workflow_id: input.workflowId, head_branch: input.branch, head_sha: input.head, repository: { full_name: input.repository },
   name: 'Deploy integration (develop)', status: 'queued' };
 function fixture(t) {
   t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1000 });
@@ -78,4 +78,16 @@ test('a queued deployment cannot silently outlive its deadline', async t => {
   const w = fixture(t);
   w.start(); await w.tick(0); await w.tick(30 * 60_000);
   assert.match(w.alerts[0].content, /unconfirmed: watch expired/);
+});
+
+test('rejects missing or different workflow identity on a successful matching revision', async t => {
+  const w = fixture(t);
+  assert.throws(() => w.start({ ...input, workflowId: undefined }));
+  for (const workflow_id of [789, undefined]) {
+    w.set({ ...run, workflow_id, status: 'completed', conclusion: 'success' });
+    w.start(); await w.tick(0);
+    assert.match(w.alerts.at(-1).content, /unconfirmed: identity mismatch/);
+    assert.doesNotMatch(w.alerts.at(-1).content, /success/);
+  }
+  assert.equal(w.alerts.length, 2);
 });

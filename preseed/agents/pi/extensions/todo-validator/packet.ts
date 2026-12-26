@@ -44,6 +44,21 @@ export function isPlanPath(cwd: string, path: string) {
   return resolve(cwd, path).includes('/Vault/Notes/Plans/');
 }
 
+// Only compare declared references to observed paths. Never open a pointer,
+// require a particular task format or interpret the referenced document.
+export function referencedPlans(cwd: string, task: Task) {
+  const paths = new Set<string>();
+  const sections = (task.metadata?.validation as { sections?: unknown } | undefined)?.sections;
+  if (Array.isArray(sections)) for (const section of sections) {
+    if (nonempty(section?.path)) paths.add(resolve(cwd, section.path));
+  }
+  const pointers = /(?:read first(?: at task start\/resume)?|execution reference|(?:vault )?plan(?: reference)?)\s*:\s*[`"']?([^`"'\r\n]+?)(?=[`"'#;,\r\n]| [—–-] |$)/gi;
+  for (const match of (task.description ?? '').matchAll(pointers)) {
+    paths.add(resolve(cwd, match[1].trim()));
+  }
+  return (path: string) => isPlanPath(cwd, path) || paths.has(resolve(cwd, path));
+}
+
 function localPath(cwd: string, path: string) {
   return nonempty(path) && safeText(path) && path.length <= 512 && !isPlanPath(cwd, path) && path.split('/').every(part =>
     /^(?:[\w@][\w .@+()[\]-]*|\.github|\.gitignore)$/.test(part) && part === part.trim()
@@ -160,15 +175,16 @@ export function buildPacket(cwd: string, task: Task, attempt: string, source: Ac
   const packet = assignment(task, attempt, dependencies, acceptedDependencyIds, operations);
   const hash = createHash('sha256');
   const old = task.metadata?.validation as { files?: unknown } | undefined;
+  const excluded = referencedPlans(cwd, task);
   const files = new Map<string, Focus[]>();
   for (const item of locations) {
-    if (!localPath(cwd, item.path)) continue;
+    if (!localPath(cwd, item.path) || excluded(item.path)) continue;
     const samples = files.get(item.path) ?? [];
     samples.push(item);
     files.set(item.path, samples);
   }
   if (!rechecking && Array.isArray(old?.files)) for (const path of old.files) {
-    if (localPath(cwd, path) && !files.has(path)) files.set(path, [{ path, kind: 'file', line: 1 }]);
+    if (localPath(cwd, path) && !excluded(path) && !files.has(path)) files.set(path, [{ path, kind: 'file', line: 1 }]);
   }
   // Reserve room for operation-only activity before excerpts consume the budget.
   // Only successful observations qualify, never plan references or legacy file hints.

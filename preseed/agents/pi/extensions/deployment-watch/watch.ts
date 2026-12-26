@@ -1,6 +1,6 @@
 import type { ExtensionAPI, ExtensionContext } from '@earendil-works/pi-coding-agent';
 
-type Target = { repository: string; run: number; branch: string; head: string };
+type Target = { repository: string; workflowId: number; run: number; branch: string; head: string };
 type Watch = Target & { owner: string; deadline: number; closed?: boolean };
 const marker = 'codeflare:deployment-watch';
 const lifetime = 30 * 60_000;
@@ -41,7 +41,7 @@ export function deploymentWatch(pi: ExtensionAPI) {
         if (response.code !== 0) throw new Error('status unavailable');
         const row = JSON.parse(response.stdout);
         if (!row || typeof row !== 'object' || !Number.isSafeInteger(row.id)) throw new Error('invalid response');
-        if (row.id !== w.run || row.repository?.full_name?.toLowerCase() !== w.repository.toLowerCase()
+        if (!Number.isSafeInteger(w.workflowId) || row.workflow_id !== w.workflowId || row.id !== w.run || row.repository?.full_name?.toLowerCase() !== w.repository.toLowerCase()
           || row.head_sha !== w.head || row.head_branch !== w.branch) return finish('unconfirmed: identity mismatch');
         if (row.status === 'completed') {
           const verdict = row.conclusion;
@@ -75,7 +75,7 @@ export function deploymentWatch(pi: ExtensionAPI) {
     for (const w of saved.values()) if (!w.closed && !active.has(w.run)) arm(w);
   });
   return (input: Target, ctx: ExtensionContext) => {
-    if (!valid(input) || pi.getAllTools().some(tool => tool.name === 'ask_parent')) throw new Error('Expected an exact deployment target in the root session');
+    if (!valid(input) || !Number.isSafeInteger(input.workflowId) || input.workflowId <= 0 || pi.getAllTools().some(tool => tool.name === 'ask_parent')) throw new Error('Expected an exact deployment target in the root session');
     if (active.has(input.run)) return `Already watching run ${input.run}.`;
     const watch = { ...input, owner: ctx.sessionManager.getSessionId(), deadline: Date.now() + lifetime };
     pi.appendEntry(marker, watch);
