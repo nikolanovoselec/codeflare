@@ -198,11 +198,9 @@ Read [Security](documentation/lanes/security.md), [Authentication](documentation
 
 1. **Fork this repository** and enable GitHub Actions in your fork. Use a Cloudflare account with Workers and Containers enabled.
 2. **Create a Cloudflare API token.** Start with the **Edit Cloudflare Workers** template and apply the [required deployment permissions](documentation/lanes/configuration.md#cloudflare-api-token-operator), including **D1: Edit** for database creation and migrations. Copy your account ID from the Cloudflare dashboard.
-3. **Add two GitHub Actions secrets** in your fork under **Settings → Secrets and variables → Actions**. Set `CLOUDFLARE_API_TOKEN` to the token and `CLOUDFLARE_ACCOUNT_ID` to your account ID. You can also scope these secrets to the `production` environment.
+3. **Add GitHub Actions secrets** to your fork’s repository or `production` environment. Set `CLOUDFLARE_API_TOKEN` to your API token and `CLOUDFLARE_ACCOUNT_ID` to your account ID. `ENCRYPTION_KEY` is optional.
 4. **Run the initial deployment.** In your fork, open **Actions → Deploy → Run workflow**. Select `main`, change the target from `integration` to `production` and run the workflow. It provisions the Worker, KV namespace, D1 database and session container image in your account.
-5. **Complete setup promptly.** Open the deployed Worker URL and follow the wizard to configure your domain, users, administrators, R2 storage and Cloudflare Access. Configure the [`ENCRYPTION_KEY` Worker secret](documentation/lanes/configuration.md#default-mode) before storing credentials or using the Vault. Protect the initialization hostname after setup.
-
-Check `/api/health` and `/public/auth/providers` on your deployed domain. Sign in, start a disposable session, open its terminal and delete the session. See [standard deployment and recovery](documentation/lanes/deployment.md#standard-deployment) and [how Codeflare creates storage](documentation/lanes/architecture.md#bucket-creation-and-seeding).
+5. **Complete setup.** Open the deployed Worker URL and follow the wizard to configure your domain, users, administrators, R2 storage and Cloudflare Access.
 
 ### Enterprise deployment
 
