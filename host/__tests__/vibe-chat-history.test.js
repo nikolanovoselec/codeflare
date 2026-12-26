@@ -8,7 +8,7 @@ function fixture(start = 1966, pending = {}) {
   const requests = [];
   let hidden = true;
   const controllers = new Set();
-  const host = { sessionId: 'A', historyReady: true, messageStart: start, hasMore: true, ...pending,
+  const host = { sessionId: 'A', historyReady: true, onLoadMore() {}, messageStart: start, hasMore: true, ...pending,
     addController(c) { controllers.add(c); }, removeController(c) { controllers.delete(c); },
     requestLoadMore() {
       if (host.loadMoreRequested || host.loadingMore || !host.hasMore) return;
@@ -244,4 +244,58 @@ test('REQ-AGENT-298 AC2: saving a reply during tool activity never paints its Ma
   const standalone = Object.assign(new Text(), { role: 'assistant', displayedText: '**Stock**', text: '**Stock**', content: 'Stock' });
   standalone.willUpdate(new Set(['intentKey']));
   assert.equal(standalone.paint(), '**Stock**');
+});
+
+test('REQ-AGENT-323 AC5: embedded Chat requests the largest bounded page on open and prepend', async () => {
+  const { clientFragment } = await import('../__fixtures__/pi-web-patches.mjs');
+  for (const [pathname, limit] of [['/api/pi-web/chat/', 500], ['/', 100]]) {
+    const page = clientFragment('(()=>{let sg=100,cg=[`machine`,`project`,`workspace`,`session`];return {initial:sg,earlier:sg}})()', { location: { pathname } });
+    assert.equal(page.initial, limit);
+    assert.equal(page.earlier, limit);
+  }
+});
+
+test('REQ-AGENT-323 AC5: a coalesced load releases the pager even without a loading render', async () => {
+  const { clientFragment } = await import('../__fixtures__/pi-web-patches.mjs');
+  const View = clientFragment('(class {requestLoadMore(){this.loadMoreRequested||!this.hasMore||this.loadingMore||this.onLoadMore===void 0||(this.loadMoreRequested=!0,this.onLoadMore())}})',
+    { location: { pathname: '/api/pi-web/chat/' }, Event });
+  const view = new View();
+  const requests = [];
+  const ready = [];
+  Object.assign(view, { sessionId: 'large', messageStart: 9211, hasMore: true,
+    requestUpdate() {}, dispatchEvent(e) { ready.push(e.type); },
+    async onLoadMore() { requests.push(this.messageStart); this.messageStart -= 500; } });
+  view.requestLoadMore();
+  view.requestLoadMore();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(requests, [9211]);
+  assert.equal(view.loadMoreRequested, false);
+  assert.ok(ready.includes('codeflare-transcript-readiness'));
+  view.requestLoadMore();
+  view.sessionId = 'other';
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(view.loadMoreRequested, true, 'old completion must not unlock the next session');
+});
+
+test('REQ-AGENT-323 AC5: progress while still loading does not mark the next cursor stalled', () => {
+  const h = fixture(9211);
+  h.render(9211, 5);
+  h.host.messageStart = 8711;
+  h.nativeRequest(true);
+  h.fill();
+  h.render(8711, 5, { stale: true });
+  h.render(8211, 15, { stale: true });
+  h.render(7711, 1200, { stale: true });
+  h.render(7211, 2000, { stale: true });
+  assert.deepEqual(h.requests, [9211, 8711, 8211, 7711]);
+  assert.equal(h.button.disabled, false);
+});
+
+test('REQ-AGENT-323 AC5: readiness before the pager callback does not consume the first cursor', () => {
+  const h = fixture(9211, { onLoadMore: undefined });
+  h.render(9211, 5);
+  assert.deepEqual(h.requests, []);
+  h.host.onLoadMore = () => {};
+  h.fill();
+  assert.deepEqual(h.requests, [9211]);
 });

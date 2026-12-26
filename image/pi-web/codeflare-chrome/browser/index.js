@@ -1190,14 +1190,18 @@ export function historyBackfill(root) {
   // Native restoration or top-of-list paging can already be in progress
   // before the plugin attaches, without a click on the manual control.
   const pending = () => host.loadingMore || host.loadMoreRequested;
-  if (pending()) recordRequest();
+  // A page can commit its earlier cursor before the loading flag falls.
+  // Keep the original request cursor for the entire pending interval.
+  let inFlight = pending();
+  if (inFlight) recordRequest();
   // Native top-of-list and restoration requests can settle between two
   // fill frames. Observe the loading render itself, not the disabled button
   // rendered on completion (it may already belong to the next cursor).
   let cursor = host.messageStart, view = host.sessionId, device = host.machineId;
   const controller = { hostUpdate() {
     const unchanged = cursor === host.messageStart && view === host.sessionId && device === host.machineId;
-    if (host.loadingMore || (unchanged && host.loadMoreRequested)) recordRequest();
+    if (pending() && !inFlight && (host.loadingMore || unchanged)) recordRequest();
+    inFlight = pending();
     cursor = host.messageStart;
     view = host.sessionId;
     device = host.machineId;
@@ -1209,7 +1213,12 @@ export function historyBackfill(root) {
       session = host.sessionId;
       requested = undefined;
     }
-    if (pending()) return recordRequest();
+    if (pending()) {
+      if (!inFlight) recordRequest();
+      inFlight = true;
+      return;
+    }
+    inFlight = false;
     if (!session || !host.historyReady || !host.hasMore || !(host.messageStart > 0)) return;
     const chat = root.querySelector('.chat');
     const earlier = chat && root.querySelector('.history-load-button');
@@ -1231,8 +1240,10 @@ export function historyBackfill(root) {
         if (lines >= 2_000) return manual();
       }
     }
+    if (!host.onLoadMore) return;
     recordRequest();
     host.requestLoadMore();
+    inFlight = pending();
   };
   fill.dispose = () => {
     host.removeController(controller);

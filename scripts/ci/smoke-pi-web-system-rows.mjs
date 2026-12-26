@@ -4557,7 +4557,7 @@ const server = createServer(async (req, res) => {
   if (privateHistoryFixture && prefix === attachment && req.method === 'GET'
     && scoped === `api/machines/local/sessions/${bound}/messages` && searchParams.get('before') === '1') {
     const pending = earlierPage;
-    if (pending) pending.requests++;
+    if (pending) { pending.requests++; pending.limit = searchParams.get('limit'); }
     const stalled = await pending?.promise === 'stall';
     if (res.destroyed) return;
     res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({
@@ -7406,6 +7406,7 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
       const checkEarlier = async ({ retryWithEvents = false } = {}) => {
         await until('sparse history requests the earlier page without a swipe or click', () => earlierPage.requests, Boolean);
         assert.equal(earlierPage.requests, 1);
+        assert.equal(earlierPage.limit, '500', 'use the bounded Pi Web maximum for hidden-event pages');
         if (retryWithEvents) {
           await press(eventsToggle);
           await afterRender(); // Finish the toggle frame before the stalled response arrives.

@@ -630,10 +630,35 @@ function patchPiWebLiveHistory(source) {
   requireReviewedBinding(source, 'function Uf(e){let t=[];for(let n of e){let e=Jf(n);');
   const merge = 'let i=this.transcripts.mergeHistory(a,r);';
   const commit = 'this.setState(i)}catch(e){this.reportSessionError(t,n,e,r)}';
+  // messagePaging.js caps requests at 500 records. Hidden Events still count
+  // against this transport limit, so the plugin measures rendered lines separately.
+  const pageSize = 'sg=100,cg=[`machine`,`project`,`workspace`,`session`]';
+  const request = 'this.loadMoreRequested=!0,this.onLoadMore()';
+  // Lit can batch both loading transitions into one update. In that case
+  // updated(loadingMore) never clears the non-reactive native request latch.
+  const settled = `this.loadMoreRequested=!0,(()=>{
+    if(!location.pathname.startsWith('/api/pi-web/'))return this.onLoadMore();
+    const session=this.sessionId,machine=this.machineId;
+    const pending=this.onLoadMore();
+    if(!pending?.then)return;
+    this.codeflareEarlierPage=pending;
+    const release=()=>{
+      if(this.codeflareEarlierPage!==pending)return;
+      this.codeflareEarlierPage=undefined;
+      if(this.sessionId!==session||this.machineId!==machine||this.loadingMore)return;
+      this.loadMoreRequested=false;
+      this.requestUpdate();
+      this.dispatchEvent(new Event('codeflare-transcript-readiness',{bubbles:true,composed:true}));
+    };
+    pending.then(release,release);
+  })()`;
   // Only the unsaved render fallback uses a projected slot. Keep stock
   // entry identities, transcript indices, page cursors and anchors intact.
   const slot = 'slot:JSON.stringify([e.kind,n,r?.role])';
-  return replaceReviewed(source, [[slot, 'slot:JSON.stringify([e.kind,n+(this.codeflareSlotOffset??0),r?.role])'],
+  return replaceReviewed(source, [
+    [pageSize, pageSize.replace('sg=100', "sg=location.pathname.startsWith('/api/pi-web/')?500:100")],
+    [request, settled],
+    [slot, 'slot:JSON.stringify([e.kind,n+(this.codeflareSlotOffset??0),r?.role])'],
     [merge + commit, `${merge}
     if(location.pathname.startsWith(\`/api/pi-web/\`)){
       const current=this.getState();
@@ -781,7 +806,7 @@ const source = readFileSync(path, 'utf8');
 const updateHistory = 'super.update(e)}updated(e){e.has(`loadingMore`)';
 const notifyHistory = `super.update(e)}updated(e){
   if(location.pathname.startsWith(\`/api/pi-web/\`)){
-    if(e.has('historyReady')||e.has('sessionId'))this.dispatchEvent(new Event('codeflare-transcript-readiness',{bubbles:true,composed:true}));
+    if(e.has('historyReady')||e.has('sessionId')||e.has('onLoadMore')||e.has('messageStart')||e.has('loadingMore'))this.dispatchEvent(new Event('codeflare-transcript-readiness',{bubbles:true,composed:true}));
     if(e.has('closedDialogs'))for(const outcome of this.closedDialogs){
       if(codeflareRetired(outcome))this.onDismissClosedDialog?.(outcome.dialog.dialogId);
     }
