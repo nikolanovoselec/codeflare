@@ -4,6 +4,92 @@ Semantic changes to the specification. Git history captures diffs; this file cap
 
 Earlier history is retained in the [November archive](changes-archive-2026-11.md).
 
+## 2026-12-26
+
+- REQ-LANDING-018, REQ-LANDING-027 and REQ-LANDING-029: Align Agentic Delivery with adjacent sections, show active desktop reviews above the prompt with a running count below it, and bring linked FAQ answers into view.
+
+- REQ-LANDING-003 and REQ-LANDING-025: Align public summaries and reading formats with visible section links, hosted access and customer-operated Enterprise.
+
+- REQ-LANDING-020: Follow product fragments through browser history while preserving pause and reduced motion.
+
+- REQ-LANDING-001, REQ-LANDING-010 and REQ-LANDING-018: Explain Pi handoff and release authority, separate host access from rollout approval and qualify policy and cost examples.
+
+- REQ-LANDING-001, REQ-LANDING-029 and REQ-AUTH-021: Separate hosted evaluation and Enterprise responsibilities, link public technical resources and align the onboarding sign-in explanation.
+
+- REQ-LANDING-028: Render Storage, Sessions and Tasks with the application’s 90% surfaces, continuous top edge and shared sheet motion.
+
+- REQ-TERM-052, REQ-GITHUB-331 and REQ-AGENT-332: Match Storage, Sessions and Tasks surfaces and phone sheets. Apply 90% backing to Code launchers too.
+
+- REQ-LANDING-027: Reveal mobile Chat message borders with their content, not while drafting.
+
+- REQ-AGENT-347/349: Exclude referenced local plans from work sampling and settlement, including legacy references.
+- REQ-AGENT-363: Verify the selected deployment workflow and reject PR checks before reporting an outcome.
+
+- REQ-LANDING-019/023: drag anywhere on the image to move the split, share native desktop header geometry and show the actual Code Mode browser band.
+
+## 2026-12-25
+
+- REQ-LANDING-019/023: draft messages before sending, match workspace mode selection and Code browsers, and fade automatic changes without swipe navigation.
+
+- REQ-AGENT-287 AC6: Refit the retained Vibe frame after composer dismissal even when the last viewport resize precedes keyboard closure.
+
+- REQ-LANDING-019/023: Continue every gallery theme into its next action and match phone chrome, terminal width, picker layering and Working motion to the session.
+
+- REQ-LANDING-019/023: Use one PHONE shuffle, concurrent grouped phones, native task popup geometry and status icons, coral-only session actions and earlier Vibe reading holds.
+
+- REQ-LANDING-023: Replay the actual Dashboard Settings drawer, its scroll and expanded Session Defaults. Keep the checkout session independent from migration artwork.
+
+- REQ-LANDING-019/023: Distinguish all three mobile stories. Follow VMware P-31 from read-only discovery in Anatomy through migration dependencies and mobile pilot rollback planning.
+
+- REQ-LANDING-007/019/023: Keep all animated views live in the dialog, isolating the selected phone.
+
+- REQ-LANDING-023: Contrast checkout dependencies with webhook key rotation in Tasks & Graphs, including the enlarged still.
+
+- REQ-LANDING-023: Use one smaller chat scale per theme for prompts and replies across all three phone views.
+
+- REQ-LANDING-007/019/023: Restore the small VS Code terminal, use native 4× Code captures, open touch selections directly and run each individual phone for 11 seconds.
+
+- REQ-LANDING-007/019/023: Unify gallery type and pacing, expand the IDE terminal, coordinate the phone sequence and preview task dependencies.
+
+- REQ-LANDING-007/019/023: Contrast rollout and payment recovery in VS Code, replay enterprise discovery with native workflow icons, separate review updates and expand Session Defaults.
+
+- REQ-LANDING-019: Type Anatomy prompts from the native left margin at a faster cadence.
+
+- REQ-AGENT-065: Require a confirmed success and failure notification path for async work, including an exact-run standalone deployment watcher that wakes the owning Pi session.
+
+- REQ-AGENT-341/347/348/349/353/356: Validate work against self-contained tasks only. Plan references guide execution, never admission or settlement. Screen unsafe or oversized proposals before locking tasks, without changing native graph or approval rules.
+
+
+- REQ-LANDING-023: Show Stop and memory consolidation on the coral Dashboard track.
+
+- REQ-LANDING-023: Replay Dashboard session actions, mode switching and Settings before opening Payment Reliability.
+
+- REQ-LANDING-019: Anchor distinct Anatomy prompts independently of the comparison divider.
+
+- REQ-LANDING-023: Pin the prompt under the blue terminal output.
+
+- REQ-LANDING-023: Continue the delivery replay into joint triage and the first remediation edit.
+
+- REQ-LANDING-019: Show simultaneous coral and blue Anatomy typing beside the divider.
+
+- REQ-LANDING-023: Keep prior chat and command output visible on Vibe and Code entry and loop reset.
+
+- REQ-LANDING-019/023: Lead with user input on every replay and enlarge Atkinson chat independently of terminal metrics.
+
+- REQ-LANDING-023: Keep decisions visible through replay resets and enlarge live gallery text.
+
+- REQ-LANDING-023: Resume conversations in progress, show checkout blockers and reopen the running session from Dashboard.
+
+- REQ-LANDING-019: Guide Anatomy through its existing labels and connectors instead of typing into the workspace.
+
+- REQ-LANDING-019: Render prompts and replies with the same scene typography.
+
+- REQ-LANDING-007/019/023: Extend manual comparison and visible-only browser playback to all Inside Codeflare screens, including the three mobile views.
+
+- REQ-LANDING-019: Open the bakery and delivery replays mid-workflow. Show PR #1813 agent activity above the terminal editor.
+
+- REQ-LANDING-019/023: Replace timed theme wipes only for Vibe and Code Mode with visitor-controlled browser text replays of recorded work. Zoom directly without a separate button.
+
 ## 2026-12-24
 
 - REQ-OPS-007: Keep Enterprise Integration containers in Europe to avoid transatlantic workspace restores.

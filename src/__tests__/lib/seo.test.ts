@@ -31,6 +31,7 @@ describe('SEO discoverability documents (REQ-LANDING-003)', () => {
       const xml = buildSitemapXml();
       expect(xml.startsWith('<?xml version="1.0" encoding="UTF-8"?>')).toBe(true);
       expect(xml).toContain('<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">');
+      expect(xml.match(/<loc>/g)).toHaveLength(2);
       expect(xml).toContain(`<loc>${CANONICAL_ORIGIN}/</loc>`);
       expect(xml).toContain(`<loc>${CANONICAL_ORIGIN}/landing/privacy/</loc>`);
       // The noindex login page must never appear in the sitemap.
@@ -42,6 +43,7 @@ describe('SEO discoverability documents (REQ-LANDING-003)', () => {
     it('links buyer questions and machine resources', () => {
       const links = Array.from(buildLlmsTxt().matchAll(/\]\((https:[^)]+)\)/g), match => match[1]);
       for (const path of ['/#security', '/#operations', '/#evaluation', '/#workspace', '/#cost', '/#faq',
+        '/#delivery', '/#try', '/#enterprise', '/#docs', '/#inference-mesh',
         '/sitemap.xml', '/index.md', '/landing/privacy/index.md', '/llms-full.txt']) {
         expect(links).toContain(CANONICAL_ORIGIN + path);
       }

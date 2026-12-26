@@ -297,7 +297,7 @@ describe('StorageBrowser / REQ-STOR-016 (standalone and Dashboard R2 browsing)',
       // Vitest strips CSS imports. Apply both real sheets; the browser smoke
       // measures responsive geometry, which jsdom cannot compute.
       const styles = document.createElement('style');
-      styles.textContent = ['storage-browser', 'storage-panel'].map(name => readFileSync(`src/styles/${name}.css`, 'utf8')).join('\n');
+      styles.textContent = ['workspace-overlay', 'storage-browser', 'storage-panel'].map(name => readFileSync(`src/styles/${name}.css`, 'utf8')).join('\n');
       document.head.append(styles);
       try {
         const panel = openUploads(width);

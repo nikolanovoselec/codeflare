@@ -1,10 +1,14 @@
 ---
 name: ci-monitoring
-description: Watch CI checks for one exact PR head with an independent background monitor.
+description: Watch CI checks for one exact PR head with an independent background monitor. Route standalone deployment alerts separately.
 version: 2.0.1
 ---
 
 # Independent Pi CI Monitoring
+
+For a standalone deployment, including manual workflow dispatch, follow [deployment monitoring](../ship/references/deploy.md#standalone-deployment-monitoring). Use `watch_deployment` for standalone GitHub.com runs. Do not invent a PR or use the PR resolver for a workflow run.
+
+## Pull request checks
 
 For a PR boundary, use only the extension’s current plan. If it includes CI, issue all required reviewer calls first, then run this resolver once without waiting for reviewer completion:
 

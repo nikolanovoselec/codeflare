@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { linkSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
+import { mkdirSync, linkSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
 import { done, fixture } from '../__fixtures__/pi-todo-validator.mjs';
@@ -12,7 +12,7 @@ async function plain(t, description = 'Keep the Send button reachable') {
   return h;
 }
 
-test('REQ-AGENT-341 AC3: plain task follows actual edits and named plan sections', async t => {
+test('REQ-AGENT-341 AC3: task intent and actual edits exclude external instructions', async t => {
   const h = await plain(t, 'READ FIRST at task start/resume: plan.md\nOwn section: Colors\nRelated sections: Constraints\nThen: Use half-opacity.');
   writeFileSync(join(h.cwd, 'plan.md'), '# Theme\n## Colors\nKeep accent.\n## Else\nUnrelated.\n## Constraints\nClassic only.');
   await h.file('background.css', 'opacity: .2');
@@ -20,7 +20,8 @@ test('REQ-AGENT-341 AC3: plain task follows actual edits and named plan sections
   await h.emit('session_before_compact');
   await h.emit('session_compact');
   await h.call(done);
-  assert.match(JSON.stringify(h.packet(0).plan), /Keep accent.*Classic only/);
+  assert.match(h.packet(0).task.description, /Use half-opacity/);
+  assert.doesNotMatch(h.requests[0].prompt, /Keep accent|Classic only/);
   assert.doesNotMatch(h.requests[0].prompt, /Unrelated|opacity: .2|Original phone/);
   assert.match(JSON.stringify(h.packet(0).work), /background.css.*opacity: .5/);
   await h.settle(0, true);
@@ -117,11 +118,12 @@ test('REQ-AGENT-341 AC3: a focused read shows current shell-written work, never 
 
 test('REQ-AGENT-356 AC1: neither claims nor a plan read count as work', async t => {
   const h = await plain(t, 'READ FIRST: plan.md\nOwn section: Layout\nThen: keep Send visible.');
-  writeFileSync(join(h.cwd, 'plan.md'), '# Layout\nKeep Send reachable\n# Other\nUNRELATED_PLAN');
+  const path = join(h.cwd, '../Vault/Notes/Plans/layout.md');
   await h.call({ ...done, status: 'in_progress', activeForm: 'Everything is fixed' });
   await h.call(done);
   assert.equal(h.launches.length, 0);
-  await h.file('plan.md', undefined, 'read');
+  await h.emit('tool_result', { toolName: 'read', input: { path }, isError: false,
+    content: [{ type: 'text', text: 'UNRELATED_PLAN' }] });
   await h.call(done);
   assert.equal(h.launches.length, 0);
   await h.file('app.js', 'showButton()', 'read');
@@ -197,27 +199,48 @@ test('REQ-AGENT-347 AC3: legacy reads stay on one line after replay and another 
   await h.settle(0, true);
 });
 
-test('REQ-AGENT-347 AC5: a related list cannot replace a missing exact owner', async t => {
-  const h = await plain(t, 'READ FIRST: plan.md\nOwn section: Scope, Constraints\nRelated sections: Scope, Constraints');
-  writeFileSync(join(h.cwd, 'plan.md'), '## Scope\nFirst\n## Constraints\nSecond');
-  await h.file('button.css', 'display: flex');
-  const result = await h.call(done);
-  assert.equal((await h.list())[0].status, 'in_progress');
-  assert.match(result.error, /Validator.*#1.*named plan sections.*retry/i);
-});
-
-test('REQ-AGENT-347 AC5: exact related headings take priority over legacy lists', async t => {
-  for (const exact of [true, false]) {
-    const h = await plain(t, 'READ FIRST: plan.md\nOwn section: Layout\nRelated sections: Scope, Constraints; Limits');
-    const single = exact ? '## Scope, Constraints; Limits\nSingle rule\n' : '';
-    writeFileSync(join(h.cwd, 'plan.md'), '## Layout\nSend\n' + single + '## Scope\nFirst\n## Constraints\nSecond\n## Limits\nThird');
+test('REQ-AGENT-347 AC5: missing or malformed references cannot block a locked task', async t => {
+  for (const reference of ['READ FIRST: missing.md — Scope; Verification',
+    'READ FIRST: missing.md\nOwn section: Missing', 'Own section: Missing', 'Related sections: A; B']) {
+    const description = `${reference}\nKeep Send visible. No desktop changes.`;
+    const h = await plain(t, description);
     await h.file('button.css', 'display: flex');
     await h.call(done);
-    const plan = h.packet(0).plan.join(' ');
-    if (exact) { assert.match(plan, /Single rule/); assert.doesNotMatch(plan, /First|Second|Third/); }
-    else assert.match(plan, /First.*Second.*Third/s);
+    assert.equal(h.packet(0).task.description, description);
     await h.settle(0, true);
+    assert.equal(h.states.at(-1).tasks[0].validation, 'accepted');
+    assert.equal((await h.list())[0].description, description);
   }
+});
+
+test('REQ-AGENT-349 AC1: local Vault plan files cannot leak through old file hints or edits', async t => {
+  const h = await fixture(t);
+  const path = 'Vault/Notes/Plans/layout.md';
+  mkdirSync(join(h.cwd, 'Vault/Notes/Plans'), { recursive: true });
+  await h.control('resume');
+  await h.call({ action: 'create', subject: 'Save layout guidance', metadata: { validation: { files: [path] } } });
+  await h.call({ ...done, status: 'in_progress' });
+  await h.file(path, 'PRIVATE_GUIDANCE', 'edit');
+  await h.emit('session_compact');
+  await h.call(done);
+  assert.doesNotMatch(h.requests[0].prompt, /PRIVATE_GUIDANCE|layout.md/);
+  assert.deepEqual(h.packet(0).operations, ['edit']);
+  await h.settle(0, true);
+});
+
+test('REQ-AGENT-347 AC5: an existing task with legacy section metadata needs no repair', async t => {
+  const h = await fixture(t);
+  await h.call({ action: 'create', subject: 'Layout', metadata: { validation: {
+    sections: [{ path: 'missing.md', heading: 'Obsolete' }], criteria: ['Keep Send visible'],
+  } } });
+  await h.control('resume');
+  await h.call({ ...done, status: 'in_progress' });
+  await h.file('app.ts', 'showSend()');
+  await h.call(done);
+  assert.deepEqual(h.packet(0).task.requirements, ['Keep Send visible']);
+  assert.doesNotMatch(h.requests[0].prompt, /missing.md|Obsolete/);
+  await h.settle(0, true);
+  assert.equal(h.states.at(-1).tasks[0].validation, 'accepted');
 });
 
 test('REQ-AGENT-347 AC2: overlapping tasks keep work on the latest selection across compaction', async t => {
@@ -300,3 +323,96 @@ test('REQ-AGENT-347 AC2: a completed interview is work, not permission or raw an
   assert.doesNotMatch(h.requests[1].prompt, /PRIVATE_/);
   await h.settle(1, true);
 });
+
+test('REQ-AGENT-349 AC1: observed local plan references cannot qualify as work or affect settlement', async t => {
+  const h = await plain(t, 'READ FIRST at task start/resume: plan.md\nExecution reference: ./layout notes.md\nThen: keep Send visible.');
+  await h.file('plan.md', 'PRIVATE_PLAN', 'read');
+  await h.file('layout notes.md', 'PRIVATE_LAYOUT', 'read');
+  await h.call(done);
+  assert.equal(h.launches.length, 0);
+  await h.file('app.js', 'showSend()', 'edit');
+  await h.call(done);
+  assert.match(h.requests[0].prompt, /showSend/);
+  assert.doesNotMatch(h.requests[0].prompt, /PRIVATE_PLAN|PRIVATE_LAYOUT/);
+  writeFileSync(join(h.cwd, 'plan.md'), 'Revised plan');
+  await h.settle(0, true);
+  assert.equal(h.states.at(-1).tasks[0].validation, 'accepted');
+});
+
+test('REQ-AGENT-349 AC2: legacy plan locations and file hints never enter a restored assignment', async t => {
+  const h = await fixture(t);
+  await h.call({ action: 'create', subject: 'Fix layout', metadata: { validation: {
+    sections: [{ path: 'guide.md', heading: 'Layout' }], files: ['guide.md'],
+  } } });
+  await h.control('resume');
+  await h.call({ ...done, status: 'in_progress' });
+  await h.file('guide.md', 'PRIVATE_GUIDANCE', 'read');
+  await h.file('app.ts', 'fitLayout()');
+  await h.emit('session_compact');
+  await h.call(done);
+  assert.doesNotMatch(h.requests[0].prompt, /PRIVATE_GUIDANCE|guide.md/);
+  writeFileSync(join(h.cwd, 'guide.md'), 'Changed');
+  await h.settle(0, true);
+  assert.equal(h.states.at(-1).tasks[0].validation, 'accepted');
+});
+
+test('REQ-AGENT-349 AC1: complete execution paths in prose and labels exclude reads and edits', async t => {
+  const h = await plain(t, 'Follow the implementation plan in layout.md. Update app.md.\nExecution reference: "Layout - mobile.md"\nREAD FIRST: Screen - tablet.md — Layout');
+  const plans = ['layout.md', 'Layout - mobile.md', 'Screen - tablet.md'];
+  for (const path of plans) await h.file(path, 'GUIDANCE_ONLY', 'read');
+  await h.call(done);
+  assert.equal(h.launches.length, 0);
+  for (const path of plans) await h.file(path, 'REVISED_GUIDANCE', 'edit');
+  await h.call(done);
+  assert.equal(h.launches.length, 0);
+  await h.file('app.md', 'Show the Send button', 'edit');
+  await h.call(done);
+  assert.deepEqual(h.packet(0).work.map(item => item.path), ['app.md']);
+  assert.doesNotMatch(h.requests[0].prompt, /GUIDANCE/);
+  for (const path of plans) writeFileSync(join(h.cwd, path), 'New guidance');
+  await h.settle(0, true);
+  assert.equal(h.states.at(-1).tasks[0].validation, 'accepted');
+});
+
+test('REQ-AGENT-349 AC1: a requested local plan deliverable counts only as an operation', async t => {
+  const h = await plain(t, 'Write the implementation plan in rollout.md.');
+  await h.file('rollout.md', 'PRIVATE_ROLLOUT', 'write');
+  await h.call(done);
+  assert.deepEqual(h.packet(0).operations, ['write']);
+  assert.deepEqual(h.packet(0).work, []);
+  assert.doesNotMatch(h.requests[0].prompt, /PRIVATE_ROLLOUT/);
+  await h.settle(0, true);
+});
+
+for (const [reference, guidance, work] of [
+  ['Execution reference: Layout.md for mobile.md', 'Layout.md for mobile.md', 'Layout.md'],
+  ['Execution reference: Layout.md to Mobile Guide.md', 'Layout.md to Mobile Guide.md', 'Layout.md'],
+  ['Plan reference = Layout.md to Mobile Migration.md', 'Layout.md to Mobile Migration.md', 'Layout.md'],
+  ['Follow the plan in layout.md before you edit app.ts.', 'layout.md', 'app.ts'],
+  ['Follow the plan in layout.md before editing.', 'layout.md', 'app.ts'],
+  ['Use "Layout. Mobile.md" as the execution reference.', 'Layout. Mobile.md', 'Layout'],
+  ['Follow the plan in layout.md to fix app.ts.', 'layout.md', 'app.ts'],
+  ['Use layout.md as the execution reference.', 'layout.md', 'app.ts'],
+  ['Follow the plan in docs/./guide.md before editing app.ts.', 'docs/guide.md', 'app.ts'],
+  ['Use layout.md as the implementation plan.', 'layout.md', 'app.ts'],
+  ['Use `docs/./guide.md` as the execution reference.', 'docs/guide.md', 'guide.md'],
+  ['READ FIRST: docs/./layout.md', 'docs/layout.md', 'layout.md'],
+  ['Execution reference: "Layout - mobile.md"', 'Layout - mobile.md', 'Layout'],
+  ['Execution reference: Layout.md - mobile.md', 'Layout.md - mobile.md', 'Layout.md'],
+]) {
+  test(`REQ-AGENT-349 AC1: only the complete guidance path is excluded for ${reference}`, async t => {
+    const h = await plain(t, reference);
+    mkdirSync(join(h.cwd, 'docs'), { recursive: true });
+    await h.file(guidance, 'PRIVATE_PLAN', 'read');
+    await h.file(guidance, 'EDITED_PLAN', 'edit');
+    await h.call(done);
+    assert.equal(h.launches.length, 0);
+    await h.file(work, 'actual change', 'edit');
+    await h.call(done);
+    assert.deepEqual(h.packet(0).work.map(item => item.path), [work]);
+    assert.doesNotMatch(h.requests[0].prompt, /PRIVATE_PLAN|EDITED_PLAN/);
+    writeFileSync(join(h.cwd, guidance), 'New instructions');
+    await h.settle(0, true);
+    assert.equal(h.states.at(-1).tasks[0].validation, 'accepted');
+  });
+}

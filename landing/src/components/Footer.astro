@@ -1,12 +1,15 @@
 ---
+import { DOCS_URL } from '../content/site';
+interface Props { docs?: boolean }
+const { docs } = Astro.props;
 ---
 
 <footer class="site-footer">
   <div class="container">
     <p class="footer-copy">
       <span class="footer-line">Built with <span class="footer-codeflare" data-scramble>Codeflare</span></span>
-      <span class="footer-mark">&copy;</span>
-      <span class="footer-line"><a class="footer-gm-link" href="https://graymatter.ch" target="_blank" rel="noopener">Gray Matter GmbH</a></span>
+      <span class="footer-line"><span class="footer-mark">&copy;</span><a class="footer-gm-link" href="https://graymatter.ch" target="_blank" rel="noopener">Gray Matter GmbH</a></span>
+      {docs && <a class="footer-gm-link" href={DOCS_URL}>Docs</a>}
     </p>
   </div>
 </footer>

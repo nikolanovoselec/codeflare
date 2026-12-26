@@ -1,0 +1,29 @@
+---
+import WorkspaceHeader from './WorkspaceHeader.astro';
+import ChatFooter from './ChatFooter.astro';
+interface Props { blue: boolean; request: string; answer: string; follow: string; work: string; start: number }
+const { blue, request, answer, follow, work, start } = Astro.props;
+---
+<span class:list={['session-frame', {blue}]}>
+  <WorkspaceHeader blue={blue} />
+  <span class="history">
+    <span class="sent" data-submit="14.2">{request}</span>
+    <span class="answer" data-stream data-type={start}>{answer}</span>
+    <span class="sent" data-submit="19.2" data-at="19.2">{follow}</span>
+    <span class="answer" data-stream data-type={start + 5}>{work}</span>
+  </span>
+  <span class="input"><span data-input data-type="19.2"></span></span>
+  <ChatFooter />
+</span>
+<style>
+  .session-frame { position: absolute; inset: 0; display: flex; flex-direction: column; padding: 8.90625cqw 3.2cqw 0; background: var(--panel); }
+  .history { flex: 1; min-height: 0; overflow: hidden; border-inline: 1px solid #ffffff30; }
+  .blue .sent,.blue .answer { padding-block: .55cqw; }
+  .sent,.answer { display: block; padding: .85cqw 1cqw; }
+  .history [hidden] { display: none; }
+  .sent { text-align: right; background: #07567480; border-right: .16cqw solid var(--signal); }
+  .answer { border-left: .16cqw solid #aaa; margin-block: .4cqw; }
+  .input > :empty::before { content: 'What would you like to do? Use / for commands, @ for files and # for models...'; color: #bbb; }
+  .input > :not(:empty)::after { content: '▌'; }
+  .input { height: 5.7cqw; padding: .65cqw 4cqw .65cqw 1cqw; border: .13cqw solid var(--signal); }
+</style>

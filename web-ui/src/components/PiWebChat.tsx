@@ -201,6 +201,7 @@ function StockChatFrame(props: ConversationFeedback & {
   watchShell: boolean;
   startupBudget?: ChatAttachmentBudget;
   onShellTimeout: () => void;
+  onComposerDismiss: () => void;
   onConnectionChange?: PiWebChatProps['onConnectionChange']; src: string; workflowState?: WorkflowState; workflowBlocked: boolean; onTodoIntent: (source: string, frame: HTMLIFrameElement, doc: Document, type: 'todo-open' | 'todo-close', requestId: string, allowReconnect?: boolean) => void; keyboardInset: number; keyboardOpen: boolean; startupQuestion?: boolean; showFailure: boolean; onStartupReady?: PiWebChatProps['onStartupReady']; onStartupFailure?: (failed: false | 'navigation' | 'bootstrap') => void; onPanelSize?: PiWebChatProps['onPanelSize'] }) {
   // Pi Web 1.202611.5 prefers a saved browser theme to the gateway default.
   // Return to the Codeflare default once per origin, before the stock frame reads storage.
@@ -399,6 +400,23 @@ function StockChatFrame(props: ConversationFeedback & {
 
   let firstDocument: Document | undefined;
   const [feedbackDocument, setFeedbackDocument] = createSignal<Document>();
+  createEffect(() => {
+    const doc = feedbackDocument();
+    if (!doc) return;
+    // Focus and clicks stay inside the iframe. Tapping Send can also leave
+    // the editor focused while the OS dismisses its keyboard.
+    const dismiss = (event: Event) => {
+      if (!props.keyboardOpen || loadedFrame?.contentDocument !== doc) return;
+      if (event.type === 'focusout' || event.composedPath().some(target =>
+        (target as Element).hasAttribute?.('data-composer-action'))) props.onComposerDismiss();
+    };
+    doc.addEventListener('focusout', dismiss, true);
+    doc.addEventListener('click', dismiss, true);
+    onCleanup(() => {
+      doc.removeEventListener('focusout', dismiss, true);
+      doc.removeEventListener('click', dismiss, true);
+    });
+  });
   createEffect(() => {
     const doc = feedbackDocument();
     if (!doc) return;
@@ -814,6 +832,7 @@ export function watchChatViewport(section: HTMLElement, apply: (inner: number, o
   if (workspace) workspaceResize?.observe(workspace);
   // The returned viewport can settle one frame after visibility without a resize.
   let refit: number | undefined;
+  let afterDismiss: ReturnType<typeof setTimeout> | undefined;
   const fitOnVisibilityReturn = () => {
     if (refit !== undefined) cancelAnimationFrame(refit);
     if (document.visibilityState !== 'visible') return;
@@ -827,6 +846,15 @@ export function watchChatViewport(section: HTMLElement, apply: (inner: number, o
   document.addEventListener('visibilitychange', fitOnVisibilityReturn);
   window.addEventListener('pageshow', fitOnPageRestore);
   return {
+    settle() {
+      // The last visualViewport resize can precede the restored height.
+      // Sample at paint and once after dismissal, never assume a zero inset:
+      // a hardware action, queue or immediate refocus may keep the IME open.
+      if (refit !== undefined) cancelAnimationFrame(refit);
+      refit = requestAnimationFrame(fitViewport);
+      clearTimeout(afterDismiss);
+      afterDismiss = setTimeout(fitViewport, 400);
+    },
     select(selected: boolean | undefined) {
       if (selected !== false) disableVirtualKeyboardOverlay();
       fitTablet = !!selected;
@@ -834,6 +862,7 @@ export function watchChatViewport(section: HTMLElement, apply: (inner: number, o
     },
     dispose() {
       if (refit !== undefined) cancelAnimationFrame(refit);
+      clearTimeout(afterDismiss);
       workspaceResize?.disconnect();
       media?.removeEventListener?.('change', fitViewport);
       viewport?.removeEventListener('resize', fitViewport);
@@ -857,12 +886,14 @@ export default function PiWebChat(props: PiWebChatProps) {
     document.addEventListener('visibilitychange', syncVisibility);
     onCleanup(() => document.removeEventListener('visibilitychange', syncVisibility));
   });
+  let settleKeyboard: (() => void) | undefined;
   onMount(() => {
     const viewport = watchChatViewport(chatSection!, (inner, outer) => {
       setInnerKeyboardInset(inner);
       setKeyboardOpen(inner + outer > 0);
       untrack(() => props.onKeyboardInset?.(outer));
     });
+    settleKeyboard = viewport.settle;
     createEffect(() => viewport.select(props.fitTabletKeyboard));
     onCleanup(viewport.dispose);
   });
@@ -1108,6 +1139,7 @@ export default function PiWebChat(props: PiWebChatProps) {
             watchShell={props.status.phase === 'opening' && props.status.target === 'chat'
               && foreground() && props.recoveryEnabled !== false && !frameFailed()}
             onShellTimeout={() => retryFrame(source)}
+            onComposerDismiss={() => settleKeyboard?.()}
             showFailure={!!props.problem || props.status.phase === 'failed' || props.status.phase === 'uncertain'}
             onConnectionChange={props.onConnectionChange} workflowState={workflowSnapshot()?.source === source.src ? workflowSnapshot()?.state : undefined}
             workflowBlocked={!!props.switchingTarget || props.status.surface !== 'chat'

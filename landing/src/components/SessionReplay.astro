@@ -1,0 +1,259 @@
+---
+import TerminalBorder from './TerminalBorder.astro';
+import ChatFooter from './ChatFooter.astro';
+import WorkspaceHeader from './WorkspaceHeader.astro';
+import { counts, jobs, reviewEnd } from '../content/review-jobs';
+// Session excerpts, including an API discoverability exchange. Times are editorial cues, not latency measurements.
+interface Props { terminal: boolean; blue: boolean }
+const { terminal, blue } = Astro.props;
+const prompt = terminal ? 'Check https://codeflare.ch. Compare HTTP and HTTPS status, redirects and cache headers with curl. Read only. Use a short table.'
+  : blue ? 'I want to make a website.' : 'What can you do?';
+const next = blue
+  ? ['Check our docs against openapi.yaml and draft the missing index entries.', 'I’m matching each public route to its canonical page. GET /users is first. I’ll check whether its operation ID links to the reference page before drafting the sitemap entry. Next I’ll compare the parameters documented for pagination with the schema and flag any example that omits a required field.']
+  : ['Build and publish a landing page for Orbit. Add a “Join the waitlist” button.', 'I’m building the page around one line: “Orbit brings every launch into one calendar.” I’ll put the signup button right below it, then check the form on a phone and a laptop. Before I share the link, I’ll test the confirmation message and make sure a second click doesn’t add someone twice.'];
+const tour = [
+  ['Start with the goal.', 'Tell me what you’re launching and what visitors should do. No technical instructions needed.'],
+  ['Give me a feel for it.', '“Bright and simple, like a poster” is enough. I can suggest a headline and colors.'],
+  ['Preview.', 'We’ll look at the first draft together. You can say “make the headline friendlier” or “move the button up” before I build anything.'],
+  ['Try it.', 'I’ll check that the page fits on a phone and that signing up shows a confirmation.'],
+  ['Deliver.', 'When you’re happy with it, I can publish the page and share the live link.'],
+];
+const probe = `for family in -4 -6; do curl "$family" -sS -o /dev/null --connect-timeout 5 -w 'dns=%{time_namelookup} connect=%{time_connect} status=%{http_code}' http://codeflare.ch; done`;
+const command = String.raw`$ for url in http://codeflare.ch https://codeflare.ch; do printf '\n%s\n' "$url"; curl -sS -L --max-redirs 10 --max-time 25 -D - -o /dev/null -w 'final_url: %{url_effective}\n' "$url" | grep -Ei '^(HTTP/|location:|cache-control:|cdn-cache-control:|cloudflare-cdn-cache-control:|cf-cache-status:|age:|expires:|pragma:|etag:|last-modified:|vary:|final_url:)'; done`;
+
+---
+<span class:list={['session', { blue, 'code-session': terminal }]} aria-hidden="true">
+  <WorkspaceHeader blue={blue} terminal={terminal} name={`PI #${blue && !terminal ? 24 : 23}`} />
+  {!terminal && <>
+    <span class="history">
+      <span class="messages" data-scroll="16.3 11">
+        <span class="user">{prompt}</span>
+        {blue && <>
+          <span class="reply">First we’ll figure out who the site is for and what visitors should be able to do. Then we’ll decide what belongs in the first version and where it should live.</span>
+          <span class="user">It’s a developer portal for our API. How can search engines find our docs and AI agents discover the right endpoints? Should we add llms.txt?</span>
+          <span class="reply">
+            <b>1. Help search engines find your docs.</b> <span data-type="-.5">Publish public, readable HTML pages, link them together, and submit an XML sitemap to Google Search Console.</span>
+            <span class="line" data-at="2.7"><b>2. Help AI agents understand your API.</b> <span data-type="2.8">Publish an OpenAPI file describing endpoints, authentication, parameters, and example responses.</span></span>
+            <span class="line" data-at="5.4"><b>3. Add llms.txt as an optional guide.</b> <span data-type="5.5">Link to key documentation and your OpenAPI file. It’s useful, but adoption isn’t universal.</span></span>
+            <span class="line" data-at="8.3"><b>Verify:</b> <span data-type="8.4">Use Google Search Console to inspect /docs/users, then ask a web-enabled AI agent which endpoint creates a user. Confirm it correctly identifies POST /users.</span></span>
+          </span>
+        </>}
+        {!blue && <>
+          <span class="user"><b>Questionnaire</b><br/>Are you a beginner or an expert in agentic engineering?<br/>Answer: Beginner: Vibe coding</span>
+          <span class="user">I’ve never built a website. How do I make a landing page for our launch?</span>
+          <span class="reply">
+            <b>Vibe coding: from idea to delivery</b>
+
+            {tour.map(([label, text],i) => <span class="line" data-at={i >= 2 ? (i-2)*3.35 + 1 : undefined}>{i+1}. <b>{label}</b> <span data-type={i >= 2 ? (i-2)*3.35 + 1.15 : undefined}>{text}</span></span>)}
+            <span class="line" data-at="11.5">What’s the product called, and what should the button say?</span>
+          </span>
+        </>}
+        <span class="user" data-submit="16.5" data-at="16.5">{next[0]}</span>
+        <span class="reply" data-stream data-type="17.55">{next[1]}</span>
+      </span>
+    </span>
+    <span class="editor">
+      <span data-input data-type="16.5"></span>
+    </span>
+    <ChatFooter />
+  </>}
+  {terminal && !blue && <span class="delivery">
+    <span class="transcript"><span data-feed>
+    <span class="tool">
+      <b>$ git show --stat --oneline 7bc967bf</b>
+      <span class="diff muted">{`7bc967bf fix: start Chat fonts and branding independently of iframe load
+ image/pi-web/prepare-client.mjs                    | 72 +++++++++++-----------
+ scripts/ci/smoke-pi-web-system-rows.mjs            | 20 ++++--
+ sdd/spec/agents.md                                 |  3 +-
+ web-ui/src/__tests__/components/PiWebChat.test.tsx |  6 +-
+ web-ui/src/components/PiWebChat.tsx                | 13 ++--
+ 5 files changed, 69 insertions(+), 45 deletions(-)`}</span>
+    </span>
+    <span class="sent" data-at="2.65" data-submit="2.65">git push origin develop</span>
+    <span class="tool" data-at="3.55">
+      <b>$ git push origin develop</b>
+      <span class="line muted" data-at="4.15">To https://github.com/nikolanovoselec/codeflare.git</span>
+      <span class="line" data-at="4.5">1c742771..7bc967bf　{'develop -> develop'}</span>
+    </span>
+    <span class="reply" data-at="4.8"><span data-type="4.85">Launching review for PR #1813 at 7bc967bf. Three reviewers and CI in parallel.</span></span>
+    {/* PR #1813: failed Host shard 4 at 7bc967bf, fixture change in 24bd8705. */}
+    <span class="triage" role="group" aria-label="PR boundary: joint triage" data-at="14.6">
+      <b>PR boundary: joint triage</b>
+      <span class="line"><span class="failed">✗ CI failed</span> · Host tests (shard-4) · REQ-MEM-042 AC2</span>
+      <span class="grid decisions">
+        <b>FINDING</b><b>VALIDITY</b><b>PROPOSED FIX</b><b>PROPORTIONALITY</b><b>MINIMAL DECISION</b>
+        <span>Upload attempts counted as writes</span><span>Confirmed</span><span>Count acknowledged S3 writes</span><span>Test fixture only</span><span>Fix</span>
+      </span>
+    </span>
+    <span class="reply" data-at="16.65"><span data-type="16.75">Starting remediation. I’ll fix the storage test fixture and leave the upload code unchanged.</span></span>
+    <span class="remedy" data-at="19.15">
+      <b>Review remediation</b> · host/__tests__/entrypoint-storage-restart.test.js
+      <span class="line green" data-type="19.25">+ if (attempt) attempt.status = response.statusCode;</span>
+      <span class="line" data-type="20.6">$ node --test --test-reporter=spec host/__tests__/entrypoint-storage-restart.test.js</span>
+    </span>
+    </span></span>
+    <span class="dock">
+      <span class="agents" role="group" aria-label="Agents" data-at={jobs[0].start} data-until={reviewEnd}>● Agents
+        {jobs.filter(job => job.finish < reviewEnd).map(({ name, task, finish, stats }) => (
+          <span class="job" data-at={finish} data-until={reviewEnd}><span class="green">✓</span> {name} [openai-codex/gpt-6.2-sol]　{task} · {stats}</span>
+        ))}
+        {jobs.slice().reverse().map(({ name, task, start, finish, activity }) => (
+          <span class="job" data-at={start} data-until={finish}>
+            <span data-spinner>⠋</span> <b>{name}</b> [openai-codex/gpt-6.2-sol]　{task} · <span data-elapsed={start}>0s</span>
+            <span class="work"><span data-type={start + .12}>{activity}</span></span>
+          </span>
+        ))}
+      </span>
+      <span class="command"><TerminalBorder at={2.65}><span data-input data-type="2.65"></span></TerminalBorder></span>
+    </span>
+  </span>}
+  {terminal && blue && <span class="console">
+    <span class="transcript"><span data-feed>
+      <span class="sent">{prompt}</span>
+      <span class="tool"><b>{command}</b>
+        <span class="output">… (5 earlier lines, ctrl+o to expand)<br/>HTTP/1.1 200 OK<br/>Cache-Control: public, max-age=0, must-revalidate<br/>CF-Cache-Status: HIT<br/>Vary: Accept, accept-encoding<br/>final_url: https://codeflare.ch<br/><br/>Took 26.3s</span>
+      </span>
+      <span class="grid" data-at="1.2">
+        <b>URL</b><b>Status</b><b>Redirect</b><b>Cache headers</b>
+        {['http://codeflare.ch','Connection timed out after 25 s','Unknown; no response','None received','https://codeflare.ch','200 OK','None','Cache-Control: public, max-age=0, must-revalidate; CF-Cache-Status: HIT; Vary: Accept, accept-encoding'].map((text,i) => <span data-at={i<4 ? 2.2 : 5.4}>{text}</span>)}
+      </span>
+      <span class="line" data-at="8"><span data-type="8.1">Checked with read-only curl GET requests with redirect following enabled. The HTTP timeout means an HTTP-to-HTTPS redirect could not be verified.</span></span>
+
+      <span class="sent" data-submit="15.4" data-at="15.4">Separate DNS lookup from TCP connect time. Retry IPv4 and IPv6 independently.</span>
+      <span class="reply" data-at="16.3"><span data-type="16.35">I’ll measure the first hop without following redirects so an HTTPS response can’t hide the timeout.</span></span>
+      <span class="tool pending" data-at="19"><span data-type="19.1">$ {probe}</span></span>
+    </span></span>
+    <span class="dock">
+      <span class="command"><TerminalBorder at={15.4}><span data-input data-type="15.4"></span></TerminalBorder></span>
+    </span>
+  </span>}
+  {terminal && <span class="terminal-status">
+    <span class="activity" aria-label="Terminal activity">
+      <span data-at="0" data-until={blue ? 15.4 : 2.65}><span class="green">+ done</span> {blue ? '32s' : '3s'}</span>
+      <span data-at={blue ? 15.4 : 2.65}>○ working <span data-elapsed={blue ? 15.4 : 2.65}>0s</span></span>
+      <span class="usage"># <span class="muted">[──────────]</span> 0.9% · 4.4k/500k</span>
+    </span>
+    <span class="model-line">M · <span class="green">openai-codex</span> · GPT-6.2 Sol · <span class="effort">~ medium</span></span>
+    <span class="muted"><span class="accent">&amp; Ultrafast</span> | loop - paused | validator - paused | <span class="accent">MCP: 2 servers enabled</span>{!blue && <span class="count">{counts.map(({ at, until, active }) => (
+      <span data-at={at} data-until={until}> | {active} running {active === 1 ? 'agent' : 'agents'}</span>
+    ))}</span>}</span>
+  </span>}
+</span>
+
+<style>
+  /* Same WOFF2 sources as web-ui/public/fonts/mono.css. The landing page
+     already loads JetBrains Mono Variable for the terminal grid. */
+  @font-face {
+    font-family: 'Brand Intel One Mono';
+    src: url('../../../web-ui/public/fonts/intel-one-mono.woff2') format('woff2');
+    font-weight: 300 700;
+    font-display: swap;
+  }
+  @font-face {
+    font-family: 'Brand Atkinson Hyperlegible';
+    src: url('../../../web-ui/public/fonts/atkinson-hyperlegible-400.woff2') format('woff2');
+    font-weight: 400;
+    font-display: swap;
+  }
+  @font-face {
+    font-family: 'Brand Atkinson Hyperlegible';
+    src: url('../../../web-ui/public/fonts/atkinson-hyperlegible-700.woff2') format('woff2');
+    font-weight: 700;
+    font-display: swap;
+  }
+  /* Scale chat, terminal and chrome together with the workspace. */
+  .session {
+    --ink: #ff6748;
+    display: block; position: absolute; inset: 0; padding: 8.90625cqw 3.2cqw 0;
+    background: linear-gradient(125deg,#100b0a,#301a15 72%,#20110f);
+    color: #f4f2f1; text-align: left; cursor: text;
+    font: 400 var(--replay-size)/var(--replay-line) var(--replay-family); letter-spacing: 0;
+    overflow: hidden; -webkit-user-select: text; user-select: text;
+  }
+  .blue { --ink: #00baff; background: linear-gradient(125deg,#080f13,#142a34 76%,#0e1c23); }
+  .blue .user,.blue .reply { padding-block: .55cqw; }
+  .muted,.output { color: #adb7c4; }
+  .green { color: #35db82; }
+  .messages [hidden] { display: none; }
+  .history { border: 1px solid #ffffff30; background: #0b101540; }
+  .history,.console { display: block; height: 48.9cqw; overflow: hidden; border-block: 0; }
+  .messages,.reply,.user,.line,.command,.sent,.tool,.output,[data-scroll],[data-at] { display: block; }
+  .user { padding: .85cqw 1cqw; background: #07567480; text-align: right; border-right: .18cqw solid var(--ink); }
+  .reply { padding: .8cqw 1cqw; margin: .4cqw 0; border-left: .2cqw solid #aaa; }
+  .editor,.console { position: relative; }
+  .line { margin-top: .68cqw; }
+  .editor { display: block; height: 5.7cqw; border: .16cqw solid var(--ink); background: #1115; }
+  .editor > span { position: absolute; inset: .65cqw 4cqw .65cqw 1cqw; }
+  .editor > :empty::before { content: 'What would you like to do? Use / for commands, @ for files and # for models...'; color: #adb7c4; }
+  /* Native Pi at 1184px: 14px glyphs in a 21px cell. The terminal
+     occupies 93.6% of the artwork. Use complete rows for vertical gaps. */
+  .code-session {
+    --row: 1.66cqw;
+    --success: #162b20;
+    --request: #b9432a;
+    color: #e4e4f0; font: 400 1.107cqw/var(--row) var(--replay-terminal);
+    font-variant-ligatures: none; padding-top: 9.1cqw;
+  }
+  .code-session.blue {
+    --request: #408ab5;
+  }
+  .delivery,.console { display: flex; flex-direction: column; height: 55.85cqw; }
+  .transcript { display: flex; flex-direction: column; justify-content: flex-end; flex: 1; min-height: 0; overflow: hidden; }
+  [data-feed] { display: block; flex: none; min-height: 100%; overflow-wrap: anywhere; }
+  [data-feed] > [hidden],.job[hidden] { display: none; }
+  [data-feed] > * { margin-bottom: var(--row); }
+  .diff { display: block; white-space: pre-wrap; }
+  .code-session .muted,.output,.job { color: #93a4bb; }
+  .tool,.sent { padding: var(--row) 1ch; background: var(--success); }
+  .pending { background: #212930; }
+  .sent { text-align: right; background: var(--request); color: white; }
+  .output { margin-top: var(--row); }
+  .code-session .reply,.triage,.remedy,.transcript .line { padding: 0 1ch; border: 0; margin-top: 0; }
+  .code-session .reply { margin-bottom: var(--row); }
+  .tool .line { padding: 0; }
+  .failed { color: #ff927d; }
+  .grid { display: grid; grid-template-columns: 17% 20% 14% 49%; margin: var(--row) 1ch; border: .1cqw solid #cfd5df; border-width: .1cqw 0 0 .1cqw; }
+  .grid > * { padding: .83cqw 1ch; border: .1cqw solid #cfd5df; border-width: 0 .1cqw .1cqw 0; }
+  /* Each timed row paints its own left edge, not the reserved grid height. */
+  .console .grid { border-left: 0; }
+  .console .grid > :nth-child(4n + 1) { border-left-width: .1cqw; }
+  .grid > :is(:nth-child(5),:nth-child(9),:nth-child(10),:last-child),.accent,.usage { color: #bd8dff; }
+  .decisions { grid-template-columns: 24% 13% 23% 20% 20%; }
+  .delivery .decisions > * { color: inherit; }
+  .dock { flex: none; }
+  .command {
+    --terminal-surface: #251713;
+    --terminal-border: #ad80dc;
+    position: relative;
+    display: flex;
+    align-items: center;
+    height: calc(2 * var(--row));
+    border: .1cqw solid var(--terminal-border);
+    border-radius: .3cqw;
+    padding-inline: 1.35ch;
+    margin: .83cqw .5ch;
+  }
+  .blue .command {
+    --terminal-surface: #122731;
+    --terminal-border: #00baff;
+  }
+  .agents,.job [data-spinner] { color: #bd8dff; }
+  .agents:not(:has(.job:not([hidden]))) { display: none; }
+  .job { white-space: nowrap; }
+  .job::before,.work::before { white-space: pre; }
+  .job::before { content: '└─ '; }
+  .job:has(~ .job:not([hidden]))::before { content: '├─ '; }
+  .job b { color: #e4e4f0; }
+  .work { display: block; }
+  .work::before { content: '     └  '; }
+  .job:has(~ .job:not([hidden])) .work::before { content: '│    └  '; }
+  .work > :empty::before { content: 'thinking…'; }
+  .count { display: inline-grid; white-space: pre; }
+  .count > span { grid-area: 1 / 1; }
+  .terminal-status,.model-line { display: block; }
+  .activity { display: grid; color: #93a4bb; }
+  .activity > span { grid-area: 1 / 1; }
+  .usage { justify-self: end; }
+  .effort { color: #00bfd5; }
+  .editor > :not(:empty)::after { content: ''; display: inline-block; width: .55em; height: 1.15em; vertical-align: text-bottom; background: currentColor; }
+</style>

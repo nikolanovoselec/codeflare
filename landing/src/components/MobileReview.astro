@@ -1,0 +1,144 @@
+---
+import WorkspaceOverlay from './WorkspaceOverlay.astro';
+import { mdiConsole, mdiPlus, mdiLayersTripleOutline } from '@mdi/js';
+import TerminalBorder from './TerminalBorder.astro';
+// Pi #23, 390 × 844. Keep the native terminal controls at 4x; replay text
+// separately so each theme can follow its own conversation and clock.
+interface Props { blue: boolean }
+const { blue } = Astro.props;
+const advice = [
+  'Capture baseline latency and errors on P-31. Verify EC2 health checks and the return route.',
+  'Shift 5% of traffic to the pilot. Compare error rates and latency against the baseline.',
+  'If either exceeds the agreed limit, roll back to VMware and stop the migration.',
+];
+// The 56-column Pi widget shows active reviewers newest first. A completed
+// reviewer moves to the top, losing its activity row until the group clears.
+const reviews = [
+  ['code-reviewer', 'Review payment retries', '17a52bc0-193b-486', 'Keep the same key after a timeout.'],
+  ['spec-reviewer', 'Review payment webhooks', '8d314ef9-00ac-426', 'Ignore late failures after confirmation.'],
+] as const;
+const started = 13.55;
+const firstDone = 17.2;
+const finished = 19.6;
+---
+{!blue && <>
+  <span class="tap" data-at="3.5" data-until="4.3"></span>
+  <WorkspaceOverlay title="Sessions" icon={mdiLayersTripleOutline} at={4} until={8.85}>
+    <span class="picker"><span class="tap select" data-at="7.35" data-until="8.4"></span></span>
+  </WorkspaceOverlay>
+</>}
+<span class:list={['phone-code',{blue}]} data-at={blue ? 3.6 : 8.4}>
+  <span class="chrome"></span>
+  <span class="terminal-tabs">
+    <span><svg viewBox="0 0 24 24"><path d={mdiConsole}/></svg>Terminal 1</span>
+    <svg viewBox="0 0 24 24"><path d={mdiPlus}/></svg>
+  </span>
+  <span class="phone-transcript"><span class="scroll" data-feed>
+  {blue ? <>
+    <span class="tool"><b>read</b> infrastructure/p31/pilot.tf<br/><br/>resource "aws_lb_target_group" "pilot" {'{'}<br/>　health_check {'{'}<br/>　　path = "/ready"<br/>　　healthy_threshold = 3<br/>　{'}'}<br/>{'}'}</span>
+    <span class="tool"><b>read</b> runbooks/p31.md<br/><br/>## Pilot gates<br/>• Error budget: 0.1% of requests<br/>• p95 latency: 250 ms<br/>• Route back to VMware before draining EC2</span>
+    <span class="previous">- <b>P-31:</b> Keep the source VM available until the pilot passes its health checks.</span>
+    <span class="request" data-at="7.65" data-submit="7.65">Plan EC2 pilot rollback. When do we stop?</span>
+    <em data-at="8.55">EC2 pilot · rollback plan</em>
+    {advice.map((text,i) => <span class="step" data-at={[8.7,11.5,14.6][i]}><b>{i+1}.</b>{text}</span>)}
+    <span class="request more" data-at="17.2" data-submit="17.2">Save the runbook in the Vault.</span>
+    <span class="result" data-type="18.25">Drafting Plans/P-31 rollback.md. If the pilot exceeds its error budget, restore the VMware route and verify the original service before draining EC2. I’ll include the command to check the active route and the owner who must approve failback.</span>
+  </> : <>
+    <span class="tool"><b>read</b> src/payments/retry.ts<br/><br/>const payment = await payments.create(order, {'{'}<br/>　idempotencyKey: attempt.key,<br/>{'}'});</span>
+    <span class="tool"><b>read</b> src/payments/webhook.ts<br/><br/>if (event.type === "payment.failed") {'{'}<br/>　await updateStatus(event.id, "failed");<br/>{'}'}</span>
+    <span class="previous">Use the original key after a timeout. Ignore late failures for a settled charge.</span>
+    <span class="request" data-at="12.6" data-submit="12.6">Review retries and webhooks in parallel.</span>
+    {reviews.map(([name,task,id]) => <span class="tool launch" data-at={started}>▸ <b>{name}</b>　{task}<br/>　<span class="branch"></span>　Running in background (ID: {id})</span>)}
+    {reviews.map(([name,task,id,result],i) => <span class="tool" data-at={i ? finished : firstDone}>
+      ▸ <b>Get Agent Result</b>　{id} (waiting)<br/>
+      <span class="provider">✓</span> {name} · openai-codex/gpt-6.2-sol<br/>　<span class="branch"></span>　{task}<br/>　<span class="branch"></span>　{result}
+    </span>)}
+    <span class="result" data-type="20">Both reviews found a risk. I’ll test a timeout followed by a retry and a late failure after confirmation.</span>
+  </>}
+  </span></span>
+  {!blue && <span class="agents" role="group" aria-label="Agents" data-at={started} data-until={finished}>● Agents
+    {([1,0] as const).map(i => <span class="job" data-at={started} data-until={firstDone}>{i ? '├─' : '└─'} <span data-spinner>⠋</span> <b>{reviews[i][0]}</b> [openai-codex/gpt-6.2-sol]{'  '}Review...<br/>{i ? '│    ' : '     '}<span class="branch"></span>{'  '}thinking…</span>)}
+    <span class="job" data-at={firstDone} data-until={finished}>├─ <span class="provider">✓</span> code-reviewer [openai-codex/gpt-6.2-sol]{'  '}Review...</span>
+    <span class="job" data-at={firstDone} data-until={finished}>└─ <span data-spinner>⠋</span> <b>spec-reviewer</b> [openai-codex/gpt-6.2-sol]{'  '}Review...<br/>{'     '}<span class="branch"></span>{'  '}<span data-type="18.2">Ignore late failures after confirmation.</span></span>
+  </span>}
+  <span class="status">
+    <span class="input">
+      <TerminalBorder at={blue ? 7.65 : 12.6}><span data-input data-type={blue ? 7.65 : 12.6}></span>{blue && <span data-input data-type="17.2"></span>}</TerminalBorder>
+    </span>
+    <span class="activity" aria-label="Terminal activity">
+      <span data-at="0" data-until={blue ? 7.65 : 12.6}><span class="provider">+ done</span> 1s</span>
+      <span data-at={blue ? 7.65 : 12.6}><span class="accent">○</span> working <span class="accent" data-elapsed={blue ? 7.65 : 12.6}>0s</span></span>
+      <span class="usage"><span class="accent">#</span> [──────────] <span class="accent">{blue ? '1.1%' : '1.8%'}</span> · {blue ? '5.5k' : '9.0k'}/500k</span>
+    </span>
+    <span class="model-line"><span class="accent">M</span> · <span class="provider">openai-codex</span> · GPT-6.2 Sol · <span class="effort">~ {blue ? 'medium' : 'xhigh'}</span></span>
+    <span class="flags"><span class="accent">&amp; Fast</span> | loop - paused | validator - paused | <span class="accent">MCP: 3 servers enabled</span>{!blue && <span class="count"><span data-at={started} data-until={firstDone}> | 2 running agents</span><span data-at={firstDone} data-until={finished}> | 1 running agent</span></span>}</span>
+  </span>
+</span>
+<style>
+  .tap { position: absolute; left: 18%; top: 2.7%; translate: -50% -50%; width: 10cqw; aspect-ratio: 1; border: .55cqw solid var(--signal); border-radius: 50%; background: #fff3; }
+  /* Original 4× controls and rows with the old panel background removed. */
+  .picker {
+    display: block; position: relative; margin: 2.91cqw 2.91cqw 0; height: 173cqw;
+    background: url('../assets/workspace/session-sheet.webp') top / 100% auto no-repeat;
+  }
+  .select { left: 70%; top: 18%; border-color: white; }
+  /* The native grid is about 56 columns wide, with one blank row
+     around tool output. Use the whole terminal, not a scrollbar gutter. */
+  .phone-code {
+    --cell-row: 4.76cqw;
+    position: absolute; inset: 0; display: flex; flex-direction: column;
+    background: linear-gradient(120deg,#100a09,#341914); color: #e4e4f0;
+    font: 400 2.96cqw/var(--cell-row) var(--replay-terminal);
+    font-variant-ligatures: none; text-rendering: geometricPrecision;
+  }
+  .blue { background: linear-gradient(120deg,#070e10,#142b30); }
+  .chrome { flex: none; height: 9.95cqw; background: url('../assets/workspace/pi-phone.webp') top / 100% auto no-repeat; }
+  .terminal-tabs { display: flex; align-items: center; gap: 2.6cqw; padding-left: 1.7cqw; border-bottom: .16cqw solid #ffffff26; color: #99a9bf; }
+  .terminal-tabs > span { display: flex; align-items: center; gap: 1.25cqw; height: 7.4cqw; padding-inline: 2cqw; font-size: 2.45cqw; color: white; border: .16cqw solid color-mix(in srgb,var(--signal) 30%,transparent); border-radius: .5cqw .5cqw 0 0; background: color-mix(in srgb,var(--signal) 7%,transparent); }
+  .terminal-tabs svg { width: 2.8cqw; height: 2.8cqw; fill: currentColor; }
+  .blue .chrome { background-image: url('../assets/workspace/pi-phone-blue.webp'); }
+  .phone-transcript { flex: 1; min-height: 0; display: flex; flex-direction: column; justify-content: flex-end; overflow: hidden; }
+  .scroll { flex: none; min-height: 100%; overflow-wrap: anywhere; }
+  .scroll > * { display: block; padding-inline: 1ch; }
+  .scroll > [hidden] { display: none; }
+  .request,.tool,.previous,em { margin-bottom: var(--cell-row); }
+  .request.more { margin-top: var(--cell-row); }
+  .request,.tool { padding-block: var(--cell-row); }
+  .request { color: white; text-align: right; background: #be472d; }
+  .blue .request { background: #408ab5; }
+  .tool { background: #162b20; color: #99a9bf; }
+  /* The terminal’s ⎿ is missing in the web font. Reserve exactly one cell. */
+  .branch { display: inline-block; width: 1ch; height: .55em; border: solid currentColor; border-width: 0 0 .08em .08em; }
+  .launch { margin-block: var(--cell-row); }
+  .count { display: inline-grid; vertical-align: top; white-space: pre; }
+  .count > span { grid-area: 1 / 1; }
+  .scroll > .step { padding-left: 4ch; }
+  .step b { float: left; margin-left: -3ch; color: #bd8dff; }
+  em { color: #97a8c1; font-weight: bold; }
+  .agents { flex: none; margin-top: auto; padding: 0; color: #bd8dff; }
+  .job { display: block; color: #789999; white-space: pre; letter-spacing: -.035cqw; }
+  .job [data-type]:empty::before { content: "thinking…"; }
+  .agents:not(:has(.job:not([hidden]))),.job[hidden] { display: none; }
+  .job b,.tool b { color: #e4e4f0; }
+  [data-spinner] { color: #bd8dff; }
+  .status {
+    --terminal-border: #b488ea;
+    --terminal-surface: #271611;
+    flex: none;
+    padding-block: calc(var(--cell-row) / 2) var(--radius);
+  }
+  .blue .status {
+    --terminal-surface: #142a30;
+    --terminal-border: #458fa2;
+  }
+  .input { position: relative; margin: 0 .5ch calc(var(--cell-row) / 2); padding-inline: 1.35ch; height: calc(2 * var(--cell-row)); display: flex; align-items: center; border: .22cqw solid var(--terminal-border); border-radius: .6cqw; }
+  .activity,.model-line,.flags { padding-inline: .5ch; }
+  .activity,.flags { color: #93a4bb; }
+  .activity { display: grid; }
+  .activity > span { grid-area: 1 / 1; }
+  .usage { justify-self: end; }
+  .model-line,.flags { display: block; }
+  .provider { color: #35db82; }
+  .effort { color: #559bad; }
+  .accent { color: #bd8dff; }
+</style>

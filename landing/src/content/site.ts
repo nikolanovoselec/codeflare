@@ -21,6 +21,8 @@ export interface Card {
 }
 
 export interface FaqItem {
+  id?: string;
+  references?: (string | NavLink)[];
   question: string;
   answer: string;
 }
@@ -138,6 +140,8 @@ export const SECTION_KICKERS: Record<string, string> = {
   contact: 'get-started',
 };
 
+export const PRODUCT_DESCRIPTION = 'Codeflare is the agentic engineering engine for software delivery and infrastructure operations. Try the hosted demo or deploy Enterprise in your Cloudflare account.';
+
 export const HERO = {
   kicker: {
     prefix: 'The agentic',
@@ -145,14 +149,10 @@ export const HERO = {
     suffix: 'engine',
   },
   headline: { plain: 'This is not', flare: 'a coding assistant.' },
-  // The plain one-sentence answer to the headline's hook, rendered in the terminal
-  // white directly under the h1: what it is (a platform), what it does (agents
-  // build -> ship), where (your trust boundary), and the differentiator a coding
-  // assistant cannot claim (an enforcement loop that makes drift impossible).
   definition:
-    'Codeflare runs governed engineering agents inside your own estate. Each change is backed by a ' +
-    'spec, proven by tests, documented, and handed to your team to approve, whether that is a ' +
-    'pull request to merge or a change to run.',
+    'Codeflare runs engineering agents on your infrastructure. Ask Codeflare to fix a payment bug ' +
+    'or roll out a security patch. Your team sets the acceptance criteria, reviews the evidence ' +
+    'and decides when to release.',
   // One CTA, rendered as the shared .micro-cta text link (same treatment as the
   // dogfood and Inference Mesh "See it on GitHub ->" links), pointing at the contact form.
   primaryCta: { label: 'Get in touch', href: '#contact' } satisfies Cta,
@@ -256,10 +256,11 @@ export const OPERATIONS = {
   id: 'operations',
   title: 'Roll out changes across your fleet.',
   lead:
-    'Agents patch servers, update firewalls and migrate workloads. ' +
-    'You approve the plan and the hosts they can reach through Zero Trust.',
+    'You approve the target hosts. Your administrator authorizes access separately through Zero Trust. ' +
+    'Codeflare tests the patch on canaries before rolling it out in batches. If a check fails, roll back or escalate. ' +
+    'Attach the health checks and rescan results to the change ticket.',
   terminal: {
-    title: 'codeflare · infrastructure',
+    title: 'example · infrastructure',
     lines: [
       { tone: 'cmd', text: 'Patch OpenSSH on the approved hosts.' },
       { tone: 'agent', text: '✻ 31 affected hosts · 3 canaries' },
@@ -275,23 +276,15 @@ export const METHOD = {
   id: 'method',
   title: 'Spec, tests, and docs, enforced as one.',
   lead:
-    'Every run starts from requirements with acceptance criteria. At the pull request, Codeflare ' +
-    'checks the diff against that contract and sends failures back to the agent until the code, ' +
-    'its tests, and the docs all agree.',
+    'In a spec-driven project, Codeflare checks the proposed change against its requirements, tests and documentation.',
   pillars: [
     {
       title: 'Approve the intent first',
-      body:
-        'Before any code, a requirement and its acceptance criteria are written down. ' +
-        '/sdd init bootstraps the repo into that spec-driven framework, backed by a knowledge ' +
-        'graph of your code and decisions, so the agent builds against intent you already approved.',
+      body: 'Agree on the behavior and its acceptance criteria before implementation. Use /sdd init to draft a baseline for an existing project.',
     },
     {
       title: 'Enforcement is a loop',
-      body:
-        'At every PR boundary, spec and TDD enforcers check the diff against its requirements ' +
-        'and reject test theater. Findings route back to the agent, which fixes and re-verifies, ' +
-        'and nothing merges until the build matches the spec.',
+      body: 'Reviewers flag gaps at the pull request. Codeflare can address accepted findings and submit the new revision for review. Your branch protections still apply.',
     },
   ] satisfies Card[],
   // The self-healing loop made concrete: a drift caught at the PR boundary and
@@ -325,19 +318,18 @@ export const LEGACY = {
   id: 'legacy',
   title: 'Legacy code, reverse-engineered into a spec-driven baseline.',
   lead:
-    'Point /sdd init at an existing repo and it reverse-engineers the requirements, acceptance ' +
-    'criteria, and knowledge graph an agent needs to work the code without drifting. ' +
-    '/sdd clean brings a drifted spec back into line.',
+    'Use /sdd init to draft requirements and acceptance criteria from existing code. ' +
+    'Ask Codeflare to run Graphify if you want a knowledge graph. Use /sdd clean to reconcile drift.',
   terminal: {
     title: 'codeflare · /sdd init',
     lines: [
       { tone: 'cmd', text: '/sdd init --import legacy-payments' },
-      { tone: 'agent', text: '✻ reading the codebase · building the knowledge graph' },
+      { tone: 'agent', text: '✻ reading the codebase · mapping behavior' },
       { tone: 'agent', text: '✻ enumerating behavior → requirements with acceptance criteria' },
       { tone: 'warn', text: '⚠ 38 requirements drafted · 12 flagged for triage' },
-      { tone: 'ok', text: '✓ spec baseline committed · agents can work it safely' },
+      { tone: 'ok', text: '✓ spec baseline approved and committed' },
       { tone: 'cmd', text: '/sdd clean' },
-      { tone: 'ok', text: '✓ drifted spec realigned to the code · enforced from here' },
+      { tone: 'ok', text: '✓ spec realigned to the code' },
     ] satisfies TranscriptLine[],
     foot: 'legacy in · spec-driven baseline out',
   },
@@ -347,19 +339,19 @@ export const SECURITY = {
   id: 'security',
   title: 'Built on a Zero Trust foundation.',
   lead:
-    'Your identity provider controls access. Each session runs in an isolated container. ' +
+    'In Enterprise, your team configures identity and access policies. Each session runs in an isolated container. ' +
     'On supported routes, Codeflare keeps managed credentials outside the agent’s environment. ' +
-    'The agent uses a placeholder. The gateway checks the session and destination before it injects the real credential.',
+    'The agent uses a placeholder. The gateway checks the session and destination before it injects the credential.',
   microCta: 'Request the security architecture briefing',
   // The boundary as one proof artifact: the approved paths (pass) and the paths
   // the architecture makes impossible (deny), in the same gate grammar as the
   // enforcement gate and egress strip, so security reads as one coherent receipt.
   boundary: {
-    title: 'boundary · one session',
+    title: 'example · configured Enterprise policies',
     rows: [
-      { actor: 'identity', state: 'pass', label: 'authenticated', text: 'your IdP · Entra, Okta, any OIDC' },
-      { actor: 'container', state: 'pass', label: 'isolated', text: 'your tenancy · destroyed on exit' },
-      { actor: 'transport', state: 'pass', label: 'post-quantum', text: 'every session keyed post-quantum · X25519MLKEM768' },
+      { actor: 'identity', state: 'pass', label: 'authenticated', text: 'your IdP · authorized group' },
+      { actor: 'container', state: 'pass', label: 'isolated', text: 'session container in your account' },
+      { actor: 'model', state: 'pass', label: 'approved', text: 'model route permitted for this group' },
       { actor: 'egress', state: 'pass', label: 'inspected', text: 'your AI Gateway · guardrails · DLP' },
       { actor: 'credentials', state: 'pass', label: 'injected', text: 'managed token attached only for the approved account and host' },
       { actor: 'wrong host', state: 'deny', label: 'denied', text: 'request blocked before the gateway attaches a credential' },
@@ -369,7 +361,7 @@ export const SECURITY = {
     // left-aligned command echo (EGRESS.call) above a thin divider issues the
     // call, the egress rows inspect it below, and the merged caption closes the
     // single terminal (see #7 in the round-2 owner feedback).
-    caption: 'Your policies govern access. Model usage is attributed to the person and team behind the session.',
+    caption: 'Example: usage on this model route is attributed to the session owner.',
   },
 };
 
@@ -389,7 +381,7 @@ export const EGRESS = {
     },
     { actor: 'route', state: 'pass', label: 'approved', text: 'sent to an approved model, every token attributed' },
   ] satisfies EgressRow[],
-  caption: 'No model call leaves the boundary without inspection and an owner.',
+  caption: 'Example of a configured model route with inspection and attribution.',
 };
 
 /** A row in the MCP-portal artifact (the tool-governance proof terminal). Same
@@ -412,11 +404,10 @@ export interface McpRow {
  */
 export const MCP = {
   id: 'mcp',
-  title: 'Every tool call, attributed to a known identity.',
+  title: 'Control which tools an agent can reach.',
   lead:
-    'An agent is only as safe as the tools it can reach. Codeflare routes every MCP server ' +
-    'through one portal where each call runs as the signed-in user, scoped to least privilege ' +
-    'and logged by name. Code mode folds the surface into one typed `code` tool in a sandbox.',
+    'A configured MCP portal can route calls to multiple servers. Your team defines which identities, ' +
+    'tools and logs each integration supports. Code Mode can expose those tools through one typed interface.',
   portal: {
     title: 'mcp portal · one endpoint',
     rows: [
@@ -427,7 +418,7 @@ export const MCP = {
       { actor: 'sandbox', state: 'pass', label: 'isolated', text: 'agent-written code runs in a throwaway worker' },
       { actor: 'audit', state: 'pass', label: 'attributed', text: 'every tool call logged to your tenancy, by name' },
     ] satisfies McpRow[],
-    caption: 'One portal · least privilege · every call attributed',
+    caption: 'Example · user-scoped portal with audit logging',
   },
 };
 
@@ -467,17 +458,14 @@ export const BROWSER = {
     'onto the session, with no local toolchain to install, patch, or wipe.',
   cards: [
     {
-      title: 'Ready in seconds',
+      title: 'A hosted Linux workspace',
       body:
-        'A full Linux environment with every supported agent preinstalled boots in seconds. ' +
-        'No golden images to maintain, no workstation build, no local toolchain to patch.',
+        'Open a Linux session from your browser and use its installed tools without setting up a local development environment.',
     },
     {
       title: 'Access starts in your IdP',
       body:
-        'Add an engineer to the right group in your identity provider and they are productive ' +
-        'on day one. Remove the membership and access is gone the same day, with no device to ' +
-        'reclaim or wipe.',
+        'In Enterprise, map your identity provider groups to access policies. Review group membership and active sessions when removing access.',
     },
     {
       title: 'Check in from anywhere',
@@ -492,9 +480,7 @@ export const PLATFORM = {
   id: 'platform',
   title: 'Your context, guidelines, and best practices, preloaded.',
   lead:
-    'A session starts knowing your conventions, your codebase, and your past decisions, not as ' +
-    'a blank slate. Skills load on demand and specialist reviewers stand ready, the same way ' +
-    'for every supported agent.',
+    'Start with your project conventions and saved decisions. In Enterprise Pi sessions, load skills on demand and delegate checks to specialist reviewers.',
   // The "arrives equipped" proof, shown the way the rest of the page trades: a
   // session boot log. Each capability is loaded before the first prompt and rolls
   // in as a checklist (data-roll) in the terminal idiom, so this section carries a
@@ -507,9 +493,9 @@ export const PLATFORM = {
       { actor: 'skills', label: '30+', text: 'spec-driven dev · CI · deploy · security, loaded on demand' },
       { actor: 'subagents', label: '11', text: 'architect · reviewer · security · TDD guide, delegated in parallel' },
       { actor: 'memory', label: 'graph', text: 'repos · docs · decisions, queryable, so prior calls still hold' },
-      { actor: 'any agent', label: 'one engine', text: 'identical governance whichever agent does the work' },
+      { actor: 'policy', label: 'loaded', text: 'review requirements for this project' },
     ],
-    caption: 'every session · same context · same controls · same isolation',
+    caption: 'example · project context and review policy',
   },
 };
 
@@ -605,10 +591,10 @@ export const ORCHESTRATION = {
 
 export const COST = {
   id: 'cost',
-  title: 'Every spend has a known actor.',
+  title: 'What did this change cost?',
   lead:
-    'Codeflare records cost where it is created: container time, browser work, tool calls, and ' +
-    'model tokens. Each line rolls up to a user, team, agent, and route in your own estate.',
+    'Compare infrastructure use with model usage on supported routes. This illustrative ledger follows one pull request. ' +
+    'Your actual costs depend on workload, provider rates and configuration.',
   // The attribution claim made concrete: an audited ledger where every line
   // carries an owner, and the last total reads zero unattributed.
   ledger: {
@@ -636,33 +622,52 @@ export const COST = {
     {
       title: 'Environment',
       body:
-        'Containers run in your tenancy, exist only while a session is active, and hibernate to ' +
-        'zero when idle. The spend lands in your own estate as line items, not in a vendor black box.',
+        'Your Cloudflare account covers runtime and storage. Session size, active time and retained data affect the bill.',
     },
     {
       title: 'Inference',
       body:
-        'Model traffic runs through your AI Gateway. Spend is visible by user, team, and group; ' +
-        'each group is pinned to its approved models; and traffic fails over automatically when a ' +
-        'provider degrades.',
+        'Set approved models and routes in AI Gateway. Failover depends on a configured fallback and its availability.',
     },
     {
       title: 'Agent tools',
       body:
-        'Because interception runs below the container, no CLI tool can slip past it. Every token ' +
-        'an agent burns lands in the same attributed stream as the rest.',
+        'Include charges for connected services such as browser rendering. Check the provider’s bill for usage outside the model ledger.',
     },
   ] satisfies Card[],
 };
 
 export const TENANCY = {
-  id: 'tenancy',
-  tag: 'cost/tenancy',
+  id: 'enterprise',
+  tag: 'cost/enterprise',
   title: 'Deployed in your own estate.',
   lead:
-    'Codeflare deploys into <strong>your own estate</strong>, with no vendor in the ' +
-    'data path. Source, sessions, and model traffic stay inside your trust boundary, and a ' +
-    'guided setup takes a fresh account to a running engine.',
+    'Codeflare Enterprise requires a license and access to the private deployment repository. ' +
+    'You deploy in your Cloudflare account, set identity and network policies, and choose model routes. ' +
+    'You pay your providers directly for infrastructure and inference.',
+};
+
+export const HOSTED = {
+  id: 'try',
+  question: 'How does the hosted demo differ from Enterprise?',
+  answer:
+    'Enterprise runs in your Cloudflare account. The hosted demo disables controls that require your own Zero Trust configuration. ' +
+    'Request access with GitHub. Once approved, sign in with the same account. In your session, run /login to connect ' +
+    'a supported provider with your subscription or API key.',
+};
+
+export const DOCS_URL = `${GITHUB_URL}/blob/main/documentation/README.md`;
+export const RESOURCES: FaqItem = {
+  id: 'docs',
+  question: 'Where can we review the technical details?',
+  answer: 'Our technical guides are public.',
+  references: [
+    ' Browse the ', { label: 'docs', href: DOCS_URL }, ' or start with the ', { label: 'architecture guide', href: `${GITHUB_URL}/blob/main/documentation/lanes/architecture.md` },
+    ' to see how sessions run. Read the ', { label: 'release notes', href: `${GITHUB_URL}/releases` },
+    ' for changes or watch ', { label: 'From YOLO Mode to Zero Trust',
+      href: 'https://www.cloudflare.com/connect/2026/session/from-yolo-mode-to-zero-trust-building-an-agentic-engineering-control-plane/' },
+    ' from Cloudflare Connect 2026.',
+  ],
 };
 
 export const FAQ_SECTION = {
@@ -671,62 +676,48 @@ export const FAQ_SECTION = {
 };
 
 export const FAQ_ITEMS: FaqItem[] = [
+  HOSTED,
   {
-    question: 'Where does our code and data live?',
+    question: 'Where do our code and data live?',
     answer:
-      'Inside your own estate. Workspace storage uses your object-storage buckets, metadata ' +
-      'your key-value store, and sessions run in containers under your tenancy. Codeflare is software ' +
-      'you operate, so we never hold your code. Storage is encrypted at rest, with customer-provided key options.',
+      'In Enterprise, sessions run in your Cloudflare account and workspace files sync to your storage. ' +
+      'Your model routes and connected tools determine what data leaves that account.',
   },
   {
-    question: 'How do agents reach LLM providers?',
+    question: 'How do agents reach model providers?',
     answer:
-      'Not directly. All model traffic is intercepted at the platform layer and routed through ' +
-      'your AI Gateway with your keys, where guardrails and DLP apply. You pick approved models per ' +
-      'group, set rate limits, and see attributed spend. Provider outages fail over automatically, ' +
-      'and provider credentials never enter the container.',
+      'Enterprise routes supported requests through your AI Gateway. Choose approved models, configure inspection ' +
+      'and review usage. Failover requires a configured, available fallback.',
   },
   {
-    question: 'Do we have to use the Inference Mesh?',
+    question: 'Do we have to use Inference Mesh?',
     answer:
-      'No. Codeflare works with any hosted inference provider as your default or your fallback, ' +
-      'routed through your AI Gateway. The Inference Mesh is one optional additional source: it turns ' +
-      'idle machines you already own into private, low-cost capacity, so long-running or sensitive ' +
-      'work can stay inside your boundary. Run entirely on hosted providers, entirely on the mesh, or mix the two per group.',
+      'No. Use a supported hosted provider or route selected work to open models running on your own GPUs and CPUs with Codeflare Inference Mesh.',
   },
   {
-    question: 'How does authentication work with our IdP?',
+    question: 'How does authentication work with our identity provider?',
     answer:
-      'Through zero-trust access in front of every surface, federating to Entra ID, Okta, Google ' +
-      'Workspace, or any SAML/OIDC provider you already run. Provisioning is group membership; offboarding is group removal.',
+      'Your administrators can connect Cloudflare Access to your identity provider and set group policies. Signing in does not grant access to every system.',
   },
   {
-    question: 'What stops an agent from escalating privileges?',
+    question: 'How do we limit what an agent can reach?',
     answer:
-      'Hard infrastructure boundaries. Each session runs in its own ephemeral container behind ' +
-      'zero-trust access, with no peers to move to and no standing infrastructure to persist on. ' +
-      'When the session ends, the container is destroyed.',
+      'Limit the tools and credentials in each session. Optional Strict Gateway Egress routes supported web traffic through Cloudflare Gateway. It is off by default and has exceptions for your own account. Test both allowed and denied destinations.',
   },
   {
     question: 'Can agents operate infrastructure, not just write code?',
     answer:
-      'Yes. The same governed session that builds also patches servers, migrates workloads, ' +
-      'provisions clusters, and configures firewalls, proxies, and other appliances. It reaches ' +
-      'approved targets through your Zero Trust, never a broad VPN, and every action is proposed, ' +
-      'approved, and evidenced before it touches a host, with no standing credentials left behind.',
+      'Yes. With the right tools and separately authorized access, Codeflare can patch servers, check a pilot and report the results before a wider rollout.',
   },
   {
-    question: 'Which agents are supported?',
+    question: 'Can we switch between chat, the terminal and the IDE?',
     answer:
-      'Claude Code, OpenAI Codex, GitHub Copilot, Pi, Google Antigravity, and OpenCode, ' +
-      'selectable per session with the same isolation and governance regardless of choice.',
+      'Yes. In Enterprise sessions using Pi with Classic Terminal, Vibe Mode and Code Mode share the saved conversation. VS Code opens the same workspace files in your browser.',
   },
   {
     question: 'What does it cost to run?',
     answer:
-      'Pay-per-use on your own bill: container minutes while sessions run, storage ' +
-      'per byte, and your negotiated model rates through the AI Gateway. No per-seat licenses, no ' +
-      'idle fleet, and no vendor margin on your inference.',
+      'The ledger shows one example, not a quote. Beyond the Enterprise license, costs depend on the resources you use, your model configuration and your providers’ rates.',
   },
   {
     question: 'Does this replace our existing SDLC tooling?',
@@ -735,6 +726,7 @@ export const FAQ_ITEMS: FaqItem[] = [
       'git, run your CI, and obey your branch protections; the review pipeline layers extra gates ' +
       'on top and removes none of yours.',
   },
+  RESOURCES,
 ];
 
 /** A logo in the social-proof strip. */
@@ -802,7 +794,7 @@ export interface SsoProvider {
  */
 export const LOGIN = {
   title: 'Sign in to Codeflare',
-  sub: 'Engineering agents, running in your own estate, under your control.',
+  sub: 'Hosted evaluation. Sign in with the GitHub account you used to request access.',
   github: { label: 'Continue with GitHub', href: '/auth/github/login' },
   ssoHeading: 'Enterprise SSO',
   ssoProviders: [
@@ -818,8 +810,8 @@ export const LOGIN = {
     cta: { label: 'Get in touch', href: '/landing/?topic=enterprise-deployment#contact' },
   },
   helper:
-    "New here? Continue with GitHub to request access. " +
-    "We'll email you when your workspace is approved.",
+    'New here? Request access with GitHub. Once approved, run /login in a session to connect your own inference provider. ' +
+    'Enterprise controls that require your Zero Trust configuration are disabled here.',
   // The post-OAuth "access request submitted" state (login.astro reads ?status=requested).
   requested: {
     title: "You're on the list",

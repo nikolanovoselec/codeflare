@@ -235,7 +235,7 @@ test('REQ-AGENT-341 AC3: batch-created tasks carry their own evidence across com
   await h.call(done);
   await tick();
   assert.match(h.packet(0).task.description, /Check portrait too/);
-  assert.match(JSON.stringify(h.packet(0).plan), /No clipping/);
+  assert.doesNotMatch(h.requests[0].prompt, /No clipping/);
   assert.doesNotMatch(JSON.stringify(h.packet(0)), /Sibling/);
   await h.settle(0, true);
   assert.equal(h.states.at(-1).tasks[0].validation, 'accepted');
@@ -597,7 +597,7 @@ for (const early of [false, true]) test(`REQ-AGENT-341 AC3: only the current con
   assert.equal((await h.list())[0].status, 'pending');
 });
 
-test('REQ-AGENT-341 AC3: missing current plan evidence blocks submission', async t => {
+test('REQ-AGENT-341 AC3: renamed headings do not block submission', async t => {
   const h = await fixture(t);
   await h.control('resume');
   await h.input(request);
@@ -609,8 +609,10 @@ test('REQ-AGENT-341 AC3: missing current plan evidence blocks submission', async
   await h.call({ command: check });
   await h.call(done);
   await tick();
-  assert.equal(h.requests.length, 0);
-  assert.equal((await h.list())[0].status, 'in_progress');
+  assert.equal(h.requests.length, 1);
+  assert.doesNotMatch(h.requests[0].prompt, /Fit the phone|Missing portrait/);
+  await h.settle(0, true);
+  assert.equal(h.states.at(-1).tasks[0].validation, 'accepted');
 });
 
 for (const change of ['amended', 'checking', 'accepted']) test(`REQ-AGENT-344 AC4: a deferred rejection cannot wake ${change} work`, async t => {

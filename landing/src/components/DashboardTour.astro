@@ -1,0 +1,120 @@
+---
+import WorkspaceHeader from './WorkspaceHeader.astro';
+import ChatFooter from './ChatFooter.astro';
+interface Props { blue: boolean }
+const { blue } = Astro.props;
+// Read-only replay of SessionContextMenu, PiWorkspaceMode and SettingsPanel.
+const actions = [
+  ['Rename', 'M3 17L16 4l4 4L7 21H3zM13 7l4 4'],
+  ['Stop', 'M5 5H19V19H5Z'],
+  ['Kill', 'M3 3H21V21H3ZM8 8l8 8m0-8-8 8'],
+  ['Delete', 'M3 6H21M9 3h6M6 6v15h12V6M10 10v7m4-7v7'],
+];
+---
+<span class:list={['tour', { blue }]}>
+  <WorkspaceHeader blue={blue} dashboard />
+  {!blue && <span class="shade" data-at="8.8" data-until="11.2"><span class="menu actions">
+    {actions.map(([label,path]) => <span class="item"><svg viewBox="0 0 24 24"><path d={path} /></svg>{label}</span>)}
+  </span></span>}
+  {blue ? <>
+  <span data-at="4.6" data-until="11.1">
+    <span class="dashboard-viewport">
+      <span class="page" data-scroll="5 28.5" role="img" aria-label="GitHub Browser: repositories, visibility and size. Storage Browser: Temporary, Uploads, Vault and Workspace.">
+        <span class="overview"></span>
+        {/* Native Dashboard browser band, 1024px content at 3×, with demo store data. */}
+        <span class="browsers"></span>
+      </span>
+    </span>
+  </span>
+  {[false,true].map(code => <span class="shade" data-at={code ? 9.4 : 2.2} data-until={code ? 11.1 : 4.6}>
+    <span class="menu choices">
+      {['Vibe Mode','Code Mode'].map((label,i) => <span class:list={['item',{chosen: Boolean(i) === code}]}>{label}
+        {Boolean(i) === code && <svg viewBox="0 0 24 24"><path d="M9 16.17 4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41Z"/></svg>}
+      </span>)}
+    </span>
+  </span>)}
+  <span class="shade" data-at="12.3" data-until="18.4"></span>
+  {/* Native 1280×800 dashboard at 3×. Scroll the body independently of the 53px header. */}
+  <span class="panel" data-settings>
+    <span class="settings-body">
+      <span class="appearance" data-scroll="13.35 8.125" role="img" aria-label="Settings: Appearance, accent color, font and UI scale"></span>
+      <span class="defaults" data-at="14.65" role="img" aria-label="Session Defaults: Default workspace, Agent or VS Code, Terminal Experience, Fast Start and Agent Notifications"></span>
+    </span>
+  </span>
+  </> : <>
+    <span class="shutdown" data-at="11.2">
+    <span data-at="11.2" data-until="13.5">Memory consolidation pending</span>
+    <span data-at="13.5" data-until="20.2">Consolidating memory</span>
+    <span data-at="20.2"><span class="spinner">⠋</span> Shutting down · <span data-elapsed="20.2">0s</span></span>
+    </span>
+  </>}
+  <span class="resumed" data-at={blue ? 19.35 : .5} data-until={blue ? undefined : 7.5}>
+    <WorkspaceHeader blue={blue} name="Payment Reliability" />
+    <span class="checkout-history">
+      <span class="reply"><b>Test cases</b><br/>
+        1. Drop the response after capture. A retry must return the original receipt.<br/>
+        2. Send two requests for the same order. Both must resolve to one payment ID.<br/>
+        3. Interrupt the request before capture. Verify a retry charges only once.
+      </span>
+      <span class="follow">Turn those tests into five tasks. Show the dependencies and leave all five tasks pending.</span>
+      <span class="reply">Start with the retry contract. Idempotency keys and customer status can then proceed in parallel. Both block concurrency tests, which must pass before release sign-off.</span>
+      <span class="follow" data-submit={blue ? 23.4 : 4} data-at={blue ? 23.4 : 4}>{blue ? 'Test duplicate requests.' : 'Save the handoff.'}</span>
+      <span class="reply" data-stream data-type={blue ? 24.3 : 4.9}>{blue ? 'I’m checking that two concurrent requests with one key resolve to the same charge and return the same receipt.' : 'Recording the open retry contract, the two blockers for concurrency testing and the release sign-off owner in the session handoff.'}</span>
+    </span>
+    <span class="composer"><span data-input data-type={blue ? 23.4 : 4}></span></span>
+    <ChatFooter />
+  </span>
+  <span class="click" data-click></span>
+  <svg class="pointer" data-dashboard-pointer viewBox="0 0 18 24" aria-label={blue ? 'Open Payment Reliability' : 'Stop Payment Reliability'}>
+    <path d="M1 1 16 15H9L13 22 10 23 6 16 1 21Z" fill="#111" stroke="white" stroke-linejoin="round" />
+  </svg>
+</span>
+<style>
+  .tour { position: absolute; inset: 0; overflow: hidden; }
+  .menu { position: absolute; background: rgb(31 31 34 / 90%); border: .08cqw solid #ffffff30; box-shadow: 0 .7cqw 2.2cqw #0007; }
+  .menu { width: 15cqw; padding: .35cqw; border-radius: .75cqw; }
+  .actions { left: 46.4%; top: 38.2%; }
+  .item { display: flex; align-items: center; gap: .7cqw; padding-inline: .9cqw; height: 3.2cqw; }
+  .item svg { width: 1.45cqw; fill: none; stroke: currentColor; stroke-width: 2; stroke-linejoin: round; }
+  .item:nth-child(2) svg { fill: currentColor; }
+  .actions .item:nth-child(n+3) { color: #ff807a; }
+  .choices { top: 6cqw; right: 25.6%; width: max-content; background: rgba(31,31,34,.9); padding: .3125cqw; border-radius: .625cqw; font-size: 1.016cqw; text-transform: uppercase; }
+  .choices .item { height: 2.5cqw; padding-inline: .9375cqw; gap: .625cqw; border-radius: .469cqw; }
+  .choices .chosen { background: var(--signal); color: #160a06; }
+  .choices .chosen svg { width: 1.25cqw; fill: currentColor; stroke: none; }
+  .dashboard-viewport { position: absolute; inset: 18% 0 0; overflow: hidden; background: linear-gradient(125deg,#080f13,#142a34); }
+  .page,.overview,.browsers { display: block; }
+  .overview { height: 46cqw; background: url('../assets/workspace/dashboard-blue.webp') center -11.25cqw / 100% auto no-repeat; }
+  .browsers { height: 30cqw; margin-top: 1.5cqw; background: url('../assets/workspace/dashboard-browsers.webp') center / 100% 100%; }
+  .shutdown {
+    position: absolute; left: 10.1%; width: 38.8%; top: 40.5%; height: 12.9%;
+    display: grid; place-items: center; background: #ff6041; color: #141010;
+    text-transform: uppercase; text-align: center; font: 600 1.55cqw/1.1 var(--replay-terminal);
+  }
+  .shutdown > span { grid-area: 1 / 1; }
+  .shade,.resumed { position: absolute; inset: 0; background: rgb(0 0 0 / 50%); }
+  .panel { position: absolute; inset: 0 0 0 auto; width: 34.375%; }
+  .panel,.defaults { background: url('../assets/workspace/settings-defaults.webp') top / 100% 100%; }
+  .settings-body { position: absolute; inset: 6.625% 0 0; overflow: hidden; }
+  .appearance { position: absolute; inset: 0 0 auto; height: 66.484375cqw; background: url('../assets/workspace/settings-appearance.webp') top / 100% 100%; }
+  .defaults { position: absolute; inset: auto 0 0; height: 62.5cqw; }
+  .resumed {
+    display: flex; flex-direction: column; padding: 8.90625cqw 3.2cqw 0;
+    background: linear-gradient(125deg,#100b0a,#301a15 72%,#20110f);
+    font: 400 var(--replay-size)/var(--replay-line) var(--replay-family);
+    color: #f4f2f1;
+  }
+  .blue .resumed { background: linear-gradient(125deg,#080f13,#142a34 76%,#0e1c23); }
+  .checkout-history { flex: 1; min-height: 0; overflow: hidden; background: #0b101540; border-inline: 1px solid #ffffff30; }
+  .follow,.reply { display: block; padding: .85cqw 1cqw; }
+  .checkout-history [hidden] { display: none; }
+  .follow { background: #07567480; text-align: right; border-right: .18cqw solid var(--signal); }
+  .reply { border-left: .2cqw solid #aaa; margin-block: .4cqw; padding-block: .8cqw; }
+  .blue .follow,.blue .reply { padding-block: .55cqw; }
+  .composer { height: 5.7cqw; padding: .65cqw 4cqw .65cqw 1cqw; border: .16cqw solid var(--signal); background: #1115; }
+  .composer > :empty::before { content: 'What would you like to do? Use / for commands, @ for files and # for models...'; color: #bbb; }
+  .composer > :not(:empty)::after { content: '▌'; }
+  .spinner { display: inline-block; }
+  .click { position: absolute; top: 0; left: 0; opacity: 0; width: 2.5cqw; aspect-ratio: 1; border-radius: 50%; border: .15cqw solid var(--signal); }
+  .pointer { position: absolute; top: 0; left: 0; width: 1.65cqw; transform-origin: top left; filter: drop-shadow(0 1px 2px #0009); }
+</style>

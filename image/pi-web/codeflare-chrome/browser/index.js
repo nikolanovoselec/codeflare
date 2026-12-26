@@ -128,6 +128,7 @@ function brandComposer({ lifetimeSignal }) {
 
 // Material Design Icons 7.4.47; unmodified Pictogrammers paths in LICENSE.mdi (Apache-2.0).
 const todoIcons = {
+  tasks: 'M10 21H5C3.89 21 3 20.11 3 19V5C3 3.89 3.89 3 5 3H19C20.11 3 21 3.89 21 5V10.33C20.7 10.21 20.37 10.14 20.04 10.14C19.67 10.14 19.32 10.22 19 10.37V5H5V19H10.11L10 19.11V21M7 9H17V7H7V9M7 17H12.11L14 15.12V15H7V17M7 13H16.12L17 12.12V11H7V13M21.7 13.58L20.42 12.3C20.21 12.09 19.86 12.09 19.65 12.3L18.65 13.3L20.7 15.35L21.7 14.35C21.91 14.14 21.91 13.79 21.7 13.58M12 22H14.06L20.11 15.93L18.06 13.88L12 19.94V22Z',
   in_progress: 'M8,5.14V19.14L19,12.14L8,5.14Z',
   pending: 'M14,19H18V5H14M6,19H10V5H6V19Z',
   completed: 'M9,20.42L2.79,14.21L5.62,11.38L9,14.77L18.88,4.88L21.71,7.71L9,20.42Z',
@@ -387,7 +388,7 @@ function mountTodoPopup({ anchor, editor, canAct, page, lifetimeSignal }) {
     const title = element('div', 'codeflare-todo-heading');
     const count = element('span', 'codeflare-todo-detail');
     const list = element('div', 'codeflare-todo-list');
-    title.append(element('strong', 'codeflare-todo-title', 'Tasks'));
+    title.append(workflowIcon(todoIcons.tasks), element('strong', 'codeflare-todo-title', 'Tasks'));
     heading.append(title);
     panel.append(heading, list);
     popup = { owner, panel, heading, title, count, list, rows: new Map(), requestId: '', state: 'active', observer: new ResizeObserver(fit) };
@@ -396,9 +397,14 @@ function mountTodoPopup({ anchor, editor, canAct, page, lifetimeSignal }) {
     anchor.setAttribute('aria-expanded', 'true');
     dispatch('fit', { open: true });
     owner.codeflareTodoPopup({ anchor, panel, onClose: close, options: {
-      placement: 'above-start', gap: 6, padding: 8, referenceElement: reference,
-      get width() { return phone.matches ? reference.clientWidth : 338; },
-      positionReference: () => phone.matches && !page.hasAttribute('data-codeflare-chat-compact') ? reference : anchor,
+      placement: 'above-start', referenceElement: reference,
+      // The host sizes the chat frame to the visible pane above the keyboard.
+      // Position the phone sheet above its lower edge, not above the draft.
+      get gap() { return phone.matches ? 0 : 6; },
+      get padding() { return phone.matches ? 0 : 8; },
+      get maxHeight() { return phone.matches ? Math.max(0, window.innerHeight - 44) : undefined; },
+      get width() { return phone.matches ? window.innerWidth : 338; },
+      positionReference: () => phone.matches ? { getBoundingClientRect: () => new DOMRect(0, window.innerHeight) } : anchor,
     } });
     request();
   } };
@@ -492,7 +498,7 @@ function activateWorkflowButtons({ lifetimeSignal, selection }) {
   const page = document.documentElement;
   const controls = [
     { label: 'Todo', tooltip: 'Tasks & Graphs', state: 'data-codeflare-todo-state', active: 'active', empty: 'none',
-      path: 'M10 21H5C3.89 21 3 20.11 3 19V5C3 3.89 3.89 3 5 3H19C20.11 3 21 3.89 21 5V10.33C20.7 10.21 20.37 10.14 20.04 10.14C19.67 10.14 19.32 10.22 19 10.37V5H5V19H10.11L10 19.11V21M7 9H17V7H7V9M7 17H12.11L14 15.12V15H7V17M7 13H16.12L17 12.12V11H7V13M21.7 13.58L20.42 12.3C20.21 12.09 19.86 12.09 19.65 12.3L18.65 13.3L20.7 15.35L21.7 14.35C21.91 14.14 21.91 13.79 21.7 13.58M12 22H14.06L20.11 15.93L18.06 13.88L12 19.94V22Z' },
+      path: todoIcons.tasks },
     { label: 'Validator', tooltip: 'Independently check completed tasks and reopen any that need work', state: 'data-codeflare-validator-state', active: 'enabled', resume: 'paused',
       path: 'M18,11H14.82C14.4,9.84 13.3,9 12,9C10.7,9 9.6,9.84 9.18,11H6C5.67,11 4,10.9 4,9V8C4,6.17 5.54,6 6,6H16.18C16.6,7.16 17.7,8 19,8A3,3 0 0,0 22,5A3,3 0 0,0 19,2C17.7,2 16.6,2.84 16.18,4H6C4.39,4 2,5.06 2,8V9C2,11.94 4.39,13 6,13H9.18C9.6,14.16 10.7,15 12,15C13.3,15 14.4,14.16 14.82,13H18C18.33,13 20,13.1 20,15V16C20,17.83 18.46,18 18,18H7.82C7.4,16.84 6.3,16 5,16A3,3 0 0,0 2,19A3,3 0 0,0 5,22C6.3,22 7.4,21.16 7.82,20H18C19.61,20 22,18.93 22,16V15C22,12.07 19.61,11 18,11M19,4A1,1 0 0,1 20,5A1,1 0 0,1 19,6A1,1 0 0,1 18,5A1,1 0 0,1 19,4M5,20A1,1 0 0,1 4,19A1,1 0 0,1 5,18A1,1 0 0,1 6,19A1,1 0 0,1 5,20Z' },
     { label: 'Loop', tooltip: 'Enable loop for active To-Do tasks', state: 'data-codeflare-loop-state', active: 'enabled', resume: 'paused',
@@ -1190,14 +1196,18 @@ export function historyBackfill(root) {
   // Native restoration or top-of-list paging can already be in progress
   // before the plugin attaches, without a click on the manual control.
   const pending = () => host.loadingMore || host.loadMoreRequested;
-  if (pending()) recordRequest();
+  // A page can commit its earlier cursor before the loading flag falls.
+  // Keep the original request cursor for the entire pending interval.
+  let inFlight = pending();
+  if (inFlight) recordRequest();
   // Native top-of-list and restoration requests can settle between two
   // fill frames. Observe the loading render itself, not the disabled button
   // rendered on completion (it may already belong to the next cursor).
   let cursor = host.messageStart, view = host.sessionId, device = host.machineId;
   const controller = { hostUpdate() {
     const unchanged = cursor === host.messageStart && view === host.sessionId && device === host.machineId;
-    if (host.loadingMore || (unchanged && host.loadMoreRequested)) recordRequest();
+    if (pending() && !inFlight && (host.loadingMore || unchanged)) recordRequest();
+    inFlight = pending();
     cursor = host.messageStart;
     view = host.sessionId;
     device = host.machineId;
@@ -1209,7 +1219,12 @@ export function historyBackfill(root) {
       session = host.sessionId;
       requested = undefined;
     }
-    if (pending()) return recordRequest();
+    if (pending()) {
+      if (!inFlight) recordRequest();
+      inFlight = true;
+      return;
+    }
+    inFlight = false;
     if (!session || !host.historyReady || !host.hasMore || !(host.messageStart > 0)) return;
     const chat = root.querySelector('.chat');
     const earlier = chat && root.querySelector('.history-load-button');
@@ -1219,20 +1234,11 @@ export function historyBackfill(root) {
     // can use the same guarded native request as the button on this frame.
     const manual = () => { if (earlier.disabled) host.requestUpdate(); };
     if (host.messageStart === requested || !doc.documentElement.hasAttribute('data-codeflare-events-hidden')) return manual();
-    if (chat.scrollHeight > chat.clientHeight) {
-      let lines = 0;
-      const parts = chat.querySelectorAll('article :is(formatted-text.part, .generated-text, .shell-output, .codeflare-result-renderer)');
-      for (const part of parts) {
-        const text = part.shadowRoot ? part.shadowRoot.querySelector('.formatted, .codeflare-workflow-result') : part;
-        if (!text?.offsetHeight) continue;
-        const style = doc.defaultView.getComputedStyle(text);
-        const height = text.offsetHeight - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom);
-        lines += height / (parseFloat(style.lineHeight) || parseFloat(style.fontSize) * 1.4);
-        if (lines >= 2_000) return manual();
-      }
-    }
+    if (chat.scrollHeight > chat.clientHeight) return manual();
+    if (!host.onLoadMore) return;
     recordRequest();
     host.requestLoadMore();
+    inFlight = pending();
   };
   fill.dispose = () => {
     host.removeController(controller);

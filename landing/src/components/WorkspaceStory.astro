@@ -1,0 +1,320 @@
+---
+import { mdiTextBoxEditOutline, mdiUpdate, mdiPlus, mdiDatabase, mdiCloudDownload, mdiEyeOff, mdiSelect, mdiFolderPlus, mdiUpload, mdiSync, mdiFolderOutline, mdiFileDocumentOutline } from '@mdi/js';
+import WorkspaceOverlay from './WorkspaceOverlay.astro';
+import WorkspaceHeader from './WorkspaceHeader.astro';
+import ChatFooter from './ChatFooter.astro';
+import ChatTurn from './ChatTurn.astro';
+import MobileReview from './MobileReview.astro';
+import DashboardTour from './DashboardTour.astro';
+import AnatomyLabels from './AnatomyLabels.astro';
+
+interface Props { scene: string; blue: boolean }
+const { scene, blue } = Astro.props;
+const phone = scene === 'Chat' || scene === 'Tasks' || scene === 'Storage Browser';
+const panelOpen = phone && scene !== 'Chat';
+const payment = 'A payment request timed out. What should the customer see if the charge may have gone through?';
+const rollout = 'How would you roll out a patch to 30 servers safely? Three short steps, no tools.';
+const prompts: Record<string, string> = {
+  Anatomy: blue ? 'Inventory VMware P-31 for an EC2 migration. Use the vCenter connection read-only.' : payment,
+  'VS Code': blue ? payment : rollout,
+  'Tasks & Graphs': blue ? 'Plan the VMware P-31 migration to EC2. Map the AWS landing zone, security groups and AWS Network Firewall before the pilot.'
+    : 'Turn those tests into five tasks. Start with the retry contract, split the work on idempotency and customer status, then join both paths at concurrency testing. Finish with release sign-off. Show the dependencies and leave all five tasks pending.',
+  Chat: blue ? 'For VMware P-31, which workload should we move to EC2 first? What would make us stop?' : payment,
+};
+const steps = [
+  ['Prepare:', 'Test the patch in staging, back up critical data, and confirm a rollback plan.'],
+  ['Canary:', 'Patch one or two servers first; monitor health and application behavior.'],
+  ['Roll out in batches:', 'Patch the remaining servers gradually, checking each batch before proceeding. Pause and roll back if problems appear.'],
+];
+const tasks = blue ? [
+  ['P-31 inventory', '', 0],
+  ['Landing zone', '#1', 5.7],
+  ['Security groups', '#2', 7.2],
+  ['Network Firewall', '#3', 8.8],
+  ['EC2 pilot', '#4', 9.8],
+] as const : [
+  ['Retry contract', '', 0],
+  ['Idempotency keys', '#1', 5.9],
+  ['Customer status', '#1', 7.6],
+  ['Concurrency tests', '#2, #3', 9.1],
+  ['Release sign-off', '#4', 10.5],
+] as const;
+// Show the dependency consequence on blue, not a claim that tests ran.
+const previewAt = 13.5;
+// Same Material Design Icons as the Pi Web composer (codeflare-chrome/browser/index.js).
+const pause = 'M14,19H18V5H14M6,19H10V5H6V19Z';
+const play = 'M8,5.14V19.14L19,12.14L8,5.14Z';
+const done = 'M9,20.42L2.79,14.21L5.62,11.38L9,14.77L18.88,4.88L21.71,7.71L9,20.42Z';
+const replies = [
+  ['Check the payment first.', 'Retry with the same idempotency key so the customer is only charged once.'],
+  ['Pending', 'Show “Checking your payment...” and keep the pay button disabled.'],
+  ['Confirmed', 'Show the original receipt. Don’t charge the customer again.'],
+  ['Declined', 'Keep the cart intact. Ask for a different card or payment method.'],
+];
+const mobileReplies = blue ? [
+  ['Start with one VM.', 'Choose a stateless service with a clear owner and a tested rollback path.'],
+  ['Before cutover', 'Compare its normal latency and error rate with the EC2 pilot.'],
+  ['Traffic shift', 'Route a small share of requests to EC2. Keep the VMware instance ready.'],
+  ['Stop condition', 'If errors rise, send traffic back to P-31 and pause the next wave.'],
+] : replies;
+const toolbar = [[mdiCloudDownload, 'Sync now'], [mdiEyeOff, 'Hidden'], [mdiSelect, 'Select'],
+  [mdiFolderPlus, 'New folder'], [mdiUpload, 'Upload'], [mdiSync, 'Refresh']];
+const files = blue
+  ? ['inventory', 'network', 'runbooks', 'terraform', 'p31.csv', 'ec2-pilot.tf', 'rollback.yml', 'cutover.md']
+  : ['docs', 'specs', 'src', 'tests', 'README.md', 'checkout.ts', 'retry.test.ts', 'release.md'];
+---
+<span class:list={['story', { blue, anatomy: scene === 'Anatomy', 'rollout-chat': scene === 'VS Code', 'task-chat': scene === 'Tasks & Graphs', mobile: phone, 'phone-chat': scene === 'Chat', 'behind-tasks': scene === 'Tasks', 'behind-files': scene === 'Storage Browser' }]} aria-hidden="true">
+  {scene === 'Anatomy' && <span class="anatomy-editor" data-control="Prompt"><span data-input data-type="14.2" data-finish="3.35"></span></span>}
+  {prompts[scene] && scene !== 'Anatomy' && scene !== 'VS Code' && scene !== 'Tasks & Graphs' && <>
+    <span class="composer opening" data-at="0" data-until="3.4"><span data-input data-type="3.4"></span></span>
+    <span class="question" data-submit="3.4">{prompts[scene]}</span>
+  </>}
+  {scene === 'Anatomy' && <>
+    <WorkspaceHeader blue={blue} collapsed />
+    <span class="anatomy-footer"><ChatFooter /></span>
+    <AnatomyLabels blue={blue} />
+    <span class="expanded" data-at="14.2">
+      <ChatTurn blue={blue} request={prompts.Anatomy} start={15.1}
+        answer={blue ? 'I’ll read the P-31 inventory and group VMs by network and owner. I’ll flag shared disks before proposing a pilot.' : 'Show “Payment pending” and disable Pay. Keep the original request key until the provider confirms the outcome.'}
+        follow={blue ? 'Save the plan in the Vault.' : 'Test a lost response.'}
+        work={blue ? 'Drafting Plans/P-31 to EC2.md with an inventory table, a landing zone checklist and rollback criteria for each migration wave.' : 'I’m simulating a successful charge followed by a dropped response, then replaying the request with the original key and checking the receipt.'}/>
+    </span>
+  </>}
+  {scene === 'VS Code' && <span class="rollout">
+    <span class="ide-output"><span class="terminal-history" data-feed>
+    <span class="prior-work">{blue ? 'The checkout logs show a timeout after the payment request left the app. I’ll check the provider’s response before suggesting a retry.' : 'The inventory lists 30 Linux servers in three zones. Two hosts can rotate out of service without taking a zone offline.'}</span>
+    <span class="ide-next" data-submit="3.4" data-at="3.4">{prompts[scene]}</span>
+    {(blue ? replies.slice(0, 3) : steps).map(([title,body],i) => <span class="step" data-at={[4.3, 6.7, 10.1][i]}>
+      <span class="number">{i+1}.</span> <b>{title}</b> <span data-type={[4.4, 6.8, 10.3][i]}>{body}</span>
+    </span>)}
+    <span class="ide-next" data-at="15" data-submit="15">{blue ? 'Add a test for two retries.' : 'Write the canary preflight.'}</span>
+    <span class="ide-log" data-at="16"><span data-type="16.1">{blue ? 'I’ll send two requests with the same key and assert that they share a single charge.' : 'I’ll check disk space and snapshot age on both canaries before scheduling the patch.'}</span></span>
+    <span class="ide-log" data-at="19.65"><span data-type="19.75">{blue ? '+ const results = await Promise.all([retry(key), retry(key)]); expect(results[0].chargeId).toEqual(results[1].chargeId);' : '- name: Check free space before patching the canary hosts\n  ansible.builtin.assert:\n    that: available_mb > required_mb'}</span></span>
+    </span></span>
+    <span class="ide-input" aria-label="Terminal prompt"><span data-input data-type="3.4"></span><span data-input data-type="15"></span><span class="cursor">▌</span></span>
+  </span>}
+  {scene === 'Tasks & Graphs' && <>
+    <WorkspaceHeader blue={blue} />
+    <span class="task-history">
+    <span class="prior">
+      {blue ? <>
+        <b>Migration constraints · VMware P-31 to AWS</b>
+        <span>1. <b>Read-only discovery.</b> Group vCenter VMs by service, subnet and owner.</span>
+        <span>2. <b>AWS landing zone.</b> Map traffic to EC2 security groups and private subnets.</span>
+        <span>3. <b>Inspection and rollback.</b> Route via AWS Network Firewall. Keep the source VM available.</span>
+      </> : <>
+        <b>Test cases</b>
+        <span>1. <b>Charge accepted, response lost.</b> Retry with the same key. Expect one charge and the original receipt.</span>
+        <span>2. <b>Two retries at once.</b> Verify one payment ID and one confirmation for both requests.</span>
+        <span>3. <b>Timeout before capture.</b> Retry with the original key. Expect a single payment.</span>
+      </>}
+    </span>
+    <span class="question" data-submit="3.4">{prompts[scene]}</span>
+    <span class="dependencies" data-at="4.3" data-until="16.4">
+      <span>{blue ? 'VMware P-31 to Amazon EC2:' : 'Checkout dependencies:'}</span>
+      {tasks.map(([task,blockers,at],i) => <span class="entry" data-at={at || 4.3}>
+        {i+1}. <b>{task}</b>: {blockers ? `needs ${blockers.replace(', ', ' and ')}.` : 'start here.'}
+      </span>)}
+      <span class="entry" data-at="12" data-until={blue ? previewAt : undefined}>{blue ? 'No cutover until the pilot passes.' : 'All five tasks are pending.'}</span>
+      {blue && <span class="what-if" data-at={previewAt}>Inventory ready. Planning the landing zone.</span>}
+    </span>
+    <span class="next-task" data-at="16.4">
+      <span class="sent" data-submit="16.4">{blue ? 'Run read-only pre-migration checks on P-31.' : 'Draft the retry contract without changing task status.'}</span>
+      <span class="progress" data-stream data-type="17.25">{blue ? 'Comparing the VM subnets with the proposed VPC ranges.' : 'Reusing a key returns the original receipt. A new amount requires a new key.'}</span>
+      <span class="progress" data-stream data-type="19.9">{blue ? 'Checking for overlapping CIDRs, then tracing the route from the pilot subnet to the firewall endpoint.' : 'Adding a timeout case: the first charge succeeds, the response is lost, and the client retries with the original key.'}</span>
+    </span>
+    </span>
+    <span class="task-editor"><span data-input data-type="3.4"></span><span data-input data-type="16.4"></span></span>
+    <span class="task-footer"><ChatFooter /></span>
+  </>}
+  {panelOpen && <span class="question">{prompts.Chat}</span>}
+  {phone && <span class="answer">
+    {mobileReplies.map(([title,body],i) => <span class="entry" data-at={panelOpen ? undefined : [4.3, 6.2, 7.9, 9.6][i]}>
+      <b>{title}</b><br/><span data-type={panelOpen ? undefined : [4.4, 6.3, 8, 9.7][i]}>{body}</span>
+    </span>)}
+  </span>}
+  {(scene === 'Chat' || scene === 'Tasks') && <span class="composer" data-at="8.85" data-until="13.5"><span data-input data-type="13.5"></span></span>}
+  {(scene === 'Chat' || scene === 'Tasks') && <span class="next-phone" data-at="13.5">
+    <span class="sent" data-submit="13.5">{scene === 'Tasks'
+      ? blue ? 'Check the pilot subnet routes.' : 'Which test unblocks sign-off?'
+      : blue ? 'Save the pilot plan in the Vault.' : 'Write the pending payment copy.'}</span>
+    <span class="progress" data-type="14.4">{scene === 'Tasks'
+      ? blue ? 'Tracing the return path through the firewall.' : 'I’ll check both prerequisites for test #4.'
+      : blue ? 'Drafting the rollback checklist in Plans/P-31.md.' : '“We’re checking your payment. Don’t pay again.”'}</span>
+    <span class="progress" data-type="19.85">{scene === 'Tasks'
+      ? blue ? 'Checking the NAT route against the inspection subnet.' : 'Comparing both retry keys against the receipt ID.'
+      : blue ? 'Adding the baseline latency and the rollback owner.' : 'Adding a link to check the receipt without retrying.'}</span>
+  </span>}
+  {scene === 'Dashboard' && <DashboardTour blue={blue} />}
+  {(scene === 'Tasks' || scene === 'Tasks & Graphs') && <WorkspaceOverlay title="Tasks" icon={mdiTextBoxEditOutline}
+    phone={phone} at={phone ? 0 : 4.3} until={phone ? 8.7 : 14.65}>
+    <span slot="actions" class="task-head">
+      <span>
+        {phone ? (blue ? '4 open · 1 done' : '5 open · 0 done') : <>
+          {tasks.map(([,,at],i) => <span data-at={at} data-until={tasks[i+1]?.[2] ?? (blue ? previewAt : undefined)}>{i+1} open · 0 done</span>)}
+          {blue && <span data-at={previewAt}>4 open · 1 done</span>}
+        </>}
+      </span>
+      {[mdiUpdate,mdiPlus].map(icon => <svg viewBox="0 0 24 24"><path d={icon}/></svg>)}
+    </span>
+    <span class="task-list">
+      {!phone && tasks.map(([task,blockers,at],i) => <span class="task-row" data-at={at} data-until={blue ? previewAt : undefined}>
+        <svg viewBox="0 0 24 24"><path d={pause}/></svg>
+        <span>{task}<span class="detail">#{i+1}{blockers && ` · Waiting for ${blockers}`}</span></span>
+        <span class="detail">{blockers ? 'Blocked' : 'Pending'}</span>
+      </span>)}
+      {(phone || blue) && <span class="active-first" data-at={phone ? 0 : previewAt}>
+        {(blue ? [1,2,3,4,0] : [0,1,2,3,4]).map((i,j) => <span class="task-row">
+          <svg viewBox="0 0 24 24"><path d={j === 0 ? play : i === 0 ? done : pause}/></svg>
+          <span>{tasks[i][0]}<span class="detail">#{i+1}{j > 0 && i > 0 && ` · Waiting for ${tasks[i][1]}`}</span></span>
+          <span class="detail">{j === 0 ? 'In progress' : i === 0 ? 'Complete' : 'Blocked'}</span>
+          {phone && j < 4 && <span class="spot" data-at={1+j*1.9} data-until={2.9+j*1.9}></span>}
+        </span>)}
+      </span>}
+    </span>
+  </WorkspaceOverlay>}
+  {scene === 'Storage Browser' && <WorkspaceOverlay title="Storage Browser" icon={mdiDatabase} at={0} until={blue ? 4 : 3.85}>
+    <span class="storage-tools">
+      {toolbar.map(([icon,label]) => <span><svg viewBox="0 0 24 24"><path d={icon}/></svg>{label}</span>)}
+    </span>
+    {files.map((file,i) => <span class="row">
+      <svg viewBox="0 0 24 24" class:list={{ folder: i < 4 }}><path d={i < 4 ? mdiFolderOutline : mdiFileDocumentOutline}/></svg>
+      {file}
+      <span>{['12 files | 64 KB','8 files | 32 KB','46 files | 1.2 MB','23 files | 98 KB','10:24 | 4 KB','10:18 | 12 KB','09:57 | 8 KB','09:36 | 3 KB'][i]}</span>
+      {i === (blue ? 4 : 5) && <span class="spot" data-at=".5" data-until={blue ? 1.8 : 2}></span>}
+      {i === 6 && <span class="spot" data-at={blue ? 1.8 : 2} data-until="3.5"></span>}
+    </span>)}
+  </WorkspaceOverlay>}
+  {scene === 'Storage Browser' && <span class="touch" data-at="0" data-until="1.1"></span>}
+  {scene === 'Storage Browser' && <MobileReview blue={blue} />}
+</span>
+<style>
+  .story {
+    position: absolute; inset: 0; color: #f5f5f6; text-align: left;
+    font: 400 var(--replay-size)/var(--replay-line) var(--replay-family); letter-spacing: 0;
+    --unit: calc(100cqw / 1280);
+    --panel: #231513;
+    --signal: #ff684c;
+  }
+  .blue { --panel: #101e26; --signal: #00baff; }
+  /* Both speakers inherit one type scale. Only the bubble geometry differs. */
+  .rollout-chat { font: 400 .99cqw/1.19 var(--replay-terminal); }
+  .mobile { --unit: calc(100cqw / 412); font-size: var(--replay-mono-phone); line-height: 1.4; }
+  .mobile.blue { font-size: var(--replay-atkinson-phone); line-height: 1.32; }
+  .blue .entry { margin-top: .24em; }
+  .anatomy { background: linear-gradient(125deg,#100b0a,#301a15 72%,#20110f); }
+  .anatomy.blue { background: linear-gradient(125deg,#080f13,#142a34 76%,#0e1c23); }
+  .anatomy-footer { position: absolute; inset: 34.66cqw 3.125% auto; }
+  .anatomy-editor {
+    position: absolute;
+    inset: 28.82cqw 3.125% auto; height: 5.84cqw; text-align: left; display: block;
+    border: .15cqw solid var(--signal); padding: .65cqw 4cqw .65cqw 1cqw; background: var(--panel); line-height: inherit;
+  }
+  .anatomy-editor > span::after {
+    content: ''; border-right: .12em solid var(--signal);
+  }
+  .composer { position: absolute; z-index: 1; inset: 79.3% 7% 12.2% 3.55%; background: var(--panel); padding: .6cqw; text-align: left; }
+  .composer > span::after { content: '▌'; }
+  .task-chat { background: var(--panel); }
+  .task-editor {
+    position: absolute; inset: auto 3.2% 11.9%; min-height: 5.9cqw;
+    padding: .65cqw 4cqw .65cqw 1cqw; background: var(--panel);
+    border: max(1px,.16cqw) solid var(--signal); overflow-wrap: anywhere;
+  }
+  .task-editor:not(:has(span:not(:empty)))::before {
+    content: 'What would you like to do? Use / for commands, @ for files and # for models...'; color: #bbb;
+  }
+  .task-editor > span:not(:empty)::after { content: ''; border-right: .12em solid currentColor; }
+  .mobile .composer.opening { inset: auto .1% 8.7%; min-height: 9.35%; padding-right: 10cqw; border: .35cqw solid var(--signal); }
+  /* The captured border spans rows 2190–2195 and 2433–2438 of 2676. */
+  .mobile .composer { inset: 82.1% 9% 9.2% .65%; padding: 3cqw; }
+  .task-footer { position: absolute; inset: auto 3.2% 0; height: 11.9%; }
+  .task-history { position: absolute; inset: 8.90625cqw 3.2% 21%; background: var(--panel); overflow: hidden; }
+  .task-history [hidden],.task-history .next-task [hidden],.task-history .question:empty { display: none; }
+  .prior,.dependencies,.next-task .progress { display: block; padding: .65cqw 1cqw; border-left: .15cqw solid #aaa; }
+  .prior > span { display: block; margin-top: .38cqw; }
+  .task-chat .question { position: static; display: block; padding: .65cqw 1cqw; line-height: inherit; border-right: .15cqw solid var(--signal); }
+  .task-chat .dependencies { position: relative; width: 44%; margin-top: .4cqw; }
+  .task-chat .next-task { display: block; }
+  .task-history > [hidden] { display: none !important; }
+  .touch {
+    position: absolute; left: 82%; top: 2.7%; translate: -50% -50%; width: 10cqw; aspect-ratio: 1;
+    border-radius: 50%; border: .5cqw solid var(--signal); background: #fff3;
+  }
+  .question {
+    position: absolute; display: grid; align-content: center; text-align: right;
+    inset: 41% 3.5% 51.4%; padding-inline: 1.1cqw; line-height: 1.07; background: #12313f;
+  }
+  .mobile .question { inset: 15.5% .75% 73.3% .2%; padding-inline: 9% 4%; line-height: inherit; background: #123544; }
+  /* Mask the posted text baked into the still without painting an empty bubble. */
+  .question[data-submit]:empty { background: var(--panel); }
+  .task-head { display: flex; align-items: center; margin-left: calc(6 * var(--unit)); flex: 1; color: #aaa; }
+  .task-head > span { display: grid; margin-right: auto; }
+  .task-head > span > span { grid-area: 1 / 1; }
+  .task-head svg { width: calc(44 * var(--unit)); padding: calc(13 * var(--unit)); fill: currentColor; }
+  .task-list, .active-first { display: block; }
+  .task-list [hidden] { display: none; }
+  .task-row {
+    position: relative; display: grid; grid-template-columns: calc(16 * var(--unit)) 1fr auto;
+    gap: calc(6 * var(--unit)); padding: calc(6 * var(--unit)) calc(12 * var(--unit));
+  }
+  .task-row + .task-row { box-shadow: inset 0 var(--unit) #36464d; padding-top: calc(7 * var(--unit)); }
+  .task-row svg { width: 100%; margin-top: calc(2 * var(--unit)); fill: currentColor; }
+  .detail { display: block; color: #aaa; }
+  .what-if { display: block; color: #8fe2ff; }
+  .storage-tools {
+    /* Keep both end labels clear of the fixed-width divider grip. */
+    display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); padding-inline: 16px;
+    height: 15.05cqw; font: 400 2.9cqw/1.12 var(--font-sans); color: #c3ced3;
+  }
+  .storage-tools > span { display: flex; flex-direction: column; align-items: center; padding: 1.5cqw 1.9cqw 0; gap: 1.45cqw; text-align: center; }
+  .row { position: relative; display: flex; gap: 2.91cqw; align-items: center; height: 12.62cqw; margin-inline: 2.91cqw; box-shadow: inset 0 var(--unit) #36464d; }
+  .row > span:not(.spot) { margin-left: auto; color: #afbec5; }
+  .row svg,.storage-tools svg { width: 4.61cqw; fill: #afbec5; }
+  .row .folder { fill: var(--signal); }
+  .spot { position: absolute; inset: 1px; border-radius: .45cqw; outline: max(1px,.13cqw) solid var(--signal); background: color-mix(in srgb,var(--signal) 9%,transparent); }
+  .rollout,.answer { position: absolute; display: block; }
+  .dependencies .entry { margin-top: .08em; }
+  .entry { display: block; margin-top: .42em; }
+  .rollout { inset: 32% 3.55% 17.1% 79.15%; overflow: hidden; padding: 0 .42cqw .12cqw;
+    display: flex; flex-direction: column; justify-content: flex-end; background: #fafafa; color: #333; }
+  .blue .rollout { background: #242424; color: #eee; }
+  .ide-output { display: flex; flex-direction: column; justify-content: flex-end; min-height: 0; overflow: hidden; margin-bottom: .7cqw; }
+  .ide-input { flex: none; border: .1cqw solid #00aaca; padding: .35cqw; min-height: 2.3cqw; overflow-wrap: anywhere; }
+  .terminal-history { flex: none; }
+  .terminal-history > [hidden],.terminal-history .ide-next:empty { display: none; }
+  .prior-work { display: block; margin-bottom: 1em; }
+  .terminal-history .ide-next { margin-bottom: .85em; }
+  .step { display: block; margin-bottom: .85em; padding-left: 1.6em; }
+  .number { float: left; margin-left: -1.6em; color: #9363d9; }
+  .answer { left: 1%; width: 98%; top: 27%; height: 44%; padding: 2cqw 3cqw; background: var(--panel); }
+  .expanded { position: absolute; inset: 0; }
+  .terminal-history,.ide-next,.ide-log,.progress,.sent { display: block; }
+  .ide-next,.ide-log { margin-top: .65em; padding: .35em; overflow-wrap: anywhere; white-space: pre-wrap; }
+  .ide-next { text-align: right; background: #014a65; color: white; }
+  .next-phone { position: absolute; background: var(--panel); overflow: hidden; }
+  .next-phone { inset: 37% .6% 29% .8%; }
+  /* Cover both photographed rails when the follow-up replaces the Tasks history. */
+  .behind-tasks .next-phone { inset: 15.5% -1px 18.3%; padding-inline: 1px; }
+  .behind-tasks::before { content: ''; position: absolute; inset: 46% auto 18.5% -1px; width: 1.5%; background: var(--panel); }
+  .next-phone .progress:not(:empty) { box-shadow: inset .55cqw 0 #aaa; }
+  .sent { background: #123544; padding: .5em .8em; text-align: right; border-right: .12em solid var(--signal); }
+  .progress { padding: .45em .8em 0; }
+  .answer .entry { margin: 0 0 1em; }
+  /* Cover the photographed message rails, including the strip beside the footer guides.
+     The live request and each timed reply entry own their respective borders. */
+  .phone-chat::before {
+    content: ''; position: absolute; inset: 15.5% -1px 18.5%; background: var(--panel);
+    clip-path: polygon(0 0, 100% 0, 100% 84%, 1.2% 84%, 1.2% 100%, 0 100%);
+  }
+  .phone-chat .question { inset-inline: 0; padding-inline: 9.2% 4.75%; }
+  .phone-chat .question:not(:empty) { box-shadow: inset -.55cqw 0 var(--signal); }
+  .phone-chat .answer { left: 0; width: 100%; padding-inline: 0; }
+  .phone-chat .answer .entry { margin: 0; border-left: .55cqw solid #aaa; padding-inline: 3.45cqw 4cqw; }
+  .phone-chat .entry + .entry { padding-top: 1em; }
+  .phone-chat .next-phone { inset-inline: 0; box-shadow: 0 -1px var(--panel); }
+  /* Clear the photographed panel before drawing a single translucent sheet. */
+  .behind-tasks .answer, .behind-files .answer { inset: 26.7% -1px 18.3%; width: auto; height: auto; overflow: hidden; }
+  .behind-files { background: url('../assets/workspace/mobile.webp') center / 100% 100%; }
+  .behind-files.blue { background-image: url('../assets/workspace/mobile-blue.webp'); }
+</style>

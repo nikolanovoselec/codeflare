@@ -154,6 +154,21 @@ describe('landing page composition (REQ-LANDING-001)', () => {
     }
   });
 
+  it('links hosted access, enterprise ownership and public resources without JavaScript', () => {
+    for (const id of ['try', 'docs']) {
+      expect(body.querySelectorAll(`#${id}`)).toHaveLength(1);
+      expect(body.querySelector(`#${id}`)?.closest('details')?.querySelector('summary')?.textContent).toBeTruthy();
+    }
+    const hosted = body.querySelector('#try')?.textContent;
+    expect(hosted).toMatch(/GitHub.*\/login.*API key/);
+    expect(hosted).toMatch(/demo disables.*Zero Trust/i);
+    expect(body.querySelector('#cost #enterprise')?.textContent).toMatch(/license.*private.*Cloudflare account.*pay/i);
+    expect(body.querySelector('#docs a[href$="/releases"]')).not.toBeNull();
+    expect(body.querySelector('#docs a[href*="codeflare-private"]')).toBeNull();
+    expect(body.querySelector('footer a[href$="/documentation/README.md"]')?.textContent).toBe('Docs');
+    expect(body.querySelector('#workspace a[href="#try"], #workspace a[href="#docs"], #enterprise a, #operations a')).toBeNull();
+  });
+
   it('renders two folded substations (tenancy and runs-everywhere)', () => {
     expect(body.querySelectorAll('.section-head.substation')).toHaveLength(2);
     for (const sub of Array.from(body.querySelectorAll('.section-head.substation'))) {
@@ -594,6 +609,8 @@ describe('Infrastructure Operations (REQ-LANDING-010)', () => {
   it('shows the approved scope and verifies the fleet after canaries', () => {
     const run = body.querySelector('#operations')!;
     expect(run.querySelector('.lead')?.textContent).toMatch(/approve.*hosts.*Zero Trust/i);
+    expect(run.textContent).toMatch(/rollback|roll back/i);
+    expect(run.textContent).toMatch(/health checks.*rescan.*change ticket/i);
     const rows = Array.from(run.querySelectorAll('.t-line'), row => row.textContent);
     expect(rows).toEqual([
       'Patch OpenSSH on the approved hosts.', '✻ 31 affected hosts · 3 canaries',

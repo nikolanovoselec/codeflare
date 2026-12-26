@@ -1,7 +1,7 @@
 export const DELIVERY = {
   kicker: 'Agentic Delivery',
   title: 'From intent to verified delivery.',
-  lead: 'You set the goal and approve the release. Agents follow the same checks for code changes and infrastructure rollouts.',
+  lead: 'The agentic delivery lifecycle (ADLC) starts with your goal. Codeflare runs the tasks. Independent reviewers and CI check the same revision before you approve the release and verify the result.',
   graphLabel: 'codeflare · delivery graph',
   define: {
     title: 'Define',
@@ -18,7 +18,7 @@ export const DELIVERY = {
   },
   validator: {
     title: 'Validator',
-    detail: 'When enabled, checks completed tasks against your request.',
+    detail: 'When enabled, checks a sample of the work against your request.',
     retry: 'Reopen',
     reason: 'Task drifted from scope.',
     path: 'Validator sends the task back to autonomous execution.',

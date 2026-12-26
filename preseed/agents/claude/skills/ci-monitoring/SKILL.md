@@ -1,10 +1,14 @@
 ---
 name: ci-monitoring
-description: Launches one attached background CI monitor for an exact pull request head.
+description: Launches one attached background CI monitor for an exact pull request head. Route standalone deployment alerts separately.
 version: 2.0.0
 ---
 
 # Independent CI Monitoring
+
+For a standalone deployment, including manual workflow dispatch, follow [deployment monitoring](../ship/references/deploy.md#standalone-deployment-monitoring). Do not invent a PR or use the PR resolver for a workflow run.
+
+## Pull request checks
 
 Launch a monitor when an automatic delivery directive or selected non-delivery review directive includes a CI wave, when the user explicitly requests monitoring, or when deploy/merge needs a fresh result. For a selected review round, issue every reviewer call first, then submit one `Agent` call with these exact fields:
 

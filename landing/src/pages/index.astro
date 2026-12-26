@@ -41,6 +41,7 @@ import ContactForm from '../components/ContactForm.astro';
 import Footer from '../components/Footer.astro';
 import {
   SECTION_KICKERS,
+  PRODUCT_DESCRIPTION,
   METHOD,
   LEGACY,
   SECURITY,
@@ -52,6 +53,7 @@ import {
   PIPELINE,
   COST,
   TENANCY,
+  HOSTED,
   FAQ_SECTION,
   FAQ_ITEMS,
   CONTACT_FORM,
@@ -102,13 +104,13 @@ const mcpRows = MCP.portal.rows.map((row) => ({
   jsonLd={{
     '@type': 'SoftwareApplication',
     '@id': 'https://codeflare.ch/#software',
-    featureList: [WORKSPACE.lead, DELIVERY.lead, EVALUATION.validation, OPERATIONS.lead, SECURITY.lead, METHOD.title, COST.lead, MCP.title],
+    featureList: [WORKSPACE.lead, DELIVERY.lead, EVALUATION.validation, OPERATIONS.lead,
+      SECURITY.lead, METHOD.title, COST.lead, MCP.title, TENANCY.lead, HOSTED.answer],
     name: 'Codeflare',
     applicationCategory: 'DeveloperApplication',
     operatingSystem: 'Cloud',
     url: 'https://codeflare.ch/',
-    description:
-      'The agentic engineering engine: governed engineering agents that build, test, review, and operate inside your own estate, under spec-driven and test-driven enforcement, attributed, and encrypted.',
+    description: PRODUCT_DESCRIPTION,
     publisher: { '@id': 'https://codeflare.ch/#organization' },
   }}
 >
@@ -204,7 +206,7 @@ const mcpRows = MCP.portal.rows.map((row) => ({
     <Section id={COST.id}>
       <SectionHead kicker={SECTION_KICKERS.cost} title={COST.title} lead={COST.lead} />
       <LedgerTable />
-      <SectionHead substation kicker={TENANCY.tag} title={TENANCY.title} leadHtml={TENANCY.lead} />
+      <SectionHead id={TENANCY.id} substation kicker={TENANCY.tag} title={TENANCY.title} lead={TENANCY.lead} />
       <FeatureGrid cards={COST.cards} cols={3} />
     </Section>
 
@@ -253,7 +255,9 @@ const mcpRows = MCP.portal.rows.map((row) => ({
           FAQ_ITEMS.map((item) => (
             <details class="faq-item">
               <summary>{item.question}</summary>
-              <p class="faq-answer">{item.answer}</p>
+              <p id={item.id} class="faq-answer">{item.answer}{item.references?.map(part =>
+                typeof part === 'string' ? part : <a href={part.href}>{part.label}</a>
+              )}</p>
             </details>
           ))
         }
@@ -267,5 +271,5 @@ const mcpRows = MCP.portal.rows.map((row) => ({
     </Section>
   </main>
 
-  <Footer />
+  <Footer docs />
 </BaseLayout>

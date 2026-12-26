@@ -20,73 +20,88 @@ import vscodeDark from '../assets/workspace/vscode-dark.webp';
 export const WORKSPACE = {
   kicker: 'Workspace',
   title: 'Inside Codeflare.',
-  lead: 'Follow the agent in chat or the terminal. Edit its files in the browser.',
+  lead: 'Describe what you need in plain language. Vibe Mode gives you the same tools and safeguards as Code Mode. One click opens the full VS Code editor in your browser. Nothing to install or configure.',
   views: [
     {
       name: 'Anatomy',
       shots: [{
         image: anatomy, blue: anatomyBlue,
+        opening: 'Payment Reliability · Vibe Mode',
         alt: 'Collapsed Vibe Mode. Coral labels the session switcher, model, tasks, Validator, Loop and Goal. Blue labels Chat & History, File Browser, Events, VS Code and reasoning.',
       }],
-      caption: 'Explore the controls in a Vibe Mode session.',
+      caption: 'Explore the controls in a Vibe Mode session. Drag the divider to follow each label.',
     },
     {
       name: 'Vibe Mode',
       shots: [{
         image: vibe, blue: vibeBlue,
-        alt: 'Vibe Mode chat with a payment retry requirement and three test cases.',
+        alt: 'Vibe Mode: a beginner asks Codeflare to build and publish a landing page with a waitlist.',
+        demo: {
+          coral: { name: 'Beginner tour' },
+          blue: { name: 'API discoverability' },
+        },
       }],
-      caption: 'Turn a checkout question into acceptance criteria and test cases.',
+      caption: 'Session replays: build and publish a launch page or make public API docs discoverable to search engines and AI agents.',
     },
     {
       name: 'Code Mode',
       shots: [{
         image: code, blue: codeBlue,
-        alt: 'Code Mode terminal comparing canary latency, errors and regional routing.',
+        demo: {
+          coral: { name: 'Parallel review' },
+          blue: { name: 'HTTP vs HTTPS' },
+        },
+        alt: 'Code Mode: a push to develop starts code, spec, documentation and CI checks above the prompt.',
       }],
-      caption: 'Compare canary results with the control group before approving a rollout.',
+      caption: 'Session replays: a push starts four checks. See why CI failed and how the fix begins, or compare HTTP and HTTPS.',
     },
     {
       name: 'VS Code',
       shots: [{
         image: vscodeLight, blue: vscodeDark,
+        opening: 'How would you roll out a patch to 30 servers safely?',
         alt: 'VS Code with the Codeflare repository open and a terminal outlining a safe patch rollout.',
       }],
-      caption: 'Open VS Code in the same session.',
+      caption: 'Ready to put the pedal to the metal? From your running session, one click on the VS Code icon opens Visual Studio Code in your browser, on the same files Codeflare is editing.',
     },
     {
       name: 'Tasks & Graphs',
       shots: [{
         image: tasks, blue: tasksBlue,
-        alt: 'Checkout task list showing the two prerequisites for concurrency tests.',
+        opening: 'Concurrency tests · Waiting for #2, #3',
+        alt: 'Coral shows checkout concurrency tests. Blue shows a VMware migration to EC2.',
       }],
-      caption: 'See which tasks can start and which are waiting on a dependency.',
+      caption: 'Compare parallel checkout work with a staged VMware P-31 migration to Amazon EC2.',
     },
     {
       name: 'Dashboard',
       shots: [{
         image: dashboard, blue: dashboardBlue,
+        opening: 'Recent sessions · Payment Reliability',
         alt: 'Payment Reliability running beside recent GitHub repositories and storage usage.',
       }],
-      caption: 'Check active sessions and recent repositories at a glance. Demo repository activity.',
+      caption: 'Stop a session to see memory consolidation, or switch modes, check Settings and reopen Payment Reliability.',
     },
     {
       name: 'Mobile',
       shots: [
         {
           label: 'Chat', image: mobile, blue: mobileBlue,
-          alt: 'Mobile chat with a payment question in blue and labels for Tasks & Graphs, Validator, Loop and Goal.',
+          opening: 'A payment request timed out. What should the customer see if the charge may have gone through?',
+          alt: 'Mobile chat with a checkout question or a VMware migration plan and labels for Tasks & Graphs, Validator, Loop and Goal.',
         },
         {
           label: 'Tasks', image: mobileTasks, blue: mobileTasksBlue,
-          alt: 'Mobile Tasks panel showing five checkout tasks and their dependencies.',
+          opening: 'Tasks · 5 open · 0 done',
+          alt: 'Mobile Tasks shows the retry contract in progress on coral or landing zone planning in progress on blue.',
         },
         {
           label: 'Storage Browser', image: mobileStorage, blue: mobileStorageBlue,
-          alt: 'Mobile Storage Browser showing project folders, checkout code and retry tests.',
+          opening: 'Storage Browser · checkout.ts · retry.test.ts',
+          alt: 'Mobile Storage Browser showing checkout tests or migration runbooks.',
         },
       ],
-      caption: 'Continue the conversation, check dependencies and browse your files from your phone.',
+      caption: 'Follow a payment timeout on coral or plan a VMware to EC2 pilot on blue. Both continue in Code Mode.',
     },
   ],
 };

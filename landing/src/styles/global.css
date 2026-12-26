@@ -1234,6 +1234,8 @@ svg {
   .sso-item[open]::details-content {
     block-size: auto;
   }
+  /* Fragment navigation needs the answer laid out before the browser scrolls. */
+  .faq-item:has(:target)::details-content { transition: none; }
 }
 
 .faq-item summary {
@@ -1265,6 +1267,10 @@ svg {
 .faq-item[open] summary::after {
   transform: rotate(45deg);
 }
+
+.faq-answer[id] { scroll-margin-top: 7rem; }
+.faq-answer a { color: var(--text-primary); text-decoration: underline; text-underline-offset: .2em; }
+.faq-answer a:hover { color: var(--accent); }
 
 .faq-answer {
   color: var(--text-secondary);
@@ -1453,8 +1459,7 @@ svg {
   gap: 0.4rem;
 }
 
-/* The copyright mark is its own flex item so the column-gap is symmetric on both
-   sides of it; letter-spacing zeroed so left and right of the mark match exactly. */
+/* Keep the copyright with the company name when the Docs link wraps. */
 .footer-mark {
   letter-spacing: 0;
 }
