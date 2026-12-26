@@ -260,7 +260,7 @@ Public enterprise marketing landing page (codeflare.ch), its mode-aware serving,
 
 **Dependencies:** [REQ-LANDING-026](#req-landing-026-comparison-and-presentation)
 
-**Verification:** Automated: [workspace](../../landing/src/__tests__/workspace.test.ts); Manual: [Gallery acceptance](../../landing/README.md#manual-browser-acceptance), [Speakers and submissions](../../landing/README.md#gallery-speakers-and-submissions)
+**Verification:** Manual: [Gallery acceptance](../../landing/README.md#manual-browser-acceptance), [Speakers and submissions](../../landing/README.md#gallery-speakers-and-submissions)
 
 **Status:** Implemented
 
