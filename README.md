@@ -3,7 +3,7 @@
   Codeflare
 </h1>
 
-<p align="center"><strong>The enterprise-first agentic engineering engine</strong><br>Run Pi in your own Cloudflare account. Your organization controls access, model routing and releases.</p>
+<p align="center"><strong>The enterprise-first agentic engineering engine</strong><br>Run Codeflare in your own Cloudflare account. Your organization controls access, model routing and releases.</p>
 
 <p align="center">
   <a href="https://github.com/nikolanovoselec/codeflare/releases/latest"><img src="https://img.shields.io/github/v/release/nikolanovoselec/codeflare?display_name=tag&amp;sort=semver" alt="Latest release"></a>
@@ -30,14 +30,14 @@
   <a href="SECURITY.md">Security</a>
 </p>
 
-**Codeflare is enterprise-first. In Enterprise mode, we go all in on Pi.** Your platform team connects Pi to the repositories, models and infrastructure your organization approves. Engineers and colleagues who don’t use a terminal can direct the same agent from a desktop or phone.
+**Codeflare is enterprise-first.** In Enterprise mode, Pi is the agent runtime. Your platform team connects Codeflare to the repositories, models and infrastructure your organization approves. Engineers and colleagues who don’t use a terminal can direct Codeflare from a desktop or phone.
 
-Your team sets the acceptance criteria and decides when to release. Pi works in an isolated session and takes the change from [intent to verified delivery](https://codeflare.ch/#delivery).
+Your team sets the acceptance criteria and decides when to release. Codeflare works in an isolated session and takes the change from [intent to verified delivery](https://codeflare.ch/#delivery).
 
-- **Software delivery:** Ask Pi why checkout charged a customer twice. Pi can reproduce the failure, fix the retry logic and open a pull request with the specification, regression test and documentation. Independent reviewers and CI check the same revision before your team decides whether to merge.
-- **Infrastructure operations:** Ask Pi which workload to migrate first. Approve the target hosts, pilot and rollback conditions. Pi can run the pilot, compare error rates and latency with the baseline, and stop before a wider rollout if the checks fail.
+- **Software delivery:** Ask Codeflare why checkout charged a customer twice. It can reproduce the failure, fix the retry logic and open a pull request with the specification, regression test and documentation. Independent reviewers and CI check the same revision before your team decides whether to merge.
+- **Infrastructure operations:** Ask Codeflare which workload to migrate first. Approve the target hosts, pilot and rollback conditions. Codeflare can run the pilot, compare error rates and latency with the baseline, and stop before a wider rollout if the checks fail.
 
-Your organization chooses where inference runs. Route Pi to approved hosted models or run open models on your own GPUs and CPUs with [Codeflare Inference Mesh](https://github.com/nikolanovoselec/codeflare-inference-mesh).
+Your organization chooses where inference runs. Connect Codeflare to approved hosted models or run open models on your own GPUs and CPUs with [Codeflare Inference Mesh](https://github.com/nikolanovoselec/codeflare-inference-mesh).
 
 ## Anatomy of a Codeflare session
 
@@ -47,29 +47,29 @@ Each animation shows two sessions with the divider fixed in the middle. [Open th
 
 ## Vibe & Code Mode
 
-**Vibe Mode** lets you direct Pi in plain language. Attach a design, ask Pi to build a product launch page and inspect the changes in the file browser. You don’t need to know terminal commands.
+**Vibe Mode** lets you work in plain language. Attach a design, ask Codeflare to build a product launch page and inspect the changes in the file browser. You don’t need to know terminal commands.
 
-**Vibe Mode simplifies the interface, not the engineering.** Stay in chat for an entire migration, from mapping dependencies to checking latency after a pilot. Pi keeps the same tools, memory and permissions as in Code Mode. Your organization controls where the work runs, which systems Pi can reach and which changes need approval.
+**Vibe Mode simplifies the interface, not the engineering.** Stay in chat for an entire migration, from mapping dependencies to checking latency after a pilot. You have the same tools, memory and permissions as in Code Mode. Your organization controls where the work runs, which systems Codeflare can reach and which changes need approval.
 
 [![Vibe Mode conversations about launching a landing page and making an API discoverable](assets/documentation/workspace-vibe.gif)](https://codeflare.ch/#workspace)
 
-**Code Mode** puts the terminal in front of you when you prefer to run commands, inspect diffs or follow test output directly. In a [supported Pi workspace](documentation/lanes/terminal-and-ide.md#pi-chat-handoff-acceptance), switch between chat and terminal with the same saved conversation.
+**Code Mode** puts the terminal in front of you when you prefer to run commands, inspect diffs or follow test output directly. In a [supported workspace using the Pi runtime](documentation/lanes/terminal-and-ide.md#pi-chat-handoff-acceptance), switch between chat and terminal with the same saved conversation.
 
 [![Code Mode following a pull request review and investigating an HTTP timeout](assets/documentation/workspace-code.gif)](https://codeflare.ch/#workspace)
 
-**VS Code** — Ready to put the pedal to the metal? From your running session, one click on the Visual Studio Code icon opens the full editor in your browser. You’re working on the same files as Pi, with nothing to install or configure locally. Edit the code yourself, ask Pi about a selection in Inline Chat or request a review from the editor.
+**VS Code** — Ready to put the pedal to the metal? From your running session, one click on the Visual Studio Code icon opens the full editor in your browser. You’re working on the same files as your agent, with nothing to install or configure locally. Edit the code yourself, ask Codeflare about a selection in Inline Chat or request a review from the editor.
 
-[![Light and dark VS Code workspaces with Pi investigating checkout retries in the terminal](assets/documentation/workspace-editor.gif)](https://codeflare.ch/#workspace)
+[![Light and dark VS Code workspaces with Codeflare investigating checkout retries in the terminal](assets/documentation/workspace-editor.gif)](https://codeflare.ch/#workspace)
 
 ## Mobile
 
-**Codeflare is mobile-native.** Open a session in your phone’s browser and direct Pi from there. You can write a follow-up while Pi is working, check which task is blocking a rollout and open the migration runbook in storage. Switch to Code Mode when you need the terminal. The commands run in the session container, so your phone needs no local toolchain.
+**Codeflare is mobile-native.** Open a session in your phone’s browser. You can write a follow-up while Codeflare works, check which task is blocking a rollout and open the migration runbook in storage. Switch to Code Mode when you need the terminal. The commands run in the session container, so your phone needs no local toolchain.
 
 [![Three phones showing a payment conversation, task dependencies and the switch from storage to a migration terminal](assets/documentation/workspace-mobile.gif)](https://codeflare.ch/#workspace)
 
 ## Dashboard
 
-Start or resume a Pi session, check resource usage and review GitHub activity and storage for your work. Choose the default mode for new sessions in the dashboard and adjust session defaults in Settings. Code Mode adds GitHub and storage browsers below the session list.
+Start or resume a Codeflare session, check resource usage and review GitHub activity and storage for your work. Choose the default mode for new sessions in the dashboard and adjust session defaults in Settings. Code Mode adds GitHub and storage browsers below the session list.
 
 [![Dashboard showing session shutdown, GitHub and storage browsers, and session settings](assets/documentation/workspace-dashboard.gif)](https://codeflare.ch/#workspace)
 
@@ -94,13 +94,15 @@ At the pull request, isolated reviewers check the code, specification and docume
 
 <a id="what-the-agent-remembers"></a>
 
-## What Pi remembers
+<a id="what-pi-remembers"></a>
+
+## What Codeflare remembers
 
 - **Short-term:** The current conversation keeps the failed test, the latest command output and your corrections in view.
-- **Medium-term:** Saved decisions and open questions help Pi resume after the conversation fills up. In the checkout example, it can pick up the unresolved question of what happens when a payment succeeds but the response is lost.
-- **Long-term:** Consolidated lessons and persistent [Vault notes](documentation/lanes/vault.md) can inform later sessions. When you add mobile checkout, Pi can recall why a retry must reuse the original payment key and which test caught the double charge.
+- **Medium-term:** Saved decisions and open questions help Codeflare resume after the conversation fills up. In the checkout example, it can pick up the unresolved question of what happens when a payment succeeds but the response is lost.
+- **Long-term:** Consolidated lessons and persistent [Vault notes](documentation/lanes/vault.md) can inform later sessions. When you add mobile checkout, Codeflare can recall why a retry must reuse the original payment key and which test caught the double charge.
 
-[Follow the example across sessions](https://codeflare.ch/#memory). Your deployment configuration determines which memory features Pi can use.
+[Follow the example across sessions](https://codeflare.ch/#memory). Your deployment configuration determines which memory features are available.
 
 <a id="what-changes-when-the-agent-has-the-whole-environment"></a>
 
@@ -115,11 +117,11 @@ At the pull request, isolated reviewers check the code, specification and docume
 
 For the checkout fix, the acceptance criterion is concrete: if a payment succeeds but the response is lost, retrying must return the original receipt without charging the customer again. Codeflare’s spec-driven workflow connects that requirement to the implementation, the test that reproduces the failure and the documentation that explains the behavior.
 
-After an approved deployment, Pi can verify the checkout flow in the same session that produced the fix. With Cloudflare Browser Rendering configured, Browser Run can read JavaScript-rendered public pages as Markdown or use Chrome DevTools to inspect the live flow at desktop and phone sizes. Screenshots complement the [deterministic checks in CI](documentation/lanes/ci-cd.md).
+After an approved deployment, Codeflare can verify the checkout flow in the same session that produced the fix. With Cloudflare Browser Rendering configured, Browser Run can read JavaScript-rendered public pages as Markdown or use Chrome DevTools to inspect the live flow at desktop and phone sizes. Screenshots complement the [deterministic checks in CI](documentation/lanes/ci-cd.md).
 
 ### Infrastructure operations
 
-For a migration, the plan defines which hosts Pi may reach through Zero Trust, how much traffic to move and when to stop. Start with one service and a small share of traffic. If the pilot exceeds the agreed latency limit, Pi can halt the rollout and report the measurements. Your team decides whether to proceed or roll back.
+For a migration, the plan defines which hosts Codeflare may reach through Zero Trust, how much traffic to move and when to stop. Start with one service and a small share of traffic. If the pilot exceeds the agreed latency limit, Codeflare can halt the rollout and report the measurements. Your team decides whether to proceed or roll back.
 
 ![Codeflare governed execution terminals](assets/documentation/bottleneck-grid.gif)
 
@@ -127,15 +129,17 @@ For a migration, the plan defines which hosts Pi may reach through Zero Trust, h
 
 Codeflare Enterprise runs as a single tenant in your Cloudflare account. There is no Codeflare-operated shared execution plane that needs custody of source code, session storage, or agent credentials. The component and tenancy boundaries are documented in [Architecture](documentation/lanes/architecture.md).
 
-Each session gets a separate ephemeral container, authenticated route, terminal set, and agent process tree. Pi can run powerful shell commands inside that container. Limit what it can reach through your network, identity and repository policies.
+Each session gets a separate ephemeral container, authenticated route, terminal set, and agent process tree. Agents can run powerful shell commands inside that container. Limit what they can reach through your network, identity and repository policies.
 
 Your platform team chooses the identity provider, GitHub organization, storage regime, model routes, and egress policy. Existing branch protection and CI remain the delivery system. Destroying a session removes its transient processes and state, but it cannot undo a Git push, deployment, API call, synchronized file, or infrastructure change that already happened. [Security](documentation/lanes/security.md) documents that residual boundary.
 
 <a id="bring-the-agent-and-model-strategy-you-already-have"></a>
 
-## Pi and your model strategy
+<a id="pi-and-your-model-strategy"></a>
 
-Pi gives your teams a consistent way to work across models. A team investigating a payment incident can use the same project rules, review process and release gates whether it uses a hosted model or one you run privately.
+## Codeflare and your model strategy
+
+Codeflare gives your teams a consistent way to work across models. A team investigating a payment incident can use the same project rules, review process and release gates whether it uses a hosted model or one you run privately.
 
 In [Enterprise mode](documentation/lanes/configuration.md#enterprise-mode), Codeflare routes supported model traffic through Cloudflare AI Gateway in your account. Your administrators manage model routes, policies, context limits and user attribution.
 
@@ -164,9 +168,11 @@ Engineering leads can follow parallel work, review findings and CI results. Plat
 
 <a id="the-workspace-an-agent-actually-needs"></a>
 
-## How platform teams manage Pi workspaces
+<a id="how-platform-teams-manage-pi-workspaces"></a>
 
-Your platform team can distribute project rules, reusable skills, specialist agents and approved tools to Pi sessions. Pi loads context as needed. Persistent notes and knowledge graphs carry decisions across disposable runtimes.
+## How platform teams manage Codeflare workspaces
+
+Your platform team can distribute project rules, reusable skills, specialist agents and approved tools to Codeflare sessions. Codeflare loads context as needed. Persistent notes and knowledge graphs carry decisions across disposable runtimes.
 
 With Managed Environment enabled, administrators publish signed, immutable releases from a private repository. At startup, Codeflare checks that the session environment matches the active verified release. If the cache is temporarily unavailable, only a previously verified release for the same resolved mode can be used. Fresh or mismatched environments must reconcile before startup.
 
@@ -178,17 +184,17 @@ Your organization manages its own release repository and controls when updates r
 
 In Code Mode, the classic terminal workspace offers six terminal tabs and tiling. Users may opt future sessions into a single outer Herdr surface with Herdr-owned tabs and panes. Both modes support MultiView, GitHub repository and pull-request workflows, per-user R2 persistence, and mobile-oriented terminal access without a local agent toolchain.
 
-Engineers can choose Terminal or VS Code as the default for new sessions. Terminal workspaces start the editor on demand. With VS Code as the default, the dashboard waits for the editor to warm up and the engineer clicks **Open**. Pi provides native Codeflare Chat, Inline Chat and **Review with Codeflare** in the editor.
+Engineers can choose Terminal or VS Code as the default for new sessions. Terminal workspaces start the editor on demand. With VS Code as the default, the dashboard waits for the editor to warm up and the engineer clicks **Open**. With the Pi runtime, the editor includes native Codeflare Chat, Inline Chat and **Review with Codeflare**.
 
 A bounded snapshot preserves theme, the selected web keyboard layout, Explorer expansion, and open files. A separate bounded extension manifest preserves eligible extension-contributed global User settings and restores them after extension registration. Credentials, authentication, settings outside these persistence boundaries, extension state, editor databases, chat history, and logs remain temporary. See [Browser IDE architecture](documentation/lanes/architecture.md) for the owned state boundary.
 
 ![Codeflare Enterprise VS Code workspace](assets/documentation/browser-vscode.gif)
 
-The [Pi handoff](documentation/lanes/terminal-and-ide.md#pi-chat-handoff-acceptance) between Vibe Mode and Code Mode works independently of VS Code in eligible Classic Terminal workspaces. Herdr stays on its native terminal path.
+The [conversation handoff](documentation/lanes/terminal-and-ide.md#pi-chat-handoff-acceptance) between Vibe Mode and Code Mode works independently of VS Code in eligible Classic Terminal workspaces using the Pi runtime. Herdr stays on its native terminal path.
 
 ## Architecture in one minute
 
-A Hono Worker authenticates HTTP and WebSocket traffic, serves application APIs, routes sessions, and applies control-plane policy. One Container Durable Object coordinates each session lifecycle. Each Pi session runs in a Cloudflare Container with its own Linux environment, terminals and on-demand editor.
+A Hono Worker authenticates HTTP and WebSocket traffic, serves application APIs, routes sessions, and applies control-plane policy. One Container Durable Object coordinates each session lifecycle. Each session runs in a Cloudflare Container with its own Linux environment, agent runtime, terminals and on-demand editor.
 
 Workers KV stores control-plane records. Per-user R2 stores the explicitly selected persistent data. Enterprise egress interceptors keep supported credentials and model routes at the Worker boundary when their contracts require it. The detailed component model and request flows live in [Architecture](documentation/lanes/architecture.md); public API contracts live in the [API reference](documentation/lanes/api-reference.md).
 
@@ -215,14 +221,14 @@ Enterprise deployment is an administrative workflow. Confirm your [license](#lic
 ### Enterprise deployment
 
 1. **Define access.** Connect Cloudflare Access to your identity provider and configure admission and administrator groups. Review [Enterprise provisioning](documentation/lanes/authentication.md#enterprise-jit-provisioning) before inviting users.
-2. **Configure Pi.** Connect your GitHub organization and AI Gateway. Select the model routes and tools your teams can use. Set storage, encryption and optional Gateway egress policies with your security team.
+2. **Configure Codeflare.** Connect your GitHub organization and AI Gateway. Select the model routes and tools your teams can use. Set storage, encryption and optional Gateway egress policies with your security team.
 3. **Deploy through GitHub Actions.** Use the approved Enterprise environment and reviewed revision. Follow the runbook for credentials, deployment permissions, setup and promotion. Complete initial setup promptly and protect the initialization hostname.
 
 The private [deployment library](https://github.com/nikolanovoselec/codeflare-private/blob/main/docs/README.md) covers environment layouts, promotion checks and recovery. The public [configuration reference](documentation/lanes/configuration.md#enterprise-mode) describes how Enterprise mode behaves.
 
 ### Verify the deployment
 
-Record the workflow run and commit. Sign in through Cloudflare Access as an authorized user, start a disposable Pi session and confirm it can use an approved model route. Exercise the changed workflow, then stop and delete the test session. A healthy endpoint alone does not establish that your team can work. Follow the Enterprise runbook for rollback and repeat the original user flow after recovery.
+Record the workflow run and commit. Sign in through Cloudflare Access as an authorized user, start a disposable Codeflare session using the Pi runtime and confirm it can use an approved model route. Exercise the changed workflow, then stop and delete the test session. A healthy endpoint alone does not establish that your team can work. Follow the Enterprise runbook for rollback and repeat the original user flow after recovery.
 
 ## Verification and release discipline
 
