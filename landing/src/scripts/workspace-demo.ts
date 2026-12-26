@@ -298,6 +298,16 @@ function animateSession(track: HTMLElement, animations: Animation[], duration: n
     const hidden = { opacity: 0, visibility: 'hidden' };
     const shown = { opacity: 1, visibility: 'visible', transform: 'none' };
     const entry = node.hasAttribute('data-sheet') ? 'translateY(100%)' : 'ownerSVGElement' in node ? 'none' : 'translateY(.32em)';
+    // A replacement count and its rows must change in the same frame.
+    // Fading both sides to zero leaves a blank popup at the handoff.
+    if (node.matches('.task-head > span > span, .task-list > .task-row, .active-first')) {
+      animations.push(node.animate([
+        ...(start ? [{ ...hidden, offset: 0, easing: 'step-end' }] : []),
+        { ...shown, offset: start, easing: 'step-end' }, { ...hidden, offset: end },
+        ...(end < 1 ? [{ ...hidden, offset: 1 }] : []),
+      ], timing));
+      continue;
+    }
     animations.push(node.animate([
       ...(start === 0 ? [{ ...shown, offset: 0 }] : [
         { ...hidden, offset: 0 },

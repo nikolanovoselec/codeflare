@@ -630,9 +630,6 @@ function patchPiWebLiveHistory(source) {
   requireReviewedBinding(source, 'function Uf(e){let t=[];for(let n of e){let e=Jf(n);');
   const merge = 'let i=this.transcripts.mergeHistory(a,r);';
   const commit = 'this.setState(i)}catch(e){this.reportSessionError(t,n,e,r)}';
-  // messagePaging.js caps requests at 500 records. Hidden Events still count
-  // against this transport limit, so the plugin measures rendered lines separately.
-  const pageSize = 'sg=100,cg=[`machine`,`project`,`workspace`,`session`]';
   const request = 'this.loadMoreRequested=!0,this.onLoadMore()';
   // Lit can batch both loading transitions into one update. In that case
   // updated(loadingMore) never clears the non-reactive native request latch.
@@ -656,7 +653,6 @@ function patchPiWebLiveHistory(source) {
   // entry identities, transcript indices, page cursors and anchors intact.
   const slot = 'slot:JSON.stringify([e.kind,n,r?.role])';
   return replaceReviewed(source, [
-    [pageSize, pageSize.replace('sg=100', "sg=location.pathname.startsWith('/api/pi-web/')?500:100")],
     [request, settled],
     [slot, 'slot:JSON.stringify([e.kind,n+(this.codeflareSlotOffset??0),r?.role])'],
     [merge + commit, `${merge}

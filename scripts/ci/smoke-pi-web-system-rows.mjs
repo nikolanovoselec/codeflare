@@ -1003,7 +1003,7 @@ async function verifyRows() {
       for (let i = 0; i < 4; i++) await tick();
       const before = offset();
       if (before < 300 || before > 430 || view.followingLive) throw Error('Expected a visible paused landmark');
-      // From here until cleanup, only the real backfill helper can request a page.
+      // A paused reader already has a scrollable transcript. Page manually.
       const sample = async () => {
         await tick();
         const drift = offset() - before;
@@ -1013,9 +1013,12 @@ async function verifyRows() {
       };
       enabled = true;
       schedule();
+      await sample();
+      if (cursors.length) throw Error('Automatic history continued past a scrollable viewport');
       for (let i = 1; i <= 13; i++) {
+        root.querySelector('.history-load-button').click();
         for (let n = 0; n < 20 && !view.loadingMore; n++) await sample();
-        if (!view.loadingMore || cursors.length !== i || cursors.at(-1) !== view.messageStart) throw Error('Expected automatic page ' + i);
+        if (!view.loadingMore || cursors.length !== i || cursors.at(-1) !== view.messageStart) throw Error('Expected manual page ' + i);
         await sample(); await sample();
         if (i === 10) {
           // Start a reply during the pending request, then grow that same row
@@ -1087,13 +1090,12 @@ async function verifyRows() {
         cancelAnimationFrame(frame);
         frame = requestAnimationFrame(fill);
       });
-      for (const cursor of [201, 101, 1]) {
+      for (const cursor of [201, 101]) {
         for (let i = 0; i < 20 && !view.loadingMore; i++) await new Promise(requestAnimationFrame);
         if (!view.loadingMore || cursors.at(-1) !== cursor) throw Error('History stalled at ' + cursor + ': ' + cursors);
-        if ((scroller.scrollHeight > scroller.clientHeight) !== (cursor === 1)) throw Error('Unexpected sparse history scroll range at ' + cursor);
+        if (scroller.scrollHeight > scroller.clientHeight) throw Error('Unexpected sparse history scroll range at ' + cursor);
         const page = cursor === 201 ? Array.from({ length: 100 }, hidden)
-          : cursor === 101 ? Array.from({ length: 100 }, (_, i) => line('user', 'text', 'Older reply ' + i))
-          : [line('user', 'text', 'Beginning')];
+          : Array.from({ length: 100 }, (_, i) => line('user', 'text', 'Older reply ' + i));
         view.messages = [...page, ...view.messages];
         view.messageStart -= page.length;
         view.hasMore = view.messageStart > 0;
@@ -1101,9 +1103,12 @@ async function verifyRows() {
         await view.updateComplete;
       }
       await new Promise(requestAnimationFrame);
-      if (cursors.join() !== '201,101,1' || !scroller.querySelector('article.msg.user formatted-text')?.text?.includes('Beginning')) {
-        throw Error('History must reach the first visible reply without a swipe or duplicate request');
+      await new Promise(requestAnimationFrame);
+      if (cursors.join() !== '201,101' || scroller.scrollHeight <= scroller.clientHeight) {
+        throw Error('History must fill a short viewport and stop without a swipe');
       }
+      transcript.querySelector('.history-load-button').click();
+      if (cursors.join() !== '201,101,1') throw Error('Earlier messages must remain available manually');
     } finally {
       fill?.dispose(); stop?.();
       cancelAnimationFrame(frame);
@@ -4242,7 +4247,7 @@ let notifiedPrivateInput = false;
 const privateFixtureValue = 'synthetic-browser-only';
 const previousHistory = { role: 'user', entryId: 'bounded-earlier', content: [{ type: 'text', text: 'Earlier bounded page' }] };
 const privateTail = [
-  // Enough one-line exchanges to scroll, still below the automatic backfill target.
+  // Enough one-line exchanges to scroll before manually paging.
   ...Array.from({ length: 24 }, (_, i) => ({
     role: i % 2 ? 'assistant' : 'user', entryId: `bounded-row-${i}`,
     content: [{ type: 'text', text: `History row ${i}` }],
@@ -7404,9 +7409,13 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
         texts.filter(text => [prompt.content[0].text, partial, answer.content[0].text].includes(text)),
         [prompt.content[0].text, reply], 'one prompt followed by one reply');
       const checkEarlier = async ({ retryWithEvents = false } = {}) => {
-        await until('sparse history requests the earlier page without a swipe or click', () => earlierPage.requests, Boolean);
+        const earlier = `(${transcript}).querySelector('.history-load-button:enabled')`;
+        await until('manual paging available in scrollable history', () => page(`!!(${earlier})`), Boolean);
+        assert.equal(earlierPage.requests, 0);
+        await page(`(${earlier}).click()`);
+        await until('manual paging requests earlier history', () => earlierPage.requests, Boolean);
         assert.equal(earlierPage.requests, 1);
-        assert.equal(earlierPage.limit, '500', 'use the bounded Pi Web maximum for hidden-event pages');
+        assert.equal(earlierPage.limit, '100', 'retain native bounded page size');
         if (retryWithEvents) {
           await press(eventsToggle);
           await afterRender(); // Finish the toggle frame before the stalled response arrives.

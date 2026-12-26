@@ -1228,18 +1228,7 @@ export function historyBackfill(root) {
     // can use the same guarded native request as the button on this frame.
     const manual = () => { if (earlier.disabled) host.requestUpdate(); };
     if (host.messageStart === requested || !doc.documentElement.hasAttribute('data-codeflare-events-hidden')) return manual();
-    if (chat.scrollHeight > chat.clientHeight) {
-      let lines = 0;
-      const parts = chat.querySelectorAll('article :is(formatted-text.part, .generated-text, .shell-output, .codeflare-result-renderer)');
-      for (const part of parts) {
-        const text = part.shadowRoot ? part.shadowRoot.querySelector('.formatted, .codeflare-workflow-result') : part;
-        if (!text?.offsetHeight) continue;
-        const style = doc.defaultView.getComputedStyle(text);
-        const height = text.offsetHeight - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom);
-        lines += height / (parseFloat(style.lineHeight) || parseFloat(style.fontSize) * 1.4);
-        if (lines >= 2_000) return manual();
-      }
-    }
+    if (chat.scrollHeight > chat.clientHeight) return manual();
     if (!host.onLoadMore) return;
     recordRequest();
     host.requestLoadMore();

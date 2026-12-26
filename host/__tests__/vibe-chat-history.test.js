@@ -79,17 +79,16 @@ test('REQ-AGENT-323 AC5: sparse history fills without scrolling', () => {
   assert.deepEqual(h.requests, [5305, 5205]);
   h.render(5105, 12, { stale: true }); // all events on the earlier page
   h.render(5005, 104, { stale: true });
-  h.render(4905, 1999, { stale: true });
-  h.render(4805, 2000, { stale: true });
-  assert.deepEqual(h.requests, [5305, 5205, 5105, 5005, 4905]);
-  assert.equal(h.button.disabled, false, 'manual paging still works at the target');
+  assert.deepEqual(h.requests, [5305, 5205, 5105]);
+  assert.equal(h.button.disabled, false, 'manual paging still works once scrollable');
 });
 
-test('REQ-AGENT-323 AC5: count visible text, not message padding or hidden events', () => {
+test('REQ-AGENT-323 AC5: a scrollable opening needs no automatic request until resized', () => {
   const h = fixture();
-  h.render(1966, 1990, { records: 2200, replies: 20, padding: 24 });
-  assert.deepEqual(h.requests, [1966]);
-  h.render(1866, 2001);
+  h.render(1966, 28);
+  assert.deepEqual(h.requests, []);
+  h.chat.clientHeight = h.chat.scrollHeight;
+  h.fill();
   assert.deepEqual(h.requests, [1966]);
 });
 
@@ -104,7 +103,7 @@ test('REQ-AGENT-323 AC5: stop at the beginning, on no progress, or with a full t
   failed.render(1866, 9, { stale: true });
   assert.deepEqual(failed.requests, [1966, 1966, 1866]);
   const full = fixture();
-  full.render(1966, 2000);
+  full.render(1966, 100);
   assert.deepEqual(full.requests, []);
   full.chat.clientHeight = full.chat.scrollHeight;
   full.fill();
@@ -113,13 +112,13 @@ test('REQ-AGENT-323 AC5: stop at the beginning, on no progress, or with a full t
 
 test('REQ-AGENT-323 AC5: showing Events during backfill keeps manual retry available', () => {
   const h = fixture();
-  h.render(1966, 150);
+  h.render(1966, 15);
   h.showEvents(true);
-  h.render(1966, 150, { stale: true }); // request failed after the toggle
+  h.render(1966, 15, { stale: true }); // request failed after the toggle
   assert.deepEqual(h.requests, [1966]);
   h.button.click();
   assert.deepEqual(h.requests, [1966, 1966]);
-  h.render(1866, 180, { stale: true });
+  h.render(1866, 18, { stale: true });
   assert.equal(h.button.disabled, false);
   assert.deepEqual(h.requests, [1966, 1966], 'no automatic prepend while Events are shown');
   h.showEvents(false);
@@ -246,15 +245,6 @@ test('REQ-AGENT-298 AC2: saving a reply during tool activity never paints its Ma
   assert.equal(standalone.paint(), '**Stock**');
 });
 
-test('REQ-AGENT-323 AC5: embedded Chat requests the largest bounded page on open and prepend', async () => {
-  const { clientFragment } = await import('../__fixtures__/pi-web-patches.mjs');
-  for (const [pathname, limit] of [['/api/pi-web/chat/', 500], ['/', 100]]) {
-    const page = clientFragment('(()=>{let sg=100,cg=[`machine`,`project`,`workspace`,`session`];return {initial:sg,earlier:sg}})()', { location: { pathname } });
-    assert.equal(page.initial, limit);
-    assert.equal(page.earlier, limit);
-  }
-});
-
 test('REQ-AGENT-323 AC5: a coalesced load releases the pager even without a loading render', async () => {
   const { clientFragment } = await import('../__fixtures__/pi-web-patches.mjs');
   const View = clientFragment('(class {requestLoadMore(){this.loadMoreRequested||!this.hasMore||this.loadingMore||this.onLoadMore===void 0||(this.loadMoreRequested=!0,this.onLoadMore())}})',
@@ -264,7 +254,7 @@ test('REQ-AGENT-323 AC5: a coalesced load releases the pager even without a load
   const ready = [];
   Object.assign(view, { sessionId: 'large', messageStart: 9211, hasMore: true,
     requestUpdate() {}, dispatchEvent(e) { ready.push(e.type); },
-    async onLoadMore() { requests.push(this.messageStart); this.messageStart -= 500; } });
+    async onLoadMore() { requests.push(this.messageStart); this.messageStart -= 100; } });
   view.requestLoadMore();
   view.requestLoadMore();
   await new Promise(resolve => setImmediate(resolve));
@@ -280,14 +270,13 @@ test('REQ-AGENT-323 AC5: a coalesced load releases the pager even without a load
 test('REQ-AGENT-323 AC5: progress while still loading does not mark the next cursor stalled', () => {
   const h = fixture(9211);
   h.render(9211, 5);
-  h.host.messageStart = 8711;
+  h.host.messageStart = 9111;
   h.nativeRequest(true);
   h.fill();
-  h.render(8711, 5, { stale: true });
-  h.render(8211, 15, { stale: true });
-  h.render(7711, 1200, { stale: true });
-  h.render(7211, 2000, { stale: true });
-  assert.deepEqual(h.requests, [9211, 8711, 8211, 7711]);
+  h.render(9111, 5, { stale: true });
+  h.render(9011, 15, { stale: true });
+  h.render(8911, 1200, { stale: true });
+  assert.deepEqual(h.requests, [9211, 9111, 9011]);
   assert.equal(h.button.disabled, false);
 });
 
