@@ -290,7 +290,7 @@ Public enterprise marketing landing page (codeflare.ch), its mode-aware serving,
 
 **Dependencies:** [REQ-LANDING-019](#req-landing-019-workspace-gallery)
 
-**Verification:** Automated: [workspace](../../landing/src/__tests__/workspace.test.ts); Manual: [Speakers and submissions](../../landing/README.md#gallery-speakers-and-submissions)
+**Verification:** Automated: [workspace](../../landing/src/__tests__/workspace.test.ts); Manual: [Speakers and submissions](../../landing/README.md#gallery-speakers-and-submissions), [Gallery acceptance](../../landing/README.md#manual-browser-acceptance)
 
 **Status:** Implemented
 
