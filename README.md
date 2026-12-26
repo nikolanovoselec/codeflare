@@ -33,41 +33,41 @@ Start with a request like “Find out why checkout charged a customer twice.” 
 
 ## Anatomy of a Codeflare session
 
-[![Animated tour of the session switcher, workspace modes, prompt, model, reasoning and task controls in coral and blue](assets/documentation/workspace-anatomy.gif)](https://codeflare.ch/#workspace)
+[![Anatomy of a session: highlighted controls for navigation, chat, files and task execution](assets/documentation/workspace-anatomy.gif)](https://codeflare.ch/#workspace)
 
-[Explore the interactive workspace on codeflare.ch](https://codeflare.ch/#workspace) to pause playback, enlarge a view or drag the divider to compare two sessions.
+Each animation shows two sessions with the divider fixed in the middle. [Open the interactive tour on codeflare.ch](https://codeflare.ch/#workspace) to move the divider, pause playback or enlarge a view.
 
 ## Vibe & Code Mode
 
 **Vibe Mode** starts with a conversation. Describe what you want, attach a file and steer Pi as it works. Open the file browser to inspect changes without leaving chat.
 
-![Vibe Mode explaining how to build and publish a landing page](assets/documentation/workspace-vibe.webp)
+[![Vibe Mode conversations about launching a landing page and making an API discoverable](assets/documentation/workspace-vibe.gif)](https://codeflare.ch/#workspace)
 
 **Code Mode** puts the terminal in front of you. Inspect commands, diffs and test output. In a [supported Pi workspace](documentation/lanes/terminal-and-ide.md#pi-chat-handoff-acceptance), switch between chat and terminal with the same saved conversation.
 
-![Code Mode comparing HTTP and HTTPS responses and investigating a timeout](assets/documentation/workspace-code.webp)
+[![Code Mode following a pull request review and investigating an HTTP timeout](assets/documentation/workspace-code.gif)](https://codeflare.ch/#workspace)
 
 **Browser VS Code** opens the files in the running container. With Pi, ask about a selection in Inline Chat or request a review from the editor.
 
-![Browser VS Code with the project explorer, editor and a Pi terminal investigating checkout retries](assets/documentation/workspace-editor.webp)
+[![Light and dark VS Code workspaces with Pi investigating checkout retries in the terminal](assets/documentation/workspace-editor.gif)](https://codeflare.ch/#workspace)
 
 ## Mobile
 
 **Codeflare is mobile-native.** Open a session in your phone’s browser and direct the agent from there. You can write a follow-up while Pi is working, check which task is blocking a rollout and open the migration runbook in storage. Switch to Code Mode when you need the terminal. The commands run in the session container, so your phone needs no local toolchain.
 
-![Three phone views: a payment timeout conversation, a migration task list with blockers and the Storage Browser showing pilot files](assets/documentation/workspace-mobile.webp)
+[![Three phones showing a payment conversation, task dependencies and the switch from storage to a migration terminal](assets/documentation/workspace-mobile.gif)](https://codeflare.ch/#workspace)
 
 ## Dashboard
 
 Start or resume a session, check resource usage and review GitHub activity and storage. Choose the default mode for new sessions in the dashboard and adjust session defaults in Settings. Code Mode adds GitHub and storage browsers below the session list.
 
-![Dashboard with recent sessions, CPU and memory use, GitHub repositories and storage usage](assets/documentation/workspace-dashboard.webp)
+[![Dashboard showing session shutdown, GitHub and storage browsers, and session settings](assets/documentation/workspace-dashboard.gif)](https://codeflare.ch/#workspace)
 
 ## Tasks & Graphs, Validator, Loop and Goal
 
 Open **Tasks & Graphs** to see why a release is waiting. Here, concurrency testing depends on two changes: retry handling and the payment status customers see.
 
-![Five checkout tasks with dependencies, including a concurrency test waiting for tasks two and three](assets/documentation/workspace-tasks.webp)
+[![Tasks & Graphs tracking checkout tests and a migration plan as their dependencies appear](assets/documentation/workspace-tasks.gif)](https://codeflare.ch/#workspace)
 
 | Control | What it does |
 | --- | --- |
