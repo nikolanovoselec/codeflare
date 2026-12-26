@@ -52,27 +52,34 @@ export function referencedPlans(cwd: string, task: Task) {
   if (Array.isArray(sections)) for (const section of sections) {
     if (nonempty(section?.path)) paths.add(resolve(cwd, section.path));
   }
-  // Match the observed filename before interpreting punctuation as commentary.
-  // A spaced dash can be part of the filename, even in an unquoted pointer.
+  // Extract complete paths before comparing them. Whitespace inside a filename
+  // is not a boundary, and lexical normalization requires no filesystem access.
+  const outputs = new Set<string>();
   const intent = `${task.subject}\n${task.description ?? ''}`;
-  const label = /\b(read first(?: at task start\/resume)?|execution reference|plan(?: reference)?)\b(?:[ \t]*[:=]|[ \t]+(?:in|at|from|under|is|to)\b|(?=[ \t]))[ \t]*[`"'([]*/gi;
-  const references = Array.from(intent.matchAll(label), match => ({
-    value: intent.slice(match.index + match[0].length),
-    output: match[1].toLowerCase() === 'plan' &&
-      /\b(?:write|create|save|draft|update|edit) (?:the |a )?(?:implementation )?$/i.test(intent.slice(0, match.index)),
-  }));
+  const label = /\b(read first(?: at task start\/resume)?|execution reference|plan(?: reference)?)\b(?:[ \t]*[:=]|[ \t]+(?:in|at|from|under|is|to)\b|(?=[ \t]))[ \t]*/gi;
+  for (const match of intent.matchAll(label)) {
+    const tail = intent.slice(match.index + match[0].length);
+    const quoted = tail.match(/^([`"'])([^\r\n]+?)\1/);
+    const boundary = /[\r\n#;,]|\.(?=\s|$)|\s+[—–]\s+/;
+    const bare = tail.split(boundary, 1)[0].trim().replace(/^\((.*)\)$|^\[(.*)\]$/, '$1$2');
+    const value = quoted?.[2] ?? bare.replace(/(\.\w+)\s+(?:before|after|while|then|and|for)\s+.*/i, '$1');
+    if (!value) continue;
+    const output = match[1].toLowerCase() === 'plan' &&
+      /\b(?:write|create|save|draft|update|edit) (?:the |a )?(?:implementation )?$/i.test(intent.slice(0, match.index));
+    (output ? outputs : paths).add(resolve(cwd, value));
+  }
+  // Prose can put the file before its role: “Use layout.md as the plan”.
+  const reversed = /\b(?:use|read|follow|consult|treat)\s+(.+?)\s+(?:as|for)\s+(?:(?:the|an?)\s+)?(?:implementation plan|execution reference|plan)\b/gi;
+  for (const clause of intent.split(/[\r\n;,]|\.(?=\s|$)/)) {
+    for (const match of clause.matchAll(reversed)) {
+      const value = match[1].trim().replace(/^([`"'])(.*)\1$/, '$2');
+      paths.add(resolve(cwd, value));
+    }
+  }
   return (path: string) => {
     const absolute = resolve(cwd, path);
     if (paths.has(absolute)) return 'guidance';
-    const local = relative(cwd, absolute);
-    let output = false;
-    for (const ref of references) {
-      if (![absolute, local, `./${local}`].some(candidate => ref.value.startsWith(candidate)
-        && /^(?:$|[\s`"'#,;:)\]]|\.(?:\s|$))/.test(ref.value.slice(candidate.length)))) continue;
-      if (!ref.output) return 'guidance';
-      output = true;
-    }
-    if (output || isPlanPath(cwd, path)) return 'document';
+    if (outputs.has(absolute) || isPlanPath(cwd, path)) return 'document';
   };
 }
 

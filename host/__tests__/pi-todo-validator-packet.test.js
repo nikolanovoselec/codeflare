@@ -383,3 +383,29 @@ test('REQ-AGENT-349 AC1: a requested local plan deliverable counts only as an op
   assert.doesNotMatch(h.requests[0].prompt, /PRIVATE_ROLLOUT/);
   await h.settle(0, true);
 });
+
+for (const [reference, guidance, work] of [
+  ['Use layout.md as the execution reference.', 'layout.md', 'app.ts'],
+  ['Follow the plan in docs/./guide.md before editing app.ts.', 'docs/guide.md', 'app.ts'],
+  ['Use layout.md as the implementation plan.', 'layout.md', 'app.ts'],
+  ['Use `docs/./guide.md` as the execution reference.', 'docs/guide.md', 'guide.md'],
+  ['READ FIRST: docs/./layout.md', 'docs/layout.md', 'layout.md'],
+  ['Execution reference: "Layout - mobile.md"', 'Layout - mobile.md', 'Layout'],
+  ['Execution reference: Layout.md - mobile.md', 'Layout.md - mobile.md', 'Layout.md'],
+]) {
+  test(`REQ-AGENT-349 AC1: only the complete guidance path is excluded for ${reference}`, async t => {
+    const h = await plain(t, reference);
+    mkdirSync(join(h.cwd, 'docs'), { recursive: true });
+    await h.file(guidance, 'PRIVATE_PLAN', 'read');
+    await h.file(guidance, 'EDITED_PLAN', 'edit');
+    await h.call(done);
+    assert.equal(h.launches.length, 0);
+    await h.file(work, 'actual change', 'edit');
+    await h.call(done);
+    assert.deepEqual(h.packet(0).work.map(item => item.path), [work]);
+    assert.doesNotMatch(h.requests[0].prompt, /PRIVATE_PLAN|EDITED_PLAN/);
+    writeFileSync(join(h.cwd, guidance), 'New instructions');
+    await h.settle(0, true);
+    assert.equal(h.states.at(-1).tasks[0].validation, 'accepted');
+  });
+}
