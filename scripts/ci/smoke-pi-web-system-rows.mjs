@@ -7227,7 +7227,7 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
   } finally { streamingFixture = false; }
 
   progress.step = 'Private Input and history reload';
-  await verifyPrivateInputSaveAndHistoryReload();
+  await runSeparately('Private Input and history reload', verifyPrivateInputSaveAndHistoryReload);
   async function verifyPrivateInputSaveAndHistoryReload() {
     const transcript = "document.querySelector('pi-web-app')?.shadowRoot?.querySelector('chat-view')?.shadowRoot";
     const formRoot = `${transcript}?.querySelector('pi-web-transcript-renderer')?.shadowRoot?.querySelector('pi-web-private-input')?.shadowRoot`;
