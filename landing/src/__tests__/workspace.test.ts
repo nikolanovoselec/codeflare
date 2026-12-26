@@ -575,7 +575,7 @@ describe('Workspace photography (REQ-LANDING-019)', () => {
     const g = gallery();
     g.visible(true);
     g.key(g.links()[0].parentElement!.querySelector<HTMLElement>('[role=slider]')!, 'End');
-    const prompts = () => Array.from(g.links()[0].querySelectorAll('[data-track]'), side => side.querySelector('.question')!.textContent!.trim());
+    const prompts = () => Array.from(g.links()[0].querySelectorAll('[data-track]'), side => side.querySelector('[data-control=Prompt]')!.textContent!.trim());
     const opening = prompts();
     expect(opening).toHaveLength(2);
     expect(opening[0]).not.toEqual(opening[1]);
@@ -636,6 +636,54 @@ describe('Workspace photography (REQ-LANDING-019)', () => {
     expect(preview.textContent).not.toContain('0 open · 5 done');
     expect(plan.textContent).toMatch(/Retry contract.*Pending.*Idempotency keys.*Blocked/s);
     expect(plan.textContent).not.toContain('In progress');
+  });
+
+  it('shows whole Anatomy callouts as the split moves across their labels', () => {
+    const g = gallery();
+    g.visible(true);
+    const slider = g.links()[0].parentElement!.querySelector<HTMLElement>('[role=slider]')!;
+    const guide = (label: string) => g.links()[0].querySelector(`g[aria-label="${label}"]`)!;
+    g.key(slider, 'End');
+    expect(guide('Knowledge Vault').hasAttribute('hidden')).toBe(false);
+    expect(guide('VS Code IDE').hasAttribute('hidden')).toBe(true);
+    for (let i = 0; i < 4; i++) g.key(slider, 'ArrowLeft');
+    expect(guide('Knowledge Vault').hasAttribute('hidden')).toBe(true);
+    expect(guide('Dashboard').hasAttribute('hidden')).toBe(false);
+    g.key(slider, 'Home');
+    expect(guide('VS Code IDE').hasAttribute('hidden')).toBe(false);
+  });
+
+  it('does not allocate history rows for future Vibe steps or empty responses', () => {
+    const g = gallery();
+    g.visible(true);
+    g.buttons[1].click();
+    g.key(g.links()[0].parentElement!.querySelector<HTMLElement>('[role=slider]')!, 'End');
+    const [coral,blue] = g.links()[0].querySelectorAll('[data-track]');
+    const step = (side: Element, title: string) => Array.from(side.querySelectorAll('b')).find(b => b.textContent!.includes(title))!.parentElement!;
+    g.time(2_000);
+    expect(step(coral,'Deliver.').hasAttribute('hidden')).toBe(true);
+    expect(step(blue,'Verify:').hasAttribute('hidden')).toBe(true);
+    g.time(10_000);
+    expect(step(coral,'Deliver.').hasAttribute('hidden')).toBe(false);
+    expect(step(blue,'Verify:').hasAttribute('hidden')).toBe(false);
+    for (const side of [coral, blue]) {
+      const reply = side.querySelector('[data-submit]')!.nextElementSibling!;
+      expect(reply.hasAttribute('hidden')).toBe(true);
+      g.time(6_000);
+      expect(reply.hasAttribute('hidden')).toBe(false);
+      expect(reply.textContent!.trim().length).toBeGreaterThan(0);
+      g.time(16_000);
+    }
+  });
+
+  it('uses the same Tasks composer for the opening and follow-up drafts', () => {
+    const g = gallery();
+    g.visible(true);
+    g.buttons[4].click();
+    for (const side of g.links()[0].querySelectorAll('[data-track]')) {
+      const [first, follow] = side.querySelectorAll('[data-input]');
+      expect(first.parentElement).toBe(follow.parentElement);
+    }
   });
 
   it('guides Anatomy through the labels over a populated prompt', () => {

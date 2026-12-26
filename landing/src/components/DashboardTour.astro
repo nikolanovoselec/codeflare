@@ -59,7 +59,7 @@ const actions = [
       <span class="follow">Turn those tests into five tasks. Show the dependencies and leave all five tasks pending.</span>
       <span class="reply">Start with the retry contract. Idempotency keys and customer status can then proceed in parallel. Both block concurrency tests, which must pass before release sign-off.</span>
       <span class="follow" data-submit={blue ? 20.65 : 3.2} data-at={blue ? 20.65 : 3.2}>{blue ? 'Test duplicate requests.' : 'Save the checkout handoff before I stop this session.'}</span>
-      <span class="reply" data-at={blue ? 20.8 : 3.4}><span data-type={blue ? 20.8 : 3.4}>{blue ? 'I’m checking that two concurrent requests with one key resolve to the same charge and return the same receipt.' : 'Recording the open retry contract, the two blockers for concurrency testing and the release sign-off owner in the session handoff.'}</span></span>
+      <span class="reply" data-stream data-type={blue ? 20.8 : 3.4}>{blue ? 'I’m checking that two concurrent requests with one key resolve to the same charge and return the same receipt.' : 'Recording the open retry contract, the two blockers for concurrency testing and the release sign-off owner in the session handoff.'}</span>
     </span>
     <span class="composer"><span data-input data-type={blue ? 20.65 : 3.2}></span></span>
     <ChatFooter />
@@ -107,6 +107,7 @@ const actions = [
   .blue .resumed { background: linear-gradient(125deg,#080f13,#142a34 76%,#0e1c23); }
   .checkout-history { flex: 1; min-height: 0; overflow: hidden; background: #0b101540; border-inline: 1px solid #ffffff30; }
   .follow,.reply { display: block; padding: .85cqw 1cqw; }
+  .checkout-history [hidden] { display: none; }
   .follow { background: #07567480; text-align: right; border-right: .18cqw solid var(--signal); }
   .reply { border-left: .2cqw solid #aaa; margin-block: .4cqw; padding-block: .8cqw; }
   .blue .follow,.blue .reply { padding-block: .55cqw; }

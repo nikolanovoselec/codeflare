@@ -40,11 +40,27 @@ export function comparisons(strip: HTMLElement, dialog: HTMLDialogElement, toggl
     refresh();
   });
 
+  const guides = Array.from(strip.querySelectorAll<SVGGElement>('[data-guide]'), group => ({
+    group, blue: !!group.closest('[data-track=blue]'), points: group.dataset.guide!.split(' ').map(Number),
+  }));
+
   function render(stage: HTMLElement, value = (stage === enlarged ? phoneSplit : undefined) ?? choice ?? (narrow.matches ? 100 : 50)) {
     const slider = stage.querySelector<HTMLElement>('[role=slider]')!;
     const unit = stage.classList.contains('phones') ? 'cqw' : '%';
     stage.style.setProperty('--divider', `${value}${unit}`);
-    stage.style.setProperty('--slant', `${Math.min(7, value, 100 - value)}${unit}`);
+    const slant = Math.min(7, value, 100 - value);
+    stage.style.setProperty('--slant', `${slant}${unit}`);
+    // Never leave half a label or a detached line on the opposite side.
+    if (guides.length && stage.contains(guides[0].group)) {
+      for (const { group, blue, points } of guides) {
+        let clipped = false;
+        for (let i = 0; i < points.length; i += 2) {
+          const edge = 9.6 * (value + slant * (points[i + 1] / 300 - 1));
+          if (blue ? points[i] < edge + 2 : points[i] > edge - 2) { clipped = true; break; }
+        }
+        group.toggleAttribute('hidden', clipped);
+      }
+    }
     slider.setAttribute('aria-valuenow', String(value));
     const ide = stage.hasAttribute('data-ide');
     slider.setAttribute('aria-valuetext', ide ? `${value}% light, ${100 - value}% dark` : `${value}% coral, ${100 - value}% blue`);
@@ -402,6 +418,10 @@ function typePrompts(links: HTMLElement[], timeline: Animation, duration: number
   const fields = (selector: string) => links.flatMap(link => Array.from(link.querySelectorAll<HTMLElement>(selector)));
   // Unsent turns and future output must not take up terminal rows.
   const rows = fields('[data-feed] > [data-at], .jobs > [data-at]').map(node => ({ node, at: Number(node.dataset.at) * 1000 }));
+  // Visibility alone still lays out future lines and extends the reply rail.
+  const history = fields('.messages [data-at], .task-history [data-at]').map(node => ({
+    node, start: Number(node.dataset.at) * 1000, end: Number(node.dataset.until ?? seconds) * 1000,
+  }));
   const clocks = fields('[data-elapsed]');
   const prompts = fields('[data-type]').map(node => {
     const cue = Number(node.dataset.type);
@@ -413,7 +433,8 @@ function typePrompts(links: HTMLElement[], timeline: Animation, duration: number
 
     const text = node.ownerDocument.createTextNode('');
     node.replaceChildren(text);
-    return { text, source, sent, submit: cue * 1000, beats: typingBeats(source, Number(node.dataset.finish ?? cue), input, node.closest('.messages') ? 18 : 23) };
+    const stream = node.hasAttribute('data-stream') ? node : null;
+    return { text, source, sent, stream, submit: cue * 1000, beats: typingBeats(source, Number(node.dataset.finish ?? cue), input, node.closest('.messages') ? 18 : 23) };
   });
   let frame = 0;
   function tick() {
@@ -421,11 +442,15 @@ function typePrompts(links: HTMLElement[], timeline: Animation, duration: number
     for (const { node, at } of rows) {
       if (node.hidden !== (elapsed < at)) node.hidden = elapsed < at;
     }
+    for (const { node, start, end } of history) {
+      const hidden = elapsed < start || elapsed >= end;
+      if (node.hidden !== hidden) node.hidden = hidden;
+    }
     for (const clock of clocks) {
       const value = `${Math.max(0, Math.floor((elapsed / 1000 - Number(clock.dataset.elapsed)) * duration / loop))}s`;
       if (clock.textContent !== value) clock.textContent = value;
     }
-    for (const { text, source, beats, sent, submit } of prompts) {
+    for (const { text, source, beats, sent, stream, submit } of prompts) {
       if (sent) {
         const posted = elapsed >= submit;
         if (posted !== !!sent.textContent) sent.textContent = posted ? source : '';
@@ -437,6 +462,7 @@ function typePrompts(links: HTMLElement[], timeline: Animation, duration: number
       let count = text.length;
       while (count && beats[count - 1] > elapsed) count--;
       while (count < beats.length && beats[count] <= elapsed) count++;
+      if (stream && stream.hidden !== (count === 0)) stream.hidden = count === 0;
       if (count < text.length) text.deleteData(count, text.length - count);
       if (count > text.length) text.appendData(source.slice(text.length, count));
     }

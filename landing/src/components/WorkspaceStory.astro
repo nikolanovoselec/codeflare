@@ -67,8 +67,8 @@ const files = blue
   : ['docs', 'specs', 'src', 'tests', 'README.md', 'checkout.ts', 'retry.test.ts', 'release.md'];
 ---
 <span class:list={['story', { blue, anatomy: scene === 'Anatomy', 'rollout-chat': scene === 'VS Code', 'task-chat': scene === 'Tasks & Graphs', mobile: phone, 'behind-tasks': scene === 'Tasks', 'behind-files': scene === 'Storage Browser' }]} aria-hidden="true">
-  {scene === 'Anatomy' && <span class="question" data-control="Prompt"><span data-input data-type="14.2" data-finish="3.35"></span></span>}
-  {prompts[scene] && scene !== 'Anatomy' && scene !== 'VS Code' && <>
+  {scene === 'Anatomy' && <span class="anatomy-editor" data-control="Prompt"><span data-input data-type="14.2" data-finish="3.35"></span></span>}
+  {prompts[scene] && scene !== 'Anatomy' && scene !== 'VS Code' && scene !== 'Tasks & Graphs' && <>
     <span class="composer opening" data-at="0" data-until="1.45"><span data-input data-type="1.45"></span></span>
     <span class="question" data-submit="1.45">{prompts[scene]}</span>
   </>}
@@ -97,8 +97,8 @@ const files = blue
     <span class="ide-input" aria-label="Terminal prompt"><span data-input data-type="1.45"></span><span data-input data-type="15"></span>▌</span>
   </span>}
   {scene === 'Tasks & Graphs' && <>
-    <span class="task-footer"><ChatFooter /></span>
     <WorkspaceHeader blue={blue} />
+    <span class="task-history">
     <span class="prior">
       {blue ? <>
         <b>Migration constraints · VMware P-31 to AWS</b>
@@ -112,22 +112,23 @@ const files = blue
         <span>3. <b>Timeout before capture.</b> Retry with the original key. Expect a single payment.</span>
       </>}
     </span>
-    <span class="task-close" data-at="0" data-until="1.5"></span>
-    <span class="dependencies">
-      <span data-at="1.65">{blue ? 'VMware P-31 to Amazon EC2:' : 'Checkout dependencies:'}</span>
+    <span class="question" data-submit="1.45">{prompts[scene]}</span>
+    <span class="dependencies" data-at="1.65" data-until="16.4">
+      <span>{blue ? 'VMware P-31 to Amazon EC2:' : 'Checkout dependencies:'}</span>
       {tasks.map(([task,blockers,at],i) => <span class="entry" data-at={at || 2 + i}>
         {i+1}. <b>{task}</b>: {blockers ? `needs ${blockers.replace(', ', ' and ')}.` : 'start here.'}
       </span>)}
       <span class="entry" data-at="12" data-until={blue ? previewAt : undefined}>{blue ? 'No cutover until the pilot passes.' : 'All five tasks are pending.'}</span>
       {blue && <span class="what-if" data-at={previewAt}>Inventory ready. Planning the landing zone.</span>}
     </span>
-    <span class="task-close" data-at="15.65"></span>
-    <span class="composer" data-at="13.6" data-until="16.4"><span data-input data-type="16.4"></span></span>
     <span class="next-task" data-at="16.4">
       <span class="sent" data-submit="16.4">{blue ? 'Run read-only pre-migration checks on P-31.' : 'Draft the retry contract without changing task status.'}</span>
-      <span class="progress" data-type="17.25">{blue ? 'Comparing the VM subnets with the proposed VPC ranges.' : 'Reusing a key returns the original receipt. A new amount requires a new key.'}</span>
-      <span class="progress" data-type="19.9">{blue ? 'Checking for overlapping CIDRs, then tracing the route from the pilot subnet to the firewall endpoint.' : 'Adding a timeout case: the first charge succeeds, the response is lost, and the client retries with the original key.'}</span>
+      <span class="progress" data-stream data-type="17.25">{blue ? 'Comparing the VM subnets with the proposed VPC ranges.' : 'Reusing a key returns the original receipt. A new amount requires a new key.'}</span>
+      <span class="progress" data-stream data-type="19.9">{blue ? 'Checking for overlapping CIDRs, then tracing the route from the pilot subnet to the firewall endpoint.' : 'Adding a timeout case: the first charge succeeds, the response is lost, and the client retries with the original key.'}</span>
     </span>
+    </span>
+    <span class="task-editor"><span data-input data-type="1.45"></span><span data-input data-type="16.4"></span></span>
+    <span class="task-footer"><ChatFooter /></span>
     <span class="task-panel" data-at="1.5" data-until="15.65">
       <span class="task-head"><b>Tasks</b><span>
         {tasks.map(([,,at],i) => <span data-at={at} data-until={tasks[i+1]?.[2] ?? (blue ? previewAt : undefined)}>{i+1} open · 0 done</span>)}
@@ -195,31 +196,37 @@ const files = blue
   .anatomy { background: linear-gradient(125deg,#100b0a,#301a15 72%,#20110f); }
   .anatomy.blue { background: linear-gradient(125deg,#080f13,#142a34 76%,#0e1c23); }
   .anatomy-footer { position: absolute; inset: 34.66cqw 3.125% auto; }
-  .anatomy .question {
+  .anatomy-editor {
+    position: absolute;
     inset: 28.82cqw 3.125% auto; height: 5.84cqw; text-align: left; display: block;
     border: .15cqw solid var(--signal); padding: .65cqw 4cqw .65cqw 1cqw; background: var(--panel); line-height: inherit;
   }
-  .anatomy .question > span::after {
+  .anatomy-editor > span::after {
     content: ''; border-right: .12em solid var(--signal);
   }
   .composer { position: absolute; z-index: 1; inset: 79.3% 7% 12.2% 3.55%; background: var(--panel); padding: .6cqw; text-align: left; }
   .composer > span::after { content: '▌'; }
-  /* Grow the outline with the draft, rather than painting a taller text
-     layer over the fixed border in the poster. Keep the toolbar edge fixed. */
-  .task-chat .composer {
-    inset: auto 3.3% 11.9%; min-height: 5.9cqw; padding: .75cqw 4cqw .75cqw .95cqw;
-    border: .14cqw solid var(--signal); overflow-wrap: anywhere;
+  .task-chat { background: var(--panel); }
+  .task-editor {
+    position: absolute; inset: auto 3.2% 11.9%; min-height: 5.9cqw;
+    padding: .65cqw 4cqw .65cqw 1cqw; background: var(--panel);
+    border: max(1px,.16cqw) solid var(--signal); overflow-wrap: anywhere;
   }
-  .task-chat .composer > span::after { content: ''; border-right: .12em solid currentColor; }
+  .task-editor:not(:has(span:not(:empty)))::before {
+    content: 'What would you like to do? Use / for commands, @ for files and # for models...'; color: #bbb;
+  }
+  .task-editor > span:not(:empty)::after { content: ''; border-right: .12em solid currentColor; }
   .mobile .composer.opening { inset: auto .1% 8.7%; min-height: 9.35%; padding-right: 10cqw; border: .35cqw solid var(--signal); }
   .mobile .composer { inset: auto 9% 9% .5%; min-height: 8.7%; padding: 3cqw; }
-  .task-footer { position: absolute; inset: auto 3.2% 0; height: 11.9%; background: var(--panel); }
-  .prior { position: absolute; inset: 14.2% 3.3% auto; height: 23%; padding: .8cqw 1cqw; background: var(--panel); border-left: .15cqw solid #aaa; }
+  .task-footer { position: absolute; inset: auto 3.2% 0; height: 11.9%; }
+  .task-history { position: absolute; inset: 8.90625cqw 3.2% 21%; background: var(--panel); overflow: hidden; }
+  .task-history [hidden],.task-history .next-task [hidden],.task-history .question:empty { display: none; }
+  .prior,.dependencies,.next-task .progress { display: block; padding: .65cqw 1cqw; border-left: .15cqw solid #aaa; }
   .prior > span { display: block; margin-top: .38cqw; }
-  .task-chat .question { inset: 37.2% 3.3% 51%; line-height: inherit; border-right: .15cqw solid var(--signal); }
-  .task-chat .question:empty { border: 0; }
-  .task-close { position: absolute; inset: 48.5% 3.4% 12% 3.4%; background: var(--panel); }
-  .task-close::after { content: 'What would you like to do? Use / for commands, @ for files and # for models...'; position: absolute; inset: auto 0 0; height: 5.8cqw; border: .14cqw solid var(--signal); padding: .8cqw; color: #bbb; }
+  .task-chat .question { position: static; display: block; padding: .65cqw 1cqw; line-height: inherit; border-right: .15cqw solid var(--signal); }
+  .task-chat .dependencies { position: relative; width: 44%; margin-top: .4cqw; }
+  .task-chat .next-task { display: block; }
+  .task-history > [hidden] { display: none !important; }
   .touch {
     position: absolute; top: 2.7%; translate: -50% -50%; width: 10cqw; aspect-ratio: 1;
     border-radius: 50%; border: .5cqw solid var(--signal); background: #fff3;
@@ -239,6 +246,13 @@ const files = blue
     font-size: var(--replay-tab-size); line-height: 1.42857; color: #e8e8e8;
     border-radius: .46875cqw; overflow: hidden; box-shadow: 0 .625cqw 1.875cqw #0006;
   }
+  /* Reuse only the captured popup chrome, not the composer below it. */
+  .task-panel::before {
+    content: ''; position: absolute; width: calc(1280 / 338 * 100%); height: calc(800 / 311 * 100%);
+    left: calc(-579 / 338 * 100%); top: calc(-389 / 311 * 100%);
+    background: url('../assets/workspace/tasks.webp') center / 100% 100%;
+  }
+  .blue .task-panel::before { background-image: url('../assets/workspace/tasks-blue.webp'); }
   .task-head,.task-list { position: absolute; left: .078125cqw; background: #222; }
   .task-head { top: .078125cqw; right: 7cqw; height: 3.4375cqw; padding-left: .78125cqw; display: flex; align-items: center; gap: .46875cqw; }
   .task-head > span { display: grid; color: #aaa; }
@@ -249,14 +263,13 @@ const files = blue
   .task-row + .task-row { box-shadow: inset 0 .078125cqw #383838; }
   .task-row svg { width: 100%; margin-top: .15625cqw; fill: currentColor; }
   .detail { display: block; color: #aaa; }
-  .what-if { position: absolute; inset: auto 1cqw .3cqw; color: #8fe2ff; }
+  .what-if { display: block; color: #8fe2ff; }
   .files { left: .6%; top: 52.6%; width: 98.8%; bottom: 0; padding: 0 3cqw; background: #181c21; }
   .file-icon { color: var(--signal); }
   .row { display: flex; justify-content: space-between; align-items: center; padding: 0 1cqw; border-top: 1px solid #fff2; }
   .row > span:last-child { opacity: .75; }
   .spot { position: absolute; border-radius: .45cqw; outline: max(1px,.13cqw) solid var(--signal); background: color-mix(in srgb,var(--signal) 9%,transparent); }
-  .rollout,.dependencies,.answer { position: absolute; display: block; }
-  .dependencies { top: 50%; left: 4%; width: 40.8%; height: 28.9%; padding: .65cqw; background: var(--panel); }
+  .rollout,.answer { position: absolute; display: block; }
   .dependencies .entry { margin-top: .08em; }
   .entry { display: block; margin-top: .42em; }
   .rollout { inset: 32% 3.55% 17.1% 79.15%; overflow: hidden; padding: 0 .42cqw .12cqw;
@@ -275,8 +288,7 @@ const files = blue
   .terminal-history,.ide-next,.ide-log,.progress,.sent { display: block; }
   .ide-next,.ide-log { margin-top: .65em; padding: .35em; overflow-wrap: anywhere; white-space: pre-wrap; }
   .ide-next { text-align: right; background: #014a65; color: white; }
-  .next-task,.next-phone { position: absolute; background: var(--panel); overflow: hidden; }
-  .next-task { inset: 49% 3.4% 21% 3.4%; }
+  .next-phone { position: absolute; background: var(--panel); overflow: hidden; }
   .next-phone { inset: 37% .6% 29% .8%; }
   .behind-tasks .next-phone { inset: 15.5% .5% 53.8% .5%; }
   .sent { background: #123544; padding: .5em .8em; text-align: right; border-right: .12em solid var(--signal); }

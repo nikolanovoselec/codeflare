@@ -8,9 +8,9 @@ const { blue, request, answer, follow, work, start } = Astro.props;
   <WorkspaceHeader blue={blue} />
   <span class="history">
     <span class="sent" data-submit="14.2">{request}</span>
-    <span class="answer" data-type={start}>{answer}</span>
+    <span class="answer" data-stream data-type={start}>{answer}</span>
     <span class="sent" data-submit="18.2" data-at="18.2">{follow}</span>
-    <span class="answer" data-type={start + 4.2}>{work}</span>
+    <span class="answer" data-stream data-type={start + 4.2}>{work}</span>
   </span>
   <span class="input"><span data-input data-type="18.2"></span></span>
   <ChatFooter />
@@ -20,6 +20,7 @@ const { blue, request, answer, follow, work, start } = Astro.props;
   .history { flex: 1; min-height: 0; overflow: hidden; border-inline: 1px solid #ffffff30; }
   .blue .sent,.blue .answer { padding-block: .55cqw; }
   .sent,.answer { display: block; padding: .85cqw 1cqw; }
+  .history [hidden] { display: none; }
   .sent { text-align: right; background: #07567480; border-right: .16cqw solid var(--signal); }
   .answer { border-left: .16cqw solid #aaa; margin-block: .4cqw; }
   .input > :empty::before { content: 'What would you like to do? Use / for commands, @ for files and # for models...'; color: #bbb; }

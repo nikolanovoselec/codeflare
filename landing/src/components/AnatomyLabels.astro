@@ -1,43 +1,48 @@
 ---
 interface Props { blue: boolean }
 const { blue } = Astro.props;
-// All guides, including their inactive strokes, sit above the live controls.
-// The last segment ends at the edge of the target, not over its glyph.
-type Guide = [label: string, x: number, y: number, width: number, route: string];
+// The two tiers let adjacent buttons share a baseline without zigzags.
+// Each polyline begins at the label edge and ends just outside the glyph.
+type Guide = [label: string, center: number, top: number, width: number, ...points: [number, number][]];
 const guides: Guide[] = blue ? [
-  ['Conversations',14,94,114,'M71 116V147L15 180V259H40'],
-  ['Chat & History',249,146,114,'M306 168V237H95V250'],
-  ['File Browser',385,146,106,'M438 168V241H159V250'],
-  ['Events',531,146,68,'M565 168V239H880V250'],
-  ['Profile & Usage',670,146,133,'M736.5 168V215'],
-  ['VS Code IDE',756,87,99,'M805.5 109V215'],
-  ['Workspace Panel',820,146,134,'M887 168V176L945 195V259H920'],
-  ['Prompt',331,437,74,'M368 437V329'],
-  ['Reasoning',428,492,90,'M473 492V426L418 393V358'],
-  ['Attach File',644,437,95,'M691.5 437V410L745 396V325L901 316'],
-  ['Send',778,437,54,'M805 437V406L861 360H879'],
-  ['Stop',876,437,54,'M903 437V410L941 389V360H913'],
+  ['Conversations',70,99,114,[15,176],[15,259],[40,259]],
+  ['Chat & History',280,149,114,[280,237],[95,237],[95,250]],
+  ['File Browser',410,149,106,[410,243],[159,243],[159,250]],
+  ['Events',578,149,68,[578,239],[880,239],[880,250]],
+  ['Profile & Usage',736.5,149,116,[736.5,215]],
+  ['VS Code IDE',805.5,99,91,[805.5,215]],
+  ['Workspace Panel',891,149,120,[945,225],[945,259],[920,259]],
+  ['Prompt',287,431,74,[287,329]],
+  ['Reasoning',418,431,90,[418,358]],
+  ['Attach File',901,481,95,[951,431],[951,316],[923,316]],
+  ['Send',814,431,54,[814,358],[879,358]],
+  ['Stop',914,431,54,[938,407],[938,358],[913,358]],
 ] : [
-  ['Dashboard',10,146,81,'M50.5 168V215'],
-  ['Session switcher',105,146,136,'M173 168V215'],
-  ['Vibe / Code Mode',550,146,132,'M616 168V177L665 201V215'],
-  ['Knowledge Vault',642,87,124,'M704 109V136L772.5 188V215'],
-  ['Operators',749,146,84,'M791 168V177L838.5 199V215'],
-  ['Storage Browser',782,87,122,'M843 109V166L871.5 191V215'],
-  ['Settings',866,146,77,'M904.5 168V215'],
-  ['Model',192,437,62,'M223 437V358'],
-  ['Tasks & Graphs',387,437,122,'M448 437V404L451 394V358'],
-  ['Validator',430,492,80,'M470 492V473L523 463V429L484 395V358'],
-  ['Loop',539,437,52,'M565 437V420L517 392V358'],
-  ['Goal',553,492,48,'M577 492V476L609 460V421L550 390V358'],
-  ['Context Usage',808,437,116,'M866 437V405L891 389'],
+  ['Dashboard',50.5,149,81,[50.5,215]],
+  ['Session switcher',173,149,136,[173,215]],
+  ['Vibe / Code Mode',665,149,132,[665,215]],
+  ['Knowledge Vault',772.5,99,114,[772.5,215]],
+  ['Operators',821,149,74,[821,198],[838.5,215]],
+  ['Storage Browser',893,99,116,[872,141],[872,215]],
+  ['Settings',919,149,66,[919,200],[904.5,215]],
+  ['Model',192,431,62,[192,358]],
+  ['Tasks & Graphs',399,431,116,[451,379],[451,358]],
+  ['Validator',484,481,76,[484,358]],
+  ['Loop',517,431,46,[517,358]],
+  ['Goal',550,481,42,[550,358]],
+  ['Context Usage',887,431,108,[887,389]],
 ];
 ---
 <svg class="guides" viewBox="0 0 960 600" width="100%" height="100%" fill="none" stroke-linejoin="round">
-  {guides.map(([label,x,y,width,route],i) => {
+  {guides.map(([label,center,y,width,...points],i) => {
+    const x = center - width/2;
     const step = blue ? (i+5)%12 : i;
     const at = .15 + step * 1.03;
-    return <g aria-label={label}>
+    const route = `M${center} ${y < 300 ? y+22 : y} ` + points.map(([u,v]) => `L${u} ${v}`).join(' ');
+    // Test the outer corners and every bend against the same diagonal as the shot.
+    const edge = blue ? x : x + width;
+    const bounds = [[edge,y],[edge,y+22],...points].flat().join(' ');
+    return <g aria-label={label} data-guide={bounds}>
       <path d={route} stroke="#ffffff82" stroke-width=".8" />
       <rect x={x} y={y} width={width} height="22" rx="3" fill="#070809" />
       <rect x={x} y={y} width={width} height="22" rx="3" aria-label={label} data-at={at} data-until={at+1.55} stroke="var(--signal)" stroke-width="1.4" fill="var(--signal)" fill-opacity=".18" />
@@ -47,5 +52,6 @@ const guides: Guide[] = blue ? [
   })}
 </svg>
 <style>
+  g[hidden] { display: none; }
   .guides { position: absolute; inset: 0; pointer-events: none; font-size: 11.5px; text-transform: uppercase; }
 </style>

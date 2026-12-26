@@ -48,7 +48,7 @@ const command = String.raw`$ for url in http://codeflare.ch https://codeflare.ch
           </span>
         </>}
         <span class="user" data-submit="16.5" data-at="16.5">{next[0]}</span>
-        <span class="reply" data-at="17.2"><span data-type="17.55">{next[1]}</span></span>
+        <span class="reply" data-stream data-type="17.55">{next[1]}</span>
       </span>
     </span>
     <span class="editor">
@@ -166,6 +166,7 @@ const command = String.raw`$ for url in http://codeflare.ch https://codeflare.ch
   .blue .user,.blue .reply { padding-block: .55cqw; }
   .muted,.output { color: #adb7c4; }
   .green { color: #35db82; }
+  .messages [hidden] { display: none; }
   .history { border: 1px solid #ffffff30; background: #0b101540; }
   .history,.console { display: block; height: 48.9cqw; overflow: hidden; border-block: 0; }
   .messages,.reply,.user,.line,.command,.sent,.tool,.output,[data-scroll],[data-at] { display: block; }
