@@ -3,7 +3,7 @@
   Codeflare
 </h1>
 
-<p align="center">Build and ship software. Investigate and operate infrastructure. Keep both inside the controls your organization already trusts.</p>
+<p align="center">Give your engineering agents a browser workspace in your own Cloudflare account. Build software, operate infrastructure and keep control of releases.</p>
 
 <p align="center">
   <a href="https://github.com/nikolanovoselec/codeflare/releases/latest"><img src="https://img.shields.io/github/v/release/nikolanovoselec/codeflare?display_name=tag&amp;sort=semver" alt="Latest release"></a>
@@ -22,21 +22,69 @@
 </p>
 
 <p align="center">
-  <a href="https://codeflare.ch">codeflare.ch</a> ·
+  <strong><a href="https://codeflare.ch/">Visit codeflare.ch</a></strong> ·
+  <a href="https://codeflare.ch/#workspace">Interactive tour</a> ·
   <a href="documentation/README.md">Documentation</a> ·
   <a href="documentation/lanes/architecture.md">Architecture</a> ·
   <a href="SECURITY.md">Security</a>
 </p>
 
-![Codeflare product overview](assets/documentation/og.png)
+Start with a request like “Find out why checkout charged a customer twice.” In Codeflare, you can follow the investigation in chat, inspect the failing test in a terminal and edit the fix in VS Code without moving the project between machines. Your GitHub rules and CI checks still govern the pull request. You decide when to merge or deploy.
 
-This page is the product synopsis and default deployment entry point. Exact contracts, limits, implementation mechanics, and deployment recovery procedures belong to the linked documentation lanes.
+## Anatomy of a Codeflare session
 
-Most engineering agents stop at code. The awkward work remains with you: prepare the environment, watch the process, chase CI, handle review, deploy the result, and collect enough evidence to trust what happened. Infrastructure work is usually left out altogether.
+[![Animated tour of the session switcher, workspace modes, prompt, model, reasoning and task controls in coral and blue](assets/documentation/workspace-anatomy.gif)](https://codeflare.ch/#workspace)
 
-Codeflare runs software delivery and infrastructure operations in isolated environments inside your Cloudflare account. Agents can inspect repositories, implement changes, open pull requests, repair CI, deploy applications, investigate systems, patch fleets, execute migrations, and verify the result. The runtime and isolation model is documented in [Architecture](documentation/lanes/architecture.md).
+[Explore the interactive workspace on codeflare.ch](https://codeflare.ch/#workspace) to pause playback, enlarge a view or drag the divider to compare two sessions.
 
-The agent gets room to work. Your controls stay in charge. GitHub still owns the merge. CI still owns verification. Infrastructure operations keep defined targets, rollout plans, stop conditions, and consequential approval points. The configured identity boundary controls admission, while your account owns compute, storage, model routing, and network policy. See [Security](documentation/lanes/security.md) for the trust boundaries.
+## Vibe & Code Mode
+
+**Vibe Mode** starts with a conversation. Describe what you want, attach a file and steer Pi as it works. Open the file browser to inspect changes without leaving chat.
+
+![Vibe Mode explaining how to build and publish a landing page](assets/documentation/workspace-vibe.webp)
+
+**Code Mode** puts the terminal in front of you. Inspect commands, diffs and test output. In a [supported Pi workspace](documentation/lanes/terminal-and-ide.md#pi-chat-handoff-acceptance), switch between chat and terminal with the same saved conversation.
+
+![Code Mode comparing HTTP and HTTPS responses and investigating a timeout](assets/documentation/workspace-code.webp)
+
+**Browser VS Code** opens the files in the running container. With Pi, ask about a selection in Inline Chat or request a review from the editor.
+
+![Browser VS Code with the project explorer, editor and a Pi terminal investigating checkout retries](assets/documentation/workspace-editor.webp)
+
+## Mobile
+
+**Codeflare is mobile-native.** Open a session in your phone’s browser and direct the agent from there. You can write a follow-up while Pi is working, check which task is blocking a rollout and open the migration runbook in storage. Switch to Code Mode when you need the terminal. The commands run in the session container, so your phone needs no local toolchain.
+
+![Three phone views: a payment timeout conversation, a migration task list with blockers and the Storage Browser showing pilot files](assets/documentation/workspace-mobile.webp)
+
+## Dashboard
+
+Start or resume a session, check resource usage and review GitHub activity and storage. Choose the default mode for new sessions in the dashboard and adjust session defaults in Settings. Code Mode adds GitHub and storage browsers below the session list.
+
+![Dashboard with recent sessions, CPU and memory use, GitHub repositories and storage usage](assets/documentation/workspace-dashboard.webp)
+
+## Tasks & Graphs, Validator, Loop and Goal
+
+Open **Tasks & Graphs** to see why a release is waiting. Here, concurrency testing depends on two changes: retry handling and the payment status customers see.
+
+![Five checkout tasks with dependencies, including a concurrency test waiting for tasks two and three](assets/documentation/workspace-tasks.webp)
+
+| Control | What it does |
+| --- | --- |
+| **Tasks & Graphs** | See what’s running, what’s blocked and which tasks depend on one another. Ask for the execution graph to trace the path to release. |
+| **Validator** | When enabled, locks the task definition. An isolated reviewer checks a sample of the work against that definition and can reopen the task for drift, extra scope or unnecessary complexity. |
+| **Loop** | Continues with the next ready task. Pause it when you want to intervene. |
+| **Goal** | Tracks an outcome across turns and reports completion or a blocker that needs your attention. |
+
+If a payment retry fix also changes refund behavior outside the task’s scope, Validator can reopen it. [Task validation](https://codeflare.ch/#evaluation) complements pull-request review and CI. It does not replace either.
+
+## What the agent remembers
+
+- **Short-term:** The current conversation keeps the failed test, the latest command output and your corrections in view.
+- **Medium-term:** Saved decisions and open questions help the agent resume after the conversation fills up. In the checkout example, it can pick up the unresolved question of what happens when a payment succeeds but the response is lost.
+- **Long-term:** Consolidated lessons and persistent [Vault notes](documentation/lanes/vault.md) can inform later sessions. When you add mobile checkout, the agent can recall why a retry must reuse the original payment key and which test caught the double charge.
+
+[Follow the example across sessions](https://codeflare.ch/#memory). Available memory features depend on the agent and deployment configuration.
 
 <p align="center">
   <img src="assets/documentation/execution-software.gif" width="49%" alt="A Codeflare software delivery run">
@@ -104,13 +152,13 @@ Codeflare's managed content is maintained privately. Deployment owners configure
 
 ![Codeflare session preload](assets/documentation/platform-preload.gif)
 
-The browser workspace defaults to Codeflare's classic six-terminal tabs and tiling. Users may opt future sessions into a single outer Herdr surface with Herdr-owned tabs and panes. Both modes support MultiView, GitHub repository and pull-request workflows, per-user R2 persistence, and mobile-oriented terminal access without a local agent toolchain.
+In Code Mode, the classic terminal workspace offers six terminal tabs and tiling. Users may opt future sessions into a single outer Herdr surface with Herdr-owned tabs and panes. Both modes support MultiView, GitHub repository and pull-request workflows, per-user R2 persistence, and mobile-oriented terminal access without a local agent toolchain.
 
 Advanced users choose Terminal or VS Code as the default for new sessions. Terminal sessions keep lazy Browser VS Code startup; VS Code sessions stay on the dashboard while code-server warms, then open only when the user clicks **Open**. Pi sessions receive native Codeflare Chat, editor Inline Chat, and **Review with Codeflare**. Claude sessions use Anthropic's pinned official panel. A bounded snapshot preserves theme, the selected web keyboard layout, Explorer expansion, and open files. A separate bounded extension manifest preserves eligible extension-contributed global User settings and restores them after extension registration. Credentials, authentication, settings outside these persistence boundaries, extension state, editor databases, chat history, and logs remain temporary. See [Browser IDE architecture](documentation/lanes/architecture.md) for the owned state boundary.
 
 ![Codeflare Browser VS Code workspace](assets/documentation/browser-vscode.gif)
 
-For eligible Pi in a Classic Terminal workspace, [Chat handoff behavior and acceptance](documentation/lanes/terminal-and-ide.md#pi-chat-handoff-acceptance) describes choosing Chat or Terminal and continuing the same saved conversation independently of Browser VS Code. Herdr stays on its native Terminal path.
+The [Pi handoff](documentation/lanes/terminal-and-ide.md#pi-chat-handoff-acceptance) between Vibe Mode and Code Mode works independently of Browser VS Code in eligible Classic Terminal workspaces. Herdr stays on its native terminal path.
 
 ## Architecture in one minute
 
