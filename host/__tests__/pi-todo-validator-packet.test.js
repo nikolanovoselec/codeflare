@@ -386,6 +386,10 @@ test('REQ-AGENT-349 AC1: a requested local plan deliverable counts only as an op
 
 for (const [reference, guidance, work] of [
   ['Execution reference: Layout.md for mobile.md', 'Layout.md for mobile.md', 'Layout.md'],
+  ['Execution reference: Layout.md to Mobile Guide.md', 'Layout.md to Mobile Guide.md', 'Layout.md'],
+  ['Plan reference = Layout.md to Mobile Migration.md', 'Layout.md to Mobile Migration.md', 'Layout.md'],
+  ['Follow the plan in layout.md before you edit app.ts.', 'layout.md', 'app.ts'],
+  ['Follow the plan in layout.md before editing.', 'layout.md', 'app.ts'],
   ['Use "Layout. Mobile.md" as the execution reference.', 'Layout. Mobile.md', 'Layout'],
   ['Follow the plan in layout.md to fix app.ts.', 'layout.md', 'app.ts'],
   ['Use layout.md as the execution reference.', 'layout.md', 'app.ts'],

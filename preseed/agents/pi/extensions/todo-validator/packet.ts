@@ -62,10 +62,11 @@ export function referencedPlans(cwd: string, task: Task) {
     const quoted = tail.match(/^([`"'])([^\r\n]+?)\1/);
     const boundary = /[\r\n#;,]|\.(?=\s|$)|\s+[—–]\s+/;
     const bare = tail.split(boundary, 1)[0].trim().replace(/^\((.*)\)$|^\[(.*)\]$/, '$1$2');
-    // A connector alone can belong to a filename (Layout.md for mobile.md).
-    // Only separate an instruction when it introduces an action after the path.
-    const action = /(\.\w+)\s+(?:(?:before|after|while|for)\s+[a-z]+ing|(?:to|then|and)\s+[a-z]+)\s+.+$/i;
-    const value = quoted?.[2] ?? bare.replace(action, '$1');
+    // A labeled field names the whole file. Only prose has a trailing action
+    // clause, which can end at the verb or include a subject and an object.
+    const field = /[:=]/.test(match[0]);
+    const action = /(\.\w+)\s+(?:(?:before|after|while)\s+(?:[a-z]+ing|[a-z]+\s+[a-z]+)|for\s+[a-z]+ing|(?:to|then|and)\s+[a-z]+)(?:\s+.*)?$/i;
+    const value = quoted?.[2] ?? (field ? bare : bare.replace(action, '$1'));
     if (!value) continue;
     const output = match[1].toLowerCase() === 'plan' &&
       /\b(?:write|create|save|draft|update|edit) (?:the |a )?(?:implementation )?$/i.test(intent.slice(0, match.index));
