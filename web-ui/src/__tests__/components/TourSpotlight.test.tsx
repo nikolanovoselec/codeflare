@@ -59,6 +59,26 @@ it('portals a named, described nonmodal step and delegates each action to the pa
   expect(view.onDisable).toHaveBeenCalledOnce();
 });
 
+it('reports compass progress as the step and available total change', () => {
+  const [index, setIndex] = createSignal(0);
+  const [count, setCount] = createSignal(3);
+  render(() => <TourSpotlight target={target} title="Open files" body="Choose a folder."
+    tour="Workspace" index={index()} count={count()}
+    onBack={() => setIndex(0)} onNext={() => setIndex(1)} onClose={vi.fn()} onDisable={vi.fn()} />);
+  const progress = () => within(card()).getByRole('progressbar', { name: 'Workspace' });
+  expect(progress()).toHaveAttribute('aria-valuenow', '1');
+  expect(progress()).toHaveAttribute('aria-valuemax', '3');
+  fireEvent.click(button('Next'));
+  expect(progress()).toHaveAttribute('aria-valuetext', 'Step 2 of 3');
+  flush(() => setCount(2));
+  expect(progress()).toHaveAttribute('aria-valuemax', '2');
+  expect(progress()).toHaveAttribute('aria-valuenow', '2');
+  expect(progress()).toHaveTextContent('Step 2 of 2');
+  expect(button('Finish')).toBeEnabled();
+  fireEvent.click(button('Back'));
+  expect(progress()).toHaveAttribute('aria-valuetext', 'Step 1 of 2');
+});
+
 it('offers keyboard entry without trapping focus and consumes only dismissal on the target', () => {
   const view = show();
   expect(card()).toHaveFocus();

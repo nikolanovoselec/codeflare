@@ -20,7 +20,7 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 
 - REQ-TERM-062, REQ-TERM-063 and REQ-TERM-059: Distinguish task counts, cleanup and creation drafts, explain the browser editor’s session runtime and follow the actual order of browser, switcher and terminal controls.
 
-- REQ-TERM-060: Distinguish the opaque Guided tour card from the accent-outlined feature throughout the app.
+- REQ-TERM-060: Use a dark Guided tour card with an accent border and connector, compass progress and the active interface font and scale throughout the app.
 
 - REQ-TERM-063: Reveal Settings controls in panel order, respecting device and account restrictions without activating the settings.
 

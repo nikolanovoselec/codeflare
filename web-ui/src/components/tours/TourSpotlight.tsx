@@ -1,7 +1,7 @@
 import { project } from '../../lib/guided-tours/project';
 import { createEffect, createMemo, createSignal, createUniqueId, onSettled, Show } from 'solid-js';
 import { Portal } from '@solidjs/web';
-import { mdiClose, mdiCompassOutline } from '@mdi/js';
+import { mdiArrowRight, mdiClose, mdiCompassOutline } from '@mdi/js';
 import Icon from '../Icon';
 import '../../styles/guided-tours.css';
 
@@ -58,7 +58,7 @@ function place(card: HTMLElement, bounds: Bounds, ring: Bounds, flipped: boolean
   const limit = side ? h : overlap ? h / 2 : vertical;
   pixels(card.style, 'width', width);
   pixels(card.style, 'maxHeight', limit);
-  const height = Math.min(limit, card.scrollHeight + 2);
+  const height = Math.min(limit, card.scrollHeight + 2 * card.clientTop);
   // Lengthen the connector only with space the fitted card doesn't need.
   const spare = side ? horizontal - width : vertical - height;
   const gap = minGap + clamp(spare, 0, 40);
@@ -130,6 +130,7 @@ function SpotlightLayer(props: TourSpotlightProps) {
   // DOM observations can rebuild the sequence without changing the step.
   const targetElement = createMemo(() => props.target);
   const stepIndex = createMemo(() => props.index);
+  const stepLabel = () => `Step ${stepIndex() + 1} of ${props.count}`;
   createEffect(() => [targetElement(), stepIndex()] as const, ([target]) => {
     flipped = false;
     card.scrollTop = 0;
@@ -214,27 +215,46 @@ function SpotlightLayer(props: TourSpotlightProps) {
         <marker id={`${id}-port`} markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="10" refX="5" refY="5">
           <circle cx="5" cy="5" r="3.5" fill="var(--color-bg-tertiary)" stroke-dasharray="none" />
         </marker>
+        <marker id={`${id}-join`} markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="10" refX="5" refY="5">
+          <circle cx="5" cy="5" r="3.5" fill="var(--tour-accent)" stroke="none" />
+        </marker>
       </defs>
-      <path ref={connector} pathLength="1" marker-start={`url(#${id}-port)`} />
+      <path ref={connector} pathLength="1" marker-start={`url(#${id}-port)`} marker-end={`url(#${id}-join)`} />
     </svg>
     <div class="tour-card" role="dialog" tabindex={-1} ref={card}
       aria-labelledby={`${id}-title`} aria-describedby={`${id}-body`} onKeyDown={event => event.stopPropagation()}>
-      <div class="tour-heading">
-        <span class="tour-identity"><Icon path={mdiCompassOutline} size={20} aria-hidden="true" />Guided tour</span>
-        <button type="button" aria-label="Close tour" onClick={() => props.onClose()}><Icon path={mdiClose} size={20} /></button>
-      </div>
+      <button type="button" class="tour-close" aria-label="Close tour" onClick={() => props.onClose()}>
+        <Icon path={mdiClose} size={20} aria-hidden="true" />
+      </button>
       <div aria-live="polite" aria-atomic="true">
-        <div class="tour-progress"><span>{props.tour}</span><span>Step {props.index + 1} of {props.count}</span></div>
+        <div class="tour-heading" role="progressbar" aria-label={props.tour} aria-valuemin={0}
+          aria-valuenow={stepIndex() + 1} aria-valuemax={props.count} aria-valuetext={stepLabel()}>
+          <span class="tour-compass" aria-hidden="true">
+            <svg viewBox="0 0 44 44" width="44" height="44" fill="none" stroke-width="2.5">
+              <circle cx="22" cy="22" r="20" stroke="currentColor" />
+              <circle cx="22" cy="22" r="20" stroke="var(--tour-accent)" stroke-linecap="round"
+                transform="rotate(-90 22 22)" pathLength="1" stroke-dasharray={`${(stepIndex() + 1) / props.count} 1`} />
+            </svg>
+            <Icon path={mdiCompassOutline} size={24} />
+          </span>
+          <div>
+            <span class="tour-identity">Guided tour</span>
+            <div class="tour-progress"><strong>{props.tour}</strong><span>{stepLabel()}</span></div>
+          </div>
+        </div>
         <h2 id={`${id}-title`}>{props.title}</h2>
         <p id={`${id}-body`}>{props.body}</p>
       </div>
       <div class="tour-actions">
         <button type="button" class="tour-disable" onClick={() => props.onDisable()}>Turn off tours</button>
         <Show when={movable()}><button type="button" onClick={() => { flipped = !flipped; }}>Move tour</button></Show>
-        <button type="button" disabled={props.index === 0} onClick={() => props.onBack()}>Back</button>
-        <button type="button" class="tour-next" onClick={() => props.onNext()}>
-          {props.index === props.count - 1 ? 'Finish' : 'Next'}
-        </button>
+        <div class="tour-navigation">
+          <button type="button" disabled={props.index === 0} onClick={() => props.onBack()}>Back</button>
+          <button type="button" class="tour-next" onClick={() => props.onNext()}>
+            {props.index === props.count - 1 ? 'Finish' : 'Next'}
+            <Show when={props.index < props.count - 1}><Icon path={mdiArrowRight} size={18} aria-hidden="true" /></Show>
+          </button>
+        </div>
       </div>
     </div>
   </div>;
