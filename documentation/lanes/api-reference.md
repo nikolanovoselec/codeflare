@@ -1255,7 +1255,9 @@ The following KV keys are written during setup. All keys use the `setup:` prefix
 | `setup:turnstile_secret_key` | step 6 | Turnstile widget secret |
 | `setup:idp_list` | step 5 | JSON array of IdP objects (id, type, name) |
 
-User records are stored separately under `user:{email}`. Setup writes `addedBy`, `addedAt`, and persisted `role` (`"admin"` or `"user"`). Ordinary non-SaaS nonadmin records omit stored tier fields; reader defaults do not imply those fields were persisted. Non-SaaS admins also store `subscriptionTier: "unlimited"` and legacy `accessTier: "advanced"`; SaaS setup merges existing records and writes both tier fields as `"unlimited"`. Usage tracking data is stored at `timekeeper:{bucketName}`. Tier configuration is at `tiers:config`.
+User records are stored separately under `user:{email}`. Setup writes `addedBy` and `role` (`"admin"` or `"user"`). Setup and Administration → Access set `addedAt` only for new accounts. Reconfiguration preserves existing dates without filling in missing ones.
+
+Ordinary non-SaaS nonadmin records omit stored tier fields; reader defaults do not imply those fields were persisted. Non-SaaS admins also store `subscriptionTier: "unlimited"` and legacy `accessTier: "advanced"`; SaaS setup merges existing records and writes both tier fields as `"unlimited"`. Usage tracking data is stored at `timekeeper:{bucketName}`. Tier configuration is at `tiers:config`.
 
 ### Authentication
 

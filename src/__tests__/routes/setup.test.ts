@@ -754,6 +754,7 @@ describe('Setup Routes / REQ-SETUP-001 (zero pre-config first-time setup) / REQ-
         method: 'POST', headers: jsonHeaders, body: JSON.stringify(standardBody),
       });
       expect(getNdjsonSummary(await readNdjson(response))).toMatchObject({ success: true });
+      expect(await mockKV.get(`user:${email}`, 'json')).not.toHaveProperty('addedAt');
       vi.mocked(authenticateRequest).mockResolvedValueOnce(identity);
       expect(await (await app.request('/api/user')).json()).toMatchObject({ onboardingComplete: true });
     });

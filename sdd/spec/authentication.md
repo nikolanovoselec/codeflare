@@ -469,6 +469,7 @@ None.
 3. Approving a pending account marks it incomplete if it has no completion marker. <!-- @impl: src/routes/users.ts::app --> <!-- @test: src/__tests__/routes/users.test.ts (PATCH approves a pending user in onboarding mode (Approve = unlimited + advanced)) -->
 4. Pending and blocked applicants cannot complete setup. <!-- @impl: src/middleware/auth.ts::requireActiveUser --> <!-- @test: src/__tests__/routes/user-profile.test.ts (does not complete setup for a %s applicant) -->
 5. The subscription guard returns inactive non-SaaS applicants to the request page without looping through `/app/`. <!-- @impl: web-ui/src/App.tsx::SubscribeGuard --> <!-- @test: web-ui/src/__tests__/components/enterprise-app-routing.test.tsx (returns a %s non-SaaS applicant to the request page without an app loop) -->
+6. Setup and Administration assign a creation date only to new accounts, preserving the original date or its absence on existing accounts. <!-- @impl: src/routes/setup/index.ts::runSetupConfiguration --> <!-- @impl: src/lib/admin-configuration.ts::storeAccessUsers --> <!-- @test: src/__tests__/routes/setup.test.ts (REQ-AUTH-015: Setup initializes only new %s accounts for Guided Setup) --> <!-- @test: src/__tests__/routes/setup.test.ts (retains completed Guided Setup when reconfiguring an undated account) --> <!-- @test: src/__tests__/routes/admin-configuration-runs.test.ts (REQ-AUTH-015: Access Apply marks new accounts without changing prior setup or granting approval) -->
 
 **Constraints:** None.
 

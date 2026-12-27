@@ -6,6 +6,7 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 
 ## 2026-12-27
 
+- REQ-AUTH-030: Reapplying Setup or Administration → Access preserves account creation dates and does not fill in missing dates, so older accounts keep their Guided Setup progress.
 - REQ-AUTH-015 and REQ-AUTH-019: Keep unavailable OAuth errors outside the numbered steps and save completion without rewriting account access.
 - REQ-AGENT-314: Let phone users opt into sending Vibe messages with Enter from Session Defaults in either orientation. Multiline entry remains the default.
 

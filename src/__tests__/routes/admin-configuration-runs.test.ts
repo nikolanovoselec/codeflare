@@ -411,7 +411,7 @@ describe('configuration runs (REQ-SETUP-018)', () => {
       } as unknown as Env['CONTAINER'],
     });
     kv._set('user:admin@example.com', { role: 'admin' });
-    kv._set('user:done@example.com', { role: 'user', onboardingComplete: true });
+    kv._set('user:done@example.com', { role: 'user', addedAt: '2026-01-01T00:00:00Z', onboardingComplete: true });
     kv._set('user:waiting@example.com', { role: 'user', subscriptionTier: 'pending' });
     app.route('/user', userProfileRoutes);
     expect((await app.request('/user/onboarding-complete', { method: 'POST' })).status).toBe(200);
@@ -424,9 +424,11 @@ describe('configuration runs (REQ-SETUP-018)', () => {
     expect(response.status).toBe(200);
     expect(snapshots(await response.text()).at(-1).run.state).toBe('succeeded');
     expect(await kv.get('user:new@example.com', 'json')).toMatchObject({ role: 'user', addedAt: expect.any(String), onboardingComplete: false });
-    expect(await kv.get('user:admin@example.com', 'json')).not.toHaveProperty('onboardingComplete');
+    const admin = await kv.get('user:admin@example.com', 'json');
+    expect(admin).not.toHaveProperty('onboardingComplete');
+    expect(admin).not.toHaveProperty('addedAt');
     expect(await (await app.request('/user')).json()).toMatchObject({ onboardingComplete: true });
-    expect(await kv.get('user:done@example.com', 'json')).toMatchObject({ onboardingComplete: true });
+    expect(await kv.get('user:done@example.com', 'json')).toMatchObject({ addedAt: '2026-01-01T00:00:00Z', onboardingComplete: true });
     const waiting = await kv.get('user:waiting@example.com', 'json');
     expect(waiting).toMatchObject({ subscriptionTier: 'pending' });
     expect(waiting).not.toHaveProperty('onboardingComplete');
