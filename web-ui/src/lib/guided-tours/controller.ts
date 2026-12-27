@@ -3,6 +3,8 @@ import { getTourProgress, updateTourProgress, type TourProgress, type TourUpdate
 import { tourIds } from '../../../../src/lib/guided-tours';
 import { catalogue, type Capabilities, type TourId } from './catalogue';
 
+type TourStatus = 'Not started' | 'In progress' | 'Completed' | 'Dismissed';
+
 export interface GuidedTours {
   ready: Accessor<boolean>;
   error: Accessor<string | undefined>;
@@ -10,13 +12,13 @@ export interface GuidedTours {
   automatic: Accessor<boolean>;
   setAutomatic: (enabled: boolean) => void;
   reset: () => void;
-  items: Accessor<Array<{ id: string; name: string; hint: string; status: 'Not started' | 'In progress' | 'Completed' | 'Dismissed' }>>;
+  items: Accessor<Array<{ id: string; name: string; hint: string; status: TourStatus }>>;
   start: (id: string) => void;
   pending: Accessor<string | undefined>;
   cancelPending: () => void;
 }
 
-function statusOf(step?: string) {
+function statusOf(step?: string): TourStatus {
   if (step === 'completed') return 'Completed';
   if (step === 'dismissed') return 'Dismissed';
   return step ? 'In progress' : 'Not started';
@@ -109,7 +111,7 @@ export function createGuidedTours(owner: Accessor<string | undefined>, caps: Acc
     },
   };
   return {
-    ...controls, generation, caps, request, eligible,
+    ...controls, generation, caps, request, manual, eligible,
     saved: (id: TourId) => progress()?.tours[id],
     allowed: (id: TourId) => eligible(id) && (manual() === id || request() === id || (!request() && automatic())),
     enter: (id: TourId, step: string) => batch(() => {

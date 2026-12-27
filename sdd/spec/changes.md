@@ -6,8 +6,8 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 
 ## 2026-12-27
 
-- REQ-AUTH-015, REQ-AUTH-019 and REQ-ENTERPRISE-008: Start new accounts in Guided Setup after access checks. Choose an idle timeout, connect available tools or skip setup and revisit it from Settings. Enterprise keeps organization-managed access.
-- REQ-TERM-055: Explore nine features with interactive tours that follow the account across devices. Replay a tour or turn off automatic guidance in Settings. The public demo explains how to sign in to an AI provider in Vibe Mode and Code Mode.
+- REQ-AUTH-015, REQ-AUTH-019, REQ-AUTH-030 and REQ-ENTERPRISE-008: Start new accounts in Guided Setup after access checks. Choose an idle timeout, connect available tools or skip setup and revisit it from Settings. Enterprise keeps organization-managed access.
+- REQ-TERM-055, REQ-TERM-056, REQ-TERM-057 and REQ-TERM-058: Explore nine features with interactive tours that follow the account across devices. Replay a tour or turn off automatic guidance in Settings. The public demo explains how to sign in to an AI provider in Vibe Mode and Code Mode.
 
 - REQ-LANDING-034: Disclose Cloudflare Web Analytics on the public privacy page and in its reading formats.
 - REQ-LANDING-025: Return 404 for unlisted public Markdown URLs instead of the application shell.

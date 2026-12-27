@@ -255,11 +255,17 @@ describe('Setup Routes / REQ-SETUP-001 (zero pre-config first-time setup) / REQ-
   }
 
   // Helper: install URL-based mock fetch for a complete successful configure flow
-  function mockFullSuccessFlow() {
+  function mockFullSuccessFlow(withTurnstile = false) {
     globalThis.fetch = createUrlMockFetch({
       ...baseFlowMocks(),
       ...customDomainFlowMocks(),
       ...accessAppFlowMocks(),
+      ...(withTurnstile && {
+        '/challenges/widgets': (_url: string, init?: RequestInit) => _jsonResponse({
+          success: true,
+          result: init?.method === 'POST' ? { sitekey: 'fixture-site', secret: 'fixture-secret' } : [],
+        }),
+      }),
     });
   }
 
@@ -711,7 +717,7 @@ describe('Setup Routes / REQ-SETUP-001 (zero pre-config first-time setup) / REQ-
       ['saas', { SAAS_MODE: 'active' }], ['enterprise', { ENTERPRISE_MODE: 'active' }],
     ] as const)('REQ-AUTH-015: Setup initializes only new %s accounts for Guided Setup', async (mode, overrides) => {
       const app = createTestApp(overrides);
-      mockFullSuccessFlow();
+      mockFullSuccessFlow(mode === 'onboarding' || mode === 'saas');
       mockKV._set('user:legacy@example.com', { role: 'user' });
       mockKV._set('user:done@example.com', { role: 'user', onboardingComplete: true });
       mockKV._set('user:first@example.com', { role: 'user', onboardingComplete: false });

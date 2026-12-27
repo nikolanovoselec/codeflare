@@ -13,6 +13,7 @@ import { AGENT_OPTIONS, ENTERPRISE_AGENT_TYPES } from './lib/agent-catalog';
 import { logger } from './lib/logger';
 import { createMcpPortalRecovery, type McpReturnOutcome } from './lib/mcp-portal-recovery';
 import { parseCloudflareReturn } from './lib/cloudflare-oauth-return';
+import { parseGithubConnectReturn } from './lib/github-connect-return';
 import './styles/app.css';
 
 // Lazy-load the onboarding landing page (only needed when onboarding mode is active)
@@ -197,8 +198,13 @@ const AppContent: Component = () => {
       const firstLogin = saas ? !user.onboardingComplete : user.onboardingComplete === false;
       if (firstLogin && (!inactive || user.enterpriseMode) && !recentlyCompleted(user.bucketName)) {
         setOpeningSetup(true);
-        const outcome = parseCloudflareReturn(new URLSearchParams(window.location.search).get('cloudflare'));
-        window.location.href = outcome ? `/app/onboarding?cloudflare=${outcome}` : '/app/onboarding';
+        const params = new URLSearchParams(window.location.search);
+        const cloudflare = parseCloudflareReturn(params.get('cloudflare'));
+        const github = parseGithubConnectReturn(params.get('github'));
+        const outcomes = new URLSearchParams();
+        if (cloudflare) outcomes.set('cloudflare', cloudflare);
+        if (github) outcomes.set('github', github);
+        window.location.href = outcomes.size ? `/app/onboarding?${outcomes}` : '/app/onboarding';
         return;
       }
       recoverPortals(user.email);

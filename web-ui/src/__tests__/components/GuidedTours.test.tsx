@@ -2,7 +2,7 @@ import { fireEvent, render, screen, waitFor, cleanup } from '@solidjs/testing-li
 import { createSignal } from 'solid-js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { getTourProgress, updateTourProgress } from '../../api/guided-tours';
-import { createGuidedTours, type GuidedTours } from '../../lib/guided-tours/controller';
+import { createGuidedTours } from '../../lib/guided-tours/controller';
 import { catalogue, type TourId } from '../../lib/guided-tours/catalogue';
 import GuidedTourHost from '../../components/tours/GuidedTourHost';
 
@@ -18,7 +18,8 @@ function mount(surface: TourId = 'dashboard') {
   const [current, change] = createSignal<TourId | undefined>(surface);
   const [caps, setCaps] = createSignal(capabilities);
   const [blocked, block] = createSignal(false);
-  let tours!: GuidedTours;
+  const [editor, launch] = createSignal<string | undefined>(undefined, { equals: false });
+  let tours!: ReturnType<typeof createGuidedTours>;
   const create = vi.fn();
   const view = render(() => {
     tours = createGuidedTours(owner, caps);
@@ -31,10 +32,11 @@ function mount(surface: TourId = 'dashboard') {
       <button data-tour="settings-tours">Guided Tours</button>
       <div data-tour="terminal" />
       <button data-tour="switcher" />
-      <GuidedTourHost tours={tours} surface={current()} blocked={blocked()} />
+      <button data-tour-editor="workspace" />
+      <GuidedTourHost editorSession={editor()} tours={tours} surface={current()} blocked={blocked()} />
     </>;
   });
-  return { ...view, tours, change, changeOwner, setCaps, block, create };
+  return { ...view, tours, change, changeOwner, setCaps, block, create, launch };
 }
 
 beforeEach(() => {
@@ -73,6 +75,65 @@ describe('REQ-TERM-055: Guided Tours', () => {
     expect(tours.automatic()).toBe(true);
     expect(tours.items().every(item => item.status === 'Not started')).toBe(true);
     await waitFor(() => expect(save).toHaveBeenLastCalledWith({ reset: true }));
+  });
+
+  it('follows the visible mobile browser through both flips and reverse-button focus', async () => {
+    read.mockResolvedValue({ automatic: true, tours: { dashboard: 'completed' } });
+    const { container, tours } = mount();
+    container.insertAdjacentHTML('beforeend', `
+      <div class="panel-flip-face panel-flip-face--github">
+        <div data-tour="repos"></div><button class="github-flip-btn">Show storage</button>
+      </div>
+      <div class="panel-flip-face panel-flip-face--storage" hidden>
+        <nav data-tour="storage-path"></nav><button class="panel-flip-back-btn">Show GitHub</button>
+      </div>`);
+    const [github, storage] = container.querySelectorAll<HTMLElement>('.panel-flip-face');
+    const flip = (from: HTMLElement, to: HTMLElement) => {
+      fireEvent.click(from.querySelector('button')!);
+      from.hidden = true;
+      to.hidden = false;
+      to.querySelector('button')!.focus();
+    };
+    await waitFor(() => expect(tours.ready()).toBe(true));
+    flip(github, storage);
+    await screen.findByRole('heading', { name: 'Find your files' });
+    click('Close tour');
+    flip(storage, github);
+    await screen.findByRole('heading', { name: 'Your repositories' });
+  });
+
+  it('restores the manual step after a tab switch with automatic tours off', async () => {
+    read.mockResolvedValue({ automatic: false, tours: {} });
+    const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(false);
+    const { tours } = mount();
+    await waitFor(() => expect(tours.ready()).toBe(true));
+    tours.start('dashboard');
+    await screen.findByRole('dialog');
+    click('Next');
+    hidden.mockReturnValue(true);
+    document.dispatchEvent(new Event('visibilitychange'));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    hidden.mockReturnValue(false);
+    document.dispatchEvent(new Event('visibilitychange'));
+    await screen.findByRole('heading', { name: 'Start a session' });
+    expect(tours.automatic()).toBe(false);
+  });
+
+  it('requires a fresh VS Code launch after enabling tours, reset or account changes', async () => {
+    read.mockResolvedValueOnce({ automatic: false, tours: {} });
+    const { tours, launch, changeOwner } = mount();
+    await waitFor(() => expect(tours.ready()).toBe(true));
+    launch('workspace');
+    tours.setAutomatic(true);
+    await screen.findByRole('heading', { name: 'Your dashboard' });
+    launch('workspace');
+    await screen.findByRole('heading', { name: 'Your editor opens in a new tab' });
+    tours.reset();
+    await screen.findByRole('heading', { name: 'Your dashboard' });
+    launch('workspace');
+    await screen.findByRole('heading', { name: 'Your editor opens in a new tab' });
+    changeOwner('next');
+    await screen.findByRole('heading', { name: 'Your dashboard' });
   });
 
   it('resumes a saved step, pauses for a blocking surface and advances on the actual control', async () => {

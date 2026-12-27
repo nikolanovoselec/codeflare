@@ -45,10 +45,10 @@ export function visibleSteps(id: TourId, caps: Capabilities, editorSession?: str
     if (key === 'session-actions') return find('.session-dropdown [data-tour="session-actions"]');
     if (key === 'history') return chat?.history && presented(chat.history) ? chat.history : undefined;
     if (chat?.editor && editorTargets[key]) return find(editorTargets[key], chat.editor);
-    if (key === 'editor-launch' && editorSession) {
+    if (key === 'editor-launch') {
+      if (!editorSession) return;
       return Array.from(document.querySelectorAll<HTMLElement>('[data-tour-editor]'))
-        .find(el => el.dataset.tourEditor === editorSession && presented(el))
-        ?? find('[data-tour="editor"]') ?? find('[data-tour="profile"]');
+        .find(el => el.dataset.tourEditor === editorSession && presented(el));
     }
     return find(`[data-tour="${key}"]`);
   };

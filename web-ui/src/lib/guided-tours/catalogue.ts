@@ -71,7 +71,7 @@ export const catalogue: Record<TourId, Tour> = {
   github: {
     name: 'GitHub Browser', hint: 'Visit GitHub Browser on the Code Mode dashboard.', when: caps => caps.github, steps: [
       { id: 'repos', target: 'repos', title: 'Your repositories', body: 'Browse the repositories available to your connected GitHub account.' },
-      { id: 'connect', target: 'github-connect', title: 'Connect GitHub', body: 'Sign in to choose which repositories Codeflare can access. You can manage the connection in Settings.' },
+      { id: 'connect', target: 'github-connect', title: 'Connect GitHub', body: 'Sign in to browse your repositories. Use the connection controls here in GitHub Browser to manage access.' },
       { id: 'search', target: 'repo-search', title: 'Find a repository', body: 'Search by name to narrow the repository list.' },
       { id: 'clone', target: 'clone', title: 'Bring a project into a session', body: 'Select the size or visibility label to choose where to clone. Select the repository name to open it on GitHub.' },
     ],

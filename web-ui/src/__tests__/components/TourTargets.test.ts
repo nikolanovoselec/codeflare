@@ -47,9 +47,10 @@ it('never targets the closed or hidden storage browser, and selects the visible 
 });
 
 it('shows GitHub and VS Code steps only for available actions', () => {
-  document.body.innerHTML = '<div data-tour="repos"></div><button data-tour="clone" disabled></button><button data-tour="editor-launch"></button>';
+  document.body.innerHTML = '<div data-tour="repos"></div><button data-tour="clone" disabled></button><button data-tour="profile"></button><button data-tour-editor="opened"></button>';
   expect(visibleSteps('github', caps)).toHaveLength(1);
   expect(visibleSteps('github', { ...caps, github: false })).toHaveLength(0);
-  expect(visibleSteps('vscode', caps)[0].target).toBe(document.querySelector('[data-tour="editor-launch"]'));
-  expect(visibleSteps('vscode', { ...caps, vscode: false })).toHaveLength(0);
+  expect(visibleSteps('vscode', caps, 'other')).toHaveLength(0);
+  expect(visibleSteps('vscode', caps, 'opened')[0].target).toBe(document.querySelector('[data-tour-editor]'));
+  expect(visibleSteps('vscode', { ...caps, vscode: false }, 'opened')).toHaveLength(0);
 });

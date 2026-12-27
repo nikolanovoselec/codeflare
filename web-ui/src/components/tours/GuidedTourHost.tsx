@@ -17,15 +17,21 @@ export default function GuidedTourHost(props: Props) {
   const [context, select] = createSignal<TourId>();
   const [paused, pause] = createSignal<TourId>();
   const [editor, setEditor] = createSignal<string>();
-  createEffect(on(() => props.editorSession, value => setEditor(value)));
+  // Finish leaving the previous surface before a queued request can enter the next one.
+  const [activeSurface, setActiveSurface] = createSignal<TourId>();
   createEffect(on([() => props.surface, tours.generation], () => {
-    select(undefined); pause(undefined); tours.leave();
+    select(undefined); pause(undefined); setEditor(undefined); tours.leave();
+    setActiveSurface(props.surface);
+  }));
+  // Sample eligibility at the launch, not when a later preference change enables tours.
+  createEffect(on(() => props.editorSession, session => {
+    setEditor(tours.ready() && tours.allowed('vscode') ? session : undefined);
   }));
   const current = createMemo(() => {
     revision();
     if (!tours.ready() || props.blocked) return;
-    const base = resolveTour(props.surface, tours.request() ?? context());
-    if (base && base !== 'settings' && base !== 'storage' && base === props.surface && editor() && tours.allowed('vscode')) return 'vscode';
+    const base = resolveTour(activeSurface(), tours.request() ?? context());
+    if (base && base !== 'settings' && base !== 'storage' && base === activeSurface() && editor() && tours.allowed('vscode')) return 'vscode';
     return base;
   });
   const resolved = createMemo(() => {
@@ -48,7 +54,7 @@ export default function GuidedTourHost(props: Props) {
     });
   });
   createEffect(() => {
-    if (current() === 'vscode' && !resolved()) setEditor(undefined);
+    if (editor() && (!tours.allowed('vscode') || (current() === 'vscode' && !resolved()))) setEditor(undefined);
   });
   const close = (result: 'completed' | 'dismissed') => {
     const active = resolved();
@@ -67,11 +73,11 @@ export default function GuidedTourHost(props: Props) {
     else if (offset > 0) close('completed');
   };
 
-  const listening = createMemo(() => !tours.ready() || tours.automatic() || !!tours.request() || !!resolved());
+  const listening = createMemo(() => !tours.ready() || tours.automatic() || !!tours.request() || !!tours.manual());
   // Keep selectors scoped to the current surface. Ignore terminal output,
   // rotating text and spotlight geometry, and coalesce changes before paint.
   createEffect(() => {
-    const surface = props.surface;
+    const surface = activeSurface();
     if (!surface || !listening()) return;
     let frame: number | undefined;
     const schedule = () => {
@@ -118,7 +124,9 @@ export default function GuidedTourHost(props: Props) {
       if (!node.closest || node.closest('.tour-spotlight,.tour-notice')) return;
       if (surface === 'dashboard') {
         const face = node.closest('.panel-flip-face');
-        const next = node.closest('.github-flip-btn') ? 'storage' : node.closest('.panel-flip-back-btn') ? 'github'
+        const activated = event.type === 'click';
+        const next = activated && node.closest('.github-flip-btn') ? 'storage'
+          : activated && node.closest('.panel-flip-back-btn') ? 'github'
           : face?.classList.contains('panel-flip-face--storage') ? 'storage' : face ? 'github' : undefined;
         select(next);
         schedule();

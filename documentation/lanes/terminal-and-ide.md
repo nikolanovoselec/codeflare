@@ -691,21 +691,21 @@ Notification delivery coordinates event-specific suppression, a single local gra
 
 ## Guided Tours
 
-Tours start automatically the first time you use a feature. **Next** and **Back** explain controls without activating them. Clicking the highlighted control performs its usual action. If the card covers a control, use **Move tour** to switch sides. **Finish** marks the tour complete. **Close tour** or Escape dismisses it so it won’t start again on its own.
+Guided Tours ([REQ-TERM-055](../../sdd/spec/terminal.md#req-term-055-guided-tours)) start automatically the first time you use a feature. **Next** and **Back** explain controls without activating them. Clicking the highlighted control performs its usual action. If the card covers a control, use **Move tour** to switch sides. **Finish** marks the tour complete. **Close tour** or Escape dismisses it so it won’t start again on its own.
 
-Open **Settings → Guided Tours** to check progress or choose **Start**, **Resume** or **Replay**, even with **Automatic tours** off. The Settings tour runs in place. For another feature, follow its hint to open it. The tour waits until you do. Select **Cancel tour** on the notice or **Cancel queued tour** in Settings to withdraw the request.
+Open **Settings → Guided Tours** ([REQ-TERM-057](../../sdd/spec/terminal.md#req-term-057-guided-tours-in-settings)) to check progress or choose **Start**, **Resume** or **Replay**, even with **Automatic tours** off. The Settings tour runs in place. For another feature, follow its hint to open it. The tour waits until you do. Select **Cancel tour** on the notice or **Cancel queued tour** in Settings to withdraw the request.
 
 Progress follows your account. If a change couldn’t be saved, select **Retry** in Guided Tours. **Reset all tours → Confirm reset** clears all progress and turns automatic tours back on. It leaves Guided Setup and dashboard tips alone.
 
 ### Guided tour entry checks
 
-Use an account with automatic tours on and no saved progress for each case. Finish or dismiss the current tour before testing another.
+For [REQ-TERM-056](../../sdd/spec/terminal.md#req-term-056-guided-tour-entry), use an account with automatic tours on and no saved progress for each case. Finish or dismiss the current tour before testing another.
 
 | Open or use | Expected result |
 |---|---|
 | Dashboard, then a Vibe or Code session | The matching tour highlights available controls. Only an actual Pi prompt in Demo offers `/login` for a subscription or API key. Check that a shell and Enterprise never show that step. |
 | Tasks & Graphs in Vibe or the Session Switcher | The panel’s own tour appears when it opens, not when its launcher first appears. |
-| GitHub Browser or Storage Browser on the Code dashboard | Merely displaying either browser starts neither tour. Interact with one and only that browser’s tour starts. Also open Storage in a session and check that its tour targets the open browser. |
+| GitHub Browser or Storage Browser on the Code dashboard | Merely displaying either browser starts neither tour. Interact with one and only that browser’s tour starts. On mobile, flip both ways and check the destination. Also open Storage in a session and check that its tour targets the open browser. |
 | Settings normally | The Settings tour appears. Check that Guided Tours remains accessible with automatic tours off and in Enterprise. |
 | VS Code | A failed or blocked launch shows no tour. Explicitly launch or focus the editor successfully and return to Codeflare. Instructions appear in Codeflare, not in the editor tab. |
 
@@ -1296,7 +1296,7 @@ With an overflowing list and more pages, note the visible row and position befor
 
 | Concern | Requirements | Source | Evidence |
 |---|---|---|---|
-| Guided Tours | [REQ-TERM-055](../../sdd/spec/terminal.md#req-term-055-guided-tours) | Tour catalogue, spotlight, Settings and account preferences | [Entry checks](#guided-tour-entry-checks), tour and persistence tests |
+| Guided Tours | [REQ-TERM-055](../../sdd/spec/terminal.md#req-term-055-guided-tours) | Tour catalogue, spotlight, [entry](../../sdd/spec/terminal.md#req-term-056-guided-tour-entry), [Settings](../../sdd/spec/terminal.md#req-term-057-guided-tours-in-settings) and [progress](../../sdd/spec/terminal.md#req-term-058-account-tour-progress) | [Entry checks](#guided-tour-entry-checks), tour and persistence tests |
 | Mode/topology/visibility | REQ-TERM-001/007/011/012/013/016/017/018/030/034 | TerminalArea/workspace/tabs/grid | Mode/focus/visible socket behavior |
 | Terminal wire/render | REQ-TERM-002/003/004/008/014/019/020/021/022/043/044 | routes/host/terminal store/hooks | Raw/control/retry/restore/atomic output |
 | Herdr browser compatibility | REQ-TERM-032/036/037/040/041/042 | mouse/gesture/OSC52/link/output | Pointer/keyboard/clipboard/fullscreen/device |

@@ -142,6 +142,19 @@ describe('REQ-AUTH-007 AC5: first-time active user redirected to onboarding', ()
     expect(screen.queryByTestId('layout')).toBeNull();
   });
 
+  it.each([
+    ['?github=expired&ignored=1', '?github=expired'],
+    ['?github=denied&cloudflare=select-account&code=drop', '?cloudflare=select-account&github=denied'],
+    ['?github=unavailable', '?github=unavailable'],
+    ['?github=unknown&cloudflare=unknown', ''],
+  ])('preserves only recognized provider results on first login: %s', async (query, suffix) => {
+    window.location.search = query;
+    getUserMock.mockResolvedValue({ email: 'new@example.com', authenticated: true, bucketName: 'b',
+      onboardingActive: true, onboardingComplete: false, subscriptionTier: 'unlimited' });
+    render(() => <App />);
+    await waitFor(() => expect(assignedHref).toBe(`/app/onboarding${suffix}`));
+  });
+
   it.each([true, false])('leaves existing unmarked accounts at home (enterprise=%s)', async enterpriseMode => {
     getUserMock.mockResolvedValue({ email: 'existing@example.com', authenticated: true, bucketName: 'b',
       enterpriseMode, onboardingActive: !enterpriseMode, subscriptionTier: 'unlimited' });
