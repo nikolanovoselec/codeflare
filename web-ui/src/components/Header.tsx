@@ -236,15 +236,15 @@ const Header: Component<HeaderProps> = (props) => {
           <span>Usage</span>
           <UsageInlineBadge />
         </a>
+        <a
+          href="/app/onboarding"
+          class="header-user-dropdown-item"
+          data-testid="header-user-dropdown-onboarding"
+        >
+          <Icon path={mdiRocketLaunchOutline} size={16} />
+          <span>Guided Setup</span>
+        </a>
         <Show when={!sessionStore.enterpriseMode}>
-          <a
-            href="/app/onboarding"
-            class="header-user-dropdown-item"
-            data-testid="header-user-dropdown-onboarding"
-          >
-            <Icon path={mdiRocketLaunchOutline} size={16} />
-            <span>Guided Setup</span>
-          </a>
           <button
             type="button"
             class="header-user-dropdown-item header-user-dropdown-item--danger"
@@ -346,9 +346,7 @@ const Header: Component<HeaderProps> = (props) => {
         </Show>
 
         <Show when={props.workspaceMode}>{mode => <PiWorkspaceMode {...mode()} fitContainer />}</Show>
-        {/* The account menu is available in every mode. Enterprise keeps the
-            read-only Usage action while self-service billing, onboarding, and
-            logout remain suppressed. */}
+        {/* Usage and Guided Setup are available in every deployment mode. */}
         <div class="header-user-wrapper" ref={userMenuRef}>
           <button
             type="button"

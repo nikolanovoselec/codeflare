@@ -701,6 +701,8 @@ Progress follows your account. If a change couldn’t be saved, select **Retry**
 
 For [REQ-TERM-056](../../sdd/spec/terminal.md#req-term-056-guided-tour-entry), use an account with automatic tours on and no saved progress for each case. Finish or dismiss the current tour before testing another.
 
+For [REQ-TERM-055](../../sdd/spec/terminal.md#req-term-055-guided-tours) AC6–7, advance to the Dashboard mode selector on phone, tablet and desktop. Check that the full border is visible and a line draws once from the selector to the adjacent card. Resize or rotate: both ends stay attached. With reduced motion the line appears immediately. For oversized targets, **Move tour** should uncover the opposite side.
+
 | Open or use | Expected result |
 |---|---|
 | Dashboard, then a Vibe or Code session | The matching tour highlights available controls. Only an actual Pi prompt in Demo offers `/login` for a subscription or API key. Check that a shell and Enterprise never show that step. |

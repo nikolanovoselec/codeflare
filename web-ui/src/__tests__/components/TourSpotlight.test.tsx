@@ -107,6 +107,7 @@ it('tracks movement without widening the hole and closes it on detach', () => {
   target.remove();
   tick(32);
   expect(blocked(1100, 730)).toBe(true);
+  expect(document.querySelector('.tour-connector path')).not.toHaveAttribute('d');
 });
 
 it('projects a shadow control through nested frames, clips to frame bounds and handles local Escape', () => {
@@ -135,26 +136,63 @@ it('reveals an offscreen control without repeatedly pulling the user back', () =
   expect(blocked(25, 735)).toBe(true);
 });
 
-it('uses opposite portrait edges, respects the keyboard viewport and switches to a landscape side', () => {
-  Object.assign(window.visualViewport!, { width: 390, height: 650 });
+it('keeps the full highlight inside viewport edges without expanding the clickable area', () => {
+  Object.assign(window.visualViewport!, { width: 390, height: 844 });
+  rect = new DOMRect(246, 2, 44, 44);
   show();
-  expect(px(card().style.top)).toBeGreaterThan(350);
+  const ring = document.querySelector<HTMLElement>('.tour-ring')!;
+  expect(px(ring.style.top)).toBeGreaterThan(0);
+  expect(px(ring.style.top)).toBeLessThanOrEqual(rect.top);
+  expect(px(ring.style.top) + px(ring.style.height)).toBeGreaterThanOrEqual(rect.bottom);
+  expect(blocked(245, 24)).toBe(true);
+  expect(blocked(247, 24)).toBe(false);
+  rect = new DOMRect(346, 800, 44, 44);
+  tick(16);
+  expect(px(ring.style.left) + px(ring.style.width)).toBeLessThan(390);
+  expect(px(ring.style.top) + px(ring.style.height)).toBeLessThan(844);
+  expect(blocked(389, 843)).toBe(false);
+});
+
+it('attaches the card to the target in portrait, keyboard and landscape viewports', () => {
+  Object.assign(window.visualViewport!, { width: 390, height: 650 });
+  rect = new DOMRect(246, 2, 44, 44);
+  show();
+  const endpoints = () => {
+    const path = document.querySelector('.tour-connector path')!.getAttribute('d')!;
+    const points = path.match(/-?[\d.]+/g)!.map(Number);
+    return [points.slice(0, 2), points.slice(-2)];
+  };
+  const ring = document.querySelector<HTMLElement>('.tour-ring')!;
+  const ringBottom = px(ring.style.top) + px(ring.style.height);
+  expect(px(card().style.top)).toBeGreaterThan(ringBottom);
+  expect(px(card().style.top) - ringBottom).toBeLessThanOrEqual(24);
+  const [tip, base] = endpoints();
+  expect(tip[0]).toBe(rect.left + rect.width / 2);
+  expect(tip[1]).toBeLessThanOrEqual(ringBottom);
+  expect(base[1]).toBeGreaterThanOrEqual(px(card().style.top));
   Object.assign(window.visualViewport!, { height: 370, offsetTop: 100 });
   rect = new DOMRect(90, 370, 80, 40);
   tick(16);
   expect(px(card().style.top)).toBeGreaterThanOrEqual(100);
   expect(px(card().style.top) + 204).toBeLessThan(370);
+  expect(endpoints()[0][1]).toBeGreaterThanOrEqual(px(ring.style.top));
+  expect(endpoints()[0][1]).toBeLessThanOrEqual(rect.top);
   Object.assign(window.visualViewport!, { width: 780, height: 360, offsetTop: 0 });
   tick(32);
   rect = new DOMRect(500, 20, 200, 300);
   tick(48);
-  expect(px(card().style.left) + px(card().style.width)).toBeLessThan(500);
+  const cardRight = px(card().style.left) + px(card().style.width);
+  expect(cardRight).toBeLessThan(rect.left);
+  expect(rect.left - cardRight).toBeLessThanOrEqual(28);
+  expect(endpoints()[0][0]).toBeGreaterThanOrEqual(px(ring.style.left));
+  expect(endpoints()[0][1]).toBe(rect.top + rect.height / 2);
 });
 
 it('keeps oversized targets usable by moving the scrollable card to the other edge', () => {
   Object.assign(window.visualViewport!, { width: 360, height: 420 });
   rect = new DOMRect(0, 0, 360, 420);
   show();
+  expect(document.querySelector('.tour-connector path')).not.toHaveAttribute('d');
   const before = px(card().style.top);
   fireEvent.click(button('Move tour'));
   tick(16);

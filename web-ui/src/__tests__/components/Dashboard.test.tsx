@@ -425,7 +425,7 @@ describe('Dashboard / REQ-SUB-019 (session limit popup in frontend)', () => {
     expect(screen.getByTestId('header-user-dropdown-logout')).toBeInTheDocument();
   });
 
-  it('opens a Usage-only dropdown in enterprise mode', () => {
+  it('offers Usage and Guided Setup without billing or logout in Enterprise', () => {
     (sessionStore as any)._setEnterpriseMode(true);
     render(() => <Dashboard {...defaultProps} />);
     expect(screen.getByTestId('header-user-menu')).toBeInTheDocument();
@@ -433,7 +433,7 @@ describe('Dashboard / REQ-SUB-019 (session limit popup in frontend)', () => {
     expect(screen.getByTestId('header-user-dropdown')).toBeInTheDocument();
     expect(screen.getByTestId('header-user-dropdown-usage')).toBeInTheDocument();
     expect(screen.queryByTestId('header-user-dropdown-profile')).not.toBeInTheDocument();
-    expect(screen.queryByTestId('header-user-dropdown-onboarding')).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Guided Setup' })).toHaveAttribute('href', '/app/onboarding');
     expect(screen.queryByTestId('header-user-dropdown-logout')).not.toBeInTheDocument();
   });
 

@@ -4,7 +4,7 @@
  * In enterprise mode the SaaS/admin surfaces must not render; with the flag unset
  * everything renders byte-identically (AC6). This file renders the real components
  * and asserts each surface is absent in enterprise mode and present otherwise:
- *   - Header username dropdown: avatar visible, dropdown does not open in enterprise (AC2)
+ *   - Header Profile: Enterprise retains Usage and Guided Setup (REQ-SUB-023)
  *   - SettingsPanel Administration: Manage Users + Manage Subscriptions (AC1)
  *   - SettingsPanel / SessionSection: Standard/Pro selector (AC3)
  *
@@ -114,7 +114,7 @@ afterEach(() => cleanup());
 // REQ-SUB-023 — Header username dropdown
 // ---------------------------------------------------------------------------
 describe('REQ-SUB-023 AC1/AC3-AC7: Header username dropdown', () => {
-  it('opens a Usage-only dropdown in enterprise mode', () => {
+  it('offers Usage and Guided Setup without billing or logout in Enterprise', () => {
     sessionStoreState.enterpriseMode = true;
     render(() => <Header {...headerProps} />);
     expect(screen.getByTestId('header-user-menu')).toBeInTheDocument();
@@ -122,7 +122,7 @@ describe('REQ-SUB-023 AC1/AC3-AC7: Header username dropdown', () => {
     expect(screen.getByTestId('header-user-dropdown')).toBeInTheDocument();
     expect(screen.getByTestId('header-user-dropdown-usage')).toBeInTheDocument();
     expect(screen.queryByTestId('header-user-dropdown-profile')).not.toBeInTheDocument();
-    expect(screen.queryByTestId('header-user-dropdown-onboarding')).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Guided Setup' })).toHaveAttribute('href', '/app/onboarding');
     expect(screen.queryByTestId('header-user-dropdown-logout')).not.toBeInTheDocument();
   });
 

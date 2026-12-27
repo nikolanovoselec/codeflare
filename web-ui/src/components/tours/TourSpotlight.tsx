@@ -89,13 +89,20 @@ function box(node: HTMLElement, left: number, top: number, right: number, bottom
   pixels(node.style, 'height', bottom - top);
 }
 
-function place(card: HTMLElement, bounds: Bounds, hole: Bounds, flipped: boolean) {
-  const gap = 12;
+// Bend toward the card centre, keeping the join off its rounded corners.
+function dock(origin: number, offset: number, length: number) {
+  const inset = Math.min(24, length / 2);
+  const shift = clamp(offset + length / 2 - origin, -32, 32);
+  return clamp(origin + shift, offset + inset, offset + length - inset);
+}
+
+function place(card: HTMLElement, bounds: Bounds, ring: Bounds, flipped: boolean) {
+  const gap = 24;
   const { left, right, top, bottom } = bounds;
   const w = Math.max(0, right - left);
   const h = Math.max(0, bottom - top);
-  const horizontal = Math.max(hole.left - left, right - hole.right) - gap;
-  const vertical = Math.max(hole.top - top, bottom - hole.bottom) - gap;
+  const horizontal = Math.max(ring.left - left, right - ring.right) - gap;
+  const vertical = Math.max(ring.top - top, bottom - ring.bottom) - gap;
   const phone = w <= 600 && h >= w;
   const landscape = w > h && h <= 500;
   const overlap = horizontal < 224 && vertical < 96;
@@ -106,22 +113,34 @@ function place(card: HTMLElement, bounds: Bounds, hole: Bounds, flipped: boolean
   pixels(card.style, 'width', width);
   pixels(card.style, 'maxHeight', limit);
   const height = Math.min(limit, card.scrollHeight + 2);
-  let x = clamp((hole.left + hole.right - width) / 2, left, right - width);
-  let y = clamp((hole.top + hole.bottom - height) / 2, top, bottom - height);
-  if (side) {
-    const after = right - hole.right >= hole.left - left;
-    if (overlap) x = flipped ? left : right - width;
-    else if (landscape) x = after ? right - width : left;
-    else x = after ? hole.right + gap : hole.left - gap - width;
+  let x = clamp((ring.left + ring.right - width) / 2, left, right - width);
+  let y = clamp((ring.top + ring.bottom - height) / 2, top, bottom - height);
+  let path = '';
+  if (overlap) {
+    if (side) x = flipped ? left : right - width;
+    else y = flipped ? top : bottom - height;
+  } else if (side) {
+    const after = right - ring.right >= ring.left - left;
+    x = after ? ring.right + gap : ring.left - gap - width;
+    const start = after ? ring.right : ring.left;
+    const end = after ? x : x + width;
+    const cy = (ring.top + ring.bottom) / 2;
+    const mid = (start + end) / 2;
+    const ey = dock(cy, y, height);
+    path = `M ${start} ${cy} C ${mid} ${cy} ${mid} ${ey} ${end} ${ey}`;
   } else {
-    const below = bottom - hole.bottom >= hole.top - top;
-    if (overlap) y = flipped ? top : bottom - height;
-    else if (phone) y = below ? bottom - height : top;
-    else y = below ? hole.bottom + gap : hole.top - gap - height;
+    const below = bottom - ring.bottom >= ring.top - top;
+    y = below ? ring.bottom + gap : ring.top - gap - height;
+    const start = below ? ring.bottom : ring.top;
+    const end = below ? y : y + height;
+    const cx = (ring.left + ring.right) / 2;
+    const mid = (start + end) / 2;
+    const ex = dock(cx, x, width);
+    path = `M ${cx} ${start} C ${cx} ${mid} ${ex} ${mid} ${ex} ${end}`;
   }
   pixels(card.style, 'left', x);
   pixels(card.style, 'top', y);
-  return overlap;
+  return { overlap, path };
 }
 
 function SpotlightLayer(props: TourSpotlightProps) {
@@ -129,6 +148,7 @@ function SpotlightLayer(props: TourSpotlightProps) {
   const [movable, setMovable] = createSignal(false);
   let layer!: HTMLDivElement;
   let ring!: HTMLDivElement;
+  let connector!: SVGPathElement;
   let card!: HTMLDivElement;
   const shields: HTMLDivElement[] = [];
   let flipped = false;
@@ -165,6 +185,7 @@ function SpotlightLayer(props: TourSpotlightProps) {
     for (const win of windows) win.addEventListener('keydown', escape, true);
 
     let frame: number;
+    let drawing: Animation | undefined;
     const update = (initial = false) => {
       const viewport = window.visualViewport;
       const left = viewport?.offsetLeft ?? 0;
@@ -191,13 +212,32 @@ function SpotlightLayer(props: TourSpotlightProps) {
       box(shields[2], left, hole.top, hole.left, hole.bottom);
       box(shields[3], hole.right, hole.top, right, hole.bottom);
       if (ring.hidden !== !visible) ring.hidden = !visible;
-      box(ring, hole.left, hole.top, hole.right, hole.bottom);
-      setMovable(place(card, bounds, hole, flipped));
+      // Only the visual border expands. Keep it inside the panned viewport,
+      // even for controls that touch a screen edge.
+      const highlight = {
+        left: Math.max(left + 2, hole.left - 4), top: Math.max(top + 2, hole.top - 4),
+        right: Math.min(right - 2, hole.right + 4), bottom: Math.min(bottom - 2, hole.bottom + 4),
+      };
+      box(ring, highlight.left, highlight.top, highlight.right, highlight.bottom);
+      const { overlap, path } = place(card, bounds, highlight, flipped);
+      setMovable(overlap);
+      if (!visible || !path) {
+        if (connector.hasAttribute('d')) connector.removeAttribute('d');
+      } else if (connector.getAttribute('d') !== path) {
+        connector.setAttribute('d', path);
+      }
+      if (initial && visible && path && window.matchMedia?.('(prefers-reduced-motion: no-preference)').matches) {
+        drawing = connector.animate?.([
+          { strokeDashoffset: '1', strokeWidth: '3px' },
+          { strokeDashoffset: '0', strokeWidth: '2px' },
+        ], { duration: 320, easing: 'cubic-bezier(.2,.7,.3,1)' });
+      }
       // Transforms, nested scrolling and keyboard panning need not resize either element.
       frame = requestAnimationFrame(() => update());
     };
     update(true);
     onCleanup(() => {
+      drawing?.cancel();
       cancelAnimationFrame(frame);
       for (const win of windows) win.removeEventListener('keydown', escape, true);
     });
@@ -208,6 +248,14 @@ function SpotlightLayer(props: TourSpotlightProps) {
     {Array.from({ length: 4 }, (_, i) => <div class="tour-shield" data-testid="tour-shield"
       aria-hidden="true" ref={node => { shields[i] = node; }} />)}
     <div class="tour-ring" aria-hidden="true" ref={ring} />
+    <svg class="tour-connector" aria-hidden="true" focusable="false">
+      <defs>
+        <marker id={`${id}-port`} markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="10" refX="5" refY="5">
+          <circle cx="5" cy="5" r="3.5" fill="var(--color-bg-tertiary)" stroke-dasharray="none" />
+        </marker>
+      </defs>
+      <path ref={connector} pathLength="1" marker-start={`url(#${id}-port)`} />
+    </svg>
     <div class="tour-card" role="dialog" tabIndex={-1} ref={card}
       aria-labelledby={`${id}-title`} aria-describedby={`${id}-body`} on:keydown={event => event.stopPropagation()}>
       <div class="tour-heading">

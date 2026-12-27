@@ -21,9 +21,21 @@
 }
 
 .tour-ring {
-  outline: 2px solid var(--color-accent);
-  outline-offset: 2px;
+  border: 2px solid var(--color-accent);
   border-radius: var(--radius-md);
+}
+
+.tour-connector {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  fill: none;
+  stroke: var(--color-accent);
+  stroke-width: 2px;
+  stroke-linecap: round;
+  stroke-dasharray: 1;
 }
 
 .tour-card {
