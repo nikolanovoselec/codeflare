@@ -4191,7 +4191,7 @@ const required = [
   'npm:@juicesharp/rpiv-advisor@2.16.0',
   'npm:@juicesharp/rpiv-ask-user-question@2.16.0',
   'npm:@juicesharp/rpiv-todo@2.16.0',
-  'npm:pi-web-access@0.48.0',
+  'npm:pi-web-access@0.49.0',
   'npm:pi-mcp-adapter@7.0.1',
   'npm:pi-evaluate@0.1.5',
   'npm:pi-smart-compact@11.1.0',
