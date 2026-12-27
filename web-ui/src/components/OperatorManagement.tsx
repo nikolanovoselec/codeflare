@@ -1,4 +1,5 @@
-import { For, Show, createEffect, createResource, createSignal, createUniqueId, onCleanup, untrack, type Component, type JSX } from 'solid-js';
+import { For, Show, createEffect, createSignal, createUniqueId, onCleanup, untrack, type Component, type JSX } from 'solid-js';
+import { createRequest } from '../hooks/createRequest';
 import { mdiAutorenew, mdiLayersSearch } from '@mdi/js';
 import * as api from '../api/operator-management';
 import { ApiError, apiErrorMessage } from '../api/fetch-helper';
@@ -547,8 +548,8 @@ const OperatorDetail: Component<{ detail: api.ManagementDetail; choices?: api.Ma
   const validRunSettings = () => !application()?.schedule || applicationSchedule(application(), runConfiguration()) !== null;
   createEffect(() => setRunConfiguration(structuredClone(installation()?.configuration ?? {})));
   // Management/admin access is not invocation. Read the existing server-verified invoker catalog.
-  const [activationInstallation] = createResource(() => props.isAdmin && configuredRuns() && installation()
-    ? { id: installation()!.id, revision: installation()!.revision } : false, async selected => {
+  const { data: activationInstallation, loading: activationLoading, failed: activationFailed } = createRequest(() => props.isAdmin && configuredRuns() && installation()
+    ? { id: installation()!.id, revision: installation()!.revision } : null, async selected => {
       let cursor: string | null = null;
       const seen = new Set<string>();
       do {
@@ -561,7 +562,7 @@ const OperatorDetail: Component<{ detail: api.ManagementDetail; choices?: api.Ma
       } while (cursor);
       return undefined;
     });
-  const verifiedActivation = () => !activationInstallation.loading && !activationInstallation.error ? activationInstallation() : undefined;
+  const verifiedActivation = () => !activationLoading() && !activationFailed() ? activationInstallation() : undefined;
   const dirtyRunSettings = () => JSON.stringify(installation()?.configuration ?? {}) !== JSON.stringify(runConfiguration());
   const savedAutomatic = () => applicationSchedule(application(), installation()?.configuration)?.automaticRuns === true;
   const automaticStatus = () => verifiedActivation()?.automaticRunStatus ?? 'unconfirmed';

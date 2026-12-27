@@ -1,4 +1,16 @@
-import '@testing-library/jest-dom/vitest';
+// The Vite plugin's optional jest-dom auto-setup supports only through v7.
+import 'vitest-jest-dom/vitest';
+import { configure } from '@solidjs/testing-library';
+import { flush } from 'solid-js';
+
+// Solid 2 batches writes. Commit fireEvent updates before synchronous assertions.
+configure({
+  eventWrapper(dispatch) {
+    const result = dispatch();
+    flush();
+    return result;
+  },
+});
 
 // Mock localStorage
 const localStorageMock = (() => {

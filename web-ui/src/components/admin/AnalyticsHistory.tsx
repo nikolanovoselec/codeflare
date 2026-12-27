@@ -1,4 +1,3 @@
-import { A } from '@solidjs/router';
 import { For, Show, createMemo, createSignal } from 'solid-js';
 import { analyticsParams, type AnalyticsQuery, type AnalyticsReport } from '../../api/analytics';
 import { dateLabel, duration, span } from './analytics-period';
@@ -85,7 +84,7 @@ export default function AnalyticsHistory(props: {
             </th>}</For><Show when={!compare()}><th scope="col">Total</th></Show></tr></thead>
             <tbody><For each={report().users}>{user => <tr>
               <th scope="row"><Show when={compare() && user.runtimeSeconds !== null} fallback={user.email}>
-                <A href={`/admin/analytics/users/${user.userKey}?${analyticsParams(props.query)}`}>{user.email}</A>
+                <a href={`/admin/analytics/users/${user.userKey}?${analyticsParams(props.query)}`}>{user.email}</a>
               </Show>
                 <Show when={user.accountStatus === 'deleted'}><small>Deleted</small></Show>
               </th>

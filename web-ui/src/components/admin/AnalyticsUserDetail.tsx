@@ -1,6 +1,7 @@
 import { mdiChevronLeft } from '@mdi/js';
-import { A, useLocation, useParams } from '@solidjs/router';
-import { For, Show, createMemo, createResource } from 'solid-js';
+import { useLocation, useParams } from '@solidjs/router';
+import { For, Show, createMemo } from 'solid-js';
+import { createRequest } from '../../hooks/createRequest';
 import { analyticsParams, getAnalyticsDetail } from '../../api/analytics';
 import Icon from '../Icon';
 import { breakdownInterval, PeriodCoverage } from './AnalyticsHistory';
@@ -19,7 +20,7 @@ export default function AnalyticsUserDetail() {
   const params = useParams<{ userKey: string }>();
   const location = useLocation();
   const query = createMemo(() => appliedQuery(location.search));
-  const [detail, { refetch }] = createResource(() => ({ key: params.userKey, query: query() }),
+  const { data: detail, loading, failed, refetch } = createRequest(() => ({ key: params.userKey, query: query() }),
     ({ key, query }) => getAnalyticsDetail(key, query));
   const UsageCells = (props: { seconds: number | null }) => <>
     <td class="admin-mono">{props.seconds?.toLocaleString('en-US') ?? 'No record'}</td>
@@ -27,9 +28,9 @@ export default function AnalyticsUserDetail() {
     <Show when={pricing.rate()}><td class="admin-mono">{pricing.cost(props.seconds)}</td></Show>
   </>;
   return <div class="admin-page admin-analytics-page analytics-detail">
-    <A href={`/admin/analytics?${analyticsParams(query())}`}><Icon path={mdiChevronLeft} size={18} aria-hidden="true" />Back to Analytics</A>
-    <Show when={!detail.loading} fallback={<p role="status">Loading user usage…</p>}>
-      <Show when={detail.error ? undefined : detail()} keyed fallback={<div class="admin-state-panel" role="alert">
+    <a href={`/admin/analytics?${analyticsParams(query())}`}><Icon path={mdiChevronLeft} size={18} aria-hidden="true" />Back to Analytics</a>
+    <Show when={!loading()} fallback={<p role="status">Loading user usage…</p>}>
+      <Show when={failed() ? undefined : detail()} keyed fallback={<div class="admin-state-panel" role="alert">
         <h2>User usage unavailable</h2><p>The selected history could not be loaded.</p>
         <button type="button" class="admin-primary-button" onClick={() => void refetch()}>Retry</button>
       </div>}>

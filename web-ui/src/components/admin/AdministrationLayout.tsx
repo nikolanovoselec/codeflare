@@ -1,5 +1,6 @@
-import { A, useLocation } from '@solidjs/router';
-import { Component, For, Show, createContext, createEffect, createResource, createSignal, on, onCleanup, useContext, type JSX } from 'solid-js';
+import { useLocation } from '@solidjs/router';
+import { Component, For, Show, createContext, createEffect, createSignal, onCleanup, useContext, type JSX } from 'solid-js';
+import { createRequest } from '../../hooks/createRequest';
 import {
   mdiAccountMultipleOutline,
   mdiArrowLeft,
@@ -36,11 +37,10 @@ export function useAdministration(): AdminConfigurationResponse {
 
 const AdministrationLayout: Component<{ children?: JSX.Element }> = (props) => {
   const [current, setCurrent] = createStore<AdminConfigurationResponse>({} as AdminConfigurationResponse);
-  const [configuration, { refetch }] = createResource(async () => {
-    const response = await getAdminConfiguration();
-    setCurrent(reconcile(response));
-    return current;
-  });
+  const { data: response, loading, failed, refetch } = createRequest(
+    () => true, getAdminConfiguration, value => setCurrent(reconcile(value)),
+  );
+  const configuration = () => response() ? current : undefined;
   const [drawerOpen, setDrawerOpen] = createSignal(false);
   const location = useLocation();
   let shell: HTMLDivElement | undefined;
@@ -48,10 +48,10 @@ const AdministrationLayout: Component<{ children?: JSX.Element }> = (props) => {
 
   // Solid keeps this scroll container mounted across child routes. Query-only
   // edits (e.g. the Analytics period) must not move the reader back to the top.
-  createEffect(on(() => location.pathname, () => {
+  createEffect(() => location.pathname, () => {
     if (drawer?.open) drawer.close();
     if (shell) shell.scrollTop = 0;
-  }, { defer: true }));
+  }, { defer: true });
 
   createEffect(() => {
     if (!drawerOpen()) return;
@@ -89,17 +89,16 @@ const AdministrationLayout: Component<{ children?: JSX.Element }> = (props) => {
       </div>
       <nav class="admin-navigation" aria-label="Administration">
         <For each={navigation()}>{(item) => (
-          <A
+          <a
             href={item.href}
-            class="admin-navigation-item"
-            classList={{ 'is-active': isActive(item.href) }}
+            class={['admin-navigation-item', { 'is-active': isActive(item.href) }]}
             aria-current={isActive(item.href) ? 'page' : undefined}
             title={item.label}
             onClick={() => drawer?.open && drawer.close()}
           >
             <Icon path={item.icon} size={18} aria-hidden="true" />
             <span>{item.label}</span>
-          </A>
+          </a>
         )}</For>
       </nav>
       <div class="admin-context">
@@ -107,26 +106,26 @@ const AdministrationLayout: Component<{ children?: JSX.Element }> = (props) => {
         <strong>{configuration()?.mode}</strong>
         <span>{(configuration()?.sections.domain as { customDomain?: string } | undefined)?.customDomain || 'Domain not configured'}</span>
       </div>
-      <A class="admin-workspace-link" href="/app/">
+      <a class="admin-workspace-link" href="/app/">
         <Icon path={mdiArrowLeft} size={18} aria-hidden="true" />
         <span>Back to workspace</span>
-      </A>
+      </a>
     </>
   );
 
   return (
     <Show
-      when={!configuration.loading || Boolean(configuration())}
+      when={!loading() || Boolean(configuration())}
       fallback={<div class="admin-state-page"><div class="app-loading-spinner" /><p>Loading Administration…</p></div>}
     >
       <Show
-        when={!configuration.error && configuration()}
+        when={!failed() && configuration()}
         fallback={
           <div class="admin-state-page">
             <h1>Administration unavailable</h1>
             <p>Settings could not be loaded. No changes were made.</p>
             <button type="button" class="admin-primary-button" onClick={() => void refetch()}>Retry</button>
-            <A href="/app/">Back to workspace</A>
+            <a href="/app/">Back to workspace</a>
           </div>
         }
       >

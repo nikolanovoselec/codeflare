@@ -1,5 +1,5 @@
-import { A } from '@solidjs/router';
-import { Component, For, Show, createResource } from 'solid-js';
+import { Component, For, Show } from 'solid-js';
+import { createRequest } from '../../hooks/createRequest';
 import { getAdminUsage } from '../../api/client';
 import { useAdministration } from './AdministrationLayout';
 import { formatAdminTimestamp } from './administration-presentation';
@@ -8,7 +8,7 @@ import { environmentAreas } from './environment-areas';
 const AdministrationOverview: Component = () => {
   const configuration = useAdministration();
   const areas = () => environmentAreas(configuration);
-  const [usage, { refetch }] = createResource(() => getAdminUsage({ period: 'day', start: new Date().toISOString().slice(0, 10), limit: 1 }));
+  const { data: usage, loading, failed, refetch } = createRequest(() => true, () => getAdminUsage({ period: 'day', start: new Date().toISOString().slice(0, 10), limit: 1 }));
   const runtime = () => {
     const seconds = usage()?.summary.runtimeSeconds ?? 0;
     return `${Math.floor(seconds / 3600)}h ${Math.floor(seconds % 3600 / 60)}m`;
@@ -33,11 +33,11 @@ const AdministrationOverview: Component = () => {
       <section class="admin-usage-summary">
         <div class="admin-usage-heading">
           <h2>Organization usage</h2>
-          <A href="/admin/analytics">Open Analytics</A>
+          <a href="/admin/analytics">Open Analytics</a>
         </div>
         <p>Today’s runtime (UTC). Collected usage can lag behind live sessions.</p>
-        <Show when={!usage.loading} fallback={<p role="status">Loading usage…</p>}>
-          <Show when={!usage.error && usage()} fallback={<><strong>Usage unavailable</strong> <button type="button" class="admin-secondary-button" onClick={() => void refetch()}>Retry</button></>}>
+        <Show when={!loading()} fallback={<p role="status">Loading usage…</p>}>
+          <Show when={!failed() && usage()} fallback={<><strong>Usage unavailable</strong> <button type="button" class="admin-secondary-button" onClick={() => void refetch()}>Retry</button></>}>
             {report => <Show when={report().historyUpdatedAt} fallback={<><strong>No collected history yet</strong><p>Live quota usage is tracked separately.</p></>}>
               {updated => <>
                 <div class="admin-usage-totals">
@@ -56,10 +56,10 @@ const AdministrationOverview: Component = () => {
         <div class="admin-panel-heading"><h2>Environment</h2></div>
         <div class="admin-area-list admin-area-list-compact">
           <For each={areas()}>{(area) => (
-            <A class="admin-area-row admin-area-link" href={`/admin/environment/${area.section}`}>
+            <a class="admin-area-row admin-area-link" href={`/admin/environment/${area.section}`}>
               <div><strong>{area.label}</strong><span>{area.summary}</span></div>
               <span class={`admin-status admin-status-${area.status.toLowerCase().replace(' ', '-')}`}>{area.status}</span>
-            </A>
+            </a>
           )}</For>
         </div>
       </section>

@@ -1,8 +1,6 @@
-import { Route, Router } from '@solidjs/router';
+import { EnvironmentDetailRouter } from '../../helpers/environment-detail-router';
 import { cleanup, fireEvent, render, screen, within } from '@solidjs/testing-library';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import AdministrationLayout from '../../../components/admin/AdministrationLayout';
-import { EnvironmentAreaDetail } from '../../../components/admin/EnvironmentIndex';
 import { applyBranding, branding } from '../../../lib/brand';
 
 const brand = vi.hoisted(() => ({ normalize: vi.fn() }));
@@ -20,9 +18,7 @@ const upload = (name: string) => fireEvent.change(screen.getByLabelText('Icon'),
 });
 const save = () => screen.getByRole('button', { name: 'Save' });
 const preview = () => screen.getByRole('img', { name: 'Icon preview' });
-const mount = () => render(() => <Router><Route path="/admin" component={AdministrationLayout}>
-  <Route path="/environment/:section" component={EnvironmentAreaDetail} />
-</Route></Router>);
+const mount = () => render(() => <EnvironmentDetailRouter />);
 
 beforeEach(() => {
   vi.resetAllMocks();

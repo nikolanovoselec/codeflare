@@ -1,5 +1,5 @@
 /* v8 ignore start -- user-validated administration UI */
-import { A, useParams } from '@solidjs/router';
+import { useParams } from '@solidjs/router';
 import { mdiChevronRight } from '@mdi/js';
 import { Component, For, Show, createSignal } from 'solid-js';
 import Icon from '../Icon';
@@ -90,7 +90,7 @@ const EnvironmentIndex: Component = () => {
         <Show when={filteredAreas().length > 0} fallback={<div class="admin-state-panel"><h2>No matching areas</h2><p>Try another name, setting, or saved value.</p></div>}>
           <div class="admin-area-list">
             <For each={filteredAreas()}>{(area) => (
-              <A class="admin-area-row admin-area-link" href={`/admin/environment/${area.section}`}>
+              <a class="admin-area-row admin-area-link" href={`/admin/environment/${area.section}`}>
                 <div>
                   <strong>{area.label}</strong>
                   <span>{area.summary}</span>
@@ -99,7 +99,7 @@ const EnvironmentIndex: Component = () => {
                   <span class={`admin-status admin-status-${area.status.toLowerCase().replace(' ', '-')}`}>{area.status}</span>
                   <Icon path={mdiChevronRight} size={18} aria-hidden="true" />
                 </div>
-              </A>
+              </a>
             )}</For>
           </div>
         </Show>
@@ -115,7 +115,7 @@ export const EnvironmentAreaDetail: Component = () => {
   const area = () => environmentAreas(configuration).find((item) => item.section === params.section);
   return <Show when={area()?.section === 'mcpPortals'} fallback={<ConfigurationAreaDetail />}>
     <div class="admin-page">
-      <header class="admin-page-header"><div><h1>{area()?.label}</h1><p>{area()?.summary}</p></div><A href="/admin/environment">Back to Environment</A></header>
+      <header class="admin-page-header"><div><h1>{area()?.label}</h1><p>{area()?.summary}</p></div><a href="/admin/environment">Back to Environment</a></header>
       <McpPortalSettings onSaved={refresh} />
     </div>
   </Show>;
@@ -211,10 +211,10 @@ const ConfigurationAreaDetail: Component = () => {
     finally { setBusy(false); }
   };
 
-  return <Show when={area()} fallback={<div class="admin-page"><div class="admin-state-panel"><h1>Environment area unavailable</h1><p>This area does not apply to the current deployment mode.</p><A href="/admin/environment">Back to Environment</A></div></div>}>
+  return <Show when={area()} fallback={<div class="admin-page"><div class="admin-state-panel"><h1>Environment area unavailable</h1><p>This area does not apply to the current deployment mode.</p><a href="/admin/environment">Back to Environment</a></div></div>}>
     {(resolved) => <div class="admin-page" classList={{ 'admin-branding-domain': resolved().section === 'domain' }}>
       <header class="admin-page-header"><div><h1>{resolved().label}</h1><p>{resolved().summary}</p></div>
-        <Show when={resolved().section === 'usageReports'} fallback={<A href="/admin/environment">Back to Environment</A>}><A href="/admin/analytics">Back to Analytics</A></Show></header>
+        <Show when={resolved().section === 'usageReports'} fallback={<a href="/admin/environment">Back to Environment</a>}><a href="/admin/analytics">Back to Analytics</a></Show></header>
       <Show when={configuration.activeRunId && !run()}><div class="admin-state-panel admin-conflict-panel"><h2>Settings change active</h2><p>Reconnect to the persisted run before starting another change.</p><button type="button" class="admin-primary-button" disabled={busy()} onClick={() => void reconnect()}>Reconnect</button></div></Show>
       <Show when={error()}><div class="admin-inline-error" role="alert">{error()}</div></Show>
       <Show when={resolved().section === 'domain'}><BrandingSettings /></Show>

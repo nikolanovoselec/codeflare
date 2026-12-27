@@ -1,4 +1,5 @@
-import { For, Show, createEffect, createResource, createSignal, createUniqueId, onCleanup, type Component } from 'solid-js';
+import { For, Show, createEffect, createSignal, createUniqueId, onCleanup, type Component } from 'solid-js';
+import { createRequest } from '../hooks/createRequest';
 import { mdiChevronLeft, mdiMagnify } from '@mdi/js';
 import Icon from './Icon';
 import { runSettingsHelp, runSettingsSaved } from './OperatorRunSettings';
@@ -70,7 +71,7 @@ const RoleHelp: Component<{ profile: InstalledOperator['profile'] }> = props => 
 const Scheduling: Component<{ item: InstalledOperator; blocked: boolean; onPending: (pending: boolean) => void; saved: (message: string) => void }> = props => {
   const configId = createUniqueId();
   const [expanded, setExpanded] = createSignal(false);
-  const [details] = createResource(() => expanded() && props.item.canManage ? props.item.operatorId : false, getManagedOperator);
+  const { data: details, loading: detailsLoading, failed: detailsFailed } = createRequest(() => expanded() && props.item.canManage ? props.item.operatorId : null, getManagedOperator);
   const installation = () => details()?.installations.find(item => item.id === props.item.id);
   const definition = () => details()?.releases.find(release => release.id === installation()?.releaseId)?.application;
   const [configuration, setConfiguration] = createSignal<Record<string, unknown>>({});
@@ -107,8 +108,8 @@ const Scheduling: Component<{ item: InstalledOperator; blocked: boolean; onPendi
     <Show when={!props.item.canManage}><p>Management permission required to change scheduling.</p></Show>
     <Show when={props.item.canManage && expanded()}><form id={configId} class="operator-scheduling-fields"
       onSubmit={event => { event.preventDefault(); if (event.currentTarget.checkValidity()) void save(); }}>
-      <Show when={details.loading}><p role="status">Loading run settings…</p></Show>
-      <Show when={details.error}><p role="alert">Run settings unavailable. Refresh before saving.</p></Show>
+      <Show when={detailsLoading()}><p role="status">Loading run settings…</p></Show>
+      <Show when={detailsFailed()}><p role="alert">Run settings unavailable. Refresh before saving.</p></Show>
       <Show when={definition()?.configurationSchema}>{schema => <fieldset disabled={props.blocked || pending() || saveUnconfirmed()}>
         <OperatorApplicationFields schema={schema()} value={configuration()} schedule={definition()?.schedule} onChange={setConfiguration} />
         <Show when={dirty()}><small>{runSettingsHelp}</small>
@@ -128,7 +129,7 @@ const InstalledSettings: Component<{ item: InstalledOperator; blocked: boolean; 
 
 /** Capabilities stay in this request's closure, never in markup or persistent UI state. */
 const ManualRun: Component<Props & { item: InstalledOperator; back: () => void }> = props => {
-  const [preview] = createResource(() => props.item.id, getInstallationActivityPreview);
+  const { data: preview, loading: previewLoading, failed: previewFailed } = createRequest(() => props.item.id, getInstallationActivityPreview);
   const [invocation, setInvocation] = createSignal<Record<string, unknown>>({});
   let inputForm: HTMLFormElement | undefined;
   const [attempted, setAttempted] = createSignal(false);
@@ -176,8 +177,8 @@ const ManualRun: Component<Props & { item: InstalledOperator; back: () => void }
     <button type="button" class="operator-back-action" disabled={pending() || !!preparedId() && !observed()} onClick={props.back}><Icon path={mdiChevronLeft} size={18} aria-hidden="true" />Back to installed operators</button>
     <h3>Start a manual run</h3>
     <p>Review one invocation. Automatic scheduling is a separate setting.</p>
-    <Show when={!preview.loading} fallback={<p role="status">Loading invocation…</p>}>
-      <Show when={!preview.error && preview()?.application?.controlVersion === 1} fallback={<p role="alert">Installation invocation unavailable. Return to Installed and refresh.</p>}>
+    <Show when={!previewLoading()} fallback={<p role="status">Loading invocation…</p>}>
+      <Show when={!previewFailed() && preview()?.application?.controlVersion === 1} fallback={<p role="alert">Installation invocation unavailable. Return to Installed and refresh.</p>}>
         <h4>{preview()?.name}</h4><p>{preview()?.version} · {props.item.installationName}</p>
         <form ref={inputForm} onSubmit={event => { event.preventDefault(); void start(); }}>
           <OperatorApplicationFields schema={preview()?.inputSchema ?? {}} value={invocation()}
@@ -200,15 +201,12 @@ const OperatorInstalled: Component<Props> = props => {
   const [cursor, setCursor] = createSignal<string | null>(null);
   const [previous, setPrevious] = createSignal<Array<string | null>>([]);
   const [search, setSearch] = createSignal('');
-  const [page, { refetch }] = createResource(() => ({ cursor: cursor() }), value => listOperatorInstallations(value.cursor));
-  const current = () => page();
+  const { data: current, loading, failed: error, refetch } = createRequest(() => ({ cursor: cursor() }), value => listOperatorInstallations(value.cursor));
   const visible = () => {
     const query = search().trim().toLowerCase();
     return (current()?.items ?? []).filter(item => [item.name, item.installationName, item.repository]
       .some(value => value?.toLowerCase().includes(query)));
   };
-  const loading = () => page.loading;
-  const error = () => page.error;
   const [pending, setPending] = createSignal(false);
   const changePending = (value: boolean) => { setPending(value); props.locked(value); };
   const refresh = () => { if (!pending()) void refetch(); };
@@ -233,7 +231,7 @@ const OperatorInstalled: Component<Props> = props => {
               </div>
               <RoleHelp profile={item.profile} />
             </header>
-            <InstalledSettings item={item} blocked={pending()} onPending={changePending} saved={message => { setNotice(message); queueMicrotask(refresh); }} />
+            <InstalledSettings item={item} blocked={pending()} onPending={changePending} saved={message => { setNotice(message); void refetch(); }} />
             <footer class="operator-installed-manual" role="group" aria-label="Installed actions">
               <span>{item.application?.controlVersion === 1 ? 'Review one invocation' : 'Install a compatible release before starting.'}</span>
               <Show when={item.canManage && item.application?.recovery}><OperatorRecovery
