@@ -2,8 +2,7 @@ import { loadChatFrame } from '../helpers/loadChatFrame';
 import { readFileSync } from 'node:fs';
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 import { render, screen, fireEvent, cleanup, waitFor, within } from '@solidjs/testing-library';
-import { createSignal, For, Show } from 'solid-js';
-import { createStore } from 'solid-js/store';
+import { createSignal, createStore, flush, For, Show } from 'solid-js';
 import type { SessionWithStatus } from '../../types';
 import PiWorkspaceMode from '../../components/PiWorkspaceMode';
 import CreateSessionDialog from '../../components/CreateSessionDialog';
@@ -3125,7 +3124,7 @@ describe('Layout Component / REQ-AUTH-014 (session expiry handling on 401)', () 
       const notify = vi.fn(async () => new Response(null, { status: admitted && store.sessions[0].status === 'running' ? 204 : 409 }));
       vi.stubGlobal('fetch', async (url: string) => url.endsWith('/workspace-ready?generation=7') ? notify() : Response.json({}));
       const open = vi.spyOn(window, 'open');
-      const status = (value: 'unreachable' | 'running' | 'stopping') => setStore('sessions', 0, 'status', value);
+      const status = (value: 'unreachable' | 'running' | 'stopping') => flush(() => setStore(s => { s.sessions[0].status = value; }));
       try {
         render(() => <Layout />);
         expect(notify).toHaveBeenCalledOnce();
@@ -3169,12 +3168,12 @@ describe('Layout Component / REQ-AUTH-014 (session expiry handling on 401)', () 
       try {
         render(() => <Layout />);
         expect(notify).toHaveBeenCalledOnce();
-        setStore('sessions', 0, 'status', 'stopping');
+        flush(() => setStore(s => { s.sessions[0].status = 'stopping'; }));
         await vi.advanceTimersByTimeAsync(8000);
         expect(notify.mock.calls[0]?.[0]?.aborted).toBe(false);
         admit(new Response(null, { status: 204 }));
         await vi.advanceTimersByTimeAsync(0);
-        setStore('sessions', 0, 'status', 'running');
+        flush(() => setStore(s => { s.sessions[0].status = 'running'; }));
         await vi.advanceTimersByTimeAsync(8000);
         expect(notify).toHaveBeenCalledOnce();
         expect(open).not.toHaveBeenCalled();

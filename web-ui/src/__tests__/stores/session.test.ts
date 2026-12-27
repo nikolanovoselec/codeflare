@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@solidjs/testing-library';
-import { createComponent, createMemo, createSignal, Show } from 'solid-js';
+import { createComponent, createMemo, createRoot, createSignal, flush, onSettled, Show } from 'solid-js';
 import { createPiWebSurface } from '../../hooks/usePiWebSurface';
 import { getPiWebStatus } from '../../api/pi-web';
 import InitProgress from '../../components/InitProgress';
@@ -135,6 +135,44 @@ describe('Session Store', () => {
   afterEach(() => {
     vi.useRealTimers();
     sessionStore.stopAllPolling();
+  });
+
+  it('allocates and persists distinct tabs during a single settled callback', () => {
+    const id = 'settled-tabs';
+    const added: Array<string | null> = [];
+    const dispose = createRoot(dispose => {
+      onSettled(() => {
+        sessionStore.initializeTerminalsForSession(id);
+        added.push(sessionStore.addTerminalTab(id), sessionStore.addTerminalTab(id));
+        sessionStore.setTilingLayout(id, '3-split');
+      });
+      return dispose;
+    });
+    try {
+      flush();
+      expect(added).toEqual(['2', '3']);
+      expect(sessionStore.getTabOrder(id)).toEqual(['1', '2', '3']);
+      expect(JSON.parse(localStorage.getItem('codeflare:terminalsPerSession')!)[id].tiling)
+        .toEqual({ enabled: true, layout: '3-split' });
+    } finally {
+      dispose();
+      sessionStore.cleanupTerminalsForSession(id);
+    }
+  });
+
+  it('persists each same-turn tab change and retains tabs across catalog replacement', async () => {
+    const id = 'same-turn-tabs';
+    const saved = () => JSON.parse(localStorage.getItem('codeflare:terminalsPerSession')!)[id];
+    sessionStore.initializeTerminalsForSession(id);
+    expect(sessionStore.addTerminalTab(id)).toBe('2');
+    expect(sessionStore.setTilingLayout(id, '2-split')).toBe(true);
+    expect(sessionStore.addTerminalTab(id)).toBe('3');
+    expect(saved()).toMatchObject({ activeTabId: '3', tabOrder: ['1', '2', '3'], tiling: { enabled: false } });
+    await sessionStore.loadSessions();
+    expect(sessionStore.removeTerminalTab(id, '3')).toBe(true);
+    expect(saved()).toMatchObject({ activeTabId: '1', tabOrder: ['1', '2'] });
+    sessionStore.cleanupTerminalsForSession(id);
+    expect(saved()).toBeUndefined();
   });
 
   describe('running-session repository clone notices', () => {

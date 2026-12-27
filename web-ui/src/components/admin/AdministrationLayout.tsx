@@ -1,5 +1,5 @@
 import { useLocation } from '@solidjs/router';
-import { Component, For, Show, createContext, createEffect, createSignal, onCleanup, useContext, type JSX } from 'solid-js';
+import { createStore, reconcile, Component, For, Show, createContext, createEffect, createSignal, onCleanup, useContext, type JSX } from 'solid-js';
 import { createRequest } from '../../hooks/createRequest';
 import {
   mdiAccountMultipleOutline,
@@ -14,7 +14,6 @@ import {
   mdiWrenchOutline,
   mdiClose,
 } from '@mdi/js';
-import { createStore, reconcile } from 'solid-js/store';
 import Icon from '../Icon';
 import { getAdminConfiguration } from '../../api/client';
 import type { AdminConfigurationResponse } from '../../types';

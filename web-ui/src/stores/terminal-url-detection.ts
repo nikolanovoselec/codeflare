@@ -1,3 +1,4 @@
+import { publishStore } from './store-write';
 import type { Terminal } from '@xterm/xterm';
 import { ACTIONABLE_URL_PATTERNS, URL_CHECK_INTERVAL_MS, MAX_URL_CONTINUATION_ROWS } from '../lib/constants';
 import { getBufferActive } from '../lib/xterm-internals';
@@ -146,17 +147,12 @@ export function isActionableUrl(url: string): boolean {
 // ─── Detection Lifecycle ─────────────────────────────────────────────────────
 
 /** Classify a detected URL into auth vs normal and update signals */
-function setDetectedUrl(url: string | null): void {
-  if (url && isActionableUrl(url)) {
-    setAuthUrlFn(url);
-    setNormalUrlFn(null);
-  } else if (url) {
-    setAuthUrlFn(null);
-    setNormalUrlFn(url);
-  } else {
-    setAuthUrlFn(null);
-    setNormalUrlFn(null);
-  }
+export function setDetectedUrl(url: string | null): void {
+  const actionable = url && isActionableUrl(url);
+  publishStore(() => {
+    setAuthUrlFn(actionable ? url : null);
+    setNormalUrlFn(actionable ? null : url || null);
+  });
 }
 
 let urlDetectionInterval: ReturnType<typeof setInterval> | null = null;

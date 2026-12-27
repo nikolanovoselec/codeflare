@@ -1,5 +1,5 @@
-import { batch, createSignal } from 'solid-js';
-import { createStore, produce } from 'solid-js/store';
+import { createSignal, createStore } from 'solid-js';
+import { publishStore, synchronousSetter } from './store-write';
 import { ApiError } from '../api/fetch-helper';
 import * as githubApi from '../api/github';
 import type { GithubStatus, GithubRepo } from '../api/github';
@@ -37,7 +37,8 @@ const initialState: GithubState = {
   searchQuery: '',
 };
 
-const [state, setState] = createStore<GithubState>({ ...initialState });
+const [state, writeState] = createStore<GithubState>({ ...initialState });
+const setState = synchronousSetter(writeState);
 let lastRepoAttemptAt: number | undefined;
 let repoGeneration = 0;
 let statusGeneration = 0;
@@ -63,7 +64,8 @@ export async function refreshOwnedRepoCounts(account: CountsAccount) {
   try {
     const result = await githubApi.getGithubOwnedRepoCounts();
     if (generation === countsGeneration && result.counts && result.login.toLowerCase() === account.login.toLowerCase()) {
-      setOwnedCounts({ key, counts: result.counts });
+      const counts = result.counts;
+      publishStore(() => setOwnedCounts({ key, counts }));
     }
   } catch (error) {
     if (generation === countsGeneration && error instanceof ApiError && error.code === 'GITHUB_CREDENTIAL_REJECTED') {
@@ -75,7 +77,7 @@ export async function refreshOwnedRepoCounts(account: CountsAccount) {
 
 function resetOwnedCounts() {
   countsGeneration++;
-  setOwnedCounts(undefined);
+  publishStore(() => setOwnedCounts(undefined));
 }
 
 function resetRepos() {
@@ -83,7 +85,7 @@ function resetRepos() {
   resetOwnedCounts();
   lastRepoAttemptAt = undefined;
   loadingFirstPage = false;
-  setState({ repos: [], page: 0, hasMore: false, loading: false, loadingMore: false, continuationFailed: false, searchQuery: '', error: null, repoErrorCode: undefined, initialRepoFailure: false });
+  setState(s => ({ ...initialState, status: s.status, statusLoaded: s.statusLoaded }));
 }
 
 export const githubStore = {
@@ -118,7 +120,7 @@ export const githubStore = {
   },
 
   setSearchQuery(query: string) {
-    setState('searchQuery', query);
+    setState(s => { s.searchQuery = query; });
   },
 
   async loadStatus() {
@@ -126,11 +128,11 @@ export const githubStore = {
     try {
       const status = await githubApi.getGithubStatus();
       if (generation !== statusGeneration) return;
-      batch(() => {
+      publishStore(() => {
         const previous = state.status;
         if (previous?.enabled !== status.enabled || previous?.connected !== status.connected
           || previous?.login !== status.login || previous?.source !== status.source) resetRepos();
-        setState({ status, statusLoaded: true });
+        setState(s => { s.status = status; s.statusLoaded = true; });
       });
       if (status.enabled && status.connected && !loadingFirstPage && !state.loadingMore && !state.continuationFailed && state.page <= 1
         && state.repoErrorCode !== 'NOT_CONNECTED' && state.repoErrorCode !== 'GITHUB_CREDENTIAL_REJECTED'
@@ -139,8 +141,10 @@ export const githubStore = {
       }
     } catch (err) {
       if (generation !== statusGeneration) return;
-      setState('statusLoaded', true);
-      if (state.page === 0) setState('error', err instanceof Error ? err.message : String(err));
+      setState(s => {
+        s.statusLoaded = true;
+        if (s.page === 0) s.error = err instanceof Error ? err.message : String(err);
+      });
     }
   },
 
@@ -149,27 +153,37 @@ export const githubStore = {
     const generation = ++repoGeneration;
     lastRepoAttemptAt = Date.now();
     loadingFirstPage = true;
-    setState({ loading: !silent, loadingMore: false, continuationFailed: false, error: null, repoErrorCode: undefined, initialRepoFailure: false });
+    setState(s => {
+      s.loading = !silent;
+      s.loadingMore = false;
+      s.continuationFailed = false;
+      s.error = null;
+      s.repoErrorCode = undefined;
+      s.initialRepoFailure = false;
+    });
     try {
       const result = await githubApi.getGithubRepos(1);
       if (generation !== repoGeneration) return;
-      setState({ repos: result.repos, page: result.page, hasMore: result.hasMore });
+      setState(s => { s.repos = result.repos; s.page = result.page; s.hasMore = result.hasMore; });
     } catch (err) {
       if (generation !== repoGeneration) return;
       const code = err instanceof ApiError ? err.code : undefined;
-      batch(() => {
+      publishStore(() => {
         const reconnectRequired = code === 'NOT_CONNECTED' || code === 'GITHUB_CREDENTIAL_REJECTED';
         if (reconnectRequired) resetOwnedCounts();
         if (reconnectRequired || !silent) {
-          setState({ error: err instanceof Error ? err.message : String(err), repoErrorCode: code,
-            initialRepoFailure: !silent && !reconnectRequired && state.page === 0
-              && (!(err instanceof ApiError) || err.status === 0 || err.status === 429 || err.status >= 500) });
+          setState(s => {
+            s.error = err instanceof Error ? err.message : String(err);
+            s.repoErrorCode = code;
+            s.initialRepoFailure = !silent && !reconnectRequired && s.page === 0
+              && (!(err instanceof ApiError) || err.status === 0 || err.status === 429 || err.status >= 500);
+          });
         }
       });
     } finally {
       if (generation === repoGeneration) {
         loadingFirstPage = false;
-        setState('loading', false);
+        setState(s => { s.loading = false; });
       }
     }
   },
@@ -181,30 +195,34 @@ export const githubStore = {
     // A continuation wins over a quiet page-one refresh.
     const generation = ++repoGeneration;
     loadingFirstPage = false;
-    setState(produce((s) => {
+    setState((s) => {
       s.loadingMore = true;
       s.continuationFailed = false;
       s.error = null;
       s.repoErrorCode = undefined;
       s.initialRepoFailure = false;
-    }));
+    });
     try {
       const result = await githubApi.getGithubRepos(state.page + 1);
       if (generation !== repoGeneration) return;
-      setState(produce((s) => {
+      setState((s) => {
         s.repos = [...s.repos, ...result.repos];
         s.page = result.page;
         s.hasMore = result.hasMore;
         s.loadingMore = false;
-      }));
+      });
     } catch (err) {
       if (generation !== repoGeneration) return;
       const code = err instanceof ApiError ? err.code : undefined;
-      batch(() => {
+      publishStore(() => {
         const reconnectRequired = code === 'NOT_CONNECTED' || code === 'GITHUB_CREDENTIAL_REJECTED';
         if (reconnectRequired) resetOwnedCounts();
-        setState({ error: err instanceof Error ? err.message : String(err), repoErrorCode: code,
-          continuationFailed: !reconnectRequired, loadingMore: false });
+        setState(s => {
+          s.error = err instanceof Error ? err.message : String(err);
+          s.repoErrorCode = code;
+          s.continuationFailed = !reconnectRequired;
+          s.loadingMore = false;
+        });
       });
     }
   },
@@ -213,12 +231,12 @@ export const githubStore = {
     try {
       await githubApi.disconnectGithub();
       statusGeneration++;
-      batch(() => {
+      publishStore(() => {
         resetRepos();
-        setState('status', state.status ? { ...state.status, connected: false, login: undefined, source: undefined } : null);
+        setState(s => { if (s.status) Object.assign(s.status, { connected: false, login: undefined, source: undefined }); });
       });
     } catch (err) {
-      setState('error', err instanceof Error ? err.message : String(err));
+      setState(s => { s.error = err instanceof Error ? err.message : String(err); });
     }
   },
 };
@@ -227,7 +245,5 @@ export const githubStore = {
 export function _resetForTests() {
   statusGeneration++;
   resetRepos();
-  setState(produce((s) => {
-    Object.assign(s, { ...initialState });
-  }));
+  setState(() => ({ ...initialState }));
 }

@@ -1,6 +1,5 @@
 /* v8 ignore start -- administration UI exercised by component fixtures */
-import { For, Index, Show, batch, createEffect, createMemo, createSignal, onCleanup, onMount, type Component } from 'solid-js';
-import { createStore, reconcile } from 'solid-js/store';
+import { createStore, flush, reconcile, For, Index, Show, createEffect, createMemo, createSignal, onCleanup, onMount, type Component } from 'solid-js';
 import { checkNativeTarget, discoverNativeCompatibility, discoverReasoningCompatibility, discoverTargetCapabilities, getReasoningCatalog, getReasoningRouteInventory } from '../../api/client';
 import { TargetCapabilityDiscovery, TargetCheckResult, DiscoveryCheckEvidence, CapabilityEvidence } from './TargetCapabilityDiscovery';
 import { CapabilitySummarySchema } from '../../lib/schemas';
@@ -161,7 +160,9 @@ const AiRoutingFields: Component<Props> = (props) => {
   const nativeSubmission = () => nativeSubmissionOf(nativeTargets());
   const [initialNativeSubmission, setInitialNativeSubmission] = createSignal(nativeSubmissionOf(initialNativeDrafts));
   const nativeDirty = () => JSON.stringify(nativeSubmission()) !== JSON.stringify(initialNativeSubmission()) || Object.keys(nativeChecks()).length > 0;
-  const setRoutes = (update: (items: RouteDraft[]) => RouteDraft[]) => setRouteState(reconcile(update(routeState), { key: 'name' }));
+  const setRoutes = (update: (items: RouteDraft[]) => RouteDraft[]) => setRouteState(draft => {
+    reconcile(update(draft), 'name')(draft);
+  });
   const updateRoute = (name: string, update: (route: RouteDraft) => RouteDraft) => setRoutes((items) => items.map((route) => route.name === name ? update(route) : route));
   const routeByName = (name: string) => routes().find((route) => route.name === name);
   const [gatewayRoutes, setGatewayRoutes] = createSignal<string[]>([]);
@@ -350,7 +351,7 @@ const AiRoutingFields: Component<Props> = (props) => {
     else if (field === 'gateway') setGatewayId(value);
     else setReplacementToken(value);
     setCheckedConnection(undefined);
-    for (const route of routes()) updateRoute(route.name, (draft) => ({ ...draft, inventory: undefined, inventoryBusy: false, inventoryError: undefined }));
+    setRoutes(items => items.map(route => ({ ...route, inventory: undefined, inventoryBusy: false, inventoryError: undefined })));
     // Saved route and native authority remain draft inputs while connection changes are checked.
     // Preview revalidates it against the resolved gateway and provider configuration before Save.
   };
@@ -393,29 +394,27 @@ const AiRoutingFields: Component<Props> = (props) => {
       ...nativeTargets().filter((target) => target.id && removedIds.has(target.id)).map(nativeHandle)]);
     const prunePolicy = <T extends Pick<GroupDraft, 'routes' | 'defaultRoute' | 'reasoning'>>(policy: T) => withoutRoutes(policy, removedNames);
     const pruneFallback = (policy: FallbackRouting) => withoutFallbackRoutes(policy, removedNames);
-    batch(() => {
-      for (const name of removedRoutes) { removedSavedRoutes.add(name); initialRouteDraftKeys.delete(name); }
-      storedRoutes = storedRoutes.filter((name) => !removedRoutes.has(name));
-      setRoutes((items) => items.filter((route) => !removedRoutes.has(route.name)));
-      setNativeTargets((items) => items.filter((target) => !target.id || !removedIds.has(target.id)));
-      setInitialNativeSubmission((items) => items.filter((target) => !target.id || !removedIds.has(target.id)));
-      setGroups((items) => items.map(prunePolicy));
-      const nextFallback = pruneFallback(fallbackEnabled() ? { enabled: true, ...fallbackPolicy() } : { enabled: false });
-      setFallbackPolicy(prunePolicy);
-      setFallbackEnabled(nextFallback.enabled);
-      setRouteChecks((items) => Object.fromEntries(Object.entries(items).filter(([name]) => !removedRoutes.has(name))));
-      setNativeChecks((items) => Object.fromEntries(Object.entries(items).filter(([id]) => !removedIds.has(id))));
-      setVerifications((items) => Object.fromEntries(Object.entries(items).filter(([name]) => !removedRoutes.has(name))));
-      setCapabilityResults((items) => Object.fromEntries(Object.entries(items).filter(([name]) => !removedRoutes.has(name))));
-      setInitialDraft((draft) => ({ ...draft,
-        routes: draft.routes.filter((route) => !removedRoutes.has(route.name)),
-        nativeTargets: draft.nativeTargets.filter((target) => !target.id || !removedIds.has(target.id)),
-        groups: draft.groups.map(prunePolicy), fallback: pruneFallback(draft.fallback),
-      }));
-      if (expandedRoute() && removedRoutes.has(expandedRoute()!)) setExpandedRoute(undefined);
-      if (profileEditorRoute() && removedRoutes.has(profileEditorRoute()!)) setProfileEditorRoute(undefined);
-      if (removedIds.size) { setExpandedNative(undefined); setNativeProfileEditor(undefined); }
-    });
+    for (const name of removedRoutes) { removedSavedRoutes.add(name); initialRouteDraftKeys.delete(name); }
+    storedRoutes = storedRoutes.filter((name) => !removedRoutes.has(name));
+    setRoutes((items) => items.filter((route) => !removedRoutes.has(route.name)));
+    setNativeTargets((items) => items.filter((target) => !target.id || !removedIds.has(target.id)));
+    setInitialNativeSubmission((items) => items.filter((target) => !target.id || !removedIds.has(target.id)));
+    setGroups((items) => items.map(prunePolicy));
+    const nextFallback = pruneFallback(fallbackEnabled() ? { enabled: true, ...fallbackPolicy() } : { enabled: false });
+    setFallbackPolicy(prunePolicy);
+    setFallbackEnabled(nextFallback.enabled);
+    setRouteChecks((items) => Object.fromEntries(Object.entries(items).filter(([name]) => !removedRoutes.has(name))));
+    setNativeChecks((items) => Object.fromEntries(Object.entries(items).filter(([id]) => !removedIds.has(id))));
+    setVerifications((items) => Object.fromEntries(Object.entries(items).filter(([name]) => !removedRoutes.has(name))));
+    setCapabilityResults((items) => Object.fromEntries(Object.entries(items).filter(([name]) => !removedRoutes.has(name))));
+    setInitialDraft((draft) => ({ ...draft,
+      routes: draft.routes.filter((route) => !removedRoutes.has(route.name)),
+      nativeTargets: draft.nativeTargets.filter((target) => !target.id || !removedIds.has(target.id)),
+      groups: draft.groups.map(prunePolicy), fallback: pruneFallback(draft.fallback),
+    }));
+    if (expandedRoute() && removedRoutes.has(expandedRoute()!)) setExpandedRoute(undefined);
+    if (profileEditorRoute() && removedRoutes.has(profileEditorRoute()!)) setProfileEditorRoute(undefined);
+    if (removedIds.size) { setExpandedNative(undefined); setNativeProfileEditor(undefined); }
   };
   const checkConnection = async () => {
     if (gatewayKind() === 'account-api') {
@@ -459,6 +458,9 @@ const AiRoutingFields: Component<Props> = (props) => {
     } catch (error) {
       if (!disposed) { setCheckedConnection(undefined); setCatalogError(apiErrorMessage(error, 'The connection could not be checked. Try again.')); }
     } finally { if (!disposed) setCatalogBusy(false); }
+    // Inspect the reconciled catalog, not the previous connection's routes.
+    if (disposed) return;
+    flush();
     if (connectionReady()) for (const name of gatewayRoutes()) { if (disposed) break; await inspect(name); }
   };
   onMount(() => { void checkConnection(); });
@@ -667,19 +669,17 @@ const AiRoutingFields: Component<Props> = (props) => {
     const target = nativeTargets()[index];
     if (!target || target.busy) return;
     const handle = nativeHandle(target);
-    batch(() => {
-      if (target.id) setNativeChecks((checks) => Object.fromEntries(Object.entries(checks).filter(([id]) => id !== target.id)));
-      setNativeTargets((items) => items.filter((_, at) => at !== index));
-      if (handle) {
-        const removed = new Set([handle]);
-        setGroups((items) => items.map((policy) => withoutDraftRoutes(policy, removed)));
-        const nextFallback = withoutFallbackRoutes(fallbackEnabled() ? { enabled: true, ...fallbackPolicy() } : { enabled: false }, removed);
-        setFallbackPolicy((policy) => withoutDraftRoutes(policy, removed));
-        setFallbackEnabled(nextFallback.enabled);
-      }
-      setExpandedNative(undefined);
-      setNativeProfileEditor(undefined);
-    });
+    if (target.id) setNativeChecks((checks) => Object.fromEntries(Object.entries(checks).filter(([id]) => id !== target.id)));
+    setNativeTargets((items) => items.filter((_, at) => at !== index));
+    if (handle) {
+      const removed = new Set([handle]);
+      setGroups((items) => items.map((policy) => withoutDraftRoutes(policy, removed)));
+      const nextFallback = withoutFallbackRoutes(fallbackEnabled() ? { enabled: true, ...fallbackPolicy() } : { enabled: false }, removed);
+      setFallbackPolicy((policy) => withoutDraftRoutes(policy, removed));
+      setFallbackEnabled(nextFallback.enabled);
+    }
+    setExpandedNative(undefined);
+    setNativeProfileEditor(undefined);
   };
   const serializedConfiguration = createMemo<ReasoningConfiguration>(() => ({ schemaVersion: 1, customProfileRevisions: customRevisions(), fallbackRouting: fallbackRouting(),
     routeAssignments: Object.fromEntries(routes().flatMap((route) => route.assignment.activeProfile ? [[route.name, { ...route.assignment, activeProfile: route.assignment.activeProfile,

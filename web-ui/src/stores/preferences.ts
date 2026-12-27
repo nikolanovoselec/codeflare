@@ -1,4 +1,5 @@
 import { createSignal } from 'solid-js';
+import { publishStore } from './store-write';
 import { applyPersonalAppearance, branding } from '../lib/brand';
 import type { UserPreferences } from '../types';
 
@@ -59,16 +60,16 @@ export async function loadPreferences(user = owner): Promise<void> {
   if (user !== owner) {
     owner = user;
     generation++;
-    setPendingTips(undefined);
+    publishStore(() => setPendingTips(undefined));
     applyPersonalAppearance();
     setPreferences({ appearance: undefined, showTips: undefined, tipsDefault: undefined, tipsRevision: undefined });
   }
   const current = generation;
   const revision = ++appearanceRevision;
-  setLoadingTips(true);
+  publishStore(() => setLoadingTips(true));
   try {
     const prefs = await api.getPreferences();
-    // Solid merges objects, so explicitly remove overrides absent after a reset.
+    // The session store merges preference patches, so explicitly remove overrides absent after a reset.
     if (current !== generation) return;
     const { appearance, ...rest } = prefs;
     const fresh = revision === appearanceRevision;
@@ -78,7 +79,7 @@ export async function loadPreferences(user = owner): Promise<void> {
   } catch (err) {
     log?.warn('[Preferences] Failed to load preferences:', err);
   } finally {
-    if (current === generation) setLoadingTips(false);
+    if (current === generation) publishStore(() => setLoadingTips(false));
   }
 }
 
@@ -87,7 +88,7 @@ export async function updateUserPreferences(prefs: Partial<UserPreferences>): Pr
   const current = generation;
   const editingAppearance = prefs.appearance !== undefined;
   const editingTips = prefs.showTips !== undefined;
-  if (editingTips) setPendingTips(prefs.showTips);
+  if (editingTips) publishStore(() => setPendingTips(prefs.showTips));
   try {
     const updated = { ...await api.updatePreferences(prefs) };
     if (current !== generation) return;
@@ -117,6 +118,6 @@ export async function updateUserPreferences(prefs: Partial<UserPreferences>): Pr
     log?.warn('[Preferences] Failed to update preferences:', err);
     if ((editingTips || editingAppearance) && current === generation) throw err;
   } finally {
-    if (editingTips && current === generation) setPendingTips(undefined);
+    if (editingTips && current === generation) publishStore(() => setPendingTips(undefined));
   }
 }
