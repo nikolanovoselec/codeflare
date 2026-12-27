@@ -8,6 +8,7 @@ import { parseControlMessage, reconnectBackoffMs } from '../stores/terminal-prot
 import { WS_CONNECT_TIMEOUT_MS } from '../lib/constants';
 import PiWebSwitchControls from './PiWebSwitchControls';
 import VibeButtonLabels from './VibeButtonLabels';
+import { bindVibeEnter } from '../lib/vibe-enter';
 
 export type ChatPanelSize = { compactHeight?: number; expanding?: boolean };
 
@@ -85,6 +86,7 @@ function parseTodoMessage(raw: string): TodoMessage | undefined {
 export interface ChatAttachmentBudget { attempts: number; startupRequested?: boolean }
 
 interface PiWebChatProps extends ConversationFeedback {
+  vibeEnterSends?: boolean;
   sessionId: string;
   generation: number;
   status: PiWebStatus;
@@ -198,6 +200,7 @@ function waitForChatStyles(doc: Document, historyReady: () => boolean, ready: ()
 }
 
 function StockChatFrame(props: ConversationFeedback & {
+  vibeEnterSends?: boolean;
   watchShell: boolean;
   startupBudget?: ChatAttachmentBudget;
   onShellTimeout: () => void;
@@ -245,6 +248,11 @@ function StockChatFrame(props: ConversationFeedback & {
   // laid out, but covered from mount through the existing style check.
   const [styling, setStyling] = createSignal(true);
   const [labelShell, setLabelShell] = createSignal<ShadowRoot | null>(null);
+  createEffect(() => {
+    const shell = labelShell();
+    if (shell && props.vibeEnterSends && !props.workflowBlocked && !props.startupQuestion
+      && !props.conversationAction && !props.showFailure) onCleanup(bindVibeEnter(shell));
+  });
   let stopStyling: (() => void) | undefined;
   let brandingObserver: MutationObserver | undefined;
   let stopBootstrapWatch: (() => void) | undefined;
@@ -1133,7 +1141,7 @@ export default function PiWebChat(props: PiWebChatProps) {
       <div class="pi-web-chat__space">
         <Show when={frame()} keyed
           fallback={<p role="status">{props.status.chatUrl ? 'Chat could not be opened.' : 'Preparing Chat…'}</p>}>
-          {source => <StockChatFrame src={source.src}
+          {source => <StockChatFrame src={source.src} vibeEnterSends={props.vibeEnterSends}
             startupBudget={props.prepareChatStart && props.status.surface === null && !props.switchingTarget
               && !props.conversationAction ? source.budget : undefined}
             watchShell={props.status.phase === 'opening' && props.status.target === 'chat'

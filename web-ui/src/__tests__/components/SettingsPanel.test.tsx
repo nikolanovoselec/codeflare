@@ -23,6 +23,7 @@ const sessionStoreState = vi.hoisted(() => ({
 }));
 
 vi.mock('../../lib/mobile', () => ({
+  isMobile: () => mobileState.mobile,
   isTouchDevice: () => mobileState.mobile,
   get isSamsungBrowser() { return mobileState.samsung; },
   needsHomeScreenInstallForNotifications: () => mobileState.iosInstall,
@@ -1174,6 +1175,41 @@ describe('SettingsPanel Component / REQ-AGENT-019 (branded settings UI)', () => 
       const closeButton = screen.getByTestId('settings-close-button');
       expect(closeButton).toHaveAttribute('title', 'Close settings');
     });
+  });
+
+  it('hides Enter key as send outside mobile Session Defaults', () => {
+    saveSettings({ vibeEnterSends: true });
+    const [enabled, update] = createSignal(true);
+    render(() => <SettingsPanel isOpen onClose={() => {}} onVibeEnterChange={update} />);
+    fireEvent.click(screen.getByTestId('accordion-header-session'));
+    expect(screen.queryByText('Enter key as send')).not.toBeInTheDocument();
+    expect(enabled()).toBe(false);
+  });
+
+  it('persists the opt-in Enter key as send switch for mobile Vibe Mode', () => {
+    mobileState.mobile = true;
+    const [enabled, update] = createSignal(false);
+    try {
+      const open = () => {
+        render(() => <SettingsPanel isOpen onClose={() => {}} onVibeEnterChange={update} />);
+        fireEvent.click(screen.getByTestId('accordion-header-session'));
+        const session = within(screen.getByRole('region', { name: 'Session Defaults' }));
+        return session.getByRole('switch', { name: 'Enter key as send' });
+      };
+      const toggle = open();
+      expect(toggle).toHaveAttribute('aria-checked', 'false');
+      expect(toggle).toHaveAccessibleDescription(/Vibe Mode/);
+      fireEvent.click(screen.getByText('Enter key as send'));
+      expect(toggle).toHaveAttribute('aria-checked', 'true');
+      expect(enabled()).toBe(true);
+      cleanup();
+      const restored = open();
+      expect(restored).toHaveAttribute('aria-checked', 'true');
+      fireEvent.click(restored);
+      expect(enabled()).toBe(false);
+      cleanup();
+      expect(open()).toHaveAttribute('aria-checked', 'false');
+    } finally { mobileState.mobile = false; }
   });
 
   describe('Clipboard Access Toggle', () => {

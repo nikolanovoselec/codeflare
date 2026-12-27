@@ -8063,6 +8063,60 @@ async function applyFixtureGraphite(page) {
   })()`);
 }
 
+// Exercise the pinned editor without submitting a model turn.
+async function verifyVibeMobileEnter(page, send) {
+  const binding = await transform(await readFile(new URL('../../web-ui/src/lib/vibe-enter.ts', import.meta.url), 'utf8'),
+    { loader: 'ts', format: 'iife', globalName: 'vibe' });
+  try {
+    await send('Emulation.setTouchEmulationEnabled', { enabled: true });
+    await page(`(async () => {
+      ${binding.code}
+      const shell = document.querySelector('pi-web-app').shadowRoot;
+      const composer = shell.querySelector('prompt-editor');
+      const content = composer.view.contentDOM;
+      const messages = [];
+      const original = composer.onSend;
+      const key = (key, options = {}) => content.dispatchEvent(new KeyboardEvent('keydown', {
+        bubbles: true, cancelable: true, key, code: key, keyCode: key === 'Enter' ? 13 : 16, ...options,
+      }));
+      let restore;
+      try {
+        composer.onSend = text => messages.push(text);
+        composer.replaceText('draft');
+        key('Enter');
+        if (messages.length || composer.view.state.doc.lines !== 2) throw Error('Mobile Enter should start a new line by default');
+        restore = vibe.bindVibeEnter(shell);
+        composer.replaceText('composing');
+        key('Enter', { isComposing: true });
+        if (messages.length) throw Error('Composition must not send the draft');
+        composer.replaceText('message');
+        composer.disabled = true;
+        key('Enter');
+        composer.disabled = false;
+        if (messages.length || composer.view.state.doc.toString() !== 'message') throw Error('Disabled Enter changed the draft');
+        key('Shift', { shiftKey: true });
+        key('Enter', { shiftKey: true });
+        if (messages.length || composer.view.state.doc.lines !== 2) throw Error('Explicit Shift+Enter must insert a line');
+        key('Enter');
+        if (messages.length !== 1 || messages[0] !== 'message') throw Error('Mobile Enter must send the draft once');
+        restore();
+        restore = undefined;
+        composer.replaceText('next');
+        key('Enter');
+        if (messages.length !== 1 || composer.view.state.doc.lines !== 2) throw Error('Turning off must restore multiline input');
+        composer.shadowRoot.querySelector('.send-button').click();
+        if (messages.length !== 2 || messages[1] !== 'next') throw Error('The Send button must remain available');
+      } finally {
+        restore?.();
+        composer.disabled = false;
+        composer.onSend = original;
+        composer.replaceText('');
+        await composer.updateComplete;
+      }
+    })()`);
+  } finally { await send('Emulation.setTouchEmulationEnabled', { enabled: false }); }
+}
+
 async function verifyVibeComposerHint(page, send, until) {
   const host = "document.querySelector('pi-web-app')?.shadowRoot?.querySelector('prompt-editor')";
   const emptyContent = `${host}?.shadowRoot?.querySelector('.cm-content[data-empty]')`;
@@ -8225,6 +8279,7 @@ async function verifyVibeComposerHint(page, send, until) {
       assert.equal(result.viewportWidth, width);
       assert.ok(result.paneWidth <= width);
     }
+    await verifyVibeMobileEnter(page, send);
     await send('Emulation.setDeviceMetricsOverride', { width: 1080, height: 844, deviceScaleFactor: 1, mobile: false });
     await checkAttachmentAccent();
     await page(narrowPane);

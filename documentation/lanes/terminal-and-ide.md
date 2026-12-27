@@ -511,6 +511,10 @@ For [Vibe speaker presentation](../../sdd/spec/agents.md#req-agent-321-vibe-tran
 
 #### Check Vibe composer shortcuts
 
+On a phone, open **Settings → Session Defaults → Vibe Mode**. **Enter key as send** is off by default, so Enter starts a new line. Turn it on to send from the keyboard. Shift+Enter still adds a line with a physical keyboard. The choice stays in this browser.
+
+On iOS and Android, try the switch with a draft already open. Check that Enter sends once, still selects a highlighted command first, and never sends while confirming composed text. Turn it off and verify multiline input and the Send button. Check that Code Mode and other text fields are unchanged and the switch is absent on desktop and tablet.
+
 For [REQ-AGENT-314](../../sdd/spec/agents.md#req-agent-314-chat-composer-branding), the empty composer displays “What would you like to do? Use / for commands, @ for files and # for models...” and exposes the same accessible hint and the name “Message Codeflare”.
 
 In a disposable Git workspace, use one tracked and one untracked, non-ignored file with the same name prefix. From an empty focused editor, type `@` and that prefix. Only the tracked file should appear.

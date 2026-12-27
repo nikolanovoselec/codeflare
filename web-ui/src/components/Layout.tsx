@@ -104,6 +104,7 @@ const Layout: Component<LayoutProps> = (props) => {
   };
   const migrationRetry = createMigrationRetry();
   const [isSettingsOpen, setIsSettingsOpen] = createSignal(false);
+  const [vibeEnterSends, setVibeEnterSends] = createSignal(false);
   const [splashCursorEnabled, setSplashCursorEnabled] = createSignal(loadSplashCursorEnabled());
   const splashCursorPreference = {
     enabled: splashCursorEnabled,
@@ -1900,6 +1901,7 @@ const Layout: Component<LayoutProps> = (props) => {
                   style={{ display: selected() || showOutgoing() ? undefined : 'none', visibility: preloading() ? 'hidden' : undefined }}
                   inert={preloading() || showOutgoing()}>
                   <PiWebChat sessionId={frame.id} generation={frame.generation} status={selected() ? shownChatStatus().status! : showOutgoing() ? conversationChange()!.status : parked}
+                    vibeEnterSends={selected() && showOpenChatPanel() && vibeEnterSends()}
                     progressInMenu={modeAvailable()} onRetry={selected() ? retryPiConversation() : undefined}
                     conversationAction={(selected() || showOutgoing()) && conversationChange()?.frame.scope === frame.scope ? conversationChange()?.action : undefined}
                     onConversationChange={(action, phase) => {
@@ -1957,7 +1959,7 @@ const Layout: Component<LayoutProps> = (props) => {
       </SessionPresence.Provider>
 
       {/* Settings Panel - slides in from right */}
-      <SettingsPanel tours={tours} isOpen={isSettingsOpen()} onClose={handleSettingsClose} currentUserEmail={props.userName} currentUserRole={props.userRole} enterpriseMode={props.enterpriseMode} mcpReturnOutcome={props.mcpReturnOutcome} cloudflareReturn={cloudflareReturn()} splashCursorPreference={splashCursorPreference} />
+      <SettingsPanel tours={tours} onVibeEnterChange={setVibeEnterSends} isOpen={isSettingsOpen()} onClose={handleSettingsClose} currentUserEmail={props.userName} currentUserRole={props.userRole} enterpriseMode={props.enterpriseMode} mcpReturnOutcome={props.mcpReturnOutcome} cloudflareReturn={cloudflareReturn()} splashCursorPreference={splashCursorPreference} />
 
       {/* Standalone Storage stays outside the clipped workspace */}
       <StoragePanel isOpen={!!storageAnchor()} anchorRef={storageAnchor()} workspaceRef={workspaceRef}
