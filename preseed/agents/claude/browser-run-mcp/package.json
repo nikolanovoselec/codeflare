@@ -3,7 +3,7 @@
     "codeflare-browser-run-mcp": "index.mjs"
   },
   "dependencies": {
-    "@modelcontextprotocol/sdk": "1.32.2"
+    "@modelcontextprotocol/sdk": "1.32.3"
   },
   "description": "Claude-side Browser Run MCP server: Cloudflare Browser Run REST Quick Actions (markdown/content/scrape) as MCP tools. The analog of Pi's native browser-run extension.",
   "name": "codeflare-browser-run-mcp",
