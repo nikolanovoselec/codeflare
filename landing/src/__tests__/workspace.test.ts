@@ -128,10 +128,9 @@ describe('Workspace photography (REQ-LANDING-019)', () => {
     const urls = new Set<string>();
     for (const [i, photo] of photos.entries()) {
       expect(photo.hidden).toBe(false);
-      const caption = photo.querySelector('figcaption')!.textContent!.trim();
-      expect(caption).not.toMatch(/session replay/i);
-      expect(caption).toContain(['Validator', 'Stop a session to see memory consolidation, or switch modes, check Settings and reopen Payment Reliability.',
-        'waitlist', 'CI', '30 servers', 'EC2', 'Inference Mesh'][i]);
+      const caption = photo.querySelector('figcaption > span')!.textContent!.trim();
+      expect(caption).not.toMatch(/session replay|Payment Reliability|Inference Mesh|EC2|waitlist|30 servers/i);
+      expect(caption).toMatch([/Validator/, /memory/i, /chat/i, /terminal/i, /VS Code/, /dependencies/i, /phone/i][i]);
       const links = Array.from(photo.querySelectorAll<HTMLAnchorElement>('a[aria-label]'));
       expect(links).toHaveLength(views[i] === 'Mobile' ? 3 : 1);
       for (const [j, link] of links.entries()) {
@@ -411,7 +410,9 @@ describe('Workspace photography (REQ-LANDING-019)', () => {
       expect(links()[0].getAttribute('aria-label')).toContain(name);
       expect(buttons[0].getAttribute('aria-pressed')).toBe('true');
       expect(phoneViews.hidden).toBe(false);
-      expect(phoneViews.textContent).toContain(['Inference Mesh', 'GPU-03', 'Code Mode'][i]);
+      const subtitle = phoneViews.querySelector('[data-subtitle]')!.textContent!;
+      expect(subtitle).not.toMatch(/Inference Mesh|GPU-03|EC2|rollback/i);
+      expect(subtitle).toMatch([/Codeflare dashboard.*running sessions.*Vibe.*Code Mode/i, /blocked/i, /files.*Code Mode/i][i]);
       expect(phoneViews.textContent).toContain(name);
       expect(phoneViews.textContent).toContain(`${i + 1} of 3`);
     }

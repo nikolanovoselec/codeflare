@@ -29,7 +29,7 @@ export const WORKSPACE = {
         opening: 'Payment Reliability · Vibe Mode',
         alt: 'Collapsed Vibe Mode. Coral labels the session switcher, model, tasks, Validator, Loop and Goal. Blue labels Chat & History, File Browser, Events, VS Code and reasoning.',
       }],
-      caption: 'Find the session switcher, choose a model and see where to open Tasks, Validator, Loop and Goal.',
+      caption: 'Choose a model, open your files and find the controls for Tasks, Validator, Loop and Goal.',
     },
     {
       name: 'Dashboard',
@@ -38,7 +38,7 @@ export const WORKSPACE = {
         opening: 'Recent sessions · Payment Reliability',
         alt: 'Payment Reliability running beside recent GitHub repositories and storage usage.',
       }],
-      caption: 'Stop a session to see memory consolidation, or switch modes, check Settings and reopen Payment Reliability.',
+      caption: 'Start, stop or resume sessions and check their resource usage. When you stop a session, Codeflare consolidates its memory.',
     },
     {
       name: 'Vibe Mode',
@@ -50,7 +50,7 @@ export const WORKSPACE = {
           blue: { name: 'API discoverability' },
         },
       }],
-      caption: 'Ask Codeflare to build a launch page with a waitlist or help search engines and AI agents find your API docs.',
+      caption: 'Ask Codeflare to edit files, run commands and publish your work directly from chat.',
     },
     {
       name: 'Code Mode',
@@ -62,7 +62,7 @@ export const WORKSPACE = {
         },
         alt: 'Code Mode: a push to develop starts code, spec, documentation and CI checks above the prompt.',
       }],
-      caption: 'Follow a failed CI check from review to repair, or compare HTTP and HTTPS responses in the terminal.',
+      caption: 'Work in the terminal and follow parallel code reviews, CI results and fixes as they happen.',
     },
     {
       name: 'VS Code',
@@ -71,7 +71,7 @@ export const WORKSPACE = {
         opening: 'How would you roll out a patch to 30 servers safely?',
         alt: 'VS Code with the Codeflare repository open and a terminal outlining a safe patch rollout.',
       }],
-      caption: 'Use the VS Code terminal to plan a patch for 30 servers or decide what customers see when a payment times out.',
+      caption: 'Open VS Code in your browser with one click. Edit the same files as Codeflare and use the integrated terminal.',
     },
     {
       name: 'Tasks & Graph',
@@ -80,31 +80,31 @@ export const WORKSPACE = {
         opening: 'Concurrency tests · Waiting for #2, #3',
         alt: 'Coral shows checkout concurrency tests. Blue shows a VMware migration to EC2.',
       }],
-      caption: 'See which checkout tasks can run in parallel and what needs to happen before the first VM moves to EC2.',
+      caption: 'Track progress and follow task dependencies to see what can run in parallel and what’s blocking the next step.',
     },
     {
       name: 'Mobile',
       shots: [
         {
           label: 'Chat', image: mobile, blue: mobileBlue,
-          subtitle: 'Tap Inference Mesh to check commits and issues, or pick the first VM to move to EC2.',
+          subtitle: 'The Codeflare dashboard lets you start and stop sessions, switch between running sessions and choose Vibe Mode or Code Mode.',
           opening: 'Recent sessions · Inference Mesh',
           alt: 'Mobile Chat resumes an Inference Mesh investigation on coral or a VMware migration on blue, with Tasks & Graphs, Validator, Loop and Goal labeled.',
         },
         {
           label: 'Tasks', image: mobileTasks, blue: mobileTasksBlue,
-          subtitle: 'Check why GPU-03 stopped serving requests or track the network setup for an EC2 pilot.',
+          subtitle: 'Open Tasks from chat to see what’s running, what’s blocked and which tasks are complete.',
           opening: 'Fleet Diagnostics · 3 open · 2 done',
           alt: 'Mobile Tasks checks WARP connectivity, network configuration and inference runtimes on coral or plans a landing zone on blue.',
         },
         {
           label: 'Storage Browser', image: mobileStorage, blue: mobileStorageBlue,
-          subtitle: 'Browse project files, then switch to a running Code Mode session to follow a review or plan a rollback.',
+          subtitle: 'Browse files in storage, then switch from a Vibe Mode chat to a running Code Mode terminal.',
           opening: 'Storage Browser · checkout.ts · retry.test.ts',
           alt: 'Mobile Storage Browser showing checkout tests or migration runbooks.',
         },
       ],
-      caption: 'Resume an Inference Mesh investigation, check the fleet and switch to Code Mode to follow a review.',
+      caption: 'Manage sessions, track tasks and browse files from your phone. Switch between chat and the terminal as you work.',
     },
   ],
 };

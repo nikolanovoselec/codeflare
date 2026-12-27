@@ -6,6 +6,8 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 
 ## 2026-12-27
 
+- REQ-LANDING-019: Explain Codeflare capabilities in all gallery subtitles, including each phone. Keep project examples in the screens.
+
 - REQ-LANDING-019 and REQ-LANDING-007: Follow Anatomy with Dashboard and describe each view, including Mobile. Phones still start with Mobile.
 - REQ-LANDING-030 and REQ-LANDING-028: Enter Inference Mesh from the coral dashboard, then type from the first character. Show the switch between two running sessions on the third phone.
 
