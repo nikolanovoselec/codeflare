@@ -6,6 +6,7 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 
 ## 2026-12-27
 
+- REQ-LANDING-003: Request hourly homepage recrawling so AI Search can pick up product changes on its scheduled sync. Keep the privacy page and sitemap inventory unchanged.
 - REQ-LANDING-019 and REQ-LANDING-023: Open enlarged comparisons at the center or the visitor’s last split, regardless of which side they tap.
 
 - REQ-LANDING-019: Explain Codeflare capabilities in all gallery subtitles, including each phone. Keep project examples in the screens.

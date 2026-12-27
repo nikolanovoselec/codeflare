@@ -27,6 +27,13 @@ describe('SEO discoverability documents (REQ-LANDING-003)', () => {
 
   // REQ-LANDING-008 AC1
   describe('buildSitemapXml', () => {
+    it('requests hourly recrawling for the homepage only', () => {
+      const entries = buildSitemapXml().match(/<url>[\s\S]*?<\/url>/g) ?? [];
+      const hourly = entries.filter(entry => entry.includes('<changefreq>hourly</changefreq>'));
+      expect(hourly).toHaveLength(1);
+      expect(hourly[0]).toContain(`<loc>${CANONICAL_ORIGIN}/</loc>`);
+    });
+
     it('is a valid urlset listing the indexable routes at the canonical origin', () => {
       const xml = buildSitemapXml();
       expect(xml.startsWith('<?xml version="1.0" encoding="UTF-8"?>')).toBe(true);

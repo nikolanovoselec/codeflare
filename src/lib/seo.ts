@@ -45,7 +45,11 @@ export function buildRobotsTxt(publicMode: boolean): string {
 
 /** sitemap.xml body listing the indexable marketing routes at the canonical origin. */
 export function buildSitemapXml(): string {
-  const urls = SITEMAP_PATHS.map((p) => `  <url><loc>${CANONICAL_ORIGIN}${p}</loc></url>`).join('\n');
+  const urls = SITEMAP_PATHS.map((path) => {
+    // Without a freshness hint, AI Search revisits the homepage only once a day.
+    const frequency = path === '/' ? '<changefreq>hourly</changefreq>' : '';
+    return `  <url><loc>${CANONICAL_ORIGIN}${path}</loc>${frequency}</url>`;
+  }).join('\n');
   return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls}\n</urlset>\n`;
 }
 
