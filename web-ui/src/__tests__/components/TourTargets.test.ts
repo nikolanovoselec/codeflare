@@ -14,10 +14,14 @@ it('targets only the active Vibe prompt and the opened Tasks panel, never a park
   const shell = app.attachShadow({ mode: 'open' });
   shell.innerHTML = '<main class="chat-view"><conversation-layout><div slot="composer"><prompt-editor></prompt-editor></div></conversation-layout></main>';
   const editor = shell.querySelector('prompt-editor')!.attachShadow({ mode: 'open' });
-  editor.innerHTML = '<div class="editor-input"></div><button data-composer-action="model"></button><div class="codeflare-todo-header"></div>';
+  editor.innerHTML = `<div class="editor-input"></div>
+    <button data-composer-action="model"></button>
+    <div class="codeflare-todo-header"></div>
+    <button data-composer-action="thinking"></button>
+    <button aria-label="Validator"></button>
+    <button aria-label="Loop" disabled></button>
+    <button aria-label="Goal"></button>`;
   for (const el of editor.children) el.getBoundingClientRect = rect;
-  editor.insertAdjacentHTML('beforeend', '<button data-composer-action="thinking"></button><button aria-label="Validator"></button><button aria-label="Loop" disabled></button><button aria-label="Goal"></button>');
-  for (const el of editor.querySelectorAll('button')) el.getBoundingClientRect = rect;
   const steps = visibleSteps('vibe', caps);
   expect(steps.find(s => s.target === editor.querySelector('[data-composer-action="thinking"]'))?.body).toMatch(/reasoning/i);
   expect(steps.find(s => s.target === editor.querySelector('[aria-label="Validator"]'))?.body).toMatch(/task/i);
