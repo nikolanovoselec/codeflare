@@ -83,9 +83,9 @@ describe('REQ-OPS-003 AC5: bounded npm security lock pins', () => {
 
       const lock = JSON.parse(readFileSync(lockPath, 'utf8'));
       assert.deepEqual(lock.packages['node_modules/vendor/node_modules/brace-expansion'], {
-        version: '5.1.4',
-        resolved: 'https://registry.npmjs.org/brace-expansion/-/brace-expansion-5.1.4.tgz',
-        integrity: 'sha512-67xbBmHsLUybwUsV3GakzDq/IcaE7bdwqj3BVasf47RkxthHS8jWUTDVydoODGiIUJbsgqDlII9SAIA83YlfHQ==',
+        version: '5.1.6',
+        resolved: 'https://registry.npmjs.org/brace-expansion/-/brace-expansion-5.1.6.tgz',
+        integrity: 'sha512-5lEFQ+l0ycwynRkc7f9Cny32Pe2tmBvE2G7qtlXR+bFo270j9N0v5pUDuJQDzbzFPwVjEEijs70FMeAnv4bsSw==',
         license: 'MIT',
         engines: { node: '20 || >=22' },
         dependencies: { 'balanced-match': '^4.0.2' },
