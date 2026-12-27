@@ -22,8 +22,8 @@ const sessionStoreState = vi.hoisted(() => ({
   saasMode: true as boolean,
 }));
 
-vi.mock('../../lib/mobile', () => ({
-  isMobile: () => mobileState.mobile,
+vi.mock('../../lib/mobile', async importOriginal => ({
+  ...await importOriginal<typeof import('../../lib/mobile')>(),
   isTouchDevice: () => mobileState.mobile,
   get isSamsungBrowser() { return mobileState.samsung; },
   needsHomeScreenInstallForNotifications: () => mobileState.iosInstall,
@@ -1186,7 +1186,31 @@ describe('SettingsPanel Component / REQ-AGENT-019 (branded settings UI)', () => 
     expect(enabled()).toBe(false);
   });
 
+  it.each([
+    ['landscape iPhone', 'iPhone', 844, true],
+    ['landscape Android phone', 'Android 15; Mobile', 900, true],
+    ['split-screen iPad', 'iPad; Mobile', 390, false],
+    ['split-screen Android tablet', 'Android 15; Tablet', 390, false],
+  ] as const)('applies the saved Vibe shortcut by device, not viewport: %s', (_, userAgent, width, expected) => {
+    mobileState.mobile = true;
+    vi.stubGlobal('innerWidth', width);
+    const agent = vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue(userAgent);
+    try {
+      saveSettings({ vibeEnterSends: true });
+      const [enabled, update] = createSignal(!expected);
+      render(() => <SettingsPanel isOpen onClose={() => {}} onVibeEnterChange={update} />);
+      fireEvent.click(screen.getByTestId('accordion-header-session'));
+      expect(!!screen.queryByRole('switch', { name: 'Enter key as send' })).toBe(expected);
+      expect(enabled()).toBe(expected);
+    } finally {
+      agent.mockRestore();
+      vi.unstubAllGlobals();
+      mobileState.mobile = false;
+    }
+  });
+
   it('persists the opt-in Enter key as send switch for mobile Vibe Mode', () => {
+    const agent = vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue('iPhone');
     mobileState.mobile = true;
     const [enabled, update] = createSignal(false);
     try {
@@ -1209,7 +1233,7 @@ describe('SettingsPanel Component / REQ-AGENT-019 (branded settings UI)', () => 
       expect(enabled()).toBe(false);
       cleanup();
       expect(open()).toHaveAttribute('aria-checked', 'false');
-    } finally { mobileState.mobile = false; }
+    } finally { agent.mockRestore(); mobileState.mobile = false; }
   });
 
   describe('Clipboard Access Toggle', () => {

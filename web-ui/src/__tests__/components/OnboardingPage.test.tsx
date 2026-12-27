@@ -318,6 +318,23 @@ describe('OnboardingPage / REQ-AUTH-015 (onboarding-mode public landing page)', 
     expect(screen.queryByTestId('onboarding-agents-section')).toBeNull();
   });
 
+  it('keeps unavailable OAuth errors outside the numbered setup steps', async () => {
+    mockLocation.search = '?github=unavailable&cloudflare=unavailable';
+    mockGetGithubStatus.mockResolvedValue({ enabled: false, configured: false, connected: false });
+    mockGetCloudflareStatus.mockResolvedValue({ configured: false, connected: false });
+    const replace = vi.spyOn(window.history, 'replaceState').mockImplementation(() => {});
+    try {
+      render(() => <OnboardingPage />);
+      expect(await screen.findByText(/GitHub connect is temporarily unavailable/i)).toBeVisible();
+      expect(screen.getByRole('alert')).toHaveTextContent(/Cloudflare Connect is unavailable/i);
+      const steps = () => screen.getAllByRole('heading', { level: 2 }).map(heading => heading.textContent?.trim());
+      expect(steps()).toEqual(['Session idle timeout', 'Coding agent subscriptions']);
+      fireEvent.click(screen.getByRole('button', { name: 'Dismiss Cloudflare connection failure' }));
+      expect(screen.queryByRole('alert')).toBeNull();
+      expect(steps()).toEqual(['Session idle timeout', 'Coding agent subscriptions']);
+    } finally { replace.mockRestore(); }
+  });
+
   it('does not offer unavailable connections', async () => {
     mockGetGithubStatus.mockResolvedValue({ enabled: true, configured: false, connected: false });
     mockGetCloudflareStatus.mockResolvedValue({ configured: false, connected: false });

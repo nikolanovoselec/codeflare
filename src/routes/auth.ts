@@ -7,6 +7,7 @@ import { ValidationError, ForbiddenError, toError } from '../lib/error-types';
 import { isActiveUser } from '../lib/access-tier';
 import { getTierConfig, getEffectiveTier, isActiveTier, SUBSCRIBABLE_TIER_IDS, countPaidSlots, isEnterpriseMode, withoutBillingState } from '../lib/subscription';
 import { isSaasModeActive } from '../lib/onboarding';
+import { hasCompletedSetup } from '../lib/guided-setup';
 import { getAllUsers, getAdminEmails } from '../lib/access-policy';
 import { createLogger } from '../lib/logger';
 import { verifyTurnstileToken } from '../lib/turnstile';
@@ -115,7 +116,7 @@ app.get('/status', requireIdentity, async (c) => {
   }
 
   // Include onboardingComplete flag for active users
-  const onboardingComplete = userData && userData.onboardingComplete === true;
+  const onboardingComplete = userData && await hasCompletedSetup(c.env.KV, user.email, userData);
 
   // hasSubscribed = user has an active subscription (self-subscribed OR admin-promoted)
   const hasSubscribed = subscriptionTier !== 'pending' && subscriptionTier !== 'blocked';
@@ -328,7 +329,8 @@ app.post('/subscribe', requireIdentity, async (c, next) => {
   // Idempotency: same tier AND same mode → return success without re-processing
   if (isAlreadySubscribed && existingRaw?.subscriptionTier === body.tier) {
     if (body.mode === previousMode) {
-      return c.json({ success: true, tier: body.tier, trialQuotaHours: 0, onboardingComplete: existingRaw.onboardingComplete === true });
+      const onboardingComplete = await hasCompletedSetup(c.env.KV, user.email, existingRaw);
+      return c.json({ success: true, tier: body.tier, trialQuotaHours: 0, onboardingComplete });
     }
   }
 
@@ -349,6 +351,7 @@ app.post('/subscribe', requireIdentity, async (c, next) => {
     }
   }
 
+  const onboardingComplete = existingRaw !== null && await hasCompletedSetup(c.env.KV, user.email, existingRaw);
   const now = new Date();
   // Mark trial as used on first subscription so plan switches don't grant new trials
   const trialUsed = existingRaw?.trialUsed === true || isAlreadySubscribed;
@@ -374,7 +377,6 @@ app.post('/subscribe', requireIdentity, async (c, next) => {
     }
   } catch { /* non-fatal */ }
 
-  const onboardingComplete = existingRaw?.onboardingComplete === true;
   logger.info('User subscribed', { email: user.email, tier: body.tier });
 
   // Non-fatal: send subscription confirmation + admin notification emails

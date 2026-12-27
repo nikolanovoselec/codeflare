@@ -548,7 +548,7 @@ export function runSetupConfiguration(
         const role = adminSet.has(email) ? 'admin' : 'user';
         const existing = await env.KV.get<Record<string, unknown>>(`user:${email}`, 'json');
         const base = {
-          addedBy: 'setup', addedAt: new Date().toISOString(), role,
+          addedBy: 'setup', addedAt: typeof existing?.addedAt === 'string' ? existing.addedAt : new Date().toISOString(), role,
           onboardingComplete: existing === null ? false : existing.onboardingComplete,
         };
         if (isSaas) {

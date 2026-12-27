@@ -8,6 +8,7 @@ import { getEffectiveTierForUser, getTierConfig, isEnterpriseMode } from '../lib
 import { getOrCreateScopedR2Token } from '../lib/r2-admin';
 import { getOrImportKey } from '../lib/kv-crypto';
 import { getGuidedSetupKey, SETUP_KEYS } from '../lib/kv-keys';
+import { guidedSetupMarker, hasCompletedSetup } from '../lib/guided-setup';
 import { isDownloadsDisabled } from '../lib/downloads-policy';
 import { allowedAgents } from '../lib/agent-allowlist';
 import { hasOperatorManagementEligibility, requireOperatorHumanContext } from '../lib/access';
@@ -38,17 +39,14 @@ app.get('/', async (c) => {
   const user = c.get('user');
   const bucketName = c.get('bucketName');
 
-  // Read onboardingComplete and subscribedMode from user's KV entry
-  const kvRaw = await c.env.KV.get(`user:${user.email}`, 'json') as { onboardingComplete?: boolean; subscribedMode?: string } | null;
+  const kvRaw = await c.env.KV.get(`user:${user.email}`, 'json') as Record<string, unknown> | null;
   const saasMode = isSaasModeActive(c.env.SAAS_MODE);
   // Outside SaaS, only explicit false means newly activated. An existing
   // unmarked account predates Guided Setup and may opt in through Settings.
-  let onboardingComplete = kvRaw?.onboardingComplete;
-  if (kvRaw === null) {
-    onboardingComplete = (await c.env.KV.get(getGuidedSetupKey(user.email))) === 'complete';
-  } else if (saasMode && !isEnterpriseMode(c.env)) {
-    onboardingComplete = onboardingComplete === true;
-  }
+  const completed = await hasCompletedSetup(c.env.KV, user.email, kvRaw);
+  const unmarked = kvRaw !== null && kvRaw.onboardingComplete === undefined;
+  const onboardingComplete = !completed && unmarked && (!saasMode || isEnterpriseMode(c.env))
+    ? undefined : completed;
   const subscribedMode = kvRaw?.subscribedMode === 'advanced' ? 'advanced' : 'default';
 
   const subscriptionTier = user.subscriptionTier ?? user.accessTier;
@@ -106,10 +104,9 @@ app.get('/', async (c) => {
 app.post('/onboarding-complete', async (c) => {
   const user = c.get('user');
   const kvRaw = await c.env.KV.get(`user:${user.email}`, 'json') as Record<string, unknown> | null;
-  if (kvRaw === null) {
-    await c.env.KV.put(getGuidedSetupKey(user.email), 'complete');
-  } else if (kvRaw.onboardingComplete !== true) {
-    await c.env.KV.put(`user:${user.email}`, JSON.stringify({ ...kvRaw, onboardingComplete: true }));
+  // Never write a stale snapshot over an administrator's access change.
+  if (kvRaw?.onboardingComplete !== true) {
+    await c.env.KV.put(getGuidedSetupKey(user.email), guidedSetupMarker(kvRaw));
   }
   return c.json({ success: true });
 });

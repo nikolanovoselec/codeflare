@@ -294,7 +294,7 @@ describe('User Profile Routes', () => {
   // POST /user/onboarding-complete - REQ-AUTH-019 AC2
   // =========================================================================
   describe('POST /user/onboarding-complete', () => {
-    it('marks the stored user record onboarding-complete and preserves existing fields', async () => {
+    it('persists setup completion independently of the existing access record', async () => {
       mockAuthenticateRequest.mockResolvedValue({
         user: { email: 'test@example.com', authenticated: true, role: 'user' },
         bucketName: 'codeflare-abc123',
@@ -307,12 +307,32 @@ describe('User Profile Routes', () => {
       expect(res.status).toBe(200);
       expect(await res.json()).toEqual({ success: true });
 
-      const stored = await mockKV.get('user:test@example.com', 'json') as {
-        onboardingComplete?: boolean;
-        subscribedMode?: string;
-      };
-      expect(stored.onboardingComplete).toBe(true);
-      expect(stored.subscribedMode).toBe('advanced');
+      expect(await mockKV.get('user:test@example.com', 'json')).toEqual({ subscribedMode: 'advanced' });
+      expect(await (await app.request('/user')).json()).toMatchObject({ onboardingComplete: true });
+    });
+
+    it.each(['blocked', 'deleted'])('does not restore access when the account is %s during completion', async change => {
+      const email = 'test@example.com';
+      const key = `user:${email}`;
+      mockAuthenticateRequest.mockResolvedValue({
+        user: { email, authenticated: true, role: 'user', subscriptionTier: 'advanced' },
+        bucketName: 'codeflare-test',
+      });
+      mockKV._set(key, { addedAt: 'first', subscriptionTier: 'advanced', onboardingComplete: false });
+      const blocked = { addedAt: 'first', subscriptionTier: 'blocked', accessTier: 'blocked' };
+      const put = mockKV.put.getMockImplementation()!;
+      mockKV.put.mockImplementationOnce(async (...args) => {
+        if (change === 'deleted') mockKV._store.delete(key);
+        else mockKV._set(key, blocked);
+        await put(...args);
+      });
+      const app = createApp();
+      expect((await app.request('/user/onboarding-complete', { method: 'POST' })).status).toBe(200);
+      expect(await mockKV.get(key, 'json')).toEqual(change === 'deleted' ? null : blocked);
+      if (change === 'deleted') {
+        mockKV._set(key, { addedAt: 'replacement', onboardingComplete: false });
+        expect(await (await app.request('/user')).json()).toMatchObject({ onboardingComplete: false });
+      }
     });
 
     it.each([

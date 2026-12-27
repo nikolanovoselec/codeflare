@@ -6,7 +6,8 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 
 ## 2026-12-27
 
-- REQ-AGENT-314: Let phone users opt into sending Vibe messages with Enter from Session Defaults. Multiline entry remains the default.
+- REQ-AUTH-015 and REQ-AUTH-019: Keep unavailable OAuth errors outside the numbered steps and save completion without rewriting account access.
+- REQ-AGENT-314: Let phone users opt into sending Vibe messages with Enter from Session Defaults in either orientation. Multiline entry remains the default.
 
 - REQ-SETUP-026: Place Administration last in Settings and match its title to the selected accent.
 

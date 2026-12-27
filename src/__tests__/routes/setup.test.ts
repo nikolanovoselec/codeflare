@@ -720,7 +720,7 @@ describe('Setup Routes / REQ-SETUP-001 (zero pre-config first-time setup) / REQ-
       mockFullSuccessFlow(mode === 'onboarding' || mode === 'saas');
       mockKV._set('user:legacy@example.com', { role: 'user' });
       mockKV._set('user:done@example.com', { role: 'user', onboardingComplete: true });
-      mockKV._set('user:first@example.com', { role: 'user', onboardingComplete: false });
+      mockKV._set('user:first@example.com', { role: 'user', addedAt: '2026-01-01T00:00:00Z', onboardingComplete: false });
       const response = await app.request(`${TEST_WORKER_BASE_URL}/api/setup/configure`, {
         method: 'POST', headers: jsonHeaders, body: JSON.stringify({
           ...standardBody,
@@ -735,7 +735,7 @@ describe('Setup Routes / REQ-SETUP-001 (zero pre-config first-time setup) / REQ-
       expect(await mockKV.get('user:new@example.com', 'json')).toMatchObject({ role: 'user', onboardingComplete: false });
       expect(await mockKV.get('user:legacy@example.com', 'json')).not.toHaveProperty('onboardingComplete');
       expect(await mockKV.get('user:done@example.com', 'json')).toMatchObject({ onboardingComplete: true });
-      expect(await mockKV.get('user:first@example.com', 'json')).toMatchObject({ onboardingComplete: false });
+      expect(await mockKV.get('user:first@example.com', 'json')).toMatchObject({ addedAt: '2026-01-01T00:00:00Z', onboardingComplete: false });
     });
 
     it('stores users in KV as user:{email} entries', async () => {

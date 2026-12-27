@@ -25,6 +25,7 @@ vi.mock('../../lib/access', () => ({
 
 // Import after mock
 import authRoutes from '../../routes/auth';
+import userProfileRoutes from '../../routes/user-profile';
 
 // REQ-SUB-004: Paid Tiers Integrate with Stripe Checkout
 
@@ -670,6 +671,20 @@ describe('POST /auth/subscribe', () => {
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ success: true, tier: 'standard', trialQuotaHours: 0, onboardingComplete: true });
     for (const [key, value] of before) expect(mockKV._store.get(key)).toBe(value);
+  });
+
+  it('keeps Guided Setup complete through status, same-tier subscription and a plan change', async () => {
+    const email = 'subscribed@example.com';
+    mockAuthResult.user = { email, authenticated: true, role: 'user', accessTier: 'standard', subscriptionTier: 'standard' };
+    mockKV._set(`user:${email}`, { addedAt: 'first', subscriptionTier: 'standard', onboardingComplete: false });
+    const app = createApp({ SAAS_MODE: 'active' });
+    app.route('/user', userProfileRoutes);
+    expect((await app.request('/user/onboarding-complete', { method: 'POST' })).status).toBe(200);
+    expect(await (await app.request('/auth/status')).json()).toMatchObject({ onboardingComplete: true });
+    for (const tier of ['standard', 'advanced']) {
+      const result = await postSubscribe(app, { tier, mode: 'default' });
+      expect(await result.json()).toMatchObject({ success: true, onboardingComplete: true });
+    }
   });
 
   it('returns success idempotently when user is already subscribed', async () => {

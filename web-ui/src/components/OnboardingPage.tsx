@@ -202,6 +202,24 @@ const OnboardingPage: Component = () => {
     window.location.href = '/app/';
   };
 
+  const GitHubFailure: Component = () => (
+    <Show when={githubFailure}>
+      <div class="github-return-error" role="status">{githubFailure}</div>
+    </Show>
+  );
+
+  const CloudflareFailure: Component = () => (
+    <Show when={!cloudflareFailureDismissed() && cloudflareFailure}>
+      {message => (
+        <div class="layout-auth-banner layout-cloudflare-return">
+          <div role="alert">{message()}</div>
+          <button type="button" aria-label="Dismiss Cloudflare connection failure"
+            onClick={() => setCloudflareFailureDismissed(true)}>Dismiss</button>
+        </div>
+      )}
+    </Show>
+  );
+
   const SaveError: Component<{ action: 'skip' | 'continue' }> = props => (
     <Show when={failedAction() === props.action}>
       <div class="onboarding-error" role="alert">
@@ -288,7 +306,7 @@ const OnboardingPage: Component = () => {
                 </div>
               </Show>
 
-              <Show when={githubAvailable() || githubFailure}>
+              <Show when={githubAvailable()} fallback={<GitHubFailure />}>
                 <div class="onboarding-section" data-testid="onboarding-github-section">
                   <h2 class="onboarding-section-title">
                     <span class="onboarding-step-number" aria-hidden="true" />
@@ -297,26 +315,22 @@ const OnboardingPage: Component = () => {
                   <p class="onboarding-section-description">
                     Work with repositories and pull requests from your session.
                   </p>
-                  <Show when={githubFailure}>
-                    <div class="github-return-error" role="status">{githubFailure}</div>
-                  </Show>
-                  <Show when={githubAvailable()}>
-                    <OAuthConnectCard
-                      provider="github"
-                      icon={mdiGithub}
-                      name="GitHub"
-                      status={github()?.connected ? 'connected' : 'disconnected'}
-                      identity={github()?.login}
-                      connectUrl={`${githubConnectUrl()}?from=onboarding`}
-                      onDisconnect={() => { void changeConnection(async () => { await disconnectGithub(); await loadGithub(); }); }}
-                      customScopesEnabled={github()?.customScopesEnabled}
-                      tierOptions={{ tiers: GITHUB_TIERS, selected: githubTier(), onSelect: (v) => setGithubTier(v) }}
-                    />
-                  </Show>
+                  <GitHubFailure />
+                  <OAuthConnectCard
+                    provider="github"
+                    icon={mdiGithub}
+                    name="GitHub"
+                    status={github()?.connected ? 'connected' : 'disconnected'}
+                    identity={github()?.login}
+                    connectUrl={`${githubConnectUrl()}?from=onboarding`}
+                    onDisconnect={() => { void changeConnection(async () => { await disconnectGithub(); await loadGithub(); }); }}
+                    customScopesEnabled={github()?.customScopesEnabled}
+                    tierOptions={{ tiers: GITHUB_TIERS, selected: githubTier(), onSelect: (v) => setGithubTier(v) }}
+                  />
                 </div>
               </Show>
 
-              <Show when={conn.cloudflare().availability === 'available' || cloudflareFailure}>
+              <Show when={conn.cloudflare().availability === 'available'} fallback={<CloudflareFailure />}>
                 <div class="onboarding-section" data-testid="onboarding-cloudflare-section">
                   <h2 class="onboarding-section-title">
                     <span class="onboarding-step-number" aria-hidden="true" />
@@ -325,34 +339,24 @@ const OnboardingPage: Component = () => {
                   <p class="onboarding-section-description">
                     Deploy from your session to a Cloudflare account you choose.
                   </p>
-                  <Show when={!cloudflareFailureDismissed() && cloudflareFailure}>
-                    {message => (
-                      <div class="layout-auth-banner layout-cloudflare-return">
-                        <div role="alert">{message()}</div>
-                        <button type="button" aria-label="Dismiss Cloudflare connection failure"
-                          onClick={() => setCloudflareFailureDismissed(true)}>Dismiss</button>
-                      </div>
-                    )}
-                  </Show>
-                  <Show when={conn.cloudflare().availability === 'available'}>
-                    <OAuthConnectCard
-                      provider="cloudflare"
-                      icon={mdiCloud}
-                      name="Cloudflare"
-                      status={conn.cloudflare().status}
-                      identity={conn.cloudflare().identity}
-                      connectUrl={`${cloudflareConnectUrl()}?from=onboarding`}
-                      onDisconnect={() => { void changeConnection(conn.disconnectCloudflare); }}
-                      accounts={conn.cloudflare().accounts}
-                      selectedAccountId={conn.cloudflare().accountId}
-                      onSelectAccount={(id) => { void changeConnection(() => conn.selectCloudflareAccount(id)); }}
-                      customScopesEnabled={conn.cloudflare().customScopesEnabled}
-                      tierOptions={{ tiers: CLOUDFLARE_TIERS, selected: cfTier(), onSelect: (v) => setCfTier(v) }}
-                      retryAuthorization={cloudflareFailure !== undefined}
-                      onRetryAccounts={cloudflareReturn === 'select-account'
-                        ? () => conn.refreshCloudflare({ retryAccounts: true }) : undefined}
-                    />
-                  </Show>
+                  <CloudflareFailure />
+                  <OAuthConnectCard
+                    provider="cloudflare"
+                    icon={mdiCloud}
+                    name="Cloudflare"
+                    status={conn.cloudflare().status}
+                    identity={conn.cloudflare().identity}
+                    connectUrl={`${cloudflareConnectUrl()}?from=onboarding`}
+                    onDisconnect={() => { void changeConnection(conn.disconnectCloudflare); }}
+                    accounts={conn.cloudflare().accounts}
+                    selectedAccountId={conn.cloudflare().accountId}
+                    onSelectAccount={(id) => { void changeConnection(() => conn.selectCloudflareAccount(id)); }}
+                    customScopesEnabled={conn.cloudflare().customScopesEnabled}
+                    tierOptions={{ tiers: CLOUDFLARE_TIERS, selected: cfTier(), onSelect: (v) => setCfTier(v) }}
+                    retryAuthorization={cloudflareFailure !== undefined}
+                    onRetryAccounts={cloudflareReturn === 'select-account'
+                      ? () => conn.refreshCloudflare({ retryAccounts: true }) : undefined}
+                  />
                 </div>
               </Show>
               <Show when={connectionError() || !github() || conn.cloudflare().availability === 'error'}>
