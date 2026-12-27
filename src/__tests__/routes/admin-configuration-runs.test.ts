@@ -49,6 +49,7 @@ vi.mock('../../middleware/auth', () => ({
 
 import configurationRunRoutes from '../../routes/admin/configuration-runs';
 import adminConfigurationRoutes from '../../routes/admin/configuration';
+import userProfileRoutes from '../../routes/user-profile';
 
 function createApp(envOverrides: Partial<Env> = {}) {
   const kv = createMockKV();
@@ -412,6 +413,8 @@ describe('configuration runs (REQ-SETUP-018)', () => {
     kv._set('user:admin@example.com', { role: 'admin' });
     kv._set('user:done@example.com', { role: 'user', onboardingComplete: true });
     kv._set('user:waiting@example.com', { role: 'user', subscriptionTier: 'pending' });
+    app.route('/user', userProfileRoutes);
+    expect((await app.request('/user/onboarding-complete', { method: 'POST' })).status).toBe(200);
     const response = await post(app, {
       section: 'access', baseRevision: 0, values: {
         adminUsers: ['admin@example.com'],
@@ -420,8 +423,9 @@ describe('configuration runs (REQ-SETUP-018)', () => {
     });
     expect(response.status).toBe(200);
     expect(snapshots(await response.text()).at(-1).run.state).toBe('succeeded');
-    expect(await kv.get('user:new@example.com', 'json')).toMatchObject({ role: 'user', onboardingComplete: false });
+    expect(await kv.get('user:new@example.com', 'json')).toMatchObject({ role: 'user', addedAt: expect.any(String), onboardingComplete: false });
     expect(await kv.get('user:admin@example.com', 'json')).not.toHaveProperty('onboardingComplete');
+    expect(await (await app.request('/user')).json()).toMatchObject({ onboardingComplete: true });
     expect(await kv.get('user:done@example.com', 'json')).toMatchObject({ onboardingComplete: true });
     const waiting = await kv.get('user:waiting@example.com', 'json');
     expect(waiting).toMatchObject({ subscriptionTier: 'pending' });
