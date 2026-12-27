@@ -81,7 +81,7 @@
 }
 
 :host(autocomplete-menu) .menu,
-:host(prompt-editor) :is(.attach-source-panel, [data-ui-context="composer-todo"]) {
+:host(prompt-editor) .attach-source-panel {
   background-color: rgb(34 34 34 / 90%);
 }
 

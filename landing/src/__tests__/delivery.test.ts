@@ -23,9 +23,8 @@ describe('Agentic Delivery (REQ-LANDING-018)', () => {
   it('explains both release paths in a single frameless graph without scripting', () => {
     expect(section.querySelector('.kicker')?.textContent).toBe('Agentic Delivery');
     expect(section.querySelector('h2')?.textContent).toBe('From intent to verified delivery.');
-    expect(section.querySelector('.lead')?.textContent).toBe(
-      'You set the goal and approve the release. Agents follow the same checks for code changes and infrastructure rollouts.',
-    );
+    expect(section.querySelector('.lead')?.textContent).toMatch(/agentic delivery lifecycle.*review.*CI.*release/i);
+    expect(section.querySelector('a[href="#workspace"]')).toBeNull();
     expect(section.querySelector('.terminal, .terminal-bar, .terminal-foot')).toBeNull();
     expect(flow.querySelector('ol')?.getAttribute('aria-label')).toBe('codeflare · delivery graph');
     expect(section.querySelector('[data-roll], [data-typeline], script')).toBeNull();
@@ -52,7 +51,7 @@ describe('Agentic Delivery (REQ-LANDING-018)', () => {
 
   it('distinguishes reopening a drifting task from advancing ready work in the optional Validator', () => {
     const validator = stages[1];
-    expect(text(validator)).toContain('When enabled, checks completed tasks against your request.');
+    expect(text(validator)).toMatch(/when enabled.*sample.*request/i);
     expect(text(validator)).toMatch(/Reopen\s*Task drifted from scope\.\s*Accept\s*Loop can start the next ready task\./);
     expect(flow.querySelectorAll('[role="img"]')).toHaveLength(2);
     expect(validator.querySelector('[role="img"]')?.getAttribute('aria-label')).toMatch(/Validator.*back to .*execution/i);

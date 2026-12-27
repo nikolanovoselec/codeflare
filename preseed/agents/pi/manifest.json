@@ -126,6 +126,18 @@
       "advanced"
     ]
   },
+  "extensions/deployment-watch/index.ts": {
+    "modes": [
+      "default",
+      "advanced"
+    ]
+  },
+  "extensions/deployment-watch/watch.ts": {
+    "modes": [
+      "default",
+      "advanced"
+    ]
+  },
   "extensions/disk-pressure.ts": {
     "modes": [
       "default",

@@ -8,7 +8,7 @@ function fixture(start = 1966, pending = {}) {
   const requests = [];
   let hidden = true;
   const controllers = new Set();
-  const host = { sessionId: 'A', historyReady: true, messageStart: start, hasMore: true, ...pending,
+  const host = { sessionId: 'A', historyReady: true, onLoadMore() {}, messageStart: start, hasMore: true, ...pending,
     addController(c) { controllers.add(c); }, removeController(c) { controllers.delete(c); },
     requestLoadMore() {
       if (host.loadMoreRequested || host.loadingMore || !host.hasMore) return;
@@ -79,17 +79,16 @@ test('REQ-AGENT-323 AC5: sparse history fills without scrolling', () => {
   assert.deepEqual(h.requests, [5305, 5205]);
   h.render(5105, 12, { stale: true }); // all events on the earlier page
   h.render(5005, 104, { stale: true });
-  h.render(4905, 1999, { stale: true });
-  h.render(4805, 2000, { stale: true });
-  assert.deepEqual(h.requests, [5305, 5205, 5105, 5005, 4905]);
-  assert.equal(h.button.disabled, false, 'manual paging still works at the target');
+  assert.deepEqual(h.requests, [5305, 5205, 5105]);
+  assert.equal(h.button.disabled, false, 'manual paging still works once scrollable');
 });
 
-test('REQ-AGENT-323 AC5: count visible text, not message padding or hidden events', () => {
+test('REQ-AGENT-323 AC5: a scrollable opening needs no automatic request until resized', () => {
   const h = fixture();
-  h.render(1966, 1990, { records: 2200, replies: 20, padding: 24 });
-  assert.deepEqual(h.requests, [1966]);
-  h.render(1866, 2001);
+  h.render(1966, 28);
+  assert.deepEqual(h.requests, []);
+  h.chat.clientHeight = h.chat.scrollHeight;
+  h.fill();
   assert.deepEqual(h.requests, [1966]);
 });
 
@@ -104,7 +103,7 @@ test('REQ-AGENT-323 AC5: stop at the beginning, on no progress, or with a full t
   failed.render(1866, 9, { stale: true });
   assert.deepEqual(failed.requests, [1966, 1966, 1866]);
   const full = fixture();
-  full.render(1966, 2000);
+  full.render(1966, 100);
   assert.deepEqual(full.requests, []);
   full.chat.clientHeight = full.chat.scrollHeight;
   full.fill();
@@ -113,13 +112,13 @@ test('REQ-AGENT-323 AC5: stop at the beginning, on no progress, or with a full t
 
 test('REQ-AGENT-323 AC5: showing Events during backfill keeps manual retry available', () => {
   const h = fixture();
-  h.render(1966, 150);
+  h.render(1966, 15);
   h.showEvents(true);
-  h.render(1966, 150, { stale: true }); // request failed after the toggle
+  h.render(1966, 15, { stale: true }); // request failed after the toggle
   assert.deepEqual(h.requests, [1966]);
   h.button.click();
   assert.deepEqual(h.requests, [1966, 1966]);
-  h.render(1866, 180, { stale: true });
+  h.render(1866, 18, { stale: true });
   assert.equal(h.button.disabled, false);
   assert.deepEqual(h.requests, [1966, 1966], 'no automatic prepend while Events are shown');
   h.showEvents(false);
@@ -244,4 +243,48 @@ test('REQ-AGENT-298 AC2: saving a reply during tool activity never paints its Ma
   const standalone = Object.assign(new Text(), { role: 'assistant', displayedText: '**Stock**', text: '**Stock**', content: 'Stock' });
   standalone.willUpdate(new Set(['intentKey']));
   assert.equal(standalone.paint(), '**Stock**');
+});
+
+test('REQ-AGENT-323 AC5: a coalesced load releases the pager even without a loading render', async () => {
+  const { clientFragment } = await import('../__fixtures__/pi-web-patches.mjs');
+  const View = clientFragment('(class {requestLoadMore(){this.loadMoreRequested||!this.hasMore||this.loadingMore||this.onLoadMore===void 0||(this.loadMoreRequested=!0,this.onLoadMore())}})',
+    { location: { pathname: '/api/pi-web/chat/' }, Event });
+  const view = new View();
+  const requests = [];
+  const ready = [];
+  Object.assign(view, { sessionId: 'large', messageStart: 9211, hasMore: true,
+    requestUpdate() {}, dispatchEvent(e) { ready.push(e.type); },
+    async onLoadMore() { requests.push(this.messageStart); this.messageStart -= 100; } });
+  view.requestLoadMore();
+  view.requestLoadMore();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(requests, [9211]);
+  assert.equal(view.loadMoreRequested, false);
+  assert.ok(ready.includes('codeflare-transcript-readiness'));
+  view.requestLoadMore();
+  view.sessionId = 'other';
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(view.loadMoreRequested, true, 'old completion must not unlock the next session');
+});
+
+test('REQ-AGENT-323 AC5: progress while still loading does not mark the next cursor stalled', () => {
+  const h = fixture(9211);
+  h.render(9211, 5);
+  h.host.messageStart = 9111;
+  h.nativeRequest(true);
+  h.fill();
+  h.render(9111, 5, { stale: true });
+  h.render(9011, 15, { stale: true });
+  h.render(8911, 1200, { stale: true });
+  assert.deepEqual(h.requests, [9211, 9111, 9011]);
+  assert.equal(h.button.disabled, false);
+});
+
+test('REQ-AGENT-323 AC5: readiness before the pager callback does not consume the first cursor', () => {
+  const h = fixture(9211, { onLoadMore: undefined });
+  h.render(9211, 5);
+  assert.deepEqual(h.requests, []);
+  h.host.onLoadMore = () => {};
+  h.fill();
+  assert.deepEqual(h.requests, [9211]);
 });

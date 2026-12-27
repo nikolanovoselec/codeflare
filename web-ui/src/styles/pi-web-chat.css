@@ -58,6 +58,15 @@
   }
 }
 
+/* The native popover backdrop ends at the iframe. Shade the surrounding
+   workspace without covering the draft or intercepting pointer events. */
+.layout-workspace--chat:has(.pi-web-chat--active .pi-web-chat__frame[data-codeflare-todo-open]):not(:has(
+  .session-dropdown__backdrop, .header-user-dropdown, .header-timer-dropdown, .operator-activity-backdrop,
+  .storage-panel-backdrop.open, .settings-backdrop.open)) > .layout-middle {
+  box-shadow: 0 0 0 100vmax var(--color-overlay-backdrop);
+  z-index: 51;
+}
+
 /* Dashboard and untiled Code share populated Chat geometry, never its compact height. */
 .layout-workspace {
   display: contents;

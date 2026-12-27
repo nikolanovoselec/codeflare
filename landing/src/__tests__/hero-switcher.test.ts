@@ -26,8 +26,8 @@ function applyStyles(doc: Document, width: number) {
   return view;
 }
 
-function mount(reduced = false) {
-  const root = dom(html).querySelector<HTMLElement>('[data-hero-switcher]')!;
+function mount(reduced = false, hash = '') {
+  const root = dom(html, `https://codeflare.ch/${hash}`).querySelector<HTMLElement>('[data-hero-switcher]')!;
   const doc = root.ownerDocument;
   const { Event, EventTarget, KeyboardEvent } = doc.defaultView!;
   const motion = Object.assign(new EventTarget(), { matches: reduced });
@@ -179,6 +179,24 @@ describe('Product hero switcher (REQ-LANDING-020)', () => {
     for (const panel of [code, mesh]) {
       expect(view.getComputedStyle(panel).gridArea).toMatch(/^1\s*\/\s*1(?:\s*\/|$)/);
     }
+  });
+
+  it.each([true, false])('follows product fragments without resuming playback (reduced: %s)', reduced => {
+    const { code, mesh, doc, pause, advance, expectSelected } = mount(reduced, '#inference-mesh');
+    const win = doc.defaultView!;
+    const visit = (hash: string) => {
+      win.location.hash = hash;
+      win.dispatchEvent(new win.Event('hashchange'));
+      advance(15_000);
+    };
+    expectSelected(mesh);
+    if (!reduced) pause.click();
+    visit('#codeflare');
+    expectSelected(code);
+    visit('#inference-mesh');
+    expectSelected(mesh);
+    visit('#operations');
+    expectSelected(mesh);
   });
 
   it('gives each product ten seconds and exposes only its selected panel', () => {

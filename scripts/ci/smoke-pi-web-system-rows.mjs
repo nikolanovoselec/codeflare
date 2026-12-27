@@ -35,7 +35,7 @@ const workspaceCss = await Promise.all(['layout', 'header', 'animations', 'float
 const bootStyle = (await readFile(new URL('../../web-ui/index.html', import.meta.url), 'utf8'))
   .match(/<style id="boot-style">([\s\S]*?)<\/style>/)?.[1];
 assert.ok(bootStyle, 'first-paint loader styles');
-const dashboardCss = await Promise.all(['design-tokens', 'typography', 'icon-button', 'stat-cards', 'session-switcher', 'session-stat-card', 'session-dropdown', 'create-session-dialog', 'github-panel',
+const dashboardCss = await Promise.all(['design-tokens', 'workspace-overlay', 'typography', 'icon-button', 'stat-cards', 'session-switcher', 'session-stat-card', 'session-dropdown', 'create-session-dialog', 'github-panel',
   'operator-dropdown', 'session-limit-popup', 'session-context-menu', 'downloads-disabled-popup', 'terminal-tabs', 'tiling-overlay', 'settings-panel'].map(file =>
   readFile(new URL(`../../web-ui/src/styles/${file}.css`, import.meta.url), 'utf8')));
 dashboardCss.push(await readFile(new URL('../../web-ui/src/components/admin/AnalyticsFilters.css', import.meta.url), 'utf8'));
@@ -1003,7 +1003,7 @@ async function verifyRows() {
       for (let i = 0; i < 4; i++) await tick();
       const before = offset();
       if (before < 300 || before > 430 || view.followingLive) throw Error('Expected a visible paused landmark');
-      // From here until cleanup, only the real backfill helper can request a page.
+      // A paused reader already has a scrollable transcript. Page manually.
       const sample = async () => {
         await tick();
         const drift = offset() - before;
@@ -1013,9 +1013,12 @@ async function verifyRows() {
       };
       enabled = true;
       schedule();
+      await sample();
+      if (cursors.length) throw Error('Automatic history continued past a scrollable viewport');
       for (let i = 1; i <= 13; i++) {
+        root.querySelector('.history-load-button').click();
         for (let n = 0; n < 20 && !view.loadingMore; n++) await sample();
-        if (!view.loadingMore || cursors.length !== i || cursors.at(-1) !== view.messageStart) throw Error('Expected automatic page ' + i);
+        if (!view.loadingMore || cursors.length !== i || cursors.at(-1) !== view.messageStart) throw Error('Expected manual page ' + i);
         await sample(); await sample();
         if (i === 10) {
           // Start a reply during the pending request, then grow that same row
@@ -1087,13 +1090,12 @@ async function verifyRows() {
         cancelAnimationFrame(frame);
         frame = requestAnimationFrame(fill);
       });
-      for (const cursor of [201, 101, 1]) {
+      for (const cursor of [201, 101]) {
         for (let i = 0; i < 20 && !view.loadingMore; i++) await new Promise(requestAnimationFrame);
         if (!view.loadingMore || cursors.at(-1) !== cursor) throw Error('History stalled at ' + cursor + ': ' + cursors);
-        if ((scroller.scrollHeight > scroller.clientHeight) !== (cursor === 1)) throw Error('Unexpected sparse history scroll range at ' + cursor);
+        if (scroller.scrollHeight > scroller.clientHeight) throw Error('Unexpected sparse history scroll range at ' + cursor);
         const page = cursor === 201 ? Array.from({ length: 100 }, hidden)
-          : cursor === 101 ? Array.from({ length: 100 }, (_, i) => line('user', 'text', 'Older reply ' + i))
-          : [line('user', 'text', 'Beginning')];
+          : Array.from({ length: 100 }, (_, i) => line('user', 'text', 'Older reply ' + i));
         view.messages = [...page, ...view.messages];
         view.messageStart -= page.length;
         view.hasMore = view.messageStart > 0;
@@ -1101,9 +1103,12 @@ async function verifyRows() {
         await view.updateComplete;
       }
       await new Promise(requestAnimationFrame);
-      if (cursors.join() !== '201,101,1' || !scroller.querySelector('article.msg.user formatted-text')?.text?.includes('Beginning')) {
-        throw Error('History must reach the first visible reply without a swipe or duplicate request');
+      await new Promise(requestAnimationFrame);
+      if (cursors.join() !== '201,101' || scroller.scrollHeight <= scroller.clientHeight) {
+        throw Error('History must fill a short viewport and stop without a swipe');
       }
+      transcript.querySelector('.history-load-button').click();
+      if (cursors.join() !== '201,101,1') throw Error('Earlier messages must remain available manually');
     } finally {
       fill?.dispose(); stop?.();
       cancelAnimationFrame(frame);
@@ -2916,7 +2921,9 @@ async function verifyRows() {
       storage.style.maxHeight = fullFrame.height + 'px';
       storage.style.setProperty('--storage-available', storage.style.maxHeight);
       const sheet = box(storage);
-      if (Math.abs(sheet.bottom - doc.defaultView.innerHeight) > 1 || Math.abs(sheet.height - small) > 1
+      const handle = doc.defaultView.getComputedStyle(storage, '::before');
+      if (handle.width !== '36px' || handle.height !== '4px' || storageStyle.borderTopLeftRadius !== '12px'
+          || storageStyle.borderTopColor !== 'rgb(83, 101, 109)' || Math.abs(sheet.bottom - doc.defaultView.innerHeight) > 1 || Math.abs(sheet.height - small) > 1
           || sheet.bottom - box(zone.lastElementChild).bottom > 20) {
         throw Error(width + ': short phone Storage must hug the list at the visible bottom');
       }
@@ -3607,7 +3614,7 @@ async function verifyRows() {
     const description = agent.querySelector('.csd-agent-desc');
     if (box(agent).width > width || (!phone && box(agent).width <= box(button).width)
         || description.scrollWidth > description.clientWidth + 1 || agent.scrollWidth > agent.clientWidth + 1
-        || !textStyle(agent).backgroundColor.startsWith('rgb(') || textStyle(agent).opacity !== '1') {
+        || textStyle(agent).backgroundColor !== 'rgba(25, 31, 35, 0.9)' || textStyle(agent).opacity !== '1') {
       throw Error(width + ': agent picker width, text wrapping or backing');
     }
     agent.style.setProperty('max-height', '240px', 'important');
@@ -3839,11 +3846,24 @@ async function verifyRows() {
     const create = doc.createElement('button');
     create.className = 'session-dropdown__new-session';
     create.style.transition = 'none'; // Compare both steady-state colors on the same button.
-    picker.prepend(create);
-    if (!textStyle(picker).backgroundColor.startsWith('rgb(')) throw Error(width + ': translucent session switcher');
+    const sessionHeading = doc.createElement('h2');
+    sessionHeading.className = 'session-dropdown__title';
+    sessionHeading.textContent = 'Sessions';
+    picker.prepend(sessionHeading, create);
+    const checkSwitcher = () => {
+      const surface = textStyle(picker);
+      if (surface.backgroundColor !== 'rgba(25, 31, 35, 0.9)' || surface.borderTopColor !== 'rgb(83, 101, 109)'
+          || surface.opacity !== '1' || surface.paddingLeft !== '12px' || box(sessionHeading).height !== 56) throw Error(width + ': inconsistent session surface');
+      const handle = doc.defaultView.getComputedStyle(picker, '::before');
+      if (phone && (handle.width !== '36px' || handle.height !== '4px' || surface.borderTopLeftRadius !== '12px')) {
+        throw Error(width + ': missing switcher sheet handle or radius');
+      }
+    };
+    checkSwitcher();
     checkLaunchLabels(create, ['New Session', 'Updating', 'Update pending']);
     // REQ-TERM-051: Vibe uses the dashed launcher, not Code's filled picker toggle.
     picker.classList.remove('session-dropdown--code');
+    checkSwitcher();
     create.innerHTML = '<svg width="16" height="16" fill="currentColor"></svg><span>New Session</span>';
     const nameStyle = textStyle(picker.querySelector('.session-stat-card__name'));
     const launchStyle = textStyle(create.lastElementChild);
@@ -4242,7 +4262,7 @@ let notifiedPrivateInput = false;
 const privateFixtureValue = 'synthetic-browser-only';
 const previousHistory = { role: 'user', entryId: 'bounded-earlier', content: [{ type: 'text', text: 'Earlier bounded page' }] };
 const privateTail = [
-  // Enough one-line exchanges to scroll, still below the automatic backfill target.
+  // Enough one-line exchanges to scroll before manually paging.
   ...Array.from({ length: 24 }, (_, i) => ({
     role: i % 2 ? 'assistant' : 'user', entryId: `bounded-row-${i}`,
     content: [{ type: 'text', text: `History row ${i}` }],
@@ -4557,7 +4577,7 @@ const server = createServer(async (req, res) => {
   if (privateHistoryFixture && prefix === attachment && req.method === 'GET'
     && scoped === `api/machines/local/sessions/${bound}/messages` && searchParams.get('before') === '1') {
     const pending = earlierPage;
-    if (pending) pending.requests++;
+    if (pending) { pending.requests++; pending.limit = searchParams.get('limit'); }
     const stalled = await pending?.promise === 'stall';
     if (res.destroyed) return;
     res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({
@@ -5455,7 +5475,7 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
         title: getComputedStyle(title).color, details: getComputedStyle(details).color, foregroundOpaque: foreground.every(opaque) };
     })()`);
     assert.deepEqual(appearance.icons, expectedTodoIcons);
-    assert.equal(appearance.background, 'rgba(34, 34, 34, 0.9)');
+    assert.equal(appearance.background, 'rgba(25, 31, 35, 0.9)');
     assert.equal(appearance.opacity, '1');
     assert.equal(appearance.foregroundOpaque, true, 'Todo text and glyphs are opaque through their wrappers');
     assert.equal(appearance.details, 'rgb(170, 170, 170)', 'secondary details use Graphite muted text');
@@ -5721,12 +5741,14 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
         const popup = ${todoPanel};
         if (!popup?.matches(':popover-open')) return null;
         const bounds = popup.getBoundingClientRect();
-        const editor = ${workflowEditor};
         const trigger = (${workflowButton('Tasks & Graphs')}).getBoundingClientRect();
-        const reference = ${width <= 640 && !compact} ? editor.shadowRoot.querySelector('.editor-input').getBoundingClientRect() : trigger;
+        const editor = ${workflowEditor};
+        const sheet = ${width <= 640};
+        const surface = getComputedStyle(popup);
+        const handle = getComputedStyle(popup, '::before');
         const title = [...popup.querySelectorAll('span')].find(el => el.textContent === 'Review <scope>');
         const style = title && getComputedStyle(title);
-        const clearance = reference.top - 6 - 8;
+        const clearance = sheet ? innerHeight - 44 : trigger.top - 6 - 8;
         const subjects = [...popup.querySelectorAll('span > span:first-child')];
         const rows = subjects.map(subject => subject.parentElement.parentElement);
         const list = rows[0]?.parentElement;
@@ -5741,8 +5763,13 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
         if (!(bounds.width > 0 && Math.abs(bounds.height - Math.min(natural, clearance)) <= 2
           && (${width} !== 1198 || Math.abs(bounds.bottom - (seventh.top + seventh.height / 2)) <= 2
             && subjects[6].getBoundingClientRect().height > subjects[0].getBoundingClientRect().height)
-          && bounds.left >= 0 && bounds.right <= innerWidth && Math.abs(reference.top - bounds.bottom - 6) <= 1
-          && getComputedStyle(popup).borderRadius === '6px' && style?.fontSize === '14px' && style.fontWeight === '400'
+          && bounds.left >= 0 && bounds.right <= innerWidth && (sheet
+            ? bounds.left === 0 && bounds.width === innerWidth && Math.abs(bounds.bottom - innerHeight) <= 1
+              && handle.width === '36px' && handle.height === '4px' && surface.borderBottomLeftRadius === '0px'
+            : Math.abs(trigger.top - bounds.bottom - 6) <= 1)
+          && surface.borderTopLeftRadius === (sheet ? '12px' : '8px')
+          && surface.borderTopColor === 'rgb(83, 101, 109)' && getComputedStyle(popup, '::backdrop').backgroundColor === 'rgba(0, 0, 0, 0.5)'
+          && style?.fontSize === '14px' && style.fontWeight === '400'
           && [...popup.querySelectorAll('span')].every(label => getComputedStyle(label).fontSize === style.fontSize)
           && Math.abs(mid(countBox) - mid(titleBox)) <= 1
           && rows.every((row, i) => {
@@ -5897,6 +5924,8 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
         const frame = ${frame};
         const panel = (${editor}).shadowRoot.querySelector('[data-ui-context="composer-todo"]');
         if (!panel?.matches(':popover-open')) return null;
+        // The actions are reachable before the entrance slide settles.
+        if (panel.getAnimations().some(a => a.animationName === 'codeflare-tasks-in' && a.playState !== 'finished')) return null;
         const toolbar = panel.getBoundingClientRect();
         const outer = frame.getBoundingClientRect();
         const notice = frame.ownerDocument.querySelector('.repository-restore-notice').getBoundingClientRect();
@@ -7198,7 +7227,7 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
   } finally { streamingFixture = false; }
 
   progress.step = 'Private Input and history reload';
-  await verifyPrivateInputSaveAndHistoryReload();
+  await runSeparately('Private Input and history reload', verifyPrivateInputSaveAndHistoryReload);
   async function verifyPrivateInputSaveAndHistoryReload() {
     const transcript = "document.querySelector('pi-web-app')?.shadowRoot?.querySelector('chat-view')?.shadowRoot";
     const formRoot = `${transcript}?.querySelector('pi-web-transcript-renderer')?.shadowRoot?.querySelector('pi-web-private-input')?.shadowRoot`;
@@ -7404,8 +7433,13 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
         texts.filter(text => [prompt.content[0].text, partial, answer.content[0].text].includes(text)),
         [prompt.content[0].text, reply], 'one prompt followed by one reply');
       const checkEarlier = async ({ retryWithEvents = false } = {}) => {
-        await until('sparse history requests the earlier page without a swipe or click', () => earlierPage.requests, Boolean);
+        const earlier = `(${transcript}).querySelector('.history-load-button:enabled')`;
+        await until('manual paging available in scrollable history', () => page(`!!(${earlier})`), Boolean);
+        assert.equal(earlierPage.requests, 0);
+        await page(`(${earlier}).click()`);
+        await until('manual paging requests earlier history', () => earlierPage.requests, Boolean);
         assert.equal(earlierPage.requests, 1);
+        assert.equal(earlierPage.limit, '100', 'retain native bounded page size');
         if (retryWithEvents) {
           await press(eventsToggle);
           await afterRender(); // Finish the toggle frame before the stalled response arrives.

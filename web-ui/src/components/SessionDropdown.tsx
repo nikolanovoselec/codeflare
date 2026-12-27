@@ -1,5 +1,5 @@
 import { Component, Show, For, createSignal, createMemo, createEffect, onCleanup } from 'solid-js';
-import { mdiChevronDown, mdiChevronUp, mdiPlus } from '@mdi/js';
+import { mdiChevronDown, mdiChevronUp, mdiLayersTripleOutline, mdiPlus } from '@mdi/js';
 import Icon from './Icon';
 import SelectableSessionCard from './SelectableSessionCard';
 import MultiViewActionRow from './MultiViewActionRow';
@@ -233,6 +233,7 @@ const SessionDropdown: Component<SessionDropdownProps> = (props) => {
         style={position()}
         data-testid="session-dropdown"
       >
+        <h2 class="session-dropdown__title"><Icon path={mdiLayersTripleOutline} size={19} aria-hidden="true" />Sessions</h2>
         <button
           type="button"
           ref={createButton}

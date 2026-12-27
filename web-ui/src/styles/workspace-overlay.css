@@ -1,0 +1,45 @@
+/* Session overlays share one translucent layer. Never fade the controls. */
+.storage-panel,
+.session-dropdown,
+.create-session-dialog.create-session-dialog--agent {
+  background: rgb(25 31 35 / 90%);
+  border: 1px solid #53656d;
+  border-radius: 8px;
+  box-shadow: var(--shadow-lg);
+}
+
+.storage-panel-title, .session-dropdown__title {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-block: 0;
+  font: 600 var(--text-lg)/var(--leading-tight) var(--font-mono);
+  text-transform: uppercase;
+}
+.storage-panel-title svg, .session-dropdown__title svg { color: var(--color-accent); }
+
+@keyframes workspace-panel-in {
+  from { translate: 0 8px; }
+  to { translate: 0 0; }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .storage-panel.open, .session-dropdown { animation: workspace-panel-in 200ms ease-out; }
+}
+
+@media (max-width: 640px) {
+  .storage-panel, .session-dropdown--bottom-sheet,
+  .create-session-dialog.create-session-dialog--agent { border-radius: 12px 12px 0 0; }
+
+  .storage-panel::before, .session-dropdown--bottom-sheet::before,
+  .create-session-dialog--agent .csd-section::before {
+    content: '';
+    display: block;
+    flex: none;
+    margin: 10px auto 0;
+    width: 36px;
+    height: 4px;
+    border-radius: 2px;
+    background: #59666a;
+  }
+}

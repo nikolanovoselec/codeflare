@@ -11,7 +11,8 @@ export function enhanceHeroSwitcher(root: HTMLElement): void {
   const pause = controls.querySelector<HTMLButtonElement>('[data-hero-pause]')!;
   const panels = Array.from(root.querySelectorAll<HTMLElement>('.hero-panels > header'));
   const motion = matchMedia('(prefers-reduced-motion: reduce)');
-  let current = Math.max(0, panels.findIndex(panel => `#${panel.id}` === doc.location.hash));
+  const linkedPanel = () => panels.findIndex(panel => `#${panel.id}` === doc.location.hash);
+  let current = Math.max(0, linkedPanel());
   let paused = false;
   let visible = false;
   let hovered: Element | null = null;
@@ -110,6 +111,10 @@ export function enhanceHeroSwitcher(root: HTMLElement): void {
     });
   }
 
+  doc.defaultView!.addEventListener('hashchange', () => {
+    const index = linkedPanel();
+    if (index >= 0) select(index);
+  });
   doc.addEventListener('visibilitychange', syncClock);
   motion.addEventListener('change', render);
   const observer = new IntersectionObserver(entries => {

@@ -370,9 +370,9 @@ describe('SessionDropdown', () => {
       expect(actions).toEqual([]);
     });
 
-    it('keeps the open Code switcher opaque and above the keyboard across phone breakpoints', async () => {
+    it('keeps the open Code switcher at 90% opacity and above the keyboard across phone breakpoints', async () => {
       const style = document.createElement('style');
-      style.textContent = readFileSync(resolve('src/styles/session-dropdown.css'), 'utf8');
+      style.textContent = readFileSync('src/styles/workspace-overlay.css', 'utf8') + readFileSync(resolve('src/styles/session-dropdown.css'), 'utf8');
       document.head.append(style);
       try {
         vi.stubGlobal('innerHeight', 800);
@@ -393,7 +393,7 @@ describe('SessionDropdown', () => {
           setMobile(width === 640);
           fireEvent.resize(window);
           const surface = getComputedStyle(menu);
-          expect(surface.backgroundColor).toMatch(/^rgb\(/);
+          expect(surface.backgroundColor).toBe('rgba(25, 31, 35, 0.9)');
           expect(surface.position).toBe('fixed');
           expect(menu.style.maxHeight).toBe(width === 640 ? '600px' : '584px');
           expect(Number(surface.opacity || '1')).toBe(1);

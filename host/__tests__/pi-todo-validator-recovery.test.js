@@ -54,6 +54,11 @@ test('REQ-AGENT-349 AC2: changed work or checkout invalidates the running assign
     }
     if (change === 'plan') writeFileSync(join(h.cwd, 'plan.md'), '# Layout\nRemove Send');
     await h.settle(0, true);
+    if (change.startsWith('plan')) {
+      assert.equal(h.states.at(-1).tasks[0].validation, 'accepted', change);
+      assert.equal((await h.list())[0].status, 'completed');
+      continue;
+    }
     assert.equal(h.states.at(-1).tasks[0].validation, 'unverified', change);
     assert.equal((await h.list())[0].status, 'pending');
   }

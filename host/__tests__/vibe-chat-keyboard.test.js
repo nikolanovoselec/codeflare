@@ -17,11 +17,12 @@ for (const tablet of [false, true]) test(`REQ-AGENT-287 AC6: keep the typing edg
   const viewport = Object.assign(new EventTarget(), { height: 900, scale: 1, offsetTop: 0 });
   const win = Object.assign(new EventTarget(), { visualViewport: viewport, innerHeight: 900, matchMedia: () => ({ matches: tablet }) });
   const doc = Object.assign(new EventTarget(), { visibilityState: 'visible', documentElement: { clientHeight: 900 } });
-  const frames = new Set();
+  const frames = new Set(), deadlines = new Set();
   const module = { exports: {} };
   const keyboard = { overlaysContent: true };
   const mobile = { disableVirtualKeyboardOverlay() { keyboard.overlaysContent = false; } };
   runInNewContext(code, { module, require: name => name === '../lib/mobile' ? mobile : {}, window: win, document: doc,
+    setTimeout(fn) { deadlines.add(fn); return fn; }, clearTimeout(fn) { deadlines.delete(fn); },
     requestAnimationFrame(fn) { frames.add(fn); return fn; }, cancelAnimationFrame(fn) { frames.delete(fn); } });
   const { document } = parseHTML('<html><body><main class="layout-workspace"><section><iframe></iframe></section></main></body></html>');
   const workspace = document.querySelector('main'), region = document.querySelector('section'), frame = region.querySelector('iframe');
@@ -82,6 +83,26 @@ for (const tablet of [false, true]) test(`REQ-AGENT-287 AC6: keep the typing edg
   for (const frame of [...frames]) if (frames.delete(frame)) frame();
   assert.equal(inset, 300, 'foreground without a second viewport event');
   visible();
+  // A Send tap can blur inside the frame before the OS has finished
+  // retracting the keyboard. Neither the workspace nor the iframe resizes.
+  binding.settle();
+  for (const frame of [...frames]) if (frames.delete(frame)) frame();
+  assert.equal(inset, 300, 'do not uncover a still-open keyboard');
+  viewport.height = 865;
+  for (const callback of [...deadlines]) if (deadlines.delete(callback)) callback();
+  assert.equal(inset, 0, 'release the old keyboard space without another resize');
+  visible();
+  viewport.height = 565;
+  viewport.dispatchEvent(new Event('resize'));
+  binding.settle();
+  viewport.height = 865;
+  for (const frame of [...frames]) if (frames.delete(frame)) frame();
+  assert.equal(inset, 0, 'refit on the next paint when geometry is ready');
+  viewport.height = 565;
+  viewport.dispatchEvent(new Event('resize'));
+  for (const callback of [...deadlines]) if (deadlines.delete(callback)) callback();
+  assert.equal(inset, 300, 'keep a reopened keyboard clear');
+  binding.settle();
   viewport.scale = 1.25;
   viewport.dispatchEvent(new Event('resize'));
   assert.equal(inset, 0, 'zoom is not a keyboard');
@@ -90,5 +111,6 @@ for (const tablet of [false, true]) test(`REQ-AGENT-287 AC6: keep the typing edg
   viewport.scale = 1;
   viewport.dispatchEvent(new Event('resize'));
   for (const frame of frames) frame();
+  for (const callback of deadlines) callback();
   assert.equal(inset, 0, 'retired listeners and frames no longer resize Chat');
 });

@@ -5,6 +5,7 @@
 /* Import design system */
 @import './styles/design-tokens.css';
 @import './styles/animations.css';
+@import './styles/workspace-overlay.css';
 @import './styles/components.css';
 @import './styles/typography.css';
 

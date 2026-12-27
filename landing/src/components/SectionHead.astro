@@ -16,6 +16,7 @@
  * slot carries any trailing in-head content, e.g. the security micro-CTA.
  */
 interface Props {
+  id?: string;
   kicker: string;
   title: string;
   lead?: string;
@@ -24,10 +25,10 @@ interface Props {
   substation?: boolean;
   reveal?: boolean;
 }
-const { kicker, title, lead, leadHtml, substation = false, reveal = true } = Astro.props;
+const { id, kicker, title, lead, leadHtml, substation = false, reveal = true } = Astro.props;
 ---
 
-<div class:list={['section-head', { substation }, { reveal }]}>
+<div id={id} class:list={['section-head', { substation }, { reveal }]}>
   <p class="kicker">{kicker}</p>
   {substation ? <h3>{title}</h3> : <h2>{title}</h2>}
   {leadHtml ? <p class="lead" set:html={leadHtml} /> : lead && <p class="lead">{lead}</p>}

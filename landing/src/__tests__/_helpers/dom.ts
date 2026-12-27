@@ -11,8 +11,8 @@ import { Window } from 'happy-dom';
  * fragment (e.g. a single <div class="terminal">…) and a full page document
  * (the <body> inner HTML is extracted first so head boilerplate is ignored).
  */
-export function dom(html: string): HTMLElement {
-  const win = new Window();
+export function dom(html: string, url?: string): HTMLElement {
+  const win = new Window({ url });
   const bodyMatch = html.match(/<body[^>]*>([\s\S]*)<\/body>/i);
   win.document.body.innerHTML = bodyMatch ? bodyMatch[1] : html;
   return win.document.body as unknown as HTMLElement;

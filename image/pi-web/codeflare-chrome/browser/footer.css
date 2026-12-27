@@ -634,12 +634,45 @@
   opacity: .28;
 }
 
-/* Keep the stock popup positioner; only the task list scrolls. */
+/* The embedded renderer owns its shadow root. Match workspace-overlay.css. */
+@keyframes codeflare-tasks-in {
+  from { translate: 0 8px; }
+  to { translate: 0 0; }
+}
+:host(prompt-editor) [data-ui-context="composer-todo"]::backdrop {
+  background: rgb(0 0 0 / 50%);
+  pointer-events: none;
+}
+@media (prefers-reduced-motion: no-preference) {
+  :host(prompt-editor) [data-ui-context="composer-todo"]:popover-open { animation: codeflare-tasks-in 200ms ease-out; }
+}
 :host(prompt-editor) [data-ui-context="composer-todo"]:popover-open {
   display: flex;
   flex-direction: column;
   overflow: hidden;
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+  background: rgb(25 31 35 / 90%);
+  border: 1px solid #53656d;
+  border-radius: 8px;
+  box-shadow: 0 4px 16px rgb(0 0 0 / 50%);
   font: calc(14px * var(--codeflare-ui-scale, 1))/calc(20px * var(--codeflare-ui-scale, 1)) var(--pi-font, system-ui, sans-serif);
+}
+@media (max-width: 640px) {
+  :host(prompt-editor) [data-ui-context="composer-todo"]:popover-open {
+    border-radius: 12px 12px 0 0;
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+  }
+  :host(prompt-editor) [data-ui-context="composer-todo"]:popover-open::before {
+    content: '';
+    flex: none;
+    margin: 10px auto 0;
+    width: 36px;
+    height: 4px;
+    border-radius: 2px;
+    background: #59666a;
+  }
 }
 
 :host(prompt-editor) .codeflare-todo-header {
@@ -648,14 +681,14 @@
   justify-content: space-between;
   flex: none;
   gap: 8px;
-  padding-inline-start: 10px;
-  border-block-end: 1px solid var(--pi-border-muted);
-  min-block-size: 44px;
+  padding-inline-start: 12px;
+  border-block-end: 1px solid #36464d;
+  min-block-size: 56px;
 }
 :host(prompt-editor) .codeflare-todo-heading {
   display: flex;
   flex-wrap: wrap;
-  align-items: baseline;
+  align-items: center;
   gap: 0 6px;
 }
 :host(prompt-editor) .codeflare-todo-actions { flex: none; }
@@ -673,11 +706,22 @@
   display: flex;
   align-items: flex-start;
   gap: 6px;
-  padding: var(--ui-control-padding, 6px 10px);
+  padding: 6px 12px;
   overflow-wrap: anywhere;
 }
-:host(prompt-editor) .codeflare-todo-row + .codeflare-todo-row { border-block-start: 1px solid var(--pi-border-muted); }
-:host(prompt-editor) .codeflare-todo-title { font-weight: 600; }
+:host(prompt-editor) .codeflare-todo-row + .codeflare-todo-row { border-block-start: 1px solid #36464d; }
+:host(prompt-editor) .codeflare-todo-heading > svg {
+  width: 19px;
+  height: 19px;
+  margin-right: 4px;
+  fill: var(--codeflare-prompt-focus, var(--pi-accent));
+}
+:host(prompt-editor) .codeflare-todo-title {
+  font-family: var(--pi-mono, monospace);
+  font-size: calc(16px * var(--codeflare-ui-scale, 1));
+  font-weight: 600;
+  text-transform: uppercase;
+}
 :host(prompt-editor) .codeflare-todo-text { display: grid; flex: 1; min-inline-size: 0; }
 :host(prompt-editor) .codeflare-todo-detail { color: var(--pi-muted); }
 :host(prompt-editor) .codeflare-todo-status { white-space: nowrap; }

@@ -1,0 +1,41 @@
+---
+interface Props { title: string; icon: string; at: number; until: number; phone?: boolean }
+const { title, icon, at, until, phone = true } = Astro.props;
+---
+<span class="veil" data-at={at} data-until={until}></span>
+<span class:list={['overlay', { sheet: phone }]} aria-label={title} data-panel data-at={at} data-until={until}>
+  <span class="heading">
+    <svg viewBox="0 0 24 24"><path d={icon}/></svg>
+    <strong>{title}</strong>
+    <slot name="actions" />
+  </span>
+  <slot />
+</span>
+<style>
+  /* One perimeter, independent of the scrolling content and the poster. */
+  .veil { position: absolute; inset: 0; background: rgb(0 0 0 / 50%); }
+  .overlay {
+    position: absolute; overflow: hidden; box-sizing: border-box;
+    background: rgb(25 31 35 / 90%); color: #e8e8e8;
+    border: max(1px, var(--unit)) solid #53656d;
+    box-shadow: 0 calc(4 * var(--unit)) calc(16 * var(--unit)) #0008;
+    font: 400 calc(14 * var(--unit))/1.42857 var(--replay-family);
+  }
+  /* Native 338px popup, 6px above the Tasks trigger at 1280 × 800. */
+  .overlay:not(.sheet) { left: 45.234375%; bottom: 12.5%; width: 26.40625%; border-radius: .625cqw; }
+  .sheet {
+    inset: auto 0 0;
+    /* Follow the inside of the gallery frame’s 1px border. */
+    border-radius: calc(12 * var(--unit)) calc(12 * var(--unit)) calc(var(--radius) - 1px) calc(var(--radius) - 1px);
+  }
+  .sheet::before {
+    content: ''; display: block; margin: calc(10 * var(--unit)) auto 0;
+    width: calc(36 * var(--unit)); height: calc(4 * var(--unit)); border-radius: 2px; background: #59666a;
+  }
+  .heading {
+    display: flex; align-items: center; padding-left: calc(12 * var(--unit)); height: calc(56 * var(--unit));
+    box-shadow: inset 0 calc(-1 * var(--unit)) #36464d;
+  }
+  .heading > svg { width: calc(19 * var(--unit)); margin-right: calc(10 * var(--unit)); fill: var(--signal); }
+  strong { font: 600 calc(16 * var(--unit))/1.2 var(--font-mono); text-transform: uppercase; }
+</style>

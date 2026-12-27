@@ -38,6 +38,14 @@ describe('REQ-LANDING-016: dependency remediation preserves built static pages',
     if (page === 'index.html') {
       // Public navigation/form and native trust-logo artifact contracts.
       expect(main!.querySelector('#contact form')).not.toBeNull();
+      const markdown = readFileSync(resolve(output, '../index.md'), 'utf8');
+      const privacy = readFileSync(resolve(output, 'privacy/index.md'), 'utf8');
+      expect(readFileSync(resolve(output, '../llms-full.txt'), 'utf8')).toBe(`${markdown}\n${privacy}`);
+      for (const id of ['enterprise', 'try', 'docs', 'inference-mesh', 'delivery', 'security', 'operations', 'evaluation', 'workspace']) {
+        expect(main!.querySelectorAll(`#${id}`)).toHaveLength(1);
+        expect(markdown).toContain(`](https://codeflare.ch/#${id})`);
+      }
+      expect(markdown).not.toMatch(/ROTATEPHONE|<script|\/app\/|\/auth\/|\/landing\/login/);
       const logos = Array.from(main!.querySelectorAll('img[src]'))
         .map(image => new URL(image.getAttribute('src')!, 'https://codeflare.ch'))
         .filter(url => url.pathname.startsWith('/landing/customers/'));

@@ -392,7 +392,7 @@ describe('CreateSessionDialog', () => {
       // Vitest strips CSS imports. Apply the actual picker styles; browser smoke
       // covers line wrapping, media queries and compositing.
       style = document.createElement('style');
-      style.textContent = readFileSync('src/styles/create-session-dialog.css', 'utf8');
+      style.textContent = readFileSync('src/styles/workspace-overlay.css', 'utf8') + readFileSync('src/styles/create-session-dialog.css', 'utf8');
       document.head.append(style);
       vi.stubGlobal('innerWidth', 1024);
       vi.stubGlobal('innerHeight', 768);
@@ -506,9 +506,9 @@ describe('CreateSessionDialog', () => {
       expect(selections).toEqual([]);
     });
 
-    it('uses a fully opaque backing without blur or faded foreground', () => {
+    it('uses a 90% backing without blur or faded foreground', () => {
       const { dialog } = openPicker();
-      expect(getComputedStyle(dialog).backgroundColor).toMatch(/^rgb\(/);
+      expect(getComputedStyle(dialog).backgroundColor).toBe('rgba(25, 31, 35, 0.9)');
       const pi = screen.getByTestId('csd-agent-pi');
       for (const element of [dialog, pi, ...pi.querySelectorAll('*')]) {
         const rendered = getComputedStyle(element);

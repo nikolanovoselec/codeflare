@@ -1,0 +1,57 @@
+---
+interface Props { blue: boolean }
+const { blue } = Astro.props;
+// The two tiers let adjacent buttons share a baseline without zigzags.
+// Each polyline begins at the label edge and ends just outside the glyph.
+type Guide = [label: string, center: number, top: number, width: number, ...points: [number, number][]];
+const guides: Guide[] = blue ? [
+  ['Conversations',70,99,114,[15,176],[15,259],[40,259]],
+  ['Chat & History',280,149,114,[280,237],[95,237],[95,250]],
+  ['File Browser',410,149,106,[410,243],[159,243],[159,250]],
+  ['Events',578,149,68,[578,239],[880,239],[880,250]],
+  ['Profile & Usage',736.5,149,116,[736.5,215]],
+  ['VS Code IDE',805.5,99,91,[805.5,215]],
+  ['Workspace Panel',891,149,120,[945,225],[945,259],[920,259]],
+  ['Prompt',338,431,74,[338,329]],
+  ['Reasoning',224,431,90,[224,358]],
+  ['Attach File',901,481,95,[951,461],[951,316],[923,316]],
+  ['Send',814,431,54,[814,358],[879,358]],
+  ['Stop',914,431,54,[938,407],[938,358],[913,358]],
+] : [
+  ['Dashboard',50.5,149,81,[50.5,215]],
+  ['Session switcher',173,149,136,[173,215]],
+  ['Vibe / Code Mode',665,149,132,[665,215]],
+  ['Knowledge Vault',772.5,99,114,[772.5,215]],
+  ['Operators',821,149,74,[821,198],[838.5,215]],
+  ['Storage Browser',893,99,116,[872,141],[872,215]],
+  ['Settings',919,149,66,[919,200],[904.5,215]],
+  ['Model',142,431,62,[142,358]],
+  ['Tasks & Graphs',378,431,116,[430.5,378.5],[430.5,358]],
+  ['Validator',463.5,481,76,[463.5,358]],
+  ['Loop',496.5,431,46,[496.5,358]],
+  ['Goal',529.5,481,42,[529.5,358]],
+  ['Context Usage',887,431,108,[887,389]],
+];
+---
+<svg class="guides" viewBox="0 0 960 600" width="100%" height="100%" fill="none" stroke-linejoin="round">
+  {guides.map(([label,center,y,width,...points],i) => {
+    const x = center - width/2;
+    const step = blue ? (i+5)%12 : i;
+    const at = .15 + step * 1.03;
+    const route = `M${center} ${y < 300 ? y+22 : y} ` + points.map(([u,v]) => `L${u} ${v}`).join(' ');
+    // Test the outer corners and every bend against the same diagonal as the shot.
+    const edge = blue ? x : x + width;
+    const bounds = [[edge,y],[edge,y+22],...points].flat().join(' ');
+    return <g aria-label={label} data-guide={bounds}>
+      <path d={route} stroke="#ffffff82" stroke-width=".8" />
+      <rect x={x} y={y} width={width} height="22" rx="3" fill="#070809" />
+      <rect x={x} y={y} width={width} height="22" rx="3" aria-label={label} data-at={at} data-until={at+1.55} stroke="var(--signal)" stroke-width="1.4" fill="var(--signal)" fill-opacity=".18" />
+      <text x={x+width/2} y={y+11.5} text-anchor="middle" dominant-baseline="middle" fill="white">{label}</text>
+      <path d={route} stroke="var(--signal)" stroke-width="1.6" pathLength="1" stroke-dasharray="1" data-at={at} data-until={at+1.55} data-trace={at+.1} />
+    </g>;
+  })}
+</svg>
+<style>
+  g[hidden] { display: none; }
+  .guides { position: absolute; inset: 0; pointer-events: none; font-size: 11.5px; text-transform: uppercase; }
+</style>

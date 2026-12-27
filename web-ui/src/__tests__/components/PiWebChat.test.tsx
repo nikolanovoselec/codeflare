@@ -1752,6 +1752,31 @@ describe('Pi web Chat wrapper (REQ-AGENT-272)', () => {
     } finally { vi.unstubAllGlobals(); }
   });
 
+  it.each(['focusout', 'click'])('releases stale phone space after an embedded composer %s without a final resize', async event => {
+    vi.useFakeTimers();
+    const viewport = Object.assign(new EventTarget(), { height: 540, offsetTop: 0, scale: 1 });
+    vi.stubGlobal('visualViewport', viewport);
+    vi.stubGlobal('matchMedia', () => Object.assign(new EventTarget(), { matches: false }));
+    const layout = vi.spyOn(document.documentElement, 'clientHeight', 'get').mockReturnValue(900);
+    try {
+      render(() => <PiWebChat sessionId={SESSION_ID} generation={GENERATION} status={active} />);
+      const frame = loadChatFrame(chatFrame());
+      const region = screen.getByRole('region', { name: 'Pi Chat' });
+      const doc = frame.contentDocument!;
+      const editor = doc.body.appendChild(doc.createElement('prompt-editor')).attachShadow({ mode: 'open' });
+      const send = editor.appendChild(doc.createElement('button'));
+      send.dataset.composerAction = 'send';
+      expect(region.style.marginBlockEnd).toBe('360px');
+      send.dispatchEvent(new Event(event, { bubbles: true, composed: true }));
+      await vi.advanceTimersByTimeAsync(100);
+      expect(region.style.marginBlockEnd).toBe('360px');
+      viewport.height = 900;
+      await vi.advanceTimersByTimeAsync(400);
+      expect(region.style.marginBlockEnd).toBe('0px');
+      expect(chatFrame()).toBe(frame);
+    } finally { layout.mockRestore(); vi.unstubAllGlobals(); vi.useRealTimers(); }
+  });
+
   it('fits tablet Chat outside the frame through keyboard open, close and reopen', () => {
     const viewport = Object.assign(new EventTarget(), { height: window.innerHeight, offsetTop: 0, scale: 1 });
     vi.stubGlobal('visualViewport', viewport);
