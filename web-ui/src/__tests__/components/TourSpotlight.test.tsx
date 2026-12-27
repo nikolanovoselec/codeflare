@@ -165,7 +165,9 @@ it('attaches the card to the target in portrait, keyboard and landscape viewport
   const ring = document.querySelector<HTMLElement>('.tour-ring')!;
   const ringBottom = px(ring.style.top) + px(ring.style.height);
   expect(px(card().style.top)).toBeGreaterThan(ringBottom);
-  expect(px(card().style.top) - ringBottom).toBeLessThanOrEqual(24);
+  const portraitGap = px(card().style.top) - ringBottom;
+  expect(portraitGap).toBeGreaterThan(40);
+  expect(portraitGap).toBeLessThanOrEqual(64);
   const [tip, base] = endpoints();
   expect(tip[0]).toBe(rect.left + rect.width / 2);
   expect(tip[1]).toBeLessThanOrEqual(ringBottom);
@@ -175,6 +177,8 @@ it('attaches the card to the target in portrait, keyboard and landscape viewport
   tick(16);
   expect(px(card().style.top)).toBeGreaterThanOrEqual(100);
   expect(px(card().style.top) + 204).toBeLessThan(370);
+  expect(px(ring.style.top) - px(card().style.top) - 202).toBeLessThan(portraitGap);
+  expect(px(card().style.maxHeight)).toBeGreaterThanOrEqual(202);
   expect(endpoints()[0][1]).toBeGreaterThanOrEqual(px(ring.style.top));
   expect(endpoints()[0][1]).toBeLessThanOrEqual(rect.top);
   Object.assign(window.visualViewport!, { width: 780, height: 360, offsetTop: 0 });
@@ -183,7 +187,8 @@ it('attaches the card to the target in portrait, keyboard and landscape viewport
   tick(48);
   const cardRight = px(card().style.left) + px(card().style.width);
   expect(cardRight).toBeLessThan(rect.left);
-  expect(rect.left - cardRight).toBeLessThanOrEqual(28);
+  expect(px(ring.style.left) - cardRight).toBeGreaterThan(40);
+  expect(px(ring.style.left) - cardRight).toBeLessThanOrEqual(64);
   expect(endpoints()[0][0]).toBeGreaterThanOrEqual(px(ring.style.left));
   expect(endpoints()[0][1]).toBe(rect.top + rect.height / 2);
 });

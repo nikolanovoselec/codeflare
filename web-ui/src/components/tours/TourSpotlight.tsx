@@ -97,12 +97,12 @@ function dock(origin: number, offset: number, length: number) {
 }
 
 function place(card: HTMLElement, bounds: Bounds, ring: Bounds, flipped: boolean) {
-  const gap = 24;
+  const minGap = 24;
   const { left, right, top, bottom } = bounds;
   const w = Math.max(0, right - left);
   const h = Math.max(0, bottom - top);
-  const horizontal = Math.max(ring.left - left, right - ring.right) - gap;
-  const vertical = Math.max(ring.top - top, bottom - ring.bottom) - gap;
+  const horizontal = Math.max(ring.left - left, right - ring.right) - minGap;
+  const vertical = Math.max(ring.top - top, bottom - ring.bottom) - minGap;
   const phone = w <= 600 && h >= w;
   const landscape = w > h && h <= 500;
   const overlap = horizontal < 224 && vertical < 96;
@@ -113,6 +113,9 @@ function place(card: HTMLElement, bounds: Bounds, ring: Bounds, flipped: boolean
   pixels(card.style, 'width', width);
   pixels(card.style, 'maxHeight', limit);
   const height = Math.min(limit, card.scrollHeight + 2);
+  // Lengthen the connector only with space the fitted card doesn't need.
+  const spare = side ? horizontal - width : vertical - height;
+  const gap = minGap + clamp(spare, 0, 40);
   let x = clamp((ring.left + ring.right - width) / 2, left, right - width);
   let y = clamp((ring.top + ring.bottom - height) / 2, top, bottom - height);
   let path = '';
