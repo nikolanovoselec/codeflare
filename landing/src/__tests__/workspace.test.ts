@@ -10,7 +10,7 @@ beforeAll(async () => {
   html = await container.renderToString(Workspace);
 });
 
-const views = ['Anatomy', 'Vibe Mode', 'Code Mode', 'VS Code', 'Tasks & Graphs', 'Dashboard', 'Mobile'];
+const views = ['Anatomy', 'Dashboard', 'Vibe Mode', 'Code Mode', 'VS Code', 'Tasks & Graph', 'Mobile'];
 const phones = ['Chat', 'Tasks', 'Storage Browser'];
 function cycleMs(name: string) {
   if (name === 'Mobile' || name === 'Storage Browser') return 28_000;
@@ -128,7 +128,10 @@ describe('Workspace photography (REQ-LANDING-019)', () => {
     const urls = new Set<string>();
     for (const [i, photo] of photos.entries()) {
       expect(photo.hidden).toBe(false);
-      expect(photo.querySelector('figcaption')?.textContent?.trim()).toBeTruthy();
+      const caption = photo.querySelector('figcaption')!.textContent!.trim();
+      expect(caption).not.toMatch(/session replay/i);
+      expect(caption).toContain(['Validator', 'Stop a session to see memory consolidation, or switch modes, check Settings and reopen Payment Reliability.',
+        'waitlist', 'CI', '30 servers', 'EC2', 'Inference Mesh'][i]);
       const links = Array.from(photo.querySelectorAll<HTMLAnchorElement>('a[aria-label]'));
       expect(links).toHaveLength(views[i] === 'Mobile' ? 3 : 1);
       for (const [j, link] of links.entries()) {
@@ -137,9 +140,8 @@ describe('Workspace photography (REQ-LANDING-019)', () => {
         const image = link.querySelector('img')!;
         expect(image.alt.length).toBeGreaterThan(20);
         expect(link.getAttribute('href')).toBe(image.getAttribute('src'));
-        if (i === 1 || i === 2) {
+        if (views[i] === 'Vibe Mode' || views[i] === 'Code Mode') {
           expect([image.width, image.height]).toEqual([1280, 912]);
-          expect(photo.querySelector('figcaption')?.textContent).toMatch(/Session replays/);
           expect(photo.querySelector('figcaption a')?.getAttribute('href')).toBeTruthy();
           urls.add(image.src);
           continue;
@@ -186,7 +188,7 @@ describe('Workspace photography (REQ-LANDING-019)', () => {
     vi.useFakeTimers();
     onTestFinished(() => { vi.useRealTimers(); });
     const { visible, hint, links, buttons } = gallery(true, false, true);
-    buttons[2].click();
+    buttons[3].click();
     visible(true, 0.1);
     expect(hint()).toBeNull();
     visible(true);
@@ -224,7 +226,7 @@ describe('Workspace photography (REQ-LANDING-019)', () => {
     expect(hint()).toBeNull();
     reduce(true);
     portrait(true);
-    buttons[2].click();
+    buttons[3].click();
     expect(hint()).toBeNull();
     reduce(false);
     expect(hint()).not.toBeNull();
@@ -239,7 +241,7 @@ describe('Workspace photography (REQ-LANDING-019)', () => {
       expect(hint()).toBeNull();
       key(links()[0], 'ArrowRight');
     }
-    buttons[4].click();
+    buttons[5].click();
     expect(hint()).not.toBeNull();
     portrait(false);
   });
@@ -248,10 +250,10 @@ describe('Workspace photography (REQ-LANDING-019)', () => {
     const { buttons, swipe, links } = gallery(true);
     const selected = () => buttons.filter(button => button.getAttribute('aria-pressed') === 'true');
     expect(buttons.map(button => button.textContent)).toEqual(['Mobile', ...views.slice(0, -1)]);
-    buttons[2].click();
+    buttons[3].click();
     for (const dx of [160, -160]) {
       swipe(dx);
-      expect(selected()).toEqual([buttons[2]]);
+      expect(selected()).toEqual([buttons[3]]);
       expect(links()[0].getAttribute('aria-label')).toContain('Vibe Mode');
     }
   });
@@ -260,15 +262,15 @@ describe('Workspace photography (REQ-LANDING-019)', () => {
     const { buttons, links, key, doc } = gallery();
     expect(buttons.map((button) => button.textContent)).toEqual(views);
     expect(links()[0].getAttribute('aria-label')).toContain('Anatomy');
-    buttons[2].click();
+    buttons[3].click();
     expect(links()[0].querySelector('img')!.alt).toMatch(/Code Mode/);
-    expect(buttons[2].getAttribute('aria-pressed')).toBe('true');
-    key(buttons[2], 'End');
+    expect(buttons[3].getAttribute('aria-pressed')).toBe('true');
+    key(buttons[3], 'End');
     expect(doc.activeElement).toBe(buttons[6]);
     expect(links().map((link) => link.getAttribute('aria-label'))).toEqual(phones.map((name) => expect.stringContaining(name)));
     key(buttons[6], 'ArrowLeft');
     expect(doc.activeElement).toBe(buttons[5]);
-    expect(links()[0].getAttribute('aria-label')).toContain('Dashboard');
+    expect(links()[0].getAttribute('aria-label')).toContain('Tasks & Graph');
     key(buttons[5], 'ArrowRight');
     key(buttons[6], 'ArrowRight');
     expect(links()).toHaveLength(1);
@@ -279,21 +281,19 @@ describe('Workspace photography (REQ-LANDING-019)', () => {
   it('navigates to the VS Code photograph and wraps by keyboard', () => {
     const { visible, buttons, links, doc, key, phoneViews, dialog } = gallery(true);
     visible(true);
-    buttons[3].click();
+    buttons[4].click();
     key(links()[0], 'ArrowRight');
     expect(doc.activeElement).toBe(links()[0]);
-    expect(buttons[4].getAttribute('aria-pressed')).toBe('true');
+    expect(buttons[5].getAttribute('aria-pressed')).toBe('true');
     expect(links()[0].getAttribute('aria-label')).toContain('VS Code');
     expect(phoneViews.hidden).toBe(true);
     expect(dialog.open).toBe(false);
     key(links()[0], 'ArrowRight');
-    expect(links()[0].getAttribute('aria-label')).toContain('Tasks & Graphs');
-    key(links()[0], 'ArrowRight');
-    expect(links()[0].getAttribute('aria-label')).toContain('Dashboard');
+    expect(links()[0].getAttribute('aria-label')).toContain('Tasks & Graph');
     key(links()[0], 'ArrowRight');
     expect(links()[0].getAttribute('aria-label')).toContain('Chat');
     key(links()[0], 'ArrowLeft');
-    expect(links()[0].getAttribute('aria-label')).toContain('Dashboard');
+    expect(links()[0].getAttribute('aria-label')).toContain('Tasks & Graph');
   });
 
   it('keeps the editor deep link between Code Mode and Tasks across resizing', () => {
@@ -307,10 +307,10 @@ describe('Workspace photography (REQ-LANDING-019)', () => {
     key(links()[0], 'ArrowLeft');
     expect(links()[0].getAttribute('aria-label')).toContain('Code Mode');
     resize(false);
-    key(buttons[2], 'ArrowRight');
-    expect(links()[0].getAttribute('aria-label')).toContain('VS Code');
     key(buttons[3], 'ArrowRight');
-    expect(links()[0].getAttribute('aria-label')).toContain('Tasks & Graphs');
+    expect(links()[0].getAttribute('aria-label')).toContain('VS Code');
+    key(buttons[4], 'ArrowRight');
+    expect(links()[0].getAttribute('aria-label')).toContain('Tasks & Graph');
   });
 
   it.each([false, true])('plays the full gallery in navigation order and wraps with phone layout %s', narrow => {
@@ -330,20 +330,20 @@ describe('Workspace photography (REQ-LANDING-019)', () => {
     const g = gallery();
     g.visible(true);
     const entry = () => g.transitions.get(g.links()[0].closest('.comparison')!)?.[0].opacity;
-    g.buttons[1].click();
+    g.buttons[2].click();
     expect(entry()).toBe(0);
     g.time(22_000);
     expect(g.links()[0].getAttribute('aria-label')).toContain('Code Mode');
     expect(entry()).toBe(0);
     g.reduce(true);
     g.transitions.clear();
-    g.buttons[4].click();
+    g.buttons[5].click();
     expect(g.transitions.size).toBe(0);
   });
 
   it('holds each full-resolution VS Code theme while enlarged and restores focus', () => {
     const { visible, buttons, links, dialog, doc, load, time } = gallery();
-    buttons[3].click();
+    buttons[4].click();
     visible(true);
     const [link] = links();
     const [light, dark] = link.querySelectorAll('img');
@@ -366,7 +366,7 @@ describe('Workspace photography (REQ-LANDING-019)', () => {
     visible(true);
     const [link] = links();
     const caption = link.closest('figure')!.querySelector('figcaption')!;
-    expect(caption.textContent).toContain('Explore the controls in a Vibe Mode session.');
+    expect(caption.textContent).toContain('Validator');
     expect(caption.querySelector('button')).toBeNull();
     time(30_000);
     expect(links()[0]).toBe(link);
@@ -410,6 +410,8 @@ describe('Workspace photography (REQ-LANDING-019)', () => {
       expect(links()).toHaveLength(1);
       expect(links()[0].getAttribute('aria-label')).toContain(name);
       expect(buttons[0].getAttribute('aria-pressed')).toBe('true');
+      expect(phoneViews.hidden).toBe(false);
+      expect(phoneViews.textContent).toContain(['Inference Mesh', 'GPU-03', 'Code Mode'][i]);
       expect(phoneViews.textContent).toContain(name);
       expect(phoneViews.textContent).toContain(`${i + 1} of 3`);
     }
@@ -488,7 +490,7 @@ describe('Workspace photography (REQ-LANDING-019)', () => {
     g.visible(true);
     const mobile = ['Clone codeflare-inference-mesh', 'Cloned on main'];
     for (const [index, exchanges] of [
-      [4, [['Turn those tests into five tasks.', 'All five tasks are pending.'],
+      [5, [['Turn those tests into five tasks.', 'All five tasks are pending.'],
            ['Plan the VMware P-31 migration', 'No cutover until the pilot passes.']]],
       [6, [mobile, ['VMware P-31', 'Start with one VM.']]],
     ] as const) {
@@ -508,22 +510,25 @@ describe('Workspace photography (REQ-LANDING-019)', () => {
     g.visible(true);
     g.buttons[6].click();
     g.key(g.links()[0].parentElement!.querySelector<HTMLElement>('[role=slider]')!, 'End');
-    const check = (opening: boolean) => {
-      for (const side of g.links()[0].querySelectorAll('[data-track]')) {
-        const guide = side.querySelector<HTMLElement>('[aria-label="Chat controls"]')!;
-        expect(guide.hidden).toBe(!opening);
-        const draft = Array.from(side.querySelectorAll('[data-input]')).find(input => !input.closest('[hidden]'));
-        if (opening) expect(draft).toBeUndefined();
-        else expect(draft?.textContent).toBeTruthy();
-      }
-    };
-    check(true);
-    g.time(1_600);
-    check(false);
-    g.time(10_800);
-    check(false);
-    g.time(cycleMs('Mobile') - 12_400);
-    check(true);
+    const [coral, blue] = g.links()[0].querySelectorAll('[data-track]');
+    const guide = (side: Element) => side.querySelector<HTMLElement>('[aria-label="Chat controls"]')!;
+    const draft = (side: Element) => Array.from(side.querySelectorAll('[data-input]'))
+      .find(input => !input.closest('[hidden]'))?.textContent;
+    expect(coral.textContent).toMatch(/Recent sessions.*Inference Mesh/is);
+    expect(guide(blue).hidden).toBe(false);
+    g.time(2_500);
+    expect(guide(coral).hidden).toBe(false);
+    expect(draft(coral)).toBeUndefined();
+    expect(draft(blue)).toContain('VMware');
+    g.time(1_270);
+    expect(guide(coral).hidden).toBe(true);
+    expect(draft(coral)).toBe('W');
+    g.time(5_500);
+    expect(draft(coral)).toBe('Where did we leave off? Check the latest commits and open issues.');
+    g.time(cycleMs('Mobile') - 9_270);
+    expect(guide(coral).hidden).toBe(false);
+    expect(draft(coral)).toBeUndefined();
+    expect(guide(blue).hidden).toBe(false);
   });
 
   it('follows Inference Mesh from Chat to fleet checks alongside the VMware pilot and separate checkout review', () => {
@@ -537,7 +542,7 @@ describe('Workspace photography (REQ-LANDING-019)', () => {
     g.time(11_000); // Read the diagnosis before the comparison is sent at 13.5s.
     expect(fleet.textContent).toMatch(/Check the entire fleet\. Read-only\..*6 enrolled.*5 reachable.*v\d+\.\d+\.\d+.*Strata.*llama\.cpp/s);
     expect(fleet.textContent).toMatch(/GPU-03 · Network.*Heartbeat \d+s ago.*Strata is ready locally.*router.*timed out/s);
-    g.time(4_000);
+    g.time(6_000);
     expect(chat.textContent).toMatch(/latest commits and open issues.*Strata.*No open issues.*GPU-03.*Check the entire fleet\. Read-only\./s);
     expect(fleet.textContent).toMatch(/Compare GPU-03 with GPU-02.*GPU-02 routes the Mesh subnet through WARP\. GPU-03 excludes it\./s);
     for (const link of g.links()) {
@@ -555,7 +560,7 @@ describe('Workspace photography (REQ-LANDING-019)', () => {
   it('compares a server rollout with checkout recovery in the VS Code terminal', () => {
     const g = gallery();
     g.visible(true);
-    g.buttons[3].click();
+    g.buttons[4].click();
     const [fleet, checkout] = g.links()[0].querySelectorAll('[data-track]');
     expect(fleet.textContent).toContain('30 Linux servers');
     expect(checkout.textContent).toContain('checkout logs');
@@ -574,15 +579,15 @@ describe('Workspace photography (REQ-LANDING-019)', () => {
   it('shows native session tools on all desktop headers and only dashboard actions outside sessions', () => {
     const g = gallery();
     const session = ['Profile', 'Knowledge Vault', 'VS Code IDE', 'Operators', 'Storage', 'Settings'];
-    for (const index of [0, 1, 2, 4, 5]) {
+    for (const index of [0, 1, 2, 3, 5]) {
       g.buttons[index].click();
       for (const side of g.links()[0].querySelectorAll('[data-track]')) {
         const header = side.querySelector('[aria-label="Workspace header"]')!;
         const actions = Array.from(header.querySelectorAll('svg[aria-label]'), icon => icon.getAttribute('aria-label'));
-        expect(actions).toEqual(index === 5 ? ['Profile', 'Operators', 'Settings'] : session);
-        expect(header.textContent).toContain(index === 2 ? 'Code Mode' : 'Vibe Mode');
-        if (index === 2) expect(header.querySelector('[aria-label="Active terminal"]')?.textContent?.trim()).toBe('pi');
-        else if (index !== 5) expect(header.textContent).toMatch(/Chat\s*Files/);
+        expect(actions).toEqual(views[index] === 'Dashboard' ? ['Profile', 'Operators', 'Settings'] : session);
+        expect(header.textContent).toContain(views[index] === 'Code Mode' ? 'Code Mode' : 'Vibe Mode');
+        if (views[index] === 'Code Mode') expect(header.querySelector('[aria-label="Active terminal"]')?.textContent?.trim()).toBe('pi');
+        else if (views[index] !== 'Dashboard') expect(header.textContent).toMatch(/Chat\s*Files/);
       }
     }
   });
@@ -590,7 +595,7 @@ describe('Workspace photography (REQ-LANDING-019)', () => {
   it('keeps the model and attachment available in expanded Anatomy, Vibe, Tasks and resumed Dashboard sessions', () => {
     const g = gallery();
     g.visible(true);
-    for (const index of [0, 1, 4, 5]) {
+    for (const index of [0, 1, 2, 5]) {
       g.buttons[index].click();
       for (const side of g.links()[0].querySelectorAll('[data-track]')) {
         expect(side.querySelectorAll('[data-control="Model"]')).toHaveLength(index === 0 ? 2 : 1);
@@ -602,7 +607,7 @@ describe('Workspace photography (REQ-LANDING-019)', () => {
   it('shows all four workflow controls in each Vibe toolbar', () => {
     const g = gallery();
     g.visible(true);
-    g.buttons[1].click();
+    g.buttons[2].click();
     for (const side of g.links()[0].querySelectorAll('[data-track]')) {
       const labels = Array.from(side.querySelectorAll('svg title'), node => node.textContent);
       expect(labels).toEqual(['Tasks & Graphs', 'Validator', 'Loop', 'Goal']);
@@ -636,15 +641,16 @@ describe('Workspace photography (REQ-LANDING-019)', () => {
   it('paces long and short requests alike and continues the IDE reply into the next request', () => {
     const g = gallery();
     g.visible(true);
-    for (const i of [3, 4, 6]) {
+    for (const i of [4, 5, 6]) {
       g.buttons[i].click();
       const request = () => g.links()[0].querySelector('[data-track] [data-input]')!.textContent!;
+      if (views[i] === 'Mobile') g.time(3_800); // Enter the session before measuring typing.
       const start = request();
       g.time(1_000);
       expect(request().length - start.length).toBeGreaterThanOrEqual(10);
       expect(request().length - start.length).toBeLessThanOrEqual(14);
     }
-    g.buttons[3].click();
+    g.buttons[4].click();
     const transcript = () => g.links()[0].querySelector('[data-track]')!.textContent!;
     g.time(5_100);
     expect(transcript()).toContain('Test the patch');
@@ -659,7 +665,7 @@ describe('Workspace photography (REQ-LANDING-019)', () => {
   it('separates checkout concurrency from a VMware migration to EC2', () => {
     const g = gallery();
     g.visible(true);
-    g.buttons[4].click();
+    g.buttons[5].click();
     const [plan, preview] = g.links()[0].querySelectorAll('[data-track]');
     expect(plan.textContent).toContain('Charge accepted, response lost');
     expect(preview.textContent).toContain('Migration constraints');
@@ -694,7 +700,7 @@ describe('Workspace photography (REQ-LANDING-019)', () => {
   it('does not allocate history rows for future Vibe steps or empty responses', () => {
     const g = gallery();
     g.visible(true);
-    g.buttons[1].click();
+    g.buttons[2].click();
     g.key(g.links()[0].parentElement!.querySelector<HTMLElement>('[role=slider]')!, 'End');
     const [coral,blue] = g.links()[0].querySelectorAll('[data-track]');
     const step = (side: Element, title: string) => Array.from(side.querySelectorAll('b')).find(b => b.textContent!.includes(title))!.parentElement!;
@@ -726,7 +732,7 @@ describe('Workspace photography (REQ-LANDING-019)', () => {
   it('uses the same Tasks composer for the opening and follow-up drafts', () => {
     const g = gallery();
     g.visible(true);
-    g.buttons[4].click();
+    g.buttons[5].click();
     for (const side of g.links()[0].querySelectorAll('[data-track]')) {
       const [first, follow] = side.querySelectorAll('[data-input]');
       expect(first.parentElement).toBe(follow.parentElement);
@@ -758,7 +764,7 @@ describe('Workspace photography (REQ-LANDING-019)', () => {
   it('shows session actions and previews workspace modes and settings on blue', () => {
     const g = gallery();
     g.visible(true);
-    g.buttons[5].click();
+    g.buttons[1].click();
     for (const side of g.links()[0].querySelectorAll('[data-track]')) {
       const cues = [...g.moving].filter(node => side.contains(node)).map(node => node.textContent).join(' ');
       if (side.getAttribute('data-track') === 'coral') expect(cues).toMatch(/Rename.*Stop.*Kill.*Delete/s);
@@ -782,7 +788,7 @@ describe('Workspace photography (REQ-LANDING-019)', () => {
   it('shows memory consolidation after Stop on coral only', () => {
     const g = gallery();
     g.visible(true);
-    g.buttons[5].click();
+    g.buttons[1].click();
     const [coral,blue] = g.links()[0].querySelectorAll('[data-track]');
     expect(coral.textContent).toMatch(/Stop.*Memory consolidation pending.*Consolidating memory.*Shutting down/s);
     expect(blue.textContent).not.toContain('Shutting down');
@@ -792,10 +798,10 @@ describe('Workspace photography (REQ-LANDING-019)', () => {
   it('opens the checkout session from Dashboard and shows both concurrency prerequisites', () => {
     const g = gallery();
     g.visible(true);
-    g.buttons[5].click();
+    g.buttons[1].click();
     const visibleCues = () => [...g.moving].filter(node => g.links()[0].contains(node));
     expect(visibleCues().some(node => node.getAttribute('aria-label') === 'Open Payment Reliability')).toBe(true);
-    g.buttons[4].click();
+    g.buttons[5].click();
     const rows = visibleCues().map(node => node.textContent);
     expect(rows.some(row => row?.includes('Concurrency tests') && row.includes('Waiting for #2, #3'))).toBe(true);
     expect(rows.some(row => row?.includes('Release sign-off') && row.includes('Waiting for #4'))).toBe(true);
@@ -806,18 +812,23 @@ describe('Workspace photography (REQ-LANDING-019)', () => {
     g.visible(true);
     g.key(g.links()[0].parentElement!.querySelector<HTMLElement>('[role=slider]')!, 'End');
     for (const [index, start, end] of [
-      [3, 'How would you roll out a patch', 'no tools.'],
-      [4, 'Turn those tests into five tasks.', 'leave all five tasks pending.'],
+      [4, 'How would you roll out a patch', 'no tools.'],
+      [5, 'Turn those tests into five tasks.', 'leave all five tasks pending.'],
       [6, 'Where did we leave off?', 'open issues.'],
     ] as const) {
       g.buttons[index].click();
       const link = g.links()[0];
+      const mobile = views[index] === 'Mobile';
+      if (mobile) {
+        expect(link.textContent).not.toContain(start);
+        g.time(7_500);
+      }
       expect(link.textContent).toContain(start);
       expect(link.textContent).not.toContain(end);
       g.time(2_000);
       expect(link.textContent).toContain(end);
-      g.time(cycleMs(views[index]) - 2_000);
-      expect(link.textContent).toContain(start);
+      g.time(cycleMs(views[index]) - (mobile ? 9_500 : 2_000));
+      expect(link.textContent!.includes(start)).toBe(!mobile);
       expect(link.textContent).not.toContain(end);
     }
   });
@@ -826,9 +837,9 @@ describe('Workspace photography (REQ-LANDING-019)', () => {
     const g = gallery();
     g.visible(true);
     for (const [index, history] of [
-      [1, ['What can you do?', 'three different calendars', 'a landing page for our launch',
+      [2, ['What can you do?', 'three different calendars', 'a landing page for our launch',
         'I want to make a website.', 'first API call', 'Should we add llms.txt?']],
-      [2, ['5 files changed', 'Use a short table.', 'HTTP/1.1 200 OK', 'CF-Cache-Status: HIT']],
+      [3, ['5 files changed', 'Use a short table.', 'HTTP/1.1 200 OK', 'CF-Cache-Status: HIT']],
       [6, ['Clone codeflare-inference-mesh', 'Cloned on main', 'P-31 inventory', 'shared disk']],
     ] as const) {
       g.buttons[index].click();
@@ -842,7 +853,7 @@ describe('Workspace photography (REQ-LANDING-019)', () => {
       };
       const checkOpening = () => {
         for (const excerpt of history) expect(persistent(link)).toContain(excerpt);
-        if (index !== 2) return;
+        if (views[index] !== 'Code Mode') return;
         const draft = link.querySelector('[data-track="coral"] [data-input]')!;
         expect(draft.textContent).toBe('');
         g.time(100);
@@ -851,7 +862,7 @@ describe('Workspace photography (REQ-LANDING-019)', () => {
         expect(draft.textContent).toMatch(/^Push all local changes/);
       };
       checkOpening();
-      g.time(cycleMs(views[index]) - (index === 2 ? 2_000 : 0));
+      g.time(cycleMs(views[index]) - (views[index] === 'Code Mode' ? 2_000 : 0));
       checkOpening();
     }
   });
@@ -939,7 +950,7 @@ describe('Workspace photography (REQ-LANDING-019)', () => {
     buttons[1].focus();
     load(links()[0].querySelector('img[aria-hidden]')!);
     time(22_000);
-    expect(links()[0].getAttribute('aria-label')).toContain('Vibe Mode');
+    expect(links()[0].getAttribute('aria-label')).toContain('Dashboard');
     expect(doc.activeElement).toBe(buttons[1]);
   });
 
@@ -948,7 +959,11 @@ describe('Workspace photography (REQ-LANDING-019)', () => {
     g.visible(true);
     g.buttons[6].click();
     const [review, answer] = g.links()[2].querySelectorAll('[data-track]');
-    expect(review.querySelector('[aria-label="Sessions"]')).not.toBeNull();
+    const sessions = review.querySelector('[aria-label="Sessions"]')!;
+    const runningSessions = sessions.querySelectorAll('[data-status="running"]');
+    expect(runningSessions).toHaveLength(2);
+    expect(sessions.querySelector('[aria-current="true"]')?.textContent).toMatch(/Checkout UX.*Vibe Mode/i);
+    expect(runningSessions[1].textContent).toMatch(/Payment Retries.*Code Mode/i);
     expect(review.textContent).toMatch(/Review payment retries.*Review payment webhooks/s);
     const agents = review.querySelector('[aria-label="Agents"]')!;
     const active = () => Array.from(agents.children).filter(row => !row.hasAttribute('hidden'));
@@ -985,9 +1000,9 @@ describe('Workspace photography (REQ-LANDING-019)', () => {
   it('keeps Working on the terminal border separate from drafts and elapsed time', () => {
     const g = gallery();
     g.visible(true);
-    for (const [screen, panel] of [[2, 0], [6, 2]]) {
+    for (const [screen, panel] of [[3, 0], [6, 2]]) {
       g.buttons[screen].click();
-      g.time(screen === 2 ? 28_000 : 14_000);
+      g.time(views[screen] === 'Code Mode' ? 28_000 : 14_000);
       const borderText = () => Array.from(g.links()[panel].querySelectorAll('[aria-label="Terminal border status"]'), n => n.textContent);
       const before = borderText();
       g.time(100);
@@ -1074,7 +1089,7 @@ describe('Workspace photography (REQ-LANDING-019)', () => {
     visible(true);
     load(links()[0].querySelector('img[aria-hidden]')!);
     time(21_999);
-    buttons[1].click();
+    buttons[2].click();
     const [link] = links();
     load(link.querySelector('img[aria-hidden]')!);
     time(1);
@@ -1126,7 +1141,7 @@ describe('Workspace photography (REQ-LANDING-019)', () => {
     expect(playing()).toBe(true);
     g.background(true);
     expect(playing()).toBe(false);
-    g.buttons[3].click();
+    g.buttons[4].click();
     expect(g.blue()).toHaveLength(1);
     g.background(false);
     expect(playing()).toBe(true);
@@ -1162,7 +1177,7 @@ describe('Workspace photography (REQ-LANDING-019)', () => {
 
 function demo(narrow = false, reduced = false) {
   const g = gallery(narrow, reduced);
-  g.buttons[narrow ? 2 : 1].click();
+  g.buttons[narrow ? 3 : 2].click();
   const link = g.links()[0];
   const figure = link.closest('figure')!;
   const slider = figure.querySelector<HTMLElement>('[role=slider]')!;
@@ -1188,7 +1203,7 @@ describe('Recorded workspace comparisons (REQ-LANDING-019)', () => {
     expect(g.value()).toBe(95);
     g.time(28_000);
     expect(g.links()[0]).toBe(g.link);
-    g.buttons[2].click();
+    g.buttons[3].click();
     expect(g.links()[0].closest('figure')!.querySelector('[role=slider]')!.getAttribute('aria-valuenow')).toBe('95');
   });
 
@@ -1387,7 +1402,7 @@ describe('Recorded workspace comparisons (REQ-LANDING-019)', () => {
   it('publishes the failed Host check in joint triage before beginning remediation', () => {
     const g = gallery();
     g.visible(true);
-    g.buttons[2].click();
+    g.buttons[3].click();
     const code = g.links()[0];
     const report = () => code.querySelector('[aria-label="PR boundary: joint triage"]')!;
     expect(report().textContent).toContain('Host tests');
@@ -1409,7 +1424,7 @@ describe('Recorded workspace comparisons (REQ-LANDING-019)', () => {
   it('keeps a prompt available under both terminals while output changes', () => {
     const g = gallery();
     g.visible(true);
-    g.buttons[2].click();
+    g.buttons[3].click();
     for (const elapsed of [0, 9_000, 12_000]) {
       g.time(elapsed);
       for (const side of g.links()[0].querySelectorAll('[data-track]')) {

@@ -45,7 +45,7 @@ async function preview(src: ImageMetadata) {
               const seconds = scene === 'Storage Browser' ? 28 : scene === 'Code Mode' ? 33.5 : scene === 'Dashboard' ? 26 : 22;
               const [base, blue] = await Promise.all([preview(shot.image), preview(shot.blue)]);
               return (
-                <a class="shot" data-seconds={seconds} data-opening={'opening' in shot ? shot.opening : undefined} data-label={'label' in shot ? shot.label : undefined} href={base.src} aria-label={`Enlarge ${name}${'label' in shot ? ` ${shot.label}` : ''} screenshot`}>
+                <a class="shot" data-seconds={seconds} data-opening={'opening' in shot ? shot.opening : undefined} data-label={'label' in shot ? shot.label : undefined} data-subtitle={'subtitle' in shot ? shot.subtitle : undefined} href={base.src} aria-label={`Enlarge ${name}${'label' in shot ? ` ${shot.label}` : ''} screenshot`}>
                   <img {...base} alt={shot.alt} loading="lazy" decoding="async" />
                   <template>
                     <img {...blue} alt="" aria-hidden="true" decoding="async" />
@@ -73,6 +73,7 @@ async function preview(src: ImageMetadata) {
             {shots.length > 1 && (
               <span class="phone-caption" role="group" aria-label="Mobile screenshots" hidden>
                 <strong></strong>
+                <span data-subtitle></span>
                 <span data-position></span>
                 <span class="track" aria-hidden="true"><span></span></span>
               </span>
@@ -178,6 +179,7 @@ async function preview(src: ImageMetadata) {
     font-size: 0.8125rem;
     color: var(--text-secondary);
   }
+  .phone-caption [data-subtitle] { grid-column: 1 / -1; font-size: 1rem; }
   .phone-caption strong {
     grid-column: 1 / -1;
     color: var(--text-primary);

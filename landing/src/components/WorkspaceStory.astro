@@ -4,6 +4,7 @@ import WorkspaceOverlay from './WorkspaceOverlay.astro';
 import WorkspaceHeader from './WorkspaceHeader.astro';
 import ChatFooter from './ChatFooter.astro';
 import ChatTurn from './ChatTurn.astro';
+import MobileDashboard from './MobileDashboard.astro';
 import MobileReview from './MobileReview.astro';
 import DashboardTour from './DashboardTour.astro';
 import AnatomyLabels from './AnatomyLabels.astro';
@@ -11,18 +12,23 @@ import AnatomyLabels from './AnatomyLabels.astro';
 interface Props { scene: string; blue: boolean }
 const { scene, blue } = Astro.props;
 const phone = scene === 'Chat' || scene === 'Tasks' || scene === 'Storage Browser';
-const guideEnd = 1.2;
+// Coral enters Chat from the dashboard. Leave enough time for every keystroke
+// before the shared reading pause; the blue pilot keeps its original clock.
+const meshChat = scene === 'Chat' && !blue;
+const guideEnd = meshChat ? 3.65 : 1.2;
+const firstSend = meshChat ? 10.6 : 3.4;
+const followSend = meshChat ? 18.5 : 13.5;
 const panelOpen = phone && scene !== 'Chat';
 const payment = 'A payment request timed out. What should the customer see if the charge may have gone through?';
 const phoneTitle = blue ? 'VMware P-31 to EC2' : scene === 'Chat' ? 'Inference Mesh'
-  : scene === 'Tasks' ? 'Fleet Diagnostics' : 'A payment provider can time out';
+  : scene === 'Tasks' ? 'Fleet Diagnostics' : 'Checkout UX';
 const fleet = !blue && scene === 'Tasks';
 const inspectFleet = 'Check the entire fleet. Read-only.';
 const rollout = 'How would you roll out a patch to 30 servers safely? Three short steps, no tools.';
 const prompts: Record<string, string> = {
   Anatomy: blue ? 'Inventory VMware P-31 for an EC2 migration. Use the vCenter connection read-only.' : payment,
   'VS Code': blue ? payment : rollout,
-  'Tasks & Graphs': blue ? 'Plan the VMware P-31 migration to EC2. Map the AWS landing zone, security groups and AWS Network Firewall before the pilot.'
+  'Tasks & Graph': blue ? 'Plan the VMware P-31 migration to EC2. Map the AWS landing zone, security groups and AWS Network Firewall before the pilot.'
     : 'Turn those tests into five tasks. Start with the retry contract, split the work on idempotency and customer status, then join both paths at concurrency testing. Finish with release sign-off. Show the dependencies and leave all five tasks pending.',
   Chat: 'Where did we leave off? Check the latest commits and open issues.',
   Tasks: inspectFleet,
@@ -86,14 +92,14 @@ const mobileReplies = blue ? [
   ['Last session', 'GPU-03 kept sending heartbeats but stopped serving requests.'],
   ['Next check', 'Can the router still reach GPU-03 over WARP?'],
 ] : replies;
-const replyTimes = fleet ? [0, 2, 5, 8.7] : panelOpen ? undefined : [4.3, 6.2, 7.9, 9.6];
+const replyTimes = fleet ? [0, 2, 5, 8.7] : panelOpen ? undefined : meshChat ? [11.5, 13.1, 14.6, 16.3] : [4.3, 6.2, 7.9, 9.6];
 const toolbar = [[mdiCloudDownload, 'Sync now'], [mdiEyeOff, 'Hidden'], [mdiSelect, 'Select'],
   [mdiFolderPlus, 'New folder'], [mdiUpload, 'Upload'], [mdiSync, 'Refresh']];
 const files = blue
   ? ['inventory', 'network', 'runbooks', 'terraform', 'p31.csv', 'ec2-pilot.tf', 'rollback.yml', 'cutover.md']
   : ['docs', 'specs', 'src', 'tests', 'README.md', 'checkout.ts', 'retry.test.ts', 'release.md'];
 ---
-<span class:list={['story', { blue, anatomy: scene === 'Anatomy', 'rollout-chat': scene === 'VS Code', 'task-chat': scene === 'Tasks & Graphs', mobile: phone }]} aria-hidden="true">
+<span class:list={['story', { blue, anatomy: scene === 'Anatomy', 'rollout-chat': scene === 'VS Code', 'task-chat': scene === 'Tasks & Graph', mobile: phone }]} aria-hidden="true">
   {scene === 'Anatomy' && <span class="anatomy-editor" data-control="Prompt"><span data-input data-type="14.2" data-finish="3.35"></span></span>}
   {scene === 'Anatomy' && <>
     <WorkspaceHeader blue={blue} collapsed />
@@ -119,7 +125,7 @@ const files = blue
     </span></span>
     <span class="ide-input" aria-label="Terminal prompt"><span data-input data-type="3.4"></span><span data-input data-type="15"></span><span class="cursor">▌</span></span>
   </span>}
-  {scene === 'Tasks & Graphs' && <>
+  {scene === 'Tasks & Graph' && <>
     <WorkspaceHeader blue={blue} />
     <span class="task-history">
     <span class="prior">
@@ -168,20 +174,20 @@ const files = blue
             : 'Each agent runs the model locally and reports GPU and runtime health in its heartbeat.'}</span>
         </span>
       </>}
-      <span class="question" data-submit={panelOpen ? undefined : 3.4}>{phoneQuestion}</span>
+      <span class="question" data-submit={panelOpen ? undefined : firstSend}>{phoneQuestion}</span>
       <span class="answer" data-feed>
         {mobileReplies.map(([title,body],i) => <span class="entry" data-at={replyTimes?.[i]}>
           <b>{title}</b><br/><span data-type={replyTimes && replyTimes[i] + 0.1}>{body}</span>
         </span>)}
       </span>
       {scene !== 'Storage Browser' && <span class="next-phone">
-        <span class="sent" data-submit="13.5">{scene === 'Tasks'
+        <span class="sent" data-submit={followSend}>{scene === 'Tasks'
           ? blue ? 'Check the pilot subnet routes.' : 'Compare GPU-03 with GPU-02 on WARP.'
           : blue ? 'Save the pilot plan in the Vault.' : inspectFleet}</span>
-        <span class="progress" data-type="14.4">{scene === 'Tasks'
+        <span class="progress" data-type={followSend + 0.9}>{scene === 'Tasks'
           ? blue ? 'Tracing the return path through the firewall.' : 'GPU-02 routes the Mesh subnet through WARP. GPU-03 excludes it.'
           : blue ? 'Drafting the rollback checklist in Plans/P-31.md.' : 'All six nodes are online. I’ll check which ones the router can reach.'}</span>
-        <span class="progress" data-type="19.85" data-through-cut>{scene === 'Tasks'
+        <span class="progress" data-type={meshChat ? 21.3 : 19.85} data-through-cut>{scene === 'Tasks'
           ? blue ? 'Checking the NAT route against the inspection subnet.' : 'Comparing the WARP device policies assigned to both nodes.'
           : blue ? 'Adding the baseline latency and the rollback owner.' : 'Checking private routes and runtime health on GPU-03.'}</span>
       </span>}
@@ -191,14 +197,20 @@ const files = blue
         <span class="phone-guides" aria-label="Chat controls" data-at="0" data-until={guideEnd}>
           <span>Tasks &amp;<br/>Graphs</span><span>Validator</span><span>Loop</span><span>Goal</span>
         </span>
-        <span data-at={guideEnd} data-until="3.4"><span data-input data-type="3.4"></span></span>
+        <span data-at={guideEnd} data-until={firstSend}><span data-input data-type={firstSend}></span></span>
       </>}
-      {scene !== 'Storage Browser' && <span data-at="8.85" data-until="13.5"><span data-input data-type="13.5"></span></span>}
+      {scene !== 'Storage Browser' && <span data-at={meshChat ? 14.1 : 8.85} data-until={followSend}><span data-input data-type={followSend}></span></span>}
       <svg viewBox="0 0 24 24"><path d={mdiPaperclip}/></svg>
     </span>
   </>}
+  {meshChat && <>
+    <MobileDashboard />
+    <span class="touch focus-editor" data-at="3.05" data-until="3.65"></span>
+    <span class="touch send" data-at="10.05" data-until={firstSend}></span>
+  </>}
+  {phone && scene !== 'Storage Browser' && !blue && <span class="touch send" data-at={followSend - 0.55} data-until={followSend}></span>}
   {scene === 'Dashboard' && <DashboardTour blue={blue} />}
-  {(scene === 'Tasks' || scene === 'Tasks & Graphs') && <WorkspaceOverlay title="Tasks" icon={mdiTextBoxEditOutline}
+  {(scene === 'Tasks' || scene === 'Tasks & Graph') && <WorkspaceOverlay title="Tasks" icon={mdiTextBoxEditOutline}
     phone={phone} at={phone ? 0 : 4.3} until={phone ? 8.7 : 14.65}>
     <span slot="actions" class="task-head">
       <span>
@@ -301,6 +313,8 @@ const files = blue
     position: absolute; left: 82%; top: 2.7%; translate: -50% -50%; width: 10cqw; aspect-ratio: 1;
     border-radius: 50%; border: .5cqw solid var(--signal); background: #fff3;
   }
+  .touch.focus-editor { left: 22%; top: 87%; }
+  .touch.send { left: 94%; top: 93.8%; }
   .question { text-align: right; background: #12313f; }
   .task-head { display: flex; align-items: center; margin-left: calc(6 * var(--unit)); flex: 1; color: #aaa; }
   .task-head > span { display: grid; margin-right: auto; }

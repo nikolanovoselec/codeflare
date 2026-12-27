@@ -29,49 +29,7 @@ export const WORKSPACE = {
         opening: 'Payment Reliability · Vibe Mode',
         alt: 'Collapsed Vibe Mode. Coral labels the session switcher, model, tasks, Validator, Loop and Goal. Blue labels Chat & History, File Browser, Events, VS Code and reasoning.',
       }],
-      caption: 'Explore the controls in a Vibe Mode session. Drag the divider to follow each label.',
-    },
-    {
-      name: 'Vibe Mode',
-      shots: [{
-        image: vibe, blue: vibeBlue,
-        alt: 'Vibe Mode: a beginner asks Codeflare to build and publish a landing page with a waitlist.',
-        demo: {
-          coral: { name: 'Beginner tour' },
-          blue: { name: 'API discoverability' },
-        },
-      }],
-      caption: 'Session replays: build and publish a launch page or make public API docs discoverable to search engines and AI agents.',
-    },
-    {
-      name: 'Code Mode',
-      shots: [{
-        image: code, blue: codeBlue,
-        demo: {
-          coral: { name: 'Parallel review' },
-          blue: { name: 'HTTP vs HTTPS' },
-        },
-        alt: 'Code Mode: a push to develop starts code, spec, documentation and CI checks above the prompt.',
-      }],
-      caption: 'Session replays: a push starts four checks. See why CI failed and how the fix begins, or compare HTTP and HTTPS.',
-    },
-    {
-      name: 'VS Code',
-      shots: [{
-        image: vscodeLight, blue: vscodeDark,
-        opening: 'How would you roll out a patch to 30 servers safely?',
-        alt: 'VS Code with the Codeflare repository open and a terminal outlining a safe patch rollout.',
-      }],
-      caption: 'Ready to put the pedal to the metal? From your running session, one click on the VS Code icon opens Visual Studio Code in your browser, on the same files Codeflare is editing.',
-    },
-    {
-      name: 'Tasks & Graphs',
-      shots: [{
-        image: tasks, blue: tasksBlue,
-        opening: 'Concurrency tests · Waiting for #2, #3',
-        alt: 'Coral shows checkout concurrency tests. Blue shows a VMware migration to EC2.',
-      }],
-      caption: 'Compare parallel checkout work with a staged VMware P-31 migration to Amazon EC2.',
+      caption: 'Find the session switcher, choose a model and see where to open Tasks, Validator, Loop and Goal.',
     },
     {
       name: 'Dashboard',
@@ -83,25 +41,70 @@ export const WORKSPACE = {
       caption: 'Stop a session to see memory consolidation, or switch modes, check Settings and reopen Payment Reliability.',
     },
     {
+      name: 'Vibe Mode',
+      shots: [{
+        image: vibe, blue: vibeBlue,
+        alt: 'Vibe Mode: a beginner asks Codeflare to build and publish a landing page with a waitlist.',
+        demo: {
+          coral: { name: 'Beginner tour' },
+          blue: { name: 'API discoverability' },
+        },
+      }],
+      caption: 'Ask Codeflare to build a launch page with a waitlist or help search engines and AI agents find your API docs.',
+    },
+    {
+      name: 'Code Mode',
+      shots: [{
+        image: code, blue: codeBlue,
+        demo: {
+          coral: { name: 'Parallel review' },
+          blue: { name: 'HTTP vs HTTPS' },
+        },
+        alt: 'Code Mode: a push to develop starts code, spec, documentation and CI checks above the prompt.',
+      }],
+      caption: 'Follow a failed CI check from review to repair, or compare HTTP and HTTPS responses in the terminal.',
+    },
+    {
+      name: 'VS Code',
+      shots: [{
+        image: vscodeLight, blue: vscodeDark,
+        opening: 'How would you roll out a patch to 30 servers safely?',
+        alt: 'VS Code with the Codeflare repository open and a terminal outlining a safe patch rollout.',
+      }],
+      caption: 'Use the VS Code terminal to plan a patch for 30 servers or decide what customers see when a payment times out.',
+    },
+    {
+      name: 'Tasks & Graph',
+      shots: [{
+        image: tasks, blue: tasksBlue,
+        opening: 'Concurrency tests · Waiting for #2, #3',
+        alt: 'Coral shows checkout concurrency tests. Blue shows a VMware migration to EC2.',
+      }],
+      caption: 'See which checkout tasks can run in parallel and what needs to happen before the first VM moves to EC2.',
+    },
+    {
       name: 'Mobile',
       shots: [
         {
           label: 'Chat', image: mobile, blue: mobileBlue,
-          opening: 'Inference Mesh · Where did we leave off? Check the latest commits and open issues.',
+          subtitle: 'Tap Inference Mesh to check commits and issues, or pick the first VM to move to EC2.',
+          opening: 'Recent sessions · Inference Mesh',
           alt: 'Mobile Chat resumes an Inference Mesh investigation on coral or a VMware migration on blue, with Tasks & Graphs, Validator, Loop and Goal labeled.',
         },
         {
           label: 'Tasks', image: mobileTasks, blue: mobileTasksBlue,
+          subtitle: 'Check why GPU-03 stopped serving requests or track the network setup for an EC2 pilot.',
           opening: 'Fleet Diagnostics · 3 open · 2 done',
           alt: 'Mobile Tasks checks WARP connectivity, network configuration and inference runtimes on coral or plans a landing zone on blue.',
         },
         {
           label: 'Storage Browser', image: mobileStorage, blue: mobileStorageBlue,
+          subtitle: 'Browse project files, then switch to a running Code Mode session to follow a review or plan a rollback.',
           opening: 'Storage Browser · checkout.ts · retry.test.ts',
           alt: 'Mobile Storage Browser showing checkout tests or migration runbooks.',
         },
       ],
-      caption: 'Find out why a GPU node stopped serving requests, plan a VMware migration to EC2 or follow a code review from your phone.',
+      caption: 'Resume an Inference Mesh investigation, check the fleet and switch to Code Mode to follow a review.',
     },
   ],
 };

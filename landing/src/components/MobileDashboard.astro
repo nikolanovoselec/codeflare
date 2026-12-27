@@ -1,0 +1,117 @@
+---
+import {
+  mdiChip, mdiCogOutline, mdiDatabase, mdiDotsVertical, mdiFileDocumentOutline,
+  mdiFolderOutline, mdiFormDropdown, mdiGithub, mdiHarddisk, mdiMemory, mdiPi,
+  mdiPlus, mdiShieldAccount, mdiSourceRepository,
+} from '@mdi/js';
+
+const sessions = [
+  { name: 'Inference Mesh', size: '56.2 MB', repos: 4, metrics: ['14/100%', '1.0/6.1G', '4.1G/12G'] },
+  { name: 'Payment Reliability', size: '23.8 MB', repos: 2, metrics: ['8/100%', '0.4/6.1G', '4.4G/12G'] },
+  { name: 'EC2 Migration', size: '12.4 MB', repos: 3, metrics: ['93/100%', '0.7/3.2G', '3.5G/5.5G'] },
+  { name: 'Canary Rollout', size: '8.7 MB', repos: 1, metrics: ['5/100%', '0.3/3.2G', '2.1G/5.5G'] },
+];
+const metrics = [[mdiChip, 'CPU'], [mdiMemory, 'MEM'], [mdiHarddisk, 'HDD']];
+const summaries = [
+  { title: 'GitHub Latest', icon: mdiGithub, rows: [
+    [mdiSourceRepository, 'codeflare-inference-mesh', '1h ago'],
+    [mdiSourceRepository, 'codeflare', '2h ago'],
+    [mdiSourceRepository, 'codeflare-curation', '4h ago'],
+  ] },
+  { title: 'Storage Usage', icon: mdiDatabase, rows: [
+    [mdiFileDocumentOutline, 'Files', '999'], [mdiFolderOutline, 'Folders', '331'], [mdiHarddisk, 'Storage', '356.76 MB'],
+  ] },
+];
+---
+<span class="mobile-dashboard" data-at="0" data-until="2.3" aria-hidden="true">
+  <span class="brand">CODEFLARE | NEXT LEVEL
+    {[mdiFormDropdown, mdiShieldAccount, mdiCogOutline].map(icon => <svg viewBox="0 0 24 24"><path d={icon}/></svg>)}
+  </span>
+  <span class="launch"><svg viewBox="0 0 24 24"><path d={mdiPlus}/></svg>New Session</span>
+  <span class="section recent">
+    <span class="caption">Recent Sessions</span>
+    <span class="frame">
+      {sessions.map(({ name, size, repos, metrics: values }, i) => <span class="session">
+        <span class="name"><svg viewBox="0 0 24 24"><path d={mdiPi}/></svg>{name}
+          <span class="dot"></span><svg viewBox="0 0 24 24"><path d={mdiDotsVertical}/></svg>
+        </span>
+        <span class="metrics">
+          {metrics.map(([icon, label], index) => <span><svg viewBox="0 0 24 24"><path d={icon}/></svg>{label} {values[index]}</span>)}
+        </span>
+        <span class="details"><span>Transcript {size}</span><span>Repos {repos}</span></span>
+        {i === 0 && <span class="tap" data-at="1.5" data-until="2.2"></span>}
+      </span>)}
+    </span>
+  </span>
+  {summaries.map(({ title, icon, rows }) => <span class="section summary">
+    <span class="caption">{title}</span>
+    <span class="frame">
+      <span class="account"><svg viewBox="0 0 24 24"><path d={icon}/></svg>Codeflare</span>
+      {rows.map(([glyph, label, value]) => <span class="stat">
+        <svg viewBox="0 0 24 24"><path d={glyph}/></svg>{label}<span>{value}</span>
+      </span>)}
+    </span>
+  </span>)}
+</span>
+<style>
+  /* Match the phone's 453-unit width and fit the 1000-unit reference to its height. */
+  .mobile-dashboard {
+    --px: calc(100cqw / 453);
+    --y: calc(.98 * var(--px));
+    --action: #a43828;
+    position: absolute; inset: 0; z-index: 1; overflow: hidden;
+    font: 400 calc(13.5 * var(--px))/1 var(--replay-terminal);
+    white-space: nowrap; color: #e8e8e8;
+    background: linear-gradient(145deg, #0d0b0b, #291a17 85%, #241613);
+    /* The shared clock holds transform:none until the timed fade out. */
+    transform: translateX(-6%);
+  }
+  .mobile-dashboard[hidden], .tap[hidden] { display: none; }
+  svg { width: calc(16 * var(--px)); fill: currentColor; flex: none; }
+  .brand, .launch, .section { position: absolute; inset-inline: calc(15 * var(--px)); }
+  .brand, .launch, .caption {
+    display: flex; align-items: center; font-size: calc(15 * var(--px)); font-weight: 700; text-transform: uppercase;
+  }
+  .brand { top: 2%; height: 4.2%; gap: calc(23 * var(--px)); }
+  .brand svg { width: calc(22 * var(--px)); }
+  .brand svg:first-child { margin-left: auto; }
+  .launch {
+    top: 7.8%; height: 4.8%; justify-content: center; gap: calc(8 * var(--px));
+    border-radius: calc(8 * var(--px));
+  }
+  .launch svg { width: calc(20 * var(--px)); }
+  .launch, .session:first-child { color: white; background: var(--action); }
+  .recent { top: 17.9%; bottom: 43%; }
+  .summary { top: 62.4%; height: 15.3%; }
+  .summary:last-child { top: 82.9%; }
+  .caption { position: absolute; bottom: calc(100% + 11 * var(--y)); height: calc(20 * var(--y)); }
+  .frame {
+    display: block; height: 100%; box-sizing: border-box; overflow: hidden;
+    border: var(--px) solid #555; border-radius: calc(8 * var(--px));
+  }
+  .session, .summary .frame {
+    display: grid; align-content: center; grid-auto-rows: calc(32 * var(--y));
+  }
+  .session {
+    position: relative; height: calc(117 * var(--y)); padding-inline: calc(15 * var(--px));
+    box-shadow: inset 0 calc(-1 * var(--px)) #ffffff17;
+  }
+  .name, .metrics, .metrics > span, .details, .account, .stat {
+    display: flex; align-items: center; gap: calc(8 * var(--px));
+  }
+  .name, .account { text-transform: uppercase; }
+  .dot { margin-left: auto; width: calc(8 * var(--px)); aspect-ratio: 1; border-radius: 50%; background: #7d8f97; }
+  .session:first-child .dot { background: #00e043; outline: calc(2 * var(--px)) solid #102215; }
+  .metrics > span { gap: calc(4 * var(--px)); }
+  .metrics svg { width: calc(12 * var(--px)); }
+  .metrics, .details { justify-content: space-between; }
+  .session:not(:first-child) .details, .stat svg, .stat > span { color: #bcbcbc; }
+  .account, .stat { padding-inline: calc(15 * var(--px)); }
+  .account svg { color: var(--signal); }
+  .stat + .stat { box-shadow: inset 0 var(--px) #ffffff17; }
+  .stat > span { margin-left: auto; }
+  .tap {
+    position: absolute; left: 47%; top: 30%; translate: -50% -50%; width: 10cqw; aspect-ratio: 1;
+    border-radius: 50%; border: .5cqw solid white; background: #fff4;
+  }
+</style>

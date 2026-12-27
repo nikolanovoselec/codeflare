@@ -1,12 +1,16 @@
 ---
 import WorkspaceOverlay from './WorkspaceOverlay.astro';
 import TerminalTabs from './TerminalTabs.astro';
-import { mdiLayersTripleOutline } from '@mdi/js';
+import { mdiChip, mdiDotsVertical, mdiHarddisk, mdiLayersTripleOutline, mdiMemory, mdiPi } from '@mdi/js';
 import TerminalBorder from './TerminalBorder.astro';
 // Pi #23, 390 × 844. Keep the native terminal controls at 4x; replay text
 // separately so each theme can follow its own conversation and clock.
 interface Props { blue: boolean }
 const { blue } = Astro.props;
+const sessions = [
+  { name: 'Checkout UX · Vibe Mode', current: true, cpu: '2/100%', mem: '0.8/6.1G', disk: '3.2/12G', transcript: '55.1 KB' },
+  { name: 'Payment Retries · Code Mode', current: false, cpu: '9/100%', mem: '1.1/6.1G', disk: '3.4/12G', transcript: '1.2 MB' },
+];
 const advice = [
   'Capture baseline latency and errors on P-31. Verify EC2 health checks and the return route.',
   'Shift 5% of traffic to the pilot. Compare error rates and latency against the baseline.',
@@ -28,7 +32,27 @@ const reviews = [
 {!blue && <>
   <span class="tap" data-at="3.5" data-until="4.3"></span>
   <WorkspaceOverlay title="Sessions" icon={mdiLayersTripleOutline} at={4} until={8.85}>
-    <span class="picker"><span class="tap select" data-at="7.35" data-until="8.4"></span></span>
+    <span class="picker">
+      <span class="new-session"></span>
+      <span class="session-list">
+        {sessions.map(({ name, current, cpu, mem, disk, transcript }) => (
+          <span class="session" data-status="running" aria-current={current ? 'true' : undefined}>
+            <span class="session-name">
+              <svg viewBox="2 2 20 20"><path d={mdiPi}/></svg>{name}
+              <span class="online" role="status" aria-label="Running"></span>
+              <svg viewBox="0 0 24 24"><path d={mdiDotsVertical}/></svg>
+            </span>
+            <span class="metrics">
+              {[[mdiChip, 'CPU', cpu], [mdiMemory, 'MEM', mem], [mdiHarddisk, 'HDD', disk]].map(([icon, label, value]) => (
+                <span><span><svg viewBox="0 0 24 24"><path d={icon}/></svg>{label}</span><b>{value}</b></span>
+              ))}
+            </span>
+            <span class="details"><span>Transcript <b>{transcript}</b></span><span>Repos <b>1</b></span></span>
+            {!current && <span class="tap select" data-at="7.35" data-until="8.4"></span>}
+          </span>
+        ))}
+      </span>
+    </span>
   </WorkspaceOverlay>
 </>}
 <span class:list={['phone-code',{blue}]} data-at={blue ? 3.6 : 8.4}>
@@ -78,12 +102,31 @@ const reviews = [
 </span>
 <style>
   .tap { position: absolute; left: 18%; top: 2.7%; translate: -50% -50%; width: 10cqw; aspect-ratio: 1; border: .55cqw solid var(--signal); border-radius: 50%; background: #fff3; }
-  /* Original 4× controls and rows with the old panel background removed. */
-  .picker {
-    display: block; position: relative; margin: 2.91cqw 2.91cqw 0; height: 173cqw;
+  .picker { display: block; margin: calc(12 * var(--unit)); font: 400 var(--replay-mono-phone)/1.2857 var(--replay-family); }
+  /* Keep the native New Session control only (208 of 2988 source pixels). */
+  .new-session {
+    display: block; aspect-ratio: 1456 / 208; margin-bottom: calc(8 * var(--unit));
     background: url('../assets/workspace/session-sheet.webp') top / 100% auto no-repeat;
   }
-  .select { left: 70%; top: 18%; border-color: white; }
+  /* As in SessionStatCard, running sessions share the fill; only the current one has a frame. */
+  .session-list { display: block; overflow: hidden; border: var(--unit) solid #555; border-radius: calc(8 * var(--unit)); }
+  .session {
+    position: relative; display: grid; gap: calc(16 * var(--unit)); padding: calc(19 * var(--unit)) calc(16 * var(--unit));
+    color: #000; background: #ff5c3d;
+  }
+  .session[aria-current] { border-radius: calc(7 * var(--unit)) calc(7 * var(--unit)) 0 0; box-shadow: inset 0 0 0 var(--unit) currentColor; }
+  .session + .session { border-top: calc(3 * var(--unit)) solid #191f23; }
+  .session-name, .metrics, .details, .metrics > span > span { display: flex; align-items: center; }
+  .session-name { gap: calc(8 * var(--unit)); text-transform: uppercase; }
+  .session svg { width: calc(16 * var(--unit)); fill: currentColor; }
+  .session-name svg:last-child { margin-inline: calc(6 * var(--unit)); }
+  .online { margin-left: auto; width: calc(8 * var(--unit)); aspect-ratio: 1; background: #00e043; outline: calc(2 * var(--unit)) solid #102215; border-radius: 50%; }
+  .metrics, .details { justify-content: space-between; }
+  .metrics > span > span { gap: calc(4 * var(--unit)); }
+  .metrics > span:nth-child(2) > span { justify-content: center; }
+  .metrics > span:last-child > span { justify-content: end; }
+  .session b { font-weight: 500; }
+  .select { left: 67%; top: 43%; border-color: white; box-shadow: 0 0 0 var(--unit) #0006; }
   /* The native grid is about 56 columns wide, with one blank row
      around tool output. Use the whole terminal, not a scrollbar gutter. */
   .phone-code {

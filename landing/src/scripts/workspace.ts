@@ -110,6 +110,7 @@ export function enhanceWorkspace(root: HTMLElement): void {
     (phoneViews.previousElementSibling as HTMLElement).hidden = !phoneViews.hidden;
     if (!phoneViews.hidden) {
       phoneViews.querySelector('strong')!.textContent = mobile.links[shot].dataset.label!;
+      phoneViews.querySelector('[data-subtitle]')!.textContent = mobile.links[shot].dataset.subtitle!;
       phoneViews.querySelector('[data-position]')!.textContent = `${shot + 1} of ${mobile.links.length}`;
     }
     motion.refresh();
