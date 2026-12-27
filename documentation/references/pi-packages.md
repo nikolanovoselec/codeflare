@@ -112,9 +112,9 @@ Web access retains `web_search`, `source_check`, `fetch_content`, and paged `get
 
 Its declared native `dist/index.js` remains the image warm target; the standalone MCP CLI is not configured for Claude. Native import evidence is not a V8 cache-hit claim. Create-if-missing `~/.pi/web-search.json` defaults to `{"workflow":"auto-summary"}`; deliberate `summary-review` opt-in survives later boots. Codeflare supplies the retained `librarian` skill in both modes, not a duplicate upstream copy. Optional `web_enable` follows upstream `toolActivation`; an old resumed session may need a new session to acquire its recorded selection ([REQ-AGENT-115](../../sdd/spec/agents.md#req-agent-115-pi-web-access-014-skill-compatibility)).
 
-Web Access retains explicit-only Cloudflare/SearchApi/Tabstack search and opt-in hosted fetching. Hosted fetch requires provider-order inclusion and `fetchRouting.allowRemoteHostedProviders: true`; credentials alone do not authorize external URL disclosure or cost. Node fetch remains default; optional curl configuration never authorizes a private-URL or egress bypass. Provider summaries are not page quotations, and returned PDF text retains bounded stored-result paging.
+Web Access retains explicit-only Cloudflare/Tabstack search and opt-in hosted fetching. Hosted fetch requires provider-order inclusion and `fetchRouting.allowRemoteHostedProviders: true`; credentials alone do not authorize external URL disclosure or cost. Node fetch remains default; optional curl configuration never authorizes a private-URL or egress bypass. Provider summaries are not page quotations, and returned PDF text retains bounded stored-result paging.
 
-Version 0.47 adds locked-proxy enforcement and optional Sofya/Outcrawl routes. Leave the tool's `proxy` argument unset by default and never clear a configured `lockProxy` to bypass an authentication or routing failure. New provider availability does not authorize enabling it ([upstream changelog](https://github.com/nicobailon/pi-web-access/blob/v0.47.0/CHANGELOG.md)).
+[Version 0.49](https://github.com/nicobailon/pi-web-access/blob/v0.49.0/CHANGELOG.md) removes fourteen built-in search providers including SearchApi, Sofya and Outcrawl. A removed provider name fails unless configured explicitly as a custom provider. Do not silently substitute services. Keep the public-URL boundary even though upstream accepts local PDF paths. Leave `proxy` unset by default and never clear a configured `lockProxy` to bypass authentication or routing failures.
 
 ## Smart Compact
 
@@ -182,7 +182,7 @@ For a Todo upgrade, run the [native bridge tests](../../host/__tests__/rpiv-todo
 
 ## Goal
 
-Goal 0.56.0 treats former queue commands as new objective text. For example, [`/goal add docs` can start a paid turn](../../sdd/spec/agents.md#req-agent-355-explicit-goal-objectives). [Saved queues do not run automatically](../../sdd/spec/agents.md#req-agent-317-native-workflow-state-for-vibe-chat). Use `/goal edit` to change the current objective.
+Goal 0.58.3 treats former queue commands as new objective text. For example, [`/goal add docs` can start a paid turn](../../sdd/spec/agents.md#req-agent-355-explicit-goal-objectives). [Saved queues do not run automatically](../../sdd/spec/agents.md#req-agent-317-native-workflow-state-for-vibe-chat). Use `/goal edit` to change the current objective.
 
 Use `/goal` for a session-owned objective and `/todoloop` for continuation driven by open tasks. They can run separately or together. Todo Loop starts paused and does not read `pi-goal.json`. Validator does not turn on either one.
 
@@ -194,7 +194,7 @@ The configured interval paces automatic continuations, not manual resume. Goal b
 
 Resuming a paused or blocked Goal resets its stall streak. <!-- @impl: scripts/patch-pi-goal-review-control.mjs::patchProgressSafety --> Waking a still-active waiting Goal preserves its existing attempt history. <!-- @impl: scripts/patch-pi-goal-review-control.mjs::patchProgressRuntime -->
 
-Post the result, verification and gaps or the blocker and required action in assistant text **before** calling `goal_complete` or `goal_blocked`. An accepted call ends the turn without another reply. Keep the tool summary brief. Embedded Vibe also displays the confirmed outcome [outside Events](../../sdd/spec/agents.md#req-agent-325-vibe-activity-visibility); a Pi `/reload` updates guidance but cannot install a browser plugin. Refresh the browser after the corrected plugin is served.
+Post the result, verification and gaps or the blocker and required action in assistant text **before** calling `goal_complete` or `goal_blocked`. An accepted call ends the turn. Codeflare defaults **Completion summary** to Off. Turning it on requests a separate, tool-free report after successful completion and can incur a charge outside the Goal budget. Keep the tool summary brief. Embedded Vibe also displays the confirmed outcome [outside Events](../../sdd/spec/agents.md#req-agent-325-vibe-activity-visibility); a Pi `/reload` updates guidance but cannot install a browser plugin. Refresh the browser after the corrected plugin is served.
 
 One compact footer shows state and displays accumulated duration only while active. Goal and Plan cannot start over one another. [Managed Goal](../../sdd/spec/agents.md#req-agent-293-managed-goal-alongside-todo-loop)
 
@@ -202,7 +202,7 @@ If you activate a Goal during an ordinary turn, a progress report for that Goal 
 
 With `always`, `goal_progress`, `goal_complete`, and `goal_blocked` can appear before the first Goal. An active Plan still limits exposure to its allowlist and helpers. If its restored policy is missing or malformed, Pi exposes only bootstrap tools, not Goal tools ([REQ-AGENT-158](../../sdd/spec/agents.md#req-agent-158-bounded-initial-pi-tool-exposure)). `goal_wait` is blocked in capability search, exact activation, and direct calls ([REQ-AGENT-248](../../sdd/spec/agents.md#req-agent-248-managed-goal_wait-exclusion)).
 
-The [Shadow Pins gate](../lanes/ci-cd.md#shadow-pin-ownership-and-mutation-boundaries) requires the exact locked Goal candidate to pass the Codeflare transform before opening an update PR. <!-- @impl: .github/workflows/bump-shadow-pins.yml::pi-extensions --> The image warms the installed entrypoint and verifies cache reuse in a fresh Pi process. <!-- @impl: Dockerfile::goal_hit -->
+The [Shadow Pins gate](../lanes/ci-cd.md#shadow-pin-ownership-and-mutation-boundaries) requires the exact locked Goal candidate to match the reviewed archive, pass the Codeflare transform and behavior tests, and load under both locked Pi installations before opening an update PR. <!-- @impl: .github/workflows/bump-shadow-pins.yml::pi-extensions --> The image warms the installed entrypoint and verifies cache reuse in a fresh Pi process. <!-- @impl: Dockerfile::goal_hit -->
 
 ## Todo Loop
 

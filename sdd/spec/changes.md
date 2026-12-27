@@ -8,6 +8,8 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 
 - REQ-BROWSER-009: Keep the six-minute remote CDP budget separate from Chrome’s opening handshake deadline and preserve authorization without logging header values.
 
+- REQ-AGENT-293, REQ-AGENT-299 and REQ-OPS-025: Require valid Goal continuation tickets, keep paid completion reports opt-in and qualify the prepared Goal under both Pi installations before publishing a bump.
+
 - REQ-TERM-060 through REQ-TERM-063 cover spotlight presentation and walkthroughs. Follow newly opened Code agent choices and leave reset confirmation available before advancing.
 
 - Retire the separate model-key settings, API, startup credentials and bundled consultation server. Keep account erasure, deployment credentials, provider sign-in, Enterprise routing and custom MCP connections independent. REQ-AGENT-019 and REQ-AGENT-217 cover the remaining surfaces.

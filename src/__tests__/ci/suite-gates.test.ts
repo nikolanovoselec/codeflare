@@ -1329,7 +1329,7 @@ writeFileSync(join(root, 'prepared'), version);
     const goalInstallPath = 'preseed/agents/pi/node_modules/@narumitw/pi-goal/package.json';
     const uploaded = new Map<string, Buffer>();
     const scenarios = ['policy', 'load', 'plan success', 'none', 'missing', 'mismatch',
-      'goal no candidate', 'goal branch exists', 'goal lock mismatch'];
+      'goal no candidate', 'goal branch exists', 'goal lock mismatch', 'goal policy', 'goal prewarm', 'goal runtime'];
     const legs = scenarios.map((failure, index) => {
       const goalSkip = failure.startsWith('goal ');
       const goalMismatch = failure === 'goal lock mismatch';
@@ -1370,8 +1370,23 @@ writeFileSync(join(root, 'prepared'), version);
       shim('node', `
 [ -z "\${GH_TOKEN:-}" ] || { echo 'candidate inherited publication token' >&2; exit 97; }
 case "\${1:-}" in
-  --test) check=policy; [ "$PLAN_MODE_CANDIDATE" = "$LAT" ] ;;
-  scripts/verify-pi-lockstep.mjs) check=load ;;
+  --test)
+    if [ "$PKG" = '@narumitw/pi-goal' ]; then
+      [ "$GOAL_CANDIDATE" = "$LAT" ]
+      check='goal policy'
+    else
+      check=policy; [ "$PLAN_MODE_CANDIDATE" = "$LAT" ]
+    fi ;;
+  scripts/verify-pi-lockstep.mjs)
+    if [ "$PKG" = '@narumitw/pi-goal' ]; then
+      [ "$2" = --warm-jiti-entrypoints ]
+      [ "$5" = 'preseed/agents/pi/node_modules/@narumitw/pi-goal/src/index.ts' ]
+      case "$3" in
+        preseed/agents/pi/node_modules/.bin/pi) check='goal prewarm' ;;
+        preseed/npm-tools/node_modules/.bin/pi) check='goal runtime' ;;
+        *) exit 1 ;;
+      esac
+    else check=load; fi ;;
   scripts/patch-pi-plan-mode-tool-policy.mjs) exit 0 ;;
   *) exec "$REAL_NODE" "$@" ;;
 esac
@@ -1390,6 +1405,7 @@ bash scripts/ci/qualify-pi-extension.sh
       shim('npm', goalSkip ? `
 [ "$1" = ci ]
 [ "$PWD" != "$GITHUB_WORKSPACE" ] || exit 0
+[ "$PWD" != "$GITHUB_WORKSPACE/preseed/npm-tools" ] || exit 0
 [ "$PWD" = "$GITHUB_WORKSPACE/preseed/agents/pi" ]
 exec "$REAL_NODE" --input-type=module <<'NODE'
 import { createHash } from 'node:crypto';
@@ -1447,7 +1463,7 @@ esac`);
         } else {
           const result = run(step.run!, goalSkip && step.name === 'Qualify candidate in isolated container' ? { LAT: env.CUR } : {});
           const failsGate = step.name === 'Qualify candidate in isolated container'
-            && (goalMismatch || ['policy', 'load'].includes(failure));
+            && (goalMismatch || ['policy', 'load', 'goal policy', 'goal prewarm', 'goal runtime'].includes(failure));
           if (goalMismatch && failsGate) {
             const muted = result.stdout.match(/^::stop-commands::([a-f0-9-]+)\n([\s\S]*?)\n::\1::$/m);
             expect(muted?.[2]).toContain('Goal lock version does not match the manifest');
@@ -1492,7 +1508,7 @@ esac`);
       if (failure === 'mismatch') writeFileSync(join(cwd, 'preseed/npm-tools/package-lock.json'), '{"unexpected":true}');
       const prepared = run(reconstruct!.run!);
       const ready = failure === 'none' || failure === 'plan success';
-      expect(prepared.status, prepared.stderr).toBe(ready || (goalSkip && failure !== 'goal lock mismatch') ? 0 : 1);
+      expect(prepared.status, prepared.stderr).toBe(ready || (goalSkip && ['goal no candidate', 'goal branch exists'].includes(failure)) ? 0 : 1);
       const readiness = existsSync(output) ? readFileSync(output, 'utf8') : '';
       expect(readiness.includes('ready=true\n')).toBe(ready);
       if (readiness.includes('ready=true\n')) {
@@ -1504,7 +1520,10 @@ esac`);
           expect(result.status, result.stderr).toBe(0);
         }
       }
-      expect(readFileSync(evidence, 'utf8').trim().split('\n').filter(Boolean)).toEqual(goalSkip ? [] : failure === 'policy'
+      const goalChecks = ['goal policy', 'goal prewarm', 'goal runtime'];
+      const expectedGoalChecks = failure === 'goal lock mismatch' ? [] : goalChecks.includes(failure)
+        ? goalChecks.slice(0, goalChecks.indexOf(failure) + 1) : goalChecks;
+      expect(readFileSync(evidence, 'utf8').trim().split('\n').filter(Boolean)).toEqual(goalSkip ? expectedGoalChecks : failure === 'policy'
         ? ['policy'] : failure === 'none' ? ['load', 'push', 'pr']
           : failure === 'plan success' ? ['policy', 'load', 'push', 'pr'] : ['policy', 'load']);
     }

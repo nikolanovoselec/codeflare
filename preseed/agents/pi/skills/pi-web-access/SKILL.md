@@ -11,7 +11,7 @@ Provides Pi's web tools:
 |---|---|
 | `web_search` | Search the web for a query. **This is the only web search Pi has** — use it whenever you need to *find* pages/answers, not just fetch a known URL. |
 | `source_check` | Verify concrete claims against retrieved passages and produce bounded, machine-readable evidence with source provenance. |
-| `fetch_content` | Fetch a known URL inline. Also clones a GitHub repo URL, transcribes a YouTube URL, and extracts PDFs / local video (`prompt:` to ask about media). Large bodies are truncated in the response but stored in full. |
+| `fetch_content` | Fetch a known URL inline. Also clones a GitHub repo URL, transcribes a YouTube URL, and extracts public PDFs / video (`prompt:` to ask about media). Large bodies are truncated in the response but stored in full. |
 | `get_search_content` | Retrieve bounded slices of stored `web_search`/`fetch_content` results by `responseId`; follow the returned `offset`/`limit` continuation metadata for more. |
 
 ## Decision rule — which fetch tool?
@@ -22,7 +22,7 @@ Pick by intent, not habit:
 2. **Check whether a specific sourced claim is supported** → `source_check`.
 3. **Read a known URL:**
    - **Large page, many pages, or you only want specific facts from it** → when context-mode is available, use `ctx_index({ url: "https://…" })` then `ctx_search`; otherwise use `fetch_content` and retrieve stored sections with `get_search_content`. Context-mode is an optimization, never a prerequisite.
-   - **One page you want to read now, or a GitHub repo / YouTube / PDF / local media** → `fetch_content`.
+   - **One page you want to read now, or a GitHub repo / YouTube / public PDF or media** → `fetch_content`.
    - **Raw HTTP: JSON APIs, custom headers, auth, non-HTML** → `curl` via bash.
    - **Page only renders with JavaScript, or is bot-protected / login-walled** → the **browser-run** skill (`browser_markdown` etc., advanced sessions only).
 
@@ -33,14 +33,18 @@ Pick by intent, not habit:
 
 ## 0.46.0 compatibility
 
-- Cloudflare, SearchApi and Tabstack search are explicit opt-ins, not default `auto`/`all` routes. Hosted Exa/Tabstack fetching also requires provider-order inclusion and `fetchRouting.allowRemoteHostedProviders: true`. Existing credentials alone do not authorize enabling external URL disclosure or paid operations; do not provision services or assume managed credential coverage.
+- Cloudflare and Tabstack search are explicit opt-ins, not default `auto`/`all` routes. Hosted Exa/Tabstack fetching also requires provider-order inclusion and `fetchRouting.allowRemoteHostedProviders: true`. Existing credentials alone do not authorize enabling external URL disclosure or paid operations; do not provision services or assume managed credential coverage.
 - Node fetch remains default. `fetchContent.curl` is an optional configured executable, not a tool argument or permission to install/enable a bypass. Preserve public-URL checks, redirect/proxy protections and authorized browser fallback; never bypass login or enterprise egress.
 - Snippets marked `[provider summary, not page text]` are indirect evidence, not page quotations. PDF fetch now returns extracted text; use bounded `get_search_content` pages for long results.
 
 ## 0.47.0 compatibility
 
 - Leave the tool's `proxy` argument unset unless the user explicitly requests a permitted override. A configured `lockProxy` is an administrator boundary: never clear or change the locked proxy to work around authentication, routing, or access failures.
-- Sofya and Outcrawl are explicit opt-ins, not automatic fallback providers. Preserve existing provider selection and authorization for external disclosure or cost; their availability grants neither.
+
+## 0.49.0 compatibility
+
+- SearchApi, Sofya and Outcrawl are no longer built in. If the requested provider is unavailable, report it rather than switching routes or adding a custom provider. Adding a custom search or fetch service requires explicit approval for external disclosure and cost.
+- Keep web tools limited to public URLs. For local PDFs, use authorized file tools instead of passing paths or `file://` URLs to `fetch_content`.
 
 ## Notes
 
