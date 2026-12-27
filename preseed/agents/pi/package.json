@@ -32,7 +32,7 @@
     "domutils": "4.1.2",
     "minimatch": "11.0.10",
     "@earendil-works/pi-coding-agent": "1.10.0",
-    "@hono/node-server": "2.1.12",
+    "@hono/node-server": "2.1.13",
     "@modelcontextprotocol/client": "2.3.1",
     "@modelcontextprotocol/core": "2.3.1",
     "@modelcontextprotocol/sdk": "1.32.2",
