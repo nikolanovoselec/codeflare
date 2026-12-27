@@ -412,7 +412,13 @@ describe('Workspace photography (REQ-LANDING-019)', () => {
       expect(phoneViews.hidden).toBe(false);
       const subtitle = phoneViews.querySelector('[data-subtitle]')!.textContent!;
       expect(subtitle).not.toMatch(/Inference Mesh|GPU-03|EC2|rollback/i);
-      expect(subtitle).toMatch([/Codeflare dashboard.*running sessions.*Vibe.*Code Mode/i, /blocked/i, /files.*Code Mode/i][i]);
+      expect(subtitle).toMatch([/Codeflare dashboard/i, /blocked/i, /files.*Code Mode/i][i]);
+      if (i === 0) {
+        expect(subtitle).toMatch(/\bstart\b/i);
+        expect(subtitle).toMatch(/\bstop\b/i);
+        expect(subtitle).toMatch(/switch between running sessions/i);
+        expect(subtitle).toMatch(/choose.*Vibe Mode.*Code Mode/i);
+      }
       expect(phoneViews.textContent).toContain(name);
       expect(phoneViews.textContent).toContain(`${i + 1} of 3`);
     }
