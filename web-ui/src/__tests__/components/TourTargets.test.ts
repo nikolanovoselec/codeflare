@@ -67,7 +67,7 @@ it('targets only the active Vibe prompt and the opened Tasks panel, never a park
   expect(panel().map(s => s.target)).toEqual([editor.querySelector('.codeflare-todo-heading'),
     editor.querySelector('[aria-label="Update Tasks"]'), editor.querySelector('[aria-label="+ New Task"]'), editor.querySelector('.codeflare-todo-row')]);
   expect(panel()[1].body).toMatch(/draft.*consolidate.*delete.*send/i);
-  expect(panel()[2].body).toMatch(/editable.*draft.*\bSend\b/i);
+  expect(panel()[2].body).toContain('adds an editable request to your draft. Describe the new task, then select Send to request it.');
   state.codeflareValidatorState = 'enabled';
   expect(panel()[1].body).toMatch(/review.*passed Validator.*never needed/i);
   expect(panel().some(s => /graph/i.test(s.body))).toBe(false);
