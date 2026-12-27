@@ -1,4 +1,4 @@
-import { onMount, onCleanup, createEffect, createSignal, createMemo, untrack } from 'solid-js';
+import { getOwner, runWithOwner, onSettled, createEffect, createSignal, createMemo } from 'solid-js';
 import { Terminal } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
 import '@xterm/xterm/css/xterm.css';
@@ -119,14 +119,13 @@ export function useTerminal(props: UseTerminalOptions, transparentBase = false):
     terminalStore.claimResizeAuthority(props.sessionId, props.terminalId);
     if (returning && isTouchDevice() && isVirtualKeyboardOpen()) {
       resetKeyboardStateIfStale();
-      if (!isVirtualKeyboardOpen()) {
-        // Solid must remove stale keyboard clearance before fitting the first grid.
-        queueMicrotask(() => {
-          if (isFocused() && !isInitializing() && document.hasFocus()
-            && document.visibilityState !== 'hidden' && !isVirtualKeyboardOpen()) publishCurrentSize(terminal);
-        });
-        return;
-      }
+      // The reset is batched. Fit only after Solid has removed stale clearance;
+      // publishCurrentSize preserves the current grid if the keyboard stayed open.
+      queueMicrotask(() => {
+        if (isMounted() && isFocused() && !isInitializing() && document.hasFocus()
+          && document.visibilityState !== 'hidden') publishCurrentSize(terminal);
+      });
+      return;
     }
     publishCurrentSize(terminal);
   }
@@ -306,15 +305,15 @@ export function useTerminal(props: UseTerminalOptions, transparentBase = false):
     // Touch scrolling when keyboard is closed is handled by touch-gestures.ts
     // via scrollBufferLines() (buffer-authoritative direct buffer scroll).
 
-    const mobileCleanup = setupMobileInput(term, props, {
+    return setupMobileInput(term, props, {
       refreshCursorLine: () => {
         term?.refresh(term.buffer.active.cursorY, term.buffer.active.cursorY);
       },
     });
-    onCleanup(mobileCleanup);
   }
 
-  onMount(() => {
+  const owner = getOwner();
+  onSettled(() => {
     if (!containerEl || disposed) return;
 
     let palette = initializeTerminal(containerEl);
@@ -323,10 +322,7 @@ export function useTerminal(props: UseTerminalOptions, transparentBase = false):
     const fa = fitAddon!;
 
     const mountedContainer = containerEl;
-    if (transparentBase) {
-      const themeSignal = attachClassicTheme(t.parser, mountedContainer);
-      onCleanup(() => themeSignal.dispose());
-    }
+    const themeSignal = transparentBase ? attachClassicTheme(t.parser, mountedContainer) : undefined;
     function claimIfEligible(returning: boolean) {
       if (!isMounted() || !isVisible() || !canConnect() || isInitializing()
         || document.visibilityState === 'hidden' || mountedContainer.clientHeight === 0) return;
@@ -368,13 +364,6 @@ export function useTerminal(props: UseTerminalOptions, transparentBase = false):
     window.addEventListener('focus', claimForWindowFocus);
     window.addEventListener('blur', clearBrowserClaim);
     document.addEventListener('visibilitychange', onDocumentVisibilityChange);
-    onCleanup(() => {
-      mountedContainer.removeEventListener('click', claimForInteraction, true);
-      mountedContainer.removeEventListener('keydown', claimForKeydown, true);
-      window.removeEventListener('focus', claimForWindowFocus);
-      window.removeEventListener('blur', clearBrowserClaim);
-      document.removeEventListener('visibilitychange', onDocumentVisibilityChange);
-    });
 
     if (isHerdr()) {
       const screen = t.element?.querySelector<HTMLElement>('.xterm-screen');
@@ -394,16 +383,15 @@ export function useTerminal(props: UseTerminalOptions, transparentBase = false):
       }
     }
 
+    let cleanupDragCopy: (() => void) | undefined;
     if (!isHerdr() && props.terminalId === '1') {
       const screen = t.element?.querySelector<HTMLElement>('.xterm-screen');
-      if (screen) onCleanup(attachTerminalDragCopy(screen, t, () => isVisible() && !isTouchDevice()
+      if (screen) cleanupDragCopy = attachTerminalDragCopy(screen, t, () => isVisible() && !isTouchDevice()
         && sessionStore.sessions?.some(session => session.id === props.sessionId && session.agentType === 'pi') === true,
-      text => { void navigator.clipboard?.writeText(text).catch(() => {}); }));
+      text => { void navigator.clipboard?.writeText(text).catch(() => {}); });
     }
 
-    if (isTouchDevice()) {
-      setupMobileTerminal();
-    }
+    const cleanupMobile = isTouchDevice() ? setupMobileTerminal() : undefined;
 
     if (isHerdr()) {
       handleVisibilityChange = () => {
@@ -426,12 +414,11 @@ export function useTerminal(props: UseTerminalOptions, transparentBase = false):
       document.addEventListener('visibilitychange', handleVisibilityChange);
     }
 
-    // Scroll correction: detects and reverses browser focus-validation bugs that
-    // snap the viewport to position 0. Cleanup is handled inside the hook via onCleanup.
-    useScrollCorrection(t, containerEl, {
+    // The hook registers onCleanup; onSettled itself cannot own children.
+    runWithOwner(owner, () => useScrollCorrection(t, mountedContainer, {
       sessionId: props.sessionId,
       terminalId: props.terminalId,
-    });
+    }));
 
     // Wheel scrollback navigation goes through the BufferService, mirroring
     // the touch-gesture path — the viewport's DOM-relative wheel handling can
@@ -698,7 +685,19 @@ export function useTerminal(props: UseTerminalOptions, transparentBase = false):
       else refit();
     });
     observer.observe(root, { attributes: true, attributeFilter: ['style', 'data-brand-font', 'data-brand-scale'] });
-    onCleanup(() => observer.disconnect());
+    return () => {
+      disposed = true;
+      observer.disconnect();
+      cleanupMobile?.();
+      cleanupDragCopy?.();
+      mountedContainer.removeEventListener('click', claimForInteraction, true);
+      mountedContainer.removeEventListener('keydown', claimForKeydown, true);
+      window.removeEventListener('focus', claimForWindowFocus);
+      window.removeEventListener('blur', clearBrowserClaim);
+      document.removeEventListener('visibilitychange', onDocumentVisibilityChange);
+      themeSignal?.dispose();
+      disposeTerminal();
+    };
   });
 
   // xterm 6.0.0 moved scrolling from .xterm-viewport (native overflow) to
@@ -720,18 +719,17 @@ export function useTerminal(props: UseTerminalOptions, transparentBase = false):
   // animation are debounced (trailing edge) to avoid excessive refitting.
   // The PTY resize message is only sent on the trailing edge.
   createEffect(() => {
-    const kbHeight = getKeyboardHeight();
-    const _kbOpen = isVirtualKeyboardOpen();
-    if (!isTouchDevice()) return;
-    if (!isMounted()) return;
-    if (!(canConnect() && (isVisible() || props.alwaysObserveResize))) return;
+    if (!isTouchDevice() || !terminalInstance() || !canConnect() || !(isVisible() || props.alwaysObserveResize)) return;
+    return { height: getKeyboardHeight(), open: isVirtualKeyboardOpen() };
+  }, keyboard => {
+    if (!keyboard || !isMounted()) return;
 
     // Leading edge: immediate fit on first REAL keyboard change (height > 0).
-    // Skip the initial mount-time run (kbHeight=0) — the onMount double-rAF
+    // Skip the initial mount-time run (height=0) — the onSettled double-rAF
     // handles that. queueMicrotask ensures we run after all SolidJS effects in
     // this batch (including the keyboard layout update) but before the
     // browser's rendering pipeline (layout, ResizeObserver, rAF, paint).
-    if (kbDebounceTimer === null && kbHeight > 0) {
+    if (kbDebounceTimer === null && keyboard.height > 0) {
       queueMicrotask(() => {
         if (!canFitVisiblePane()) return;
         const mountedFitAddon = fitAddon!;
@@ -762,12 +760,12 @@ export function useTerminal(props: UseTerminalOptions, transparentBase = false):
       setDimensions({ cols: mountedTerm.cols, rows: mountedTerm.rows });
       terminalStore.resize(props.sessionId, props.terminalId, mountedTerm.cols, mountedTerm.rows);
     }, KEYBOARD_REFIT_DEBOUNCE_MS);
-    onCleanup(() => {
+    return () => {
       if (kbDebounceTimer !== null) {
         clearTimeout(kbDebounceTimer);
         kbDebounceTimer = null;
       }
-    });
+    };
   });
 
   // Attach at mounting so tab 1 adopts the prewarmed PTY before its orphan
@@ -776,35 +774,37 @@ export function useTerminal(props: UseTerminalOptions, transparentBase = false):
     const initializing = isInitializing();
     const stage = initProgress()?.stage;
     const terminalServerReady = !initializing || stage === 'mounting' || stage === 'ready';
-
-    if ((!canConnect() || !terminalServerReady) && cleanup) {
+    return canConnect() && terminalServerReady ? terminalInstance() : undefined;
+  }, instance => {
+    if (!instance && cleanup) {
       cleanup();
       cleanup = undefined;
       terminalStore.stopUrlDetection(props.sessionId, props.terminalId);
       return;
     }
 
-    if (canConnect() && terminalServerReady && term && !cleanup) {
+    if (instance && !cleanup) {
+      const stage = initProgress()?.stage;
       logger.debug(`[Terminal ${props.sessionId}:${props.terminalId}] Connecting WebSocket (stage: ${stage || 'running'})`);
       const terminals = sessionStore.getTerminalsForSession(props.sessionId);
       const tab = terminals?.tabs.find((candidate) => candidate.id === props.terminalId);
       cleanup = terminalStore.connect(
         props.sessionId,
         props.terminalId,
-        term,
+        instance,
         props.onError,
         !isHerdr() && tab?.manual === true,
         !isHerdr(),
         isHerdr(),
-        ...(untrack(() => props.onHandoffAttached) ? [() => isVisible() && props.active] as const : [] as const),
+        ...(props.onHandoffAttached ? [() => isVisible() && props.active] as const : [] as const),
       );
     }
   });
 
   createEffect(() => {
-    const focusedTerm = terminalInstance();
-    const initializing = isInitializing();
-    if (!isFocused() || !isVisible() || !canConnect() || initializing || !focusedTerm) {
+    return isFocused() && isVisible() && canConnect() && !isInitializing() ? terminalInstance() : undefined;
+  }, focusedTerm => {
+    if (!focusedTerm) {
       deferredDomFocus = false;
       deferredResizeClaim = false;
       terminalStore.clearPendingResizeAuthority(props.sessionId, props.terminalId);
@@ -812,21 +812,21 @@ export function useTerminal(props: UseTerminalOptions, transparentBase = false):
     }
     terminalStore.startUrlDetection(props.sessionId, props.terminalId);
     const foreground = document.visibilityState !== 'hidden' && document.hasFocus();
-    const focusDom = !isTouchDevice() && !untrack(() => props.preserveDomFocus?.());
+    const focusDom = !isTouchDevice() && !props.preserveDomFocus?.();
     deferredDomFocus = focusDom && !foreground;
     if (foreground) {
-      untrack(() => claimCurrentSize(focusedTerm, true));
+      claimCurrentSize(focusedTerm, true);
       if (focusDom) focusedTerm.focus();
     }
-    onCleanup(() => {
+    return () => {
       terminalStore.clearPendingResizeAuthority(props.sessionId, props.terminalId);
       terminalStore.stopUrlDetection(props.sessionId, props.terminalId);
-    });
+    };
   });
 
   // Keyboard lifecycle for mobile
-  createEffect(() => {
-    if (isFocused() && isTouchDevice()) {
+  createEffect(() => isFocused() && isTouchDevice() && terminalInstance(), focused => {
+    if (focused) {
       resetKeyboardStateIfStale();
       enableVirtualKeyboardOverlay();
       requestAnimationFrame(() => {
@@ -859,7 +859,7 @@ export function useTerminal(props: UseTerminalOptions, transparentBase = false):
         }
       }
 
-      onCleanup(() => {
+      return () => {
         if (focusoutHandler) {
           const inputEl = term ? getIframeInput(term) || term.textarea : undefined;
           inputEl?.removeEventListener('focusout', focusoutHandler);
@@ -874,13 +874,13 @@ export function useTerminal(props: UseTerminalOptions, transparentBase = false):
         if (iframeInput) iframeInput.blur();
         disableVirtualKeyboardOverlay();
         forceResetKeyboardState();
-      });
+      };
     }
   });
 
   // Active state changes + cursor bugfix
-  createEffect(() => {
-    if (isVisible() && fitAddon && term) {
+  createEffect(() => isVisible() && terminalInstance(), visible => {
+    if (visible) {
       requestAnimationFrame(() => {
         if (!canFitVisiblePane()) return;
         const mountedFitAddon = fitAddon!;
@@ -905,9 +905,8 @@ export function useTerminal(props: UseTerminalOptions, transparentBase = false):
   });
 
   // Refit after init overlay hides
-  createEffect(() => {
-    const initializing = isInitializing();
-    if (!initializing && fitAddon && term && isVisible()) {
+  createEffect(() => !isInitializing() && isVisible() && terminalInstance(), ready => {
+    if (ready) {
       requestAnimationFrame(() => {
         requestAnimationFrame(() => {
           if (!canFitVisiblePane()) return;
@@ -926,8 +925,7 @@ export function useTerminal(props: UseTerminalOptions, transparentBase = false):
     }
   });
 
-  onCleanup(() => {
-    disposed = true;
+  function disposeTerminal() {
     const mountedContainer = containerEl;
     if (kbDebounceTimer !== null) {
       clearTimeout(kbDebounceTimer);
@@ -954,7 +952,7 @@ export function useTerminal(props: UseTerminalOptions, transparentBase = false):
     containerEl = undefined;
     setTerminalInstance(undefined);
     terminalStore.disposeLocalTerminal(props.sessionId, props.terminalId);
-  });
+  }
 
   return {
     containerRef: setContainerRef,

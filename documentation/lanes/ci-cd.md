@@ -736,7 +736,7 @@ Use module-level `vi.mock` before imports, `vi.hoisted` for mock-factory mutable
 
 ### Frontend Tests
 
-`web-ui/vitest.config.ts`, jsdom/`@solidjs/testing-library`; `cd web-ui && npm test`. Getter-based Solid stores are reimported after `vi.resetModules`; render components through the library.
+`web-ui/vitest.config.ts`, jsdom/`@solidjs/testing-library`; `cd web-ui && npm test`. Getter-based Solid stores are reimported after `vi.resetModules`; render components through the library. Solid 2 uses `@solidjs/web` and `@solidjs/vite-plugin` with the compatible testing-library release candidate. Import jest-dom 8 through the Vitest-only `vitest-jest-dom` alias: the plugin's optional automatic integration accepts only older majors. The test setup flushes `fireEvent` updates. After direct signal writes or native browser events, await the observable result or call `flush()` outside a reactive callback.
 
 ### Host Tests
 

@@ -1,4 +1,4 @@
-import { Component, For, Show, createSignal, createEffect } from 'solid-js';
+import { type Component, Show, createMemo, createEffect, onSettled, untrack } from 'solid-js';
 import '@xterm/xterm/css/xterm.css';
 import { terminalStore } from '../stores/terminal';
 import { useTerminal } from '../hooks/useTerminal';
@@ -33,7 +33,7 @@ interface TerminalProps {
 
 const TerminalInstance: Component<TerminalProps> = (props) => {
   const isVisible = () => props.visible ?? props.active;
-  const transparentBase = props.agentType === 'pi' && props.terminalMode !== 'herdr' && props.terminalId === '1';
+  const transparentBase = untrack(() => props.agentType === 'pi' && props.terminalMode !== 'herdr' && props.terminalId === '1');
   const {
     containerRef,
     terminal,
@@ -54,19 +54,27 @@ const TerminalInstance: Component<TerminalProps> = (props) => {
 
   // Once connected the first time, never show the overlay again.
   // This enables transparent reconnection without a flash of "Connecting...".
-  const [hasConnected, setHasConnected] = createSignal(false);
-  createEffect(() => {
-    if (connectionState() === 'connected') setHasConnected(true);
-  });
+  const hasConnected = createMemo<boolean>(previous => previous === true || connectionState() === 'connected');
 
   createEffect(() => {
     const report = props.onHandoffAttached;
     const instance = terminal();
-    if (report && instance && connectionState() === 'connected'
-      && terminalStore.getTerminal(props.sessionId, props.terminalId) === instance) report();
+    return report && instance && connectionState() === 'connected' ? { report, instance } : undefined;
+  }, attachment => {
+    if (attachment && terminalStore.getTerminal(props.sessionId, props.terminalId) === attachment.instance) {
+      attachment.report();
+    }
   });
 
-  let _containerEl: HTMLDivElement | undefined;
+  let container!: HTMLDivElement;
+  onSettled(() => {
+    const focusInput = () => {
+      const term = terminal();
+      if (isTouchDevice() && term) focusMobileTerminal(term);
+    };
+    container.addEventListener('click', focusInput);
+    return () => container.removeEventListener('click', focusInput);
+  });
 
   return (
     <div
@@ -108,15 +116,10 @@ const TerminalInstance: Component<TerminalProps> = (props) => {
       {/* Text selection prevented via user-select CSS instead of
           e.preventDefault() on pointerdown — preventDefault blocks native scroll */}
       <div
-        ref={(el) => { _containerEl = el; containerRef(el); }}
-        class="terminal-container"
+        ref={(el) => { container = el; containerRef(el); }}
+        class={['terminal-container', { 'terminal-container--pi': transparentBase }]}
         data-tour={props.active && props.focused !== false && isVisible() && !isInitializing() && connectionState() === 'connected' ? 'terminal' : undefined}
         data-tour-provider={transparentBase ? 'pi' : undefined}
-        classList={{ 'terminal-container--pi': transparentBase }}
-        on:click={() => {
-          const term = terminal();
-          if (isTouchDevice() && term) focusMobileTerminal(term);
-        }}
         style={{
           width: '100%',
           flex: '1',
@@ -137,12 +140,15 @@ const TerminalInstance: Component<TerminalProps> = (props) => {
 };
 
 const Terminal: Component<TerminalProps> = (props) => {
-  const instanceKey = () => `${props.sessionId}:${props.terminalId}`;
+  // Cleanup and late callbacks belong to this keyed PTY, never its replacement.
+  const identity = createMemo(() => ({ sessionId: props.sessionId, terminalId: props.terminalId }), {
+    equals: (a, b) => a.sessionId === b.sessionId && a.terminalId === b.terminalId,
+  });
 
   return (
-    <For each={[instanceKey()]}>
-      {() => <TerminalInstance {...props} />}
-    </For>
+    <Show when={identity()} keyed>
+      {pty => <TerminalInstance {...props} sessionId={pty.sessionId} terminalId={pty.terminalId} />}
+    </Show>
   );
 };
 
