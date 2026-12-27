@@ -14,7 +14,7 @@
 - **TDD (`sdd/`).** Write the full specified RED batch before GREEN. Record failure or why permitted checks couldn’t establish it. Keep local work local. Authorized pushes include tests and fixes together with exact-head CI. RED-only commits, pushes, PRs or CI (even temporary refs) require explicit task authorization. Nonfunctional CI/workflows, versions/dependencies, docs, wording and formatting use existing checks, security gates and CI. Never invent requirements, fabricate failure or expand scope.
 - **Tests.** Assert outcomes, not source, comments, files, function names, private calls, mock counts or implementation snapshots. Exact content/structure only for named contracts: copy, error codes, wire formats, migrations, pins, security allowlists, generated artifacts or SDD integrity.
 - **Execution.** Background subagents only; inherit model/reasoning unless directed. Arm success/failure alerts before dispatch; verify before yielding. Never wait on CI, tests, deploys or log tails. Clone in foreground with progress; no tool/command timeout.
-- **Shell.** Use Read for runner names, not shell regexes. Load `safe-local-checks`; run wrapper alone. Tests: `--tail=N`, no pipes. Never retry blocked forms. Other checks: CI.
+- **Shell.** Runner names: Read, not regexes. Load `safe-local-checks` first. Wrapper alone; no pipes/redirects. Tests: `--tail=N`. Never retry blocked forms. Other checks: CI.
 - **Review.** With `sdd/README.md`, follow runtime PR boundaries on the checked-out, remote-synced head. End the turn on qualifying pushes, PR creation or reopen to `main`, `master` or `develop`. Never invent plans or launch unauthorized reviewers.
 
 ## Security
