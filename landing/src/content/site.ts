@@ -682,7 +682,8 @@ export const FAQ_ITEMS: FaqItem[] = [
     question: 'How does Codeflare differ from an AI coding assistant?',
     answer:
       'Codeflare is an agentic engineering engine for software delivery, infrastructure engineering and operations. ' +
-      'Agents can reproduce a bug, test a fix and open a pull request, or check a patch on servers you authorize.',
+      'Agents can take a fix through tests, independent review and CI, with human approval before release. ' +
+      'They can also test a patch on authorized hosts before a wider rollout.',
     references: [' See ', { label: 'how delivery works', href: '#delivery' }, '.'],
   },
   HOSTED,
@@ -690,15 +691,15 @@ export const FAQ_ITEMS: FaqItem[] = [
     id: 'providers',
     question: 'Can I use my OpenAI subscription or API key?',
     answer:
-      'Yes, if your agent and plan support that sign-in method. In a hosted demo session, run /login and choose OpenAI. ' +
-      'Signing in with GitHub does not connect your AI account.',
+      'You can connect an OpenAI subscription or API key if your agent and plan support that sign-in method. ' +
+      'In your hosted demo session, enter /login and choose the matching provider option. GitHub sign-in only grants access to Codeflare.',
     references: [' See ', { label: 'demo access', href: '#try' }, '.'],
   },
   {
     id: 'deployment',
     question: 'Can we deploy Codeflare on AWS or Azure?',
     answer:
-      'No. You deploy Codeflare Enterprise in your own Cloudflare account and set your identity, access and network policies. ' +
+      'No. You deploy Codeflare Enterprise in your own Cloudflare account, not on AWS or Azure. You set identity, access and network policies. ' +
       'You need an Enterprise license and access to the private deployment repository.',
     references: [' See ', { label: 'Enterprise deployment', href: '#enterprise' }, '.'],
   },
@@ -798,8 +799,8 @@ export const FAQ_ITEMS: FaqItem[] = [
     id: 'pricing',
     question: 'What does an Enterprise license cost?',
     answer:
-      'Contact us for a Codeflare Enterprise license quote. You pay your providers separately for infrastructure and inference. ' +
-      'Charges depend on usage, configuration and provider rates. The ledger shows one example.',
+      'Contact us for a Codeflare Enterprise license quote. Your providers bill you separately for infrastructure and inference. ' +
+      'Charges depend on usage, configuration and provider rates. The ledger shows one example, not a license price.',
     references: [' Review the ', { label: 'cost breakdown', href: '#cost' }, ' or ', { label: 'request a quote', href: '#contact' }, '.'],
   },
   RESOURCES,

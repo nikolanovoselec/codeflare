@@ -62,14 +62,14 @@ export function buildLlmsTxt(): string {
 > Codeflare is the agentic engineering engine for software delivery and infrastructure operations. Try the hosted demo or deploy Enterprise in your Cloudflare account.
 
 ## Product
-- [Codeflare](${CANONICAL_ORIGIN}/): Product overview and interactive demonstrations.
+- [Codeflare](${CANONICAL_ORIGIN}/): [How it differs from a coding assistant](${CANONICAL_ORIGIN}/#overview), from reviewed software delivery to authorized infrastructure operations.
 - [Hosted evaluation](${CANONICAL_ORIGIN}/#try): Sign in with the approved GitHub account. Run /login in a session to connect a supported provider subscription or API key. Enterprise controls that require your Zero Trust configuration are disabled here.
-- [Enterprise deployment](${CANONICAL_ORIGIN}/#enterprise): Licensing, customer-owned infrastructure, identity and network policies.
+- [Enterprise deployment](${CANONICAL_ORIGIN}/#enterprise): [Where Codeflare runs](${CANONICAL_ORIGIN}/#deployment), licensing and customer-managed access policies.
 - [Workspace](${CANONICAL_ORIGIN}/#workspace): [Handover](${CANONICAL_ORIGIN}/#handover) between Vibe Mode and Code Mode shares the conversation in supported Enterprise Pi Classic Terminal sessions. VS Code opens the same files.
 - [Agentic delivery lifecycle](${CANONICAL_ORIGIN}/#delivery): From intent through independent review, CI and human release approval to verification.
 - [Independent evaluation](${CANONICAL_ORIGIN}/#evaluation): How the optional Validator checks a sample of work against the original task.
 - [Infrastructure operations](${CANONICAL_ORIGIN}/#operations): Authorize hosts separately from plan approval. See [canary testing and rollback](${CANONICAL_ORIGIN}/#patching).
-- [Zero Trust](${CANONICAL_ORIGIN}/#security): [Governance](${CANONICAL_ORIGIN}/#governance), session isolation and [Enterprise MCP Portal access](${CANONICAL_ORIGIN}/#portals).
+- [Zero Trust](${CANONICAL_ORIGIN}/#security): [Governance](${CANONICAL_ORIGIN}/#governance), managed credentials, [optional egress controls](${CANONICAL_ORIGIN}/#egress) and [Enterprise MCP Portal access](${CANONICAL_ORIGIN}/#portals).
 - [Cost attribution](${CANONICAL_ORIGIN}/#cost): Infrastructure, tools and inference costs illustrated by one pull request.
 - [Inference Mesh](${CANONICAL_ORIGIN}/#inference-mesh): Route selected work to open models on your own GPUs and CPUs.
 - [Technical resources](${CANONICAL_ORIGIN}/#docs): Public documentation, architecture, release notes and the Cloudflare Connect talk.

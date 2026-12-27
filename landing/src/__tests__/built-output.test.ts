@@ -118,9 +118,11 @@ describe('Public reference surfaces', () => {
       const row = faq.querySelector(`#${id}`)!.closest('details')!;
       for (const fact of facts) expect(text(row), id).toMatch(fact);
     }
-    answer('overview', /coding assistant/i, /agentic engineering engine.*software delivery.*infrastructure engineering.*operations/i);
+    answer('overview', /coding assistant/i, /agentic engineering engine.*software delivery.*infrastructure engineering.*operations/i,
+      /review.*CI.*human approval/i, /authorized hosts/i);
     answer('try', /hosted demo disables.*Zero Trust/i, /GitHub.*approved.*same account/i, /session.*\/login.*supported.*subscription or API key/i);
     answer('providers', /OpenAI.*subscription.*API key/i, /agent.*plan/i, /\/login/);
+    expect(text(faq.querySelector('#providers')!)).toMatch(/OpenAI.*subscription.*API key/i);
     answer('deployment', /AWS.*Azure.*No/, /Enterprise.*your own Cloudflare account.*identity.*access/i, /license.*private deployment repository/i);
     answer('handover', /switch.*Vibe Mode.*Code Mode/i, /supported Enterprise.*Pi.*Classic Terminal.*saved conversation.*handover/i, /VS Code.*same workspace files.*not.*chat/i);
     answer('context-history', /existing repository.*\/sdd init.*requirements/i, /memory.*enabled.*decisions.*sessions/i);
@@ -138,6 +140,7 @@ describe('Public reference surfaces', () => {
     answer('storage', /Enterprise.*R2.*model routes.*tools/i);
     answer('analytics', /Cloudflare Web Analytics.*page views.*load.*layout shifts/i, /IP address.*email.*not stored.*retain/i);
     answer('pricing', /Enterprise license.*quote/i, /separate.*infrastructure.*inference.*usage.*configuration.*rates/i, /ledger.*example/i);
+    expect(text(faq.querySelector('#deployment')!)).toMatch(/Cloudflare account.*not.*AWS.*Azure/i);
     expect(text(faq)).not.toMatch(/per seat|\$\d|runs no analytics/i);
     answer('docs', /examples.*not.*benchmarks.*customer deployments/i);
     const repo = 'https://github.com/nikolanovoselec/codeflare';
