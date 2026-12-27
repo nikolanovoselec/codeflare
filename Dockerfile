@@ -82,8 +82,8 @@ RUN curl -fsSL "https://codeload.github.com/cli/cli/tar.gz/2f28d66fec4786d7e0fe6
 FROM rclone-builder AS lazygit-builder
 WORKDIR /src/lazygit
 RUN LAZYGIT_VERSION="0.69.0" && \
-    LAZYGIT_COMMIT="3cabfd90fd2eef7dac055785277f80218f880cd4" && \
-    LAZYGIT_SHA256="NEEDS_UPDATE_SEE_PR_BODY" && \
+    LAZYGIT_COMMIT="2edbc5edcdf0fe93cdb046454191a621ed71dcbb" && \
+    LAZYGIT_SHA256="1d0764c58cc03d1a4ee90df143080728d5a9eb32f393fc5b52ff6ca14ee0bf1f" && \
     curl -fsSL "https://codeload.github.com/jesseduffield/lazygit/tar.gz/${LAZYGIT_COMMIT}" -o /tmp/lazygit-src.tar.gz && \
     echo "${LAZYGIT_SHA256}  /tmp/lazygit-src.tar.gz" | sha256sum -c - && \
     tar --strip-components=1 -xzf /tmp/lazygit-src.tar.gz && rm /tmp/lazygit-src.tar.gz && \
