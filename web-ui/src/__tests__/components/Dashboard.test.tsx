@@ -1511,9 +1511,17 @@ describe('Dashboard / REQ-SUB-019 (session limit popup in frontend)', () => {
         const space = { key: ' ', code: 'Space' };
         expect(fireEvent.keyDown(trigger, space)).toBe(true);
         expect(fireEvent.keyUp(trigger, space)).toBe(true);
+        // jsdom has no CSS transforms. Model the first frame of panel-flip-in:
+        // rotating a face by 90 degrees leaves its controls with zero height.
+        const bounds = new DOMRect(0, 0, 140, 40);
+        box.mockImplementation(function (this: HTMLElement) {
+          return this.closest('.panel-flip-face[data-active="true"]:not([data-tour-revealed])')
+            ? new DOMRect(0, 0, 140, 0) : bounds;
+        });
         // jsdom does not synthesize the native button click on Space release.
         fireEvent.click(trigger, { detail: 0 });
         await afterRefresh();
+        box.mockReturnValue(bounds);
         expect(screen.getByRole('button', { name: to })).toHaveFocus();
         expect(within(screen.getByTestId('dashboard-panel-right')).getByRole('heading', { name: title })).toBeVisible();
         expect(screen.getByRole('dialog', { name: title })).toHaveTextContent(/Dashboard/i);

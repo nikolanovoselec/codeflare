@@ -275,7 +275,9 @@ const Dashboard: Component<DashboardProps> = (props) => {
   const flipBrowsers = () => viewport() === 'mobile';
   const flipTo = (face: 'github' | 'storage') => {
     const incoming = face === 'github' ? githubFaceRef : storageFaceRef;
-    incoming?.removeAttribute('data-tour-revealed');
+    // The tour's capture handler may already have revealed the destination.
+    // Restarting the flip then would collapse its target during measurement.
+    if (incoming?.hidden) incoming.removeAttribute('data-tour-revealed');
     setPanelFace(face);
     if (!flipBrowsers()) return;
     queueMicrotask(() => {
