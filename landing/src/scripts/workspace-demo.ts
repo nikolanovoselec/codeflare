@@ -18,7 +18,6 @@ export function comparisons(strip: HTMLElement, dialog: HTMLDialogElement, toggl
   let fade: Animation | undefined;
   let lastShot: HTMLElement | undefined;
   let enlarged: HTMLElement | undefined;
-  let phoneSplit: number | undefined;
   const stages = Array.from(strip.querySelectorAll<HTMLElement>('.comparison'));
   let current: HTMLElement[] = [];
   let animations: Animation[] = [];
@@ -43,7 +42,9 @@ export function comparisons(strip: HTMLElement, dialog: HTMLDialogElement, toggl
     group, blue: !!group.closest('[data-track=blue]'), points: group.dataset.guide!.split(' ').map(Number),
   }));
 
-  function render(stage: HTMLElement, value = (stage === enlarged ? phoneSplit : undefined) ?? choice ?? (narrow.matches ? 100 : 50)) {
+  function render(stage: HTMLElement) {
+    // Only the inline phone preview defaults to coral. Zoom respects explicit endpoints too.
+    const value = choice ?? (narrow.matches && stage !== enlarged ? 100 : 50);
     const slider = stage.querySelector<HTMLElement>('[role=slider]')!;
     const unit = stage.classList.contains('phones') ? 'cqw' : '%';
     stage.style.setProperty('--divider', `${value}${unit}`);
@@ -77,9 +78,7 @@ export function comparisons(strip: HTMLElement, dialog: HTMLDialogElement, toggl
     const value = () => Number(slider.getAttribute('aria-valuenow'));
     const choose = (amount: number) => {
       holdDesktop();
-      const split = Math.min(100, Math.max(0, Math.round(amount)));
-      if (stage === enlarged && phoneSplit !== undefined) phoneSplit = split;
-      else choice = split;
+      choice = Math.min(100, Math.max(0, Math.round(amount)));
       stages.forEach(item => render(item));
     };
     render(stage);
@@ -114,7 +113,7 @@ export function comparisons(strip: HTMLElement, dialog: HTMLDialogElement, toggl
       suppressClick = false;
       const grip = slider.contains(event.target as Node);
       if (!grip && (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey || containsSelection(stage))) return;
-      drag = { id: event.pointerId, previous: phoneSplit ?? choice, start: value(),
+      drag = { id: event.pointerId, previous: choice, start: value(),
         x: event.clientX, y: event.clientY, grip, moved: false };
       if (grip) {
         slider.setPointerCapture(event.pointerId);
@@ -148,8 +147,7 @@ export function comparisons(strip: HTMLElement, dialog: HTMLDialogElement, toggl
     });
     const cancel = (event: PointerEvent) => {
       if (!drag || drag.id !== event.pointerId) return;
-      if (stage === enlarged && phoneSplit !== undefined) phoneSplit = drag.previous;
-      else choice = drag.previous;
+      choice = drag.previous;
       drag = undefined;
       stages.forEach(item => render(item));
     };
@@ -167,12 +165,6 @@ export function comparisons(strip: HTMLElement, dialog: HTMLDialogElement, toggl
       }
       if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey || !zoomable) return;
       if (containsSelection(stage)) { event.preventDefault(); return; }
-      const rect = surface.getBoundingClientRect();
-      if (rect.width && value() > 0 && value() < 100 && (event.detail || event.clientX)) {
-        const edge = value() + Math.min(7, value(), 100 - value()) * (2 * (event.clientY - rect.top) / rect.height - 1);
-        choose((event.clientX - rect.left) / rect.width * 100 < edge ? 100 : 0);
-        if (!touchView()) { event.preventDefault(); return; }
-      }
       event.preventDefault();
       if (enlarged) return;
       clock?.pause();
@@ -180,7 +172,6 @@ export function comparisons(strip: HTMLElement, dialog: HTMLDialogElement, toggl
       figure.style.minHeight = `${figure.offsetHeight}px`;
       if (links.length > 1) {
         // The wide divider crosses three phones. Zoom only the chosen phone.
-        if (!narrow.matches) phoneSplit = (links.indexOf(item) + .5) * 100 > value() * links.length ? 0 : 100;
         for (const sibling of links) sibling.hidden = sibling !== item;
       }
       enlarged = stage;
@@ -195,7 +186,6 @@ export function comparisons(strip: HTMLElement, dialog: HTMLDialogElement, toggl
     dialog.addEventListener('close', () => {
       if (enlarged !== stage) return;
       enlarged = undefined;
-      phoneSplit = undefined;
       for (const [image, srcset] of candidates) image.srcset = srcset;
       candidates.clear();
       for (const sibling of links) sibling.hidden = narrow.matches && sibling !== opener;

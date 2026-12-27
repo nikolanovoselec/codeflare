@@ -1119,16 +1119,17 @@ describe('Workspace photography (REQ-LANDING-019)', () => {
     expect(links()[0]).toBe(link);
   });
 
-  it('opens each phone in its dominant theme and restores focus', () => {
+  it('opens each phone at the shared split and restores focus', () => {
     const g = gallery();
     g.buttons[6].click();
     g.visible(true);
+    const slider = g.links()[0].parentElement!.querySelector<HTMLElement>('[role=slider]')!;
     for (const [index, link] of g.links().entries()) {
-      const expected = link.querySelectorAll('img')[index === 2 ? 1 : 0];
       link.click();
-      expect(g.dialog.contains(expected)).toBe(true);
-      expect(expected.hasAttribute('srcset')).toBe(false);
-      expect(g.dialog.querySelector('[role=slider]')!.getAttribute('aria-valuenow')).toBe(index === 2 ? '0' : '100');
+      expect(g.dialog.querySelector('a:not([hidden])')).toBe(link);
+      for (const image of link.querySelectorAll('img')) expect(image.hasAttribute('srcset')).toBe(false);
+      expect(slider.getAttribute('aria-valuenow')).toBe(index === 0 ? '50' : '45');
+      if (index === 0) g.key(slider, 'ArrowLeft');
       expect([...g.moving].some(n => link.contains(n))).toBe(true);
       g.dialog.close();
       expect(g.doc.activeElement).toBe(link);
@@ -1246,6 +1247,30 @@ describe('Recorded workspace comparisons (REQ-LANDING-019)', () => {
     expect(g.value()).toBe(35);
   });
 
+  it.each([false, true])('opens either side centered and remembers the enlarged split on narrow layout %s', narrow => {
+    const g = demo(narrow);
+    g.visible(true);
+    const win = g.doc.defaultView!;
+    g.link.getBoundingClientRect = () => new win.DOMRect(0, 0, 400, 285);
+    const click = (clientX: number) => g.link.dispatchEvent(new win.MouseEvent('click',
+      { detail: 1, clientX, clientY: 140, bubbles: true, cancelable: true }));
+    click(30);
+    expect(g.dialog.open).toBe(true);
+    expect(g.value()).toBe(50);
+    g.dialog.close();
+    expect(g.value()).toBe(narrow ? 100 : 50);
+    click(370);
+    expect(g.dialog.open).toBe(true);
+    expect(g.value()).toBe(50);
+    g.key(g.slider, 'ArrowLeft');
+    g.dialog.close();
+    click(30);
+    expect(g.dialog.open).toBe(true);
+    expect(g.value()).toBe(45);
+    click(370);
+    expect(g.value()).toBe(45);
+  });
+
   it('separates touch drag and cancellation from tap, swipe and zoom', () => {
     const g = demo(true);
     g.visible(true);
@@ -1267,16 +1292,16 @@ describe('Recorded workspace comparisons (REQ-LANDING-019)', () => {
     expect(g.value()).toBe(40);
     expect(g.dialog.open).toBe(false);
     g.link.dispatchEvent(new win.MouseEvent('click', { clientX: 330, clientY: 142, bubbles: true, cancelable: true }));
-    expect(g.value()).toBe(0);
+    expect(g.value()).toBe(40);
     expect(g.dialog.open).toBe(true);
     g.resize(false);
-    expect(g.value()).toBe(0);
+    expect(g.value()).toBe(40);
     expect(g.dialog.contains(g.slider)).toBe(true);
     g.key(g.slider, 'ArrowRight');
-    expect(g.value()).toBe(5);
+    expect(g.value()).toBe(45);
     g.dialog.close();
     expect(g.doc.activeElement).toBe(g.link);
-    expect(g.value()).toBe(5);
+    expect(g.value()).toBe(45);
     g.swipe(-150);
     expect(g.links()[0]).toBe(g.link);
   });
