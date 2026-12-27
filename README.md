@@ -44,12 +44,6 @@ Codeflare runs engineering work in isolated sessions on your infrastructure. Cod
 
 [Open the interactive tour](https://codeflare.ch/#workspace) to drag the divider, pause playback or enlarge a view.
 
-## Dashboard
-
-Start or resume sessions, check resource usage and choose Terminal or VS Code as the default for new sessions. In Code Mode, browse GitHub repositories and storage below the session list.
-
-[![Dashboard showing memory consolidation on shutdown, mode switching, GitHub and storage browsers, and session defaults](assets/documentation/workspace-dashboard.gif)](https://codeflare.ch/#workspace)
-
 ## Vibe & Code Mode
 
 **Vibe Mode** lets you work in plain language. Attach a design, ask Codeflare to build a product launch page and inspect the changes in the file browser. You don’t need to know terminal commands.
@@ -60,11 +54,23 @@ Start or resume sessions, check resource usage and choose Terminal or VS Code as
 
 **Code Mode** puts the terminal in front of you. Run commands, inspect diffs and follow test output directly. In [eligible Classic Terminal workspaces using the Pi runtime](documentation/lanes/terminal-and-ide.md#pi-chat-handoff-acceptance), switch between chat and terminal with the same saved conversation. Herdr uses its own terminal and doesn’t support this handoff.
 
-[![Code Mode showing parallel reviewers, CI results and a terminal comparison of HTTP and HTTPS](assets/documentation/workspace-code.gif)](https://codeflare.ch/#workspace)
+[![Code Mode following a pull request review and investigating an HTTP timeout](assets/documentation/workspace-code.gif)](https://codeflare.ch/#workspace)
 
 **VS Code** — Ready to put the pedal to the metal? Click the Visual Studio Code icon in your running session to open the full editor in your browser. Work on the same files as Codeflare, with nothing to install or configure locally. With the Pi runtime, ask Codeflare about a selection in Inline Chat or choose **Review with Codeflare** to request a review.
 
-[![VS Code in light and dark themes, with the integrated terminal showing how to test payment retries after a timeout](assets/documentation/workspace-editor.gif)](https://codeflare.ch/#workspace)
+[![VS Code terminals showing a staged server rollout and recovery from a checkout timeout](assets/documentation/workspace-editor.gif)](https://codeflare.ch/#workspace)
+
+## Mobile
+
+**Codeflare is mobile-native.** Open a session in your phone’s browser. You can write a follow-up while Codeflare works, check which task is blocking a rollout and open the migration runbook in storage. Switch to Code Mode when you need the terminal. The commands run in the session container, so your phone needs no local toolchain.
+
+[![Three phones showing a payment conversation, task dependencies and the switch from storage to a migration terminal](assets/documentation/workspace-mobile.gif)](https://codeflare.ch/#workspace)
+
+## Dashboard
+
+Start or resume sessions, check resource usage and choose Terminal or VS Code as the default for new sessions. In Code Mode, browse GitHub repositories and storage below the session list.
+
+[![Dashboard showing session shutdown, GitHub and storage browsers, and session settings](assets/documentation/workspace-dashboard.gif)](https://codeflare.ch/#workspace)
 
 ## Tasks & Graphs, Validator, Loop and Goal
 
@@ -84,12 +90,6 @@ Open **Tasks & Graphs** to see why a release is waiting. Here, concurrency testi
 **The agent doesn’t grade its own work.** When enabled, [Validator](https://codeflare.ch/#evaluation) reviews sampled changes without access to the implementing agent’s conversation or tools. If a retry fix also changes refund behavior, Validator can reopen the task even when the tests pass.
 
 At the pull request, isolated reviewers check the code, specification and documentation against the acceptance criteria. CI runs against that same revision. Accepted findings go back to the working session for correction and another review. Your branch protections and release approvals still apply.
-
-## Mobile
-
-**Codeflare is mobile-native.** Open a session in your phone’s browser. You can write a follow-up while Codeflare works, check which task is blocking a rollout and open the migration runbook in storage. Switch to Code Mode when you need the terminal. The commands run in the session container, so your phone needs no local toolchain.
-
-[![Three phones showing a tap to open Inference Mesh, task progress and a switch from the Storage Browser to a running Code Mode session](assets/documentation/workspace-mobile.gif)](https://codeflare.ch/#workspace)
 
 <a id="what-the-agent-remembers"></a>
 
