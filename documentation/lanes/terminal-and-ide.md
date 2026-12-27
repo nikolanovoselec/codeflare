@@ -713,7 +713,7 @@ For [REQ-TERM-055](../../sdd/spec/terminal.md#req-term-055-guided-tours) AC6–7
 | Tasks & Graphs in Vibe or the Session Switcher | The panel’s own tour appears when it opens, not when its launcher first appears. |
 | Dashboard in either mode | Follow the header from the mode selector to the profile icon and Settings, then move down through sessions and summary cards. In Vibe Mode, finish at Storage Usage. |
 | Dashboard with Code Mode selected | After Storage Usage, use **Next** without touching either browser. Check **GitHub Browser**, then **Storage Browser**. On a phone, **Next** and **Back** reveal the correct browser. |
-| Storage Browser controls | Follow the toolbar from left to right, with Sync before Show hidden files when available. **Finish** ends the Dashboard tour at the last available control without returning to the profile icon. |
+| Storage Browser controls in the Dashboard tour | Follow the toolbar from left to right, with Sync before Show hidden files when available. **Finish** ends the Dashboard tour at the last available control without returning to the profile icon. |
 | Switch browsers with a phone keyboard | During a Dashboard browser step, tab to the switch. Try both directions with Enter, then Space. The tour follows the chosen browser, which stays visible. Focus lands on the button to switch back. |
 | Replay Dashboard with automatic tours off | Check that the walkthrough covers both browsers in Code Mode without changing either standalone tour’s progress. |
 | Standalone GitHub Browser and Storage Browser tours | After the Dashboard tour ends, interact with a browser to start its own tour. Flip both ways on mobile and check the destination. Open Storage in a session and check that its tour targets the open browser. |

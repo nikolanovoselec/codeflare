@@ -87,11 +87,10 @@ it('guides only available Code browser controls, independently of the summary ca
   document.querySelector<HTMLButtonElement>('.dashboard-browsers [data-tour="storage-sync"]')!.disabled = false;
   const enabled = visibleSteps('dashboard', caps);
   expect(enabled.find(s => s.title === 'Sync your work')?.body).toMatch(/running sessions/i);
-  for (const steps of [enabled, visibleSteps('storage', caps)]) {
-    const titles = steps.map(step => step.title);
-    expect(titles.indexOf('Sync your work')).toBeGreaterThan(titles.indexOf('Find your files'));
-    expect(titles.indexOf('Show hidden files')).toBeGreaterThan(titles.indexOf('Sync your work'));
-  }
+  const dashboardActions = enabled.filter(step => step.browser === 'storage').map(step => step.title);
+  expect(dashboardActions.slice(1, 4)).toEqual(['Find your files', 'Sync your work', 'Show hidden files']);
+  expect(visibleSteps('storage', caps).slice(0, 3).map(step => step.title))
+    .toEqual(['Find your files', 'Show hidden files', 'Sync your work']);
 });
 
 it('shows GitHub and VS Code steps only for available actions', () => {

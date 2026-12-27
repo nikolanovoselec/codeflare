@@ -33,10 +33,11 @@ const githubActions: Step[] = [
   { id: 'open', target: 'repo-link', title: 'View the source on GitHub', body: 'Select the repository name to open it in a new tab. This leaves your workspace unchanged.' },
   { id: 'clone', target: 'clone', title: 'Bring a project into a session', body: 'Select the visibility label or size to choose where to clone. Start a new session or pick a running one if available.' },
 ];
-const storageSteps: Step[] = [
+const sync: Step = { id: 'sync', target: 'storage-sync', title: 'Sync your work', body: 'Sync now asks all running sessions to sync with storage, then refreshes the listing.' };
+const hidden: Step = { id: 'hidden', target: 'storage-hidden', title: 'Show hidden files', body: 'Include dotfiles when you need to inspect configuration that’s normally out of sight.' };
+const storageSteps = (surface: 'dashboard' | 'standalone'): Step[] => [
   { id: 'path', target: 'storage-path', title: 'Find your files', body: 'Open a folder to see its contents. Use the path to return to a parent folder or the root.' },
-  { id: 'sync', target: 'storage-sync', title: 'Sync your work', body: 'Sync now asks all running sessions to sync with storage, then refreshes the listing.' },
-  { id: 'hidden', target: 'storage-hidden', title: 'Show hidden files', body: 'Include dotfiles when you need to inspect configuration that’s normally out of sight.' },
+  ...(surface === 'dashboard' ? [sync, hidden] : [hidden, sync]),
   { id: 'select', target: 'storage-select', title: 'Select several items', body: 'Turn on selection mode, then choose files and folders to manage together. Available actions depend on your permissions.' },
   { id: 'folder', target: 'storage-folder', title: 'Create a folder', body: 'Add a folder at the current path to organize files before uploading them.' },
   { id: 'upload', target: 'storage-upload', title: 'Upload from your device', body: 'Choose files from your device to add to the current folder. Check the path above before you upload.' },
@@ -71,7 +72,7 @@ export const catalogue: Record<TourId, Tour> = {
       ]),
       ...dashboardBrowser('storage', [
         { id: 'browser', target: 'storage-browser', title: 'Storage Browser', body: 'Storage Usage shows how much space you use. Here you can browse saved files, organize folders and upload files from your device.' },
-        ...storageSteps,
+        ...storageSteps('dashboard'),
       ]),
     ],
   },
@@ -107,7 +108,7 @@ export const catalogue: Record<TourId, Tour> = {
     ],
   },
   storage: {
-    name: 'Storage Browser', hint: 'Open Storage in a session or use the Code Mode dashboard.', steps: storageSteps,
+    name: 'Storage Browser', hint: 'Open Storage in a session or use the Code Mode dashboard.', steps: storageSteps('standalone'),
   },
   github: {
     name: 'GitHub Browser', hint: 'Visit GitHub Browser on the Code Mode dashboard.', when: github, steps: [

@@ -1069,7 +1069,7 @@ None.
 
 **Constraints:**
 
-- Follow the Storage toolbar from left to right, placing Sync before Show hidden files when both are available. <!-- @impl: web-ui/src/lib/guided-tours/catalogue.ts::storageSteps --> <!-- @test: web-ui/src/__tests__/components/TourTargets.test.ts (guides only available Code browser controls, independently of the summary cards) -->
+- In the Dashboard tour, follow the Storage toolbar from left to right, placing Sync before Show hidden files when both are available. <!-- @impl: web-ui/src/lib/guided-tours/catalogue.ts::storageSteps --> <!-- @test: web-ui/src/__tests__/components/TourTargets.test.ts (guides only available Code browser controls, independently of the summary cards) -->
 - If the chosen browser has no available step, pause Dashboard guidance rather than switching back. <!-- @test: web-ui/src/__tests__/components/Dashboard.test.tsx (walks both Code dashboard browsers on mobile without opening a separate tour) -->
 
 **Priority:** P1
