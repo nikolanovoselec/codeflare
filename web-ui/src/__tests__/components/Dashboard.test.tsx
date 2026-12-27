@@ -1459,6 +1459,7 @@ describe('Dashboard / REQ-SUB-019 (session limit popup in frontend)', () => {
       expect(age?.body).toMatch(/time.*clone/i);
       expect(age?.body).toMatch(mode === 'chat' ? /starts a new Vibe Mode session/ : /choose.*session/i);
       expect(steps.find(s => s.target.contains(screen.getByText('Storage Usage')))?.body).toMatch(/files.*folders.*space/i);
+      const lastStep = steps[steps.length - 1];
       if (mode === 'terminal') {
         const guide = (id: string) => steps.find(s => s.target === screen.getByTestId(id));
         expect(guide('github-panel-title')?.title).toBe('GitHub Browser');
@@ -1466,10 +1467,10 @@ describe('Dashboard / REQ-SUB-019 (session limit popup in frontend)', () => {
         expect(guide('github-repo-link')?.body).toMatch(/new tab/i);
         expect(guide('github-repo-clone-btn')?.body).toMatch(/visibility.*size.*clone/i);
         expect(guide('files-panel-title')?.title).toBe('Storage Browser');
-        expect(steps.at(-1)?.target).toBe(screen.getByText('Refresh storage'));
-        expect(steps.at(-1)?.body).toMatch(/sync/i);
+        expect(lastStep.target).toBe(screen.getByText('Refresh storage'));
+        expect(lastStep.body).toMatch(/sync/i);
       } else {
-        expect(steps.at(-1)?.target).toContainElement(screen.getByText('Storage Usage'));
+        expect(lastStep.target).toContainElement(screen.getByText('Storage Usage'));
         expect(steps.map(s => s.title)).not.toContain('GitHub Browser');
         expect(steps.map(s => s.title)).not.toContain('Storage Browser');
       }
