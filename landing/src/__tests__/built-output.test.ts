@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { documentDom } from './_helpers/dom';
 import { LOGIN } from '../content/site';
+import { buildLlmsTxt, buildSitemapXml } from '../../../src/lib/seo';
 
 const output = fileURLToPath(new URL('../../../web-ui/dist/landing/', import.meta.url));
 
@@ -66,6 +67,24 @@ describe('REQ-LANDING-016: dependency remediation preserves built static pages',
 describe('Public reference surfaces', () => {
   const built = (path: string) => readFileSync(resolve(output, path), 'utf8');
   const text = (element: Element) => element.textContent!.replace(/\s+/g, ' ').trim();
+
+  it('resolves agent guide fragments against the two canonical HTML documents', () => {
+    const canonical = 'https://codeflare.ch/';
+    const home = documentDom(built('index.html'));
+    const privacy = documentDom(built('privacy/index.html'));
+    const urls = [home, privacy].map(page => page.querySelector('link[rel="canonical"]')!.getAttribute('href'));
+    expect(urls).toEqual([canonical, `${canonical}landing/privacy/`]);
+    expect(Array.from(buildSitemapXml().matchAll(/<loc>([^<]+)<\/loc>/g), match => match[1])).toEqual(urls);
+    for (const [, href] of buildLlmsTxt().matchAll(/\]\((https:[^)]+)\)/g)) {
+      const url = new URL(href);
+      if (!url.hash || url.host !== 'codeflare.ch') continue;
+      const fragment = url.hash;
+      url.hash = '';
+      expect(urls).toContain(url.href);
+      const page = url.href === canonical ? home : privacy;
+      expect(page.querySelectorAll(fragment), href).toHaveLength(1);
+    }
+  });
 
   it('selects only the public reference on each generated page', () => {
     const home = documentDom(built('index.html'));
