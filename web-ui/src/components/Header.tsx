@@ -236,15 +236,15 @@ const Header: Component<HeaderProps> = (props) => {
           <span>Usage</span>
           <UsageInlineBadge />
         </a>
+        <a
+          href="/app/onboarding"
+          class="header-user-dropdown-item"
+          data-testid="header-user-dropdown-onboarding"
+        >
+          <Icon path={mdiRocketLaunchOutline} size={16} />
+          <span>Guided Setup</span>
+        </a>
         <Show when={!sessionStore.enterpriseMode}>
-          <a
-            href="/app/onboarding"
-            class="header-user-dropdown-item"
-            data-testid="header-user-dropdown-onboarding"
-          >
-            <Icon path={mdiRocketLaunchOutline} size={16} />
-            <span>Guided Setup</span>
-          </a>
           <button
             type="button"
             class="header-user-dropdown-item header-user-dropdown-item--danger"
@@ -346,14 +346,13 @@ const Header: Component<HeaderProps> = (props) => {
         </Show>
 
         <Show when={props.workspaceMode}>{mode => <PiWorkspaceMode {...mode()} fitContainer />}</Show>
-        {/* The account menu is available in every mode. Enterprise keeps the
-            read-only Usage action while self-service billing, onboarding, and
-            logout remain suppressed. */}
+        {/* Usage and Guided Setup are available in every deployment mode. */}
         <div class="header-user-wrapper" ref={userMenuRef}>
           <button
             type="button"
             ref={userButtonRef}
             class="header-user-menu"
+            data-tour-editor={inProfile('vscode') && props.onVscodeOpen ? props.activeSessionId : undefined}
             data-testid="header-user-menu"
             aria-label="User menu"
             aria-expanded={showUserMenu()}
@@ -402,7 +401,7 @@ const Header: Component<HeaderProps> = (props) => {
           {(onOpen) => (
             <button
               data-overflow-action="vscode" class="header-vscode-button"
-              data-testid="header-vscode-button"
+              data-tour="editor" data-tour-editor={props.activeSessionId} data-testid="header-vscode-button"
               title="Open editor (VS Code)"
               type="button"
               onClick={onOpen()}
@@ -423,7 +422,7 @@ const Header: Component<HeaderProps> = (props) => {
         {/* Storage button */}
         <button
           class="header-storage-button"
-          data-testid="header-storage-button"
+          data-tour="storage" data-testid="header-storage-button"
           title="Storage"
           type="button"
           aria-haspopup="dialog"

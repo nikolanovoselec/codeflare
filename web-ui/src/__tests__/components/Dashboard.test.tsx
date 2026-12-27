@@ -1,3 +1,7 @@
+import { visibleSteps } from '../../lib/guided-tours/targets';
+import { createGuidedTours } from '../../lib/guided-tours/controller';
+import GuidedTourHost from '../../components/tours/GuidedTourHost';
+import { getTourProgress } from '../../api/guided-tours';
 import { applyBranding } from '../../lib/brand';
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 import { render, screen, fireEvent, cleanup, waitFor, within } from '@solidjs/testing-library';
@@ -35,6 +39,8 @@ vi.mock('../../lib/mobile', async () => {
   };
 });
 
+vi.mock('../../api/guided-tours', () => ({ getTourProgress: vi.fn(), updateTourProgress: vi.fn(async () => {}) }));
+
 // Mock child components to isolate Dashboard testing
 vi.mock('../../components/SessionStatCard', () => ({
   default: (props: any) => (
@@ -47,7 +53,7 @@ vi.mock('../../components/SessionStatCard', () => ({
 }));
 
 vi.mock('../../components/StorageBrowser', () => ({
-  default: (props: { hidden?: boolean; guide?: import('solid-js').JSX.Element }) => <div data-testid="storage-browser" hidden={props.hidden}>{props.guide}<button type="button">Refresh storage</button></div>
+  default: (props: { hidden?: boolean; guide?: import('solid-js').JSX.Element }) => <div data-testid="storage-browser" hidden={props.hidden}>{props.guide}<button type="button" data-tour="storage-refresh">Refresh storage</button></div>
 }));
 
 const initialRepoPage = vi.hoisted(() => ({ page: 0, hasMore: false, loading: false, error: null as string | null, canRetryInitialRepos: false, repoErrorCode: undefined as string | undefined }));
@@ -424,7 +430,7 @@ describe('Dashboard / REQ-SUB-019 (session limit popup in frontend)', () => {
     expect(screen.getByTestId('header-user-dropdown-logout')).toBeInTheDocument();
   });
 
-  it('opens a Usage-only dropdown in enterprise mode', () => {
+  it('offers Usage and Guided Setup without billing or logout in Enterprise', () => {
     (sessionStore as any)._setEnterpriseMode(true);
     render(() => <Dashboard {...defaultProps} />);
     expect(screen.getByTestId('header-user-menu')).toBeInTheDocument();
@@ -432,7 +438,7 @@ describe('Dashboard / REQ-SUB-019 (session limit popup in frontend)', () => {
     expect(screen.getByTestId('header-user-dropdown')).toBeInTheDocument();
     expect(screen.getByTestId('header-user-dropdown-usage')).toBeInTheDocument();
     expect(screen.queryByTestId('header-user-dropdown-profile')).not.toBeInTheDocument();
-    expect(screen.queryByTestId('header-user-dropdown-onboarding')).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Guided Setup' })).toHaveAttribute('href', '/app/onboarding');
     expect(screen.queryByTestId('header-user-dropdown-logout')).not.toBeInTheDocument();
   });
 
@@ -1433,6 +1439,130 @@ describe('Dashboard / REQ-SUB-019 (session limit popup in frontend)', () => {
     expect(screen.queryByRole('button', { name: /stop|delete/i })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Got it' }));
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  it.each(['chat', 'terminal'] as const)('guides GitHub Latest and Storage Usage without cloning in %s', mode => {
+    connectedGithub();
+    setStoreSessions([]);
+    const box = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 140, 40));
+    try {
+      render(() => <Dashboard {...defaultProps} sessions={[]} workspaceMode={{ value: mode, onSelect: () => {} }} />);
+      const steps = visibleSteps('dashboard', { demo: false, pi: true, github: true, vscode: true });
+      expect(steps.slice(1, 5).map(step => step.target)).toEqual([
+        screen.getByRole('button', { name: /Workspace mode:/i }),
+        screen.getByTestId('header-user-menu'),
+        screen.getByTestId('dashboard-settings-button'),
+        screen.getByTestId('dashboard-new-session'),
+      ]);
+      const age = steps.find(s => s.target === ageAction());
+      expect(steps.find(s => s.target === latest().getByRole('link', { name: 'team/newest' }))?.body).toMatch(/opens.*GitHub/i);
+      expect(age?.body).toMatch(/time.*clone/i);
+      expect(age?.body).toMatch(mode === 'chat' ? /starts a new Vibe Mode session/ : /choose.*session/i);
+      expect(steps.find(s => s.target.contains(screen.getByText('Storage Usage')))?.body).toMatch(/files.*folders.*space/i);
+      const lastStep = steps[steps.length - 1];
+      if (mode === 'terminal') {
+        const guide = (id: string) => steps.find(s => s.target === screen.getByTestId(id));
+        expect(guide('github-panel-title')?.title).toBe('GitHub Browser');
+        expect(guide('github-search-toggle-btn')?.body).toMatch(/search.*name/i);
+        expect(guide('github-repo-link')?.body).toMatch(/new tab/i);
+        expect(guide('github-repo-clone-btn')?.body).toMatch(/visibility.*size.*clone/i);
+        expect(guide('files-panel-title')?.title).toBe('Storage Browser');
+        expect(lastStep.target).toBe(screen.getByText('Refresh storage'));
+        expect(lastStep.body).toMatch(/sync/i);
+      } else {
+        expect(lastStep.target).toContainElement(screen.getByText('Storage Usage'));
+        expect(steps.map(s => s.title)).not.toContain('GitHub Browser');
+        expect(steps.map(s => s.title)).not.toContain('Storage Browser');
+      }
+      expect(cloneDialog()).toBeNull();
+      expect(defaultProps.onCreateSession).not.toHaveBeenCalled();
+    } finally { box.mockRestore(); }
+  });
+
+  it('walks both Code dashboard browsers on mobile without opening a separate tour', async () => {
+    viewportMock.setViewport?.('mobile');
+    connectedGithub();
+    vi.mocked(getTourProgress).mockResolvedValue({ automatic: true, tours: { dashboard: 'usage', storage: 'dismissed' } });
+    const box = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 140, 40));
+    try {
+      let tours!: ReturnType<typeof createGuidedTours>;
+      render(() => {
+        tours = createGuidedTours(() => 'owner', () => ({ demo: false, pi: true, github: true, vscode: true }));
+        return <>
+          <Dashboard {...defaultProps} workspaceMode={{ value: 'terminal', onSelect: () => {} }} />
+          <GuidedTourHost tours={tours} surface="dashboard" />
+        </>;
+      });
+      const advance = (name = 'Next') => fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name }));
+      await screen.findByRole('dialog', { name: 'Check storage usage' });
+      advance();
+      expect(await screen.findByRole('dialog', { name: 'GitHub Browser' })).toHaveTextContent(/Dashboard/i);
+      advance();
+      expect(screen.getByRole('dialog')).toHaveAccessibleDescription(/search.*name/i);
+      screen.getByRole('button', { name: 'Search repositories' }).focus();
+      expect(screen.getByRole('dialog')).toHaveTextContent(/Dashboard/i);
+      advance(); advance();
+      expect(screen.getByRole('dialog')).toHaveAccessibleDescription(/visibility.*clone/i);
+      advance();
+      expect(await screen.findByRole('dialog', { name: 'Storage Browser' })).toHaveTextContent(/Dashboard/i);
+      expect(screen.getByTestId('files-panel-title')).toBeVisible();
+      expect(screen.getByTestId('github-panel-title')).not.toBeVisible();
+      advance('Back');
+      expect(await screen.findByRole('dialog', { name: 'Bring a project into a session' })).toHaveAccessibleDescription(/visibility.*clone/i);
+      expect(screen.getByTestId('github-repo-clone-btn')).toBeVisible();
+
+      // A keyboard click must survive the hidden-attribute observer, not just
+      // the synchronous face swap and its focus-transfer microtask.
+      const afterRefresh = () => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      const flip = async (from: string, to: string, title: string) => {
+        const trigger = screen.getByRole('button', { name: from });
+        trigger.focus();
+        const space = { key: ' ', code: 'Space' };
+        expect(fireEvent.keyDown(trigger, space)).toBe(true);
+        expect(fireEvent.keyUp(trigger, space)).toBe(true);
+        // jsdom has no CSS transforms. Model the first frame of panel-flip-in:
+        // rotating a face by 90 degrees leaves its controls with zero height.
+        const bounds = new DOMRect(0, 0, 140, 40);
+        box.mockImplementation(function (this: HTMLElement) {
+          return this.closest('.panel-flip-face[data-active="true"]:not([data-tour-revealed])')
+            ? new DOMRect(0, 0, 140, 0) : bounds;
+        });
+        // jsdom does not synthesize the native button click on Space release.
+        fireEvent.click(trigger, { detail: 0 });
+        await afterRefresh();
+        box.mockReturnValue(bounds);
+        expect(screen.getByRole('button', { name: to })).toHaveFocus();
+        expect(within(screen.getByTestId('dashboard-panel-right')).getByRole('heading', { name: title })).toBeVisible();
+        expect(screen.getByRole('dialog', { name: title })).toHaveTextContent(/Dashboard/i);
+        expect(tours.saved('github')).toBeUndefined();
+        expect(tours.saved('storage')).toBe('dismissed');
+      };
+      await flip('Show storage', 'Show GitHub', 'Storage Browser');
+      await flip('Show GitHub', 'Show storage', 'GitHub Browser');
+
+      (sessionStore as any)._setR2Ready(false);
+      await afterRefresh();
+      fireEvent.click(screen.getByRole('button', { name: 'Show storage' }), { detail: 0 });
+      await afterRefresh();
+      expect(screen.getByRole('button', { name: 'Show GitHub' })).toHaveFocus();
+      expect(screen.getByTestId('storage-skeleton')).toBeVisible();
+      expect(screen.queryByRole('dialog')).toBeNull();
+      expect(tours.saved('github')).toBeUndefined();
+      expect(tours.saved('storage')).toBe('dismissed');
+      expect(cloneDialog()).toBeNull();
+      expect(defaultProps.onCreateSession).not.toHaveBeenCalled();
+    } finally { box.mockRestore(); }
+  });
+
+  it('guides the dashboard using the actual launch and settings controls', () => {
+    const box = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 140, 40));
+    try {
+      render(() => <Dashboard {...defaultProps} />);
+      const steps = visibleSteps('dashboard', { demo: true, pi: true, github: false, vscode: false });
+      expect(steps.find(step => step.id === 'create')?.target).toBe(screen.getByTestId('dashboard-new-session'));
+      expect(steps.find(step => step.id === 'settings')?.target).toBe(screen.getByTestId('dashboard-settings-button'));
+      expect(steps.some(step => step.body.includes('/login'))).toBe(false);
+    } finally { box.mockRestore(); }
   });
 
   it('renders settings button in panel header', () => {

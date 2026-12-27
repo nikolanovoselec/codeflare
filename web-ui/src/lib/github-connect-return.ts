@@ -5,6 +5,10 @@ const returnErrors = new Map([
   ['unavailable', 'GitHub connect is temporarily unavailable. Please try again later.'],
 ]);
 
+export function parseGithubConnectReturn(value: string | null): string | undefined {
+  return value && returnErrors.has(value) ? value : undefined;
+}
+
 export function consumeGithubConnectReturn(): string | null {
   const { search, pathname, hash } = window.location;
   const params = new URLSearchParams(search);

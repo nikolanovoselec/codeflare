@@ -1,3 +1,4 @@
+import { visibleSteps } from '../../lib/guided-tours/targets';
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 import { render, screen, cleanup, fireEvent } from '@solidjs/testing-library';
 import { batch, createSignal, Show } from 'solid-js';
@@ -378,6 +379,23 @@ describe('Terminal Component', () => {
       // Init progress overlay takes precedence
       expect(screen.getByTestId('init-progress')).toBeInTheDocument();
       // Connection overlay should not be visible (hidden by init overlay)
+    });
+
+    it('offers provider sign-in only on a connected primary agent terminal in demo mode', () => {
+      vi.mocked(sessionStore.isSessionInitializing).mockReturnValue(false);
+      const [connection, setConnection] = createSignal<TerminalConnectionState>('connecting');
+      vi.mocked(terminalStore.getConnectionState).mockImplementation(connection);
+      const box = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 500, 500));
+      try {
+        render(() => <Terminal {...defaultProps} active agentType="pi" terminalId="1" />);
+        const steps = (demo: boolean) => visibleSteps('code', { demo, pi: true, github: false, vscode: false });
+        expect(steps(true)).toHaveLength(0);
+        setConnection('connected');
+        expect(steps(true)[0].body).toContain('/login');
+        expect(steps(false)[0].body).not.toContain('/login');
+        setConnection('disconnected');
+        expect(steps(true)).toHaveLength(0);
+      } finally { box.mockRestore(); }
     });
 
     it('should NOT show overlay after first connection (transparent reconnect via hasConnected latch)', () => {

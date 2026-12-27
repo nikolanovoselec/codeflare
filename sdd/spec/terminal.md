@@ -994,6 +994,152 @@ None.
 
 ---
 
+### REQ-TERM-055: Guided Tours
+
+**Intent:** Learn a feature on its real controls without running actions or losing progress when switching workspaces.
+
+**Applies To:** User
+
+**Acceptance Criteria:**
+
+1. Automatic tours start on first use and resume unfinished steps, skipping unavailable controls. <!-- @impl: web-ui/src/components/tours/GuidedTourHost.tsx::GuidedTourHost --> <!-- @impl: web-ui/src/lib/guided-tours/controller.ts::createGuidedTours --> <!-- @test: web-ui/src/__tests__/components/GuidedTours.test.tsx (guides a first visit through available controls without triggering the real action) --> <!-- @test: web-ui/src/__tests__/components/GuidedTours.test.tsx (resumes a saved step, pauses for a blocking surface and advances on the actual control) --> <!-- @impl: web-ui/src/lib/guided-tours/targets.ts::visibleSteps -->
+2. A tour pauses behind blocking dialogs and yields to typing, including input before progress arrives. <!-- @impl: web-ui/src/components/tours/GuidedTourHost.tsx::GuidedTourHost --> <!-- @test: web-ui/src/__tests__/components/GuidedTours.test.tsx (resumes a saved step, pauses for a blocking surface and advances on the actual control) --> <!-- @test: web-ui/src/__tests__/components/GuidedTours.test.tsx (does not start over typing or on a failed read; retries and isolates account changes) --> <!-- @test: web-ui/src/__tests__/components/GuidedTours.test.tsx (waits for the next visit if typing begins before progress arrives) -->
+3. Back and Next navigate without activating controls; using the highlighted control can advance the step. <!-- @impl: web-ui/src/components/tours/GuidedTourHost.tsx::GuidedTourHost --> <!-- @test: web-ui/src/__tests__/components/GuidedTours.test.tsx (guides a first visit through available controls without triggering the real action) --> <!-- @test: web-ui/src/__tests__/components/GuidedTours.test.tsx (resumes a saved step, pauses for a blocking surface and advances on the actual control) -->
+4. Finish records completion; Close or Escape records dismissal. <!-- @impl: web-ui/src/components/tours/GuidedTourHost.tsx::GuidedTourHost --> <!-- @impl: web-ui/src/lib/guided-tours/controller.ts::createGuidedTours --> <!-- @test: web-ui/src/__tests__/components/GuidedTours.test.tsx (guides a first visit through available controls without triggering the real action) --> <!-- @test: web-ui/src/__tests__/components/GuidedTours.test.tsx (remembers dismissal across visits and permits manual replay with automatic tours off) --> <!-- @impl: web-ui/src/components/tours/TourSpotlight.tsx::SpotlightLayer --> <!-- @test: web-ui/src/__tests__/components/TourSpotlight.test.tsx (offers keyboard entry without trapping focus and consumes only dismissal on the target) -->
+5. A named nonmodal step announces progress without trapping focus or interrupting composition. <!-- @impl: web-ui/src/components/tours/TourSpotlight.tsx::SpotlightLayer --> <!-- @test: web-ui/src/__tests__/components/TourSpotlight.test.tsx (portals a named, described nonmodal step and delegates each action to the parent) --> <!-- @test: web-ui/src/__tests__/components/TourSpotlight.test.tsx (offers keyboard entry without trapping focus and consumes only dismissal on the target) --> <!-- @test: web-ui/src/__tests__/components/TourSpotlight.test.tsx (leaves typing and composition alone and restores focus only when leaving the card) -->
+6. The spotlight keeps its border inside the viewport while exposing only the visible portion of the moving target, including across embedded frames. <!-- @test: web-ui/src/__tests__/components/TourSpotlight.test.tsx (keeps the full highlight inside viewport edges without expanding the clickable area) --> <!-- @impl: web-ui/src/components/tours/TourSpotlight.tsx::SpotlightLayer --> <!-- @test: web-ui/src/__tests__/components/TourSpotlight.test.tsx (tracks movement without widening the hole and closes it on detach) --> <!-- @test: web-ui/src/__tests__/components/TourSpotlight.test.tsx (projects a shadow control through nested frames, clips to frame bounds and handles local Escape) --> <!-- @test: web-ui/src/__tests__/components/TourSpotlight.test.tsx (reveals an offscreen control without repeatedly pulling the user back) -->
+7. Keep the card within the keyboard viewport, extending its connector into spare space without shrinking the card. Draw once per step, instantly with reduced motion, or let users move the card aside for oversized targets. <!-- @impl: web-ui/src/components/tours/TourSpotlight.tsx::place --> <!-- @manual: documentation/lanes/terminal-and-ide.md#guided-tour-entry-checks --> <!-- @impl: web-ui/src/components/tours/TourSpotlight.tsx::SpotlightLayer --> <!-- @test: web-ui/src/__tests__/components/TourSpotlight.test.tsx (attaches the card to the target in portrait, keyboard and landscape viewports) --> <!-- @test: web-ui/src/__tests__/components/TourSpotlight.test.tsx (draws once per step and keeps the same timeline while the target moves) --> <!-- @test: web-ui/src/__tests__/components/TourSpotlight.test.tsx (shows a static connector immediately on every step with reduced motion) --> <!-- @test: web-ui/src/__tests__/components/TourSpotlight.test.tsx (keeps oversized targets usable by moving the scrollable card to the other edge) -->
+
+**Constraints:** None.
+
+**Priority:** P1
+
+**Dependencies:** [REQ-TERM-058](#req-term-058-account-tour-progress)
+
+**Verification:** Automated: [Lifecycle](../../web-ui/src/__tests__/components/GuidedTours.test.tsx), [Spotlight](../../web-ui/src/__tests__/components/TourSpotlight.test.tsx); Manual: [Guided tour entry checks](../../documentation/lanes/terminal-and-ide.md#guided-tour-entry-checks)
+
+**Status:** Implemented
+
+---
+
+### REQ-TERM-056: Guided tour entry
+
+**Intent:** Show guidance when a feature becomes usable, not merely when its launcher is visible.
+
+**Applies To:** User
+
+**Acceptance Criteria:**
+
+1. Show only tours and steps supported by the current capabilities and available controls. <!-- @impl: web-ui/src/lib/guided-tours/targets.ts::visibleSteps --> <!-- @impl: web-ui/src/lib/guided-tours/catalogue.ts::catalogue --> <!-- @test: web-ui/src/__tests__/components/GuidedTours.test.tsx (restricts provider guidance to demo agent prompts and removes unavailable features) --> <!-- @test: web-ui/src/__tests__/components/TourTargets.test.ts (shows GitHub and VS Code steps only for available actions) -->
+2. Only a public demo Pi prompt in Vibe or Code offers `/login` instructions for a subscription or API key; Enterprise and non-Pi prompts omit them. <!-- @impl: web-ui/src/lib/guided-tours/catalogue.ts::login --> <!-- @impl: web-ui/src/lib/guided-tours/targets.ts::visibleSteps --> <!-- @test: web-ui/src/__tests__/components/GuidedTours.test.tsx (restricts provider guidance to demo agent prompts and removes unavailable features) --> <!-- @test: web-ui/src/__tests__/components/Terminal.test.tsx (offers provider sign-in only on a connected primary agent terminal in demo mode) --> <!-- @test: web-ui/src/__tests__/components/TourTargets.test.ts (targets only the active Vibe prompt and the opened Tasks panel, never a parked editor or a question) -->
+3. Dashboard, Vibe Mode and Code Mode start their matching tour on entry to the ready screen. <!-- @impl: web-ui/src/components/Layout.tsx::tourSurface --> <!-- @test: web-ui/src/__tests__/components/Dashboard.test.tsx (guides the dashboard using the actual launch and settings controls) --> <!-- @test: web-ui/src/__tests__/components/Terminal.test.tsx (offers provider sign-in only on a connected primary agent terminal in demo mode) --> <!-- @test: web-ui/src/__tests__/components/TourTargets.test.ts (targets only the active Vibe prompt and the opened Tasks panel, never a parked editor or a question) --> <!-- @manual -->
+4. Opening Session Switcher, Settings normally, Vibe Tasks & Graphs or in-session Storage starts the corresponding panel tour. <!-- @impl: web-ui/src/components/Layout.tsx::tourSurface --> <!-- @impl: web-ui/src/lib/guided-tours/targets.ts::resolveTour --> <!-- @test: web-ui/src/__tests__/components/TourTargets.test.ts (targets only the active Vibe prompt and the opened Tasks panel, never a parked editor or a question) --> <!-- @test: web-ui/src/__tests__/components/TourTargets.test.ts (prioritizes the open session switcher and pauses behind real dialogs) --> <!-- @test: web-ui/src/__tests__/components/TourTargets.test.ts (never targets the closed or hidden storage browser, and selects the visible dashboard face on request) --> <!-- @manual -->
+5. Outside Dashboard guidance, standalone browser tours follow the browser the user interacts with on the Code Mode Dashboard, including mobile flips and focus transfer. <!-- @impl: web-ui/src/components/tours/GuidedTourHost.tsx::GuidedTourHost --> <!-- @impl: web-ui/src/lib/guided-tours/targets.ts::resolveTour --> <!-- @test: web-ui/src/__tests__/components/TourTargets.test.ts (never targets the closed or hidden storage browser, and selects the visible dashboard face on request) --> <!-- @test: web-ui/src/__tests__/components/GuidedTours.test.tsx (follows the visible mobile browser through both flips and reverse-button focus) -->
+6. VS Code guidance appears in Codeflare only after a fresh eligible explicit launch or focus succeeds for the matching session. <!-- @impl: web-ui/src/components/Layout.tsx::openVscodeSession --> <!-- @impl: web-ui/src/components/tours/GuidedTourHost.tsx::GuidedTourHost --> <!-- @test: web-ui/src/__tests__/components/TourTargets.test.ts (shows GitHub and VS Code steps only for available actions) --> <!-- @test: web-ui/src/__tests__/components/GuidedTours.test.tsx (requires a fresh VS Code launch after enabling tours, reset or account changes) --> <!-- @manual -->
+7. Follow the Dashboard layout: header controls including profile and Settings, then sessions, summary cards and available browsers. <!-- @impl: web-ui/src/lib/guided-tours/catalogue.ts::catalogue --> <!-- @test: web-ui/src/__tests__/components/Dashboard.test.tsx (guides GitHub Latest and Storage Usage without cloning in %s) --> <!-- @test: web-ui/src/__tests__/components/GuidedTours.test.tsx (includes both browsers when replaying Dashboard with automatic tours off) -->
+
+**Constraints:**
+
+- The Dashboard tour distinguishes GitHub Latest repository links from the last-changed time that clones into a session, including immediate Vibe startup when no eligible session is running. <!-- @impl: web-ui/src/components/Dashboard.tsx::Dashboard --> <!-- @impl: web-ui/src/lib/guided-tours/catalogue.ts::catalogue --> <!-- @test: web-ui/src/__tests__/components/Dashboard.test.tsx (guides GitHub Latest and Storage Usage without cloning in %s) -->
+- Explain file and folder counts and space used on the Storage Usage card without opening the browser. <!-- @test: web-ui/src/__tests__/components/Dashboard.test.tsx (guides GitHub Latest and Storage Usage without cloning in %s) -->
+- Keep reasoning and workflow guidance on the active Vibe controls, separate from terminal, GitHub Browser and storage actions. <!-- @test: web-ui/src/__tests__/components/TourTargets.test.ts (separates the dashboard shortcuts from browser and workspace actions) -->
+
+**Priority:** P1
+
+**Dependencies:** [REQ-TERM-055](#req-term-055-guided-tours)
+
+**Verification:** Automated: [Targets](../../web-ui/src/__tests__/components/TourTargets.test.ts), [Lifecycle](../../web-ui/src/__tests__/components/GuidedTours.test.tsx), [Dashboard](../../web-ui/src/__tests__/components/Dashboard.test.tsx), [Terminal](../../web-ui/src/__tests__/components/Terminal.test.tsx); Manual: [Guided tour entry checks](../../documentation/lanes/terminal-and-ide.md#guided-tour-entry-checks)
+
+**Status:** Implemented
+
+---
+
+### REQ-TERM-059: Dashboard browser guidance
+
+**Intent:** Learn to use the browsers in Code Mode without first opening a separate tour.
+
+**Applies To:** User
+
+**Acceptance Criteria:**
+
+1. The Code Mode Dashboard tour explains available GitHub Browser and Storage Browser controls without prior interaction. <!-- @impl: web-ui/src/lib/guided-tours/catalogue.ts::dashboardBrowser --> <!-- @impl: web-ui/src/lib/guided-tours/targets.ts::browserTarget --> <!-- @test: web-ui/src/__tests__/components/TourTargets.test.ts (guides only available Code browser controls, independently of the summary cards) --> <!-- @test: web-ui/src/__tests__/components/Dashboard.test.tsx (guides GitHub Latest and Storage Usage without cloning in %s) -->
+2. On mobile, Next and Back reveal the relevant browser before highlighting its control. <!-- @impl: web-ui/src/components/Dashboard.tsx::bindBrowserBand --> <!-- @impl: web-ui/src/components/tours/GuidedTourHost.tsx::GuidedTourHost --> <!-- @test: web-ui/src/__tests__/components/Dashboard.test.tsx (walks both Code dashboard browsers on mobile without opening a separate tour) -->
+3. A manual mobile switch during browser guidance keeps the chosen browser visible with focus on its reverse control. <!-- @impl: web-ui/src/components/Dashboard.tsx::flipTo --> <!-- @impl: web-ui/src/components/tours/GuidedTourHost.tsx::GuidedTourHost --> <!-- @test: web-ui/src/__tests__/components/Dashboard.test.tsx (walks both Code dashboard browsers on mobile without opening a separate tour) -->
+4. Dashboard guidance, including replay, preserves each standalone browser tour’s progress. <!-- @impl: web-ui/src/components/tours/GuidedTourHost.tsx::GuidedTourHost --> <!-- @test: web-ui/src/__tests__/components/GuidedTours.test.tsx (includes both browsers when replaying Dashboard with automatic tours off) --> <!-- @test: web-ui/src/__tests__/components/Dashboard.test.tsx (walks both Code dashboard browsers on mobile without opening a separate tour) -->
+5. In the Dashboard tour, follow the Storage toolbar from left to right, placing Sync before Show hidden files when both are available. <!-- @impl: web-ui/src/lib/guided-tours/catalogue.ts::storageSteps --> <!-- @test: web-ui/src/__tests__/components/TourTargets.test.ts (guides only available Code browser controls, independently of the summary cards) -->
+
+**Constraints:**
+
+- If the chosen browser has no available step, pause Dashboard guidance rather than switching back. <!-- @test: web-ui/src/__tests__/components/Dashboard.test.tsx (walks both Code dashboard browsers on mobile without opening a separate tour) -->
+
+**Priority:** P1
+
+**Dependencies:** [REQ-TERM-056](#req-term-056-guided-tour-entry), [REQ-GITHUB-010](github.md#req-github-010-mobile-github-and-storage-face-switching)
+
+**Verification:** Automated: [Dashboard](../../web-ui/src/__tests__/components/Dashboard.test.tsx), [Targets](../../web-ui/src/__tests__/components/TourTargets.test.ts), [Lifecycle](../../web-ui/src/__tests__/components/GuidedTours.test.tsx); Manual: [Guided tour entry checks](../../documentation/lanes/terminal-and-ide.md#guided-tour-entry-checks)
+
+**Status:** Implemented
+
+---
+
+### REQ-TERM-057: Guided Tours in Settings
+
+**Intent:** Control when guidance appears and revisit features without changing setup.
+
+**Applies To:** User
+
+**Acceptance Criteria:**
+
+1. Settings → Guided Tours displays available tour statuses and keeps Guided Setup accessible independently of tour loading. <!-- @impl: web-ui/src/components/SettingsPanel.tsx::SettingsPanel --> <!-- @impl: web-ui/src/components/settings/GuidedToursSection.tsx::GuidedToursSection --> <!-- @test: web-ui/src/__tests__/components/SettingsPanel.test.tsx (shows available tour progress and starts Settings without closing) --> <!-- @test: web-ui/src/__tests__/components/SettingsPanel.test.tsx (exposes Guided Setup and accordion targets without a controller) --> <!-- @test: web-ui/src/__tests__/components/SettingsPanel.test.tsx (keeps Guided Setup available while loading and retries tour errors) -->
+2. Start, Resume and Replay work even with automatic tours off; the Settings tour runs in place. <!-- @impl: web-ui/src/components/settings/GuidedToursSection.tsx::GuidedToursSection --> <!-- @impl: web-ui/src/lib/guided-tours/controller.ts::createGuidedTours --> <!-- @test: web-ui/src/__tests__/components/SettingsPanel.test.tsx (shows available tour progress and starts Settings without closing) --> <!-- @test: web-ui/src/__tests__/components/SettingsPanel.test.tsx (allows manual tours with automatic tours off and cancels a queued tour) --> <!-- @test: web-ui/src/__tests__/components/GuidedTours.test.tsx (remembers dismissal across visits and permits manual replay with automatic tours off) -->
+3. Other requests close Settings and wait until the matching feature opens unless cancelled. <!-- @impl: web-ui/src/components/settings/GuidedToursSection.tsx::GuidedToursSection --> <!-- @test: web-ui/src/__tests__/components/SettingsPanel.test.tsx (closes Settings before %s) --> <!-- @impl: web-ui/src/lib/guided-tours/controller.ts::createGuidedTours --> <!-- @test: web-ui/src/__tests__/components/SettingsPanel.test.tsx (allows manual tours with automatic tours off and cancels a queued tour) --> <!-- @test: web-ui/src/__tests__/components/GuidedTours.test.tsx (queues a requested tour until its screen opens and retries a failed save) --> <!-- @impl: web-ui/src/components/tours/GuidedTourHost.tsx::GuidedTourHost -->
+4. Returning to the tab restores the active manual step without changing the automatic preference. <!-- @impl: web-ui/src/components/tours/GuidedTourHost.tsx::GuidedTourHost --> <!-- @impl: web-ui/src/lib/guided-tours/controller.ts::createGuidedTours --> <!-- @test: web-ui/src/__tests__/components/GuidedTours.test.tsx (restores the manual step after a tab switch with automatic tours off) -->
+5. Only a confirmed reset clears all progress and restores automatic tours. <!-- @impl: web-ui/src/components/settings/GuidedToursSection.tsx::GuidedToursSection --> <!-- @impl: web-ui/src/lib/guided-tours/controller.ts::createGuidedTours --> <!-- @test: web-ui/src/__tests__/components/SettingsPanel.test.tsx (confirms only tour progress reset and lets Escape cancel without closing Settings) --> <!-- @test: web-ui/src/__tests__/components/GuidedTours.test.tsx (remembers dismissal across visits and permits manual replay with automatic tours off) -->
+6. Failed or malformed reads never start a tour; Settings offers Retry after a read or save failure. <!-- @impl: web-ui/src/api/guided-tours.ts::getTourProgress --> <!-- @impl: web-ui/src/lib/guided-tours/controller.ts::createGuidedTours --> <!-- @test: web-ui/src/__tests__/api/guided-tours.test.ts (reads authenticated progress and rejects malformed responses) --> <!-- @test: web-ui/src/__tests__/api/guided-tours.test.ts (patches one command at a time and propagates failures) --> <!-- @test: web-ui/src/__tests__/components/GuidedTours.test.tsx (does not start over typing or on a failed read; retries and isolates account changes) --> <!-- @test: web-ui/src/__tests__/components/GuidedTours.test.tsx (queues a requested tour until its screen opens and retries a failed save) --> <!-- @test: web-ui/src/__tests__/components/SettingsPanel.test.tsx (keeps Guided Setup available while loading and retries tour errors) --> <!-- @impl: web-ui/src/components/settings/GuidedToursSection.tsx::GuidedToursSection -->
+7. Changing accounts replaces prior progress and ignores late responses from the previous account. <!-- @impl: web-ui/src/lib/guided-tours/controller.ts::createGuidedTours --> <!-- @test: web-ui/src/__tests__/components/GuidedTours.test.tsx (ignores a late read for an account that is no longer active) --> <!-- @test: web-ui/src/__tests__/components/GuidedTours.test.tsx (does not start over typing or on a failed read; retries and isolates account changes) -->
+
+**Constraints:** None.
+
+**Priority:** P1
+
+**Dependencies:** [REQ-TERM-056](#req-term-056-guided-tour-entry)
+
+**Verification:** Automated: [Settings](../../web-ui/src/__tests__/components/SettingsPanel.test.tsx), [Lifecycle](../../web-ui/src/__tests__/components/GuidedTours.test.tsx), [Tour client](../../web-ui/src/__tests__/api/guided-tours.test.ts)
+
+**Status:** Implemented
+
+---
+
+### REQ-TERM-058: Account tour progress
+
+**Intent:** Keep tour progress and the automatic preference independent and private to each account.
+
+**Applies To:** User
+
+**Acceptance Criteria:**
+
+1. Reading or changing progress requires authenticated active access. <!-- @impl: src/routes/preferences.ts::app.get('/tours', --> <!-- @impl: src/routes/preferences.ts::app.patch('/tours', --> <!-- @test: src/__tests__/routes/guided-tours.test.ts (requires active access for reads and writes) -->
+2. An account without saved preferences starts with automatic tours enabled and no progress. <!-- @impl: src/lib/guided-tour-storage.ts::readTourProgress --> <!-- @test: src/__tests__/routes/guided-tours.test.ts (keeps independent tours and automatic choice across rapid steps) -->
+3. Saving a tour or the automatic preference preserves the other entries, including during rapid updates. <!-- @impl: src/lib/guided-tour-storage.ts::patchTourProgress --> <!-- @test: src/__tests__/routes/guided-tours.test.ts (keeps independent tours and automatic choice across rapid steps) -->
+4. Invalid or mixed commands are rejected without mutation. <!-- @impl: src/lib/guided-tour-storage.ts::tourUpdate --> <!-- @test: src/__tests__/routes/guided-tours.test.ts (rejects mixed commands, prototype keys and malformed identifiers without mutation) -->
+5. Reset removes only the authenticated owner’s tour data. <!-- @impl: src/lib/guided-tour-storage.ts::patchTourProgress --> <!-- @impl: src/lib/guided-tour-storage.ts::deleteTourProgress --> <!-- @test: src/__tests__/routes/guided-tours.test.ts (resets only the authenticated owner without changing setup, tips or preferences) -->
+6. Account deletion clears only the removed owner’s tour data. <!-- @impl: src/lib/guided-tour-storage.ts::deleteTourProgress --> <!-- @impl: src/lib/user-cleanup.ts::deleteUserKvEntries --> <!-- @test: src/__tests__/lib/user-cleanup.test.ts (erases guided tours only for the removed account) -->
+
+**Constraints:**
+
+- Persist stable step IDs or `completed`/`dismissed` per [typed tour ID](../../src/lib/guided-tours.ts) in account-scoped D1 storage ([migration 0017](../../migrations/usage/0017_guided_tours.sql)).
+- Keep Guided Setup, dashboard tips and other preferences independent.
+
+**Priority:** P1
+
+**Dependencies:** None.
+
+**Verification:** Automated: [Tour routes](../../src/__tests__/routes/guided-tours.test.ts), [Account deletion](../../src/__tests__/lib/user-cleanup.test.ts)
+
+**Status:** Implemented
+
+---
+
 ### REQ-TERM-016: Terminal Pane Reconnect and Resize Authority
 
 **Intent:** Visible panes reconnect within the current workspace without disrupting another browser’s resize ownership or allowing stale cleanup to close the newer connection. Connection ownership by visibility is defined in [REQ-TERM-011](#req-term-011-visible-terminal-panes-own-websocket-connections).

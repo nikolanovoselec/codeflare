@@ -1,6 +1,10 @@
 import { preloadPiClient } from './preloadPiClient';
 import { Component, batch, createSignal, createMemo, createEffect, createRoot, mapArray, on, onMount, onCleanup, For, Show, untrack, type Signal } from 'solid-js';
 import Header from './Header';
+import GuidedTourHost from './tours/GuidedTourHost';
+import { createGuidedTours } from '../lib/guided-tours/controller';
+import type { TourId } from '../lib/guided-tours/catalogue';
+import { githubStore } from '../stores/github';
 import TerminalArea from './TerminalArea';
 import PiWebChat, { type ChatAttachmentBudget, type ChatConversationAction, type ChatPanelSize } from './PiWebChat';
 import PiWebSwitchControls from './PiWebSwitchControls';
@@ -85,6 +89,8 @@ interface LayoutProps {
  */
 const Layout: Component<LayoutProps> = (props) => {
   const openBrowserIdeWindow = createBrowserIdeWindowOpener();
+  const [tourRouteReady, setTourRouteReady] = createSignal(false);
+  const [editorTourSession, setEditorTourSession] = createSignal<string | undefined>(undefined, { equals: false });
   const usageWarning = () => getUsageWarningLevel();
   const [terminalError, setTerminalError] = createSignal<string | null>(null);
   const activeVibeStartError = () => {
@@ -98,6 +104,7 @@ const Layout: Component<LayoutProps> = (props) => {
   };
   const migrationRetry = createMigrationRetry();
   const [isSettingsOpen, setIsSettingsOpen] = createSignal(false);
+  const [vibeEnterSends, setVibeEnterSends] = createSignal(false);
   const [splashCursorEnabled, setSplashCursorEnabled] = createSignal(loadSplashCursorEnabled());
   const splashCursorPreference = {
     enabled: splashCursorEnabled,
@@ -1016,6 +1023,8 @@ const Layout: Component<LayoutProps> = (props) => {
     } else if (result === 'invalid-session') {
       setTerminalError(BROWSER_IDE_INVALID_SESSION_ERROR);
     } else {
+      // Guide only after a successful explicit launch, never on startup or a blocked popup.
+      setEditorTourSession(sessionId);
       setTerminalError((error) => (
         error === BROWSER_IDE_POPUP_BLOCKED_ERROR || error === BROWSER_IDE_INVALID_SESSION_ERROR
           ? null
@@ -1132,6 +1141,7 @@ const Layout: Component<LayoutProps> = (props) => {
       if (disposed) return;
       routeReady = true;
       reconcileLocation(false);
+      setTourRouteReady(true);
     });
 
     onCleanup(() => {
@@ -1699,8 +1709,28 @@ const Layout: Component<LayoutProps> = (props) => {
     if (anchor && repositoryRestoreNotices.parentNode !== anchor) anchor.appendChild(repositoryRestoreNotices);
   });
 
+  const tours = createGuidedTours(() => props.userName, () => ({
+    demo: props.onboardingActive === true && !props.enterpriseMode && !sessionStore.saasMode
+      && (!showTerminal() || isPiWebSession(sessionStore.getActiveSession())),
+    pi: piSurfaceAllowed(), github: githubStore.enabled,
+    vscode: sessionStore.preferences.sessionMode === 'advanced',
+  }));
+  const tourSurface = createMemo<TourId | undefined>(() => {
+    if (!tourRouteReady() || props.usageOpen || sessionStore.authExpired) return;
+    if (isSettingsOpen()) return cloudflareReturn() ? undefined : 'settings';
+    if (storageAnchor()) return 'storage';
+    if (viewState() === 'dashboard') return 'dashboard';
+    const session = sessionStore.getActiveSession();
+    if (viewState() !== 'terminal' || session?.status !== 'running' || sessionStore.isSessionInitializing(session.id)
+      || handoffTarget() || conversationChange() || switchLoadingWord() || piWebStatus()?.startupQuestion) return;
+    if (showOpenChatPanel()) return 'vibe';
+    if (!showPiWebPanel()) return 'code';
+  });
+
   return (
     <div class="layout">
+      <GuidedTourHost tours={tours} surface={tourSurface()} editorSession={editorTourSession()}
+        blocked={showTilingOverlay() || !!terminalError() || !!sessionStore.error || !!activeVibeStartError()} />
       {/* SplashCursor - layout-level so it covers header + content */}
       <Show when={splashCursorEnabled()}><SplashCursor /></Show>
 
@@ -1871,6 +1901,7 @@ const Layout: Component<LayoutProps> = (props) => {
                   style={{ display: selected() || showOutgoing() ? undefined : 'none', visibility: preloading() ? 'hidden' : undefined }}
                   inert={preloading() || showOutgoing()}>
                   <PiWebChat sessionId={frame.id} generation={frame.generation} status={selected() ? shownChatStatus().status! : showOutgoing() ? conversationChange()!.status : parked}
+                    vibeEnterSends={selected() && showOpenChatPanel() && vibeEnterSends()}
                     progressInMenu={modeAvailable()} onRetry={selected() ? retryPiConversation() : undefined}
                     conversationAction={(selected() || showOutgoing()) && conversationChange()?.frame.scope === frame.scope ? conversationChange()?.action : undefined}
                     onConversationChange={(action, phase) => {
@@ -1928,7 +1959,7 @@ const Layout: Component<LayoutProps> = (props) => {
       </SessionPresence.Provider>
 
       {/* Settings Panel - slides in from right */}
-      <SettingsPanel isOpen={isSettingsOpen()} onClose={handleSettingsClose} currentUserEmail={props.userName} currentUserRole={props.userRole} enterpriseMode={props.enterpriseMode} mcpReturnOutcome={props.mcpReturnOutcome} cloudflareReturn={cloudflareReturn()} splashCursorPreference={splashCursorPreference} />
+      <SettingsPanel tours={tours} onVibeEnterChange={setVibeEnterSends} isOpen={isSettingsOpen()} onClose={handleSettingsClose} currentUserEmail={props.userName} currentUserRole={props.userRole} enterpriseMode={props.enterpriseMode} mcpReturnOutcome={props.mcpReturnOutcome} cloudflareReturn={cloudflareReturn()} splashCursorPreference={splashCursorPreference} />
 
       {/* Standalone Storage stays outside the clipped workspace */}
       <StoragePanel isOpen={!!storageAnchor()} anchorRef={storageAnchor()} workspaceRef={workspaceRef}

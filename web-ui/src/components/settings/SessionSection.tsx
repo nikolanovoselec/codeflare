@@ -7,6 +7,7 @@ import {
   mdiContentPaste,
   mdiFileDocumentRefreshOutline,
   mdiFileTree,
+  mdiKeyboardReturn,
   mdiRobotOutline,
   mdiTimerSandComplete,
 } from '@mdi/js';
@@ -28,6 +29,7 @@ interface SessionSectionProps {
   herdrEnabled: Accessor<boolean>;
   workspaceSyncEnabled: Accessor<boolean>;
   clipboardAccess: Accessor<boolean>;
+  vibeEnterSends?: boolean;
   notificationPermission: Accessor<AgentNotificationEnablement>;
   notificationAvailable: Accessor<boolean>;
   notificationEnabled?: Accessor<boolean>;
@@ -173,6 +175,29 @@ const SessionSection: Component<SessionSectionProps> = (props) => {
           <div class="setting-row setting-row--column-gap">
             <span class="settings-hint type-hint" data-testid="default-workspace-hint">
               Applies to new sessions. Existing sessions keep their current workspace.
+            </span>
+          </div>
+        </section>
+      </Show>
+
+      <Show when={props.vibeEnterSends !== undefined}>
+        <section class="settings-section">
+          <div class="settings-section-header">
+            <Icon path={mdiKeyboardReturn} size={16} aria-hidden="true" />
+            <h3 class="settings-section-title type-section-header">Vibe Mode</h3>
+          </div>
+          <label class="setting-row setting-row--clickable" for="settings-vibe-enter">
+            <span class="type-label">Enter key as send</span>
+            <button type="button" id="settings-vibe-enter" role="switch"
+              class={`toggle ${props.vibeEnterSends ? 'toggle-on' : ''}`}
+              aria-checked={props.vibeEnterSends} aria-describedby="settings-vibe-enter-hint"
+              onClick={() => props.updateSetting('vibeEnterSends', !props.vibeEnterSends)}>
+              <span class="toggle-thumb" />
+            </button>
+          </label>
+          <div class="setting-row setting-row--column-gap">
+            <span id="settings-vibe-enter-hint" class="settings-hint type-hint">
+              In Vibe Mode, press Enter to send a message instead of starting a new line.
             </span>
           </div>
         </section>

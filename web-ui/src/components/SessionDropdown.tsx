@@ -233,13 +233,13 @@ const SessionDropdown: Component<SessionDropdownProps> = (props) => {
         style={position()}
         data-testid="session-dropdown"
       >
-        <h2 class="session-dropdown__title"><Icon path={mdiLayersTripleOutline} size={19} aria-hidden="true" />Sessions</h2>
+        <h2 data-tour="switcher-title" class="session-dropdown__title"><Icon path={mdiLayersTripleOutline} size={19} aria-hidden="true" />Sessions</h2>
         <button
           type="button"
           ref={createButton}
           aria-expanded={props.vibeLaunch ? undefined : expanded()}
           class="session-dropdown__new-session"
-          data-testid="session-dropdown-new"
+          data-tour="switcher-new" data-testid="session-dropdown-new"
           disabled={launchDisabled()}
           aria-label={sessionStore.managedReleaseStatus === 'update_pending' ? 'Session environment update pending until session stops' : sessionStore.preseedUpgrading || sessionStore.managedReleaseStatus === 'upgrading' ? 'Updating session environment' : 'New Session'}
           onClick={handleNewSession}

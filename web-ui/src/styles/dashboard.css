@@ -539,7 +539,7 @@
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  .dashboard-browsers[data-layout="flip"] .panel-flip-face[data-active="true"] {
+  .dashboard-browsers[data-layout="flip"] .panel-flip-face[data-active="true"]:not([data-tour-revealed]) {
     animation: panel-flip-in 260ms ease;
     transform-origin: top center;
   }

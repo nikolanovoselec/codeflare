@@ -110,6 +110,8 @@ const TerminalInstance: Component<TerminalProps> = (props) => {
       <div
         ref={(el) => { _containerEl = el; containerRef(el); }}
         class="terminal-container"
+        data-tour={props.active && props.focused !== false && isVisible() && !isInitializing() && connectionState() === 'connected' ? 'terminal' : undefined}
+        data-tour-provider={transparentBase ? 'pi' : undefined}
         classList={{ 'terminal-container--pi': transparentBase }}
         on:click={() => {
           const term = terminal();

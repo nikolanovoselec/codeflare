@@ -294,7 +294,7 @@ describe('User Profile Routes', () => {
   // POST /user/onboarding-complete - REQ-AUTH-019 AC2
   // =========================================================================
   describe('POST /user/onboarding-complete', () => {
-    it('marks the stored user record onboarding-complete and preserves existing fields', async () => {
+    it('persists setup completion independently of the existing access record', async () => {
       mockAuthenticateRequest.mockResolvedValue({
         user: { email: 'test@example.com', authenticated: true, role: 'user' },
         bucketName: 'codeflare-abc123',
@@ -307,15 +307,62 @@ describe('User Profile Routes', () => {
       expect(res.status).toBe(200);
       expect(await res.json()).toEqual({ success: true });
 
-      const stored = await mockKV.get('user:test@example.com', 'json') as {
-        onboardingComplete?: boolean;
-        subscribedMode?: string;
-      };
-      expect(stored.onboardingComplete).toBe(true);
-      expect(stored.subscribedMode).toBe('advanced');
+      expect(await mockKV.get('user:test@example.com', 'json')).toEqual({ subscribedMode: 'advanced' });
+      expect(await (await app.request('/user')).json()).toMatchObject({ onboardingComplete: true });
     });
 
-    it('is a no-op when the user has no stored record yet', async () => {
+    it.each(['blocked', 'deleted'])('does not restore access when the account is %s during completion', async change => {
+      const email = 'test@example.com';
+      const key = `user:${email}`;
+      mockAuthenticateRequest.mockResolvedValue({
+        user: { email, authenticated: true, role: 'user', subscriptionTier: 'advanced' },
+        bucketName: 'codeflare-test',
+      });
+      mockKV._set(key, { addedAt: 'first', subscriptionTier: 'advanced', onboardingComplete: false });
+      const blocked = { addedAt: 'first', subscriptionTier: 'blocked', accessTier: 'blocked' };
+      const put = mockKV.put.getMockImplementation()!;
+      mockKV.put.mockImplementationOnce(async (...args) => {
+        if (change === 'deleted') mockKV._store.delete(key);
+        else mockKV._set(key, blocked);
+        await put(...args);
+      });
+      const app = createApp();
+      expect((await app.request('/user/onboarding-complete', { method: 'POST' })).status).toBe(200);
+      expect(await mockKV.get(key, 'json')).toEqual(change === 'deleted' ? null : blocked);
+      if (change === 'deleted') {
+        mockKV._set(key, { addedAt: 'replacement', onboardingComplete: false });
+        expect(await (await app.request('/user')).json()).toMatchObject({ onboardingComplete: false });
+      }
+    });
+
+    it.each([
+      { ENTERPRISE_MODE: 'active' }, { ONBOARDING_LANDING_PAGE: 'active' }, {},
+    ])('distinguishes first activation from an unmarked existing account in %j', async env => {
+      mockAuthenticateRequest.mockResolvedValue({
+        user: { email: 'test@example.com', authenticated: true, role: 'user', accessTier: 'advanced' },
+        bucketName: 'codeflare-test',
+      });
+      const app = createApp(env as Partial<Env>);
+      mockKV._set('user:test@example.com', { role: 'user' });
+      expect(await (await app.request('/user')).json()).not.toHaveProperty('onboardingComplete');
+      mockKV._set('user:test@example.com', { role: 'user', onboardingComplete: false });
+      expect(await (await app.request('/user')).json()).toMatchObject({ onboardingComplete: false });
+      expect((await app.request('/user/onboarding-complete', { method: 'POST' })).status).toBe(200);
+      expect(await (await app.request('/user')).json()).toMatchObject({ onboardingComplete: true });
+    });
+
+    it.each(['pending', 'blocked'] as const)('does not complete setup for a %s applicant', async subscriptionTier => {
+      mockAuthenticateRequest.mockResolvedValue({
+        user: { email: 'applicant@example.com', authenticated: true, role: 'user', subscriptionTier },
+        bucketName: 'codeflare-applicant',
+      });
+      const app = createApp({ ONBOARDING_LANDING_PAGE: 'active' });
+      const before = [...mockKV._store];
+      expect((await app.request('/user/onboarding-complete', { method: 'POST' })).status).toBe(403);
+      expect([...mockKV._store]).toEqual(before);
+    });
+
+    it('persists completion without creating an access record', async () => {
       mockAuthenticateRequest.mockResolvedValue({
         user: { email: 'new@example.com', authenticated: true, role: 'user' },
         bucketName: 'codeflare-xyz',
@@ -327,6 +374,14 @@ describe('User Profile Routes', () => {
       expect(res.status).toBe(200);
       expect(await res.json()).toEqual({ success: true });
       expect(await mockKV.get('user:new@example.com')).toBeNull();
+      expect(await (await app.request('/user')).json()).toMatchObject({ onboardingComplete: true });
+      // A later provisioned account owns its own state, not the fallback.
+      mockKV._set('user:new@example.com', { role: 'user', onboardingComplete: false });
+      expect(await (await app.request('/user')).json()).toMatchObject({ onboardingComplete: false });
+      mockAuthenticateRequest.mockResolvedValue({
+        user: { email: 'other@example.com', authenticated: true, role: 'user' }, bucketName: 'codeflare-other',
+      });
+      expect(await (await app.request('/user')).json()).toMatchObject({ onboardingComplete: false });
     });
   });
 

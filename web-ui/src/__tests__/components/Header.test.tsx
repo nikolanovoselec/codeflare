@@ -899,8 +899,7 @@ describe('Header Component / REQ-VAULT-012 (vault button render and readiness ga
 
   });
 
-  // REQ-SUB-023 AC1/AC3-AC5: enterprise keeps the read-only Usage action while
-  // Subscription, Guided Setup, and Logout remain suppressed.
+  // REQ-SUB-023: Enterprise keeps Usage and Guided Setup, not Subscription or Logout.
   describe('enterprise user menu', () => {
     it('shows Guided Setup and Logout outside enterprise mode', () => {
       render(() => <Header {...defaultSessionProps} />);
@@ -909,7 +908,24 @@ describe('Header Component / REQ-VAULT-012 (vault button render and readiness ga
       expect(screen.getByTestId('header-user-dropdown-logout')).toBeInTheDocument();
     });
 
-    it('opens a Usage-only dropdown in enterprise mode', () => {
+    it('links to Guided Setup from the Enterprise mobile Profile sheet', () => {
+      sessionStoreState.enterpriseMode = true;
+      vi.stubGlobal('matchMedia', (query: string) => ({
+        matches: query === '(max-width: 640px)', media: query,
+        addEventListener: vi.fn(), removeEventListener: vi.fn(),
+      }));
+      try {
+        render(() => <Header {...defaultSessionProps} />);
+        fireEvent.click(screen.getByRole('button', { name: 'User menu' }));
+        expect(screen.getByTestId('header-profile-dismiss-surface')).toBeInTheDocument();
+        const sheet = screen.getByTestId('header-user-dropdown');
+        expect(within(sheet).getByRole('link', { name: 'Guided Setup' })).toHaveAttribute('href', '/app/onboarding');
+      } finally {
+        vi.unstubAllGlobals();
+      }
+    });
+
+    it('offers Usage and Guided Setup without billing or logout in Enterprise', () => {
       sessionStoreState.enterpriseMode = true;
       render(() => <Header {...defaultSessionProps} />);
       expect(screen.getByTestId('header-user-menu')).toBeInTheDocument();
@@ -917,7 +933,7 @@ describe('Header Component / REQ-VAULT-012 (vault button render and readiness ga
       expect(screen.getByTestId('header-user-dropdown')).toBeInTheDocument();
       expect(screen.getByTestId('header-user-dropdown-usage')).toBeInTheDocument();
       expect(screen.queryByTestId('header-user-dropdown-profile')).not.toBeInTheDocument();
-      expect(screen.queryByTestId('header-user-dropdown-onboarding')).not.toBeInTheDocument();
+      expect(screen.getByRole('link', { name: 'Guided Setup' })).toHaveAttribute('href', '/app/onboarding');
       expect(screen.queryByTestId('header-user-dropdown-logout')).not.toBeInTheDocument();
     });
   });

@@ -11,6 +11,7 @@ interface ExtendedNavigator extends Navigator {
     removeEventListener: (type: string, listener: () => void) => void;
   };
   userAgentData?: {
+    mobile?: boolean;
     platform: string;
     brands: Array<{ brand: string; version: string }>;
   };
@@ -61,6 +62,11 @@ if (tabletQuery) {
 
 export function isMobile(): boolean {
   return mobile();
+}
+
+// Browser identity, not the current pane width: phones rotate and tablets split.
+export function isPhoneBrowser(): boolean {
+  return nav.userAgentData?.mobile ?? /iPhone|iPod|Android.*\bMobile\b/i.test(nav.userAgent);
 }
 
 export function getTerminalViewportClass(): TerminalViewportClass {

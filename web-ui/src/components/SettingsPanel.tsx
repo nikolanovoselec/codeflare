@@ -7,7 +7,9 @@ import {
 } from '@mdi/js';
 import Icon from './Icon';
 import { loadSettings, saveSettings, defaultSettings } from '../lib/settings';
+import type { GuidedTours } from '../lib/guided-tours/controller';
 import type { Settings } from '../lib/settings';
+import { isPhoneBrowser, isTouchDevice } from '../lib/mobile';
 import { sessionStore } from '../stores/session';
 import { dashboardTipsEnabled, tipsBusy } from '../stores/preferences';
 import { recreateGettingStartedDocs, recreateAgentConfigs } from '../api/storage';
@@ -15,6 +17,7 @@ import { getUser } from '../api/client';
 import type { SessionMode, SessionWorkspace } from '../types';
 import { DEFAULT_IDLE_TIMEOUT } from '../lib/sleep-timer';
 import AppearanceSection, { type SplashCursorPreference } from './settings/AppearanceSection';
+import GuidedToursSection from './settings/GuidedToursSection';
 import SessionSection from './settings/SessionSection';
 import DeployKeysSection from './settings/DeployKeysSection';
 import McpPortalsSection from './settings/McpPortalsSection';
@@ -34,15 +37,17 @@ import '../styles/settings-panel.css';
 interface SettingsPanelProps {
   isOpen: boolean;
   onClose: () => void;
+  tours?: GuidedTours;
   currentUserEmail?: string;
   mcpReturnOutcome?: import('../lib/mcp-portal-recovery').McpReturnOutcome;
   cloudflareReturn?: CloudflareReturnOutcome;
   splashCursorPreference?: SplashCursorPreference;
+  onVibeEnterChange?: (enabled: boolean) => void;
   currentUserRole?: 'admin' | 'user';
   enterpriseMode?: boolean;
 }
 
-type AccordionGroup = 'appearance' | 'session' | 'deploy' | 'mcp' | 'llm' | 'admin';
+type AccordionGroup = 'appearance' | 'session' | 'deploy' | 'mcp' | 'llm' | 'admin' | 'tours';
 
 interface AccordionSectionProps {
   group: AccordionGroup;
@@ -80,6 +85,7 @@ const AccordionSection: Component<AccordionSectionProps> = (props) => {
           aria-controls={panelId()}
           id={headerId()}
           data-testid={headerId()}
+          data-tour={`settings-${props.group}`}
           onClick={() => props.onToggle()}
         >
           <span class={`accordion-chevron ${props.isOpen ? 'accordion-chevron--open' : ''}`}>
@@ -118,6 +124,7 @@ const ACCORDION_SUBTITLES: Record<AccordionGroup, string> = {
   mcp: 'Connect portals & manage tool access',
   llm: 'Connect GPT & Gemini for second opinions (optional)',
   admin: 'Environment, analytics & initialization',
+  tours: 'Guided Setup, automatic tours & progress',
 };
 
 const SettingsPanel: Component<SettingsPanelProps> = (props) => {
@@ -197,6 +204,8 @@ const SettingsPanel: Component<SettingsPanelProps> = (props) => {
   };
   const samsungAddressBarTop = () => settings().samsungAddressBarTop !== false;
   const clipboardAccess = () => settings().clipboardAccess === true;
+  const vibeEnterSends = () => isTouchDevice() && isPhoneBrowser() ? settings().vibeEnterSends === true : undefined;
+  createEffect(() => props.onVibeEnterChange?.(vibeEnterSends() === true));
 
   // Load settings on mount
   onMount(() => {
@@ -429,6 +438,7 @@ const SettingsPanel: Component<SettingsPanelProps> = (props) => {
               herdrEnabled={herdrEnabled}
               workspaceSyncEnabled={workspaceSyncEnabled}
               clipboardAccess={clipboardAccess}
+              vibeEnterSends={vibeEnterSends()}
               notificationPermission={notificationPermission}
               notificationAvailable={notificationAvailable}
               notificationEnabled={notificationEnabled}
@@ -491,6 +501,17 @@ const SettingsPanel: Component<SettingsPanelProps> = (props) => {
             </AccordionSection>
           </Show>
 
+          <AccordionSection
+            group="tours"
+            title="Guided Tours"
+            subtitle={ACCORDION_SUBTITLES.tours}
+            isOpen={openGroup() === 'tours'}
+            onToggle={() => handleAccordionClick('tours')}
+          >
+            <GuidedToursSection tours={props.tours} onClose={props.onClose}
+              isActive={props.isOpen && openGroup() === 'tours'} />
+          </AccordionSection>
+
           {/* ── Administration (admin only) ── */}
           <Show when={isAdmin()}>
             <AccordionSection
@@ -543,7 +564,6 @@ const SettingsPanel: Component<SettingsPanelProps> = (props) => {
               </Show>
             </AccordionSection>
           </Show>
-
         </div>
       </aside>
     </>

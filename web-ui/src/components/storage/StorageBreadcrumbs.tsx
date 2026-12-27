@@ -38,7 +38,7 @@ const StorageBreadcrumbs: Component<StorageBreadcrumbsProps> = (props) => {
           <Icon path={mdiArrowUp} size={16} />
         </button>
       </Show>
-      <nav ref={rail} class="storage-breadcrumbs" aria-label="Storage path" data-testid="storage-breadcrumbs">
+      <nav ref={rail} class="storage-breadcrumbs" aria-label="Storage path" data-tour="storage-path" data-testid="storage-breadcrumbs">
         <Show when={!props.standalone}>
           <button type="button" class="breadcrumb-item breadcrumb-home" title="Storage home"
             aria-current={props.currentPrefix === '' ? 'location' : undefined}

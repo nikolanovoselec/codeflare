@@ -2,6 +2,7 @@ export interface Settings {
   showButtonLabels?: boolean;
   samsungAddressBarTop?: boolean;
   clipboardAccess?: boolean;
+  vibeEnterSends?: boolean;
 }
 
 /** Convert a hex color string to HSL values */
@@ -112,6 +113,7 @@ export const defaultSettings: Settings = {
   showButtonLabels: true,
   samsungAddressBarTop: true,
   clipboardAccess: false,
+  vibeEnterSends: false,
 };
 
 const STORAGE_KEY = 'codeflare-settings';

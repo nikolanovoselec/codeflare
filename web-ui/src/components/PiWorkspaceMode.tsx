@@ -126,7 +126,7 @@ export default function PiWorkspaceMode(props: PiWorkspaceModeBinding & { presen
           {triggerLabel()}
         </span>
       </Show>
-      <button ref={trigger} type="button" data-workspace-mode-focus data-workspace-mode={props.value}
+      <button ref={trigger} type="button" data-tour="mode" data-workspace-mode-focus data-workspace-mode={props.value}
         classList={{ 'session-switcher': true, 'session-switcher--mobile': presentation() === 'icon' }}
         aria-label={`Workspace mode: ${label(current())}`} aria-expanded={open()}
         disabled={triggerDisabled()} onClick={toggle}

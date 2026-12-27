@@ -7,7 +7,8 @@ import { isOnboardingLandingPageActive, isSaasModeActive } from '../lib/onboardi
 import { getEffectiveTierForUser, getTierConfig, isEnterpriseMode } from '../lib/subscription';
 import { getOrCreateScopedR2Token } from '../lib/r2-admin';
 import { getOrImportKey } from '../lib/kv-crypto';
-import { SETUP_KEYS } from '../lib/kv-keys';
+import { getGuidedSetupKey, SETUP_KEYS } from '../lib/kv-keys';
+import { guidedSetupMarker, hasCompletedSetup } from '../lib/guided-setup';
 import { isDownloadsDisabled } from '../lib/downloads-policy';
 import { allowedAgents } from '../lib/agent-allowlist';
 import { hasOperatorManagementEligibility, requireOperatorHumanContext } from '../lib/access';
@@ -38,14 +39,18 @@ app.get('/', async (c) => {
   const user = c.get('user');
   const bucketName = c.get('bucketName');
 
-  // Read onboardingComplete and subscribedMode from user's KV entry
-  const kvRaw = await c.env.KV.get(`user:${user.email}`, 'json') as { onboardingComplete?: boolean; subscribedMode?: string } | null;
-  const onboardingComplete = kvRaw?.onboardingComplete === true;
+  const kvRaw = await c.env.KV.get(`user:${user.email}`, 'json') as Record<string, unknown> | null;
+  const saasMode = isSaasModeActive(c.env.SAAS_MODE);
+  // Outside SaaS, only explicit false means newly activated. An existing
+  // unmarked account predates Guided Setup and may opt in through Settings.
+  const completed = await hasCompletedSetup(c.env.KV, user.email, kvRaw);
+  const unmarked = kvRaw !== null && kvRaw.onboardingComplete === undefined;
+  const onboardingComplete = !completed && unmarked && (!saasMode || isEnterpriseMode(c.env))
+    ? undefined : completed;
   const subscribedMode = kvRaw?.subscribedMode === 'advanced' ? 'advanced' : 'default';
 
   const subscriptionTier = user.subscriptionTier ?? user.accessTier;
   const hasSubscribed = subscriptionTier !== 'pending' && subscriptionTier !== 'blocked';
-  const saasMode = isSaasModeActive(c.env.SAAS_MODE);
   // REQ-SUB-014 / REQ-AUTH-019: project the same billing-effective modes
   // used by preference saves, not the legacy subscribedMode metadata.
   const allowedModes = saasMode
@@ -99,8 +104,9 @@ app.get('/', async (c) => {
 app.post('/onboarding-complete', async (c) => {
   const user = c.get('user');
   const kvRaw = await c.env.KV.get(`user:${user.email}`, 'json') as Record<string, unknown> | null;
-  if (kvRaw) {
-    await c.env.KV.put(`user:${user.email}`, JSON.stringify({ ...kvRaw, onboardingComplete: true }));
+  // Never write a stale snapshot over an administrator's access change.
+  if (kvRaw?.onboardingComplete !== true) {
+    await c.env.KV.put(getGuidedSetupKey(user.email), guidedSetupMarker(kvRaw));
   }
   return c.json({ success: true });
 });

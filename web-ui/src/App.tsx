@@ -13,6 +13,7 @@ import { AGENT_OPTIONS, ENTERPRISE_AGENT_TYPES } from './lib/agent-catalog';
 import { logger } from './lib/logger';
 import { createMcpPortalRecovery, type McpReturnOutcome } from './lib/mcp-portal-recovery';
 import { parseCloudflareReturn } from './lib/cloudflare-oauth-return';
+import { parseGithubConnectReturn } from './lib/github-connect-return';
 import './styles/app.css';
 
 // Lazy-load the onboarding landing page (only needed when onboarding mode is active)
@@ -55,6 +56,17 @@ const PendingPage: Component<{ label: string; 'data-testid'?: string }> = props 
   </div>
 );
 
+// Bridge a stale KV read after a confirmed save. This tab-local hint never
+// bypasses authentication, approval or billing, and expires after propagation.
+function recentlyCompleted(bucketName: string): boolean {
+  try {
+    const age = Date.now() - Number(sessionStorage.getItem(`guided-setup:${bucketName}`));
+    return age >= 0 && age < 120_000;
+  } catch {
+    return false;
+  }
+}
+
 // Main app content after setup check
 const AppContent: Component = () => {
   const location = useLocation();
@@ -67,6 +79,7 @@ const AppContent: Component = () => {
   const [loading, setLoading] = createSignal(true);
   const [authError, setAuthError] = createSignal<{ kind: 'access' | 'service'; message: string } | null>(null);
   const [redirecting, setRedirecting] = createSignal(false);
+  const [openingSetup, setOpeningSetup] = createSignal(false);
   let initialAuthSettled = false;
   let resumeCheckInFlight = false;
   let wasHidden = document.visibilityState === 'hidden';
@@ -174,33 +187,36 @@ const AppContent: Component = () => {
       if (user.workerName) storageStore.setWorkerName(user.workerName);
       storageStore.setDownloadsDisabled(user.downloadsDisabled === true);
 
-      // SaaS mode redirect priority:
-      // 1. Pending tier → subscribe page (choose a plan)
-      // 2. Not onboarded → onboarding page (first-time guided setup)
-      // 3. Otherwise → dashboard
-      // Enterprise users are always unlimited (never pending) — skip the
-      // subscribe redirect so the billing flow stays hidden in enterprise mode.
-      const effectiveTier = user.subscriptionTier ?? user.accessTier;
-      if (!user.enterpriseMode && user.saasMode && effectiveTier === 'pending') {
+      const saas = user.saasMode && !user.enterpriseMode;
+      const tier = user.subscriptionTier ?? user.accessTier;
+      const inactive = tier === 'pending' || tier === 'blocked';
+      if (saas && inactive) {
+        setOpeningSetup(true);
         window.location.href = '/app/subscribe';
         return;
       }
-      // Enterprise users are auto-provisioned and never run the self-serve
-      // onboarding/waitlist flow — route them straight to the app home (AC5).
-      if (!user.enterpriseMode && user.saasMode && !user.onboardingComplete) {
-        const outcome = parseCloudflareReturn(new URLSearchParams(window.location.search).get('cloudflare'));
-        window.location.href = outcome ? `/app/onboarding?cloudflare=${outcome}` : '/app/onboarding';
+      const firstLogin = saas ? !user.onboardingComplete : user.onboardingComplete === false;
+      if (firstLogin && (!inactive || user.enterpriseMode) && !recentlyCompleted(user.bucketName)) {
+        setOpeningSetup(true);
+        const params = new URLSearchParams(window.location.search);
+        const cloudflare = parseCloudflareReturn(params.get('cloudflare'));
+        const github = parseGithubConnectReturn(params.get('github'));
+        const outcomes = new URLSearchParams();
+        if (cloudflare) outcomes.set('cloudflare', cloudflare);
+        if (github) outcomes.set('github', github);
+        window.location.href = outcomes.size ? `/app/onboarding?${outcomes}` : '/app/onboarding';
         return;
       }
       recoverPortals(user.email);
     } catch (err) {
       logger.warn('Failed to get user info:', err);
-      // SaaS mode: pending/blocked users get 403 from requireActiveUser
+      // The subscription guard resolves the correct destination for inactive accounts.
       if (err instanceof ApiError && err.status === 403) {
         try {
           const parsed = typeof err.body === 'string' ? JSON.parse(err.body) : err.body;
           const code = parsed && typeof parsed === 'object' && 'code' in parsed ? (parsed as { code: string }).code : null;
           if (code === 'PENDING' || code === 'BLOCKED') {
+            setOpeningSetup(true);
             window.location.href = '/app/subscribe';
             return;
           }
@@ -238,7 +254,7 @@ const AppContent: Component = () => {
 
   return (
     <Show
-      when={!loading()}
+      when={!loading() && !openingSetup()}
       fallback={<PendingPage label="Loading..." />}
     >
       <Show
@@ -354,8 +370,8 @@ const RootPage: Component = () => {
 
 /**
  * Subscribe-route guard. Subscriptions and plans exist only in SaaS mode, so
- * /app/subscribe is reachable only when saasMode is active; every non-SaaS
- * deployment (enterprise, onboarding, default) redirects to /app/.
+ * Checkout is SaaS-only. Do not send an inactive applicant back through
+ * /app/ → entitlement rejection → /app/subscribe indefinitely.
  */
 export const SubscribeGuard: Component = () => {
   const [decision, setDecision] = createSignal<'loading' | 'subscribe' | 'redirect'>('loading');
@@ -365,7 +381,8 @@ export const SubscribeGuard: Component = () => {
       const status = await getAuthStatus();
       if (status.saasMode !== true) {
         setDecision('redirect');
-        window.location.href = '/app/';
+        const tier = status.subscriptionTier ?? status.accessTier;
+        window.location.href = tier === 'pending' || tier === 'blocked' ? '/login?status=requested' : '/app/';
         return;
       }
     } catch {

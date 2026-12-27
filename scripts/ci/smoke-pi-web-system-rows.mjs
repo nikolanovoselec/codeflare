@@ -5118,7 +5118,9 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
         doc.head.prepend(base);
         // REQ-SETUP-037: exercise the production control styles in the 400px frame.
         const controls = doc.body.appendChild(doc.createElement('div'));
-        controls.innerHTML = '<a class="onboarding-continue-btn" href="/app/">Continue to Codeflare<svg width="16" height="16"></svg></a>';
+        controls.innerHTML = '<div class="onboarding-continue-btn"><button type="button" class="button" data-variant="primary" data-size="md" data-icon-position="right">'
+          + '<span class="button-content">Continue to Codeflare</span><svg class="button-icon" width="16" height="16"></svg></button></div>';
+        const continueButton = controls.querySelector('.onboarding-continue-btn button');
         const sizes = [['sm', 12, 6, 12, 6], ['md', 14, 8, 16, 8], ['lg', 16, 12, 24, 10]];
         for (const [size] of sizes) {
           const button = controls.appendChild(doc.createElement('button'));
@@ -5139,7 +5141,7 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
           if (compact.some((value, i) => Math.abs(value - Math.max(i === 2 ? 44 : 0, original[i] * scale / 100)) > 0.1)) {
             throw Error('Expected Codeflare type, spacing and launch height at ' + scale + '%');
           }
-          if (controls.firstElementChild.getBoundingClientRect().height < 44) throw Error('Continue target too short at ' + scale + '%');
+          if (continueButton.getBoundingClientRect().height < 44) throw Error('Continue target too short at ' + scale + '%');
           if (add.getBoundingClientRect().height < 44) throw Error('Setup Add target too short at ' + scale + '%');
           const resetStyle = doc.defaultView.getComputedStyle(reset);
           if (Math.abs(parseFloat(resetStyle.paddingBlockStart) - 7 * scale / 100) > 0.1 ||
@@ -8061,6 +8063,60 @@ async function applyFixtureGraphite(page) {
   })()`);
 }
 
+// Exercise the pinned editor without submitting a model turn.
+async function verifyVibeMobileEnter(page, send) {
+  const binding = await transform(await readFile(new URL('../../web-ui/src/lib/vibe-enter.ts', import.meta.url), 'utf8'),
+    { loader: 'ts', format: 'iife', globalName: 'vibe' });
+  try {
+    await send('Emulation.setTouchEmulationEnabled', { enabled: true });
+    await page(`(async () => {
+      ${binding.code}
+      const shell = document.querySelector('pi-web-app').shadowRoot;
+      const composer = shell.querySelector('prompt-editor');
+      const content = composer.view.contentDOM;
+      const messages = [];
+      const original = composer.onSend;
+      const key = (key, options = {}) => content.dispatchEvent(new KeyboardEvent('keydown', {
+        bubbles: true, cancelable: true, key, code: key, keyCode: key === 'Enter' ? 13 : 16, ...options,
+      }));
+      let restore;
+      try {
+        composer.onSend = text => messages.push(text);
+        composer.replaceText('draft');
+        key('Enter');
+        if (messages.length || composer.view.state.doc.lines !== 2) throw Error('Mobile Enter should start a new line by default');
+        restore = vibe.bindVibeEnter(shell);
+        composer.replaceText('composing');
+        key('Enter', { isComposing: true });
+        if (messages.length) throw Error('Composition must not send the draft');
+        composer.replaceText('message');
+        composer.disabled = true;
+        key('Enter');
+        composer.disabled = false;
+        if (messages.length || composer.view.state.doc.toString() !== 'message') throw Error('Disabled Enter changed the draft');
+        key('Shift', { shiftKey: true });
+        key('Enter', { shiftKey: true });
+        if (messages.length || composer.view.state.doc.lines !== 2) throw Error('Explicit Shift+Enter must insert a line');
+        key('Enter');
+        if (messages.length !== 1 || messages[0] !== 'message') throw Error('Mobile Enter must send the draft once');
+        restore();
+        restore = undefined;
+        composer.replaceText('next');
+        key('Enter');
+        if (messages.length !== 1 || composer.view.state.doc.lines !== 2) throw Error('Turning off must restore multiline input');
+        composer.shadowRoot.querySelector('.send-button').click();
+        if (messages.length !== 2 || messages[1] !== 'next') throw Error('The Send button must remain available');
+      } finally {
+        restore?.();
+        composer.disabled = false;
+        composer.onSend = original;
+        composer.replaceText('');
+        await composer.updateComplete;
+      }
+    })()`);
+  } finally { await send('Emulation.setTouchEmulationEnabled', { enabled: false }); }
+}
+
 async function verifyVibeComposerHint(page, send, until) {
   const host = "document.querySelector('pi-web-app')?.shadowRoot?.querySelector('prompt-editor')";
   const emptyContent = `${host}?.shadowRoot?.querySelector('.cm-content[data-empty]')`;
@@ -8223,6 +8279,7 @@ async function verifyVibeComposerHint(page, send, until) {
       assert.equal(result.viewportWidth, width);
       assert.ok(result.paneWidth <= width);
     }
+    await verifyVibeMobileEnter(page, send);
     await send('Emulation.setDeviceMetricsOverride', { width: 1080, height: 844, deviceScaleFactor: 1, mobile: false });
     await checkAttachmentAccent();
     await page(narrowPane);

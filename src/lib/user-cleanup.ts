@@ -4,10 +4,11 @@
  * Owned by explicit user-removal paths. Deployment configuration must not
  * invoke this destructive workflow or infer offboarding from a settings payload.
  */
+import { deleteTourProgress } from './guided-tour-storage';
 import { deleteAppearance } from './branding-storage';
 import type { Env } from '../types';
 import { getBucketOwnerStub, resolveBucketName } from './access';
-import { getPushSubPrefix, listAllKvKeys, getDashboardTipsKey, getPreferencesKey, getLlmKeysKey, getTimekeeperKey, getRegimeStateKey, SETUP_KEYS } from './kv-keys';
+import { getPushSubPrefix, listAllKvKeys, getDashboardTipsKey, getGuidedSetupKey, getPreferencesKey, getLlmKeysKey, getTimekeeperKey, getRegimeStateKey, SETUP_KEYS } from './kv-keys';
 import { D1SessionRepository } from './session-repository';
 import { getContainerId } from './container-helpers';
 import { getContainer } from '@cloudflare/containers';
@@ -68,7 +69,9 @@ async function deleteUserKvEntries(normalizedEmail: string, bucketName: string, 
     env.KV.delete(`presets:${bucketName}`),
     env.KV.delete(getPreferencesKey(bucketName)),
     env.KV.delete(getDashboardTipsKey(bucketName)),
+    env.KV.delete(getGuidedSetupKey(normalizedEmail)),
     deleteAppearance(env.USAGE_DB, bucketName),
+    deleteTourProgress(env.USAGE_DB, bucketName),
     env.KV.delete(getLlmKeysKey(bucketName)),
     deleteOwnerDeployCredentials(env, bucketName),
     env.KV.delete(getTimekeeperKey(bucketName)),

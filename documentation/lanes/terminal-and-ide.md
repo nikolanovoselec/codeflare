@@ -9,6 +9,7 @@ Browser terminal and editor client contracts, mobile compatibility, viewport own
 ## Contents
 
 - [Terminal ownership and transport](#terminal-ownership-and-transport)
+- [Guided Tours](#guided-tours)
 - [GitHub and Storage workspace](#github-and-storage-workspace)
 - [Backend state and client connectivity](#backend-state-and-client-connectivity)
 - [Browser IDE](#browser-ide)
@@ -510,6 +511,10 @@ For [Vibe speaker presentation](../../sdd/spec/agents.md#req-agent-321-vibe-tran
 
 #### Check Vibe composer shortcuts
 
+On a phone, open **Settings → Session Defaults → Vibe Mode**. **Enter key as send** is off by default, so Enter starts a new line. Turn it on to send from the keyboard. Shift+Enter still adds a line with a physical keyboard. The choice stays in this browser.
+
+On iOS and Android, try the switch with a draft already open. Rotate the phone to landscape and check that the shortcut stays active. In a narrow tablet split view, verify the switch stays hidden. Check that Enter sends once, still selects a highlighted command first, and never sends while confirming composed text. Turn it off and verify multiline input and the Send button. Check that Code Mode and other text fields are unchanged and the switch is absent on desktop and tablet.
+
 For [REQ-AGENT-314](../../sdd/spec/agents.md#req-agent-314-chat-composer-branding), the empty composer displays “What would you like to do? Use / for commands, @ for files and # for models...” and exposes the same accessible hint and the name “Message Codeflare”.
 
 In a disposable Git workspace, use one tracked and one untracked, non-ignored file with the same name prefix. From an empty focused editor, type `@` and that prefix. Only the tracked file should appear.
@@ -687,6 +692,45 @@ Samsung may reject asynchronous writes. The latest failure remains browser-local
 Managed Pi/Claude fixed events use bounded authenticated loopback ingress in Herdr when inner OSC bytes are unavailable; no prose/paths/credentials enter it. Classic keeps native producer behavior. Herdr completion uses semantic status for valid recognized Pi/Claude pane rows, private public-API socket subscriptions and one ten-minute all-idle/done timer after observed work. Working cancels timer/queued completion, not input-required events; blocked/unknown or initial-ready/no-agent state cannot trigger completion. No pane identity/socket path reaches browser; timer does not extend user activity/lifetime. Local/Push Pi copy is **Ready for input**, Claude remains **Task completed**. Classic has no completion producer. A valid snapshot envelope can omit malformed recognized-agent rows before aggregation; outer-frame failure handling does not establish row-complete status evidence. <!-- @impl: host/src/herdr-agent-status.ts::HerdrAgentStatusMonitor --> [REQ-TERM-029](../../sdd/spec/terminal.md#req-term-029-herdr-status-gated-terminal-completion), [REQ-TERM-031](../../sdd/spec/terminal.md#req-term-031-herdr-notification-compatibility-boundary), [REQ-TERM-038](../../sdd/spec/terminal.md#req-term-038-herdr-semantic-status-owns-completion-readiness), [REQ-TERM-039](../../sdd/spec/terminal.md#req-term-039-herdr-completion-delivery-is-readiness-oriented).
 
 Notification delivery coordinates event-specific suppression, a single local grant, no-client fallback, acknowledgement/expiry and idle isolation. If client cancellation arrives during notification-worker lookup, the current path can still call `showNotification` after that lookup while withholding confirmation; [REQ-TERM-023 AC2](../../sdd/spec/terminal.md#req-term-023-away-only-agent-notification-delivery) distinguishes this local-display limitation from suppressed confirmation and fallback. Per-device enrollment alone requests permission. Existing Partial deployed notification verification remains Partial; this relocation does not supply acceptance evidence.
+
+## Guided Tours
+
+Guided Tours ([REQ-TERM-055](../../sdd/spec/terminal.md#req-term-055-guided-tours)) start automatically the first time you use a feature. **Next** and **Back** explain controls without activating them. Clicking the highlighted control performs its usual action. If the card covers a control, use **Move tour** to switch sides. **Finish** marks the tour complete. **Close tour** or Escape dismisses it so it won’t start again on its own.
+
+Open **Settings → Guided Tours** ([REQ-TERM-057](../../sdd/spec/terminal.md#req-term-057-guided-tours-in-settings)) to check progress or choose **Start**, **Resume** or **Replay**, even with **Automatic tours** off. The Settings tour runs in place. For another feature, follow its hint to open it. The tour waits until you do. Select **Cancel tour** on the notice or **Cancel queued tour** in Settings to withdraw the request.
+
+Progress follows your account. If a change couldn’t be saved, select **Retry** in Guided Tours. **Reset all tours → Confirm reset** clears all progress and turns automatic tours back on. It leaves Guided Setup and dashboard tips alone.
+
+### Guided tour entry checks
+
+For [REQ-TERM-056](../../sdd/spec/terminal.md#req-term-056-guided-tour-entry) and [REQ-TERM-059](../../sdd/spec/terminal.md#req-term-059-dashboard-browser-guidance), use an account with automatic tours on and no saved progress for each case. Finish or dismiss the current tour before testing another.
+
+For [REQ-TERM-055](../../sdd/spec/terminal.md#req-term-055-guided-tours) AC6–7, advance to the Dashboard mode selector on phone, tablet and desktop. Check that the full border is visible and a line draws once from the selector to the adjacent card. Resize or rotate: both ends stay attached. The line extends where space allows and shortens when the keyboard or screen edge leaves less room for the card. With reduced motion the line appears immediately. For oversized targets, **Move tour** should uncover the opposite side.
+
+| Open or use | Expected result |
+|---|---|
+| Dashboard, then a Vibe or Code session | The matching tour highlights available controls. Only an actual Pi prompt in Demo offers `/login` for a subscription or API key. Check that a shell and Enterprise never show that step. |
+| Tasks & Graphs in Vibe or the Session Switcher | The panel’s own tour appears when it opens, not when its launcher first appears. |
+| Dashboard in either mode | Follow the header from the mode selector to the profile icon and Settings, then move down through sessions and summary cards. In Vibe Mode, finish at Storage Usage. |
+| Dashboard with Code Mode selected | After Storage Usage, use **Next** without touching either browser. Check **GitHub Browser**, then **Storage Browser**. On a phone, **Next** and **Back** reveal the correct browser. |
+| Storage Browser controls in the Dashboard tour | Follow the toolbar from left to right, with Sync before Show hidden files when available. **Finish** ends the Dashboard tour at the last available control without returning to the profile icon. |
+| Switch browsers with a phone keyboard | During a Dashboard browser step, tab to the switch. Try both directions with Enter, then Space. The tour follows the chosen browser, which stays visible. Focus lands on the button to switch back. |
+| Replay Dashboard with automatic tours off | Check that the walkthrough covers both browsers in Code Mode without changing either standalone tour’s progress. |
+| Standalone GitHub Browser and Storage Browser tours | After the Dashboard tour ends, interact with a browser to start its own tour. Flip both ways on mobile and check the destination. Open Storage in a session and check that its tour targets the open browser. |
+| Settings normally | The Settings tour appears. Check that Guided Tours remains accessible with automatic tours off and in Enterprise. |
+| VS Code | A failed or blocked launch shows no tour. Explicitly launch or focus the editor successfully and return to Codeflare. Instructions appear in Codeflare, not in the editor tab. |
+
+On the Dashboard, check **GitHub Latest** and **Storage Usage** in both modes. The repository name opens GitHub. Select an enabled last-changed time to clone into a session. In Vibe Mode, with no eligible running session and room to create one, selecting that time starts a new session directly. If the time is disabled, for example because the session limit has been reached, the tour skips it. Advancing the tour must neither open GitHub nor start a clone. With an empty repository list, expect the summary but no repository or time highlight. Storage Usage explains counts and space, not a shortcut to open files.
+
+In Code Mode, check that the Dashboard tour points to the GitHub connection control or repository search as available. With a repository listed, check that the name opens GitHub and the visibility label or size opens the clone picker. In Storage Browser, check the path and enabled toolbar controls. With GitHub disabled, expect only Storage Browser. Advancing the tour must not clone a repository, sync files or open an upload dialog.
+
+In Vibe Mode, look for reasoning, Validator, Loop and Goal only when the matching controls are available. In Code Mode, check the new-terminal button separately from the tab strip. In Storage Browser, distinguish refreshing the listing from asking running sessions to sync. Check the selection, new folder and upload steps without changing files.
+
+### Authoring a tour
+
+Use the shared [tour IDs](../../src/lib/guided-tours.ts) and add the name, opening hint and ordered steps in the [typed catalogue](../../web-ui/src/lib/guided-tours/catalogue.ts). Keep each step ID stable across copy edits and reordering. Follow the [progress format](api-reference.md#guided-tour-progress) and reserve `completed` and `dismissed` for outcomes. Use `when` to omit unavailable features.
+
+Put `data-tour` on the actual control. For an embedded control, resolve the active frame and shadow root in [targets.ts](../../web-ui/src/lib/guided-tours/targets.ts). Skip missing, hidden or disabled controls. Let [GuidedTourHost](../../web-ui/src/components/tours/GuidedTourHost.tsx) handle navigation and [the controller](../../web-ui/src/lib/guided-tours/controller.ts) save progress. Never simulate a click or submit a command. Change typography, color and spacing for every step in [guided-tours.css](../../web-ui/src/styles/guided-tours.css), and shared layout or controls in [TourSpotlight](../../web-ui/src/components/tours/TourSpotlight.tsx). Cover target eligibility in [TourTargets](../../web-ui/src/__tests__/components/TourTargets.test.ts) and progress, replay and capability changes in [GuidedTours](../../web-ui/src/__tests__/components/GuidedTours.test.tsx).
 
 ## GitHub and Storage workspace
 
@@ -1269,6 +1313,7 @@ With an overflowing list and more pages, note the visible row and position befor
 
 | Concern | Requirements | Source | Evidence |
 |---|---|---|---|
+| Guided Tours | [REQ-TERM-055](../../sdd/spec/terminal.md#req-term-055-guided-tours) | Tour catalogue, spotlight, [entry](../../sdd/spec/terminal.md#req-term-056-guided-tour-entry), [Dashboard browsers](../../sdd/spec/terminal.md#req-term-059-dashboard-browser-guidance), [Settings](../../sdd/spec/terminal.md#req-term-057-guided-tours-in-settings) and [progress](../../sdd/spec/terminal.md#req-term-058-account-tour-progress) | [Entry checks](#guided-tour-entry-checks), tour and persistence tests |
 | Mode/topology/visibility | REQ-TERM-001/007/011/012/013/016/017/018/030/034 | TerminalArea/workspace/tabs/grid | Mode/focus/visible socket behavior |
 | Terminal wire/render | REQ-TERM-002/003/004/008/014/019/020/021/022/043/044 | routes/host/terminal store/hooks | Raw/control/retry/restore/atomic output |
 | Herdr browser compatibility | REQ-TERM-032/036/037/040/041/042 | mouse/gesture/OSC52/link/output | Pointer/keyboard/clipboard/fullscreen/device |

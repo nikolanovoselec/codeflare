@@ -743,6 +743,15 @@ describe('Users Routes / REQ-AUTH-018 (user management admin panel)', () => {
       const body = await res.json() as { success: boolean; subscriptionTier: string };
       expect(body.success).toBe(true);
       expect(body.subscriptionTier).toBe('unlimited');
+      expect(await mockKV.get('user:applicant@example.com', 'json')).toMatchObject({ onboardingComplete: false });
+
+      mockKV._set('user:applicant@example.com', { subscriptionTier: 'unlimited', onboardingComplete: true });
+      const repeat = await onboardingApp.request('/users/applicant%40example.com', {
+        method: 'PATCH', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ subscriptionTier: 'standard' }),
+      });
+      expect(repeat.status).toBe(200);
+      expect(await mockKV.get('user:applicant@example.com', 'json')).toMatchObject({ onboardingComplete: true });
     });
 
     it('PATCH is rejected outside SaaS/onboarding (default mode has no tier-gated access)', async () => {

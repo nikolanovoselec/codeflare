@@ -1,6 +1,6 @@
 /**
  * REQ-ENTERPRISE-008 AC4: a first-time (auto-provisioned) enterprise user is routed
- * to the app home, never to /app/subscribe or the self-serve onboarding flow.
+ * to managed Guided Setup, never to /app/subscribe or the waitlist.
  *
  * App.tsx performs the first-login redirect imperatively via `window.location.href`.
  * We replace window.location with a stub whose `href` setter records the assignment
@@ -116,7 +116,7 @@ describe('REQ-AGENT-124: legacy profile agent fallback', () => {
 });
 
 describe('REQ-ENTERPRISE-008 AC4: enterprise first-login routing', () => {
-  it('does not redirect an un-onboarded enterprise user to onboarding/subscribe', async () => {
+  it('opens managed Guided Setup for a new Enterprise account', async () => {
     getUserMock.mockResolvedValue({
       email: 'new@example.com', authenticated: true, bucketName: 'b', role: 'user',
       saasMode: true, enterpriseMode: true, onboardingComplete: false,
@@ -125,11 +125,8 @@ describe('REQ-ENTERPRISE-008 AC4: enterprise first-login routing', () => {
 
     render(() => <App />);
 
-    // Wait until onMount has processed the user (setEnterpriseMode runs right before
-    // the redirect guards), then assert no imperative redirect was recorded.
-    await waitFor(() => expect(setEnterpriseModeSpy).toHaveBeenCalledWith(true));
-    await waitFor(() => expect(screen.getByTestId('layout')).toBeInTheDocument());
-    expect(assignedHref).toBeNull();
+    await waitFor(() => expect(assignedHref).toBe('/app/onboarding'));
+    expect(screen.queryByTestId('layout')).toBeNull();
   });
 
   it('still redirects an un-onboarded non-enterprise SaaS user to /app/onboarding (AC6)', async () => {
@@ -146,6 +143,12 @@ describe('REQ-ENTERPRISE-008 AC4: enterprise first-login routing', () => {
 });
 
 describe('REQ-ENTERPRISE-002 AC2: subscribe route guard', () => {
+  it.each(['pending', 'blocked'])('returns a %s non-SaaS applicant to the request page without an app loop', async subscriptionTier => {
+    getAuthStatusMock.mockResolvedValue({ saasMode: false, subscriptionTier });
+    render(() => <SubscribeGuard />);
+    await waitFor(() => expect(assignedHref).toBe('/login?status=requested'));
+  });
+
   it('redirects /app/subscribe to /app/ in a non-SaaS (enterprise) deployment, never rendering the checkout flow', async () => {
     // Enterprise deployments are not SaaS, so getAuthStatus reports saasMode:false;
     // SubscribeGuard must redirect to /app/ and keep its decision in the loading/

@@ -6,6 +6,7 @@ import { Hono } from 'hono';
 import { z } from 'zod';
 import { AgentTypeSchema, PiSurfaceSchema, SessionModeSchema, SessionWorkspaceSchema, SleepAfterOptions, type Env, type UserPreferences } from '../types';
 import { getDashboardTipsKey, getPreferencesKey } from '../lib/kv-keys';
+import { patchTourProgress, readTourProgress, tourUpdate } from '../lib/guided-tour-storage';
 import { appearancePatch } from '../lib/branding';
 import { patchAppearance, readAppearance, readTipsPolicy } from '../lib/branding-storage';
 import { authMiddleware, AuthVariables } from '../middleware/auth';
@@ -120,6 +121,17 @@ const preferencesPatchRateLimiter = createRateLimiter({
 const app = new Hono<{ Bindings: Env; Variables: AuthVariables }>();
 
 app.use('*', authMiddleware);
+
+app.get('/tours', async (c) => {
+  c.header('Cache-Control', 'private, no-store');
+  return c.json(await readTourProgress(c.env.USAGE_DB, c.get('bucketName')));
+});
+
+app.patch('/tours', async (c) => {
+  const change = await parseJsonBody(c, tourUpdate);
+  await patchTourProgress(c.env.USAGE_DB, c.get('bucketName'), change);
+  return c.body(null, 204);
+});
 
 /**
  * GET /api/preferences

@@ -540,17 +540,19 @@ export function runSetupConfiguration(
       // payload cannot prove that an absent enterprise Access-group/JIT user has
       // actually been removed, so it must never trigger credential or storage cleanup.
 
-      // Store users in KV with role.
-      // In SaaS mode, preserve existing fields for admin users
-      // that may already exist from JIT provisioning.
+      // A configuration retry must not re-enroll an existing account, including
+      // legacy records with no Guided Setup marker.
       const adminSet = new Set(normalizedAdmins);
       const isSaas = isSaasModeActive(env.SAAS_MODE);
       const userWrites = normalizedAllowed.map(async (email) => {
         const role = adminSet.has(email) ? 'admin' : 'user';
-        const base = { addedBy: 'setup', addedAt: new Date().toISOString(), role };
+        const existing = await env.KV.get<Record<string, unknown>>(`user:${email}`, 'json');
+        const base = {
+          addedBy: 'setup', role,
+          addedAt: existing === null ? new Date().toISOString() : existing.addedAt,
+          onboardingComplete: existing === null ? false : existing.onboardingComplete,
+        };
         if (isSaas) {
-          // Merge with existing KV entry to preserve tiers and other fields
-          const existing = await env.KV.get(`user:${email}`, 'json') as Record<string, unknown> | null;
           const merged = { ...existing, ...base, accessTier: 'unlimited', subscriptionTier: 'unlimited' };
           return env.KV.put(`user:${email}`, JSON.stringify(merged));
         }

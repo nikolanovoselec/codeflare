@@ -49,6 +49,7 @@ vi.mock('../../middleware/auth', () => ({
 
 import configurationRunRoutes from '../../routes/admin/configuration-runs';
 import adminConfigurationRoutes from '../../routes/admin/configuration';
+import userProfileRoutes from '../../routes/user-profile';
 
 function createApp(envOverrides: Partial<Env> = {}) {
   const kv = createMockKV();
@@ -401,6 +402,38 @@ describe('configuration runs (REQ-SETUP-018)', () => {
     expect(pageTwo.items).toEqual([first]);
   });
 
+  it('REQ-AUTH-015: Access Apply marks new accounts without changing prior setup or granting approval', async () => {
+    const { app, kv } = createApp({
+      ONBOARDING_LANDING_PAGE: 'active', CLOUDFLARE_WORKER_NAME: 'codeflare-integration',
+      CONTAINER: {
+        idFromName: () => ({ toString: () => 'bucket-owner-id' }),
+        get: () => ({ claimBucketOwner: async () => 'owned' }),
+      } as unknown as Env['CONTAINER'],
+    });
+    kv._set('user:admin@example.com', { role: 'admin' });
+    kv._set('user:done@example.com', { role: 'user', addedAt: '2026-01-01T00:00:00Z', onboardingComplete: true });
+    kv._set('user:waiting@example.com', { role: 'user', subscriptionTier: 'pending' });
+    app.route('/user', userProfileRoutes);
+    expect((await app.request('/user/onboarding-complete', { method: 'POST' })).status).toBe(200);
+    const response = await post(app, {
+      section: 'access', baseRevision: 0, values: {
+        adminUsers: ['admin@example.com'],
+        allowedUsers: ['admin@example.com', 'done@example.com', 'waiting@example.com', 'New@example.com'],
+      },
+    });
+    expect(response.status).toBe(200);
+    expect(snapshots(await response.text()).at(-1).run.state).toBe('succeeded');
+    expect(await kv.get('user:new@example.com', 'json')).toMatchObject({ role: 'user', addedAt: expect.any(String), onboardingComplete: false });
+    const admin = await kv.get('user:admin@example.com', 'json');
+    expect(admin).not.toHaveProperty('onboardingComplete');
+    expect(admin).not.toHaveProperty('addedAt');
+    expect(await (await app.request('/user')).json()).toMatchObject({ onboardingComplete: true });
+    expect(await kv.get('user:done@example.com', 'json')).toMatchObject({ addedAt: '2026-01-01T00:00:00Z', onboardingComplete: true });
+    const waiting = await kv.get('user:waiting@example.com', 'json');
+    expect(waiting).toMatchObject({ subscriptionTier: 'pending' });
+    expect(waiting).not.toHaveProperty('onboardingComplete');
+  });
+
   it('executes only bounded Access operations', async () => {
     const { app, kv } = createApp({
       ENTERPRISE_MODE: 'active',
@@ -430,7 +463,7 @@ describe('configuration runs (REQ-SETUP-018)', () => {
     expect(terminal.tasks.map((task: any) => task.id)).toEqual([
       'store_access_users', 'configure_access_groups', 'create_access_app',
     ]);
-    expect(JSON.parse(await kv.get('user:admin@example.com') as string)).toMatchObject({ role: 'admin' });
+    expect(await kv.get('user:admin@example.com', 'json')).toMatchObject({ role: 'admin', onboardingComplete: false });
     expect(await kv.get(SETUP_KEYS.ENTERPRISE_ACCESS_GROUP)).toBe('engineering');
     expect(await kv.get(SETUP_KEYS.ENTERPRISE_ADMIN_ACCESS_GROUP)).toBe('administrators');
     expect(setupOperations.createAccessApp).toHaveBeenCalledOnce();

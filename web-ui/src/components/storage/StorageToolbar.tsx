@@ -147,7 +147,7 @@ const StorageToolbar: Component<StorageToolbarProps> = (props) => {
       <button
         type="button"
         class="storage-icon-btn"
-        data-testid="storage-sync-now-btn"
+        data-tour="storage-sync" data-testid="storage-sync-now-btn"
         title={syncTooltip()}
         disabled={syncDisabled()}
         onClick={(e) => {
@@ -168,7 +168,7 @@ const StorageToolbar: Component<StorageToolbarProps> = (props) => {
         type="button"
         class="storage-icon-btn"
         classList={{ 'storage-icon-btn--active': props.showHiddenItems() }}
-        data-testid="storage-hidden-toggle"
+        data-tour="storage-hidden" data-testid="storage-hidden-toggle"
         aria-pressed={props.showHiddenItems()}
         title={props.showHiddenItems() ? 'Hide Hidden Items' : 'Show Hidden Items'}
         onClick={() => props.setShowHiddenItems(!props.showHiddenItems())}
@@ -180,7 +180,7 @@ const StorageToolbar: Component<StorageToolbarProps> = (props) => {
         type="button"
         class="storage-icon-btn"
         classList={{ 'storage-icon-btn--active': props.selectionModeEnabled() }}
-        title="Selection mode"
+        data-tour="storage-select" title="Selection mode"
         aria-pressed={props.selectionModeEnabled()}
         onClick={props.toggleSelectionMode}
       >
@@ -191,7 +191,7 @@ const StorageToolbar: Component<StorageToolbarProps> = (props) => {
       <button
         type="button"
         class="storage-icon-btn"
-        title="New Folder"
+        data-tour="storage-folder" title="New Folder"
         onClick={() => {
           const name = prompt('Folder name:');
           if (name?.trim()) storageStore.createFolder(name.trim());
@@ -203,7 +203,7 @@ const StorageToolbar: Component<StorageToolbarProps> = (props) => {
       <button
         type="button"
         class="storage-icon-btn"
-        title="Upload"
+        data-tour="storage-upload" title="Upload"
         onClick={() => props.onUploadClick()}
       >
         <Icon path={mdiUpload} size={16} />
@@ -213,7 +213,7 @@ const StorageToolbar: Component<StorageToolbarProps> = (props) => {
         type="button"
         class="storage-icon-btn"
         data-testid="storage-sync-btn"
-        title="Refresh"
+        data-tour="storage-refresh" title="Refresh"
         disabled={storageStore.loading}
         onClick={(e) => {
           e.preventDefault();

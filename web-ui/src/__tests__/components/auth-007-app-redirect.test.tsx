@@ -133,6 +133,56 @@ describe('REQ-AUTH-007 AC5: first-time active user redirected to onboarding', ()
     await waitFor(() => expect(assignedHref).toBe('/app/onboarding'));
   });
 
+  it.each([true, false])('routes a newly active account and retains only callback outcomes (public=%s)', async onboardingActive => {
+    window.location.search = '?cloudflare=select-account&ignored=1';
+    getUserMock.mockResolvedValue({ email: 'new@example.com', authenticated: true, bucketName: 'b',
+      onboardingActive, onboardingComplete: false, subscriptionTier: 'unlimited' });
+    render(() => <App />);
+    await waitFor(() => expect(assignedHref).toBe('/app/onboarding?cloudflare=select-account'));
+    expect(screen.queryByTestId('layout')).toBeNull();
+  });
+
+  it.each([
+    ['?github=expired&ignored=1', '?github=expired'],
+    ['?github=denied&cloudflare=select-account&code=drop', '?cloudflare=select-account&github=denied'],
+    ['?github=unavailable', '?github=unavailable'],
+    ['?github=unknown&cloudflare=unknown', ''],
+  ])('preserves only recognized provider results on first login: %s', async (query, suffix) => {
+    window.location.search = query;
+    getUserMock.mockResolvedValue({ email: 'new@example.com', authenticated: true, bucketName: 'b',
+      onboardingActive: true, onboardingComplete: false, subscriptionTier: 'unlimited' });
+    render(() => <App />);
+    await waitFor(() => expect(assignedHref).toBe(`/app/onboarding${suffix}`));
+  });
+
+  it.each([true, false])('leaves existing unmarked accounts at home (enterprise=%s)', async enterpriseMode => {
+    getUserMock.mockResolvedValue({ email: 'existing@example.com', authenticated: true, bucketName: 'b',
+      enterpriseMode, onboardingActive: !enterpriseMode, subscriptionTier: 'unlimited' });
+    render(() => <App />);
+    expect(await screen.findByTestId('layout')).toBeVisible();
+    expect(assignedHref).toBeNull();
+  });
+
+  it('does not loop on a stale profile immediately after a successful save', async () => {
+    sessionStorage.setItem('guided-setup:b', String(Date.now()));
+    try {
+      getUserMock.mockResolvedValue({ email: 'new@example.com', authenticated: true, bucketName: 'b',
+        onboardingActive: true, onboardingComplete: false, subscriptionTier: 'unlimited' });
+      render(() => <App />);
+      expect(await screen.findByTestId('layout')).toBeVisible();
+      expect(assignedHref).toBeNull();
+    } finally {
+      sessionStorage.removeItem('guided-setup:b');
+    }
+  });
+
+  it('keeps blocked SaaS accounts out of Guided Setup', async () => {
+    getUserMock.mockResolvedValue({ email: 'blocked@example.com', authenticated: true, bucketName: 'b',
+      saasMode: true, onboardingComplete: false, subscriptionTier: 'blocked' });
+    render(() => <App />);
+    await waitFor(() => expect(assignedHref).toBe('/app/subscribe'));
+  });
+
   it('does not redirect to onboarding once onboarding is complete', async () => {
     getUserMock.mockResolvedValue({
       email: 'returning@example.com', authenticated: true, bucketName: 'b', role: 'user',

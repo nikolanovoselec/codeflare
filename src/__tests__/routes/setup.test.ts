@@ -3,15 +3,17 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { Hono } from 'hono';
 import type { ContentfulStatusCode } from 'hono/utils/http-status';
 import setupRoutes from '../../routes/setup';
+import userProfileRoutes from '../../routes/user-profile';
 import type { Env } from '../../types';
 import { AppError, ValidationError, AuthError, SetupError, ForbiddenError } from '../../lib/error-types';
 import { cfApiCB } from '../../lib/circuit-breakers';
-import { resetAuthConfigCache } from '../../lib/access';
+import { authenticateRequest, resetAuthConfigCache } from '../../lib/access';
 import { createMockKV } from '../helpers/mock-kv';
 vi.mock('../../lib/access', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../lib/access')>();
   return {
     ...actual,
+    authenticateRequest: vi.fn(actual.authenticateRequest),
     resolveBucketName: vi.fn(async (_env: unknown, email: string, workerName?: string) => actual.getBucketName(email, workerName)),
   };
 });
@@ -255,11 +257,17 @@ describe('Setup Routes / REQ-SETUP-001 (zero pre-config first-time setup) / REQ-
   }
 
   // Helper: install URL-based mock fetch for a complete successful configure flow
-  function mockFullSuccessFlow() {
+  function mockFullSuccessFlow(withTurnstile = false) {
     globalThis.fetch = createUrlMockFetch({
       ...baseFlowMocks(),
       ...customDomainFlowMocks(),
       ...accessAppFlowMocks(),
+      ...(withTurnstile && {
+        '/challenges/widgets': (_url: string, init?: RequestInit) => _jsonResponse({
+          success: true,
+          result: init?.method === 'POST' ? { sitekey: 'fixture-site', secret: 'fixture-secret' } : [],
+        }),
+      }),
     });
   }
 
@@ -704,6 +712,51 @@ describe('Setup Routes / REQ-SETUP-001 (zero pre-config first-time setup) / REQ-
       expect(secretNames).toContain('R2_SECRET_ACCESS_KEY');
       expect(secretNames).not.toContain('ADMIN_SECRET');
       expect(secretNames).not.toContain('CLOUDFLARE_API_TOKEN');
+    });
+
+    it.each([
+      ['default', {}], ['onboarding', { ONBOARDING_LANDING_PAGE: 'active' }],
+      ['saas', { SAAS_MODE: 'active' }], ['enterprise', { ENTERPRISE_MODE: 'active' }],
+    ] as const)('REQ-AUTH-015: Setup initializes only new %s accounts for Guided Setup', async (mode, overrides) => {
+      const app = createTestApp(overrides);
+      mockFullSuccessFlow(mode === 'onboarding' || mode === 'saas');
+      mockKV._set('user:legacy@example.com', { role: 'user' });
+      mockKV._set('user:done@example.com', { role: 'user', onboardingComplete: true });
+      mockKV._set('user:first@example.com', { role: 'user', addedAt: '2026-01-01T00:00:00Z', onboardingComplete: false });
+      const response = await app.request(`${TEST_WORKER_BASE_URL}/api/setup/configure`, {
+        method: 'POST', headers: jsonHeaders, body: JSON.stringify({
+          ...standardBody,
+          allowedUsers: [...standardBody.allowedUsers, 'New@example.com', 'legacy@example.com', 'done@example.com', 'first@example.com'],
+          ...(mode === 'enterprise' && { dynamicRoutes: ['fixture-route'] }),
+        }),
+      });
+      expect(getNdjsonSummary(await readNdjson(response))).toMatchObject({ success: true });
+      expect(await mockKV.get('user:user@example.com', 'json')).toMatchObject({
+        role: 'admin', subscriptionTier: 'unlimited', onboardingComplete: false,
+      });
+      expect(await mockKV.get('user:new@example.com', 'json')).toMatchObject({ role: 'user', addedAt: expect.any(String), onboardingComplete: false });
+      expect(await mockKV.get('user:legacy@example.com', 'json')).not.toHaveProperty('onboardingComplete');
+      expect(await mockKV.get('user:done@example.com', 'json')).toMatchObject({ onboardingComplete: true });
+      expect(await mockKV.get('user:first@example.com', 'json')).toMatchObject({ addedAt: '2026-01-01T00:00:00Z', onboardingComplete: false });
+    });
+
+    it('retains completed Guided Setup when reconfiguring an undated account', async () => {
+      const app = createTestApp();
+      app.route('/api/user', userProfileRoutes);
+      const email = 'user@example.com';
+      const identity = { user: { email, authenticated: true }, bucketName: 'codeflare-user' };
+      mockKV._set(`user:${email}`, { role: 'admin', onboardingComplete: false });
+      vi.mocked(authenticateRequest).mockResolvedValueOnce(identity);
+      expect((await app.request('/api/user/onboarding-complete', { method: 'POST' })).status).toBe(200);
+
+      mockFullSuccessFlow();
+      const response = await app.request(`${TEST_WORKER_BASE_URL}/api/setup/configure`, {
+        method: 'POST', headers: jsonHeaders, body: JSON.stringify(standardBody),
+      });
+      expect(getNdjsonSummary(await readNdjson(response))).toMatchObject({ success: true });
+      expect(await mockKV.get(`user:${email}`, 'json')).not.toHaveProperty('addedAt');
+      vi.mocked(authenticateRequest).mockResolvedValueOnce(identity);
+      expect(await (await app.request('/api/user')).json()).toMatchObject({ onboardingComplete: true });
     });
 
     it('stores users in KV as user:{email} entries', async () => {
