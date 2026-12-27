@@ -1034,7 +1034,7 @@ None.
 2. Only a public demo Pi prompt in Vibe or Code offers `/login` instructions for a subscription or API key; Enterprise and non-Pi prompts omit them. <!-- @impl: web-ui/src/lib/guided-tours/catalogue.ts::login --> <!-- @impl: web-ui/src/lib/guided-tours/targets.ts::visibleSteps --> <!-- @test: web-ui/src/__tests__/components/GuidedTours.test.tsx (restricts provider guidance to demo agent prompts and removes unavailable features) --> <!-- @test: web-ui/src/__tests__/components/Terminal.test.tsx (offers provider sign-in only on a connected primary agent terminal in demo mode) --> <!-- @test: web-ui/src/__tests__/components/TourTargets.test.ts (targets only the active Vibe prompt and the opened Tasks panel, never a parked editor or a question) -->
 3. Dashboard, Vibe Mode and Code Mode start their matching tour on entry to the ready screen. <!-- @impl: web-ui/src/components/Layout.tsx::tourSurface --> <!-- @test: web-ui/src/__tests__/components/Dashboard.test.tsx (guides the dashboard using the actual launch and settings controls) --> <!-- @test: web-ui/src/__tests__/components/Terminal.test.tsx (offers provider sign-in only on a connected primary agent terminal in demo mode) --> <!-- @test: web-ui/src/__tests__/components/TourTargets.test.ts (targets only the active Vibe prompt and the opened Tasks panel, never a parked editor or a question) --> <!-- @manual -->
 4. Opening Session Switcher, Settings normally, Vibe Tasks & Graphs or in-session Storage starts the corresponding panel tour. <!-- @impl: web-ui/src/components/Layout.tsx::tourSurface --> <!-- @impl: web-ui/src/lib/guided-tours/targets.ts::resolveTour --> <!-- @test: web-ui/src/__tests__/components/TourTargets.test.ts (targets only the active Vibe prompt and the opened Tasks panel, never a parked editor or a question) --> <!-- @test: web-ui/src/__tests__/components/TourTargets.test.ts (prioritizes the open session switcher and pauses behind real dialogs) --> <!-- @test: web-ui/src/__tests__/components/TourTargets.test.ts (never targets the closed or hidden storage browser, and selects the visible dashboard face on request) --> <!-- @manual -->
-5. The Code Mode Dashboard tour includes GitHub Browser and Storage Browser controls without requiring interaction first. Next and Back reveal the corresponding mobile face before highlighting it. Standalone browser tours keep independent progress and follow user interaction, including mobile flips and focus transfer. <!-- @impl: web-ui/src/components/Dashboard.tsx::bindBrowserBand --> <!-- @impl: web-ui/src/lib/guided-tours/targets.ts::browserTarget --> <!-- @test: web-ui/src/__tests__/components/Dashboard.test.tsx (walks both Code dashboard browsers on mobile without opening a separate tour) --> <!-- @test: web-ui/src/__tests__/components/GuidedTours.test.tsx (includes both browsers when replaying Dashboard with automatic tours off) --> <!-- @test: web-ui/src/__tests__/components/TourTargets.test.ts (guides only available Code browser controls, independently of the summary cards) --> <!-- @impl: web-ui/src/components/tours/GuidedTourHost.tsx::GuidedTourHost --> <!-- @impl: web-ui/src/lib/guided-tours/targets.ts::resolveTour --> <!-- @test: web-ui/src/__tests__/components/TourTargets.test.ts (never targets the closed or hidden storage browser, and selects the visible dashboard face on request) --> <!-- @test: web-ui/src/__tests__/components/GuidedTours.test.tsx (follows the visible mobile browser through both flips and reverse-button focus) -->
+5. Outside Dashboard guidance, standalone browser tours follow the browser the user interacts with on the Code Mode Dashboard, including mobile flips and focus transfer. <!-- @impl: web-ui/src/components/tours/GuidedTourHost.tsx::GuidedTourHost --> <!-- @impl: web-ui/src/lib/guided-tours/targets.ts::resolveTour --> <!-- @test: web-ui/src/__tests__/components/TourTargets.test.ts (never targets the closed or hidden storage browser, and selects the visible dashboard face on request) --> <!-- @test: web-ui/src/__tests__/components/GuidedTours.test.tsx (follows the visible mobile browser through both flips and reverse-button focus) -->
 6. VS Code guidance appears in Codeflare only after a fresh eligible explicit launch or focus succeeds for the matching session. <!-- @impl: web-ui/src/components/Layout.tsx::openVscodeSession --> <!-- @impl: web-ui/src/components/tours/GuidedTourHost.tsx::GuidedTourHost --> <!-- @test: web-ui/src/__tests__/components/TourTargets.test.ts (shows GitHub and VS Code steps only for available actions) --> <!-- @test: web-ui/src/__tests__/components/GuidedTours.test.tsx (requires a fresh VS Code launch after enabling tours, reset or account changes) --> <!-- @manual -->
 7. The Dashboard tour distinguishes GitHub Latest repository links from the last-changed time that clones into a session, including immediate Vibe startup when no eligible session is running. <!-- @impl: web-ui/src/components/Dashboard.tsx::Dashboard --> <!-- @impl: web-ui/src/lib/guided-tours/catalogue.ts::catalogue --> <!-- @test: web-ui/src/__tests__/components/Dashboard.test.tsx (guides GitHub Latest and Storage Usage without cloning in %s) -->
 
@@ -1048,6 +1048,33 @@ None.
 **Dependencies:** [REQ-TERM-055](#req-term-055-guided-tours)
 
 **Verification:** Automated: [Targets](../../web-ui/src/__tests__/components/TourTargets.test.ts), [Lifecycle](../../web-ui/src/__tests__/components/GuidedTours.test.tsx), [Dashboard](../../web-ui/src/__tests__/components/Dashboard.test.tsx), [Terminal](../../web-ui/src/__tests__/components/Terminal.test.tsx); Manual: [Guided tour entry checks](../../documentation/lanes/terminal-and-ide.md#guided-tour-entry-checks)
+
+**Status:** Implemented
+
+---
+
+### REQ-TERM-059: Dashboard browser guidance
+
+**Intent:** Learn to use the browsers in Code Mode without first opening a separate tour.
+
+**Applies To:** User
+
+**Acceptance Criteria:**
+
+1. The Code Mode Dashboard tour explains available GitHub Browser and Storage Browser controls without prior interaction. <!-- @impl: web-ui/src/lib/guided-tours/catalogue.ts::dashboardBrowser --> <!-- @impl: web-ui/src/lib/guided-tours/targets.ts::browserTarget --> <!-- @test: web-ui/src/__tests__/components/TourTargets.test.ts (guides only available Code browser controls, independently of the summary cards) --> <!-- @test: web-ui/src/__tests__/components/Dashboard.test.tsx (guides GitHub Latest and Storage Usage without cloning in %s) -->
+2. On mobile, Next and Back reveal the relevant browser before highlighting its control. <!-- @impl: web-ui/src/components/Dashboard.tsx::bindBrowserBand --> <!-- @impl: web-ui/src/components/tours/GuidedTourHost.tsx::GuidedTourHost --> <!-- @test: web-ui/src/__tests__/components/Dashboard.test.tsx (walks both Code dashboard browsers on mobile without opening a separate tour) -->
+3. A manual mobile switch during browser guidance keeps the chosen browser visible with focus on its reverse control. <!-- @impl: web-ui/src/components/Dashboard.tsx::flipTo --> <!-- @impl: web-ui/src/components/tours/GuidedTourHost.tsx::GuidedTourHost --> <!-- @test: web-ui/src/__tests__/components/Dashboard.test.tsx (walks both Code dashboard browsers on mobile without opening a separate tour) -->
+4. Dashboard guidance, including replay, preserves each standalone browser tour’s progress. <!-- @impl: web-ui/src/components/tours/GuidedTourHost.tsx::GuidedTourHost --> <!-- @test: web-ui/src/__tests__/components/GuidedTours.test.tsx (includes both browsers when replaying Dashboard with automatic tours off) --> <!-- @test: web-ui/src/__tests__/components/Dashboard.test.tsx (walks both Code dashboard browsers on mobile without opening a separate tour) -->
+
+**Constraints:**
+
+- If the chosen browser has no available step, pause Dashboard guidance rather than switching back. <!-- @test: web-ui/src/__tests__/components/Dashboard.test.tsx (walks both Code dashboard browsers on mobile without opening a separate tour) -->
+
+**Priority:** P1
+
+**Dependencies:** [REQ-TERM-056](#req-term-056-guided-tour-entry), [REQ-GITHUB-010](github.md#req-github-010-mobile-github-and-storage-face-switching)
+
+**Verification:** Automated: [Dashboard](../../web-ui/src/__tests__/components/Dashboard.test.tsx), [Targets](../../web-ui/src/__tests__/components/TourTargets.test.ts), [Lifecycle](../../web-ui/src/__tests__/components/GuidedTours.test.tsx); Manual: [Guided tour entry checks](../../documentation/lanes/terminal-and-ide.md#guided-tour-entry-checks)
 
 **Status:** Implemented
 

@@ -6,7 +6,7 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 
 ## 2026-12-27
 
-- REQ-TERM-056: Walk through GitHub Browser and Storage Browser directly in the Code Mode Dashboard tour. Show the relevant browser on phones and keep standalone tour progress separate.
+- REQ-TERM-056 and REQ-TERM-059: Walk through GitHub Browser and Storage Browser directly in the Code Mode Dashboard tour. Respect manual browser switches on phones and keep standalone tour progress separate.
 
 - REQ-AUTH-030: Reapplying Setup or Administration → Access preserves account creation dates and does not fill in missing dates, so older accounts keep their Guided Setup progress.
 - REQ-AUTH-015 and REQ-AUTH-019: Keep unavailable OAuth errors outside the numbered steps and save completion without rewriting account access.

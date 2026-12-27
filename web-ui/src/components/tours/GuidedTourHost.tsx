@@ -133,14 +133,21 @@ export default function GuidedTourHost(props: Props) {
       if (!node.closest || node.closest('.tour-spotlight,.tour-notice')) return;
       if (surface === 'dashboard') {
         const face = node.closest('.panel-flip-face');
-        // Focusing or using the current Dashboard target must not replace the
-        // walkthrough with the browser's independent first-use tour.
-        if (face && sequence()?.id === 'dashboard') return;
         const activated = event.type === 'click';
-        const next = activated && node.closest('.github-flip-btn') ? 'storage'
-          : activated && node.closest('.panel-flip-back-btn') ? 'github'
-          : face?.classList.contains('panel-flip-face--storage') ? 'storage' : face ? 'github' : undefined;
-        select(next);
+        const flip = activated && node.closest('.github-flip-btn') ? 'storage'
+          : activated && node.closest('.panel-flip-back-btn') ? 'github' : undefined;
+        const active = sequence();
+        if (face && active?.id === 'dashboard') {
+          // Follow a manual switch before the visibility observer can reveal
+          // the old face. Ordinary focus must not start a standalone tour.
+          if (flip && active.step.browser) {
+            const destination = active.steps.find(step => step.browser === flip);
+            if (destination) tours.save('dashboard', destination.id);
+            else pause('dashboard');
+          }
+          return;
+        }
+        select(flip ?? (face?.classList.contains('panel-flip-face--storage') ? 'storage' : face ? 'github' : undefined));
         schedule();
       }
     };

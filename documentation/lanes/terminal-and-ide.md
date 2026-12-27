@@ -711,7 +711,7 @@ For [REQ-TERM-055](../../sdd/spec/terminal.md#req-term-055-guided-tours) AC6–7
 |---|---|
 | Dashboard, then a Vibe or Code session | The matching tour highlights available controls. Only an actual Pi prompt in Demo offers `/login` for a subscription or API key. Check that a shell and Enterprise never show that step. |
 | Tasks & Graphs in Vibe or the Session Switcher | The panel’s own tour appears when it opens, not when its launcher first appears. |
-| Dashboard with Code Mode selected | After Storage Usage, use **Next** without touching either browser. Check **GitHub Browser**, then **Storage Browser**. On a phone, **Next** and **Back** reveal the correct browser. Replay Dashboard with automatic tours off and check that neither browser’s own progress changes. Vibe Mode shows the summary cards only. |
+| Dashboard with Code Mode selected | After Storage Usage, use **Next** without touching either browser. Check **GitHub Browser**, then **Storage Browser**. On a phone, **Next** and **Back** reveal the correct browser. During a browser step, use Tab and Enter to switch browsers in both directions. Check that the chosen browser stays visible and focus lands on the switch back. Replay Dashboard with automatic tours off and check that neither browser’s own progress changes. Vibe Mode shows the summary cards only. |
 | Standalone GitHub Browser and Storage Browser tours | After the Dashboard tour ends, interact with a browser to start its own tour. Flip both ways on mobile and check the destination. Open Storage in a session and check that its tour targets the open browser. |
 | Settings normally | The Settings tour appears. Check that Guided Tours remains accessible with automatic tours off and in Enterprise. |
 | VS Code | A failed or blocked launch shows no tour. Explicitly launch or focus the editor successfully and return to Codeflare. Instructions appear in Codeflare, not in the editor tab. |
@@ -1309,7 +1309,7 @@ With an overflowing list and more pages, note the visible row and position befor
 
 | Concern | Requirements | Source | Evidence |
 |---|---|---|---|
-| Guided Tours | [REQ-TERM-055](../../sdd/spec/terminal.md#req-term-055-guided-tours) | Tour catalogue, spotlight, [entry](../../sdd/spec/terminal.md#req-term-056-guided-tour-entry), [Settings](../../sdd/spec/terminal.md#req-term-057-guided-tours-in-settings) and [progress](../../sdd/spec/terminal.md#req-term-058-account-tour-progress) | [Entry checks](#guided-tour-entry-checks), tour and persistence tests |
+| Guided Tours | [REQ-TERM-055](../../sdd/spec/terminal.md#req-term-055-guided-tours) | Tour catalogue, spotlight, [entry](../../sdd/spec/terminal.md#req-term-056-guided-tour-entry), [Dashboard browsers](../../sdd/spec/terminal.md#req-term-059-dashboard-browser-guidance), [Settings](../../sdd/spec/terminal.md#req-term-057-guided-tours-in-settings) and [progress](../../sdd/spec/terminal.md#req-term-058-account-tour-progress) | [Entry checks](#guided-tour-entry-checks), tour and persistence tests |
 | Mode/topology/visibility | REQ-TERM-001/007/011/012/013/016/017/018/030/034 | TerminalArea/workspace/tabs/grid | Mode/focus/visible socket behavior |
 | Terminal wire/render | REQ-TERM-002/003/004/008/014/019/020/021/022/043/044 | routes/host/terminal store/hooks | Raw/control/retry/restore/atomic output |
 | Herdr browser compatibility | REQ-TERM-032/036/037/040/041/042 | mouse/gesture/OSC52/link/output | Pointer/keyboard/clipboard/fullscreen/device |

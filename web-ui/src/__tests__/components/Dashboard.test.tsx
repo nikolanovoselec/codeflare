@@ -1501,6 +1501,29 @@ describe('Dashboard / REQ-SUB-019 (session limit popup in frontend)', () => {
       advance('Back');
       expect(await screen.findByRole('dialog', { name: 'Bring a project into a session' })).toHaveAccessibleDescription(/visibility.*clone/i);
       expect(screen.getByTestId('github-repo-clone-btn')).toBeVisible();
+
+      // A keyboard click must survive the hidden-attribute observer, not just
+      // the synchronous face swap and its focus-transfer microtask.
+      const afterRefresh = () => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      const flip = async (from: string, to: string, title: string) => {
+        const trigger = screen.getByRole('button', { name: from });
+        trigger.focus();
+        fireEvent.click(trigger, { detail: 0 });
+        await afterRefresh();
+        expect(screen.getByRole('button', { name: to })).toHaveFocus();
+        expect(within(screen.getByTestId('dashboard-panel-right')).getByRole('heading', { name: title })).toBeVisible();
+        expect(screen.getByRole('dialog', { name: title })).toHaveTextContent(/Dashboard/i);
+      };
+      await flip('Show storage', 'Show GitHub', 'Storage Browser');
+      await flip('Show GitHub', 'Show storage', 'GitHub Browser');
+
+      (sessionStore as any)._setR2Ready(false);
+      await afterRefresh();
+      fireEvent.click(screen.getByRole('button', { name: 'Show storage' }), { detail: 0 });
+      await afterRefresh();
+      expect(screen.getByRole('button', { name: 'Show GitHub' })).toHaveFocus();
+      expect(screen.getByTestId('storage-skeleton')).toBeVisible();
+      expect(screen.queryByRole('dialog')).toBeNull();
       expect(tours.saved('github')).toBeUndefined();
       expect(tours.saved('storage')).toBe('dismissed');
       expect(cloneDialog()).toBeNull();
