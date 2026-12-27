@@ -239,7 +239,7 @@ Enterprise provisioning runs before the SaaS branch for a verified Access identi
 
 1. `resolveOrProvisionEnterpriseUser()` returns an existing durable record without rewriting or downgrading it. Request-time Enterprise overrides are applied separately. <!-- @impl: src/lib/access.ts::resolveOrProvisionEnterpriseUser -->
 2. For an unknown identity, apply the optional live group-admission gate described below before provisioning.
-3. On admission, the durable record uses `addedBy: 'enterprise-jit'`, role `user`, initial advanced access fields, and unlimited subscription projection. No subscription/welcome flow runs.
+3. On admission, the durable record uses `addedBy: 'enterprise-jit'`, role `user`, initial advanced access fields, and unlimited subscription projection. No subscription or welcome email runs. The new account starts with `onboardingComplete: false` for managed Guided Setup.
 4. Effective tier and mode resolvers force the active Enterprise behavior independently of stale stored compatibility fields.
 
 For an unknown identity, a nonempty configured user-entry group list enables a live gate against the union of user-entry and admin groups. Membership in either list admits the identity. An empty user-entry list leaves this additional gate off, even if admin groups are configured; a required check with non-membership, missing/invalid Access token, unsafe Access domain, or provider error fails closed and creates no user. <!-- @impl: src/lib/access.ts::resolveOrProvisionEnterpriseUser -->
@@ -271,6 +271,16 @@ Direct activation uses the route’s conditional Turnstile check. For new paid S
 
 Administrator approval, provider-confirmed checkout, onboarding admission, and block/unblock actions must preserve verified identity and unrelated durable fields. A transition becomes visible through active-user middleware and effective entitlement; frontend selection alone cannot activate a user.
 
+### First active login and Guided Setup
+
+[Guided Setup](../../sdd/spec/authentication.md#req-auth-015-guided-onboarding-flow) is optional session preparation, not an approval step. The app consults `GET /api/user` after authentication and entitlement checks. A new active account goes to `/app/onboarding`; an inactive applicant cannot complete setup to gain access. <!-- @impl: web-ui/src/App.tsx::AppContent --> <!-- @impl: src/middleware/auth.ts::requireActiveUser -->
+
+- Deployment Setup and Administration → Access initialize `onboardingComplete: false` only when creating a new user record. Reapplying configuration preserves the previous flag, including its absence. Enterprise JIT initializes the same flag after Access admission. <!-- @impl: src/routes/setup/index.ts::runSetupConfiguration --> <!-- @impl: src/lib/admin-configuration.ts::storeAccessUsers --> <!-- @impl: src/lib/access.ts::resolveOrProvisionEnterpriseUser -->
+- In public Onboarding, an access request is not activation. Individual and bulk approval use the same tier update. Moving from pending to active marks an unmarked account incomplete; changing an active account’s tier does not reset completion. SaaS retains its own activation and checkout gates. <!-- @impl: src/routes/users.ts::app -->
+- Outside SaaS, an existing unmarked account skips the automatic redirect. In SaaS only confirmed completion skips the normal first-login flow. Users can reopen Guided Setup from Settings without resetting tour progress or changing access. <!-- @impl: src/routes/user-profile.ts::app --> <!-- @impl: web-ui/src/components/settings/GuidedToursSection.tsx::GuidedToursSection -->
+
+**Skip for now** and **Continue to Codeflare** both save through `POST /api/user/onboarding-complete` before returning home. A failed save offers Retry. After success, a short-lived tab hint for that bucket covers stale KV reads, never authentication or authorization. If authentication supplied no stored user record, completion uses `guided-setup:{normalized-email}` outside the `user:` allowlist. The fallback cannot create a user, supply a tier, or override a later provisioned record. <!-- @impl: web-ui/src/components/OnboardingPage.tsx::OnboardingPage --> <!-- @impl: src/routes/user-profile.ts::app --> <!-- @impl: src/lib/kv-keys.ts::getGuidedSetupKey -->
+
 <a id="session-mode-authorization"></a>
 ### Entitlement alias
 
@@ -293,7 +303,7 @@ Provisioning owns orchestration; specialist owners perform each operation. Expli
 | Cloudflare provider binding | OAuth revocation must succeed before storage destruction; failure retains outstanding retry credentials |
 | R2 token | Revoke only after provider handoffs succeed; retain cached identity until bucket cleanup also succeeds |
 | R2 objects and bucket | Empty/delete after provider and scoped-token revocation; unconfirmed bucket deletion fails with `503 user_cleanup_incomplete` |
-| User/bucket KV | Remove scoped-token identity and bucket control keys after confirmed bucket cleanup; delete the user record last |
+| User/bucket KV | Remove scoped-token identity, the owner’s Guided Setup fallback and bucket control keys after confirmed bucket cleanup; delete the user record last |
 | Usage/accounting state | Remove the live KV usage projection; preserve retained historical accounting under Billing |
 
 The deletion route awaits `cleanupUserData` before success and Access-policy synchronization. Provider rejection leaves remaining user data, scoped access, the user record and outstanding provider credentials available for authorized retry; MCP admission stays closed and its invalidated grants are not restored. A previously confirmed provider revocation need not be undone. Provider credentials live in the per-bucket `deploy-keys` and `deploy-github` KV records, not R2; provider disconnects can clear credentials before bucket deletion, and final KV cleanup removes both records. A failed revocation retains the outstanding credential for retry. [Credential protection](security.md#credential-controls) depends on the configured KV encryption key. There is no atomic cross-provider transaction: inspect partial effects before retry. <!-- @impl: src/routes/users.ts::default --> <!-- @impl: src/lib/user-cleanup.ts::runOwnedUserCleanup -->
@@ -391,7 +401,9 @@ For REQ-AUTH-003 AC1, open a protected application page and API endpoint on the 
 
 After live authentication, GitHub and Cloudflare connections started in [Guided Setup](../../sdd/spec/authentication.md#req-auth-015-guided-onboarding-flow) (AC1, AC5) return to `/app/onboarding` only with valid, unused, bucket-bound state. This also applies when users reopen setup manually. The signed state selects a fixed route, never a caller-supplied URL. Cloudflare account selection stays on the setup card.
 
-[Subscription cards](../../sdd/spec/authentication.md#req-auth-025-guided-setup-agent-subscription-cards) follow the profile’s `allowedAgents`. Bash, unavailable agents and unknown profiles produce no links. Continue and Skip remain available without cards.
+Only non-Enterprise SaaS shows [subscription cards](../../sdd/spec/authentication.md#req-auth-025-guided-setup-agent-subscription-cards) for the profile’s eligible coding agents. Bash, unavailable agents and unknown profiles produce no links. For the public demo, verify guidance to run `/login` in Vibe or Code using a personal subscription or API key, and that Operators are unavailable. Enterprise explains managed access without AI subscription promotion. Configured GitHub and Cloudflare connections remain optional in both modes.
+
+With approved test identities, check first login after public approval, Enterprise Access admission and new account creation through Setup or Administration. Verify an existing unmarked non-SaaS account stays at home. With separate write approval, exercise each exit, confirm a subsequent login stays at home, then reopen Guided Setup from Settings. A failed save must keep the page open for retry.
 
 For REQ-AUTH-007 AC3/AC5 and REQ-AUTH-015 AC3/AC4, use existing approved pending, first-time-active and onboarding-complete SaaS identities. Sign in normally: pending must reach subscriptions; first-time active must reach Guided Setup. With separate write approval, complete onboarding and sign in again; the completed identity must not return to onboarding. Pass only if all transitions occur. Missing states or completion prerequisites remain unverified; this check authorizes no KV edits, payment, provider connection or entitlement changes.
 
@@ -425,7 +437,7 @@ For [REQ-AUTH-026](../../sdd/spec/authentication.md#req-auth-026-admin-user-offb
 
 ### Account status API acceptance
 
-For REQ-AUTH-019 AC2–AC6, require owner-supplied disposable states: stored/absent user records, cached token absent/present, incomplete setup and provisioning failure. Separately authorize writes/provider calls. POST `/api/user/onboarding-complete` and read back completion; the handler does not create a record if none exists after authentication. Do not conflate that handler check with JIT provisioning. GET `/api/user/r2-status` must report cached credential presence without returning the credential or claiming provider validation.
+For REQ-AUTH-019 AC2–AC6, require owner-supplied disposable states: stored/absent user records, cached token absent/present, incomplete setup and provisioning failure. Separately authorize writes/provider calls. POST `/api/user/onboarding-complete` and read back completion through `GET /api/user`. For an absent user record, verify the identity-scoped fallback persists without adding a `user:` record or changing a different account. Do not conflate that handler check with JIT provisioning. GET `/api/user/r2-status` must report cached credential presence without returning the credential or claiming provider validation.
 
 POST `/api/user/ensure-r2-token`: require ready on success, 503 for incomplete setup, and 500 for provisioning failure. To verify 401 for absent identity, satisfy earlier request guards; a failed write CSRF check returns 403 first. With working limiting and no stress bypass, verify that request six in a minute for the same owner returns 429 without another provisioning operation. Missing states block that branch; do not manufacture them through credential/KV changes, new infrastructure, or fault harnesses.
 

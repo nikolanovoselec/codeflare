@@ -77,7 +77,7 @@ const ConnectCard: Component<{ compact?: boolean; connected?: boolean; reconnect
         aria-label={props.connected ? 'Manage GitHub connection' : props.compact && props.reconnect ? 'CLICK HERE TO RECONNECT GITHUB' : props.compact ? 'NOT CONNECTED CONNECT GITHUB' : undefined}
         title={props.connected ? 'Manage GitHub connection' : undefined}
         data-testid={props.connected || props.compact ? undefined : 'github-connect-btn'}
-        data-href={githubConnectUrl()}
+        data-tour={props.connected ? undefined : 'github-connect'} data-href={githubConnectUrl()}
         onClick={onButtonClick}
       >
         <Show when={props.compact && !props.connected} fallback={

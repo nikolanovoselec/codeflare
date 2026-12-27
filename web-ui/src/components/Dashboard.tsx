@@ -397,7 +397,7 @@ const Dashboard: Component<DashboardProps> = (props) => {
     <div class="dashboard-container" data-testid="dashboard">
       <div class="dashboard-panel-wrapper">
         <div class="dashboard-panel-header" classList={{ 'header-with-workspace-mode': !!props.workspaceMode }} ref={dashboardHeader}>
-          <div class="header-logo" classList={{ 'header-navigation': !!props.workspaceMode }}>
+          <div data-tour="dashboard-home" class="header-logo" classList={{ 'header-navigation': !!props.workspaceMode }}>
             <Show when={branding().iconVersion} keyed>{version => (
               <img src={`/api/branding/icon/${version}`} width={22} height={22} alt="" class="header-logo-icon"
                 onError={event => { event.currentTarget.hidden = true; }} />
@@ -504,7 +504,7 @@ const Dashboard: Component<DashboardProps> = (props) => {
                   onOpenFromProfile={() => setShowUserMenu(false)} returnFocus={() => userBtnRef?.focus()} />
               </div>
             </Show>
-            <button type="button" class="header-settings-button" data-testid="dashboard-settings-button" title="Settings" onClick={() => props.onSettingsClick?.()}>
+            <button type="button" class="header-settings-button" data-tour="dashboard-settings" data-testid="dashboard-settings-button" title="Settings" onClick={() => props.onSettingsClick?.()}>
               <Icon path={mdiCogOutline} size={20} />
             </button>
           </div>
@@ -540,7 +540,7 @@ const Dashboard: Component<DashboardProps> = (props) => {
                       type="button"
                       ref={setNewSessionBtnRef}
                       class={`dashboard-new-session-btn ${!seedUpdateLabel() && sessionStore.isAtSessionLimit() ? 'dashboard-new-session-btn--limited' : ''}`}
-                      data-testid="dashboard-new-session"
+                      data-tour={seedUpdateLabel() || migrationStatus() ? undefined : 'dashboard-create'} data-testid="dashboard-new-session"
                       data-seed-update={seedUpdateLabel() ? '' : undefined}
                       style={{ '--upgrade-progress': managedUpgradePercent() }}
                       disabled={sessionCreateDisabled()}
@@ -623,7 +623,7 @@ const Dashboard: Component<DashboardProps> = (props) => {
                 <div class="dashboard-overview">
                   <Show when={visibleSessions().length}>
                     <section class="dashboard-sessions-section">
-                      <div class="dashboard-session-heading">
+                      <div data-tour="recent" class="dashboard-session-heading">
                         <h2>Recent Sessions</h2>
                       </div>
                       <div class="dashboard-session-frame">

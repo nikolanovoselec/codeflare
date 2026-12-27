@@ -1,3 +1,4 @@
+import { visibleSteps } from '../../lib/guided-tours/targets';
 import { applyBranding } from '../../lib/brand';
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 import { render, screen, fireEvent, cleanup, waitFor, within } from '@solidjs/testing-library';
@@ -1433,6 +1434,17 @@ describe('Dashboard / REQ-SUB-019 (session limit popup in frontend)', () => {
     expect(screen.queryByRole('button', { name: /stop|delete/i })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Got it' }));
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  it('guides the dashboard using the actual launch and settings controls', () => {
+    const box = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 140, 40));
+    try {
+      render(() => <Dashboard {...defaultProps} />);
+      const steps = visibleSteps('dashboard', { demo: true, pi: true, github: false, vscode: false });
+      expect(steps.find(step => step.id === 'create')?.target).toBe(screen.getByTestId('dashboard-new-session'));
+      expect(steps.find(step => step.id === 'settings')?.target).toBe(screen.getByTestId('dashboard-settings-button'));
+      expect(steps.some(step => step.body.includes('/login'))).toBe(false);
+    } finally { box.mockRestore(); }
   });
 
   it('renders settings button in panel header', () => {

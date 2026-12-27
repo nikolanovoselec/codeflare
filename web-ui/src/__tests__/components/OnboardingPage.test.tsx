@@ -1,11 +1,11 @@
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 import { render, screen, fireEvent, cleanup, waitFor, within } from '@solidjs/testing-library';
 import OnboardingPage from '../../components/OnboardingPage';
-import { getPreferences, getUser, updatePreferences } from '../../api/client';
+import { getPreferences, getUser, markOnboardingComplete, updatePreferences } from '../../api/client';
 
 // api/client: only the non-connect endpoints OnboardingPage still uses.
 vi.mock('../../api/client', () => ({
-  markOnboardingComplete: vi.fn().mockResolvedValue(undefined),
+  markOnboardingComplete: vi.fn().mockResolvedValue({ success: true }),
   getUser: vi.fn(),
   getPreferences: vi.fn().mockResolvedValue(null),
   updatePreferences: vi.fn().mockResolvedValue(undefined),
@@ -27,10 +27,6 @@ vi.mock('../../api/cloudflare', () => ({
   cloudflareConnectUrl: () => '/api/cloudflare/connect',
 }));
 
-vi.mock('../../components/ScrambleText', () => ({
-  default: (props: { text: string }) => <span>{props.text}</span>,
-}));
-
 describe('OnboardingPage / REQ-AUTH-015 (onboarding-mode public landing page)', () => {
   let mockLocation: { href: string; search: string };
   let originalLocation: Location;
@@ -39,10 +35,10 @@ describe('OnboardingPage / REQ-AUTH-015 (onboarding-mode public landing page)', 
     vi.clearAllMocks();
     vi.mocked(getPreferences).mockResolvedValue({});
     vi.mocked(getUser).mockResolvedValue({
-      authenticated: true, email: 'test@example.com', bucketName: 'test',
+      authenticated: true, email: 'test@example.com', bucketName: 'test', saasMode: true,
       allowedAgents: ['claude-code', 'codex', 'antigravity', 'copilot', 'opencode', 'pi', 'bash'],
     });
-    mockGetGithubStatus.mockResolvedValue({ enabled: true, connected: false });
+    mockGetGithubStatus.mockResolvedValue({ enabled: true, configured: true, connected: false });
     mockGetCloudflareStatus.mockResolvedValue({ configured: true, connected: false });
 
     originalLocation = window.location;
@@ -52,6 +48,7 @@ describe('OnboardingPage / REQ-AUTH-015 (onboarding-mode public landing page)', 
 
   afterEach(() => {
     cleanup();
+    sessionStorage.removeItem('guided-setup:test');
     Object.defineProperty(window, 'location', { value: originalLocation, writable: true });
   });
 
@@ -72,7 +69,7 @@ describe('OnboardingPage / REQ-AUTH-015 (onboarding-mode public landing page)', 
   });
 
   it('shows the GitHub card connected when the status reports a connection', async () => {
-    mockGetGithubStatus.mockResolvedValue({ enabled: true, connected: true, login: 'octocat' });
+    mockGetGithubStatus.mockResolvedValue({ enabled: true, configured: true, connected: true, login: 'octocat' });
     render(() => <OnboardingPage />);
     await waitFor(() => {
       expect(screen.getByTestId('github-connected-badge')).toBeInTheDocument();
@@ -176,7 +173,7 @@ describe('OnboardingPage / REQ-AUTH-015 (onboarding-mode public landing page)', 
     retry.focus();
     fireEvent.click(retry);
     const focusTarget = destination === 'another control'
-      ? screen.getByRole('link', { name: 'Skip and continue to Codeflare' }) : document.body;
+      ? screen.getByRole('button', { name: 'Skip for now' }) : document.body;
     if (focusTarget === document.body) retry.blur();
     else focusTarget.focus();
     expect(document.activeElement).toBe(focusTarget);
@@ -201,7 +198,7 @@ describe('OnboardingPage / REQ-AUTH-015 (onboarding-mode public landing page)', 
   });
 
   it('REQ-SETUP-030: opens OAuth directly without tier inputs when custom scopes are enabled', async () => {
-    mockGetGithubStatus.mockResolvedValue({ enabled: true, connected: false, customScopesEnabled: true });
+    mockGetGithubStatus.mockResolvedValue({ enabled: true, configured: true, connected: false, customScopesEnabled: true });
     mockGetCloudflareStatus.mockResolvedValue({ configured: true, connected: false, customScopesEnabled: true });
     render(() => <OnboardingPage />);
     for (const provider of ['github', 'cloudflare']) {
@@ -231,7 +228,7 @@ describe('OnboardingPage / REQ-AUTH-015 (onboarding-mode public landing page)', 
   });
 
   it('REQ-AUTH-025: limits subscription links to the deployed coding agents', async () => {
-    vi.mocked(getUser).mockResolvedValueOnce({ authenticated: true, email: 'test@example.com', bucketName: 'test',
+    vi.mocked(getUser).mockResolvedValueOnce({ authenticated: true, email: 'test@example.com', bucketName: 'test', saasMode: true,
       allowedAgents: ['copilot', 'pi', 'bash'] });
     render(() => <OnboardingPage />);
     const agents = within(await screen.findByTestId('onboarding-agents-section'));
@@ -242,11 +239,14 @@ describe('OnboardingPage / REQ-AUTH-015 (onboarding-mode public landing page)', 
 
   it.each(['bash only', 'unavailable'])('REQ-AUTH-025: omits agent promotion when %s', async condition => {
     if (condition === 'unavailable') vi.mocked(getUser).mockRejectedValueOnce(new Error('Unavailable'));
-    else vi.mocked(getUser).mockResolvedValueOnce({ authenticated: true, email: 'test@example.com', bucketName: 'test', allowedAgents: ['bash'] });
+    else vi.mocked(getUser).mockResolvedValueOnce({ authenticated: true, email: 'test@example.com', bucketName: 'test', saasMode: true, allowedAgents: ['bash'] });
     render(() => <OnboardingPage />);
-    expect(await screen.findByTestId('onboarding-cloudflare-section')).toBeVisible();
+    if (condition === 'unavailable') {
+      expect(await screen.findByRole('alert')).toBeVisible();
+      expect(screen.queryByRole('button', { name: 'Connect GitHub' })).toBeNull();
+      expect(screen.getByRole('button', { name: 'Retry' })).toBeEnabled();
+    } else expect(await screen.findByTestId('onboarding-cloudflare-section')).toBeVisible();
     expect(screen.queryByTestId('onboarding-agents-section')).toBeNull();
-    expect(screen.getByTestId('onboarding-continue')).toHaveAttribute('href', '/app/');
   });
 
   it('renders the six installable coding agents and replaces Gemini with Antigravity', async () => {
@@ -291,20 +291,60 @@ describe('OnboardingPage / REQ-AUTH-015 (onboarding-mode public landing page)', 
     }
   });
 
-  it('has skip button that navigates to /app/', async () => {
+  it('explains public demo sign-in without offering Operators or upgrades', async () => {
+    vi.mocked(getUser).mockResolvedValueOnce({ authenticated: true, email: 'demo@example.com', bucketName: 'demo',
+      onboardingActive: true, allowedAgents: ['pi'] });
     render(() => <OnboardingPage />);
-    const skipBtn = screen.getByTestId('onboarding-skip');
-    expect(skipBtn).toBeInTheDocument();
-    expect(skipBtn).toHaveAttribute('href', '/app/');
+    expect(await screen.findByRole('heading', { name: 'Guided Setup' })).toBeVisible();
+    const main = screen.getByRole('main');
+    await waitFor(() => expect(main).toHaveTextContent(/Vibe.*Code.*\/login.*subscription.*API key/i));
+    expect(main).toHaveTextContent(/Operators are not available/i);
+    expect(screen.queryByTestId('onboarding-agents-section')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Connect GitHub' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Connect Cloudflare' })).toBeEnabled();
   });
 
-  it('has continue button that navigates to /app/', async () => {
+  it('shows managed setup on Enterprise replay without subscription guidance', async () => {
+    vi.mocked(getUser).mockResolvedValueOnce({ authenticated: true, email: 'managed@example.com', bucketName: 'managed',
+      saasMode: true, enterpriseMode: true, onboardingComplete: true, allowedAgents: ['pi'] });
     render(() => <OnboardingPage />);
-    await waitFor(() => {
-      const continueBtn = screen.getByTestId('onboarding-continue');
-      expect(continueBtn).toBeInTheDocument();
-      expect(continueBtn).toHaveAttribute('href', '/app/');
-    });
+    expect(await screen.findByRole('combobox', { name: 'Pause after' })).toBeEnabled();
+    expect(screen.getByRole('main')).toHaveTextContent(/organization/i);
+    expect(screen.getByRole('main')).not.toHaveTextContent(/subscription|API key|\/login|OpenAI|Anthropic/i);
+    expect(screen.queryByTestId('onboarding-agents-section')).toBeNull();
+  });
+
+  it('does not offer unavailable connections', async () => {
+    mockGetGithubStatus.mockResolvedValue({ enabled: true, configured: false, connected: false });
+    mockGetCloudflareStatus.mockResolvedValue({ configured: false, connected: false });
+    render(() => <OnboardingPage />);
+    expect(await screen.findByRole('combobox', { name: 'Pause after' })).toBeEnabled();
+    expect(screen.queryByRole('button', { name: /Connect (GitHub|Cloudflare)/ })).toBeNull();
+  });
+
+  it.each(['Skip for now', 'Continue to Codeflare'])('saves %s before leaving and retries failure', async name => {
+    vi.mocked(markOnboardingComplete).mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce({ success: false });
+    render(() => <OnboardingPage />);
+    const action = await screen.findByRole('button', { name });
+    fireEvent.click(action);
+    expect(action).toBeDisabled();
+    expect(await screen.findByRole('alert')).toBeVisible();
+    expect(mockLocation.href).toBe('');
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByRole('alert')).toBeVisible();
+    expect(mockLocation.href).toBe('');
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    await waitFor(() => expect(mockLocation.href).toBe('/app/'));
+    expect(Number(sessionStorage.getItem('guided-setup:test'))).toBeGreaterThan(0);
+  });
+
+  it('restores the saved timeout and explains a failed update', async () => {
+    vi.mocked(updatePreferences).mockRejectedValueOnce(new Error('offline'));
+    render(() => <OnboardingPage />);
+    const select = await screen.findByRole('combobox', { name: 'Pause after' });
+    fireEvent.change(select, { target: { value: '4h' } });
+    expect(await screen.findByRole('alert')).toHaveTextContent(/timeout/i);
+    expect(select).toHaveValue('1h');
   });
 
   it('renders the coding-agent subscription section', async () => {
@@ -312,7 +352,7 @@ describe('OnboardingPage / REQ-AUTH-015 (onboarding-mode public landing page)', 
     await waitFor(() => {
       const section = screen.getByTestId('onboarding-agents-section');
       expect(section).toBeInTheDocument();
-      expect(section.textContent).toMatch(/at least one/i);
+      expect(section.textContent).toMatch(/subscription/i);
     });
   });
 

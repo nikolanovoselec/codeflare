@@ -354,7 +354,7 @@ const Header: Component<HeaderProps> = (props) => {
             type="button"
             ref={userButtonRef}
             class="header-user-menu"
-            data-testid="header-user-menu"
+            data-tour="profile" data-testid="header-user-menu"
             aria-label="User menu"
             aria-expanded={showUserMenu()}
             title="User menu"
@@ -402,7 +402,7 @@ const Header: Component<HeaderProps> = (props) => {
           {(onOpen) => (
             <button
               data-overflow-action="vscode" class="header-vscode-button"
-              data-testid="header-vscode-button"
+              data-tour="editor" data-testid="header-vscode-button"
               title="Open editor (VS Code)"
               type="button"
               onClick={onOpen()}
@@ -423,7 +423,7 @@ const Header: Component<HeaderProps> = (props) => {
         {/* Storage button */}
         <button
           class="header-storage-button"
-          data-testid="header-storage-button"
+          data-tour="storage" data-testid="header-storage-button"
           title="Storage"
           type="button"
           aria-haspopup="dialog"

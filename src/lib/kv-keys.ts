@@ -51,6 +51,11 @@ export function generateSessionId(): string {
     .join('');
 }
 
+// Completion without an access record must stay outside the user: allowlist.
+export function getGuidedSetupKey(normalizedEmail: string): string {
+  return `guided-setup:${normalizedEmail}`;
+}
+
 /**
  * Get KV key for user preferences
  */

@@ -147,7 +147,7 @@ const StorageToolbar: Component<StorageToolbarProps> = (props) => {
       <button
         type="button"
         class="storage-icon-btn"
-        data-testid="storage-sync-now-btn"
+        data-tour="storage-sync" data-testid="storage-sync-now-btn"
         title={syncTooltip()}
         disabled={syncDisabled()}
         onClick={(e) => {
@@ -168,7 +168,7 @@ const StorageToolbar: Component<StorageToolbarProps> = (props) => {
         type="button"
         class="storage-icon-btn"
         classList={{ 'storage-icon-btn--active': props.showHiddenItems() }}
-        data-testid="storage-hidden-toggle"
+        data-tour="storage-hidden" data-testid="storage-hidden-toggle"
         aria-pressed={props.showHiddenItems()}
         title={props.showHiddenItems() ? 'Hide Hidden Items' : 'Show Hidden Items'}
         onClick={() => props.setShowHiddenItems(!props.showHiddenItems())}

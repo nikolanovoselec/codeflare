@@ -1,143 +1,132 @@
-/* ==========================================================================
-   Onboarding Page — standalone scrollable container (same pattern as setup-wizard)
-   Does NOT use .login-page because onboarding has its own multi-section layout.
-   ========================================================================== */
-
 .onboarding-page {
   position: fixed;
   inset: 0;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
   overflow-y: auto;
-  -webkit-overflow-scrolling: touch;
-  background: linear-gradient(135deg,
-    hsl(217, 20%, 4%) 0%,
-    hsl(217, 40%, 9%) 35%,
-    hsl(217, 44%, 13%) 65%,
-    hsl(217, 38%, 8%) 100%);
+  color: var(--color-text-primary);
+  background: var(--color-bg-base);
 }
 
 .onboarding-content {
-  position: relative;
-  z-index: 1;
-  text-align: center;
-  max-width: 520px;
-  width: 100%;
-  padding: var(--space-8);
-  animation: fadeSlideUp 0.6s ease-out;
+  max-width: 640px;
   margin: 0 auto;
+  padding: var(--space-8) var(--space-6);
+  overflow-wrap: anywhere;
 }
 
-/* Header */
-.onboarding-header {
-  margin-bottom: var(--space-6);
-}
-
-/* Skip button (top) */
-.onboarding-skip-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-2);
-  padding: var(--space-2) var(--space-4);
-  margin-bottom: var(--space-8);
-  background: rgba(24, 24, 27, 0.6);
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  border-radius: 999px;
-  color: var(--color-text-secondary);
-  font-size: var(--text-sm);
-  text-decoration: none;
-  cursor: pointer;
-  transition: all 150ms ease-out;
-}
-
-.onboarding-skip-btn:hover {
-  background: rgba(24, 24, 27, 0.85);
-  border-color: rgba(255, 255, 255, 0.15);
-  color: var(--color-text-primary);
-}
-
-/* Sections */
-.onboarding-section {
-  text-align: left;
-  margin-bottom: var(--space-8);
-  padding: var(--space-4);
-  background: rgba(24, 24, 27, 0.5);
-  border: 1px solid rgba(255, 255, 255, 0.06);
-  border-radius: var(--radius-xl);
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
-}
-
-.onboarding-section-title {
+.onboarding-header,
+.onboarding-error,
+.onboarding-timeout-row {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--space-3);
-  margin: 0 0 var(--space-2);
+}
+
+.onboarding-header h1 {
+  flex: 1;
+  margin: 0;
+  font-size: var(--text-xl);
+  letter-spacing: -0.025em;
+}
+
+.onboarding-intro,
+.onboarding-demo,
+.onboarding-section-description {
+  color: var(--color-text-secondary);
+  line-height: 1.55;
+  margin: var(--space-3) 0;
+}
+
+.onboarding-demo {
+  padding: var(--space-4);
+  border-inline-start: 3px solid var(--color-accent);
+  border-radius: var(--radius-md);
+  background: color-mix(in srgb, var(--color-accent) 9%, var(--color-bg-surface));
+  font-size: var(--text-sm);
+}
+
+.onboarding-demo p {
+  margin: var(--space-2) 0 0;
+}
+
+.onboarding-demo code {
+  color: var(--color-text-primary);
+  font-weight: var(--font-semibold);
+}
+
+.onboarding-section {
+  padding-block: var(--space-6);
+  border-bottom: 1px solid var(--color-border-subtle);
+}
+
+.onboarding-section-title,
+.onboarding-demo h2 {
+  margin: 0;
   font-size: var(--text-lg);
   font-weight: var(--font-semibold);
   color: var(--color-text-primary);
 }
 
-.onboarding-step-number {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 24px;
-  height: 24px;
-  border-radius: 50%;
-  background: var(--color-accent);
-  color: var(--color-text-primary);
-  font-size: var(--text-xs);
-  font-weight: var(--font-bold);
-  flex-shrink: 0;
-}
-
-.onboarding-section-description {
-  margin: 0 0 var(--space-4);
+.onboarding-section-description,
+.onboarding-timeout-row,
+.onboarding-error {
   font-size: var(--text-sm);
-  color: var(--color-text-muted);
-  line-height: 1.6;
-}
-
-/* CF account select */
-.onboarding-cf-account-select {
-  margin-top: var(--space-3);
-}
-
-/* Idle timeout selector */
-.onboarding-timeout-row {
-  display: flex;
-  align-items: center;
-  gap: var(--space-3);
-  margin-bottom: var(--space-3);
-}
-
-.onboarding-timeout-row label {
-  font-size: var(--text-sm);
-  color: var(--color-text-muted);
-  white-space: nowrap;
 }
 
 .onboarding-timeout-select {
-  font-size: var(--text-sm);
+  min-height: 44px;
   padding: var(--space-2) var(--space-3);
   background: var(--color-bg-surface);
   color: var(--color-text-primary);
-  border: 1px solid var(--color-border-subtle);
-  border-radius: var(--radius-lg);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
   cursor: pointer;
-  appearance: auto;
 }
 
-.onboarding-timeout-select:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
+.onboarding-error {
+  justify-content: space-between;
+  margin-block: var(--space-3);
+  color: var(--color-error);
 }
 
-.onboarding-section-hint {
-  font-size: var(--text-xs);
-  color: var(--color-text-dimmed);
+.onboarding-page .oauth-connect-tier-option {
+  min-width: max-content;
+  min-block-size: 44px;
+}
+
+.onboarding-page .oauth-connect-tier-option:has(:focus-visible) {
+  outline: 2px solid var(--color-text-primary);
+  outline-offset: -2px;
+}
+
+.onboarding-continue-btn {
+  display: flex;
+  min-block-size: 44px;
+  justify-content: flex-end;
+  margin-top: var(--space-6);
+}
+
+@media (max-width: 480px) {
+  .onboarding-content {
+    padding: var(--space-4);
+  }
+
+  .onboarding-header h1 {
+    font-size: var(--text-lg);
+  }
+
+  .onboarding-page .oauth-connect-head {
+    flex-wrap: wrap;
+  }
+
+  .onboarding-page .oauth-connect-tier-control {
+    flex-direction: column;
+  }
+
+  .onboarding-continue-btn .button {
+    width: 100%;
+    white-space: normal;
+  }
 }
 
 /* Coding agents grid */
@@ -152,24 +141,19 @@
   align-items: center;
   gap: var(--space-3);
   padding: var(--space-3) var(--space-4);
-  background: rgba(24, 24, 27, 0.85);
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  border-radius: 10px;
+  background: var(--color-bg-surface);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-lg);
   color: var(--color-text-primary);
   text-decoration: none;
   cursor: pointer;
-  transition: all 150ms ease-out;
+  transition: border-color var(--transition-fast);
 }
 
-.onboarding-agent-card:hover {
-  background: rgba(24, 24, 27, 0.95);
-  border-color: var(--agent-color, rgba(255, 255, 255, 0.2));
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.3);
-  transform: translateY(-1px);
-}
-
-.onboarding-agent-card:active {
-  transform: scale(0.98) translateY(0);
+.onboarding-agent-card:hover,
+.onboarding-agent-card:focus-visible {
+  background: var(--color-bg-elevated);
+  border-color: var(--agent-color);
 }
 
 .onboarding-agent-icon {
@@ -199,7 +183,7 @@
 
 .onboarding-agent-description {
   font-size: var(--text-xs);
-  color: var(--color-text-dimmed);
+  color: var(--color-text-secondary);
 }
 
 .onboarding-agent-providers {
@@ -216,52 +200,4 @@
   color: var(--color-text-secondary);
   font-size: var(--text-xs);
   line-height: 1.35;
-}
-
-/* Continue button (bottom) */
-.onboarding-continue-btn {
-  display: inline-flex;
-  min-block-size: 44px;
-  align-items: center;
-  gap: var(--space-2);
-  padding: var(--space-3) var(--space-8);
-  margin-top: 0;
-  background: var(--color-accent);
-  border: 1px solid var(--color-accent);
-  border-radius: var(--radius-xl);
-  color: var(--color-accent-contrast);
-  font-size: var(--text-base);
-  font-weight: var(--font-medium);
-  text-decoration: none;
-  cursor: pointer;
-  box-shadow: 0 4px 16px hsla(var(--accent-hsl), 0.3);
-  transition: all 150ms ease-out;
-}
-
-.onboarding-continue-btn:hover {
-  background: var(--color-accent-hover);
-  box-shadow: 0 6px 24px var(--color-glow-accent);
-  transform: translateY(-1px);
-}
-
-.onboarding-continue-btn:active {
-  transform: scale(0.98) translateY(0);
-}
-
-/* Responsive */
-@media (max-width: 640px) {
-  .onboarding-content {
-    max-width: calc(100vw - 32px);
-    padding: var(--space-6) var(--space-4);
-  }
-
-  .onboarding-section {
-    padding: var(--space-4);
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .onboarding-content {
-    animation: none !important;
-  }
 }

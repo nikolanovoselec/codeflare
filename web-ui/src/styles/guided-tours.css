@@ -1,0 +1,146 @@
+/* The layer never intercepts the highlighted control. Only the four shield
+   rectangles and the nonmodal card participate in hit testing. */
+.tour-spotlight {
+  position: fixed;
+  inset: 0;
+  z-index: 400;
+  pointer-events: none;
+  padding: max(12px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right))
+    max(12px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
+}
+
+.tour-shield, .tour-ring, .tour-card {
+  position: absolute;
+  box-sizing: border-box;
+}
+
+.tour-shield {
+  pointer-events: auto;
+  background: rgb(0 0 0 / 46%);
+  touch-action: pinch-zoom;
+}
+
+.tour-ring {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+  border-radius: var(--radius-md);
+}
+
+.tour-card {
+  pointer-events: auto;
+  overflow: auto;
+  overscroll-behavior: contain;
+  overflow-wrap: anywhere;
+  padding: 12px 16px 16px;
+  border: 1px solid var(--color-accent);
+  border-radius: var(--radius-lg);
+  background: rgb(25 31 35 / 90%);
+  box-shadow: var(--shadow-lg);
+  color: var(--color-text-primary);
+  font: var(--text-base)/1.55 var(--font-sans);
+}
+
+.tour-heading, .tour-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.tour-heading {
+  justify-content: space-between;
+  font: 600 var(--text-sm)/1.4 var(--font-mono);
+  letter-spacing: .04em;
+  text-transform: uppercase;
+}
+
+.tour-progress {
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+  color: color-mix(in srgb, var(--color-accent), white 60%);
+}
+
+.tour-card h2 {
+  margin: 4px 0 6px;
+  font: 600 var(--text-xl)/1.3 var(--font-sans);
+}
+
+.tour-card p { margin: 0; }
+.tour-actions { margin-top: 16px; justify-content: flex-end; flex-wrap: wrap; }
+
+.tour-card button {
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  min-width: 44px;
+  min-height: 40px;
+  padding: 6px 12px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-bg-tertiary);
+  color: inherit;
+  font: 500 var(--text-base)/1.3 var(--font-sans);
+  cursor: pointer;
+}
+
+.tour-heading button, .tour-card .tour-disable {
+  background: transparent;
+  border-color: transparent;
+  padding-inline: 2px;
+}
+
+.tour-card .tour-disable {
+  margin-inline-end: auto;
+  font-size: var(--text-sm);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.tour-card .tour-next {
+  color: var(--color-accent-contrast);
+  background: var(--color-accent);
+  border-color: transparent;
+  font-weight: 600;
+}
+
+.tour-card button:disabled { opacity: .5; cursor: default; }
+.tour-card button:enabled:hover { border-color: currentColor; }
+.tour-card:focus-visible, .tour-card button:focus-visible {
+  outline: 2px solid var(--color-text-primary);
+  outline-offset: 2px;
+}
+
+@media (max-width: 640px), (pointer: coarse) {
+  .tour-card { padding: 8px 12px 12px; border-radius: var(--radius-xl); }
+  .tour-card button { min-height: 44px; }
+}
+
+/* No movement transitions: the aperture must track the actual hit area. */
+@media (prefers-reduced-motion: no-preference) {
+  .tour-card button { transition: border-color var(--transition-fast); }
+}
+
+.tour-notice {
+  position: fixed;
+  z-index: 90;
+  inset: max(64px, env(safe-area-inset-top)) 12px auto;
+  margin-inline: auto;
+  width: fit-content;
+  max-width: min(28rem, 100% - 24px);
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  background: rgb(25 31 35 / 90%);
+  border: 1px solid var(--color-accent);
+  border-radius: var(--radius-md);
+  padding: var(--space-2) var(--space-3);
+  font: var(--text-sm)/1.5 var(--font-sans);
+  color: var(--color-text-primary);
+}
+.tour-notice button {
+  flex-shrink: 0;
+  min-height: 44px;
+  background: none;
+  border: 0;
+  color: var(--color-accent);
+  cursor: pointer;
+}

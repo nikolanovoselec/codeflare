@@ -68,7 +68,7 @@ const GitHubPanel: Component<GitHubPanelProps> = (props) => {
   return (
     <Show when={githubStore.enabled}>
       <div class="dashboard-browser-heading" data-testid="github-panel-header">
-        <h2 class="github-panel-title" data-testid="github-panel-title">GitHub Browser</h2>
+        <h2 class="github-panel-title" data-tour="repos" data-testid="github-panel-title">GitHub Browser</h2>
         <Show when={props.onFlip}>
           <IconButton
             icon={mdiFlipVertical}

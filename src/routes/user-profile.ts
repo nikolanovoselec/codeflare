@@ -7,7 +7,7 @@ import { isOnboardingLandingPageActive, isSaasModeActive } from '../lib/onboardi
 import { getEffectiveTierForUser, getTierConfig, isEnterpriseMode } from '../lib/subscription';
 import { getOrCreateScopedR2Token } from '../lib/r2-admin';
 import { getOrImportKey } from '../lib/kv-crypto';
-import { SETUP_KEYS } from '../lib/kv-keys';
+import { getGuidedSetupKey, SETUP_KEYS } from '../lib/kv-keys';
 import { isDownloadsDisabled } from '../lib/downloads-policy';
 import { allowedAgents } from '../lib/agent-allowlist';
 import { hasOperatorManagementEligibility, requireOperatorHumanContext } from '../lib/access';
@@ -40,12 +40,19 @@ app.get('/', async (c) => {
 
   // Read onboardingComplete and subscribedMode from user's KV entry
   const kvRaw = await c.env.KV.get(`user:${user.email}`, 'json') as { onboardingComplete?: boolean; subscribedMode?: string } | null;
-  const onboardingComplete = kvRaw?.onboardingComplete === true;
+  const saasMode = isSaasModeActive(c.env.SAAS_MODE);
+  // Outside SaaS, only explicit false means newly activated. An existing
+  // unmarked account predates Guided Setup and may opt in through Settings.
+  let onboardingComplete = kvRaw?.onboardingComplete;
+  if (kvRaw === null) {
+    onboardingComplete = (await c.env.KV.get(getGuidedSetupKey(user.email))) === 'complete';
+  } else if (saasMode && !isEnterpriseMode(c.env)) {
+    onboardingComplete = onboardingComplete === true;
+  }
   const subscribedMode = kvRaw?.subscribedMode === 'advanced' ? 'advanced' : 'default';
 
   const subscriptionTier = user.subscriptionTier ?? user.accessTier;
   const hasSubscribed = subscriptionTier !== 'pending' && subscriptionTier !== 'blocked';
-  const saasMode = isSaasModeActive(c.env.SAAS_MODE);
   // REQ-SUB-014 / REQ-AUTH-019: project the same billing-effective modes
   // used by preference saves, not the legacy subscribedMode metadata.
   const allowedModes = saasMode
@@ -99,7 +106,9 @@ app.get('/', async (c) => {
 app.post('/onboarding-complete', async (c) => {
   const user = c.get('user');
   const kvRaw = await c.env.KV.get(`user:${user.email}`, 'json') as Record<string, unknown> | null;
-  if (kvRaw) {
+  if (kvRaw === null) {
+    await c.env.KV.put(getGuidedSetupKey(user.email), 'complete');
+  } else if (kvRaw.onboardingComplete !== true) {
     await c.env.KV.put(`user:${user.email}`, JSON.stringify({ ...kvRaw, onboardingComplete: true }));
   }
   return c.json({ success: true });

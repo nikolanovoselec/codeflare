@@ -89,7 +89,7 @@ const SessionSwitcher: Component<SessionSwitcherProps> = (props) => {
             handleToggle();
           }
         }}
-        data-testid="session-switcher"
+        data-tour="switcher" data-testid="session-switcher"
         onClick={handleToggle}
         role="button"
       >

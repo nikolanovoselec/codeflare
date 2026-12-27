@@ -319,7 +319,7 @@ const TerminalTabs: Component<TerminalTabsProps> = (props) => {
   };
 
   return (
-    <div class="terminal-tabs" data-testid="terminal-tabs" role="tablist" aria-label="Terminals"
+    <div class="terminal-tabs" data-tour="terminals" data-testid="terminal-tabs" role="tablist" aria-label="Terminals"
       ref={el => createRenderEffect(() => el.toggleAttribute('inert', !!props.inert))}>
       <DragDropProvider onDragEnd={onDragEnd} collisionDetector={closestCenter}>
         <DragDropSensors />

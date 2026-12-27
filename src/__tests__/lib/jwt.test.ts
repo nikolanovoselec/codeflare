@@ -205,7 +205,7 @@ describe('JWT verification / REQ-AUTH-003 (CF Access JWT validation + JWKS cachi
     }
     const record = await kv.get('user:mixed.user@example.com', 'json');
     expect(record).toEqual({
-      addedBy: 'enterprise-jit', addedAt: expect.any(String), role: 'user',
+      addedBy: 'enterprise-jit', addedAt: expect.any(String), role: 'user', onboardingComplete: false,
       accessTier: 'advanced', subscriptionTier: 'unlimited', subscribedMode: 'advanced',
     });
     expect(Object.fromEntries(kv._store)).toEqual({ ...initialState, 'user:mixed.user@example.com': JSON.stringify(record) });

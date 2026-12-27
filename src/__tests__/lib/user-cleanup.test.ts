@@ -1,4 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { env as workerEnv } from 'cloudflare:workers';
+// @ts-expect-error Vite raw-loader module used only by the Workers test runtime.
+import tourMigration from '../../../migrations/usage/0017_guided_tours.sql?raw';
 import { createMockKV } from '../helpers/mock-kv';
 import { createMockSessionD1 } from '../helpers/mock-session-d1';
 import { attachMcpOwners, mcpPortalFixture, portal, access, deferred, legacyCiphertext, legacyConnectionKey } from '../helpers/mcp-portal-fixture';
@@ -99,6 +102,20 @@ describe('cleanupUserData', () => {
     vi.clearAllMocks();
   });
 
+  it('erases guided tours only for the removed account', async () => {
+    const db = (workerEnv as unknown as Env).USAGE_DB;
+    await db.prepare(tourMigration).run();
+    await db.prepare(`INSERT INTO account_guided_tours (owner_key, slot, value)
+      VALUES (?, 'code', 'completed'), (?, 'automatic', 'false'), ('other', 'tasks', 'dismissed')`)
+      .bind(bucketName, bucketName).run();
+    const prepare = mockUsageDb.prepare.bind(mockUsageDb);
+    mockUsageDb.prepare = sql => sql.includes('account_guided_tours') ? db.prepare(sql) : prepare(sql);
+    mockKV._set(`user:${email}`, { role: 'user' });
+    await cleanupUserData(email, createEnv());
+    expect((await db.prepare('SELECT owner_key FROM account_guided_tours').all()).results)
+      .toEqual([{ owner_key: 'other' }]);
+  });
+
   it('resolves ownership, then writes a D1 tombstone before live cleanup', async () => {
     mockKV._store.set(`user:${email}`, JSON.stringify({ role: 'user' }));
     await cleanupUserData(email, createEnv());
@@ -170,7 +187,7 @@ describe('cleanupUserData', () => {
       `session:${bucketName}:abcdef0123456789`,
       `storage-stats:${bucketName}`, `presets:${bucketName}`, `user-prefs:${bucketName}`, `dashboard-tips:${bucketName}`,
       `llm-keys:${bucketName}`, `deploy-keys:${bucketName}`, `deploy-github:${bucketName}`, `timekeeper:${bucketName}`,
-      `r2-regime:${bucketName}`, `pushsub:${bucketName}:subscription`, `r2token:${email}`,
+      `r2-regime:${bucketName}`, `pushsub:${bucketName}:subscription`, `r2token:${email}`, `guided-setup:${email}`,
     ];
     const user = { role: 'user', addedBy: 'setup', addedAt: '2025-01-01' };
     mockKV._set(userKey, user);
