@@ -1448,6 +1448,12 @@ describe('Dashboard / REQ-SUB-019 (session limit popup in frontend)', () => {
     try {
       render(() => <Dashboard {...defaultProps} sessions={[]} workspaceMode={{ value: mode, onSelect: () => {} }} />);
       const steps = visibleSteps('dashboard', { demo: false, pi: true, github: true, vscode: true });
+      expect(steps.slice(1, 5).map(step => step.target)).toEqual([
+        screen.getByRole('button', { name: /Workspace mode:/i }),
+        screen.getByTestId('header-user-menu'),
+        screen.getByTestId('dashboard-settings-button'),
+        screen.getByTestId('dashboard-new-session'),
+      ]);
       const age = steps.find(s => s.target === ageAction());
       expect(steps.find(s => s.target === latest().getByRole('link', { name: 'team/newest' }))?.body).toMatch(/opens.*GitHub/i);
       expect(age?.body).toMatch(/time.*clone/i);
@@ -1460,8 +1466,10 @@ describe('Dashboard / REQ-SUB-019 (session limit popup in frontend)', () => {
         expect(guide('github-repo-link')?.body).toMatch(/new tab/i);
         expect(guide('github-repo-clone-btn')?.body).toMatch(/visibility.*size.*clone/i);
         expect(guide('files-panel-title')?.title).toBe('Storage Browser');
-        expect(steps.find(s => s.target === screen.getByText('Refresh storage'))?.body).toMatch(/sync/i);
+        expect(steps.at(-1)?.target).toBe(screen.getByText('Refresh storage'));
+        expect(steps.at(-1)?.body).toMatch(/sync/i);
       } else {
+        expect(steps.at(-1)?.target).toContainElement(screen.getByText('Storage Usage'));
         expect(steps.map(s => s.title)).not.toContain('GitHub Browser');
         expect(steps.map(s => s.title)).not.toContain('Storage Browser');
       }

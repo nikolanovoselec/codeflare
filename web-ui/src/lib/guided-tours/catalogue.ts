@@ -35,8 +35,8 @@ const githubActions: Step[] = [
 ];
 const storageSteps: Step[] = [
   { id: 'path', target: 'storage-path', title: 'Find your files', body: 'Open a folder to see its contents. Use the path to return to a parent folder or the root.' },
-  { id: 'hidden', target: 'storage-hidden', title: 'Show hidden files', body: 'Include dotfiles when you need to inspect configuration that’s normally out of sight.' },
   { id: 'sync', target: 'storage-sync', title: 'Sync your work', body: 'Sync now asks all running sessions to sync with storage, then refreshes the listing.' },
+  { id: 'hidden', target: 'storage-hidden', title: 'Show hidden files', body: 'Include dotfiles when you need to inspect configuration that’s normally out of sight.' },
   { id: 'select', target: 'storage-select', title: 'Select several items', body: 'Turn on selection mode, then choose files and folders to manage together. Available actions depend on your permissions.' },
   { id: 'folder', target: 'storage-folder', title: 'Create a folder', body: 'Add a folder at the current path to organize files before uploading them.' },
   { id: 'upload', target: 'storage-upload', title: 'Upload from your device', body: 'Choose files from your device to add to the current folder. Check the path above before you upload.' },
@@ -55,6 +55,8 @@ export const catalogue: Record<TourId, Tour> = {
     name: 'Dashboard', hint: 'Return to the dashboard.', steps: [
       { id: 'home', target: 'dashboard-home', title: 'Your dashboard', body: 'Start work here, check your storage and come back to the sessions you’ve already created.' },
       { ...mode, title: 'Choose how you work', body: 'Choose Vibe Mode to work in chat or Code Mode to use the terminal. Your choice applies to new sessions.' },
+      { id: 'profile', target: 'dashboard-profile', title: 'Revisit Guided Setup', body: 'Open your account menu to check Usage or return to Guided Setup for idle timeout and connection settings.' },
+      { id: 'settings', target: 'dashboard-settings', title: 'Make it yours', body: 'Open Settings to manage your connections, change session defaults or replay a guided tour.' },
       { id: 'create', target: 'dashboard-create', title: 'Start a session', body: 'New Session gives you an isolated Linux workspace. You can run several sessions in parallel.' },
       { id: 'recent', target: 'recent', title: 'Pick up where you left off', body: 'Select a session to return to it. The status dot tells you whether it’s running. Stopped sessions can be resumed.' },
       { id: 'actions', target: 'dashboard-actions', title: 'Manage a session', body: 'Open the three-dot menu to rename a session or stop a running one. Switching sessions alone doesn’t stop them.' },
@@ -71,8 +73,6 @@ export const catalogue: Record<TourId, Tour> = {
         { id: 'browser', target: 'storage-browser', title: 'Storage Browser', body: 'Storage Usage shows how much space you use. Here you can browse saved files, organize folders and upload files from your device.' },
         ...storageSteps,
       ]),
-      { id: 'profile', target: 'dashboard-profile', title: 'Revisit Guided Setup', body: 'Open your account menu to check Usage or return to Guided Setup for idle timeout and connection settings.' },
-      { id: 'settings', target: 'dashboard-settings', title: 'Make it yours', body: 'Open Settings to manage your connections, change session defaults or replay a guided tour.' },
     ],
   },
   vibe: {

@@ -25,8 +25,9 @@ function mount(surface: TourId = 'dashboard') {
     tours = createGuidedTours(owner, caps);
     return <>
       <div data-tour="dashboard-home" />
-      <button data-tour="dashboard-create" onClick={create}>Create</button>
+      <button data-tour="dashboard-profile">Account</button>
       <button data-tour="dashboard-settings">Preferences</button>
+      <button data-tour="dashboard-create" onClick={create}>Create</button>
       <button data-tour="settings-appearance">Appearance</button>
       <button data-tour="settings-session">Session Defaults</button>
       <button data-tour="settings-tours">Guided Tours</button>
@@ -51,10 +52,14 @@ describe('REQ-TERM-055: Guided Tours', () => {
     const { create, tours } = mount();
     await screen.findByRole('heading', { name: 'Your dashboard' });
     click('Next');
-    expect(screen.getByRole('heading')).toHaveTextContent('Start a session');
+    expect(screen.getByRole('heading')).toHaveTextContent('Revisit Guided Setup');
     click('Back');
     expect(screen.getByRole('heading')).toHaveTextContent('Your dashboard');
-    click('Next'); click('Next'); click('Finish');
+    click('Next'); click('Next');
+    expect(screen.getByRole('heading')).toHaveTextContent('Make it yours');
+    click('Next');
+    expect(screen.getByRole('heading')).toHaveTextContent('Start a session');
+    click('Finish');
     expect(create).not.toHaveBeenCalled();
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(tours.items().find(i => i.id === 'dashboard')?.status).toBe('Completed');
@@ -87,13 +92,15 @@ describe('REQ-TERM-055: Guided Tours', () => {
     await waitFor(() => expect(tours.ready()).toBe(true));
     tours.start('dashboard');
     await screen.findByRole('dialog');
-    click('Next'); click('Next');
+    click('Next'); click('Next'); click('Next');
+    expect(screen.getByRole('dialog')).toHaveAccessibleName('Start a session');
+    click('Next');
     expect(screen.getByRole('dialog')).toHaveAccessibleName('GitHub Browser');
     click('Next');
     expect(screen.getByRole('dialog')).toHaveAccessibleName('Storage Browser');
     click('Next');
     expect(screen.getByRole('dialog')).toHaveAccessibleDescription(/current folder/i);
-    click('Next'); click('Finish');
+    click('Finish');
     expect(tours.saved('dashboard')).toBe('completed');
     expect(tours.saved('github')).toBe('completed');
     expect(tours.saved('storage')).toBe('path');
@@ -132,7 +139,7 @@ describe('REQ-TERM-055: Guided Tours', () => {
     await waitFor(() => expect(tours.ready()).toBe(true));
     tours.start('dashboard');
     await screen.findByRole('dialog');
-    click('Next');
+    click('Next'); click('Next'); click('Next');
     hidden.mockReturnValue(true);
     document.dispatchEvent(new Event('visibilitychange'));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());

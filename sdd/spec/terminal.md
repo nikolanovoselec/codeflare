@@ -1040,6 +1040,7 @@ None.
 
 **Constraints:**
 
+- Follow the Dashboard layout: header controls including profile and Settings, then sessions, summary cards and available browsers. <!-- @impl: web-ui/src/lib/guided-tours/catalogue.ts::catalogue --> <!-- @test: web-ui/src/__tests__/components/Dashboard.test.tsx (guides GitHub Latest and Storage Usage without cloning in %s) --> <!-- @test: web-ui/src/__tests__/components/GuidedTours.test.tsx (includes both browsers when replaying Dashboard with automatic tours off) -->
 - Explain file and folder counts and space used on the Storage Usage card without opening the browser. <!-- @test: web-ui/src/__tests__/components/Dashboard.test.tsx (guides GitHub Latest and Storage Usage without cloning in %s) -->
 - Keep reasoning and workflow guidance on the active Vibe controls, separate from terminal, GitHub Browser and storage actions. <!-- @test: web-ui/src/__tests__/components/TourTargets.test.ts (separates the dashboard shortcuts from browser and workspace actions) -->
 
@@ -1068,6 +1069,7 @@ None.
 
 **Constraints:**
 
+- Follow the Storage toolbar from left to right, placing Sync before Show hidden files when both are available. <!-- @impl: web-ui/src/lib/guided-tours/catalogue.ts::storageSteps --> <!-- @test: web-ui/src/__tests__/components/TourTargets.test.ts (guides only available Code browser controls, independently of the summary cards) -->
 - If the chosen browser has no available step, pause Dashboard guidance rather than switching back. <!-- @test: web-ui/src/__tests__/components/Dashboard.test.tsx (walks both Code dashboard browsers on mobile without opening a separate tour) -->
 
 **Priority:** P1
