@@ -45,7 +45,11 @@ export function buildRobotsTxt(publicMode: boolean): string {
 
 /** sitemap.xml body listing the indexable marketing routes at the canonical origin. */
 export function buildSitemapXml(): string {
-  const urls = SITEMAP_PATHS.map((p) => `  <url><loc>${CANONICAL_ORIGIN}${p}</loc></url>`).join('\n');
+  const urls = SITEMAP_PATHS.map((path) => {
+    // Without a freshness hint, AI Search revisits the homepage only once a day.
+    const frequency = path === '/' ? '<changefreq>hourly</changefreq>' : '';
+    return `  <url><loc>${CANONICAL_ORIGIN}${path}</loc>${frequency}</url>`;
+  }).join('\n');
   return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls}\n</urlset>\n`;
 }
 
@@ -70,7 +74,7 @@ export function buildLlmsTxt(): string {
 - [Inference Mesh](${CANONICAL_ORIGIN}/#inference-mesh): Route selected work to open models on your own GPUs and CPUs.
 - [Technical resources](${CANONICAL_ORIGIN}/#docs): Public documentation, architecture, release notes and the Cloudflare Connect talk.
 - [FAQ](${CANONICAL_ORIGIN}/#faq): Identity, data, model routing and costs.
-- [Privacy](${CANONICAL_ORIGIN}/landing/privacy/): Contact form handling and hosting.
+- [Privacy](${CANONICAL_ORIGIN}/landing/privacy/): Cloudflare Web Analytics, contact form handling and hosting.
 
 ## Machine resources
 - [Product Markdown](${CANONICAL_ORIGIN}/index.md): Product overview and enterprise questions.

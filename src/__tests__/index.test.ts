@@ -644,6 +644,28 @@ describe('Edge-level setup redirect', () => {
     }
   });
 
+  it('REQ-LANDING-025: returns 404 instead of the app shell for missing public Markdown', async () => {
+    const { env, mockAssets, mockKV } = createMockEnv();
+    env.ONBOARDING_LANDING_PAGE = 'active';
+    mockKV.get.mockResolvedValue('true');
+    mockAssets.fetch.mockImplementation(async () => new Response(appShell, { headers: { 'Content-Type': 'text/html; charset=utf-8' } }));
+    const read = (path: string, method = 'GET') => worker.fetch(new Request(`https://codeflare.ch${path}`, { method }), env, createMockCtx());
+    for (const path of ['/missing.md', '/landing/missing.md', '/landing/privacy/missing.md?source=link', '/docs/guide.md']) {
+      for (const method of ['GET', 'HEAD']) {
+        const response = await read(path, method);
+        expect(response.status).toBe(404);
+        expect(response.headers.get('Content-Type')).not.toContain('text/html');
+        if (method === 'HEAD') expect(await response.text()).toBe('');
+        else expect(await response.text()).not.toContain('<html');
+      }
+    }
+    for (const path of ['/app/notes.md', '/admin/analytics/users/user.md', '/missing']) {
+      expect((await read(path)).status).toBe(200);
+    }
+    env.ONBOARDING_LANDING_PAGE = 'inactive';
+    expect((await read('/missing.md')).status).toBe(200);
+  });
+
   it('REQ-LANDING-025: excludes private and fallback HTML from indexing', async () => {
     const { env, mockAssets, mockKV } = createMockEnv();
     mockKV.get.mockResolvedValue('true');

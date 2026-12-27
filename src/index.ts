@@ -392,13 +392,19 @@ async function renewSessionCookie(request: Request, env: Env, response: Response
   }
 }
 
+function missingReadingDocument(request: Request) {
+  return withSecurityHeaders(new Response(request.method === 'HEAD' ? null : 'Not found', {
+    status: 404, headers: { 'Content-Type': 'text/plain; charset=utf-8' },
+  }));
+}
+
 // These are build artifacts, not arbitrary paths supplied by the requester. Fetch
 // only anonymous full responses: the SPA fallback must never become an AI source.
 async function readingDocument(env: Env, request: Request, source: string | undefined, negotiated = false) {
   const path = source ? `${source}index.md` : '/llms-full.txt';
   const asset = await env.ASSETS.fetch(new Request(new URL(path, request.url)));
   if (asset.status !== 200 || asset.headers.get('Content-Type')?.startsWith('text/html')) {
-    return withSecurityHeaders(new Response('Not found', { status: 404 }));
+    return missingReadingDocument(request);
   }
   const headers = new Headers({
     'Content-Type': source ? 'text/markdown; charset=utf-8' : 'text/plain; charset=utf-8',
@@ -512,9 +518,15 @@ const requestRouter = {
     const source = SITEMAP_PATHS.find(page => path === `${page}index.md`);
     if (source || path === '/llms-full.txt') {
       if (!publicLanding || (request.method !== 'GET' && request.method !== 'HEAD')) {
-        return withSecurityHeaders(new Response('Not found', { status: 404 }));
+        return missingReadingDocument(request);
       }
       return readingDocument(env, request, source);
+    }
+    // Only the curated Markdown URLs above are public documents. Application
+    // routes can contain filenames or user keys ending in .md.
+    if (publicLanding && (request.method === 'GET' || request.method === 'HEAD')
+      && /\.md$/i.test(path) && !/^\/(app|admin|setup|operators)\//.test(path)) {
+      return missingReadingDocument(request);
     }
 
     // Discoverability documents (REQ-LANDING-003) served at the deployment root,

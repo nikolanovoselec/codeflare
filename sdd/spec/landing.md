@@ -162,10 +162,10 @@ Public enterprise marketing landing page (codeflare.ch), its mode-aware serving,
 **Acceptance Criteria:**
 
 1. Navigate Anatomy, Dashboard, Vibe Mode, Code Mode, VS Code, Tasks & Graph and Mobile in order with buttons or keyboard, never by swipe. Put Mobile first at widths up to 750px. <!-- @impl: landing/src/scripts/workspace.ts::enhanceWorkspace --> <!-- @test: landing/src/__tests__/workspace.test.ts (moves between shots by button and keyboard, wrapping without losing focus) --> <!-- @test: landing/src/__tests__/workspace.test.ts (reaches each phone without swiping and keeps the opener across a resize) --> <!-- @manual -->
-2. Tap a fully revealed replay or press Enter to enlarge without another button. Retain split, playback, pause and keyboard controls. Enlarge only the selected phone in its dominant theme. Closing restores opener focus. <!-- @test: landing/src/__tests__/workspace.test.ts (enlarges the selected view and restores its link on close) --> <!-- @impl: landing/src/scripts/workspace.ts::enhanceWorkspace --> <!-- @test: landing/src/__tests__/workspace.test.ts (opens each phone in its dominant theme and restores focus) --> <!-- @test: landing/src/__tests__/workspace.test.ts (keeps every landscape replay moving at either enlarged split endpoint) -->
+2. Click or tap either side, or press Enter, to enlarge at 50/50 or the last manually chosen split. Keep playback, pause and keyboard controls. Enlarge only the selected phone. Closing restores opener focus. <!-- @test: landing/src/__tests__/workspace.test.ts (opens either side centered and remembers the enlarged split on narrow layout %s) --> <!-- @test: landing/src/__tests__/workspace.test.ts (enlarges the selected view and restores its link on close) --> <!-- @impl: landing/src/scripts/workspace.ts::enhanceWorkspace --> <!-- @test: landing/src/__tests__/workspace.test.ts (opens each phone at the shared split and restores focus) --> <!-- @test: landing/src/__tests__/workspace.test.ts (keeps every landscape replay moving at either enlarged split endpoint) -->
 3. On portrait phones briefly dim each landscape screenshot on first view. Center steady white ROTATE over PHONE in uppercase JetBrains Mono. Run the headline scramble once from coral to blue, then immediately fade out. <!-- @impl: landing/src/scripts/workspace.ts::enhanceWorkspace --> <!-- @test: landing/src/__tests__/workspace.test.ts (shuffles only PHONE once on a visible portrait phone and clears the hint) --> <!-- @manual -->
 4. Split whole Anatomy callouts across one collapsed workspace without a notification tray. Match terminal text size. Trace each label to its control alongside inactive guides, including Events and Attach File. Never clip a label or its connector. <!-- @test: landing/src/__tests__/workspace.test.ts (shows whole Anatomy callouts as the split moves across their labels) --> <!-- @test: landing/src/__tests__/workspace.test.ts (guides Anatomy through the labels over a populated prompt) --> <!-- @manual -->
-5. Start the shared split at 50/50 on desktop and fully coral on phones. Preserve it across demos and resizing. Support dragging, tapping, arrows and Home/End. Hold playback during native text selection without changing the split, zoom or view. <!-- @test: landing/src/__tests__/workspace.test.ts (keeps typed text selectable without triggering a reveal, zoom or swipe) --> <!-- @impl: landing/src/scripts/workspace-demo.ts::comparisons --> <!-- @test: landing/src/__tests__/workspace.test.ts (shares a manual split across modes without timed movement or automatic navigation) --> <!-- @manual -->
+5. Start inline at 50/50 on desktop and fully coral on phones. Preserve the chosen split across views, enlargement and resizing. Adjust it by dragging, arrows or Home/End. Hold playback during native text selection without changing the split, zoom or view. <!-- @test: landing/src/__tests__/workspace.test.ts (keeps typed text selectable without triggering a reveal, zoom or swipe) --> <!-- @impl: landing/src/scripts/workspace-demo.ts::comparisons --> <!-- @test: landing/src/__tests__/workspace.test.ts (shares a manual split across modes without timed movement or automatic navigation) --> <!-- @manual -->
 6. Serve fingerprinted previews matching size and density, with sharp 3× stills. Defer alternate themes until visible. Animate both replays only while active and visible. Pause their clocks offscreen or in background tabs. Reduced motion keeps static posters and manual comparison. <!-- @test: landing/src/__tests__/workspace.test.ts (animates both text sessions only in view and preserves visible playback time) --> <!-- @test: landing/src/__tests__/workspace.test.ts (keeps manual posters usable with reduced motion) --> <!-- @impl: landing/src/scripts/workspace.ts::enhanceWorkspace --> <!-- @test: landing/src/__tests__/workspace.test.ts (offers matching smaller sources for each theme without replacing full-size links) --> <!-- @test: landing/src/__tests__/workspace.test.ts (loads one matching blue alternative per active shot, never for inactive phone siblings) -->
 7. Each view and individual phone subtitle describes Codeflare capabilities, not the example project. The first phone covers dashboard session management, switching running sessions and choosing Vibe or Code Mode. Without JavaScript, keep captions and direct full-size links available, including both posters per demo. <!-- @impl: landing/src/components/Workspace.astro::shot --> <!-- @test: landing/src/__tests__/workspace.test.ts (offers every captioned full-size view without scripting) --> <!-- @test: landing/src/__tests__/workspace.test.ts (steps through each phone by keyboard under one Mobile selection) -->
 
@@ -194,7 +194,7 @@ Public enterprise marketing landing page (codeflare.ch), its mode-aware serving,
 1. Underline only the selected view in coral, including during keyboard focus. <!-- @impl: landing/src/scripts/workspace.ts::enhanceWorkspace --> <!-- @test: landing/src/__tests__/workspace.test.ts (keeps the selected view on horizontal swipes in either direction) --> <!-- @manual -->
 2. Use a plain Anatomy caption with enlargement on the photograph instead of separate appearance and zoom buttons. <!-- @impl: landing/src/components/Workspace.astro::figcaption --> <!-- @test: landing/src/__tests__/workspace.test.ts (offers a plain Anatomy caption and static zoom with reduced motion) -->
 3. At widths up to 750px, show Chat, Tasks and Storage Browser in sequence. Put captions, progress and pause/resume below the image without a segmented selector. Start all three phones together when grouped. <!-- @impl: landing/src/scripts/workspace.ts::enhanceWorkspace --> <!-- @test: landing/src/__tests__/workspace.test.ts (gives each phone a full cycle and reading pause before Anatomy) --> <!-- @test: landing/src/__tests__/workspace.test.ts (steps through each phone by keyboard under one Mobile selection) --> <!-- @manual -->
-4. Share one visitor-controlled diagonal across views, including grouped phones. Manual desktop exploration suspends advancement. Touch gestures keep progress running and tapping a theme opens it directly. Animate only in view. <!-- @impl: landing/src/components/WorkspaceStory.astro::scene --> <!-- @test: landing/src/__tests__/workspace.test.ts (runs only the visible workspace story and pauses it on demand) --> <!-- @impl: landing/src/scripts/workspace.ts::enhanceWorkspace --> <!-- @test: landing/src/__tests__/workspace.test.ts (shares a manual diagonal across the three phones and holds the selected view) --> <!-- @manual --> <!-- @test: landing/src/__tests__/workspace.test.ts (keeps automatic timing after a phone divider gesture and an ignored swipe) -->
+4. Share one visitor-controlled diagonal across views, including grouped phones. Manual desktop exploration suspends advancement. Touch gestures keep progress running. Tapping either side opens the comparison without selecting a theme. Animate only in view. <!-- @impl: landing/src/components/WorkspaceStory.astro::scene --> <!-- @test: landing/src/__tests__/workspace.test.ts (runs only the visible workspace story and pauses it on demand) --> <!-- @impl: landing/src/scripts/workspace.ts::enhanceWorkspace --> <!-- @test: landing/src/__tests__/workspace.test.ts (shares a manual diagonal across the three phones and holds the selected view) --> <!-- @manual --> <!-- @test: landing/src/__tests__/workspace.test.ts (keeps automatic timing after a phone divider gesture and an ignored swipe) -->
 5. Unless paused or held, cycle in navigation order every 22 visible seconds (33.5 for Code Mode, 26 for Dashboard, 28 whenever the third phone appears). Fade out before automatic changes and fade in incoming views unless motion is reduced. <!-- @test: landing/src/__tests__/workspace.test.ts (fades in both selected and automatically advanced views unless motion is reduced) --> <!-- @impl: landing/src/scripts/workspace.ts::enhanceWorkspace --> <!-- @test: landing/src/__tests__/workspace.test.ts (shares a manual diagonal across the three phones and holds the selected view) --> <!-- @test: landing/src/__tests__/workspace.test.ts (gives each phone a full cycle and reading pause before Anatomy) --> <!-- @manual --> <!-- @test: landing/src/__tests__/workspace.test.ts (plays the full gallery in navigation order and wraps with phone layout %s) -->
 6. When playback replaces a focused photograph, keep focus on the incoming photograph without scrolling or taking focus from other controls. <!-- @impl: landing/src/scripts/workspace.ts::enhanceWorkspace --> <!-- @test: landing/src/__tests__/workspace.test.ts (keeps focus on the incoming photo only when a timed change hides the focused link) --> <!-- @manual -->
 7. While enlarged, keep the frame, gallery and underlying page stationary, including during wheel and touch scrolling. <!-- @impl: landing/src/scripts/workspace.ts::enhanceWorkspace --> <!-- @test: landing/src/__tests__/workspace.test.ts (cancels stale advances on navigation, visibility changes and zoom) --> <!-- @manual -->
@@ -526,6 +526,29 @@ Public enterprise marketing landing page (codeflare.ch), its mode-aware serving,
 
 ---
 
+### REQ-LANDING-033: Public sitemap inventory and recrawl hints
+
+**Intent:** Let crawlers revisit product updates without adding search destinations or changing the privacy policy’s crawl schedule.
+
+**Applies To:** Visitor
+
+**Acceptance Criteria:**
+
+1. The public sitemap lists only the canonical homepage and privacy policy. <!-- @impl: src/lib/seo.ts::SITEMAP_PATHS --> <!-- @impl: src/lib/seo.ts::buildSitemapXml --> <!-- @test: src/__tests__/lib/seo.test.ts (is a valid urlset listing the indexable routes at the canonical origin) -->
+2. The sitemap specifies an hourly frequency for the homepage and no frequency for the privacy policy. <!-- @impl: src/lib/seo.ts::buildSitemapXml = <changefreq>hourly</changefreq> --> <!-- @test: src/__tests__/lib/seo.test.ts (requests hourly recrawling for the homepage only) -->
+
+**Constraints:** A crawl request does not guarantee an index update or cache expiry.
+
+**Priority:** P2
+
+**Dependencies:** [REQ-LANDING-003](#req-landing-003-landing-social-share-and-search-metadata)
+
+**Verification:** Automated: [Sitemap generation](../../src/__tests__/lib/seo.test.ts)
+
+**Status:** Implemented
+
+---
+
 ### REQ-LANDING-025: Public reading formats and search identities
 
 **Intent:** Help search engines and agents identify and cite the public product and privacy pages without indexing the application shell.
@@ -539,7 +562,7 @@ Public enterprise marketing landing page (codeflare.ch), its mode-aware serving,
 3. Both pages link to their English Markdown alternatives. <!-- @impl: landing/src/layouts/BaseLayout.astro::text/markdown --> <!-- @test: landing/src/__tests__/metadata.test.ts (connects canonical pages to their Markdown and software identities) -->
 4. The short AI guide links to hosted access, Enterprise, documentation, Inference Mesh, use cases and machine resources. <!-- @impl: src/lib/seo.ts::buildLlmsTxt --> <!-- @test: src/__tests__/lib/seo.test.ts (links buyer questions and machine resources) -->
 5. The full text combines only the two public Markdown documents, linking headings to their visible section or FAQ answer and preserving approved explanations, FAQ answers, lists and tables without duplicating nested content. Exclude hidden content, login links, forms and terminals. <!-- @test: landing/src/__tests__/metadata.test.ts (preserves editorial lists, links and table cells once without hidden or interactive content) --> <!-- @test: landing/src/__tests__/built-output.test.ts (REQ-LANDING-016: %s retains server-rendered content and complete self-hosted assets) --> <!-- @impl: landing/scripts/discovery.mjs::publicDocuments --> <!-- @test: landing/src/__tests__/metadata.test.ts (publishes the two canonical sources without the application or demo controls) -->
-6. Serve Markdown for direct alternatives and explicit Markdown requests, and plain text for the corpus. Return 404 for missing reading files or private-mode requests to those files, never the SPA. <!-- @impl: src/index.ts::readingDocument --> <!-- @test: src/__tests__/index.test.ts (REQ-LANDING-025: serves public reading formats without SPA fallback) -->
+6. Serve Markdown for direct alternatives and explicit Markdown requests, and plain text for the corpus. Return 404 instead of the SPA for missing reading files, unlisted public `.md` paths and private-mode requests for the published documents. <!-- @impl: src/index.ts::readingDocument --> <!-- @impl: src/index.ts::dispatch --> <!-- @impl: src/index.ts::missingReadingDocument --> <!-- @test: src/__tests__/index.test.ts (REQ-LANDING-025: returns 404 instead of the app shell for missing public Markdown) --> <!-- @test: src/__tests__/index.test.ts (REQ-LANDING-025: serves public reading formats without SPA fallback) -->
 7. Private and fallback HTML stays noindex, including the app shell at either canonical URL. Genuine production landing pages remain indexable. <!-- @impl: src/index.ts::publicPage --> <!-- @impl: web-ui/index.html::noindex --> <!-- @test: src/__tests__/index.test.ts (REQ-LANDING-025: excludes private and fallback HTML from indexing) --> <!-- @test: landing/src/__tests__/metadata.test.ts (connects canonical pages to their Markdown and software identities) -->
 
 **Constraints:** Use the production origin for source links. Preserve authenticated redirects and keep reading alternatives out of the HTML sitemap.
@@ -549,6 +572,29 @@ Public enterprise marketing landing page (codeflare.ch), its mode-aware serving,
 **Dependencies:** [REQ-LANDING-003](#req-landing-003-landing-social-share-and-search-metadata)
 
 **Verification:** Automated: [Page identities and public corpus](../../landing/src/__tests__/metadata.test.ts), [AI guide](../../src/__tests__/lib/seo.test.ts), [Worker routing](../../src/__tests__/index.test.ts)
+
+**Status:** Implemented
+
+---
+
+### REQ-LANDING-034: Public analytics disclosure
+
+**Intent:** Visitors can tell how codeflare.ch measures page use and performance.
+
+**Applies To:** Visitor
+
+**Acceptance Criteria:**
+
+1. The privacy page identifies Cloudflare Web Analytics and explains that it measures page views and page performance. <!-- @impl: landing/src/pages/privacy.astro::article = We use Cloudflare Web Analytics --> <!-- @test: landing/src/__tests__/metadata.test.ts (discloses Cloudflare Web Analytics in the privacy page and public reading formats) -->
+2. The privacy Markdown and full public corpus include the same disclosure. <!-- @impl: landing/scripts/discovery.mjs::publicDocuments --> <!-- @test: landing/src/__tests__/metadata.test.ts (discloses Cloudflare Web Analytics in the privacy page and public reading formats) -->
+
+**Constraints:** This disclosure does not enable analytics or change data collection.
+
+**Priority:** P2
+
+**Dependencies:** [REQ-LANDING-025](#req-landing-025-public-reading-formats-and-search-identities)
+
+**Verification:** Automated: [Privacy and discovery documents](../../landing/src/__tests__/metadata.test.ts)
 
 **Status:** Implemented
 

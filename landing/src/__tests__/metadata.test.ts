@@ -49,6 +49,19 @@ describe('REQ-LANDING-003: external metadata (SEO, social, structured data)', ()
     }
   });
 
+  it('discloses Cloudflare Web Analytics in the privacy page and public reading formats', async () => {
+    const container = await AstroContainer.create();
+    const policy = await container.renderToString(PrivacyPage);
+    const files = publicDocuments(await container.renderToString(IndexPage), policy);
+    const article = documentDom(policy).querySelector('main article')!.textContent!;
+    for (const text of [article, files['landing/privacy/index.md'], files['llms-full.txt']]) {
+      expect(text).toContain('Cloudflare Web Analytics');
+      expect(text).toMatch(/page views/i);
+      expect(text).toMatch(/layout shifts/i);
+      expect(text).not.toMatch(/runs no analytics/i);
+    }
+  });
+
   it('publishes the two canonical sources without the application or demo controls', async () => {
     const container = await AstroContainer.create();
     const files = publicDocuments(await container.renderToString(IndexPage), await container.renderToString(PrivacyPage));
