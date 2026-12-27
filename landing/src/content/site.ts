@@ -21,7 +21,7 @@ export interface Card {
 }
 
 export interface FaqItem {
-  id?: string;
+  id: string;
   references?: (string | NavLink)[];
   question: string;
   answer: string;
@@ -653,16 +653,17 @@ export const HOSTED = {
   answer:
     'Enterprise runs in your Cloudflare account. The hosted demo disables controls that require your own Zero Trust configuration. ' +
     'Request access with GitHub. Once approved, sign in with the same account. In your session, run /login to connect ' +
-    'a supported provider with your subscription or API key.',
+    'a supported inference provider with your own subscription or API key.',
+  references: [' Compare ', { label: 'Enterprise deployment', href: '#enterprise' }, '.'],
 };
 
 export const DOCS_URL = `${GITHUB_URL}/blob/main/documentation/README.md`;
 export const RESOURCES: FaqItem = {
   id: 'docs',
   question: 'Where can we review the technical details?',
-  answer: 'Our technical guides are public.',
+  answer: 'The examples illustrate workflows, not performance benchmarks or customer deployments.',
   references: [
-    ' Browse the ', { label: 'docs', href: DOCS_URL }, ' or start with the ', { label: 'architecture guide', href: `${GITHUB_URL}/blob/main/documentation/lanes/architecture.md` },
+    ' Browse the ', { label: 'public GitHub repository', href: GITHUB_URL }, ' and ', { label: 'docs', href: DOCS_URL }, ' or start with the ', { label: 'architecture guide', href: `${GITHUB_URL}/blob/main/documentation/lanes/architecture.md` },
     ' to see how sessions run. Read the ', { label: 'release notes', href: `${GITHUB_URL}/releases` },
     ' for changes or watch ', { label: 'From YOLO Mode to Zero Trust',
       href: 'https://www.cloudflare.com/connect/2026/session/from-yolo-mode-to-zero-trust-building-an-agentic-engineering-control-plane/' },
@@ -676,55 +677,130 @@ export const FAQ_SECTION = {
 };
 
 export const FAQ_ITEMS: FaqItem[] = [
+  {
+    id: 'overview',
+    question: 'How does Codeflare differ from an AI coding assistant?',
+    answer:
+      'Codeflare is an agentic engineering engine for software delivery, infrastructure engineering and operations. ' +
+      'Agents can reproduce a bug, test a fix and open a pull request, or check a patch on servers you authorize.',
+    references: [' See ', { label: 'how delivery works', href: '#delivery' }, '.'],
+  },
   HOSTED,
   {
+    id: 'providers',
+    question: 'Can I use my OpenAI subscription or API key?',
+    answer:
+      'Yes, if your agent and plan support that sign-in method. In a hosted demo session, run /login and choose OpenAI. ' +
+      'Signing in with GitHub does not connect your AI account.',
+    references: [' See ', { label: 'demo access', href: '#try' }, '.'],
+  },
+  {
+    id: 'deployment',
+    question: 'Can we deploy Codeflare on AWS or Azure?',
+    answer:
+      'No. You deploy Codeflare Enterprise in your own Cloudflare account and set your identity, access and network policies. ' +
+      'You need an Enterprise license and access to the private deployment repository.',
+    references: [' See ', { label: 'Enterprise deployment', href: '#enterprise' }, '.'],
+  },
+  {
+    id: 'handover',
+    question: 'Can I switch between Vibe Mode, Code Mode and the VS Code IDE?',
+    answer:
+      'In supported Enterprise sessions using Pi with Classic Terminal, Vibe Mode and Code Mode share the saved conversation. ' +
+      'That handover lets you move from chat to the terminal and back. VS Code opens the same workspace files, not the same chat.',
+    references: [' Explore the ', { label: 'workspace', href: '#workspace' }, '.'],
+  },
+  {
+    id: 'context-history',
+    question: 'Can Codeflare pick up work in an existing repository?',
+    answer:
+      'Use /sdd init to draft requirements from the code for your team to review. ' +
+      'With memory enabled, Codeflare can recall saved decisions and open questions in later sessions.',
+    references: [' See how ', { label: 'existing code', href: '#legacy' }, ' and ', { label: 'memory', href: '#memory' }, ' inform the work.'],
+  },
+  {
+    id: 'adlc',
+    question: 'Do we have to replace our existing delivery tools?',
+    answer:
+      'No. In the agentic delivery lifecycle (ADLC), agents turn your intent into a specification, implement the change and run tests. ' +
+      'The optional Validator checks a sample of the work against the task. Independent review and your CI pipeline check the same revision. ' +
+      'Your Git branch protections stay in place. A human approves the release, then your team verifies the result.',
+    references: [' Follow the ', { label: 'delivery workflow', href: '#delivery' }, ' and ', { label: 'validation example', href: '#evaluation' }, '.'],
+  },
+  {
+    id: 'patching',
+    question: 'How does Codeflare handle infrastructure operations like patching servers?',
+    answer:
+      'Approving a rollout plan does not grant access to the hosts. An administrator authorizes access separately through Zero Trust. ' +
+      'Codeflare can test the patch on a canary host, roll it out in batches and record health checks and rescan results on the change ticket. ' +
+      'If a check fails, stop for rollback or escalation.',
+    references: [' See the ', { label: 'staged rollout', href: '#operations' }, '.'],
+  },
+  {
+    id: 'governance',
+    question: 'How does Zero Trust governance limit what AI agents can reach?',
+    answer:
+      'In Enterprise, Cloudflare Access connects to your identity provider. Your team sets group policies and tool entitlements. ' +
+      'Each session runs in an isolated container. Your network policies limit which systems agents can reach. ' +
+      'On supported routes, Codeflare keeps managed credentials outside the agent’s environment.',
+    references: [' See the ', { label: 'security controls', href: '#security' }, '.'],
+  },
+  {
+    id: 'egress',
+    question: 'Can we restrict outbound web traffic?',
+    answer:
+      'In Enterprise, optional Strict Gateway Egress routes supported web traffic through Cloudflare Gateway. ' +
+      'It is off by default and has exceptions for your own account. Test both allowed and denied destinations.',
+    references: [' Review the ', { label: 'egress policy', href: `${GITHUB_URL}/blob/main/documentation/lanes/security.md#strict-gateway-egress` }, '.'],
+  },
+  {
+    id: 'portals',
+    question: 'Can an autonomous agent use our MCP Portal in the hosted demo?',
+    answer:
+      'No. The hosted demo does not provide access to your Enterprise MCP Portal. In Enterprise, an administrator registers the portal, ' +
+      'the session owner authorizes the connection and your policy limits which tools the agent can use.',
+    references: [' See ', { label: 'MCP tools', href: '#mcp' }, '.'],
+  },
+  {
+    id: 'inference',
+    question: 'Does Codeflare inspect inference traffic in the hosted demo?',
+    answer:
+      'The hosted demo sends model requests directly to your provider without Enterprise gateway inspection. Your provider’s data policy applies. ' +
+      'In Enterprise, you can route supported requests through Cloudflare AI Gateway in your account, choose approved models and manage inspection and usage policies. ' +
+      'Model failover requires a configured, available fallback.',
+    references: [' See the ', { label: 'example model route', href: '#security' }, '.'],
+  },
+  {
+    id: 'mesh',
+    question: 'Do we need Inference Mesh to run Codeflare?',
+    answer:
+      'Codeflare Inference Mesh is optional. You can use a supported hosted provider or route selected requests to private inference on your own GPUs and CPUs. ' +
+      'To run open models privately, deploy Mesh separately.',
+    references: [' Explore ', { label: 'Inference Mesh', href: '#inference-mesh' }, '.'],
+  },
+  {
+    id: 'storage',
     question: 'Where do our code and data live?',
     answer:
-      'In Enterprise, sessions run in your Cloudflare account and workspace files sync to your storage. ' +
+      'In Enterprise, sessions run in your Cloudflare account. You can sync selected workspace files to your R2 storage. ' +
       'Your model routes and connected tools determine what data leaves that account.',
+    references: [' Read about ', { label: 'storage and sync', href: `${GITHUB_URL}/blob/main/documentation/lanes/storage-and-sync.md` }, '.'],
   },
   {
-    question: 'How do agents reach model providers?',
+    id: 'analytics',
+    question: 'What analytics does codeflare.ch collect?',
     answer:
-      'Enterprise routes supported requests through your AI Gateway. Choose approved models, configure inspection ' +
-      'and review usage. Failover requires a configured, available fallback.',
+      'The public site uses Cloudflare Web Analytics to measure page views, load times and layout shifts. ' +
+      'Contact form details and your IP address go to the team by email. Submissions are not stored on the site, but the team retains the email.',
+    references: [' Read the ', { label: 'public site privacy policy', href: '/landing/privacy/' }, '.'],
   },
   {
-    question: 'Do we have to use Inference Mesh?',
+    id: 'pricing',
+    question: 'What does an Enterprise license cost?',
     answer:
-      'No. Use a supported hosted provider or route selected work to open models running on your own GPUs and CPUs with Codeflare Inference Mesh.',
-  },
-  {
-    question: 'How does authentication work with our identity provider?',
-    answer:
-      'Your administrators can connect Cloudflare Access to your identity provider and set group policies. Signing in does not grant access to every system.',
-  },
-  {
-    question: 'How do we limit what an agent can reach?',
-    answer:
-      'Limit the tools and credentials in each session. Optional Strict Gateway Egress routes supported web traffic through Cloudflare Gateway. It is off by default and has exceptions for your own account. Test both allowed and denied destinations.',
-  },
-  {
-    question: 'Can agents operate infrastructure, not just write code?',
-    answer:
-      'Yes. With the right tools and separately authorized access, Codeflare can patch servers, check a pilot and report the results before a wider rollout.',
-  },
-  {
-    question: 'Can we switch between chat, the terminal and the IDE?',
-    answer:
-      'Yes. In Enterprise sessions using Pi with Classic Terminal, Vibe Mode and Code Mode share the saved conversation. VS Code opens the same workspace files in your browser.',
-  },
-  {
-    question: 'What does it cost to run?',
-    answer:
-      'The ledger shows one example, not a quote. Beyond the Enterprise license, costs depend on the resources you use, your model configuration and your providers’ rates.',
-  },
-  {
-    question: 'Does this replace our existing SDLC tooling?',
-    answer:
-      'It works through your existing tooling rather than replacing it. Agents commit through your ' +
-      'git, run your CI, and obey your branch protections; the review pipeline layers extra gates ' +
-      'on top and removes none of yours.',
+      'Contact us for a Codeflare Enterprise license quote. You pay your providers separately for infrastructure and inference. ' +
+      'Charges depend on usage, configuration and provider rates. The ledger shows one example.',
+    references: [' Review the ', { label: 'cost breakdown', href: '#cost' }, ' or ', { label: 'request a quote', href: '#contact' }, '.'],
   },
   RESOURCES,
 ];

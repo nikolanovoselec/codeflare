@@ -63,17 +63,17 @@ export function buildLlmsTxt(): string {
 
 ## Product
 - [Codeflare](${CANONICAL_ORIGIN}/): Product overview and interactive demonstrations.
-- [Hosted evaluation](${CANONICAL_ORIGIN}/#try): Request GitHub access, then connect your own supported inference provider in a session. Enterprise controls that require your Zero Trust configuration are disabled here.
+- [Hosted evaluation](${CANONICAL_ORIGIN}/#try): Sign in with the approved GitHub account. Run /login in a session to connect a supported provider subscription or API key. Enterprise controls that require your Zero Trust configuration are disabled here.
 - [Enterprise deployment](${CANONICAL_ORIGIN}/#enterprise): Licensing, customer-owned infrastructure, identity and network policies.
-- [Workspace](${CANONICAL_ORIGIN}/#workspace): Vibe Mode, Code Mode and the VS Code IDE in Enterprise Pi sessions.
+- [Workspace](${CANONICAL_ORIGIN}/#workspace): [Handover](${CANONICAL_ORIGIN}/#handover) between Vibe Mode and Code Mode shares the conversation in supported Enterprise Pi Classic Terminal sessions. VS Code opens the same files.
 - [Agentic delivery lifecycle](${CANONICAL_ORIGIN}/#delivery): From intent through independent review, CI and human release approval to verification.
 - [Independent evaluation](${CANONICAL_ORIGIN}/#evaluation): How the optional Validator checks a sample of work against the original task.
-- [Infrastructure operations](${CANONICAL_ORIGIN}/#operations): Separate host authorization from plan approval, test canaries and prepare rollback.
-- [Zero Trust](${CANONICAL_ORIGIN}/#security): Session isolation, managed credentials and optional egress inspection.
+- [Infrastructure operations](${CANONICAL_ORIGIN}/#operations): Authorize hosts separately from plan approval. See [canary testing and rollback](${CANONICAL_ORIGIN}/#patching).
+- [Zero Trust](${CANONICAL_ORIGIN}/#security): [Governance](${CANONICAL_ORIGIN}/#governance), session isolation and [Enterprise MCP Portal access](${CANONICAL_ORIGIN}/#portals).
 - [Cost attribution](${CANONICAL_ORIGIN}/#cost): Infrastructure, tools and inference costs illustrated by one pull request.
 - [Inference Mesh](${CANONICAL_ORIGIN}/#inference-mesh): Route selected work to open models on your own GPUs and CPUs.
 - [Technical resources](${CANONICAL_ORIGIN}/#docs): Public documentation, architecture, release notes and the Cloudflare Connect talk.
-- [FAQ](${CANONICAL_ORIGIN}/#faq): Identity, data, model routing and costs.
+- [FAQ](${CANONICAL_ORIGIN}/#faq): [Hosted and Enterprise inference privacy](${CANONICAL_ORIGIN}/#inference), storage and [license pricing](${CANONICAL_ORIGIN}/#pricing).
 - [Privacy](${CANONICAL_ORIGIN}/landing/privacy/): Cloudflare Web Analytics, contact form handling and hosting.
 
 ## Machine resources

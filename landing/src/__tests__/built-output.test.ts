@@ -62,3 +62,90 @@ describe('REQ-LANDING-016: dependency remediation preserves built static pages',
     }
   });
 });
+
+describe('Public reference surfaces', () => {
+  const built = (path: string) => readFileSync(resolve(output, path), 'utf8');
+  const text = (element: Element) => element.textContent!.replace(/\s+/g, ' ').trim();
+
+  it('selects only the public reference on each generated page', () => {
+    const home = documentDom(built('index.html'));
+    const privacy = documentDom(built('privacy/index.html'));
+    const article = 'main > article.prose';
+    expect(home.querySelector(article)).toBeNull();
+    expect(privacy.querySelector('#faq')).toBeNull();
+    for (const [page, selector] of [[home, '#faq'], [privacy, article]] as const) {
+      const matches = page.querySelectorAll(selector);
+      expect(matches).toHaveLength(1);
+      const reference = matches[0];
+      expect(reference.closest('[hidden], [aria-hidden="true"]')).toBeNull();
+      expect(reference.querySelector('header, footer, nav, form, button, script, style, dialog, .terminal, .shot, [hidden], [aria-hidden="true"]')).toBeNull();
+      expect(text(reference)).not.toMatch(/@context|Open Codeflare|Send message|ROTATEPHONE|Patch OpenSSH|SEC-4821|Push all local changes|GPU-03/);
+    }
+    const faq = home.querySelector('#faq')!;
+    const editorial = Array.from(faq.querySelectorAll('.kicker, h2, details > summary, details > p'), text);
+    expect(text(faq).replace(/\s/g, '')).toBe(editorial.join('').replace(/\s/g, ''));
+    const policy = privacy.querySelector(article)!;
+    expect(text(policy)).toMatch(/Cloudflare Web Analytics.*page views.*load.*layout shifts/);
+    expect(text(policy)).toMatch(/IP address.*email.*not stored.*retained.*Turnstile/);
+    const markdown = built('privacy/index.md');
+    for (const paragraph of policy.querySelectorAll('p')) {
+      expect(markdown.replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')).toContain(text(paragraph));
+    }
+  });
+
+  it('answers product and access questions within the selected FAQ', () => {
+    const faq = documentDom(built('index.html')).querySelector('#faq')!;
+    function answer(id: string, ...facts: RegExp[]) {
+      const row = faq.querySelector(`#${id}`)!.closest('details')!;
+      for (const fact of facts) expect(text(row), id).toMatch(fact);
+    }
+    answer('overview', /coding assistant/i, /agentic engineering engine.*software delivery.*infrastructure engineering.*operations/i);
+    answer('try', /hosted demo disables.*Zero Trust/i, /GitHub.*approved.*same account/i, /session.*\/login.*supported.*subscription or API key/i);
+    answer('providers', /OpenAI.*subscription.*API key/i, /agent.*plan/i, /\/login/);
+    answer('deployment', /AWS.*Azure.*No/, /Enterprise.*your own Cloudflare account.*identity.*access/i, /license.*private deployment repository/i);
+    answer('handover', /switch.*Vibe Mode.*Code Mode/i, /supported Enterprise.*Pi.*Classic Terminal.*saved conversation.*handover/i, /VS Code.*same workspace files.*not.*chat/i);
+    answer('context-history', /existing repository.*\/sdd init.*requirements/i, /memory.*enabled.*decisions.*sessions/i);
+    answer('adlc', /agentic delivery lifecycle.*intent.*specification.*tests/i, /optional Validator.*sample/i,
+      /independent review.*CI.*same revision/i, /branch protections.*human.*release.*verif/i);
+    answer('patching', /infrastructure operations/i, /approv.*plan.*not.*access.*hosts.*authoriz/i,
+      /patch.*canary.*batches/i, /health checks.*rescan.*ticket/i, /rollback.*escalat/i);
+    answer('governance', /Zero Trust.*AI agents/i, /Enterprise.*identity.*entitlements/i, /isolated container.*reach/i,
+      /supported routes.*managed credentials.*outside/i);
+    answer('egress', /optional Strict Gateway Egress.*supported web traffic.*off by default.*exceptions/i);
+    answer('portals', /MCP Portal.*hosted demo.*No/i, /Enterprise.*administrator.*owner.*authoriz.*policy/i);
+    answer('inference', /inspect.*hosted demo/i, /directly.*provider.*without.*Enterprise.*inspection/i,
+      /supported.*AI Gateway.*manage/i, /failover.*configured.*available fallback/i);
+    answer('mesh', /Inference Mesh.*optional/i, /hosted provider.*private.*GPU.*CPU/i);
+    answer('storage', /Enterprise.*R2.*model routes.*tools/i);
+    answer('analytics', /Cloudflare Web Analytics.*page views.*load.*layout shifts/i, /IP address.*email.*not stored.*retain/i);
+    answer('pricing', /Enterprise license.*quote/i, /separate.*infrastructure.*inference.*usage.*configuration.*rates/i, /ledger.*example/i);
+    expect(text(faq)).not.toMatch(/per seat|\$\d|runs no analytics/i);
+    answer('docs', /examples.*not.*benchmarks.*customer deployments/i);
+    const repo = 'https://github.com/nikolanovoselec/codeflare';
+    for (const href of [repo, `${repo}/releases`]) expect(faq.querySelector(`#docs a[href="${href}"]`)).not.toBeNull();
+    expect(faq.querySelector('#docs a[href^="https://www.cloudflare.com/connect/"]')).not.toBeNull();
+    expect(faq.querySelector('#analytics a[href="/landing/privacy/"]')).not.toBeNull();
+    expect(faq.querySelector('#pricing a[href="#contact"]')).not.toBeNull();
+  });
+
+  it('preserves every visible answer in linked Markdown', () => {
+    const home = documentDom(built('index.html'));
+    const markdown = built('../index.md');
+    const origin = 'https://codeflare.ch/';
+    const questions = home.querySelectorAll('#faq details');
+    expect(questions.length).toBeGreaterThan(0);
+    for (const row of questions) {
+      const name = text(row.querySelector('summary')!);
+      const answer = row.querySelector('p[id]')!;
+      const url = `${origin}#${answer.id}`;
+      expect(home.querySelectorAll(`#${answer.id}`)).toHaveLength(1);
+      const linked = answer.cloneNode(true) as Element;
+      for (const link of linked.querySelectorAll('a[href]')) {
+        const href = link.getAttribute('href')!;
+        if (href.startsWith('#')) expect(home.querySelectorAll(href)).toHaveLength(1);
+        link.textContent = `[${text(link)}](${new URL(href, origin).href})`;
+      }
+      expect(markdown.split(`### [${name}](${url})\n\n${text(linked)}\n`)).toHaveLength(2);
+    }
+  });
+});

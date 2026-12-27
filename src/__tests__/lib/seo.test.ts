@@ -54,6 +54,7 @@ describe('SEO discoverability documents (REQ-LANDING-003)', () => {
       const links = Array.from(buildLlmsTxt().matchAll(/\]\((https:[^)]+)\)/g), match => match[1]);
       for (const path of ['/#security', '/#operations', '/#evaluation', '/#workspace', '/#cost', '/#faq',
         '/#delivery', '/#try', '/#enterprise', '/#docs', '/#inference-mesh',
+        '/#handover', '/#governance', '/#portals', '/#pricing', '/#inference', '/#patching',
         '/sitemap.xml', '/index.md', '/landing/privacy/index.md', '/llms-full.txt']) {
         expect(links).toContain(CANONICAL_ORIGIN + path);
       }
