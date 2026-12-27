@@ -11,8 +11,10 @@ import { cloudflareConnectUrl } from '../api/cloudflare';
 import Button from './ui/Button';
 import Icon from './Icon';
 import PageFooter from './PageFooter';
+import ScrambleText from './ScrambleText';
 import { mdiArrowRight, mdiGithub, mdiCloud, mdiPi, mdiRocketLaunchOutline } from '@mdi/js';
 import { GITHUB_TIERS, CLOUDFLARE_TIERS, type ScopeTier } from '../lib/token-scopes';
+import '../styles/login-page.css';
 import '../styles/onboarding-page.css';
 
 interface CodingAgent {
@@ -211,15 +213,30 @@ const OnboardingPage: Component = () => {
 
   return (
     <main class="onboarding-page">
+      <div class="login-particles login-particles--1" aria-hidden="true" />
+      <div class="login-particles login-particles--2" aria-hidden="true" />
       <div class="onboarding-content">
         <header class="onboarding-header">
-          <img src="/logo-original-transparent.png" alt="Codeflare" width="48" height="48" />
+          <div class="login-logo">
+            <img src="/logo-original-transparent.png" alt="Codeflare" class="login-logo-img" />
+          </div>
+          <div class="login-title" aria-hidden="true">
+            <ScrambleText text="Codeflare" class="login-title-scramble" />
+          </div>
           <h1>Guided Setup</h1>
-          <Show when={profile()}>
-            <Button variant="ghost" disabled={saving() || savingTimeout()} onClick={() => void finish('skip')}>
-              Skip for now
-            </Button>
-          </Show>
+          <Show when={profile()}>{user => (
+            <>
+              <p class="login-subtitle">
+                {user().enterpriseMode
+                  ? 'Your organization manages AI access. Set your idle timeout and connect your tools.'
+                  : 'Connect your accounts and set your idle timeout. You can change these in Settings.'}
+              </p>
+              <Button variant="ghost" icon={mdiArrowRight} iconPosition="right"
+                disabled={saving() || savingTimeout()} onClick={() => void finish('skip')}>
+                Skip for now
+              </Button>
+            </>
+          )}</Show>
         </header>
         <SaveError action="skip" />
         <Show when={!loading()} fallback={<p role="status">Loading your settings…</p>}>
@@ -230,11 +247,6 @@ const OnboardingPage: Component = () => {
             </div>
           }>{user => (
             <>
-              <p class="onboarding-intro">
-                {user().enterpriseMode
-                  ? 'Your organization manages AI access. Choose how long sessions stay active and connect the tools available to you.'
-                  : 'Choose how long sessions stay active and connect the tools you use. You can revisit these choices in Settings.'}
-              </p>
               <Show when={user().onboardingActive && !user().enterpriseMode && !user().saasMode}>
                 <div class="onboarding-demo">
                   <h2>Start coding in the public demo</h2>
@@ -246,10 +258,11 @@ const OnboardingPage: Component = () => {
               <Show when={timeoutAvailable()} fallback={<p role="status">Session idle timeout could not be loaded.</p>}>
                 <div class="onboarding-section" data-testid="onboarding-timeout-section">
                   <h2 class="onboarding-section-title">
+                    <span class="onboarding-step-number" aria-hidden="true" />
                     Session idle timeout
                   </h2>
                   <p class="onboarding-section-description">
-                    Running sessions use compute time. Choose how long a session can go without input before it pauses.
+                    Sessions use compute time while running. Choose when they pause after your last input.
                   </p>
                   <div class="onboarding-timeout-row">
                     <label for="onboarding-sleep-after">Pause after</label>
@@ -278,6 +291,7 @@ const OnboardingPage: Component = () => {
               <Show when={githubAvailable() || githubFailure}>
                 <div class="onboarding-section" data-testid="onboarding-github-section">
                   <h2 class="onboarding-section-title">
+                    <span class="onboarding-step-number" aria-hidden="true" />
                     Connect GitHub
                   </h2>
                   <p class="onboarding-section-description">
@@ -305,6 +319,7 @@ const OnboardingPage: Component = () => {
               <Show when={conn.cloudflare().availability === 'available' || cloudflareFailure}>
                 <div class="onboarding-section" data-testid="onboarding-cloudflare-section">
                   <h2 class="onboarding-section-title">
+                    <span class="onboarding-step-number" aria-hidden="true" />
                     Connect Cloudflare
                   </h2>
                   <p class="onboarding-section-description">
@@ -347,6 +362,7 @@ const OnboardingPage: Component = () => {
               <Show when={!user().enterpriseMode && user().saasMode && agents().length > 0}>
                 <div class="onboarding-section" data-testid="onboarding-agents-section">
                   <h2 class="onboarding-section-title">
+                    <span class="onboarding-step-number" aria-hidden="true" />
                     Coding agent subscriptions
                   </h2>
                   <p class="onboarding-section-description">

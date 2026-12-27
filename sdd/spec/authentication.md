@@ -441,7 +441,7 @@ None.
 6. The public demo explains `/login` in Vibe or Code for a personal subscription or API key, separate from optional integrations, and notes that Operators are unavailable. Enterprise explains managed access without provider or subscription promotion. <!-- @impl: web-ui/src/components/OnboardingPage.tsx::OnboardingPage --> <!-- @test: web-ui/src/__tests__/components/OnboardingPage.test.tsx (explains public demo sign-in without offering Operators or upgrades) --> <!-- @test: web-ui/src/__tests__/components/OnboardingPage.test.tsx (shows managed setup on Enterprise replay without subscription guidance) -->
 7. **Skip for now** and **Continue to Codeflare** persist completion before navigating home, keeping setup open with Retry if saving fails. <!-- @impl: web-ui/src/components/OnboardingPage.tsx::OnboardingPage --> <!-- @test: web-ui/src/__tests__/components/OnboardingPage.test.tsx (saves %s before leaving and retries failure) -->
 
-**Constraints:** None.
+**Constraints:** Keep the centered Codeflare identity above numbered setup cards, numbering only the steps available to the user.
 
 **Priority:** P1
 

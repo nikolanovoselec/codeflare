@@ -309,7 +309,11 @@ describe('OnboardingPage / REQ-AUTH-015 (onboarding-mode public landing page)', 
       saasMode: true, enterpriseMode: true, onboardingComplete: true, allowedAgents: ['pi'] });
     render(() => <OnboardingPage />);
     expect(await screen.findByRole('combobox', { name: 'Pause after' })).toBeEnabled();
+    expect(screen.getByRole('heading', { level: 1, name: 'Guided Setup' })).toBeVisible();
+    expect(screen.getByRole('img', { name: 'Codeflare' })).toBeVisible();
     expect(screen.getByRole('main')).toHaveTextContent(/organization/i);
+    expect(screen.getByRole('button', { name: 'Skip for now' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Continue to Codeflare' })).toBeEnabled();
     expect(screen.getByRole('main')).not.toHaveTextContent(/subscription|API key|\/login|OpenAI|Anthropic/i);
     expect(screen.queryByTestId('onboarding-agents-section')).toBeNull();
   });

@@ -399,6 +399,8 @@ For REQ-AUTH-003 AC1, open a protected application page and API endpoint on the 
 
 ### Provisioning and onboarding acceptance
 
+On phone and desktop, check that Guided Setup opens with the centered Codeflare logo and name over the blue gradient. The available cards should be numbered in sequence, with no gap for a missing connection. Check both connected and disconnected cards: a long account identity must wrap without pushing an action off screen. Skip and Continue must remain reachable with enlarged text.
+
 After live authentication, GitHub and Cloudflare connections started in [Guided Setup](../../sdd/spec/authentication.md#req-auth-015-guided-onboarding-flow) (AC1, AC5) return to `/app/onboarding` only with valid, unused, bucket-bound state. This also applies when users reopen setup manually. The signed state selects a fixed route, never a caller-supplied URL. Cloudflare account selection stays on the setup card. When an expired GitHub return lands at `/app/`, the first-login redirect preserves the error for display in setup.
 
 Only non-Enterprise SaaS shows [subscription cards](../../sdd/spec/authentication.md#req-auth-025-guided-setup-agent-subscription-cards) for the profile’s eligible coding agents. Bash, unavailable agents and unknown profiles produce no links. For the public demo, verify guidance to run `/login` in Vibe or Code using a personal subscription or API key, and that Operators are unavailable. Enterprise explains managed access without AI subscription promotion. Configured GitHub and Cloudflare connections remain optional in both modes.
