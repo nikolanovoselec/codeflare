@@ -1501,8 +1501,10 @@ describe('Dashboard / REQ-SUB-019 (session limit popup in frontend)', () => {
       expect(screen.getByRole('dialog')).toHaveAccessibleDescription(/search.*name/i);
       screen.getByRole('button', { name: 'Search repositories' }).focus();
       expect(screen.getByRole('dialog')).toHaveTextContent(/Dashboard/i);
-      advance(); advance();
-      expect(screen.getByRole('dialog')).toHaveAccessibleDescription(/visibility.*clone/i);
+      advance(); expect(screen.getByRole('dialog')).toHaveAccessibleName('Refresh repositories');
+      advance(); expect(screen.getByRole('dialog')).toHaveAccessibleName('Disconnect GitHub');
+      advance(); expect(screen.getByRole('dialog')).toHaveAccessibleName('View the source on GitHub');
+      advance(); expect(screen.getByRole('dialog')).toHaveAccessibleDescription(/visibility.*clone/i);
       advance();
       expect(await screen.findByRole('dialog', { name: 'Storage Browser' })).toHaveTextContent(/Dashboard/i);
       expect(screen.getByTestId('files-panel-title')).toBeVisible();

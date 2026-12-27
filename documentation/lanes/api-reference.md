@@ -33,7 +33,6 @@ Public Worker, authenticated proxy, and integration endpoint contracts for Codef
 - [Setup](#setup)
 - [Storage (R2 File Browser)](#storage-r2-file-browser)
 - [Preferences](#preferences)
-- [LLM API Keys](#llm-api-keys)
 - [Public (Onboarding)](#public-onboarding)
 - [Public (Landing)](#public-landing)
 - [Health](#health)
@@ -1397,18 +1396,6 @@ Send PATCH as JSON with `X-Requested-With: XMLHttpRequest`. Choose exactly one c
 - `{"reset":true}` removes all tour entries and the automatic preference, restoring the defaults. Guided Setup, dashboard tips and other preferences stay unchanged.
 
 Invalid IDs, malformed steps, extra fields (including an owner) and mixed commands return 400 without changes. [D1 migration 0017](../../migrations/usage/0017_guided_tours.sql) gives the switch and each tour separate rows per account. Account deletion removes that owner’s rows. See [Guided Tours](terminal-and-ide.md#guided-tours) for replay and authoring.
-
-## LLM API Keys
-
-| Method | Path | Auth | Implements | Description |
-|--------|------|------|------------|-------------|
-| GET | `/api/llm-keys` | Session cookie | [REQ-AGENT-009](../../sdd/spec/agents.md#req-agent-009-llm-api-key-storage-encrypted-in-kv), [REQ-AGENT-118](../../sdd/spec/agents.md#req-agent-118-enterprise-consult-llm-unavailability) | Return masked keys (`****` alone for keys of four characters or fewer; otherwise append the last four), never full keys; enterprise mode returns `403` before LLM-key KV access. |
-| PUT | `/api/llm-keys` | Session cookie | [REQ-AGENT-009](../../sdd/spec/agents.md#req-agent-009-llm-api-key-storage-encrypted-in-kv), [REQ-AGENT-118](../../sdd/spec/agents.md#req-agent-118-enterprise-consult-llm-unavailability) | Set or clear `{ openaiApiKey?: string \| null, geminiApiKey?: string \| null }`; `null` deletes, omission preserves, strings validate and set, and the response masks stored keys. With `ENCRYPTION_KEY`, values use AES-256-GCM; enterprise mode returns `403` before LLM-key KV access. |
-| DELETE | `/api/llm-keys` | Session cookie | [REQ-AGENT-009](../../sdd/spec/agents.md#req-agent-009-llm-api-key-storage-encrypted-in-kv) (storage context), [REQ-AGENT-118](../../sdd/spec/agents.md#req-agent-118-enterprise-consult-llm-unavailability) | Remove all LLM keys from KV and return `{ success: true }`; enterprise mode returns `403` before LLM-key KV access. <!-- @impl: src/routes/llm-keys.ts::app.delete --> <!-- @impl: src/routes/llm-keys.ts::app.use --> |
-
-Enterprise deployments reject per-user LLM-key management under [REQ-AGENT-118](../../sdd/spec/agents.md#req-agent-118-enterprise-consult-llm-unavailability) AC2. <!-- @impl: src/routes/llm-keys.ts::app.use -->
-
-Keys are stored in KV as `llm-keys:{bucketName}` and scoped per user (derived from auth). On container start, keys are read from KV and injected only as `CODEFLARE_OPENAI_API_KEY` / `CODEFLARE_GEMINI_API_KEY`; `entrypoint.sh` maps them back to bare provider env names only inside the scoped `consult-llm-mcp` server config for Claude (`~/.claude.json`) and Pi (`~/.pi/agent/mcp-adapter.json`). The LLM Keys accordion in Settings is only visible when the user can use advanced mode (`canUseAdvanced()`) AND has selected advanced session mode (`currentSessionMode() === 'advanced'`). Admins always qualify for advanced mode but must still select it.
 
 ## Public (Onboarding)
 

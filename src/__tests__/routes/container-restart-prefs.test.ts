@@ -32,8 +32,6 @@ function baseState(): ContainerEnvState {
     _workspaceSyncEnabled: false,
     _fastStartEnabled: false,
     _tabConfig: null,
-    _openaiApiKey: null,
-    _geminiApiKey: null,
     _githubToken: null,
     _cloudflareApiToken: null,
     _cloudflareAccountId: null,

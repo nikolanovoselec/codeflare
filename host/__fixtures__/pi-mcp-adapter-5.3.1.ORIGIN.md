@@ -9,4 +9,4 @@
 
 The bytes match the committed `preseed/agents/pi/package-lock.json` entry. The archive contains only relative `package/` regular-file/directory members. It is test-owned, not an installed runtime or managed seed artifact.
 
-`preseed/agents/pi/test/consult-proxy.test.mjs` verifies the exact version and lock integrity, then compiles the complete upstream-declared `./index.ts` extension in CI. The adapter and MCP transport are real; only the external consult service and Pi host API are fixtures. Lazy startup, proxy-only schema exposure, credential delivery and cleanup assertions are retained. This provenance is not passing runtime evidence.
+`preseed/agents/pi/test/adapter-proxy.test.mjs` verifies the exact version and lock integrity, then compiles the complete upstream-declared `./index.ts` extension in CI. The adapter and MCP transport are real; only the external stdio service and Pi host API are fixtures. Lazy startup, proxy-only schema exposure, credential delivery and cleanup assertions are retained. This provenance is not passing runtime evidence.

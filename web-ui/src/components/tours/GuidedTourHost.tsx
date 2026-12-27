@@ -42,11 +42,16 @@ export default function GuidedTourHost(props: Props) {
     if ((saved === 'completed' || saved === 'dismissed') && tours.request() !== id) return;
     const steps = visibleSteps(id, tours.caps(), editor(), id === 'dashboard');
     if (!steps.length) return;
-    const index = Math.max(0, steps.findIndex(item => item.id === saved));
+    // A vanished optional control must not send the tour back to the header.
+    const order = catalogue[id].steps.map(item => item.id);
+    const resume = id === 'tasks' && saved === 'graph' ? 'update' : saved;
+    const position = resume ? order.indexOf(resume) : -1;
+    const next = steps.findIndex(item => order.indexOf(item.id) >= position);
+    const index = next === -1 ? steps.length - 1 : next;
     return { id, steps, index, step: steps[index] };
   });
-  // Dashboard owns the mobile face. Its hidden attribute change schedules a
-  // fresh visibility check before we expose the target or attach a listener.
+  // Dashboard and Settings reveal their own content. Wait for the visibility
+  // mutation before exposing the target or attaching a listener.
   createEffect(() => {
     sequence()?.step.folded?.dispatchEvent(new Event('tour-reveal', { bubbles: true }));
   });
@@ -56,7 +61,11 @@ export default function GuidedTourHost(props: Props) {
   });
   createEffect(() => {
     const active = resolved();
-    if (active && tours.request() === active.id) batch(() => {
+    if (!active) return;
+    if (active.id === 'vibe' && tours.saved('vibe') === 'history' && active.step.id !== 'history') {
+      tours.save('vibe', active.step.id);
+    }
+    if (tours.request() === active.id) batch(() => {
       pause(undefined);
       if (active.id === 'github' || active.id === 'storage') select(active.id);
       tours.enter(active.id, active.step.id);
@@ -101,7 +110,7 @@ export default function GuidedTourHost(props: Props) {
         && (record.type === 'attributes' || [...record.addedNodes, ...record.removedNodes].some(node => node.nodeType === 1)))) schedule();
     });
     observer.observe(document.body, { childList: true, subtree: true,
-      attributeFilter: ['inert', 'hidden', 'open', 'aria-hidden', 'data-tour', 'data-codeflare-todo-open', 'disabled'] });
+      attributeFilter: ['inert', 'hidden', 'open', 'aria-hidden', 'data-tour', 'data-codeflare-todo-open', 'disabled', 'aria-disabled', 'data-selecting', 'data-launch'] });
     const typing = (event: Event) => {
       const key = (event as KeyboardEvent).key;
       const target = event.target as Element | null;
@@ -114,6 +123,12 @@ export default function GuidedTourHost(props: Props) {
     };
     const embedded = new MutationObserver(schedule);
     let previous: Document | undefined;
+    let transcript: ShadowRoot | null | undefined;
+    const trackVibe = () => {
+      const status = tours.saved('vibe');
+      return tours.allowed('vibe') && (tours.request() === 'vibe' ||
+        (paused() !== 'vibe' && status !== 'completed' && status !== 'dismissed'));
+    };
     function observeChat() {
       if (surface !== 'vibe') return;
       const targets = chatTargets();
@@ -126,11 +141,20 @@ export default function GuidedTourHost(props: Props) {
         previous = doc;
       }
       embedded.disconnect();
-      for (const node of [doc?.body, targets?.shell, targets?.editor]) {
-        if (node) embedded.observe(node, { childList: true, subtree: true, attributeFilter: ['disabled', 'hidden', 'aria-expanded'] });
+      const history = trackVibe() ? targets?.history?.shadowRoot : undefined;
+      if (history !== transcript) {
+        transcript?.removeEventListener('scroll', schedule, true);
+        transcript = history;
+        transcript?.addEventListener('scroll', schedule, true);
+      }
+      if (doc) embedded.observe(doc.documentElement, { attributeFilter: ['data-codeflare-chat-compact', 'data-codeflare-events-hidden',
+        'data-codeflare-todo-state', 'data-codeflare-validator-state', 'data-codeflare-loop-state', 'data-codeflare-goal-state'] });
+      for (const node of [doc?.body, targets?.shell, targets?.editor, targets?.tabs, transcript]) {
+        if (node) embedded.observe(node, { childList: true, subtree: true,
+          attributeFilter: ['disabled', 'hidden', 'aria-disabled', 'aria-expanded', 'aria-pressed'] });
       }
     }
-    observeChat();
+    createEffect(() => { if (surface === 'vibe') observeChat(); });
     const interact = (event: Event) => {
       const node = event.target as Element;
       if (!node.closest || node.closest('.tour-spotlight,.tour-notice')) return;
@@ -165,6 +189,7 @@ export default function GuidedTourHost(props: Props) {
     onCleanup(() => {
       if (frame !== undefined) cancelAnimationFrame(frame);
       observer.disconnect(); embedded.disconnect();
+      transcript?.removeEventListener('scroll', schedule, true);
       previous?.removeEventListener('beforeinput', typing, true);
       previous?.removeEventListener('keydown', typing, true);
       document.removeEventListener('click', interact, true);
@@ -181,8 +206,20 @@ export default function GuidedTourHost(props: Props) {
     if (!active) return;
     const target = active.step.target;
     if (!target.matches('button, a, [role=button]')) return;
+    // Reset opens an inline confirmation. Leave progress here until the user
+    // cancels or confirms, rather than revealing the next Settings section.
+    if (active.id === 'settings' && active.step.id === 'reset') return;
     const advance = () => {
-      if (resolved()?.step === active.step) move(1);
+      if (resolved()?.step !== active.step) return;
+      if (active.id === 'switcher' && active.step.id === 'new' && target.hasAttribute('aria-expanded')) {
+        // Click capture precedes the picker toggle. Recompute the sequence
+        // after the choices mount or unmount, without advancing another step.
+        requestAnimationFrame(() => {
+          if (!target.isConnected || resolved()?.step.target !== target) return;
+          refresh(value => value + 1);
+          if (resolved()?.step.target === target) move(1);
+        });
+      } else move(1);
     };
     target.addEventListener('click', advance, true);
     onCleanup(() => target.removeEventListener('click', advance, true));
@@ -196,7 +233,8 @@ export default function GuidedTourHost(props: Props) {
       </div>
     )}</Show>
   }>{active => (
-    <TourSpotlight target={active().step.target} title={active().step.title} body={active().step.body}
+    <TourSpotlight target={active().step.target} inset={active().step.inset}
+      preventScroll={active().id === 'vibe' && active().step.id === 'history'} title={active().step.title} body={active().step.body}
       tour={catalogue[active().id].name} index={active().index} count={active().steps.length}
       onBack={() => move(-1)} onNext={() => move(1)} onClose={() => close('dismissed')}
       onDisable={() => tours.setAutomatic(false)} />

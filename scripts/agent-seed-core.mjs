@@ -86,7 +86,7 @@ const CLAUDE_ONLY_FILES = new Set(['rules/memory.md']);
 // agents that won't use it. Pi gets a DEDICATED native copy (preseed/agents/pi/skills/
 // impeccable, paths re-pointed at ~/.pi/agent) emitted verbatim — no prose mangling of its
 // .mjs scripts. So impeccable reaches exactly Claude (this tree) + Pi (native), nothing else.
-const CLAUDE_ONLY_SKILLS = new Set(['consult-llm', 'impeccable']);
+const CLAUDE_ONLY_SKILLS = new Set(['impeccable']);
 
 // Pi hides only deterministic internals that are loaded by a named command,
 // extension event, or reviewer embedding. Proactive skills stay model-visible.

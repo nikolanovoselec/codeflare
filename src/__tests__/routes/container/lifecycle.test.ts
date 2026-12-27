@@ -102,7 +102,6 @@ vi.mock('../../../lib/kv-keys', async () => ({
   // the container-lifecycle-helpers test. Only KV-interaction helpers are overridden.
   ...(await vi.importActual<typeof import('../../../lib/kv-keys')>('../../../lib/kv-keys')),
   getPreferencesKey: vi.fn((bucket: string) => `user-prefs:${bucket}`),
-  getLlmKeysKey: vi.fn((bucket: string) => `llm-keys:${bucket}`),
   getDeployKeysKey: vi.fn((bucket: string) => `deploy-keys:${bucket}`),
   listAllKvKeys: vi.fn(async () => []),
 }));

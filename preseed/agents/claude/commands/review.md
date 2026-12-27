@@ -699,13 +699,7 @@ If `--verify-high` is NOT in $ARGUMENTS, skip Phase 7 and proceed to Phase 8.
 
 ## Phase 7: LLM Verification (root session - only when --verify-high is present)
 
-The root session verifies all HIGH and CRITICAL findings with exactly two batched `consult_llm` calls, one per provider family. Reviewer agents do not receive external-LLM tools and do not write this phase's artifacts.
-
-Main-session procedure:
-You are verifying HIGH and CRITICAL real findings using external LLMs.
-Your goal: 2 consult_llm calls TOTAL (one to GPT, one to Gemini), each containing
-ALL findings batched into a single prompt with all relevant source files attached
-via the `files` parameter. Do NOT call consult_llm once per finding.
+Use only explicitly authorized external review tools available in this session. If the tools, disclosure permission or safe inputs are missing, skip verification and proceed to Phase 8 with the unmodified findings. Reviewers never send files externally.
 
 1. Read [REVIEW_DIR]/10-real-findings.md - extract ALL HIGH and CRITICAL findings
    from the "## Real Findings" section (NOT Tech-Debt-Surfaced; those are deliberately
@@ -728,7 +722,7 @@ via the `files` parameter. Do NOT call consult_llm once per finding.
         findings all survive into Phase 8.
      b. Append a "## LLM Verification" section at the end with the line:
         "Skipped - no non-DEEP HIGH/CRITICAL findings to verify."
-     c. EXIT. Do NOT call consult_llm.
+     c. EXIT. Do not call external tools.
    The Phase 6 orchestrator gate already short-circuits the total-zero case, but a
    Reality-Filtered list of MEDIUM+Tech-Debt only, or one consisting solely of
    DEEP-only findings, would still reach this phase and would otherwise burn 2 LLM
@@ -740,7 +734,7 @@ via the `files` parameter. Do NOT call consult_llm once per finding.
 2. Build the unique source-file set:
    - Walk every finding's `location` field, collect distinct file paths
    - For cluster findings, take ALL locations in the cluster
-   - These will be passed as the `files` parameter to consult_llm so the LLM has
+   - These will be shared only through the authorized tool’s supported file inputs so the LLM has
      the actual source - do NOT inline code in the prompt body, only cite
      file:line references.
 
@@ -768,24 +762,7 @@ via the `files` parameter. Do NOT call consult_llm once per finding.
    ...
    ```
 
-4. Write that prompt to disk. Then call consult_llm TWICE - once per provider family - passing:
-   - `prompt`: a short directive only, e.g. "Read .llm-verify-prompt.md (the
-     first file in the files array) and verify each listed finding against the
-     source files that follow. Return the JSON array specified in the prompt
-     file." The consult_llm schema explicitly forbids pasting file contents
-     into the prompt field - file content goes via the `files` parameter and is
-     loaded server-side. Inlining the prompt-file body here would duplicate
-     content the server will already attach.
-   - `files`: [REVIEW_DIR]/.llm-verify-prompt.md FIRST, then the deduplicated
-     source-file paths from step 2.
-   - `task_mode`: "review"
-   - Model selector - use **family names**, never pin specific versions:
-     - Call 1: `model: "openai"` (resolves server-side to the latest GPT)
-     - Call 2: `model: "gemini"` (resolves server-side to the latest Gemini)
-     Pinning concrete model IDs (e.g. `gpt-5.4`, `gemini-3.1-pro-preview`) is
-     wrong - they go stale within weeks of release. The `consult_llm` server
-     already maintains the "latest per family" mapping; let it do its job.
-   Run the two calls concurrently if the environment permits.
+4. Use the actual tool schemas to send the prompt and approved files in two batched calls, one per provider family (GPT and Gemini). Never send credentials or unapproved files.
 
 5. Parse each LLM's JSON response. For each finding, combine the two verdicts:
    - BOTH refute -> LLM-REFUTED; remove from the verified list
@@ -806,8 +783,8 @@ via the `files` parameter. Do NOT call consult_llm once per finding.
 
 7. Delete [REVIEW_DIR]/.llm-verify-prompt.md (it was scratch).
 
-Cost contract: this whole phase MUST be exactly 2 consult_llm calls regardless of
-how many findings there are. If you are about to call consult_llm a third time, stop and re-batch.
+Cost contract: this whole phase MUST be exactly 2 external calls regardless of
+how many findings there are. If you are about to make a third external call, stop and re-batch.
 
 After the root writes `$REVIEW_DIR/11-llm-verified.md`, read its first ~30 lines and print them to the user.
 

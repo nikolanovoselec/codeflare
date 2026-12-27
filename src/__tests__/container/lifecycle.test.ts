@@ -542,7 +542,7 @@ describe('container DO class / REQ-SESSION-002 (one container per session) / REQ
       expect(instance.envVars?.R2_BUCKET_NAME).toBe('existing-bucket');
     });
 
-    it('REQ-AGENT-031 AC1: warm HTTP restart replaces the emitted environment after explicit key revocation', async () => {
+    it('warm restart ignores obsolete provider fields and retains current authority', async () => {
       mockStorage.get.mockImplementation(async key => key === 'bucketName' ? 'existing-bucket' : null);
       (mockCtx as any).waitUntil = vi.fn();
       const instance = new ContainerClass(mockCtx as any, mockEnv);
@@ -553,8 +553,8 @@ describe('container DO class / REQ-SESSION-002 (one container per session) / REQ
       expect((await post({ openaiApiKey: 'old-openai', geminiApiKey: 'old-gemini', encryptionKey: 'immutable' })).status).toBe(409);
       const beforeRevocation = instance.envVars;
       if (!beforeRevocation) throw new Error('Warm restart did not emit an environment');
-      expect(beforeRevocation.CODEFLARE_OPENAI_API_KEY).toBe('old-openai');
-      expect(beforeRevocation.CODEFLARE_GEMINI_API_KEY).toBe('old-gemini');
+      expect(beforeRevocation.CODEFLARE_OPENAI_API_KEY).toBeUndefined();
+      expect(beforeRevocation.CODEFLARE_GEMINI_API_KEY).toBeUndefined();
       const auth = beforeRevocation.CONTAINER_AUTH_TOKEN;
       expect(auth).toEqual(expect.any(String));
       expect((await post({ openaiApiKey: null, geminiApiKey: null })).status).toBe(409);
@@ -625,12 +625,12 @@ describe('container DO class / REQ-SESSION-002 (one container per session) / REQ
       }))).status).toBe(409);
       expect(buildEnvVars(instance as any, mockEnv).SESSION_MODE).toBe('advanced');
       const warm = instance as any;
-      warm._openaiApiKey = 'old-secret'; warm._containerAuthToken = 'old-auth';
-      warm.envVars = { CODEFLARE_OPENAI_API_KEY: 'old-secret' };
+      warm._githubToken = 'old-secret'; warm._containerAuthToken = 'old-auth';
+      warm.envVars = { GH_TOKEN: 'old-secret' };
       mockStorage[failure].mockRejectedValueOnce(new Error('persistent deletion unavailable'));
       mockStorage.get.mockImplementation(async key => key === 'lifecycleGeneration' ? 0 : null);
       await expect(instance.killSession({ bucket: 'test-bucket', sessionId: 'sess123', generation: 0 })).rejects.toThrow('persistent deletion unavailable');
-      expect(warm._openaiApiKey).toBeNull(); expect(warm._containerAuthToken).toBeNull();
+      expect(warm._githubToken).toBeNull(); expect(warm._containerAuthToken).toBeNull();
       // REQ-SESSION-009 AC2: even rejected persistent cleanup must not emit advanced mode on reuse.
       expect(buildEnvVars(instance as any, mockEnv).SESSION_MODE).toBe('default');
       expect(warm.envVars).toEqual({});
@@ -659,12 +659,12 @@ describe('container DO class / REQ-SESSION-002 (one container per session) / REQ
       }))).status).toBe(409);
       expect(buildEnvVars(instance as any, mockEnv).SESSION_MODE).toBe('advanced');
       const warm = instance as any;
-      for (const key of ['_openaiApiKey', '_geminiApiKey', '_githubToken', '_cloudflareApiToken', '_encryptionKey', '_r2SecretAccessKey']) warm[key] = 'old-secret';
-      warm.envVars = { CODEFLARE_OPENAI_API_KEY: 'old-secret', ENCRYPTION_KEY: 'old-secret' };
+      for (const key of ['_githubToken', '_cloudflareApiToken', '_encryptionKey', '_r2SecretAccessKey']) warm[key] = 'old-secret';
+      warm.envVars = { GH_TOKEN: 'old-secret', ENCRYPTION_KEY: 'old-secret' };
       await expect(instance.destroy()).rejects.toThrow('Operational storage cleanup incomplete');
       expect(buildEnvVars(instance as any, mockEnv).SESSION_MODE).toBe('default');
       expect(warm.envVars).toEqual({});
-      for (const key of ['_openaiApiKey', '_geminiApiKey', '_githubToken', '_cloudflareApiToken', '_encryptionKey', '_r2SecretAccessKey', '_containerAuthToken', '_bucketName', '_sessionId']) expect(warm[key]).toBeNull();
+      for (const key of ['_githubToken', '_cloudflareApiToken', '_encryptionKey', '_r2SecretAccessKey', '_containerAuthToken', '_bucketName', '_sessionId']) expect(warm[key]).toBeNull();
       expect(durable.get('lifecycleGeneration')).toBe(7);
       expect(durable.get('shutdownRequested')).toBeDefined();
       // A retry still reaches the owning persistent cleanup, rather than certifying it completed.

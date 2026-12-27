@@ -4749,28 +4749,6 @@ echo "[entrypoint] Claude Code bypass permissions consent pre-accepted"
 # fire - no boot-time provisioning needed.
 
 # ---------------------------------------------------------------------------
-# consult-llm-mcp MCP server (Claude Code + Pi).
-#
-# The provider keys reach this server ONLY: container-env.ts injects them as
-# CODEFLARE_OPENAI_API_KEY / CODEFLARE_GEMINI_API_KEY (never the bare
-# OPENAI_API_KEY / GEMINI_API_KEY), so the coding agents (Pi, opencode,
-# antigravity) cannot auto-detect them and silently bill the user's API account.
-# We map them back to the standard names ONLY inside this server's scoped `env`.
-#
-# Backend per provider (prefer the subscription, fall back to the API key):
-#   OpenAI - Codex CLI (subscription) when the user is logged into Codex
-#            (~/.codex/auth.json); the API key, if configured, is also passed as a
-#            fallback. Otherwise the API key.
-#   Gemini - API key (no consult-llm-compatible Gemini subscription CLI ships;
-#            gemini-cli was replaced by Antigravity per AD65, opencode's Google is
-#            Vertex/API-key only).
-#
-# Disabled entirely in Enterprise Mode (models route through the AI Gateway BYOK,
-# "LLM API Keys" is hidden, and any seeded consult-llm skill is removed).
-#
-# Wrapped in a function called with `|| echo WARNING` so a jq/IO failure can never
-# abort the entrypoint before the init-complete flag (would crash-loop the
-# container, the AD-class bug fixed for the enterprise block).
 # Reuse the same no-clobber migration delivered by the signed managed Pi seed.
 # A rejected user file blocks Pi bootstrap writes/removals, not container startup.
 configure_pi_mcp_adapter() {
@@ -4805,107 +4783,30 @@ configure_pi_mcp_portals() {
 }
 configure_pi_mcp_portals || echo "[entrypoint] WARNING: Pi MCP portal configuration skipped; existing files preserved"
 
-_merge_consult_llm_mcp() {
-    # $1 target json, $2 config json, $3 human label
-    local target="$1" cfg="$2" label="$3" tmp
-    if [ -f "$target" ]; then
-        if [ "${4:-0}" = "1" ] && jq -e '.mcpServers | has("consult-llm")' "$target" >/dev/null 2>&1; then
-            return 0
-        fi
-        tmp=$(mktemp)
-        if jq --argjson mcp "$cfg" '.mcpServers = ((.mcpServers // {}) + {"consult-llm": $mcp.mcpServers["consult-llm"]})' "$target" > "$tmp" 2>/dev/null; then
-            mv "$tmp" "$target"
-        else
-            echo "[entrypoint] WARNING: could not merge consult-llm MCP config into $target (malformed?)"
-            rm -f "$tmp"
-            return 0
-        fi
-    else
-        printf '%s\n' "$cfg" | jq '.' > "$target"
+# Retire only the exact Claude server emitted by older images. Pi's existing
+# adapter migration removes generated entries before startup registration.
+retire_claude_consult_server() {
+    local file="$USER_CLAUDE_JSON" tmp
+    [ -f "$file" ] && [ ! -L "$file" ] || return 0
+    tmp=$(mktemp "${file}.tmp.XXXXXX") || return 1
+    if jq -s '
+        select(length == 1) | .[0] | .mcpServers["consult-llm"] as $server
+        | select(($server | type) == "object" and ($server | keys) == ["args", "command", "env"]
+          and $server.command == "consult-llm-mcp" and $server.args == []
+          and ($server.env | type == "object" and length > 0
+            and all(.[]; type == "string" and length > 0)
+            and (keys - ["OPENAI_API_KEY", "GEMINI_API_KEY", "CONSULT_LLM_OPENAI_BACKEND", "CONSULT_LLM_CODEX_REASONING_EFFORT"] == [])
+            and ((has("CONSULT_LLM_OPENAI_BACKEND") or has("CONSULT_LLM_CODEX_REASONING_EFFORT") | not)
+              or (.CONSULT_LLM_OPENAI_BACKEND == "codex-cli" and .CONSULT_LLM_CODEX_REASONING_EFFORT == "high"))))
+        | del(.mcpServers["consult-llm"])
+    ' "$file" > "$tmp" 2>/dev/null; then
+        if [ ! -s "$tmp" ]; then rm -f "$tmp"; return 0; fi
+        mv "$tmp" "$file" && return 0
     fi
-    echo "[entrypoint] consult-llm MCP server configured for $label"
+    rm -f "$tmp"
+    return 1
 }
-
-_remove_consult_llm_mcp() {
-    # $1 target json, $2 human label
-    local target="$1" label="$2" tmp
-    [ -f "$target" ] || return 0
-
-    tmp=$(mktemp)
-    if jq 'del(.mcpServers["consult-llm"])' "$target" > "$tmp" 2>/dev/null; then
-        mv "$tmp" "$target"
-        echo "[entrypoint] stale consult-llm MCP server removed for $label"
-    else
-        echo "[entrypoint] WARNING: could not remove consult-llm MCP config from $target (malformed?)"
-        rm -f "$tmp"
-    fi
-}
-
-_remove_disabled_consult_llm() {
-    _remove_consult_llm_mcp "$USER_CLAUDE_JSON" "Claude Code"
-    # Successful Pi preparation already removes recognizable generated entries.
-    # Anything remaining is customized; do not repeat Claude's name-only cleanup.
-    rm -rf "$USER_HOME/.claude/skills/consult-llm" "$USER_HOME/.pi/agent/skills/consult-llm" 2>/dev/null || true
-}
-
-configure_consult_llm() {
-    if [ "${ENTERPRISE_MODE:-}" = "active" ]; then
-        # No per-user LLM keys in enterprise; remove only Codeflare-owned consult-llm state.
-        _remove_disabled_consult_llm
-        echo "[entrypoint] Enterprise Mode: consult-llm disabled (no per-user LLM keys)"
-        return 0
-    fi
-
-    local env_obj="{}" ok=0
-    # OpenAI: Codex subscription if logged in (+ API key as fallback), else API key.
-    if [ -f "$USER_HOME/.codex/auth.json" ]; then
-        env_obj=$(printf '%s' "$env_obj" | jq -c '. + {"CONSULT_LLM_OPENAI_BACKEND":"codex-cli","CONSULT_LLM_CODEX_REASONING_EFFORT":"high"}')
-        ok=1
-        if [ -n "${CODEFLARE_OPENAI_API_KEY:-}" ]; then
-            env_obj=$(printf '%s' "$env_obj" | jq -c --arg k "$CODEFLARE_OPENAI_API_KEY" '. + {"OPENAI_API_KEY":$k}')
-        fi
-        echo "[entrypoint] consult-llm: OpenAI -> Codex CLI (subscription)"
-    elif [ -n "${CODEFLARE_OPENAI_API_KEY:-}" ]; then
-        env_obj=$(printf '%s' "$env_obj" | jq -c --arg k "$CODEFLARE_OPENAI_API_KEY" '. + {"OPENAI_API_KEY":$k}')
-        ok=1
-        echo "[entrypoint] consult-llm: OpenAI -> API key"
-    fi
-    # Gemini: API key.
-    if [ -n "${CODEFLARE_GEMINI_API_KEY:-}" ]; then
-        env_obj=$(printf '%s' "$env_obj" | jq -c --arg k "$CODEFLARE_GEMINI_API_KEY" '. + {"GEMINI_API_KEY":$k}')
-        ok=1
-        echo "[entrypoint] consult-llm: Gemini -> API key"
-    fi
-    if [ "$ok" != "1" ]; then
-        # No usable provider: remove only Codeflare-owned consult-llm state so the
-        # agent cannot retain a stale server or a skill that points to one.
-        _remove_disabled_consult_llm
-        echo "[entrypoint] consult-llm: no usable provider; skipping (skill not seeded)"
-        return 0
-    fi
-
-    # consult-llm-mcp is installed globally at image build (Dockerfile, pinned +
-    # shadow-tracked in bump-shadow-pins.yml), so the MCP server invokes the global
-    # bin directly from PATH — no per-session `npx -y` registry fetch / first-call
-    # delay. Mirrors the context-mode pre-warm pattern.
-    # Claude Code reads ~/.claude.json mcpServers.
-    _merge_consult_llm_mcp "$USER_CLAUDE_JSON" \
-        "$(jq -n --argjson env "$env_obj" '{"mcpServers":{"consult-llm":{"command":"consult-llm-mcp","args":[],"env":$env}}}')" \
-        "Claude Code"
-
-    # The native adapter reads mcp-adapter.json. Escape leading bangs so
-    # restored literal environment values never become command-backed secrets.
-    # Keep consult lazy and preserve custom existing entries.
-    local pi_env_obj
-    pi_env_obj=$(printf '%s' "$env_obj" | jq 'with_entries(.value |= if type == "string" and startswith("!") then "!" + . else . end)')
-    if [ "${PI_MCP_CONFIG_READY:-0}" = "1" ]; then
-        mkdir -p "$USER_HOME/.pi/agent"
-        _merge_consult_llm_mcp "$USER_HOME/.pi/agent/mcp-adapter.json" \
-            "$(jq -n --argjson env "$pi_env_obj" '{"settings":{"requestTimeoutMs":360000},"mcpServers":{"consult-llm":{"command":"consult-llm-mcp","args":[],"env":$env,"lifecycle":"lazy","idleTimeout":10,"requestTimeoutMs":360000,"directTools":"search"}}}')" \
-            "Pi" "1"
-    fi
-}
-configure_consult_llm || echo "[entrypoint] WARNING: consult-llm configuration failed; continuing startup"
+retire_claude_consult_server || echo "[entrypoint] WARNING: legacy Claude MCP configuration preserved"
 
 # Pi web-search workflow: skip the interactive browser-curator path. Version 0.14
 # fixes the former curator fallback crash, but a browser-approval UI still cannot
@@ -5659,8 +5560,7 @@ echo "[entrypoint] graphify MCP server registered in .claude.json (version $GRAP
 # mobile viewport) — the foundation the browser-e2e skill rests on:
 #   - Claude Code: registered in ~/.claude.json mcpServers (canonical MCP path).
 #   - Pi: registered in ~/.pi/agent/mcp-adapter.json; pi-mcp-adapter owns the MCP connection
-#     through direct MCP tools after explicit lazy connection, like consult-llm
-#     above. The request deadline is fixed at six minutes. Pi ALSO keeps its
+#     through direct MCP tools after explicit lazy connection. The request deadline is fixed at six minutes. Pi ALSO keeps its
 #     native browser_* tools (the REST Quick
 #     Actions wrapper in preseed/agents/pi/extensions/browser-run.ts) as the
 #     cheap one-shot read path — markdown/content/scrape with no CDP session.

@@ -266,7 +266,7 @@ const Header: Component<HeaderProps> = (props) => {
       <div
         class={`header-logo ${props.onLogoClick ? 'header-logo--clickable' : ''}`}
         classList={{ 'session-switcher--mobile': isMobile() }}
-        data-testid="header-logo"
+        data-tour={props.onLogoClick ? 'session-home' : undefined} data-testid="header-logo"
         onClick={() => props.onLogoClick?.()}
         role={props.onLogoClick ? 'button' : undefined}
         aria-label={props.onLogoClick ? 'Dashboard' : undefined}
@@ -327,7 +327,7 @@ const Header: Component<HeaderProps> = (props) => {
                 type="button"
                 class={`header-timer-button header-timer-button--${info().severity}`}
                 classList={{ 'session-switcher--mobile': isMobile() }}
-                data-testid="header-timer-button"
+                data-tour="session-timer" data-testid="header-timer-button"
                 title={info().bucket}
                 onClick={() => setShowTimerDropdown(!showTimerDropdown())}
               >
@@ -353,7 +353,7 @@ const Header: Component<HeaderProps> = (props) => {
             ref={userButtonRef}
             class="header-user-menu"
             data-tour-editor={inProfile('vscode') && props.onVscodeOpen ? props.activeSessionId : undefined}
-            data-testid="header-user-menu"
+            data-tour="session-profile" data-testid="header-user-menu"
             aria-label="User menu"
             aria-expanded={showUserMenu()}
             title="User menu"
@@ -435,7 +435,7 @@ const Header: Component<HeaderProps> = (props) => {
         {/* Settings button */}
         <button
           class="header-settings-button"
-          data-testid="header-settings-button"
+          data-tour="session-settings" data-testid="header-settings-button"
           title="Settings"
           type="button"
           onClick={() => props.onSettingsClick?.()}

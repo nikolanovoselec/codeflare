@@ -294,7 +294,6 @@
     "src/__tests__/routes/github-auth.test.ts": 1398,
     "src/__tests__/routes/github.test.ts": 6805,
     "src/__tests__/routes/live-routing-reconciliation.test.ts": 4888,
-    "src/__tests__/routes/llm-keys.test.ts": 1067,
     "src/__tests__/routes/mcp-oauth.test.ts": 19314,
     "src/__tests__/routes/notifications.test.ts": 822,
     "src/__tests__/routes/onboarding-login.test.ts": 12146,

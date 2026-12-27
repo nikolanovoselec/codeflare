@@ -1,11 +1,14 @@
+import { project } from '../../lib/guided-tours/project';
 import { createEffect, createSignal, createUniqueId, on, onCleanup, onMount, Show } from 'solid-js';
 import { Portal } from 'solid-js/web';
-import { mdiClose } from '@mdi/js';
+import { mdiClose, mdiCompassOutline } from '@mdi/js';
 import Icon from '../Icon';
 import '../../styles/guided-tours.css';
 
 interface TourSpotlightProps {
   target: HTMLElement;
+  preventScroll?: boolean;
+  inset?: boolean;
   title: string;
   body: string;
   tour: string;
@@ -19,63 +22,6 @@ interface TourSpotlightProps {
 
 type Bounds = Pick<DOMRect, 'left' | 'top' | 'right' | 'bottom'>;
 const clamp = (value: number, low: number, high: number) => Math.max(low, Math.min(value, high));
-
-function parentOf(node: Element): Element | null {
-  if (node.assignedSlot || node.parentElement) return node.assignedSlot || node.parentElement;
-  const root = node.getRootNode();
-  return 'host' in root ? (root as ShadowRoot).host : null;
-}
-
-// Shadow descendants already report document coordinates. Cross each document
-// boundary exactly once, clipping at the frame's inner edge before projecting.
-function project(target: HTMLElement, view: Bounds) {
-  let { left, top, right, bottom } = target.getBoundingClientRect();
-  let node: Element = target;
-  if (!target.isConnected) return;
-  let clipped = false;
-  while (true) {
-    const doc = node.ownerDocument;
-    // A control can scroll behind a pane header without leaving the viewport.
-    for (let pane = parentOf(node); pane && pane !== doc.documentElement; pane = parentOf(pane)) {
-      if (pane.scrollWidth <= pane.clientWidth && pane.scrollHeight <= pane.clientHeight) continue;
-      const style = doc.defaultView?.getComputedStyle(pane);
-      if (!style) continue;
-      const rect = pane.getBoundingClientRect();
-      const x = rect.left + pane.clientLeft;
-      const y = rect.top + pane.clientTop;
-      if (style.overflowX && style.overflowX !== 'visible') {
-        clipped ||= left < x || right > x + pane.clientWidth;
-        left = Math.max(left, x);
-        right = Math.min(right, x + pane.clientWidth);
-      }
-      if (style.overflowY && style.overflowY !== 'visible') {
-        clipped ||= top < y || bottom > y + pane.clientHeight;
-        top = Math.max(top, y);
-        bottom = Math.min(bottom, y + pane.clientHeight);
-      }
-    }
-    if (doc === document) break;
-    const frame = doc.defaultView?.frameElement as HTMLIFrameElement | null;
-    if (!frame?.isConnected || frame.contentDocument !== doc) return;
-    const box = frame.getBoundingClientRect();
-    const width = frame.clientWidth || box.width;
-    const height = frame.clientHeight || box.height;
-    const sx = box.width / (frame.offsetWidth || box.width || 1);
-    const sy = box.height / (frame.offsetHeight || box.height || 1);
-    clipped ||= left < 0 || top < 0 || right > width || bottom > height;
-    left = box.left + (frame.clientLeft + Math.max(0, left)) * sx;
-    right = box.left + (frame.clientLeft + Math.min(width, right)) * sx;
-    top = box.top + (frame.clientTop + Math.max(0, top)) * sy;
-    bottom = box.top + (frame.clientTop + Math.min(height, bottom)) * sy;
-    node = frame;
-  }
-  clipped ||= left < view.left || right > view.right || top < view.top || bottom > view.bottom;
-  left = Math.max(left, view.left);
-  top = Math.max(top, view.top);
-  right = Math.min(right, view.right);
-  bottom = Math.min(bottom, view.bottom);
-  if (right > left && bottom > top) return { left, top, right, bottom, clipped };
-}
 
 function pixels(style: CSSStyleDeclaration, key: 'left' | 'top' | 'width' | 'height' | 'maxHeight', value: number) {
   const next = `${value}px`;
@@ -204,7 +150,7 @@ function SpotlightLayer(props: TourSpotlightProps) {
         bottom: bottom - (parseFloat(style.paddingBottom) || 12),
       };
       let visible = project(target, view);
-      if (initial && target.isConnected && (!visible || visible.clipped)) {
+      if (initial && !props.preventScroll && target.isConnected && (!visible || visible.clipped)) {
         target.scrollIntoView?.({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
         visible = project(target, view);
       }
@@ -215,11 +161,11 @@ function SpotlightLayer(props: TourSpotlightProps) {
       box(shields[2], left, hole.top, hole.left, hole.bottom);
       box(shields[3], hole.right, hole.top, right, hole.bottom);
       if (ring.hidden !== !visible) ring.hidden = !visible;
-      // Only the visual border expands. Keep it inside the panned viewport,
-      // even for controls that touch a screen edge.
+      // Keep adjacent task actions visually separate without shrinking their tap areas.
+      const padding = props.inset ? -Math.min(4, (hole.right - hole.left) / 8, (hole.bottom - hole.top) / 8) : 4;
       const highlight = {
-        left: Math.max(left + 2, hole.left - 4), top: Math.max(top + 2, hole.top - 4),
-        right: Math.min(right - 2, hole.right + 4), bottom: Math.min(bottom - 2, hole.bottom + 4),
+        left: Math.max(left + 2, hole.left - padding), top: Math.max(top + 2, hole.top - padding),
+        right: Math.min(right - 2, hole.right + padding), bottom: Math.min(bottom - 2, hole.bottom + padding),
       };
       box(ring, highlight.left, highlight.top, highlight.right, highlight.bottom);
       const { overlap, path } = place(card, bounds, highlight, flipped);
@@ -262,11 +208,11 @@ function SpotlightLayer(props: TourSpotlightProps) {
     <div class="tour-card" role="dialog" tabIndex={-1} ref={card}
       aria-labelledby={`${id}-title`} aria-describedby={`${id}-body`} on:keydown={event => event.stopPropagation()}>
       <div class="tour-heading">
-        <span>{props.tour}</span>
+        <span class="tour-identity"><Icon path={mdiCompassOutline} size={20} aria-hidden="true" />Guided tour</span>
         <button type="button" aria-label="Close tour" on:click={() => props.onClose()}><Icon path={mdiClose} size={20} /></button>
       </div>
       <div aria-live="polite" aria-atomic="true">
-        <span class="tour-progress">Step {props.index + 1} of {props.count}</span>
+        <div class="tour-progress"><span>{props.tour}</span><span>Step {props.index + 1} of {props.count}</span></div>
         <h2 id={`${id}-title`}>{props.title}</h2>
         <p id={`${id}-body`}>{props.body}</p>
       </div>

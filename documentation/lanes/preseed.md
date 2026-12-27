@@ -39,7 +39,6 @@ deployed on Recreate or new bucket creation.
 | Pi startup header, local statusline, and fixed terminal notifications | Yes | Yes | Yes |
 | Pi local disk pressure warning | Yes | Yes | Yes |
 | Cloudflare-stack, ship (+ refs), ci-monitoring, pr-workflow, deploy-credentials skills | Yes | Yes | Yes |
-| `consult-llm` skill (Claude + Pi) | No | Yes | Yes |
 | CC hooks: `block-attributed-commits`, `git-push-review-reminder`, `enforce-review-spawn`, `run-review-lane` | No | Yes | Yes |
 | Agent definitions (architect, code-reviewer, deep-reviewer, spec-reviewer, etc.) | No | Yes | Yes |
 | Commands (/brainstorm, /debug, /deploy, /review, /sdd) | No | Yes | Yes |
@@ -469,7 +468,7 @@ screen and exits without running.
 
 **Skills** (each preseeded as `<name>/SKILL.md`) retain focused product and workflow
 ownership. Core entries include `cloudflare-stack`, `ship` (+ reference files),
-`consult-llm`, `humanize` (+ measurement reference), `spec-driven-development`
+`humanize` (+ measurement reference), `spec-driven-development`
 (+ reference templates for `/sdd init` scaffolding), `sdd-init`, `sdd-clean`,
 `vault-operations`, `vault-note-capture`, and `graphify`. Platform and design specialists
 remain under their routed owners. Generic language, architecture, framework, migration,
@@ -537,19 +536,9 @@ runbook and scripts. Codeflare retains the mega-skill's decision-tree `SKILL.md`
 The `paths:`-scoped `rules/cloudflare-workers.md` carries retrieval-first WebFetch guidance for `developers.cloudflare.com` only on Workers files, not always-on. Upstream `.mcp.json` is not bundled: its remote-MCP/interactive-OAuth approach is incompatible with enterprise strict egress. These artifact choices implement [REQ-AGENT-075](../../sdd/spec/agents.md#req-agent-075-cloudflare-platform-skills-bundled-into-the-advanced-seed); the manifest pipeline, complete platform scope and Apache attribution remain unchanged.
 
 Skills are preseeded to `~/.claude/skills/<name>/SKILL.md` and adapted equivalents
-for agents that support skills. `consult-llm` is scoped to Claude + Pi only. On
-container start, `configure_consult_llm` keeps the skill and MCP server only when
-at least one provider is usable (Codex login or `CODEFLARE_OPENAI_API_KEY`/
-`CODEFLARE_GEMINI_API_KEY`); when no provider is usable, and in Enterprise Mode,
-it removes the Claude/Pi skill directories so no agent sees a skill for a missing
-MCP server. Its skill hard-gates use to explicit current user requests naming
-external LLMs/GPT, ChatGPT, Gemini, or OpenAI; see [REQ-AGENT-031](../../sdd/spec/agents.md#req-agent-031-consult-llm-key-isolation-subscription-backend-and-multi-agent-parity)
-and [REQ-AGENT-067](../../sdd/spec/agents.md#req-agent-067-consult-llm-invocation-and-model-selection-behavior).
+for agents that support skills.
 
-Consult keys are read fresh from KV on each start. Authoritative absence travels as explicit `null` and clears warm namespaced keys and the emitted environment; omitted partial-update fields preserve existing values. Consult secrets are not persisted in DO storage. Bare provider names remain scoped to MCP children.
-
-Claude receives consult-llm through `~/.claude.json`; Pi receives it through
-`~/.pi/agent/mcp-adapter.json` using the native adapter proxy/deferred tools. The [Pi manifest and
+The [Pi manifest and
 lock](../../preseed/agents/pi/package.json) own the exact package and SDK pins.
 Builtin MCP remains disabled so there is one managed lifecycle owner.
 
@@ -557,7 +546,7 @@ The active native adapter root is `.pi/agent/mcp-adapter.json` relative to the u
 
 Managed startup selects the native adapter and prepares `mcp-adapter.json` after restore. Valid native definitions remain authoritative over proven generated duplicates; missing supported legacy servers are imported. The exact obsolete `mcp.json` is archived before its active filename is retired. Genuine custom conflicts, unsupported expressions and unsafe paths fail closed. Stock-only loading and dual/unknown-selection guards remain unchanged. Native configuration, passive archives and nested files remain sync-eligible. Only successful handoff excludes the obsolete root from subsequent baseline/bisync; initial restore and failed handoff retain its eligibility. No bucket objects or OAuth stores are deleted. [REQ-AGENT-217](../../sdd/spec/mcp.md#req-agent-217-lossless-pi-mcp-adapter-migration) owns the guards.
 
-The native `mcp` proxy supports status, explicit connection, cached search/describe and schema-valid calls; verified deferred tools can also be activated through `capability`. Missing metadata defers startup unless the user explicitly configured otherwise; initializing the gateway runtime can then briefly start uncached servers for metadata only. This does not authorize consultation or external LLM inference. The next needed call reconnects after idle cleanup. Never replay an uncertain mutation just because transport reconnects. Consult remains gated on an explicit request; startup regenerates only recognizable image-owned entries and preserves custom commands, CA, credentials and unrelated settings.
+The native `mcp` proxy supports status, explicit connection, cached search/describe and schema-valid calls; verified deferred tools can also be activated through `capability`. Missing metadata defers startup unless the user explicitly configured otherwise; initializing the gateway runtime can then briefly start uncached servers for metadata only. Metadata discovery never authorizes invocation. The next needed call reconnects after idle cleanup. Never replay an uncertain mutation just because transport reconnects. Startup regenerates only recognizable image-owned entries and preserves custom commands, CA, credentials and unrelated settings.
 
 Managed request timeout is `360000` ms, resetting on progress in this adapter; supported elicitation pauses it and task requests have individual timeouts. It is not a fixed total workflow deadline. Navigation guidance uses `120000` ms where supported. Ten-minute adapter idle cleanup, twenty-minute provider `keep_alive=1200000`, Chrome SDK/CDP operation budgets and owner website authentication are independent. Active calls are not idle-killed; no health-ping workaround is added. [REQ-BROWSER-009](../../sdd/spec/browser-run.md#req-browser-009-mcp-and-chrome-sdk-timeout-profile) owns the profile.
 
@@ -859,7 +848,7 @@ The `commands/` tree is advanced-only: brainstorm, debug, deploy, review, and sd
 
 The `skills/` tree includes cloudflare-stack, ship (+ refs), ci-monitoring,
 pr-workflow, deploy-credentials, and safe-local-checks as default+advanced skills. Advanced skills
-include consult-llm, humanize (+ measurement reference), focused Cloudflare and design specialists,
+include humanize (+ measurement reference), focused Cloudflare and design specialists,
 spec-driven-development (+ reference templates for /sdd init scaffolding), sdd-init, sdd-clean,
 vault-operations, vault-note-capture, spec-enforce, spec-enforce-ac, spec-enforce-truth,
 doc-enforce, doc-enforce-lanes, doc-enforce-shape, doc-enforce-truth, tdd-enforce,
@@ -900,8 +889,7 @@ watcher ([AD158](../decisions/README.md#ad158-select-complete-upstream-graphify-
 
 Graphify tools ship as the native extension `extensions/graphify-native.ts` rather
 than through the MCP adapter — a Pi-native first-class choice. Pi still consumes
-MCP servers through `pi-mcp-adapter`: it explicitly connects `consult-llm` and
-`chrome-devtools`, then searches/describes or activates discovered deferred tools; config is `~/.pi/agent/mcp-adapter.json` in
+MCP servers through `pi-mcp-adapter`: it explicitly connects `chrome-devtools`, then searches/describes or activates discovered deferred tools; config is `~/.pi/agent/mcp-adapter.json` in
 `entrypoint.sh`.
 
 On a default start or when either Cloudflare credential is missing, Claude cleanup removes only complete recognized generated Browser Run constructors. Pi preparation already removes its recognized generated entries; no later name-only deletion runs. Custom commands, endpoints, headers, policy fields and ambiguous shapes remain, including under a managed name. Unchanged files are not rewritten; failed Pi preparation and malformed Claude JSON retain their existing preservation behavior. <!-- @impl: entrypoint.sh::remove_owned_browser_mcp_servers --> <!-- @impl: preseed/agents/pi/extensions/00-mcp-adapter-config.ts::preparePiMcpAdapterConfig --> Recognition uses constructor shape, not current credential equality or cryptographic provenance: an indistinguishable user-created constructor is not separately identifiable. See [REQ-BROWSER-006](../../sdd/spec/browser-run.md#req-browser-006-pi-interactive-browser-via-chrome-devtools-through-pi-mcp-adapter) AC4.
@@ -990,7 +978,7 @@ For BROWSER-003 AC6, native Pi skill materialization is owned by the Pi manifest
 
 Compare the delivered advanced skill with the [Pi decision order](../../preseed/agents/pi/skills/browser-run/SKILL.md#decision-order-cheapest-that-does-the-job): search, optional context/static fetch, raw HTTP, cheap rendered read, then interaction. Public read-only JS/bot-blocked tasks must select the cheap native surface before interactive browsing. Discover its live schemas and call the three read tools on the approved public target; use `wait_until: "networkidle0"` when needed and actual bounded selectors for scrape. PASS requires correct seed/gate comparisons, decision guidance and rendered outcomes; contradictory delivery or exposure is FAIL. Absent approved targets, authority or observations remain BLOCKED. These methods do not claim redirect/DNS protection.
 
-For BROWSER-005 AC2/AC4, reuse [Claude Browser Run observation](#claude-browser-run-observation) for existing gate/startup comparisons, and the [Claude decision order](../../preseed/agents/claude/skills/browser-run/SKILL.md#decision-order-cheapest-that-does-the-job). The supplemental registration owner is the top-level advanced/complete-credential Browser Run block, specifically `BROWSER_RUN_MCP_CLAUDE`, not `configure_consult_llm`. <!-- @impl: entrypoint.sh::BROWSER_RUN_MCP_CLAUDE --> Privately verify `browser-run` uses `node /opt/codeflare/browser-run-mcp/index.mjs` and its scoped environment matches the configured token/account source; record only equality/presence booleans. Correlate image identity and existing image-build import-smoke evidence with delivered files; do not install or launch a replacement server. Discover and exercise all three read MCP tools with the approved public target and bounded selectors, following the canonical skill. PASS requires correct image delivery, gated registration, scoped values and cheap-read-before-interaction guidance. Missing evidence is BLOCKED; mismatches are FAIL. REST observations do not qualify CDP authentication.
+For BROWSER-005 AC2/AC4, reuse [Claude Browser Run observation](#claude-browser-run-observation) for existing gate/startup comparisons, and the [Claude decision order](../../preseed/agents/claude/skills/browser-run/SKILL.md#decision-order-cheapest-that-does-the-job). The supplemental registration owner is the top-level advanced/complete-credential Browser Run block, specifically `BROWSER_RUN_MCP_CLAUDE`. <!-- @impl: entrypoint.sh::BROWSER_RUN_MCP_CLAUDE --> Privately verify `browser-run` uses `node /opt/codeflare/browser-run-mcp/index.mjs` and its scoped environment matches the configured token/account source; record only equality/presence booleans. Correlate image identity and existing image-build import-smoke evidence with delivered files; do not install or launch a replacement server. Discover and exercise all three read MCP tools with the approved public target and bounded selectors, following the canonical skill. PASS requires correct image delivery, gated registration, scoped values and cheap-read-before-interaction guidance. Missing evidence is BLOCKED; mismatches are FAIL. REST observations do not qualify CDP authentication.
 
 For BROWSER-007 AC5, additionally reuse Claude's denied-state registration comparison on the same candidate revision and inspect both runtimes' delivered `browser-run`/`browser-e2e` skill inventories. A missing-token state must have neither owned Claude MCP registration, no Pi interactive registration, no native read tools and neither skill. Preserve unrelated server definitions. PASS requires every absence and preservation comparison; unexpected exposure is FAIL. A tool absent only from an initial abbreviated list is not proof: inspect native discovery and configured MCP catalogues separately. This checks the startup-exposed surface, not whether the files existed in the seed before startup or whether a browser was acquired. It does not resolve BROWSER-006 AC7.
 
@@ -1194,11 +1182,7 @@ automated lifecycle behavior in native extensions. It routes explicit memory, Va
 note requests without embedding hook internals or requiring pre-task graph queries.
 
 `preseed/agents/claude/rules/git-workflow.md` is excluded for Pi only; Pi gets
-`preseed/agents/pi/rules/git-workflow.md` instead. The `consult-llm` skill depends
-on the consult-llm MCP tool, so it is excluded from the codex/opencode/antigravity
-transform lane. Pi still gets a native `consult-llm` skill + MCP server via
-`~/.pi/agent/mcp-adapter.json`, see
-[REQ-AGENT-031](../../sdd/spec/agents.md#req-agent-031-consult-llm-key-isolation-subscription-backend-and-multi-agent-parity).
+`preseed/agents/pi/rules/git-workflow.md` instead.
 
 Pi receives native TypeScript extensions for runtime behaviors that cannot be
 represented as transformed prose: `/sdd`, `/graphify`, `/vault`, `/note`, `/debug`,
@@ -1718,13 +1702,11 @@ Use separately authorized disposable owners/objects and the existing Settings/se
 | [REQ-AGENT-249](../../sdd/spec/agents.md#req-agent-249-session-mode-seed-reconciliation) | With an authorized disposable owner, inspect delivered paths after Recreate, bucket creation, Settings changes and already-authorized payment upgrade/downgrade/termination. Preserve an unrelated sentinel; inspect existing webhook, unmanaged and managed reconciliation-failure evidence separately. Do not manufacture billing events or failures. | Named triggers apply selected mode, preserve unrelated files, and keep webhook/unmanaged Settings failures nonfatal. Managed Settings returns the original error. Non-conflict failures attempt preference restoration, preserving repair targets; rollback failures are logged, not successful. Conflicts preserve newer preferences without publishing stale applied state. |
 | [REQ-AGENT-008 AC1](../../sdd/spec/agents.md#req-agent-008-preseed-deployed-to-container-on-start) | For a separately authorized disposable first-bucket creation, prearrange a harmless existing sentinel object and inspect before/after object inventories: only missing current-mode managed entries may be added; existing bytes and unrelated objects must survive. No bucket creation is authorized by this draft. | First seeding adds only missing current-mode managed objects; preexisting objects retain exact bytes and no object disappears. An empty baseline alone cannot establish the nonoverwrite branch. |
 | [REQ-AGENT-008 AC2](../../sdd/spec/agents.md#req-agent-008-preseed-deployed-to-container-on-start) | Inspect existing initial-sync/startup logs and nonsecret managed-file presence for an authorized disposable session. For timeout, require an existing failure receipt; do not force outages or change credentials. | Successful restore precedes agent launch. An observed timeout ends the bounded wait without bypassing required managed startup checks. Missing branch evidence remains unverified, not a passing result. |
-| [REQ-AGENT-009](../../sdd/spec/agents.md#req-agent-009-llm-api-key-storage-encrypted-in-kv) | Use two separately authorized disposable owner accounts with distinct test credentials; inspect each owner's normal masked credential listing and rejected cross-owner access through the supported boundary. Review durable owner-key mapping and encrypted representation without printing key values. One account's success is not isolation proof. | Each owner sees only its own durable masked credentials, cross-owner access is denied and stored representation is encrypted; no report exposes key material. |
 | [REQ-AGENT-010](../../sdd/spec/agents.md#req-agent-010-deploy-credential-storage-github-pat-cf-api-token) | In an authorized disposable account with test deploy credentials, make one authorized `DELETE /api/deploy-keys` request, then read the normal masked `GET /api/deploy-keys` response to confirm both credential slots are absent (`null`); do not clear real credentials. | One authorized DELETE removes both stored deploy credential slots; the subsequent masked GET shows neither remains. The current Settings OAuth cards have per-provider Disconnect, not a single clear-all control. |
 | [REQ-AGENT-011](../../sdd/spec/agents.md#req-agent-011-agent-skills--rules-manually-recreatable-from-settings) | For an authorized disposable owner, record managed paths, unrelated user bytes and storage statistics. Invoke Recreate in each mode; check desired-path replacement, inactive-managed-path removal, preserved user bytes and fresh statistics. Probe a fourth request within one minute only with separate approval; never erase production settings. | Recreate rewrites desired managed paths and removes inactive managed paths while unrelated user bytes survive. The fourth request inside one minute is limited, and subsequent statistics reflect invalidated/recomputed cache rather than stale values. |
 | [REQ-AGENT-012](../../sdd/spec/agents.md#req-agent-012-fast-cli-start-configurable) | Open Settings session defaults in an authorized account, toggle Fast Start, reload the view and inspect the saved value; restore the baseline only with authorization. Confirm this is the session preference, not a model-tier control. | The Settings session-defaults Fast Start toggle reflects the selected persisted preference after reload. |
 | [REQ-AGENT-018](../../sdd/spec/agents.md#req-agent-018-push--deploy-credential-management-ui) | With separately authorized OAuth configuration, verify each mode shows only configured Cloudflare; GitHub stays on the dashboard. Authorize the owner, choose an accessible account and start a disposable session. Perform an approved harmless API read, disconnect only that owner, repeat; inspect redacted outcomes, never secrets. | Configuration alone offers Connect, not a connected grant. The authorized owner read succeeds within its permissions; disconnect prevents further managed owner access without affecting another owner or administrator Browser Run. |
-| [REQ-AGENT-019](../../sdd/spec/agents.md#req-agent-019-branded-settings-ui) | Open the existing Settings UI, expand each provider row, inspect its SVG brand mark, check [accent preferences](terminal-and-ide.md#check-accent-preferences), and inspect Session controls; verify mode and sleep-timeout controls are there and agent type remains on session creation. This is qualitative UI observation, not a new UI implementation or screenshot harness. | Provider SVG rows expand inline; accent choice is available; Session has mode/sleep controls, while agent selection stays on session creation. |
-| [REQ-AGENT-020](../../sdd/spec/agents.md#req-agent-020-llm-api-key-management-ui) | In an authorized disposable Settings profile, attempt malformed test-key input, observe validation without saving a real secret, then use an approved valid test-key save if available. Inspect the rejection/success state and masked value only; no provider request or credential mutation is authorized now. | Malformed key input is rejected before persistence; an approved valid test-key path saves only validated input and exposes only a masked value. |
+| [REQ-AGENT-019](../../sdd/spec/agents.md#req-agent-019-branded-settings-ui) | Open the existing Settings UI, open Integrations, check [accent preferences](terminal-and-ide.md#check-accent-preferences), and inspect Session controls; verify mode and sleep-timeout controls are there and agent type remains on session creation. This is qualitative UI observation, not a new UI implementation or screenshot harness. | Only deployment connections appear in Integrations; accent choice is available; Session has mode/sleep controls, while agent selection stays on session creation. |
 | [REQ-AGENT-029](../../sdd/spec/agents.md#req-agent-029-deploy-credential-propagation-to-container) | In separately authorized fresh disposable containers with and without a GitHub credential, inspect git credential-helper configuration and an approved read-only HTTPS access result without retrieving the helper's secret. Confirm absence in the credentialless case and do not print helper credential output. | Credentialed startup configures authenticated HTTPS Git; credentialless startup does not install the credential helper. No secret value is printed. |
 | [REQ-AGENT-032](../../sdd/spec/agents.md#req-agent-032-starter-documentation-manually-recreatable-from-settings) | For an authorized disposable Getting Started reseed, record storage statistics, perform the existing tutorial recreate action once, and reopen statistics; compare the changed seeded objects with the invalidated/recomputed cache rather than assuming an HTTP success proves invalidation. | After tutorial reseeding, storage statistics are recomputed from current objects rather than returned from the old cache. |
 | [REQ-AGENT-049](../../sdd/spec/agents.md#req-agent-049-auto-upgrade-preseed-on-release) | Compare existing sorted compiled payload keys/bytes with their recorded content hash, then inspect an already-authorized successful manual/automatic reconciliation's persisted applied identity and the next dashboard upgrade-decision response. Repeat identity comparisons for missing/outdated stored identity and Enterprise inputs without manufacturing releases. | Content hash is deterministic over sorted managed documents; successful reconcile stores the applied identity. Dashboard upgrade decisions compare stored identity/mode with current desired environment, including missing/stale identity and Enterprise inputs. |
@@ -1909,17 +1891,6 @@ Existing executable owners: Claude Graphify [Quick Reference recipes](../../pres
 | [REQ-AGENT-043](../../sdd/spec/agents.md#req-agent-043-graphify-build-mode-dispatch) | Compare separately requested builds on code-only and mixed inputs in Claude and Pi. Check AST-only, no-graph and Full semantic choices after detection. | Cloning never prompts. Explicit AST-only or no-graph choices avoid duplicate questions. Full semantic dispatch requires confirmation of actual uncached file and subagent counts. |
 | [REQ-AGENT-270](../../sdd/spec/agents.md#req-agent-270-graphify-semantic-worker-handoff) | Inspect already authorized Advanced build/update transcripts and cached/merged structures for the model policy, cache-first handoff and preserved hyperedges. Check Pi instructions for headless or provider-label routes. Do not launch semantic work or set a model here. | Advanced subagents bound context and preserve all structures through cache-first merge. Claude uses its configured extraction model; Pi inherits the active model unless explicitly overridden. Pi instructions contain no headless/provider-label route. |
 
-### Consultation startup acceptance
-
-Use the existing consult-llm user gate and model-selection procedure; inspect redacted configuration and already-authorized transcripts. Never print provider keys, run key-verification endpoints, export keys globally, run a literal leading bang, or replay an uncertain operation. Enterprise absence and unrelated MCP settings remain separate checks. Actual inference requires explicit current-user request; use managed transport, not raw-key HTTP.
-
-
-
-| Contract | Action | Required observation |
-|---|---|---|
-| [REQ-AGENT-031](../../sdd/spec/agents.md#req-agent-031-consult-llm-key-isolation-subscription-backend-and-multi-agent-parity) | Inspect redacted Claude/Pi startup with provider-key, subscription-login, provider-less and Enterprise inputs. Compare scoped MCP environment names, leading-bang serialization, OpenAI subscription preference/API fallback and Gemini API use; preserve unrelated-server sentinel and compare other-agent inventories. Credential/backend operations require separately authorized disposable observations, never credential probes or replay. | Provider keys are scoped to Claude/Pi MCP children, literal bangs remain data, OpenAI prefers subscription with key fallback and Gemini uses its key. Other agents receive neither consultation skill nor server. Provider-less/Enterprise startup removes only owned stale entries and preserves unrelated configuration. |
-| [REQ-AGENT-069](../../sdd/spec/agents.md#req-agent-069-pi-consult-llm-mcp-lazy-wiring) | Compare redacted before/after Claude and Pi MCP startup configs containing an unrelated sentinel server: owned-entry replacement may change only the managed consultation entry and must preserve every unrelated server/setting. Inspect Pi's current mcp-adapter.json ownership path and Claude replacement separately; do not replay or execute consultation. | Pi and Claude owned-entry refresh preserves every unrelated MCP server and setting; Pi uses its native adapter config and Claude's replacement behavior is unchanged. |
-
 ### Herdr projection inspection
 
 Inspect existing default/advanced compiled inventories for exactly one native Herdr skill. For actual topology/orchestration use the already-shipped Pi Herdr Gate, Fast UI operations, Agent orchestration and Avoid command discovery loops. This inspection authorizes no pane, process, helper or server operation.
@@ -2082,12 +2053,8 @@ The complete RPIV image compatibility and prewarm contract belongs to the [Pi pa
 - Staging a file named after a test runner is not execution.
 - A chained or nested actual runner still blocks.
 
-### REQ-AGENT-069 preserved clauses
-
-- Pi reads `consult-llm` from `~/.pi/agent/mcp-adapter.json` through pi-mcp-adapter after explicit connection and exact registered-tool activation.
-
 <a id="req-agent-217-preserved-clauses"></a>
-The complete lossless MCP migration contract belongs to the [Pi package reference](../references/pi-packages.md#mcp-adapter-and-consult-llm); [REQ-AGENT-217](../../sdd/spec/mcp.md#req-agent-217-lossless-pi-mcp-adapter-migration) is owned by Model Context Protocol.
+The complete lossless MCP migration contract belongs to the [Pi package reference](../references/pi-packages.md#mcp-adapter); [REQ-AGENT-217](../../sdd/spec/mcp.md#req-agent-217-lossless-pi-mcp-adapter-migration) is owned by Model Context Protocol.
 
 ## Related Documentation
 

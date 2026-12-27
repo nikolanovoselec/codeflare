@@ -37,8 +37,6 @@ function baseState(): ContainerEnvState {
     _workspaceSyncEnabled: false,
     _fastStartEnabled: false,
     _tabConfig: null,
-    _openaiApiKey: null,
-    _geminiApiKey: null,
     _githubToken: null,
     _cloudflareApiToken: null,
     _cloudflareAccountId: null,
@@ -211,8 +209,6 @@ describe('container secret hygiene: no AWS_* anywhere, CF token placeholder-only
       _githubToken: 'gho_real',
       _cloudflareApiToken: 'stray-real-cf-token', // a stray real token must NOT leak
       _cloudflareAccountId: 'browser-acct',
-      _openaiApiKey: 'sk-openai',
-      _geminiApiKey: 'gem-key',
       _containerAuthToken: 'do-issued-token',
     } as unknown as ContainerEnvState;
     const vars = buildEnvVars(state, { ENTERPRISE_MODE: 'active' } as Env);

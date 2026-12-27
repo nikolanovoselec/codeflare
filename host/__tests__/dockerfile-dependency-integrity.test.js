@@ -70,7 +70,6 @@ describe('REQ-OPS-033: build dependencies have committed integrity', () => {
       '@openai/codex',
       'bun',
       'chrome-devtools-mcp',
-      'consult-llm-mcp',
       'context-mode',
       'esbuild',
       'opencode-ai',

@@ -52,9 +52,6 @@ function buildSetBucketNameBody(params: ContainerConfigPayload): string {
     workspaceSyncEnabled: params.workspaceSyncEnabled,
     syncPolicyMode: parseStoredSyncPolicyMode(params.syncPolicyMode),
     fastStartEnabled: params.fastStartEnabled,
-    // Fresh startup snapshot: null revokes; omission is reserved for partial updates.
-    openaiApiKey: params.llmKeys?.openaiApiKey ?? null,
-    geminiApiKey: params.llmKeys?.geminiApiKey ?? null,
     // REQ-AGENT-029 AC2: this start-time payload is an authoritative snapshot.
     // Send absent deploy credentials as explicit null so a restart clears stale
     // in-memory values in the container DO. The receiver reserves omission for

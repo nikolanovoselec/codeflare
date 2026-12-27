@@ -8,7 +8,6 @@ import SettingsPanel from '../../components/SettingsPanel';
 vi.mock('../../api/client', () => ({
   getUser: async () => ({ email: 'owner@example.test', authenticated: true, hasSubscribed: true, subscribedMode: 'default' }),
   getDeployKeys: async () => ({}), updateDeployKeys: async () => ({}), deleteDeployKeys: async () => undefined,
-  getLlmKeys: async () => ({}), updateLlmKeys: async () => ({}),
 }));
 vi.mock('../../api/storage', () => ({ recreateGettingStartedDocs: vi.fn(), recreateAgentConfigs: vi.fn() }));
 vi.mock('../../stores/session', () => ({ sessionStore: {

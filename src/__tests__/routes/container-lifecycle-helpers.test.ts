@@ -478,33 +478,6 @@ describe('Container lifecycle extracted helpers / REQ-SESSION-007 (validateSessi
       expect(body.gitCloneRepo).toBe('octo/api');
     });
 
-    it('includes LLM keys in setBucketName body when provided', async () => {
-      mockGetStoredBucketName.mockResolvedValue('old-bucket');
-
-      const paramsWithLlm = {
-        ...baseParams,
-        llmKeys: { openaiApiKey: 'sk-test123', geminiApiKey: 'AIzaSy-test456' },
-      };
-
-      await configureContainerDO(paramsWithLlm);
-
-      const fetchCall = mockContainer.fetch.mock.calls[0][0] as Request;
-      const body = await fetchCall.json() as Record<string, unknown>;
-      expect(body.openaiApiKey).toBe('sk-test123');
-      expect(body.geminiApiKey).toBe('AIzaSy-test456');
-    });
-
-    it('REQ-AGENT-031 AC1: fresh absent LLM keys are explicit clears', async () => {
-      mockGetStoredBucketName.mockResolvedValue('old-bucket');
-
-      await configureContainerDO(baseParams);
-
-      const fetchCall = mockContainer.fetch.mock.calls[0][0] as Request;
-      const body = await fetchCall.json() as Record<string, unknown>;
-      expect(body.openaiApiKey).toBeNull();
-      expect(body.geminiApiKey).toBeNull();
-    });
-
     it('DEEP-20-002: sends newly absent deploy credentials as explicit null on restart', async () => {
       mockGetStoredBucketName.mockResolvedValue('test-bucket');
 

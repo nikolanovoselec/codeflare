@@ -207,8 +207,11 @@
   }
 
   .layout-workspace--chat[data-chat-compact] .pi-web-chat__frame {
-    /* Draw the frame without taking space from the edge-to-edge iframe. */
-    outline: 1px solid var(--color-border-default);
+    /* Keep the focus ring inside the side edges. An inset outline alone
+       competes with the embedded prompt at the phone’s pixel boundary. */
+    --compact-edge: color-mix(in srgb, var(--color-border-default), white 22%);
+    border-inline: 1px solid var(--compact-edge);
+    outline: 1px solid var(--compact-edge);
     outline-offset: -1px;
   }
 

@@ -11,13 +11,13 @@ disable-model-invocation: true
 ## Discover, connect and call
 
 1. Activate the exact `mcp` tool through `capability`, inspect its live schema, and call `{}` to inspect configured servers and catalogue coverage. Names identify connections, never relevance.
-2. Use valid cached catalogues without keeping connections alive. When live access or missing metadata requires an authorized connection, use `{"connect":"<configured server>"}`. Consult requires the explicit-user-request gate in `consult-llm`.
+2. Use valid cached catalogues without keeping connections alive. When live access or missing metadata requires an authorized connection, use `{"connect":"<configured server>"}`.
 3. Search using `{"search":"<capability words>","limit":12,"offset":0}`; inspect a returned definition using `{"describe":"<exact returned tool name>"}`. Never manufacture prefixes, names or argument schemas.
 4. Execute with `{"tool":"<exact returned tool name>","args":{}}`, filling arguments from that live definition. Search-activated direct tools can also be found and activated through `capability`; activation alone does not establish a connection or permission.
 
 For a secret handoff between servers or endpoints, follow [private Code Mode transfer](../mcp-portal-execution/SKILL.md#private-code-mode-transfer) **before** calling the source. Ordinary calls stay on the dedicated tool.
 
-Deferred startup is not a prohibition on cold discovery: the first gateway operation may briefly start uncached servers to read metadata. This never authorizes consultation or other tool actions; keep their user-request gates.
+Deferred startup is not a prohibition on cold discovery: the first gateway operation may briefly start uncached servers to read metadata. This never authorizes tool actions; keep their user-request gates.
 
 Global configuration is `<agent dir>/mcp-adapter.json`; trusted project overrides follow upstream precedence. `/mcp-adapter` manages connections; managed portal authorization still belongs in Codeflare Settings. Do not use Pi's `/mcp-auth` for managed portals or copy credentials between clients.
 

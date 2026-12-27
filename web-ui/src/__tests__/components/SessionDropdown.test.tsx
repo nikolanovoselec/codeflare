@@ -5,6 +5,13 @@ import { render, screen, fireEvent, cleanup, within } from '@solidjs/testing-lib
 import { createSignal } from 'solid-js';
 import { mdiViewCompactOutline } from '@mdi/js';
 import SessionDropdown from '../../components/SessionDropdown';
+import GuidedTourHost from '../../components/tours/GuidedTourHost';
+import { createGuidedTours } from '../../lib/guided-tours/controller';
+
+vi.mock('../../api/guided-tours', () => ({
+  getTourProgress: async () => ({ automatic: true, tours: { switcher: 'new' } }),
+  updateTourProgress: async () => undefined,
+}));
 import SessionSwitcher from '../../components/SessionSwitcher';
 import { terminalWorkspaceStore } from '../../stores/terminal-workspace';
 import { sessionStore } from '../../stores/session';
@@ -140,6 +147,22 @@ describe('SessionDropdown', () => {
   });
 
   describe('New Session button', () => {
+    it('guides the newly opened Code agent choices without starting a session', async () => {
+      const rect = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(new DOMRect(20, 20, 160, 44));
+      try {
+        render(() => {
+          const tours = createGuidedTours(() => 'owner', () => ({ demo: false, pi: true, github: true, vscode: true }));
+          return <><SessionDropdown {...defaultProps} /><GuidedTourHost tours={tours} surface="code" /></>;
+        });
+        await screen.findByRole('dialog', { name: 'Start another session' });
+        fireEvent.click(screen.getByRole('button', { name: 'New Session' }));
+        await screen.findByRole('dialog', { name: 'Choose how to start' });
+        expect(screen.getByRole('button', { name: /^Pi\b/ })).toBeVisible();
+        expect(defaultProps.onCreateSession).not.toHaveBeenCalled();
+        expect(defaultProps.onClose).not.toHaveBeenCalled();
+      } finally { rect.mockRestore(); }
+    });
+
     it.each([false, true])('toggles allowed Code agents inline without another dialog (mobile: %s)', isMobileView => {
       render(() => <SessionDropdown {...defaultProps} isMobileView={isMobileView} />);
       const menu = within(screen.getByTestId('session-dropdown'));

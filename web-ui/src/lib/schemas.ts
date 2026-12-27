@@ -619,12 +619,6 @@ export const StoragePreviewBinaryResponseSchema = z.object({
   lastModified: z.string(),
 });
 
-// LLM API keys response schema
-export const LlmKeysResponseSchema = z.object({
-  openaiApiKey: z.string().optional(),
-  geminiApiKey: z.string().optional(),
-});
-
 // Deploy keys response schema
 const CloudflareAccountSchema = z.object({
   id: z.string(),

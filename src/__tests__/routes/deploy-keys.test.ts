@@ -799,7 +799,7 @@ describe('Deploy Keys routes / REQ-AGENT-018 (deploy credential storage)', () =>
   });
 
   // ─── Encryption (CF-003) ─────────────────────────────────────────────────
-  // Ported from llm-keys.test.ts. The base test app sets no ENCRYPTION_KEY, so
+  // The base test app sets no ENCRYPTION_KEY, so
   // the v1:-ciphertext path went unasserted here. With ENCRYPTION_KEY set, PUT
   // must store an encrypted v1: blob (not plaintext JSON) and GET must decrypt
   // and mask it round-trip.

@@ -86,13 +86,17 @@ function ownedServer(name: string, server: unknown): boolean {
         && typeof value.Authorization === "string" && value.Authorization.startsWith("Bearer ");
     } catch { return false; }
   }
-  const env = value.env;
+  // Legacy cleanup only. A matching name and binary are not enough to
+  // remove a user server; the image always emitted a provider environment.
+  const env = value.env as Record<string, unknown> | undefined;
+  if (!env || typeof env !== "object" || Array.isArray(env) || !Object.keys(env).length) return false;
+  if ((Object.hasOwn(env, "CONSULT_LLM_OPENAI_BACKEND") || Object.hasOwn(env, "CONSULT_LLM_CODEX_REASONING_EFFORT"))
+    && (env.CONSULT_LLM_OPENAI_BACKEND !== "codex-cli" || env.CONSULT_LLM_CODEX_REASONING_EFFORT !== "high")) return false;
   return Object.keys(value).every(key => ["command", "args", "env", "lifecycle", ...managedFields].includes(key))
-    && (value.args === undefined || (Array.isArray(value.args) && value.args.length === 0))
+    && Array.isArray(value.args) && value.args.length === 0
     && (value.lifecycle === undefined || value.lifecycle === "lazy")
-    && (env === undefined || (!!env && typeof env === "object" && !Array.isArray(env)
-      && Object.entries(env).every(([key, entry]) => typeof entry === "string" && ["OPENAI_API_KEY", "GEMINI_API_KEY",
-        "CONSULT_LLM_OPENAI_BACKEND", "CONSULT_LLM_CODEX_REASONING_EFFORT"].includes(key))));
+    && Object.entries(env).every(([key, entry]) => typeof entry === "string" && entry.length > 0
+      && ["OPENAI_API_KEY", "GEMINI_API_KEY", "CONSULT_LLM_OPENAI_BACKEND", "CONSULT_LLM_CODEX_REASONING_EFFORT"].includes(key));
 }
 function managedOnly(value: Config): boolean {
   return Object.keys(value).every(key => key === "mcpServers" || key === "settings")

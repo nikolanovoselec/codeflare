@@ -55,7 +55,6 @@ async function http(input: RequestInfo | URL, init?: RequestInit): Promise<Respo
   if (path === `/api/vault/${sessionId}/status`) return Response.json({ vaultReady: true });
   if (path === '/api/mcp-portals') return Response.json({ portals: [] });
   if (path === '/api/github/status' || path === '/api/cloudflare/status') return Response.json({ connected: false });
-  if (path === '/api/llm-keys') return Response.json({});
   return new Response('Not part of this fixture', { status: 404 });
 }
 

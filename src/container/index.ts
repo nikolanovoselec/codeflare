@@ -234,8 +234,6 @@ export class container extends Container<Env> implements ContainerEnvState {
   _syncPolicyMode: import('../lib/sync-policy').SyncPolicyMode = 'exclude';
   _fastStartEnabled: boolean = true;
   _tabConfig: TabConfig[] | null = null;
-  _openaiApiKey: string | null = null;
-  _geminiApiKey: string | null = null;
   _githubToken: string | null = null;
   _cloudflareApiToken: string | null = null;
   _cloudflareAccountId: string | null = null;

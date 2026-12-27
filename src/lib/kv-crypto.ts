@@ -1,7 +1,7 @@
 /**
  * KV encryption primitives — AES-256-GCM via Web Crypto API.
  *
- * Encrypts/decrypts credential values stored in KV (llm-keys, deploy-keys, r2token).
+ * Encrypts/decrypts credential values stored in KV (deploy-keys, r2token).
  * When ENCRYPTION_KEY is not set, all operations fall back to plaintext JSON.
  *
  * Ciphertext format: "v1:" + base64(12-byte IV + ciphertext+tag)

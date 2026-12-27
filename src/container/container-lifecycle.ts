@@ -102,8 +102,6 @@ function clearOperationalMemory(host: LifecycleHost): void {
   host._r2SecretAccessKey = null;
   host._containerAuthToken = null;
   host._vaultKey = null;
-  host._openaiApiKey = null;
-  host._geminiApiKey = null;
   host._githubToken = null;
   host._cloudflareApiToken = null;
   host._cloudflareAccountId = null;

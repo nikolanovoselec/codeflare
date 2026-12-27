@@ -31,14 +31,14 @@ const StorageBreadcrumbs: Component<StorageBreadcrumbsProps> = (props) => {
         <button
           type="button"
           class="storage-icon-btn"
-          data-testid="storage-up-btn"
+          data-tour="storage-up" data-testid="storage-up-btn"
           title="Go up"
           onClick={() => storageStore.navigateUp()}
         >
           <Icon path={mdiArrowUp} size={16} />
         </button>
       </Show>
-      <nav ref={rail} class="storage-breadcrumbs" aria-label="Storage path" data-tour="storage-path" data-testid="storage-breadcrumbs">
+      <nav ref={rail} class="storage-breadcrumbs" aria-label="Storage path" data-tour={!props.standalone || props.currentPrefix ? 'storage-path' : undefined} data-testid="storage-breadcrumbs">
         <Show when={!props.standalone}>
           <button type="button" class="breadcrumb-item breadcrumb-home" title="Storage home"
             aria-current={props.currentPrefix === '' ? 'location' : undefined}

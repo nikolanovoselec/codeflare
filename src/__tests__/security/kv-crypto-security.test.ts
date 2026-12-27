@@ -33,8 +33,8 @@ describe('REQ-SEC-004 AC4: KV key name bound as AAD', () => {
     const key = await importEncryptionKey(base64Key);
     const plaintext = JSON.stringify({ secret: 'hunter2' });
 
-    // Encrypt under "llm-keys:alice"
-    const ciphertext = await encryptForKV(plaintext, key, 'llm-keys:alice');
+    // Encrypt under "deploy-keys:alice"
+    const ciphertext = await encryptForKV(plaintext, key, 'deploy-keys:alice');
 
     // Attempt to decrypt under a different KV key name — must fail due to AAD mismatch
     const cipherPayload = ciphertext.slice('v1:'.length);
@@ -62,14 +62,14 @@ describe('REQ-SEC-004 AC4: KV key name bound as AAD', () => {
     const key = await importEncryptionKey(base64Key);
     const mockKV = createMockKV();
 
-    const data = { openaiApiKey: 'sk-secret' };
+    const data = { githubToken: 'sk-secret' };
 
-    // Store under "llm-keys:user" but seed the KV store with value encrypted under a different key name
+    // Store under "deploy-keys:user" but seed the KV store with value encrypted under a different key name
     const wrongKeyEncrypted = await encryptForKV(JSON.stringify(data), key, 'r2token:user');
-    mockKV._store.set('llm-keys:user', wrongKeyEncrypted);
+    mockKV._store.set('deploy-keys:user', wrongKeyEncrypted);
 
     // getAndDecrypt must return null — AAD mismatch means decryption fails
-    const result = await getAndDecrypt(mockKV as unknown as KVNamespace, 'llm-keys:user', key);
+    const result = await getAndDecrypt(mockKV as unknown as KVNamespace, 'deploy-keys:user', key);
     expect(result).toBeNull();
   });
 });
@@ -127,9 +127,9 @@ describe('REQ-SEC-006 AC5: write-back failure returns correct data to caller', (
     const key = await importEncryptionKey(base64Key);
     const mockKV = createMockKV();
 
-    const data = { openaiApiKey: 'sk-migrate-me' };
+    const data = { githubToken: 'sk-migrate-me' };
     // Store as plaintext (legacy, pre-encryption) — no v1: prefix
-    mockKV._store.set('llm-keys:migrate@example.com', JSON.stringify(data));
+    mockKV._store.set('deploy-keys:migrate@example.com', JSON.stringify(data));
 
     // Make the write-back put() throw to simulate transient KV error
     const originalPut = mockKV.put;
@@ -137,7 +137,7 @@ describe('REQ-SEC-006 AC5: write-back failure returns correct data to caller', (
 
     const result = await getAndDecrypt<typeof data>(
       mockKV as unknown as KVNamespace,
-      'llm-keys:migrate@example.com',
+      'deploy-keys:migrate@example.com',
       key
     );
 

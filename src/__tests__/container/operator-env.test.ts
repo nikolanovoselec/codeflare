@@ -18,7 +18,7 @@ function state(overrides: Partial<ContainerEnvState> = {}): ContainerEnvState {
   return { _bucketName: 'owner-bucket', _r2AccountId: 'account', _r2Endpoint: 'https://r2.example.test',
     _r2AccessKeyId: 'real-r2-key', _r2SecretAccessKey: 'real-r2-secret', _strictEgress: false,
     _r2SseDisabled: false, _workspaceSyncEnabled: true, _fastStartEnabled: true, _tabConfig: null,
-    _openaiApiKey: 'real-openai', _geminiApiKey: 'real-gemini', _githubToken: 'real-github',
+    _githubToken: 'real-github',
     _cloudflareApiToken: 'real-cloudflare', _cloudflareAccountId: 'cf-account', _cloudflareOauthAccountId: null,
     _encryptionKey: 'real-master-key',
     _sessionMode: 'default', _sessionWorkspace: 'terminal', _terminalMode: 'classic', _containerAuthToken: 'host-token',
@@ -118,8 +118,8 @@ describe('operator container environment', () => {
     expect(vars.R2_ACCESS_KEY_ID).toBe('real-r2-key');
     expect(vars.R2_SECRET_ACCESS_KEY).toBe('real-r2-secret');
     expect(vars.ENCRYPTION_KEY).toBe('real-master-key');
-    expect(vars.CODEFLARE_OPENAI_API_KEY).toBe('real-openai');
-    expect(vars.CODEFLARE_GEMINI_API_KEY).toBe('real-gemini');
+    expect(vars.CODEFLARE_OPENAI_API_KEY).toBeUndefined();
+    expect(vars.CODEFLARE_GEMINI_API_KEY).toBeUndefined();
     expect(vars.GH_TOKEN).toBe('real-github');
     expect(vars.CLOUDFLARE_API_TOKEN).toBe('real-cloudflare');
     expect(vars.WORKSPACE_SYNC_ENABLED).toBe('true');
