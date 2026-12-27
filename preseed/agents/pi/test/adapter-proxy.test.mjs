@@ -126,13 +126,13 @@ test('REQ-BROWSER-009: native request timeout resets on progress and cancellatio
   const silent = await f.sample({ operation: 'answer', delayMs: 2500 });
   assert.equal(silent.details.error, 'call_failed'); assert.match(JSON.stringify(silent), /timeout|timed out/i);
   const controller = new AbortController();
-  const receiptOffset = f.observations().length;
-  const request = f.sample({ operation: 'answer', delayMs: 4000 }, controller.signal);
-  await until(() => f.observations().slice(receiptOffset).some(row => row.event === 'called' && row.operation === 'answer'));
+  const operation = 'explicit-abort';
+  const request = f.sample({ operation, delayMs: 4000 }, controller.signal);
+  await until(() => f.observations().some(row => row.event === 'called' && row.operation === operation));
   controller.abort();
   const cancelled = await request;
   assert.equal(cancelled.details.error, 'aborted'); assert.match(JSON.stringify(cancelled), /cancel|abort/i);
-  await until(() => f.observations().some(row => row.event === 'cancelled' && row.operation === 'answer'));
+  await until(() => f.observations().some(row => row.event === 'cancelled' && row.operation === operation));
 });
 
 test('REQ-AGENT-217: transport recovery never replays an uncertain mutation and shutdown releases child processes', { timeout: 25000 }, async t => {
