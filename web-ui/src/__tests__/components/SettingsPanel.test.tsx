@@ -5,6 +5,7 @@ import { within } from '@testing-library/dom';
 import { createSignal } from 'solid-js';
 import SettingsPanel from '../../components/SettingsPanel';
 import { loadSettings, saveSettings, defaultSettings } from '../../lib/settings';
+import type { GuidedTours } from '../../lib/guided-tours/controller';
 import type { Settings } from '../../lib/settings';
 import type { UserPreferences } from '../../types';
 import * as storageApi from '../../api/storage';
@@ -1050,7 +1051,12 @@ describe('SettingsPanel Component / REQ-AGENT-019 (branded settings UI)', () => 
           currentUserEmail="admin@example.com"
         />
       ));
-      fireEvent.click(screen.getByTestId('accordion-header-admin'));
+      const groups = screen.getAllByRole('button', { expanded: false });
+      const admin = screen.getByRole('button', { name: /^Administration/ });
+      expect(groups[groups.length - 1]).toBe(admin);
+      expect(screen.getByRole('button', { name: /^Guided Tours/ }).compareDocumentPosition(admin)
+        & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      fireEvent.click(admin);
 
       const administrationLink = screen.getByRole('link', { name: /Open Administration/ });
       expect(administrationLink).toHaveAttribute('href', '/admin');
@@ -1306,6 +1312,113 @@ describe('SettingsPanel Component / REQ-AGENT-019 (branded settings UI)', () => 
       ));
 
       expect(screen.queryByTestId('settings-r2-warning')).not.toBeInTheDocument();
+    });
+  });
+
+  describe('Guided Tours management', () => {
+    function openTours() {
+      fireEvent.click(screen.getByRole('button', { name: /^Guided Tours/ }));
+      return within(screen.getByRole('region', { name: 'Guided Tours' }));
+    }
+
+    function manage() {
+      const [open, setOpen] = createSignal(true);
+      const [automatic, setAutomatic] = createSignal(true);
+      const [pending, setPending] = createSignal<string>();
+      const [error, setError] = createSignal<string>();
+      const [ready, setReady] = createSignal(true);
+      const [items, setItems] = createSignal<ReturnType<GuidedTours['items']>>([
+        { id: 'settings', name: 'Settings', hint: 'Adjust preferences.', status: 'Not started' },
+        { id: 'storage', name: 'Storage Browser', hint: 'Open Storage Browser.', status: 'In progress' },
+        { id: 'dashboard', name: 'Dashboard', hint: 'View sessions.', status: 'Completed' },
+        { id: 'code', name: 'Code Mode', hint: 'Open Code Mode.', status: 'Dismissed' },
+      ]);
+      const launches: { id: string; settingsOpen: boolean }[] = [];
+      const tours: GuidedTours = {
+        ready, error, retry: () => { setError(undefined); setReady(true); },
+        automatic, setAutomatic, items, pending, cancelPending: () => setPending(undefined),
+        start: id => { launches.push({ id, settingsOpen: open() }); },
+        reset: () => setItems(rows => rows.map(row => ({ ...row, status: 'Not started' as const }))),
+      };
+      render(() => <SettingsPanel isOpen={open()} onClose={() => setOpen(false)} tours={tours} />);
+      return { panel: openTours(), launches, setPending, setError, setReady, setItems };
+    }
+
+    it('exposes Guided Setup and accordion targets without a controller', () => {
+      sessionStoreState.saasMode = false;
+      render(() => <SettingsPanel isOpen enterpriseMode currentUserRole="user" onClose={() => {}} />);
+      const panel = openTours();
+      expect(panel.getByRole('link', { name: 'Guided Setup' })).toHaveAttribute('href', '/app/onboarding');
+      for (const group of ['appearance', 'session', 'deploy', 'mcp', 'tours']) {
+        expect(screen.getByTestId(`accordion-header-${group}`)).toHaveAttribute('data-tour', `settings-${group}`);
+      }
+      expect(screen.getByTestId('accordion-header-appearance')).toHaveAttribute('aria-expanded', 'false');
+    });
+
+    it('shows available tour progress and starts Settings without closing', () => {
+      const { panel, launches, setItems } = manage();
+      for (const status of ['Not started', 'In progress', 'Completed', 'Dismissed']) {
+        expect(panel.getByText(status)).toBeInTheDocument();
+      }
+      expect(panel.getByText('Open Storage Browser.')).toBeInTheDocument();
+      expect(panel.getByRole('button', { name: 'Replay Code Mode' })).toBeEnabled();
+      fireEvent.click(panel.getByRole('button', { name: 'Start Settings' }));
+      expect(launches).toEqual([{ id: 'settings', settingsOpen: true }]);
+      setItems([]);
+      expect(panel.queryByRole('listitem')).not.toBeInTheDocument();
+      expect(panel.getByText(/no tours available/i)).toBeInTheDocument();
+    });
+
+    it.each([['Resume Storage Browser', 'storage'], ['Replay Dashboard', 'dashboard']])(
+      'closes Settings before %s', (name, id) => {
+        const { panel, launches } = manage();
+        fireEvent.click(panel.getByRole('button', { name }));
+        expect(launches).toEqual([{ id, settingsOpen: false }]);
+      });
+
+    it('allows manual tours with automatic tours off and cancels a queued tour', () => {
+      const { panel, setPending } = manage();
+      const toggle = panel.getByRole('switch', { name: 'Automatic tours' });
+      expect(toggle).toHaveAttribute('aria-checked', 'true');
+      fireEvent.click(toggle);
+      expect(toggle).toHaveAttribute('aria-checked', 'false');
+      expect(panel.getByRole('button', { name: 'Resume Storage Browser' })).toBeEnabled();
+      setPending('Storage Browser');
+      expect(panel.getByRole('status')).toHaveTextContent('Storage Browser');
+      fireEvent.click(panel.getByRole('button', { name: 'Cancel queued tour' }));
+      expect(panel.queryByText(/Storage Browser is queued/)).not.toBeInTheDocument();
+      expect(panel.queryByRole('button', { name: 'Cancel queued tour' })).not.toBeInTheDocument();
+    });
+
+    it('keeps Guided Setup available while loading and retries tour errors', () => {
+      const { panel, setReady, setError } = manage();
+      setReady(false);
+      expect(panel.getByRole('status')).toHaveTextContent(/loading/i);
+      expect(panel.queryByRole('switch')).not.toBeInTheDocument();
+      setError('Could not load tours.');
+      expect(panel.getByRole('alert')).toHaveTextContent('Could not load tours.');
+      expect(panel.getByRole('link', { name: 'Guided Setup' })).toHaveAttribute('href', '/app/onboarding');
+      fireEvent.click(panel.getByRole('button', { name: 'Retry' }));
+      expect(panel.queryByRole('alert')).not.toBeInTheDocument();
+      expect(panel.getByRole('switch')).toBeEnabled();
+    });
+
+    it('confirms only tour progress reset and lets Escape cancel without closing Settings', () => {
+      const { panel } = manage();
+      const reset = panel.getByRole('button', { name: 'Reset all tours' });
+      fireEvent.click(reset);
+      expect(panel.getByText(/Guided Setup and dashboard tips/i)).toBeInTheDocument();
+      fireEvent.keyDown(panel.getByRole('button', { name: 'Cancel' }), { key: 'Escape' });
+      expect(reset).toHaveFocus();
+      expect(panel.queryByRole('button', { name: 'Confirm reset' })).not.toBeInTheDocument();
+      expect(panel.getByText('Completed')).toBeInTheDocument();
+      fireEvent.click(reset);
+      fireEvent.click(panel.getByRole('button', { name: 'Cancel' }));
+      expect(panel.getByText('In progress')).toBeInTheDocument();
+      fireEvent.click(reset);
+      fireEvent.click(panel.getByRole('button', { name: 'Confirm reset' }));
+      expect(panel.getAllByText('Not started')).toHaveLength(4);
+      expect(reset).toHaveFocus();
     });
   });
 

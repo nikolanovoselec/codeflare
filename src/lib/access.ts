@@ -1166,7 +1166,7 @@ export async function resolveRouteCatalog(
  *
  * Existing records (a setup admin or a prior JIT user) are returned unchanged —
  * JIT never overwrites a role or downgrades an admin. No welcome email is sent
- * (the customer's own directory owns onboarding). REQ-ENTERPRISE-010.
+ * (the customer's directory owns admission). REQ-ENTERPRISE-010.
  */
 export async function resolveOrProvisionEnterpriseUser(
   kv: KVNamespace,
@@ -1220,6 +1220,7 @@ export async function resolveOrProvisionEnterpriseUser(
   // AC3) instead of degrading to 'default'. No welcome email.
   await kv.put(`user:${normalizedEmail}`, JSON.stringify({
     addedBy: 'enterprise-jit',
+    onboardingComplete: false,
     addedAt: new Date().toISOString(),
     role: 'user',
     accessTier: 'advanced',

@@ -100,6 +100,7 @@
 }
 
 .settings-panel .settings-group-title { font-size: var(--text-lg); }
+.settings-panel #accordion-header-admin .settings-group-title { color: var(--color-accent); }
 .settings-panel .type-label { color: var(--color-text-primary); font-size: var(--text-base); }
 .settings-panel .type-hint { display: block; font-size: var(--text-sm); }
 .settings-panel :is(input, select, button) { font-family: inherit; }
@@ -1104,4 +1105,41 @@
     margin-left: auto;
     max-width: 100%;
   }
+}
+
+/* Guided Tours management */
+.settings-tours {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-3);
+  overflow-wrap: anywhere;
+}
+
+.settings-tours-switch {
+  width: 100%;
+  border: 0;
+  background: none;
+  text-align: left;
+  cursor: pointer;
+}
+
+.settings-tours-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.settings-tour-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.settings-tour-row > :first-child:not(button) {
+  flex: 1 1 9rem;
+}
+
+.settings-tours-list .settings-tour-row {
+  padding-block: var(--space-3);
+  border-top: 1px solid var(--color-border-subtle);
 }

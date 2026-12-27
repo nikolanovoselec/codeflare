@@ -397,7 +397,7 @@ const Dashboard: Component<DashboardProps> = (props) => {
     <div class="dashboard-container" data-testid="dashboard">
       <div class="dashboard-panel-wrapper">
         <div class="dashboard-panel-header" classList={{ 'header-with-workspace-mode': !!props.workspaceMode }} ref={dashboardHeader}>
-          <div class="header-logo" classList={{ 'header-navigation': !!props.workspaceMode }}>
+          <div data-tour="dashboard-home" class="header-logo" classList={{ 'header-navigation': !!props.workspaceMode }}>
             <Show when={branding().iconVersion} keyed>{version => (
               <img src={`/api/branding/icon/${version}`} width={22} height={22} alt="" class="header-logo-icon"
                 onError={event => { event.currentTarget.hidden = true; }} />
@@ -407,15 +407,13 @@ const Dashboard: Component<DashboardProps> = (props) => {
           <div class="header-spacer" />
           <div class="header-actions" ref={headerActions}>
             <Show when={props.workspaceMode}>{mode => <PiWorkspaceMode {...mode()} fitContainer />}</Show>
-            {/* The account menu is available in every mode. Enterprise keeps the
-                read-only Usage action while self-service billing, onboarding, and
-                logout remain suppressed. */}
+            {/* Usage and Guided Setup are available in every deployment mode. */}
             <div class="header-user-wrapper">
               <button
                 type="button"
                 ref={userBtnRef}
                 class="header-user-menu"
-                data-testid="header-user-menu"
+                data-tour="dashboard-profile" data-testid="header-user-menu"
                 aria-label="User menu"
                 title="User menu"
                 onClick={() => setShowUserMenu(!showUserMenu())}
@@ -470,15 +468,15 @@ const Dashboard: Component<DashboardProps> = (props) => {
                         <span>Usage</span>
                         <UsageInlineBadge />
                       </a>
+                      <a
+                        href="/app/onboarding"
+                        class="header-user-dropdown-item"
+                        data-testid="header-user-dropdown-onboarding"
+                      >
+                        <Icon path={mdiRocketLaunchOutline} size={16} />
+                        <span>Guided Setup</span>
+                      </a>
                       <Show when={!sessionStore.enterpriseMode}>
-                        <a
-                          href="/app/onboarding"
-                          class="header-user-dropdown-item"
-                          data-testid="header-user-dropdown-onboarding"
-                        >
-                          <Icon path={mdiRocketLaunchOutline} size={16} />
-                          <span>Guided Setup</span>
-                        </a>
                         <button
                           type="button"
                           class="header-user-dropdown-item header-user-dropdown-item--danger"
@@ -504,7 +502,7 @@ const Dashboard: Component<DashboardProps> = (props) => {
                   onOpenFromProfile={() => setShowUserMenu(false)} returnFocus={() => userBtnRef?.focus()} />
               </div>
             </Show>
-            <button type="button" class="header-settings-button" data-testid="dashboard-settings-button" title="Settings" onClick={() => props.onSettingsClick?.()}>
+            <button type="button" class="header-settings-button" data-tour="dashboard-settings" data-testid="dashboard-settings-button" title="Settings" onClick={() => props.onSettingsClick?.()}>
               <Icon path={mdiCogOutline} size={20} />
             </button>
           </div>
@@ -540,7 +538,7 @@ const Dashboard: Component<DashboardProps> = (props) => {
                       type="button"
                       ref={setNewSessionBtnRef}
                       class={`dashboard-new-session-btn ${!seedUpdateLabel() && sessionStore.isAtSessionLimit() ? 'dashboard-new-session-btn--limited' : ''}`}
-                      data-testid="dashboard-new-session"
+                      data-tour={seedUpdateLabel() || migrationStatus() ? undefined : 'dashboard-create'} data-testid="dashboard-new-session"
                       data-seed-update={seedUpdateLabel() ? '' : undefined}
                       style={{ '--upgrade-progress': managedUpgradePercent() }}
                       disabled={sessionCreateDisabled()}
@@ -623,7 +621,7 @@ const Dashboard: Component<DashboardProps> = (props) => {
                 <div class="dashboard-overview">
                   <Show when={visibleSessions().length}>
                     <section class="dashboard-sessions-section">
-                      <div class="dashboard-session-heading">
+                      <div data-tour="recent" class="dashboard-session-heading">
                         <h2>Recent Sessions</h2>
                       </div>
                       <div class="dashboard-session-frame">
@@ -680,7 +678,7 @@ const Dashboard: Component<DashboardProps> = (props) => {
 
                   <div class="dashboard-summaries">
                     <Show when={githubStore.enabled}>
-                      <section class="dashboard-stats-section" aria-label="GitHub Latest">
+                      <section class="dashboard-stats-section" data-tour="dashboard-github" aria-label="GitHub Latest">
                         <h2>GitHub Latest</h2>
                         <Show when={githubReturnError()}>{message => (
                           <div class="github-return-error" role="status">{message()}</div>
@@ -705,13 +703,14 @@ const Dashboard: Component<DashboardProps> = (props) => {
                                 <div class="stat-card__metrics">
                                   <For each={recentRepos()}>{repo => (
                                     <StatCardMetric label={
-                                      <a class="stat-card__metric-label dashboard-github-card__repo" href={`https://github.com/${encodeURIComponent(repo.owner)}/${encodeURIComponent(repo.name)}`}
+                                      <a data-tour="latest-repo" class="stat-card__metric-label dashboard-github-card__repo" href={`https://github.com/${encodeURIComponent(repo.owner)}/${encodeURIComponent(repo.name)}`}
                                         target="_blank" rel="noopener noreferrer" aria-label={repo.full_name} title={repo.full_name}>
                                         <Icon path={mdiSourceRepository} size={12} aria-hidden="true" />
                                         <span>{repo.name}</span>
                                       </a>
                                     } value={
                                       <button type="button" class="stat-card__metric-value dashboard-github-card__age"
+                                        data-tour={offerClonePicker() ? 'latest-clone' : 'latest-start'}
                                         title="Clone into a session" aria-label={`Clone into a session: ${repo.full_name}`}
                                         aria-haspopup={offerClonePicker() ? 'dialog' : undefined}
                                         aria-expanded={offerClonePicker() ? repoClonePicker()?.repo.full_name === repo.full_name : undefined}
@@ -754,7 +753,7 @@ const Dashboard: Component<DashboardProps> = (props) => {
                         </Show>
                       </section>
                     </Show>
-                    <section class="dashboard-stats-section">
+                    <section class="dashboard-stats-section" data-tour="storage-usage">
                       <h2>Storage Usage</h2>
                       <StatCards stats={storageStore.stats} guide={showTips() && <DashboardGuide topic="usage" />} />
                     </section>

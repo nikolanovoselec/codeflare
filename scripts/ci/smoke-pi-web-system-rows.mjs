@@ -5118,7 +5118,9 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
         doc.head.prepend(base);
         // REQ-SETUP-037: exercise the production control styles in the 400px frame.
         const controls = doc.body.appendChild(doc.createElement('div'));
-        controls.innerHTML = '<a class="onboarding-continue-btn" href="/app/">Continue to Codeflare<svg width="16" height="16"></svg></a>';
+        controls.innerHTML = '<div class="onboarding-continue-btn"><button type="button" class="button" data-variant="primary" data-size="md" data-icon-position="right">'
+          + '<span class="button-content">Continue to Codeflare</span><svg class="button-icon" width="16" height="16"></svg></button></div>';
+        const continueButton = controls.querySelector('.onboarding-continue-btn button');
         const sizes = [['sm', 12, 6, 12, 6], ['md', 14, 8, 16, 8], ['lg', 16, 12, 24, 10]];
         for (const [size] of sizes) {
           const button = controls.appendChild(doc.createElement('button'));
@@ -5139,7 +5141,7 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
           if (compact.some((value, i) => Math.abs(value - Math.max(i === 2 ? 44 : 0, original[i] * scale / 100)) > 0.1)) {
             throw Error('Expected Codeflare type, spacing and launch height at ' + scale + '%');
           }
-          if (controls.firstElementChild.getBoundingClientRect().height < 44) throw Error('Continue target too short at ' + scale + '%');
+          if (continueButton.getBoundingClientRect().height < 44) throw Error('Continue target too short at ' + scale + '%');
           if (add.getBoundingClientRect().height < 44) throw Error('Setup Add target too short at ' + scale + '%');
           const resetStyle = doc.defaultView.getComputedStyle(reset);
           if (Math.abs(parseFloat(resetStyle.paddingBlockStart) - 7 * scale / 100) > 0.1 ||

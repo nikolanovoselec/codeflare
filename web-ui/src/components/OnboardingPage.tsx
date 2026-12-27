@@ -5,14 +5,14 @@ import OAuthConnectCard from './connect/OAuthConnectCard';
 import { createConnections } from '../lib/oauth-connections';
 import { cloudflareRetryMessage, parseCloudflareReturn } from '../lib/cloudflare-oauth-return';
 import { consumeGithubConnectReturn } from '../lib/github-connect-return';
-import type { AgentType } from '../types';
-import { githubConnectUrl } from '../api/github';
+import type { AgentType, SleepAfterOption, UserInfo } from '../types';
+import { disconnectGithub, getGithubStatus, githubConnectUrl, type GithubStatus } from '../api/github';
 import { cloudflareConnectUrl } from '../api/cloudflare';
-import ScrambleText from './ScrambleText';
+import Button from './ui/Button';
 import Icon from './Icon';
 import PageFooter from './PageFooter';
+import ScrambleText from './ScrambleText';
 import { mdiArrowRight, mdiGithub, mdiCloud, mdiPi, mdiRocketLaunchOutline } from '@mdi/js';
-import { logger } from '../lib/logger';
 import { GITHUB_TIERS, CLOUDFLARE_TIERS, type ScopeTier } from '../lib/token-scopes';
 import '../styles/login-page.css';
 import '../styles/onboarding-page.css';
@@ -104,13 +104,28 @@ const CODING_AGENTS: CodingAgent[] = [
 
 const OnboardingPage: Component = () => {
   const [loading, setLoading] = createSignal(true);
-  const [agents, setAgents] = createSignal<CodingAgent[]>([]);
+  const [profile, setProfile] = createSignal<UserInfo>();
+  const [saving, setSaving] = createSignal(false);
+  const [failedAction, setFailedAction] = createSignal<'skip' | 'continue'>();
+  const [savingTimeout, setSavingTimeout] = createSignal(false);
+  const [timeoutError, setTimeoutError] = createSignal(false);
+  const [timeoutAvailable, setTimeoutAvailable] = createSignal(false);
+  const agents = () => CODING_AGENTS.filter(agent => profile()?.allowedAgents?.includes(agent.type));
   const githubFailure = consumeGithubConnectReturn();
   const cloudflareReturn = parseCloudflareReturn(new URLSearchParams(window.location.search).get('cloudflare'));
   const cloudflareFailure = cloudflareRetryMessage(cloudflareReturn);
   const [cloudflareFailureDismissed, setCloudflareFailureDismissed] = createSignal(false);
 
-  // GitHub + Cloudflare OAuth connect state (shared hook; same as the Settings accordion).
+  // The shared hook exposes Cloudflare availability but drops GitHub's
+  // configured flag. Keep that flag so an unavailable client cannot connect.
+  const [github, setGithub] = createSignal<GithubStatus>();
+  const githubAvailable = () => github()?.enabled && github()?.configured;
+  const loadGithub = async () => setGithub(await getGithubStatus().catch(() => undefined));
+  const [connectionError, setConnectionError] = createSignal(false);
+  const changeConnection = async (change: () => Promise<unknown>) => {
+    setConnectionError(false);
+    try { await change(); } catch { setConnectionError(true); }
+  };
   const conn = createConnections();
   const [githubTier, setGithubTier] = createSignal<ScopeTier>('recommended');
   const [cfTier, setCfTier] = createSignal<ScopeTier>('recommended');
@@ -131,214 +146,272 @@ const OnboardingPage: Component = () => {
       document.body.style.overflow = prevBodyOverflow;
     });
 
+    await load();
+  });
+
+  async function load() {
+    setLoading(true);
     try {
-      const [prefs, profile] = await Promise.all([
-        getPreferences().catch(() => null), getUser().catch(() => null), conn.refresh(),
+      const user = await getUser();
+      const tier = user.subscriptionTier ?? user.accessTier;
+      if (!user.authenticated || (!user.enterpriseMode && (tier === 'pending' || tier === 'blocked'))) return;
+      const [prefs] = await Promise.all([
+        getPreferences().catch(() => null), loadGithub(), conn.refreshCloudflare(),
       ]);
-      setAgents(CODING_AGENTS.filter(agent => profile?.allowedAgents?.includes(agent.type)));
+      setTimeoutAvailable(prefs !== null);
       if (prefs?.sleepAfter) setSleepAfter(prefs.sleepAfter);
-    } catch (err) {
-      logger.warn('Failed to load onboarding data:', err);
+      setProfile(user);
+    } catch {
+      setProfile(undefined);
     } finally {
       setLoading(false);
     }
-  });
+  }
 
-  const handleSleepAfterChange = (value: string) => {
-    if (value === sleepAfter()) return;
+  const handleSleepAfterChange = async (value: string) => {
+    if (value === sleepAfter() || savingTimeout()) return;
     const previous = sleepAfter();
+    setTimeoutError(false);
+    setSavingTimeout(true);
     setSleepAfter(value);
-    updatePreferences({ sleepAfter: value as import('../types').SleepAfterOption }).catch(() => {
+    try {
+      await updatePreferences({ sleepAfter: value as SleepAfterOption });
+    } catch {
       setSleepAfter(previous);
-    });
+      setTimeoutError(true);
+    } finally {
+      setSavingTimeout(false);
+    }
   };
 
-  return (
-    <div class="onboarding-page">
-      <div class="login-particles login-particles--1" />
-      <div class="login-particles login-particles--2" />
+  const finish = async (action: 'skip' | 'continue') => {
+    const user = profile();
+    if (!user || saving() || savingTimeout()) return;
+    setFailedAction(undefined);
+    setSaving(true);
+    try {
+      if ((await markOnboardingComplete()).success !== true) throw new Error('Completion not confirmed');
+    } catch {
+      setSaving(false);
+      setFailedAction(action);
+      return;
+    }
+    try {
+      sessionStorage.setItem(`guided-setup:${user.bucketName}`, String(Date.now()));
+    } catch { /* The server has already saved completion. */ }
+    window.location.href = '/app/';
+  };
 
+  const SaveError: Component<{ action: 'skip' | 'continue' }> = props => (
+    <Show when={failedAction() === props.action}>
+      <div class="onboarding-error" role="alert">
+        Could not save Guided Setup. Please try again.
+        <Button variant="secondary" onClick={() => void finish(props.action)}>Retry</Button>
+      </div>
+    </Show>
+  );
+
+  return (
+    <main class="onboarding-page">
+      <div class="login-particles login-particles--1" aria-hidden="true" />
+      <div class="login-particles login-particles--2" aria-hidden="true" />
       <div class="onboarding-content">
-        {/* Header with logo and skip button */}
-        <div class="onboarding-header">
+        <header class="onboarding-header">
           <div class="login-logo">
             <img src="/logo-original-transparent.png" alt="Codeflare" class="login-logo-img" />
           </div>
-          <h1 class="login-title">
+          <div class="login-title" aria-hidden="true">
             <ScrambleText text="Codeflare" class="login-title-scramble" />
-          </h1>
-          <p class="login-subtitle">
-            Connect your accounts and set your idle timeout.
-          </p>
-        </div>
-
-        {/* Skip button */}
-        <a
-          href="/app/"
-          class="onboarding-skip-btn"
-          data-testid="onboarding-skip"
-          onClick={async (e) => { e.preventDefault(); await markOnboardingComplete().catch(() => {}); window.location.href = '/app/'; }}
-        >
-          Skip and continue to Codeflare
-          <Icon path={mdiArrowRight} size={16} />
-        </a>
-
-        <Show when={!loading()} fallback={
-          <div class="login-loading">
-            <div class="login-spinner" />
           </div>
-        }>
-          {/* Section 1: Idle Timeout */}
-          <div class="onboarding-section" data-testid="onboarding-timeout-section">
-            <h2 class="onboarding-section-title">
-              <span class="onboarding-step-number">1</span>
-              Set your idle timeout
-            </h2>
-            <p class="onboarding-section-description">
-              Your session uses compute time while running. It pauses automatically when no user input is detected.
-            </p>
-            <div class="onboarding-timeout-row">
-              <label for="onboarding-sleep-after">Pause after</label>
-              <select
-                id="onboarding-sleep-after"
-                class="onboarding-timeout-select"
-                value={sleepAfter()}
-                onChange={(e) => handleSleepAfterChange(e.currentTarget.value)}
-                data-testid="onboarding-timeout-select"
-              >
-                <Show when={['5m', '15m', '30m'].includes(sleepAfter())}>
-                  <option value={sleepAfter()} disabled>Current {sleepAfter().replace('m', ' minutes')}</option>
-                </Show>
-                <For each={IDLE_TIMEOUT_PRESETS}>{value => (
-                  <option value={value}>{value === '1h' ? '1 hour' : `${value.slice(0, -1)} hours`}</option>
-                )}</For>
-              </select>
-            </div>
-            <span class="onboarding-section-hint">
-              You can also change this anytime in Settings.
-            </span>
-          </div>
-
-          {/* Section 2: Connect GitHub */}
-          <div class="onboarding-section" data-testid="onboarding-github-section">
-            <h2 class="onboarding-section-title">
-              <span class="onboarding-step-number">2</span>
-              Connect GitHub
-            </h2>
-            <p class="onboarding-section-description">
-              Create repositories and manage your code automatically.
-            </p>
-            <Show when={githubFailure}>
-              <div class="github-return-error" role="status">{githubFailure}</div>
-            </Show>
-            <OAuthConnectCard
-              provider="github"
-              icon={mdiGithub}
-              name="GitHub"
-              status={conn.github().status}
-              identity={conn.github().identity}
-              connectUrl={`${githubConnectUrl()}?from=onboarding`}
-              onDisconnect={() => { void conn.disconnectGithub(); }}
-              customScopesEnabled={conn.github().customScopesEnabled}
-              tierOptions={{ tiers: GITHUB_TIERS, selected: githubTier(), onSelect: (v) => setGithubTier(v) }}
-            />
-          </div>
-
-          {/* Section 3: Connect Cloudflare */}
-          <div class="onboarding-section" data-testid="onboarding-cloudflare-section">
-            <h2 class="onboarding-section-title">
-              <span class="onboarding-step-number">3</span>
-              Connect Cloudflare
-            </h2>
-            <p class="onboarding-section-description">
-              Deploy your creations directly to Cloudflare and access from anywhere.
-            </p>
-            <Show when={!cloudflareFailureDismissed() && cloudflareFailure}>
-              {message => (
-                <div class="layout-auth-banner layout-cloudflare-return">
-                  <div role="alert">{message()}</div>
-                  <button type="button" aria-label="Dismiss Cloudflare connection failure"
-                    onClick={() => setCloudflareFailureDismissed(true)}>Dismiss</button>
-                </div>
-              )}
-            </Show>
-            <OAuthConnectCard
-              provider="cloudflare"
-              icon={mdiCloud}
-              name="Cloudflare"
-              status={conn.cloudflare().status}
-              identity={conn.cloudflare().identity}
-              connectUrl={`${cloudflareConnectUrl()}?from=onboarding`}
-              onDisconnect={() => { void conn.disconnectCloudflare(); }}
-              accounts={conn.cloudflare().accounts}
-              selectedAccountId={conn.cloudflare().accountId}
-              onSelectAccount={(id) => { void conn.selectCloudflareAccount(id); }}
-              customScopesEnabled={conn.cloudflare().customScopesEnabled}
-              tierOptions={{ tiers: CLOUDFLARE_TIERS, selected: cfTier(), onSelect: (v) => setCfTier(v) }}
-              retryAuthorization={cloudflareFailure !== undefined}
-              onRetryAccounts={cloudflareReturn === 'select-account'
-                ? () => conn.refreshCloudflare({ retryAccounts: true }) : undefined}
-            />
-          </div>
-
-          {/* Section 4: Coding Agents */}
-          <Show when={agents().length > 0}>
-            <div class="onboarding-section" data-testid="onboarding-agents-section">
-              <h2 class="onboarding-section-title">
-                <span class="onboarding-step-number">4</span>
-                Grab a Coding Agent subscription
-              </h2>
-              <p class="onboarding-section-description">
-                Codeflare is your IDE. You need at least one coding agent subscription to start coding.
-                Sign up with any of the providers below.
+          <h1>Guided Setup</h1>
+          <Show when={profile()}>{user => (
+            <>
+              <p class="login-subtitle">
+                {user().enterpriseMode
+                  ? 'Your organization manages AI access. Set your idle timeout and connect your tools.'
+                  : 'Connect your accounts and set your idle timeout. You can change these in Settings.'}
               </p>
-              <div class="onboarding-agents-grid">
-                <For each={agents()}>
-                  {(agent) => (
-                    <a
-                      href={agent.url}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      class="onboarding-agent-card"
-                      data-testid={`onboarding-agent-${agent.name.toLowerCase().replace(/\s+/g, '-')}`}
-                      style={{ '--agent-color': agent.brandColor }}
-                    >
-                      <span class="onboarding-agent-icon">{agent.icon()}</span>
-                      <span class="onboarding-agent-info">
-                        <span class="onboarding-agent-name">{agent.name}</span>
-                        <span class="onboarding-agent-description">{agent.description}</span>
-                        <span
-                          class="onboarding-agent-providers"
-                          data-testid={`onboarding-agent-${agent.name.toLowerCase().replace(/\s+/g, '-')}-providers`}
-                          aria-label={`Supported subscriptions: ${agent.subscriptionProviders.join(', ')}`}
-                        >
-                          <For each={agent.subscriptionProviders}>
-                            {(provider) => <span class="onboarding-agent-provider" data-provider>{provider}</span>}
-                          </For>
-                        </span>
-                      </span>
-                    </a>
-                  )}
-                </For>
-              </div>
+              <Button variant="ghost" icon={mdiArrowRight} iconPosition="right"
+                disabled={saving() || savingTimeout()} onClick={() => void finish('skip')}>
+                Skip for now
+              </Button>
+            </>
+          )}</Show>
+        </header>
+        <SaveError action="skip" />
+        <Show when={!loading()} fallback={<p role="status">Loading your settings…</p>}>
+          <Show when={profile()} fallback={
+            <div class="onboarding-error" role="alert">
+              Could not load your account. Check your access and try again.
+              <Button variant="secondary" onClick={() => void load()}>Retry</Button>
             </div>
-          </Show>
+          }>{user => (
+            <>
+              <Show when={user().onboardingActive && !user().enterpriseMode && !user().saasMode}>
+                <div class="onboarding-demo">
+                  <h2>Start coding in the public demo</h2>
+                  <p>Open Vibe or Code and run <code>/login</code> to use your own AI subscription or API key.
+                    GitHub and Cloudflare connections are optional and do not sign you in to your AI account.</p>
+                  <p>Operators are not available in the public demo.</p>
+                </div>
+              </Show>
+              <Show when={timeoutAvailable()} fallback={<p role="status">Session idle timeout could not be loaded.</p>}>
+                <div class="onboarding-section" data-testid="onboarding-timeout-section">
+                  <h2 class="onboarding-section-title">
+                    <span class="onboarding-step-number" aria-hidden="true" />
+                    Session idle timeout
+                  </h2>
+                  <p class="onboarding-section-description">
+                    Sessions use compute time while running. Choose when they pause after your last input.
+                  </p>
+                  <div class="onboarding-timeout-row">
+                    <label for="onboarding-sleep-after">Pause after</label>
+                    <select
+                      id="onboarding-sleep-after"
+                      class="onboarding-timeout-select"
+                      disabled={savingTimeout() || saving()}
+                      value={sleepAfter()}
+                      onChange={(e) => handleSleepAfterChange(e.currentTarget.value)}
+                      data-testid="onboarding-timeout-select"
+                    >
+                      <Show when={['5m', '15m', '30m'].includes(sleepAfter())}>
+                        <option value={sleepAfter()} disabled>Current {sleepAfter().replace('m', ' minutes')}</option>
+                      </Show>
+                      <For each={IDLE_TIMEOUT_PRESETS}>{value => (
+                        <option value={value}>{value === '1h' ? '1 hour' : `${value.slice(0, -1)} hours`}</option>
+                      )}</For>
+                    </select>
+                  </div>
+                  <Show when={timeoutError()}>
+                    <p role="alert">Could not save the timeout. Your previous setting is still selected. Try again.</p>
+                  </Show>
+                </div>
+              </Show>
+
+              <Show when={githubAvailable() || githubFailure}>
+                <div class="onboarding-section" data-testid="onboarding-github-section">
+                  <h2 class="onboarding-section-title">
+                    <span class="onboarding-step-number" aria-hidden="true" />
+                    Connect GitHub
+                  </h2>
+                  <p class="onboarding-section-description">
+                    Work with repositories and pull requests from your session.
+                  </p>
+                  <Show when={githubFailure}>
+                    <div class="github-return-error" role="status">{githubFailure}</div>
+                  </Show>
+                  <Show when={githubAvailable()}>
+                    <OAuthConnectCard
+                      provider="github"
+                      icon={mdiGithub}
+                      name="GitHub"
+                      status={github()?.connected ? 'connected' : 'disconnected'}
+                      identity={github()?.login}
+                      connectUrl={`${githubConnectUrl()}?from=onboarding`}
+                      onDisconnect={() => { void changeConnection(async () => { await disconnectGithub(); await loadGithub(); }); }}
+                      customScopesEnabled={github()?.customScopesEnabled}
+                      tierOptions={{ tiers: GITHUB_TIERS, selected: githubTier(), onSelect: (v) => setGithubTier(v) }}
+                    />
+                  </Show>
+                </div>
+              </Show>
+
+              <Show when={conn.cloudflare().availability === 'available' || cloudflareFailure}>
+                <div class="onboarding-section" data-testid="onboarding-cloudflare-section">
+                  <h2 class="onboarding-section-title">
+                    <span class="onboarding-step-number" aria-hidden="true" />
+                    Connect Cloudflare
+                  </h2>
+                  <p class="onboarding-section-description">
+                    Deploy from your session to a Cloudflare account you choose.
+                  </p>
+                  <Show when={!cloudflareFailureDismissed() && cloudflareFailure}>
+                    {message => (
+                      <div class="layout-auth-banner layout-cloudflare-return">
+                        <div role="alert">{message()}</div>
+                        <button type="button" aria-label="Dismiss Cloudflare connection failure"
+                          onClick={() => setCloudflareFailureDismissed(true)}>Dismiss</button>
+                      </div>
+                    )}
+                  </Show>
+                  <Show when={conn.cloudflare().availability === 'available'}>
+                    <OAuthConnectCard
+                      provider="cloudflare"
+                      icon={mdiCloud}
+                      name="Cloudflare"
+                      status={conn.cloudflare().status}
+                      identity={conn.cloudflare().identity}
+                      connectUrl={`${cloudflareConnectUrl()}?from=onboarding`}
+                      onDisconnect={() => { void changeConnection(conn.disconnectCloudflare); }}
+                      accounts={conn.cloudflare().accounts}
+                      selectedAccountId={conn.cloudflare().accountId}
+                      onSelectAccount={(id) => { void changeConnection(() => conn.selectCloudflareAccount(id)); }}
+                      customScopesEnabled={conn.cloudflare().customScopesEnabled}
+                      tierOptions={{ tiers: CLOUDFLARE_TIERS, selected: cfTier(), onSelect: (v) => setCfTier(v) }}
+                      retryAuthorization={cloudflareFailure !== undefined}
+                      onRetryAccounts={cloudflareReturn === 'select-account'
+                        ? () => conn.refreshCloudflare({ retryAccounts: true }) : undefined}
+                    />
+                  </Show>
+                </div>
+              </Show>
+              <Show when={connectionError() || !github() || conn.cloudflare().availability === 'error'}>
+                <p role="alert">Could not update connections. Reload to check their status.</p>
+              </Show>
+
+              <Show when={!user().enterpriseMode && user().saasMode && agents().length > 0}>
+                <div class="onboarding-section" data-testid="onboarding-agents-section">
+                  <h2 class="onboarding-section-title">
+                    <span class="onboarding-step-number" aria-hidden="true" />
+                    Coding agent subscriptions
+                  </h2>
+                  <p class="onboarding-section-description">
+                    Check which subscriptions work with your coding agent before starting a session.
+                  </p>
+                  <div class="onboarding-agents-grid">
+                    <For each={agents()}>
+                      {(agent) => (
+                        <a
+                          href={agent.url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          class="onboarding-agent-card"
+                          data-testid={`onboarding-agent-${agent.name.toLowerCase().replace(/\s+/g, '-')}`}
+                          style={{ '--agent-color': agent.brandColor }}
+                        >
+                          <span class="onboarding-agent-icon">{agent.icon()}</span>
+                          <span class="onboarding-agent-info">
+                            <span class="onboarding-agent-name">{agent.name}</span>
+                            <span class="onboarding-agent-description">{agent.description}</span>
+                            <span
+                              class="onboarding-agent-providers"
+                              data-testid={`onboarding-agent-${agent.name.toLowerCase().replace(/\s+/g, '-')}-providers`}
+                              aria-label={`Supported subscriptions: ${agent.subscriptionProviders.join(', ')}`}
+                            >
+                              <For each={agent.subscriptionProviders}>
+                                {(provider) => <span class="onboarding-agent-provider" data-provider>{provider}</span>}
+                              </For>
+                            </span>
+                          </span>
+                        </a>
+                      )}
+                    </For>
+                  </div>
+                </div>
+              </Show>
+              <SaveError action="continue" />
+              <div class="onboarding-continue-btn">
+                <Button icon={mdiArrowRight} iconPosition="right" loading={saving()} disabled={savingTimeout()}
+                  onClick={() => void finish('continue')}>
+                  Continue to Codeflare
+                </Button>
+              </div>
+            </>
+          )}</Show>
         </Show>
-
-        {/* Bottom continue button */}
-        <a
-          href="/app/"
-          class="onboarding-continue-btn"
-          data-testid="onboarding-continue"
-          onClick={async (e) => { e.preventDefault(); await markOnboardingComplete().catch(() => {}); window.location.href = '/app/'; }}
-        >
-          Continue to Codeflare
-          <Icon path={mdiArrowRight} size={16} />
-        </a>
-
         <PageFooter />
       </div>
-    </div>
+    </main>
   );
 };
 

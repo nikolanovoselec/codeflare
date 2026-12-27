@@ -1,3 +1,4 @@
+import { visibleSteps } from '../../lib/guided-tours/targets';
 import { applyBranding } from '../../lib/brand';
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 import { render, screen, fireEvent, cleanup, waitFor, within } from '@solidjs/testing-library';
@@ -424,7 +425,7 @@ describe('Dashboard / REQ-SUB-019 (session limit popup in frontend)', () => {
     expect(screen.getByTestId('header-user-dropdown-logout')).toBeInTheDocument();
   });
 
-  it('opens a Usage-only dropdown in enterprise mode', () => {
+  it('offers Usage and Guided Setup without billing or logout in Enterprise', () => {
     (sessionStore as any)._setEnterpriseMode(true);
     render(() => <Dashboard {...defaultProps} />);
     expect(screen.getByTestId('header-user-menu')).toBeInTheDocument();
@@ -432,7 +433,7 @@ describe('Dashboard / REQ-SUB-019 (session limit popup in frontend)', () => {
     expect(screen.getByTestId('header-user-dropdown')).toBeInTheDocument();
     expect(screen.getByTestId('header-user-dropdown-usage')).toBeInTheDocument();
     expect(screen.queryByTestId('header-user-dropdown-profile')).not.toBeInTheDocument();
-    expect(screen.queryByTestId('header-user-dropdown-onboarding')).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Guided Setup' })).toHaveAttribute('href', '/app/onboarding');
     expect(screen.queryByTestId('header-user-dropdown-logout')).not.toBeInTheDocument();
   });
 
@@ -1433,6 +1434,34 @@ describe('Dashboard / REQ-SUB-019 (session limit popup in frontend)', () => {
     expect(screen.queryByRole('button', { name: /stop|delete/i })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Got it' }));
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  it.each(['chat', 'terminal'] as const)('guides GitHub Latest and Storage Usage without cloning in %s', mode => {
+    connectedGithub();
+    setStoreSessions([]);
+    const box = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 140, 40));
+    try {
+      render(() => <Dashboard {...defaultProps} sessions={[]} workspaceMode={{ value: mode, onSelect: () => {} }} />);
+      const steps = visibleSteps('dashboard', { demo: false, pi: true, github: true, vscode: true });
+      const age = steps.find(s => s.target === ageAction());
+      expect(steps.find(s => s.target === latest().getByRole('link', { name: 'team/newest' }))?.body).toMatch(/opens.*GitHub/i);
+      expect(age?.body).toMatch(/time.*clone/i);
+      expect(age?.body).toMatch(mode === 'chat' ? /starts a new Vibe Mode session/ : /choose.*session/i);
+      expect(steps.find(s => s.target.contains(screen.getByText('Storage Usage')))?.body).toMatch(/files.*folders.*space/i);
+      expect(cloneDialog()).toBeNull();
+      expect(defaultProps.onCreateSession).not.toHaveBeenCalled();
+    } finally { box.mockRestore(); }
+  });
+
+  it('guides the dashboard using the actual launch and settings controls', () => {
+    const box = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 140, 40));
+    try {
+      render(() => <Dashboard {...defaultProps} />);
+      const steps = visibleSteps('dashboard', { demo: true, pi: true, github: false, vscode: false });
+      expect(steps.find(step => step.id === 'create')?.target).toBe(screen.getByTestId('dashboard-new-session'));
+      expect(steps.find(step => step.id === 'settings')?.target).toBe(screen.getByTestId('dashboard-settings-button'));
+      expect(steps.some(step => step.body.includes('/login'))).toBe(false);
+    } finally { box.mockRestore(); }
   });
 
   it('renders settings button in panel header', () => {

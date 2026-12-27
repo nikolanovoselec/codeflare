@@ -701,6 +701,8 @@ Administration is the routine control surface after Setup. Setup owns first clai
 
 Overview groups deployment details above today’s collected UTC runtime, user and session counts, and the last update time. Open Analytics for period details ([REQ-SUB-029 AC4](../../sdd/spec/subscription.md#req-sub-029-bounded-organization-usage-history-presentation)).
 
+As an administrator, open Settings on desktop and phone. **Administration** should follow **Guided Tours** as the final group. Check that its title uses the selected accent when collapsed and expanded, including after changing the accent. Non-administrators should not see the group.
+
 Workspace settings point only to Administration at `/admin` in every deployment mode. Its routes include `/admin/environment`, `/admin/analytics`, `/admin/reports` and `/admin/activity`; `/admin/configuration` is not a user-facing page. Routine changes use bounded Environment sections, not full first-run provisioning to edit one recipient. ([REQ-SETUP-019](../../sdd/spec/setup.md#req-setup-019-administration-and-analytics-shell), [REQ-SETUP-026](../../sdd/spec/setup.md#req-setup-026-workspace-administration-entry)) <!-- @impl: web-ui/src/components/SettingsPanel.tsx::SettingsPanel --> <!-- @impl: web-ui/src/components/admin/EnvironmentIndex.tsx::EnvironmentIndex -->
 
 <a id="mcp-portal-registration"></a>

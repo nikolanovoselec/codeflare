@@ -108,6 +108,7 @@ const SessionStatCard: Component<SessionStatCardProps> = (props) => {
       class={`stat-card session-stat-card ${props.isActive ? 'session-stat-card--active' : ''} ${isSelectionEnabled() ? '' : 'session-stat-card--selection-disabled'} ${memoryNotMerged() ? 'session-stat-card--recovery' : ''}`}
       data-testid={`session-stat-card-${props.session.id}`}
       data-status={cardStatus()}
+      data-tour-editor={props.session.workspace === 'vscode' ? props.session.id : undefined}
       aria-current={props.isActive ? 'true' : undefined}
       style={muted() ? { opacity: 0.6, 'pointer-events': 'none' } : {}}
     >
@@ -163,7 +164,7 @@ const SessionStatCard: Component<SessionStatCardProps> = (props) => {
         </Show>
         <button
           type="button"
-          class="session-stat-card__menu-trigger"
+          data-tour="session-actions" class="session-stat-card__menu-trigger"
           data-testid={`session-stat-card-${props.session.id}-menu`}
           disabled={props.selectionDisabled}
           title="Session actions"

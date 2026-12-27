@@ -10,7 +10,7 @@ import { createLogger } from '../lib/logger';
 import { ValidationError, NotFoundError, ForbiddenError, toError } from '../lib/error-types';
 import { cleanupUserData } from '../lib/user-cleanup';
 import { isSaasModeActive, isSessionOidcMode } from '../lib/onboarding';
-import { isEnterpriseMode } from '../lib/subscription';
+import { isActiveTier, isEnterpriseMode } from '../lib/subscription';
 import { parseJsonBody } from '../lib/request-helpers';
 import { sendTierChangeNotification } from '../lib/email';
 import { resolveBucketName } from '../lib/access';
@@ -163,7 +163,12 @@ app.patch('/:email', requireAdmin, userMutationRateLimiter, async (c) => {
   const legacyAccessTier = LEGACY_TIERS.has(newTier) ? newTier : 'advanced';
   // Use explicit mode if provided by admin, otherwise default to 'default'
   const subscribedMode = body.subscribedMode ?? 'default';
-  await updateUserRecord(c.env.KV, email, { subscriptionTier: newTier, accessTier: legacyAccessTier, subscribedMode });
+  const previousTier = existing.subscriptionTier ?? existing.accessTier ?? 'unset';
+  const firstApproval = previousTier === 'pending' && isActiveTier(newTier) && existing.onboardingComplete === undefined;
+  await updateUserRecord(c.env.KV, email, {
+    subscriptionTier: newTier, accessTier: legacyAccessTier, subscribedMode,
+    ...(firstApproval ? { onboardingComplete: false } : {}),
+  });
 
   // Auto-set sessionMode to 'advanced' for tiers that support it.
   if (newTier === 'advanced' || newTier === 'max' || newTier === 'unlimited') {
@@ -175,7 +180,6 @@ app.patch('/:email', requireAdmin, userMutationRateLimiter, async (c) => {
     }
   }
 
-  const previousTier = existing.subscriptionTier ?? existing.accessTier ?? 'unset';
   logger.info('User subscription tier updated', {
     email,
     previousTier,

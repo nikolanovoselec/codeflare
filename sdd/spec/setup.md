@@ -1180,7 +1180,7 @@ First-time setup wizard, deployment modes, custom domain configuration, bootstra
 3. Scale Terminal cells from 14 CSS px at 100%, refitting retained panes on font or scale changes. <!-- @test: web-ui/src/__tests__/hooks/useTerminal.test.ts (refits a retained terminal after font and scale changes without re-opening it) --> <!-- @impl: web-ui/src/hooks/useTerminal.ts::useTerminal = fontSize: 14 * readUiScale() / 100 --> <!-- @test: web-ui/src/__tests__/hooks/useTerminal.test.ts (uses the saved %s percent scale for terminal cells) -->
 4. Embedded Vibe applies the same scale to transcript and composer text. <!-- @impl: web-ui/src/components/PiWebChat.tsx::StockChatFrame = --codeflare-ui-scale --> <!-- @test: web-ui/src/__tests__/components/PiWebChat.test.tsx (propagates the deployment font and its reset to retained Chat) --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyVibePresentation) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-terminal-and-editor-fonts -->
 5. Terminal and Vibe button labels scale together. <!-- @impl: web-ui/src/styles/floating-terminal-buttons.css::.floating-btn-label --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyButtonLabelTypography) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-terminal-and-editor-fonts -->
-6. On mobile, shared buttons (including Setup’s Add button) and Guided Setup’s Continue link stay at least 44 px tall. <!-- @impl: web-ui/src/styles/button.css::.button = min-block-size: 44px --> <!-- @impl: web-ui/src/styles/configure-step.css::.email-input-row .button[data-size="sm"] = min-height: 44px --> <!-- @impl: web-ui/src/styles/onboarding-page.css::.onboarding-continue-btn = min-block-size: 44px --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyDashboardHover) -->
+6. On mobile, shared buttons (including Setup’s Add button) and Guided Setup’s Continue button stay at least 44 px tall. <!-- @impl: web-ui/src/styles/button.css::.button = min-block-size: 44px --> <!-- @impl: web-ui/src/styles/configure-step.css::.email-input-row .button[data-size="sm"] = min-height: 44px --> <!-- @impl: web-ui/src/components/OnboardingPage.tsx::OnboardingPage --> <!-- @impl: web-ui/src/components/ui/Button.tsx::Button --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyDashboardHover) -->
 
 **Constraints:** None.
 
@@ -1229,8 +1229,9 @@ First-time setup wizard, deployment modes, custom domain configuration, bootstra
 
 **Acceptance Criteria:**
 
-1. Completed deployments expose one workspace Settings entry linking to Administration in every deployment mode. <!-- @impl: web-ui/src/components/SettingsPanel.tsx::SettingsPanel --> <!-- @test: web-ui/src/__tests__/components/SettingsPanel.test.tsx (REQ-SETUP-026 AC1-AC2: routes all admin access through one Administration entry) -->
+1. Completed deployments expose one link to Administration in the last workspace Settings group for administrators in every mode. <!-- @impl: web-ui/src/components/SettingsPanel.tsx::SettingsPanel --> <!-- @test: web-ui/src/__tests__/components/SettingsPanel.test.tsx (REQ-SETUP-026 AC1-AC2: routes all admin access through one Administration entry) -->
 2. Workspace Settings exposes no duplicate user-management or bootstrap-recovery action. <!-- @impl: web-ui/src/components/SettingsPanel.tsx::SettingsPanel --> <!-- @test: web-ui/src/__tests__/components/SettingsPanel.test.tsx (REQ-SETUP-026 AC1-AC2: routes all admin access through one Administration entry) -->
+3. The Administration title uses the current accent color whether the group is open or closed. <!-- @manual: documentation/lanes/configuration.md#routine-administration -->
 
 **Constraints:** Administration route contents remain mode-gated by [REQ-SETUP-019](#req-setup-019-administration-and-analytics-shell) AC2.
 
@@ -1238,7 +1239,7 @@ First-time setup wizard, deployment modes, custom domain configuration, bootstra
 
 **Dependencies:** [REQ-SETUP-019](#req-setup-019-administration-and-analytics-shell), [REQ-AUTH-018](authentication.md#req-auth-018-admin-user-management), [REQ-AUTH-023](authentication.md#req-auth-023-admin-user-browsing-and-mode-specific-controls)
 
-**Verification:** Automated: [SettingsPanel.test.tsx](../../web-ui/src/__tests__/components/SettingsPanel.test.tsx)
+**Verification:** Automated: [SettingsPanel.test.tsx](../../web-ui/src/__tests__/components/SettingsPanel.test.tsx); Manual: [Administration title](../../documentation/lanes/configuration.md#routine-administration)
 
 **Status:** Implemented
 
@@ -1312,7 +1313,7 @@ First-time setup wizard, deployment modes, custom domain configuration, bootstra
 1. The "Manage Subscriptions" entry in Settings → Administration renders only in SaaS mode. <!-- @impl: web-ui/src/components/SettingsPanel.tsx::SettingsPanel --> <!-- @test: web-ui/src/__tests__/components/enterprise-surface-suppression.test.tsx (REQ-ENTERPRISE-008 AC1-AC2 and REQ-SETUP-026 AC1-AC2: SettingsPanel and session mode) -->
 2. The Standard/Pro session-mode selector renders only in SaaS mode; in enterprise every user is implicitly Pro (advanced) per [REQ-ENTERPRISE-001](subscription.md#req-enterprise-001-enterprise_mode-forces-unlimited-tier-and-pro-mode) AC2, and onboarding/default deployments have no Standard/Pro plans. <!-- @impl: web-ui/src/components/settings/SessionSection.tsx::SessionSection --> <!-- @test: web-ui/src/__tests__/components/enterprise-surface-suppression.test.tsx (REQ-ENTERPRISE-008 AC2: SessionSection mode selector) -->
 3. The monthly-quota warning banners and their "Upgrade" calls-to-action render only in SaaS mode. <!-- @impl: web-ui/src/components/Layout.tsx::Layout --> <!-- @test: web-ui/src/__tests__/components/enterprise-layout-suppression.test.tsx (REQ-ENTERPRISE-008 AC3: quota banners render only in SaaS mode) -->
-4. In enterprise mode, a first-time auto-provisioned user reaches application home instead of subscription selection or self-serve onboarding/waitlist. <!-- @impl: web-ui/src/App.tsx::App --> <!-- @test: web-ui/src/__tests__/components/enterprise-app-routing.test.tsx (REQ-ENTERPRISE-008 AC4: enterprise first-login routing) -->
+4. An Enterprise user newly provisioned through Access reaches [managed Guided Setup](authentication.md#req-auth-015-guided-onboarding-flow), never a subscription selector or self-serve waitlist. Completion or skipping leads home. <!-- @impl: web-ui/src/App.tsx::AppContent --> <!-- @impl: web-ui/src/components/OnboardingPage.tsx::OnboardingPage --> <!-- @test: web-ui/src/__tests__/components/OnboardingPage.test.tsx (shows managed setup on Enterprise replay without subscription guidance) --> <!-- @test: web-ui/src/__tests__/components/enterprise-app-routing.test.tsx (REQ-ENTERPRISE-008 AC4: enterprise first-login routing) -->
 
 **Constraints:**
 
@@ -1331,7 +1332,7 @@ First-time setup wizard, deployment modes, custom domain configuration, bootstra
 
 **Dependencies:** [REQ-ENTERPRISE-001](subscription.md#req-enterprise-001-enterprise_mode-forces-unlimited-tier-and-pro-mode), [REQ-ENTERPRISE-002](subscription.md#req-enterprise-002-subscription-ui-hidden-and-subscribe-route-guarded), [REQ-ENTERPRISE-010](authentication.md#req-enterprise-010-access-gated-jit-user-provisioning), [REQ-SUB-023](subscription.md#req-sub-023-deployment-mode-account-actions)
 
-**Verification:** Automated: [enterprise-surface-suppression.test.tsx](../../web-ui/src/__tests__/components/enterprise-surface-suppression.test.tsx), [enterprise-layout-suppression.test.tsx](../../web-ui/src/__tests__/components/enterprise-layout-suppression.test.tsx), [enterprise-app-routing.test.tsx](../../web-ui/src/__tests__/components/enterprise-app-routing.test.tsx)
+**Verification:** Automated: [enterprise-surface-suppression.test.tsx](../../web-ui/src/__tests__/components/enterprise-surface-suppression.test.tsx), [enterprise-layout-suppression.test.tsx](../../web-ui/src/__tests__/components/enterprise-layout-suppression.test.tsx), [OnboardingPage.test.tsx](../../web-ui/src/__tests__/components/OnboardingPage.test.tsx), [enterprise-app-routing.test.tsx](../../web-ui/src/__tests__/components/enterprise-app-routing.test.tsx)
 
 **Status:** Implemented
 

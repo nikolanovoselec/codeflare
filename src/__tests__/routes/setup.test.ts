@@ -255,11 +255,17 @@ describe('Setup Routes / REQ-SETUP-001 (zero pre-config first-time setup) / REQ-
   }
 
   // Helper: install URL-based mock fetch for a complete successful configure flow
-  function mockFullSuccessFlow() {
+  function mockFullSuccessFlow(withTurnstile = false) {
     globalThis.fetch = createUrlMockFetch({
       ...baseFlowMocks(),
       ...customDomainFlowMocks(),
       ...accessAppFlowMocks(),
+      ...(withTurnstile && {
+        '/challenges/widgets': (_url: string, init?: RequestInit) => _jsonResponse({
+          success: true,
+          result: init?.method === 'POST' ? { sitekey: 'fixture-site', secret: 'fixture-secret' } : [],
+        }),
+      }),
     });
   }
 
@@ -704,6 +710,32 @@ describe('Setup Routes / REQ-SETUP-001 (zero pre-config first-time setup) / REQ-
       expect(secretNames).toContain('R2_SECRET_ACCESS_KEY');
       expect(secretNames).not.toContain('ADMIN_SECRET');
       expect(secretNames).not.toContain('CLOUDFLARE_API_TOKEN');
+    });
+
+    it.each([
+      ['default', {}], ['onboarding', { ONBOARDING_LANDING_PAGE: 'active' }],
+      ['saas', { SAAS_MODE: 'active' }], ['enterprise', { ENTERPRISE_MODE: 'active' }],
+    ] as const)('REQ-AUTH-015: Setup initializes only new %s accounts for Guided Setup', async (mode, overrides) => {
+      const app = createTestApp(overrides);
+      mockFullSuccessFlow(mode === 'onboarding' || mode === 'saas');
+      mockKV._set('user:legacy@example.com', { role: 'user' });
+      mockKV._set('user:done@example.com', { role: 'user', onboardingComplete: true });
+      mockKV._set('user:first@example.com', { role: 'user', onboardingComplete: false });
+      const response = await app.request(`${TEST_WORKER_BASE_URL}/api/setup/configure`, {
+        method: 'POST', headers: jsonHeaders, body: JSON.stringify({
+          ...standardBody,
+          allowedUsers: [...standardBody.allowedUsers, 'New@example.com', 'legacy@example.com', 'done@example.com', 'first@example.com'],
+          ...(mode === 'enterprise' && { dynamicRoutes: ['fixture-route'] }),
+        }),
+      });
+      expect(getNdjsonSummary(await readNdjson(response))).toMatchObject({ success: true });
+      expect(await mockKV.get('user:user@example.com', 'json')).toMatchObject({
+        role: 'admin', subscriptionTier: 'unlimited', onboardingComplete: false,
+      });
+      expect(await mockKV.get('user:new@example.com', 'json')).toMatchObject({ role: 'user', onboardingComplete: false });
+      expect(await mockKV.get('user:legacy@example.com', 'json')).not.toHaveProperty('onboardingComplete');
+      expect(await mockKV.get('user:done@example.com', 'json')).toMatchObject({ onboardingComplete: true });
+      expect(await mockKV.get('user:first@example.com', 'json')).toMatchObject({ onboardingComplete: false });
     });
 
     it('stores users in KV as user:{email} entries', async () => {

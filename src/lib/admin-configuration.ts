@@ -942,7 +942,7 @@ async function storeAccessUsers(
     const existing = await env.KV.get<Record<string, unknown>>(`user:${email}`, 'json');
     const role = adminSet.has(email) ? 'admin' : 'user';
     await env.KV.put(`user:${email}`, JSON.stringify({
-      ...existing,
+      ...(existing ?? { onboardingComplete: false }),
       addedBy: 'administration',
       addedAt: typeof existing?.addedAt === 'string' ? existing.addedAt : new Date().toISOString(),
       role,
