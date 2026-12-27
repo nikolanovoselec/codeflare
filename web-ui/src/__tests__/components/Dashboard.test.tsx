@@ -1508,11 +1508,17 @@ describe('Dashboard / REQ-SUB-019 (session limit popup in frontend)', () => {
       const flip = async (from: string, to: string, title: string) => {
         const trigger = screen.getByRole('button', { name: from });
         trigger.focus();
+        const space = { key: ' ', code: 'Space' };
+        expect(fireEvent.keyDown(trigger, space)).toBe(true);
+        expect(fireEvent.keyUp(trigger, space)).toBe(true);
+        // jsdom does not synthesize the native button click on Space release.
         fireEvent.click(trigger, { detail: 0 });
         await afterRefresh();
         expect(screen.getByRole('button', { name: to })).toHaveFocus();
         expect(within(screen.getByTestId('dashboard-panel-right')).getByRole('heading', { name: title })).toBeVisible();
         expect(screen.getByRole('dialog', { name: title })).toHaveTextContent(/Dashboard/i);
+        expect(tours.saved('github')).toBeUndefined();
+        expect(tours.saved('storage')).toBe('dismissed');
       };
       await flip('Show storage', 'Show GitHub', 'Storage Browser');
       await flip('Show GitHub', 'Show storage', 'GitHub Browser');

@@ -104,7 +104,10 @@ export default function GuidedTourHost(props: Props) {
       attributeFilter: ['inert', 'hidden', 'open', 'aria-hidden', 'data-tour', 'data-codeflare-todo-open', 'disabled'] });
     const typing = (event: Event) => {
       const key = (event as KeyboardEvent).key;
-      if ((event.target as Element)?.closest?.('.tour-card,.tour-notice') || (key && key.length !== 1 && key !== 'Backspace')) return;
+      const target = event.target as Element | null;
+      if (target?.closest?.('.tour-card,.tour-notice') || (key && key.length !== 1 && key !== 'Backspace')) return;
+      // Space activates the focused switch on keyup; it is not editor input.
+      if (surface === 'dashboard' && key === ' ' && target?.matches?.('button.github-flip-btn, button.panel-flip-back-btn')) return;
       // The editor owns the gesture. Never inspect the draft, prevent input or
       // submit commands. Resume on a later visit rather than cover suggestions.
       pause(current() ?? surface);
