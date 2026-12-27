@@ -1,5 +1,6 @@
+import type { JSX } from '@solidjs/web';
 import { useLocation } from '@solidjs/router';
-import { createStore, reconcile, Component, For, Show, createContext, createEffect, createSignal, onCleanup, useContext, type JSX } from 'solid-js';
+import { createStore, reconcile, Component, For, Show, createContext, createEffect, createSignal, useContext } from 'solid-js';
 import { createRequest } from '../../hooks/createRequest';
 import {
   mdiAccountMultipleOutline,
@@ -52,12 +53,13 @@ const AdministrationLayout: Component<{ children?: JSX.Element }> = (props) => {
     if (shell) shell.scrollTop = 0;
   }, { defer: true });
 
-  createEffect(() => {
-    if (!drawerOpen()) return;
+  createEffect(drawerOpen, open => {
+    if (!open) return;
+    drawer?.showModal();
     const mobile = window.matchMedia('(max-width: 899px)');
     const closeOnExit = () => { if (!mobile.matches) drawer?.close(); };
     mobile.addEventListener('change', closeOnExit);
-    onCleanup(() => mobile.removeEventListener('change', closeOnExit));
+    return () => mobile.removeEventListener('change', closeOnExit);
   });
 
   const navigation = () => {
@@ -129,8 +131,8 @@ const AdministrationLayout: Component<{ children?: JSX.Element }> = (props) => {
         }
       >
         {(resolved) => (
-          <AdministrationRefreshContext.Provider value={() => { void refetch(); }}>
-          <AdministrationContext.Provider value={resolved()}>
+          <AdministrationRefreshContext value={() => { void refetch(); }}>
+          <AdministrationContext value={resolved()}>
             <div class="admin-shell" ref={shell}>
               <aside class="admin-sidebar"><Navigation /></aside>
               <header class="admin-mobile-header">
@@ -139,10 +141,7 @@ const AdministrationLayout: Component<{ children?: JSX.Element }> = (props) => {
                   class="admin-icon-button"
                   aria-label="Open administration navigation"
                   aria-expanded={drawerOpen()}
-                  onClick={() => {
-                    setDrawerOpen(true);
-                    drawer?.showModal();
-                  }}
+                  onClick={() => setDrawerOpen(true)}
                 >
                   <Icon path={mdiMenu} size={22} />
                 </button>
@@ -167,8 +166,8 @@ const AdministrationLayout: Component<{ children?: JSX.Element }> = (props) => {
               </dialog>
               <main class="admin-main">{props.children}</main>
             </div>
-          </AdministrationContext.Provider>
-          </AdministrationRefreshContext.Provider>
+          </AdministrationContext>
+          </AdministrationRefreshContext>
         )}
       </Show>
     </Show>

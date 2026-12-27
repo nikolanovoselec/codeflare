@@ -1,5 +1,6 @@
+import type { JSX } from '@solidjs/web';
 /* v8 ignore start -- user-validated administration UI */
-import { For, Show, createMemo, createSignal, createUniqueId, onCleanup, onMount, type Component, type JSX } from 'solid-js';
+import { For, Show, createMemo, createSignal, createUniqueId, onSettled, type Component } from 'solid-js';
 import { discoverReasoningCompatibility } from '../../api/client';
 import { apiErrorMessage } from '../../api/fetch-helper';
 import { normalizeCustomProfile } from '../../../../src/lib/reasoning-profiles';
@@ -174,8 +175,10 @@ export const ReasoningCheckDetails: Component<{ result: ReasoningDiscoveryResult
 const ReasoningProfileEditor: Component<Props> = (props) => {
   let panel!: HTMLElement;
   let disposed = false;
-  onCleanup(() => { disposed = true; props.onBusyChange?.(false); });
-  onMount(() => { panel.focus(); void discover(); });
+  onSettled(() => {
+    panel.focus(); void discover();
+    return () => { disposed = true; props.onBusyChange?.(false); };
+  });
   const [result, setResult] = createSignal<ReasoningDiscoveryResult>();
   const [name, setName] = createSignal('');
   const [busy, setBusy] = createSignal(false);
@@ -230,7 +233,7 @@ const ReasoningProfileEditor: Component<Props> = (props) => {
     }
   };
 
-  return <section class="admin-profile-editor admin-form-wide" aria-label={`Discover compatibility for ${props.route}`} tabIndex={-1} ref={panel} onKeyDown={(event) => { if (event.key === 'Enter' && event.target instanceof HTMLInputElement) event.preventDefault(); }}>
+  return <section class="admin-profile-editor admin-form-wide" aria-label={`Discover compatibility for ${props.route}`} tabindex={-1} ref={panel} onKeyDown={(event) => { if (event.key === 'Enter' && event.target instanceof HTMLInputElement) event.preventDefault(); }}>
     <div class="admin-subsection-heading">
       <Show when={busy()} fallback={<h5>Discover compatibility for {props.route}</h5>}>
         <div class="admin-inline-progress" role="status"><progress aria-label="Discovering profiles" /><span>Discovering profiles for {props.route}…</span></div>

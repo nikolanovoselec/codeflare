@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 import { render, screen, fireEvent, cleanup, waitFor, within } from '@solidjs/testing-library';
 import { mdiFileDocumentOutline, mdiFolderOutline, mdiSync } from '@mdi/js';
-import { batch, createSignal } from 'solid-js';
+import { flush, createSignal } from 'solid-js';
 
 // Mutable state for mock store -- individual tests can override these
 let mockObjects: any[] = [];
@@ -488,10 +488,11 @@ describe('StorageBrowser / REQ-STOR-016 (standalone and Dashboard R2 browsing)',
     const directory = `${parent}quarterly-results/`;
     const ancestorPaths = ['workspace/', parent];
 
-    const showLocation = (prefix: string, breadcrumbs: string[]) => batch(() => {
+    const showLocation = (prefix: string, breadcrumbs: string[]) => {
       setMockCurrentPrefix(prefix);
       setMockBreadcrumbs(breadcrumbs);
-    });
+      flush();
+    };
 
     const openOverflowingDirectory = async (width: number, reducedMotion = false) => {
       vi.useFakeTimers();

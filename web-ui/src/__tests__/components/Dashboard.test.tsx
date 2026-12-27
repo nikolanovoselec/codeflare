@@ -53,7 +53,7 @@ vi.mock('../../components/SessionStatCard', () => ({
 }));
 
 vi.mock('../../components/StorageBrowser', () => ({
-  default: (props: { hidden?: boolean; guide?: import('solid-js').JSX.Element }) => <div data-testid="storage-browser" hidden={props.hidden}>{props.guide}<button type="button" data-tour="storage-refresh">Refresh storage</button></div>
+  default: (props: { hidden?: boolean; guide?: import('@solidjs/web').JSX.Element }) => <div data-testid="storage-browser" hidden={props.hidden}>{props.guide}<button type="button" data-tour="storage-refresh">Refresh storage</button></div>
 }));
 
 const initialRepoPage = vi.hoisted(() => ({ page: 0, hasMore: false, loading: false, error: null as string | null, canRetryInitialRepos: false, repoErrorCode: undefined as string | undefined }));

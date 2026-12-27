@@ -57,7 +57,7 @@ describe('GitHubPanel Component', () => {
     // Default to non-enterprise so the scope picker is exercised; the enterprise
     // case sets this true explicitly.
     sessionStore.setEnterpriseMode(false);
-    // Reset URL query so onMount's ?github= handling is inert by default.
+    // Reset URL query so onSettled's ?github= handling is inert by default.
     window.history.replaceState({}, '', '/app/');
   });
 
@@ -159,7 +159,7 @@ describe('GitHubPanel Component', () => {
   it('picking a tier in the dialog navigates to the connect URL carrying that tier', async () => {
     mockGetGithubStatus.mockResolvedValueOnce({ enabled: true, connected: false });
     // Mirror the LoginPage test pattern: replace window.location with a
-    // writable stub carrying the fields onMount reads (search/pathname) so
+    // writable stub carrying the fields onSettled reads (search/pathname) so
     // the navigation assignment is observable on .href.
     const originalLocation = window.location;
     const mockLocation = { href: '', search: '', pathname: '/app/' };

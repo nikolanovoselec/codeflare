@@ -1,4 +1,4 @@
-import { createSignal, createEffect, on, onCleanup, type Accessor } from 'solid-js';
+import { createSignal, createEffect, type Accessor } from 'solid-js';
 
 const SCRAMBLE_CHARS = '█▓░/\\|─┤┘┐';
 const CHARS_PER_FRAME = 1;
@@ -29,7 +29,7 @@ export function useScrambleText(
       FOUR_PHASE_CHARS[Math.floor(Math.random() * FOUR_PHASE_CHARS.length)];
 
     createEffect(
-      on(text, (next) => {
+      text, (next) => {
         setDisplay(next);
 
         if (!enabled() || prefersReducedMotion) {
@@ -72,15 +72,15 @@ export function useScrambleText(
           setDisplay(current.join(''));
         }, FOUR_PHASE_TICK_MS);
 
-        onCleanup(() => clearInterval(timer));
-      }),
+        return () => clearInterval(timer);
+      },
     );
 
     return display;
   }
 
   createEffect(
-    on(text, (next) => {
+    text, (next) => {
       // Skip animation on first mount, when disabled, or reduced motion
       if (isFirst) {
         isFirst = false;
@@ -122,10 +122,10 @@ export function useScrambleText(
 
       rafId = requestAnimationFrame(step);
 
-      onCleanup(() => {
+      return () => {
         if (rafId) cancelAnimationFrame(rafId);
-      });
-    }),
+      };
+    },
   );
 
   return display;

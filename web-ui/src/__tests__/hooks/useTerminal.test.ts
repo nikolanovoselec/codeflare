@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { createEffect, createRoot, createSignal } from 'solid-js';
+import { createTrackedEffect, createRoot, createSignal } from 'solid-js';
 import { URL_CHECK_INTERVAL_MS } from '../../lib/constants';
 
 // Mock all heavy dependencies before importing the hook
@@ -319,7 +319,7 @@ describe('useTerminal hook', () => {
         };
         const pane = useTerminal(props);
         pane.containerRef(containerEl);
-        createEffect(() => {
+        createTrackedEffect(() => {
           if (pane.connectionState() !== 'connected' || revealed()) return;
           acceptedHiddenInput = sendInputToTerminal(props.sessionId, props.terminalId, 'hidden input');
           transport.claimResizeAuthority(props.sessionId, props.terminalId);
@@ -450,7 +450,7 @@ describe('useTerminal hook', () => {
       pane = useTerminal({ ...defaultProps, sessionId, connect: true, get active() { return view().visible; } });
       pane.containerRef(containerEl);
       // Like Terminal.tsx, apply keyboard padding reactively, not inside fit().
-      createEffect(() => {
+      createTrackedEffect(() => {
         Object.defineProperty(containerEl, 'clientHeight', { configurable: true, value: 600 - getKeyboardHeight() });
       });
       return cleanup;
@@ -1950,7 +1950,7 @@ describe('useTerminal hook', () => {
       // Mobile device
       isTouchDeviceMock.mockReturnValue(true);
 
-      // Use a SolidJS signal to back the mock so createEffect re-tracks
+      // Use a SolidJS signal to back the mock so createTrackedEffect re-tracks
       const [kbHeight, setKbHeight] = createSignal(0);
       getKeyboardHeightMock.mockImplementation(() => kbHeight());
 

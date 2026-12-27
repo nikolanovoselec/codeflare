@@ -1,5 +1,5 @@
 /* v8 ignore start -- administration UI exercised by component fixtures */
-import { createStore, flush, reconcile, For, Index, Show, createEffect, createMemo, createSignal, onCleanup, onMount, type Component } from 'solid-js';
+import { createStore, reconcile, flush, For, Show, createEffect, createMemo, createSignal, onCleanup, onSettled, untrack, type Component } from 'solid-js';
 import { checkNativeTarget, discoverNativeCompatibility, discoverReasoningCompatibility, discoverTargetCapabilities, getReasoningCatalog, getReasoningRouteInventory } from '../../api/client';
 import { TargetCapabilityDiscovery, TargetCheckResult, DiscoveryCheckEvidence, CapabilityEvidence } from './TargetCapabilityDiscovery';
 import { CapabilitySummarySchema } from '../../lib/schemas';
@@ -130,15 +130,14 @@ const PolicyFields: Component<PolicyFieldsProps> = (props) => {
 };
 
 const AiRoutingFields: Component<Props> = (props) => {
-  const current = record(props.current);
+  const current = untrack(() => record(props.current));
   const configuration = record(current.reasoningConfiguration);
   const assignments = record(configuration.routeAssignments);
   const contextWindows = record(current.routeContextWindows);
   let storedRoutes = [...new Set([...stringList(current.dynamicRoutes), ...Object.keys(assignments)])];
   const removedSavedRoutes = new Set<string>();
-  const [catalogRevision, setCatalogRevision] = createSignal(props.baseRevision);
-  createEffect(() => {
-    const revision = props.baseRevision;
+  const [catalogRevision, setCatalogRevision] = createSignal(untrack(() => props.baseRevision));
+  createEffect(() => props.baseRevision, revision => {
     if (revision !== undefined) setCatalogRevision((prior) => prior === undefined ? revision : Math.max(prior, revision));
   });
   const [routeState, setRouteState] = createStore<RouteDraft[]>(storedRoutes.map((name) => ({ name, contextWindow: typeof contextWindows[name] === 'number' ? contextWindows[name] as number : DEFAULT_CONTEXT_WINDOW, assignment: routeAssignment(assignments[name]) })));
@@ -196,10 +195,10 @@ const AiRoutingFields: Component<Props> = (props) => {
   const [expandedRoute, setExpandedRoute] = createSignal<string>();
   const [expandedNative, setExpandedNative] = createSignal<number>();
   const [groups, setGroups] = createSignal<GroupDraft[]>(groupDrafts(current.groupRouting));
-  const [expandedGroup, setExpandedGroup] = createSignal<string | undefined>(groups()[0]?.accessGroup);
+  const [expandedGroup, setExpandedGroup] = createSignal<string | undefined>(untrack(groups)[0]?.accessGroup);
   const availableAccessGroups = stringList(current.availableAccessGroups);
   const unconfiguredGroups = createMemo(() => availableAccessGroups.filter((name) => !groups().some((group) => group.accessGroup === name)));
-  const [groupToAdd, setGroupToAdd] = createSignal(unconfiguredGroups()[0] ?? '');
+  const [groupToAdd, setGroupToAdd] = createSignal(untrack(unconfiguredGroups)[0] ?? '');
   const fallback = record(current.fallbackRouting ?? configuration.fallbackRouting);
   const [fallbackEnabled, setFallbackEnabled] = createSignal(fallback.enabled === true);
   const [fallbackPolicy, setFallbackPolicy] = createSignal({ piDefaultSource: (fallback.piDefaultSource === 'pi-native' || fallback.piDefaultSource === 'managed' ? fallback.piDefaultSource : undefined) as PiDefaultSource | undefined, ...(fallback.allowPersonalPiProviders === true && { allowPersonalPiProviders: true }), routes: stringList(fallback.routes), defaultRoute: text(fallback.defaultRoute), reasoning: isLevel(fallback.reasoning) ? fallback.reasoning : 'off' as PiReasoningLevel });
@@ -214,7 +213,7 @@ const AiRoutingFields: Component<Props> = (props) => {
   const [unavailableRouteProfiles, setUnavailableRouteProfiles] = createSignal<Record<string, string>>({});
   const [pendingRemoval, setPendingRemoval] = createSignal<string>();
   const [applyGroupsOpen, setApplyGroupsOpen] = createSignal(false);
-  const [applyGroupSource, setApplyGroupSource] = createSignal(groups()[0]?.accessGroup ?? '');
+  const [applyGroupSource, setApplyGroupSource] = createSignal(untrack(groups)[0]?.accessGroup ?? '');
   const [verifications, setVerifications] = createSignal<Record<string, VerificationDraft>>({});
   const verificationFor = (name: string): VerificationDraft => verifications()[name] ?? {};
   const updateVerification = (name: string, update: VerificationDraft) => setVerifications((items) => ({ ...items, [name]: update }));
@@ -231,13 +230,13 @@ const AiRoutingFields: Component<Props> = (props) => {
     customRevisions: customRevisions(),
     nativeTargets: nativeSubmission(),
   });
-  const initialRouteDraftKeys = new Map(routeDraft().map((route) => [route.name, JSON.stringify(route)]));
+  const initialRouteDraftKeys = new Map(untrack(routeDraft).map((route) => [route.name, JSON.stringify(route)]));
   const draftKey = (draft = draftSnapshot()) => JSON.stringify({ ...draft,
     groups: draft.groups.map((group) => ({ ...group, routes: [...group.routes].sort() })),
     fallback: draft.fallback.enabled ? { ...draft.fallback, routes: [...draft.fallback.routes].sort() } : draft.fallback,
   });
-  const [initialDraft, setInitialDraft] = createSignal(JSON.parse(JSON.stringify(draftSnapshot())) as ReturnType<typeof draftSnapshot>);
-  createEffect(() => props.onDirtyChange?.(draftKey() !== draftKey(initialDraft())));
+  const [initialDraft, setInitialDraft] = createSignal(JSON.parse(JSON.stringify(untrack(draftSnapshot))) as ReturnType<typeof draftSnapshot>);
+  createEffect(() => draftKey() !== draftKey(initialDraft()), dirty => { props.onDirtyChange?.(dirty); });
   let disposed = false;
   onCleanup(() => { disposed = true; });
 
@@ -335,7 +334,7 @@ const AiRoutingFields: Component<Props> = (props) => {
     && (activeGroups().length > 0 || groups().some(personalPolicy) || fallbackEnabled() && fallbackReady() || normalizedFallback().routes.length > 0 || gatewayDraft() !== undefined || nativeConfigurationReady()
       || verifiedRouteConfigurationReady());
   const saveHelp = () => !connectionReady() ? 'Check the AI Gateway connection before saving.' : policyInventoryPending() ? 'Wait for selected route models to finish loading.' : checksBusy() ? 'Wait for the current profile check to finish.' : fallbackEnabled() && !fallbackReady() ? 'Choose an available route or Pi built-in providers for fallback access, or turn fallback off.' : '';
-  createEffect(() => props.onReadyChange?.(canSave()));
+  createEffect(canSave, ready => { props.onReadyChange?.(ready); });
 
   const clearRouteVerification = (name: string) => {
     setCapabilityResults((items) => ({ ...items, [name]: undefined }));
@@ -463,14 +462,15 @@ const AiRoutingFields: Component<Props> = (props) => {
     flush();
     if (connectionReady()) for (const name of gatewayRoutes()) { if (disposed) break; await inspect(name); }
   };
-  onMount(() => { void checkConnection(); });
+  onSettled(() => { void checkConnection(); });
 
-  const setRouteProfile = (name: string, key: string) => {
-    const selected = dynamicRouteProfiles().find((profile) => refKey(profile) === key);
+  const setRouteProfile = (name: string, selection: string | ProfileRevisionRef | undefined) => {
+    const selected = typeof selection === 'string'
+      ? profileRef(dynamicRouteProfiles().find((profile) => refKey(profile) === selection)) : selection;
     setUnavailableRouteProfiles((items) => Object.fromEntries(Object.entries(items).filter(([route]) => route !== name)));
     clearRouteVerification(name);
-    updateRoute(name, (route) => ({ ...route, assignment: { ...route.assignment, activeProfile: selected ? profileRefFromEntry(selected) : undefined,
-      ...(route.assignment.legs && { legs: route.assignment.legs.map((leg) => ({ ...leg, ...(selected && { profileRef: profileRefFromEntry(selected) }) })) }),
+    updateRoute(name, (route) => ({ ...route, assignment: { ...route.assignment, activeProfile: selected,
+      ...(route.assignment.legs && { legs: route.assignment.legs.map((leg) => ({ ...leg, ...(selected && { profileRef: selected }) })) }),
     } }));
   };
   const adoptContract = (result: TargetDiscoveryResult) => {
@@ -641,7 +641,7 @@ const AiRoutingFields: Component<Props> = (props) => {
     if (!unconfiguredGroups().includes(accessGroup)) return;
     const selected = eligibleNames().length === 1 ? eligibleNames() : [];
     setGroups((items) => [...items, { accessGroup, routes: selected, defaultRoute: selected[0] ?? '', reasoning: preferredLevel(selected[0] ?? '') }]);
-    setExpandedGroup(accessGroup); setGroupToAdd(unconfiguredGroups()[0] ?? '');
+    setExpandedGroup(accessGroup); setGroupToAdd(unconfiguredGroups().find(name => name !== accessGroup) ?? '');
   };
   const copyGroupToAll = () => {
     const source = groups().find((group) => group.accessGroup === applyGroupSource());
@@ -802,7 +802,7 @@ const AiRoutingFields: Component<Props> = (props) => {
 
             <p class="admin-field-help">Verify runs a live check and may use provider credits. Its result appears above.</p>
             <Show when={profile()}><p class="admin-field-help">Mark as verified records your own assessment without a live check; it is not automated evidence.</p></Show>
-            <Show when={profileEditorRoute() === route.name}><ReasoningProfileEditor route={route.name} context={managementContext(route.name)} onBusyChange={setProfileEditorBusy} existingRevisions={customRevisions()} onCancel={() => setProfileEditorRoute(undefined)} onSelectProfile={(ref) => { setProfileEditorRoute(undefined); setRouteProfile(route.name, refKey(ref)); }} onSave={(revision) => { setProfileEditorRoute(undefined); setCustomRevisions((items) => [...items, revision]); setRouteProfile(route.name, refKey(profileRef(revision))); setPendingProfileName(String(revision.name ?? 'New profile')); }} /></Show>
+            <Show when={profileEditorRoute() === route.name}><ReasoningProfileEditor route={route.name} context={managementContext(route.name)} onBusyChange={setProfileEditorBusy} existingRevisions={customRevisions()} onCancel={() => setProfileEditorRoute(undefined)} onSelectProfile={(ref) => { setProfileEditorRoute(undefined); setRouteProfile(route.name, refKey(ref)); }} onSave={(revision) => { setProfileEditorRoute(undefined); setCustomRevisions((items) => [...items, revision]); setRouteProfile(route.name, profileRef(revision)); setPendingProfileName(String(revision.name ?? 'New profile')); }} /></Show>
             </details>
             <Show when={!gatewayRoutes().includes(route.name)}><button type="button" class="admin-link-button admin-danger-link" aria-label={`Remove ${route.name} stale route`} onClick={() => setPendingRemoval(route.name)}>Remove stale route</button></Show>
             <Show when={pendingRemoval() === route.name}><div class="admin-confirmation" role="alert"><strong>Remove this stale route?</strong><p>It will also be removed from draft access policies.</p><button type="button" class="admin-secondary-button" onClick={() => setPendingRemoval(undefined)}>Keep route</button><button type="button" class="admin-primary-button" aria-label={`Confirm remove ${route.name}`} onClick={() => confirmRemove(route.name)}>Confirm removal</button></div></Show>
@@ -814,7 +814,7 @@ const AiRoutingFields: Component<Props> = (props) => {
 
     <section hidden={section() !== 'native'} class="admin-routing-pane" aria-labelledby="native-heading">
       <div class="admin-subsection-heading"><div><h3 id="native-heading">Native routes</h3><p>Select a Bedrock model and Discover its configuration automatically. Saved transports remain unchanged. Other native protocols retain their existing advanced workflow until explicitly extended.</p></div><span class="admin-status">{nativeTargets().length} targets</span></div>
-      <div class="admin-route-overview"><Index each={nativeTargets()}>{(target, index) => {
+      <div class="admin-route-overview"><For keyed={false} each={nativeTargets()}>{(target, index) => {
         const clearProof = (update: Partial<NativeDraft>) => {
           if (target().id) setNativeChecks((checks) => ({ ...checks, [target().id!]: null }));
           setNativeTargets((items) => items.map((item, at) => at === index ? { ...item, ...update, enabled: false, verification: undefined, discoveryResult: undefined, checkResult: undefined, error: undefined } : item));
@@ -880,7 +880,7 @@ const AiRoutingFields: Component<Props> = (props) => {
               <Show when={nativeProfileEditor() === index}><ReasoningProfileEditor route={`${target().provider}/${target().model}`} discoverCompatibility={() => discoverNativeCompatibility({ target: nativeSubmission()[index], ...(gatewayDraft() && { gateway: gatewayDraft()! }), maxCompletionTokens: DISCOVERY_COMPLETION_TOKENS })} onBusyChange={setProfileEditorBusy} existingRevisions={customRevisions()} onCancel={() => setNativeProfileEditor(undefined)} onSelectProfile={(ref) => { setNativeProfileEditor(undefined); clearProof({ profileRef: ref }); }} onSave={(revision) => { const ref = profileRef(revision); if (!ref) return; setNativeProfileEditor(undefined); setCustomRevisions((items) => [...items, revision]); clearProof({ profileRef: ref }); setPendingProfileName(String(revision.name ?? 'New profile')); }} /></Show>
               </details>
             </div></article>;
-          }}</Index></div>
+          }}</For></div>
       <Show when={!selectableProviders().length}><p class="admin-status-text">{catalog().providerCatalogStatus === 'ready'
         ? 'No provider configurations are available to add.'
         : 'Provider discovery is unavailable. Check the connection to add a Native Route.'}</p></Show>

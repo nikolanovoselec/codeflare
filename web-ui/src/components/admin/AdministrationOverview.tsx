@@ -13,7 +13,7 @@ const AdministrationOverview: Component = () => {
     const seconds = usage()?.summary.runtimeSeconds ?? 0;
     return `${Math.floor(seconds / 3600)}h ${Math.floor(seconds % 3600 / 60)}m`;
   };
-  const domain = configuration.sections.domain as { customDomain?: string } | undefined;
+  const domain = () => configuration.sections.domain as { customDomain?: string } | undefined;
 
   return (
     <div class="admin-page">
@@ -26,7 +26,7 @@ const AdministrationOverview: Component = () => {
 
       <dl class="admin-facts" aria-label="Deployment summary">
         <div><dt>Deployment mode</dt><dd>{configuration.mode}</dd></div>
-        <div><dt>Custom domain</dt><dd>{domain?.customDomain || 'Not configured'}</dd></div>
+        <div><dt>Custom domain</dt><dd>{domain()?.customDomain || 'Not configured'}</dd></div>
         <div><dt>Environment revision</dt><dd>{configuration.revision} · {configuration.activeRunId ? 'Change running' : 'No active change'}</dd></div>
       </dl>
 
@@ -45,7 +45,7 @@ const AdministrationOverview: Component = () => {
                   <span>{report().summary.activeUsers} active {report().summary.activeUsers === 1 ? 'user' : 'users'}</span>
                   <span>{report().summary.sessionCount} {report().summary.sessionCount === 1 ? 'session' : 'sessions'}</span>
                 </div>
-                <p>History updated: <time dateTime={updated()}>{formatAdminTimestamp(updated())}</time></p>
+                <p>History updated: <time datetime={updated()}>{formatAdminTimestamp(updated())}</time></p>
               </>}
             </Show>}
           </Show>

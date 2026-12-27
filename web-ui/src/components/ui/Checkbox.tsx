@@ -13,7 +13,7 @@ interface CheckboxProps {
  * `checkbox-field` class so the setup stylesheet can lay it out.
  */
 const Checkbox: Component<CheckboxProps> = (props) => (
-  <label class="checkbox-field" classList={{ 'checkbox-field--disabled': props.disabled }}>
+  <label class={['checkbox-field', { 'checkbox-field--disabled': props.disabled }]}>
     <input
       type="checkbox"
       checked={props.checked}

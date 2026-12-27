@@ -1,7 +1,7 @@
 /* v8 ignore start -- user-validated administration UI */
 import { useParams } from '@solidjs/router';
 import { mdiChevronRight } from '@mdi/js';
-import { Component, For, Show, createSignal } from 'solid-js';
+import { Component, For, Show, createSignal, untrack } from 'solid-js';
 import Icon from '../Icon';
 import BrandingSettings from './BrandingSettings';
 import McpPortalSettings from './McpPortalSettings';
@@ -136,7 +136,7 @@ const ConfigurationAreaDetail: Component = () => {
   const [confirmedWarnings, setConfirmedWarnings] = createSignal<string[]>([]);
   const [aiRoutingDirty, setAiRoutingDirty] = createSignal(false);
   const [operatorLimitsOpen, setOperatorLimitsOpen] = createSignal(false);
-  const [revision, setRevision] = createSignal(configuration.revision);
+  const [revision, setRevision] = createSignal(untrack(() => configuration.revision));
   const reconcileRevision = (nextRevision: number) => {
     if (nextRevision <= revision()) return;
     setRevision(nextRevision);
@@ -182,6 +182,7 @@ const ConfigurationAreaDetail: Component = () => {
       const reader = response.body?.getReader();
       if (!reader) throw new Error('Configuration stream was unavailable');
       const decoder = new TextDecoder();
+      let latest = run();
       let buffer = '';
       while (true) {
         const chunk = await reader.read();
@@ -191,11 +192,11 @@ const ConfigurationAreaDetail: Component = () => {
         for (const line of lines) {
           if (!line) continue;
           const event = JSON.parse(line) as { type?: string; run?: ConfigurationRun };
-          if (event.type === 'snapshot' && event.run) setRun(event.run);
+          if (event.type === 'snapshot' && event.run) latest = setRun(event.run);
         }
         if (chunk.done) break;
       }
-      if (section === 'usageReports' && run()?.state === 'succeeded') refresh();
+      if (section === 'usageReports' && latest?.state === 'succeeded') refresh();
     } catch (reason) {
       if (reason instanceof ConfigurationRequestError && reason.status === 409) {
         setError(`${configurationErrorMessage(reason)}. Reload current settings before applying again.`);
@@ -212,7 +213,7 @@ const ConfigurationAreaDetail: Component = () => {
   };
 
   return <Show when={area()} fallback={<div class="admin-page"><div class="admin-state-panel"><h1>Environment area unavailable</h1><p>This area does not apply to the current deployment mode.</p><a href="/admin/environment">Back to Environment</a></div></div>}>
-    {(resolved) => <div class="admin-page" classList={{ 'admin-branding-domain': resolved().section === 'domain' }}>
+    {(resolved) => <div class={['admin-page', { 'admin-branding-domain': resolved().section === 'domain' }]}>
       <header class="admin-page-header"><div><h1>{resolved().label}</h1><p>{resolved().summary}</p></div>
         <Show when={resolved().section === 'usageReports'} fallback={<a href="/admin/environment">Back to Environment</a>}><a href="/admin/analytics">Back to Analytics</a></Show></header>
       <Show when={configuration.activeRunId && !run()}><div class="admin-state-panel admin-conflict-panel"><h2>Settings change active</h2><p>Reconnect to the persisted run before starting another change.</p><button type="button" class="admin-primary-button" disabled={busy()} onClick={() => void reconnect()}>Reconnect</button></div></Show>

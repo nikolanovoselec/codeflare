@@ -31,7 +31,7 @@ const ActivityPage: Component = () => {
                   <button type="button" class="admin-activity-summary" aria-expanded={expanded() === run.runId} onClick={() => setExpanded(expanded() === run.runId ? undefined : run.runId)}>
                     <span class={`admin-run-state is-${run.state}`}>{run.state}</span>
                     <span><strong>{sectionLabels[run.section]}</strong><small>{run.initiatedBy}</small></span>
-                    <time dateTime={run.createdAt} title={run.createdAt}>{formatAdminTimestamp(run.createdAt)}</time>
+                    <time datetime={run.createdAt} title={run.createdAt}>{formatAdminTimestamp(run.createdAt)}</time>
                     <span class="admin-mono">Revision {run.baseRevision}{run.resultingRevision !== undefined ? ` → ${run.resultingRevision}` : ''}</span>
                   </button>
                   <Show when={expanded() === run.runId}>

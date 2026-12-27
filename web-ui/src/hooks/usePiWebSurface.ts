@@ -1,4 +1,4 @@
-import { createEffect, createSignal, onCleanup, untrack } from 'solid-js';
+import { createSignal, onCleanup, onFlush, onSettled } from 'solid-js';
 import { getPiWebStatus, requestPiWebSwitch, type PiWebStatus } from '../api/pi-web';
 import { ApiError } from '../api/fetch-helper';
 import type { PiSurface } from '../types';
@@ -24,6 +24,8 @@ export function createPiWebSurface(sessionId: string, generation: number, onDefi
   let read: AbortController | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let observation = 0;
+  // Signal reads stay committed until the batch settles; lock duplicate gestures immediately.
+  let sending = false;
 
   const publish = (next: PiWebStatus) => {
     setStatus(previous => next.surface === 'chat' && previous?.surface === 'chat' && next.chatUrl === undefined
@@ -64,13 +66,15 @@ export function createPiWebSurface(sessionId: string, generation: number, onDefi
         if (error instanceof ApiError && error.status === 409) onReadConflict?.();
       }
     } finally {
-      if (!current.signal.aborted && !isHidden()) {
+      // Poll against the just-published status, including cleared attempts and errors.
+      onFlush(() => {
+        if (current.signal.aborted || isHidden()) return;
         const currentStatus = status();
         const switching = mutation() || isPiWebSwitchPending(currentStatus);
         const settled = (currentStatus?.phase === 'active' || currentStatus?.phase === 'complete')
           && !!currentStatus.surface && !currentStatus.startupQuestion && !unavailable() && !attempt() && !mutationError();
         timer = setTimeout(() => void refresh(), switching ? 1_000 : settled ? SETTLED_POLL_MS : 5_000);
-      }
+      });
     }
   };
 
@@ -80,8 +84,10 @@ export function createPiWebSurface(sessionId: string, generation: number, onDefi
       read?.abort();
     } else void refresh();
   };
-  document.addEventListener('visibilitychange', onVisibility);
-  createEffect(() => { if (!read) void untrack(refresh); });
+  onSettled(() => {
+    document.addEventListener('visibilitychange', onVisibility);
+    if (!read) void refresh();
+  });
   onCleanup(() => {
     document.removeEventListener('visibilitychange', onVisibility);
     lifetime.abort();
@@ -91,6 +97,7 @@ export function createPiWebSurface(sessionId: string, generation: number, onDefi
 
   const sendSwitch = async (target: PiSurface, requestId: string) => {
     const observed = observation;
+    sending = true;
     setMutation(true);
     setMutationError(undefined);
     void refresh(); // Read waiting state even if the switch response arrives after the turn settles.
@@ -108,6 +115,7 @@ export function createPiWebSurface(sessionId: string, generation: number, onDefi
       }
     } finally {
       if (!lifetime.signal.aborted) {
+        sending = false;
         setMutation(false);
         void refresh();
       }
@@ -125,7 +133,7 @@ export function createPiWebSurface(sessionId: string, generation: number, onDefi
 
   const select = (target: PiSurface) => {
     const current = status();
-    if (lifetime.signal.aborted || mutation() || isPiWebSwitchPending(current) || current?.recovery === 'reopen-session') return;
+    if (lifetime.signal.aborted || sending || mutation() || isPiWebSwitchPending(current) || current?.recovery === 'reopen-session') return;
     const retry = retryAttempt();
     if (!retry && current?.surface === target) return;
     if (retry && retry.target !== target) return;

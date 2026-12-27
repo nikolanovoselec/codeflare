@@ -1,4 +1,5 @@
-import type { Component, JSX, ParentComponent } from 'solid-js';
+import type { Component, ParentComponent } from 'solid-js';
+import type { JSX } from '@solidjs/web';
 import Icon from './Icon';
 import '../styles/stat-cards.css';
 

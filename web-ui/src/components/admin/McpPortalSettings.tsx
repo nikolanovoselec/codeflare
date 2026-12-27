@@ -1,4 +1,4 @@
-import { Component, Index, Show, createSignal, onMount } from 'solid-js';
+import { Component, For, Show, createSignal, onSettled } from 'solid-js';
 import { getMcpPortals, saveMcpPortals } from '../../api/client';
 import type { McpPortal } from '../../types';
 
@@ -16,11 +16,12 @@ const McpPortalSettings: Component<{ onSaved?: () => void }> = (props) => {
     setPortals((rows) => rows.map((row, i) => i === index ? { ...row, [field]: value } : row));
   };
 
-  onMount(async () => {
+  const load = async () => {
     try { setPortals(await getMcpPortals()); setLoaded(true); }
     catch { setError('MCP portals could not be loaded. No changes were made.'); }
     finally { setLoading(false); }
-  });
+  };
+  onSettled(() => { void load(); });
 
   const save = async (event: SubmitEvent) => {
     event.preventDefault();
@@ -39,15 +40,15 @@ const McpPortalSettings: Component<{ onSaved?: () => void }> = (props) => {
     <Show when={loading()}><p class="admin-status-text mcp-portal-status" role="status">Loading MCP portals…</p></Show>
     <Show when={error()}><p class="admin-inline-error" role="alert">{error()}</p></Show>
     <form class="admin-environment-form" onSubmit={(event) => void save(event)}>
-      <Index each={portals()}>{(portal, index) => <div class="admin-form-grid">
+      <For keyed={false} each={portals()}>{(portal, index) => <div class="admin-form-grid">
         <label class="admin-form-field">Name
-          <input aria-label={`Name ${index + 1}`} required pattern="[a-z][a-z0-9_-]{0,63}" maxLength={64} value={portal().name} disabled={busy()} onInput={(event) => update(index, 'name', event.currentTarget.value)} />
+          <input aria-label={`Name ${index + 1}`} required pattern="[a-z][a-z0-9_-]{0,63}" maxlength={64} value={portal().name} disabled={busy()} onInput={(event) => update(index, 'name', event.currentTarget.value)} />
         </label>
         <label class="admin-form-field">URL
-          <input aria-label={`URL ${index + 1}`} type="url" required maxLength={512} value={portal().url} disabled={busy()} onInput={(event) => update(index, 'url', event.currentTarget.value)} />
+          <input aria-label={`URL ${index + 1}`} type="url" required maxlength={512} value={portal().url} disabled={busy()} onInput={(event) => update(index, 'url', event.currentTarget.value)} />
         </label>
         <div><button type="button" class="admin-secondary-button" aria-label={`Remove portal ${index + 1}`} disabled={busy()} onClick={() => { edited(); setPortals((rows) => rows.filter((_, i) => i !== index)); }}>Remove</button></div>
-      </div>}</Index>
+      </div>}</For>
       <div class="admin-form-actions">
         <button type="button" class="admin-secondary-button" disabled={busy()} onClick={() => { edited(); setPortals((rows) => [...rows, { name: '', url: '' }]); }}>Add portal</button>
         <button type="submit" class="admin-primary-button" disabled={busy()}>{saving() ? 'Saving…' : 'Save portals'}</button>

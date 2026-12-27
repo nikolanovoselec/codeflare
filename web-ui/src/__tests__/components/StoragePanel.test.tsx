@@ -16,7 +16,7 @@ function renderStorage() {
     <>
       <div class="layout-workspace">
         <header><button ref={anchor} type="button" onClick={() => setOpen(true)}>Storage</button></header>
-        <main ref={workspace} tabIndex={-1} />
+        <main ref={workspace} tabindex={-1} />
       </div>
       <StoragePanel anchorRef={anchor} workspaceRef={workspace} isOpen={open()} onClose={() => setOpen(false)} />
     </>

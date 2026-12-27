@@ -1,4 +1,4 @@
-import { Component, Show, onMount, onCleanup, createEffect } from 'solid-js';
+import { Component, Show, onSettled, onCleanup, createEffect } from 'solid-js';
 import { mdiCloudLockOutline } from '@mdi/js';
 import Icon from './Icon';
 import { storageStore } from '../stores/storage';
@@ -17,15 +17,15 @@ const DownloadsDisabledPopup: Component = () => {
   let dismissRef: HTMLButtonElement | undefined;
   // a11y: when the dialog opens, move focus onto its actionable control so
   // keyboard / screen-reader users are not stranded behind the backdrop.
-  createEffect(() => {
-    if (storageStore.downloadsNoticeOpen) dismissRef?.focus();
+  createEffect(() => storageStore.downloadsNoticeOpen, open => {
+    if (open) dismissRef?.focus();
   });
 
   const handleKeyDown = (e: KeyboardEvent) => {
     if (e.key === 'Escape' && storageStore.downloadsNoticeOpen) close();
   };
 
-  onMount(() => document.addEventListener('keydown', handleKeyDown));
+  onSettled(() => document.addEventListener('keydown', handleKeyDown));
   onCleanup(() => document.removeEventListener('keydown', handleKeyDown));
 
   return (

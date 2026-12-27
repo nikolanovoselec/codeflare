@@ -1,4 +1,4 @@
-import { Show, createEffect, createMemo, createSignal, on, onCleanup, onMount, untrack } from 'solid-js';
+import { Show, createEffect, createMemo, createSignal, onSettled, untrack } from 'solid-js';
 import { piWebPrefix, type PiWebStatus } from '../api/pi-web';
 import { readUiScale } from '../lib/brand';
 import { disableVirtualKeyboardOverlay } from '../lib/mobile';
@@ -243,21 +243,20 @@ function StockChatFrame(props: ConversationFeedback & {
   let transcriptPoll: ReturnType<typeof setInterval> | undefined;
   let stopCompactWatch: (() => void) | undefined;
   let sampleCompactHistory: (() => void) | undefined;
-  createEffect(on(() => props.keyboardInset, () => sampleCompactHistory?.()));
+  createEffect(() => props.keyboardInset, () => sampleCompactHistory?.());
   // The embedded document can paint before the iframe load event. Keep it
   // laid out, but covered from mount through the existing style check.
   const [styling, setStyling] = createSignal(true);
   const [labelShell, setLabelShell] = createSignal<ShadowRoot | null>(null);
-  createEffect(() => {
-    const shell = labelShell();
-    if (shell && props.vibeEnterSends && !props.workflowBlocked && !props.startupQuestion
-      && !props.conversationAction && !props.showFailure) onCleanup(bindVibeEnter(shell));
+  createEffect(() => props.vibeEnterSends && !props.workflowBlocked && !props.startupQuestion
+    && !props.conversationAction && !props.showFailure && labelShell(), shell => {
+    if (shell) return bindVibeEnter(shell);
   });
   let stopStyling: (() => void) | undefined;
   let brandingObserver: MutationObserver | undefined;
   let stopBootstrapWatch: (() => void) | undefined;
   let updateBootstrapWatch: (() => void) | undefined;
-  createEffect(on(() => props.startupQuestion, () => updateBootstrapWatch?.()));
+  createEffect(() => props.startupQuestion, () => updateBootstrapWatch?.());
   const cancel = () => {
     observer?.disconnect(); brandingObserver?.disconnect(); clearTimeout(timer); clearInterval(transcriptPoll);
     stopStyling?.(); stopStyling = undefined;
@@ -267,15 +266,15 @@ function StockChatFrame(props: ConversationFeedback & {
     stopBootstrapWatch?.(); stopBootstrapWatch = undefined;
     stopCompactWatch?.();
   };
-  const [compactHeight, setCompactHeight] = createSignal<number>();
+  let compactHeight: number | undefined;
   let expansionTimer: ReturnType<typeof setTimeout> | undefined;
   let todoNeedsSpace = false;
-  const compact = (height?: number, animate = false) => {
-    if (height === compactHeight()) return;
+  const compact = (doc: Document | undefined, height?: number, animate = false) => {
+    if (height === compactHeight) return;
     clearTimeout(expansionTimer);
     props.onPanelSize?.(height === undefined ? (animate ? { expanding: true } : undefined) : { compactHeight: height });
-    setCompactHeight(height);
-    feedbackDocument()?.documentElement.toggleAttribute('data-codeflare-chat-compact', height !== undefined);
+    compactHeight = height;
+    doc?.documentElement.toggleAttribute('data-codeflare-chat-compact', height !== undefined);
     if (animate) expansionTimer = setTimeout(() => props.onPanelSize?.(), 300);
   };
 
@@ -326,7 +325,7 @@ function StockChatFrame(props: ConversationFeedback & {
       }
       if (doc.documentElement.hasAttribute('data-pi-web-loading') || !chat?.historyReady
         || !Array.isArray(chat.messages) || typeof chat.messageTotal !== 'number') {
-        compact();
+        compact(doc);
         return;
       }
       stopSampling();
@@ -340,7 +339,7 @@ function StockChatFrame(props: ConversationFeedback & {
       );
       if (complete || picker || todoNeedsSpace || app.isRenderedModalOpen?.() || chat.pendingDialogs?.length || chat.closedDialogs?.length
         || suggestions?.querySelector('[data-ui-context="completions"]') || notifications?.querySelector('.notification-tray:not(.collapsed)')) {
-        compact(undefined, complete);
+        compact(doc, undefined, complete);
         if (complete) stopCompactWatch?.();
         return;
       }
@@ -349,7 +348,7 @@ function StockChatFrame(props: ConversationFeedback & {
         '.shell:not(.two-column-layout) > workspace-panel, ' +
         '.shell:not(.navigation-panel-collapsed) > #navigation-panel > app-navigation-panel',
       )) {
-        compact();
+        compact(doc);
         return;
       }
       // A parked/hidden iframe has no reliable measurements. Keep its known
@@ -376,7 +375,7 @@ function StockChatFrame(props: ConversationFeedback & {
         ? measuredCompactHeight : remaining;
       measuredCompactHeight = composerHeight > 0 && statusHeight > 0 && height >= composerHeight + statusHeight
         ? height : undefined;
-      compact(measuredCompactHeight === undefined ? undefined : Math.ceil(measuredCompactHeight + inset));
+      compact(doc, measuredCompactHeight === undefined ? undefined : Math.ceil(measuredCompactHeight + inset));
     };
     layout?.observe(frame);
     // Native modal focus changes can happen entirely inside stock shadow roots.
@@ -404,12 +403,16 @@ function StockChatFrame(props: ConversationFeedback & {
     }, 200);
     sample();
   };
-  onCleanup(() => { cancel(); clearTimeout(expansionTimer); props.onPanelSize?.(); props.onStartupReady?.(false); props.onStartupFailure?.(false); });
+  onSettled(() => () => {
+    cancel();
+    clearTimeout(expansionTimer);
+    props.onPanelSize?.();
+    props.onStartupReady?.(false);
+  });
 
   let firstDocument: Document | undefined;
   const [feedbackDocument, setFeedbackDocument] = createSignal<Document>();
-  createEffect(() => {
-    const doc = feedbackDocument();
+  createEffect(feedbackDocument, doc => {
     if (!doc) return;
     // Focus and clicks stay inside the iframe. Tapping Send can also leave
     // the editor focused while the OS dismisses its keyboard.
@@ -420,19 +423,17 @@ function StockChatFrame(props: ConversationFeedback & {
     };
     doc.addEventListener('focusout', dismiss, true);
     doc.addEventListener('click', dismiss, true);
-    onCleanup(() => {
+    return () => {
       doc.removeEventListener('focusout', dismiss, true);
       doc.removeEventListener('click', dismiss, true);
-    });
+    };
   });
-  createEffect(() => {
-    const doc = feedbackDocument();
+  createEffect(() => [feedbackDocument(), props.conversationAction] as const, ([doc, action]) => {
     if (!doc) return;
-    if (props.conversationAction) doc.documentElement.setAttribute('data-codeflare-conversation-change', props.conversationAction);
+    if (action) doc.documentElement.setAttribute('data-codeflare-conversation-change', action);
     else doc.documentElement.removeAttribute('data-codeflare-conversation-change');
   });
-  createEffect(() => {
-    const doc = feedbackDocument();
+  createEffect(feedbackDocument, doc => {
     if (!doc) return;
     const receive = (event: Event) => {
       const { action, phase } = (event as CustomEvent).detail ?? {};
@@ -441,7 +442,7 @@ function StockChatFrame(props: ConversationFeedback & {
       }
     };
     doc.addEventListener('codeflare-conversation-change', receive);
-    onCleanup(() => doc.removeEventListener('codeflare-conversation-change', receive));
+    return () => doc.removeEventListener('codeflare-conversation-change', receive);
   });
   let loadedFrame: HTMLIFrameElement | undefined;
   // Navigation and module evaluation can stall before load. Once stock mounts,
@@ -476,13 +477,13 @@ function StockChatFrame(props: ConversationFeedback & {
   };
   let countedLoad = false;
   const [shellLoaded, setShellLoaded] = createSignal(false);
-  createEffect(() => {
-    const loaded = shellLoaded();
+  const watchShell = createMemo(() => props.watchShell && !props.startupQuestion);
+  createEffect(() => [shellLoaded(), watchShell()] as const, ([loaded, watch]) => {
     if (loaded && !countedLoad) {
       countedLoad = true;
       shellRemaining = shellIdleMs;
     }
-    if (!props.watchShell || props.startupQuestion || shellHandled) return;
+    if (!watch || shellHandled) return;
     creditProgress(true);
     let started = Date.now();
     let deadline: ReturnType<typeof setTimeout>;
@@ -502,17 +503,16 @@ function StockChatFrame(props: ConversationFeedback & {
       props.onShellTimeout();
     };
     deadline = setTimeout(checkShell, shellRemaining);
-    onCleanup(() => {
+    return () => {
       clearTimeout(deadline);
       if (shellHandled || !shellFrame.isConnected) return;
       shellRemaining = Math.max(0, shellRemaining - (Date.now() - started));
       creditProgress(false);
-    });
+    };
   });
   // Retire Todo on authority changes, not on equal block flags from fresh status snapshots.
   const workflowBlocked = createMemo(() => props.workflowBlocked);
-  createEffect(() => {
-    const doc = feedbackDocument();
+  createEffect(feedbackDocument, doc => {
     const frame = loadedFrame;
     if (!doc || frame?.contentDocument !== doc) return;
     const fit = (event: Event) => {
@@ -522,15 +522,12 @@ function StockChatFrame(props: ConversationFeedback & {
       }
     };
     doc.addEventListener('codeflare-todo-fit', fit);
-    onCleanup(() => {
+    return () => {
       doc.removeEventListener('codeflare-todo-fit', fit);
       frame.removeAttribute('data-codeflare-todo-open');
-    });
+    };
   });
-  createEffect(() => {
-    const doc = feedbackDocument();
-    const state = props.workflowState;
-    const blocked = workflowBlocked();
+  createEffect(() => [feedbackDocument(), props.workflowState, workflowBlocked()] as const, ([doc, state, blocked]) => {
     if (!doc || loadedFrame?.contentDocument !== doc) return;
     const root = doc.documentElement;
     const clear = () => {
@@ -549,11 +546,9 @@ function StockChatFrame(props: ConversationFeedback & {
       root.setAttribute('data-codeflare-goal-state', state.goal);
     } else clear();
     root.toggleAttribute('data-codeflare-workflow-blocked', blocked);
-    onCleanup(clear);
+    return clear;
   });
-  createEffect(() => {
-    const doc = feedbackDocument();
-    const blocked = workflowBlocked();
+  createEffect(() => [feedbackDocument(), workflowBlocked()] as const, ([doc, blocked]) => {
     const frame = loadedFrame;
     if (!doc || frame?.contentDocument !== doc) return;
     let pending: string | undefined;
@@ -580,7 +575,7 @@ function StockChatFrame(props: ConversationFeedback & {
     doc.addEventListener('codeflare-todo-fit', fit);
     doc.addEventListener('codeflare-todo-open', request);
     doc.addEventListener('codeflare-todo-close', request);
-    onCleanup(() => {
+    return () => {
       doc.removeEventListener('codeflare-todo-open', request);
       doc.removeEventListener('codeflare-todo-fit', fit);
       if (todoNeedsSpace) { todoNeedsSpace = false; sampleCompactHistory?.(); }
@@ -589,12 +584,12 @@ function StockChatFrame(props: ConversationFeedback & {
         props.onTodoIntent(props.src, frame, doc, 'todo-close', pending);
         doc.dispatchEvent(new CustomEvent('codeflare-todo-invalidated', { detail: { requestId: pending, revoked: true } }));
       }
-    });
+    };
   });
   // Host publishes the attachment only after binding a new or restored transcript.
   // Start the writer alongside navigation, not from a later document load or
   // visibility change. The status response is never a readiness signal.
-  onMount(() => {
+  onSettled(() => {
     const budget = props.startupBudget;
     if (!budget || budget.attempts || budget.startupRequested || !props.watchShell || props.startupQuestion
       || document.hidden || !shellFrame.isConnected || shellFrame.src !== props.src) return;
@@ -623,7 +618,7 @@ function StockChatFrame(props: ConversationFeedback & {
     doc.documentElement.style.setProperty('--codeflare-ui-scale', String(readUiScale() / 100));
     doc.documentElement.style.setProperty('--codeflare-prompt-focus', getComputedStyle(shell).getPropertyValue('--color-accent').trim());
   };
-  onMount(() => {
+  onSettled(() => {
     const cleared = () => {
       const doc = shellFrame.contentDocument;
       if (loadedFrame || earlyCover || !doc || doc.URL !== shellFrame.src
@@ -636,13 +631,13 @@ function StockChatFrame(props: ConversationFeedback & {
       stopStyling = () => clearTimeout(deadline);
     };
     shellFrame.addEventListener('codeflare-loader-cleared', cleared);
-    onCleanup(() => shellFrame.removeEventListener('codeflare-loader-cleared', cleared));
+    return () => shellFrame.removeEventListener('codeflare-loader-cleared', cleared);
   });
   const loaded = (frame: HTMLIFrameElement) => {
     cancel();
     props.onStartupReady?.(false);
     clearTimeout(expansionTimer);
-    compact();
+    compact(feedbackDocument());
     props.onPanelSize?.();
     const doc = frame.contentDocument;
     loadedFrame = frame;
@@ -887,24 +882,23 @@ export default function PiWebChat(props: PiWebChatProps) {
   const [keyboardOpen, setKeyboardOpen] = createSignal(false);
   const [frameRevision, setFrameRevision] = createSignal(0);
   const localRetryBudgets = new Map<string, ChatAttachmentBudget>();
-  const [frameFailed, setFrameFailed] = createSignal<false | 'navigation' | 'bootstrap'>(false);
   const [foreground, setForeground] = createSignal(!document.hidden);
   const syncVisibility = () => setForeground(!document.hidden);
-  onMount(() => {
+  onSettled(() => {
     document.addEventListener('visibilitychange', syncVisibility);
-    onCleanup(() => document.removeEventListener('visibilitychange', syncVisibility));
+    return () => document.removeEventListener('visibilitychange', syncVisibility);
   });
-  let settleKeyboard: (() => void) | undefined;
-  onMount(() => {
-    const viewport = watchChatViewport(chatSection!, (inner, outer) => {
+  let viewport: ReturnType<typeof watchChatViewport> | undefined;
+  onSettled(() => {
+    viewport = watchChatViewport(chatSection!, (inner, outer) => {
       setInnerKeyboardInset(inner);
       setKeyboardOpen(inner + outer > 0);
       untrack(() => props.onKeyboardInset?.(outer));
     });
-    settleKeyboard = viewport.settle;
-    createEffect(() => viewport.select(props.fitTabletKeyboard));
-    onCleanup(viewport.dispose);
+    viewport.select(props.fitTabletKeyboard);
+    return viewport.dispose;
   });
+  createEffect(() => props.fitTabletKeyboard, selected => viewport?.select(selected), { defer: true });
 
   const frameUrl = createMemo(() => {
     const { surface, target, phase, chatUrl } = props.status;
@@ -929,8 +923,11 @@ export default function PiWebChat(props: PiWebChatProps) {
   const [workflowSnapshot, setWorkflowSnapshot] = createSignal<{ source: string; state: WorkflowState }>();
   let chatSection: HTMLElement | undefined;
   let todoIntent: ((frame: HTMLIFrameElement, doc: Document, type: 'todo-open' | 'todo-close', requestId: string, allowReconnect?: boolean) => void) | undefined;
-  createEffect(() => {
-    const source = attentionSource();
+  let recoverAttention: (() => void) | undefined;
+  createEffect(() => props.recoveryEnabled, (enabled, previous) => {
+    if (enabled && !previous) recoverAttention?.();
+  }, { defer: true });
+  createEffect(attentionSource, source => {
     if (!source) return;
     const url = new URL('_attention', source);
     // Older Hosts require a query-free upgrade. Negotiate per attachment.
@@ -939,6 +936,8 @@ export default function PiWebChat(props: PiWebChatProps) {
     if (withValidation) url.search = '?cfWorkflow=2';
     url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
     let socket: WebSocket | undefined;
+    // Protocol checks must see the latest accepted packet, not the last rendered snapshot.
+    let validationAvailable = false;
     let retry: ReturnType<typeof setTimeout> | undefined;
     let startup: ReturnType<typeof setTimeout> | undefined;
     let disposed = false;
@@ -976,6 +975,7 @@ export default function PiWebChat(props: PiWebChatProps) {
           if (todo !== read || !currentDocument(read)) return;
           if (!allowReconnect) {
             todo = undefined;
+            validationAvailable = false;
             unavailable(read, true);
             setWorkflowSnapshot(undefined);
             if (socket?.readyState === WebSocket.OPEN) {
@@ -1010,6 +1010,7 @@ export default function PiWebChat(props: PiWebChatProps) {
       try { socket = new WebSocket(url); }
       catch { scheduleRetry(); return; }
       const client = socket;
+      validationAvailable = false;
       const cancelled = new Set<string>();
       const send = (payload: object) => {
         if (!disposed && client.readyState === WebSocket.OPEN) client.send(JSON.stringify(payload));
@@ -1039,6 +1040,7 @@ export default function PiWebChat(props: PiWebChatProps) {
           if (withValidation || state.validator === 'unavailable') {
             clearTimeout(startup);
             attempts = 0;
+            validationAvailable = withValidation && state.validator !== 'unavailable';
             setWorkflowSnapshot({ source, state });
           }
           return;
@@ -1046,7 +1048,7 @@ export default function PiWebChat(props: PiWebChatProps) {
         const todoMessage = parseTodoMessage(event.data);
         if (todoMessage) {
           if (todoMessage.type === 'todo-list' && todoMessage.tasks?.some(task => task.validation !== undefined)
-            && (!withValidation || !workflowSnapshot() || workflowSnapshot()?.state.validator === 'unavailable')) return;
+            && !validationAvailable) return;
           if (todo?.requestId === todoMessage.requestId && currentDocument(todo)) {
             clearTimeout(todoDeadline);
             const { doc } = todo;
@@ -1085,10 +1087,11 @@ export default function PiWebChat(props: PiWebChatProps) {
     const recoverWhenVisible = () => { if (document.visibilityState === 'visible') recover(); };
     window.addEventListener('online', recover);
     document.addEventListener('visibilitychange', recoverWhenVisible);
-    createEffect(on(() => props.recoveryEnabled, enabled => { if (enabled) recoverWhenVisible(); }, { defer: true }));
+    recoverAttention = recoverWhenVisible;
     connect();
-    onCleanup(() => {
+    return () => {
       disposed = true;
+      recoverAttention = undefined;
       todoIntent = undefined;
       revokeTodo();
       setWorkflowSnapshot(undefined);
@@ -1097,7 +1100,7 @@ export default function PiWebChat(props: PiWebChatProps) {
       window.removeEventListener('online', recover);
       document.removeEventListener('visibilitychange', recoverWhenVisible);
       socket?.close();
-    });
+    };
   });
 
   const frame = createMemo(() => {
@@ -1110,6 +1113,11 @@ export default function PiWebChat(props: PiWebChatProps) {
     return { src, budget };
   });
 
+  // Reset failure with the keyed attachment, before retry effects inspect its budget.
+  const [frameFailed, setFrameFailed] = createSignal<false | 'navigation' | 'bootstrap'>(() => {
+    frame();
+    return false;
+  });
   const retryFrame = (source: NonNullable<ReturnType<typeof frame>>) => {
     if (frame() !== source || document.hidden || props.recoveryEnabled === false || props.status.startupQuestion) return;
     if (source.budget.attempts >= 2) {
@@ -1122,15 +1130,20 @@ export default function PiWebChat(props: PiWebChatProps) {
 
   createEffect(() => {
     const source = frame();
-    if (!source || !frameFailed() || !foreground() || props.recoveryEnabled === false || props.status.startupQuestion) return;
+    const failure = frameFailed();
+    if (!source || !failure || !foreground() || props.recoveryEnabled === false || props.status.startupQuestion) return;
+    return { source, failure };
+  }, failed => {
+    if (!failed) return;
+    const { source, failure } = failed;
     if (source.budget.attempts >= 2) {
-      untrack(() => props.onFrameExhausted?.());
+      props.onFrameExhausted?.();
       return;
     }
     const retry = setTimeout(() => {
       if (frameFailed()) retryFrame(source);
-    }, frameFailed() === 'navigation' ? 0 : 1000);
-    onCleanup(() => clearTimeout(retry));
+    }, failure === 'navigation' ? 0 : 1000);
+    return () => clearTimeout(retry);
   });
 
   return (
@@ -1147,7 +1160,7 @@ export default function PiWebChat(props: PiWebChatProps) {
             watchShell={props.status.phase === 'opening' && props.status.target === 'chat'
               && foreground() && props.recoveryEnabled !== false && !frameFailed()}
             onShellTimeout={() => retryFrame(source)}
-            onComposerDismiss={() => settleKeyboard?.()}
+            onComposerDismiss={() => viewport?.settle()}
             showFailure={!!props.problem || props.status.phase === 'failed' || props.status.phase === 'uncertain'}
             onConnectionChange={props.onConnectionChange} workflowState={workflowSnapshot()?.source === source.src ? workflowSnapshot()?.state : undefined}
             workflowBlocked={!!props.switchingTarget || props.status.surface !== 'chat'

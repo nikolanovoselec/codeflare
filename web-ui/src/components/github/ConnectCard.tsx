@@ -1,5 +1,5 @@
-import { Component, Show, createEffect, createSignal, on } from 'solid-js';
-import { Portal } from 'solid-js/web';
+import { Component, Show, createEffect, createSignal } from 'solid-js';
+import { Portal } from '@solidjs/web';
 import { mdiConnection, mdiGithub } from '@mdi/js';
 import Icon from '../Icon';
 import TierChooserDialog from '../connect/TierChooserDialog';
@@ -33,11 +33,11 @@ const ConnectCard: Component<{ compact?: boolean; connected?: boolean; reconnect
 
   let signInDialog: HTMLDialogElement | undefined;
   let openedSignInUrl: string | undefined;
-  createEffect(on(() => props.dialogEpoch, () => {
+  createEffect(() => props.dialogEpoch, () => {
     setDialogOpen(false);
     if (signInDialog?.open) signInDialog.close();
     openedSignInUrl = undefined;
-  }, { defer: true }));
+  }, { defer: true });
 
   const continueConnect = () => {
     if (directConnect()) {
@@ -93,7 +93,7 @@ const ConnectCard: Component<{ compact?: boolean; connected?: boolean; reconnect
       <Show when={githubStore.status?.signInUrl}>
         {(url) => (
           <dialog ref={signInDialog} class="github-sign-in-dialog" aria-label="Corporate GitHub sign-in"
-            on:keydown={event => {
+            onKeyDown={event => {
               // Keep native Escape dismissal local to the corporate sign-in dialog.
               if (event.key === 'Escape') event.stopPropagation();
             }}

@@ -50,8 +50,7 @@ const FilePreview: Component<FilePreviewProps> = (props) => {
         <Show when={props.file}>
           <button
             type="button"
-            class="file-preview-download-btn"
-            classList={{ 'file-preview-download-btn--blocked': props.downloadsDisabled }}
+            class={['file-preview-download-btn', { 'file-preview-download-btn--blocked': props.downloadsDisabled }]}
             data-testid="file-preview-download"
             title={props.downloadsDisabled ? 'Downloads are disabled by your administrator' : undefined}
             aria-disabled={props.downloadsDisabled}

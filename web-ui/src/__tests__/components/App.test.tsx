@@ -1,7 +1,8 @@
 import { watchAppReady } from '../../lib/app-ready';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, waitFor, cleanup, fireEvent } from '@solidjs/testing-library';
-import { createSignal, Show, type JSX } from 'solid-js';
+import { createSignal, Show } from 'solid-js';
+import type { JSX } from '@solidjs/web';
 import { ApiError } from '../../api/fetch-helper';
 import type { DiagnosticHistory } from '../../api/operator-diagnostics-wire';
 

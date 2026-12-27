@@ -1,4 +1,4 @@
-import { createSignal, createEffect, onCleanup } from 'solid-js';
+import { createSignal, createTrackedEffect, onCleanup } from 'solid-js';
 import { stageOrder } from '../lib/stages';
 import type { InitProgress, InitStage } from '../types';
 
@@ -33,7 +33,7 @@ export function useStageTimings(
   };
   let surfaceStartedAt: number | undefined;
   let startAttempt: InitProgress['startAttempt'];
-  createEffect(() => {
+  createTrackedEffect(() => {
     const next = progress()?.startAttempt;
     if (next === startAttempt) return;
     startAttempt = next;
@@ -46,7 +46,7 @@ export function useStageTimings(
 
   // Update current time every 100ms for live elapsed display
   let timerInterval: number | undefined;
-  createEffect(() => {
+  createTrackedEffect(() => {
     const currentStage = stage();
     const loadingSurface = preparingSurface();
     if (loadingSurface) {
@@ -85,7 +85,7 @@ export function useStageTimings(
   });
 
   // Track stage transitions for elapsed time calculation
-  createEffect(() => {
+  createTrackedEffect(() => {
     const currentStage = stage();
     if (!currentStage || currentStage === 'stopped') return;
 

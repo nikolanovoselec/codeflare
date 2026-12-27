@@ -1,4 +1,4 @@
-import { onMount, onCleanup } from 'solid-js';
+import { onSettled } from 'solid-js';
 import '../styles/splash-cursor.css';
 import { createSplashSimulation, type SplashConfig } from '../lib/splash-cursor-logic';
 
@@ -22,7 +22,7 @@ interface SplashCursorProps {
 export default function SplashCursor(props: SplashCursorProps) {
   let canvasRef: HTMLCanvasElement | undefined;
 
-  onMount(() => {
+  onSettled(() => {
     const canvas = canvasRef!;
     if (!canvas) return;
 
@@ -67,17 +67,14 @@ export default function SplashCursor(props: SplashCursorProps) {
     canvas.addEventListener('webglcontextlost', handleContextLost);
     document.addEventListener('visibilitychange', handleVisibilityChange);
 
-    onCleanup(() => {
+    if (coarsePointer && document.visibilityState === 'hidden') disableCanvas();
+    else sim.start();
+
+    return () => {
       canvas.removeEventListener('webglcontextlost', handleContextLost);
       document.removeEventListener('visibilitychange', handleVisibilityChange);
       if (!disabled) sim.destroy();
-    });
-
-    if (coarsePointer && document.visibilityState === 'hidden') {
-      disableCanvas();
-      return;
-    }
-    sim.start();
+    };
   });
 
   return (

@@ -720,11 +720,11 @@ describe('SubscribePage / REQ-SETUP-009 (subscribe page redirect for pending use
   // -------------------------------------------------------------------------
   // REQ-SUB-004 AC4: post-checkout-redirect polling loop (deadline-less interval
   // poll of auth-status until activation is observed, then redirect).
-  // @impl web-ui/src/components/SubscribePage.tsx (onMount checkout=success branch)
+  // @impl web-ui/src/components/SubscribePage.tsx (onSettled checkout=success branch)
   // -------------------------------------------------------------------------
   describe('REQ-SUB-004 AC4: post-checkout activation polling', () => {
     it('polls auth-status repeatedly until hasSubscribed, then redirects to /app/', async () => {
-      // Arrive on the post-checkout-return state. onMount reads window.location.search;
+      // Arrive on the post-checkout-return state. onSettled reads window.location.search;
       // the beforeEach replaced window.location with the mock object, so set the query here.
       mockLocation.search = '?checkout=success';
       mockLocation.pathname = '/app/subscribe';

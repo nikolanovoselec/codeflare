@@ -1,4 +1,5 @@
-import { Component, type JSX, Show, createEffect, createSignal, on, onMount } from 'solid-js';
+import type { JSX } from '@solidjs/web';
+import { Component, Show, createEffect, createSignal, flush, onSettled, untrack } from 'solid-js';
 import { mdiFlipVertical } from '@mdi/js';
 import { githubStore } from '../../stores/github';
 import { consumeGithubConnectReturn } from '../../lib/github-connect-return';
@@ -29,21 +30,20 @@ const GitHubPanel: Component<GitHubPanelProps> = (props) => {
   // live outside that face. Invalidate those anchors without remounting rows.
   const [dialogEpoch, setDialogEpoch] = createSignal(0);
   const dismissDialogs = () => setDialogEpoch(epoch => epoch + 1);
-  createEffect(on(() => [githubStore.login, githubStore.source, !!props.onFlip], (current, previous) => {
+  createEffect(() => [githubStore.login, githubStore.source, !!props.onFlip], (current, previous) => {
     if (previous && current.some((value, i) => value !== previous[i])) dismissDialogs();
-  }));
+  });
 
   // REQ-GITHUB-011: search disclosure and focus are shared across breakpoints.
   const touch = isTouchDevice();
-  const [searchOpen, setSearchOpen] = createSignal(Boolean(githubStore.searchQuery));
+  const [searchOpen, setSearchOpen] = createSignal(untrack(() => Boolean(githubStore.searchQuery)));
   let searchInput: HTMLInputElement | undefined;
   const toggleSearch = () => {
     const next = !searchOpen();
     setSearchOpen(next);
     if (next) {
-      // The input mounts synchronously when searchOpen flips; focus it in the same
-      // tap handler so iOS Safari opens the on-screen keyboard (it only does so on a
-      // synchronous focus() within the user gesture).
+      // Mount and focus within the same tap so iOS opens the keyboard.
+      flush();
       searchInput?.focus();
       // On touch only, scroll it above the on-screen keyboard once it animates in —
       // the panel sits low on mobile, so the keyboard would otherwise cover the field.
@@ -54,7 +54,7 @@ const GitHubPanel: Component<GitHubPanelProps> = (props) => {
     }
   };
 
-  onMount(() => {
+  onSettled(() => {
     if (props.connectReturnError === undefined) setReturnError(consumeGithubConnectReturn());
     // Only load status if it has not already been loaded. The Dashboard now kicks
     // off loadStatus() on its own mount (to break the enabled-gates-the-panel

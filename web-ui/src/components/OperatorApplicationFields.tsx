@@ -8,11 +8,10 @@ const safeKey = (key: string) => !['__proto__', 'constructor', 'prototype'].incl
 
 const DurationField: Component<{ value: unknown; schema: Record<string, unknown>; disabled?: boolean;
   onChange: (seconds: number) => void }> = props => {
-  const interval = createRunInterval(typeof props.value === 'number' ? props.value : Number.NaN);
+  const interval = createRunInterval(untrack(() => typeof props.value === 'number' ? props.value : Number.NaN));
   let emitted: number | undefined;
-  createEffect(() => {
-    const value = props.value;
-    if (!Object.is(value, emitted)) untrack(() => interval.setSeconds(typeof value === 'number' ? value : Number.NaN));
+  createEffect(() => props.value, value => {
+    if (!Object.is(value, emitted)) interval.setSeconds(typeof value === 'number' ? value : Number.NaN);
   });
   return <RunIntervalField interval={interval} disabled={props.disabled}
     onChange={value => { emitted = value; props.onChange(value); }}
@@ -34,7 +33,8 @@ const OperatorApplicationFields: Component<{
   let retainedInterval: number | undefined;
   createEffect(() => {
     const path = props.schedule?.intervalSecondsPath;
-    const value = path && applicationSetting(definition(), props.value, path);
+    return path && applicationSetting(definition(), props.value, path);
+  }, value => {
     if (typeof value === 'number' && validRunSeconds(value)) retainedInterval = value;
   });
   const change = (path: string[], value: unknown) => {
@@ -86,8 +86,7 @@ const OperatorApplicationFields: Component<{
         }
         return '';
       };
-      createEffect(() => {
-        const message = validationMessage(value());
+      createEffect(() => validationMessage(value()), message => {
         input?.setCustomValidity(message);
       });
       return <Show when={schema.type !== 'object'} fallback={<fieldset class="admin-form-grid">

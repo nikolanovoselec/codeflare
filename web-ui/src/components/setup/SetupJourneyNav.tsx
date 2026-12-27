@@ -30,11 +30,10 @@ const SetupJourneyNav: Component<SetupJourneyNavProps> = (props) => {
       <ol class="setup-journey-list">
         <For each={visiblePages()}>{(page, index) => (
           <li
-            class="setup-journey-item"
-            classList={{
+            class={['setup-journey-item', {
               'setup-journey-item--active': page.id === props.active,
               'setup-journey-item--complete': index() < activeIndex(),
-            }}
+            }]}
             aria-current={page.id === props.active ? 'step' : undefined}
           >
             <span class="setup-journey-marker">

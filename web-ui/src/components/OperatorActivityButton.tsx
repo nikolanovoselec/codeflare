@@ -1,6 +1,6 @@
-import { For, Show, createMemo, createSignal, onCleanup, onMount, type Component } from 'solid-js';
+import { For, Show, createMemo, createSignal, onSettled, type Component } from 'solid-js';
 import { createRequest } from '../hooks/createRequest';
-import { Portal } from 'solid-js/web';
+import { Portal } from '@solidjs/web';
 import { mdiDeveloperBoard, mdiClose, mdiMagnify, mdiChevronLeft } from '@mdi/js';
 import Icon from './Icon';
 import OperatorInstalled from './OperatorInstalled';
@@ -106,14 +106,14 @@ const OperatorActivityButton: Component<Props> = props => {
       setPosition({ top: rect.bottom + 8, right: window.innerWidth - rect.right });
     }
   };
-  onMount(() => {
+  onSettled(() => {
     document.addEventListener('keydown', keydown); document.addEventListener('mousedown', clickOutside);
     window.addEventListener('resize', closeOnResize);
-  });
-  onCleanup(() => {
-    active = false;
-    document.removeEventListener('keydown', keydown); document.removeEventListener('mousedown', clickOutside);
-    window.removeEventListener('resize', closeOnResize);
+    return () => {
+      active = false;
+      document.removeEventListener('keydown', keydown); document.removeEventListener('mousedown', clickOutside);
+      window.removeEventListener('resize', closeOnResize);
+    };
   });
   const updatedDate = (value: string | number) => new Date(value);
   const stale = (value: string | number) => Date.now() - updatedDate(value).getTime() > 2 * 60_000;
@@ -133,8 +133,8 @@ const OperatorActivityButton: Component<Props> = props => {
     catch { setActionMessage('Copy unavailable. Select the full activity ID to copy it.'); }
   };
   const renderTrigger = () => (
-      <button ref={trigger} type="button" class={props.inProfile ? 'header-user-dropdown-item operator-activity-trigger' : 'header-icon-button operator-activity-trigger'}
-        classList={{ 'session-switcher--mobile': props.compact && !props.inProfile }}
+      <button ref={trigger} type="button" class={[props.inProfile ? 'header-user-dropdown-item operator-activity-trigger' : 'header-icon-button operator-activity-trigger',
+          { 'session-switcher--mobile': props.compact && !props.inProfile }]}
         aria-label="Operator activity" aria-expanded={open()} onClick={toggle}>
         <Icon path={mdiDeveloperBoard} size={props.inProfile ? 16 : 22} />
         <Show when={props.inProfile}><span>Operators</span></Show>
@@ -148,11 +148,11 @@ const OperatorActivityButton: Component<Props> = props => {
       </Show>
       <Portal><Show when={open()}>
         <div class="operator-activity-backdrop" aria-hidden="true" />
-        <section ref={panel} class="operator-activity-panel operator-activity-panel--portal operator-dropdown" classList={{
+        <section ref={panel} class={['operator-activity-panel operator-activity-panel--portal operator-dropdown', {
           'operator-activity-panel--active': segment() === 'Installed' || working() > 0 || (activities()?.items.length ?? 0) > 1 || !!selected(),
           'operator-activity-panel--compact': segment() === 'Runs' && working() === 0 && (activities()?.items.length ?? 0) <= 1 && !selected(),
           'operator-activity-panel--empty': !activitiesLoading() && !loadError() && !activities()?.items.length,
-        }} style={viewportWidth() > 640 ? { top: `${position().top}px`, right: `${position().right}px` } : undefined}
+        }]} style={viewportWidth() > 640 ? { top: `${position().top}px`, right: `${position().right}px` } : undefined}
           tabindex="-1" role="dialog" aria-label="Operator activity" aria-modal="false">
           <header><h2>Operators</h2><button type="button" class="header-icon-button" aria-label="Close operators" disabled={locked()} onClick={close}><Icon path={mdiClose} size={20} /></button></header>
           <div class="operator-dropdown-segments" role="tablist" aria-label="Operator views">

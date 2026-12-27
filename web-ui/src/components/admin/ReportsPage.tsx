@@ -85,7 +85,7 @@ const ReportsPage: Component = () => {
                       : delivery.reason === 'attachment_too_large' ? 'Attachment too large'
                       : delivery.state === 'accepted' ? 'Provider accepted' : 'Awaiting attempt'}</td>
                     <td data-label="Attempts">{delivery.attempt}/3</td>
-                    <td data-label="Updated"><time dateTime={delivery.updatedAt}>{formatAdminTimestamp(delivery.updatedAt)}</time></td>
+                    <td data-label="Updated"><time datetime={delivery.updatedAt}>{formatAdminTimestamp(delivery.updatedAt)}</time></td>
                   </tr>
                 )}</For>
               </tbody></table></div><Show when={resolved().nextCursor}>{(cursor) => <div class="admin-table-actions"><button type="button" class="admin-secondary-button" onClick={() => setHistoryCursor(cursor())}>Load next 50 deliveries</button></div>}</Show></>

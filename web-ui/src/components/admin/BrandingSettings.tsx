@@ -1,4 +1,4 @@
-import { type Component, Show, createMemo, createSignal, onCleanup, onMount } from 'solid-js';
+import { type Component, Show, createMemo, createSignal, onCleanup, onSettled } from 'solid-js';
 import { brandColorPattern, brandTitlePattern, getBranding, resetDashboardTips, saveBranding, type Branding, type BrandingPatch } from '../../api/branding';
 import { apiErrorMessage } from '../../api/fetch-helper';
 import { mdiAccountCogOutline, mdiImageOutline } from '@mdi/js';
@@ -73,7 +73,7 @@ const BrandingSettings: Component = () => {
     try { reset(await getBranding()); }
     catch { setError('Branding could not be loaded.'); }
   };
-  onMount(() => void load());
+  onSettled(() => void load());
 
   const chooseIcon = async (input: HTMLInputElement) => {
     const file = input.files?.[0];

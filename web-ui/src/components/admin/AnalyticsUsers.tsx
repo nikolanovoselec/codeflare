@@ -51,7 +51,7 @@ export default function AnalyticsUsers(props: {
         <label><input type="checkbox" checked={props.query.roster === 'all'} onChange={event => props.apply({ ...props.query,
           roster: event.currentTarget.checked ? 'all' : undefined, cursor: undefined })} />Show all accounts</label>
       </div>
-      <div class="admin-table-scroll"><table class="admin-data-table admin-analytics-users" classList={{ 'is-priced': Boolean(pricing.rate()) }}>
+      <div class="admin-table-scroll"><table class={['admin-data-table admin-analytics-users', { 'is-priced': Boolean(pricing.rate()) }]}>
         <caption class="admin-visually-hidden">Usage by user · {span(report())} UTC</caption>
         <thead><tr><SortHeading field="email" label="User" />
           <SortHeading field="runtimeSeconds" label="Runtime" /><th scope="col">Share</th>

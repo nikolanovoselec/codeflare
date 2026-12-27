@@ -1,7 +1,7 @@
 import { visibleSteps } from '../../lib/guided-tours/targets';
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 import { render, screen, cleanup, fireEvent } from '@solidjs/testing-library';
-import { batch, createSignal, Show } from 'solid-js';
+import { createSignal, Show } from 'solid-js';
 import Terminal from '../../components/Terminal';
 import TerminalArea from '../../components/TerminalArea';
 import { createMigrationRetry } from '../../components/MigrationRetryNotice';
@@ -256,7 +256,7 @@ describe('Terminal Component', () => {
     try {
       render(() => <TerminalArea migrationRetry={createMigrationRetry()} showTerminal viewState="terminal"
         showPiWebPanel={!revealed()} prepareNativeTerminal={!revealed()} handoffPending={!revealed()}
-        codeAttachment={!revealed() ? { terminalId: '1', onAttached: () => batch(() => { setTab('1'); reveal(true); }) } : undefined}
+        codeAttachment={!revealed() ? { terminalId: '1', onAttached: () => { setTab('1'); reveal(true); } } : undefined}
         piWebPanel={<span>Vibe source</span>} showTilingOverlay={false} onTilingButtonClick={noop}
         onSelectTilingLayout={noop} onCloseTilingOverlay={noop} onTileClick={setTab}
         onOpenSessionById={noop} onStartSession={noop} onOpenVscodeSession={noop} onStopSession={noop}

@@ -1,5 +1,5 @@
 import { mdiChevronDown, mdiChevronLeft, mdiChevronRight } from '@mdi/js';
-import { For, Show, createEffect, createSignal, onCleanup } from 'solid-js';
+import { For, Show, createEffect, createSignal } from 'solid-js';
 import type { AnalyticsQuery } from '../../api/analytics';
 import Icon from '../Icon';
 import { customError, oldestDay, periods, startFor, step, today, validPreset } from './analytics-period';
@@ -16,7 +16,7 @@ function MonthPicker(props: { start: string; select: (start: string) => void }) 
   const [year, setYear] = createSignal('');
   const [cursor, setCursor] = createSignal(0);
   const selected = () => Number(props.start.slice(5, 7)) - 1;
-  const last = () => year() === startFor('year') ? Number(today().slice(5, 7)) - 1 : 11;
+  const last = (value = year()) => value === startFor('year') ? Number(today().slice(5, 7)) - 1 : 11;
   const key = (index: number) => `${year()}-${String(index + 1).padStart(2, '0')}`;
 
   function show() {
@@ -28,8 +28,8 @@ function MonthPicker(props: { start: string; select: (start: string) => void }) 
     setOpen(false);
     trigger.focus();
   }
-  createEffect(() => {
-    if (!open()) return;
+  createEffect(open, visible => {
+    if (!visible) return;
     dialog.querySelector<HTMLButtonElement>('[aria-pressed="true"]')?.focus();
     dialog.scrollIntoView?.({ block: 'nearest' });
     const outside = (event: Event) => {
@@ -44,19 +44,21 @@ function MonthPicker(props: { start: string; select: (start: string) => void }) 
     document.addEventListener('pointerdown', outside);
     document.addEventListener('focusin', outside);
     document.addEventListener('keydown', escape);
-    onCleanup(() => {
+    return () => {
       document.removeEventListener('pointerdown', outside);
       document.removeEventListener('focusin', outside);
       document.removeEventListener('keydown', escape);
-    });
+    };
   });
 
   function changeYear(delta: number, control?: HTMLButtonElement) {
     const next = Number(year()) + delta;
     if (next < 1 || next > Number(startFor('year'))) return;
-    setYear(String(next).padStart(4, '0'));
-    setCursor(Math.min(cursor(), last()));
-    if (!control || control.disabled) buttons[cursor()].focus();
+    const nextYear = String(next).padStart(4, '0');
+    const nextCursor = Math.min(cursor(), last(nextYear));
+    setYear(nextYear);
+    setCursor(nextCursor);
+    queueMicrotask(() => { if (!control || control.disabled) buttons[nextCursor]?.focus(); });
   }
   function navigate(event: KeyboardEvent, index: number) {
     const targets: Record<string, number> = {
@@ -96,7 +98,7 @@ function MonthPicker(props: { start: string; select: (start: string) => void }) 
         <div class="analytics-month-grid">
           <For each={months}>{(month, index) => <button type="button" ref={button => { buttons[index()] = button; }}
             aria-label={`${month} ${year()}`} aria-pressed={key(index()) === props.start} disabled={index() > last()}
-            tabIndex={index() === cursor() ? 0 : -1} onFocus={() => setCursor(index())}
+            tabindex={index() === cursor() ? 0 : -1} onFocus={() => setCursor(index())}
             onKeyDown={event => navigate(event, index())} onClick={() => { close(); props.select(key(index())); }}>
             {month.slice(0, 3)}
           </button>}</For>
@@ -115,14 +117,14 @@ export default function AnalyticsFilters(props: {
   const [from, setFrom] = createSignal('');
   const [to, setTo] = createSignal('');
   const [error, setError] = createSignal('');
-  createEffect(() => {
-    const q = props.query;
+  createEffect(() => props.query, q => {
     setCustom(q.period === 'custom');
     setFrom(q.period === 'custom' ? q.start : startFor('month') + '-01');
     setTo(q.end ?? today());
     setError('');
   });
-  createEffect(() => props.dirty(custom() && (props.query.period !== 'custom' || from() !== props.query.start || to() !== props.query.end)));
+  createEffect(() => custom() && (props.query.period !== 'custom' || from() !== props.query.start || to() !== props.query.end),
+    dirty => { props.dirty(dirty); });
   const preset = (period: AnalyticsQuery['period'], start = startFor(period)) => {
     if (!validPreset(period, start)) return;
     setCustom(false);

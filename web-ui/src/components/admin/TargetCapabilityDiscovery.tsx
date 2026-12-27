@@ -1,4 +1,5 @@
-import { For, Show, type Component, type JSX } from 'solid-js';
+import type { JSX } from '@solidjs/web';
+import { For, Show, type Component } from 'solid-js';
 import type { TargetDiscoveryResult } from '../../lib/target-capability-contract';
 import { ReasoningDiscoveryDiagnosticSchema } from '../../lib/schemas';
 import { DiagnosticList } from './ReasoningProfileEditor';

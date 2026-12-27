@@ -1,4 +1,4 @@
-import { For, Show, createEffect, createSignal, onCleanup, onMount, type Component } from 'solid-js';
+import { For, Show, createEffect, createSignal, onSettled, type Component } from 'solid-js';
 import { ApiError } from '../api/fetch-helper';
 import { formatOperatorTimestamp } from '../lib/operator-time';
 import { exportOperatorActivityDiagnostics, getOperatorActivityDiagnosticHistory,
@@ -88,10 +88,12 @@ const OperatorActivityDiagnostics: Component<{ activityId: string; openOnMount?:
     setExportPart(undefined); setPartCount(0);
     releaseDownloads(); setLoading(''); setRecordLoading('');
   }
-  createEffect(() => { void props.activityId; discard(); setOpened(false); setError(''); });
+  createEffect(() => props.activityId, () => { discard(); setOpened(false); setError(''); });
   // The dropdown mounts this reader only after its own explicit View action.
-  onMount(() => { if (props.openOnMount) void open(); });
-  onCleanup(() => { exportController?.abort(); active = false; ++revision; ++recordRevision; releaseDownloads(); });
+  onSettled(() => {
+    if (props.openOnMount) void open();
+    return () => { exportController?.abort(); active = false; ++revision; ++recordRevision; releaseDownloads(); };
+  });
   function current(id: string, token: number) { return active && props.activityId === id && revision === token; }
   function fail(cause: unknown, id: string, token: number) {
     if (!current(id, token)) return;

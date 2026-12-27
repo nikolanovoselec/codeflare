@@ -1,6 +1,6 @@
 import { project } from '../../lib/guided-tours/project';
-import { createEffect, createSignal, createUniqueId, on, onCleanup, onMount, Show } from 'solid-js';
-import { Portal } from 'solid-js/web';
+import { createEffect, createMemo, createSignal, createUniqueId, onSettled, Show } from 'solid-js';
+import { Portal } from '@solidjs/web';
 import { mdiClose, mdiCompassOutline } from '@mdi/js';
 import Icon from '../Icon';
 import '../../styles/guided-tours.css';
@@ -102,7 +102,7 @@ function SpotlightLayer(props: TourSpotlightProps) {
   const shields: HTMLDivElement[] = [];
   let flipped = false;
 
-  onMount(() => {
+  onSettled(() => {
     let previous = document.activeElement;
     while (previous) {
       const inner: Element | null | undefined = previous.shadowRoot?.activeElement ??
@@ -110,15 +110,27 @@ function SpotlightLayer(props: TourSpotlightProps) {
       if (!inner || inner === inner.ownerDocument.body) break;
       previous = inner;
     }
+    // Portal teardown can detach the card before its child cleanup runs.
+    let focused = false;
+    const entered = () => { focused = true; };
+    const left = () => { if (card.isConnected) focused = false; };
+    card.addEventListener('focusin', entered);
+    card.addEventListener('focusout', left);
     if (!previous || previous === document.body) card.focus({ preventScroll: true });
-    onCleanup(() => {
-      if (card.contains(document.activeElement) && previous?.isConnected && 'focus' in previous) {
+    return () => {
+      card.removeEventListener('focusin', entered);
+      card.removeEventListener('focusout', left);
+      const lostOnDetach = focused && !card.isConnected && document.activeElement === document.body;
+      if ((lostOnDetach || card.contains(document.activeElement)) && previous?.isConnected && 'focus' in previous) {
         (previous as HTMLElement).focus({ preventScroll: true });
       }
-    });
+    };
   });
 
-  createEffect(on(() => [props.target, props.index] as const, ([target]) => {
+  // DOM observations can rebuild the sequence without changing the step.
+  const targetElement = createMemo(() => props.target);
+  const stepIndex = createMemo(() => props.index);
+  createEffect(() => [targetElement(), stepIndex()] as const, ([target]) => {
     flipped = false;
     card.scrollTop = 0;
     const escape = (event: KeyboardEvent) => {
@@ -185,15 +197,15 @@ function SpotlightLayer(props: TourSpotlightProps) {
       frame = requestAnimationFrame(() => update());
     };
     update(true);
-    onCleanup(() => {
+    return () => {
       drawing?.cancel();
       cancelAnimationFrame(frame);
       for (const win of windows) win.removeEventListener('keydown', escape, true);
-    });
-  }));
+    };
+  });
 
-  return <div class="tour-spotlight" ref={layer} on:click={event => event.stopPropagation()}
-    on:pointerdown={event => event.stopPropagation()} on:mousedown={event => event.stopPropagation()}>
+  return <div class="tour-spotlight" ref={layer} onClick={event => event.stopPropagation()}
+    onPointerDown={event => event.stopPropagation()} onMouseDown={event => event.stopPropagation()}>
     {Array.from({ length: 4 }, (_, i) => <div class="tour-shield" data-testid="tour-shield"
       aria-hidden="true" ref={node => { shields[i] = node; }} />)}
     <div class="tour-ring" aria-hidden="true" ref={ring} />
@@ -205,11 +217,11 @@ function SpotlightLayer(props: TourSpotlightProps) {
       </defs>
       <path ref={connector} pathLength="1" marker-start={`url(#${id}-port)`} />
     </svg>
-    <div class="tour-card" role="dialog" tabIndex={-1} ref={card}
-      aria-labelledby={`${id}-title`} aria-describedby={`${id}-body`} on:keydown={event => event.stopPropagation()}>
+    <div class="tour-card" role="dialog" tabindex={-1} ref={card}
+      aria-labelledby={`${id}-title`} aria-describedby={`${id}-body`} onKeyDown={event => event.stopPropagation()}>
       <div class="tour-heading">
         <span class="tour-identity"><Icon path={mdiCompassOutline} size={20} aria-hidden="true" />Guided tour</span>
-        <button type="button" aria-label="Close tour" on:click={() => props.onClose()}><Icon path={mdiClose} size={20} /></button>
+        <button type="button" aria-label="Close tour" onClick={() => props.onClose()}><Icon path={mdiClose} size={20} /></button>
       </div>
       <div aria-live="polite" aria-atomic="true">
         <div class="tour-progress"><span>{props.tour}</span><span>Step {props.index + 1} of {props.count}</span></div>
@@ -217,10 +229,10 @@ function SpotlightLayer(props: TourSpotlightProps) {
         <p id={`${id}-body`}>{props.body}</p>
       </div>
       <div class="tour-actions">
-        <button type="button" class="tour-disable" on:click={() => props.onDisable()}>Turn off tours</button>
-        <Show when={movable()}><button type="button" on:click={() => { flipped = !flipped; }}>Move tour</button></Show>
-        <button type="button" disabled={props.index === 0} on:click={() => props.onBack()}>Back</button>
-        <button type="button" class="tour-next" on:click={() => props.onNext()}>
+        <button type="button" class="tour-disable" onClick={() => props.onDisable()}>Turn off tours</button>
+        <Show when={movable()}><button type="button" onClick={() => { flipped = !flipped; }}>Move tour</button></Show>
+        <button type="button" disabled={props.index === 0} onClick={() => props.onBack()}>Back</button>
+        <button type="button" class="tour-next" onClick={() => props.onNext()}>
           {props.index === props.count - 1 ? 'Finish' : 'Next'}
         </button>
       </div>

@@ -1,4 +1,4 @@
-import { For, Show, createEffect, createSignal, createUniqueId, onCleanup, type Component } from 'solid-js';
+import { For, Show, createEffect, createSignal, createUniqueId, onCleanup, onSettled, type Component } from 'solid-js';
 import { createRequest } from '../hooks/createRequest';
 import { mdiChevronLeft, mdiMagnify } from '@mdi/js';
 import Icon from './Icon';
@@ -31,8 +31,8 @@ const RoleHelp: Component<{ profile: InstalledOperator['profile'] }> = props => 
     setPosition({ width, left: Math.max(12, Math.min(rect.left, window.innerWidth - width - 12)),
       top: Math.max(12, below + height <= window.innerHeight - 12 ? below : rect.top - height - 8) });
   };
-  createEffect(() => {
-    if (!open()) return;
+  createEffect(open, visible => {
+    if (!visible) return;
     queueMicrotask(place);
     const outside = (event: MouseEvent) => {
       if (event.target instanceof Node && !wrap?.contains(event.target)) setOpen(false);
@@ -46,12 +46,12 @@ const RoleHelp: Component<{ profile: InstalledOperator['profile'] }> = props => 
     document.addEventListener('keydown', escape, true);
     document.addEventListener('scroll', place, true);
     window.addEventListener('resize', place);
-    onCleanup(() => {
+    return () => {
       document.removeEventListener('click', outside, true);
       document.removeEventListener('keydown', escape, true);
       document.removeEventListener('scroll', place, true);
       window.removeEventListener('resize', place);
-    });
+    };
   });
   return <div ref={wrap} class="operator-role">
     <button ref={button} type="button" class="operator-role-button" aria-label={`About ${role()}`}
@@ -75,7 +75,7 @@ const Scheduling: Component<{ item: InstalledOperator; blocked: boolean; onPendi
   const installation = () => details()?.installations.find(item => item.id === props.item.id);
   const definition = () => details()?.releases.find(release => release.id === installation()?.releaseId)?.application;
   const [configuration, setConfiguration] = createSignal<Record<string, unknown>>({});
-  createEffect(() => setConfiguration(structuredClone(installation()?.configuration ?? {})));
+  createEffect(installation, item => { setConfiguration(structuredClone(item?.configuration ?? {})); });
   const dirty = () => JSON.stringify(configuration()) !== JSON.stringify(installation()?.configuration ?? {});
   const [pending, setPending] = createSignal(false);
   const [message, setMessage] = createSignal('');
@@ -212,7 +212,7 @@ const OperatorInstalled: Component<Props> = props => {
   const refresh = () => { if (!pending()) void refetch(); };
   const [notice, setNotice] = createSignal('');
   const [selected, setSelected] = createSignal<InstalledOperator>();
-  onCleanup(() => props.locked(false));
+  onSettled(() => () => { props.locked(false); });
   return <Show when={selected()} fallback={<div class="operator-dropdown-body">
     <div class="operator-dropdown-heading"><h3>Installed operators</h3><button type="button" disabled={pending()} onClick={refresh}>Refresh installations</button></div>
     <p class="operator-dropdown-muted">Run once when needed. Automatic runs are optional and configured separately.</p>

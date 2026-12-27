@@ -45,15 +45,15 @@ vi.mock('../../components/Dashboard', async importOriginal => {
 vi.mock('../../components/Terminal', async () => {
   const { sessionStore } = await import('../../stores/session');
   const { terminalStore } = await import('../../stores/terminal');
-  const { Show, createEffect, untrack } = await import('solid-js');
+  const { Show, createTrackedEffect, untrack } = await import('solid-js');
   return { default: (props: any) => {
-    createEffect(() => {
+    createTrackedEffect(() => {
       if (props.connect && props.onHandoffAttached && terminalStore.getConnectionState(props.sessionId, props.terminalId) === 'connected') {
         props.onHandoffAttached();
       }
     });
     let input: HTMLTextAreaElement | undefined;
-    createEffect(() => {
+    createTrackedEffect(() => {
       if (navigationRendering.terminalAutoFocus && props.focused && props.connect
         && !sessionStore.isSessionInitializing(props.sessionId)
         && !untrack(() => props.preserveDomFocus?.())) input?.focus();

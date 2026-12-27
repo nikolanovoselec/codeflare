@@ -45,7 +45,7 @@ export default function AnalyticsHistory(props: {
       <div class="admin-panel-heading"><h2>Period history</h2>
         <button type="button" class="admin-secondary-button" onClick={() => props.apply({ ...props.query, view: 'compare', cursor: undefined })}>Compare periods</button>
       </div>
-      <div class="analytics-periods" classList={{ 'has-spend': !!pricing.rate() }}>
+      <div class={['analytics-periods', { 'has-spend': !!pricing.rate() }]}>
         <For each={[...report().series].reverse()}>{point =>
           <button type="button" aria-pressed={point.start === report().start} onClick={() => select(point.start)}>
             <span class="analytics-period-label">
@@ -76,7 +76,7 @@ export default function AnalyticsHistory(props: {
         </Show>
       </div>
       <Show when={report().series.length} fallback={<p>No recorded breakdown for this period.</p>}>
-        <div class="admin-table-scroll" classList={{ 'is-collapsed': collapsed() && !compare() }} tabindex="0" role="region" aria-label="Dated usage columns">
+        <div class={['admin-table-scroll', { 'is-collapsed': collapsed() && !compare() }]} tabindex="0" role="region" aria-label="Dated usage columns">
           <table class="admin-data-table"><caption class="admin-visually-hidden">{title()} · UTC</caption>
             <thead><tr><th scope="col">User</th><For each={report().series}>{point => <th scope="col">
               <Show when={compare()} fallback={span(point)}><button type="button" onClick={() => select(point.start)}>{span(point)}</button></Show>

@@ -1,4 +1,5 @@
-import { For, Show, createEffect, createSignal, createUniqueId, onCleanup, untrack, type Component, type JSX } from 'solid-js';
+import type { JSX } from '@solidjs/web';
+import { For, Show, createEffect, createSignal, createUniqueId, onCleanup, onSettled, untrack, type Component } from 'solid-js';
 import { createRequest } from '../hooks/createRequest';
 import { mdiAutorenew, mdiLayersSearch } from '@mdi/js';
 import * as api from '../api/operator-management';
@@ -82,13 +83,16 @@ function failure(error: unknown, mutation = false): string {
 /** One bounded catalog/detail flow. Authorization is exclusively enforced by the server. */
 const OperatorManagement: Component<OperatorManagementProps> = (props) => {
   const initial = () => new URL(window.location.href);
-  const [selected, setSelected] = createSignal(initial().searchParams.get('operator') ?? '');
-  const [invocationId, setInvocationId] = createSignal(initial().searchParams.get('invoke') ?? '');
-  const [activityView, setActivityView] = createSignal(initial().searchParams.get('view') === 'activity' || !!invocationId());
-  const [query, setQuery] = createSignal<api.CatalogQuery>({ query: initial().searchParams.get('query') ?? '',
-    cursor: initial().searchParams.get('cursor') ?? '', profile: initial().searchParams.get('profile') ?? '', state: initial().searchParams.get('state') ?? '' });
-  const [search, setSearch] = createSignal(query().query ?? '');
-  const [searchOpen, setSearchOpen] = createSignal(!!(query().query || query().profile || query().state));
+  const params = initial().searchParams;
+  const [selected, setSelected] = createSignal(params.get('operator') ?? '');
+  const initialInvocation = params.get('invoke') ?? '';
+  const [invocationId, setInvocationId] = createSignal(initialInvocation);
+  const [activityView, setActivityView] = createSignal(params.get('view') === 'activity' || !!initialInvocation);
+  const initialQuery = { query: params.get('query') ?? '',
+    cursor: params.get('cursor') ?? '', profile: params.get('profile') ?? '', state: params.get('state') ?? '' };
+  const [query, setQuery] = createSignal<api.CatalogQuery>(initialQuery);
+  const [search, setSearch] = createSignal(initialQuery.query);
+  const [searchOpen, setSearchOpen] = createSignal(!!(initialQuery.query || initialQuery.profile || initialQuery.state));
   const [items, setItems] = createSignal<api.ManagementSummary[]>([]);
   const [cursor, setCursor] = createSignal<string | null>(null);
   const [loading, setLoading] = createSignal(true);
@@ -108,7 +112,8 @@ const OperatorManagement: Component<OperatorManagementProps> = (props) => {
   const [repositoryUrl, setRepositoryUrl] = createSignal('');
   const [pat, setPat] = createSignal('');
   const [profile, setProfile] = createSignal<'conductor' | 'dispatcher'>('conductor');
-  const [registrationManagers, setRegistrationManagers] = createSignal<api.ManagementGrant>({ users: props.userEmail ? [props.userEmail] : [], groups: [] });
+  const initialEmail = untrack(() => props.userEmail);
+  const [registrationManagers, setRegistrationManagers] = createSignal<api.ManagementGrant>({ users: initialEmail ? [initialEmail] : [], groups: [] });
   const [registrationInvokers, setRegistrationInvokers] = createSignal(emptyGrant());
   const [registrationPolicy, setRegistrationPolicy] = createSignal(emptyPolicy());
   let active = true;
@@ -126,33 +131,42 @@ const OperatorManagement: Component<OperatorManagementProps> = (props) => {
     && !hasUnavailablePolicy(registrationPolicy(), choices()!.ceiling.capabilities,
       profile() === 'dispatcher' ? [] : choices()!.ceiling.resourceProfileIds);
 
-  function syncUrl(push = true) {
+  function syncUrl(id: string, filters: api.CatalogQuery, push = true) {
     const url = new URL(window.location.href);
     url.searchParams.delete('realm');
     for (const key of ['query', 'cursor', 'profile', 'state']) {
-      const value = query()[key as keyof api.CatalogQuery];
+      const value = filters[key as keyof api.CatalogQuery];
       if (value) url.searchParams.set(key, value); else url.searchParams.delete(key);
     }
-    if (selected()) url.searchParams.set('operator', selected()); else url.searchParams.delete('operator');
+    if (id) url.searchParams.set('operator', id); else url.searchParams.delete('operator');
     window.history[push ? 'pushState' : 'replaceState']({}, '', url);
+  }
+  function changeQuery(filters: api.CatalogQuery, push = true) {
+    setQuery(filters);
+    syncUrl(selected(), filters, push);
   }
   function navigate(id: string) {
     if (recoveryPending()) return;
     cancelSearch(); setRegistering(false); setPat(''); setError(''); setNotice(''); setStale(false);
-    setSelected(id); syncUrl(); queueMicrotask(() => heading?.focus());
+    setSelected(id); syncUrl(id, query()); queueMicrotask(() => heading?.focus());
   }
   const popstate = () => {
     const url = initial();
     setSelected(url.searchParams.get('operator') ?? '');
-    setInvocationId(url.searchParams.get('invoke') ?? '');
-    setActivityView(url.searchParams.get('view') === 'activity' || !!invocationId());
-    setQuery({ query: url.searchParams.get('query') ?? '', cursor: url.searchParams.get('cursor') ?? '',
-      profile: url.searchParams.get('profile') ?? '', state: url.searchParams.get('state') ?? '' });
-    cancelSearch(); setSearch(query().query ?? ''); setSearchOpen(!!(query().query || query().profile || query().state));
+    const invoke = url.searchParams.get('invoke') ?? '';
+    setInvocationId(invoke);
+    setActivityView(url.searchParams.get('view') === 'activity' || !!invoke);
+    const filters = { query: url.searchParams.get('query') ?? '', cursor: url.searchParams.get('cursor') ?? '',
+      profile: url.searchParams.get('profile') ?? '', state: url.searchParams.get('state') ?? '' };
+    setQuery(filters);
+    cancelSearch(); setSearch(filters.query); setSearchOpen(!!(filters.query || filters.profile || filters.state));
     setRegistering(false); setPat(''); setError(''); setNotice(''); setStale(false);
   };
-  window.addEventListener('popstate', popstate);
-  onCleanup(() => { active = false; cancelSearch(); setPat(''); window.removeEventListener('popstate', popstate); });
+  onSettled(() => {
+    window.addEventListener('popstate', popstate);
+    void loadChoices();
+    return () => { active = false; cancelSearch(); setPat(''); window.removeEventListener('popstate', popstate); };
+  });
   async function loadCatalog(filter: api.CatalogQuery) {
     const sequence = ++listRequest;
     setLoading(true); setCatalogError(undefined); setItems([]); setCursor(null);
@@ -181,9 +195,8 @@ const OperatorManagement: Component<OperatorManagementProps> = (props) => {
     try { const value = await api.getManagementChoices(); if (active) { setChoices(value); setChoicesError(false); } }
     catch { if (active) { setChoices(undefined); setChoicesError(true); } }
   }
-  void loadChoices();
-  createEffect(() => { if (!activityView()) void loadCatalog({ ...query() }); });
-  createEffect(() => { if (!activityView()) void loadDetail(selected(), true); });
+  createEffect(() => activityView() ? null : query(), filters => { if (filters) void loadCatalog({ ...filters }); });
+  createEffect(() => activityView() ? null : selected(), id => { if (id !== null) void loadDetail(id, true); });
   async function refresh() {
     const [catalog, current] = await Promise.all([loadCatalog(query()), loadDetail(selected()), loadChoices()]);
     if (active && catalog && current) { setStale(false); setError(''); }
@@ -210,7 +223,7 @@ const OperatorManagement: Component<OperatorManagementProps> = (props) => {
       <button class="admin-secondary-button" disabled={busy()} onClick={() => void refresh()}>Refresh current state</button></div></Show>
     <Show when={notice()}><p role="status" class="operator-message" data-state="saved">{notice()}</p></Show>
   </Show>;
-  const filter = (key: keyof api.CatalogQuery, value: string) => { setQuery({ ...query(), [key]: value, cursor: '' }); syncUrl(false); };
+  const filter = (key: keyof api.CatalogQuery, value: string) => { changeQuery({ ...query(), [key]: value, cursor: '' }, false); };
   const typeSearch = (value: string) => {
     setSearch(value); cancelSearch();
     searchTimer = setTimeout(() => { searchTimer = undefined; if (!selected() && !activityView()) filter('query', value.trim()); }, 250);
@@ -218,7 +231,7 @@ const OperatorManagement: Component<OperatorManagementProps> = (props) => {
   const toggleSearch = () => {
     cancelSearch();
     if (searchOpen()) {
-      setSearchOpen(false); setSearch(''); setQuery({ query: '', cursor: '', profile: '', state: '' }); syncUrl(false);
+      setSearchOpen(false); setSearch(''); changeQuery({ query: '', cursor: '', profile: '', state: '' }, false);
     } else { setSearchOpen(true); queueMicrotask(() => searchInput?.focus()); }
   };
   const register = () => { setRegistering(true); setPat(''); queueMicrotask(() => sourceInput?.focus()); };
@@ -245,7 +258,7 @@ const OperatorManagement: Component<OperatorManagementProps> = (props) => {
     window.history.pushState({}, '', url);
   };
 
-  return <div class="operator-management" classList={{ 'is-embedded': props.isAdmin }} role={props.isAdmin ? undefined : 'main'}>
+  return <div class={['operator-management', { 'is-embedded': props.isAdmin }]} role={props.isAdmin ? undefined : 'main'}>
     <div class="admin-page">
       <header class="admin-page-header"><div><h1 ref={heading} tabindex="-1">Operators</h1>
         <p class="admin-help-text">Choose a verified operator. Installing a version does not enable new runs.</p></div>
@@ -293,8 +306,8 @@ const OperatorManagement: Component<OperatorManagementProps> = (props) => {
               </li>}</For></ul>
             </Show>
             <Show when={query().cursor || cursor()}><nav class="operator-actions" aria-label="Catalog pages"><Show when={query().cursor}>
-              <button class="admin-secondary-button" onClick={() => { setQuery({ ...query(), cursor: '' }); syncUrl(); }}>First page</button></Show>
-              <Show when={cursor()}><button class="admin-secondary-button" onClick={() => { setQuery({ ...query(), cursor: cursor()! }); syncUrl(); }}>Next page</button></Show>
+              <button class="admin-secondary-button" onClick={() => { changeQuery({ ...query(), cursor: '' }); }}>First page</button></Show>
+              <Show when={cursor()}><button class="admin-secondary-button" onClick={() => { changeQuery({ ...query(), cursor: cursor()! }); }}>Next page</button></Show>
               <span>Up to 50 permitted operators per page</span></nav></Show>
           </Show>
         </section>
@@ -305,7 +318,7 @@ const OperatorManagement: Component<OperatorManagementProps> = (props) => {
               const credential = pat(); setPat('');
               const created = await api.registerManagedOperator({ repositoryUrl: repositoryUrl().trim(), githubPat: credential,
                 profile: profile(), managers: registrationManagers(), invokers: registrationInvokers(), policy: registrationPolicy() });
-              if (active) { setRegistering(false); setSelected(created.id); syncUrl(); }
+              if (active) { setRegistering(false); setSelected(created.id); syncUrl(created.id, query()); }
             }, 'Operator source registered. Discover a release to install.'); }}>
               <fieldset disabled={locked()}><div class="admin-form-grid">
                 <label class="admin-form-field"><span>GitHub repository URL</span><input ref={sourceInput} type="url" required maxlength="2048" placeholder="https://github.com/owner/repository" value={repositoryUrl()} onInput={event => setRepositoryUrl(event.currentTarget.value)} /></label>
@@ -332,9 +345,8 @@ const OperatorManagement: Component<OperatorManagementProps> = (props) => {
 
 const LineField: Component<{ label: string; values: string[]; onChange: (values: string[]) => void; hint: string }> = props => {
   const [draft, setDraft] = createSignal('');
-  createEffect(() => {
-    const value = props.values.join('\n');
-    if (untrack(() => lines(draft()).join('\n')) !== value) setDraft(value);
+  createEffect(() => props.values.join('\n'), value => {
+    if (lines(draft()).join('\n') !== value) setDraft(value);
   });
   return <label class="admin-form-field"><span>{props.label}</span><textarea aria-label={props.label} rows="3" maxlength="32768" value={draft()} onInput={event => {
     const value = event.currentTarget.value; setDraft(value);
@@ -450,6 +462,15 @@ const PolicyFields: Component<{ title: string; profile: 'conductor' | 'dispatche
     onChange={inference => props.onChange({ ...props.value, inference })} />
 </fieldset>;
 
+// Set up the effect in the select's owning JSX scope, not the unowned ref callback.
+function syncSelection(value: () => string, options: () => readonly unknown[]) {
+  let select: HTMLSelectElement | undefined;
+  createEffect(() => ({ value: value(), options: options() }), next => {
+    if (select?.isConnected) select.value = next.value;
+  });
+  return (element: HTMLSelectElement) => { select = element; };
+}
+
 const OperatorDetail: Component<{ detail: api.ManagementDetail; choices?: api.ManagementChoices; isAdmin?: boolean; locked: boolean;
   recoveryPending: (pending: boolean) => void;
   perform: (action: () => Promise<unknown>, message: string, section?: string) => Promise<void>;
@@ -485,21 +506,20 @@ const OperatorDetail: Component<{ detail: api.ManagementDetail; choices?: api.Ma
   const [sourceUrl, setSourceUrl] = createSignal('');
   const [sourcePat, setSourcePat] = createSignal('');
   const assessmentUrl = () => `/operators?${new URLSearchParams({ invoke: installation()!.id })}`;
-  createEffect(() => {
-    setManagers(props.detail.grants.managers); setInvokers(props.detail.grants.invokers);
-    setOperatorCapabilities(props.detail.operator.policy.capabilities);
-    setOperatorInference(props.detail.operator.policy.inference);
-    setOperatorSourceResponseBytes(props.detail.operator.policy.sourceResponseBytes);
-    setOperatorInferenceRequestBytes(props.detail.operator.policy.inferenceRequestBytes);
-    setOperatorOperationLimit(props.detail.operator.policy.operationLimit);
-    setOperatorInferenceAttemptLimit(props.detail.operator.policy.inferenceAttemptLimit);
-    setOperatorSubmissionAttemptLimit(props.detail.operator.policy.submissionAttemptLimit);
-    setOperatorCapacities(api.pickDispatcherCapacities(props.detail.operator.policy));
-    setOperatorLoggingEnabled(props.detail.operator.policy.loggingEnabled ?? true);
-    setSourceUrl(props.detail.operator.repositoryUrl); setSourcePat('');
+  createEffect(() => props.detail, detail => {
+    setManagers(detail.grants.managers); setInvokers(detail.grants.invokers);
+    setOperatorCapabilities(detail.operator.policy.capabilities);
+    setOperatorInference(detail.operator.policy.inference);
+    setOperatorSourceResponseBytes(detail.operator.policy.sourceResponseBytes);
+    setOperatorInferenceRequestBytes(detail.operator.policy.inferenceRequestBytes);
+    setOperatorOperationLimit(detail.operator.policy.operationLimit);
+    setOperatorInferenceAttemptLimit(detail.operator.policy.inferenceAttemptLimit);
+    setOperatorSubmissionAttemptLimit(detail.operator.policy.submissionAttemptLimit);
+    setOperatorCapacities(api.pickDispatcherCapacities(detail.operator.policy));
+    setOperatorLoggingEnabled(detail.operator.policy.loggingEnabled ?? true);
+    setSourceUrl(detail.operator.repositoryUrl); setSourcePat('');
   });
-  createEffect(() => {
-    const installations = props.detail.installations;
+  createEffect(() => props.detail.installations, installations => {
     const enabled = installations.filter(item => item.enabled);
     const initial = enabled.length === 1 ? enabled[0] : installations.length === 1 ? installations[0] : undefined;
     setInstallationId(id => installations.some(item => item.id === id) ? id : initial?.id ?? '');
@@ -507,9 +527,7 @@ const OperatorDetail: Component<{ detail: api.ManagementDetail; choices?: api.Ma
   const operator = () => props.detail.operator;
   const installation = () => props.detail.installations.find(item => item.id === installationId());
   const currentRelease = () => props.detail.releases.find(release => release.id === installation()?.releaseId);
-  createEffect(() => {
-    const item = installation();
-    const dispatcher = operator().profile === 'dispatcher';
+  createEffect(() => ({ item: installation(), dispatcher: operator().profile === 'dispatcher' }), ({ item, dispatcher }) => {
     const request = ++inferenceRequest;
     setManualInference(undefined);
     setInferenceLoading(dispatcher && !!item);
@@ -546,7 +564,7 @@ const OperatorDetail: Component<{ detail: api.ManagementDetail; choices?: api.Ma
   const configuredRuns = () => !!application()?.configurationSchema;
   const [runConfiguration, setRunConfiguration] = createSignal<Record<string, unknown>>({});
   const validRunSettings = () => !application()?.schedule || applicationSchedule(application(), runConfiguration()) !== null;
-  createEffect(() => setRunConfiguration(structuredClone(installation()?.configuration ?? {})));
+  createEffect(installation, item => { setRunConfiguration(structuredClone(item?.configuration ?? {})); });
   // Management/admin access is not invocation. Read the existing server-verified invoker catalog.
   const { data: activationInstallation, loading: activationLoading, failed: activationFailed } = createRequest(() => props.isAdmin && configuredRuns() && installation()
     ? { id: installation()!.id, revision: installation()!.revision } : null, async selected => {
@@ -634,13 +652,13 @@ const OperatorDetail: Component<{ detail: api.ManagementDetail; choices?: api.Ma
   const allowedCapabilities = () => operator().policy.capabilities.filter(item => props.choices?.ceiling.capabilities.includes(item));
   const allowedProfiles = () => operator().profile !== 'dispatcher' && operator().policy.resourceProfileId && props.choices?.ceiling.resourceProfileIds.includes(operator().policy.resourceProfileId!)
     ? [operator().policy.resourceProfileId!] : [];
-  createEffect(() => {
-    setPolicy(installation()?.policy ?? emptyPolicy());
-    setGatewayPolicy(installation()?.policy ?? emptyPolicy());
+  createEffect(installation, item => {
+    setPolicy(item?.policy ?? emptyPolicy());
+    setGatewayPolicy(item?.policy ?? emptyPolicy());
     setManagedSelectionEdited(false);
-    setPiReasoningOverride(installation()?.piReasoningOverride);
+    setPiReasoningOverride(item?.piReasoningOverride);
   });
-  onCleanup(() => setSourcePat(''));
+  onSettled(() => () => { setSourcePat(''); });
   const otherReleases = () => props.detail.releases.filter(item => item.id !== installation()?.releaseId);
   const selectedRelease = () => props.detail.releases.find(item => item.id === releaseId());
   const canChoose = () => !!props.choices && !props.locked;
@@ -769,11 +787,7 @@ const OperatorDetail: Component<{ detail: api.ManagementDetail; choices?: api.Ma
           <div class="admin-form-grid">
             <label class="admin-form-field"><span>Gateway route</span>
               <select aria-label={`${item().name} Managed Gateway route`} value={gatewayPolicy().inference?.defaultRouteId ?? ''}
-                ref={element => createEffect(() => {
-                  const value = gatewayPolicy().inference?.defaultRouteId ?? '';
-                  managedRoutes(); // Reapply after available/retained options reconcile.
-                  queueMicrotask(() => { if (element.isConnected) element.value = value; });
-                })}
+                ref={syncSelection(() => gatewayPolicy().inference?.defaultRouteId ?? '', managedRoutes)}
                 disabled={!canChoose() || !operator().policy.capabilities.includes('inference')} onChange={event => changeManagedSelection({ defaultRouteId: event.currentTarget.value || null })}>
                 <option value="" selected={!gatewayPolicy().inference?.defaultRouteId}>Not configured</option><For each={managedRoutes()}>{route => <option value={route.id} selected={gatewayPolicy().inference?.defaultRouteId === route.id}>{route.label}</option>}</For>
                 <Show when={gatewayPolicy().inference?.defaultRouteId && !managedRoute()}>
@@ -784,11 +798,7 @@ const OperatorDetail: Component<{ detail: api.ManagementDetail; choices?: api.Ma
             </label>
             <label class="admin-form-field"><span>Gateway reasoning</span>
               <select aria-label={`${item().name} Managed reasoning`} value={gatewayPolicy().inference?.defaultReasoningLevel ?? ''}
-                ref={element => createEffect(() => {
-                  const value = gatewayPolicy().inference?.defaultReasoningLevel ?? '';
-                  managedLevels();
-                  queueMicrotask(() => { if (element.isConnected) element.value = value; });
-                })}
+                ref={syncSelection(() => gatewayPolicy().inference?.defaultReasoningLevel ?? '', managedLevels)}
                 disabled={!canChoose() || !operator().policy.capabilities.includes('inference')} onChange={event => changeManagedSelection({ defaultReasoningLevel: event.currentTarget.value ? event.currentTarget.value as api.PiReasoningLevel : null })}>
                 <option value="" selected={gatewayPolicy().inference?.defaultReasoningLevel == null}>Provider default</option><For each={managedLevels()}>{level => <option value={level} selected={gatewayPolicy().inference?.defaultReasoningLevel === level}>{level.charAt(0).toUpperCase() + level.slice(1)}</option>}</For>
                 <Show when={gatewayPolicy().inference?.defaultReasoningLevel != null && !managedLevels().includes(gatewayPolicy().inference!.defaultReasoningLevel!)}>
@@ -881,11 +891,7 @@ const OperatorDetail: Component<{ detail: api.ManagementDetail; choices?: api.Ma
           <div class="admin-form-grid">
             <label class="admin-form-field"><span>Managed Gateway route</span>
               <select aria-label={`${item().name} Managed Gateway route`} value={policy().inference?.defaultRouteId ?? ''}
-                ref={element => createEffect(() => {
-                  const value = policy().inference?.defaultRouteId ?? '';
-                  managedRoutes(); // Reapply after available/retained options reconcile.
-                  queueMicrotask(() => { if (element.isConnected) element.value = value; });
-                })}
+                ref={syncSelection(() => policy().inference?.defaultRouteId ?? '', managedRoutes)}
                 disabled={!policy().inference} onChange={event => changeManagedSelection({ defaultRouteId: event.currentTarget.value || null })}>
                 <option value="" selected={!policy().inference?.defaultRouteId}>Not configured</option><For each={managedRoutes()}>{route => <option value={route.id} selected={policy().inference?.defaultRouteId === route.id}>{route.label}</option>}</For>
                 <Show when={policy().inference?.defaultRouteId && !managedRoute()}>
@@ -896,11 +902,7 @@ const OperatorDetail: Component<{ detail: api.ManagementDetail; choices?: api.Ma
             </label>
             <label class="admin-form-field"><span>Managed reasoning</span>
               <select aria-label={`${item().name} Managed reasoning`} value={policy().inference?.defaultReasoningLevel ?? ''}
-                ref={element => createEffect(() => {
-                  const value = policy().inference?.defaultReasoningLevel ?? '';
-                  managedLevels();
-                  queueMicrotask(() => { if (element.isConnected) element.value = value; });
-                })}
+                ref={syncSelection(() => policy().inference?.defaultReasoningLevel ?? '', managedLevels)}
                 disabled={!policy().inference} onChange={event => changeManagedSelection({ defaultReasoningLevel: event.currentTarget.value ? event.currentTarget.value as api.PiReasoningLevel : null })}>
                 <option value="" selected={policy().inference?.defaultReasoningLevel == null}>Provider default</option><For each={managedLevels()}>{level => <option value={level} selected={policy().inference?.defaultReasoningLevel === level}>{level.charAt(0).toUpperCase() + level.slice(1)}</option>}</For>
                 <Show when={policy().inference?.defaultReasoningLevel != null && !managedLevels().includes(policy().inference!.defaultReasoningLevel!)}>
@@ -999,7 +1001,7 @@ export const ManagementAccessPanel: Component = () => {
     catch (cause) { if (active) { setCurrent(undefined); setChoices(undefined); setError(failure(cause)); } }
     finally { if (active) setLoading(false); }
   }
-  void load();
+  onSettled(() => { void load(); });
   async function save() {
     if (busy() || stale() || !current() || !validSourceBytes(sourceResponseBytes(), api.MAX_SOURCE_RESPONSE_BYTES)) return;
     setBusy(true); setError(''); setNotice('');
