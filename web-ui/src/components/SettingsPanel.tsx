@@ -496,6 +496,17 @@ const SettingsPanel: Component<SettingsPanelProps> = (props) => {
             </AccordionSection>
           </Show>
 
+          <AccordionSection
+            group="tours"
+            title="Guided Tours"
+            subtitle={ACCORDION_SUBTITLES.tours}
+            isOpen={openGroup() === 'tours'}
+            onToggle={() => handleAccordionClick('tours')}
+          >
+            <GuidedToursSection tours={props.tours} onClose={props.onClose}
+              isActive={props.isOpen && openGroup() === 'tours'} />
+          </AccordionSection>
+
           {/* ── Administration (admin only) ── */}
           <Show when={isAdmin()}>
             <AccordionSection
@@ -548,17 +559,6 @@ const SettingsPanel: Component<SettingsPanelProps> = (props) => {
               </Show>
             </AccordionSection>
           </Show>
-
-          <AccordionSection
-            group="tours"
-            title="Guided Tours"
-            subtitle={ACCORDION_SUBTITLES.tours}
-            isOpen={openGroup() === 'tours'}
-            onToggle={() => handleAccordionClick('tours')}
-          >
-            <GuidedToursSection tours={props.tours} onClose={props.onClose}
-              isActive={props.isOpen && openGroup() === 'tours'} />
-          </AccordionSection>
         </div>
       </aside>
     </>

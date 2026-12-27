@@ -1051,7 +1051,12 @@ describe('SettingsPanel Component / REQ-AGENT-019 (branded settings UI)', () => 
           currentUserEmail="admin@example.com"
         />
       ));
-      fireEvent.click(screen.getByTestId('accordion-header-admin'));
+      const groups = screen.getAllByRole('button', { expanded: false });
+      const admin = screen.getByRole('button', { name: /^Administration/ });
+      expect(groups[groups.length - 1]).toBe(admin);
+      expect(screen.getByRole('button', { name: /^Guided Tours/ }).compareDocumentPosition(admin)
+        & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      fireEvent.click(admin);
 
       const administrationLink = screen.getByRole('link', { name: /Open Administration/ });
       expect(administrationLink).toHaveAttribute('href', '/admin');

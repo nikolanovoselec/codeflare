@@ -6,6 +6,8 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 
 ## 2026-12-27
 
+- REQ-SETUP-026: Place Administration last in Settings and match its title to the selected accent.
+
 - REQ-AUTH-015 and REQ-TERM-056: Restore numbered Guided Setup cards and explain GitHub Latest cloning, storage usage, session controls and available workspace actions in the tours.
 
 - REQ-SUB-023: Reopen Guided Setup from the Enterprise Profile menu on the dashboard or in a workspace, including on mobile.
