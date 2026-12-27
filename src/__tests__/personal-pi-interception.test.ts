@@ -7,6 +7,7 @@ import { createMockSessionD1 } from './helpers/mock-session-d1';
 import type { Env } from '../types';
 import * as access from '../lib/access';
 import * as execution from '../operators/execution-context';
+import { validateNativePiEgress } from '../operators/native-pi-profile';
 import { operatorOwnerKey } from '../operators/browser-activity';
 import { prepareOperatorActivity } from '../operators/orchestrator';
 
@@ -353,6 +354,21 @@ it('REQ-ENTERPRISE-088 AC5: an unbound native request cannot borrow the legacy g
 });
 
 
+
+it('REQ-OPERATOR-007: native Responses accepts only the admitted provider-specific Astra effort', async () => {
+  const model = 'gpt-6.3-astra';
+  const accepts = (provider: string, reasoningLevel: string, effort: string) => {
+    const url = provider === 'openai-codex' ? 'https://chatgpt.com/backend-api/codex/responses' : 'https://api.openai.com/v1/responses';
+    const request = new Request(url, { method: 'POST', body: JSON.stringify({ model, reasoning: { effort } }) });
+    return validateNativePiEgress(request, { provider, model, reasoningLevel }, 1024);
+  };
+  expect(await accepts('openai-codex', 'minimal', 'low')).toBe(true);
+  expect(await accepts('openai-codex', 'minimal', 'minimal')).toBe(false);
+  expect(await accepts('openai-codex', 'minimal', 'high')).toBe(false);
+  expect(await accepts('openai-codex', 'off', 'none')).toBe(false);
+  expect(await accepts('openai', 'minimal', 'low')).toBe(false);
+  expect(await accepts('openai', 'low', 'low')).toBe(true);
+});
 
 it('REQ-ENTERPRISE-091 AC1: native Operator wire uses derived owner auth only while its parent generation and owner are current', async () => {
   const f = fixture();

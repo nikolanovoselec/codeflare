@@ -219,6 +219,7 @@ from collections import defaultdict
 from pathlib import Path
 from graphify.analyze import god_nodes, surprising_connections, suggest_questions
 from graphify.build import build_from_json
+from inspect import signature
 from graphify.cluster import score_all
 from graphify.export import to_html
 from graphify.report import generate
@@ -235,7 +236,11 @@ try:
         raise ValueError
 except ValueError:
     raise SystemExit('GRAPHIFY_VIZ_NODE_LIMIT must be a positive integer')
-G = build_from_json(raw, directed=bool(raw.get('directed', False)), root=root)
+# Render saved communities, not a fresh extraction. Older images lack this option.
+options = {}
+if 'prune_external_stubs' in signature(build_from_json).parameters:
+    options['prune_external_stubs'] = False
+G = build_from_json(raw, directed=bool(raw.get('directed', False)), root=root, **options)
 communities_map: dict[int, list[str]] = defaultdict(list)
 next_cid = 0
 for node in raw.get('nodes', []):

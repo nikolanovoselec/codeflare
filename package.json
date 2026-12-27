@@ -41,7 +41,8 @@
     "minimatch": "11.0.10",
     "glob": "14.0.6",
     "cross-spawn": "7.1.2",
-    "undici": "7.30.5",
+    "undici@<8": "7.30.5",
+    "undici@8": "8.14.1",
     "sharp": "0.35.5",
     "esbuild": "$esbuild"
   },

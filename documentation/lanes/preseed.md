@@ -1395,6 +1395,8 @@ Graphify extraction topology can change without changing the query wire format: 
 
 [Graphify 0.9.132](https://github.com/Graphify-Labs/graphify/releases/tag/v0.9.132) advances the AST cache schema from 68 to 70. The next authorized refresh may re-extract Go, Kotlin, PHP, Python and Markdown. Do not clear caches or rebuild just for the upgrade. See the [compatibility notes](../../preseed/agents/pi/skills/graphify/references/compatibility.md#graphify-09132-compatibility) for query ranking, hub filtering and partial extraction.
 
+[Graphify 0.9.136](https://github.com/Graphify-Labs/graphify/blob/3bd47f0a484eb7639b5ad72045c7544460b64461/graphify/build.py#L1816-L1828) advances the AST cache schema from 70 to 72 across this upgrade. Claude and Pi label application disable pruning of isolated external imports when rendering saved communities on supporting images. Fresh extraction keeps upstream pruning. The optional [history sidecar](../../preseed/agents/pi/skills/graphify/references/compatibility.md#graphify-09136-compatibility) is not part of ordinary refresh or publication.
+
 ### Search without graph probes ([REQ-AGENT-091](../../sdd/spec/agents.md#req-agent-091-advanced-session-graph-first-runtime-reminders))
 
 Searches do not inspect graphs or inject reminders. Only requested Graphify tool calls read them.

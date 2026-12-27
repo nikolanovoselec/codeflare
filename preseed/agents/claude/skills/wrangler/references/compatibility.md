@@ -24,3 +24,9 @@ Check the version on the actual execution path. The [4.165 changelog](https://gi
 - `.cloudflare/output/v<N>/` is `cf` Build Output. Wrangler deploy, upload, and preview reject it; use the repository’s owning deployment tool rather than deleting the output to bypass that check.
 - Invalid UTF-8 in `.dev.vars` stops `wrangler dev`; invalid `.env` is skipped with a warning. Correct the encoding without exposing values.
 - D1 `--force` skips confirmation, not authorization.
+
+## Wrangler 4.173–4.175 compatibility
+
+- [4.173](https://github.com/cloudflare/workers-sdk/releases/tag/wrangler%404.173.0) raises the Node.js minimum to **22.19.0** and moves Wrangler, Workers Utils and Miniflare to Undici 8. Check the actual binary and its resolved dependencies. A global Undici 7 override can silently downgrade this stack; scope overrides by major when older test or workflow tooling still uses 7.
+- [4.174](https://github.com/cloudflare/workers-sdk/releases/tag/wrangler%404.174.0) supports remote `federated_credentials` and `oidc_tokens` in development. These issue real credentials with a `:dev` subject. Do not enable remote access or broaden trust as a local workaround.
+- [4.175](https://github.com/cloudflare/workers-sdk/releases/tag/wrangler%404.175.0) can enable logs, sampled traces and Issues when autoconfig supplies observability for a new Worker. Review generated settings before deployment. Existing explicit settings remain authoritative.

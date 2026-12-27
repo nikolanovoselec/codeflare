@@ -3969,6 +3969,7 @@ None.
 3. Skipping community labels never blocks graph publication. <!-- @impl: preseed/agents/pi/skills/graphify/references/build.md::graphify_labels --> <!-- @manual -->
 4. A repository-specific persistence policy may omit regenerable HTML and callflow artifacts while retaining the queryable graph and report. <!-- @manual: Inspect the Codeflare repository graph outputs and ignore policy. -->
 5. Claude and Pi safe AST refreshes retain graph and report without generating HTML by default, even when a visualization limit is inherited. Explicit `--html` requests rendering even on unchanged inputs. <!-- @impl: preseed/agents/claude/plugins/graphify/scripts/safe-graphify-update.sh::GRAPHIFY_VIZ_NODE_LIMIT --> <!-- @impl: preseed/agents/pi/scripts/safe-graphify-update.sh::GRAPHIFY_VIZ_NODE_LIMIT --> <!-- @test: host/__tests__/safe-graphify-update.test.js (REQ-AGENT-127: ${runtime} safe refresh requires explicit HTML opt-in) -->
+6. On supporting Graphify versions, Claude and Pi label application retain isolated external imports in the report without rewriting the saved graph. <!-- @impl: preseed/agents/claude/plugins/graphify/scripts/local-graphify-labels.sh::prune_external_stubs --> <!-- @impl: preseed/agents/pi/scripts/local-graphify-labels.sh::prune_external_stubs --> <!-- @test: host/__tests__/query-graph.test.js (REQ-AGENT-127: ${runtime} label publication retains isolated external imports in the saved graph's report) -->
 
 **Constraints:** Optional labels never replace the official graph artifacts.
 
@@ -3976,7 +3977,7 @@ None.
 
 **Dependencies:** [REQ-AGENT-024](#req-agent-024-advanced-session-mode-graph-first-discipline), [REQ-AGENT-270](#req-agent-270-graphify-semantic-worker-handoff)
 
-**Verification:** Automated: [safe-graphify-update.test.js](../../host/__tests__/safe-graphify-update.test.js); Manual: [Graphify workflow acceptance](../../documentation/lanes/preseed.md#graphify-workflow-acceptance)
+**Verification:** Automated: [safe-graphify-update.test.js](../../host/__tests__/safe-graphify-update.test.js), [query-graph.test.js](../../host/__tests__/query-graph.test.js); Manual: [Graphify workflow acceptance](../../documentation/lanes/preseed.md#graphify-workflow-acceptance)
 
 **Status:** Implemented
 
