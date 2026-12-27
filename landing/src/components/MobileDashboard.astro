@@ -28,7 +28,7 @@ const summaries = [
     {[mdiFormDropdown, mdiShieldAccount, mdiCogOutline].map(icon => <svg viewBox="0 0 24 24"><path d={icon}/></svg>)}
   </span>
   <span class="launch"><svg viewBox="0 0 24 24"><path d={mdiPlus}/></svg>New Session</span>
-  <span class="section recent">
+  <span class="dashboard-section recent">
     <span class="caption">Recent Sessions</span>
     <span class="frame">
       {sessions.map(({ name, size, repos, metrics: values }, i) => <span class="session">
@@ -43,7 +43,7 @@ const summaries = [
       </span>)}
     </span>
   </span>
-  {summaries.map(({ title, icon, rows }) => <span class="section summary">
+  {summaries.map(({ title, icon, rows }) => <span class="dashboard-section summary">
     <span class="caption">{title}</span>
     <span class="frame">
       <span class="account"><svg viewBox="0 0 24 24"><path d={icon}/></svg>Codeflare</span>
@@ -68,7 +68,7 @@ const summaries = [
   }
   .mobile-dashboard[hidden], .tap[hidden] { display: none; }
   svg { width: calc(16 * var(--px)); fill: currentColor; flex: none; }
-  .brand, .launch, .section { position: absolute; inset-inline: calc(15 * var(--px)); }
+  .brand, .launch, .dashboard-section { position: absolute; inset-inline: calc(15 * var(--px)); }
   .brand, .launch, .caption {
     display: flex; align-items: center; font-size: calc(15 * var(--px)); font-weight: 700; text-transform: uppercase;
   }
