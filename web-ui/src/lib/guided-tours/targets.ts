@@ -36,14 +36,27 @@ const editorTargets: Record<string, string> = {
   'task-summary': '.codeflare-todo-header', 'task-list': '.codeflare-todo-list', 'task-new': '[aria-label="+ New Task"]',
 };
 
-export function visibleSteps(id: TourId, caps: Capabilities, editorSession?: string) {
+// A phone keeps both browsers mounted, but only one can be measured. Include
+// the other face in navigation without ever spotlighting it while it is hidden.
+function browserTarget(browser: 'github' | 'storage', selector: string, includeFolded: boolean) {
+  const face = document.querySelector<HTMLElement>(`.dashboard-browsers > .panel-flip-face--${browser}`);
+  if (!face) return;
+  if (!face.hidden) return find(selector, face);
+  const band = face.parentElement;
+  if (!includeFolded || !band || band.dataset.layout !== 'flip' || !presented(band)) return;
+  return Array.from(face.querySelectorAll<HTMLElement>(selector)).find(el => el.closest('[hidden]') === face
+    && !el.closest('[inert], [aria-hidden="true"]') && !el.matches(':disabled, [aria-disabled="true"]'));
+}
+
+export function visibleSteps(id: TourId, caps: Capabilities, editorSession?: string, includeFolded = false) {
   const tour = catalogue[id];
   if (tour.when && !tour.when(caps)) return [];
   const chat = id === 'vibe' || id === 'tasks' ? chatTargets() : undefined;
   if ((id === 'vibe' || id === 'tasks') && (!chat?.editor || chat.blocked)) return [];
-  const resolve = (key: string) => {
-    if (key === 'repo-search') return find('.github-connected-header [aria-label="Search repositories"]');
-    if (key === 'github-connect') return find('.github-panel [data-tour="github-connect"]');
+  const resolve = (key: string, browser?: 'github' | 'storage') => {
+    const selector = key === 'repo-search' ? '.github-connected-header [aria-label="Search repositories"]'
+      : key === 'github-connect' ? '.github-panel [data-tour="github-connect"]' : `[data-tour="${key}"]`;
+    if (browser) return browserTarget(browser, selector, includeFolded);
     if (key === 'dashboard-actions') return find('.dashboard-session-list [data-tour="session-actions"]');
     if (key === 'session-actions') return find('.session-dropdown [data-tour="session-actions"]');
     if (key === 'history') return chat?.history && presented(chat.history) ? chat.history : undefined;
@@ -53,15 +66,18 @@ export function visibleSteps(id: TourId, caps: Capabilities, editorSession?: str
       return Array.from(document.querySelectorAll<HTMLElement>('[data-tour-editor]'))
         .find(el => el.dataset.tourEditor === editorSession && presented(el));
     }
-    return find(`[data-tour="${key}"]`);
+    return find(selector);
   };
   // A late frame or connecting terminal must not silently skip the initial prompt.
   const terminal = id === 'code' ? resolve('terminal') : undefined;
   if ((id === 'vibe' && !resolve('prompt')) || (id === 'code' && !terminal)) return [];
   return tour.steps.flatMap(step => {
     if (step.id === 'provider' && id === 'code' && terminal?.dataset.tourProvider !== 'pi') return [];
-    const target = (!step.when || step.when(caps)) && resolve(step.target);
-    return target ? [{ ...step, target }] : [];
+    if (step.browser && catalogue[step.browser].when?.(caps) === false) return [];
+    const target = (!step.when || step.when(caps)) && resolve(step.target, step.browser);
+    if (!target) return [];
+    const folded = step.browser ? target.closest<HTMLElement>('.panel-flip-face[hidden]') : null;
+    return [{ ...step, target, folded }];
   });
 }
 

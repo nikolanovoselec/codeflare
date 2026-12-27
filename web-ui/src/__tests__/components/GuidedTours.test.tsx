@@ -77,6 +77,29 @@ describe('REQ-TERM-055: Guided Tours', () => {
     await waitFor(() => expect(save).toHaveBeenLastCalledWith({ reset: true }));
   });
 
+  it('includes both browsers when replaying Dashboard with automatic tours off', async () => {
+    read.mockResolvedValue({ automatic: false, tours: { dashboard: 'completed', github: 'completed', storage: 'path' } });
+    const { container, tours } = mount();
+    container.insertAdjacentHTML('beforeend', `<div class="dashboard-browsers">
+      <div class="panel-flip-face panel-flip-face--github"><div data-tour="repos"></div></div>
+      <div class="panel-flip-face panel-flip-face--storage"><div data-tour="storage-browser"></div>
+        <button data-tour="storage-upload">Upload</button></div></div>`);
+    await waitFor(() => expect(tours.ready()).toBe(true));
+    tours.start('dashboard');
+    await screen.findByRole('dialog');
+    click('Next'); click('Next');
+    expect(screen.getByRole('dialog')).toHaveAccessibleName('GitHub Browser');
+    click('Next');
+    expect(screen.getByRole('dialog')).toHaveAccessibleName('Storage Browser');
+    click('Next');
+    expect(screen.getByRole('dialog')).toHaveAccessibleDescription(/current folder/i);
+    click('Next'); click('Finish');
+    expect(tours.saved('dashboard')).toBe('completed');
+    expect(tours.saved('github')).toBe('completed');
+    expect(tours.saved('storage')).toBe('path');
+    expect(tours.automatic()).toBe(false);
+  });
+
   it('follows the visible mobile browser through both flips and reverse-button focus', async () => {
     read.mockResolvedValue({ automatic: true, tours: { dashboard: 'completed' } });
     const { container, tours } = mount();

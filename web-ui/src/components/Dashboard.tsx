@@ -274,6 +274,8 @@ const Dashboard: Component<DashboardProps> = (props) => {
   let storageFaceRef: HTMLDivElement | undefined;
   const flipBrowsers = () => viewport() === 'mobile';
   const flipTo = (face: 'github' | 'storage') => {
+    const incoming = face === 'github' ? githubFaceRef : storageFaceRef;
+    incoming?.removeAttribute('data-tour-revealed');
     setPanelFace(face);
     if (!flipBrowsers()) return;
     queueMicrotask(() => {
@@ -284,7 +286,18 @@ const Dashboard: Component<DashboardProps> = (props) => {
   };
 
   const bindBrowserBand = (band: HTMLDivElement) => {
+    // Reveal for Back/Next without activating a control, transferring focus,
+    // or measuring the zero-height first frame of the manual flip animation.
+    const reveal = (event: Event) => {
+      const face = event.target;
+      if (!flipBrowsers() || !(face instanceof HTMLElement) || !face.hidden
+        || (face !== githubFaceRef && face !== storageFaceRef)) return;
+      face.setAttribute('data-tour-revealed', '');
+      setPanelFace(face === githubFaceRef ? 'github' : 'storage');
+    };
+    band.addEventListener('tour-reveal', reveal);
     onCleanup(() => {
+      band.removeEventListener('tour-reveal', reveal);
       if (!band.contains(document.activeElement)) return;
       queueMicrotask(() => {
         if (vibe() && document.activeElement === document.body) {
@@ -777,7 +790,8 @@ const Dashboard: Component<DashboardProps> = (props) => {
                     on:focusin={() => { if (!flipBrowsers() && githubStore.enabled) setPanelFace('storage'); }}
                     data-active={effectiveFace() === 'storage'} hidden={flipBrowsers() && effectiveFace() !== 'storage'}>
                     <div class="dashboard-browser-heading" data-testid="files-panel-header">
-                      <h2 class="files-panel-title" data-testid="files-panel-title">Storage Browser</h2>
+                      <h2 class="files-panel-title" data-testid="files-panel-title"
+                        data-tour={sessionStore.r2Ready && !storageStore.previewFile ? 'storage-browser' : undefined}>Storage Browser</h2>
                       <Show when={flipBrowsers() && githubStore.enabled}>
                         <IconButton
                           icon={mdiFlipVertical}

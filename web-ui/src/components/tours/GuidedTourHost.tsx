@@ -34,16 +34,25 @@ export default function GuidedTourHost(props: Props) {
     if (base && base !== 'settings' && base !== 'storage' && base === activeSurface() && editor() && tours.allowed('vscode')) return 'vscode';
     return base;
   });
-  const resolved = createMemo(() => {
+  const sequence = createMemo(() => {
     revision();
     const id = current();
     if (!id || !tours.allowed(id) || (paused() === id && !tours.request())) return;
     const saved = tours.saved(id);
     if ((saved === 'completed' || saved === 'dismissed') && tours.request() !== id) return;
-    const steps = visibleSteps(id, tours.caps(), editor());
+    const steps = visibleSteps(id, tours.caps(), editor(), id === 'dashboard');
     if (!steps.length) return;
     const index = Math.max(0, steps.findIndex(item => item.id === saved));
     return { id, steps, index, step: steps[index] };
+  });
+  // Dashboard owns the mobile face. Its hidden attribute change schedules a
+  // fresh visibility check before we expose the target or attach a listener.
+  createEffect(() => {
+    sequence()?.step.folded?.dispatchEvent(new Event('tour-reveal', { bubbles: true }));
+  });
+  const resolved = createMemo(() => {
+    const active = sequence();
+    return active?.step.folded ? undefined : active;
   });
   createEffect(() => {
     const active = resolved();
@@ -124,6 +133,9 @@ export default function GuidedTourHost(props: Props) {
       if (!node.closest || node.closest('.tour-spotlight,.tour-notice')) return;
       if (surface === 'dashboard') {
         const face = node.closest('.panel-flip-face');
+        // Focusing or using the current Dashboard target must not replace the
+        // walkthrough with the browser's independent first-use tour.
+        if (face && sequence()?.id === 'dashboard') return;
         const activated = event.type === 'click';
         const next = activated && node.closest('.github-flip-btn') ? 'storage'
           : activated && node.closest('.panel-flip-back-btn') ? 'github'

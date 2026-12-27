@@ -68,6 +68,26 @@ it('separates the dashboard shortcuts from browser and workspace actions', () =>
   expect(visibleSteps('github', caps).map(s => s.id)).toEqual(['open', 'clone']);
 });
 
+it('guides only available Code browser controls, independently of the summary cards', () => {
+  document.body.innerHTML = `<button data-tour="github-connect">Summary</button><aside inert><button data-tour="storage-sync"></button></aside>
+    <div class="dashboard-browsers">
+      <div class="panel-flip-face panel-flip-face--github"><h2 data-tour="repos"></h2>
+        <section class="github-panel"><button data-tour="github-connect">Browser</button></section></div>
+      <div class="panel-flip-face panel-flip-face--storage"><h2 data-tour="storage-browser"></h2>
+        <nav data-tour="storage-path"></nav><button data-tour="storage-sync" disabled></button>
+        <button data-tour="storage-hidden"></button><button data-tour="storage-select"></button>
+        <div hidden><button data-tour="storage-folder"></button></div><button data-tour="storage-upload"></button>
+        <button data-tour="storage-refresh"></button></div>
+    </div>`;
+  const dashboard = visibleSteps('dashboard', caps);
+  expect(dashboard.find(s => /Connect GitHub/.test(s.title))?.target.textContent).toBe('Browser');
+  const storage = visibleSteps('dashboard', { ...caps, github: false });
+  expect(storage.map(s => s.title)).toEqual(['Storage Browser', 'Find your files', 'Show hidden files',
+    'Select several items', 'Upload from your device', 'Refresh the listing']);
+  document.querySelector<HTMLButtonElement>('.dashboard-browsers [data-tour="storage-sync"]')!.disabled = false;
+  expect(visibleSteps('dashboard', caps).find(s => s.title === 'Sync your work')?.body).toMatch(/running sessions/i);
+});
+
 it('shows GitHub and VS Code steps only for available actions', () => {
   document.body.innerHTML = '<div data-tour="repos"></div><button data-tour="clone" disabled></button><button data-tour="profile"></button><button data-tour-editor="opened"></button>';
   expect(visibleSteps('github', caps)).toHaveLength(1);

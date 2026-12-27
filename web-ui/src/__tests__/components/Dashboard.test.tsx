@@ -1,4 +1,7 @@
 import { visibleSteps } from '../../lib/guided-tours/targets';
+import { createGuidedTours } from '../../lib/guided-tours/controller';
+import GuidedTourHost from '../../components/tours/GuidedTourHost';
+import { getTourProgress } from '../../api/guided-tours';
 import { applyBranding } from '../../lib/brand';
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 import { render, screen, fireEvent, cleanup, waitFor, within } from '@solidjs/testing-library';
@@ -36,6 +39,8 @@ vi.mock('../../lib/mobile', async () => {
   };
 });
 
+vi.mock('../../api/guided-tours', () => ({ getTourProgress: vi.fn(), updateTourProgress: vi.fn(async () => {}) }));
+
 // Mock child components to isolate Dashboard testing
 vi.mock('../../components/SessionStatCard', () => ({
   default: (props: any) => (
@@ -48,7 +53,7 @@ vi.mock('../../components/SessionStatCard', () => ({
 }));
 
 vi.mock('../../components/StorageBrowser', () => ({
-  default: (props: { hidden?: boolean; guide?: import('solid-js').JSX.Element }) => <div data-testid="storage-browser" hidden={props.hidden}>{props.guide}<button type="button">Refresh storage</button></div>
+  default: (props: { hidden?: boolean; guide?: import('solid-js').JSX.Element }) => <div data-testid="storage-browser" hidden={props.hidden}>{props.guide}<button type="button" data-tour="storage-refresh">Refresh storage</button></div>
 }));
 
 const initialRepoPage = vi.hoisted(() => ({ page: 0, hasMore: false, loading: false, error: null as string | null, canRetryInitialRepos: false, repoErrorCode: undefined as string | undefined }));
@@ -1448,6 +1453,56 @@ describe('Dashboard / REQ-SUB-019 (session limit popup in frontend)', () => {
       expect(age?.body).toMatch(/time.*clone/i);
       expect(age?.body).toMatch(mode === 'chat' ? /starts a new Vibe Mode session/ : /choose.*session/i);
       expect(steps.find(s => s.target.contains(screen.getByText('Storage Usage')))?.body).toMatch(/files.*folders.*space/i);
+      if (mode === 'terminal') {
+        const guide = (id: string) => steps.find(s => s.target === screen.getByTestId(id));
+        expect(guide('github-panel-title')?.title).toBe('GitHub Browser');
+        expect(guide('github-search-toggle-btn')?.body).toMatch(/search.*name/i);
+        expect(guide('github-repo-link')?.body).toMatch(/new tab/i);
+        expect(guide('github-repo-clone-btn')?.body).toMatch(/visibility.*size.*clone/i);
+        expect(guide('files-panel-title')?.title).toBe('Storage Browser');
+        expect(steps.find(s => s.target === screen.getByText('Refresh storage'))?.body).toMatch(/sync/i);
+      } else {
+        expect(steps.map(s => s.title)).not.toContain('GitHub Browser');
+        expect(steps.map(s => s.title)).not.toContain('Storage Browser');
+      }
+      expect(cloneDialog()).toBeNull();
+      expect(defaultProps.onCreateSession).not.toHaveBeenCalled();
+    } finally { box.mockRestore(); }
+  });
+
+  it('walks both Code dashboard browsers on mobile without opening a separate tour', async () => {
+    viewportMock.setViewport?.('mobile');
+    connectedGithub();
+    vi.mocked(getTourProgress).mockResolvedValue({ automatic: true, tours: { dashboard: 'usage', storage: 'dismissed' } });
+    const box = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 140, 40));
+    try {
+      let tours!: ReturnType<typeof createGuidedTours>;
+      render(() => {
+        tours = createGuidedTours(() => 'owner', () => ({ demo: false, pi: true, github: true, vscode: true }));
+        return <>
+          <Dashboard {...defaultProps} workspaceMode={{ value: 'terminal', onSelect: () => {} }} />
+          <GuidedTourHost tours={tours} surface="dashboard" />
+        </>;
+      });
+      const advance = (name = 'Next') => fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name }));
+      await screen.findByRole('dialog', { name: 'Check storage usage' });
+      advance();
+      expect(await screen.findByRole('dialog', { name: 'GitHub Browser' })).toHaveTextContent(/Dashboard/i);
+      advance();
+      expect(screen.getByRole('dialog')).toHaveAccessibleDescription(/search.*name/i);
+      screen.getByRole('button', { name: 'Search repositories' }).focus();
+      expect(screen.getByRole('dialog')).toHaveTextContent(/Dashboard/i);
+      advance(); advance();
+      expect(screen.getByRole('dialog')).toHaveAccessibleDescription(/visibility.*clone/i);
+      advance();
+      expect(await screen.findByRole('dialog', { name: 'Storage Browser' })).toHaveTextContent(/Dashboard/i);
+      expect(screen.getByTestId('files-panel-title')).toBeVisible();
+      expect(screen.getByTestId('github-panel-title')).not.toBeVisible();
+      advance('Back');
+      expect(await screen.findByRole('dialog', { name: 'Bring a project into a session' })).toHaveAccessibleDescription(/visibility.*clone/i);
+      expect(screen.getByTestId('github-repo-clone-btn')).toBeVisible();
+      expect(tours.saved('github')).toBeUndefined();
+      expect(tours.saved('storage')).toBe('dismissed');
       expect(cloneDialog()).toBeNull();
       expect(defaultProps.onCreateSession).not.toHaveBeenCalled();
     } finally { box.mockRestore(); }

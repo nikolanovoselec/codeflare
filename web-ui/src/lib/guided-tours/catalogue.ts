@@ -7,6 +7,7 @@ export type Step = {
   target: string;
   title: string;
   body: string;
+  browser?: 'github' | 'storage';
   when?: (caps: Capabilities) => boolean;
 };
 type Tour = { name: string; hint: string; steps: Step[]; when?: Step['when'] };
@@ -26,6 +27,27 @@ const sessions: Step = { id: 'sessions', target: 'switcher', title: 'Switch sess
 const mode: Step = { id: 'mode', target: 'mode', title: 'Change how you work',
   body: 'Vibe Mode and Code Mode share your conversation, tools and safeguards. Switch between chat and the terminal as your work changes.', when: pi };
 
+const githubActions: Step[] = [
+  { id: 'connect', target: 'github-connect', title: 'Connect GitHub', body: 'Sign in to browse your repositories. Use the connection controls here in GitHub Browser to manage access.' },
+  { id: 'search', target: 'repo-search', title: 'Find a repository', body: 'Search by name to narrow the repository list.' },
+  { id: 'open', target: 'repo-link', title: 'View the source on GitHub', body: 'Select the repository name to open it in a new tab. This leaves your workspace unchanged.' },
+  { id: 'clone', target: 'clone', title: 'Bring a project into a session', body: 'Select the visibility label or size to choose where to clone. Start a new session or pick a running one if available.' },
+];
+const storageSteps: Step[] = [
+  { id: 'path', target: 'storage-path', title: 'Find your files', body: 'Open a folder to see its contents. Use the path to return to a parent folder or the root.' },
+  { id: 'hidden', target: 'storage-hidden', title: 'Show hidden files', body: 'Include dotfiles when you need to inspect configuration that’s normally out of sight.' },
+  { id: 'sync', target: 'storage-sync', title: 'Sync your work', body: 'Sync now asks all running sessions to sync with storage, then refreshes the listing.' },
+  { id: 'select', target: 'storage-select', title: 'Select several items', body: 'Turn on selection mode, then choose files and folders to manage together. Available actions depend on your permissions.' },
+  { id: 'folder', target: 'storage-folder', title: 'Create a folder', body: 'Add a folder at the current path to organize files before uploading them.' },
+  { id: 'upload', target: 'storage-upload', title: 'Upload from your device', body: 'Choose files from your device to add to the current folder. Check the path above before you upload.' },
+  { id: 'refresh', target: 'storage-refresh', title: 'Refresh the listing', body: 'Reload this folder to see changes already in storage. Unlike Sync now, this doesn’t ask running sessions to sync.' },
+];
+
+// The same controls teach the same actions, but Dashboard progress belongs to
+// its own tour. Prefix IDs so the browser clone step cannot collide with Latest.
+const dashboardBrowser = (browser: 'github' | 'storage', steps: Step[]): Step[] =>
+  steps.map(step => ({ ...step, browser, id: `${browser}-${step.id}` }));
+
 // IDs, not array positions or translated strings, are saved on the account.
 // Each target names a data-tour control or an embedded control in targets.ts.
 export const catalogue: Record<TourId, Tour> = {
@@ -41,6 +63,14 @@ export const catalogue: Record<TourId, Tour> = {
       { id: 'clone', target: 'latest-clone', title: 'Clone into a session', body: 'Select the last-changed time to clone this repository. Choose a new session or, if one is available, a running session.', when: github },
       { id: 'clone-new', target: 'latest-start', title: 'Start with this repository', body: 'Selecting the last-changed time starts a new Vibe Mode session and clones this repository into it. You don’t need to create a session first.', when: github },
       { id: 'usage', target: 'storage-usage', title: 'Check storage usage', body: 'See how many files and folders you’ve saved and how much space they use. Open Storage Browser to manage the files themselves.' },
+      ...dashboardBrowser('github', [
+        { id: 'repos', target: 'repos', title: 'GitHub Browser', body: 'GitHub Latest shows recent projects. Here you can find other repositories, open them on GitHub or clone them into a session.' },
+        ...githubActions,
+      ]),
+      ...dashboardBrowser('storage', [
+        { id: 'browser', target: 'storage-browser', title: 'Storage Browser', body: 'Storage Usage shows how much space you use. Here you can browse saved files, organize folders and upload files from your device.' },
+        ...storageSteps,
+      ]),
       { id: 'profile', target: 'dashboard-profile', title: 'Revisit Guided Setup', body: 'Open your account menu to check Usage or return to Guided Setup for idle timeout and connection settings.' },
       { id: 'settings', target: 'dashboard-settings', title: 'Make it yours', body: 'Open Settings to manage your connections, change session defaults or replay a guided tour.' },
     ],
@@ -77,23 +107,12 @@ export const catalogue: Record<TourId, Tour> = {
     ],
   },
   storage: {
-    name: 'Storage Browser', hint: 'Open Storage in a session or use the Code Mode dashboard.', steps: [
-      { id: 'path', target: 'storage-path', title: 'Find your files', body: 'Open a folder to see its contents. Use the path to return to a parent folder or the root.' },
-      { id: 'hidden', target: 'storage-hidden', title: 'Show hidden files', body: 'Include dotfiles when you need to inspect configuration that’s normally out of sight.' },
-      { id: 'sync', target: 'storage-sync', title: 'Sync your work', body: 'Sync now asks all running sessions to sync with storage, then refreshes the listing.' },
-      { id: 'select', target: 'storage-select', title: 'Select several items', body: 'Turn on selection mode, then choose files and folders to manage together. Available actions depend on your permissions.' },
-      { id: 'folder', target: 'storage-folder', title: 'Create a folder', body: 'Add a folder at the current path to organize files before uploading them.' },
-      { id: 'upload', target: 'storage-upload', title: 'Upload from your device', body: 'Choose files from your device to add to the current folder. Check the path above before you upload.' },
-      { id: 'refresh', target: 'storage-refresh', title: 'Refresh the listing', body: 'Reload this folder to see changes already in storage. Unlike Sync now, this doesn’t ask running sessions to sync.' },
-    ],
+    name: 'Storage Browser', hint: 'Open Storage in a session or use the Code Mode dashboard.', steps: storageSteps,
   },
   github: {
     name: 'GitHub Browser', hint: 'Visit GitHub Browser on the Code Mode dashboard.', when: github, steps: [
       { id: 'repos', target: 'repos', title: 'Your repositories', body: 'Browse the repositories available to your connected GitHub account.' },
-      { id: 'connect', target: 'github-connect', title: 'Connect GitHub', body: 'Sign in to browse your repositories. Use the connection controls here in GitHub Browser to manage access.' },
-      { id: 'search', target: 'repo-search', title: 'Find a repository', body: 'Search by name to narrow the repository list.' },
-      { id: 'open', target: 'repo-link', title: 'View the source on GitHub', body: 'Select the repository name to open it in a new tab. This leaves your workspace unchanged.' },
-      { id: 'clone', target: 'clone', title: 'Bring a project into a session', body: 'Select the visibility label or size to choose where to clone. Start a new session or pick a running one if available.' },
+      ...githubActions,
     ],
   },
   switcher: {

@@ -711,11 +711,14 @@ For [REQ-TERM-055](../../sdd/spec/terminal.md#req-term-055-guided-tours) AC6–7
 |---|---|
 | Dashboard, then a Vibe or Code session | The matching tour highlights available controls. Only an actual Pi prompt in Demo offers `/login` for a subscription or API key. Check that a shell and Enterprise never show that step. |
 | Tasks & Graphs in Vibe or the Session Switcher | The panel’s own tour appears when it opens, not when its launcher first appears. |
-| GitHub Browser or Storage Browser on the Code dashboard | Merely displaying either browser starts neither tour. Interact with one and only that browser’s tour starts. On mobile, flip both ways and check the destination. Also open Storage in a session and check that its tour targets the open browser. |
+| Dashboard with Code Mode selected | After Storage Usage, use **Next** without touching either browser. Check **GitHub Browser**, then **Storage Browser**. On a phone, **Next** and **Back** reveal the correct browser. Replay Dashboard with automatic tours off and check that neither browser’s own progress changes. Vibe Mode shows the summary cards only. |
+| Standalone GitHub Browser and Storage Browser tours | After the Dashboard tour ends, interact with a browser to start its own tour. Flip both ways on mobile and check the destination. Open Storage in a session and check that its tour targets the open browser. |
 | Settings normally | The Settings tour appears. Check that Guided Tours remains accessible with automatic tours off and in Enterprise. |
 | VS Code | A failed or blocked launch shows no tour. Explicitly launch or focus the editor successfully and return to Codeflare. Instructions appear in Codeflare, not in the editor tab. |
 
 On the Dashboard, check **GitHub Latest** and **Storage Usage** in both modes. The repository name opens GitHub. Select an enabled last-changed time to clone into a session. In Vibe Mode, with no eligible running session and room to create one, selecting that time starts a new session directly. If the time is disabled, for example because the session limit has been reached, the tour skips it. Advancing the tour must neither open GitHub nor start a clone. With an empty repository list, expect the summary but no repository or time highlight. Storage Usage explains counts and space, not a shortcut to open files.
+
+In Code Mode, check that the Dashboard tour points to the GitHub connection control or repository search as available. With a repository listed, check that the name opens GitHub and the visibility label or size opens the clone picker. In Storage Browser, check the path and enabled toolbar controls. With GitHub disabled, expect only Storage Browser. Advancing the tour must not clone a repository, sync files or open an upload dialog.
 
 In Vibe Mode, look for reasoning, Validator, Loop and Goal only when the matching controls are available. In Code Mode, check the new-terminal button separately from the tab strip. In Storage Browser, distinguish refreshing the listing from asking running sessions to sync. Check the selection, new folder and upload steps without changing files.
 
