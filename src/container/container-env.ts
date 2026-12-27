@@ -43,8 +43,6 @@ export interface ContainerEnvState {
   _syncPolicyMode?: SyncPolicyMode;
   _fastStartEnabled: boolean;
   _tabConfig: TabConfig[] | null;
-  _openaiApiKey: string | null;
-  _geminiApiKey: string | null;
   _githubToken: string | null;
   _cloudflareApiToken: string | null;
   _cloudflareAccountId: string | null;
@@ -107,8 +105,6 @@ interface RestartPrefsInput {
   syncPolicyMode?: SyncPolicyMode;
   fastStartEnabled?: boolean;
   tabConfig?: TabConfig[];
-  openaiApiKey?: string | null;
-  geminiApiKey?: string | null;
   // null is an explicit clear that must propagate to revoke the value (REQ-AGENT-029 AC2).
   githubToken?: string | null;
   cloudflareApiToken?: string | null;
@@ -157,8 +153,6 @@ export interface SetBucketNameCreds {
   syncPolicyMode?: SyncPolicyMode;
   fastStartEnabled?: boolean;
   tabConfig?: TabConfig[];
-  openaiApiKey?: string | null;
-  geminiApiKey?: string | null;
   // null is an explicit clear that must propagate to revoke the value (REQ-AGENT-029 AC2).
   githubToken?: string | null;
   cloudflareApiToken?: string | null;
@@ -412,16 +406,6 @@ export function buildEnvVars(
     SESSION_ID: state._sessionId || '',
     // Tab configuration (JSON string for the terminal server to parse)
     ...(state._tabConfig && { TAB_CONFIG: JSON.stringify(state._tabConfig) }),
-    // LLM API keys for the consult-llm-mcp MCP server. Injected under a
-    // CODEFLARE_ namespace (NOT the bare OPENAI_API_KEY / GEMINI_API_KEY) so the
-    // coding agents (Pi, opencode, antigravity) cannot auto-detect them as their
-    // own provider credentials and silently bill the user's API account - the
-    // exact failure that drained the user's OpenAI quota. entrypoint.sh maps them
-    // back to the standard names ONLY inside the consult-llm MCP server's scoped
-    // env block. Suppressed in enterprise mode, where models route through the AI
-    // Gateway BYOK and per-user LLM keys do not exist.
-    ...(!restrictedOperator && !isEnterpriseMode(env) && state._openaiApiKey && { CODEFLARE_OPENAI_API_KEY: state._openaiApiKey }),
-    ...(!restrictedOperator && !isEnterpriseMode(env) && state._geminiApiKey && { CODEFLARE_GEMINI_API_KEY: state._geminiApiKey }),
     // Encryption key for rclone SSE-C. Omitted in Governed Mode (R2_SSE_DISABLED, REQ-ENTERPRISE-018):
     // SSE-C is off there, so rclone never uses it (entrypoint.sh skips the sse_customer_key block) and
     // this high-power shared key (also the vault HKDF master + secret-at-rest key) must not sit unused
@@ -608,10 +592,6 @@ export async function applyBucketName(
     await storage.put('tabConfig', r2Creds.tabConfig);
   }
 
-  // Store LLM API keys in instance memory only (not persisted to DO storage; injected per container start)
-  if (r2Creds?.openaiApiKey !== undefined) state._openaiApiKey = r2Creds.openaiApiKey || null;
-  if (r2Creds?.geminiApiKey !== undefined) state._geminiApiKey = r2Creds.geminiApiKey || null;
-
   // Store deploy credentials in instance memory only (not persisted to DO storage; injected per container start)
   if (r2Creds?.githubToken) state._githubToken = r2Creds.githubToken;
   if (r2Creds?.cloudflareApiToken) state._cloudflareApiToken = r2Creds.cloudflareApiToken;
@@ -770,16 +750,8 @@ export async function applyPrefsOnRestart(
     logger.info('Updated userTimezone on restart', { userTimezone: tzRestart });
   }
 
-  // Fresh startup snapshots send explicit null for removed LLM/deploy keys.
+  // Fresh startup snapshots send explicit null for removed deploy keys.
   // Omission still means not loaded in a partial update; never clear other keys.
-  if (input.openaiApiKey !== undefined) {
-    state._openaiApiKey = input.openaiApiKey || null;
-    changed = true;
-  }
-  if (input.geminiApiKey !== undefined) {
-    state._geminiApiKey = input.geminiApiKey || null;
-    changed = true;
-  }
   if (input.githubToken !== undefined) {
     state._githubToken = input.githubToken || null;
     changed = true;

@@ -138,9 +138,9 @@ const FileList: Component<FileListProps> = (props) => {
                 )}
               </Show>
               <Show when={props.standalone} fallback={
-                <span ref={revealOverflow} class="storage-item-folder-meta" data-testid={pathId}>{path}</span>
+                <span ref={revealOverflow} data-tour={props.selectionModeEnabled() ? undefined : 'storage-directory'} class="storage-item-folder-meta" data-testid={pathId}>{path}</span>
               }>
-                <button type="button" ref={revealOverflow} class="storage-item-folder-meta" data-testid={pathId}
+                <button type="button" ref={revealOverflow} data-tour={props.selectionModeEnabled() ? undefined : 'storage-directory'} class="storage-item-folder-meta" data-testid={pathId}
                   tabIndex={props.selectionModeEnabled() ? -1 : 0}>{path}</button>
               </Show>
               <Show when={prefix.endsWith('/') ? storageStore.stats?.folderTotals?.[prefix] : undefined}>
@@ -193,9 +193,9 @@ const FileList: Component<FileListProps> = (props) => {
               <Icon path={mdiFileDocumentOutline} size={props.standalone ? 19 : 16} class="storage-item-icon"
                 aria-label={props.standalone ? getFileIcon(name).label : undefined} />
               <Show when={props.standalone} fallback={
-                <span ref={revealOverflow} class="storage-item-name" onClick={openFile}>{name}</span>
+                <span ref={revealOverflow} data-tour={props.selectionModeEnabled() ? undefined : 'storage-file'} class="storage-item-name" onClick={openFile}>{name}</span>
               }>
-                <button type="button" ref={revealOverflow} class="storage-item-name" title={name}
+                <button type="button" ref={revealOverflow} data-tour={props.selectionModeEnabled() ? undefined : 'storage-file'} class="storage-item-name" title={name}
                   tabIndex={props.selectionModeEnabled() ? -1 : 0}
                   onClick={(event) => { if (!props.selectionModeEnabled()) openFile(event); }}
                 >{name}</button>

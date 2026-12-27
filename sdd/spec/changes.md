@@ -6,6 +6,20 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 
 ## 2026-12-27
 
+- Retire the separate model-key settings, API, startup credentials and bundled consultation server. Keep account erasure, deployment credentials, provider sign-in, Enterprise routing and custom MCP connections independent. REQ-AGENT-019 and REQ-AGENT-217 cover the remaining surfaces.
+
+- REQ-AGENT-332: Restore complete toolbar outlines around Update Tasks and New Task while keeping both tap areas intact.
+
+- REQ-AGENT-287: Keep the compact phone Vibe frame visible around the focused prompt without narrowing full Chat.
+
+- REQ-TERM-056 and REQ-TERM-059: Distinguish task counts, cleanup and creation drafts, explain the browser editor’s session runtime and follow the actual order of browser, switcher and terminal controls.
+
+- REQ-TERM-055: Distinguish the opaque Guided tour card from the accent-outlined feature throughout the app.
+
+- REQ-TERM-057: Reveal Settings controls in panel order, respecting device and account restrictions without activating the settings.
+
+- REQ-TERM-056: Walk Vibe from the header to the composer, explain only visible events and distinguish drafts from immediate workflow controls.
+
 - REQ-TERM-056 and REQ-TERM-059: Follow the Dashboard from the header down to the browsers and explain Storage actions in toolbar order.
 
 - REQ-TERM-056 and REQ-TERM-059: Walk through GitHub Browser and Storage Browser directly in the Code Mode Dashboard tour. Respect manual browser switches on phones and keep standalone tour progress separate.

@@ -691,7 +691,15 @@
   align-items: center;
   gap: 0 6px;
 }
-:host(prompt-editor) .codeflare-todo-actions { flex: none; }
+:host(prompt-editor) .codeflare-todo-actions {
+  flex: none;
+  margin-inline-end: 8px;
+}
+/* The composer supplies the outer edges there; this toolbar stands alone.
+   Keep the native divider and both full-size button hit areas. */
+:host(prompt-editor) .codeflare-todo-actions > .ui-toolbar-group {
+  border: 1px solid var(--pi-border-muted);
+}
 :host(prompt-editor) .codeflare-todo-actions .ui-button:focus-visible {
   outline-color: var(--codeflare-prompt-focus, var(--pi-accent));
 }

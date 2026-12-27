@@ -50,11 +50,9 @@ describe('CF-046: SetBucketNameBodySchema', () => {
       expect(result.success).toBe(true);
     });
 
-    it('accepts a body with optional API keys present', () => {
+    it('accepts a body with an optional user timezone', () => {
       const result = SetBucketNameBodySchema.safeParse({
         ...validBucketNameBody(),
-        openaiApiKey: 'sk-openai',
-        geminiApiKey: 'gm-key',
         userTimezone: 'Europe/Zurich',
       });
       expect(result.success).toBe(true);

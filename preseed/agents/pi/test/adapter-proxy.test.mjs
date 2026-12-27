@@ -8,7 +8,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 
 const repo = fileURLToPath(new URL('../../../../', import.meta.url));
 async function fixture(t, serverTimeout, environmentCase) {
-  const home = mkdtempSync(join(tmpdir(), 'pi-mcp-adapter-consult-'));
+  const home = mkdtempSync(join(tmpdir(), 'pi-mcp-adapter-sample-'));
   const directory = join(home, '.pi/agent');
   mkdirSync(directory, { recursive: true });
   const previous = { HOME: process.env.HOME, PI_CODING_AGENT_DIR: process.env.PI_CODING_AGENT_DIR };
@@ -43,7 +43,7 @@ async function fixture(t, serverTimeout, environmentCase) {
   const stockSchema = environmentCase && !environmentCase.legacy;
   const selectedPath = stockSchema ? join(directory, 'mcp.json') : configPath;
   writeFileSync(selectedPath, JSON.stringify({ settings: { requestTimeoutMs: 360000, deferWithMissingMetadata: true }, mcpServers: {
-    'consult-llm': { command: process.execPath, args: [join(repo, 'host/__fixtures__/pi-mcp-extension-server.mjs'), receipt, ...(environmentCase ? [environmentCase.expected] : [])],
+    'example-server': { command: process.execPath, args: [join(repo, 'host/__fixtures__/pi-mcp-extension-server.mjs'), receipt, ...(environmentCase ? [environmentCase.expected] : [])],
       lifecycle: 'lazy', ...(stockSchema ? {} : { directTools: 'search', idleTimeout: 10 }),
       ...(environmentCase ? { env: { CODEFLARE_SYNTHETIC_LITERAL: environmentCase.input } } : {}),
       ...(serverTimeout ? { requestTimeoutMs: serverTimeout } : {}) },
@@ -59,7 +59,7 @@ async function fixture(t, serverTimeout, environmentCase) {
   const sdk = await import(pathToFileURL(join(dependencies, '@earendil-works/pi-coding-agent/dist/index.js')).href);
   sdk.initTheme();
   const nativeConfig = JSON.parse(readFileSync(configPath, 'utf8'));
-  if (stockSchema) Object.assign(nativeConfig.mcpServers['consult-llm'], { directTools: 'search', idleTimeout: 10 });
+  if (stockSchema) Object.assign(nativeConfig.mcpServers['example-server'], { directTools: 'search', idleTimeout: 10 });
   const settingsManager = sdk.SettingsManager.inMemory({ packages: [], extensions: ['-builtin:mcp'] });
   const loader = new sdk.DefaultResourceLoader({ cwd: home, agentDir: directory, settingsManager,
     noExtensions: true, noSkills: true, noPromptTemplates: true, noThemes: true, noContextFiles: true,
@@ -76,16 +76,16 @@ async function fixture(t, serverTimeout, environmentCase) {
     return tool.execute('synthetic', args, signal, undefined, session.extensionRunner.createToolContext('synthetic', undefined));
   };
   const observations = () => existsSync(receipt) ? readFileSync(receipt, 'utf8').trim().split('\n').filter(Boolean).map(line => JSON.parse(line)) : [];
-  let consultName;
+  let sampleName;
   const connect = async () => {
-    const result = await call('mcp', { connect: 'consult-llm' });
+    const result = await call('mcp', { connect: 'example-server' });
     assert.equal(result.details?.error, undefined, JSON.stringify(result));
-    const found = await call('mcp', { search: 'synthetic consult', server: 'consult-llm' });
-    consultName = found.details.matches[0]?.tool; assert.ok(consultName);
+    const found = await call('mcp', { search: 'synthetic sample', server: 'example-server' });
+    sampleName = found.details.matches[0]?.tool; assert.ok(sampleName);
     return result;
   };
-  const consult = (args, signal) => call(consultName, args, signal);
-  return { session, call, observations, connect, consult, name: () => consultName,
+  const sample = (args, signal) => call(sampleName, args, signal);
+  return { session, call, observations, connect, sample, name: () => sampleName,
     shutdown: () => session.extensionRunner.emit({ type: 'session_shutdown' }) };
 }
 async function until(predicate, milliseconds = 10000) {
@@ -93,7 +93,7 @@ async function until(predicate, milliseconds = 10000) {
   while (!predicate()) { if (Date.now() >= deadline) throw new Error('Synthetic server outcome did not arrive'); await delay(20); }
 }
 
-test('REQ-AGENT-069 AC1/AC2: native cold discovery is metadata-only until explicit consultation and supports exact capability activation', { timeout: 20000 }, async t => {
+test('REQ-AGENT-217: native cold discovery is metadata-only until explicit tool invocation and supports exact capability activation', { timeout: 20000 }, async t => {
   const f = await fixture(t);
   assert.deepEqual(f.observations(), [], 'session startup remains deferred');
   await f.call('mcp');
@@ -102,32 +102,32 @@ test('REQ-AGENT-069 AC1/AC2: native cold discovery is metadata-only until explic
   assert.ok(metadataMethods.includes('tools/list'));
   const allowedMetadata = new Set(['initialize', 'notifications/initialized', 'tools/list', 'resources/list', 'prompts/list', 'ping']);
   assert.ok(metadataMethods.every(method => allowedMetadata.has(method)), 'cold discovery is metadata-only');
-  assert.deepEqual(f.observations().filter(row => row.event === 'called'), [], 'discovery cannot invoke external consultation');
+  assert.deepEqual(f.observations().filter(row => row.event === 'called'), [], 'discovery cannot execute a tool');
   await f.connect();
-  const discovery = await f.call('capability', { query: 'tool:synthetic consult' });
+  const discovery = await f.call('capability', { query: 'tool:synthetic sample' });
   assert.equal(discovery.details.recommended?.name, f.name());
   const activated = await f.call('capability', { name: f.name() });
   assert.ok(activated);
   assert.ok(f.session.getActiveToolNames().includes(f.name()));
-  assert.deepEqual(f.observations().filter(row => row.event === 'called'), [], 'connection and tool activation do not invoke consultation');
-  const result = await f.consult({ operation: 'answer' });
+  assert.deepEqual(f.observations().filter(row => row.event === 'called'), [], 'connection and tool activation do not execute a tool');
+  const result = await f.sample({ operation: 'answer' });
   assert.match(JSON.stringify(result.content), /Fixture external answer/);
 });
 
 test('REQ-BROWSER-009: configured six-minute call budget permits a response beyond thirty seconds', { timeout: 60000 }, async t => {
   const f = await fixture(t); await f.connect();
-  assert.match(JSON.stringify((await f.consult({ operation: 'answer', delayMs: 31000 })).content), /Fixture external answer/);
+  assert.match(JSON.stringify((await f.sample({ operation: 'answer', delayMs: 31000 })).content), /Fixture external answer/);
 });
 
 test('REQ-BROWSER-009: native request timeout resets on progress and cancellation reaches the real server', { timeout: 20000 }, async t => {
   const f = await fixture(t, 1000); await f.connect();
-  const progress = await f.consult({ operation: 'progress', delayMs: 2500 });
+  const progress = await f.sample({ operation: 'progress', delayMs: 2500 });
   assert.match(JSON.stringify(progress.content), /Fixture external answer/);
-  const silent = await f.consult({ operation: 'answer', delayMs: 2500 });
+  const silent = await f.sample({ operation: 'answer', delayMs: 2500 });
   assert.equal(silent.details.error, 'call_failed'); assert.match(JSON.stringify(silent), /timeout|timed out/i);
   const controller = new AbortController();
   const receiptOffset = f.observations().length;
-  const request = f.consult({ operation: 'answer', delayMs: 4000 }, controller.signal);
+  const request = f.sample({ operation: 'answer', delayMs: 4000 }, controller.signal);
   await until(() => f.observations().slice(receiptOffset).some(row => row.event === 'called' && row.operation === 'answer'));
   controller.abort();
   const cancelled = await request;
@@ -135,11 +135,11 @@ test('REQ-BROWSER-009: native request timeout resets on progress and cancellatio
   await until(() => f.observations().some(row => row.event === 'cancelled' && row.operation === 'answer'));
 });
 
-test('REQ-AGENT-069: transport recovery never replays an uncertain mutation and shutdown releases child processes', { timeout: 25000 }, async t => {
+test('REQ-AGENT-217: transport recovery never replays an uncertain mutation and shutdown releases child processes', { timeout: 25000 }, async t => {
   const f = await fixture(t); await f.connect();
-  assert.equal((await f.consult({ operation: 'uncertain-mutation' })).details.error, 'call_failed');
+  assert.equal((await f.sample({ operation: 'uncertain-mutation' })).details.error, 'call_failed');
   await f.connect();
-  assert.match(JSON.stringify((await f.consult({ operation: 'answer' })).content), /Fixture external answer/);
+  assert.match(JSON.stringify((await f.sample({ operation: 'answer' })).content), /Fixture external answer/);
   assert.equal(f.observations().filter(row => row.event === 'mutated').length, 1, 'uncertain effect occurs once');
   const pids = f.observations().filter(row => row.event === 'started').map(row => row.pid);
   await f.shutdown();
@@ -152,6 +152,6 @@ for (const regenerate of [false, true]) for (const legacy of [false, true]) {
     assert.deepEqual(f.observations(), [], 'preparation does not evaluate commands or start servers');
     await f.connect();
     assert.equal(f.observations().find(row => row.event === 'started')?.literalMatches, true);
-    assert.match(JSON.stringify((await f.consult({ operation: 'answer' })).content), /Fixture external answer/);
+    assert.match(JSON.stringify((await f.sample({ operation: 'answer' })).content), /Fixture external answer/);
   });
 }

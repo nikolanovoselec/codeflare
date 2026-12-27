@@ -392,14 +392,6 @@ export interface UserPreferences {
 }
 
 /**
- * User-scoped LLM API keys stored in KV
- */
-export interface LlmKeys {
-  openaiApiKey?: string;
-  geminiApiKey?: string;
-}
-
-/**
  * User-scoped deploy credentials stored in KV
  */
 export interface DeployKeys {
@@ -489,7 +481,6 @@ export interface ContainerConfigPayload {
   managedResourcePolicy: ManagedResourcePolicy;
   /** Applied canonical managed-path object digest required only for protected resource modes. */
   managedResourcePathsDigest?: string;
-  llmKeys?: LlmKeys;
   deployKeys?: DeployKeys;
   /** Resolve the expiring OAuth App grant only after a fresh start is claimed. */
   resolveGithubOAuthOnStart?: boolean;

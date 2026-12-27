@@ -158,7 +158,7 @@ app.put('/', mutationRateLimiter, async (c) => {
   // Cloudflare account ID: explicit selection (only valid when token is set).
   // Re-validate the supplied ID against the token's account list so an
   // arbitrary value can't be stored without proving the token can access it
-  // (avoids SSRF-like probing - REQ-AGENT-010 AC6 / REQ-AGENT-020 AC2).
+  // (avoids SSRF-like probing - REQ-AGENT-010 AC6).
   if (body.cloudflareAccountId === null) {
     delete updated.cloudflareAccountId;
   } else if (typeof body.cloudflareAccountId === 'string') {

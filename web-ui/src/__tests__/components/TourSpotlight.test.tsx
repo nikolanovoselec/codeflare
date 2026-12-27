@@ -29,10 +29,10 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-function show(control: HTMLElement = target) {
+function show(control: HTMLElement = target, inset = false) {
   const [index, step] = createSignal(0);
   const actions = { onClose: vi.fn(), onBack: vi.fn(), onNext: vi.fn(), onDisable: vi.fn() };
-  const view = render(() => <TourSpotlight target={control} title="Open files" body="Choose a folder."
+  const view = render(() => <TourSpotlight target={control} inset={inset} title="Open files" body="Choose a folder."
     tour="Workspace" index={index()} count={2} {...actions} />);
   return { ...view, ...actions, step };
 }
@@ -42,11 +42,12 @@ it('portals a named, described nonmodal step and delegates each action to the pa
   expect(view.container).not.toContainElement(card());
   expect(card()).toHaveAccessibleDescription(/Choose a folder/);
   expect(card()).not.toHaveAttribute('aria-modal', 'true');
+  expect(within(card()).getByText('Guided tour')).toBeVisible();
   expect(card()).toHaveTextContent(/Workspace.*1 of 2/);
   expect(button('Back')).toBeDisabled();
   fireEvent.click(button('Next'));
   view.step(1);
-  expect(card()).toHaveTextContent('2 of 2');
+  expect(card()).toHaveTextContent(/Guided tour.*Workspace.*2 of 2/);
   fireEvent.click(button('Finish'));
   fireEvent.click(button('Back'));
   fireEvent.click(button('Close tour'));
@@ -270,4 +271,22 @@ it('keeps oversized targets usable by moving the scrollable card to the other ed
   tick(16);
   expect(Math.abs(px(card().style.top) - before)).toBeGreaterThan(100);
   expect(px(card().style.maxHeight)).toBeLessThanOrEqual(210);
+});
+
+it.each([320, 390, 820, 1440])('centers a task action ring inside its full hit area at width %i', width => {
+  Object.assign(window.visualViewport!, { width, height: 800 });
+  rect = new DOMRect(width - 44, 500, 44, 44);
+  show(target, true);
+  for (const x of [width - 44, width - 88]) {
+    rect = new DOMRect(x, 500, 44, 44);
+    tick(16);
+    const ring = document.querySelector<HTMLElement>('.tour-ring')!.style;
+    expect(px(ring.left) + px(ring.width) / 2).toBe(x + 22);
+    expect(px(ring.top) + px(ring.height) / 2).toBe(522);
+    expect(px(ring.width)).toBeLessThanOrEqual(38);
+    expect(px(ring.height)).toBe(px(ring.width));
+    expect(blocked(x + 1, 501)).toBe(false);
+    expect(blocked(x - 1, 501)).toBe(true);
+    expect(document.querySelector('.tour-connector path')).toHaveAttribute('d');
+  }
 });

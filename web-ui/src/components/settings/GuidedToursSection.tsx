@@ -91,7 +91,7 @@ const GuidedToursSection: Component<GuidedToursSectionProps> = (props) => {
                 cancelReset();
               }
             }}>
-              <button type="button" class="settings-action" ref={resetButton} aria-expanded={confirming()}
+              <button type="button" class="settings-action" ref={resetButton} data-tour="reset-tours" aria-expanded={confirming()}
                 onClick={() => setConfirming(value => !value)}>Reset all tours</button>
               <Show when={confirming()}>
                 <p class="type-hint" id="reset-tours-warning">

@@ -75,13 +75,13 @@ describe('REQ-SEC-018 AC3: KV secret representation and storage-name binding', (
     const prefs = JSON.stringify({ userTimezone: 'UTC' });
     await kv.put('user-prefs:owner', prefs);
     const secret = { token: 'synthetic-secret-not-for-output' };
-    await encryptAndStore(namespace, 'llm-keys:owner', secret, key);
-    const stored = await kv.get('llm-keys:owner') as string;
+    await encryptAndStore(namespace, 'deploy-keys:owner', secret, key);
+    const stored = await kv.get('deploy-keys:owner') as string;
     expect(stored).toMatch(/^v1:/);
     expect(stored).not.toContain(secret.token);
-    expect(await getAndDecrypt(namespace, 'llm-keys:owner', key)).toEqual(secret);
-    await kv.put('llm-keys:other-owner', stored);
-    expect(await getAndDecrypt(namespace, 'llm-keys:other-owner', key)).toBeNull();
+    expect(await getAndDecrypt(namespace, 'deploy-keys:owner', key)).toEqual(secret);
+    await kv.put('deploy-keys:other-owner', stored);
+    expect(await getAndDecrypt(namespace, 'deploy-keys:other-owner', key)).toBeNull();
     expect(await kv.get('user-prefs:owner')).toBe(prefs);
   });
 });

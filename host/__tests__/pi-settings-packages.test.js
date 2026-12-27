@@ -486,7 +486,7 @@ for (const mode of ['default', 'advanced']) {
 }
 
 
-it('REQ-AGENT-069 / REQ-AGENT-217: restored managed MCP registrations converge to one replacement owner', () => {
+it('REQ-AGENT-217: restored managed MCP registrations converge to one replacement owner', () => {
   const custom = { source: 'npm:owner-mcp-tools@1.0.0', extensions: ['keep.ts'], ownerSetting: true };
   const initial = {
     packages: ['npm:pi-mcp-adapter', 'npm:pi-mcp-adapter@7.0.1',

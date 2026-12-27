@@ -632,7 +632,7 @@ RUN --mount=from=openvscode-official-claude-extension,source=/out,target=/codefl
     sh /opt/codeflare/scripts/prune-selected-npm-tools.sh /tmp/npm-tools-package.json package.json "$CODEFLARE_CODING_AGENTS" && \
     mv /tmp/npm-tools-package.json package.json && \
     mv /tmp/npm-tools-package-lock.json package-lock.json && \
-    for b in bun bunx context-mode consult-llm-mcp chrome-devtools-mcp; do \
+    for b in bun bunx context-mode chrome-devtools-mcp; do \
       [ -e "node_modules/.bin/$b" ] || { echo "ERROR: locked npm tool '$b' has no bin" >&2; exit 1; }; \
       ln -sf "$(readlink -f "node_modules/.bin/$b")" "/usr/local/bin/$b"; \
     done && \
@@ -944,7 +944,7 @@ COPY preseed/agents/pi/extensions/ /opt/codeflare/pi-agent/extensions/
 # Qualify the unmodified stock client/tool owner against synthetic MCP and OAuth.
 COPY scripts/qualify-pi-mcp.mjs /opt/codeflare/mcp-qualification/scripts/
 COPY preseed/agents/pi/package.json preseed/agents/pi/package-lock.json /opt/codeflare/mcp-qualification/preseed/agents/pi/
-COPY preseed/agents/pi/test/consult-proxy.test.mjs /opt/codeflare/mcp-qualification/preseed/agents/pi/test/
+COPY preseed/agents/pi/test/adapter-proxy.test.mjs /opt/codeflare/mcp-qualification/preseed/agents/pi/test/
 COPY host/__tests__/pi-mcp-stock.test.js /opt/codeflare/mcp-qualification/host/__tests__/
 COPY host/__fixtures__/pi-mcp-extension-server.mjs /opt/codeflare/mcp-qualification/host/__fixtures__/
 RUN ln -s /opt/codeflare/pi-agent/npm/node_modules /opt/codeflare/mcp-qualification/preseed/agents/pi/node_modules && \

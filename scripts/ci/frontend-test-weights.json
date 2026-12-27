@@ -116,7 +116,6 @@
     "src/__tests__/components/pi-profile-presentation.test.ts": 4,
     "src/__tests__/components/preferences-hydration.test.tsx": 1339,
     "src/__tests__/components/settings/DeployKeysSection.test.tsx": 256,
-    "src/__tests__/components/settings/LlmKeysSection.test.tsx": 283,
     "src/__tests__/components/settings/SessionSection.test.tsx": 332,
     "src/__tests__/components/workspace-lifecycle.test.tsx": 178,
     "src/__tests__/coverage-config.test.ts": 3,

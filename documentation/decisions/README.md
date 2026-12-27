@@ -716,7 +716,7 @@ Frontend folder deletion was subject to API rate limits (30/min browse, 20/min d
 
 **Decision:** Plaintext env vars acceptable for single-tenant containers.
 
-Container DO injects R2 credentials, LLM API keys, and auth tokens as plaintext environment variables. Users already have full terminal access (`env` command). Secrets are: R2 credentials (bucket-scoped), LLM keys (user's own), container auth token (internal DO-to-container). Any process can read via `/proc/self/environ` but containers are single-tenant.
+Container DO injects R2 credentials and auth tokens as plaintext environment variables. Users already have full terminal access (`env` command). Secrets are: R2 credentials (bucket-scoped), container auth token (internal DO-to-container). Any process can read via `/proc/self/environ` but containers are single-tenant.
 
 
 **Consequences:** The original compact ADR did not record a separate consequences field.
@@ -772,7 +772,7 @@ Worker name derived from Host header for `.workers.dev` subdomains during first-
 
 **Decision:** Optional encryption eases onboarding; operators accept plaintext KV storage as trade-off.
 
-When ENCRYPTION_KEY is absent, LLM API keys, GitHub tokens, and Cloudflare API tokens are stored as plaintext JSON in KV with no warning. This is an intentional deployment-complexity trade-off. New deployers can get a running instance without generating and managing an encryption key. The target audience is self-hosted single-user/small-team deployments where the operator and the user are the same person. A startup warning when ENCRYPTION_KEY is absent is a recommended future improvement. Operators who want encryption set ENCRYPTION_KEY.
+When ENCRYPTION_KEY is absent, GitHub tokens and Cloudflare API tokens are stored as plaintext JSON in KV with no warning. This is an intentional deployment-complexity trade-off. New deployers can get a running instance without generating and managing an encryption key. The target audience is self-hosted single-user/small-team deployments where the operator and the user are the same person. A startup warning when ENCRYPTION_KEY is absent is a recommended future improvement. Operators who want encryption set ENCRYPTION_KEY.
 
 
 **Consequences:** The original compact ADR did not record a separate consequences field.
@@ -2020,7 +2020,7 @@ Alternative 2 — Self-guard `review-enforcement` to no-op when loaded in a lane
 
 **Consequences:**
 - The Gemini CLI interactive agent (`gemini`) is no longer available in containers; users needing the Google AI agent use `agy` instead.
-- The Gemini *API* (GEMINI_API_KEY, `/api/llm-keys` geminiApiKey, consult-llm model selector) is unaffected - it is a separate provider, not the CLI agent.
+- The Gemini *API* is unaffected - it is a separate provider, not the CLI agent.
 - ~~No preseed documents are generated for Antigravity; it gets no per-agent document set.~~ Superseded by [AD67](#ad67-antigravity-reads-the-gemini-cli-config-tree-preseed-lane-restored): an adapted `.gemini/` lane is generated.
 
 **Related REQ:** [REQ-AGENT-001](../../sdd/spec/agents.md#req-agent-001-support-multiple-ai-coding-agents) (agent CLI pre-install).

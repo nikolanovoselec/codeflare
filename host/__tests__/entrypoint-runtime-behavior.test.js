@@ -164,7 +164,7 @@ describe('entrypoint production helpers', () => {
     assert.doesNotMatch(result.stdout + result.stderr, /synthetic-private-value/);
   });
 
-  it('REQ-AGENT-069/217: first-session MCP ownership disables only the native duplicate before Pi loads and is idempotent', (t) => {
+  it('REQ-AGENT-217: first-session MCP ownership disables only the native duplicate before Pi loads and is idempotent', (t) => {
     const root = mkdtempSync(join(tmpdir(), 'pi-first-session-mcp-'));
     t.after(() => rmSync(root, { recursive: true, force: true }));
     const settings = join(root, 'settings.json');

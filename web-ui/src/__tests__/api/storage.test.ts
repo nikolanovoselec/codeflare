@@ -399,7 +399,7 @@ describe('Storage API Client', () => {
           bucketCreated: false,
           written: ['.claude/extensions/cloudflare-environment.md'],
           skipped: [],
-          deleted: ['.claude/plugins/codeflare-hooks/.claude-plugin/plugin.json', '.claude/extensions/consult-llm/index.ts'],
+          deleted: ['.claude/plugins/codeflare-hooks/.claude-plugin/plugin.json', '.claude/extensions/example/index.ts'],
           warnings: [],
         })
       );

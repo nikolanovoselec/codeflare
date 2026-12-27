@@ -43,11 +43,14 @@
   overflow: auto;
   overscroll-behavior: contain;
   overflow-wrap: anywhere;
-  padding: 12px 16px 16px;
-  border: 1px solid var(--color-accent);
+  --tour-inset: 16px;
+  --tour-ink: color-mix(in srgb, var(--color-accent), white 72%);
+  padding: 0 var(--tour-inset) var(--tour-inset);
+  border: 1px solid #778493;
   border-radius: var(--radius-lg);
-  background: rgb(25 31 35 / 90%);
-  box-shadow: var(--shadow-lg);
+  /* The accent outline belongs to the feature, not the instructions. */
+  background: #333b46;
+  box-shadow: 0 10px 32px rgb(0 0 0 / 48%), 0 2px 6px rgb(0 0 0 / 30%);
   color: var(--color-text-primary);
   font: var(--text-base)/1.55 var(--font-sans);
 }
@@ -60,15 +63,30 @@
 
 .tour-heading {
   justify-content: space-between;
+  margin: 0 calc(-1 * var(--tour-inset)) 12px;
+  padding: 2px 6px 2px var(--tour-inset);
+  background: #424d5b;
+  border-bottom: 1px solid #596675;
   font: 600 var(--text-sm)/1.4 var(--font-mono);
   letter-spacing: .04em;
   text-transform: uppercase;
 }
 
+.tour-identity {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.tour-identity svg { flex: none; color: var(--tour-ink); }
+
 .tour-progress {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0 12px;
   font-size: var(--text-sm);
   font-variant-numeric: tabular-nums;
-  color: color-mix(in srgb, var(--color-accent), white 60%);
+  color: var(--tour-ink);
 }
 
 .tour-card h2 {
@@ -122,7 +140,7 @@
 }
 
 @media (max-width: 640px), (pointer: coarse) {
-  .tour-card { padding: 8px 12px 12px; border-radius: var(--radius-xl); }
+  .tour-card { --tour-inset: 12px; border-radius: var(--radius-xl); }
   .tour-card button { min-height: 44px; }
 }
 

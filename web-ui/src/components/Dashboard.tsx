@@ -554,6 +554,7 @@ const Dashboard: Component<DashboardProps> = (props) => {
                       ref={setNewSessionBtnRef}
                       class={`dashboard-new-session-btn ${!seedUpdateLabel() && sessionStore.isAtSessionLimit() ? 'dashboard-new-session-btn--limited' : ''}`}
                       data-tour={seedUpdateLabel() || migrationStatus() ? undefined : 'dashboard-create'} data-testid="dashboard-new-session"
+                      data-launch={sessionStore.isAtSessionLimit() ? 'limit' : directPiLaunch() ? 'direct' : 'picker'}
                       data-seed-update={seedUpdateLabel() ? '' : undefined}
                       style={{ '--upgrade-progress': managedUpgradePercent() }}
                       disabled={sessionCreateDisabled()}
@@ -601,7 +602,7 @@ const Dashboard: Component<DashboardProps> = (props) => {
                         type="button"
                         class="dashboard-multiview-action"
                         data-testid="dashboard-multiview-action"
-                        aria-label="Open MultiView"
+                        data-tour="dashboard-multiview" aria-label="Open MultiView"
                         title="Open MultiView"
                         onClick={() => props.onOpenMultiView?.()}
                       >
@@ -636,7 +637,7 @@ const Dashboard: Component<DashboardProps> = (props) => {
                 <div class="dashboard-overview">
                   <Show when={visibleSessions().length}>
                     <section class="dashboard-sessions-section">
-                      <div data-tour="recent" class="dashboard-session-heading">
+                      <div class="dashboard-session-heading">
                         <h2>Recent Sessions</h2>
                       </div>
                       <div class="dashboard-session-frame">

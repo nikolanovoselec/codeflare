@@ -84,13 +84,6 @@ export function getRegimeStateKey(bucketName: string): string {
 }
 
 /**
- * Get KV key for user LLM API keys
- */
-export function getLlmKeysKey(bucketName: string): string {
-  return `llm-keys:${bucketName}`;
-}
-
-/**
  * Get KV key for user deploy credentials (GitHub + Cloudflare tokens)
  */
 export function getDeployKeysKey(bucketName: string): string {

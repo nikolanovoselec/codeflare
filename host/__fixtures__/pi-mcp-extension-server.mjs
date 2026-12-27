@@ -22,10 +22,10 @@ for await (const line of input) {
   if (request.id === undefined) continue;
   switch (request.method) {
     case 'initialize':
-      reply(request.id, { protocolVersion: request.params.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: 'synthetic-consult', version: '1' } });
+      reply(request.id, { protocolVersion: request.params.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: 'synthetic-sample', version: '1' } });
       break;
     case 'tools/list':
-      reply(request.id, { tools: [{ name: 'consult_llm', description: 'Synthetic consult', inputSchema: { type: 'object', properties: { operation: { type: 'string' }, delayMs: { type: 'number' } }, required: ['operation'] } }] });
+      reply(request.id, { tools: [{ name: 'example_tool', description: 'Synthetic sample', inputSchema: { type: 'object', properties: { operation: { type: 'string' }, delayMs: { type: 'number' } }, required: ['operation'] } }] });
       break;
     case 'ping': reply(request.id, {}); break;
     case 'tools/call': {

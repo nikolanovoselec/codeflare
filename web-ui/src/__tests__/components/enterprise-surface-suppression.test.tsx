@@ -41,7 +41,6 @@ vi.mock('../../components/UsageInlineBadge', () => ({
 // SettingsPanel children we don't assert on — stub to avoid their API deps.
 vi.mock('../../components/settings/AppearanceSection', () => ({ default: () => <div data-testid="appearance-section" /> }));
 vi.mock('../../components/settings/DeployKeysSection', () => ({ default: () => <div data-testid="deploy-section" /> }));
-vi.mock('../../components/settings/LlmKeysSection', () => ({ default: () => <div data-testid="llm-section" /> }));
 
 vi.mock('../../stores/terminal', () => ({
   terminalStore: { get authUrl() { return null; } },
@@ -69,8 +68,6 @@ vi.mock('../../stores/session', () => ({
 
 vi.mock('../../api/client', () => ({
   getUser: vi.fn(async () => ({ email: 'admin@example.com', authenticated: true, role: 'admin', subscribedMode: 'advanced', hasSubscribed: true })),
-  getLlmKeys: vi.fn(async () => ({})),
-  updateLlmKeys: vi.fn(async () => ({})),
   getDeployKeys: vi.fn(async () => ({})),
   updateDeployKeys: vi.fn(async () => ({})),
   deleteDeployKeys: vi.fn(async () => undefined),
@@ -241,14 +238,13 @@ describe('REQ-ENTERPRISE-008 AC2: SessionSection mode selector', () => {
 describe('REQ-AGENT-018/064: Integrations is not Enterprise-suppressed', () => {
   const panelProps = { isOpen: true, onClose: () => {}, currentUserEmail: 'admin@example.com', currentUserRole: 'admin' as const };
 
-  it('opens Integrations in enterprise mode without restoring the mode selector or LLM keys', () => {
+  it('opens Integrations in enterprise mode without restoring the mode selector', () => {
     render(() => <SettingsPanel {...panelProps} enterpriseMode />);
     const header = screen.getByRole('button', { name: /^Integrations/ });
     fireEvent.click(header);
     expect(screen.getByRole('region', { name: 'Integrations' })).toBeInTheDocument();
     expect(screen.getByTestId('deploy-section')).toBeInTheDocument();
     expect(screen.queryByTestId('session-mode-control')).not.toBeInTheDocument();
-    expect(screen.queryByTestId('llm-section')).not.toBeInTheDocument();
   });
 
   it('renders Integrations in onboarding/default mode', () => {

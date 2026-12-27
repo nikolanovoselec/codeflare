@@ -601,11 +601,6 @@
       "advanced"
     ]
   },
-  "skills/consult-llm/SKILL.md": {
-    "modes": [
-      "advanced"
-    ]
-  },
   "skills/deploy-credentials/references/cloudflare.md": {
     "modes": [
       "default",

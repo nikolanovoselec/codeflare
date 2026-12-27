@@ -8,7 +8,7 @@ import { deleteTourProgress } from './guided-tour-storage';
 import { deleteAppearance } from './branding-storage';
 import type { Env } from '../types';
 import { getBucketOwnerStub, resolveBucketName } from './access';
-import { getPushSubPrefix, listAllKvKeys, getDashboardTipsKey, getGuidedSetupKey, getPreferencesKey, getLlmKeysKey, getTimekeeperKey, getRegimeStateKey, SETUP_KEYS } from './kv-keys';
+import { getPushSubPrefix, listAllKvKeys, getDashboardTipsKey, getGuidedSetupKey, getPreferencesKey, getTimekeeperKey, getRegimeStateKey, SETUP_KEYS } from './kv-keys';
 import { D1SessionRepository } from './session-repository';
 import { getContainerId } from './container-helpers';
 import { getContainer } from '@cloudflare/containers';
@@ -72,7 +72,7 @@ async function deleteUserKvEntries(normalizedEmail: string, bucketName: string, 
     env.KV.delete(getGuidedSetupKey(normalizedEmail)),
     deleteAppearance(env.USAGE_DB, bucketName),
     deleteTourProgress(env.USAGE_DB, bucketName),
-    env.KV.delete(getLlmKeysKey(bucketName)),
+    env.KV.delete(`llm-keys:${bucketName}`), // Legacy account erasure only.
     deleteOwnerDeployCredentials(env, bucketName),
     env.KV.delete(getTimekeeperKey(bucketName)),
     env.KV.delete(getRegimeStateKey(bucketName)),

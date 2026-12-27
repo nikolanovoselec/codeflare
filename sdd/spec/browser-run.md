@@ -164,7 +164,7 @@ A real-browser capability for advanced-mode agents, backed by Cloudflare Browser
 
 **Constraints:**
 
-- The `@modelcontextprotocol/sdk` version is pinned (exact) in the server's `package.json` and shadow-pinned by the `browser-run-mcp` job in `bump-shadow-pins.yml` ([REQ-OPS-020](operations.md#req-ops-020-shadow-pin-version-bump-automation)), following the `consult-llm-mcp` build pattern.
+- The `@modelcontextprotocol/sdk` version is pinned (exact) in the server's `package.json` and shadow-pinned by the `browser-run-mcp` job in `bump-shadow-pins.yml` ([REQ-OPS-020](operations.md#req-ops-020-shadow-pin-version-bump-automation)).
 - The token must carry the `Browser Rendering - Edit` scope ([REQ-BROWSER-002](#req-browser-002-browser-rendering-scope-in-the-cloudflare-token-template)).
 
 **Priority:** P2
@@ -238,7 +238,6 @@ A real-browser capability for advanced-mode agents, backed by Cloudflare Browser
 **Constraints:**
 
 - The admin token is shared across all Enterprise users and must be scoped to `Browser Rendering - Edit` only ([REQ-BROWSER-002](#req-browser-002-browser-rendering-scope-in-the-cloudflare-token-template)); the wizard copy states this.
-- The skill-strip mirrors the consult-llm skill removal in `configure_consult_llm` (the same "no provider → no skill" parity, [REQ-AGENT-031](agents.md#req-agent-031-consult-llm-key-isolation-subscription-backend-and-multi-agent-parity)).
 - Enterprise owner Cloudflare OAuth and its Settings visibility remain independent under [REQ-AGENT-064](agents.md#req-agent-064-connect-to-cloudflare-via-oauth) AC6.
 - Routine Administration preserves this optional complete-pair behavior through [REQ-SETUP-017](setup.md#req-setup-017-mode-aware-administration-configuration-read); it adds no enable flag, delete workflow, or Worker-binding transport.
 
@@ -313,7 +312,7 @@ Task #114 implementation candidate follows [RED CI40255590866](https://github.co
 
 **Constraints:**
 
-- RPC budgets are per-call; native progress resets six-minute requests, supported elicitation pauses them, and no fixed total workflow deadline applies. <!-- @test: preseed/agents/pi/test/consult-proxy.test.mjs (REQ-BROWSER-009: native request timeout resets on progress and cancellation reaches the real server) --> <!-- @test: preseed/agents/pi/test/consult-proxy.test.mjs (REQ-BROWSER-009: configured six-minute call budget permits a response beyond thirty seconds) -->
+- RPC budgets are per-call; native progress resets six-minute requests, supported elicitation pauses them, and no fixed total workflow deadline applies. <!-- @test: preseed/agents/pi/test/adapter-proxy.test.mjs (REQ-BROWSER-009: native request timeout resets on progress and cancellation reaches the real server) --> <!-- @test: preseed/agents/pi/test/adapter-proxy.test.mjs (REQ-BROWSER-009: configured six-minute call budget permits a response beyond thirty seconds) -->
 - Claude overrides remain browser-scoped, preserving unrelated servers and native startup/teardown safeguards.
 - Fresh Pi load creates timeout settings, never servers or credentials.
 - [REQ-AGENT-217](mcp.md#req-agent-217-lossless-pi-mcp-adapter-migration) owns filename migration/regeneration before timeout preparation.
@@ -330,7 +329,7 @@ Task #114 implementation candidate follows [RED CI40255590866](https://github.co
 
 **Dependencies:** [REQ-AGENT-217](mcp.md#req-agent-217-lossless-pi-mcp-adapter-migration)
 
-**Verification:** Automated: [entrypoint-browser-run-mcp.test.js](../../host/__tests__/entrypoint-browser-run-mcp.test.js), [pi-mcp-adapter-config.test.js](../../host/__tests__/pi-mcp-adapter-config.test.js), [chrome-devtools-timeouts.test.mjs](../../scripts/ci/chrome-devtools-timeouts.test.mjs), [consult-proxy.test.mjs](../../preseed/agents/pi/test/consult-proxy.test.mjs)
+**Verification:** Automated: [entrypoint-browser-run-mcp.test.js](../../host/__tests__/entrypoint-browser-run-mcp.test.js), [pi-mcp-adapter-config.test.js](../../host/__tests__/pi-mcp-adapter-config.test.js), [chrome-devtools-timeouts.test.mjs](../../scripts/ci/chrome-devtools-timeouts.test.mjs), [adapter-proxy.test.mjs](../../preseed/agents/pi/test/adapter-proxy.test.mjs)
 
 **Status:** Implemented
 

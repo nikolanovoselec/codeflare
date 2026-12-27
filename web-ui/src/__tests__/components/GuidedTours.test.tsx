@@ -28,9 +28,9 @@ function mount(surface: TourId = 'dashboard') {
       <button data-tour="dashboard-profile">Account</button>
       <button data-tour="dashboard-settings">Preferences</button>
       <button data-tour="dashboard-create" onClick={create}>Create</button>
-      <button data-tour="settings-appearance">Appearance</button>
-      <button data-tour="settings-session">Session Defaults</button>
-      <button data-tour="settings-tours">Guided Tours</button>
+      <div id="accordion-panel-appearance"><button id="settings-show-tips">Tips</button></div>
+      <div id="accordion-panel-session"><button id="settings-fast-start">Fast Start</button></div>
+      <div id="accordion-panel-tours"><ul class="settings-tours-list"><li class="settings-tour-row">Dashboard</li></ul></div>
       <div data-tour="terminal" />
       <button data-tour="switcher" />
       <button data-tour-editor="workspace" />
@@ -157,11 +157,11 @@ describe('REQ-TERM-055: Guided Tours', () => {
     tours.setAutomatic(true);
     await screen.findByRole('heading', { name: 'Your dashboard' });
     launch('workspace');
-    await screen.findByRole('heading', { name: 'Your editor opens in a new tab' });
+    await screen.findByRole('heading', { name: 'Your VS Code workspace' });
     tours.reset();
     await screen.findByRole('heading', { name: 'Your dashboard' });
     launch('workspace');
-    await screen.findByRole('heading', { name: 'Your editor opens in a new tab' });
+    await screen.findByRole('heading', { name: 'Your VS Code workspace' });
     changeOwner('next');
     await screen.findByRole('heading', { name: 'Your dashboard' });
   });
@@ -169,10 +169,10 @@ describe('REQ-TERM-055: Guided Tours', () => {
   it('resumes a saved step, pauses for a blocking surface and advances on the actual control', async () => {
     read.mockResolvedValue({ automatic: true, tours: { settings: 'session' } });
     const { block } = mount('settings');
-    await screen.findByRole('heading', { name: 'Session defaults' });
+    await screen.findByRole('heading', { name: 'Fast Start' });
     block(true); expect(screen.queryByRole('dialog')).toBeNull();
     block(false); await screen.findByRole('dialog');
-    click('Session Defaults');
+    click('Fast Start');
     await screen.findByRole('heading', { name: 'Replay a tour' });
     expect(screen.getAllByRole('dialog')).toHaveLength(1);
   });
@@ -201,7 +201,7 @@ describe('REQ-TERM-055: Guided Tours', () => {
     await waitFor(() => expect(tours.ready()).toBe(true));
     expect(screen.queryByRole('dialog')).toBeNull();
     change('settings');
-    await screen.findByRole('heading', { name: 'Adjust your display' });
+    await screen.findByRole('heading', { name: 'Dashboard tips' });
   });
 
   it('ignores a late read for an account that is no longer active', async () => {
@@ -229,6 +229,101 @@ describe('REQ-TERM-055: Guided Tours', () => {
     tours.retry();
     await waitFor(() => expect(tours.error()).toBeUndefined());
     expect(save).toHaveBeenLastCalledWith({ tour: 'code', step: 'dismissed' });
+  });
+
+  it('resumes the retired graph stop at task actions and skips vanished buttons without drafting', async () => {
+    read.mockResolvedValue({ automatic: true, tours: { tasks: 'graph' } });
+    const { container, change, tours } = mount();
+    const pane = container.appendChild(document.createElement('div'));
+    pane.className = 'pi-web-chat--active';
+    const frame = pane.appendChild(document.createElement('iframe'));
+    frame.className = 'pi-web-chat__frame';
+    frame.setAttribute('data-codeflare-todo-open', '');
+    const doc = frame.contentDocument!;
+    const shell = doc.body.appendChild(doc.createElement('pi-web-app')).attachShadow({ mode: 'open' });
+    shell.innerHTML = '<main class="chat-view"><conversation-layout><div slot="composer"><prompt-editor></prompt-editor></div></conversation-layout></main>';
+    const editor = shell.querySelector('prompt-editor')!.attachShadow({ mode: 'open' });
+    editor.innerHTML = `<div class="codeflare-todo-heading"><span class="codeflare-todo-detail">2 open · 1 done</span></div>
+      <div class="codeflare-todo-actions"><button aria-label="Update Tasks"></button><button aria-label="+ New Task"></button></div>
+      <div class="codeflare-todo-row"><span class="codeflare-todo-status">Pending</span></div>`;
+    for (const el of editor.querySelectorAll('*')) el.getBoundingClientRect = visible;
+    let drafted = false;
+    editor.addEventListener('click', () => { drafted = true; });
+    change('vibe');
+    await screen.findByRole('heading', { name: 'Update Tasks' });
+    click('Back'); expect(screen.getByRole('heading')).toHaveTextContent('Task counts');
+    click('Next'); click('Next'); expect(screen.getByRole('heading')).toHaveTextContent('New Task');
+    editor.querySelector('.codeflare-todo-actions')!.remove();
+    await screen.findByRole('heading', { name: 'Task status and dependencies' });
+    click('Finish'); tours.start('tasks');
+    await screen.findByRole('heading', { name: 'Task counts' });
+    expect(drafted).toBe(false);
+  });
+
+  it.each([[390, 844], [820, 1180], [1440, 900]])('walks Vibe controls without scrolling to past events at %i by %i', async (width, height) => {
+    const { container, tours, change, setCaps } = mount();
+    await screen.findByRole('dialog');
+    setCaps({ ...capabilities, demo: false });
+    const pane = container.appendChild(document.createElement('div'));
+    pane.className = 'pi-web-chat--active';
+    const frame = pane.appendChild(document.createElement('iframe'));
+    frame.className = 'pi-web-chat__frame';
+    frame.getBoundingClientRect = () => new DOMRect(0, 0, width, height);
+    const doc = frame.contentDocument!;
+    const shell = doc.body.appendChild(doc.createElement('pi-web-app')).attachShadow({ mode: 'open' });
+    shell.innerHTML = `<main class="chat-view"><app-mobile-main-tabs></app-mobile-main-tabs><conversation-layout>
+      <chat-view></chat-view><div slot="composer"><prompt-editor></prompt-editor></div></conversation-layout></main>`;
+    const tabs = shell.querySelector('app-mobile-main-tabs')!.attachShadow({ mode: 'open' });
+    tabs.innerHTML = '<button aria-label="Events" aria-pressed="true"></button>';
+    tabs.querySelector('button')!.getBoundingClientRect = visible;
+    const chat = shell.querySelector('chat-view')!;
+    chat.getBoundingClientRect = () => new DOMRect(0, 0, width, height - 160);
+    const history = chat.attachShadow({ mode: 'open' });
+    history.innerHTML = '<details class="event-group"><summary>Past</summary></details><details class="event-group"><summary>Live</summary></details>';
+    const [past, live] = history.querySelectorAll('summary');
+    past.getBoundingClientRect = () => new DOMRect(10, -70, 130, 32);
+    past.scrollIntoView = () => { throw new Error('Scrolled to an old event'); };
+    live.getBoundingClientRect = visible;
+    const editor = shell.querySelector('prompt-editor')!.attachShadow({ mode: 'open' });
+    editor.innerHTML = `<div class="editor-input"></div><button data-composer-action="model"></button>
+      <button data-composer-action="thinking"></button><button aria-label="Tasks & Graphs"></button>
+      <button aria-label="Validator"></button><button aria-label="Loop"></button><button aria-label="Goal"></button>`;
+    for (const el of editor.children) el.getBoundingClientRect = visible;
+    Object.assign(doc.documentElement.dataset, { codeflareTodoState: 'active', codeflareValidatorState: 'enabled',
+      codeflareLoopState: 'enabled', codeflareGoalState: 'none' });
+    const actions: Event[] = [];
+    editor.addEventListener('click', event => actions.push(event));
+    change('vibe');
+    await screen.findByRole('heading', { name: 'Switch sessions' });
+    click('Next'); expect(screen.getByRole('heading')).toHaveTextContent('Events');
+    click('Next'); expect(screen.getByRole('heading')).toHaveTextContent('Inspect an event');
+    // A compact frame can retain a measurable disclosure during the transition.
+    change('dashboard');
+    doc.documentElement.setAttribute('data-codeflare-chat-compact', '');
+    change('vibe');
+    await screen.findByRole('heading', { name: 'Ask Codeflare' });
+    expect(tours.saved('vibe')).toBe('prompt');
+    click('Back'); expect(screen.getByRole('heading')).toHaveTextContent('Events');
+    chat.getBoundingClientRect = () => new DOMRect(0, 20, width, 1);
+    doc.documentElement.removeAttribute('data-codeflare-chat-compact');
+    window.dispatchEvent(new Event('resize'));
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    click('Next'); expect(screen.getByRole('heading')).toHaveTextContent('Ask Codeflare');
+    click('Back');
+    chat.getBoundingClientRect = () => new DOMRect(0, 0, width, height - 160);
+    window.dispatchEvent(new Event('resize'));
+    await waitFor(() => expect(screen.getByText('Step 2 of 10')).toBeInTheDocument());
+    click('Next'); expect(screen.getByRole('heading')).toHaveTextContent('Inspect an event');
+    live.remove();
+    await screen.findByRole('heading', { name: 'Ask Codeflare' });
+    for (const name of ['Choose your model', 'Adjust reasoning effort', 'Tasks & Graphs', 'Validator', 'Loop', 'Goal']) {
+      click('Next'); expect(screen.getByRole('heading')).toHaveTextContent(name);
+    }
+    click('Finish');
+    expect(actions).toEqual([]);
+    tours.start('vibe');
+    await screen.findByRole('heading', { name: 'Switch sessions' });
+    click('Next'); click('Next'); expect(screen.getByRole('heading')).toHaveTextContent('Ask Codeflare');
   });
 
   it('restricts provider guidance to demo agent prompts and removes unavailable features', async () => {

@@ -45,7 +45,7 @@ interface SelectionActionsProps {
 export const StorageSelectionActions: Component<SelectionActionsProps> = (props) => {
   const remove = (
     <button type="button" class="storage-action-btn storage-action-btn--delete"
-      title="Delete selected" onClick={props.onDeleteSelected}>
+      data-tour={props.standalone ? 'storage-delete' : 'storage-remove'} title="Delete selected" onClick={props.onDeleteSelected}>
       <Icon path={mdiDelete} size={props.standalone ? 18 : 14} aria-hidden="true" />
       <span>{props.standalone ? 'Delete' : props.count}</span>
     </button>
@@ -55,7 +55,7 @@ export const StorageSelectionActions: Component<SelectionActionsProps> = (props)
       type="button"
       class="storage-action-btn storage-action-btn--download"
       classList={{ 'storage-action-btn--blocked': storageStore.downloadsDisabled }}
-      data-testid="storage-download-selected"
+      data-tour={props.standalone ? 'storage-download' : 'storage-save'} data-testid="storage-download-selected"
       title={storageStore.downloadsDisabled ? 'Downloads are disabled by your administrator' : 'Download selected'}
       aria-disabled={storageStore.downloadsDisabled || undefined}
       onClick={props.onDownloadSelected}

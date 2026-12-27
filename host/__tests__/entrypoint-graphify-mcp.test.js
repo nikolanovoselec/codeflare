@@ -124,15 +124,15 @@ describe('entrypoint graphify preseed gate', () => {
     );
   });
 
-  it('manifest present: preserves existing mcpServers entries (consult-llm)', () => {
+  it('manifest present: preserves existing mcpServers entries (custom-example)', () => {
     const cwd = mkdtempSync(join(baseTmp, 'merge-existing-'));
     const initial = JSON.stringify({
       mcpServers: {
-        'consult-llm': { command: 'npx', args: ['-y', 'consult-llm-mcp'] },
+        'custom-example': { command: 'npx', args: ['-y', 'custom-example-mcp'] },
       },
     });
     const { claudeJson } = buildHarness(cwd, initial, true);
-    assert.ok(claudeJson.mcpServers['consult-llm'], 'consult-llm MCP must be preserved');
+    assert.ok(claudeJson.mcpServers['custom-example'], 'custom-example MCP must be preserved');
     assert.ok(claudeJson.mcpServers.graphify, 'graphify MCP must be added');
   });
 

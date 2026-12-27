@@ -24,9 +24,9 @@ const { mockFetch, mockCreateR2Client, mockGetR2Url, testState } = vi.hoisted(()
           modes: ['advanced'] as ('default' | 'advanced')[],
         },
         {
-          key: '.claude/extensions/consult-llm/index.ts',
+          key: '.claude/extensions/example/index.ts',
           contentType: 'text/markdown; charset=utf-8',
-          content: '# Consult',
+          content: '# Example',
           modes: ['advanced'] as ('default' | 'advanced')[],
         },
         // Variant-per-mode: same key, different content per mode (instructions files)
@@ -139,7 +139,7 @@ describe('getPreseedKeysNotInMode', () => {
     const keys = getPreseedKeysNotInMode('default');
     expect(keys).toEqual([
       '.claude/plugins/codeflare-hooks/.claude-plugin/plugin.json',
-      '.claude/extensions/consult-llm/index.ts',
+      '.claude/extensions/example/index.ts',
     ]);
   });
 
@@ -175,7 +175,7 @@ describe('selected baked agent projection', () => {
       expect(inactive).toEqual(expect.arrayContaining([
         '.claude/extensions/common.md',
         '.claude/plugins/codeflare-hooks/.claude-plugin/plugin.json',
-        '.claude/extensions/consult-llm/index.ts',
+        '.claude/extensions/example/index.ts',
         '.codex/AGENTS.md',
         '.codex/config/ship/index.ts',
       ]));
@@ -356,7 +356,7 @@ describe('deleteNonModeConfigs', () => {
     // no mode in this build and so is swept in every mode.
     expect(result.deleted).toEqual([
       '.claude/plugins/codeflare-hooks/.claude-plugin/plugin.json',
-      '.claude/extensions/consult-llm/index.ts',
+      '.claude/extensions/example/index.ts',
       '.claude/extensions/karpathy.md',
     ]);
     expect(result.warnings).toEqual([]);
@@ -396,7 +396,7 @@ describe('deleteNonModeConfigs', () => {
   });
 
   it('returns warnings for partial delete failure', async () => {
-    const failing = '.claude/extensions/consult-llm/index.ts';
+    const failing = '.claude/extensions/example/index.ts';
     mockFetch.mockImplementation((url: string, init?: { method?: string }) => {
       const method = init?.method ?? 'GET';
       if (method === 'GET') return Promise.resolve(new Response(listXml(), { status: 200 }));
@@ -711,13 +711,13 @@ describe('reconcileAgentConfigs / REQ-MEM-011 AC4', () => {
     const advanced = await reconcileAgentConfigs(env, bucket, endpoint, 'advanced', { overwrite: true, cleanup: true });
     expect(advanced.warnings).toEqual([]);
     expect(objects.get('.codex/AGENTS.md')).toBe('// advanced extension instructions with more rules');
-    expect(objects.get('.claude/extensions/consult-llm/index.ts')).toBe('# Consult');
+    expect(objects.get('.claude/extensions/example/index.ts')).toBe('# Example');
     const standard = await reconcileAgentConfigs(env, bucket, endpoint, 'default', { overwrite: true, cleanup: true });
     expect(standard.warnings).toEqual([]);
     expect(objects.get('.codex/AGENTS.md')).toBe('# Default instructions');
     expect(objects.get('.claude/extensions/common.md')).toBe('# Common');
     expect(objects.get('.codex/config/ship/index.ts')).toBe('# Ship');
-    expect(objects.has('.claude/extensions/consult-llm/index.ts')).toBe(false);
+    expect(objects.has('.claude/extensions/example/index.ts')).toBe(false);
     expect(objects.has('.claude/plugins/codeflare-hooks/.claude-plugin/plugin.json')).toBe(false);
     expect(objects.get('Uploads/user.txt')).toBe('user-owned bytes');
     expect(objects.get('.claude/extensions/personal.md')).toBe('personal extension');

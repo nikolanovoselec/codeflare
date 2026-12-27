@@ -2380,7 +2380,7 @@ async function verifyRows() {
   }
   ${presentationScript}
   // Use the real workspace styles with the outer header and Chat shell boxes.
-  for (const width of [390, 640, 641, 660, 797, 820, 1023, 1024, 1440]) {
+  for (const width of [360, 390, 432, 640, 641, 660, 797, 820, 1023, 1024, 1440]) {
     checkpoint('workspace width ' + width);
     const viewport = document.createElement('iframe');
     viewport.style.cssText = 'position:fixed;left:-3000px;top:0;border:0;width:' + width + 'px;height:844px';
@@ -2397,6 +2397,13 @@ async function verifyRows() {
     const compactHeader = header.getBoundingClientRect();
     const compactFrame = frame.getBoundingClientRect();
     const compactOutline = doc.defaultView.getComputedStyle(frame).outlineStyle;
+    if (width <= 640) {
+      const paint = doc.defaultView.getComputedStyle(frame);
+      if (frame.clientLeft !== 1 || frame.contentWindow.innerWidth !== width - 2 || paint.borderRightWidth !== '1px'
+          || paint.borderLeftColor !== paint.outlineColor || paint.borderRightColor !== paint.outlineColor) {
+        throw Error(width + ': compact Chat must reserve matching gray edges outside the focused composer');
+      }
+    }
     if (width <= 600) {
       const clone = doc.querySelector('.repository-restore-notice').getBoundingClientRect();
       if (clone.top - compactHeader.bottom !== 8 || clone.height <= 0 || clone.bottom >= compactFrame.top || clone.width < width / 2) {
@@ -2420,7 +2427,7 @@ async function verifyRows() {
       throw Error(width + ': expected aligned compact and full Chat sizing');
     }
     if (width <= 640) {
-      if (compactOutline !== 'solid' || doc.defaultView.getComputedStyle(frame).outlineStyle !== 'none' || compactFrame.width !== width) {
+      if (compactOutline !== 'solid' || doc.defaultView.getComputedStyle(frame).outlineStyle !== 'none' || compactFrame.width !== width || innerWidth !== width) {
         throw Error(width + ': only compact phone Chat should have an edge-to-edge outline');
       }
       if (compactHeader.top !== 0 || fullHeader.top !== 0 || fullFrame.width !== width || fullFrame.top !== fullHeader.bottom || fullFrame.bottom !== 844
@@ -5762,6 +5769,15 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
         const countBox = popup.querySelector('strong + span').getBoundingClientRect();
         const actions = [...popup.querySelectorAll('button')];
         const mid = box => box.top + box.height / 2;
+        const group = actions[0]?.parentElement;
+        if (!group || actions.length !== 2) return null;
+        const edges = getComputedStyle(group);
+        const pair = group.getBoundingClientRect();
+        const divider = getComputedStyle(actions[1]).borderInlineStart;
+        if (edges.borderTopStyle !== 'solid' || edges.borderTopWidth !== '1px'
+          || ![edges.borderTop, edges.borderBottom, edges.borderLeft, edges.borderRight].every(edge => edge === divider)
+          || pair.right >= bounds.right - 1 || pair.left <= countBox.right || pair.bottom >= listBox.top
+          || actions[0].getBoundingClientRect().right !== actions[1].getBoundingClientRect().left) return null;
         if (!(bounds.width > 0 && Math.abs(bounds.height - Math.min(natural, clearance)) <= 2
           && (${width} !== 1198 || Math.abs(bounds.bottom - (seventh.top + seventh.height / 2)) <= 2
             && subjects[6].getBoundingClientRect().height > subjects[0].getBoundingClientRect().height)

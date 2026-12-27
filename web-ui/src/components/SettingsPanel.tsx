@@ -21,7 +21,6 @@ import GuidedToursSection from './settings/GuidedToursSection';
 import SessionSection from './settings/SessionSection';
 import DeployKeysSection from './settings/DeployKeysSection';
 import McpPortalsSection from './settings/McpPortalsSection';
-import LlmKeysSection from './settings/LlmKeysSection';
 import AdminActionButton from './settings/AdminActionButton';
 import {
   agentNotificationPermission,
@@ -47,7 +46,7 @@ interface SettingsPanelProps {
   enterpriseMode?: boolean;
 }
 
-type AccordionGroup = 'appearance' | 'session' | 'deploy' | 'mcp' | 'llm' | 'admin' | 'tours';
+type AccordionGroup = 'appearance' | 'session' | 'deploy' | 'mcp' | 'admin' | 'tours';
 
 interface AccordionSectionProps {
   group: AccordionGroup;
@@ -104,6 +103,22 @@ const AccordionSection: Component<AccordionSectionProps> = (props) => {
       <div
         class={`accordion-body ${props.isOpen ? 'accordion-body--open' : ''}`}
         id={panelId()}
+        ref={panel => {
+          const reveal = () => {
+            props.onToggle();
+            // Finish only the two accordion transitions before measuring a
+            // destination. Never click a header or activate a setting.
+            queueMicrotask(() => {
+              for (const body of panel.closest('.settings-content')?.querySelectorAll('.accordion-body') ?? []) {
+                for (const transition of body.getAnimations?.() ?? []) {
+                  if ('transitionProperty' in transition && transition.transitionProperty === 'grid-template-rows') transition.finish();
+                }
+              }
+            });
+          };
+          panel.addEventListener('tour-reveal', reveal);
+          onCleanup(() => panel.removeEventListener('tour-reveal', reveal));
+        }}
         data-testid={panelId()}
         role="region"
         aria-labelledby={headerId()}
@@ -122,7 +137,6 @@ const ACCORDION_SUBTITLES: Record<AccordionGroup, string> = {
   session: 'Startup behavior & workspace sync',
   deploy: 'Connect Cloudflare for resource management & deploys',
   mcp: 'Connect portals & manage tool access',
-  llm: 'Connect GPT & Gemini for second opinions (optional)',
   admin: 'Environment, analytics & initialization',
   tours: 'Guided Setup, automatic tours & progress',
 };
@@ -487,19 +501,6 @@ const SettingsPanel: Component<SettingsPanelProps> = (props) => {
             <McpPortalsSection currentUserEmail={props.currentUserEmail}
               isActive={props.isOpen && openGroup() === 'mcp'} returnOutcome={props.mcpReturnOutcome} />
           </AccordionSection>
-
-          {/* ── LLM API Keys (advanced session mode only; never in enterprise mode) ── */}
-          <Show when={canUseAdvanced() && currentSessionMode() === 'advanced' && !props.enterpriseMode}>
-            <AccordionSection
-              group="llm"
-              title="LLM API Keys"
-              subtitle={ACCORDION_SUBTITLES.llm}
-              isOpen={openGroup() === 'llm'}
-              onToggle={() => handleAccordionClick('llm')}
-            >
-              <LlmKeysSection />
-            </AccordionSection>
-          </Show>
 
           <AccordionSection
             group="tours"

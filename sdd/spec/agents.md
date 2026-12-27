@@ -53,7 +53,6 @@ These compatibility anchors resolve dated changelog references to retired review
 - **Custom agent creation by users** -- Users cannot define their own agent types or register third-party CLI tools as agents. The seven supported agents are hardcoded.
 - **Agent marketplace** -- No mechanism for browsing, installing, or sharing community-contributed agent configurations or plugins.
 - **Runtime agent switching** -- Agent type is immutable after session creation. Switching requires creating a new session.
-- **Explicit consult-llm preference toggle** -- There is no separate Settings switch for the multi-model consultation feature. It is active implicitly whenever the user has at least one LLM provider key configured; removing the key is the off-switch.
 - **Graphify hard-block enforcement** -- No runtime checks or reminders accompany ordinary searches. The static rule in [REQ-AGENT-024](#req-agent-024-advanced-session-mode-graph-first-discipline) limits queries to explicit requests.
 
 ### Domain Dependencies
@@ -1071,30 +1070,6 @@ The former REQ-AGENT-112, REQ-AGENT-113, REQ-AGENT-114, REQ-AGENT-117, and REQ-A
 
 ---
 
-### REQ-AGENT-118: Enterprise consult-LLM unavailability
-
-**Intent:** Enterprise users must use managed AI Gateway routes without receiving the per-user LLM-key or consult-LLM surface.
-
-**Applies To:** User
-
-**Acceptance Criteria:**
-
-1. Enterprise sessions receive no per-user LLM provider keys. <!-- @impl: src/container/container-env.ts::buildEnvVars --> <!-- @test: src/__tests__/container/container-env.test.ts (REQ-AGENT-118 AC1: injects no LLM keys in enterprise mode) -->
-2. Enterprise users cannot access LLM-key management through the API. <!-- @impl: src/routes/llm-keys.ts::app --> <!-- @test: src/__tests__/routes/llm-keys.test.ts (enterprise mode (REQ-AGENT-118 AC2)) -->
-3. Enterprise users do not see LLM-key management in Settings. <!-- @impl: web-ui/src/components/SettingsPanel.tsx::SettingsPanel --> <!-- @test: web-ui/src/__tests__/components/SettingsPanel.test.tsx (REQ-AGENT-118 AC3: hides LLM key management in enterprise mode) -->
-
-**Constraints:** Enterprise models route through the managed AI Gateway instead.
-
-**Priority:** P1
-
-**Dependencies:** [REQ-AGENT-031](#req-agent-031-consult-llm-key-isolation-subscription-backend-and-multi-agent-parity)
-
-**Verification:** Automated: [container-env.test.ts](../../src/__tests__/container/container-env.test.ts), [llm-keys.test.ts](../../src/__tests__/routes/llm-keys.test.ts), [SettingsPanel.test.tsx](../../web-ui/src/__tests__/components/SettingsPanel.test.tsx)
-
-**Status:** Implemented
-
----
-
 <a id="req-agent-120-claude-protected-base-review-boundaries"></a>
 ### REQ-AGENT-120: Claude review enforcement lifecycle
 
@@ -1552,7 +1527,7 @@ The former REQ-AGENT-112, REQ-AGENT-113, REQ-AGENT-114, REQ-AGENT-117, and REQ-A
 1. A ready, empty Chat without an open side pane starts compact with no history space, even if its history becomes ready after early measurements. On capable images, size the preloaded empty frame before enabling Open. <!-- @test: host/__tests__/pi-web-boundaries.test.js (REQ-AGENT-287 AC1: retained empty history) --> <!-- @test: web-ui/src/__tests__/components/PiWebChat.test.tsx (sizes late empty history before making the preloaded frame available to Open) --> <!-- @impl: web-ui/src/components/PiWebChat.tsx::StockChatFrame --> <!-- @test: web-ui/src/__tests__/components/PiWebChat.test.tsx (compacts only ready empty history and expands in place on the first message) --> <!-- @test: web-ui/src/__tests__/components/PiWebChat.test.tsx (compacts an empty history that becomes ready after startup sampling ends, without reloading) -->
 2. Compact Chat keeps history collapsed on focus or typing without sending. It expands to its normal limits on the first visible message, from the center when the keyboard is closed and without animation under reduced motion. <!-- @impl: web-ui/src/components/PiWebChat.tsx::StockChatFrame --> <!-- @test: web-ui/src/__tests__/components/PiWebChat.test.tsx (compacts only ready empty history and expands in place on the first message) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->
 3. A restored Chat with populated history opens at full size. <!-- @impl: web-ui/src/components/PiWebChat.tsx::StockChatFrame --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->
-4. With the keyboard closed, header and panel center together above the phone breakpoint. On phones, the outlined edge-to-edge panel centers below the header, which stays atop on expansion. See [tablet keyboard fit](#req-agent-292-tablet-chat-keyboard-fit) and the [touch-notice exception](github.md#req-github-320-nonblocking-terminal-repository-restore-notice). <!-- @impl: web-ui/src/styles/pi-web-chat.css::.layout-workspace--chat --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->
+4. With the keyboard closed, header and panel center together above the phone breakpoint. On phones, the edge-to-edge compact panel centers below the header and keeps its gray outline visible around the focused composer, reserving one pixel at each side. The header stays atop on expansion. <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyRows) --> See [tablet keyboard fit](#req-agent-292-tablet-chat-keyboard-fit) and the [touch-notice exception](github.md#req-github-320-nonblocking-terminal-repository-restore-notice). <!-- @impl: web-ui/src/styles/pi-web-chat.css::.layout-workspace--chat --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->
 5. On phones, ready empty Chat docks directly above the keyboard while its controls fit (AC7). It follows keyboard resizing and recenters on dismissal. <!-- @impl: web-ui/src/components/PiWebChat.tsx::StockChatFrame --> <!-- @impl: web-ui/src/components/PiWebChat.tsx::PiWebChat --> <!-- @impl: web-ui/src/styles/pi-web-chat.css::[data-chat-keyboard] --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyPhoneChatDock) --> <!-- @test: web-ui/src/__tests__/components/PiWebChat.test.tsx (keeps an empty Chat usable when the visual viewport shrinks (tablet: %s)) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->
 6. Refit the retained Chat after unlock or returning from Code. Keep phone and tablet drafts and composers above opening or resizing keyboards. After Send or blur, reclaim space only when the keyboard closes, even without a final viewport resize. <!-- @test: web-ui/src/__tests__/components/PiWebChat.test.tsx (releases stale phone space after an embedded composer %s without a final resize) --> <!-- @impl: web-ui/src/components/PiWebChat.tsx::watchChatViewport --> <!-- @test: host/__tests__/vibe-chat-keyboard.test.js (REQ-AGENT-287 AC6) --> <!-- @test: web-ui/src/__tests__/components/PiWebChat.test.tsx (keeps a retained Chat above the keyboard across scale rounding and a delayed return (tablet: %s)) --> <!-- @impl: web-ui/src/components/PiWebChat.tsx::PiWebChat --> <!-- @test: web-ui/src/__tests__/components/PiWebChat.test.tsx (refits the existing Chat frame on %s without a viewport resize event) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->
 7. If an empty Chat measurement would clip the composer or status controls, Chat uses its normal size rather than collapsing or reloading. It remeasures when those controls finish layout, including when they mount after the transcript. Rotation refits the footer without requiring keyboard interaction. <!-- @impl: web-ui/src/components/PiWebChat.tsx::watchCompactHistory --> <!-- @test: web-ui/src/__tests__/components/PiWebChat.test.tsx (compacts only ready empty history and expands in place on the first message) --> <!-- @test: web-ui/src/__tests__/components/PiWebChat.test.tsx (compacts when composer and status finish layout after the empty history has mounted) --> <!-- @test: web-ui/src/__tests__/components/PiWebChat.test.tsx (keeps an empty Chat usable when the visual viewport shrinks (tablet: %s)) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->
@@ -2354,7 +2329,7 @@ Embedded startup request behavior is covered by [REQ-AGENT-289](#req-agent-289-e
 2. **+ New Task** appears only with open tasks, beside [**Update Tasks**](#req-agent-320-vibe-todo-access-and-composer-fit) (AC7). It appends `create a new todo task: `, closes the popup and focuses the draft without submitting. <!-- @impl: image/pi-web/codeflare-chrome/browser/index.js::mountTodoPopup --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyStockTranscriptControls) -->
 3. At Chat widths up to 640px, Tasks spans the visible frame’s bottom with space above for dismissal; otherwise it anchors above Todo, leaving the draft reachable. <!-- @impl: image/pi-web/codeflare-chrome/browser/index.js::mountTodoPopup --> <!-- @impl: image/pi-web/prepare-client.mjs::patchPiWebTodoPopup --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyStockTranscriptControls) -->
 4. Compact Chat stays in place (centered or docked above the keyboard) if the popup fits and restores its size after any temporary expansion. Escape dismisses the popup and returns focus to Todo. <!-- @impl: web-ui/src/components/PiWebChat.tsx::StockChatFrame --> <!-- @impl: image/pi-web/prepare-client.mjs::patchPiWebTodoPopup --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyStockTranscriptControls) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#vibe-todo-popup-acceptance -->
-5. Title, count, and labeled composer-style `update`/`plus` buttons align vertically; there is no close button. Rows align icons and statuses to the first title line, keep one text size and mute details. Marks: active `play`, pending or blocked `pause` (blocked overrides in-progress), complete `check-bold`. <!-- @impl: image/pi-web/codeflare-chrome/browser/footer.css::.codeflare-todo-row --> <!-- @impl: image/pi-web/codeflare-chrome/browser/footer.css::.codeflare-todo-detail --> <!-- @impl: image/pi-web/codeflare-chrome/browser/index.js::mountTodoPopup --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyStockTranscriptControls) -->
+5. Title, count, and labeled composer-style `update`/`plus` buttons align vertically; there is no close button. The buttons retain full composer hit areas and complete rectangular outlines with a shared divider, clear of the panel edge. <!-- @impl: image/pi-web/codeflare-chrome/browser/footer.css::.codeflare-todo-actions --> Rows align icons and statuses to the first title line, keep one text size and mute details. Marks: active `play`, pending or blocked `pause` (blocked overrides in-progress), complete `check-bold`. <!-- @impl: image/pi-web/codeflare-chrome/browser/footer.css::.codeflare-todo-row --> <!-- @impl: image/pi-web/codeflare-chrome/browser/footer.css::.codeflare-todo-detail --> <!-- @impl: image/pi-web/codeflare-chrome/browser/index.js::mountTodoPopup --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyStockTranscriptControls) -->
 6. On short screens only the list shrinks and scrolls, keeping the header actions visible. On tablets and phones it may reach the repository-restore anchor but cannot cover the workspace header or an active restore notice. <!-- @impl: image/pi-web/codeflare-chrome/browser/index.js::mountTodoPopup --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyStockTranscriptControls) --> <!-- @impl: web-ui/src/styles/pi-web-chat.css::.repository-restore-anchor--chat --> <!-- @impl: web-ui/src/components/PiWebChat.tsx::StockChatFrame --> <!-- @test: web-ui/src/__tests__/components/PiWebChat.test.tsx (delivers Todo replies only to the current document and open request) -->
 7. Confirmed same-branch refreshes, edits, additions and deletions keep the popup open without a loading flash, preserving unaffected rows, focus on available actions and the first visible task’s offset within list bounds. <!-- @impl: image/pi-web/codeflare-chrome/browser/index.js::mountTodoPopup --> <!-- @test: host/__tests__/vibe-todo-popup.test.js (REQ-AGENT-332 AC7: live edits preserve the reading position, controls and unrelated content) --> <!-- @test: host/__tests__/vibe-todo-popup.test.js (REQ-AGENT-332 AC7: deletion follows a surviving neighbour and clamps at either end) --> <!-- @test: host/__tests__/vibe-todo-popup.test.js (REQ-AGENT-332 AC1/7: update derived blockers, validation, order and counts without losing unchanged tasks) --> <!-- @impl: image/pi-web/codeflare-chrome/browser/footer.css::.codeflare-todo-list --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyStockTranscriptControls) -->
 
@@ -3363,7 +3338,7 @@ Embedded startup request behavior is covered by [REQ-AGENT-289](#req-agent-289-e
 **Constraints:**
 
 - Hooks, commands, and plugins are excluded from generic transformed agents.
-- Exclude `rules/memory.md` and `consult-llm` from non-Claude Code agents.
+- Exclude `rules/memory.md` from non-Claude Code agents.
 - Generic non-Claude projections are strictly smaller than canonical Claude Code configuration and omit Claude-specific content.
 - Antigravity (`agy`) receives an adapted lane written to its global config directory `~/.gemini/`: rules concatenate into `~/.gemini/GEMINI.md`, skills into `~/.gemini/skills/`.
 - The per-agent format transforms (frontmatter shape, removed fields, path rewrites, file extensions) live in [REQ-AGENT-030](#req-agent-030-multi-agent-format-transforms).
@@ -3429,38 +3404,6 @@ Embedded startup request behavior is covered by [REQ-AGENT-289](#req-agent-289-e
 **Dependencies:** [REQ-AGENT-008](#req-agent-008-preseed-deployed-to-container-on-start)
 
 **Verification:** Automated: [entrypoint-enforce-ctx-mode-dedup.test.js](../../host/__tests__/entrypoint-enforce-ctx-mode-dedup.test.js), [entrypoint-hooks-merge.test.js](../../host/__tests__/entrypoint-hooks-merge.test.js), [entrypoint-context-mode.test.js](../../host/__tests__/entrypoint-context-mode.test.js)
-
-**Status:** Implemented
-
----
-
-### REQ-AGENT-009: LLM API Key Storage (Encrypted in KV)
-
-**Intent:** Users must be able to store LLM provider API keys so that cross-model consultation features work without re-entering keys each session.
-
-**Applies To:** User
-
-**Acceptance Criteria:**
-
-1. Users can store one or both supported LLM provider keys (OpenAI and Gemini) through a single management endpoint. <!-- @impl: src/routes/llm-keys.ts::validateOpenAIKey --> <!-- @test: src/__tests__/routes/llm-keys.test.ts (LLM Keys routes / REQ-AGENT-020 (LLM API key storage) / REQ-AGENT-009 (LLM API Key Storage endpoint shape, KV path, encryption-at-rest, masking, GET behaviour)) -->
-2. The update interface supports three semantics per key: a new value replaces, an explicit null deletes, an absent field leaves the existing value unchanged. <!-- @impl: src/routes/llm-keys.ts::app --> <!-- @test: src/__tests__/routes/llm-keys.test.ts (LLM Keys routes / REQ-AGENT-020 (LLM API key storage) / REQ-AGENT-009 (LLM API Key Storage endpoint shape, KV path, encryption-at-rest, masking, GET behaviour)) -->
-3. Keys are persisted in durable storage scoped to the user's bucket so two users cannot read each other's keys. <!-- @test: src/__tests__/routes/llm-keys.test.ts (LLM Keys routes / REQ-AGENT-020 (LLM API key storage) / REQ-AGENT-009 (LLM API Key Storage endpoint shape, KV path, encryption-at-rest, masking, GET behaviour)) --> <!-- @manual -->
-4. When platform-level credential encryption is configured, values are encrypted before persistence. <!-- @impl: src/lib/kv-crypto.ts::encryptAndStore --> <!-- @test: src/__tests__/routes/llm-keys.test.ts (LLM Keys routes / REQ-AGENT-020 (LLM API key storage) / REQ-AGENT-009 (LLM API Key Storage endpoint shape, KV path, encryption-at-rest, masking, GET behaviour)) -->
-5. Read responses return masked values (only the trailing characters are visible); the full key is never returned to the client. <!-- @impl: src/routes/llm-keys.ts::app --> <!-- @test: src/__tests__/routes/llm-keys.test.ts (LLM Keys routes / REQ-AGENT-020 (LLM API key storage) / REQ-AGENT-009 (LLM API Key Storage endpoint shape, KV path, encryption-at-rest, masking, GET behaviour)) -->
-
-**Constraints:**
-
-- Encryption follows the cryptographic contract in [REQ-SEC-004](security.md#req-sec-004-credential-encryption-at-rest-cryptographic-contract).
-- Ciphertext carries a version prefix; adding a scheme cannot break reads of existing ciphertext.
-- Plaintext values are transparently upgraded to encrypted on read when encryption is configured.
-- Propagation to the container env + MCP wiring live in [REQ-AGENT-031](#req-agent-031-consult-llm-key-isolation-subscription-backend-and-multi-agent-parity).
-- Unavailable in enterprise mode: every method on `/api/llm-keys` returns 403.
-
-**Priority:** P1
-
-**Dependencies:** [REQ-SEC-004](security.md#req-sec-004-credential-encryption-at-rest-cryptographic-contract)
-
-**Verification:** Automated: [llm-keys.test.ts](../../src/__tests__/routes/llm-keys.test.ts); Manual: [Agent settings and seed acceptance](../../documentation/lanes/preseed.md#agent-settings-and-seed-acceptance)
 
 **Status:** Implemented
 
@@ -3787,12 +3730,12 @@ None.
 
 **Acceptance Criteria:**
 
-1. Settings panel uses accordion groups (appearance, session, deploy, LLM, admin). <!-- @impl: web-ui/src/components/SettingsPanel.tsx::ACCORDION_SUBTITLES --> <!-- @test: web-ui/src/__tests__/components/SettingsPanel.test.tsx (SettingsPanel Component / REQ-AGENT-019 (branded settings UI)) -->
-2. Provider rows with SVG brand icons and inline expansion. <!-- @test: web-ui/src/__tests__/components/SettingsPanel.test.tsx (renders OpenAI and Gemini provider rows after saved-key loading succeeds) --> <!-- @manual -->
+1. Settings panel uses accordion groups (Appearance, Session Defaults, Integrations, Model Context Protocol, Guided Tours and, for authorized users, Administration). <!-- @impl: web-ui/src/components/SettingsPanel.tsx::ACCORDION_SUBTITLES --> <!-- @test: web-ui/src/__tests__/components/SettingsPanel.test.tsx (SettingsPanel Component / REQ-AGENT-019 (branded settings UI)) -->
+2. Integrations remains available without exposing personal model credentials in any session mode. <!-- @impl: web-ui/src/components/SettingsPanel.tsx::SettingsPanel --> <!-- @test: web-ui/src/__tests__/components/SettingsPanel.test.tsx (REQ-ENTERPRISE-008 AC2: non-SaaS selector remains absent (enterprise=%s)) --> <!-- @test: src/__tests__/index.test.ts (returns 404 for the retired endpoint %s %s) -->
 3. Show accent color, grouped fonts, UI scale and one **Reset to admin defaults** action in Appearance only when overrides are enabled. Keep unrelated preferences visible. <!-- @impl: web-ui/src/components/settings/AppearanceSection.tsx::AppearanceSection --> <!-- @test: web-ui/src/__tests__/components/SettingsPanel.test.tsx (hides all personal fields and Reset when disabled, keeping unrelated settings available) --> <!-- @test: web-ui/src/__tests__/components/SettingsPanel.test.tsx (offers the complete grouped catalog and all scales, showing only current account choices) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-accent-preferences -->
 4. Session section with a session-mode toggle and a sleep-timeout select; agent type is chosen at session creation, not here. <!-- @test: web-ui/src/__tests__/components/SettingsPanel.test.tsx (SettingsPanel Component / REQ-AGENT-019 (branded settings UI)) --> <!-- @manual -->
 5. The pointer splash switch sits immediately below dashboard tips in Appearance and uses the same switch and help style. It defaults on, applies immediately, and remembers an off choice in a cookie. <!-- @impl: web-ui/src/components/settings/AppearanceSection.tsx::AppearanceSection --> <!-- @impl: web-ui/src/lib/settings.ts::saveSplashCursorEnabled --> <!-- @test: web-ui/src/__tests__/components/Layout.test.tsx (REQ-AGENT-019: Appearance controls pointer splash and remembers the choice after remount) -->
-6. Escape in Settings closes the panel and returns focus to its opener unless an inline editor handles Escape first. <!-- @impl: web-ui/src/components/SettingsPanel.tsx::SettingsPanel --> <!-- @impl: web-ui/src/components/settings/ProviderRow.tsx::ProviderRow --> <!-- @test: web-ui/src/__tests__/components/SettingsPanel.test.tsx (returns focus to the opener when Escape dismisses Settings from the accent field) --> <!-- @test: web-ui/src/__tests__/components/SettingsPanel.test.tsx (handles Escape in key entry before dismissing Settings and restoring focus) -->
+6. Escape in Settings closes the panel and returns focus to its opener unless an inline editor handles Escape first. <!-- @impl: web-ui/src/components/SettingsPanel.tsx::SettingsPanel --> <!-- @test: web-ui/src/__tests__/components/SettingsPanel.test.tsx (returns focus to the opener when Escape dismisses Settings from the accent field) -->
 7. If an appearance save fails, restore the saved choice and show the error. <!-- @impl: web-ui/src/components/settings/AppearanceSection.tsx::PersonalAppearance --> <!-- @test: web-ui/src/__tests__/components/SettingsPanel.test.tsx (restores saved values and reports a failed appearance save) -->
 
 **Constraints:** None.
@@ -3801,36 +3744,7 @@ None.
 
 **Dependencies:** [REQ-SETUP-039](setup.md#req-setup-039-account-appearance)
 
-**Verification:** Automated: [Key entry](../../web-ui/src/__tests__/components/settings/LlmKeysSection.test.tsx), [Settings panel](../../web-ui/src/__tests__/components/SettingsPanel.test.tsx), [Splash switch and persistence](../../web-ui/src/__tests__/components/Layout.test.tsx); Manual: [Agent settings and seed acceptance](../../documentation/lanes/preseed.md#agent-settings-and-seed-acceptance), [Accent and splash preferences](../../documentation/lanes/terminal-and-ide.md#check-accent-preferences)
-
-**Status:** Implemented
-
----
-
-### REQ-AGENT-020: LLM API key management UI
-
-**Intent:** Users can store their OpenAI and Gemini API keys through a visual interface.
-
-**Applies To:** User
-
-**Acceptance Criteria:**
-
-1. Outside Enterprise, Settings shows masked OpenAI and Gemini password inputs when the account is eligible for Pro and has selected it. <!-- @test: web-ui/src/__tests__/components/settings/LlmKeysSection.test.tsx (REQ-AGENT-020 AC1: $provider key entry uses a password input) --> <!-- @impl: web-ui/src/components/SettingsPanel.tsx::SettingsPanel --> <!-- @impl: web-ui/src/components/settings/LlmKeysSection.tsx::LlmKeysSection --> <!-- @impl: src/routes/llm-keys.ts::app --> <!-- @test: web-ui/src/__tests__/components/SettingsPanel.test.tsx (SettingsPanel Component / REQ-AGENT-019 (branded settings UI)) --> <!-- @test: web-ui/src/__tests__/components/settings/LlmKeysSection.test.tsx (LlmKeysSection / REQ-AGENT-020) -->
-2. Keys validated before saving. <!-- @manual -->
-3. Each provider's Disconnect action removes only its saved key and updates that row after success; failed removal preserves the connected state. No separate bulk-clear control is shown. <!-- @impl: web-ui/src/components/settings/LlmKeysSection.tsx::handleDisconnectOpenai --> <!-- @impl: web-ui/src/components/settings/LlmKeysSection.tsx::handleDisconnectGemini --> <!-- @test: web-ui/src/__tests__/components/settings/LlmKeysSection.test.tsx (REQ-AGENT-020 AC3: per-provider Disconnect removes keys without a bulk action) --> <!-- @test: web-ui/src/__tests__/components/settings/LlmKeysSection.test.tsx (REQ-AGENT-020 AC3: failed Disconnect preserves both connected providers) -->
-4. Keys are displayed using only the masks returned by the server, never the submitted full values. <!-- @impl: web-ui/src/components/settings/LlmKeysSection.tsx::LlmKeysSection --> <!-- @test: web-ui/src/__tests__/components/settings/LlmKeysSection.test.tsx (LlmKeysSection / REQ-AGENT-020) -->
-5. Initial key loading distinguishes pending, failed, successful disconnected, and successful connected states. Editable disconnected controls appear only after a successful load, and a failed load offers retry through the same API. <!-- @impl: web-ui/src/components/settings/LlmKeysSection.tsx::loadKeys --> <!-- @test: web-ui/src/__tests__/components/settings/LlmKeysSection.test.tsx (LlmKeysSection / REQ-AGENT-020) -->
-
-**Constraints:**
-
-- Must comply with [CON-SEC-003](constraints.md#con-sec-003-credentials-encrypted-at-rest-when-encryption_key-configured)
-- Hidden in enterprise mode: the Settings "LLM API Keys" section is not rendered, matching the 403 backend gate (see [REQ-AGENT-118](#req-agent-118-enterprise-consult-llm-unavailability) AC2–3).
-
-**Priority:** P1
-
-**Dependencies:** [REQ-AGENT-009](#req-agent-009-llm-api-key-storage-encrypted-in-kv)
-
-**Verification:** Automated: [llm-keys.test.ts](../../src/__tests__/routes/llm-keys.test.ts), [LlmKeysSection.test.tsx](../../web-ui/src/__tests__/components/settings/LlmKeysSection.test.tsx), [SettingsPanel.test.tsx](../../web-ui/src/__tests__/components/SettingsPanel.test.tsx); Manual: [Agent settings and seed acceptance](../../documentation/lanes/preseed.md#agent-settings-and-seed-acceptance)
+**Verification:** Automated: [Settings panel](../../web-ui/src/__tests__/components/SettingsPanel.test.tsx), [Splash switch and persistence](../../web-ui/src/__tests__/components/Layout.test.tsx); Manual: [Agent settings and seed acceptance](../../documentation/lanes/preseed.md#agent-settings-and-seed-acceptance), [Accent and splash preferences](../../documentation/lanes/terminal-and-ide.md#check-accent-preferences)
 
 **Status:** Implemented
 
@@ -4237,7 +4151,7 @@ None.
 
 **Acceptance Criteria:**
 
-1. Startup supplies deploy credentials through environment variables; [REQ-GITHUB-006](github.md#req-github-006-other-mode-container-transport) governs deferred GitHub OAuth resolution and Enterprise placeholders. <!-- @impl: src/container/container-env.ts::buildEnvVars --> <!-- @test: src/__tests__/container/container-env.test.ts (buildEnvVars (REQ-SESSION-016 AC3) / REQ-MEM-010 AC4 (USER_TIMEZONE feeds capture pipeline) / REQ-AGENT-031 (LLM API keys + agent-specific keys propagated to container env)) -->
+1. Startup supplies deploy credentials through environment variables; [REQ-GITHUB-006](github.md#req-github-006-other-mode-container-transport) governs deferred GitHub OAuth resolution and Enterprise placeholders. <!-- @impl: src/container/container-env.ts::buildEnvVars --> <!-- @test: src/__tests__/container/container-env.test.ts (buildEnvVars (REQ-SESSION-016 AC3) / REQ-MEM-010 AC4 (USER_TIMEZONE feeds capture pipeline)) -->
 2. Credentials are sent as explicit `null` when absent (not omitted) so revocation propagates on session restart. <!-- @impl: src/routes/container/lifecycle-init.ts::buildSetBucketNameBody --> <!-- @impl: src/container/container-env.ts::applyPrefsOnRestart --> <!-- @test: src/__tests__/routes/container-lifecycle-helpers.test.ts (DEEP-20-002: sends newly absent deploy credentials as explicit null on restart) -->
 3. When a GitHub credential is present, the container configures git for authenticated HTTPS access. <!-- @test: host/__tests__/entrypoint-credentials.test.js (does NOT configure git credential.helper when GH_TOKEN is unset (REQ-AGENT-029 AC3: guard)) --> <!-- @manual -->
 
@@ -4307,61 +4221,6 @@ None.
 **Dependencies:** [REQ-AGENT-007](#req-agent-007-multi-agent-adaptation-pipeline)
 
 **Verification:** Manual: [Seed projection inspection](../../documentation/lanes/preseed.md#seed-projection-inspection)
-
-**Status:** Implemented
-
----
-
-### REQ-AGENT-031: consult-llm Key Isolation, Subscription Backend, and Multi-Agent Parity
-
-**Intent:** Stored LLM API keys must reach the `consult-llm-mcp` MCP server WITHOUT leaking into the coding agents' general environment (where the latest Pi/opencode/antigravity auto-detect them as their own provider credentials and silently drain the user's API account), must prefer the user's subscription over per-call API billing, and must be available identically to Claude Code and Pi.
-
-**Applies To:** User
-
-**Acceptance Criteria:**
-
-1. Consultation uses the session-start credential propagation defined by [REQ-AGENT-250](#req-agent-250-consultation-credential-propagation). <!-- @impl: src/routes/container/lifecycle-init.ts::configureContainerDO --> <!-- @test: src/__tests__/routes/container-lifecycle-helpers.test.ts (REQ-AGENT-031 AC1: fresh absent LLM keys are explicit clears) -->
-2. The entrypoint maps namespaced provider keys to standard names only inside the scoped Claude and Pi `consult-llm-mcp` environments; it never exports them globally. <!-- @impl: entrypoint.sh::_merge_consult_llm_mcp --> <!-- @manual -->
-3. Pi preserves a provider key beginning with literal `!` as data and never executes it. <!-- @impl: entrypoint.sh::_merge_consult_llm_mcp --> <!-- @manual -->
-4. Per provider the entrypoint prefers the subscription over the API key: OpenAI uses the Codex CLI backend when the user is logged into Codex, passing the API key only as a fallback; otherwise it uses the API key. Gemini always uses the API key. <!-- @impl: entrypoint.sh::configure_consult_llm --> <!-- @manual -->
-5. The `consult-llm` tooling is scoped to Claude Code and Pi only; no other agent receives the skill or MCP server. <!-- @impl: entrypoint.sh::_merge_consult_llm_mcp --> <!-- @manual -->
-6. Claude and Pi consult-llm skills implement the invocation and model-selection behavior in [REQ-AGENT-067](#req-agent-067-consult-llm-invocation-and-model-selection-behavior). <!-- @manual -->
-7. On a provider-less or Enterprise Mode start, the entrypoint removes Codeflare's stale Claude and Pi `consult-llm` MCP entries while preserving every unrelated MCP server and setting. <!-- @impl: entrypoint.sh::_remove_disabled_consult_llm --> <!-- @manual -->
-
-**Constraints:**
-
-- AC6 is skill-directed agent behaviour; the consult-llm SKILL.md files (Claude + Pi) are the implementation surface and are verified through [REQ-AGENT-067](#req-agent-067-consult-llm-invocation-and-model-selection-behavior).
-- The consult-llm MCP config is wrapped in a shell function invoked with `|| echo WARNING`; a jq/IO failure cannot abort the entrypoint before the init-complete flag.
-
-**Priority:** P1
-
-**Dependencies:** [REQ-AGENT-009](#req-agent-009-llm-api-key-storage-encrypted-in-kv)
-
-**Verification:** Automated: [container-lifecycle-helpers.test.ts](../../src/__tests__/routes/container-lifecycle-helpers.test.ts); Manual: [Consultation startup acceptance](../../documentation/lanes/preseed.md#consultation-startup-acceptance)
-
-**Status:** Implemented
-
----
-
-### REQ-AGENT-250: Consultation credential propagation
-
-**Intent:** Session startup supplies current consultation credentials without retaining stale keys or exposing them as general agent credentials.
-
-**Applies To:** User
-
-**Acceptance Criteria:**
-
-1. Session startup and restart read the owner's current OpenAI and Gemini keys from the store in [REQ-AGENT-009](#req-agent-009-llm-api-key-storage-encrypted-in-kv) without persisting them in session Durable Object storage. <!-- @impl: src/routes/container/lifecycle.ts::startOrRestartContainer --> <!-- @impl: src/container/container-env.ts::applyPrefsOnRestart --> <!-- @test: src/__tests__/container/container-env.test.ts (REQ-AGENT-031 AC1: warm credential revocation) -->
-2. The global container environment exposes consultation keys only under Codeflare-specific names, never under bare provider names. <!-- @impl: src/container/container-env.ts::buildEnvVars --> <!-- @test: src/__tests__/container/container-env.test.ts (REQ-AGENT-031 AC1: emits CODEFLARE_OPENAI_API_KEY / CODEFLARE_GEMINI_API_KEY when keys are set) --> <!-- @test: src/__tests__/container/container-env.test.ts (REQ-AGENT-031 AC1 regression: never emits bare OPENAI_API_KEY / GEMINI_API_KEY into the global env) -->
-3. Explicit startup `null` removes warm and emitted keys; partial-update omission preserves them. <!-- @impl: src/routes/container/lifecycle-init.ts::configureContainerDO --> <!-- @impl: src/container/container-env.ts::applyPrefsOnRestart --> <!-- @test: src/__tests__/routes/container-lifecycle-helpers.test.ts (REQ-AGENT-031 AC1: fresh absent LLM keys are explicit clears) --> <!-- @test: src/__tests__/container/container-env.test.ts (REQ-AGENT-031 AC1: warm credential revocation) --> <!-- @test: src/__tests__/container/lifecycle.test.ts (REQ-AGENT-031 AC1: warm HTTP restart replaces the emitted environment after explicit key revocation) -->
-
-**Constraints:** Mid-session key changes take effect only after the next session start.
-
-**Priority:** P1
-
-**Dependencies:** [REQ-AGENT-009](#req-agent-009-llm-api-key-storage-encrypted-in-kv)
-
-**Verification:** Automated: [container-lifecycle-helpers.test.ts](../../src/__tests__/routes/container-lifecycle-helpers.test.ts), [lifecycle.test.ts](../../src/__tests__/container/lifecycle.test.ts), [container-env.test.ts](../../src/__tests__/container/container-env.test.ts)
 
 **Status:** Implemented
 
@@ -6265,35 +6124,6 @@ None.
 
 ---
 
-### REQ-AGENT-067: consult-llm Invocation and Model-Selection Behavior
-
-**Intent:** consult-llm must only run when the user explicitly asks for external LLM input, and model selection must be explicit without leaking provider keys.
-
-**Applies To:** User
-
-**Acceptance Criteria:**
-
-1. The skill is invoked only when the user's current request asks for external LLMs or names GPT, ChatGPT, Gemini, OpenAI, or `consult_llm`. <!-- @manual -->
-2. Without a named model, the agent asks one model-selection question with latest Gemini, latest OpenAI, both, list-all, and the tool-provided write-in option. <!-- @manual -->
-3. The list-all path reads concrete Gemini/OpenAI model IDs from the consult-llm startup log, not from provider selectors. <!-- @manual -->
-4. Latest-model choices use server-side `"openai"` / `"gemini"` selectors and never perform provider model-list HTTP requests with raw keys. <!-- @manual -->
-5. When the user names a specific model, no dialog is shown and that exact ID is passed. <!-- @manual -->
-
-**Constraints:**
-
-- Generic "second opinion" wording is not enough unless the user names external LLMs.
-- Exact model discovery may fall back to clearly labelled provider selectors if the startup log is unreadable.
-
-**Priority:** P1
-
-**Dependencies:** [REQ-AGENT-031](#req-agent-031-consult-llm-key-isolation-subscription-backend-and-multi-agent-parity)
-
-**Verification:** Manual: [Consultation explicit-user gate](../../preseed/agents/claude/skills/consult-llm/SKILL.md#hard-gate--explicit-user-request-only), [Choose consultation model](../../preseed/agents/claude/skills/consult-llm/SKILL.md#step-1--choose-the-model), [List concrete consultation models](../../preseed/agents/claude/skills/consult-llm/SKILL.md#listing-concrete-models)
-
-**Status:** Implemented
-
----
-
 ### REQ-AGENT-068: Independent Pi CI Monitoring
 
 **Intent:** One background agent must monitor one exact protected-base PR head through a bounded, deterministic provider loop.
@@ -6349,38 +6179,6 @@ None.
 **Status:** Implemented
 
 ---
-### REQ-AGENT-069: Pi consult-llm MCP lazy wiring
-
-**Intent:** Pi must reach consult-llm through the native adapter without requesting external LLM inference until the user explicitly asks.
-
-**Applies To:** User
-
-**Acceptance Criteria:**
-
-1. Pi exposes consult-llm through the native MCP proxy and deferred tools after explicit connection, followed by live discovery and exact-name activation. <!-- @impl: entrypoint.sh::configure_consult_llm --> <!-- @impl: entrypoint.sh::_merge_consult_llm_mcp --> <!-- @test: preseed/agents/pi/test/consult-proxy.test.mjs (REQ-AGENT-069 AC1/AC2: native cold discovery is metadata-only until explicit consultation and supports exact capability activation) -->
-2. Fresh managed Pi configuration defers lazy startup; cold runtime initialization may discover metadata, but cannot invoke consultation. Existing user entries and startup-setting precedence remain preserved except for [REQ-BROWSER-009](browser-run.md#req-browser-009-mcp-and-chrome-sdk-timeout-profile) timeout preparation. <!-- @impl: entrypoint.sh::configure_consult_llm --> <!-- @test: preseed/agents/pi/test/consult-proxy.test.mjs (REQ-AGENT-069 AC1/AC2: native cold discovery is metadata-only until explicit consultation and supports exact capability activation) --> <!-- @test: host/__tests__/pi-mcp-adapter-config.test.js (REQ-AGENT-069: adding consult preserves existing native user startup settings and unrelated servers) -->
-3. Startup regenerates standard managed consult credentials without making the server eager; customized entries, user settings and unrelated servers remain preserved except for [REQ-BROWSER-009](browser-run.md#req-browser-009-mcp-and-chrome-sdk-timeout-profile) timeout preparation. <!-- @impl: entrypoint.sh::configure_pi_mcp_adapter --> <!-- @impl: entrypoint.sh::_merge_consult_llm_mcp --> <!-- @test: host/__tests__/pi-mcp-adapter-config.test.js (REQ-AGENT-217 AC6: actual startup regenerates proven managed consult and browser from fresh inputs (${origin})) --> <!-- @impl: entrypoint.sh::_remove_disabled_consult_llm --> <!-- @test: host/__tests__/pi-mcp-adapter-config.test.js (REQ-AGENT-069: ${mode} startup preserves customized native consult while retaining Claude cleanup) -->
-4. The replacement preserves unrelated user MCP servers in the same file. <!-- @impl: entrypoint.sh::_merge_consult_llm_mcp --> <!-- @manual -->
-
-5. Claude's existing owned-entry replacement remains unchanged. <!-- @impl: entrypoint.sh::_merge_consult_llm_mcp --> <!-- @manual -->
-
-**Constraints:**
-
-- The Claude server carries no Pi-only `lifecycle` field.
-- Transport recovery must not replay an uncertain mutating call; cancellation reaches the server and session shutdown releases its child processes. <!-- @test: preseed/agents/pi/test/consult-proxy.test.mjs (REQ-AGENT-069: transport recovery never replays an uncertain mutation and shutdown releases child processes) -->
-- Consult requires an explicit user request and native MCP connection/discovery; callers use the proxy or activate the exact discovered deferred tool.
-
-**Priority:** P1
-
-**Dependencies:** [REQ-AGENT-031](#req-agent-031-consult-llm-key-isolation-subscription-backend-and-multi-agent-parity), [REQ-AGENT-067](#req-agent-067-consult-llm-invocation-and-model-selection-behavior)
-
-**Verification:** Automated: [pi-mcp-adapter-config.test.js](../../host/__tests__/pi-mcp-adapter-config.test.js), [consult-proxy.test.mjs](../../preseed/agents/pi/test/consult-proxy.test.mjs); Manual: [Consultation startup acceptance](../../documentation/lanes/preseed.md#consultation-startup-acceptance)
-
-**Status:** Implemented
-
----
-
-
 <a id="req-agent-070-claude-on-demand-ci-monitoring-policy"></a>
 ### REQ-AGENT-070: Claude exact-head CI terminal evidence
 

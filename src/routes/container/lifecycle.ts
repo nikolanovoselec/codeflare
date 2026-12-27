@@ -6,7 +6,7 @@ import { Hono } from 'hono';
 import { readSyncPolicyMode } from '../../lib/sync-policy';
 import { getContainer } from '@cloudflare/containers';
 import { z } from 'zod';
-import type { Env, Session, UserPreferences, LlmKeys, ManagedResourcePolicy } from '../../types';
+import type { Env, Session, UserPreferences, ManagedResourcePolicy } from '../../types';
 import { PiSurfaceSchema, resolveSessionWorkspace, resolveTerminalMode } from '../../types';
 import { resolveEffectiveSessionMode } from '../../lib/session-mode';
 import { getContainerContext, getSessionIdFromQuery, getContainerId } from '../../lib/container-helpers';
@@ -16,7 +16,7 @@ import { AppError, ContainerError, BucketMigratingError, ManagedEnvironmentUpdat
 import { isBucketMigrating } from '../../lib/r2-migration';
 import { getEffectiveTier, isEnterpriseMode } from '../../lib/subscription';
 import { CONTAINER_ID_DISPLAY_LENGTH, getMaxSessions } from '../../lib/constants';
-import { getPreferencesKey, getLlmKeysKey } from '../../lib/kv-keys';
+import { getPreferencesKey } from '../../lib/kv-keys';
 import { maybeQueueShutdown } from '../session/shutdown';
 import { D1SessionRepository } from '../../lib/session-repository';
 import type { SessionStopRequest } from '../../container/container-lifecycle';
@@ -27,7 +27,7 @@ import { parseJsonBody } from '../../lib/request-helpers';
 import { isPiWebEligible } from '../../container/pi-web';
 import { containerLogger } from './shared';
 import type { Logger } from '../../lib/logger';
-import { getAndDecrypt, getOrImportKey } from '../../lib/kv-crypto';
+import { getOrImportKey } from '../../lib/kv-crypto';
 import { readCloudflareDeployKeys, readGithubDeployKeys } from '../../lib/deploy-credentials';
 import { resolveEffectiveSleepAfter, validateSessionAndCheckLimits } from './lifecycle-validation';
 import { setupR2Credentials, ensureBucketAndSeed, configureContainerDO } from './lifecycle-init';
@@ -273,11 +273,10 @@ app.post('/start', containerStartRateLimiter, async (c) => {
     // plugin folder simply never appears in the user's ~/.claude/plugins/.
     const contextModeEnabled = effectiveTier === 'unlimited' && sessionMode === 'advanced';
 
-    // Read LLM API keys and deploy credentials (if any) to inject into container env vars
+    // Read deploy credentials (if any) to inject into container env vars
     const cryptoKey = await runStartStage(reqLogger, 'credential_key', () => getOrImportKey(c.env));
     const enterprise = isEnterpriseMode(c.env);
-    const [llmKeys, githubKeys, cloudflareKeys] = await runStartStage(reqLogger, 'credentials', () => Promise.all([
-      getAndDecrypt<LlmKeys>(c.env.KV, getLlmKeysKey(bucketName), cryptoKey),
+    const [githubKeys, cloudflareKeys] = await runStartStage(reqLogger, 'credentials', () => Promise.all([
       readGithubDeployKeys(c.env, bucketName, cryptoKey).catch(error => {
         if (enterprise) throw error;
         reqLogger.warn('GitHub credential unavailable at startup');
@@ -418,7 +417,6 @@ app.post('/start', containerStartRateLimiter, async (c) => {
       remoteCurationManifestDigest,
       managedResourcePolicy,
       managedResourcePathsDigest,
-      llmKeys: llmKeys ?? undefined,
       deployKeys: effectiveDeployKeys ?? undefined,
       resolveGithubOAuthOnStart,
       cloudflareOauthAccountId,

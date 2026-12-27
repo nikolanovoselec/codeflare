@@ -28,8 +28,6 @@ function baseState(): ContainerEnvState {
     _workspaceSyncEnabled: false,
     _fastStartEnabled: false,
     _tabConfig: null,
-    _openaiApiKey: null,
-    _geminiApiKey: null,
     _githubToken: null,
     _cloudflareApiToken: null,
     _cloudflareAccountId: null,
@@ -89,7 +87,7 @@ it.each([
 // REQ-ENTERPRISE-023: Strict Gateway Egress Controller Transport
 // REQ-GITHUB-007: Broaden the panel gate beyond enterprise
 
-describe('buildEnvVars (REQ-SESSION-016 AC3) / REQ-MEM-010 AC4 (USER_TIMEZONE feeds capture pipeline) / REQ-AGENT-031 (LLM API keys + agent-specific keys propagated to container env)', () => {
+describe('buildEnvVars (REQ-SESSION-016 AC3) / REQ-MEM-010 AC4 (USER_TIMEZONE feeds capture pipeline)', () => {
   it('emits USER_TIMEZONE when _userTimezone is set', () => {
     const state = baseState();
     (state as unknown as { _userTimezone: string | null })._userTimezone = 'Europe/Zurich';
@@ -188,56 +186,14 @@ describe('buildEnvVars (REQ-SESSION-016 AC3) / REQ-MEM-010 AC4 (USER_TIMEZONE fe
     expect(vars.SESSION_ID).toBe('sid-abcdef12');
   });
 
-  // REQ-AGENT-031 AC1: provider keys reach the container ONLY under the
-  // CODEFLARE_ namespace, so coding agents (Pi, opencode, antigravity) cannot
-  // auto-detect them as their own credentials and silently bill the user's API
-  // account. entrypoint.sh maps them back to the bare names solely inside the
-  // consult-llm MCP server's scoped env block.
-  it('REQ-AGENT-031 AC1: emits CODEFLARE_OPENAI_API_KEY / CODEFLARE_GEMINI_API_KEY when keys are set', () => {
-    const state = baseState();
-    const s = state as unknown as { _openaiApiKey: string | null; _geminiApiKey: string | null };
-    s._openaiApiKey = 'sk-openai';
-    s._geminiApiKey = 'gm-gemini';
-    const vars = buildEnvVars(state, baseEnv) as Record<string, string | undefined>;
-    expect(vars.CODEFLARE_OPENAI_API_KEY).toBe('sk-openai');
-    expect(vars.CODEFLARE_GEMINI_API_KEY).toBe('gm-gemini');
-  });
-
-  // The whole point of the namespace: the bare provider env names must NEVER
-  // appear in the container's global env. That auto-detect was the drain that
-  // exhausted the user's OpenAI quota when Pi grabbed OPENAI_API_KEY.
-  it('REQ-AGENT-031 AC1 regression: never emits bare OPENAI_API_KEY / GEMINI_API_KEY into the global env', () => {
-    const state = baseState();
-    const s = state as unknown as { _openaiApiKey: string | null; _geminiApiKey: string | null };
-    s._openaiApiKey = 'sk-openai';
-    s._geminiApiKey = 'gm-gemini';
-    const vars = buildEnvVars(state, baseEnv) as Record<string, string | undefined>;
-    expect(vars.OPENAI_API_KEY).toBeUndefined();
-    expect(vars.GEMINI_API_KEY).toBeUndefined();
-  });
-
-  it('REQ-AGENT-031 AC1: omits the LLM keys entirely when unset', () => {
-    const state = baseState();
-    const vars = buildEnvVars(state, baseEnv) as Record<string, string | undefined>;
-    expect(vars.CODEFLARE_OPENAI_API_KEY).toBeUndefined();
-    expect(vars.CODEFLARE_GEMINI_API_KEY).toBeUndefined();
-  });
-
-  // REQ-AGENT-118 AC1: enterprise mode routes models through the AI Gateway BYOK;
-  // per-user LLM keys do not exist there, so NEITHER the namespaced nor the bare
-  // names are injected even when keys somehow remain in DO state.
-  it('REQ-AGENT-118 AC1: injects no LLM keys in enterprise mode', () => {
-    const state = baseState();
-    const s = state as unknown as { _openaiApiKey: string | null; _geminiApiKey: string | null };
-    s._openaiApiKey = 'sk-openai';
-    s._geminiApiKey = 'gm-gemini';
-    const enterpriseEnv = { ENTERPRISE_MODE: 'active' } as unknown as Env;
-    const vars = buildEnvVars(state, enterpriseEnv) as Record<string, string | undefined>;
+  it.each([false, true])('does not expose provider credentials from stale state (enterprise=%s)', enterprise => {
+    const state = { ...baseState(), _openaiApiKey: 'stale', _geminiApiKey: 'stale' };
+    const vars = buildEnvVars(state, enterprise ? { ...baseEnv, ENTERPRISE_MODE: 'active' } : baseEnv);
     expect(vars.CODEFLARE_OPENAI_API_KEY).toBeUndefined();
     expect(vars.CODEFLARE_GEMINI_API_KEY).toBeUndefined();
     expect(vars.OPENAI_API_KEY).toBeUndefined();
     expect(vars.GEMINI_API_KEY).toBeUndefined();
-    expect(vars.ENTERPRISE_MODE).toBe('active');
+    if (enterprise) expect(vars.ENTERPRISE_MODE).toBe('active');
   });
 
   it('REQ-SETUP-014 AC7: never emits managed repository credentials into the container environment', () => {
@@ -769,30 +725,6 @@ describe('applyBucketName / applyPrefsOnRestart propagate userTimezone (REQ-SESS
       const changed = await applyPrefsOnRestart(state, storage, { r2SseDisabled: true });
       expect(changed).toBe(false);
     });
-  });
-});
-
-// An omitted partial update is not a fresh authoritative absence.
-describe('REQ-AGENT-031 AC1: warm credential revocation', () => {
-  it('clears freshly absent consult keys without persisting them or changing other authority', async () => {
-    const state = baseState();
-    state._openaiApiKey = 'old-openai'; state._geminiApiKey = 'old-gemini';
-    state._githubToken = 'keep-github'; state._encryptionKey = 'immutable-key';
-    const writes: Record<string, unknown> = {};
-    const storage = { put: async (key: string, value: unknown) => { writes[key] = value; } };
-    await applyPrefsOnRestart(state, storage, {});
-    expect(buildEnvVars(state, baseEnv).CODEFLARE_OPENAI_API_KEY).toBe('old-openai');
-    await applyPrefsOnRestart(state, storage, { openaiApiKey: null, geminiApiKey: null });
-    const vars = buildEnvVars(state, baseEnv);
-    expect(vars.CODEFLARE_OPENAI_API_KEY).toBeUndefined();
-    expect(vars.CODEFLARE_GEMINI_API_KEY).toBeUndefined();
-    expect(vars.OPENAI_API_KEY).toBeUndefined(); expect(vars.GEMINI_API_KEY).toBeUndefined();
-    expect(state._githubToken).toBe('keep-github'); expect(state._encryptionKey).toBe('immutable-key');
-    expect(writes).not.toHaveProperty('openaiApiKey'); expect(writes).not.toHaveProperty('geminiApiKey');
-    await applyBucketName(state, 'codeflare-test', baseEnv, storage, { openaiApiKey: 'replacement' });
-    expect(buildEnvVars(state, baseEnv).CODEFLARE_OPENAI_API_KEY).toBe('replacement');
-    await applyBucketName(state, 'codeflare-test', baseEnv, storage, { openaiApiKey: null });
-    expect(buildEnvVars(state, baseEnv).CODEFLARE_OPENAI_API_KEY).toBeUndefined();
   });
 });
 

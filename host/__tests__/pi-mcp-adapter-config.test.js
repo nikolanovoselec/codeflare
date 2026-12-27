@@ -446,6 +446,14 @@ test('nonregular destination blocks migration and retains legacy', async (t) => 
   assert.equal(readFileSync(f.legacy, 'utf8'), legacyConfig);
 });
 
+test('REQ-AGENT-217: a matching executable alone does not identify a retired registration', async t => {
+  const f = await fixture(t);
+  const server = { command: 'consult-llm-mcp', args: [] };
+  writeFileSync(f.target, JSON.stringify({ mcpServers: { 'consult-llm': server } }));
+  assert.equal(f.migrate(true), true);
+  assert.deepEqual(JSON.parse(readFileSync(f.target, 'utf8')).mcpServers['consult-llm'], server);
+});
+
 for (const location of ['target', 'legacy']) {
   for (const customization of ['arguments', 'environment', 'server-fields', 'browser-headers', 'browser-endpoint']) {
     test(`startup preserves canonical-command ${customization} customization from ${location}`, async (t) => {
@@ -1103,7 +1111,7 @@ for (const failure of ['archive-write', 'native-commit', 'stock-change-after-com
   });
 }
 
-function startConsult(home, restoredLegacy, overrides = {}) {
+function startMcp(home, restoredLegacy, overrides = {}) {
   const repo = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
   const lines = readFileSync(join(repo, 'entrypoint.sh'), 'utf8').split('\n');
   function functionSource(name) {
@@ -1112,14 +1120,14 @@ function startConsult(home, restoredLegacy, overrides = {}) {
     if (start < 0 || end < 0) throw new Error(`missing production helper ${name}`);
     return lines.slice(start, end + 1).join('\n');
   }
-  const functions = ['configure_pi_mcp_adapter', '_merge_consult_llm_mcp', '_remove_consult_llm_mcp', '_remove_disabled_consult_llm', 'configure_consult_llm', 'configure_pi_mcp_portals'].map(functionSource).join('\n')
+  const functions = ['configure_pi_mcp_adapter', 'retire_claude_consult_server', 'configure_pi_mcp_portals'].map(functionSource).join('\n')
     .replace('/opt/codeflare/merge-pi-mcp-portals.mjs', join(repo, 'scripts/merge-pi-mcp-portals.mjs'));
   const entrypoint = lines.join('\n');
   const browserStart = entrypoint.indexOf('if [ "${SESSION_MODE:-default}" = "advanced" ] \\\n   && [ -n "${CLOUDFLARE_API_TOKEN:-}" ]');
   const browserEnd = entrypoint.indexOf('    # Claude (~/.claude.json) - the cheap one-shot', browserStart);
   if (browserStart < 0 || browserEnd < 0) throw new Error('Missing production browser registration');
   const browser = entrypoint.slice(browserStart, browserEnd) + '\nfi';
-  return spawnSync('bash', ['-c', `${functions}\nRCLONE_FILTERS=(--filter "+ /.pi/**" --filter "+ **")\nconfigure_pi_mcp_adapter "$MIGRATION_MODULE"\nconfigure_consult_llm
+  return spawnSync('bash', ['-c', `${functions}\nRCLONE_FILTERS=(--filter "+ /.pi/**" --filter "+ **")\nconfigure_pi_mcp_adapter "$MIGRATION_MODULE"\nretire_claude_consult_server
 if [ -n "\${CODEFLARE_MCP_PORTALS_JSON:-}" ]; then
   coding_agent_is_selected() { return 0; }
   configure_pi_mcp_portals
@@ -1154,36 +1162,49 @@ fi`], {
     encoding: 'utf8',
     env: { ...process.env, USER_HOME: home, USER_CLAUDE_JSON: join(home, '.claude.json'),
       MIGRATION_MODULE: join(repo, 'preseed/agents/pi/extensions/00-mcp-adapter-config.ts'),
-      RESTORED_LEGACY: restoredLegacy || '', CODEFLARE_OPENAI_API_KEY: 'synthetic-openai', CODEFLARE_GEMINI_API_KEY: '', ENTERPRISE_MODE: '', CODEFLARE_MCP_PORTALS_JSON: '', ...overrides,
+      RESTORED_LEGACY: restoredLegacy || '', ENTERPRISE_MODE: '', CODEFLARE_MCP_PORTALS_JSON: '', ...overrides,
     },
   });
 }
 
 
-test('REQ-AGENT-069: startup bootstraps consult-llm at the adapter filename, lazily, without creating stock', async t => {
+test('REQ-AGENT-217: fresh starts do not create a consultation server', async t => {
   const f = await fixture(t);
-  const result = startConsult(f.home);
+  const result = startMcp(f.home);
   assert.equal(result.status, 0, result.stderr);
-  const config = JSON.parse(readFileSync(f.legacy, 'utf8'));
-  assert.equal(config.mcpServers['consult-llm'].lifecycle, 'lazy');
-  assert.equal(config.settings.requestTimeoutMs, 360000);
-  assert.equal(config.mcpServers['consult-llm'].env.OPENAI_API_KEY, 'synthetic-openai');
   assert.equal(existsSync(f.target), false);
-  assert.equal(JSON.parse(readFileSync(join(f.home, '.claude.json'), 'utf8')).mcpServers['consult-llm'].command, 'consult-llm-mcp');
+  for (const file of [f.legacy, join(f.home, '.claude.json')]) {
+    if (existsSync(file)) assert.equal(JSON.parse(readFileSync(file, 'utf8')).mcpServers?.['consult-llm'], undefined);
+  }
 });
+
+for (const custom of [null, { command: 'custom' }, { args: ['--private'] }, { env: { CUSTOM: 'keep' } }, { disabled: true }]) {
+  test(`REQ-AGENT-217: retire only the generated Claude consultation server (${JSON.stringify(custom)})`, async t => {
+    const f = await fixture(t);
+    const file = join(f.home, '.claude.json');
+    const server = { command: 'consult-llm-mcp', args: [], env: { OPENAI_API_KEY: 'synthetic-old' }, ...custom };
+    const original = { custom: true, mcpServers: { 'consult-llm': server, other: { command: 'keep' } } };
+    writeFileSync(file, JSON.stringify(original));
+    for (let n = 0; n < 2; n++) {
+      const result = startMcp(f.home);
+      assert.equal(result.status, 0, result.stderr);
+      assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')), custom ? original : { custom: true, mcpServers: { other: { command: 'keep' } } });
+    }
+  });
+}
 
 test('REQ-AGENT-217: actual startup shell hands off stock once and preserves custom native consult on repeated startup', async t => {
   const f = await fixture(t);
   const custom = { command: 'custom-consult', args: ['--user-owned'], env: { TOKEN: '!literal', NODE_EXTRA_CA_CERTS: '/synthetic/ca.pem' }, lifecycle: 'lazy' };
   const original = JSON.stringify({ mcpServers: { 'consult-llm': custom, unrelated: { command: 'custom' } }, settings: { requestTimeoutMs: 5000 } });
   writeFileSync(f.target, original);
-  let result = startConsult(f.home);
+  let result = startMcp(f.home);
   assert.equal(result.status, 0, result.stderr);
   assert.equal(existsSync(f.target), false);
   assertArchived(f, 'mcp.json.migrated', original);
   const prepared = readFileSync(f.legacy, 'utf8');
   assert.deepEqual(JSON.parse(prepared), { mcpServers: { 'consult-llm': { ...custom, env: { ...custom.env, TOKEN: '!!literal' } }, unrelated: { command: 'custom' } }, settings: { requestTimeoutMs: 360000, deferWithMissingMetadata: true } });
-  result = startConsult(f.home);
+  result = startMcp(f.home);
   assert.equal(result.status, 0, result.stderr);
   assert.equal(readFileSync(f.legacy, 'utf8'), prepared);
   assert.equal(existsSync(f.target), false);
@@ -1202,7 +1223,7 @@ test('REQ-AGENT-217: active native configuration and recovery objects remain bas
   writeFileSync(join(remoteAgent, 'nested', 'mcp.json'), 'nested stock config bytes');
   const stock = '{"mcpServers":{"before":{"command":"before"}}}';
   writeFileSync(f.target, stock);
-  const result = startConsult(f.home, restored);
+  const result = startMcp(f.home, restored);
   assert.equal(result.status, 0, result.stderr);
   assert.equal(readFileSync(f.legacy, 'utf8'), remoteNative);
   assert.equal(existsSync(f.target), false, 'successful migration prevents obsolete root stock config from returning');
@@ -1221,42 +1242,18 @@ test('REQ-AGENT-217: failed native preparation blocks Pi shell merge without exc
   mkdirSync(join(remote, '.pi', 'agent'), { recursive: true });
   const stock = '{"mcpServers":{"custom":{"command":"custom"}}}';
   writeFileSync(join(remote, '.pi', 'agent', 'mcp.json'), stock);
-  const result = startConsult(f.home, remote);
+  const result = startMcp(f.home, remote);
   assert.equal(result.status, 0, result.stderr);
   assert.equal(readFileSync(f.target, 'utf8'), stock);
   assert.equal(readFileSync(outside, 'utf8'), 'external original');
   assert.equal(lstatSync(f.legacy).isSymbolicLink(), true);
 });
 
-for (const mode of ['no-provider', 'enterprise']) {
-  test(`REQ-AGENT-069: ${mode} startup preserves customized native consult while retaining Claude cleanup`, async t => {
-    const f = await fixture(t);
-    const original = { settings: { custom: true }, mcpServers: {
-      'consult-llm': { command: 'consult-llm-mcp', args: ['--user-option'], env: { USER_TOKEN: 'synthetic-private' } },
-      unrelated: { command: 'user-server' },
-    } };
-    writeFileSync(f.legacy, JSON.stringify(original));
-    const claude = join(f.home, '.claude.json');
-    writeFileSync(claude, JSON.stringify({ mcpServers: { 'consult-llm': { command: 'consult-llm-mcp' }, unrelated: { command: 'keep' } } }));
-    const result = startConsult(f.home, undefined, { CODEFLARE_OPENAI_API_KEY: '', ENTERPRISE_MODE: mode === 'enterprise' ? 'active' : '' });
-    assert.equal(result.status, 0, result.stderr);
-    assert.deepEqual(JSON.parse(readFileSync(f.legacy, 'utf8')), { ...original, settings: { ...original.settings, requestTimeoutMs: 360000, deferWithMissingMetadata: true } });
-    assert.deepEqual(JSON.parse(readFileSync(claude, 'utf8')).mcpServers, { unrelated: { command: 'keep' } });
-  });
-}
-
-test('REQ-AGENT-069: generated native provider environment escapes a literal leading exclamation mark', async t => {
-  const f = await fixture(t);
-  const result = startConsult(f.home, undefined, { CODEFLARE_OPENAI_API_KEY: '!synthetic-openai' });
-  assert.equal(result.status, 0, result.stderr);
-  assert.equal(JSON.parse(readFileSync(f.legacy, 'utf8')).mcpServers['consult-llm'].env.OPENAI_API_KEY, '!!synthetic-openai');
-});
-
 for (const origin of ['native', 'stock']) for (const explicit of [undefined, false, true]) {
-  test(`REQ-AGENT-069: cold lazy metadata defaults only after ${origin} merge and preserves explicit ${explicit}`, async t => {
+  test(`REQ-AGENT-217: cold lazy metadata defaults only after ${origin} merge and preserves explicit ${explicit}`, async t => {
     const f = await fixture(t);
     const original = { settings: explicit === undefined ? {} : { deferWithMissingMetadata: explicit },
-      mcpServers: { 'consult-llm': { command: 'consult-llm-mcp', lifecycle: 'lazy' } } };
+      mcpServers: { sample: { command: 'example-server', lifecycle: 'lazy' } } };
     writeFileSync(origin === 'native' ? f.legacy : f.target, JSON.stringify(original));
     assert.equal(f.native(), true);
     const prepared = JSON.parse(readFileSync(f.legacy, 'utf8'));
@@ -1269,17 +1266,17 @@ for (const origin of ['native', 'stock']) for (const explicit of [undefined, fal
   });
 }
 
-test('REQ-AGENT-069: adding consult preserves existing native user startup settings and unrelated servers', async t => {
+test('REQ-AGENT-217: startup preserves existing native user startup settings and unrelated servers', async t => {
   const f = await fixture(t);
   const custom = { command: 'custom', args: ['keep'], lifecycle: 'keep-alive', idleTimeout: 29 };
   const settings = { deferWithMissingMetadata: false, custom: true };
   writeFileSync(f.legacy, JSON.stringify({ mcpServers: { custom }, settings }));
-  const result = startConsult(f.home);
+  const result = startMcp(f.home);
   assert.equal(result.status, 0, result.stderr);
   const updated = JSON.parse(readFileSync(f.legacy, 'utf8'));
   assert.deepEqual(updated.settings, { ...settings, requestTimeoutMs: 360000 });
   assert.deepEqual(updated.mcpServers.custom, custom);
-  assert.equal(updated.mcpServers['consult-llm'].lifecycle, 'lazy');
+  assert.deepEqual(updated.mcpServers, { custom });
 });
 
 for (const expression of ['!synthetic-command-${PRIVATE}', '${SYNTHETIC_VAR}', '$env:SYNTHETIC_VAR', '{env:SYNTHETIC_VAR}']) {
@@ -1287,7 +1284,7 @@ for (const expression of ['!synthetic-command-${PRIVATE}', '${SYNTHETIC_VAR}', '
     const f = await fixture(t);
     const stock = JSON.stringify({ mcpServers: { 'consult-llm': { command: 'consult-llm-mcp', env: { OPENAI_API_KEY: expression } } } });
     writeFileSync(f.target, stock);
-    const result = startConsult(f.home);
+    const result = startMcp(f.home);
     assert.equal(result.status, 0, result.stderr);
     assert.equal(readFileSync(f.target, 'utf8'), stock);
     assert.equal(existsSync(f.legacy), false);
@@ -1307,30 +1304,28 @@ function generatedServers(modern = false) {
 }
 
 for (const origin of ['stock', 'native', 'native-modern']) {
-  test(`REQ-AGENT-217 AC6: actual startup regenerates proven managed consult and browser from fresh inputs (${origin})`, async t => {
+  test(`REQ-AGENT-217 AC6: actual startup retires generated consultation and refreshes the browser (${origin})`, async t => {
     const f = await fixture(t);
     const custom = { command: 'custom', env: { TOKEN: 'synthetic-private', NODE_EXTRA_CA_CERTS: '/synthetic/ca.pem' }, lifecycle: 'lazy' };
     const original = JSON.stringify({ mcpServers: { ...generatedServers(origin === 'native-modern'), custom },
       settings: { deferWithMissingMetadata: false, requestTimeoutMs: 360000 } });
     writeFileSync(origin === 'stock' ? f.target : f.legacy, original);
     const overrides = { QUALIFY_BROWSER: '1', SESSION_MODE: 'advanced', CLOUDFLARE_API_TOKEN: 'synthetic-fresh-browser',
-      CLOUDFLARE_ACCOUNT_ID: 'synthetic-fresh-account', CODEFLARE_OPENAI_API_KEY: 'synthetic-fresh-consult' };
+      CLOUDFLARE_ACCOUNT_ID: 'synthetic-fresh-account' };
     for (let startup = 0; startup < 2; startup++) {
-      const result = startConsult(f.home, undefined, overrides);
+      const result = startMcp(f.home, undefined, overrides);
       assert.equal(result.status, 0, result.stderr);
       const prepared = JSON.parse(readFileSync(f.legacy, 'utf8'));
       assert.deepEqual(prepared.mcpServers.custom, custom);
       assert.deepEqual(prepared.settings, { deferWithMissingMetadata: false, requestTimeoutMs: 360000 });
-      assert.equal(prepared.mcpServers['consult-llm'].env.OPENAI_API_KEY, 'synthetic-fresh-consult');
+      assert.equal(prepared.mcpServers['consult-llm'], undefined);
       const browser = prepared.mcpServers['chrome-devtools'];
       assert.equal(browser.args[0], '--wsEndpoint=wss://api.cloudflare.com/client/v4/accounts/synthetic-fresh-account/browser-rendering/devtools/browser?keep_alive=1200000');
       assert.deepEqual(JSON.parse(browser.args[1].slice('--wsHeaders='.length)), { Authorization: 'Bearer synthetic-fresh-browser' });
-      for (const server of [browser, prepared.mcpServers['consult-llm']]) {
-        assert.equal(server.lifecycle, 'lazy');
-        assert.equal(server.requestTimeoutMs, 360000);
-        assert.equal(server.idleTimeout, 10);
-        assert.equal(server.directTools, 'search');
-      }
+      assert.equal(browser.lifecycle, 'lazy');
+      assert.equal(browser.requestTimeoutMs, 360000);
+      assert.equal(browser.idleTimeout, 10);
+      assert.equal(browser.directTools, 'search');
       assert.equal(existsSync(f.target), false);
     }
     assertArchived(f, origin === 'stock' ? 'mcp.json.migrated' : 'mcp-adapter.json.migrated', original);
@@ -1445,10 +1440,10 @@ for (const enterprise of [false, true]) {
     writeFileSync(f.legacy, JSON.stringify(native));
     writeFileSync(f.target, original);
     const overrides = { QUALIFY_BROWSER: '1', SESSION_MODE: 'advanced', CLOUDFLARE_API_TOKEN: 'synthetic-current-browser',
-      CLOUDFLARE_ACCOUNT_ID: 'synthetic-current-account', CODEFLARE_OPENAI_API_KEY: 'synthetic-current-consult',
+      CLOUDFLARE_ACCOUNT_ID: 'synthetic-current-account',
       ENTERPRISE_MODE: enterprise ? 'active' : '', CODEFLARE_MCP_PORTALS_JSON: JSON.stringify(portals) };
     for (let startup = 0; startup < 2; startup++) {
-      const result = startConsult(f.home, undefined, overrides);
+      const result = startMcp(f.home, undefined, overrides);
       assert.equal(result.status, 0, result.stderr);
       assert.doesNotMatch(result.stdout + result.stderr, /migration skipped|portal configuration skipped/);
       assert.equal(existsSync(f.target), false);
@@ -1457,8 +1452,7 @@ for (const enterprise of [false, true]) {
       assert.deepEqual(prepared.mcpServers.unrelated, native.mcpServers.unrelated);
       assert.deepEqual(prepared.mcpServers[portal], native.mcpServers[portal]);
       assert.deepEqual(prepared.mcpServers.missing, { command: 'synthetic-missing', env: { TOKEN: '!!synthetic-literal' } });
-      if (enterprise) assert.equal(prepared.mcpServers['consult-llm'], undefined);
-      else assert.equal(prepared.mcpServers['consult-llm'].env.OPENAI_API_KEY, 'synthetic-current-consult');
+      assert.equal(prepared.mcpServers['consult-llm'], undefined);
       const browser = prepared.mcpServers['chrome-devtools'];
       assert.equal(browser.args[0], '--wsEndpoint=wss://api.cloudflare.com/client/v4/accounts/synthetic-current-account/browser-rendering/devtools/browser?keep_alive=1200000');
       assert.deepEqual(JSON.parse(browser.args[1].slice('--wsHeaders='.length)), { Authorization: 'Bearer synthetic-current-browser' });

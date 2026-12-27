@@ -5,7 +5,10 @@ import { within } from '@testing-library/dom';
 import { createSignal } from 'solid-js';
 import SettingsPanel from '../../components/SettingsPanel';
 import { loadSettings, saveSettings, defaultSettings } from '../../lib/settings';
-import type { GuidedTours } from '../../lib/guided-tours/controller';
+import { createGuidedTours, type GuidedTours } from '../../lib/guided-tours/controller';
+import GuidedTourHost from '../../components/tours/GuidedTourHost';
+import { getTourProgress } from '../../api/guided-tours';
+vi.mock('../../api/guided-tours', () => ({ getTourProgress: vi.fn(), updateTourProgress: vi.fn(async () => undefined) }));
 import type { Settings } from '../../lib/settings';
 import type { UserPreferences } from '../../types';
 import * as storageApi from '../../api/storage';
@@ -30,8 +33,6 @@ vi.mock('../../lib/mobile', async importOriginal => ({
 }));
 
 const mockGetUser = vi.hoisted(() => vi.fn());
-const mockGetLlmKeys = vi.hoisted(() => vi.fn());
-const mockUpdateLlmKeys = vi.hoisted(() => vi.fn());
 const mockGetDeployKeys = vi.hoisted(() => vi.fn());
 const mockUpdateDeployKeys = vi.hoisted(() => vi.fn());
 const mockAgentNotificationPermission = vi.hoisted(() => vi.fn<() => NotificationPermission | 'unavailable'>(() => 'default'));
@@ -46,14 +47,10 @@ const mockSetAgentNotificationsEnabled = vi.hoisted(() => vi.fn(
 
 // Defaults
 mockGetUser.mockResolvedValue({ email: 'test@example.com', authenticated: true, bucketName: 'test', subscribedMode: 'advanced', allowedModes: ['default', 'advanced'], hasSubscribed: true });
-mockGetLlmKeys.mockResolvedValue({});
-mockUpdateLlmKeys.mockResolvedValue({});
 mockGetDeployKeys.mockResolvedValue({});
 mockUpdateDeployKeys.mockResolvedValue({});
 
 vi.mock('../../api/client', () => ({
-  getLlmKeys: () => mockGetLlmKeys(),
-  updateLlmKeys: (body: unknown) => mockUpdateLlmKeys(body),
   getDeployKeys: () => mockGetDeployKeys(),
   updateDeployKeys: (body: unknown) => mockUpdateDeployKeys(body),
   deleteDeployKeys: vi.fn(async () => undefined),
@@ -155,8 +152,6 @@ describe('SettingsPanel Component / REQ-AGENT-019 (branded settings UI)', () => 
     sessionStoreState.updatePreferences.mockResolvedValue(undefined);
     sessionStoreState.runPreseedUpdate.mockImplementation(async (operation) => operation());
     mockGetUser.mockResolvedValue({ email: 'test@example.com', authenticated: true, bucketName: 'test', subscribedMode: 'advanced', allowedModes: ['default', 'advanced'], hasSubscribed: true });
-    mockGetLlmKeys.mockResolvedValue({});
-    mockUpdateLlmKeys.mockResolvedValue({});
     mockAgentNotificationPermission.mockReturnValue('default');
     mockEnableAgentNotifications.mockResolvedValue('granted');
     mockAgentNotificationsAvailable.mockResolvedValue(true);
@@ -166,6 +161,53 @@ describe('SettingsPanel Component / REQ-AGENT-019 (branded settings UI)', () => 
 
   afterEach(() => {
     cleanup();
+  });
+
+  it.each([true, false])('guides Settings through available controls without changing them (phone admin=%s)', async phone => {
+    sessionStoreState.saasMode = false;
+    mobileState.mobile = phone;
+    const agent = vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue(phone ? 'iPhone' : 'Desktop');
+    const rect = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(() => new DOMRect(30, 60, 120, 40));
+    vi.mocked(getTourProgress).mockResolvedValueOnce({ automatic: true, tours: { settings: 'fast-start' } });
+    try {
+      let tours!: ReturnType<typeof createGuidedTours>;
+      const closed = vi.fn();
+      render(() => {
+        tours = createGuidedTours(() => 'owner', () => ({ demo: false, pi: true, github: true, vscode: true }));
+        return <><SettingsPanel isOpen onClose={closed} tours={tours} currentUserRole={phone ? 'admin' : 'user'} enterpriseMode />
+          <GuidedTourHost surface="settings" tours={tours} /></>;
+      });
+      const card = () => within(document.querySelector<HTMLElement>('.tour-card')!);
+      const move = (name: string) => fireEvent.click(card().getByRole('button', { name }));
+      await screen.findByRole('dialog', { name: 'Fast Start' });
+      expect(screen.getByTestId('accordion-header-session')).toHaveAttribute('aria-expanded', 'true');
+      move('Back'); expect(card().getByRole('heading')).toHaveTextContent('Herdr');
+      move('Back'); expect(card().getByRole('heading')).toHaveTextContent(phone ? 'Enter to send' : 'Default workspace');
+      if (phone) move('Back');
+      move('Back'); await screen.findByRole('dialog', { name: 'Button labels' });
+      const sections: string[] = [];
+      const labels: string[] = [];
+      for (let i = 0; i < 32; i++) {
+        await waitFor(() => expect(document.querySelector('.tour-card')).not.toBeNull());
+        const section = document.querySelector('.accordion-header[aria-expanded="true"]')!.id;
+        if (section !== sections.at(-1)) sections.push(section);
+        labels.push(card().getByRole('heading').textContent!);
+        if (card().queryByRole('button', { name: 'Finish' })) { move('Finish'); break; }
+        move('Next');
+      }
+      expect(sections).toEqual(['appearance', 'session', 'deploy', 'mcp', 'tours', ...(phone ? ['admin'] : [])].map(s => `accordion-header-${s}`));
+      expect(labels).toEqual(expect.arrayContaining(['Sync workspace files', 'Auto-sleep', 'Cloudflare', 'MCP portals', 'Automatic tours', 'Replay a tour', 'Reset tour progress']));
+      expect(labels.includes('Enter to send')).toBe(phone);
+      expect(labels.includes('Right-click paste')).toBe(!phone);
+      expect(tours.saved('settings')).toBe('completed');
+      expect(tours.automatic()).toBe(true);
+      expect(sessionStoreState.preferences.workspaceSyncEnabled).toBe(false);
+      expect(screen.getByTestId('settings-workspace-sync-toggle')).toHaveAttribute('aria-checked', 'false');
+      expect(closed).not.toHaveBeenCalled();
+      tours.start('settings');
+      await waitFor(() => expect(screen.getByTestId('accordion-header-appearance')).toHaveAttribute('aria-expanded', 'true'));
+      expect(card().getByRole('button', { name: 'Back' })).toBeDisabled();
+    } finally { mobileState.mobile = false; rect.mockRestore(); agent.mockRestore(); }
   });
 
   it.each([false, true])('REQ-AGENT-228 AC4: MCP Settings is available in both Pi modes and all subscription modes (enterprise=%s)', async enterprise => {
@@ -630,7 +672,7 @@ describe('SettingsPanel Component / REQ-AGENT-019 (branded settings UI)', () => 
       render(() => <SettingsPanel isOpen={true} onClose={() => {}} currentUserRole="user" />);
       fireEvent.click(screen.getByTestId('accordion-header-session'));
       await waitFor(() => expect(screen.getByTestId('session-mode-advanced').hasAttribute('disabled')).toBe(!enabled));
-      if (!enabled) expect(screen.queryByTestId('accordion-header-llm')).not.toBeInTheDocument();
+      expect(screen.queryByText('LLM API Keys')).not.toBeInTheDocument();
     });
 
     it('REQ-SUB-014: unavailable entitlement never enables SaaS Pro from saved Advanced', async () => {
@@ -643,7 +685,6 @@ describe('SettingsPanel Component / REQ-AGENT-019 (branded settings UI)', () => 
       reject(new Error('User response unavailable'));
       await Promise.resolve();
       await waitFor(() => expect(screen.getByTestId('session-mode-advanced')).toBeDisabled());
-      expect(screen.queryByTestId('accordion-header-llm')).not.toBeInTheDocument();
     });
 
     it('REQ-SUB-014: reopening uses revoked allowedModes despite unchanged paid metadata', async () => {
@@ -670,8 +711,7 @@ describe('SettingsPanel Component / REQ-AGENT-019 (branded settings UI)', () => 
       fireEvent.click(screen.getByTestId('accordion-header-session'));
       expect(screen.queryByTestId('session-mode-control')).not.toBeInTheDocument();
       expect(screen.getByTestId('default-workspace-control')).toBeInTheDocument();
-      if (enterprise) expect(screen.queryByTestId('accordion-header-llm')).not.toBeInTheDocument();
-      else expect(await screen.findByTestId('accordion-header-llm')).toBeInTheDocument();
+      expect(screen.queryByText('LLM API Keys')).not.toBeInTheDocument();
     });
 
     it('REQ-SUB-014: admin retains Pro access without entitlement metadata', () => {
@@ -1271,79 +1311,6 @@ describe('SettingsPanel Component / REQ-AGENT-019 (branded settings UI)', () => 
     });
   });
 
-  describe('LLM API Keys', () => {
-    beforeEach(() => {
-      sessionStoreState.preferences.sessionMode = 'advanced';
-    });
-    afterEach(() => {
-      sessionStoreState.preferences.sessionMode = undefined;
-    });
-
-    it('renders LLM API Keys group heading', async () => {
-      render(() => <SettingsPanel isOpen={true} onClose={() => {}} />);
-
-      const header = await screen.findByTestId('accordion-header-llm');
-      expect(header).toBeInTheDocument();
-      const titleSpan = header.querySelector('.settings-group-title');
-      expect(titleSpan).toHaveTextContent('LLM API Keys');
-    });
-
-    it('REQ-AGENT-118 AC3: hides LLM key management in enterprise mode', () => {
-      render(() => <SettingsPanel isOpen={true} onClose={() => {}} enterpriseMode={true} />);
-
-      expect(screen.queryByTestId('accordion-header-llm')).not.toBeInTheDocument();
-    });
-
-    it('handles Escape in key entry before dismissing Settings and restoring focus', async () => {
-      const [open, setOpen] = createSignal(false);
-      render(() => <><button onClick={() => setOpen(true)}>Preferences</button>
-        <SettingsPanel isOpen={open()} onClose={() => setOpen(false)} /></>);
-      const opener = screen.getByRole('button', { name: 'Preferences' });
-      opener.focus();
-      fireEvent.click(opener);
-      fireEvent.click(await screen.findByTestId('accordion-header-llm'));
-      const connect = await screen.findByRole('button', { name: 'Connect to OpenAI' });
-      const popup = vi.spyOn(window, 'open').mockReturnValue(null);
-      try { fireEvent.click(connect); } finally { popup.mockRestore(); }
-      const input = screen.getByLabelText('OpenAI API key');
-      input.focus();
-      fireEvent.keyDown(input, { key: 'Escape' });
-      const panel = screen.getByRole('dialog', { name: 'Settings' });
-      expect(input).not.toBeInTheDocument();
-      const restored = within(panel).getByRole('button', { name: 'Connect to OpenAI' });
-      expect(restored).toHaveFocus();
-      fireEvent.keyDown(restored, { key: 'Escape' });
-      expect(screen.queryByRole('dialog', { name: 'Settings' })).toBeNull();
-      expect(opener).toHaveFocus();
-    });
-
-    it('renders OpenAI and Gemini provider rows after saved-key loading succeeds', async () => {
-      render(() => <SettingsPanel isOpen={true} onClose={() => {}} />);
-      fireEvent.click(await screen.findByTestId('accordion-header-llm'));
-
-      expect(await screen.findByTestId('llm-openai-row')).toBeInTheDocument();
-      expect(screen.getByTestId('llm-gemini-row')).toBeInTheDocument();
-    });
-
-    it('shows explanation text', async () => {
-      render(() => <SettingsPanel isOpen={true} onClose={() => {}} />);
-      fireEvent.click(await screen.findByTestId('accordion-header-llm'));
-
-      expect(screen.getByTestId('llm-keys-explanation')).toBeInTheDocument();
-    });
-
-    it('renders the LLM keys hint', async () => {
-      // Assert the element, not its wording — copy is free to change. Matches
-      // the sibling llm-keys-explanation assertion above.
-      render(() => <SettingsPanel isOpen={true} onClose={() => {}} />);
-      fireEvent.click(await screen.findByTestId('accordion-header-llm'));
-
-      // Content, not wording: getByTestId already throws on absence, so
-      // asserting presence alone would pass on an empty hint.
-      expect(screen.getByTestId('llm-keys-hint').textContent?.trim().length).toBeGreaterThan(0);
-    });
-  });
-
   describe('R2 Warning (admin)', () => {
     it('shows R2 warning hint in admin context', () => {
       render(() => (
@@ -1495,9 +1462,9 @@ describe('SettingsPanel Component / REQ-AGENT-019 (branded settings UI)', () => 
       render(() => <SettingsPanel isOpen={true} onClose={() => {}} />);
 
       const sessionHeader = screen.getByTestId('accordion-header-session');
-      const llmHeader = await screen.findByTestId('accordion-header-llm');
+      const toursHeader = await screen.findByTestId('accordion-header-tours');
       expect(sessionHeader).toHaveAttribute('aria-expanded', 'false');
-      expect(llmHeader).toHaveAttribute('aria-expanded', 'false');
+      expect(toursHeader).toHaveAttribute('aria-expanded', 'false');
       sessionStoreState.preferences.sessionMode = undefined;
     });
 
@@ -1579,10 +1546,10 @@ describe('SettingsPanel Component / REQ-AGENT-019 (branded settings UI)', () => 
       const [isOpen, setIsOpen] = createSignal(true);
       render(() => <SettingsPanel isOpen={isOpen()} onClose={() => setIsOpen(false)} />);
 
-      // Switch to LLM group (only visible in advanced mode)
-      const llmHeader = await screen.findByTestId('accordion-header-llm');
-      fireEvent.click(llmHeader);
-      expect(llmHeader).toHaveAttribute('aria-expanded', 'true');
+      // Switch to the Guided Tours group
+      const toursHeader = await screen.findByTestId('accordion-header-tours');
+      fireEvent.click(toursHeader);
+      expect(toursHeader).toHaveAttribute('aria-expanded', 'true');
 
       // Close and reopen
       setIsOpen(false);
@@ -1591,27 +1558,8 @@ describe('SettingsPanel Component / REQ-AGENT-019 (branded settings UI)', () => 
       // Appearance should be expanded again
       const appearanceHeader = screen.getByTestId('accordion-header-appearance');
       expect(appearanceHeader).toHaveAttribute('aria-expanded', 'true');
-      expect(await screen.findByTestId('accordion-header-llm')).toHaveAttribute('aria-expanded', 'false');
+      expect(await screen.findByTestId('accordion-header-tours')).toHaveAttribute('aria-expanded', 'false');
       sessionStoreState.preferences.sessionMode = undefined;
-    });
-  });
-
-  describe('LLM API Keys explanation', () => {
-    beforeEach(() => {
-      sessionStoreState.preferences.sessionMode = 'advanced';
-    });
-    afterEach(() => {
-      sessionStoreState.preferences.sessionMode = undefined;
-    });
-
-    it('shows explanation text with "Optional"', async () => {
-      render(() => <SettingsPanel isOpen={true} onClose={() => {}} />);
-
-      // Open LLM group first
-      fireEvent.click(await screen.findByTestId('accordion-header-llm'));
-
-      const explanation = screen.getByTestId('llm-keys-explanation');
-      expect(explanation.textContent).toContain('Optional');
     });
   });
 

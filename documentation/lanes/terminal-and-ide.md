@@ -255,7 +255,7 @@ Check centering without an active [repository restore notice](#repository-restor
 - At 1440 CSS px wide with 900 CSS px left below the header, expect a 1200 × 720 CSS px frame. Check the split separately with the workspace chevron below.
 - At 390 and 640 CSS px, verify the single outer header stays at the top edge, inside the safe area, for compact and full Chat. Full Chat fills the remaining area without gutters, border, or rounding.
 - With empty Chat and both side panes closed, rotate a phone from landscape to portrait without opening the keyboard.
-- In portrait with the keyboard closed, the compact panel stays centered and edge to edge, with a gray outline and the complete copyright and context footer visible. The footer must not require a keyboard cycle.
+- In portrait with the keyboard closed, the compact panel stays centered and edge to edge, with a gray outline and the complete copyright and context footer visible. The footer must not require a keyboard cycle. At 360, 390 and 432 CSS px, focus the prompt. Verify its accent ring sits inside matching one-pixel gray edges, including the right side. Check that the entire toolbar still fits.
 - Open the phone keyboard and change its height. The compact frame’s bottom edge should follow the keyboard without a second gap below the footer. The header stays at the top.
 - Close the keyboard and verify the same frame recenters. Repeat the open, resize and close checks with an active repository restore notice.
 - At 641 CSS px, verify the centered header and frame return.
@@ -424,6 +424,7 @@ The [Chromium fixture](../../scripts/ci/smoke-pi-web-system-rows.mjs) checks the
 - With Validator off and no tasks or only settled completions, click inactive **Tasks & Graphs**. It skips the popup and appends `create todos from open work and unfinished tasks, delete completed tasks` without sending or deleting tasks.
 - An unsuccessful popup read shows **Tasks unavailable**.
 - With open tasks, the header **+ New Task** icon appends `create a new todo task: `, including the trailing space.
+- On the phone sheet and the wider popup, compare **Update Tasks** and **+ New Task** with the bottom workflow buttons. Look for two complete 44 px controls, one shared divider and space before the panel edge. Check keyboard focus, then scroll the list and confirm both remain reachable.
 - The header **Update Tasks** icon appears only with open tasks. With Validator off it appends `update and consolidate tasks if necessary, delete completed tasks`. Both actions close the popup and focus the editor without sending.
 - Enable Validator and repeat inactive **Tasks & Graphs** and **Update Tasks**. **Update Tasks** starts with `review open tasks, ` while active. Both end with `delete completed tasks that passed Validator or never required validation`.
 - Verify the original draft, newline and editor focus remain intact without sending or deleting tasks.
@@ -707,6 +708,8 @@ For [REQ-TERM-056](../../sdd/spec/terminal.md#req-term-056-guided-tour-entry) an
 
 For [REQ-TERM-055](../../sdd/spec/terminal.md#req-term-055-guided-tours) AC6–7, advance to the Dashboard mode selector on phone, tablet and desktop. Check that the full border is visible and a line draws once from the selector to the adjacent card. Resize or rotate: both ends stay attached. The line extends where space allows and shortens when the keyboard or screen edge leaves less room for the card. With reduced motion the line appears immediately. For oversized targets, **Move tour** should uncover the opposite side.
 
+For AC8, advance to GitHub Latest with session cards behind the instructions. Check phone, tablet and desktop with coral and blue accents. No session text should show through the solid slate card. Look for the compass and **Guided tour** heading, feature name, progress and an uninterrupted line to the accent-outlined target. Check keyboard focus, touch targets and larger text on another tour.
+
 | Open or use | Expected result |
 |---|---|
 | Dashboard, then a Vibe or Code session | The matching tour highlights available controls. Only an actual Pi prompt in Demo offers `/login` for a subscription or API key. Check that a shell and Enterprise never show that step. |
@@ -720,11 +723,26 @@ For [REQ-TERM-055](../../sdd/spec/terminal.md#req-term-055-guided-tours) AC6–7
 | Settings normally | The Settings tour appears. Check that Guided Tours remains accessible with automatic tours off and in Enterprise. |
 | VS Code | A failed or blocked launch shows no tour. Explicitly launch or focus the editor successfully and return to Codeflare. Instructions appear in Codeflare, not in the editor tab. |
 
+Replay Settings from Guided Tours. Verify the panel opens Appearance and highlights its available controls, not just its heading. Advance through Session Defaults, Integrations when Cloudflare is available, Model Context Protocol, Guided Tours and, for admins only, Administration. Go back across each boundary and resume inside a different group. The target must be visible after expansion without changing settings, opening destinations or beginning authorization. Check phone-only Vibe Enter, non-touch clipboard, editable versus managed auto-sleep, configured and empty portal lists, and the difference between replay and a confirmed reset.
+
 On the Dashboard, check **GitHub Latest** and **Storage Usage** in both modes. The repository name opens GitHub. Select an enabled last-changed time to clone into a session. In Vibe Mode, with no eligible running session and room to create one, selecting that time starts a new session directly. If the time is disabled, for example because the session limit has been reached, the tour skips it. Advancing the tour must neither open GitHub nor start a clone. With an empty repository list, expect the summary but no repository or time highlight. Storage Usage explains counts and space, not a shortcut to open files.
 
 In Code Mode, check that the Dashboard tour points to the GitHub connection control or repository search as available. With a repository listed, check that the name opens GitHub and the visibility label or size opens the clone picker. In Storage Browser, check the path and enabled toolbar controls. With GitHub disabled, expect only Storage Browser. Advancing the tour must not clone a repository, sync files or open an upload dialog.
 
-In Vibe Mode, look for reasoning, Validator, Loop and Goal only when the matching controls are available. In Code Mode, check the new-terminal button separately from the tab strip. In Storage Browser, distinguish refreshing the listing from asking running sessions to sync. Check the selection, new folder and upload steps without changing files.
+In Vibe Mode, replay on phone, tablet and desktop. Follow the session header left to right, then Files and Events where available. In a compact empty chat or with Events hidden, expect no transcript highlight, even when resuming the retired “Follow the work” step. Show Events and keep an event group in view. **Next** and **Back** may highlight its disclosure, never the whole conversation. Scroll the event away or resume without it: continue to the prompt without moving the reading position. Check attachments, model and reasoning where available, then each workflow button in order. Navigation must not edit a draft or send anything.
+
+| Vibe control | Check the tour against the current action |
+|---|---|
+| Tasks & Graphs | Opens the list with unfinished work. Otherwise prepares a request to create tasks and clean up eligible completed tasks. Review before sending. |
+| Validator | When enabled, a short click or tap appends `Show execution graph.` to the draft. Send it to request the graph. Hold until the pause cue and release to pause instead. Tap while paused to resume. |
+| Loop | Works through ready tasks and waits when blocked. Tap to pause or resume immediately. |
+| Goal | With no goal, focus the prompt, suggesting `/goal` only when empty. Describe an objective and success criteria before sending. Active and resumable goals instead offer immediate pause or resume. |
+
+In Tasks & Graphs, on a narrow phone and wider screens, follow counts → circular arrow → plus → task status. Check that the two button outlines are centered, clear of the divider and connected to the right icon. Go back without adding text. **Update Tasks** drafts a review or consolidation request and cleanup of completed tasks. With Validator enabled only accepted or validation-exempt completed tasks qualify for deletion. **New Task** also prepares an editable draft. Neither changes tasks on tap. Check replay with no actions and resume a previous graph step without repeating the heading.
+
+In Code Mode, follow the header, first tab, plus, tiling when available and active terminal. In both Code and Vibe, verify that VS Code guidance explains browser access to the same files and commands running in the session, not on the local device. Return from the editor to a single stop on the launching control. In the switcher, check creation, optional MultiView, cards and menus in order. Compare Vibe direct launch with the Code agent chooser.
+
+In both browsers, go forward and back through visible actions. GitHub Search filters loaded names. Refresh and the plug precede the list: the plug may immediately disconnect or offer corporate connection management. In Storage Browser, check Sync before Hidden, then selection, new folder, upload and Refresh. Refresh just reloads the listing and stats. Check row guidance outside selection mode and verify download guidance disappears for blocked downloads or folder-only selections. Navigation must not change files or accounts.
 
 ### Authoring a tour
 

@@ -67,7 +67,7 @@ describe('kv-crypto / REQ-SEC-004 (credential encryption-at-rest cryptographic c
     it('round-trips: encrypt then decrypt returns original', async () => {
       const base64Key = await generateTestKeyBase64();
       const key = await importEncryptionKey(base64Key);
-      const plaintext = '{"openaiApiKey":"sk-test123","geminiApiKey":"AIza-xyz"}';
+      const plaintext = '{"githubToken":"sk-test123","cloudflareApiToken":"AIza-xyz"}';
 
       const encrypted = await encryptForKV(plaintext, key, 'my-kv-key');
       const decrypted = await decryptFromKV(encrypted.slice(3), key, 'my-kv-key');
@@ -121,7 +121,7 @@ describe('kv-crypto / REQ-SEC-004 (credential encryption-at-rest cryptographic c
     it('with v1: encrypted value + correct key -> returns parsed JSON', async () => {
       const base64Key = await generateTestKeyBase64();
       const key = await importEncryptionKey(base64Key);
-      const data = { openaiApiKey: 'sk-test', geminiApiKey: 'AIza-test' };
+      const data = { githubToken: 'sk-test', cloudflareApiToken: 'AIza-test' };
 
       const encrypted = await encryptForKV(JSON.stringify(data), key, 'test-key');
       await mockKV.put('test-key', encrypted);
@@ -154,7 +154,7 @@ describe('kv-crypto / REQ-SEC-004 (credential encryption-at-rest cryptographic c
     });
 
     it('with null key -> returns JSON.parse of stored value (plaintext mode)', async () => {
-      const data = { openaiApiKey: 'sk-plain', geminiApiKey: 'AIza-plain' };
+      const data = { githubToken: 'sk-plain', cloudflareApiToken: 'AIza-plain' };
       mockKV._set('test-key', data);
 
       const result = await getAndDecrypt<typeof data>(mockKV as any, 'test-key', null);
@@ -179,7 +179,7 @@ describe('kv-crypto / REQ-SEC-004 (credential encryption-at-rest cryptographic c
     it('plaintext JSON + encryption key -> returns data AND re-encrypts (migration)', async () => {
       const base64Key = await generateTestKeyBase64();
       const key = await importEncryptionKey(base64Key);
-      const data = { openaiApiKey: 'sk-migrate-me', geminiApiKey: 'AIza-migrate' };
+      const data = { githubToken: 'sk-migrate-me', cloudflareApiToken: 'AIza-migrate' };
 
       // Store as plaintext JSON (pre-encryption legacy entry)
       mockKV._set('test-key', data);
@@ -208,7 +208,7 @@ describe('kv-crypto / REQ-SEC-004 (credential encryption-at-rest cryptographic c
 
     it('REQ-SEC-006: concurrent legacy reads preserve the original data in readable ciphertext', async () => {
       const key = await importEncryptionKey(await generateTestKeyBase64());
-      const data = { openaiApiKey: 'sk-concurrent', nested: { retained: true } };
+      const data = { githubToken: 'sk-concurrent', nested: { retained: true } };
       mockKV._set('test-key', data);
       const put = mockKV.put.getMockImplementation()!;
       let completeWrite!: () => void;
@@ -233,7 +233,7 @@ describe('kv-crypto / REQ-SEC-004 (credential encryption-at-rest cryptographic c
     it('plaintext JSON + encryption key + write-back failure -> still returns data', async () => {
       const base64Key = await generateTestKeyBase64();
       const key = await importEncryptionKey(base64Key);
-      const data = { openaiApiKey: 'sk-keep-me' };
+      const data = { githubToken: 'sk-keep-me' };
 
       // Store as plaintext JSON
       mockKV._set('test-key', data);
@@ -261,7 +261,7 @@ describe('kv-crypto / REQ-SEC-004 (credential encryption-at-rest cryptographic c
     it('with key -> stores v1: prefixed encrypted string', async () => {
       const base64Key = await generateTestKeyBase64();
       const key = await importEncryptionKey(base64Key);
-      const data = { openaiApiKey: 'sk-secret' };
+      const data = { githubToken: 'sk-secret' };
 
       await encryptAndStore(mockKV as any, 'test-key', data, key);
 
@@ -273,7 +273,7 @@ describe('kv-crypto / REQ-SEC-004 (credential encryption-at-rest cryptographic c
     });
 
     it('without key -> stores JSON.stringify(value)', async () => {
-      const data = { openaiApiKey: 'sk-plain' };
+      const data = { githubToken: 'sk-plain' };
 
       await encryptAndStore(mockKV as any, 'test-key', data, null);
 
@@ -284,7 +284,7 @@ describe('kv-crypto / REQ-SEC-004 (credential encryption-at-rest cryptographic c
     it('round-trips with getAndDecrypt when encrypted', async () => {
       const base64Key = await generateTestKeyBase64();
       const key = await importEncryptionKey(base64Key);
-      const data = { openaiApiKey: 'sk-test', geminiApiKey: 'AIza-test' };
+      const data = { githubToken: 'sk-test', cloudflareApiToken: 'AIza-test' };
 
       await encryptAndStore(mockKV as any, 'test-key', data, key);
       const result = await getAndDecrypt<typeof data>(mockKV as any, 'test-key', key);
