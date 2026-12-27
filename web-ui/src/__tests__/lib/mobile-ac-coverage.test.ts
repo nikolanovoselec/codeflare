@@ -70,6 +70,7 @@ describe('REQ-MOB-001: Terminal fully usable on mobile devices', () => {
       // Simulate keyboard open
       mockVirtualKeyboard.boundingRect.height = 336;
       geometryHandler();
+      await Promise.resolve();
 
       // Height signal must be non-zero - proves layout will reduce terminal height
       expect(mobile.getKeyboardHeight()).toBe(336);
@@ -86,11 +87,13 @@ describe('REQ-MOB-001: Terminal fully usable on mobile devices', () => {
       // Open
       mockVirtualKeyboard.boundingRect.height = 336;
       geometryHandler();
+      await Promise.resolve();
       expect(mobile.isVirtualKeyboardOpen()).toBe(true);
 
       // Close
       mockVirtualKeyboard.boundingRect.height = 0;
       geometryHandler();
+      await Promise.resolve();
       expect(mobile.isVirtualKeyboardOpen()).toBe(false);
       expect(mobile.getKeyboardHeight()).toBe(0);
     });
@@ -126,6 +129,7 @@ describe('REQ-MOB-001: Terminal fully usable on mobile devices', () => {
       // Simulate viewport shrinking when keyboard opens (iOS pattern)
       mockVisualViewport.height = 504;
       resizeHandler!();
+      await Promise.resolve();
 
       // Keyboard state updated - proves refit trigger path is active
       expect(mobile.isVirtualKeyboardOpen()).toBe(true);
@@ -231,6 +235,7 @@ describe('REQ-MOB-002: Virtual keyboard opens reliably on tap', () => {
     // geometrychange should now be accepted (window from first call expired)
     mockVirtualKeyboard.boundingRect.height = 336;
     geometryHandler();
+    await Promise.resolve();
 
     expect(mobile.isVirtualKeyboardOpen()).toBe(true);
     expect(firstCallDone).toBeLessThanOrEqual(Date.now());
@@ -286,6 +291,7 @@ describe('REQ-MOB-002: Virtual keyboard opens reliably on tap', () => {
     vi.advanceTimersByTime(60);
     mockVirtualKeyboard.boundingRect.height = 300;
     geometryHandler();
+    await Promise.resolve();
 
     const height = mobile.getKeyboardHeight();
     // Height must be exactly what was reported - proves reduction signal is correct
@@ -392,6 +398,7 @@ describe('REQ-MOB-010: FitAddon fit calls are coordinated', () => {
     vi.advanceTimersByTime(60);
     mockVirtualKeyboard.boundingRect.height = 336;
     geometryHandler!();
+    await Promise.resolve();
 
     // Gate condition for ResizeObserver: keyboard IS open, so RO must skip scrollToBottom
     expect(mobile.isVirtualKeyboardOpen()).toBe(true);

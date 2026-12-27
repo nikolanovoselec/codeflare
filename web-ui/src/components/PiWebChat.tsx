@@ -241,9 +241,8 @@ function StockChatFrame(props: ConversationFeedback & {
   let stopConnectionWatch: (() => void) | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let transcriptPoll: ReturnType<typeof setInterval> | undefined;
-  let stopCompactWatch: (() => void) | undefined;
-  let sampleCompactHistory: (() => void) | undefined;
-  createEffect(() => props.keyboardInset, () => sampleCompactHistory?.());
+  let compactWatch: ReturnType<typeof watchCompactHistory> | undefined;
+  createEffect(() => props.keyboardInset, () => compactWatch?.sample());
   // The embedded document can paint before the iframe load event. Keep it
   // laid out, but covered from mount through the existing style check.
   const [styling, setStyling] = createSignal(true);
@@ -264,7 +263,8 @@ function StockChatFrame(props: ConversationFeedback & {
     stopHistorySignal?.(); stopHistorySignal = undefined;
     stopConnectionWatch?.(); stopConnectionWatch = undefined;
     stopBootstrapWatch?.(); stopBootstrapWatch = undefined;
-    stopCompactWatch?.();
+    compactWatch?.dispose();
+    compactWatch = undefined;
   };
   let compactHeight: number | undefined;
   let expansionTimer: ReturnType<typeof setTimeout> | undefined;
@@ -278,131 +278,6 @@ function StockChatFrame(props: ConversationFeedback & {
     if (animate) expansionTimer = setTimeout(() => props.onPanelSize?.(), 300);
   };
 
-  const watchCompactHistory = (frame: HTMLIFrameElement, doc: Document, app: StockApp) => {
-    // The embedded client signals history readiness even when the empty
-    // transcript has no DOM changes. Brief sampling also covers older frames.
-    let checkedChat: StockHistory | null | undefined;
-    let observedRoots: ShadowRoot[] = [];
-    let measuredCompactHeight: number | undefined;
-    let observedControls: HTMLElement[] = [];
-    const controls = (chat: StockHistory | null) => Array.from(chat?.parentElement?.children ?? [])
-      .filter((part): part is HTMLElement => part instanceof (doc.defaultView?.HTMLElement ?? HTMLElement)
-        && (part.slot === 'composer' || part.slot === 'status'));
-    let complete = false;
-    let disposed = false;
-    let checks = 0;
-    let sampling: ReturnType<typeof setInterval> | undefined;
-    const dom = new MutationObserver(() => sample());
-    const layout = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(() => sample());
-    const stopSampling = () => { clearInterval(sampling); sampling = undefined; };
-    const sample = () => {
-      if (disposed || complete || !frame.isConnected || frame.contentDocument !== doc) return;
-      const chat = app.shadowRoot?.querySelector<StockHistory>('main.chat-view > conversation-layout > chat-view') ?? null;
-      const parts = controls(chat);
-      // The autocomplete and notification hosts stay mounted when empty.
-      // Their rendered content changes behind separate stock shadow roots.
-      const editor = parts.find(part => part.slot === 'composer')?.querySelector('prompt-editor')?.shadowRoot;
-      const suggestions = editor?.querySelector('autocomplete-menu')?.shadowRoot;
-      const notifications = app.shadowRoot?.querySelector('main.chat-view > notification-area')?.shadowRoot;
-      const roots = [chat?.shadowRoot, editor, suggestions, notifications].filter((root): root is ShadowRoot => !!root);
-      if (chat !== checkedChat || roots.length !== observedRoots.length || roots.some((root, i) => root !== observedRoots[i])) {
-        if (chat !== checkedChat) measuredCompactHeight = undefined;
-        dom.disconnect();
-        dom.observe(doc.documentElement, { attributes: true, attributeFilter: ['data-pi-web-loading'] });
-        if (app.shadowRoot) dom.observe(app.shadowRoot, { subtree: true, childList: true, attributes: true, attributeFilter: ['class'] });
-        for (const root of roots) {
-          dom.observe(root, { subtree: true, childList: true, ...(root === notifications && { attributeFilter: ['class'] }) });
-        }
-        checkedChat = chat;
-        observedRoots = roots;
-      }
-      // Stock can add the composer/status slots after mounting chat-view.
-      // Watch their layout even if the transcript element never changes.
-      if (layout) {
-        for (const prior of observedControls) if (!parts.includes(prior)) layout.unobserve(prior);
-        for (const part of parts) if (!observedControls.includes(part)) layout.observe(part);
-        observedControls = parts;
-      }
-      if (doc.documentElement.hasAttribute('data-pi-web-loading') || !chat?.historyReady
-        || !Array.isArray(chat.messages) || typeof chat.messageTotal !== 'number') {
-        compact(doc);
-        return;
-      }
-      stopSampling();
-      const visibleMessage = (message: unknown) => !message || typeof message !== 'object'
-        || !('role' in message) || message.role !== 'system';
-      if (chat.messageTotal > chat.messages.length || chat.messages.some(visibleMessage)) complete = true;
-      // Stock mounts these hosts only while their pickers are requested. The
-      // native dialog opens later in a nested shadow root this watcher cannot see.
-      const picker = app.shadowRoot?.querySelector(
-        'main.chat-view > :is(model-picker, command-picker), auth-dialog',
-      );
-      if (complete || picker || todoNeedsSpace || app.isRenderedModalOpen?.() || chat.pendingDialogs?.length || chat.closedDialogs?.length
-        || suggestions?.querySelector('[data-ui-context="completions"]') || notifications?.querySelector('.notification-tray:not(.collapsed)')) {
-        compact(doc, undefined, complete);
-        if (complete) stopCompactWatch?.();
-        return;
-      }
-      // Keep the stock Files and Sessions panes usable before the first message.
-      if (app.shadowRoot?.querySelector(
-        '.shell:not(.two-column-layout) > workspace-panel, ' +
-        '.shell:not(.navigation-panel-collapsed) > #navigation-panel > app-navigation-panel',
-      )) {
-        compact(doc);
-        return;
-      }
-      // A parked/hidden iframe has no reliable measurements. Keep its known
-      // empty layout until visibility or ResizeObserver supplies real geometry.
-      if (measuredCompactHeight !== undefined && document.hidden) return;
-      const { height: frameHeight, width: frameWidth } = frame.getBoundingClientRect();
-      // A visible phone can temporarily have zero height until we add the
-      // keyboard inset to its cap. Only a parked frame loses both dimensions.
-      if (!frameHeight && !frameWidth && measuredCompactHeight !== undefined) return;
-      const historyHeight = chat.getBoundingClientRect().height;
-      const composerHeight = parts.find(part => part.slot === 'composer')?.offsetHeight ?? 0;
-      const status = parts.find(part => part.slot === 'status');
-      const statusHeight = status?.offsetHeight ?? 0;
-      // At a narrower breakpoint the stock tab row can grow while the empty
-      // history is already at zero. Include any footer overflow in the cap.
-      const { borderTopWidth, borderBottomWidth } = getComputedStyle(frame);
-      const borderHeight = (parseFloat(borderTopWidth) || 0) + (parseFloat(borderBottomWidth) || 0);
-      const footerBottom = status?.getBoundingClientRect().bottom ?? 0;
-      const remaining = Math.max(frameHeight, footerBottom + borderHeight) - historyHeight;
-      // Add the keyboard margin back to the outer cap. Keep the previous
-      // measurement only while the keyboard leaves too little room to remeasure.
-      const inset = props.keyboardInset;
-      const height = inset > 0 && historyHeight === 0 && measuredCompactHeight !== undefined && frameHeight < measuredCompactHeight
-        ? measuredCompactHeight : remaining;
-      measuredCompactHeight = composerHeight > 0 && statusHeight > 0 && height >= composerHeight + statusHeight
-        ? height : undefined;
-      compact(doc, measuredCompactHeight === undefined ? undefined : Math.ceil(measuredCompactHeight + inset));
-    };
-    layout?.observe(frame);
-    // Native modal focus changes can happen entirely inside stock shadow roots.
-    const modalFocusChanged = () => queueMicrotask(sample);
-    doc.addEventListener('codeflare-transcript-readiness', sample);
-    doc.addEventListener('focusin', modalFocusChanged);
-    doc.addEventListener('focusout', modalFocusChanged);
-    const resampleVisible = () => { if (!document.hidden) sample(); };
-    document.addEventListener('visibilitychange', resampleVisible);
-    sampleCompactHistory = sample;
-    stopCompactWatch = () => {
-      disposed = true;
-      document.removeEventListener('visibilitychange', resampleVisible);
-      sampleCompactHistory = undefined;
-      stopSampling();
-      dom.disconnect();
-      layout?.disconnect();
-      doc.removeEventListener('codeflare-transcript-readiness', sample);
-      doc.removeEventListener('focusin', modalFocusChanged);
-      doc.removeEventListener('focusout', modalFocusChanged);
-    };
-    sampling = setInterval(() => {
-      sample();
-      if (++checks >= 50) stopSampling();
-    }, 200);
-    sample();
-  };
   onSettled(() => () => {
     cancel();
     clearTimeout(expansionTimer);
@@ -569,7 +444,7 @@ function StockChatFrame(props: ConversationFeedback & {
       const expanded = (event as CustomEvent<{ expanded?: unknown }>).detail?.expanded;
       if (expanded === false || expanded === true && !blocked && pending) {
         todoNeedsSpace = expanded;
-        sampleCompactHistory?.();
+        compactWatch?.sample();
       }
     };
     doc.addEventListener('codeflare-todo-fit', fit);
@@ -578,7 +453,7 @@ function StockChatFrame(props: ConversationFeedback & {
     return () => {
       doc.removeEventListener('codeflare-todo-open', request);
       doc.removeEventListener('codeflare-todo-fit', fit);
-      if (todoNeedsSpace) { todoNeedsSpace = false; sampleCompactHistory?.(); }
+      if (todoNeedsSpace) { todoNeedsSpace = false; compactWatch?.sample(); }
       doc.removeEventListener('codeflare-todo-close', request);
       if (pending) {
         props.onTodoIntent(props.src, frame, doc, 'todo-close', pending);
@@ -589,9 +464,11 @@ function StockChatFrame(props: ConversationFeedback & {
   // Host publishes the attachment only after binding a new or restored transcript.
   // Start the writer alongside navigation, not from a later document load or
   // visibility change. The status response is never a readiness signal.
+  // Resolve the lazy JSX prop in an owned computation, not inside onSettled.
+  const startupBudget = createMemo(() => props.startupBudget);
   onSettled(() => {
-    const budget = props.startupBudget;
-    if (!budget || budget.attempts || budget.startupRequested || !props.watchShell || props.startupQuestion
+    const budget = startupBudget();
+    if (!budget || budget.attempts || budget.startupRequested || !watchShell()
       || document.hidden || !shellFrame.isConnected || shellFrame.src !== props.src) return;
     const source = new URL(props.src);
     const query = source.searchParams;
@@ -662,7 +539,13 @@ function StockChatFrame(props: ConversationFeedback & {
     brandingObserver = new MutationObserver(updateChatBranding);
     brandingObserver.observe(shell, { attributes: true, attributeFilter: ['style', 'data-brand-font', 'data-brand-scale'] });
     props.onStartupFailure?.(false);
-    if (props.onPanelSize) watchCompactHistory(frame, doc, app);
+    if (props.onPanelSize) {
+      compactWatch = watchCompactHistory(frame, doc, app, {
+        keyboardInset: () => props.keyboardInset,
+        todoNeedsSpace: () => todoNeedsSpace,
+        compact: (height, animate) => compact(doc, height, animate),
+      });
+    }
     if (!props.onStartupReady) { setStyling(false); return; }
     // Publish a handle to this document; only the startup Open gesture calls it.
     const focusPrompt = () => focusStockStartupPrompt(frame, doc, props.src);
@@ -772,7 +655,7 @@ function StockChatFrame(props: ConversationFeedback & {
           if (!transcriptReady) {
             // Size the confirmed-empty frame before the parent can enable Open.
             // This also catches a chat-view that mounted after layout sampling ended.
-            sampleCompactHistory?.();
+            compactWatch?.sample();
             props.onStartupReady?.(true, doc === firstDocument ? focusPrompt : undefined);
           }
           transcriptReady = true;
@@ -781,7 +664,7 @@ function StockChatFrame(props: ConversationFeedback & {
         // Older images don't expose a versioned transcript readiness signal.
         timer = setTimeout(() => {
           if (frame.isConnected && frame.contentDocument === doc && !root.hasAttribute('data-pi-web-loading')) {
-            sampleCompactHistory?.();
+            compactWatch?.sample();
             setLabelShell(app.shadowRoot);
             if (doc === firstDocument && app.shadowRoot) {
               props.onStartupReady?.(true, focusPrompt);
@@ -809,6 +692,136 @@ function StockChatFrame(props: ConversationFeedback & {
       {shell => <VibeButtonLabels frame={loadedFrame!} shell={shell} keyboardOpen={props.keyboardOpen} />}
     </Show>
   </>;
+}
+
+export function watchCompactHistory(frame: HTMLIFrameElement, doc: Document, app: StockApp, options: {
+  keyboardInset: () => number;
+  todoNeedsSpace: () => boolean;
+  compact: (height?: number, animate?: boolean) => void;
+}) {
+  const { keyboardInset, todoNeedsSpace, compact } = options;
+  // The embedded client signals history readiness even when the empty
+  // transcript has no DOM changes. Brief sampling also covers older frames.
+  let checkedChat: StockHistory | null | undefined;
+  let observedRoots: ShadowRoot[] = [];
+  let measuredCompactHeight: number | undefined;
+  let observedControls: HTMLElement[] = [];
+  const controls = (chat: StockHistory | null) => Array.from(chat?.parentElement?.children ?? [])
+    .filter((part): part is HTMLElement => part instanceof (doc.defaultView?.HTMLElement ?? HTMLElement)
+      && (part.slot === 'composer' || part.slot === 'status'));
+  let complete = false;
+  let disposed = false;
+  let checks = 0;
+  let sampling: ReturnType<typeof setInterval> | undefined;
+  const dom = new MutationObserver(() => sample());
+  const layout = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(() => sample());
+  const stopSampling = () => { clearInterval(sampling); sampling = undefined; };
+  const sample = () => {
+    if (disposed || complete || !frame.isConnected || frame.contentDocument !== doc) return;
+    const chat = app.shadowRoot?.querySelector<StockHistory>('main.chat-view > conversation-layout > chat-view') ?? null;
+    const parts = controls(chat);
+    // The autocomplete and notification hosts stay mounted when empty.
+    // Their rendered content changes behind separate stock shadow roots.
+    const editor = parts.find(part => part.slot === 'composer')?.querySelector('prompt-editor')?.shadowRoot;
+    const suggestions = editor?.querySelector('autocomplete-menu')?.shadowRoot;
+    const notifications = app.shadowRoot?.querySelector('main.chat-view > notification-area')?.shadowRoot;
+    const roots = [chat?.shadowRoot, editor, suggestions, notifications].filter((root): root is ShadowRoot => !!root);
+    if (chat !== checkedChat || roots.length !== observedRoots.length || roots.some((root, i) => root !== observedRoots[i])) {
+      if (chat !== checkedChat) measuredCompactHeight = undefined;
+      dom.disconnect();
+      dom.observe(doc.documentElement, { attributes: true, attributeFilter: ['data-pi-web-loading'] });
+      if (app.shadowRoot) dom.observe(app.shadowRoot, { subtree: true, childList: true, attributes: true, attributeFilter: ['class'] });
+      for (const root of roots) {
+        dom.observe(root, { subtree: true, childList: true, ...(root === notifications && { attributeFilter: ['class'] }) });
+      }
+      checkedChat = chat;
+      observedRoots = roots;
+    }
+    // Stock can add the composer/status slots after mounting chat-view.
+    // Watch their layout even if the transcript element never changes.
+    if (layout) {
+      for (const prior of observedControls) if (!parts.includes(prior)) layout.unobserve(prior);
+      for (const part of parts) if (!observedControls.includes(part)) layout.observe(part);
+      observedControls = parts;
+    }
+    if (doc.documentElement.hasAttribute('data-pi-web-loading') || !chat?.historyReady
+      || !Array.isArray(chat.messages) || typeof chat.messageTotal !== 'number') {
+      compact();
+      return;
+    }
+    stopSampling();
+    const visibleMessage = (message: unknown) => !message || typeof message !== 'object'
+      || !('role' in message) || message.role !== 'system';
+    if (chat.messageTotal > chat.messages.length || chat.messages.some(visibleMessage)) complete = true;
+    // Stock mounts these hosts only while their pickers are requested. The
+    // native dialog opens later in a nested shadow root this watcher cannot see.
+    const picker = app.shadowRoot?.querySelector(
+      'main.chat-view > :is(model-picker, command-picker), auth-dialog',
+    );
+    if (complete || picker || todoNeedsSpace() || app.isRenderedModalOpen?.() || chat.pendingDialogs?.length || chat.closedDialogs?.length
+      || suggestions?.querySelector('[data-ui-context="completions"]') || notifications?.querySelector('.notification-tray:not(.collapsed)')) {
+      compact(undefined, complete);
+      if (complete) dispose();
+      return;
+    }
+    // Keep the stock Files and Sessions panes usable before the first message.
+    if (app.shadowRoot?.querySelector(
+      '.shell:not(.two-column-layout) > workspace-panel, ' +
+      '.shell:not(.navigation-panel-collapsed) > #navigation-panel > app-navigation-panel',
+    )) {
+      compact();
+      return;
+    }
+    // A parked/hidden iframe has no reliable measurements. Keep its known
+    // empty layout until visibility or ResizeObserver supplies real geometry.
+    if (measuredCompactHeight !== undefined && document.hidden) return;
+    const { height: frameHeight, width: frameWidth } = frame.getBoundingClientRect();
+    // A visible phone can temporarily have zero height until we add the
+    // keyboard inset to its cap. Only a parked frame loses both dimensions.
+    if (!frameHeight && !frameWidth && measuredCompactHeight !== undefined) return;
+    const historyHeight = chat.getBoundingClientRect().height;
+    const composerHeight = parts.find(part => part.slot === 'composer')?.offsetHeight ?? 0;
+    const status = parts.find(part => part.slot === 'status');
+    const statusHeight = status?.offsetHeight ?? 0;
+    // At a narrower breakpoint the stock tab row can grow while the empty
+    // history is already at zero. Include any footer overflow in the cap.
+    const { borderTopWidth, borderBottomWidth } = getComputedStyle(frame);
+    const borderHeight = (parseFloat(borderTopWidth) || 0) + (parseFloat(borderBottomWidth) || 0);
+    const footerBottom = status?.getBoundingClientRect().bottom ?? 0;
+    const remaining = Math.max(frameHeight, footerBottom + borderHeight) - historyHeight;
+    // Add the keyboard margin back to the outer cap. Keep the previous
+    // measurement only while the keyboard leaves too little room to remeasure.
+    const inset = keyboardInset();
+    const height = inset > 0 && historyHeight === 0 && measuredCompactHeight !== undefined && frameHeight < measuredCompactHeight
+      ? measuredCompactHeight : remaining;
+    measuredCompactHeight = composerHeight > 0 && statusHeight > 0 && height >= composerHeight + statusHeight
+      ? height : undefined;
+    compact(measuredCompactHeight === undefined ? undefined : Math.ceil(measuredCompactHeight + inset));
+  };
+  layout?.observe(frame);
+  // Native modal focus changes can happen entirely inside stock shadow roots.
+  const modalFocusChanged = () => queueMicrotask(sample);
+  doc.addEventListener('codeflare-transcript-readiness', sample);
+  doc.addEventListener('focusin', modalFocusChanged);
+  doc.addEventListener('focusout', modalFocusChanged);
+  const resampleVisible = () => { if (!document.hidden) sample(); };
+  document.addEventListener('visibilitychange', resampleVisible);
+  const dispose = () => {
+    disposed = true;
+    document.removeEventListener('visibilitychange', resampleVisible);
+    stopSampling();
+    dom.disconnect();
+    layout?.disconnect();
+    doc.removeEventListener('codeflare-transcript-readiness', sample);
+    doc.removeEventListener('focusin', modalFocusChanged);
+    doc.removeEventListener('focusout', modalFocusChanged);
+  };
+  sampling = setInterval(() => {
+    sample();
+    if (++checks >= 50) stopSampling();
+  }, 200);
+  sample();
+  return { sample, dispose };
 }
 
 // A retained Chat keeps its frame and draft while the terminal owns the
@@ -1116,7 +1129,7 @@ export default function PiWebChat(props: PiWebChatProps) {
   // Reset failure with the keyed attachment, before retry effects inspect its budget.
   const [frameFailed, setFrameFailed] = createSignal<false | 'navigation' | 'bootstrap'>(() => {
     frame();
-    return false;
+    return false as const;
   });
   const retryFrame = (source: NonNullable<ReturnType<typeof frame>>) => {
     if (frame() !== source || document.hidden || props.recoveryEnabled === false || props.status.startupQuestion) return;

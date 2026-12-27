@@ -1,6 +1,6 @@
 import { branding, WORDMARK } from '../lib/brand';
 import { isPiWebSession } from '../lib/pi-web-session';
-import { Component, Show, For, onSettled, onCleanup, createSignal, createMemo, createEffect, createTrackedEffect, Switch, Match } from 'solid-js';
+import { Component, Show, For, flush, onSettled, onCleanup, createSignal, createMemo, createEffect, createTrackedEffect, Switch, Match } from 'solid-js';
 import PiWorkspaceMode, { type PiWorkspaceModeBinding } from './PiWorkspaceMode';
 import ConnectCard from './github/ConnectCard';
 import ClonePicker from './github/ClonePicker';
@@ -162,11 +162,11 @@ const Dashboard: Component<DashboardProps> = (props) => {
   // Register disposal on the conditional branch, not in the unowned ref callback.
   const bindDiv = (set: typeof setProfileEmail) => {
     let element: HTMLDivElement;
-    onCleanup(() => set(current => current === element ? undefined : current));
-    return (node: HTMLDivElement) => {
-      element = node;
-      set(node);
-    };
+    onSettled(() => {
+      set(element);
+      return () => { set(current => current === element ? undefined : current); };
+    });
+    return (node: HTMLDivElement) => { element = node; };
   };
   const [userMenuPos, setUserMenuPos] = createSignal({ top: 0, right: 0, sheet: false });
   let userBtnRef: HTMLButtonElement | undefined;
@@ -282,9 +282,12 @@ const Dashboard: Component<DashboardProps> = (props) => {
   const flipBrowsers = () => viewport() === 'mobile';
   const flipTo = (face: 'github' | 'storage') => {
     const incoming = face === 'github' ? githubFaceRef : storageFaceRef;
-    // The tour's capture handler may already have revealed the destination.
-    // Restarting the flip then would collapse its target during measurement.
-    if (incoming?.hidden) incoming.removeAttribute('data-tour-revealed');
+    if (incoming?.hidden) {
+      // Publish the tour's capture-phase reveal before reading the DOM. Restarting
+      // a revealed face's animation would collapse its target during measurement.
+      flush();
+      if (incoming.hidden) incoming.removeAttribute('data-tour-revealed');
+    }
     setPanelFace(face);
     if (!flipBrowsers()) return;
     onSettled(() => {

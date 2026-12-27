@@ -122,7 +122,7 @@ describe('FloatingTerminalButtons / REQ-MOB-006 (sticky Ctrl button)', () => {
       });
     });
 
-    it('removes visible class from labels after 3 seconds', () => {
+    it('removes visible class from labels after 3 seconds', async () => {
       render(() => <FloatingTerminalButtons showTerminal={true} />);
 
       const labels = document.querySelectorAll('.floating-btn-label');
@@ -134,7 +134,7 @@ describe('FloatingTerminalButtons / REQ-MOB-006 (sticky Ctrl button)', () => {
       });
 
       // Advance past the 3-second timeout
-      vi.advanceTimersByTime(3000);
+      await vi.advanceTimersByTimeAsync(3000);
 
       labels.forEach((label) => {
         expect(label).not.toHaveClass('visible');

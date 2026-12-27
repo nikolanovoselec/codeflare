@@ -199,6 +199,27 @@ describe('StorageBrowser / REQ-STOR-016 (standalone and Dashboard R2 browsing)',
     vi.unstubAllGlobals();
   });
 
+  it('clears Dashboard selection on disposal but retains standalone selection', async () => {
+    for (const standalone of [false, true]) {
+      const view = render(() => <StorageBrowser standalone={standalone} />);
+      selection.setSelection(['notes.md'], ['reports/']);
+      view.unmount();
+      await Promise.resolve();
+      expect(selection.selectedKeys).toEqual(standalone ? ['notes.md'] : []);
+      expect(selection.selectedPrefixes).toEqual(standalone ? ['reports/'] : []);
+    }
+  });
+
+  it('does not clear a replacement selection after Dashboard disposal', async () => {
+    const view = render(() => <StorageBrowser />);
+    selection.setSelection(['old.md'], []);
+    view.unmount();
+    selection.setSelection(['new.md'], ['reports/']);
+    await Promise.resolve();
+    expect(selection.selectedKeys).toEqual(['new.md']);
+    expect(selection.selectedPrefixes).toEqual(['reports/']);
+  });
+
   describe('Rendering', () => {
     it.each([true, false])('REQ-STOR-264 AC4: populated R2 with no sessions and disconnected GitHub (enabled=%s)', enabled => {
       vi.spyOn(githubStore, 'enabled', 'get').mockReturnValue(enabled);
@@ -1400,7 +1421,7 @@ describe('StorageBrowser / REQ-STOR-016 (standalone and Dashboard R2 browsing)',
       const button = screen.getByTestId('storage-sync-now-btn');
       expect(button).toBeDisabled();
       mockStoppedSessionIds = ['running'];
-      setMetrics({ running: 'syncing' });
+      flush(() => setMetrics({ running: 'syncing' }));
       expect(button).toBeEnabled();
       button.click();
       expect(mockSyncNow).toHaveBeenCalledTimes(1);
@@ -1416,7 +1437,7 @@ describe('StorageBrowser / REQ-STOR-016 (standalone and Dashboard R2 browsing)',
       const button = screen.getByTestId('storage-sync-now-btn');
       expect(button).toBeDisabled();
       mockReadSyncStatus.mockClear();
-      setHidden(true);
+      flush(() => setHidden(true));
       expect(screen.getByTestId('storage-browser')).not.toBeVisible();
       await vi.advanceTimersByTimeAsync(5000);
       expect(mockReadSyncStatus).not.toHaveBeenCalled();
@@ -1426,8 +1447,8 @@ describe('StorageBrowser / REQ-STOR-016 (standalone and Dashboard R2 browsing)',
       expect(button).toBeDisabled(); // No settlement observed; the first read on return was unavailable.
       await vi.advanceTimersByTimeAsync(2000);
       expect(button).toBeEnabled();
-      setHidden(true);
-      setHidden(false);
+      flush(() => setHidden(true));
+      flush(() => setHidden(false));
       expect(button).toBeEnabled();
       button.click();
       expect(mockSyncNow).toHaveBeenCalledTimes(1);

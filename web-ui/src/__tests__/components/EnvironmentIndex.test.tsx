@@ -299,7 +299,7 @@ describe('REQ-ENTERPRISE-031 explicit routing activation', () => {
       const values = { ...(mode === 'enterprise' && { governedMode: false, viewOnlyStorage: false }), syncPolicyMode };
       await fireEvent.click(screen.getByRole('button', { name: 'Review changes' }));
       expect(await screen.findByText(syncPolicyMode === 'include'
-        ? 'Include: save only approved locations' : 'Exclude (default): save unless excluded')).toBeVisible();
+        ? 'Include: save only approved locations' : 'Exclude (default): save unless excluded', { selector: 'dd' })).toBeVisible();
       expect(screen.getByText('Nothing is saved until Apply change. Only the tasks listed below will run.')).toBeVisible();
       expect(screen.getByText('Update saved-file locations')).toBeVisible();
       expect(screen.queryByRole('heading', { name: 'Execution succeeded' })).not.toBeInTheDocument();
@@ -774,7 +774,7 @@ describe('REQ-ENTERPRISE-031 explicit routing activation', () => {
     });
     await fireEvent.click(reviewButton);
     expect(api.preview).toHaveBeenLastCalledWith('aiRouting', 7, expected);
-    await fireEvent.click(screen.getByRole('button', { name: 'Back to edit' }));
+    await fireEvent.click(await screen.findByRole('button', { name: 'Back to edit' }));
     await section('Connection');
     await fireEvent.click(screen.getByRole('button', { name: 'Check connection' }));
     await screen.findByText('Connected · 0 routes readable');

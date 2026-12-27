@@ -70,6 +70,8 @@ const TerminalTabs: Component<TerminalTabsProps> = (props) => {
     if (cancelDrag || !isMobile() || tabId === '1') return;
     clearLongPress();
     longPressTimer = setTimeout(() => {
+      // A synthesized click after release must not select the tab or dismiss its popup.
+      suppressClickFor = tabId;
       setClosePopupTabId(tabId);
       longPressTimer = null;
     }, 500);
@@ -149,7 +151,7 @@ const TerminalTabs: Component<TerminalTabsProps> = (props) => {
 
   let strip!: HTMLDivElement;
   const [drag, setDrag] = createSignal<{ id: string; offset: number } | null>(null);
-  let cancelDrag: (() => void) | undefined;
+  let cancelDrag: ((disposing?: boolean) => void) | undefined;
   let suppressClickFor: string | undefined;
 
   // A gesture belongs to the strip and order it started in, not a replacement session.
@@ -163,7 +165,7 @@ const TerminalTabs: Component<TerminalTabsProps> = (props) => {
     },
   );
   onCleanup(() => {
-    cancelDrag?.();
+    cancelDrag?.(true);
     clearLongPress();
   });
 
@@ -186,17 +188,17 @@ const TerminalTabs: Component<TerminalTabsProps> = (props) => {
     const options = { signal: listeners.signal };
     handle.setPointerCapture(pointerId);
 
-    const cancel = () => {
+    const cancel = (disposing = false) => {
       listeners.abort();
       cancelDrag = undefined;
       if (handle.hasPointerCapture(pointerId)) handle.releasePointerCapture(pointerId);
-      setDrag(null);
+      if (!disposing) setDrag(null);
     };
     cancelDrag = cancel;
     const onCancel = (e: PointerEvent) => {
       if (e.pointerId === pointerId) cancel();
     };
-    window.addEventListener('blur', cancel, options);
+    window.addEventListener('blur', () => cancel(), options);
     window.addEventListener('keydown', e => {
       if (e.key === 'Escape') cancel();
     }, options);

@@ -88,6 +88,8 @@ describe('SessionSwitcher / REQ-TERM-018', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.mocked(terminalWorkspaceStore.getActiveWorkspace).mockReturnValue({ kind: 'dashboard' });
+    vi.mocked(terminalWorkspaceStore.reconcileMultiView).mockReturnValue(null);
     viewportMock.setViewport?.('desktop');
     dropdownProps.latest = null;
   });
@@ -132,8 +134,8 @@ describe('SessionSwitcher / REQ-TERM-018', () => {
     );
 
     it('preserves MultiView label case with a running session focused', () => {
-      vi.mocked(terminalWorkspaceStore.getActiveWorkspace).mockReturnValueOnce({ kind: 'multiview', id: 'multiview:1' });
-      vi.mocked(terminalWorkspaceStore.reconcileMultiView).mockReturnValueOnce({
+      vi.mocked(terminalWorkspaceStore.getActiveWorkspace).mockReturnValue({ kind: 'multiview', id: 'multiview:1' });
+      vi.mocked(terminalWorkspaceStore.reconcileMultiView).mockReturnValue({
         id: 'multiview:1', name: 'MultiView #1', memberSessionIds: ['s1', 's2'], focusedSessionId: 's1', layout: '2-split',
       });
       render(() => <SessionSwitcher {...defaultProps} />);

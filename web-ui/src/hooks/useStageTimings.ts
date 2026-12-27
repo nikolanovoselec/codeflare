@@ -1,4 +1,4 @@
-import { createSignal, createTrackedEffect, onCleanup } from 'solid-js';
+import { createEffect, createMemo, createSignal, untrack } from 'solid-js';
 import { stageOrder } from '../lib/stages';
 import type { InitProgress, InitStage } from '../types';
 
@@ -32,73 +32,51 @@ export function useStageTimings(
     return completion ? (completion.completedAt - completion.startedAt) / 1000 : null;
   };
   let surfaceStartedAt: number | undefined;
-  let startAttempt: InitProgress['startAttempt'];
-  createTrackedEffect(() => {
-    const next = progress()?.startAttempt;
-    if (next === startAttempt) return;
-    startAttempt = next;
-    surfaceStartedAt = undefined;
-    setStageTimes({});
-    setStartTime(0);
-    setTotalTime(null);
-    setSurfaceCompletion(next && surfaceCompletions.get(next));
-  });
+  // Read reactive props in the compute phase. A parent getter may itself
+  // create a memo, which is not allowed inside a tracked effect callback.
+  createEffect(() => {
+    const data = progress();
+    return {
+      stage: stage(),
+      loadingSurface: preparingSurface(),
+      attempt: data?.startAttempt,
+      startedAt: data?.startedAt,
+      observed: data?.stageStartedAt,
+      readyAt: data?.stageStartedAt?.ready,
+    };
+  }, ({ stage: currentStage, loadingSurface, attempt, startedAt, observed, readyAt }, previous) => {
+    const now = Date.now();
+    const newAttempt = attempt !== previous?.attempt;
+    // Writes commit together. Use the new attempt's values here rather than
+    // reading the previous attempt's signals back after resetting them.
+    let completion = newAttempt ? attempt && surfaceCompletions.get(attempt) : untrack(surfaceCompletion);
+    let start = newAttempt ? 0 : untrack(startTime);
+    if (newAttempt) {
+      surfaceStartedAt = undefined;
+      setStageTimes({});
+      setTotalTime(null);
+    }
+    if (!start && currentStage && currentStage !== 'stopped' && currentStage !== 'error') {
+      start = startedAt || now;
+    }
+    setStartTime(start);
 
-  // Update current time every 100ms for live elapsed display
-  let timerInterval: number | undefined;
-  createTrackedEffect(() => {
-    const currentStage = stage();
-    const loadingSurface = preparingSurface();
     if (loadingSurface) {
-      if (!surfaceCompletion()) surfaceStartedAt ??= Date.now();
+      if (!completion) surfaceStartedAt ??= now;
     } else if (surfaceStartedAt !== undefined) {
       if (currentStage === 'ready') {
-        const completion = { startedAt: surfaceStartedAt, completedAt: Date.now() };
-        if (startAttempt) surfaceCompletions.set(startAttempt, completion);
-        setSurfaceCompletion(completion);
+        completion = { startedAt: surfaceStartedAt, completedAt: now };
+        if (attempt) surfaceCompletions.set(attempt, completion);
       }
       surfaceStartedAt = undefined;
     }
-    if (!currentStage || (currentStage === 'ready' && !loadingSurface) || currentStage === 'error') {
-      if (timerInterval) {
-        clearInterval(timerInterval);
-        timerInterval = undefined;
-      }
-      // Calculate total time when ready (only if startTime was captured)
-      if (currentStage === 'ready' && totalTime() === null && startTime() > 0) {
-        const readyAt = surfaceCompletion()?.completedAt ?? progress()?.stageStartedAt?.ready;
-        setTotalTime(((readyAt ?? Date.now()) - startTime()) / 1000);
-      }
-      return;
-    }
-    if (!timerInterval) {
-      timerInterval = window.setInterval(() => {
-        setCurrentTime(Date.now());
-      }, 100);
-    }
-  });
-
-  onCleanup(() => {
-    if (timerInterval) {
-      clearInterval(timerInterval);
-    }
-  });
-
-  // Track stage transitions for elapsed time calculation
-  createTrackedEffect(() => {
-    const currentStage = stage();
-    if (!currentStage || currentStage === 'stopped') return;
-
-    // Capture startTime on first real stage transition
-    if (!startTime() && currentStage !== 'error') {
-      const progressData = progress();
-      const ts = progressData?.startedAt || Date.now();
-      setStartTime(ts);
+    setSurfaceCompletion(completion);
+    if (currentStage === 'ready' && !loadingSurface && start > 0 && (newAttempt || untrack(totalTime) === null)) {
+      setTotalTime(((completion?.completedAt ?? readyAt ?? now) - start) / 1000);
     }
 
-    if (progress()?.stageStartedAt) return;
+    if (!currentStage || currentStage === 'stopped' || observed) return;
     setStageTimes(prev => {
-      const now = Date.now();
       const updated = { ...prev };
 
       // If this stage hasn't started yet, record its start time
@@ -121,6 +99,16 @@ export function useStageTimings(
 
       return updated;
     });
+  });
+
+  const clockRunning = createMemo(() => {
+    const currentStage = stage();
+    return !!currentStage && currentStage !== 'error' && (currentStage !== 'ready' || preparingSurface());
+  });
+  createEffect(clockRunning, running => {
+    if (!running) return;
+    const timer = window.setInterval(() => setCurrentTime(Date.now()), 100);
+    return () => clearInterval(timer);
   });
 
   const getElapsedTime = (stageKey: InitStage, getStatus: (key: InitStage) => string): string => {

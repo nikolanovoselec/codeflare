@@ -74,6 +74,11 @@ const TerminalArea: Component<TerminalAreaProps> = (props) => {
     return props.piWebTerminalConnect ?? true;
   };
 
+  const handoffCallback = (terminalId: string) => {
+    const attachment = props.codeAttachment;
+    return attachment?.terminalId === terminalId ? attachment.onAttached : undefined;
+  };
+
   // Derive session state from store directly (avoids prop drilling from Layout)
   const activeSession = createMemo(() => sessionStore.getActiveSession() ?? null);
   const activeSessionId = () => sessionStore.activeSessionId;
@@ -299,7 +304,7 @@ const TerminalArea: Component<TerminalAreaProps> = (props) => {
                     focused={nativeInteractive() && tabId === activeTerminals()!.activeTabId}
                     connect={nativeConnect(tabId)}
                     preserveDomFocus={props.preserveDomFocus}
-                    onHandoffAttached={props.codeAttachment?.terminalId === tabId ? props.codeAttachment.onAttached : undefined}
+                    onHandoffAttached={handoffCallback(tabId)}
                     alwaysObserveResize={nativeInteractive()}
                     hideInitProgress={true}
                     onError={props.onTerminalError}
@@ -352,7 +357,7 @@ const TerminalArea: Component<TerminalAreaProps> = (props) => {
               active={nativeInteractive()} visible={showNativeTerminal()}
               focused={nativeInteractive() && pane.id === focusedPaneId()} connect={nativeConnect(pane.terminalId)}
               preserveDomFocus={props.preserveDomFocus}
-              onHandoffAttached={props.codeAttachment?.terminalId === pane.terminalId ? props.codeAttachment.onAttached : undefined}
+              onHandoffAttached={handoffCallback(pane.terminalId)}
               onError={props.onTerminalError} onInitComplete={() => props.onOpenSessionById(pane.sessionId)}
               onOpenReady={() => props.onWorkspaceReady?.(pane.sessionId)} />
           );

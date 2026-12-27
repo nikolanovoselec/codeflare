@@ -286,6 +286,8 @@ window.analytics = {
     shell.scrollTop = shell.scrollHeight;
     if (menu) menu.click();
     const navigation = menu ? await ui.findByRole('dialog', { name: 'Administration' }) : document.body;
+    if (menu) check(navigation.open && navigation.contains(document.activeElement) && menu.getAttribute('aria-expanded') === 'true',
+      'Reopening navigation after dismissal must focus the open drawer');
     within(navigation).getByRole('link', { name: 'Environment' }).click();
     const heading = await ui.findByRole('heading', { name: 'Environment', level: 1 });
     await new Promise(requestAnimationFrame);
@@ -295,6 +297,7 @@ window.analytics = {
     checkFit(shell);
 
     if (innerWidth === 899) {
+      check(!navigation.open && menu.getAttribute('aria-expanded') === 'false', 'Route selection must dismiss navigation before reopening');
       menu.click();
       const drawer = await ui.findByRole('dialog', { name: 'Administration' });
       frameElement.style.width = '899.5px';

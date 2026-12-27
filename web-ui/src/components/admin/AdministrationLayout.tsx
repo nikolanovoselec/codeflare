@@ -46,10 +46,17 @@ const AdministrationLayout: Component<{ children?: JSX.Element }> = (props) => {
   let shell: HTMLDivElement | undefined;
   let drawer: HTMLDialogElement | undefined;
 
+  // close() restores focus immediately, but the native close event is queued.
+  // Reset the request now so the menu can reopen before that event arrives.
+  const closeDrawer = () => {
+    setDrawerOpen(false);
+    if (drawer?.open) drawer.close();
+  };
+
   // Solid keeps this scroll container mounted across child routes. Query-only
   // edits (e.g. the Analytics period) must not move the reader back to the top.
   createEffect(() => location.pathname, () => {
-    if (drawer?.open) drawer.close();
+    closeDrawer();
     if (shell) shell.scrollTop = 0;
   }, { defer: true });
 
@@ -57,7 +64,7 @@ const AdministrationLayout: Component<{ children?: JSX.Element }> = (props) => {
     if (!open) return;
     drawer?.showModal();
     const mobile = window.matchMedia('(max-width: 899px)');
-    const closeOnExit = () => { if (!mobile.matches) drawer?.close(); };
+    const closeOnExit = () => { if (!mobile.matches) closeDrawer(); };
     mobile.addEventListener('change', closeOnExit);
     return () => mobile.removeEventListener('change', closeOnExit);
   });
@@ -95,7 +102,7 @@ const AdministrationLayout: Component<{ children?: JSX.Element }> = (props) => {
             class={['admin-navigation-item', { 'is-active': isActive(item.href) }]}
             aria-current={isActive(item.href) ? 'page' : undefined}
             title={item.label}
-            onClick={() => drawer?.open && drawer.close()}
+            onClick={closeDrawer}
           >
             <Icon path={item.icon} size={18} aria-hidden="true" />
             <span>{item.label}</span>
@@ -151,14 +158,15 @@ const AdministrationLayout: Component<{ children?: JSX.Element }> = (props) => {
                 class="admin-drawer"
                 aria-label="Administration"
                 ref={drawer}
+                onCancel={event => { event.preventDefault(); closeDrawer(); }}
                 onClose={event => { if (!event.currentTarget.open) setDrawerOpen(false); }}
                 onClick={event => {
                   const panel = event.currentTarget;
-                  if (event.target === panel && event.clientX >= panel.getBoundingClientRect().right) panel.close();
+                  if (event.target === panel && event.clientX >= panel.getBoundingClientRect().right) closeDrawer();
                 }}
               >
                 <Show when={drawerOpen()}>
-                  <button type="button" class="admin-icon-button admin-drawer-close" aria-label="Close navigation" onClick={() => drawer?.close()}>
+                  <button type="button" class="admin-icon-button admin-drawer-close" aria-label="Close navigation" onClick={closeDrawer}>
                     <Icon path={mdiClose} size={22} />
                   </button>
                   <Navigation />

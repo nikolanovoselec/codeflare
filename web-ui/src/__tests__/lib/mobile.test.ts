@@ -173,6 +173,7 @@ describe('mobile.ts / REQ-MOB-002 (virtual keyboard opens reliably on tap) / REQ
       // Simulate stale geometrychange with keyboard height (within 50ms)
       mockVirtualKeyboard.boundingRect.height = 300;
       geometryHandler();
+      await Promise.resolve();
 
       // Should have been ignored — keyboard should NOT be reported as open
       expect(mobile.isVirtualKeyboardOpen()).toBe(false);
@@ -200,6 +201,7 @@ describe('mobile.ts / REQ-MOB-002 (virtual keyboard opens reliably on tap) / REQ
       // Now simulate geometrychange — should be accepted
       mockVirtualKeyboard.boundingRect.height = 300;
       geometryHandler();
+      await Promise.resolve();
 
       expect(mobile.isVirtualKeyboardOpen()).toBe(true);
       expect(mobile.getKeyboardHeight()).toBe(300);
@@ -246,6 +248,7 @@ describe('mobile.ts / REQ-MOB-002 (virtual keyboard opens reliably on tap) / REQ
       vi.advanceTimersByTime(100);
       mockVirtualKeyboard.boundingRect.height = 300;
       geometryHandler();
+      await Promise.resolve();
       const firstOpenHeight = mobile.getKeyboardHeight();
       expect(mobile.isVirtualKeyboardOpen()).toBe(true);
 
@@ -253,12 +256,14 @@ describe('mobile.ts / REQ-MOB-002 (virtual keyboard opens reliably on tap) / REQ
       (window as any).innerHeight = 847;
       mockVirtualKeyboard.boundingRect.height = 0;
       geometryHandler();
+      await Promise.resolve();
       expect(mobile.isVirtualKeyboardOpen()).toBe(false);
 
       // Re-open — height must match first open (baseline not corrupted)
       (window as any).innerHeight = 847;
       mockVirtualKeyboard.boundingRect.height = 300;
       geometryHandler();
+      await Promise.resolve();
       expect(mobile.getKeyboardHeight()).toBe(firstOpenHeight);
       expect(mobile.isVirtualKeyboardOpen()).toBe(true);
     });
@@ -319,6 +324,7 @@ describe('mobile.ts / REQ-MOB-002 (virtual keyboard opens reliably on tap) / REQ
       // Simulate keyboard opening — visualViewport shrinks
       mockVisualViewport.height = 400;
       resizeHandler!();
+      await Promise.resolve();
 
       expect(mobile.isVirtualKeyboardOpen()).toBe(true);
       expect(mobile.getKeyboardHeight()).toBe(400);
@@ -343,6 +349,7 @@ describe('mobile.ts / REQ-MOB-002 (virtual keyboard opens reliably on tap) / REQ
       // Address bar change — small diff, under threshold
       mockVisualViewport.height = 750;
       resizeHandler!();
+      await Promise.resolve();
 
       expect(mobile.isVirtualKeyboardOpen()).toBe(false);
       expect(mobile.getKeyboardHeight()).toBe(0);
@@ -367,11 +374,13 @@ describe('mobile.ts / REQ-MOB-002 (virtual keyboard opens reliably on tap) / REQ
       // Open keyboard
       mockVisualViewport.height = 400;
       resizeHandler!();
+      await Promise.resolve();
       expect(mobile.isVirtualKeyboardOpen()).toBe(true);
 
       // Close keyboard — visualViewport returns to full height
       mockVisualViewport.height = 800;
       resizeHandler!();
+      await Promise.resolve();
       expect(mobile.isVirtualKeyboardOpen()).toBe(false);
       expect(mobile.getKeyboardHeight()).toBe(0);
     });
@@ -395,6 +404,7 @@ describe('mobile.ts / REQ-MOB-002 (virtual keyboard opens reliably on tap) / REQ
       // iOS fires scroll events when the visual viewport shifts
       mockVisualViewport.height = 350;
       scrollHandler!();
+      await Promise.resolve();
 
       expect(mobile.isVirtualKeyboardOpen()).toBe(true);
       expect(mobile.getKeyboardHeight()).toBe(450);
@@ -456,12 +466,15 @@ describe('mobile.ts / REQ-MOB-002 (virtual keyboard opens reliably on tap) / REQ
         expect(viewport()).toBe('desktop');
         tabletMatches = true;
         dispatch('(max-width: 1023px)', true);
+        await Promise.resolve();
         expect(viewport()).toBe('tablet');
         mobileMatches = true;
         dispatch('(max-width: 640px)', true);
+        await Promise.resolve();
         expect(viewport()).toBe('mobile');
         mobileMatches = false;
         dispatch('(max-width: 640px)', false);
+        await Promise.resolve();
         expect(viewport()).toBe('tablet');
       } finally {
         Object.defineProperty(window, 'matchMedia', { configurable: true, value: originalMatchMedia });

@@ -763,7 +763,7 @@ These compatibility anchors resolve dated changelog references to retired review
 
 **Constraints:**
 
-- A separate paid completion report is off by default. Explicit opt-in permits a tool-free report after completion. <!-- @impl: scripts/patch-pi-goal-review-control.mjs::patchProgressSettings --> <!-- @test: host/__tests__/pi-goal-review-control-patch.test.js (REQ-AGENT-293: completion does not start a separate paid report by default) --> <!-- @test: host/__tests__/pi-goal-review-control-patch.test.js (REQ-AGENT-293: explicit completion report consent preserves the native tool-free report) -->
+- The separate paid, tool-free report after Goal completion defaults off and requires explicit opt-in. <!-- @impl: scripts/patch-pi-goal-review-control.mjs::patchProgressSettings --> <!-- @test: host/__tests__/pi-goal-review-control-patch.test.js (REQ-AGENT-293: completion does not start a separate paid report by default) --> <!-- @test: host/__tests__/pi-goal-review-control-patch.test.js (REQ-AGENT-293: explicit completion report consent preserves the native tool-free report) -->
 - Goal refuses mixed wait batches before sibling execution. <!-- @impl: scripts/patch-pi-goal-review-control.mjs::preparePiGoalSources --> <!-- @test: host/__tests__/pi-goal-review-control-patch.test.js (REQ-AGENT-293: native mixed wait batches reject every sibling before execution) -->
 - Goal stays exact-pinned and integrity-locked; shadow pin upgrades must pass the source transform before opening the update PR.
 - Todo Loop does not inherit Goal settings or source transforms.

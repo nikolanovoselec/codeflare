@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, fireEvent, cleanup } from '@solidjs/testing-library';
+import { createSignal, flush } from 'solid-js';
 import Select from '../../components/ui/Select';
 
 afterEach(() => cleanup());
@@ -20,6 +21,15 @@ describe('Select', () => {
     const sel = document.querySelector('select') as HTMLSelectElement;
     fireEvent.change(sel, { target: { value: 'b' } });
     expect(onChange).toHaveBeenCalledWith('b');
+  });
+
+  it('keeps the selected account when refreshed options replace the list', () => {
+    const [accounts, refresh] = createSignal(opts);
+    const { getByRole } = render(() => <Select value="b" options={accounts()} onChange={() => {}} />);
+    expect(getByRole('combobox')).toHaveValue('b');
+    flush(() => refresh([{ value: 'a', label: 'Alpha' }, { value: 'b', label: 'Beta updated' }]));
+    expect(getByRole('combobox')).toHaveValue('b');
+    expect(getByRole('option', { selected: true })).toHaveTextContent('Beta updated');
   });
 
   it('honors the disabled prop', () => {

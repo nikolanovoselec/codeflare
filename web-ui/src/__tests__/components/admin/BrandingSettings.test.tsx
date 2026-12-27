@@ -42,7 +42,7 @@ describe('REQ-SETUP-032: Branding and Domain', () => {
     toggle.focus();
     expect(toggle).toHaveFocus();
     expect(toggle).toHaveAccessibleDescription(/controls are hidden/);
-    toggle.click();
+    await fireEvent.click(toggle);
     expect(toggle).toBeChecked();
     expect(toggle).toHaveAccessibleDescription(/Settings → Appearance/);
     expect(branding().allowPersonalOverrides).toBe(false);

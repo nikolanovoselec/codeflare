@@ -195,11 +195,11 @@ const Header: Component<HeaderProps> = (props) => {
 
   const bindProfileDiv = (set: typeof setProfileEmail) => {
     let element: HTMLDivElement;
-    onCleanup(() => set(current => current === element ? undefined : current));
-    return (node: HTMLDivElement) => {
-      element = node;
-      set(node);
-    };
+    onSettled(() => {
+      set(element);
+      return () => { set(current => current === element ? undefined : current); };
+    });
+    return (node: HTMLDivElement) => { element = node; };
   };
 
   // Keep the existing account links delegated to the router in either placement.

@@ -1,5 +1,5 @@
 import { cleanup, fireEvent, render, screen, within } from '@solidjs/testing-library';
-import { createSignal } from 'solid-js';
+import { createSignal, flush } from 'solid-js';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import TourSpotlight from '../../components/tours/TourSpotlight';
 
@@ -47,6 +47,7 @@ it('portals a named, described nonmodal step and delegates each action to the pa
   expect(button('Back')).toBeDisabled();
   fireEvent.click(button('Next'));
   view.step(1);
+  flush();
   expect(card()).toHaveTextContent(/Guided tour.*Workspace.*2 of 2/);
   fireEvent.click(button('Finish'));
   fireEvent.click(button('Back'));
@@ -236,6 +237,7 @@ it('draws once per step and keeps the same timeline while the target moves', () 
     expect(motion.draws(path)).toEqual([first]);
     expect(motion.draws(path)[0]).toBe(first);
     view.step(1);
+    flush();
     expect(motion.draws(path)).toEqual([{ from: 1, to: 0 }]);
     expect(motion.draws(path)[0]).not.toBe(first);
     view.unmount();

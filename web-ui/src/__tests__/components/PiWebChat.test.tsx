@@ -25,6 +25,11 @@ function chatFrame(): HTMLIFrameElement {
   return frame;
 }
 
+// The observer (or queued focus sample) publishes the height first; Solid then commits the panel style.
+function afterHistoryMutation() {
+  return new Promise<void>(resolve => queueMicrotask(resolve));
+}
+
 describe('REQ-AGENT-346: Vibe workflow labels', () => {
   beforeEach(() => {
     vi.useFakeTimers();
@@ -165,6 +170,7 @@ describe('REQ-AGENT-346: Vibe workflow labels', () => {
     await vi.advanceTimersByTimeAsync(32);
     expect(screen.queryByText('Goal')).toBeNull();
     background(true);
+    await Promise.resolve();
     background(false);
     await vi.advanceTimersByTimeAsync(32);
     expect(screen.queryByText('Goal')).toBeNull();
@@ -223,6 +229,7 @@ describe('REQ-AGENT-346: Vibe workflow labels', () => {
     await vi.advanceTimersByTimeAsync(2000);
     expect(screen.getByText('Tasks & Graphs')).toBeVisible();
     background(true);
+    await Promise.resolve();
     expect(screen.queryByText('Tasks & Graphs')).toBeNull();
     background(false);
     await vi.advanceTimersByTimeAsync(2999);
@@ -231,6 +238,7 @@ describe('REQ-AGENT-346: Vibe workflow labels', () => {
     expect(screen.queryByText('Tasks & Graphs')).toBeNull();
     saveSettings({ showButtonLabels: false });
     background(true);
+    await Promise.resolve();
     background(false);
     await vi.advanceTimersByTimeAsync(32);
     expect(screen.queryByText('Tasks & Graphs')).toBeNull();
@@ -348,6 +356,7 @@ describe('REQ-AGENT-346: Vibe workflow labels', () => {
     await vi.advanceTimersByTimeAsync(32);
     expect(screen.queryByText('Tasks & Graphs')).toBeNull();
     resize(0);
+    await Promise.resolve();
     saveSettings({ showButtonLabels: true });
     resize(300);
     await vi.advanceTimersByTimeAsync(32);
@@ -360,6 +369,7 @@ describe('REQ-AGENT-346: Vibe workflow labels', () => {
     await vi.advanceTimersByTimeAsync(32);
     expect(screen.queryByText('Tasks & Graphs')).toBeNull();
     resize(0);
+    await Promise.resolve();
     resize(300);
     await vi.advanceTimersByTimeAsync(32);
     expect(screen.getByText('Tasks & Graphs')).toBeInTheDocument();
@@ -411,12 +421,15 @@ describe('Vibe attention recovery', () => {
       const state = doc.documentElement.dataset;
       const flags = { type: 'workflow-state', loop: 'enabled', goal: 'resumable', todo: 'active' };
       socket.receive(flags);
+      await Promise.resolve();
       expect(state.codeflareValidatorState).toBe('unavailable');
       expect(state.codeflareLoopState).toBe('enabled');
       socket.receive({ ...flags, validator: 'paused', running: 999999, queued: 999999 });
+      await Promise.resolve();
       expect(state.codeflareValidatorState).toBe(v2 ? 'paused' : 'unavailable');
       socket.receive({ ...flags, validator: 'enabled', packet: 'private' });
       socket.receive({ ...flags, validator: 'unrecognized' });
+      await Promise.resolve();
       expect(state.codeflareValidatorState).toBe(v2 ? 'paused' : 'unavailable');
       const requestId = 'task1';
       const replies: unknown[] = [];
@@ -441,6 +454,7 @@ describe('Vibe attention recovery', () => {
       socket.receive({ ...response, tasks: [] });
       expect(replies).toEqual(confirmed);
       socket.close();
+      await Promise.resolve();
       expect(state.codeflareValidatorState).toBeUndefined();
     } finally {
       view.unmount();
@@ -482,26 +496,34 @@ describe('Vibe attention recovery', () => {
       expect(attrs(doc)).toEqual(['paused', 'none']);
       const busy = { loop: 'enabled', goal: 'active', todo: 'active', running: 2, queued: 1 };
       first.receive(busy);
+      await Promise.resolve();
       const activity = (page: Document) => page.documentElement.getAttribute('data-codeflare-agents');
       expect(activity(doc)).toBe('2 agents running · 1 queued');
       first.receive({ ...busy, running: -1 });
+      await Promise.resolve();
       expect(activity(doc)).toBe('2 agents running · 1 queued');
       first.receive({ ...busy, running: 0 });
+      await Promise.resolve();
       expect(activity(doc)).toBe('1 agent queued');
       first.receive({ loop: 'enabled', goal: 'active', todo: 'active' });
+      await Promise.resolve();
       expect(activity(doc)).toBeNull();
       first.receive({ ...busy, running: 1, queued: 0 });
+      await Promise.resolve();
       expect(activity(doc)).toBe('1 agent running');
       expect(attrs(doc)).toEqual(['enabled', 'active']);
       expect(doc.documentElement.getAttribute('data-codeflare-todo-state')).toBe('active');
       setStatus(waiting);
+      await Promise.resolve();
       expect(activity(doc)).toBeNull();
       expect(doc.documentElement.hasAttribute('data-codeflare-workflow-blocked')).toBe(true);
       expect(attrs(doc)).toEqual(['enabled', 'active']);
       setStatus(active);
+      await Promise.resolve();
       expect(doc.documentElement.hasAttribute('data-codeflare-workflow-blocked')).toBe(false);
       first.receive({ loop: 'paused', goal: 'unverified' });
       first.receive({ loop: 'paused', goal: 'resumable', path: '/private' });
+      await Promise.resolve();
       expect(attrs(doc)).toEqual(['enabled', 'active']);
       const foreign = load(`https://foreign.example${CHAT_URL}`);
       expect(activity(doc)).toBeNull();
@@ -512,22 +534,28 @@ describe('Vibe attention recovery', () => {
       expect(attrs(reloaded)).toEqual(['enabled', 'active']);
       expect(activity(reloaded)).toBe('1 agent running');
       first.close();
+      await Promise.resolve();
       expect(activity(reloaded)).toBeNull();
       expect(attrs(reloaded)).toEqual([null, null]);
       expect(reloaded.documentElement.hasAttribute('data-codeflare-todo-state')).toBe(false);
       await vi.advanceTimersByTimeAsync(3000);
       first.receive({ loop: 'paused', goal: 'none' });
+      await Promise.resolve();
       expect(attrs(reloaded)).toEqual([null, null]);
       const second = clients[1]!;
       second.receive({ loop: 'paused', goal: 'resumable' });
+      await Promise.resolve();
       expect(attrs(reloaded)).toEqual(['paused', 'resumable']);
       const replacementUrl = CHAT_URL.replace(ATTACHMENT, '00000000-0000-4000-8000-000000000002').replace('native-pi-a', 'native-pi-b');
       setStatus({ ...active, chatUrl: replacementUrl });
+      await Promise.resolve();
       const replacement = load(replacementUrl);
       second.receive({ loop: 'enabled', goal: 'active' });
+      await Promise.resolve();
       expect(attrs(reloaded)).toEqual([null, null]);
       expect(attrs(replacement)).toEqual([null, null]);
       clients[2]!.receive({ loop: 'unavailable', goal: 'unavailable' });
+      await Promise.resolve();
       expect(attrs(replacement)).toEqual(['unavailable', 'unavailable']);
       expect(clients.every(client => client.send.mock.calls.length === 0)).toBe(true);
     } finally {
@@ -537,7 +565,7 @@ describe('Vibe attention recovery', () => {
     }
   });
 
-  it('delivers Todo replies only to the current document and open request', () => {
+  it('delivers Todo replies only to the current document and open request', async () => {
     const clients: AttentionSocket[] = [];
     class AttentionSocket {
       static OPEN = 1;
@@ -614,11 +642,13 @@ describe('Vibe attention recovery', () => {
       const invalidated = vi.fn();
       current.addEventListener('codeflare-todo-invalidated', invalidated);
       setStatus({ ...active });
+      await Promise.resolve();
       expect(chatFrame().contentDocument).toBe(current);
       expect(invalidated).not.toHaveBeenCalled();
       socket.receive({ type: 'todo-list', requestId: 'second', revision: 'r2', tasks: [{ id: 2, subject: 'Still current', status: 'pending', blockedBy: [] }] });
       expect(observed.mock.lastCall?.[0].detail.tasks).toEqual([{ id: 2, subject: 'Still current', status: 'pending', blockedBy: [] }]);
       setStatus(waiting);
+      await Promise.resolve();
       expect(invalidated.mock.lastCall?.[0].detail).toEqual({ requestId: 'second', revoked: true });
       expect(socket.send).toHaveBeenLastCalledWith(JSON.stringify({ type: 'todo-close', requestId: 'second' }));
     } finally { view.unmount(); vi.unstubAllGlobals(); }
@@ -653,6 +683,7 @@ describe('Vibe attention recovery', () => {
       setVisible(false);
       await vi.advanceTimersByTimeAsync(60_000);
       setVisible(true);
+      await Promise.resolve();
       const workflowStates = () => ['todo', 'loop', 'goal'].map(key => doc.documentElement.getAttribute(`data-codeflare-${key}-state`));
       expect(workflowStates()).toEqual(['active', 'enabled', 'active']);
       const list = vi.fn();
@@ -680,12 +711,14 @@ describe('Vibe attention recovery', () => {
         await vi.advanceTimersByTimeAsync(15_000);
         expect(clients).toHaveLength(3);
         renewed.receive(flags);
+        await Promise.resolve();
         expect(workflowStates()).toEqual([null, null, null]);
         expect(doc.documentElement.dataset.codeflareAgents).toBeUndefined();
         expect(renewed.sent).toEqual([]);
       }
       const current = result === 'no-snapshot' ? clients[2]! : renewed;
       current.receive(flags);
+      await Promise.resolve();
       expect(chatFrame()).toBe(frame);
       expect(workflowStates()).toEqual(['active', 'paused', 'none']);
       expect(doc.documentElement.dataset.codeflareAgents).toBe('1 agent running');
@@ -704,6 +737,7 @@ describe('Vibe attention recovery', () => {
       if (result !== 'new-branch') {
         expect(list.mock.lastCall?.[0].detail).toMatchObject({ requestId: 'current-branch', tasks: null, exhausted: true });
         current.receive(flags);
+        await Promise.resolve();
         expect(workflowStates()).toEqual(['active', 'paused', 'none']);
         current.receive({ ...reply, requestId: 'current-branch' });
         expect(list).toHaveBeenCalledTimes(1);
@@ -746,8 +780,10 @@ describe('Vibe attention recovery', () => {
       const state = doc.documentElement.dataset;
       clients[0]!.open();
       clients[0]!.confirm();
+      await Promise.resolve();
       expect(state.codeflareLoopState).toBe('enabled');
       clients[0]!.close();
+      await Promise.resolve();
       expect(state.codeflareLoopState).toBeUndefined();
       await vi.advanceTimersByTimeAsync(3000);
       if (failure === 'closed') {
@@ -764,6 +800,7 @@ describe('Vibe attention recovery', () => {
       stale.open();
       stale.confirm();
       current.open();
+      await Promise.resolve();
       expect(state.codeflareTodoState).toBeUndefined();
       expect(state.codeflareAgents).toBeUndefined();
       current.confirm();
@@ -815,6 +852,7 @@ describe('Vibe attention recovery', () => {
       const resumed = clients[3]!;
       resumed.readyState = AttentionSocket.OPEN;
       resumed.onmessage?.({ data: JSON.stringify({ type: 'workflow-state', todo: 'active', validator: 'paused', loop: 'enabled', goal: 'active' }) });
+      await Promise.resolve();
       expect(doc.documentElement.dataset).toMatchObject({
         codeflareTodoState: 'active', codeflareValidatorState: 'paused', codeflareLoopState: 'enabled', codeflareGoalState: 'active',
       });
@@ -850,7 +888,9 @@ describe('Vibe attention recovery', () => {
       vi.spyOn(screen.getByRole('region', { name: 'Pi Chat' }), 'getClientRects')
         .mockReturnValue({ length: 1 } as DOMRectList);
       setStatus(waiting);
+      await Promise.resolve();
       setStatus(cancelled);
+      await Promise.resolve();
       const notify = () => clients[clients.length - 1]?.onmessage?.({ data: JSON.stringify({
         type: 'agent-event', eventId: 'attention', kind: 'input-required',
       }) });
@@ -1073,8 +1113,10 @@ describe('Pi web Chat wrapper (REQ-AGENT-272)', () => {
       const frame = chatFrame();
       expect(frame).not.toBeVisible();
       setQuestion(true);
+      await Promise.resolve();
       expect(frame).toBeVisible();
       setQuestion(false);
+      await Promise.resolve();
       expect(frame).not.toBeVisible();
       const doc = document.implementation.createHTMLDocument();
       const root = doc.documentElement;
@@ -1153,6 +1195,7 @@ describe('Pi web Chat wrapper (REQ-AGENT-272)', () => {
         await vi.advanceTimersByTimeAsync(100);
       } else if (outcome === 'missing CSS') {
         setQuestion(true);
+        await Promise.resolve();
         expect(frame).toBeVisible();
         setQuestion(false);
         await vi.advanceTimersByTimeAsync(2000);
@@ -1545,34 +1588,34 @@ describe('Pi web Chat wrapper (REQ-AGENT-272)', () => {
 
       // Typing /codex updates the menu inside the composer without changing history.
       suggestions.innerHTML = '<div data-ui-context="completions" popover="auto"><button>/codex-fast</button><button>/codex-ultrafast</button></div>';
-      await Promise.resolve();
+      await afterHistoryMutation();
       expect(panel.style.maxHeight).toBe('');
       suggestions.replaceChildren();
-      await Promise.resolve();
+      await afterHistoryMutation();
       expect(panel.style.maxHeight).toBe('160px');
 
       // Running the command renders a stock notification without a chat message.
       notifications.innerHTML = '<section class="notification-tray"><div class="notification-list">Fast mode enabled.</div></section>';
       const notificationTray = notifications.querySelector('.notification-tray')!;
       const notificationList = notificationTray.querySelector('.notification-list')!;
-      await Promise.resolve();
+      await afterHistoryMutation();
       expect(panel.style.maxHeight).toBe('');
       notificationTray.classList.add('collapsed');
       notificationList.setAttribute('hidden', '');
-      await Promise.resolve();
+      await afterHistoryMutation();
       expect(panel.style.maxHeight).toBe('160px');
       expect(chatFrame()).toBe(frame);
       notificationTray.classList.remove('collapsed');
       notificationList.removeAttribute('hidden');
-      await Promise.resolve();
+      await afterHistoryMutation();
       expect(panel.style.maxHeight).toBe('');
       suggestions.innerHTML = '<div data-ui-context="completions" popover="auto"><button>/codex-fast</button></div>';
-      await Promise.resolve();
+      await afterHistoryMutation();
       notifications.replaceChildren();
-      await Promise.resolve();
+      await afterHistoryMutation();
       expect(panel.style.maxHeight).toBe('');
       suggestions.replaceChildren();
-      await Promise.resolve();
+      await afterHistoryMutation();
       expect(panel.style.maxHeight).toBe('160px');
       expect(chatFrame()).toBe(frame);
 
@@ -1581,10 +1624,10 @@ describe('Pi web Chat wrapper (REQ-AGENT-272)', () => {
       for (const tag of ['model-picker', 'command-picker', 'auth-dialog']) {
         const parent = tag === 'auth-dialog' ? shell : conversation.parentElement!;
         const picker = parent.appendChild(doc.createElement(tag));
-        await Promise.resolve();
+        await afterHistoryMutation();
         expect(panel.style.maxHeight).toBe('');
         picker.remove();
-        await Promise.resolve();
+        await afterHistoryMutation();
         expect(panel.style.maxHeight).toBe('160px');
         expect(chatFrame()).toBe(frame);
       }
@@ -1593,11 +1636,11 @@ describe('Pi web Chat wrapper (REQ-AGENT-272)', () => {
       Object.assign(doc.querySelector('pi-web-app')!, { isRenderedModalOpen: () => modalOpen });
       modalOpen = true;
       doc.dispatchEvent(new Event('focusin'));
-      await Promise.resolve();
+      await afterHistoryMutation();
       expect(panel.style.maxHeight).toBe('');
       modalOpen = false;
       doc.dispatchEvent(new Event('focusout'));
-      await Promise.resolve();
+      await afterHistoryMutation();
       expect(panel.style.maxHeight).toBe('160px');
       expect(chatFrame()).toBe(frame);
 
@@ -1606,24 +1649,24 @@ describe('Pi web Chat wrapper (REQ-AGENT-272)', () => {
       shell.appendChild(split);
       split.appendChild(shell.querySelector('main')!);
       split.appendChild(doc.createElement('workspace-panel'));
-      await Promise.resolve();
+      await afterHistoryMutation();
       expect(panel.style.maxHeight).toBe('');
       split.classList.add('two-column-layout', 'navigation-panel-collapsed');
       const sidebar = split.appendChild(doc.createElement('aside'));
       sidebar.id = 'navigation-panel';
       sidebar.appendChild(doc.createElement('app-navigation-panel'));
-      await Promise.resolve();
+      await afterHistoryMutation();
       expect(panel.style.maxHeight).toBe('160px');
 
       split.classList.remove('navigation-panel-collapsed');
-      await Promise.resolve();
+      await afterHistoryMutation();
       expect(panel.style.maxHeight).toBe('');
       split.classList.remove('two-column-layout');
       split.classList.add('navigation-panel-collapsed');
-      await Promise.resolve();
+      await afterHistoryMutation();
       expect(panel.style.maxHeight).toBe('');
       split.classList.add('two-column-layout');
-      await Promise.resolve();
+      await afterHistoryMutation();
       expect(panel.style.maxHeight).toBe('160px');
       expect(chatFrame()).toBe(frame);
 
@@ -1632,41 +1675,42 @@ describe('Pi web Chat wrapper (REQ-AGENT-272)', () => {
       try {
         controlsMeasurable = false;
         history.appendChild(doc.createElement('div'));
-        await Promise.resolve();
+        await afterHistoryMutation();
         expect(panel.style.maxHeight).toBe('160px');
         controlsMeasurable = true;
       } finally { hidden.mockRestore(); }
       document.dispatchEvent(new Event('visibilitychange'));
+      await Promise.resolve();
       expect(panel.style.maxHeight).toBe('160px');
 
       // A foreground relayout briefly reports history almost as tall as the frame.
       // That cannot be a usable cap: it would clip even the existing composer.
       historyHeight = 559;
       history.appendChild(doc.createElement('div'));
-      await Promise.resolve();
+      await afterHistoryMutation();
       expect(panel.style.maxHeight).toBe('');
       expect(chatFrame()).toBe(frame);
       expect(screen.queryByRole('button', { name: 'Reload Chat' })).not.toBeInTheDocument();
       historyHeight = 400;
       controlsMeasurable = false;
       history.replaceChildren();
-      await Promise.resolve();
+      await afterHistoryMutation();
       expect(panel.style.maxHeight).toBe('');
       controlsMeasurable = true;
       history.appendChild(doc.createElement('div'));
-      await Promise.resolve();
+      await afterHistoryMutation();
       expect(panel.style.maxHeight).toBe('160px');
       Object.assign(chat, { pendingDialogs: [{}] });
       history.innerHTML = '<div role="dialog"></div>';
-      await Promise.resolve();
+      await afterHistoryMutation();
       expect(panel.style.maxHeight).toBe('');
       Object.assign(chat, { pendingDialogs: [], messageTotal: 1, messages: [{ role: 'system' }] });
       history.innerHTML = '<article class="system"></article>';
-      await Promise.resolve();
+      await afterHistoryMutation();
       expect(panel.style.maxHeight).toBe('160px');
       Object.assign(chat, { messageTotal: 2, messages: [{ role: 'system' }, { role: 'user' }] });
       history.innerHTML = '<article class="system"></article><article class="user"></article>';
-      await Promise.resolve();
+      await afterHistoryMutation();
       expect(chatFrame()).toBe(frame);
       expect(panel.style.maxHeight).toBe('');
     } finally { vi.useRealTimers(); }
@@ -1743,10 +1787,11 @@ describe('Pi web Chat wrapper (REQ-AGENT-272)', () => {
       Object.defineProperty(composer, 'offsetHeight', { get: () => measured ? 100 : 0 });
       Object.defineProperty(status, 'offsetHeight', { get: () => measured ? 20 : 0 });
       chat.parentElement!.append(composer, status);
-      await Promise.resolve();
+      await afterHistoryMutation();
       expect(panel.style.maxHeight).toBe('');
       measured = true;
       for (const notify of resize) notify(composer);
+      await Promise.resolve();
       expect(panel.style.maxHeight).toBe('160px');
       expect(chatFrame()).toBe(frame);
     } finally { vi.unstubAllGlobals(); }
@@ -1777,7 +1822,7 @@ describe('Pi web Chat wrapper (REQ-AGENT-272)', () => {
     } finally { layout.mockRestore(); vi.unstubAllGlobals(); vi.useRealTimers(); }
   });
 
-  it('fits tablet Chat outside the frame through keyboard open, close and reopen', () => {
+  it('fits tablet Chat outside the frame through keyboard open, close and reopen', async () => {
     const viewport = Object.assign(new EventTarget(), { height: window.innerHeight, offsetTop: 0, scale: 1 });
     vi.stubGlobal('visualViewport', viewport);
     vi.stubGlobal('matchMedia', () => Object.assign(new EventTarget(), { matches: true }));
@@ -1793,6 +1838,7 @@ describe('Pi web Chat wrapper (REQ-AGENT-272)', () => {
       for (const loss of [300, 0, 240, 0]) {
         viewport.height = window.innerHeight - loss;
         viewport.dispatchEvent(new Event('resize'));
+        await Promise.resolve();
         expect(workspace.style.paddingBlockEnd).toBe(`${loss}px`);
         expect(screen.getByRole('region', { name: 'Pi Chat' }).style.marginBlockEnd).toBe('0px');
         expect(chatFrame()).toBe(frame);
@@ -1801,7 +1847,7 @@ describe('Pi web Chat wrapper (REQ-AGENT-272)', () => {
     } finally { vi.unstubAllGlobals(); }
   });
 
-  it('fits a touch tablet with a fine primary pointer to the actual workspace edge', () => {
+  it('fits a touch tablet with a fine primary pointer to the actual workspace edge', async () => {
     const viewport = Object.assign(new EventTarget(), { height: 900, offsetTop: 0, scale: 1 });
     const root = vi.spyOn(document.documentElement, 'clientHeight', 'get').mockReturnValue(900);
     vi.stubGlobal('visualViewport', viewport);
@@ -1822,12 +1868,15 @@ describe('Pi web Chat wrapper (REQ-AGENT-272)', () => {
       viewport.height = 600;
       root.mockReturnValue(600);
       viewport.dispatchEvent(new Event('resize'));
+      await Promise.resolve();
       expect(workspace.style.paddingBlockEnd).toBe('300px');
       workspaceBottom = 600;
       window.dispatchEvent(new Event('resize'));
+      await Promise.resolve();
       expect(workspace.style.paddingBlockEnd).toBe('0px');
       workspaceBottom = viewport.height = 900;
       viewport.dispatchEvent(new Event('resize'));
+      await Promise.resolve();
       expect(workspace.style.paddingBlockEnd).toBe('0px');
       expect(chatFrame()).toBe(frame);
     } finally { root.mockRestore(); vi.unstubAllGlobals(); }
@@ -1886,22 +1935,23 @@ describe('Pi web Chat wrapper (REQ-AGENT-272)', () => {
       const main = shell.querySelector('main')!;
       extraChromeHeight = 44.375;
       main.classList.add('portrait');
-      await Promise.resolve();
+      await afterHistoryMutation();
       expect(frameHeight()).toBe(initialHeight + 45);
       expect(footerBottom()).toBeLessThanOrEqual(viewportHeight());
       expect(historyHeight()).toBeLessThan(1);
       main.classList.add('resampled');
-      await Promise.resolve();
+      await afterHistoryMutation();
       expect(frameHeight()).toBe(initialHeight + 45);
       expect(footerBottom()).toBeLessThanOrEqual(viewportHeight());
       extraChromeHeight = 0;
       main.classList.remove('portrait');
-      await Promise.resolve();
+      await afterHistoryMutation();
       expect(frameHeight()).toBe(initialHeight);
 
       for (const inset of [260, 300, 0, 260]) {
         viewport.height = window.innerHeight - inset;
         viewport.dispatchEvent(new Event('resize'));
+        await Promise.resolve();
         expect(frameHeight()).toBe(initialHeight);
         expect(region.hasAttribute('data-chat-keyboard')).toBe(!tablet && inset > 0);
         expect(chat.offsetHeight).toBe(0);
@@ -1911,21 +1961,21 @@ describe('Pi web Chat wrapper (REQ-AGENT-272)', () => {
         availableFrameHeight = 150;
         composerHeight = 80;
         shell.appendChild(doc.createElement('div'));
-        await Promise.resolve();
+        await afterHistoryMutation();
         expect(frame.offsetHeight).toBe(140);
         expect(chat.offsetHeight).toBe(0);
       }
 
       Object.assign(chat, { messageTotal: 1, messages: [{ role: 'user' }] });
       shell.appendChild(doc.createElement('div'));
-      await Promise.resolve();
+      await afterHistoryMutation();
       expect(panel.style.maxHeight).toBe('');
       expect(chat.offsetHeight).toBeGreaterThan(0);
       expect(chatFrame()).toBe(frame);
     } finally { vi.unstubAllGlobals(); }
   });
 
-  it.each([false, true])('uses the layout viewport for keyboard clearance when innerHeight shrinks (tablet: %s)', tablet => {
+  it.each([false, true])('uses the layout viewport for keyboard clearance when innerHeight shrinks (tablet: %s)', async tablet => {
     const viewport = Object.assign(new EventTarget(), { height: 900, offsetTop: 0, scale: 1 });
     const layout = vi.spyOn(document.documentElement, 'clientHeight', 'get').mockReturnValue(900);
     vi.stubGlobal('innerHeight', 900);
@@ -1945,13 +1995,16 @@ describe('Pi web Chat wrapper (REQ-AGENT-272)', () => {
       viewport.height = 600;
       vi.stubGlobal('innerHeight', 600);
       viewport.dispatchEvent(new Event('resize'));
+      await Promise.resolve();
       expect(clearance()).toBe('300px');
       viewport.offsetTop = 40;
       viewport.dispatchEvent(new Event('scroll'));
+      await Promise.resolve();
       expect(clearance()).toBe('260px');
       // A late layout resize must not leave space for a keyboard already accounted for.
       layout.mockReturnValue(640);
       window.dispatchEvent(new Event('resize'));
+      await Promise.resolve();
       expect(clearance()).toBe('0px');
       expect(chatFrame()).toBe(frame);
     } finally {
@@ -1984,17 +2037,21 @@ describe('Pi web Chat wrapper (REQ-AGENT-272)', () => {
       const draft = doc.body.appendChild(doc.createElement('textarea'));
       draft.value = 'unsent';
       select(false);
+      await Promise.resolve();
       keyboard.overlaysContent = true;
       viewport.height = 600;
       select(true);
+      await Promise.resolve();
       expect(keyboard.overlaysContent).toBe(false);
       expect(clearance()).toBe(300);
       viewport.scale = 1.0000001;
       viewport.height = 525;
       viewport.dispatchEvent(new Event('resize'));
+      await Promise.resolve();
       expect(clearance()).toBe(375);
       viewport.height = 0;
       viewport.dispatchEvent(new Event('resize'));
+      await Promise.resolve();
       expect(clearance()).toBe(375);
       hidden.mockReturnValue(true);
       visible.mockReturnValue('hidden');
@@ -2011,6 +2068,7 @@ describe('Pi web Chat wrapper (REQ-AGENT-272)', () => {
       viewport.scale = 1.5;
       viewport.height = 600;
       viewport.dispatchEvent(new Event('resize'));
+      await Promise.resolve();
       expect(clearance()).toBe(0);
     } finally {
       Reflect.deleteProperty(navigator, 'virtualKeyboard');
@@ -2018,7 +2076,7 @@ describe('Pi web Chat wrapper (REQ-AGENT-272)', () => {
     }
   });
 
-  it.each(['visibilitychange', 'pageshow'] as const)('refits the existing Chat frame on %s without a viewport resize event', event => {
+  it.each(['visibilitychange', 'pageshow'] as const)('refits the existing Chat frame on %s without a viewport resize event', async event => {
     const viewport = Object.assign(new EventTarget(), { height: window.innerHeight - 260, offsetTop: 0, scale: 1 });
     const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
     vi.stubGlobal('visualViewport', viewport);
@@ -2035,6 +2093,7 @@ describe('Pi web Chat wrapper (REQ-AGENT-272)', () => {
       visibility.mockReturnValue('visible');
       if (event === 'visibilitychange') document.dispatchEvent(new Event(event));
       else window.dispatchEvent(new PageTransitionEvent(event, { persisted: true }));
+      await Promise.resolve();
       expect(region.style.marginBlockEnd).toBe('0px');
       expect(chatFrame()).toBe(frame);
     } finally {
@@ -2151,6 +2210,7 @@ describe('Pi web Chat wrapper (REQ-AGENT-272)', () => {
       expect(chatFrame()).not.toBe(last);
       expect(chatFrame().src).toBe(last.src);
       setStatus(active);
+      await Promise.resolve();
       expect(screen.queryByRole('button', { name: 'Reload Chat' })).not.toBeInTheDocument();
     } finally { hidden.mockRestore(); vi.useRealTimers(); }
   });
@@ -2171,8 +2231,10 @@ describe('Pi web Chat wrapper (REQ-AGENT-272)', () => {
       expect(source).toBeVisible();
     };
     setStatus(waiting);
+    await Promise.resolve();
     expectStoppingInPlace();
     setStatus(stopping);
+    await Promise.resolve();
     expectStoppingInPlace();
   });
 
@@ -2184,12 +2246,13 @@ describe('Pi web Chat wrapper (REQ-AGENT-272)', () => {
     expect(screen.queryByRole('button', { name: /terminal/i })).not.toBeInTheDocument();
   });
 
-  it('REQ-AGENT-280 AC3: never offers browser cancellation even without the mode menu', () => {
+  it('REQ-AGENT-280 AC3: never offers browser cancellation even without the mode menu', async () => {
     const [status, setStatus] = createSignal<typeof waiting | typeof stopping | typeof releasing | typeof opening>(waiting);
     render(() => <PiWebChat sessionId={SESSION_ID} generation={GENERATION} status={status()} progressInMenu={false} />);
     const source = chatFrame();
     for (const phase of [waiting, stopping, releasing, opening]) {
       setStatus(phase);
+      await Promise.resolve();
       expect(screen.queryByRole('button', { name: 'Cancel switch' })).not.toBeInTheDocument();
       if (phase.surface === 'chat') expect(chatFrame()).toBe(source);
     }
@@ -2197,7 +2260,7 @@ describe('Pi web Chat wrapper (REQ-AGENT-272)', () => {
 });
 
 it.each([['chat', 'Entering Vibe mode...'], ['terminal', 'Entering Code mode...']] as const)(
-  'announces %s immediately and keeps the same status through the handoff phases', (target, announcement) => {
+  'announces %s immediately and keeps the same status through the handoff phases', async (target, announcement) => {
     const [switching, setSwitching] = createSignal(true);
     const [phase, setPhase] = createSignal<'active' | 'waiting' | 'stopping' | 'releasing' | 'opening' | 'complete'>('active');
     render(() => <PiWebSwitchControls phase={phase()} target={target} switching={switching()} />);
@@ -2205,28 +2268,33 @@ it.each([['chat', 'Entering Vibe mode...'], ['terminal', 'Entering Code mode...'
     setSwitching(false);
     for (const pending of ['waiting', 'stopping', 'releasing', 'opening'] as const) {
       setPhase(pending);
+      await Promise.resolve();
       expect(screen.getByRole('status')).toHaveTextContent(announcement);
     }
     setPhase('complete');
+    await Promise.resolve();
     expect(screen.queryByRole('status')).not.toBeInTheDocument();
   },
 );
 
-it('REQ-AGENT-272 AC5: never mounts an old, foreign, or malformed Chat frame for the current generation', () => {
+it('REQ-AGENT-272 AC5: never mounts an old, foreign, or malformed Chat frame for the current generation', async () => {
   const [status, setStatus] = createSignal(active);
   const [generation, setGeneration] = createSignal(GENERATION);
   render(() => <PiWebChat sessionId={SESSION_ID} generation={generation()} status={status()} />);
   expect(loadChatFrame(chatFrame())).toBeVisible();
   setGeneration(GENERATION + 1);
+  await Promise.resolve();
   expect(screen.queryByTitle('Pi Chat')).not.toBeInTheDocument();
   expect(screen.getByText('Chat could not be opened.')).toBeVisible();
   const matching = CHAT_URL.replace('/g/7/', '/g/8/');
   for (const chatUrl of [`https://other.example${matching}`, `/unrelated${matching}`, 'http://[invalid']) {
     setStatus({ ...active, chatUrl });
+    await Promise.resolve();
     expect(screen.queryByTitle('Pi Chat')).not.toBeInTheDocument();
     expect(screen.getByText('Chat could not be opened.')).toBeVisible();
   }
   setStatus({ ...active, chatUrl: matching });
+  await Promise.resolve();
   expect(new URL(chatFrame().src).pathname).toBe(`/api/pi-web/${SESSION_ID}/g/8/a/${ATTACHMENT}/`);
 });
 

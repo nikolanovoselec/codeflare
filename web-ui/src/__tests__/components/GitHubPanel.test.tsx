@@ -517,7 +517,7 @@ describe('GitHubPanel Component', () => {
     expect(screen.queryByRole('heading', { name: 'GitHub Browser' })).not.toBeInTheDocument();
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     setActive(true);
-    expect(screen.getByRole('heading', { name: 'GitHub Browser' })).toBeVisible();
+    expect(await screen.findByRole('heading', { name: 'GitHub Browser' })).toBeVisible();
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 

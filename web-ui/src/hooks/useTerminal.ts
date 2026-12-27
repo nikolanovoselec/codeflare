@@ -100,7 +100,7 @@ export function useTerminal(props: UseTerminalOptions, transparentBase = false):
   const isVisible = createMemo(() => props.visible ?? props.active);
   const isFocused = createMemo(() => props.focused ?? props.active);
   const canConnect = createMemo(() => props.connect ?? isVisible());
-  const isHerdr = () => resolveTerminalMode(props.terminalMode) === 'herdr';
+  const isHerdr = createMemo(() => resolveTerminalMode(props.terminalMode) === 'herdr');
   const isMounted = () => !disposed && !!term && !!fitAddon && !!containerEl;
 
   function canFitVisiblePane() {

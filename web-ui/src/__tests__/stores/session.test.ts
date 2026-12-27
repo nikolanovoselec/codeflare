@@ -196,7 +196,7 @@ describe('Session Store', () => {
 
     it('REQ-GITHUB-320 AC6: Dashboard clone notification survives picker dismissal and clears after success', async () => {
       const [pickerOpen, setPickerOpen] = createSignal(true);
-      render(() => createComponent(Show, {
+      render(() => Show<boolean>({
         keyed: true,
         get when() { return pickerOpen(); },
         get children() { return createComponent(ClonePicker, { repo, onClose: () => setPickerOpen(false) }); },
@@ -1699,7 +1699,7 @@ describe('Session Store', () => {
           return () => {};
         });
         const [open, setOpen] = createSignal(true);
-        render(() => createComponent(Show, {
+        render(() => Show<boolean>({
           keyed: true,
           get when() { return open(); },
           get children() { return createComponent(ClonePicker, { repo, vibeOnly, onClose: () => setOpen(false) }); },
@@ -1851,6 +1851,7 @@ describe('Session Store', () => {
       await creating;
 
       expect(sessionStore.getTerminalsForSession('clone-terminal')).not.toBeNull();
+      sessionStore.dismissInitProgressForSession('clone-terminal');
     });
   });
 
@@ -2365,8 +2366,14 @@ describe('Session Store', () => {
         ready = complete;
         return () => {};
       };
-      vi.mocked(api.startSession).mockImplementationOnce(captureStart).mockImplementationOnce(captureStart);
+      vi.mocked(api.startSession).mockImplementationOnce(captureStart);
       const [connecting, setConnecting] = createSignal<string | undefined>('Connecting Terminal');
+      // Each attachment event must render at its own timestamp, including the reconnect.
+      const attachmentAt = (time: number, message: string | undefined) => {
+        now.mockReturnValue(time);
+        setConnecting(message);
+        flush();
+      };
       const mount = () => render(() => createComponent(InitProgress, {
         sessionName: 'Code', get progress() { return sessionStore.getInitProgressForSession(id); },
         get connectingTerminal() { return connecting(); },
@@ -2391,14 +2398,11 @@ describe('Session Store', () => {
         expect(screen.getByTestId('init-progress-step-1-time')).toHaveTextContent('3.0s');
         expect(screen.getByTestId('init-progress-step-3-time')).toHaveTextContent('4.0s');
         expect(screen.getByText('Loading Terminal', { selector: '.init-progress-stage-label' })).toBeVisible();
-        now.mockReturnValue(11250);
-        setConnecting(undefined);
+        attachmentAt(11250, undefined);
         expect(surfaceDuration()).toHaveTextContent(/^1\.3s$/);
         expect(screen.getByText('Started in 10.3s')).toBeVisible();
-        now.mockReturnValue(11500);
-        setConnecting('Connecting Terminal');
-        now.mockReturnValue(11800);
-        setConnecting(undefined);
+        attachmentAt(11500, 'Connecting Terminal');
+        attachmentAt(11800, undefined);
         expect(surfaceDuration()).toHaveTextContent(/^1\.3s$/);
         expect(screen.getByText('Started in 10.3s')).toBeVisible();
         attaching.unmount();
@@ -2407,6 +2411,7 @@ describe('Session Store', () => {
         expect(screen.getByRole('button', { name: 'Open' })).toBeVisible();
         expect(surfaceDuration()).toHaveTextContent(/^1\.3s$/);
         expect(screen.getByText('Started in 10.3s')).toBeVisible();
+        vi.mocked(api.startSession).mockImplementationOnce(captureStart);
         const restarted = sessionStore.startSession(id);
         progress({ stage: 'mounting', progress: 90, message: 'Preparing', startedAt: 12000 });
         expect(screen.getByTestId('init-progress-step-0-time')).toHaveTextContent(/^$/);
@@ -2457,7 +2462,7 @@ describe('Session Store', () => {
               if (confirmed !== undefined && confirmed > 6) return createPiWebSurface(id, confirmed);
             });
           }
-          return createComponent(Show, {
+          return Show<boolean>({
             keyed: true,
             get when() { return sessionStore.isSessionInitializing(id); },
             get children() {
@@ -2645,6 +2650,7 @@ describe('Session Store', () => {
         sessionStore.dismissRepositoryRestore(id);
         expect(sessionStore.repositoryRestoreNotices[id]).toBeUndefined();
       } finally {
+        sessionStore.dismissInitProgressForSession(id);
         sessionStore.stopAllPolling();
         vi.useRealTimers();
       }

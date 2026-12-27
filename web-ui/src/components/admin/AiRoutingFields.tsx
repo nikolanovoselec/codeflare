@@ -108,10 +108,10 @@ const PolicyFields: Component<PolicyFieldsProps> = (props) => {
     <legend>Available routes</legend>
     <p class="admin-field-help">Live-verified and administrator-confirmed routes are available here.</p>
     <Show when={props.options.length} fallback={<p class="admin-status-text">Verify or confirm a profile in Dynamic routes or Native routes before assigning access.</p>}>
-      <div class="admin-policy-routes"><For each={props.options}>{(route) => <label>
-        <input type="checkbox" aria-label={`${props.label} ${optionLabel(route.name)} route`} checked={props.policy.routes.includes(route.name)} onChange={() => props.onToggle(route.name)} />
-        <span>{optionLabel(route.name)}</span>
-        <Show when={route.observedPath && !route.administratorConfirmed}><small>Backup untested</small></Show>
+      <div class="admin-policy-routes"><For each={props.options} keyed={(option: PolicyOption) => option.name}>{(route) => <label>
+        <input type="checkbox" aria-label={`${props.label} ${route().label ?? route().name} route`} checked={props.policy.routes.includes(route().name)} onChange={() => props.onToggle(route().name)} />
+        <span>{route().label ?? route().name}</span>
+        <Show when={route().observedPath && !route().administratorConfirmed}><small>Backup untested</small></Show>
       </label>}</For></div>
     </Show>
   </fieldset>

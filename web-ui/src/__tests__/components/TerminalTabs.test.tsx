@@ -480,10 +480,10 @@ describe('TerminalTabs Component', () => {
       expect(sessionStore.reorderTerminalTabs).not.toHaveBeenCalled();
     });
 
-    it('sorts by touch without triggering mobile long press', () => {
+    it('sorts by touch at tablet width with a visible drag handle', () => {
       vi.useFakeTimers();
       try {
-        isMobileMock.value = true;
+        vi.stubGlobal('innerWidth', 820);
         renderStrip();
         const handle = screen.getByTestId('terminal-tab-4-drag-handle');
         fireEvent.pointerDown(handle, { ...end, pointerType: 'touch' });
@@ -494,6 +494,7 @@ describe('TerminalTabs Component', () => {
         fireEvent.pointerUp(handle, { ...start, pointerType: 'touch' });
         expect(sessionStore.reorderTerminalTabs).toHaveBeenCalledWith(mockSessionId, ['1', '4', '3', '2']);
       } finally {
+        vi.unstubAllGlobals();
         vi.useRealTimers();
       }
     });
@@ -636,7 +637,7 @@ describe('TerminalTabs Component', () => {
       expect(screen.queryByTestId('close-popup-1')).not.toBeInTheDocument();
     });
 
-    it('long-press on tab (except tab 1) shows close popup', () => {
+    it('keeps the phone close popup open through long-press release without selecting or sorting', () => {
       vi.mocked(sessionStore.getTerminalsForSession).mockReturnValue({
         tabs: [
           { id: '1', createdAt: '' },
@@ -652,14 +653,21 @@ describe('TerminalTabs Component', () => {
 
       // Tab 3 is NOT active — long-press it
       const tab3 = screen.getByTestId('terminal-tab-3');
-      fireEvent.pointerDown(tab3);
+      fireEvent.pointerDown(tab3, { pointerType: 'touch' });
 
       // Advance 500ms for long-press threshold
       vi.advanceTimersByTime(500);
       flush();
 
-      // Close popup should appear for tab 3
       expect(screen.getByTestId('close-popup-3')).toBeInTheDocument();
+      vi.advanceTimersToNextFrame();
+      fireEvent.pointerUp(tab3, { pointerType: 'touch' });
+      fireEvent.click(tab3); // Browser compatibility click after touch release.
+      expect(screen.getByTestId('close-popup-3')).toBeInTheDocument();
+      expect(sessionStore.setActiveTerminalTab).not.toHaveBeenCalled();
+      expect(sessionStore.reorderTerminalTabs).not.toHaveBeenCalled();
+      fireEvent.click(document.body);
+      expect(screen.queryByTestId('close-popup-3')).toBeNull();
     });
 
     it('long-press on tab 1 does NOT show close popup', () => {

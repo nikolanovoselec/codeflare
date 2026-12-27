@@ -464,6 +464,10 @@ const Layout: Component<LayoutProps> = (props) => {
   const prepareNativeTerminal = () => (handoffTarget() === 'terminal' && piWebStatus()?.surface === 'terminal')
     || (handoffTarget() === 'chat' && displayedPi().surface === 'terminal' && !!piWebStatus()?.startupQuestion);
   const preparePiWebPanel = () => handoffTarget() === 'chat';
+  // Keep conditional expressions out of JSX prop getters: a terminal may read
+  // them from a leaf effect where the compiler cannot create a branch memo.
+  const terminalConnect = () => handoffTarget() ? piWebStatus()?.surface === 'terminal' : undefined;
+  const pendingCodeAttachment = () => prepareNativeTerminal() ? prepareCodeAttachment() : undefined;
   const [conversationChange, setConversationChange] = createSignal<{ frame: ChatFrame; action: ChatConversationAction; status: PiWebStatus }>();
   const shownChatStatus = createMemo<{ frame?: ChatFrame; status?: NonNullable<ReturnType<typeof piWebStatus>> }>(previous => {
     const active = activePi();
@@ -522,7 +526,8 @@ const Layout: Component<LayoutProps> = (props) => {
   }, completed => {
     if (completed) setConversationChange(current => current === completed ? undefined : current);
   });
-  const chatStartupReady = () => !!chatLoad() && chatLoad()?.frame === shownChatStatus().frame;
+  const chatOpenReady = () => !!chatLoad() && chatLoad()?.frame === shownChatStatus().frame
+    && piWebStatus()?.surface === 'chat' && !piWebStatus()?.startupQuestion;
   const freshChatOpen = createMemo<{ start: FreshChatStart; frame?: ChatFrame; blocked: boolean } | undefined>(previous => {
     const start = sessionStore.freshChatStart;
     if (!start) return;
@@ -930,8 +935,7 @@ const Layout: Component<LayoutProps> = (props) => {
     // Dismissing an already-ready overlay (including via Open) is not lost readiness.
     if (!sessionStore.isSessionInitializing(id)) return true;
     if (sessionStore.getInitProgressForSession(id)?.stage !== 'ready') return false;
-    return piWebSid() !== id || !awaitingChatStart()
-      || (chatStartupReady() && piWebStatus()?.surface === 'chat' && !piWebStatus()?.startupQuestion);
+    return piWebSid() !== id || !awaitingChatStart() || chatOpenReady();
   };
   // Track nested store writes and snapshot values, not the live row proxies.
   const readinessStates = () => new Map(sessionStore.sessions.map(session =>
@@ -1867,12 +1871,12 @@ const Layout: Component<LayoutProps> = (props) => {
             showPiWebPanel={showPiWebPanel()}
             preparePiWebPanel={preparePiWebPanel()}
             prepareNativeTerminal={prepareNativeTerminal()}
-            codeAttachment={prepareNativeTerminal() ? prepareCodeAttachment() : undefined}
+            codeAttachment={pendingCodeAttachment()}
             preserveDomFocus={preserveModeFocusOnAttach}
             handoffPending={!!handoffTarget()}
             switchShadeVisible={!!switchLoadingWord()}
-            piWebTerminalConnect={handoffTarget() ? piWebStatus()?.surface === 'terminal' : undefined}
-            piWebOpenReady={chatStartupReady() && piWebStatus()?.surface === 'chat' && !piWebStatus()?.startupQuestion}
+            piWebTerminalConnect={terminalConnect()}
+            piWebOpenReady={chatOpenReady()}
             onOpenChatStartup={handleChatStartupOpen}
             piWebShowDuringStartup={!!piWebStatus()?.startupQuestion
               || (piWebStatus()?.phase === 'failed' && !retryableChatStart()) || piWebStatus()?.phase === 'uncertain'}
@@ -1901,6 +1905,10 @@ const Layout: Component<LayoutProps> = (props) => {
               <For each={chatFrames()}>{frame => {
                 const [, setConnected] = frame.connection;
                 const selected = () => shownChatStatus().frame === frame;
+                const selectedOpen = () => selected() && showOpenChatPanel();
+                const recoveryEnabled = () => selected() && showTerminal();
+                const prepareChatStart = () => recoveryEnabled() && awaitingChatStart() && frame.id === sessionStore.activeSessionId
+                  && sessionStore.getInitProgressForSession(frame.id)?.readyGeneration === frame.generation;
                 const outgoing = () => conversationChange()?.frame;
                 const transferring = () => outgoing()?.scope === frame.scope && outgoing() !== shownChatStatus().frame;
                 const showOutgoing = () => transferring() && outgoing() === frame && !questionConversationFrame();
@@ -1910,13 +1918,17 @@ const Layout: Component<LayoutProps> = (props) => {
                 const retryBudget = frames.get(attachment) ?? { attempts: 0 };
                 frames.set(attachment, retryBudget);
                 const parked = untrack(() => retainedChats().find(entry => entry.frame === frame)?.status ?? shownChatStatus().status!);
+                const frameStatus = () => selected() ? shownChatStatus().status! : showOutgoing() ? conversationChange()!.status : parked;
+                const conversationAction = () => (selected() || showOutgoing()) && conversationChange()?.frame.scope === frame.scope
+                  ? conversationChange()?.action : undefined;
+                const switchingTarget = () => selected() ? piWebSwitchingTarget() : undefined;
                 return <div class={['pi-web-chat', { 'layout-hidden-handoff-pane': preloading(), 'pi-web-chat--active': selected() && !preloading() }]}
                   style={{ display: selected() || showOutgoing() ? undefined : 'none', visibility: preloading() ? 'hidden' : undefined }}
                   inert={preloading() || showOutgoing()}>
-                  <PiWebChat sessionId={frame.id} generation={frame.generation} status={selected() ? shownChatStatus().status! : showOutgoing() ? conversationChange()!.status : parked}
-                    vibeEnterSends={selected() && showOpenChatPanel() && vibeEnterSends()}
+                  <PiWebChat sessionId={frame.id} generation={frame.generation} status={frameStatus()}
+                    vibeEnterSends={selectedOpen() && vibeEnterSends()}
                     progressInMenu={modeAvailable()} onRetry={selected() ? retryPiConversation() : undefined}
-                    conversationAction={(selected() || showOutgoing()) && conversationChange()?.frame.scope === frame.scope ? conversationChange()?.action : undefined}
+                    conversationAction={conversationAction()}
                     onConversationChange={(action, phase) => {
                       if (!selected() || frame.scope !== piWeb()) return;
                       if (phase === 'start') setConversationChange({ frame, action, status: shownChatStatus().status! });
@@ -1924,16 +1936,15 @@ const Layout: Component<LayoutProps> = (props) => {
                       else if (phase === 'accepted') void frame.scope.refresh();
                     }}
                     onPanelSize={size => reportChatPanelSize(frame, size)}
-                    fitTabletKeyboard={selected() && showOpenChatPanel()}
+                    fitTabletKeyboard={selectedOpen()}
                     onKeyboardInset={inset => { if (selected()) setChatKeyboardFit(inset > 0 ? { frame, inset } : undefined); }}
-                    prepareChatStart={selected() && showTerminal() && awaitingChatStart() && frame.id === sessionStore.activeSessionId
-                      && sessionStore.getInitProgressForSession(frame.id)?.readyGeneration === frame.generation}
-                    recoveryEnabled={selected() && showTerminal()} retryBudget={retryBudget}
+                    prepareChatStart={prepareChatStart()}
+                    recoveryEnabled={recoveryEnabled()} retryBudget={retryBudget}
                     onConnectionChange={setConnected}
                     onStartupReady={(ready, focus) => reportChatLoad(frame, ready, focus)}
                     onFrameExhausted={() => { if (selected()) setExhaustedChatFrame(frame); }}
                     problem={selected() ? piWebProblem() : undefined}
-                    switchingTarget={selected() ? piWebSwitchingTarget() : undefined} />
+                    switchingTarget={switchingTarget()} />
                 </div>;
               }}</For>
               </>

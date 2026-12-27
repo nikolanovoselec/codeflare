@@ -1,4 +1,4 @@
-import { createSignal } from 'solid-js';
+import { createSignal, flush } from 'solid-js';
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, screen, fireEvent, cleanup } from '@solidjs/testing-library';
 import InitProgressComponent from '../../components/InitProgress';
@@ -13,7 +13,7 @@ describe('InitProgress Component', () => {
     const [userName, setUserName] = createSignal<string>();
     render(() => <InitProgressComponent sessionName="Pi" progress={null} openReady={openReady} userName={userName()} />);
     expect(screen.queryByText('User')).not.toBeInTheDocument();
-    setUserName('owner@example.com');
+    flush(() => setUserName('owner@example.com'));
     expect(screen.getByText('User')).toBeVisible();
     expect(screen.getByText('owner@example.com')).toBeVisible();
   });
@@ -28,7 +28,7 @@ describe('InitProgress Component', () => {
     </>);
     expect(screen.queryByRole('button', { name: 'Open' })).not.toBeInTheDocument();
     expect(screen.queryByText('Graph publication queued')).not.toBeInTheDocument();
-    setConnecting(undefined);
+    flush(() => setConnecting(undefined));
     expect(screen.getByRole('button', { name: 'Open' })).toBeVisible();
     expect(screen.getByText('Graph publication queued')).toBeVisible();
   });
@@ -147,7 +147,7 @@ describe('InitProgress Component', () => {
       const [progress, setProgress] = createSignal<InitProgress>({ stage: 'syncing', progress: 40, message: 'Syncing workspace' });
       render(() => <InitProgressComponent sessionName="Pi" progress={progress()} openReady={true} />);
       expect(screen.queryByRole('button', { name: 'Open' })).not.toBeInTheDocument();
-      setProgress({ stage, progress: 100, message: stage === 'ready' ? 'Ready' : 'Restore failed' });
+      flush(() => setProgress({ stage, progress: 100, message: stage === 'ready' ? 'Ready' : 'Restore failed' }));
       const open = screen.queryByRole('button', { name: 'Open' });
       if (stage === 'ready') expect(open).toBeVisible();
       else expect(open).not.toBeInTheDocument();
@@ -163,11 +163,11 @@ describe('InitProgress Component', () => {
       expect(screen.queryByRole('button', { name: 'Open' })).not.toBeInTheDocument();
       expect(screen.getByText('95%')).toBeVisible();
       expect(fill).toHaveStyle({ width: '95%' });
-      setAttached(true);
+      flush(() => setAttached(true));
       expect(screen.getByRole('button', { name: 'Open' })).toBeVisible();
       expect(screen.getByText('100%')).toBeVisible();
       expect(fill).toHaveStyle({ width: '100%' });
-      setProgress({ stage: 'error', progress: 100, message: 'Connection lost' });
+      flush(() => setProgress({ stage: 'error', progress: 100, message: 'Connection lost' }));
       expect(screen.queryByText('100%')).not.toBeInTheDocument();
       expect(fill).not.toHaveStyle({ width: '100%' });
     });
@@ -215,10 +215,10 @@ describe('InitProgress Component', () => {
       render(() => <InitProgressComponent sessionName="Pi" progress={progress()} />);
       const row = screen.getByText('Syncing workspace', { selector: '.init-progress-stage-label' }).closest('li');
       expect(row).toHaveClass('init-progress-stage--active');
-      setProgress({ stage: 'verifying', progress: 60, message: 'Verifying workspace' });
+      flush(() => setProgress({ stage: 'verifying', progress: 60, message: 'Verifying workspace' }));
       expect(screen.queryByText('Verifying workspace')).not.toBeInTheDocument();
       expect(row).toHaveClass('init-progress-stage--active');
-      setProgress({ stage: 'mounting', progress: 80, message: 'Preparing terminal...' });
+      flush(() => setProgress({ stage: 'mounting', progress: 80, message: 'Preparing terminal...' }));
       expect(row).toHaveClass('init-progress-stage--completed');
       expect(screen.queryByText(/Preparing terminal/i)).not.toBeInTheDocument();
       expect(screen.getAllByText('Preparing environment')).toHaveLength(2);
@@ -343,7 +343,7 @@ describe('InitProgress Component', () => {
         const row = () => screen.getByText('Loading Vibes', { selector: '.init-progress-stage-label' }).closest('li');
         const initialRow = row();
         expect(initialRow).toHaveClass('init-progress-stage--pending');
-        setProgress({ stage: 'ready', progress: 100, message: 'Container ready' });
+        flush(() => setProgress({ stage: 'ready', progress: 100, message: 'Container ready' }));
         expect(row()).toBe(initialRow);
         expect(screen.getAllByRole('listitem')[4]).toBe(initialRow);
         expect(row()).toHaveClass('init-progress-stage--active');
@@ -352,16 +352,16 @@ describe('InitProgress Component', () => {
         expect(screen.queryByRole('button', { name: 'Open' })).not.toBeInTheDocument();
         expect(screen.getAllByText('Loading Vibes')).toHaveLength(2);
         expect(screen.getByText('0.0s')).toBeVisible();
-        vi.advanceTimersByTime(3100);
+        flush(() => vi.advanceTimersByTime(3100));
         expect(screen.getByText('3.1s')).toBeVisible();
         vi.advanceTimersByTime(60);
-        setOpenReady(true);
+        flush(() => setOpenReady(true));
         expect(row()).toBe(initialRow);
         expect(row()).toHaveClass('init-progress-stage--completed');
         const elapsed = () => row()?.querySelector('.init-progress-stage-time');
         expect(screen.getByRole('button', { name: 'Open' })).toBeVisible();
         expect(elapsed()).toHaveTextContent('3.2s');
-        vi.advanceTimersByTime(2000);
+        flush(() => vi.advanceTimersByTime(2000));
         expect(elapsed()).toBeVisible();
         expect(elapsed()).toHaveTextContent('3.2s');
       } finally { cleanup(); vi.useRealTimers(); }
@@ -389,7 +389,7 @@ describe('InitProgress Component', () => {
       expect(row).toHaveClass('init-progress-stage--pending');
       expect(row).toHaveAccessibleDescription('Pending');
       expect(screen.queryByRole('button', { name: 'Open' })).not.toBeInTheDocument();
-      setProgress({ stage: 'ready', progress: 100, message: 'Container ready' });
+      flush(() => setProgress({ stage: 'ready', progress: 100, message: 'Container ready' }));
       expect(screen.getAllByRole('listitem')).toHaveLength(5);
       expect(screen.getAllByRole('listitem')[4]).toBe(row);
       expect(screen.getByText(label).closest('li')).toBe(row);
@@ -408,7 +408,7 @@ describe('InitProgress Component', () => {
         const row = () => screen.getByText('Loading Terminal', { selector: '.init-progress-stage-label' }).closest('li');
         const initialRow = row();
         expect(initialRow).toHaveClass('init-progress-stage--pending');
-        setProgress({ stage: 'ready', progress: 100, message: 'Container ready' });
+        flush(() => setProgress({ stage: 'ready', progress: 100, message: 'Container ready' }));
         expect(row()).toBe(initialRow);
         expect(screen.getAllByRole('listitem')[4]).toBe(initialRow);
         expect(row()).toHaveClass('init-progress-stage--active');
@@ -416,14 +416,14 @@ describe('InitProgress Component', () => {
         expect(screen.getByText('Connecting Terminal')).toBeVisible();
         expect(screen.getByText('Loading Terminal', { selector: '.init-progress-stage-label' })).toBeVisible();
         expect(screen.queryByRole('button', { name: 'Open' })).not.toBeInTheDocument();
-        vi.advanceTimersByTime(1500);
+        flush(() => vi.advanceTimersByTime(1500));
         expect(screen.getByText('1.5s')).toBeVisible();
-        setConnection(undefined);
+        flush(() => setConnection(undefined));
         expect(row()).toBe(initialRow);
         expect(row()).toHaveClass('init-progress-stage--completed');
         expect(screen.getByText('Loading Terminal', { selector: '.init-progress-stage-label' })).toBeVisible();
         expect(screen.getByRole('button', { name: 'Open' })).toBeVisible();
-        vi.advanceTimersByTime(2000);
+        flush(() => vi.advanceTimersByTime(2000));
         expect(screen.getByText('1.5s')).toBeVisible();
       } finally { cleanup(); vi.useRealTimers(); }
     });
@@ -509,7 +509,7 @@ describe('InitProgress Component', () => {
     expect(screen.queryByText('stale@example.com')).not.toBeInTheDocument();
     expect(screen.getByText(`${prefix}...`)).toBeVisible();
     expect(screen.getByText(longEmail)).toBeVisible();
-    setEmail(exactEmail);
+    flush(() => setEmail(exactEmail));
     expect(screen.getByText(exactEmail)).toBeVisible();
   });
 

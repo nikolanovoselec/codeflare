@@ -572,7 +572,7 @@ describe('REQ-OPERATOR-086: dropdown Runs and Installed workspace', () => {
     expect(server.configuration.renovate.automaticRuns).toBe(false);
     expect(server.savedRevision).toBeNull();
     expect(document.body.textContent).not.toContain('PRIVATE_START_CAPABILITY');
-    expect(screen.getByRole('tab', { name: 'Runs' }).getAttribute('aria-selected')).toBe('true');
+    await waitFor(() => expect(screen.getByRole('tab', { name: 'Runs' })).toHaveAttribute('aria-selected', 'true'));
   });
 
   it('AC8: renders repository and numeric inputs only when the package declares them and sends them unchanged', async () => {
@@ -645,6 +645,7 @@ describe('REQ-OPERATOR-086: dropdown Runs and Installed workspace', () => {
     const inspect = await screen.findByRole('button', { name: 'Inspect prepared activity' });
     expect(screen.getByRole('button', { name: 'Start one run' }).hasAttribute('disabled')).toBe(true);
     await fireEvent.click(inspect);
+    expect(await screen.findByText(/Prepared activity unavailable/)).toBeVisible();
     expect(server.prepared).toEqual({ 'prepared-1': { installationId: 'install-1', invocation: {}, phase: 'prepared' } });
     expect(screen.getByRole('button', { name: 'Start one run' }).hasAttribute('disabled')).toBe(true);
     server.reconcileError = false;
@@ -728,7 +729,7 @@ describe('REQ-OPERATOR-086: dropdown Runs and Installed workspace', () => {
         }
         // Exercise the real owner's width-change path while the request is still gated.
         Object.defineProperty(window, 'innerWidth', { value: 1280, configurable: true, writable: true });
-        window.dispatchEvent(new Event('resize'));
+        fireEvent.resize(window);
         const panel = screen.getByRole('dialog', { name: 'Operator activity' });
         expect(panel).toBeVisible();
         expect(trigger).toHaveAttribute('aria-expanded', 'true');
@@ -740,7 +741,7 @@ describe('REQ-OPERATOR-086: dropdown Runs and Installed workspace', () => {
         rect = { top: 52, bottom: 88, left: 1276, right: 1320,
           width: 44, height: 36, x: 1276, y: 52, toJSON: () => ({}) };
         Object.defineProperty(window, 'innerWidth', { value: 1440, configurable: true, writable: true });
-        window.dispatchEvent(new Event('resize'));
+        fireEvent.resize(window);
         expect(screen.getByRole('dialog', { name: 'Operator activity' })).toBeVisible();
         expect(panel.style.top).toBe('96px');
         expect(panel.style.right).toBe('120px');

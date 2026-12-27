@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { createTrackedEffect, createRoot, createSignal } from 'solid-js';
+import { createTrackedEffect, createRoot, createSignal, flush } from 'solid-js';
 import { URL_CHECK_INTERVAL_MS } from '../../lib/constants';
 
 // Mock all heavy dependencies before importing the hook
@@ -203,6 +203,12 @@ import * as speechInput from '../../lib/speech-input';
 // REQ-MOB-021: Terminal follows visible container changes
 // REQ-TERM-019: Terminal WebSocket Control Frames and Protocol Guards
 
+// Unlike render(), createRoot alone does not run onSettled. Commit after
+// assigning the container ref so the hook mounts before browser events fire.
+function mountTerminalRoot<T>(setup: (dispose: () => void) => T): T {
+  return flush(() => createRoot(setup));
+}
+
 describe('useTerminal hook', () => {
   const defaultProps: UseTerminalOptions = {
     sessionId: 'test-session-123',
@@ -263,7 +269,7 @@ describe('useTerminal hook', () => {
     Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
     vi.spyOn(mockXtermScreen, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 800, 240));
     const listeners = vi.spyOn(mockXtermScreen, 'addEventListener');
-    const dispose = createRoot(dispose => {
+    const dispose = mountTerminalRoot(dispose => {
       useTerminal({ ...defaultProps, terminalMode: 'classic', visible }).containerRef(containerEl);
       return dispose;
     });
@@ -308,7 +314,7 @@ describe('useTerminal hook', () => {
     let acceptedHiddenInput: boolean | undefined;
     let dispose: (() => void) | undefined;
     try {
-      createRoot(cleanup => {
+      mountTerminalRoot(cleanup => {
         dispose = cleanup;
         const props = {
           ...defaultProps,
@@ -349,7 +355,7 @@ describe('useTerminal hook', () => {
     it('should return all expected interface members', () => {
       let result!: ReturnType<typeof useTerminal>;
 
-      const dispose = createRoot((dispose) => {
+      const dispose = mountTerminalRoot((dispose) => {
         result = useTerminal(defaultProps);
         return dispose;
       });
@@ -367,7 +373,7 @@ describe('useTerminal hook', () => {
     it('should provide default dimensions of 80x24', () => {
       let result!: ReturnType<typeof useTerminal>;
 
-      const dispose = createRoot((dispose) => {
+      const dispose = mountTerminalRoot((dispose) => {
         result = useTerminal(defaultProps);
         return dispose;
       });
@@ -382,7 +388,7 @@ describe('useTerminal hook', () => {
 
       let result!: ReturnType<typeof useTerminal>;
 
-      const dispose = createRoot((dispose) => {
+      const dispose = mountTerminalRoot((dispose) => {
         result = useTerminal(defaultProps);
         return dispose;
       });
@@ -397,7 +403,7 @@ describe('useTerminal hook', () => {
 
       let result!: ReturnType<typeof useTerminal>;
 
-      const dispose = createRoot((dispose) => {
+      const dispose = mountTerminalRoot((dispose) => {
         result = useTerminal(defaultProps);
         return dispose;
       });
@@ -410,7 +416,7 @@ describe('useTerminal hook', () => {
 
   describe('cleanup on unmount', () => {
     it('should dispose local terminal resources on unmount', () => {
-      const dispose = createRoot((dispose) => {
+      const dispose = mountTerminalRoot((dispose) => {
         const result = useTerminal(defaultProps);
         result.containerRef(containerEl);
         return dispose;
@@ -446,7 +452,7 @@ describe('useTerminal hook', () => {
     const [view, setView] = createSignal({ visible: true });
     const sessionId = 'abcdef0123456789';
     let pane!: ReturnType<typeof useTerminal>;
-    const dispose = createRoot(cleanup => {
+    const dispose = mountTerminalRoot(cleanup => {
       pane = useTerminal({ ...defaultProps, sessionId, connect: true, get active() { return view().visible; } });
       pane.containerRef(containerEl);
       // Like Terminal.tsx, apply keyboard padding reactively, not inside fit().
@@ -459,8 +465,10 @@ describe('useTerminal hook', () => {
       await vi.advanceTimersByTimeAsync(200);
       expect(transport.getConnectionState(sessionId, '1')).toBe('connected');
       transport.setParked(sessionId, '1', true);
-      setView({ visible: false });
-      setKeyboardOpen(state === 'stale open');
+      flush(() => {
+        setView({ visible: false });
+        setKeyboardOpen(state === 'stale open');
+      });
       frames.length = 0;
       mockFit.mockImplementation(() => {
         Object.assign(pane.terminal()!, { cols: 45, rows: containerEl.clientHeight === 600 ? 42 : 21 });
@@ -468,7 +476,7 @@ describe('useTerminal hook', () => {
       const pending: FrameRequestCallback[] = [];
       vi.mocked(window.requestAnimationFrame).mockImplementation(callback => pending.push(callback));
       transport.setParked(sessionId, '1', false);
-      setView({ visible: true });
+      flush(() => setView({ visible: true }));
       await Promise.resolve();
       for (const callback of pending.splice(0)) callback(0);
       for (const callback of pending.splice(0)) callback(16);
@@ -535,7 +543,7 @@ describe('useTerminal hook', () => {
       let preserveDomFocus = false;
       let dispose: (() => void) | undefined;
       try {
-        createRoot(cleanup => {
+        mountTerminalRoot(cleanup => {
           dispose = cleanup;
           useTerminal({ ...defaultProps, sessionId,
             terminalMode: scenario === 'Herdr tap' ? 'herdr' : 'classic',
@@ -551,7 +559,7 @@ describe('useTerminal hook', () => {
         if (scenario === 'blurred initialization') {
           browserFocus.mockReturnValue(false);
           window.dispatchEvent(new Event('blur'));
-          setInitializing(false);
+          flush(() => setInitializing(false));
         }
         Object.defineProperty(socket, 'readyState', { value: OriginalWebSocket.OPEN });
         await vi.advanceTimersByTimeAsync(0);
@@ -561,7 +569,7 @@ describe('useTerminal hook', () => {
           sent.length = 0;
           window.dispatchEvent(new Event('focus'));
           expect(sent).not.toContain(focus);
-          setInitializing(false);
+          flush(() => setInitializing(false));
           expect(sent).toContain(focus);
         } else if (scenario === 'interaction') {
           sent.length = 0;
@@ -584,7 +592,7 @@ describe('useTerminal hook', () => {
           sent.length = 0;
           window.dispatchEvent(new Event('focus'));
           expect(sent).toEqual([]);
-          setFocused(true);
+          flush(() => setFocused(true));
           expect(sent).toEqual([focus, size]);
         } else if (scenario === 'Herdr tap') {
           const { attachSwipeGestures } = await import('../../lib/touch-gestures');
@@ -657,7 +665,7 @@ describe('useTerminal hook', () => {
         get: () => visibilityState,
       });
 
-      const dispose = createRoot((dispose) => {
+      const dispose = mountTerminalRoot((dispose) => {
         const result = useTerminal({ ...defaultProps, terminalMode: 'herdr' });
         result.containerRef(containerEl);
         return dispose;
@@ -692,7 +700,7 @@ describe('useTerminal hook', () => {
       // default (vtExtensions.colorSchemeQuery defaults to true). Claude Code
       // echoes the async report at the prompt (anthropics/claude-code#41570),
       // so the option must stay off (restores xterm 6.0.0 behavior).
-      const dispose = createRoot((dispose) => {
+      const dispose = mountTerminalRoot((dispose) => {
         const result = useTerminal(defaultProps);
         result.containerRef(containerEl);
         return dispose;
@@ -719,7 +727,7 @@ describe('useTerminal hook', () => {
     it('consumes OSC 777 without displaying or requesting permission from terminal output', () => {
       const oscDispose = vi.fn();
       mockRegisterOscHandler.mockReturnValueOnce({ dispose: oscDispose });
-      const dispose = createRoot((dispose) => {
+      const dispose = mountTerminalRoot((dispose) => {
         const result = useTerminal({ ...defaultProps, sessionName: 'Test session' });
         result.containerRef(containerEl);
         return dispose;
@@ -735,7 +743,7 @@ describe('useTerminal hook', () => {
     });
 
     it('submits suppress for an active originating terminal', () => {
-      const dispose = createRoot((dispose) => {
+      const dispose = mountTerminalRoot((dispose) => {
         const result = useTerminal({ ...defaultProps, active: true, visible: true, focused: true });
         result.containerRef(containerEl);
         return dispose;
@@ -758,7 +766,7 @@ describe('useTerminal hook', () => {
 
     it('submits display-request when the originating pane is away', () => {
       mockAgentEventDisposition.mockReturnValue('display-request');
-      const dispose = createRoot((dispose) => {
+      const dispose = mountTerminalRoot((dispose) => {
         const result = useTerminal({ ...defaultProps, active: false, visible: false, focused: false, connect: true });
         result.containerRef(containerEl);
         return dispose;
@@ -775,7 +783,7 @@ describe('useTerminal hook', () => {
       mockAgentEventDisposition.mockReturnValue('display-request');
       const notificationSessionId = 'abcdef0123456789';
       sessionState.sessions = [{ id: notificationSessionId, agentType: 'pi', name: 'Test session' }];
-      const dispose = createRoot((dispose) => {
+      const dispose = mountTerminalRoot((dispose) => {
         const result = useTerminal({ ...defaultProps, sessionId: notificationSessionId, sessionName: 'Test session' });
         result.containerRef(containerEl);
         return dispose;
@@ -802,7 +810,7 @@ describe('useTerminal hook', () => {
     it('does not confirm a grant when local display fails', async () => {
       mockAgentEventDisposition.mockReturnValue('display-request');
       mockShowGrantedAgentEvent.mockResolvedValue(false);
-      const dispose = createRoot((dispose) => {
+      const dispose = mountTerminalRoot((dispose) => {
         const result = useTerminal(defaultProps);
         result.containerRef(containerEl);
         return dispose;
@@ -816,7 +824,7 @@ describe('useTerminal hook', () => {
 
     it('does not display a grant that the host already cancelled', async () => {
       mockAgentEventDisposition.mockReturnValue('display-request');
-      const dispose = createRoot((dispose) => {
+      const dispose = mountTerminalRoot((dispose) => {
         const result = useTerminal(defaultProps);
         result.containerRef(containerEl);
         return dispose;
@@ -836,7 +844,7 @@ describe('useTerminal hook', () => {
       mockAgentEventDisposition
         .mockReturnValueOnce('display-request')
         .mockReturnValueOnce('suppress');
-      const dispose = createRoot((dispose) => {
+      const dispose = mountTerminalRoot((dispose) => {
         const result = useTerminal({ ...defaultProps, active: false, visible: false, focused: false });
         result.containerRef(containerEl);
         return dispose;
@@ -865,7 +873,7 @@ describe('useTerminal hook', () => {
       mockShowGrantedAgentEvent.mockImplementationOnce(() => new Promise<boolean>((resolve) => {
         resolveDisplay = resolve;
       }));
-      const dispose = createRoot((dispose) => {
+      const dispose = mountTerminalRoot((dispose) => {
         const [active, updateActive] = createSignal(false);
         setActive = updateActive;
         const result = useTerminal({
@@ -882,7 +890,7 @@ describe('useTerminal hook', () => {
         type: 'agent-event-display-granted', eventId: 'event-a', kind: 'input-required',
       });
       await vi.waitFor(() => expect(showGrantedAgentEvent).toHaveBeenCalledOnce());
-      setActive(true);
+      flush(() => setActive(true));
       resolveDisplay?.(true);
       await grant;
 
@@ -905,7 +913,7 @@ describe('useTerminal hook', () => {
       mockShowGrantedAgentEvent.mockImplementationOnce(() => new Promise<boolean>((resolve) => {
         resolveDisplay = resolve;
       }));
-      const dispose = createRoot((dispose) => {
+      const dispose = mountTerminalRoot((dispose) => {
         const result = useTerminal(defaultProps);
         result.containerRef(containerEl);
         return dispose;
@@ -929,7 +937,7 @@ describe('useTerminal hook', () => {
       // isSessionInitializing returns false so the connect effect fires immediately
       vi.mocked(sessionStore.isSessionInitializing).mockReturnValue(false);
 
-      const dispose = createRoot((dispose) => {
+      const dispose = mountTerminalRoot((dispose) => {
         const result = useTerminal(defaultProps);
         result.containerRef(containerEl);
         return dispose;
@@ -946,7 +954,7 @@ describe('useTerminal hook', () => {
     it('REQ-TERM-015: stops URL detection for only the unmounted pane on cleanup', () => {
       vi.mocked(sessionStore.isSessionInitializing).mockReturnValue(false);
 
-      const dispose = createRoot((dispose) => {
+      const dispose = mountTerminalRoot((dispose) => {
         const result = useTerminal(defaultProps);
         result.containerRef(containerEl);
         return dispose;
@@ -969,7 +977,7 @@ describe('useTerminal hook', () => {
     it('REQ-TERM-043 AC5: connects immediately when the session is already ready', () => {
       vi.mocked(sessionStore.isSessionInitializing).mockReturnValue(false);
 
-      const dispose = createRoot((dispose) => {
+      const dispose = mountTerminalRoot((dispose) => {
         const result = useTerminal(defaultProps);
         result.containerRef(containerEl);
         return dispose;
@@ -994,7 +1002,7 @@ describe('useTerminal hook', () => {
       const connectCleanup = vi.fn();
       vi.mocked(terminalStore.connect).mockReturnValue(connectCleanup);
 
-      const dispose = createRoot((dispose) => {
+      const dispose = mountTerminalRoot((dispose) => {
         const result = useTerminal(defaultProps);
         result.containerRef(containerEl);
         return dispose;
@@ -1014,7 +1022,7 @@ describe('useTerminal hook', () => {
       vi.mocked(sessionStore.isSessionInitializing).mockReturnValue(true);
       vi.mocked(sessionStore.getInitProgressForSession).mockReturnValue({ stage: 'provisioning' } as any);
 
-      const dispose = createRoot((dispose) => {
+      const dispose = mountTerminalRoot((dispose) => {
         const result = useTerminal(defaultProps);
         result.containerRef(containerEl);
         return dispose;
@@ -1030,7 +1038,7 @@ describe('useTerminal hook', () => {
       vi.mocked(sessionStore.isSessionInitializing).mockReturnValue(true);
       vi.mocked(sessionStore.getInitProgressForSession).mockImplementation(() => ({ stage: stage() }) as any);
 
-      const dispose = createRoot((dispose) => {
+      const dispose = mountTerminalRoot((dispose) => {
         const result = useTerminal(defaultProps);
         result.containerRef(containerEl);
         return dispose;
@@ -1053,7 +1061,7 @@ describe('useTerminal hook', () => {
     it('REQ-TERM-011: does not connect when the pane is not allowed to own a WebSocket', () => {
       vi.mocked(sessionStore.isSessionInitializing).mockReturnValue(false);
 
-      const dispose = createRoot((dispose) => {
+      const dispose = mountTerminalRoot((dispose) => {
         const result = useTerminal({ ...defaultProps, connect: false });
         result.containerRef(containerEl);
         return dispose;
@@ -1068,7 +1076,7 @@ describe('useTerminal hook', () => {
     it('REQ-TERM-011: does not focus a visible terminal pane unless it is the focused pane', () => {
       vi.mocked(sessionStore.isSessionInitializing).mockReturnValue(false);
 
-      const dispose = createRoot((dispose) => {
+      const dispose = mountTerminalRoot((dispose) => {
         const result = useTerminal({ ...defaultProps, visible: true, focused: false, connect: true });
         result.containerRef(containerEl);
         return dispose;
@@ -1091,16 +1099,16 @@ describe('useTerminal hook', () => {
       mockFocus.mockImplementation(() => input.focus());
       const [focused, setFocused] = createSignal(false);
       let keepHeaderFocus = true;
-      const dispose = createRoot(dispose => {
+      const dispose = mountTerminalRoot(dispose => {
         const result = useTerminal({ ...defaultProps, connect: true,
           get focused() { return focused(); }, preserveDomFocus: () => keepHeaderFocus });
         result.containerRef(containerEl);
         return dispose;
       });
       try {
-        setFocused(true);
+        flush(() => setFocused(true));
         await vi.waitFor(() => expect(trigger).toHaveFocus());
-        setFocused(false);
+        flush(() => setFocused(false));
         keepHeaderFocus = false;
         setFocused(true);
         await vi.waitFor(() => expect(input).toHaveFocus());
@@ -1116,7 +1124,7 @@ describe('useTerminal hook', () => {
       vi.mocked(terminalStore.connect).mockReturnValue(connectCleanup);
       const [focused, setFocused] = createSignal(false);
 
-      const dispose = createRoot((dispose) => {
+      const dispose = mountTerminalRoot((dispose) => {
         const result = useTerminal({
           ...defaultProps,
           visible: true,
@@ -1161,7 +1169,7 @@ describe('useTerminal hook', () => {
       vi.mocked(sessionStore.isSessionInitializing).mockReturnValue(false);
       const [focused, setFocused] = createSignal(true);
 
-      const dispose = createRoot((dispose) => {
+      const dispose = mountTerminalRoot((dispose) => {
         const result = useTerminal({
           ...defaultProps,
           visible: true,
@@ -1184,7 +1192,7 @@ describe('useTerminal hook', () => {
 
   describe('resize handling', () => {
     it('should register fit addon in the store on mount', () => {
-      const dispose = createRoot((dispose) => {
+      const dispose = mountTerminalRoot((dispose) => {
         const result = useTerminal(defaultProps);
         result.containerRef(containerEl);
         return dispose;
@@ -1202,7 +1210,7 @@ describe('useTerminal hook', () => {
     it('REQ-MOB-021 AC1: fits the visible container when a terminal becomes active', () => {
       const [active, setActive] = createSignal(false);
       let result!: ReturnType<typeof useTerminal>;
-      const dispose = createRoot((dispose) => {
+      const dispose = mountTerminalRoot((dispose) => {
         result = useTerminal({ ...defaultProps, get active() { return active(); } });
         result.containerRef(containerEl);
         return dispose;
@@ -1216,7 +1224,7 @@ describe('useTerminal hook', () => {
         terminal.rows = 31;
       });
 
-      setActive(true);
+      flush(() => setActive(true));
 
       expect(mockFit).toHaveBeenCalled();
       expect(terminalStore.resize).toHaveBeenCalledWith(defaultProps.sessionId, defaultProps.terminalId, 101, 31);
@@ -1231,7 +1239,7 @@ describe('useTerminal hook', () => {
       const listening = vi.spyOn(speechInput, 'isListening').mockReturnValue(false);
       const start = vi.spyOn(speechInput, 'startListening').mockReturnValue(true);
       const stop = vi.spyOn(speechInput, 'stopListening').mockImplementation(() => {});
-      const dispose = createRoot((dispose) => {
+      const dispose = mountTerminalRoot((dispose) => {
         const result = useTerminal(defaultProps);
         result.containerRef(containerEl);
         return dispose;
@@ -1263,7 +1271,7 @@ describe('useTerminal hook', () => {
 
   describe('Herdr keyboard prefix', () => {
     function mountAndGetKeyHandler(terminalMode?: 'classic' | 'herdr') {
-      const dispose = createRoot((dispose) => {
+      const dispose = mountTerminalRoot((dispose) => {
         const result = useTerminal({ ...defaultProps, terminalMode });
         result.containerRef(containerEl);
         return dispose;
@@ -1311,7 +1319,7 @@ describe('useTerminal hook', () => {
   describe('right-click to paste', () => {
     it('leaves contextmenu ownership to Herdr', () => {
       const addEventSpy = vi.spyOn(containerEl, 'addEventListener');
-      const dispose = createRoot((dispose) => {
+      const dispose = mountTerminalRoot((dispose) => {
         const result = useTerminal({ ...defaultProps, terminalMode: 'herdr' });
         result.containerRef(containerEl);
         return dispose;
@@ -1329,7 +1337,7 @@ describe('useTerminal hook', () => {
     it('should add contextmenu listener to container on mount', () => {
       const addEventSpy = vi.spyOn(containerEl, 'addEventListener');
 
-      const dispose = createRoot((dispose) => {
+      const dispose = mountTerminalRoot((dispose) => {
         const result = useTerminal(defaultProps);
         result.containerRef(containerEl);
         return dispose;
@@ -1349,7 +1357,7 @@ describe('useTerminal hook', () => {
         },
       });
 
-      const dispose = createRoot((dispose) => {
+      const dispose = mountTerminalRoot((dispose) => {
         const result = useTerminal(defaultProps);
         result.containerRef(containerEl);
         return dispose;
@@ -1377,7 +1385,7 @@ describe('useTerminal hook', () => {
         },
       });
 
-      const dispose = createRoot((dispose) => {
+      const dispose = mountTerminalRoot((dispose) => {
         const result = useTerminal(defaultProps);
         result.containerRef(containerEl);
         return dispose;
@@ -1400,7 +1408,7 @@ describe('useTerminal hook', () => {
         },
       });
 
-      const dispose = createRoot((dispose) => {
+      const dispose = mountTerminalRoot((dispose) => {
         const result = useTerminal(defaultProps);
         result.containerRef(containerEl);
         return dispose;
@@ -1418,7 +1426,7 @@ describe('useTerminal hook', () => {
     it('should remove contextmenu listener on cleanup', () => {
       const removeEventSpy = vi.spyOn(containerEl, 'removeEventListener');
 
-      const dispose = createRoot((dispose) => {
+      const dispose = mountTerminalRoot((dispose) => {
         const result = useTerminal(defaultProps);
         result.containerRef(containerEl);
         return dispose;
@@ -1437,7 +1445,7 @@ describe('useTerminal hook', () => {
       const { sendHerdrTap } = await import('../../lib/herdr-mouse');
       const { focusMobileTerminal } = await import('../../lib/terminal-mobile-input');
       const onActivate = vi.fn();
-      const dispose = createRoot((dispose) => {
+      const dispose = mountTerminalRoot((dispose) => {
         const result = useTerminal({ ...defaultProps, terminalMode: 'herdr', onActivate });
         result.containerRef(containerEl);
         return dispose;
@@ -1461,7 +1469,7 @@ describe('useTerminal hook', () => {
       const { sendHerdrTap } = await import('../../lib/herdr-mouse');
       const { focusMobileTerminal } = await import('../../lib/terminal-mobile-input');
       const onActivate = vi.fn();
-      const dispose = createRoot((dispose) => {
+      const dispose = mountTerminalRoot((dispose) => {
         const result = useTerminal({ ...defaultProps, terminalMode: 'herdr', onActivate });
         result.containerRef(containerEl);
         return dispose;
@@ -1495,7 +1503,7 @@ describe('useTerminal hook', () => {
     it('REQ-MOB-022 AC4: does not reset Pi fullscreen history when mobile input is already open', async () => {
       vi.mocked(isVirtualKeyboardOpen).mockReturnValue(true);
       const { attachSwipeGestures } = await import('../../lib/touch-gestures');
-      const dispose = createRoot((dispose) => {
+      const dispose = mountTerminalRoot((dispose) => {
         const result = useTerminal({ ...defaultProps, terminalMode: 'herdr' });
         result.containerRef(containerEl);
         return dispose;
@@ -1523,7 +1531,7 @@ describe('useTerminal hook', () => {
 
     it('REQ-TERM-032: writes Herdr OSC 52 copy output even when desktop paste access is disabled', async () => {
       vi.mocked(loadSettings).mockReturnValue({ clipboardAccess: false });
-      const dispose = createRoot((dispose) => {
+      const dispose = mountTerminalRoot((dispose) => {
         const result = useTerminal({ ...defaultProps, terminalMode: 'herdr' });
         result.containerRef(containerEl);
         return dispose;
@@ -1541,17 +1549,17 @@ describe('useTerminal hook', () => {
 
     it('consumes Herdr clipboard output without writing while the retained pane is hidden', async () => {
       const [visible, setVisible] = createSignal(true);
-      const dispose = createRoot(dispose => {
+      const dispose = mountTerminalRoot(dispose => {
         const result = useTerminal({ ...defaultProps, terminalMode: 'herdr', get visible() { return visible(); }, connect: true });
         result.containerRef(containerEl);
         return dispose;
       });
       try {
         const copy = mockRegisterOscHandler.mock.calls.find(([identifier]) => identifier === 52)![1];
-        setVisible(false);
+        flush(() => setVisible(false));
         expect(copy('c;Y29waWVkIGZyb20gSGVyZHI=')).toBe(true);
         expect(navigator.clipboard.writeText).not.toHaveBeenCalled();
-        setVisible(true);
+        flush(() => setVisible(true));
         expect(navigator.clipboard.writeText).not.toHaveBeenCalled();
         expect(copy('c;Y29waWVkIGZyb20gSGVyZHI=')).toBe(true);
         expect(navigator.clipboard.writeText).toHaveBeenCalledWith('copied from Herdr');
@@ -1562,7 +1570,7 @@ describe('useTerminal hook', () => {
     it('retains a rejected OSC 52 write for the next Ctrl+V', async () => {
       vi.mocked(navigator.clipboard.writeText).mockRejectedValueOnce(new Error('denied'));
       vi.mocked(navigator.clipboard.readText).mockRejectedValueOnce(new Error('denied'));
-      const dispose = createRoot((dispose) => {
+      const dispose = mountTerminalRoot((dispose) => {
         const result = useTerminal({ ...defaultProps, terminalMode: 'herdr' });
         result.containerRef(containerEl);
         return dispose;
@@ -1592,7 +1600,7 @@ describe('useTerminal hook', () => {
       vi.mocked(navigator.clipboard.writeText)
         .mockImplementationOnce(() => first)
         .mockImplementationOnce(() => second);
-      const dispose = createRoot((dispose) => {
+      const dispose = mountTerminalRoot((dispose) => {
         const result = useTerminal({ ...defaultProps, terminalMode: 'herdr' });
         result.containerRef(containerEl);
         return dispose;
@@ -1622,7 +1630,7 @@ describe('useTerminal hook', () => {
     });
 
     it('pastes browser clipboard text through xterm on Ctrl+V', async () => {
-      const dispose = createRoot((dispose) => {
+      const dispose = mountTerminalRoot((dispose) => {
         const result = useTerminal({ ...defaultProps, terminalMode: 'herdr' });
         result.containerRef(containerEl);
         return dispose;
@@ -1661,7 +1669,7 @@ describe('useTerminal hook', () => {
     it('should not read clipboard on right-click when clipboardAccess is disabled', async () => {
       vi.mocked(loadSettings).mockReturnValue({ clipboardAccess: false });
 
-      const dispose = createRoot((dispose) => {
+      const dispose = mountTerminalRoot((dispose) => {
         const result = useTerminal(defaultProps);
         result.containerRef(containerEl);
         return dispose;
@@ -1678,7 +1686,7 @@ describe('useTerminal hook', () => {
     it('should read clipboard on right-click when clipboardAccess is enabled', async () => {
       vi.mocked(loadSettings).mockReturnValue({ clipboardAccess: true });
 
-      const dispose = createRoot((dispose) => {
+      const dispose = mountTerminalRoot((dispose) => {
         const result = useTerminal(defaultProps);
         result.containerRef(containerEl);
         return dispose;
@@ -1706,7 +1714,7 @@ describe('useTerminal hook', () => {
       });
       Object.defineProperty(containerEl, 'clientHeight', { value: 0, configurable: true });
 
-      const dispose = createRoot((dispose) => {
+      const dispose = mountTerminalRoot((dispose) => {
         const result = useTerminal(defaultProps);
         result.containerRef(containerEl);
         return dispose;
@@ -1727,9 +1735,12 @@ describe('useTerminal hook', () => {
   });
 
   describe('keyboard height refit', () => {
-    it('REQ-MOB-021 AC2: fits the visible container after keyboard geometry changes', async () => {
-      vi.useFakeTimers();
+    // Keep Solid's microtasks and the fixture's animation frames independent
+    // of the trailing keyboard debounce, even if a test fails mid-animation.
+    beforeEach(() => { vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] }); });
+    afterEach(() => { vi.useRealTimers(); });
 
+    it('REQ-MOB-021 AC2: fits the visible container after keyboard geometry changes', async () => {
       const isTouchDeviceMock = vi.mocked(isTouchDevice);
       const getKeyboardHeightMock = vi.mocked(getKeyboardHeight);
       const isVirtualKeyboardOpenMock = vi.mocked(isVirtualKeyboardOpen);
@@ -1742,7 +1753,7 @@ describe('useTerminal hook', () => {
       isVirtualKeyboardOpenMock.mockImplementation(() => kbOpen());
 
       let result!: ReturnType<typeof useTerminal>;
-      const dispose = createRoot((dispose) => {
+      const dispose = mountTerminalRoot((dispose) => {
         result = useTerminal(defaultProps);
         result.containerRef(containerEl);
         return dispose;
@@ -1768,12 +1779,9 @@ describe('useTerminal hook', () => {
       expect(terminalStore.resize).toHaveBeenCalledWith(defaultProps.sessionId, defaultProps.terminalId, 103, 32);
 
       dispose();
-      vi.useRealTimers();
     });
 
     it('should NOT scroll to bottom when keyboard closes (open→closed transition)', async () => {
-      vi.useFakeTimers();
-
       const isTouchDeviceMock = vi.mocked(isTouchDevice);
       const getKeyboardHeightMock = vi.mocked(getKeyboardHeight);
       const isVirtualKeyboardOpenMock = vi.mocked(isVirtualKeyboardOpen);
@@ -1785,7 +1793,7 @@ describe('useTerminal hook', () => {
       getKeyboardHeightMock.mockImplementation(() => kbHeight());
       isVirtualKeyboardOpenMock.mockImplementation(() => kbOpen());
 
-      const dispose = createRoot((dispose) => {
+      const dispose = mountTerminalRoot((dispose) => {
         const result = useTerminal(defaultProps);
         result.containerRef(containerEl);
         return dispose;
@@ -1808,12 +1816,9 @@ describe('useTerminal hook', () => {
       expect(mockScrollToBottom).not.toHaveBeenCalled();
 
       dispose();
-      vi.useRealTimers();
     });
 
     it('should scroll to bottom on close→reopen even if close debounce was cancelled', async () => {
-      vi.useFakeTimers();
-
       const isTouchDeviceMock = vi.mocked(isTouchDevice);
       const getKeyboardHeightMock = vi.mocked(getKeyboardHeight);
       const isVirtualKeyboardOpenMock = vi.mocked(isVirtualKeyboardOpen);
@@ -1825,7 +1830,7 @@ describe('useTerminal hook', () => {
       getKeyboardHeightMock.mockImplementation(() => kbHeight());
       isVirtualKeyboardOpenMock.mockImplementation(() => kbOpen());
 
-      const dispose = createRoot((dispose) => {
+      const dispose = mountTerminalRoot((dispose) => {
         const result = useTerminal(defaultProps);
         result.containerRef(containerEl);
         return dispose;
@@ -1854,12 +1859,9 @@ describe('useTerminal hook', () => {
       expect(mockScrollToBottom).toHaveBeenCalled();
 
       dispose();
-      vi.useRealTimers();
     });
 
     it('should scroll to bottom on mid-animation height adjustments while keyboard stays open', async () => {
-      vi.useFakeTimers();
-
       const isTouchDeviceMock = vi.mocked(isTouchDevice);
       const getKeyboardHeightMock = vi.mocked(getKeyboardHeight);
       const isVirtualKeyboardOpenMock = vi.mocked(isVirtualKeyboardOpen);
@@ -1871,7 +1873,7 @@ describe('useTerminal hook', () => {
       getKeyboardHeightMock.mockImplementation(() => kbHeight());
       isVirtualKeyboardOpenMock.mockImplementation(() => kbOpen());
 
-      const dispose = createRoot((dispose) => {
+      const dispose = mountTerminalRoot((dispose) => {
         const result = useTerminal(defaultProps);
         result.containerRef(containerEl);
         return dispose;
@@ -1895,12 +1897,9 @@ describe('useTerminal hook', () => {
       expect(mockScrollToBottom).toHaveBeenCalled();
 
       dispose();
-      vi.useRealTimers();
     });
 
     it('REQ-MOB-001 AC5: skips the keyboard refit (no fit, no PTY resize) when the container has zero visible height', async () => {
-      vi.useFakeTimers();
-
       // Inactive / hidden pane: container reports zero height. The layout
       // recalculation must be skipped to avoid corrupting row math.
       Object.defineProperty(containerEl, 'clientHeight', { value: 0, configurable: true });
@@ -1916,7 +1915,7 @@ describe('useTerminal hook', () => {
       getKeyboardHeightMock.mockImplementation(() => kbHeight());
       isVirtualKeyboardOpenMock.mockImplementation(() => kbOpen());
 
-      const dispose = createRoot((dispose) => {
+      const dispose = mountTerminalRoot((dispose) => {
         const result = useTerminal(defaultProps);
         result.containerRef(containerEl);
         return dispose;
@@ -1938,23 +1937,20 @@ describe('useTerminal hook', () => {
       expect(terminalStore.resize).not.toHaveBeenCalled();
 
       dispose();
-      vi.useRealTimers();
     });
 
     it('REQ-MOB-010 AC2: suppresses competing fits while a keyboard refit is pending', async () => {
-      vi.useFakeTimers();
-
       const isTouchDeviceMock = vi.mocked(isTouchDevice);
       const getKeyboardHeightMock = vi.mocked(getKeyboardHeight);
 
       // Mobile device
       isTouchDeviceMock.mockReturnValue(true);
 
-      // Use a SolidJS signal to back the mock so createTrackedEffect re-tracks
+      // Use a SolidJS signal to back the mock so the keyboard effect re-tracks
       const [kbHeight, setKbHeight] = createSignal(0);
       getKeyboardHeightMock.mockImplementation(() => kbHeight());
 
-      const dispose = createRoot((dispose) => {
+      const dispose = mountTerminalRoot((dispose) => {
         const result = useTerminal(defaultProps);
         result.containerRef(containerEl);
         return dispose;
@@ -1964,7 +1960,7 @@ describe('useTerminal hook', () => {
       mockFit.mockClear();
 
       // Trigger keyboard height change — sets kbDebouncePending = true
-      setKbHeight(300);
+      flush(() => setKbHeight(300));
 
       // At this point kbDebouncePending is true (debounce timer hasn't fired).
       // No synchronous fit() calls should happen because:
@@ -1981,7 +1977,6 @@ describe('useTerminal hook', () => {
       expect(mockFit).toHaveBeenCalled();
 
       dispose();
-      vi.useRealTimers();
     });
   });
 
@@ -2003,7 +1998,7 @@ describe('useTerminal hook', () => {
       ['inter', "'JetBrains Mono'"], ['georgia', "'JetBrains Mono'"], ['', "'JetBrains Mono'"],
     ])('uses grid-safe Branding fonts for %s', (font, expected) => {
       document.documentElement.dataset.brandFont = font;
-      const dispose = createRoot(dispose => {
+      const dispose = mountTerminalRoot(dispose => {
         useTerminal(defaultProps).containerRef(containerEl);
         return dispose;
       });
@@ -2017,7 +2012,7 @@ describe('useTerminal hook', () => {
 
     it.each([['80', 11.2], ['100', 14], ['120', 16.8]])('uses the saved %s percent scale for terminal cells', (scale, size) => {
       document.documentElement.dataset.brandScale = String(scale);
-      const dispose = createRoot(dispose => {
+      const dispose = mountTerminalRoot(dispose => {
         useTerminal(defaultProps).containerRef(containerEl);
         return dispose;
       });
@@ -2036,7 +2031,7 @@ describe('useTerminal hook', () => {
       vi.mocked(window.getComputedStyle).mockReturnValue(palette);
       const defaults = { background: '#1a2332', black: '#1a2332', brightBlack: '#627088' };
       const custom = { background: '#321a1a', black: '#321a1a', brightBlack: '#886262' };
-      const pane = createRoot(dispose => {
+      const pane = mountTerminalRoot(dispose => {
         const terminal = useTerminal(defaultProps, transparent);
         terminal.containerRef(containerEl);
         return { terminal, dispose };
@@ -2079,7 +2074,7 @@ describe('useTerminal hook', () => {
       Object.defineProperty(document, 'fonts', {
         value: { ready: Promise.resolve(), load: () => loading }, configurable: true,
       });
-      const pane = createRoot(dispose => {
+      const pane = mountTerminalRoot(dispose => {
         const terminal = useTerminal(defaultProps);
         terminal.containerRef(containerEl);
         return { terminal, dispose };
@@ -2111,7 +2106,7 @@ describe('useTerminal hook', () => {
     it('initializeTerminal creates Terminal with correct options', async () => {
       const { Terminal } = await import('@xterm/xterm');
 
-      const dispose = createRoot((dispose) => {
+      const dispose = mountTerminalRoot((dispose) => {
         const result = useTerminal(defaultProps);
         result.containerRef(containerEl);
         return dispose;
@@ -2137,7 +2132,7 @@ describe('useTerminal hook', () => {
     });
 
     it('REQ-TERM-014 AC6: user input while reading scrollback re-anchors the viewport to the live bottom', () => {
-      const dispose = createRoot((dispose) => {
+      const dispose = mountTerminalRoot((dispose) => {
         const result = useTerminal(defaultProps);
         result.containerRef(containerEl);
         return dispose;
@@ -2193,7 +2188,7 @@ describe('useTerminal hook', () => {
         createdDuringOpen = document.createElement('textarea');
       });
 
-      const dispose = createRoot((dispose) => {
+      const dispose = mountTerminalRoot((dispose) => {
         const result = useTerminal(defaultProps);
         result.containerRef(containerEl);
         return dispose;
@@ -2221,7 +2216,7 @@ describe('useTerminal hook', () => {
 
       const { setupMobileInput } = await import('../../lib/terminal-mobile-input');
 
-      const dispose = createRoot((dispose) => {
+      const dispose = mountTerminalRoot((dispose) => {
         const result = useTerminal(defaultProps);
         result.containerRef(containerEl);
         return dispose;
@@ -2253,7 +2248,7 @@ describe('useTerminal hook', () => {
       const addEventSpy = vi.spyOn(mockTextarea, 'addEventListener');
       mockTerminalInstance.textarea = mockTextarea as any;
 
-      const dispose = createRoot((dispose) => {
+      const dispose = mountTerminalRoot((dispose) => {
         const result = useTerminal(defaultProps);
         result.containerRef(containerEl);
         return dispose;
@@ -2275,7 +2270,7 @@ describe('useTerminal hook', () => {
       const mockTextarea = document.createElement('textarea');
       mockTerminalInstance.textarea = mockTextarea as any;
 
-      const dispose = createRoot((dispose) => {
+      const dispose = mountTerminalRoot((dispose) => {
         const result = useTerminal(defaultProps);
         result.containerRef(containerEl);
         return dispose;
@@ -2301,7 +2296,7 @@ describe('useTerminal hook', () => {
       const mockTextarea = document.createElement('textarea');
       mockTerminalInstance.textarea = mockTextarea as any;
 
-      const dispose = createRoot((dispose) => {
+      const dispose = mountTerminalRoot((dispose) => {
         const result = useTerminal(defaultProps);
         result.containerRef(containerEl);
         return dispose;
@@ -2325,7 +2320,7 @@ describe('useTerminal hook', () => {
       const mockTextarea = document.createElement('textarea');
       mockTerminalInstance.textarea = mockTextarea as any;
 
-      const dispose = createRoot((dispose) => {
+      const dispose = mountTerminalRoot((dispose) => {
         const result = useTerminal(defaultProps);
         result.containerRef(containerEl);
         return dispose;
@@ -2352,7 +2347,7 @@ describe('useTerminal hook', () => {
       const addEventSpy = vi.spyOn(mockTextarea, 'addEventListener');
       mockTerminalInstance.textarea = mockTextarea as any;
 
-      const dispose = createRoot((dispose) => {
+      const dispose = mountTerminalRoot((dispose) => {
         const result = useTerminal(defaultProps);
         result.containerRef(containerEl);
         return dispose;
@@ -2379,7 +2374,7 @@ describe('useTerminal hook', () => {
       vi.mocked(mobileModule.isFocusOnTerminalInput).mockReturnValue(true);
       const [focused, setFocused] = createSignal(true);
 
-      const dispose = createRoot((dispose) => {
+      const dispose = mountTerminalRoot((dispose) => {
         const result = useTerminal({ ...defaultProps, get focused() { return focused(); } });
         result.containerRef(containerEl);
         return dispose;
@@ -2389,7 +2384,7 @@ describe('useTerminal hook', () => {
       vi.mocked(forceResetKeyboardState).mockClear();
 
       // Deselect this pane — focus is handed to a sibling pane.
-      setFocused(false);
+      flush(() => setFocused(false));
 
       expect(disableVirtualKeyboardOverlay).not.toHaveBeenCalled();
       expect(forceResetKeyboardState).not.toHaveBeenCalled();
@@ -2402,7 +2397,7 @@ describe('useTerminal hook', () => {
       vi.mocked(mobileModule.isFocusOnTerminalInput).mockReturnValue(false);
       const [focused, setFocused] = createSignal(true);
 
-      const dispose = createRoot((dispose) => {
+      const dispose = mountTerminalRoot((dispose) => {
         const result = useTerminal({ ...defaultProps, get focused() { return focused(); } });
         result.containerRef(containerEl);
         return dispose;
@@ -2411,7 +2406,7 @@ describe('useTerminal hook', () => {
       vi.mocked(disableVirtualKeyboardOverlay).mockClear();
       vi.mocked(forceResetKeyboardState).mockClear();
 
-      setFocused(false);
+      flush(() => setFocused(false));
 
       expect(disableVirtualKeyboardOverlay).toHaveBeenCalled();
       expect(forceResetKeyboardState).toHaveBeenCalled();
@@ -2438,7 +2433,7 @@ describe('useTerminal hook', () => {
       getKeyboardHeightMock.mockImplementation(() => kbHeight());
 
       let result!: ReturnType<typeof useTerminal>;
-      const dispose = createRoot((dispose) => {
+      const dispose = mountTerminalRoot((dispose) => {
         result = useTerminal(defaultProps);
         result.containerRef(containerEl);
         return dispose;

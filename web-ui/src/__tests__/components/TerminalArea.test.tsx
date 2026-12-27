@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 import { render, screen, cleanup, waitFor, fireEvent } from '@solidjs/testing-library';
-import { createRoot, createSignal } from 'solid-js';
+import { createRoot, createSignal, flush } from 'solid-js';
 
 const terminalLifecycle = vi.hoisted(() => ({
   unmounted: [] as string[],
@@ -189,12 +189,12 @@ describe('TerminalArea', () => {
     expect(frame).not.toBeVisible();
     expect(screen.queryByRole('button', { name: 'Open' })).not.toBeInTheDocument();
     expect(screen.queryByTestId(`terminal-${id}-1`)).not.toBeInTheDocument();
-    setQuestion(true);
+    flush(() => setQuestion(true));
     expect(frame).toBeVisible();
     expect(screen.queryByRole('button', { name: 'Open' })).not.toBeInTheDocument();
-    setQuestion(false);
+    flush(() => setQuestion(false));
     expect(frame).not.toBeVisible();
-    setReady(true);
+    flush(() => setReady(true));
     await fireEvent.click(screen.getByRole('button', { name: 'Open' }));
     expect(open).toHaveBeenCalledWith(id);
     expect(screen.getByText('Pi Chat frame')).toBe(frame);
@@ -215,7 +215,7 @@ describe('TerminalArea', () => {
     expect(terminal).not.toBeVisible();
     expect(terminal).toHaveAttribute('data-connect', 'true');
     expect(terminal).toHaveAttribute('data-focused', 'false');
-    showChat(false);
+    flush(() => showChat(false));
     expect(screen.getByTestId(`terminal-${id}-1`)).toBe(terminal);
     expect(terminal).toBeVisible();
     expect(screen.queryByText('Pi Chat frame')).not.toBeInTheDocument();
@@ -232,7 +232,7 @@ describe('TerminalArea', () => {
     const frame = screen.getByText('Pi Chat frame');
     expect(frame).not.toBeVisible();
     expect(screen.getByTestId(`terminal-${id}-1`)).toBeVisible();
-    showChat(true);
+    flush(() => showChat(true));
     expect(screen.getByText('Pi Chat frame')).toBe(frame);
     expect(frame).toBeVisible();
     expect(screen.queryByTestId(`terminal-${id}-1`)).not.toBeInTheDocument();
@@ -454,11 +454,11 @@ describe('TerminalArea', () => {
     render(() => <TerminalArea {...defaultProps} showTerminal viewState="terminal" />);
     const progress = screen.getByTestId('init-progress');
     expect(progress).toBeVisible();
-    setConnected(['pi-a:2', 'other:1']);
+    flush(() => setConnected(['pi-a:2', 'other:1']));
     expect(progress).toBeVisible();
-    setConnected(['pi-a:1', 'pi-a:2', 'other:1']);
+    flush(() => setConnected(['pi-a:1', 'pi-a:2', 'other:1']));
     expect(progress).not.toBeVisible();
-    setConnected(['pi-a:2', 'other:1']);
+    flush(() => setConnected(['pi-a:2', 'other:1']));
     expect(progress).toBeVisible();
   });
 

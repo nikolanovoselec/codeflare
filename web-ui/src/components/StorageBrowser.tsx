@@ -92,7 +92,12 @@ const StorageBrowser: Component<StorageBrowserProps> = (props) => {
     disposed = true;
     // Dashboard selection belongs to this Code view, not the cached listing.
     if (!props.standalone && (storageStore.selectedKeys.length || storageStore.selectedPrefixes.length)) {
-      storageStore.clearSelection();
+      // Disposal runs in an owned scope. Only clear this view's selection
+      // after disposal, never one made by a replacement view.
+      const revision = storageStore.selectionRevision;
+      queueMicrotask(() => {
+        if (storageStore.selectionRevision === revision) storageStore.clearSelection();
+      });
     }
     storagePolicy.setActive(false);
   });

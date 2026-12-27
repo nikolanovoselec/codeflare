@@ -93,7 +93,7 @@ describe('REQ-OPERATOR-027: operator activity header control', () => {
     await fireEvent.click(screen.getByRole('button', { name: 'Operator activity' }));
     const dialog = await screen.findByRole('dialog', { name: 'Operator activity' });
     setOverflowed(true);
-    const trigger = within(screen.getByRole('group', { name: 'Profile actions' })).getByRole('button', { name: 'Operator activity' });
+    const trigger = await within(screen.getByRole('group', { name: 'Profile actions' })).findByRole('button', { name: 'Operator activity' });
     expect(screen.getByRole('dialog', { name: 'Operator activity' })).toBe(dialog);
     await fireEvent.click(within(dialog).getByRole('button', { name: 'Close operators' }));
     expect(trigger).toHaveFocus();

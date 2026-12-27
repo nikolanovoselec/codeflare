@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { createSignal, Show } from 'solid-js';
+import { createSignal, flush, Show } from 'solid-js';
 import { render, screen, fireEvent, cleanup } from '@solidjs/testing-library';
 import VaultButton, { type VaultButtonStatus } from '../../components/VaultButton';
 
@@ -20,6 +20,7 @@ describe('VaultButton', () => {
     expect(screen.getByRole('status')).toHaveTextContent('Preparing Vault on this device');
     expect(onOpen).not.toHaveBeenCalled();
     setStatus('ready');
+    flush();
     fireEvent.click(btn());
     expect(onOpen).toHaveBeenCalledOnce();
   });
@@ -124,10 +125,12 @@ describe('VaultButton', () => {
       render(() => <VaultButton status={status()} onOpen={vi.fn()} />);
       // Transition preparing -> armed: the ready confirmation surfaces.
       setStatus('armed');
+      flush();
       expect(screen.getByTestId('header-vault-status')).toHaveTextContent('Your Vault is ready.');
       vi.advanceTimersByTime(4999);
       expect(screen.getByTestId('header-vault-status')).toBeInTheDocument();
       vi.advanceTimersByTime(1);
+      flush();
       expect(screen.queryByTestId('header-vault-status')).not.toBeInTheDocument();
       // The green breathing class is independent of the tooltip and remains.
       expect(btn().classList.contains('header-vault-button--armed')).toBe(true);

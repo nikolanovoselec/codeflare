@@ -170,7 +170,11 @@ const SettingsPanel: Component<SettingsPanelProps> = (props) => {
     ([isOpen, owner, saasMode], previous) => {
       let current = true;
       setLiveAllowedModes(undefined);
-      if (!isOpen) return;
+      if (!isOpen) {
+        // Do not briefly reactivate the previous MCP section on the next open.
+        setOpenGroup('appearance');
+        return;
+      }
       if (!previous?.[0]) setOpenGroup(props.cloudflareReturn ? 'deploy' : 'appearance');
       getUser().then((user) => {
         if (!current || !props.isOpen || props.currentUserEmail !== owner

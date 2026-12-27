@@ -1,4 +1,4 @@
-import { Component, createEffect, createSignal, For, Show } from 'solid-js';
+import { Component, createEffect, createSignal, flush, For, Show } from 'solid-js';
 import { mdiCompassOutline } from '@mdi/js';
 import type { GuidedTours } from '../../lib/guided-tours/controller';
 import AdminActionButton from './AdminActionButton';
@@ -25,8 +25,10 @@ const TourList: Component<{ tours: GuidedTours; onClose: () => void }> = (props)
             <button type="button" class="settings-action" aria-label={`${action()} ${item.name}`}
               aria-describedby={`tour-status-${item.id} tour-hint-${item.id}`}
               onClick={() => {
-                if (item.id !== 'settings') props.onClose();
-                props.tours.start(item.id);
+                const { tours, onClose } = props;
+                // Commit dismissal before handing off to another surface.
+                if (item.id !== 'settings') flush(onClose);
+                tours.start(item.id);
               }}>
               {action()}
             </button>
