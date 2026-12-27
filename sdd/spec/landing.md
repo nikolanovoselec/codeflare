@@ -568,7 +568,9 @@ Public enterprise marketing landing page (codeflare.ch), its mode-aware serving,
 
 **Constraints:**
 
-- Use the production origin for source links. Preserve authenticated redirects and keep reading alternatives out of the HTML sitemap.
+- Use the production origin for source links.
+- Preserve authenticated redirects.
+- Keep reading alternatives out of the HTML sitemap.
 - Readers must be able to select exactly one visible FAQ on the homepage and one policy article on the privacy page without including unrelated controls, scripts or demos. <!-- @impl: landing/src/pages/index.astro::FAQ_SECTION --> <!-- @impl: landing/src/pages/privacy.astro::prose --> <!-- @test: landing/src/__tests__/built-output.test.ts (selects only the public reference on each generated page) -->
 
 **Priority:** P2
