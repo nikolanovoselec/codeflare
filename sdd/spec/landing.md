@@ -505,7 +505,7 @@ Public enterprise marketing landing page (codeflare.ch), its mode-aware serving,
 3. The canonical URL is the served root (`https://codeflare.ch/`), not the internal landing-asset location. <!-- @impl: landing/src/layouts/BaseLayout.astro::title --> <!-- @test: landing/src/__tests__/metadata.test.ts (REQ-LANDING-003 AC3: emits a canonical link with a non-empty href) -->
 4. Social-share and structured-data surfaces carry the canonical "agentic engineering engine" positioning phrase and full external summary. <!-- @impl: landing/src/layouts/BaseLayout.astro::canonical --> <!-- @test: landing/src/__tests__/metadata.test.ts (REQ-LANDING-003 AC4: emits a meta description with non-empty content) -->
 5. The landing emits a JSON-LD `@graph` of schema.org structured data: a site-wide `Organization` (named, logo, `sameAs` the public repo) and `WebSite`, with the home page grafting on a `SoftwareApplication` entity, so search engines and LLMs resolve Codeflare to a named entity. <!-- @impl: landing/src/layouts/BaseLayout.astro::canonical --> <!-- @test: landing/src/__tests__/metadata.test.ts (REQ-LANDING-003 AC5: emits a JSON-LD block that parses to a schema.org @graph) -->
-6. The Worker serves discoverability documents at the deployment root, gated on the public landing being active (SaaS or onboarding): `robots.txt`, `sitemap.xml`, and `llms.txt`. Only the homepage requests hourly recrawling in the sitemap. <!-- @test: src/__tests__/lib/seo.test.ts (requests hourly recrawling for the homepage only) --> In a private (default/enterprise) deployment `robots.txt` disallows all crawling and `sitemap.xml` / `llms.txt` return 404. <!-- @test: src/__tests__/index.test.ts (REQ-LANDING-003: serves an indexable robots.txt with the sitemap in a public mode) --> <!-- @test: src/__tests__/index.test.ts (REQ-LANDING-003: serves a disallow-all robots.txt with no sitemap in a private (default) mode) --> <!-- @test: src/__tests__/index.test.ts (REQ-LANDING-003: serves sitemap.xml + llms.txt in a public mode and 404s them in a private mode) --> <!-- @impl: src/lib/seo.ts::CANONICAL_ORIGIN --> <!-- @test: src/__tests__/lib/seo.test.ts (SEO discoverability documents (REQ-LANDING-003)) -->
+6. The Worker serves discoverability documents at the deployment root, gated on the public landing being active (SaaS or onboarding): `robots.txt`, `sitemap.xml`, and `llms.txt`. In a private (default/enterprise) deployment `robots.txt` disallows all crawling and `sitemap.xml` / `llms.txt` return 404. <!-- @test: src/__tests__/index.test.ts (REQ-LANDING-003: serves an indexable robots.txt with the sitemap in a public mode) --> <!-- @test: src/__tests__/index.test.ts (REQ-LANDING-003: serves a disallow-all robots.txt with no sitemap in a private (default) mode) --> <!-- @test: src/__tests__/index.test.ts (REQ-LANDING-003: serves sitemap.xml + llms.txt in a public mode and 404s them in a private mode) --> <!-- @impl: src/lib/seo.ts::CANONICAL_ORIGIN --> <!-- @test: src/__tests__/lib/seo.test.ts (SEO discoverability documents (REQ-LANDING-003)) -->
 7. The landing declares a `theme-color` and an `apple-touch-icon` for mobile share/install surfaces. <!-- @test: landing/src/__tests__/metadata.test.ts (REQ-LANDING-003 AC7: emits theme-color meta and an apple-touch-icon link) --> <!-- @manual -->
 
 
@@ -526,6 +526,29 @@ Public enterprise marketing landing page (codeflare.ch), its mode-aware serving,
 
 ---
 
+### REQ-LANDING-033: Public sitemap inventory and recrawl hints
+
+**Intent:** Let crawlers revisit product updates without adding search destinations or changing the privacy policy’s crawl schedule.
+
+**Applies To:** Visitor
+
+**Acceptance Criteria:**
+
+1. The public sitemap lists only the canonical homepage and privacy policy. <!-- @impl: src/lib/seo.ts::SITEMAP_PATHS --> <!-- @impl: src/lib/seo.ts::buildSitemapXml --> <!-- @test: src/__tests__/lib/seo.test.ts (is a valid urlset listing the indexable routes at the canonical origin) -->
+2. The sitemap specifies an hourly frequency for the homepage and no frequency for the privacy policy. <!-- @impl: src/lib/seo.ts::buildSitemapXml = <changefreq>hourly</changefreq> --> <!-- @test: src/__tests__/lib/seo.test.ts (requests hourly recrawling for the homepage only) -->
+
+**Constraints:** A crawl request does not guarantee an index update or cache expiry.
+
+**Priority:** P2
+
+**Dependencies:** [REQ-LANDING-003](#req-landing-003-landing-social-share-and-search-metadata)
+
+**Verification:** Automated: [Sitemap generation](../../src/__tests__/lib/seo.test.ts)
+
+**Status:** Implemented
+
+---
+
 ### REQ-LANDING-025: Public reading formats and search identities
 
 **Intent:** Help search engines and agents identify and cite the public product and privacy pages without indexing the application shell.
@@ -539,7 +562,7 @@ Public enterprise marketing landing page (codeflare.ch), its mode-aware serving,
 3. Both pages link to their English Markdown alternatives. <!-- @impl: landing/src/layouts/BaseLayout.astro::text/markdown --> <!-- @test: landing/src/__tests__/metadata.test.ts (connects canonical pages to their Markdown and software identities) -->
 4. The short AI guide links to hosted access, Enterprise, documentation, Inference Mesh, use cases and machine resources. <!-- @impl: src/lib/seo.ts::buildLlmsTxt --> <!-- @test: src/__tests__/lib/seo.test.ts (links buyer questions and machine resources) -->
 5. The full text combines only the two public Markdown documents, linking headings to their visible section or FAQ answer and preserving approved explanations, FAQ answers, lists and tables without duplicating nested content. Exclude hidden content, login links, forms and terminals. <!-- @test: landing/src/__tests__/metadata.test.ts (preserves editorial lists, links and table cells once without hidden or interactive content) --> <!-- @test: landing/src/__tests__/built-output.test.ts (REQ-LANDING-016: %s retains server-rendered content and complete self-hosted assets) --> <!-- @impl: landing/scripts/discovery.mjs::publicDocuments --> <!-- @test: landing/src/__tests__/metadata.test.ts (publishes the two canonical sources without the application or demo controls) -->
-6. Serve Markdown for direct alternatives and explicit Markdown requests, and plain text for the corpus. Return 404 for missing reading files or private-mode requests to those files, never the SPA. <!-- @impl: src/index.ts::readingDocument --> <!-- @test: src/__tests__/index.test.ts (REQ-LANDING-025: serves public reading formats without SPA fallback) -->
+6. Serve Markdown for direct alternatives and explicit Markdown requests, and plain text for the corpus. Return 404 instead of the SPA for missing reading files, unlisted public `.md` paths and private-mode requests for the published documents. <!-- @impl: src/index.ts::readingDocument --> <!-- @impl: src/index.ts::dispatch --> <!-- @impl: src/index.ts::missingReadingDocument --> <!-- @test: src/__tests__/index.test.ts (REQ-LANDING-025: returns 404 instead of the app shell for missing public Markdown) --> <!-- @test: src/__tests__/index.test.ts (REQ-LANDING-025: serves public reading formats without SPA fallback) -->
 7. Private and fallback HTML stays noindex, including the app shell at either canonical URL. Genuine production landing pages remain indexable. <!-- @impl: src/index.ts::publicPage --> <!-- @impl: web-ui/index.html::noindex --> <!-- @test: src/__tests__/index.test.ts (REQ-LANDING-025: excludes private and fallback HTML from indexing) --> <!-- @test: landing/src/__tests__/metadata.test.ts (connects canonical pages to their Markdown and software identities) -->
 
 **Constraints:** Use the production origin for source links. Preserve authenticated redirects and keep reading alternatives out of the HTML sitemap.
@@ -549,6 +572,29 @@ Public enterprise marketing landing page (codeflare.ch), its mode-aware serving,
 **Dependencies:** [REQ-LANDING-003](#req-landing-003-landing-social-share-and-search-metadata)
 
 **Verification:** Automated: [Page identities and public corpus](../../landing/src/__tests__/metadata.test.ts), [AI guide](../../src/__tests__/lib/seo.test.ts), [Worker routing](../../src/__tests__/index.test.ts)
+
+**Status:** Implemented
+
+---
+
+### REQ-LANDING-034: Public analytics disclosure
+
+**Intent:** Visitors can tell how codeflare.ch measures page use and performance.
+
+**Applies To:** Visitor
+
+**Acceptance Criteria:**
+
+1. The privacy page identifies Cloudflare Web Analytics and explains that it measures page views and page performance. <!-- @impl: landing/src/pages/privacy.astro::article = We use Cloudflare Web Analytics --> <!-- @test: landing/src/__tests__/metadata.test.ts (discloses Cloudflare Web Analytics in the privacy page and public reading formats) -->
+2. The privacy Markdown and full public corpus include the same disclosure. <!-- @impl: landing/scripts/discovery.mjs::publicDocuments --> <!-- @test: landing/src/__tests__/metadata.test.ts (discloses Cloudflare Web Analytics in the privacy page and public reading formats) -->
+
+**Constraints:** This disclosure does not enable analytics or change data collection.
+
+**Priority:** P2
+
+**Dependencies:** [REQ-LANDING-025](#req-landing-025-public-reading-formats-and-search-identities)
+
+**Verification:** Automated: [Privacy and discovery documents](../../landing/src/__tests__/metadata.test.ts)
 
 **Status:** Implemented
 

@@ -74,7 +74,7 @@ export function buildLlmsTxt(): string {
 - [Inference Mesh](${CANONICAL_ORIGIN}/#inference-mesh): Route selected work to open models on your own GPUs and CPUs.
 - [Technical resources](${CANONICAL_ORIGIN}/#docs): Public documentation, architecture, release notes and the Cloudflare Connect talk.
 - [FAQ](${CANONICAL_ORIGIN}/#faq): Identity, data, model routing and costs.
-- [Privacy](${CANONICAL_ORIGIN}/landing/privacy/): Contact form handling and hosting.
+- [Privacy](${CANONICAL_ORIGIN}/landing/privacy/): Cloudflare Web Analytics, contact form handling and hosting.
 
 ## Machine resources
 - [Product Markdown](${CANONICAL_ORIGIN}/index.md): Product overview and enterprise questions.

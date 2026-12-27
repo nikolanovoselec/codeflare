@@ -32,6 +32,9 @@ describe('SEO discoverability documents (REQ-LANDING-003)', () => {
       const hourly = entries.filter(entry => entry.includes('<changefreq>hourly</changefreq>'));
       expect(hourly).toHaveLength(1);
       expect(hourly[0]).toContain(`<loc>${CANONICAL_ORIGIN}/</loc>`);
+      const privacy = entries.find(entry => entry.includes(`<loc>${CANONICAL_ORIGIN}/landing/privacy/</loc>`));
+      expect(privacy).toBeDefined();
+      expect(privacy).not.toContain('<changefreq>');
     });
 
     it('is a valid urlset listing the indexable routes at the canonical origin', () => {
