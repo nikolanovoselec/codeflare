@@ -16,7 +16,13 @@ it('targets only the active Vibe prompt and the opened Tasks panel, never a park
   const editor = shell.querySelector('prompt-editor')!.attachShadow({ mode: 'open' });
   editor.innerHTML = '<div class="editor-input"></div><button data-composer-action="model"></button><div class="codeflare-todo-header"></div>';
   for (const el of editor.children) el.getBoundingClientRect = rect;
+  editor.insertAdjacentHTML('beforeend', '<button data-composer-action="thinking"></button><button aria-label="Validator"></button><button aria-label="Loop" disabled></button><button aria-label="Goal"></button>');
+  for (const el of editor.querySelectorAll('button')) el.getBoundingClientRect = rect;
   const steps = visibleSteps('vibe', caps);
+  expect(steps.find(s => s.target === editor.querySelector('[data-composer-action="thinking"]'))?.body).toMatch(/reasoning/i);
+  expect(steps.find(s => s.target === editor.querySelector('[aria-label="Validator"]'))?.body).toMatch(/task/i);
+  expect(steps.find(s => s.target === editor.querySelector('[aria-label="Goal"]'))?.body).toMatch(/objective/i);
+  expect(steps.some(s => s.target.matches(':disabled'))).toBe(false);
   expect(steps[0].target).toBe(editor.querySelector('.editor-input'));
   expect(steps[0].body).toContain('/login');
   expect(visibleSteps('vibe', { ...caps, demo: false })[0].body).not.toContain('/login');
@@ -44,6 +50,18 @@ it('never targets the closed or hidden storage browser, and selects the visible 
   document.querySelector('div')!.hidden = false;
   expect(resolveTour('dashboard', 'storage')).toBe('storage');
   expect(visibleSteps('storage', caps)[0].target).toBe(document.querySelector('div nav'));
+});
+
+it('separates the dashboard shortcuts from browser and workspace actions', () => {
+  document.body.innerHTML = `<section data-tour="dashboard-github"><button data-tour="latest-clone" disabled></button></section>
+    <section data-tour="storage-usage"></section><div data-tour="terminal"></div><button data-tour="new-terminal"></button>
+    <button data-tour="storage-select"></button><button data-tour="storage-upload"></button><button data-tour="storage-folder" hidden></button>
+    <a data-tour="repo-link"></a><button data-tour="clone"></button>`;
+  expect(visibleSteps('dashboard', { ...caps, github: false }).map(s => s.id)).toEqual(['usage']);
+  expect(visibleSteps('dashboard', caps).map(s => s.id)).toEqual(['latest', 'usage']);
+  expect(visibleSteps('code', caps).find(s => s.target === document.querySelector('button[data-tour="new-terminal"]'))?.body).toMatch(/terminal/i);
+  expect(visibleSteps('storage', caps).map(s => s.id)).toEqual(['select', 'upload']);
+  expect(visibleSteps('github', caps).map(s => s.id)).toEqual(['open', 'clone']);
 });
 
 it('shows GitHub and VS Code steps only for available actions', () => {

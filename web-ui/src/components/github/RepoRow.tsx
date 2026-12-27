@@ -31,7 +31,7 @@ const RepoRow: Component<RepoRowProps> = (props) => {
       <Icon path={mdiSourceBranch} size={16} class="github-repo-icon" aria-hidden="true" />
       <a
         class="github-repo-name"
-        data-testid="github-repo-link"
+        data-tour="repo-link" data-testid="github-repo-link"
         href={`https://github.com/${props.repo.full_name}`}
         target="_blank"
         rel="noopener noreferrer"

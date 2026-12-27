@@ -11,6 +11,11 @@ export type Step = {
 };
 type Tour = { name: string; hint: string; steps: Step[]; when?: Step['when'] };
 const pi = (caps: Capabilities) => caps.pi;
+const github = (caps: Capabilities) => caps.github;
+const files: Step = { id: 'files', target: 'storage', title: 'Browse your files',
+  body: 'Open Storage Browser to upload files, check synced changes or download a copy when downloads are allowed.' };
+const editor: Step = { id: 'editor', target: 'editor', title: 'Open VS Code',
+  body: 'Open the same workspace files in a full editor in a new browser tab. There’s nothing to install.', when: caps => caps.vscode };
 const login = (target: string): Step => ({
   id: 'provider', target, title: 'Connect your AI provider',
   body: 'Type /login in the prompt and send it. Choose your provider, then sign in with your subscription or add an API key in the sign-in flow. Already connected? Select Next.',
@@ -29,7 +34,14 @@ export const catalogue: Record<TourId, Tour> = {
       { id: 'home', target: 'dashboard-home', title: 'Your dashboard', body: 'Start work here, check your storage and come back to the sessions you’ve already created.' },
       { ...mode, title: 'Choose how you work', body: 'Choose Vibe Mode to work in chat or Code Mode to use the terminal. Your choice applies to new sessions.' },
       { id: 'create', target: 'dashboard-create', title: 'Start a session', body: 'New Session gives you an isolated Linux workspace. You can run several sessions in parallel.' },
-      { id: 'recent', target: 'recent', title: 'Pick up where you left off', body: 'Select a session to open or resume it. Use its menu to rename or stop it.' },
+      { id: 'recent', target: 'recent', title: 'Pick up where you left off', body: 'Select a session to return to it. The status dot tells you whether it’s running. Stopped sessions can be resumed.' },
+      { id: 'actions', target: 'dashboard-actions', title: 'Manage a session', body: 'Open the three-dot menu to rename a session or stop a running one. Switching sessions alone doesn’t stop them.' },
+      { id: 'latest', target: 'dashboard-github', title: 'GitHub Latest', body: 'Connect GitHub once to see recent repositories here. Each name opens GitHub, and the time beside it is a shortcut to clone into a session.', when: github },
+      { id: 'repository', target: 'latest-repo', title: 'View a repository', body: 'The name opens this repository in a new GitHub tab. Use it to check commits, issues or pull requests without starting a session.', when: github },
+      { id: 'clone', target: 'latest-clone', title: 'Clone into a session', body: 'Select the last-changed time to clone this repository. Choose a new session or, if one is available, a running session.', when: github },
+      { id: 'clone-new', target: 'latest-start', title: 'Start with this repository', body: 'Selecting the last-changed time starts a new Vibe Mode session and clones this repository into it. You don’t need to create a session first.', when: github },
+      { id: 'usage', target: 'storage-usage', title: 'Check storage usage', body: 'See how many files and folders you’ve saved and how much space they use. Open Storage Browser to manage the files themselves.' },
+      { id: 'profile', target: 'dashboard-profile', title: 'Revisit Guided Setup', body: 'Open your account menu to check Usage or return to Guided Setup for idle timeout and connection settings.' },
       { id: 'settings', target: 'dashboard-settings', title: 'Make it yours', body: 'Open Settings to manage your connections, change session defaults or replay a guided tour.' },
     ],
   },
@@ -38,19 +50,22 @@ export const catalogue: Record<TourId, Tour> = {
       login('prompt'),
       { id: 'prompt', target: 'prompt', title: 'Ask Codeflare', body: 'Describe the outcome you want. For example, “Check the latest changes and tell me what still needs attention.”' },
       { id: 'model', target: 'model', title: 'Choose your model', body: 'Select an available model. For models that support it, you can also adjust reasoning effort.' },
+      { id: 'thinking', target: 'thinking', title: 'Adjust reasoning effort', body: 'Choose how much reasoning to use for the next reply. Available levels depend on the model.' },
       { id: 'history', target: 'history', title: 'Follow the work', body: 'Review replies and tool activity here. You can ask a follow-up without repeating the context.' },
       { id: 'tasks', target: 'tasks', title: 'Track progress', body: 'Open Tasks & Graphs to see what’s underway, what’s finished and what’s waiting on other work.' },
-      sessions, mode,
+      { id: 'validator', target: 'validator', title: 'Check work against the task', body: 'Validator can reopen completed work that drifts from the task. When active, tap to draft a graph request or hold to pause checks.' },
+      { id: 'loop', target: 'loop', title: 'Keep working through the list', body: 'Loop continues through ready tasks until the list is done or the agent needs input. Pause it here to take over.' },
+      { id: 'goal', target: 'goal', title: 'Define a goal', body: 'Describe an objective and how to verify it. Review the draft before sending. Use this control to pause or resume an active goal.' },
+      sessions, files, editor, mode,
     ],
   },
   code: {
     name: 'Code Mode', hint: 'Open a terminal session.', steps: [
       login('terminal'),
       { id: 'terminal', target: 'terminal', title: 'Your cloud terminal', body: 'Work directly in your Linux session. Use the prompt to talk to your agent or run commands in a shell.' },
-      { id: 'tabs', target: 'terminals', title: 'Work in parallel', body: 'Switch between terminals here. Add a terminal to run a command alongside your agent.' },
-      { id: 'files', target: 'storage', title: 'Browse your files', body: 'Open Storage Browser to find and manage files without leaving your session.' },
-      { id: 'editor', target: 'editor', title: 'Open VS Code', body: 'Open the full editor in a browser tab. Your workspace files are already there.', when: caps => caps.vscode },
-      mode,
+      { id: 'tabs', target: 'terminals', title: 'Switch terminals', body: 'Each tab has its own terminal in this workspace. Switch tabs to check another process without interrupting the current one.' },
+      { id: 'add', target: 'new-terminal', title: 'Work in parallel', body: 'Use the plus button to add a terminal. Run tests in one tab while your agent works in another.' },
+      sessions, files, editor, mode,
     ],
   },
   tasks: {
@@ -65,15 +80,20 @@ export const catalogue: Record<TourId, Tour> = {
     name: 'Storage Browser', hint: 'Open Storage in a session or use the Code Mode dashboard.', steps: [
       { id: 'path', target: 'storage-path', title: 'Find your files', body: 'Open a folder to see its contents. Use the path to return to a parent folder or the root.' },
       { id: 'hidden', target: 'storage-hidden', title: 'Show hidden files', body: 'Include dotfiles when you need to inspect configuration that’s normally out of sight.' },
-      { id: 'sync', target: 'storage-sync', title: 'Sync your work', body: 'Use Sync now to bring changes from running sessions into storage before browsing them.' },
+      { id: 'sync', target: 'storage-sync', title: 'Sync your work', body: 'Sync now asks all running sessions to sync with storage, then refreshes the listing.' },
+      { id: 'select', target: 'storage-select', title: 'Select several items', body: 'Turn on selection mode, then choose files and folders to manage together. Available actions depend on your permissions.' },
+      { id: 'folder', target: 'storage-folder', title: 'Create a folder', body: 'Add a folder at the current path to organize files before uploading them.' },
+      { id: 'upload', target: 'storage-upload', title: 'Upload from your device', body: 'Choose files from your device to add to the current folder. Check the path above before you upload.' },
+      { id: 'refresh', target: 'storage-refresh', title: 'Refresh the listing', body: 'Reload this folder to see changes already in storage. Unlike Sync now, this doesn’t ask running sessions to sync.' },
     ],
   },
   github: {
-    name: 'GitHub Browser', hint: 'Visit GitHub Browser on the Code Mode dashboard.', when: caps => caps.github, steps: [
+    name: 'GitHub Browser', hint: 'Visit GitHub Browser on the Code Mode dashboard.', when: github, steps: [
       { id: 'repos', target: 'repos', title: 'Your repositories', body: 'Browse the repositories available to your connected GitHub account.' },
       { id: 'connect', target: 'github-connect', title: 'Connect GitHub', body: 'Sign in to browse your repositories. Use the connection controls here in GitHub Browser to manage access.' },
       { id: 'search', target: 'repo-search', title: 'Find a repository', body: 'Search by name to narrow the repository list.' },
-      { id: 'clone', target: 'clone', title: 'Bring a project into a session', body: 'Select the size or visibility label to choose where to clone. Select the repository name to open it on GitHub.' },
+      { id: 'open', target: 'repo-link', title: 'View the source on GitHub', body: 'Select the repository name to open it in a new tab. This leaves your workspace unchanged.' },
+      { id: 'clone', target: 'clone', title: 'Bring a project into a session', body: 'Select the visibility label or size to choose where to clone. Start a new session or pick a running one if available.' },
     ],
   },
   switcher: {

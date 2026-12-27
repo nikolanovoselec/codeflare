@@ -711,6 +711,10 @@ For [REQ-TERM-055](../../sdd/spec/terminal.md#req-term-055-guided-tours) AC6–7
 | Settings normally | The Settings tour appears. Check that Guided Tours remains accessible with automatic tours off and in Enterprise. |
 | VS Code | A failed or blocked launch shows no tour. Explicitly launch or focus the editor successfully and return to Codeflare. Instructions appear in Codeflare, not in the editor tab. |
 
+On the Dashboard, check **GitHub Latest** and **Storage Usage** in both modes. The repository name opens GitHub; the last-changed time clones into a session. In Vibe Mode with no eligible running session, that time starts a new session directly. Advancing the tour must do neither. With an empty repository list, expect the summary but no repository or time highlight. Storage Usage explains counts and space, not a shortcut to open files.
+
+In Vibe Mode, look for reasoning, Validator, Loop and Goal only when the matching controls are available. In Code Mode, check the new-terminal button separately from the tab strip. In Storage Browser, distinguish refreshing the listing from asking running sessions to sync. Check the selection, new folder and upload steps without changing files.
+
 ### Authoring a tour
 
 Use the shared [tour IDs](../../src/lib/guided-tours.ts) and add the name, opening hint and ordered steps in the [typed catalogue](../../web-ui/src/lib/guided-tours/catalogue.ts). Keep each step ID stable across copy edits and reordering. Follow the [progress format](api-reference.md#guided-tour-progress) and reserve `completed` and `dismissed` for outcomes. Use `when` to omit unavailable features.

@@ -380,7 +380,7 @@ const TerminalTabs: Component<TerminalTabsProps> = (props) => {
         <button
           type="button"
           class="terminal-tab-add"
-          data-testid="terminal-tab-add"
+          data-tour="new-terminal" data-testid="terminal-tab-add"
           onClick={handleAddTab}
           title="New terminal (max 6)"
         >

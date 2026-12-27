@@ -31,6 +31,8 @@ export function chatTargets() {
 
 const editorTargets: Record<string, string> = {
   prompt: '.editor-input', model: '[data-composer-action="model"]', tasks: '[aria-label="Tasks & Graphs"]',
+  thinking: '[data-composer-action="thinking"]', validator: '[aria-label="Validator"]',
+  loop: '[aria-label="Loop"]', goal: '[aria-label="Goal"]',
   'task-summary': '.codeflare-todo-header', 'task-list': '.codeflare-todo-list', 'task-new': '[aria-label="+ New Task"]',
 };
 
@@ -42,6 +44,7 @@ export function visibleSteps(id: TourId, caps: Capabilities, editorSession?: str
   const resolve = (key: string) => {
     if (key === 'repo-search') return find('.github-connected-header [aria-label="Search repositories"]');
     if (key === 'github-connect') return find('.github-panel [data-tour="github-connect"]');
+    if (key === 'dashboard-actions') return find('.dashboard-session-list [data-tour="session-actions"]');
     if (key === 'session-actions') return find('.session-dropdown [data-tour="session-actions"]');
     if (key === 'history') return chat?.history && presented(chat.history) ? chat.history : undefined;
     if (chat?.editor && editorTargets[key]) return find(editorTargets[key], chat.editor);

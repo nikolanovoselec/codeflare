@@ -413,7 +413,7 @@ const Dashboard: Component<DashboardProps> = (props) => {
                 type="button"
                 ref={userBtnRef}
                 class="header-user-menu"
-                data-testid="header-user-menu"
+                data-tour="dashboard-profile" data-testid="header-user-menu"
                 aria-label="User menu"
                 title="User menu"
                 onClick={() => setShowUserMenu(!showUserMenu())}
@@ -678,7 +678,7 @@ const Dashboard: Component<DashboardProps> = (props) => {
 
                   <div class="dashboard-summaries">
                     <Show when={githubStore.enabled}>
-                      <section class="dashboard-stats-section" aria-label="GitHub Latest">
+                      <section class="dashboard-stats-section" data-tour="dashboard-github" aria-label="GitHub Latest">
                         <h2>GitHub Latest</h2>
                         <Show when={githubReturnError()}>{message => (
                           <div class="github-return-error" role="status">{message()}</div>
@@ -703,13 +703,14 @@ const Dashboard: Component<DashboardProps> = (props) => {
                                 <div class="stat-card__metrics">
                                   <For each={recentRepos()}>{repo => (
                                     <StatCardMetric label={
-                                      <a class="stat-card__metric-label dashboard-github-card__repo" href={`https://github.com/${encodeURIComponent(repo.owner)}/${encodeURIComponent(repo.name)}`}
+                                      <a data-tour="latest-repo" class="stat-card__metric-label dashboard-github-card__repo" href={`https://github.com/${encodeURIComponent(repo.owner)}/${encodeURIComponent(repo.name)}`}
                                         target="_blank" rel="noopener noreferrer" aria-label={repo.full_name} title={repo.full_name}>
                                         <Icon path={mdiSourceRepository} size={12} aria-hidden="true" />
                                         <span>{repo.name}</span>
                                       </a>
                                     } value={
                                       <button type="button" class="stat-card__metric-value dashboard-github-card__age"
+                                        data-tour={offerClonePicker() ? 'latest-clone' : 'latest-start'}
                                         title="Clone into a session" aria-label={`Clone into a session: ${repo.full_name}`}
                                         aria-haspopup={offerClonePicker() ? 'dialog' : undefined}
                                         aria-expanded={offerClonePicker() ? repoClonePicker()?.repo.full_name === repo.full_name : undefined}
@@ -752,7 +753,7 @@ const Dashboard: Component<DashboardProps> = (props) => {
                         </Show>
                       </section>
                     </Show>
-                    <section class="dashboard-stats-section">
+                    <section class="dashboard-stats-section" data-tour="storage-usage">
                       <h2>Storage Usage</h2>
                       <StatCards stats={storageStore.stats} guide={showTips() && <DashboardGuide topic="usage" />} />
                     </section>

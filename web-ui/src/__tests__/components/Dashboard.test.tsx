@@ -1436,6 +1436,23 @@ describe('Dashboard / REQ-SUB-019 (session limit popup in frontend)', () => {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 
+  it.each(['chat', 'terminal'] as const)('guides GitHub Latest and Storage Usage without cloning in %s', mode => {
+    connectedGithub();
+    setStoreSessions([]);
+    const box = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 140, 40));
+    try {
+      render(() => <Dashboard {...defaultProps} sessions={[]} workspaceMode={{ value: mode, onSelect: () => {} }} />);
+      const steps = visibleSteps('dashboard', { demo: false, pi: true, github: true, vscode: true });
+      const age = steps.find(s => s.target === ageAction());
+      expect(steps.find(s => s.target === latest().getByRole('link', { name: 'team/newest' }))?.body).toMatch(/opens.*GitHub/i);
+      expect(age?.body).toMatch(/time.*clone/i);
+      expect(age?.body).toMatch(mode === 'chat' ? /starts a new Vibe Mode session/ : /choose.*session/i);
+      expect(steps.find(s => s.target.contains(screen.getByText('Storage Usage')))?.body).toMatch(/files.*folders.*space/i);
+      expect(cloneDialog()).toBeNull();
+      expect(defaultProps.onCreateSession).not.toHaveBeenCalled();
+    } finally { box.mockRestore(); }
+  });
+
   it('guides the dashboard using the actual launch and settings controls', () => {
     const box = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 140, 40));
     try {
