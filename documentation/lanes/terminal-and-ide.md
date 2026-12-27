@@ -255,7 +255,8 @@ Check centering without an active [repository restore notice](#repository-restor
 - At 1440 CSS px wide with 900 CSS px left below the header, expect a 1200 × 720 CSS px frame. Check the split separately with the workspace chevron below.
 - At 390 and 640 CSS px, verify the single outer header stays at the top edge, inside the safe area, for compact and full Chat. Full Chat fills the remaining area without gutters, border, or rounding.
 - With empty Chat and both side panes closed, rotate a phone from landscape to portrait without opening the keyboard.
-- In portrait with the keyboard closed, the compact panel stays centered and edge to edge, with a gray outline and the complete copyright and context footer visible. The footer must not require a keyboard cycle. At 360, 390 and 432 CSS px, focus the prompt. Verify its accent ring sits inside matching one-pixel gray edges, including the right side. Check that the entire toolbar still fits.
+- In portrait with the keyboard closed, the compact panel stays centered and edge to edge, with a gray outline and the complete copyright and context footer visible. The footer must not require a keyboard cycle.
+- At 360, 390 and 432 CSS px, focus the prompt. Verify its accent ring sits inside matching one-pixel gray edges, including the right side. Check that the entire toolbar still fits.
 - Open the phone keyboard and change its height. The compact frame’s bottom edge should follow the keyboard without a second gap below the footer. The header stays at the top.
 - Close the keyboard and verify the same frame recenters. Repeat the open, resize and close checks with an active repository restore notice.
 - At 641 CSS px, verify the centered header and frame return.
@@ -424,7 +425,8 @@ The [Chromium fixture](../../scripts/ci/smoke-pi-web-system-rows.mjs) checks the
 - With Validator off and no tasks or only settled completions, click inactive **Tasks & Graphs**. It skips the popup and appends `create todos from open work and unfinished tasks, delete completed tasks` without sending or deleting tasks.
 - An unsuccessful popup read shows **Tasks unavailable**.
 - With open tasks, the header **+ New Task** icon appends `create a new todo task: `, including the trailing space.
-- On the phone sheet and the wider popup, compare **Update Tasks** and **+ New Task** with the bottom workflow buttons. Look for two complete 44 px controls, one shared divider and space before the panel edge. Check keyboard focus, then scroll the list and confirm both remain reachable.
+- On the phone sheet and the wider popup, compare **Update Tasks** and **+ New Task** with the bottom workflow buttons. Look for two complete 44 px controls, one shared divider and space before the panel edge.
+- Check keyboard focus, then scroll the list and confirm both remain reachable.
 - The header **Update Tasks** icon appears only with open tasks. With Validator off it appends `update and consolidate tasks if necessary, delete completed tasks`. Both actions close the popup and focus the editor without sending.
 - Enable Validator and repeat inactive **Tasks & Graphs** and **Update Tasks**. **Update Tasks** starts with `review open tasks, ` while active. Both end with `delete completed tasks that passed Validator or never required validation`.
 - Verify the original draft, newline and editor focus remain intact without sending or deleting tasks.
@@ -706,9 +708,9 @@ Progress follows your account. If a change couldn’t be saved, select **Retry**
 
 For [REQ-TERM-056](../../sdd/spec/terminal.md#req-term-056-guided-tour-entry) and [REQ-TERM-059](../../sdd/spec/terminal.md#req-term-059-dashboard-browser-guidance), use an account with automatic tours on and no saved progress for each case. Finish or dismiss the current tour before testing another.
 
-For [REQ-TERM-055](../../sdd/spec/terminal.md#req-term-055-guided-tours) AC6–7, advance to the Dashboard mode selector on phone, tablet and desktop. Check that the full border is visible and a line draws once from the selector to the adjacent card. Resize or rotate: both ends stay attached. The line extends where space allows and shortens when the keyboard or screen edge leaves less room for the card. With reduced motion the line appears immediately. For oversized targets, **Move tour** should uncover the opposite side.
+For [REQ-TERM-060](../../sdd/spec/terminal.md#req-term-060-guided-tour-spotlight) AC1–4, advance to the Dashboard mode selector on phone, tablet and desktop. Check that the full border is visible and a line draws once from the selector to the adjacent card. Resize or rotate: both ends stay attached. The line extends where space allows and shortens when the keyboard or screen edge leaves less room for the card. With reduced motion the line appears immediately. For oversized targets, **Move tour** should uncover the opposite side.
 
-For AC8, advance to GitHub Latest with session cards behind the instructions. Check phone, tablet and desktop with coral and blue accents. No session text should show through the solid slate card. Look for the compass and **Guided tour** heading, feature name, progress and an uninterrupted line to the accent-outlined target. Check keyboard focus, touch targets and larger text on another tour.
+For AC5, advance to GitHub Latest with session cards behind the instructions. Check phone, tablet and desktop with coral and blue accents. No session text should show through the solid slate card. Look for the compass and **Guided tour** heading, feature name, progress and an uninterrupted line to the accent-outlined target. Check keyboard focus, touch targets and larger text on another tour.
 
 | Open or use | Expected result |
 |---|---|
@@ -1331,7 +1333,7 @@ With an overflowing list and more pages, note the visible row and position befor
 
 | Concern | Requirements | Source | Evidence |
 |---|---|---|---|
-| Guided Tours | [REQ-TERM-055](../../sdd/spec/terminal.md#req-term-055-guided-tours) | Tour catalogue, spotlight, [entry](../../sdd/spec/terminal.md#req-term-056-guided-tour-entry), [Dashboard browsers](../../sdd/spec/terminal.md#req-term-059-dashboard-browser-guidance), [Settings](../../sdd/spec/terminal.md#req-term-057-guided-tours-in-settings) and [progress](../../sdd/spec/terminal.md#req-term-058-account-tour-progress) | [Entry checks](#guided-tour-entry-checks), tour and persistence tests |
+| Guided Tours | [REQ-TERM-055](../../sdd/spec/terminal.md#req-term-055-guided-tours) | Tour catalogue, [spotlight](../../sdd/spec/terminal.md#req-term-060-guided-tour-spotlight), [Vibe](../../sdd/spec/terminal.md#req-term-061-vibe-composer-guidance), [Tasks](../../sdd/spec/terminal.md#req-term-062-tasks-panel-guidance), [workspace navigation](../../sdd/spec/terminal.md#req-term-063-workspace-navigation-guidance), [entry](../../sdd/spec/terminal.md#req-term-056-guided-tour-entry), [Dashboard browsers](../../sdd/spec/terminal.md#req-term-059-dashboard-browser-guidance), [Settings](../../sdd/spec/terminal.md#req-term-057-guided-tours-in-settings) and [progress](../../sdd/spec/terminal.md#req-term-058-account-tour-progress) | [Entry checks](#guided-tour-entry-checks), tour and persistence tests |
 | Mode/topology/visibility | REQ-TERM-001/007/011/012/013/016/017/018/030/034 | TerminalArea/workspace/tabs/grid | Mode/focus/visible socket behavior |
 | Terminal wire/render | REQ-TERM-002/003/004/008/014/019/020/021/022/043/044 | routes/host/terminal store/hooks | Raw/control/retry/restore/atomic output |
 | Herdr browser compatibility | REQ-TERM-032/036/037/040/041/042 | mouse/gesture/OSC52/link/output | Pointer/keyboard/clipboard/fullscreen/device |

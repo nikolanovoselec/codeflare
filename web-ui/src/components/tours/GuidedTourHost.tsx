@@ -206,8 +206,20 @@ export default function GuidedTourHost(props: Props) {
     if (!active) return;
     const target = active.step.target;
     if (!target.matches('button, a, [role=button]')) return;
+    // Reset opens an inline confirmation. Leave progress here until the user
+    // cancels or confirms, rather than revealing the next Settings section.
+    if (active.id === 'settings' && active.step.id === 'reset') return;
     const advance = () => {
-      if (resolved()?.step === active.step) move(1);
+      if (resolved()?.step !== active.step) return;
+      if (active.id === 'switcher' && active.step.id === 'new' && target.hasAttribute('aria-expanded')) {
+        // Click capture precedes the picker toggle. Recompute the sequence
+        // after the choices mount or unmount, without advancing another step.
+        requestAnimationFrame(() => {
+          if (!target.isConnected || resolved()?.step.target !== target) return;
+          refresh(value => value + 1);
+          if (resolved()?.step.target === target) move(1);
+        });
+      } else move(1);
     };
     target.addEventListener('click', advance, true);
     onCleanup(() => target.removeEventListener('click', advance, true));

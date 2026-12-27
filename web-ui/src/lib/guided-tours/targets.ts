@@ -145,6 +145,7 @@ export function visibleSteps(id: TourId, caps: Capabilities, editorSession?: str
 
 export function resolveTour(base?: TourId, context?: TourId): TourId | undefined {
   if (!base || document.hidden || find('dialog[open], [role="alertdialog"], [role="dialog"]:not(.tour-card,.settings-panel,.storage-panel), .session-context-menu, .header-user-dropdown, .tiling-overlay')) return;
+  if (base === 'settings' && find('[data-tour="reset-tours"][aria-expanded="true"]')) return;
   if (base === 'settings' || base === 'storage') return base;
   if (find('.session-dropdown')) return 'switcher';
   if (base === 'vibe' && activeFrame()?.hasAttribute('data-codeflare-todo-open')) return 'tasks';

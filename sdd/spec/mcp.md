@@ -99,6 +99,9 @@ Operational guidance remains in [Configuration](../../documentation/lanes/config
 2. Idempotent reconciliation changes only proven managed registrations and preserves unrelated MCP configuration, stdio/local OAuth grants and native lifecycle behavior. <!-- @impl: scripts/merge-pi-mcp-portals.mjs::mergePiMcpPortals --> <!-- @test: host/__tests__/pi-mcp-portals.test.js (REQ-AGENT-228 AC2: reconciliation preserves unrelated servers and grants) --> <!-- @test: host/__tests__/pi-mcp-stock.test.js (REQ-AGENT-228: unmanaged local OAuth retains real PKCE grant persistence, refresh and shutdown lifecycle) -->
 3. Registration changes apply on subsequent startup without rewriting running Pi configuration. <!-- @impl: src/container/container-config.ts::refreshMcpPortalConfiguration --> <!-- @test: src/__tests__/container/container-env.test.ts (REQ-AGENT-228 AC3: startup rereads changed instance portal configuration and clears removals) -->
 4. Managed portal connections disconnect after ten idle minutes without stopping active calls, retain cached discovery, and reconnect on the next authorized call. <!-- @impl: scripts/merge-pi-mcp-portals.mjs::mergePiMcpPortals --> <!-- @test: host/__tests__/pi-mcp-stock.test.js (REQ-AGENT-228: native ten-minute idle cleanup disconnects and the next proxy call reconnects) --> <!-- @test: host/__tests__/pi-mcp-stock.test.js (REQ-AGENT-228: idle cleanup protects an active portal call and closes only after completion) -->
+5. Deferred native startup permits metadata discovery without tool execution. <!-- @test: preseed/agents/pi/test/adapter-proxy.test.mjs (REQ-AGENT-217: native cold discovery is metadata-only until explicit tool invocation and supports exact capability activation) -->
+6. Cancellation reaches the connected server. <!-- @test: preseed/agents/pi/test/adapter-proxy.test.mjs (REQ-BROWSER-009: native request timeout resets on progress and cancellation reaches the real server) -->
+7. Session shutdown releases adapter child processes. <!-- @test: preseed/agents/pi/test/adapter-proxy.test.mjs (REQ-AGENT-217: transport recovery never replays an uncertain mutation and shutdown releases child processes) -->
 
 **Notes:** Progressive use and distinct CI, signed-delivery, local-reload and hosted acceptance checks are documented in [Model Context Protocol](../../documentation/lanes/mcp.md#delivery-and-acceptance-boundaries).
 
@@ -107,6 +110,8 @@ Operational guidance remains in [Configuration](../../documentation/lanes/config
 - Availability never bypasses owner, tenant or Operator authorization.
 - Builtin MCP remains disabled; pi-mcp-adapter is the sole MCP owner.
 - Preserve unrelated user/project MCP and OAuth state.
+- Respect explicit startup preferences.
+- Reconnecting never replays an uncertain mutation. <!-- @test: preseed/agents/pi/test/adapter-proxy.test.mjs (REQ-AGENT-217: transport recovery never replays an uncertain mutation and shutdown releases child processes) -->
 - Connection affordances and owner feedback follow [REQ-AGENT-251](#req-agent-251-owner-bound-mcp-settings-return-and-status).
 - Progressive portal guidance has its own owner, [REQ-AGENT-256](#req-agent-256-progressive-portal-guidance).
 
@@ -114,7 +119,7 @@ Operational guidance remains in [Configuration](../../documentation/lanes/config
 
 **Dependencies:** [REQ-AGENT-226](#req-agent-226-worker-owned-mcp-portal-authorization), [REQ-AGENT-227](#req-agent-227-instance-administration-of-mcp-portals)
 
-**Verification:** Automated: [Startup configuration](../../host/__tests__/pi-mcp-portals.test.js), [native client](../../host/__tests__/pi-mcp-stock.test.js), [startup refresh](../../src/__tests__/container/container-env.test.ts); Manual: [Progressive portal use](../../documentation/lanes/mcp.md#progressive-portal-use)
+**Verification:** Automated: [Startup configuration](../../host/__tests__/pi-mcp-portals.test.js), [native client](../../host/__tests__/pi-mcp-stock.test.js), [adapter lifecycle](../../preseed/agents/pi/test/adapter-proxy.test.mjs), [startup refresh](../../src/__tests__/container/container-env.test.ts); Manual: [Progressive portal use](../../documentation/lanes/mcp.md#progressive-portal-use)
 
 **Status:** Implemented
 
@@ -230,16 +235,16 @@ Operational guidance remains in [Configuration](../../documentation/lanes/config
 **Constraints:**
 
 - Boot retires and excludes the stock MCP file only after successful Pi package reconciliation. <!-- @impl: entrypoint.sh::warm_pi_npm_dependencies --> <!-- @impl: entrypoint.sh::configure_pi_mcp_adapter --> <!-- @test: host/__tests__/entrypoint-runtime-behavior.test.js (REQ-AGENT-217: boot preserves active stock MCP config when package reconciliation fails) -->
-- No bucket deletion/sync redesign; only successful native handoff excludes obsolete root `.pi/agent/mcp.json` from subsequent baseline/bisync; initial restore/failed preparation remain eligible. <!-- @impl: entrypoint.sh::configure_pi_mcp_adapter --> <!-- @test: host/__tests__/pi-mcp-adapter-config.test.js (REQ-AGENT-217: active native configuration and recovery objects remain baseline-sync eligible) --> <!-- @test: host/__tests__/pi-mcp-adapter-config.test.js (REQ-AGENT-217: failed native preparation blocks Pi shell merge without excluding restored files from baseline) -->
-- Packages do not prove selection.
-- Exact managed exclusions `mcp-portal-oauth.ts`, `review-enforcement.ts`, `operator-review-remote.ts`, `hermes-memory-runtime.ts` are selection-neutral; other unsupported filters fail closed before preparation.
-- Registration chooses no settings winner and disables neither client; successful managed package reconciliation selects the native adapter; explicit stock-only retains guarded handoff.
+- No bucket deletion or sync redesign; exclude root `.pi/agent/mcp.json` from subsequent baseline/bisync only after native handoff, never on initial restore or failure. <!-- @impl: entrypoint.sh::configure_pi_mcp_adapter --> <!-- @test: host/__tests__/pi-mcp-adapter-config.test.js (REQ-AGENT-217: active native configuration and recovery objects remain baseline-sync eligible) --> <!-- @test: host/__tests__/pi-mcp-adapter-config.test.js (REQ-AGENT-217: failed native preparation blocks Pi shell merge without excluding restored files from baseline) -->
+- Installation alone never selects a client.
+- Exact managed exclusions `mcp-portal-oauth.ts`, `review-enforcement.ts`, `operator-review-remote.ts`, `hermes-memory-runtime.ts` are selection-neutral; reject unsupported filters before preparation.
+- Registration neither overrides settings nor disables clients; successful reconciliation selects native, explicit stock-only keeps guarded handoff.
 - Preserve transformed custom originals before replacement.
-- Positively selected stock-only managed load decodes selected legacy stdio `!!` by one `!`, never valid-destination literal environment. <!-- @test: preseed/agents/pi/test/adapter-proxy.test.mjs (REQ-AGENT-217: actual stdio server receives the selected schema's literal env (legacy=${legacy}, regenerate=${regenerate})) -->
-- Reject selected legacy commands/interpolation before evaluation/writes, preserving originals/content-free diagnostics; unselected expressions cannot block valid destinations. <!-- @test: host/__tests__/pi-mcp-adapter-config.test.js (REQ-AGENT-217: rejected legacy env produces a content-free managed-load diagnostic) -->
-- Native conversion escapes literal leading bangs, never evaluating stock values as secret commands; unsupported expressions fail closed.
-- Deferred startup allows metadata discovery, not tool execution. Preserve explicit startup preferences and never replay uncertain mutations on reconnect. <!-- @test: preseed/agents/pi/test/adapter-proxy.test.mjs (REQ-AGENT-217: native cold discovery is metadata-only until explicit tool invocation and supports exact capability activation) --> <!-- @test: preseed/agents/pi/test/adapter-proxy.test.mjs (REQ-AGENT-217: transport recovery never replays an uncertain mutation and shutdown releases child processes) -->
-- Native lifecycle settings remain native; progress resets request timeout, independently of idle disconnect/provider retention.
+- Stock-only load decodes selected legacy stdio `!!` to `!`, leaving destination literals unchanged. <!-- @test: preseed/agents/pi/test/adapter-proxy.test.mjs (REQ-AGENT-217: actual stdio server receives the selected schema's literal env (legacy=${legacy}, regenerate=${regenerate})) -->
+- Reject selected legacy commands or interpolation before evaluation or writes, preserving originals with content-free diagnostics. <!-- @test: host/__tests__/pi-mcp-adapter-config.test.js (REQ-AGENT-217: rejected legacy env produces a content-free managed-load diagnostic) -->
+- Unselected expressions cannot block valid destinations.
+- Native conversion escapes leading bangs without executing stock literals and rejects unsupported expressions.
+- Preserve native lifecycle settings; progress resets request timeout independently of idle disconnect and provider retention.
 - Managed timeouts follow [REQ-BROWSER-009](browser-run.md#req-browser-009-mcp-and-chrome-sdk-timeout-profile).
 
 **Priority:** P1

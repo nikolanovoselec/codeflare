@@ -163,6 +163,35 @@ describe('SettingsPanel Component / REQ-AGENT-019 (branded settings UI)', () => 
     cleanup();
   });
 
+  it('lets an administrator cancel or confirm reset without advancing to Administration', async () => {
+    const rect = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(new DOMRect(30, 60, 120, 40));
+    vi.mocked(getTourProgress).mockResolvedValueOnce({ automatic: true, tours: { settings: 'reset', dashboard: 'completed' } });
+    try {
+      let tours!: ReturnType<typeof createGuidedTours>;
+      render(() => {
+        tours = createGuidedTours(() => 'owner', () => ({ demo: false, pi: true, github: true, vscode: true }));
+        return <><SettingsPanel isOpen onClose={vi.fn()} tours={tours} currentUserRole="admin" enterpriseMode />
+          <GuidedTourHost surface="settings" tours={tours} /></>;
+      });
+      const openReset = async () => {
+        await screen.findByRole('dialog', { name: 'Reset tour progress' });
+        fireEvent.click(screen.getByRole('button', { name: 'Reset all tours' }));
+        await waitFor(() => expect(screen.queryByRole('button', { name: 'Close tour' })).toBeNull());
+        expect(screen.getByTestId('accordion-header-tours')).toHaveAttribute('aria-expanded', 'true');
+        return within(screen.getByRole('group', { name: 'Reset all tours' }));
+      };
+      const confirmation = await openReset();
+      expect(confirmation.getByRole('button', { name: 'Cancel' })).toHaveFocus();
+      fireEvent.click(confirmation.getByRole('button', { name: 'Cancel' }));
+      expect(tours.saved('dashboard')).toBe('completed');
+      expect(tours.saved('settings')).toBe('reset');
+      fireEvent.click((await openReset()).getByRole('button', { name: 'Confirm reset' }));
+      expect(tours.saved('dashboard')).toBeUndefined();
+      expect(tours.saved('settings')).toBeUndefined();
+      expect(tours.automatic()).toBe(true);
+    } finally { rect.mockRestore(); }
+  });
+
   it.each([true, false])('guides Settings through available controls without changing them (phone admin=%s)', async phone => {
     sessionStoreState.saasMode = false;
     mobileState.mobile = phone;
@@ -190,7 +219,7 @@ describe('SettingsPanel Component / REQ-AGENT-019 (branded settings UI)', () => 
       for (let i = 0; i < 32; i++) {
         await waitFor(() => expect(document.querySelector('.tour-card')).not.toBeNull());
         const section = document.querySelector('.accordion-header[aria-expanded="true"]')!.id;
-        if (section !== sections.at(-1)) sections.push(section);
+        if (section !== sections[sections.length - 1]) sections.push(section);
         labels.push(card().getByRole('heading').textContent!);
         if (card().queryByRole('button', { name: 'Finish' })) { move('Finish'); break; }
         move('Next');
@@ -206,7 +235,7 @@ describe('SettingsPanel Component / REQ-AGENT-019 (branded settings UI)', () => 
       expect(closed).not.toHaveBeenCalled();
       tours.start('settings');
       await waitFor(() => expect(screen.getByTestId('accordion-header-appearance')).toHaveAttribute('aria-expanded', 'true'));
-      expect(card().getByRole('button', { name: 'Back' })).toBeDisabled();
+      expect(await screen.findByRole('button', { name: 'Back' })).toBeDisabled();
     } finally { mobileState.mobile = false; rect.mockRestore(); agent.mockRestore(); }
   });
 
