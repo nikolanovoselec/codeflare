@@ -1008,13 +1008,15 @@ None.
 4. Finish records completion; Close or Escape records dismissal. <!-- @impl: web-ui/src/components/tours/GuidedTourHost.tsx::GuidedTourHost --> <!-- @impl: web-ui/src/lib/guided-tours/controller.ts::createGuidedTours --> <!-- @test: web-ui/src/__tests__/components/GuidedTours.test.tsx (guides a first visit through available controls without triggering the real action) --> <!-- @test: web-ui/src/__tests__/components/GuidedTours.test.tsx (remembers dismissal across visits and permits manual replay with automatic tours off) --> <!-- @impl: web-ui/src/components/tours/TourSpotlight.tsx::SpotlightLayer --> <!-- @test: web-ui/src/__tests__/components/TourSpotlight.test.tsx (offers keyboard entry without trapping focus and consumes only dismissal on the target) -->
 5. A named nonmodal step announces progress without trapping focus or interrupting composition. <!-- @impl: web-ui/src/components/tours/TourSpotlight.tsx::SpotlightLayer --> <!-- @test: web-ui/src/__tests__/components/TourSpotlight.test.tsx (portals a named, described nonmodal step and delegates each action to the parent) --> <!-- @test: web-ui/src/__tests__/components/TourSpotlight.test.tsx (offers keyboard entry without trapping focus and consumes only dismissal on the target) --> <!-- @test: web-ui/src/__tests__/components/TourSpotlight.test.tsx (leaves typing and composition alone and restores focus only when leaving the card) -->
 
+**Notes:** First-visit and replay guidance is documented at [Guided tour entry checks](../../documentation/lanes/terminal-and-ide.md#guided-tour-entry-checks).
+
 **Constraints:** None.
 
 **Priority:** P1
 
 **Dependencies:** [REQ-TERM-058](#req-term-058-account-tour-progress)
 
-**Verification:** Automated: [Lifecycle](../../web-ui/src/__tests__/components/GuidedTours.test.tsx), [Spotlight](../../web-ui/src/__tests__/components/TourSpotlight.test.tsx); Manual: [Guided tour entry checks](../../documentation/lanes/terminal-and-ide.md#guided-tour-entry-checks)
+**Verification:** Automated: [Lifecycle](../../web-ui/src/__tests__/components/GuidedTours.test.tsx), [Spotlight](../../web-ui/src/__tests__/components/TourSpotlight.test.tsx)
 
 **Status:** Implemented
 
@@ -1030,8 +1032,8 @@ None.
 
 1. The spotlight keeps its border inside the viewport while exposing only the visible portion of the moving target, including across embedded frames. <!-- @test: web-ui/src/__tests__/components/TourSpotlight.test.tsx (keeps the full highlight inside viewport edges without expanding the clickable area) --> <!-- @impl: web-ui/src/components/tours/TourSpotlight.tsx::SpotlightLayer --> <!-- @test: web-ui/src/__tests__/components/TourSpotlight.test.tsx (tracks movement without widening the hole and closes it on detach) --> <!-- @test: web-ui/src/__tests__/components/TourSpotlight.test.tsx (projects a shadow control through nested frames, clips to frame bounds and handles local Escape) --> <!-- @test: web-ui/src/__tests__/components/TourSpotlight.test.tsx (reveals an offscreen control without repeatedly pulling the user back) -->
 2. Keep the card within the keyboard viewport, extending its connector into spare space without shrinking the card. <!-- @impl: web-ui/src/components/tours/TourSpotlight.tsx::place --> <!-- @manual: documentation/lanes/terminal-and-ide.md#guided-tour-entry-checks --> <!-- @impl: web-ui/src/components/tours/TourSpotlight.tsx::SpotlightLayer --> <!-- @test: web-ui/src/__tests__/components/TourSpotlight.test.tsx (attaches the card to the target in portrait, keyboard and landscape viewports) -->
-3. Draw the connector once per step, immediately under reduced motion. <!-- @test: web-ui/src/__tests__/components/TourSpotlight.test.tsx (draws once per step and keeps the same timeline while the target moves) --> <!-- @test: web-ui/src/__tests__/components/TourSpotlight.test.tsx (shows a static connector immediately on every step with reduced motion) -->
-4. Let users move the card aside for oversized targets. <!-- @test: web-ui/src/__tests__/components/TourSpotlight.test.tsx (keeps oversized targets usable by moving the scrollable card to the other edge) -->
+3. Draw the connector once per step, immediately under reduced motion. <!-- @impl: web-ui/src/components/tours/TourSpotlight.tsx::SpotlightLayer --> <!-- @test: web-ui/src/__tests__/components/TourSpotlight.test.tsx (draws once per step and keeps the same timeline while the target moves) --> <!-- @test: web-ui/src/__tests__/components/TourSpotlight.test.tsx (shows a static connector immediately on every step with reduced motion) -->
+4. Let users move the card aside for oversized targets. <!-- @impl: web-ui/src/components/tours/TourSpotlight.tsx::SpotlightLayer --> <!-- @impl: web-ui/src/components/tours/TourSpotlight.tsx::place --> <!-- @test: web-ui/src/__tests__/components/TourSpotlight.test.tsx (keeps oversized targets usable by moving the scrollable card to the other edge) -->
 5. In both accent themes, distinguish the opaque, contrasting Guided tour card from the accent-outlined feature while retaining the connector, progress and accessible navigation. <!-- @impl: web-ui/src/components/tours/TourSpotlight.tsx::SpotlightLayer --> <!-- @test: web-ui/src/__tests__/components/TourSpotlight.test.tsx (portals a named, described nonmodal step and delegates each action to the parent) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#guided-tour-entry-checks -->
 
 **Constraints:** None.
@@ -1092,13 +1094,15 @@ None.
 4. Explain Tasks & Graphs, Validator, Loop and Goal on their individual controls in the current state, distinguishing drafts that require sending from immediate pause or resume actions. <!-- @impl: web-ui/src/lib/guided-tours/catalogue.ts::workflow --> <!-- @test: web-ui/src/__tests__/components/TourTargets.test.ts (targets only the active Vibe prompt and the opened Tasks panel, never a parked editor or a question) -->
 5. For enabled Validator, distinguish a short press that drafts the execution graph request from holding and releasing to pause checks. <!-- @impl: web-ui/src/lib/guided-tours/catalogue.ts::workflow --> <!-- @test: web-ui/src/__tests__/components/TourTargets.test.ts (targets only the active Vibe prompt and the opened Tasks panel, never a parked editor or a question) -->
 
+**Notes:** The Vibe walkthrough is documented at [Guided tour entry checks](../../documentation/lanes/terminal-and-ide.md#guided-tour-entry-checks).
+
 **Constraints:** None.
 
 **Priority:** P1
 
 **Dependencies:** [REQ-TERM-056](#req-term-056-guided-tour-entry)
 
-**Verification:** Automated: [GuidedTours](../../web-ui/src/__tests__/components/GuidedTours.test.tsx), [TourTargets](../../web-ui/src/__tests__/components/TourTargets.test.ts); Manual: [Guided tour entry checks](../../documentation/lanes/terminal-and-ide.md#guided-tour-entry-checks)
+**Verification:** Automated: [GuidedTours](../../web-ui/src/__tests__/components/GuidedTours.test.tsx), [TourTargets](../../web-ui/src/__tests__/components/TourTargets.test.ts)
 
 **Status:** Implemented
 
@@ -1117,13 +1121,15 @@ None.
 3. Center a separate outline inside each button’s tap area. <!-- @impl: web-ui/src/components/tours/TourSpotlight.tsx::SpotlightLayer --> <!-- @test: web-ui/src/__tests__/components/TourSpotlight.test.tsx (centers a task action ring inside its full hit area at width %i) -->
 4. Resume progress saved at the retired graph stop at available task actions. <!-- @impl: web-ui/src/components/tours/GuidedTourHost.tsx::GuidedTourHost --> <!-- @test: web-ui/src/__tests__/components/GuidedTours.test.tsx (resumes the retired graph stop at task actions and skips vanished buttons without drafting) -->
 
+**Notes:** The Tasks walkthrough is documented at [Guided tour entry checks](../../documentation/lanes/terminal-and-ide.md#guided-tour-entry-checks).
+
 **Constraints:** None.
 
 **Priority:** P1
 
 **Dependencies:** [REQ-TERM-056](#req-term-056-guided-tour-entry)
 
-**Verification:** Automated: [GuidedTours](../../web-ui/src/__tests__/components/GuidedTours.test.tsx), [TourTargets](../../web-ui/src/__tests__/components/TourTargets.test.ts), [TourSpotlight](../../web-ui/src/__tests__/components/TourSpotlight.test.tsx); Manual: [Guided tour entry checks](../../documentation/lanes/terminal-and-ide.md#guided-tour-entry-checks)
+**Verification:** Automated: [GuidedTours](../../web-ui/src/__tests__/components/GuidedTours.test.tsx), [TourTargets](../../web-ui/src/__tests__/components/TourTargets.test.ts), [TourSpotlight](../../web-ui/src/__tests__/components/TourSpotlight.test.tsx)
 
 **Status:** Implemented
 
@@ -1145,13 +1151,15 @@ None.
 6. For Next, Back, resume and replay, reveal available Settings controls without activating them, in panel order: Appearance, Session Defaults, Integrations, Model Context Protocol, Guided Tours, then Administration for admins, respecting device and access restrictions. <!-- @impl: web-ui/src/components/SettingsPanel.tsx::AccordionSection --> <!-- @impl: web-ui/src/lib/guided-tours/targets.ts::settingsTarget --> <!-- @impl: web-ui/src/lib/guided-tours/catalogue.ts::setting --> <!-- @test: web-ui/src/__tests__/components/SettingsPanel.test.tsx (guides Settings through available controls without changing them (phone admin=%s)) -->
 7. Pause guidance during reset confirmation so Cancel preserves progress and Confirm reset clears it without advancing to Administration. <!-- @impl: web-ui/src/components/tours/GuidedTourHost.tsx::GuidedTourHost --> <!-- @test: web-ui/src/__tests__/components/SettingsPanel.test.tsx (lets an administrator cancel or confirm reset without advancing to Administration) -->
 
+**Notes:** The workspace walkthrough is documented at [Guided tour entry checks](../../documentation/lanes/terminal-and-ide.md#guided-tour-entry-checks).
+
 **Constraints:** None.
 
 **Priority:** P1
 
 **Dependencies:** [REQ-TERM-056](#req-term-056-guided-tour-entry)
 
-**Verification:** Automated: [TourTargets](../../web-ui/src/__tests__/components/TourTargets.test.ts), [SessionDropdown](../../web-ui/src/__tests__/components/SessionDropdown.test.tsx), [SettingsPanel](../../web-ui/src/__tests__/components/SettingsPanel.test.tsx); Manual: [Guided tour entry checks](../../documentation/lanes/terminal-and-ide.md#guided-tour-entry-checks)
+**Verification:** Automated: [TourTargets](../../web-ui/src/__tests__/components/TourTargets.test.ts), [SessionDropdown](../../web-ui/src/__tests__/components/SessionDropdown.test.tsx), [SettingsPanel](../../web-ui/src/__tests__/components/SettingsPanel.test.tsx)
 
 **Status:** Implemented
 
