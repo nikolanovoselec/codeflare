@@ -382,9 +382,8 @@ describe('Header Component / REQ-VAULT-012 (vault button render and readiness ga
       const onVscodeOpen = vi.fn();
       render(() => <Header {...defaultSessionProps} onVscodeOpen={onVscodeOpen} />);
 
-      const button = screen.getByTestId('header-vscode-button');
-      expect(button).toBeInTheDocument();
-      expect(button).toHaveAttribute('title');
+      const button = screen.getByRole('button', { name: 'Visual Studio Code' });
+      expect(button).toHaveAttribute('title', 'Visual Studio Code');
       fireEvent.click(button);
       expect(onVscodeOpen).toHaveBeenCalledOnce();
     });
@@ -555,7 +554,7 @@ describe('Header Component / REQ-VAULT-012 (vault button render and readiness ga
       }
       await fireEvent.click(screen.getByTestId('header-user-menu'));
       const menu = screen.getByTestId('header-user-dropdown');
-      expect(menu).toHaveTextContent(/VS Code.*Operators.*Vault/);
+      expect(menu).toHaveTextContent(/Visual Studio Code.*Operators.*Vault/);
       const operators = within(menu).getByRole('button', { name: 'Operator activity' });
       operators.focus();
       fireEvent.keyDown(operators, { key: 'Escape' });
@@ -567,7 +566,7 @@ describe('Header Component / REQ-VAULT-012 (vault button render and readiness ga
       await fireEvent.click(within(reopened).getByTestId('header-vault-button'));
       expect(within(reopened).getByRole('status')).toHaveTextContent('Preparing Vault on this device');
       expect(openVault).not.toHaveBeenCalled();
-      await fireEvent.click(screen.getByRole('button', { name: 'Open editor (VS Code)' }));
+      await fireEvent.click(within(reopened).getByRole('button', { name: 'Visual Studio Code' }));
       expect(openEditor).toHaveBeenCalledOnce();
       fireEvent.click(screen.getByTestId('header-user-menu'));
       fireEvent.click(within(screen.getByTestId('header-user-dropdown')).getByRole('button', { name: 'Operator activity' }));

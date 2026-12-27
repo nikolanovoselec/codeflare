@@ -800,7 +800,7 @@ During startup compare the disabled Vibe and Code controls with the unavailable 
 
 In a running workspace, compare the session switcher icon or chevron, Profile fallback, VS Code, Operators, available Vault, closed Storage and Settings with the mode trigger’s white base. The Dashboard shortcut keeps the selected accent, as does open Storage. Check that the profile photo and mode sweep are unchanged.
 
-Narrow the viewport and verify VS Code, then Operators, then Vault enter Profile as needed. Check each moved action remains reachable. See [Operators](../../sdd/spec/operators.md#req-operator-040-owned-activity-control-presentation) and [Vault](../../sdd/spec/vault.md#req-vault-033-vault-button-availability-and-opening).
+Check the **Visual Studio Code** tooltip. Narrow the viewport and verify **Visual Studio Code**, then Operators, then Vault enter Profile as needed. Check each moved action remains reachable. See [Operators](../../sdd/spec/operators.md#req-operator-040-owned-activity-control-presentation) and [Vault](../../sdd/spec/vault.md#req-vault-033-vault-button-availability-and-opening).
 
 In both Dashboard and workspace headers, open Profile after Operators moves into it. Verify Operators and Usage have equally sized icons and aligned label starts ([REQ-OPERATOR-040](../../sdd/spec/operators.md#req-operator-040-owned-activity-control-presentation)).
 

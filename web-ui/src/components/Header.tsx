@@ -30,6 +30,8 @@ import type { SessionWithStatus, AgentType, TabConfig } from '../types';
 import type { VibeSessionLaunch } from './SessionDropdown';
 import '../styles/header.css';
 
+const editorLabel = 'Visual Studio Code';
+
 interface HeaderProps {
   workspaceMode?: PiWorkspaceModeBinding;
   userName?: string;
@@ -219,7 +221,7 @@ const Header: Component<HeaderProps> = (props) => {
       <div class="header-user-profile-actions" role="group" aria-label="Account actions">
         <Show when={inProfile('vscode') && props.onVscodeOpen}>{onOpen =>
           <button type="button" class="header-user-dropdown-item" onClick={() => { setShowUserMenu(false); onOpen()(); }}>
-            <Icon path={mdiMicrosoftVisualStudioCode} size={20} /><span>Open editor (VS Code)</span>
+            <Icon path={mdiMicrosoftVisualStudioCode} size={20} /><span>{editorLabel}</span>
           </button>}
         </Show>
         <Show when={inProfile('operators')}><div ref={bindProfileDiv(setOperatorProfileMount)} /></Show>
@@ -409,7 +411,7 @@ const Header: Component<HeaderProps> = (props) => {
             <button
               data-overflow-action="vscode" class="header-vscode-button"
               data-tour="editor" data-tour-editor={props.activeSessionId ?? undefined} data-testid="header-vscode-button"
-              title="Open editor (VS Code)"
+              title={editorLabel} aria-label={editorLabel}
               type="button"
               onClick={onOpen()}
             >
