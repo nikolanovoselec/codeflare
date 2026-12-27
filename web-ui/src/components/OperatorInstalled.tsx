@@ -55,7 +55,7 @@ const RoleHelp: Component<{ profile: InstalledOperator['profile'] }> = props => 
   });
   return <div ref={wrap} class="operator-role">
     <button ref={button} type="button" class="operator-role-button" aria-label={`About ${role()}`}
-      aria-expanded={open()} aria-controls={id} aria-describedby={open() ? id : undefined}
+      aria-expanded={open() ? 'true' : 'false'} aria-controls={id} aria-describedby={open() ? id : undefined}
       onClick={() => { setOpen(value => !value); button?.focus(); }}>{props.profile === 'dispatcher' ? 'D' : 'C'}</button>
     <Show when={open()}><div ref={note} id={id} role="note" class="operator-role-help"
       style={{ left: `${position().left}px`, top: `${position().top}px`, width: `${position().width}px` }}>
@@ -102,7 +102,7 @@ const Scheduling: Component<{ item: InstalledOperator; blocked: boolean; onPendi
   };
   return <section class="operator-scheduling" aria-label="Automatic runs">
     <div class="operator-dropdown-heading"><span>Automatic runs: {props.item.automaticRuns ? 'saved on' : 'off'}</span>
-      <Show when={props.item.canManage}><button type="button" disabled={props.blocked} aria-expanded={expanded()} aria-controls={configId}
+      <Show when={props.item.canManage}><button type="button" disabled={props.blocked} aria-expanded={expanded() ? 'true' : 'false'} aria-controls={configId}
         onClick={() => setExpanded(value => !value)}>Configure</button></Show>
     </div>
     <Show when={!props.item.canManage}><p>Management permission required to change scheduling.</p></Show>

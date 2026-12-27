@@ -1,4 +1,4 @@
-import { Component, For, Show, createEffect, onCleanup } from 'solid-js';
+import { Component, For, Show, createEffect } from 'solid-js';
 import { storageStore } from '../../stores/storage';
 import { getSpecialFolder } from '../../lib/special-folders';
 import Icon from '../Icon';
@@ -17,13 +17,13 @@ interface StorageBreadcrumbsProps {
 
 const StorageBreadcrumbs: Component<StorageBreadcrumbsProps> = (props) => {
   let rail!: HTMLElement;
-  createEffect(() => {
-    if (!props.currentPrefix) return;
+  createEffect(() => props.currentPrefix, prefix => {
+    if (!prefix) return;
     const frame = requestAnimationFrame(() => {
       const end = rail.scrollWidth - rail.clientWidth;
       if (end > 0) rail.scrollTo({ left: end, behavior: window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
     });
-    onCleanup(() => cancelAnimationFrame(frame));
+    return () => cancelAnimationFrame(frame);
   });
   return (
     <>

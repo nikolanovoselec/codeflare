@@ -234,7 +234,7 @@ const UserManagement: Component<UserManagementProps> = (props) => {
           <button
             type="button"
             class="admin-secondary-button"
-            aria-expanded={editingMaxUsers()}
+            aria-expanded={editingMaxUsers() ? 'true' : 'false'}
             onClick={() => { setEditingMaxUsers(!editingMaxUsers()); setMaxUsersInput(String(maxUsers())); }}
           >
             {editingMaxUsers() ? 'Cancel' : 'Set Limit'}
@@ -283,7 +283,7 @@ const UserManagement: Component<UserManagementProps> = (props) => {
         autocomplete="off"
         autocorrect="off"
         autocapitalize="off"
-        spellcheck={false}
+        spellcheck="false"
       />
 
       {/* Error */}

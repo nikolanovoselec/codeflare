@@ -166,7 +166,7 @@ const OAuthConnectCard: Component<OAuthConnectCardProps> = (props) => {
         <Show when={reloadingAccounts() || (!props.selectedAccountId && !props.accounts?.length) ? props.onRetryAccounts : undefined}>
           {(retry) => <div class="oauth-connect-recovery">
             <p class="oauth-connect-identity" role="status">{props.name} accounts could not be loaded.</p>
-            <button type="button" class={primaryActionClass()} aria-disabled={reloadingAccounts()}
+            <button type="button" class={primaryActionClass()} aria-disabled={reloadingAccounts() ? 'true' : 'false'}
               onClick={(event) => { void reloadAccounts(event.currentTarget, retry()); }}>Retry loading accounts</button>
           </div>}
         </Show>

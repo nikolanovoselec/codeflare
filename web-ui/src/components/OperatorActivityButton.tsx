@@ -135,7 +135,7 @@ const OperatorActivityButton: Component<Props> = props => {
   const renderTrigger = () => (
       <button ref={trigger} type="button" class={[props.inProfile ? 'header-user-dropdown-item operator-activity-trigger' : 'header-icon-button operator-activity-trigger',
           { 'session-switcher--mobile': props.compact && !props.inProfile }]}
-        aria-label="Operator activity" aria-expanded={open()} onClick={toggle}>
+        aria-label="Operator activity" aria-expanded={open() ? 'true' : 'false'} onClick={toggle}>
         <Icon path={mdiDeveloperBoard} size={props.inProfile ? 16 : 22} />
         <Show when={props.inProfile}><span>Operators</span></Show>
         <Show when={unread() > 0}><span class="operator-activity-badge">{unread()}</span></Show>
@@ -156,7 +156,7 @@ const OperatorActivityButton: Component<Props> = props => {
           tabindex="-1" role="dialog" aria-label="Operator activity" aria-modal="false">
           <header><h2>Operators</h2><button type="button" class="header-icon-button" aria-label="Close operators" disabled={locked()} onClick={close}><Icon path={mdiClose} size={20} /></button></header>
           <div class="operator-dropdown-segments" role="tablist" aria-label="Operator views">
-            <For each={['Runs', 'Installed'] as const}>{name => <button type="button" role="tab" aria-selected={segment() === name}
+            <For each={['Runs', 'Installed'] as const}>{name => <button type="button" role="tab" aria-selected={segment() === name ? 'true' : 'false'}
               aria-controls={`operator-${name.toLowerCase()}-panel`} id={`operator-${name.toLowerCase()}-tab`}
               tabindex={segment() === name ? 0 : -1} disabled={locked()} onClick={() => changeSegment(name)}
               onKeyDown={event => { if (!locked() && ['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) {
@@ -200,7 +200,7 @@ const OperatorActivityButton: Component<Props> = props => {
                       <Show when={value().attention && !value().authFailure}><p class="operator-activity-attention">Needs attention</p></Show><Show when={value().progress}><p>Progress: {value().progress}</p></Show><Show when={value().checkpoint != null}><p>Checkpoint saved. Work may still be in progress.</p></Show>
                       <p>Activity ID: <span class="operator-full-id">{value().activityId}</span></p><button type="button" onClick={() => void copyId()}>Copy activity ID</button>
                       <small>Updated {formatOperatorTimestamp(updatedDate(value().updatedAt))}<Show when={stale(value().updatedAt) && workingStates.has(value().executionStatus)}> · Last observation may be stale</Show></small></div>
-                    <button type="button" aria-expanded={diagnostics()} onClick={() => setDiagnostics(value => !value)}>{diagnostics() ? 'Hide diagnostics' : 'View diagnostics'}</button><Show when={diagnostics()}><OperatorActivityDiagnostics activityId={value().activityId} openOnMount /></Show>
+                    <button type="button" aria-expanded={diagnostics() ? 'true' : 'false'} onClick={() => setDiagnostics(value => !value)}>{diagnostics() ? 'Hide diagnostics' : 'View diagnostics'}</button><Show when={diagnostics()}><OperatorActivityDiagnostics activityId={value().activityId} openOnMount /></Show>
                   </div>}
                 </Show></Show>
               </div>

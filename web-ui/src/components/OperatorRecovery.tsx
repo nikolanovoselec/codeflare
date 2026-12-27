@@ -148,7 +148,7 @@ const OperatorRecovery: Component<Props> = props => {
   const close = () => { if (!pending()) { setOpen(false); trigger?.focus(); } };
   return <>
     <button ref={trigger} type="button" class="admin-icon-button operator-recovery-trigger" title={props.recovery.description}
-      aria-label={props.recovery.label} aria-describedby={`${id}-help`} aria-expanded={open()} aria-controls={id} disabled={pending() || props.blocked}
+      aria-label={props.recovery.label} aria-describedby={`${id}-help`} aria-expanded={open() ? 'true' : 'false'} aria-controls={id} disabled={pending() || props.blocked}
       onClick={() => { if (uncertain()) setOpen(true); else void preview(); }}><Icon path={mdiLockReset} size={20} aria-hidden="true" /></button>
     <span id={`${id}-help`} style={{ position: 'absolute', width: '1px', height: '1px', overflow: 'hidden',
       'clip-path': 'inset(50%)', 'white-space': 'nowrap' }}>{props.recovery.description}</span>

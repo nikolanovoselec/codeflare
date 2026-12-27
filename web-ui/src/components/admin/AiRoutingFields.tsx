@@ -724,10 +724,10 @@ const AiRoutingFields: Component<Props> = (props) => {
       <Show when={!connectionReady() && !catalogBusy()}><p role="alert">{catalogError() || (catalog().routeCatalogStatus === 'ready' ? 'Check the edited connection before verifying routes.' : catalog().connection?.message) || 'Routes could not be read. Check the gateway URL, token, and AI Gateway Read permission.'}</p></Show>
     </section>
     <nav class="admin-routing-nav" aria-label="AI Gateway configuration sections">
-      <button type="button" aria-pressed={section() === 'connection'} onClick={() => setSection('connection')}>Connection</button>
-      <button type="button" aria-pressed={section() === 'routes'} onClick={() => setSection('routes')}>Dynamic routes</button>
-      <button type="button" aria-pressed={section() === 'native'} onClick={() => setSection('native')}>Native routes</button>
-      <button type="button" aria-pressed={section() === 'access'} onClick={() => setSection('access')}>Access &amp; fallback</button>
+      <button type="button" aria-pressed={section() === 'connection' ? 'true' : 'false'} onClick={() => setSection('connection')}>Connection</button>
+      <button type="button" aria-pressed={section() === 'routes' ? 'true' : 'false'} onClick={() => setSection('routes')}>Dynamic routes</button>
+      <button type="button" aria-pressed={section() === 'native' ? 'true' : 'false'} onClick={() => setSection('native')}>Native routes</button>
+      <button type="button" aria-pressed={section() === 'access' ? 'true' : 'false'} onClick={() => setSection('access')}>Access &amp; fallback</button>
     </nav>
 
     <section hidden={section() !== 'connection'} class="admin-routing-pane" aria-labelledby="connection-heading">
@@ -752,7 +752,7 @@ const AiRoutingFields: Component<Props> = (props) => {
         const evidence = () => route.assignment.verification?.capabilities ?? check().result?.capabilitySummary;
         const legs = () => route.inventory?.legs ?? [];
         return <article class="admin-route-entry" aria-label={`${route.name} route`}>
-          <button type="button" class="admin-route-toggle" aria-label={`Configure ${route.name}`} aria-expanded={expandedRoute() === route.name} aria-controls={`route-panel-${encodeURIComponent(route.name)}`} onClick={() => setExpandedRoute(expandedRoute() === route.name ? undefined : route.name)}>
+          <button type="button" class="admin-route-toggle" aria-label={`Configure ${route.name}`} aria-expanded={expandedRoute() === route.name ? 'true' : 'false'} aria-controls={`route-panel-${encodeURIComponent(route.name)}`} onClick={() => setExpandedRoute(expandedRoute() === route.name ? undefined : route.name)}>
             <span><strong>Dynamic Route - {route.name}</strong><small>{activeNames().includes(route.name) ? 'Assigned to access policy' : 'Not active in a policy'}</small></span>
             <span class="admin-check-pill" data-state={routeStatus(route).state}>{routeStatus(route).label}</span><span class="admin-route-chevron" aria-hidden="true">›</span>
           </button>
@@ -826,7 +826,7 @@ const AiRoutingFields: Component<Props> = (props) => {
         const title = () => `Native Route - ${providerLabel(target().provider)} - ${target().model || 'Add model'}`;
         return <article class="admin-route-entry" aria-label={`${target().label || 'New'} native target`}>
           <div class="admin-native-target-heading">
-            <button type="button" class="admin-route-toggle" aria-label={`Configure ${title()}`} aria-expanded={expandedNative() === index} aria-controls={`native-panel-${index}`} onClick={() => setExpandedNative(expandedNative() === index ? undefined : index)}>
+            <button type="button" class="admin-route-toggle" aria-label={`Configure ${title()}`} aria-expanded={expandedNative() === index ? 'true' : 'false'} aria-controls={`native-panel-${index}`} onClick={() => setExpandedNative(expandedNative() === index ? undefined : index)}>
               <span><strong>{title()}</strong><small>{target().label || 'New target'}</small></span>
               <span class="admin-check-pill" data-state={nativeReady(target()) ? 'passed' : 'unclear'}>{nativeReady(target()) ? target().verification?.method === 'administrator' ? 'Administrator-confirmed' : 'Verified' : target().busy ? 'Checking…' : providerMissing() ? 'Provider not configured' : 'Not ready'}</span><span class="admin-route-chevron" aria-hidden="true">›</span>
             </button>
@@ -896,7 +896,7 @@ const AiRoutingFields: Component<Props> = (props) => {
       <Show when={unconfiguredGroups().length}><div class="admin-add-row"><label class="admin-form-field"><span>Access group</span><select aria-label="Unconfigured access group" value={groupToAdd()} onChange={(event) => setGroupToAdd(event.currentTarget.value)}><For each={unconfiguredGroups()}>{(group) => <option value={group} selected={group === groupToAdd()}>{group}</option>}</For></select></label><button type="button" class="admin-secondary-button" onClick={addGroupPolicy}>Add group policy</button></div></Show>
       <Show when={!availableAccessGroups.length}><p class="admin-status-text">Configure an Access group in Environment → Access before assigning a route.</p></Show>
       <For each={groups()}>{(group) => <section class="admin-access-policy">
-        <div class="admin-policy-heading"><button type="button" class="admin-policy-toggle" aria-label={`${group.accessGroup} policy`} aria-expanded={expandedGroup() === group.accessGroup} onClick={() => setExpandedGroup(expandedGroup() === group.accessGroup ? undefined : group.accessGroup)}><strong>{group.accessGroup}</strong><span>{normalizedPolicy(group).routes.length} available routes</span></button><button type="button" class="admin-link-button admin-danger-link" aria-label={`Remove ${group.accessGroup} policy`} onClick={() => setGroups((items) => items.filter((item) => item.accessGroup !== group.accessGroup))}>Remove policy</button></div>
+        <div class="admin-policy-heading"><button type="button" class="admin-policy-toggle" aria-label={`${group.accessGroup} policy`} aria-expanded={expandedGroup() === group.accessGroup ? 'true' : 'false'} onClick={() => setExpandedGroup(expandedGroup() === group.accessGroup ? undefined : group.accessGroup)}><strong>{group.accessGroup}</strong><span>{normalizedPolicy(group).routes.length} available routes</span></button><button type="button" class="admin-link-button admin-danger-link" aria-label={`Remove ${group.accessGroup} policy`} onClick={() => setGroups((items) => items.filter((item) => item.accessGroup !== group.accessGroup))}>Remove policy</button></div>
         <div hidden={expandedGroup() !== group.accessGroup}>
           <Show when={group.routes.some((name) => !eligibleNames().includes(name))}><p class="admin-route-scope-warning">{connectionDraft() ? 'Unavailable routes cannot be selected. Retained references are still checked during Review.' : 'Unconfirmed or unavailable routes are inactive and will not be included when you Save.'}</p></Show>
           <PolicyFields onSource={source => setGroups(items => items.map(item => item.accessGroup === group.accessGroup ? { ...item, piDefaultSource: source } : item))} onPersonalProviders={enabled => setGroups(items => items.map(item => item.accessGroup === group.accessGroup ? personalPermission(item, enabled) : item))} label={group.accessGroup} options={eligiblePolicyOptions()} policy={normalizedPolicy(group)} levels={supportedLevels(normalizedPolicy(group).defaultRoute)} defaultPlaceholder={defaultPlaceholder(group)} onToggle={(name) => setGroups((items) => items.map((item) => item.accessGroup === group.accessGroup ? togglePolicyRoute(item, name) : item))} onDefault={(name) => setGroups((items) => items.map((item) => item.accessGroup === group.accessGroup ? editPolicyDefault(item, name) : item))} onReasoning={(level) => setGroups((items) => items.map((item) => item.accessGroup === group.accessGroup ? editPolicyReasoning(item, level) : item))} />

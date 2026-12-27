@@ -23,8 +23,8 @@ export default function AppearanceFields(props: AppearanceFieldsProps) {
       <div class="appearance-input">
         <input type="color" aria-label="Choose accent color" value={invalid() || !props.color ? '#00BAFF' : props.color}
           onInput={event => props.onColor(event.currentTarget.value.toUpperCase())} onChange={event => props.onCommitColor?.(event.currentTarget.value.toUpperCase())} />
-        <input type="text" id={`${props.id}-color`} value={props.color} placeholder="#00BAFF" spellcheck={false}
-          autocomplete="off" aria-invalid={invalid()} aria-describedby={`${props.id}-color-help`}
+        <input type="text" id={`${props.id}-color`} value={props.color} placeholder="#00BAFF" spellcheck="false"
+          autocomplete="off" aria-invalid={invalid() ? 'true' : 'false'} aria-describedby={`${props.id}-color-help`}
           onInput={event => {
             const value = event.currentTarget.value;
             props.onColor(value);

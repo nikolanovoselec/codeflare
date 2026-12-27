@@ -30,7 +30,7 @@ const IconButton: Component<IconButtonProps> = (props) => (
     class={['icon-button', props.class, { 'icon-button--active': props.active }]}
     aria-label={props.label}
     title={props.label}
-    aria-pressed={props.active}
+    aria-pressed={props.active === undefined ? undefined : props.active ? 'true' : 'false'}
     data-testid={props.testId}
     disabled={props.disabled}
     onClick={() => props.onClick()}

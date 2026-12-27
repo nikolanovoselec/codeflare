@@ -1,4 +1,4 @@
-import { Component, For, Show, createSignal, createEffect, onCleanup } from 'solid-js';
+import { Component, For, Show, createSignal, createEffect, onCleanup, untrack } from 'solid-js';
 import { mdiCheck } from '@mdi/js';
 import Icon from '../Icon';
 import '../../styles/connect.css';
@@ -23,46 +23,45 @@ const McpPortalsSection: Component<McpPortalsSectionProps> = (props) => {
   // Direct/manual returns also work without the global recovery helper.
   const params = new URLSearchParams(window.location.search);
   const returned = params.get('mcp');
-  const [directReturn, setDirectReturn] = createSignal<McpReturnOutcome | undefined>(
-    returned === 'connected' || returned === 'reconnect' ? returned : undefined);
-  if (directReturn()) {
+  let directReturn: McpReturnOutcome | undefined =
+    returned === 'connected' || returned === 'reconnect' ? returned : undefined;
+  if (directReturn) {
     params.delete('mcp');
     const query = params.toString();
     window.history.replaceState({}, '', `${window.location.pathname}${query ? `?${query}` : ''}${window.location.hash}`);
   }
   let revision = 0;
   let disposed = false;
-  let owner = props.currentUserEmail;
+  let owner = untrack(() => props.currentUserEmail);
   const current = (request: number, requestOwner: string | undefined) =>
     !disposed && revision === request && props.currentUserEmail === requestOwner && props.isActive !== false;
   const refresh = async (request: number, requestOwner: string | undefined) => {
     const rows = await getMcpPortalStatuses();
     if (current(request, requestOwner)) setPortals(rows);
   };
-  createEffect(() => {
-    const requestOwner = props.currentUserEmail;
-    const active = props.isActive !== false;
-    if (owner !== requestOwner) {
-      owner = requestOwner;
-      setDirectReturn(undefined);
-      setPortals([]);
-    }
-    const outcome = props.returnOutcome ?? directReturn();
-    setNeedsReconnect(outcome === 'reconnect');
-    setReturnStatus(outcome === 'connected' ? 'Authorization response received.'
-      : outcome === 'reconnect' ? 'Portal authorization could not be completed. Ask your administrator to check the portal, then try Connect again.' : '');
-    const request = ++revision;
-    setBusy([]);
-    setError('');
-    setLoading(active);
-    if (!active) return;
-    void refresh(request, requestOwner).catch(() => {
-      if (current(request, requestOwner)) {
+  createEffect(() => [props.currentUserEmail, props.isActive !== false, props.returnOutcome] as const,
+    ([requestOwner, active, returnOutcome]) => {
+      if (owner !== requestOwner) {
+        owner = requestOwner;
+        directReturn = undefined;
         setPortals([]);
-        setError('Portals could not be loaded. Try reopening Settings.');
       }
-    }).finally(() => { if (current(request, requestOwner)) setLoading(false); });
-  });
+      const outcome = returnOutcome ?? directReturn;
+      setNeedsReconnect(outcome === 'reconnect');
+      setReturnStatus(outcome === 'connected' ? 'Authorization response received.'
+        : outcome === 'reconnect' ? 'Portal authorization could not be completed. Ask your administrator to check the portal, then try Connect again.' : '');
+      const request = ++revision;
+      setBusy([]);
+      setError('');
+      setLoading(active);
+      if (!active) return;
+      void refresh(request, requestOwner).catch(() => {
+        if (current(request, requestOwner)) {
+          setPortals([]);
+          setError('Portals could not be loaded. Try reopening Settings.');
+        }
+      }).finally(() => { if (current(request, requestOwner)) setLoading(false); });
+    });
   onCleanup(() => { disposed = true; revision++; });
   const disconnect = async (name: string) => {
     if (busy().includes(name)) return;
@@ -91,7 +90,7 @@ const McpPortalsSection: Component<McpPortalsSectionProps> = (props) => {
           <div class="mcp-portal-identity">
             <span class="oauth-connect-name" data-testid={`mcp-${portal.name}-identity`}>{portal.name}</span>
             <Show when={portal.connected}>
-              <span class="mcp-portal-saved-status" role="status" aria-live="polite" aria-busy={busy().includes(portal.name)}
+              <span class="mcp-portal-saved-status" role="status" aria-live="polite" aria-busy={busy().includes(portal.name) ? 'true' : 'false'}
                 data-testid={`mcp-${portal.name}-connected-badge`}>
                 <Show when={!busy().includes(portal.name)}><Icon path={mdiCheck} size={14} aria-hidden="true" /></Show>
                 {busy().includes(portal.name) ? 'Disconnecting…' : 'Authorization saved'}
@@ -107,7 +106,7 @@ const McpPortalsSection: Component<McpPortalsSectionProps> = (props) => {
                 onClick={() => { window.location.href = mcpPortalConnectUrl(portal.name); }}>Re-authorize</button>
             </Show>
             <button type="button" class={portal.connected ? 'oauth-connect-disconnect' : 'oauth-connect-btn oauth-connect-btn--connect settings-action settings-action--accent'}
-              disabled={busy().includes(portal.name)} aria-busy={busy().includes(portal.name)}
+              disabled={busy().includes(portal.name)} aria-busy={busy().includes(portal.name) ? 'true' : 'false'}
               aria-label={`${portal.connected ? 'Disconnect' : 'Connect'} Model Context Protocol portal ${portal.name}`}
               data-testid={`mcp-${portal.name}-${portal.connected ? 'disconnect' : 'connect'}-btn`}
               data-href={portal.connected ? undefined : mcpPortalConnectUrl(portal.name)}

@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, screen, fireEvent, cleanup, waitFor, within } from '@solidjs/testing-library';
-import { createSignal } from 'solid-js';
+import { createSignal, flush } from 'solid-js';
 import StoragePanel from '../../components/StoragePanel';
 
 // Keep a focusable descendant here; StorageBrowser.test exercises the real toolbar and rows.
@@ -93,6 +93,13 @@ describe('Storage placement', () => {
   it('REQ-STOR-016/REQ-STOR-265: anchors Storage at the visible phone bottom without stretching short lists in empty Vibe', async () => {
     vi.stubGlobal('innerWidth', 390);
     vi.stubGlobal('innerHeight', 844);
+    // jsdom's media queries don't follow stubbed viewport dimensions.
+    vi.stubGlobal('matchMedia', (query: string) => {
+      const media = new EventTarget();
+      return Object.defineProperty(media, 'matches', {
+        get: () => query === '(max-width: 640px)' && window.innerWidth <= 640,
+      });
+    });
     const viewport = Object.assign(new EventTarget(), { width: 390, height: 844, offsetTop: 0, offsetLeft: 0 });
     vi.stubGlobal('visualViewport', viewport);
     const { anchor, workspace, panel, backdrop } = renderStorage();
@@ -114,6 +121,7 @@ describe('Storage placement', () => {
 
     viewport.height = 504;
     viewport.dispatchEvent(new Event('resize'));
+    flush();
     expect(panel.style.bottom).toBe('340px');
     expect(panel.style.height).toBe('');
     expect(panel.style.maxHeight).toBe('456px');
@@ -164,6 +172,7 @@ describe('Storage placement', () => {
     expect(panel.style.bottom).toBe('');
     media.matches = true;
     media.dispatchEvent(new Event('change'));
+    flush();
     expect(panel.style.top).toBe('');
     expect(panel.style.bottom).toBe(`${window.innerHeight - 600}px`);
   });

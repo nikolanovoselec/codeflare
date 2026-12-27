@@ -1,4 +1,5 @@
-import { Component, JSX, Show } from 'solid-js';
+import type { JSX } from '@solidjs/web';
+import { Component, Show } from 'solid-js';
 import Icon from '../Icon';
 import { mdiChevronRight } from '@mdi/js';
 
@@ -21,8 +22,7 @@ const AdminActionButton: Component<AdminActionButtonProps> = (props) => (
     fallback={
       <button
         type="button"
-        class="settings-action settings-admin-action"
-        classList={{ 'settings-action--accent': props.navigation }}
+        class={['settings-action settings-admin-action', { 'settings-action--accent': props.navigation }]}
         disabled={props.disabled}
         onClick={props.onClick}
         data-testid={props.testId}

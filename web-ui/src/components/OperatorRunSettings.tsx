@@ -44,7 +44,7 @@ export const RunIntervalField: Component<{ interval: ReturnType<typeof createRun
     <div class="operator-interval">
       <label class="admin-form-field">{label()}<input ref={input} type="number" min="1" step="1" required
         value={Number.isFinite(props.interval.quantity()) ? props.interval.quantity() : ''}
-        aria-invalid={!props.interval.valid()} aria-describedby={`${id}-help${!props.interval.valid() ? ` ${id}-error` : ''}`}
+        aria-invalid={!props.interval.valid() ? 'true' : 'false'} aria-describedby={`${id}-help${!props.interval.valid() ? ` ${id}-error` : ''}`}
         disabled={props.disabled} onInput={event => {
           const quantity = props.interval.setQuantity(event.currentTarget.valueAsNumber);
           props.onChange?.(quantity * units[props.interval.unit()]);

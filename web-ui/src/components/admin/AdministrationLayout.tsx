@@ -140,7 +140,7 @@ const AdministrationLayout: Component<{ children?: JSX.Element }> = (props) => {
                   type="button"
                   class="admin-icon-button"
                   aria-label="Open administration navigation"
-                  aria-expanded={drawerOpen()}
+                  aria-expanded={drawerOpen() ? 'true' : 'false'}
                   onClick={() => setDrawerOpen(true)}
                 >
                   <Icon path={mdiMenu} size={22} />

@@ -53,7 +53,7 @@ const FilePreview: Component<FilePreviewProps> = (props) => {
             class={['file-preview-download-btn', { 'file-preview-download-btn--blocked': props.downloadsDisabled }]}
             data-testid="file-preview-download"
             title={props.downloadsDisabled ? 'Downloads are disabled by your administrator' : undefined}
-            aria-disabled={props.downloadsDisabled}
+            aria-disabled={props.downloadsDisabled ? 'true' : 'false'}
             onClick={props.onDownload}
           >
             Download

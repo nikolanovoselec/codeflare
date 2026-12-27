@@ -72,7 +72,7 @@ function MonthPicker(props: { start: string; select: (start: string) => void }) 
   }
 
   return <>
-    <button ref={trigger} type="button" class="analytics-month-trigger" aria-haspopup="dialog" aria-expanded={open()}
+    <button ref={trigger} type="button" class="analytics-month-trigger" aria-haspopup="dialog" aria-expanded={open() ? 'true' : 'false'}
       aria-controls={open() ? 'analytics-month-dialog' : undefined}
       onClick={() => open() ? close() : show()} onKeyDown={event => {
         if (event.key !== 'ArrowDown') return;
@@ -97,7 +97,7 @@ function MonthPicker(props: { start: string; select: (start: string) => void }) 
         </div>
         <div class="analytics-month-grid">
           <For each={months}>{(month, index) => <button type="button" ref={button => { buttons[index()] = button; }}
-            aria-label={`${month} ${year()}`} aria-pressed={key(index()) === props.start} disabled={index() > last()}
+            aria-label={`${month} ${year()}`} aria-pressed={key(index()) === props.start ? 'true' : 'false'} disabled={index() > last()}
             tabindex={index() === cursor() ? 0 : -1} onFocus={() => setCursor(index())}
             onKeyDown={event => navigate(event, index())} onClick={() => { close(); props.select(key(index())); }}>
             {month.slice(0, 3)}
@@ -155,7 +155,7 @@ export default function AnalyticsFilters(props: {
   const period = () => props.query.period;
   return <form class="analytics-filters" novalidate onSubmit={event => { event.preventDefault(); if (custom()) apply(); }}>
     <div class="analytics-segments" role="group" aria-label="Usage period">
-      <For each={periods}>{item => <button type="button" aria-pressed={active() === item}
+      <For each={periods}>{item => <button type="button" aria-pressed={active() === item ? 'true' : 'false'}
         onClick={() => item === 'custom' ? setCustom(true) : preset(item)}>{item[0].toUpperCase() + item.slice(1)}</button>}</For>
     </div>
     <Show when={custom()} fallback={<div class="analytics-calendar">

@@ -142,7 +142,7 @@ const BrandingSettings: Component = () => {
         <div class="admin-form-field">
           <label for="branding-title">Title</label>
           <input id="branding-title" placeholder="CODEFLARE" value={title()} aria-describedby="branding-title-help"
-            aria-invalid={invalidTitle()} onInput={event => { edited(); setTitle(event.currentTarget.value); }} />
+            aria-invalid={invalidTitle() ? 'true' : 'false'} onInput={event => { edited(); setTitle(event.currentTarget.value); }} />
           <span id="branding-title-help" class="admin-visually-hidden">Up to 32 printable ASCII characters. Leave blank for CODEFLARE.</span>
         </div>
         <div class="admin-branding-policy">

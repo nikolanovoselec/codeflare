@@ -23,7 +23,7 @@ export const TargetCapabilityDiscovery: Component<{ label: string; disabled: boo
 /** One always-visible result location shared by normal and Advanced actions.
  * The parent supplies the current source; this component grants no authority. */
 export const TargetCheckResult: Component<{ title: string; ready?: boolean; busy?: boolean; progressLabel?: string; failed?: boolean; children?: JSX.Element }> = (props) =>
-  <section class="admin-target-check-result" aria-label="Check result" data-state={props.ready ? 'passed' : props.failed ? 'failed' : 'unclear'} aria-busy={Boolean(props.busy)}>
+  <section class="admin-target-check-result" aria-label="Check result" data-state={props.ready ? 'passed' : props.failed ? 'failed' : 'unclear'} aria-busy={Boolean(props.busy) ? 'true' : 'false'}>
     <h4>Check result</h4>
     <div role={props.failed ? 'alert' : 'status'}>
       <Show when={props.busy} fallback={<><strong>{props.title}</strong>{props.children}</>}>

@@ -124,7 +124,7 @@ export default function PiWorkspaceMode(props: PiWorkspaceModeBinding & { presen
       </Show>
       <button ref={trigger} type="button" data-tour="mode" data-workspace-mode-focus data-workspace-mode={props.value}
         class={{ 'session-switcher': true, 'session-switcher--mobile': presentation() === 'icon' }}
-        aria-label={`Workspace mode: ${label(current())}`} aria-expanded={open()}
+        aria-label={`Workspace mode: ${label(current())}`} aria-expanded={open() ? 'true' : 'false'}
         disabled={triggerDisabled()} onClick={toggle}
         onKeyDown={event => { if (event.key === 'Escape' && open()) { event.stopPropagation(); close(); } }}>
         <Show when={presentation() === 'text'} fallback={
@@ -156,7 +156,7 @@ export default function PiWorkspaceMode(props: PiWorkspaceModeBinding & { presen
               }}>
               <For each={choices}>{choice => (
                 <button type="button" class="header-user-dropdown-item header-workspace-mode-choice" aria-label={label(choice)}
-                  aria-pressed={props.value === choice.value} disabled={props.disabled || !!props.pendingTarget} onClick={() => select(choice.value)}>
+                  aria-pressed={props.value === choice.value ? 'true' : 'false'} disabled={props.disabled || !!props.pendingTarget} onClick={() => select(choice.value)}>
                   <span aria-hidden="true" class="workspace-mode-choice-label" data-label={label(choice)}>
                     <Show when={props.pendingTarget === choice.value} fallback={<span>{label(choice)}</span>}>
                       <ScrambleText text={label(choice)} skipInitialHold />

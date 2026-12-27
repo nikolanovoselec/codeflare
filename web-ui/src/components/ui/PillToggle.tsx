@@ -26,7 +26,7 @@ const PillToggle: Component<PillToggleProps> = (props) => (
             class={['pill', { 'pill--on': on(), 'pill--off': !on() }]}
             data-state={on() ? 'on' : 'off'}
             data-value={item}
-            aria-pressed={on()}
+            aria-pressed={on() ? 'true' : 'false'}
             disabled={props.disabled}
             onClick={() => props.onToggle(item)}
           >

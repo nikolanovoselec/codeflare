@@ -172,7 +172,7 @@ const OnboardingLanding: Component = () => {
                 autocomplete="off"
                 autocorrect="off"
                 autocapitalize="off"
-                spellcheck={false}
+                spellcheck="false"
               />
 
               <div class="onboarding-form-controls">

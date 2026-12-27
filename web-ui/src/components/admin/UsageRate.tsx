@@ -92,7 +92,7 @@ export function UsageRateControls() {
     <div class="analytics-price-fields">
       <label for="usage-rate">Usage rate</label>
       <input id="usage-rate" inputmode="decimal" autocomplete="off" placeholder="Enter rate" disabled={p.busy()}
-        value={p.display().amount} aria-invalid={p.invalid()} aria-describedby="usage-rate-note"
+        value={p.display().amount} aria-invalid={p.invalid() ? 'true' : 'false'} aria-describedby="usage-rate-note"
         onInput={e => p.edit({ amount: e.currentTarget.value, unit: p.unit() })} />
       <select aria-label="Currency" disabled={p.busy()} value={p.draft().currency} onChange={e => p.edit({ currency: e.currentTarget.value })}>
         <For each={currencies}>{currency => <option value={currency}>{currency}</option>}</For>

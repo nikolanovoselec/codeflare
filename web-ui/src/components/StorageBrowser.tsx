@@ -1,4 +1,5 @@
-import { Component, type JSX, Show, on, onCleanup, createSignal, createMemo, createEffect } from 'solid-js';
+import type { JSX } from '@solidjs/web';
+import { Component, Show, onCleanup, createSignal, createMemo, createEffect } from 'solid-js';
 import { mdiDatabase } from '@mdi/js';
 import { storageStore } from '../stores/storage';
 import { sessionStore } from '../stores/session';
@@ -45,11 +46,10 @@ const SyncNotices: Component = () => (
       }
     >
       <div
-        class="storage-sync-notice"
-        classList={{
+        class={['storage-sync-notice', {
           'storage-sync-notice--info': storageStore.syncResult?.total === 0,
           'storage-sync-notice--error': (storageStore.syncResult?.failed ?? 0) > 0,
-        }}
+        }]}
         role="status"
         aria-live="polite"
       >
@@ -80,12 +80,12 @@ const StorageBrowser: Component<StorageBrowserProps> = (props) => {
   const storagePolicy = createStorageDownloadPolicy(() => props.onEntry?.());
 
   const active = () => props.active !== false && !props.hidden;
-  createEffect(on(active, (visible) => {
+  createEffect(active, (visible) => {
     storagePolicy.setActive(visible);
     if (!visible) return;
     void storageStore.refreshListingOnReturn();
     void storageStore.fetchStats();
-  }));
+  });
 
   let disposed = false;
   onCleanup(() => {
@@ -152,11 +152,10 @@ const StorageBrowser: Component<StorageBrowserProps> = (props) => {
     };
   });
 
-  createEffect(() => {
-    if (!workspaceSyncEnabled() && storageStore.currentPrefix.startsWith('workspace/')) {
-      void storageStore.navigateTo('');
-    }
-  });
+  createEffect(
+    () => !workspaceSyncEnabled() && storageStore.currentPrefix,
+    prefix => { if (prefix && prefix.startsWith('workspace/')) void storageStore.navigateTo(''); },
+  );
 
   // Which special-folder info tooltip is currently expanded (workspace/,
   // Vault/, Uploads/, Temporary/), or null. Single-tooltip state - opening a
@@ -323,15 +322,13 @@ const StorageBrowser: Component<StorageBrowserProps> = (props) => {
     }
   };
 
-  createEffect(() => {
-    if (showSearch()) {
-      requestAnimationFrame(() => {
-        if (searchInputRef) {
-          searchInputRef.focus();
-          searchInputRef.select();
-        }
-      });
-    }
+  createEffect(showSearch, visible => {
+    if (!visible) return;
+    const frame = requestAnimationFrame(() => {
+      searchInputRef?.focus();
+      searchInputRef?.select();
+    });
+    return () => cancelAnimationFrame(frame);
   });
 
   let fileInputRef: HTMLInputElement | undefined;
@@ -415,7 +412,7 @@ const StorageBrowser: Component<StorageBrowserProps> = (props) => {
             autocomplete="off"
             autocorrect="off"
             autocapitalize="off"
-            spellcheck={false}
+            spellcheck="false"
           />
         </div>
       </Show>

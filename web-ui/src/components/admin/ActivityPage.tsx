@@ -28,7 +28,7 @@ const ActivityPage: Component = () => {
             <section class="admin-activity-list" aria-label="Environment change history">
               <For each={resolved().items}>{(run) => (
                 <article class="admin-activity-item">
-                  <button type="button" class="admin-activity-summary" aria-expanded={expanded() === run.runId} onClick={() => setExpanded(expanded() === run.runId ? undefined : run.runId)}>
+                  <button type="button" class="admin-activity-summary" aria-expanded={expanded() === run.runId ? 'true' : 'false'} onClick={() => setExpanded(expanded() === run.runId ? undefined : run.runId)}>
                     <span class={`admin-run-state is-${run.state}`}>{run.state}</span>
                     <span><strong>{sectionLabels[run.section]}</strong><small>{run.initiatedBy}</small></span>
                     <time datetime={run.createdAt} title={run.createdAt}>{formatAdminTimestamp(run.createdAt)}</time>

@@ -42,10 +42,13 @@ const GuidedToursSection: Component<GuidedToursSectionProps> = (props) => {
   let resetButton!: HTMLButtonElement;
   let cancelButton!: HTMLButtonElement;
 
-  createEffect(() => {
-    if (!props.isActive || !props.tours?.ready() || props.tours.error()) setConfirming(false);
-    else if (confirming()) cancelButton.focus();
-  });
+  createEffect(
+    () => props.isActive && props.tours?.ready() && !props.tours.error() ? confirming() : null,
+    confirm => {
+      if (confirm === null) setConfirming(false);
+      else if (confirm) cancelButton.focus();
+    },
+  );
 
   const cancelReset = () => {
     setConfirming(false);
@@ -65,10 +68,10 @@ const GuidedToursSection: Component<GuidedToursSectionProps> = (props) => {
           <Show when={tours.ready()} fallback={<span class="type-hint" role="status">Loading tours…</span>}>
             <div>
               <button type="button" class="setting-row settings-tours-switch" role="switch"
-                aria-checked={tours.automatic()} aria-describedby="automatic-tours-hint"
+                aria-checked={tours.automatic() ? 'true' : 'false'} aria-describedby="automatic-tours-hint"
                 onClick={() => tours.setAutomatic(!tours.automatic())}>
                 <span class="type-label">Automatic tours</span>
-                <span class="toggle" classList={{ 'toggle-on': tours.automatic() }} aria-hidden="true">
+                <span class={['toggle', { 'toggle-on': tours.automatic() }]} aria-hidden="true">
                   <span class="toggle-thumb" />
                 </span>
               </button>
@@ -91,7 +94,7 @@ const GuidedToursSection: Component<GuidedToursSectionProps> = (props) => {
                 cancelReset();
               }
             }}>
-              <button type="button" class="settings-action" ref={resetButton} data-tour="reset-tours" aria-expanded={confirming()}
+              <button type="button" class="settings-action" ref={resetButton} data-tour="reset-tours" aria-expanded={confirming() ? 'true' : 'false'}
                 onClick={() => setConfirming(value => !value)}>Reset all tours</button>
               <Show when={confirming()}>
                 <p class="type-hint" id="reset-tours-warning">

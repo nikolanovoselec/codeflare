@@ -32,7 +32,7 @@ const McpPortalSettings: Component<{ onSaved?: () => void }> = (props) => {
     finally { setSaving(false); }
   };
 
-  return <section class="admin-panel" aria-labelledby="mcp-portals-heading" aria-busy={loading() || saving()}>
+  return <section class="admin-panel" aria-labelledby="mcp-portals-heading" aria-busy={loading() || saving() ? 'true' : 'false'}>
     <div class="admin-panel-heading"><div>
       <h2 id="mcp-portals-heading">Portal connections</h2>
       <p>Named HTTPS MCP endpoints for both Pi modes. Names identify connections, not capabilities. Saving does not create portals, connect users, start compute or restart sessions. Connect your own account in Settings.</p>

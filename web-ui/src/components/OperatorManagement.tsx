@@ -276,7 +276,7 @@ const OperatorManagement: Component<OperatorManagementProps> = (props) => {
       </>}>
         <section class="admin-panel operator-panel" aria-label="Operator catalog">
           <div class="operator-section-heading"><h2>Available operators</h2><div class="operator-actions">
-            <button type="button" class="admin-icon-button" aria-label="Search operators" title="Search operators" aria-controls="operator-search" aria-expanded={searchOpen()} onClick={toggleSearch}>
+            <button type="button" class="admin-icon-button" aria-label="Search operators" title="Search operators" aria-controls="operator-search" aria-expanded={searchOpen() ? 'true' : 'false'} onClick={toggleSearch}>
               <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d={mdiLayersSearch} /></svg></button>
             <Show when={!denied(catalogError())}><button ref={registerButton} class="admin-primary-button" disabled={busy()} onClick={register}>Register operator</button></Show>
           </div></div>
@@ -692,9 +692,9 @@ const OperatorDetail: Component<{ detail: api.ManagementDetail; choices?: api.Ma
       <div class="admin-routing-intro"><p class="admin-help-text">{purpose()}</p></div>
     </section>
     <nav class="admin-routing-nav operator-section-nav" aria-label="Operator sections">
-      <button type="button" aria-pressed={section() === 'installed'} onClick={() => openSection('installed')}>Installed version</button>
-      <button type="button" aria-pressed={section() === 'versions'} onClick={() => openSection('versions')}>Versions &amp; updates</button>
-      <button type="button" aria-pressed={section() === 'permissions'} onClick={() => openSection('permissions')}>Permissions</button>
+      <button type="button" aria-pressed={section() === 'installed' ? 'true' : 'false'} onClick={() => openSection('installed')}>Installed version</button>
+      <button type="button" aria-pressed={section() === 'versions' ? 'true' : 'false'} onClick={() => openSection('versions')}>Versions &amp; updates</button>
+      <button type="button" aria-pressed={section() === 'permissions' ? 'true' : 'false'} onClick={() => openSection('permissions')}>Permissions</button>
     </nav>
     <section id="operator-installed" hidden={section() !== 'installed'} class="admin-panel operator-panel admin-routing-pane" aria-label="Installed version">
       <h2>Installed version</h2>
