@@ -248,7 +248,7 @@ function SpotlightLayer(props: TourSpotlightProps) {
     {Array.from({ length: 4 }, (_, i) => <div class="tour-shield" data-testid="tour-shield"
       aria-hidden="true" ref={node => { shields[i] = node; }} />)}
     <div class="tour-ring" aria-hidden="true" ref={ring} />
-    <svg class="tour-connector" aria-hidden="true" focusable="false">
+    <svg class="tour-connector" aria-hidden="true">
       <defs>
         <marker id={`${id}-port`} markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="10" refX="5" refY="5">
           <circle cx="5" cy="5" r="3.5" fill="var(--color-bg-tertiary)" stroke-dasharray="none" />

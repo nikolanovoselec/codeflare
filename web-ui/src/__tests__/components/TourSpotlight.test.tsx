@@ -188,6 +188,73 @@ it('attaches the card to the target in portrait, keyboard and landscape viewport
   expect(endpoints()[0][1]).toBe(rect.top + rect.height / 2);
 });
 
+// jsdom has no Web Animations timeline. Track the active stroke transitions
+// on each SVG element until the step cancels them.
+function motionPreference(reduced: boolean) {
+  vi.stubGlobal('matchMedia', (media: string) => ({
+    matches: media === `(prefers-reduced-motion: ${reduced ? 'reduce' : 'no-preference'})`,
+  }));
+  const active = new Map<SVGElement, Set<{ from: number; to: number }>>();
+  const previous = Object.getOwnPropertyDescriptor(SVGElement.prototype, 'animate');
+  Object.defineProperty(SVGElement.prototype, 'animate', {
+    configurable: true,
+    value(this: SVGElement, frames: Keyframe[]) {
+      const draws = active.get(this) ?? new Set<{ from: number; to: number }>();
+      const draw = { from: Number(frames[0].strokeDashoffset), to: Number(frames[frames.length - 1].strokeDashoffset) };
+      draws.add(draw);
+      active.set(this, draws);
+      return { cancel: () => draws.delete(draw) };
+    },
+  });
+  return {
+    draws: (path: SVGElement) => Array.from(active.get(path) ?? []),
+    restore() {
+      if (previous) Object.defineProperty(SVGElement.prototype, 'animate', previous);
+      else Reflect.deleteProperty(SVGElement.prototype, 'animate');
+    },
+  };
+}
+
+it('draws once per step and keeps the same timeline while the target moves', () => {
+  const motion = motionPreference(false);
+  try {
+    const view = show();
+    const path = document.querySelector<SVGPathElement>('.tour-connector path')!;
+    const start = path.getAttribute('d');
+    const [first] = motion.draws(path);
+    expect(first).toEqual({ from: 1, to: 0 });
+    rect = new DOMRect(200, 150, 80, 40);
+    tick(16);
+    tick(32);
+    expect(path.getAttribute('d')).not.toBe(start);
+    expect(motion.draws(path)).toEqual([first]);
+    expect(motion.draws(path)[0]).toBe(first);
+    view.step(1);
+    expect(motion.draws(path)).toEqual([{ from: 1, to: 0 }]);
+    expect(motion.draws(path)[0]).not.toBe(first);
+    view.unmount();
+    expect(motion.draws(path)).toEqual([]);
+  } finally {
+    motion.restore();
+  }
+});
+
+it('shows a static connector immediately on every step with reduced motion', () => {
+  const motion = motionPreference(true);
+  try {
+    const view = show();
+    const path = document.querySelector<SVGPathElement>('.tour-connector path')!;
+    for (const step of [0, 1]) {
+      view.step(step);
+      expect(path).toBeVisible();
+      expect(path.getAttribute('d')).toBeTruthy();
+      expect(motion.draws(path)).toEqual([]);
+    }
+  } finally {
+    motion.restore();
+  }
+});
+
 it('keeps oversized targets usable by moving the scrollable card to the other edge', () => {
   Object.assign(window.visualViewport!, { width: 360, height: 420 });
   rect = new DOMRect(0, 0, 360, 420);
