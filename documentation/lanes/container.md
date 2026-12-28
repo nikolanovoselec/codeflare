@@ -303,7 +303,9 @@ The `PI_WEB_COMPILE_CACHE_WARMED` build log reports Host service startup with an
 
 The separate `web-stages` run measures daemon initialization with a synthetic restored profile. Its in-process inspector records elapsed milliseconds between startup milestones, not CPU time. Inspector overhead makes this trace unsuitable for comparing absolute boot times. <!-- @impl: scripts/ci/pi-web-boot-stages.mjs::observeStages -->
 
-During R2 restore, Classic Pi can read ahead at idle priority on both Start and Resume. Code reads the native CLI bundle and its chunks. Vibe reads the Chat service dependencies, the bundled SDK entry and the shared chunks. Both managed Web processes use that SDK from the selected CLI installation instead of loading hundreds of loose modules. A missing bundle fails startup. This warms filesystem pages only. It never executes those modules or reads user settings, and initialization does not wait for it. <!-- @impl: host/src/pi-web-preload.ts::startPiWebPreload -->
+During R2 restore, Classic Pi can read ahead at idle priority on both Start and Resume. Code reads the native CLI bundle and its chunks. Vibe reads the Chat service dependencies, the bundled SDK entry and the shared chunks. Read-ahead warms filesystem pages without running code or reading user settings. Initialization does not wait for it. <!-- @impl: host/src/pi-web-preload.ts::startPiWebPreload --> <!-- @impl: host/src/pi-web-preload.ts::readPiWebDependencies -->
+
+Both managed Web processes load the bundled SDK from the selected Pi CLI installation, even when read-ahead is skipped. A missing bundle prevents startup. <!-- @impl: image/pi-web/prepare-client.mjs::runtimePatched -->
 
 Fresh Vibe and Code launches use the same native transcript header. Vibe can add the Enterprise startup marker without importing the full Pi SDK into the Host. Resume keeps the existing conversation binding. <!-- @impl: image/pi-web/classic-session-state.mjs::createClassicPiSeed --> <!-- @impl: host/src/pi-web-runtime.ts::createPiWebRuntime -->
 
