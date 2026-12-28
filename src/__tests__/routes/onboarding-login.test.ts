@@ -364,7 +364,7 @@ describe('REQ-AUTH-020 / REQ-AUTH-021: onboarding login + access-request', () =>
   // CHANGE 3 — user confirmation email helper
   // =========================================================================
   describe('sendAccessRequestConfirmation', () => {
-    it('REQ-AUTH-021 AC8: sends hosted evaluation guidance to the requester', async () => {
+    it('REQ-AUTH-031 AC1: sends hosted evaluation guidance to the requester', async () => {
       let sentTo: string[] | null = null;
       let sentSubject = '';
       let sentHtml = '';

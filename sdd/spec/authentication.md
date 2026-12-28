@@ -783,7 +783,6 @@ None.
 5. Active-tier middleware applies in onboarding; pending visitors with sessions remain gated out of app APIs. <!-- @impl: src/middleware/auth.ts::requireActiveUser --> <!-- @test: src/__tests__/middleware/auth-saas.test.ts (REQ-AUTH-021: blocks pending users with 403 PENDING in onboarding mode (SAAS inactive)) -->
 6. After first recording the request stamp, the callback attempts the administrator notification and user confirmation independently. Either email can fail without blocking the redirect. A request already stamped is not sent again on ordinary retry. <!-- @test: src/__tests__/routes/onboarding-login.test.ts (REQ-AUTH-021 AC6: failed $failed preserves the request, independent email and redirect without retry delivery) --> <!-- @impl: src/routes/github-auth.ts::onboardingAccessRequest --> <!-- @impl: src/lib/email.ts::sendAccessRequestConfirmation --> <!-- @test: src/__tests__/routes/onboarding-login.test.ts (onboarding + new non-active user → /login?status=requested, stamps requestedAt, mails admin + user) --> <!-- @test: src/__tests__/routes/onboarding-login.test.ts (onboarding + already-requested user → does NOT re-send and does NOT change requestedAt) -->
 7. The onboarding login's enterprise SSO request controls deep-link to the contact form. <!-- @impl: landing/src/components/SsoAccordion.astro::LOGIN.sso.cta.href --> <!-- @impl: landing/src/scripts/contact-controller.ts::pickDeepLinkTopic --> <!-- @test: landing/src/__tests__/login-page.test.ts (every SSO button is a CTA deep-linking to the contact form, never a real auth route) -->
-8. The user confirmation email describes the hosted evaluation, approval, the same GitHub account, bring-your-own inference provider via `/login`, and disabled Enterprise features that require the customer's own Zero Trust configuration. It does not promise customer-owned tenancy, identity provider, or AI Gateway. <!-- @impl: src/lib/email.ts::sendAccessRequestConfirmation --> <!-- @test: src/__tests__/routes/onboarding-login.test.ts (REQ-AUTH-021 AC8: sends hosted evaluation guidance to the requester) -->
 
 **Constraints:**
 
@@ -797,6 +796,28 @@ None.
 **Dependencies:** [REQ-AUTH-002](#req-auth-002-saas-mode-uses-direct-github-oauth), [REQ-AUTH-007](#req-auth-007-jit-user-provisioning-in-saas-mode), [REQ-AUTH-020](#req-auth-020-onboarding-mode-landing-integrated-login-shell)
 
 **Verification:** Automated: [login-page.test.ts](../../landing/src/__tests__/login-page.test.ts), [login.script.test.ts](../../landing/src/__tests__/login.script.test.ts), [onboarding-login.test.ts](../../src/__tests__/routes/onboarding-login.test.ts), [auth-gaps.test.ts](../../src/__tests__/lib/auth-gaps.test.ts), [auth-saas.test.ts](../../src/__tests__/middleware/auth-saas.test.ts), [onboarding.test.ts](../../src/__tests__/lib/onboarding.test.ts), [access-cookie-jwt.test.ts](../../src/__tests__/lib/access-cookie-jwt.test.ts); Manual: [Enterprise onboarding exclusion](../../documentation/lanes/authentication.md#provisioning-and-onboarding-acceptance)
+
+**Status:** Implemented
+
+---
+
+### REQ-AUTH-031: Hosted evaluation confirmation email
+
+**Intent:** Tell requesters what approval gives them and how to start using the hosted evaluation.
+
+**Applies To:** User
+
+**Acceptance Criteria:**
+
+1. The user confirmation email describes the hosted evaluation, approval, the same GitHub account, bring-your-own inference provider via `/login`, and disabled Enterprise features that require the customer's own Zero Trust configuration. It does not promise customer-owned tenancy, identity provider, or AI Gateway. <!-- @impl: src/lib/email.ts::sendAccessRequestConfirmation --> <!-- @test: src/__tests__/routes/onboarding-login.test.ts (REQ-AUTH-031 AC1: sends hosted evaluation guidance to the requester) -->
+
+**Constraints:** Confirmation acknowledges a request, not approval.
+
+**Priority:** P1
+
+**Dependencies:** [REQ-AUTH-021](#req-auth-021-onboarding-mode-sign-in-choices-and-access-request-flow)
+
+**Verification:** Automated: [onboarding-login.test.ts](../../src/__tests__/routes/onboarding-login.test.ts)
 
 **Status:** Implemented
 
