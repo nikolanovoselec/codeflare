@@ -363,8 +363,8 @@ Public enterprise marketing landing page (codeflare.ch), its mode-aware serving,
 3. Highlight the current mode in the blue Dashboard switcher. Scroll to the native GitHub and Storage browsers only in Code Mode, showing repository metadata, toolbars and root folders. <!-- @test: landing/src/__tests__/workspace.test.ts (shows session actions and previews workspace modes and settings on blue) --> <!-- @impl: landing/src/components/DashboardTour.astro::browsers -->
 4. Return to Vibe on blue, scroll the native Settings drawer from Appearance to Session Defaults and reopen the active checkout session. <!-- @test: landing/src/__tests__/workspace.test.ts (opens the checkout session from Dashboard and shows both concurrency prerequisites) --> <!-- @manual: landing/README.md#manual-browser-acceptance -->
 5. Only coral opens the session menu and demonstrates Stop and memory consolidation without making a request. <!-- @test: landing/src/__tests__/workspace.test.ts (shows memory consolidation after Stop on coral only) --> <!-- @impl: landing/src/components/DashboardTour.astro::actions -->
-6. Keep one uninterrupted Tasks composer border across both drafts. <!-- @test: landing/src/__tests__/workspace.test.ts (uses the same Tasks composer for the opening and follow-up drafts) --> <!-- @impl: landing/src/components/WorkspaceStory.astro::task-editor -->
-7. Retain the dependency reply through the follow-up, scrolling only overflow above the composer until reset. <!-- @test: landing/src/__tests__/workspace.test.ts (retains the five dependencies through the Tasks follow-up until reset) --> <!-- @impl: landing/src/components/WorkspaceStory.astro::task-history --> <!-- @manual: landing/README.md#gallery-speakers-and-submissions -->
+6. Keep one uninterrupted Tasks composer border across both drafts. <!-- @test: landing/src/__tests__/workspace.test.ts (uses the same Tasks composer for the opening and follow-up drafts) --> <!-- @impl: landing/src/components/WorkspaceStory.astro::task-editor --> <!-- @manual: landing/README.md#desktop-tasks-replay -->
+7. Retain the dependency reply through the follow-up, scrolling only overflow above the composer until reset. <!-- @test: landing/src/__tests__/workspace.test.ts (retains the five dependencies through the Tasks follow-up until reset) --> <!-- @impl: landing/src/components/WorkspaceStory.astro::task-history --> <!-- @manual: landing/README.md#desktop-tasks-replay -->
 
 **Constraints:**
 
@@ -378,7 +378,7 @@ Public enterprise marketing landing page (codeflare.ch), its mode-aware serving,
 
 **Dependencies:** [REQ-LANDING-019](#req-landing-019-workspace-gallery)
 
-**Verification:** Automated: [workspace](../../landing/src/__tests__/workspace.test.ts); Manual: [Gallery acceptance](../../landing/README.md#manual-browser-acceptance)
+**Verification:** Automated: [workspace](../../landing/src/__tests__/workspace.test.ts); Manual: [Desktop Tasks replay](../../landing/README.md#desktop-tasks-replay), [Gallery acceptance](../../landing/README.md#manual-browser-acceptance)
 
 **Status:** Implemented
 
