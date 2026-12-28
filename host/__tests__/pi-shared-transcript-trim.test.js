@@ -104,6 +104,16 @@ test('REQ-MEM-030: an abort before dispatch keeps the automatic size check for r
   f.emit('turn_end', { outcome: 'aborted' });
   f.emit('agent_settled', { aborted: true });
   assert.equal(f.shared().length, 0);
+
+  // Advance the same branch without crossing another capture boundary.
+  const retry = 'Continue the interrupted turn';
+  f.append({ type: 'message', message: { role: 'user', content: retry } });
+  f.emit('before_agent_start', { prompt: retry });
+  f.append({ type: 'message', message: { role: 'assistant', stopReason: 'aborted', content: [] } });
+  f.emit('turn_end', { outcome: 'aborted' });
+  f.emit('agent_settled', { aborted: true });
+  assert.equal(f.shared().length, 0);
+
   f.append({ type: 'message', message: { role: 'user', content: '<task-notification>background only' } });
   f.emit('agent_settled');
   assert.equal(f.trimItem(), undefined);
