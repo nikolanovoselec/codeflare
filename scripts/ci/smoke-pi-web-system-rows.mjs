@@ -3662,7 +3662,7 @@ async function verifyRows() {
       + '<div class="dashboard-session-list" role="region" aria-label="Recent Sessions"></div></div></section>');
     const frame = find('.dashboard-session-frame'), list = find('.dashboard-session-list');
     const sessionGuide = frame.querySelector('.dashboard-guide');
-    const pairedGrid = !phone && box(content).width > 465;
+    const pairedGrid = !phone && box(content).width > 29.0625 * parseFloat(textStyle(doc.documentElement).fontSize);
     const capacity = pairedGrid ? 4 : 3;
     for (const count of [1, 2, 3, 4, 5, 6, 8]) {
       list.innerHTML = card.repeat(count);
@@ -3976,6 +3976,22 @@ async function verifyRows() {
       near(box(neighbor).left, box(current).left, 'one switcher column');
       near(box(current).width, box(list.firstElementChild).width, 'Dashboard and picker card widths');
       near(box(current).height, box(list.firstElementChild).height, 'Dashboard and picker card heights');
+      if (width === 797) {
+        // Enlarged tablet text stacks the Dashboard without switching to the phone sheet.
+        const root = doc.documentElement;
+        const original = root.style.fontSize;
+        root.style.fontSize = '21px';
+        const stacked = box(list.firstElementChild).width;
+        const fullWidth = list.clientWidth;
+        const multiple = box(current).width;
+        neighbor.remove();
+        const single = box(current).width;
+        switchList.append(neighbor);
+        root.style.fontSize = original;
+        near(stacked, fullWidth, 'scaled Dashboard uses one full column');
+        near(multiple, stacked, 'scaled switcher matches stacked Dashboard');
+        near(single, stacked, 'scaled solitary card matches stacked Dashboard');
+      }
     }
     checkSessionCard(current);
     create.remove();

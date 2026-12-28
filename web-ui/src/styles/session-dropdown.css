@@ -27,7 +27,10 @@
      The overlay positioner further caps the width inside a split pane. */
   --session-frame: min(80dvw, 800px);
   --session-content: min(var(--dashboard-max-width), var(--session-frame) - 2rem);
-  width: calc((var(--session-content) - 2px) / 2 + 2px + 26px);
+  /* Use the full row whenever the Dashboard's 29.0625rem pairing query is false. */
+  --paired: max(0, sign(var(--session-content) - 29.0625rem));
+  --session-column: calc((var(--session-content) - 2px) / 2 + 2px);
+  width: calc(max(var(--session-column), (1 - var(--paired)) * var(--session-content)) + 26px);
   z-index: 80;
 }
 
@@ -35,7 +38,7 @@
 .session-dropdown--popover:has(.session-dropdown__selectable-card:only-child) {
   /* The summary gap steps up at 53.125rem of content, not viewport width. */
   --summary-gap: clamp(1rem, round(down, var(--session-content), 53.125rem), var(--dashboard-section-gap));
-  width: calc((var(--session-content) - var(--summary-gap)) / 2 + 26px);
+  --session-column: calc((var(--session-content) - var(--summary-gap)) / 2);
 }
 
 @media (max-width: 760px), (max-height: 480px) {
