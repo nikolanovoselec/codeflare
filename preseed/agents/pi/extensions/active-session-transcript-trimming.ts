@@ -407,6 +407,9 @@ export function registerActiveSessionTranscriptTrimming(pi: ExtensionAPI, io: ty
     interrupted = undefined;
     if (abortedTurn && prior && same(identity(abortedTurn), prior)) {
       const leaf = abortedTurn.sessionManager.getLeafId();
+      // A repeated abort can advance the saved leaf, but not move it to a sibling branch.
+      if ("leaf" in prior && prior.leaf !== leaf
+        && !abortedTurn.sessionManager.getBranch().some(entry => entry.id === prior.leaf)) return;
       const { sessionId, file, requestId, attemptOffset, stallOffset } = prior;
       if (leaf) interrupted = { sessionId, file, requestId, leaf, attemptOffset, stallOffset };
     }
