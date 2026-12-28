@@ -247,7 +247,10 @@
   column-gap: var(--dashboard-inset);
 }
 
-.dashboard-summaries { grid-auto-rows: 1fr; --summary-pitch: 2.25rem; }
+.dashboard-summaries {
+  grid-auto-rows: 1fr;
+  --summary-pitch: 2.25rem;
+}
 .dashboard-stats-section,
 .dashboard-stats-section .stat-cards {
   display: flex;

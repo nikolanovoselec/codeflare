@@ -50,7 +50,7 @@ const { code: presentationScript } = await transform(await readFile(new URL('../
 const appBaseCss = (await readFile(new URL('../../web-ui/src/index.css', import.meta.url), 'utf8')).replace(/^@import .*;$/gm, '');
 const dashboardReset = ':where(.dashboard, .dashboard *) { box-sizing:border-box; margin:0; padding:0; font-family:inherit; scrollbar-width:thin;'
   + 'transition:none !important } :where(.dashboard *:not([data-workspace-mode], [data-workspace-mode] *)) { animation:none !important }'
-  + ':where(.dashboard button) { font-size:inherit; border:none; background:none; color:inherit } :where(.dashboard) button:disabled { opacity:0.5 }';
+  + ':where(.session-dropdown *) { box-sizing:border-box } :where(.dashboard button) { font-size:inherit; border:none; background:none; color:inherit } :where(.dashboard) button:disabled { opacity:0.5 }';
 // Use the same actionable cells for layout measurements and real pointer events.
 const dashboardRows = {
   latest: '<div class="stat-card__metric"><a href="#repo" class="stat-card__metric-label dashboard-github-card__repo"><svg width="12" height="12"></svg><span>Example</span></a>'

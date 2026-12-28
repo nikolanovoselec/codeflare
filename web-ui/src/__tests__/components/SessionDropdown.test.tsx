@@ -397,6 +397,9 @@ describe('SessionDropdown', () => {
       const style = document.createElement('style');
       style.textContent = readFileSync('src/styles/session-dropdown.css', 'utf8');
       document.head.append(style);
+      const sheetLimit = document.createElement('div');
+      sheetLimit.style.maxHeight = '60dvh';
+      document.body.append(sheetLimit);
       try {
         vi.stubGlobal('innerWidth', 955);
         vi.stubGlobal('innerHeight', 1000);
@@ -421,12 +424,13 @@ describe('SessionDropdown', () => {
         vi.stubGlobal('innerWidth', 390);
         setMobile(true);
         fireEvent.resize(window);
-        await vi.waitFor(() => expect(getComputedStyle(menu).maxHeight).toBe('60dvh'));
+        await vi.waitFor(() => expect(getComputedStyle(menu).maxHeight).toBe(getComputedStyle(sheetLimit).maxHeight));
         expect(getComputedStyle(menu).bottom).toBe('0px');
         fireEvent.click(screen.getByTestId('session-stat-card-19'));
         expect(defaultProps.onSelectSession).toHaveBeenCalledWith('19');
       } finally {
         vi.unstubAllGlobals();
+        sheetLimit.remove();
         style.remove();
       }
     });
