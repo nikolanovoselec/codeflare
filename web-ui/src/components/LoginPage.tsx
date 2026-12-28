@@ -1,4 +1,4 @@
-import { Component, onMount, createSignal, Show, For } from 'solid-js';
+import { Component, onSettled, createSignal, Show, For } from 'solid-js';
 import { getAuthProviders, getAuthStatus } from '../api/client';
 import type { AuthProvider } from '../types';
 import ScrambleText from './ScrambleText';
@@ -66,7 +66,9 @@ const LoginPage: Component = () => {
   const [providers, setProviders] = createSignal<AuthProvider[]>([]);
   const [blocked, setBlocked] = createSignal(false);
 
-  onMount(async () => {
+  onSettled(() => { void initialize(); });
+
+  async function initialize() {
     const errParam = new URLSearchParams(window.location.search).get('error');
     if (errParam) {
       setOauthError(OAUTH_ERROR_MESSAGES[errParam] ?? 'Sign-in failed. Please try again.');
@@ -107,7 +109,7 @@ const LoginPage: Component = () => {
     }
 
     setLoading(false);
-  });
+  }
 
   return (
     <div class="login-page">

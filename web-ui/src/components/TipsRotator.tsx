@@ -1,4 +1,4 @@
-import { type Component, createMemo, createSignal, createUniqueId, onCleanup, onMount, Show } from 'solid-js';
+import { type Component, createMemo, createSignal, createUniqueId, onSettled, untrack, Show } from 'solid-js';
 import { mdiCircleMultipleOutline, mdiLightbulbOutline } from '@mdi/js';
 import Icon from './Icon';
 import { isTouchDevice } from '../lib/mobile';
@@ -76,7 +76,7 @@ const RotatingText: Component<{ text: string; animate: boolean }> = props => {
   const [metrics, setMetrics] = createSignal<{ available: number; widths: Map<string, number> }>();
   let content!: HTMLSpanElement;
   let ruler!: HTMLSpanElement;
-  onMount(() => {
+  onSettled(() => {
     const measure = () => {
       const available = content.getBoundingClientRect().width;
       if (!available) return;
@@ -90,7 +90,7 @@ const RotatingText: Component<{ text: string; animate: boolean }> = props => {
     observer.observe(content);
     // A font-only zoom can change the advances without resizing the strip.
     observer.observe(ruler.children[0]);
-    onCleanup(() => observer.disconnect());
+    return () => observer.disconnect();
   });
 
   const layout = createMemo(() => {
@@ -113,13 +113,12 @@ const RotatingText: Component<{ text: string; animate: boolean }> = props => {
       </span>
       <span class="dashboard-card__text" style={{ width: layout()?.measure, '--tip-scale': layout()?.scale.toString() }}>
         <Show when={props.text} keyed>{target => {
-          const display = useScrambleText(() => target, () => true, { animateOnMount: props.animate });
+          const display = useScrambleText(() => target, () => true, { animateOnMount: untrack(() => props.animate) });
           return Array.from(target, (letter, i) => {
             const glyph = () => display()[i] ?? (letter === ' ' ? ' ' : '█');
             return (
               <span
-                class="dashboard-card__slot"
-                classList={{ 'dashboard-card__break': layout()?.breakAt === i }}
+                class={['dashboard-card__slot', { 'dashboard-card__break': layout()?.breakAt === i }]}
                 style={{ width: layout()?.slots[i] }}
               >
                 <Show when={glyph() === letter} fallback={
@@ -144,8 +143,10 @@ const TipsRotator: Component = () => {
   const text = () => tips[position() % tips.length];
   const description = createUniqueId();
   const advance = () => setPosition(i => i + 1);
-  const timer = setInterval(advance, ROTATION_INTERVAL_MS);
-  onCleanup(() => clearInterval(timer));
+  onSettled(() => {
+    const timer = setInterval(advance, ROTATION_INTERVAL_MS);
+    return () => clearInterval(timer);
+  });
 
   let touchStart: Touch | undefined;
   const handleTouchEnd = (event: TouchEvent) => {

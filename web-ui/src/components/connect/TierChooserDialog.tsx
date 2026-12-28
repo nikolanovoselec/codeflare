@@ -1,4 +1,4 @@
-import { Component, For, Show, createSignal, createEffect, onMount, onCleanup } from 'solid-js';
+import { Component, For, Show, createSignal, createTrackedEffect, onSettled, onCleanup } from 'solid-js';
 import { type ScopeTier, type TierConfig } from '../../lib/token-scopes';
 import '../../styles/create-session-dialog.css';
 
@@ -58,7 +58,7 @@ const TierChooserDialog: Component<TierChooserDialogProps> = (props) => {
   // focus into the dialog; on close, restore focus to the trigger (the connect
   // button) so keyboard users land back where they were.
   let previouslyFocused: HTMLElement | null = null;
-  createEffect(() => {
+  createTrackedEffect(() => {
     if (props.open) {
       previouslyFocused = (document.activeElement as HTMLElement) ?? null;
       updatePosition();
@@ -99,7 +99,7 @@ const TierChooserDialog: Component<TierChooserDialogProps> = (props) => {
     }
   };
 
-  onMount(() => {
+  onSettled(() => {
     document.addEventListener('mousedown', handleClickOutside);
     document.addEventListener('keydown', handleKeyDown);
   });

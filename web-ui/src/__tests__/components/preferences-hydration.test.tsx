@@ -145,11 +145,14 @@ describe('REQ-SESSION-014 / REQ-VAULT-033 / REQ-IDE-003: HTTP preference hydrati
       fireEvent.input(color, { target: { value: '#33CCFF' } });
       await waitFor(() => expect(reset).toBeEnabled());
       const font = screen.getByRole('combobox', { name: 'Font' });
+      await waitFor(() => expect(font).toBeEnabled());
       fireEvent.change(font, { target: { value: 'geist-mono' } });
       await waitFor(() => expect(document.documentElement.dataset.brandFont).toBe('geist-mono'));
       const scale = screen.getByRole('combobox', { name: 'UI scale' });
+      await waitFor(() => expect(scale).toBeEnabled());
       fireEvent.change(scale, { target: { value: '120' } });
       await waitFor(() => expect(document.documentElement.dataset.brandScale).toBe('120'));
+      await waitFor(() => expect(reset).toBeEnabled());
       fireEvent.click(reset);
       await waitFor(() => expect(color).toHaveValue('#112233'));
       expect(font).toHaveValue('inter');

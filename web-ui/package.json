@@ -16,32 +16,29 @@
   },
   "dependencies": {
     "@mdi/js": "^7.4.47",
-    "@solidjs/router": "^1.0.3",
-    "@thisbeyond/solid-dnd": "^0.7.5",
+    "@solidjs/router": "^2.0.1",
+    "@solidjs/web": "^2.0.6",
     "@xterm/addon-fit": "^0.11.0",
     "@xterm/xterm": "6.1.0-beta.340",
-    "solid-js": "^1.9.20",
+    "solid-js": "^2.0.6",
     "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@solidjs/testing-library": "^0.8.10",
-    "@testing-library/jest-dom": "^7.0.1",
-    "@types/node": "^26.6.11",
+    "@solidjs/testing-library": "1.0.0-rc.2",
+    "@solidjs/vite-plugin": "^3.0.1",
+    "@types/node": "^26.6.12",
     "@vitest/coverage-v8": "^5.1.2",
     "fast-check": "^4.11.0",
-    "jsdom": "^31.0.1",
-    "knip": "^6.55.0",
-    "oxlint": "^1.97.0",
+    "jsdom": "^31.3.0",
+    "knip": "^6.56.2",
+    "oxlint": "^1.98.0",
     "typescript": "^7.0.2",
-    "vite": "^8.4.2",
-    "vite-plugin-solid": "^2.11.17",
-    "vitest": "^5.0.5"
+    "vite": "^8.4.4",
+    "vitest": "^5.0.5",
+    "vitest-jest-dom": "npm:@testing-library/jest-dom@8.0.0"
   },
   "overrides": {
     "yaml": "^2.8.3",
-    "seroval": "1.7.7",
-    "babel-plugin-jsx-dom-expressions": {
-      "parse5": "8.1.1"
-    }
+    "seroval": "1.9.11"
   }
 }

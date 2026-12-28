@@ -8,16 +8,16 @@ const RepoList: Component<{ dialogEpoch: number }> = (props) => {
   const unfiltered = () => !githubStore.searchQuery.trim();
   const canContinue = () => githubStore.hasMore && unfiltered()
     && !githubStore.loadingMore && !githubStore.continuationFailed;
-  const observeEnd = (target: HTMLSpanElement) => {
+  const observeEnd = () => {
     // Observe through both the inner scroller and the outer viewport. A
     // non-overflowing list needs no scroll to reach its end; hidden faces do not intersect.
     let observing = true;
     const observer = new IntersectionObserver(entries => {
-      if (observing && canContinue() && target.getClientRects().length > 0 && !target.closest('[hidden], [inert]')
-        && entries.some(entry => entry.isIntersecting && entry.intersectionRatio >= 0.5)) void githubStore.loadMore();
+      if (observing && canContinue() && entries.some(entry => entry.isIntersecting && entry.intersectionRatio >= 0.5
+        && entry.target.getClientRects().length > 0 && !entry.target.closest('[hidden], [inert]'))) void githubStore.loadMore();
     }, { threshold: 0.5 });
-    observer.observe(target);
     onCleanup(() => { observing = false; observer.disconnect(); });
+    return (target: HTMLSpanElement) => observer.observe(target);
   };
   return (
     <div class="github-repo-list" data-testid="github-repo-list">
@@ -59,12 +59,12 @@ const RepoList: Component<{ dialogEpoch: number }> = (props) => {
       </Show>
 
       <Show when={!githubStore.loading && !blockingError() && githubStore.filteredRepos.length > 0}>
-        <div class="github-repo-rows" data-testid="github-repo-rows" role="region" aria-label="Repositories" tabIndex={0}>
+        <div class="github-repo-rows" data-testid="github-repo-rows" role="region" aria-label="Repositories" tabindex={0}>
           <For each={githubStore.filteredRepos}>
             {(repo) => <RepoRow repo={repo} dialogEpoch={props.dialogEpoch} />}
           </For>
           <Show when={canContinue()}>
-            <span class="github-repo-end" aria-hidden="true" ref={observeEnd} />
+            <span class="github-repo-end" aria-hidden="true" ref={observeEnd()} />
           </Show>
         </div>
       </Show>

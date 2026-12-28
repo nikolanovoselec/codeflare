@@ -1,6 +1,6 @@
 /** Codeflare image-owned derivative of the locked Chrome SDK; never run on live installations.
  * Exact original/final hashes guard page defaults and the remote WebSocket CDP budget.
- * Native browser-launch safeguards, licensing and other installed files are unchanged.
+ * Native handshake deadlines, retry and browser-launch safeguards, licensing and other installed files are unchanged.
  * CI exercises the real SDK page and public remote protocol boundary.
  */
 import { createHash } from 'node:crypto';
@@ -11,8 +11,8 @@ import { pathToFileURL } from 'node:url';
 const profiles = [
   {
     file: 'McpPage.js',
-    original: '74d15f55281d4fab7f539a532ad64ac5576e97059355c5dccc0e7db177af30cb',
-    prepared: '90516c43f7d107f7c3a3b2c8c3eabaea8e07f8418e5e03f338227c02ca03af29',
+    original: '40bfa02315ac5e2c0d6bb4acea4ebdcc0723693c386161877ddbad95df29e125',
+    prepared: '4c1e3c2a4227c267ae3fc02edb7ddcdcea271781757299cb8c1519914ee5b753',
     replacements: [
       ['const DEFAULT_TIMEOUT = 5_000;', 'const DEFAULT_TIMEOUT = 360_000;'],
       ['const NAVIGATION_TIMEOUT = 10_000;', 'const NAVIGATION_TIMEOUT = 360_000;'],
@@ -20,8 +20,8 @@ const profiles = [
   },
   {
     file: 'BrowserManager.js',
-    original: '3b6badbef24b3ea5f25e1fb7117bd794209bf0793ec9fb1bb939c0b983c124f4',
-    prepared: 'ae8b61fd36fc7e7f4206f8f26c18e5c67448efa2724a046ca7d95b36a9ba0de3',
+    original: '855e96a273521dca6f7e6ee99669144a6ca06afb82c4757482e080025f03b23c',
+    prepared: '9725632047a69c69b28e46c54fdac68ba61e00776b2be03ba42ff99d812d4601',
     replacements: [[
       '        if (wsEndpoint) {\n            connectOptions.browserWSEndpoint = wsEndpoint;',
       '        if (wsEndpoint) {\n            connectOptions.protocolTimeout = 360_000;\n            connectOptions.browserWSEndpoint = wsEndpoint;',
@@ -37,7 +37,7 @@ export function prepareChromeTimeouts(directory) {
   const info = lstatSync(manifestPath);
   if (!info.isFile() || info.isSymbolicLink()) throw Error('Unsafe Chrome SDK file');
   const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'));
-  if (manifest.name !== 'chrome-devtools-mcp' || manifest.version !== '1.16.0') throw Error('Unreviewed Chrome SDK version');
+  if (manifest.name !== 'chrome-devtools-mcp' || manifest.version !== '1.17.0') throw Error('Unreviewed Chrome SDK version');
   for (const profile of profiles) {
     const path = join(root, 'out/Default/gen/src', profile.file);
     const info = lstatSync(path);

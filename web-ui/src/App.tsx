@@ -1,6 +1,7 @@
-import { Component, createEffect, on, onMount, onCleanup, createSignal, Show, ErrorBoundary, lazy, type JSX } from 'solid-js';
+import { type Component, createEffect, createSignal, Errored, getOwner, isDisposed, lazy, Loading, onCleanup, onSettled, Show } from 'solid-js';
+import type { JSX } from '@solidjs/web';
 import type { SubscriptionTier } from './types';
-import { Router, Route, Navigate, useLocation, useNavigate } from '@solidjs/router';
+import { createRouter, useLocation, useNavigate } from '@solidjs/router';
 import Layout from './components/Layout';
 import SetupWizard from './components/setup/SetupWizard';
 import { getUser, getSetupStatus, getAuthProviders, getOnboardingConfig, getAuthStatus } from './api/client';
@@ -27,8 +28,8 @@ const AdminSubscriptionManagement = lazy(() => import('./components/admin/Subscr
 const AdministrationLayout = lazy(() => import('./components/admin/AdministrationLayout'));
 const AdministrationOverview = lazy(() => import('./components/admin/AdministrationOverview'));
 const EnvironmentIndex = lazy(() => import('./components/admin/EnvironmentIndex'));
-const EnvironmentAreaDetail = lazy(async () => ({ default: (await import('./components/admin/EnvironmentIndex')).EnvironmentAreaDetail }));
-const AnalyticsShell = lazy(async () => ({ default: (await import('./components/admin/UsageRate')).UsageRateProvider }));
+const EnvironmentAreaDetail = lazy(() => import('./components/admin/EnvironmentIndex'), { export: 'EnvironmentAreaDetail' });
+const AnalyticsShell = lazy(() => import('./components/admin/UsageRate'), { export: 'UsageRateProvider' });
 const AnalyticsPage = lazy(() => import('./components/admin/AnalyticsPage'));
 const AnalyticsUserDetail = lazy(() => import('./components/admin/AnalyticsUserDetail'));
 const ReportsPage = lazy(() => import('./components/admin/ReportsPage'));
@@ -146,7 +147,7 @@ const AppContent: Component = () => {
       storageStore.setDownloadsDisabled(user.downloadsDisabled === true);
       recoverPortals(user.email);
     } catch (err) {
-      markAuthRedirect(err);
+      if (!disposed) markAuthRedirect(err);
     } finally {
       resumeCheckInFlight = false;
     }
@@ -168,7 +169,7 @@ const AppContent: Component = () => {
     if (event.persisted) void revalidateAuthAfterResume();
   };
 
-  onMount(async () => {
+  const bootstrap = async () => {
     document.addEventListener('visibilitychange', handleVisibilityChange);
     window.addEventListener('pageshow', handlePageShow);
 
@@ -209,6 +210,7 @@ const AppContent: Component = () => {
       }
       recoverPortals(user.email);
     } catch (err) {
+      if (disposed) return;
       logger.warn('Failed to get user info:', err);
       // The subscription guard resolves the correct destination for inactive accounts.
       if (err instanceof ApiError && err.status === 403) {
@@ -241,7 +243,8 @@ const AppContent: Component = () => {
       initialAuthSettled = true;
       setLoading(false);
     }
-  });
+  };
+  onSettled(() => { void bootstrap(); });
 
   onCleanup(() => {
     disposed = true;
@@ -283,35 +286,22 @@ const AppContent: Component = () => {
 
 // Router wrapper that checks setup status
 const SetupGuard: Component<{ children: JSX.Element }> = (props) => {
-  const [setupRequired, setSetupRequired] = createSignal<boolean | null>(null);
+  const [ready, setReady] = createSignal(false);
   const navigate = useNavigate();
+  const owner = getOwner()!;
 
-  onMount(async () => {
-    const configured = await checkSetupStatus();
-
-    // Unknown status (commonly unauthenticated Access redirect). Do not
-    // treat this as "setup required" to avoid false redirects to /setup.
-    if (configured === null) {
-      setSetupRequired(false);
-      return;
-    }
-
-    setSetupRequired(!configured);
-
-    // If setup is required and we're not on /setup, navigate there
-    if (!configured && window.location.pathname !== '/setup') {
-      navigate('/setup', { replace: true });
-    }
+  onSettled(() => {
+    void checkSetupStatus().then(configured => {
+      if (isDisposed(owner)) return;
+      // An unknown status (e.g. an Access redirect) is not evidence of missing setup.
+      if (configured === false) navigate('/setup', { replace: true });
+      else setReady(true);
+    });
   });
 
   return (
-    <Show
-      when={setupRequired() !== null}
-      fallback={<PendingPage label="Checking setup status..." />}
-    >
-      <Show when={!setupRequired()} fallback={<Navigate href="/setup" />}>
-        {props.children}
-      </Show>
+    <Show when={ready()} fallback={<PendingPage label="Checking setup status..." />}>
+      {props.children}
     </Show>
   );
 };
@@ -325,33 +315,39 @@ const SetupGuard: Component<{ children: JSX.Element }> = (props) => {
 const RootPage: Component = () => {
   const [mode, setMode] = createSignal<'loading' | 'login' | 'onboarding' | 'redirect'>('loading');
 
-  onMount(async () => {
+  const owner = getOwner()!;
+  const chooseLanding = async () => {
     // Check if SaaS mode is active (providers endpoint is public)
     try {
       const { providers } = await getAuthProviders();
+      if (isDisposed(owner)) return;
       if (providers.length > 0) {
         setMode('login');
         return;
       }
     } catch {
+      if (isDisposed(owner)) return;
       // providers endpoint failed — not in SaaS mode or backend issue
     }
 
     // Check if onboarding mode is active
     try {
       const config = await getOnboardingConfig();
+      if (isDisposed(owner)) return;
       if (config.active) {
         setMode('onboarding');
         return;
       }
     } catch {
+      if (isDisposed(owner)) return;
       // onboarding config failed — default mode
     }
 
     // Default mode — redirect to /app/
     setMode('redirect');
     window.location.href = '/app/';
-  });
+  };
+  onSettled(() => { void chooseLanding(); });
 
   return (
     <Show when={mode() !== 'loading'} fallback={<PendingPage label="Loading..." />}>
@@ -376,9 +372,11 @@ const RootPage: Component = () => {
 export const SubscribeGuard: Component = () => {
   const [decision, setDecision] = createSignal<'loading' | 'subscribe' | 'redirect'>('loading');
 
-  onMount(async () => {
+  const owner = getOwner()!;
+  const checkSubscription = async () => {
     try {
       const status = await getAuthStatus();
+      if (isDisposed(owner)) return;
       if (status.saasMode !== true) {
         setDecision('redirect');
         const tier = status.subscriptionTier ?? status.accessTier;
@@ -386,6 +384,7 @@ export const SubscribeGuard: Component = () => {
         return;
       }
     } catch {
+      if (isDisposed(owner)) return;
       // Status unavailable — redirect rather than show a SaaS-only page in a
       // non-SaaS deployment.
       setDecision('redirect');
@@ -393,7 +392,8 @@ export const SubscribeGuard: Component = () => {
       return;
     }
     setDecision('subscribe');
-  });
+  };
+  onSettled(() => { void checkSubscription(); });
 
   return (
     <Show when={decision() === 'subscribe'} fallback={<PendingPage label="Loading..." />}>
@@ -404,9 +404,9 @@ export const SubscribeGuard: Component = () => {
 
 const AdministrationShell: Component<{ children?: JSX.Element }> = (props) => {
   // Administration does not mount Layout, including when a policy is re-enabled here.
-  createEffect(on(() => branding().allowPersonalOverrides, enabled => {
+  createEffect(() => branding().allowPersonalOverrides, enabled => {
     if (enabled) void sessionStore.loadPreferences();
-  }));
+  });
   return <SetupGuard><AdministrationLayout>{props.children}</AdministrationLayout></SetupGuard>;
 };
 
@@ -420,17 +420,20 @@ const AdministrationSubscriptions: Component = () => (
 
 const OperatorManagementRoute: Component = () => {
   const [user, setUser] = createSignal<{ email: string; role?: 'admin' | 'user' }>();
+  const owner = getOwner()!;
   const [loadError, setLoadError] = createSignal(false);
   const load = async () => {
     setLoadError(false);
     try {
       const current = await getUser();
+      if (isDisposed(owner)) return;
       if (current.enterpriseMode !== true || (current.role !== 'admin' && current.operatorManagementEligible !== true)) {
         window.location.href = '/app/';
         return;
       }
       setUser({ email: current.email, role: current.role });
     } catch (error) {
+      if (isDisposed(owner)) return;
       if (error instanceof ApiError && (error.authRedirect || error.status === 401)) {
         if (!error.authRedirect) redirectExpiredSession();
         return;
@@ -438,7 +441,7 @@ const OperatorManagementRoute: Component = () => {
       setLoadError(true);
     }
   };
-  onMount(() => { void load(); });
+  onSettled(() => { void load(); });
   return (
     <Show when={!loadError()} fallback={
       <div class="app-auth-error"><h1>Operator Management unavailable</h1><p>We could not load your access.</p>
@@ -454,11 +457,52 @@ const OperatorManagementRoute: Component = () => {
   );
 };
 
+const LegacyOperators: Component = () => {
+  const navigate = useNavigate();
+  onSettled(() => { navigate('/operators', { replace: true }); });
+  return <PendingPage label="Loading operators..." />;
+};
+
+const Router = createRouter({
+  // Keep native scroll restoration: Layout also owns session history entries.
+  scrollRestoration: false,
+  routes: [
+    { path: '/setup', component: SetupWizard },
+    { path: '/', component: RootPage },
+    { path: '/login', component: LoginPage },
+    { path: '/app/subscribe', component: SubscribeGuard },
+    { path: '/app/onboarding', component: OnboardingPage },
+    { path: '/operators', component: () => <SetupGuard><OperatorManagementRoute /></SetupGuard> },
+    { path: '/admin/operators', component: LegacyOperators },
+    {
+      path: '/admin', component: AdministrationShell,
+      children: [
+        { path: '/', component: AdministrationOverview },
+        { path: '/environment', component: EnvironmentIndex },
+        { path: '/environment/:section', component: EnvironmentAreaDetail },
+        { path: '/users', component: AdministrationUsers },
+        { path: '/subscriptions', component: AdministrationSubscriptions },
+        {
+          path: '/analytics', component: AnalyticsShell,
+          children: [
+            { path: '/', component: AnalyticsPage },
+            { path: '/users/:userKey', component: AnalyticsUserDetail },
+          ],
+        },
+        { path: '/reports', component: ReportsPage },
+        { path: '/activity', component: ActivityPage },
+      ],
+    },
+    // Workspace and Usage share one owner so navigation parks the live session.
+    { path: '/*', component: () => <SetupGuard><AppContent /></SetupGuard> },
+  ],
+});
+
 const App: Component = () => {
   return (
-    <ErrorBoundary
+    <Errored
       fallback={(err) => {
-        logger.error('App crashed during bootstrap/render:', err);
+        logger.error('App crashed during bootstrap/render:', err());
         return (
           <div class="app-auth-error" data-testid="app-error-boundary">
             <h1>Something went wrong</h1>
@@ -468,37 +512,10 @@ const App: Component = () => {
         );
       }}
     >
-    <Router>
-      <Route path="/setup" component={SetupWizard} />
-      <Route path="/" component={RootPage} />
-      <Route path="/login" component={LoginPage} />
-      <Route path="/app/subscribe" component={SubscribeGuard} />
-      <Route path="/app/onboarding" component={OnboardingPage} />
-      <Route path="/operators" component={() => <SetupGuard><OperatorManagementRoute /></SetupGuard>} />
-      <Route path="/admin/operators" component={() => <Navigate href="/operators" />} />
-      <Route path="/admin" component={AdministrationShell}>
-        <Route path="/" component={AdministrationOverview} />
-        <Route path="/environment" component={EnvironmentIndex} />
-        <Route path="/environment/:section" component={EnvironmentAreaDetail} />
-        <Route path="/users" component={AdministrationUsers} />
-        <Route path="/subscriptions" component={AdministrationSubscriptions} />
-        <Route path="/analytics" component={AnalyticsShell}>
-          <Route path="/" component={AnalyticsPage} />
-          <Route path="/users/:userKey" component={AnalyticsUserDetail} />
-        </Route>
-        <Route path="/reports" component={ReportsPage} />
-        <Route path="/activity" component={ActivityPage} />
-      </Route>
-      <Route
-        path="/*"
-        component={() => (
-          <SetupGuard>
-            <AppContent />
-          </SetupGuard>
-        )}
-      />
-    </Router>
-    </ErrorBoundary>
+      <Loading fallback={<PendingPage label="Loading..." />}>
+        <Router />
+      </Loading>
+    </Errored>
   );
 };
 

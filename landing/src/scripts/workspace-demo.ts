@@ -261,7 +261,7 @@ export function comparisons(strip: HTMLElement, dialog: HTMLDialogElement, toggl
         if (!manual && !dialog.open && !doc.hidden && current === links) next();
       };
       animations.push(clock);
-      typing = typePrompts(links, animations[0], duration);
+      if (!stage.querySelector('.tour-pulse')) typing = typePrompts(links, animations[0], duration);
     }
     for (const animation of animations) {
       if (animation === fade && (manual || enlarged)) animation.cancel();
@@ -279,6 +279,16 @@ export function comparisons(strip: HTMLElement, dialog: HTMLDialogElement, toggl
 // Each cue uses the same document timeline. Moving the stage into the dialog
 // or pausing it does not create a new set of animations.
 function animateSession(track: HTMLElement, animations: Animation[], duration: number) {
+  const pulse = track.querySelector('.tour-pulse');
+  if (pulse) {
+    animations.push(pulse.animate([
+      { opacity: 0, transform: 'scale(1)' },
+      { opacity: .65, transform: 'scale(1.06)', offset: .18 },
+      { opacity: 0, transform: 'scale(1.36)', offset: .72 },
+      { opacity: 0, transform: 'scale(1.36)' },
+    ], { duration: 2750, iterations: Infinity }));
+    return;
+  }
   const timing = { duration, iterations: Infinity };
   const ease = 'cubic-bezier(.2,.7,.2,1)';
   const seconds = duration / 1000;

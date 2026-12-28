@@ -1,4 +1,5 @@
-import { batch, createSignal } from 'solid-js';
+import { createSignal } from 'solid-js';
+import { publishStore } from './store-write';
 import * as api from '../api/client';
 import { ApiError } from '../api/fetch-helper';
 import { terminalStore } from './terminal';
@@ -42,11 +43,10 @@ interface PollingStateView {
 }
 
 type StateGetter = () => PollingStateView;
-type ProduceSetter = (fn: (s: SessionState) => void) => void;
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-type RawSetter = (...args: any[]) => void;
+type StateSetter = (fn: (s: SessionState) => void) => void;
 type StatusUpdater = (id: string, status: SessionStatus, shutdownPhase?: ShutdownPhase) => void;
-type ShutdownUpdater = (index: number, incoming: Awaited<ReturnType<typeof api.getBatchSessionStatus>>['statuses'][string]) => void;
+type BatchStatus = Awaited<ReturnType<typeof api.getBatchSessionStatus>>['statuses'][string];
+type ShutdownUpdater = (index: number, incoming: BatchStatus) => void;
 type InitChecker = (id: string) => boolean;
 type StopOwnerCheck = (id: string, incoming: { generation?: number; revision?: number }) => boolean;
 type NegativeKvGuard = (id: string) => boolean;
@@ -60,8 +60,7 @@ type MetricsUpdater = (
 ) => void;
 
 let getState: StateGetter;
-let setStateProduce: ProduceSetter;
-let setStateRaw: RawSetter;
+let setState: StateSetter;
 let updateSessionStatusFn: StatusUpdater;
 let applyShutdownFieldsFn: ShutdownUpdater;
 let removeConfirmedSession: (id: string) => void;
@@ -75,8 +74,7 @@ let applyManagedReleaseBatchFn: (status: 'current' | 'upgrading' | 'update_pendi
 
 export function registerPollingDeps(deps: {
   getState: StateGetter;
-  setStateProduce: ProduceSetter;
-  setStateRaw: RawSetter;
+  setState: StateSetter;
   updateSessionStatus: StatusUpdater;
   applyShutdownFields: ShutdownUpdater;
   removeConfirmedSession: (id: string) => void;
@@ -89,8 +87,7 @@ export function registerPollingDeps(deps: {
   applyManagedReleaseBatch: (status: 'current' | 'upgrading' | 'update_pending' | undefined, needsUpgrade: boolean | undefined, progress?: ManagedReleaseProgress, target?: string) => void;
 }): void {
   getState = deps.getState;
-  setStateProduce = deps.setStateProduce;
-  setStateRaw = deps.setStateRaw;
+  setState = deps.setState;
   updateSessionStatusFn = deps.updateSessionStatus;
   applyShutdownFieldsFn = deps.applyShutdownFields;
   removeConfirmedSession = deps.removeConfirmedSession;
@@ -199,8 +196,11 @@ export function beginSessionStatusRead() {
     version,
     reportAvailability(unavailable: boolean): boolean {
       if (version !== availabilityReadVersion) return false;
-      setSessionStatusUnavailable(unavailable);
-      setCompletedStatusReadVersion(version);
+      // Metrics compare against this version in the same response handler.
+      publishStore(() => {
+        setSessionStatusUnavailable(unavailable);
+        setCompletedStatusReadVersion(version);
+      });
       return true;
     },
   };
@@ -238,22 +238,48 @@ export function refreshSessionAncillaryStatus({ afterCurrent = false } = {}): Pr
   }
   ancillaryCheckInFlight = api.getSessionAncillaryStatus().then((response) => {
     lastAncillaryCheckAt = Date.now();
-    setStateRaw('maxSessions', response.maxSessions);
     if (response.storageStats) updateStatsFromBatch(response.storageStats);
     if (response.usage) setUsageState(response.usage.monthlySeconds, response.usage.monthlyQuotaSeconds);
-    if (response.managedReleaseStatus === undefined) {
-      setStateRaw('managedReleaseStatus', null);
-      setStateRaw('managedReleaseProgress', null);
-    }
-    setStateRaw('managedReleaseBlockedReason', response.managedReleaseStatus === 'update_pending'
-      ? response.managedReleaseBlockedReason ?? null : null);
-    applyManagedReleaseBatchFn(response.managedReleaseStatus, response.preseedNeedsUpgrade, response.managedReleaseProgress, response.preseedUpgradeTarget);
-    setStateRaw('bucketMigrating', response.bucketMigrating === true);
-    setStateRaw('bucketMigrationPending', response.bucketMigrationPending === true);
-    setStateRaw('bucketMigrationHaltedAt', response.bucketMigrationHaltedAt ?? null);
-    setStateRaw('bucketMigrationPercent', response.bucketMigrationPercent ?? null);
+    setState(s => {
+      s.maxSessions = response.maxSessions;
+      if (response.managedReleaseStatus === undefined) {
+        s.managedReleaseStatus = null;
+        s.managedReleaseProgress = null;
+      }
+      s.managedReleaseBlockedReason = response.managedReleaseStatus === 'update_pending'
+        ? response.managedReleaseBlockedReason ?? null : null;
+      s.bucketMigrating = response.bucketMigrating === true;
+      s.bucketMigrationPending = response.bucketMigrationPending === true;
+      s.bucketMigrationHaltedAt = response.bucketMigrationHaltedAt ?? null;
+      s.bucketMigrationPercent = response.bucketMigrationPercent ?? null;
+      applyManagedReleaseBatchFn(response.managedReleaseStatus, response.preseedNeedsUpgrade, response.managedReleaseProgress, response.preseedUpgradeTarget);
+    });
   }).finally(() => { ancillaryCheckInFlight = null; });
   return ancillaryCheckInFlight;
+}
+
+// Both the initial catalog and subsequent polls accept these fields before
+// applying the local startup/stop guards to the lifecycle projection.
+export function applyBatchDetails(session: SessionWithStatus, remote: BatchStatus): void {
+  if (session.cardMisses) delete session.cardMisses;
+  if (remote.piSurface !== undefined) session.piSurface = remote.piSurface;
+  if (remote.lastActiveAt) session.lastActiveAt = remote.lastActiveAt;
+  if (remote.lastStartedAt) session.lastStartedAt = remote.lastStartedAt;
+  if (remote.restoreRepoCount !== undefined) session.restoreRepoCount = remote.restoreRepoCount;
+  if (remote.transcriptBytes !== undefined) session.transcriptBytes = remote.transcriptBytes ?? undefined;
+  session.startupStage = remote.startupStage;
+  if (remote.editorReady !== undefined) session.editorReady = remote.editorReady;
+  session.editorReadyError = remote.editorReadyError === true;
+}
+
+export function applyBatchLifecycle(session: SessionWithStatus, remote: BatchStatus): void {
+  session.lifecycle = remote.lifecycle ?? remote.status;
+  if (remote.generation !== undefined) {
+    session.generation = remote.generation;
+    session.effectivePiSurface = remote.effectivePiSurface;
+  }
+  if (remote.revision !== undefined) session.revision = remote.revision;
+  if (remote.unreachableDeadlineMs !== undefined) session.unreachableDeadlineMs = remote.unreachableDeadlineMs;
 }
 
 /**
@@ -300,7 +326,7 @@ async function refreshSessionStatusesOnce(forceManagedReleaseCheck: boolean): Pr
         if (retainWorkspace) {
           sessionMissCounters.delete(session.id);
           if (hasCompletedReadyFn(session.id) && (session.cardMisses ?? 0) < SESSION_REMOVAL_MISSES) {
-            setStateRaw('sessions', index, 'cardMisses', (session.cardMisses ?? 0) + 1);
+            setState(s => { s.sessions[index].cardMisses = (session.cardMisses ?? 0) + 1; });
           }
           continue;
         }
@@ -335,23 +361,13 @@ async function refreshSessionStatusesOnce(forceManagedReleaseCheck: boolean): Pr
       // Propagate durable fields from batch-status. Terminal connectivity is
       // device-local and is never overwritten by a backend projection.
       const idx = getState().sessions.findIndex(s => s.id === session.id);
-      if (idx !== -1) {
-        if (session.cardMisses) setStateRaw('sessions', idx, 'cardMisses', undefined);
-        if (remote.piSurface !== undefined) setStateRaw('sessions', idx, 'piSurface', remote.piSurface);
-        if (remote.lastActiveAt) setStateRaw('sessions', idx, 'lastActiveAt', remote.lastActiveAt);
-        if (remote.lastStartedAt) setStateRaw('sessions', idx, 'lastStartedAt', remote.lastStartedAt);
-        if (remote.restoreRepoCount !== undefined) setStateRaw('sessions', idx, 'restoreRepoCount', remote.restoreRepoCount);
-        if (remote.transcriptBytes !== undefined) setStateRaw('sessions', idx, 'transcriptBytes', remote.transcriptBytes ?? undefined);
-        setStateRaw('sessions', idx, 'startupStage', remote.startupStage);
-        if (remote.editorReady !== undefined) setStateRaw('sessions', idx, 'editorReady', remote.editorReady);
-        setStateRaw('sessions', idx, 'editorReadyError', remote.editorReadyError === true);
-      }
-
-      if (remote.metrics) {
-        setStateProduce((s: SessionState) => {
-          applyMetricsUpdateFn(s.sessionMetrics, session.id, remote.metrics!, version, remote.generation);
-        });
-      }
+      if (idx === -1) continue;
+      setState(s => {
+        applyBatchDetails(s.sessions[idx], remote);
+        if (remote.metrics) {
+          applyMetricsUpdateFn(s.sessionMetrics, session.id, remote.metrics, version, remote.generation);
+        }
+      });
 
       // Guard 1: Only the local Stop poll owns termination; persisted stopping
       // can accept a newer D1 stopped projection.
@@ -361,8 +377,8 @@ async function refreshSessionStatusesOnce(forceManagedReleaseCheck: boolean): Pr
       // a delayed Ready cannot override a stop or a replacement already seen.
       if (session.status === 'initializing' || isSessionInitializingFn(session.id)) {
         if (remote.generation !== undefined && remote.revision !== undefined) {
-          batch(() => {
-            setStateRaw('sessions', idx, { lifecycle: remote.lifecycle ?? remote.status,
+          setState(s => {
+            Object.assign(s.sessions[idx], { lifecycle: remote.lifecycle ?? remote.status,
               generation: remote.generation, revision: remote.revision, effectivePiSurface: remote.effectivePiSurface });
             applyShutdownFieldsFn(idx, remote);
           });
@@ -384,14 +400,9 @@ async function refreshSessionStatusesOnce(forceManagedReleaseCheck: boolean): Pr
       const statusChanged = remote.status !== session.status;
       const settlingStop = remote.status === 'stopped' && !isShutdownInProgress(remote.shutdownPhase)
         && (statusChanged || isShutdownInProgress(session.shutdownPhase));
-      batch(() => {
+      setState(s => {
         if (statusChanged) updateSessionStatusFn(session.id, remote.status, remote.shutdownPhase);
-        setStateRaw('sessions', idx, 'lifecycle', remote.lifecycle ?? remote.status);
-        if (remote.generation !== undefined) {
-          setStateRaw('sessions', idx, { generation: remote.generation, effectivePiSurface: remote.effectivePiSurface });
-        }
-        if (remote.revision !== undefined) setStateRaw('sessions', idx, 'revision', remote.revision);
-        if (remote.unreachableDeadlineMs !== undefined) setStateRaw('sessions', idx, 'unreachableDeadlineMs', remote.unreachableDeadlineMs);
+        applyBatchLifecycle(s.sessions[idx], remote);
         applyShutdownFieldsFn(idx, remote);
         if (settlingStop) terminalStore.disposeSession(session.id);
       });

@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, cleanup, waitFor, within } from '@solidjs/testing-library';
-import { createSignal, Show } from 'solid-js';
+import { createSignal, flush, Show } from 'solid-js';
 
 // ── API mock (hoisted so the vi.mock factory can reference it) ──────────────
 const mockCloneIntoSession = vi.hoisted(() => vi.fn());
@@ -144,6 +144,7 @@ describe('ClonePicker', () => {
       screen.getByRole('button', { name: 'Close clone picker' }), liveTarget, newTarget,
     ]);
     setSessions(rows => rows.map(row => ({ ...row, status: 'stopping' })));
+    flush();
     expect(screen.queryByRole('button', { name: /^Development/ })).not.toBeInTheDocument();
     expect(newTarget).toBeEnabled();
   });
@@ -340,10 +341,10 @@ describe('ClonePicker', () => {
     const retry = await screen.findByRole('button', { name: 'Retry Start' });
     expect(retry).toBeEnabled();
     setSessions([]);
-    expect(retry).toBeDisabled();
+    await waitFor(() => expect(retry).toBeDisabled());
     expect(screen.queryByTestId('clone-picker-agent-pi')).not.toBeInTheDocument();
     setSessions([saved]);
-    expect(retry).toBeEnabled();
+    await waitFor(() => expect(retry).toBeEnabled());
     fireEvent.click(retry);
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     expect(mockRetryCloneStart).toHaveBeenCalledWith(saved.id);
@@ -413,7 +414,7 @@ describe('ClonePicker', () => {
     const retry = screen.getByRole('button', { name: 'Retry Start' });
     expect(retry).toBeDisabled();
     setSessions(rows => rows.map(row => row.id === 's-new' ? { ...row, status: 'stopped' } : row));
-    expect(retry).toBeEnabled();
+    await waitFor(() => expect(retry).toBeEnabled());
     fireEvent.click(retry);
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
   });

@@ -22,23 +22,20 @@ interface FloatingTerminalButtonsProps {
 
 const FloatingTerminalButtons: Component<FloatingTerminalButtonsProps> = (props) => {
   const [labelsVisible, setLabelsVisible] = createSignal(false);
-  const [showLabels, setShowLabels] = createSignal(loadSettings().showButtonLabels !== false);
   const [ctrlActive, setCtrlActive] = createSignal(false);
   const [voiceActive, setVoiceActive] = createSignal(false);
 
   // Show labels for 3 seconds each time the floating buttons appear
-  createEffect(() => {
-    const visible = isTouchDevice() && props.showTerminal && isVirtualKeyboardOpen();
-    // Re-read setting each time keyboard opens so mid-session toggle takes effect
-    if (visible) setShowLabels(loadSettings().showButtonLabels !== false);
-    if (visible && showLabels()) {
-      setLabelsVisible(true);
+  createEffect(
+    () => isTouchDevice() && props.showTerminal && isVirtualKeyboardOpen(),
+    visible => {
+      const show = visible && loadSettings().showButtonLabels !== false;
+      setLabelsVisible(show);
+      if (!show) return;
       const timer = setTimeout(() => setLabelsVisible(false), BUTTON_LABEL_VISIBLE_DURATION_MS);
-      onCleanup(() => clearTimeout(timer));
-    } else {
-      setLabelsVisible(false);
-    }
-  });
+      return () => clearTimeout(timer);
+    },
+  );
 
   const getActiveTerminalTarget = () => {
     const sessionId = sessionStore.activeSessionId;
@@ -165,7 +162,7 @@ const FloatingTerminalButtons: Component<FloatingTerminalButtonsProps> = (props)
             <button
               type="button"
               class="floating-terminal-btn"
-              tabIndex={-1}
+              tabindex={-1}
               onPointerDown={preventFocusSteal}
               onClick={() => openOrCopyUrl(true)}
               title="Open auth URL"
@@ -180,7 +177,7 @@ const FloatingTerminalButtons: Component<FloatingTerminalButtonsProps> = (props)
             <button
               type="button"
               class="floating-terminal-btn"
-              tabIndex={-1}
+              tabindex={-1}
               onPointerDown={preventFocusSteal}
               onClick={() => openOrCopyUrl()}
               title="Copy URL"
@@ -194,7 +191,7 @@ const FloatingTerminalButtons: Component<FloatingTerminalButtonsProps> = (props)
           <button
             type="button"
             class="floating-terminal-btn"
-            tabIndex={-1}
+            tabindex={-1}
             onPointerDown={preventFocusSteal}
             onClick={pasteFromClipboard}
             title="Paste"
@@ -208,7 +205,7 @@ const FloatingTerminalButtons: Component<FloatingTerminalButtonsProps> = (props)
             <button
               type="button"
               class={`floating-terminal-btn ${voiceActive() ? 'floating-terminal-btn--active' : ''}`}
-              tabIndex={-1}
+              tabindex={-1}
               onPointerDown={preventFocusSteal}
               onClick={async () => {
                 const term = getActiveTerm();
@@ -243,7 +240,7 @@ const FloatingTerminalButtons: Component<FloatingTerminalButtonsProps> = (props)
           <button
             type="button"
             class="floating-terminal-btn"
-            tabIndex={-1}
+            tabindex={-1}
             onPointerDown={preventFocusSteal}
             onClick={() => sendKey('\t')}
             title="TAB"
@@ -256,7 +253,7 @@ const FloatingTerminalButtons: Component<FloatingTerminalButtonsProps> = (props)
           <button
             type="button"
             class="floating-terminal-btn"
-            tabIndex={-1}
+            tabindex={-1}
             onPointerDown={preventFocusSteal}
             onClick={() => sendKey('\x1b')}
             title="ESC"
@@ -269,7 +266,7 @@ const FloatingTerminalButtons: Component<FloatingTerminalButtonsProps> = (props)
           <button
             type="button"
             class={`floating-terminal-btn ${ctrlActive() ? 'floating-terminal-btn--active' : ''}`}
-            tabIndex={-1}
+            tabindex={-1}
             onPointerDown={preventFocusSteal}
             onClick={() => {
               if (ctrlActive()) {
@@ -301,7 +298,7 @@ const FloatingTerminalButtons: Component<FloatingTerminalButtonsProps> = (props)
           <button
             type="button"
             class="floating-terminal-btn"
-            tabIndex={-1}
+            tabindex={-1}
             onPointerDown={preventFocusSteal}
             onClick={() => navigatePage('up')}
             title="Page Up"
@@ -314,7 +311,7 @@ const FloatingTerminalButtons: Component<FloatingTerminalButtonsProps> = (props)
           <button
             type="button"
             class="floating-terminal-btn"
-            tabIndex={-1}
+            tabindex={-1}
             onPointerDown={preventFocusSteal}
             onClick={() => navigatePage('down')}
             title="Scroll to Bottom"

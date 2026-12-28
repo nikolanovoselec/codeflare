@@ -1,8 +1,8 @@
-import { Component, Show, createSignal, createMemo, createEffect, onCleanup } from 'solid-js';
+import { Component, Show, createSignal, createMemo, createEffect, createTrackedEffect, flush } from 'solid-js';
 import { mdiChevronDown, mdiLayersTripleOutline } from '@mdi/js';
 import Icon from './Icon';
 import SessionDropdown, { type VibeSessionLaunch } from './SessionDropdown';
-import type { SessionWithStatus, SessionStatus, AgentType, TabConfig } from '../types';
+import type { MultiViewWorkspace, SessionWithStatus, SessionStatus, AgentType, TabConfig } from '../types';
 import { createTerminalViewportClass, isMobile } from '../lib/mobile';
 import { setSessionDropdownPolling } from '../stores/session-polling';
 import { terminalWorkspaceStore } from '../stores/terminal-workspace';
@@ -35,18 +35,20 @@ interface SessionSwitcherProps {
 const SessionSwitcher: Component<SessionSwitcherProps> = (props) => {
   let trigger!: HTMLDivElement;
   const [isOpen, setIsOpen] = createSignal(false);
-  createEffect(() => {
-    if (!isOpen()) return;
+  createEffect(isOpen, open => {
+    if (!open) return;
     setSessionDropdownPolling(true);
-    onCleanup(() => setSessionDropdownPolling(false));
+    return () => setSessionDropdownPolling(false);
   });
 
   const viewport = createTerminalViewportClass();
   const activeSession = createMemo(() =>
     props.sessions.find(s => s.id === props.activeSessionId)
   );
-  const existingMultiView = createMemo(() => props.disableMultiView ? null
-    : terminalWorkspaceStore.reconcileMultiView(props.sessions, viewport()));
+  const [existingMultiView, setExistingMultiView] = createSignal<MultiViewWorkspace | null>(null);
+  createTrackedEffect(() => {
+    setExistingMultiView(props.disableMultiView ? null : terminalWorkspaceStore.reconcileMultiView(props.sessions, viewport()));
+  });
   const activeMultiView = createMemo(() =>
     terminalWorkspaceStore.getActiveWorkspace().kind === 'multiview'
       ? existingMultiView()
@@ -64,7 +66,7 @@ const SessionSwitcher: Component<SessionSwitcherProps> = (props) => {
     return session ? statusDotVariant[session.status] : 'default';
   });
 
-  const handleToggle = () => setIsOpen(!isOpen());
+  const handleToggle = () => setIsOpen(open => !open);
   const handleClose = () => setIsOpen(false);
 
   const multiViewCapacity = createMemo(() => terminalWorkspaceStore.getMultiViewCapacity(viewport()));
@@ -72,6 +74,8 @@ const SessionSwitcher: Component<SessionSwitcherProps> = (props) => {
     if (props.disableMultiView) return;
     const created = terminalWorkspaceStore.createOrUpdateMultiView(sessionIds, props.sessions, viewport());
     if (!created) return;
+    // Opening reads the workspace saved by createOrUpdateMultiView.
+    flush();
     props.onOpenMultiView?.();
   };
 
@@ -80,8 +84,8 @@ const SessionSwitcher: Component<SessionSwitcherProps> = (props) => {
       <div
         class={`session-switcher ${isMobile() ? 'session-switcher--mobile' : ''}`}
         ref={trigger}
-        tabIndex={0}
-        aria-expanded={isOpen()}
+        tabindex={0}
+        aria-expanded={isOpen() ? 'true' : 'false'}
         aria-label={isMobile() ? 'Sessions' : undefined}
         onKeyDown={event => {
           if (event.key === 'Enter' || event.key === ' ') {
@@ -101,8 +105,7 @@ const SessionSwitcher: Component<SessionSwitcherProps> = (props) => {
         <Show when={!isMobile()}>
           <span class={`session-switcher__dot session-switcher__dot--${dotVariant()}`} />
           <span
-            class="session-switcher__name"
-            classList={{ 'session-switcher__name--uppercase': uppercaseName() }}
+            class={['session-switcher__name', { 'session-switcher__name--uppercase': uppercaseName() }]}
             data-testid="session-switcher-name"
           >
             {activeLabel()}

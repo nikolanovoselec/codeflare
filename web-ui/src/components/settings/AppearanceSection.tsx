@@ -84,7 +84,7 @@ const AppearanceSection: Component<AppearanceSectionProps> = (props) => {
             onClick={props.toggleTips}
             disabled={props.tipsBusy()}
             role="switch"
-            aria-checked={props.showTips()}
+            aria-checked={props.showTips() ? 'true' : 'false'}
             aria-describedby="settings-show-tips-hint"
             data-testid="settings-show-tips-toggle"
           >
@@ -111,7 +111,7 @@ const AppearanceSection: Component<AppearanceSectionProps> = (props) => {
               class={`toggle ${preference.enabled() ? 'toggle-on' : ''}`}
               onClick={() => preference.setEnabled(!preference.enabled())}
               role="switch"
-              aria-checked={preference.enabled()}
+              aria-checked={preference.enabled() ? 'true' : 'false'}
               aria-describedby="settings-splash-cursor-hint"
             >
               <span class="toggle-thumb" />
@@ -136,7 +136,7 @@ const AppearanceSection: Component<AppearanceSectionProps> = (props) => {
             class={`toggle ${props.showButtonLabels() ? 'toggle-on' : ''}`}
             onClick={() => props.updateSetting('showButtonLabels', !props.showButtonLabels())}
             role="switch"
-            aria-checked={props.showButtonLabels()}
+            aria-checked={props.showButtonLabels() ? 'true' : 'false'}
             aria-describedby="settings-button-labels-hint"
             data-testid="settings-button-labels-toggle"
           >
@@ -163,7 +163,7 @@ const AppearanceSection: Component<AppearanceSectionProps> = (props) => {
               class={`toggle ${props.samsungAddressBarTop() ? 'toggle-on' : ''}`}
               onClick={() => props.updateSetting('samsungAddressBarTop', !props.samsungAddressBarTop())}
               role="switch"
-              aria-checked={props.samsungAddressBarTop()}
+              aria-checked={props.samsungAddressBarTop() ? 'true' : 'false'}
               data-testid="settings-samsung-bar-top-toggle"
             >
               <span class="toggle-thumb" />

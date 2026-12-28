@@ -83,9 +83,7 @@ test('REQ-AGENT-287 AC1: retained empty history compacts from the readiness sign
   const { runInNewContext } = await import('node:vm');
   const { fixtureEsbuild } = await import('../__fixtures__/pi-esbuild.mjs');
   const source = readFileSync(new URL('../../web-ui/src/components/PiWebChat.tsx', import.meta.url), 'utf8');
-  const start = source.indexOf('const watchCompactHistory =');
-  const end = source.indexOf('onCleanup(() => { cancel();', start);
-  const { code } = fixtureEsbuild().esbuild.transformSync(source.slice(start, end), { loader: 'tsx' });
+  const { code } = fixtureEsbuild().esbuild.transformSync(source, { loader: 'tsx', format: 'cjs' });
   const { document, Event, MutationObserver } = parseHTML('<html><body><pi-web-app></pi-web-app></body></html>');
   const app = document.querySelector('pi-web-app');
   const shell = app.attachShadow({ mode: 'open' });
@@ -97,11 +95,14 @@ test('REQ-AGENT-287 AC1: retained empty history compacts from the readiness sign
     Object.defineProperty(shell.querySelector(`[slot="${slot}"]`), 'offsetHeight', { value: size });
   }
   let tick, height;
-  const watch = runInNewContext(`let stopCompactWatch,sampleCompactHistory;${code}\n({ watchCompactHistory, dispose:()=>stopCompactWatch() })`, {
-    document, MutationObserver, queueMicrotask, props: { keyboardInset: 0 }, todoNeedsSpace: false,
-    setInterval(fn) { tick = fn; }, clearInterval() { tick = undefined; }, getComputedStyle: () => ({}), compact(size) { height = size; },
+  const module = { exports: {} };
+  runInNewContext(code, {
+    module, require: () => ({}), document, MutationObserver, queueMicrotask,
+    setInterval(fn) { tick = fn; }, clearInterval() { tick = undefined; }, getComputedStyle: () => ({}),
   });
-  watch.watchCompactHistory(frame, document, app);
+  const watch = module.exports.watchCompactHistory(frame, document, app, {
+    keyboardInset: () => 0, todoNeedsSpace: () => false, compact(size) { height = size; },
+  });
   for (let i = 0; i < 50 && tick; i++) tick();
   assert.equal(tick, undefined);
   assert.equal(height, undefined);

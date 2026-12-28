@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
-import { createSignal } from 'solid-js';
+import { createSignal, flush } from 'solid-js';
 import { render, screen, fireEvent, cleanup } from '@solidjs/testing-library';
 import SessionContextMenu from '../../components/SessionContextMenu';
 
@@ -115,6 +115,7 @@ describe('SessionContextMenu', () => {
       expect(onStop).toHaveBeenCalled();
 
       setSessionName('Second Session');
+      flush();
       fireEvent.click(screen.getByTestId('context-menu-rename'));
       const input = screen.getByTestId('context-menu-rename-input') as HTMLInputElement;
 

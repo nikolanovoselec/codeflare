@@ -248,7 +248,7 @@ The prerendered Astro package emits `/landing` assets into the web asset tree. R
 
 **Outputs:** Rendered surfaces, authenticated API requests and visible-pane terminal traffic.
 
-**Source:** `web-ui/src/`.
+**Source:** `web-ui/src/`. Solid 2 batches writes. Keep route changes inside the shared workspace owner, return cleanup from settled callbacks and effects, and use draft setters for nested store changes. Imperative session and terminal commands publish completed writes before reading back state. Remote views use `createRequest` for visible loading, explicit retries and stale-response protection.
 
 **Contracts:** [REQ-TERM-011](../../sdd/spec/terminal.md#req-term-011-visible-terminal-panes-own-websocket-connections), [REQ-TERM-012](../../sdd/spec/terminal.md#req-term-012-multiview-virtual-session-workspace), [REQ-TERM-013](../../sdd/spec/terminal.md#req-term-013-multiview-selection-flow), [REQ-TERM-015](../../sdd/spec/terminal.md#req-term-015-focused-pane-owns-url-detection), [AD82](../decisions/README.md#ad82-visible-terminal-panes-own-websockets-and-multiview-is-virtual), [AD105](../decisions/README.md#ad105-streamed-output-defers-while-the-user-reads-scrollback-keyboard-open-swipes-are-always-terminal-input).
 

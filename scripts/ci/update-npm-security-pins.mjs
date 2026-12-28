@@ -82,14 +82,16 @@ export function updateNpmSecurityPins(files, id, current, candidate) {
   for (const path of MANIFESTS) {
     const manifest = JSON.parse(files[path]);
     let changed = false;
-    for (const section of ['overrides']) {
-      const old = manifest[section]?.[owner.package];
+    const keys = owner.package === 'undici' && path === 'package.json'
+      ? ['undici@<8', 'undici@8'] : [owner.package];
+    for (const key of keys) {
+      const old = manifest.overrides?.[key];
       if (typeof old !== 'string') continue;
       const match = old.match(/^([~^]?)(\d+\.\d+\.\d+)$/);
       // Never move another major (notably Undici 7 versus Undici 8), or
       // downgrade an already newer override merely to align an older overlay.
       if (!match || match[2].split('.')[0] !== version.split('.')[0] || !strictSemverUpgrade(match[2], version)) continue;
-      manifest[section][owner.package] = match[1] + version;
+      manifest.overrides[key] = match[1] + version;
       changed = true;
     }
     if (changed) next[path] = JSON.stringify(manifest, null, 2) + '\n';

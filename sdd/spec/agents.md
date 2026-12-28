@@ -763,6 +763,8 @@ These compatibility anchors resolve dated changelog references to retired review
 
 **Constraints:**
 
+- The separate paid, tool-free report after Goal completion defaults off and requires explicit opt-in. <!-- @impl: scripts/patch-pi-goal-review-control.mjs::patchProgressSettings --> <!-- @test: host/__tests__/pi-goal-review-control-patch.test.js (REQ-AGENT-293: completion does not start a separate paid report by default) --> <!-- @test: host/__tests__/pi-goal-review-control-patch.test.js (REQ-AGENT-293: explicit completion report consent preserves the native tool-free report) -->
+- Goal refuses mixed wait batches before sibling execution. <!-- @impl: scripts/patch-pi-goal-review-control.mjs::preparePiGoalSources --> <!-- @test: host/__tests__/pi-goal-review-control-patch.test.js (REQ-AGENT-293: native mixed wait batches reject every sibling before execution) -->
 - Goal stays exact-pinned and integrity-locked; shadow pin upgrades must pass the source transform before opening the update PR.
 - Todo Loop does not inherit Goal settings or source transforms.
 - Startup normalization preserves prior Goal session history.
@@ -902,7 +904,7 @@ These compatibility anchors resolve dated changelog references to retired review
 3. Cancelling an automatic reminder preserves queued context for the next turn. <!-- @impl: scripts/patch-pi-native-model-display.mjs::patchPiNativeModelDisplay --> <!-- @test: scripts/ci/smoke-pi-web-handoff.mjs (REQ-AGENT-294: SDK cancellation skips inference and retains queued context) --> <!-- @test: scripts/ci/smoke-pi-web-handoff.mjs (REQ-AGENT-294: CLI cancellation skips inference and retains queued context) -->
 4. A cancelled reminder does not start model inference. <!-- @impl: scripts/patch-pi-native-model-display.mjs::patchPiNativeModelDisplay --> <!-- @test: scripts/ci/smoke-pi-web-handoff.mjs (REQ-AGENT-294: SDK cancellation skips inference and retains queued context) --> <!-- @test: scripts/ci/smoke-pi-web-handoff.mjs (REQ-AGENT-294: CLI cancellation skips inference and retains queued context) -->
 5. Starting or explicitly resuming a Goal sends the full contract to the agent without adding it to visible chat. <!-- @impl: scripts/patch-pi-goal-review-control.mjs::patchHiddenOwnedPromptRuntime --> <!-- @test: host/__tests__/pi-goal-review-control-patch.test.js (REQ-AGENT-299: starting and resuming Goal deliver the full contract without echoing it in chat) -->
-6. Altered or stale internal Goal prompts cannot start work or replace ordinary input. <!-- @impl: scripts/patch-pi-goal-review-control.mjs::patchHiddenOwnedPromptLifecycle --> <!-- @test: host/__tests__/pi-goal-review-control-patch.test.js (REQ-AGENT-299: altered and stale hidden Goal prompts do not start work or replace ordinary input) -->
+6. Altered or stale internal Goal prompts and continuation tickets cannot start work or replace ordinary input. <!-- @impl: scripts/patch-pi-goal-review-control.mjs::patchNativeTicketLifecycle --> <!-- @test: host/__tests__/pi-goal-review-control-patch.test.js (REQ-AGENT-299: matching text with a forged continuation ticket cannot start or enter context) --> <!-- @test: host/__tests__/pi-goal-review-control-patch.test.js (REQ-AGENT-299: an invalid queued ticket aborts before the provider, even without a new prompt boundary) --> <!-- @impl: scripts/patch-pi-goal-review-control.mjs::patchHiddenOwnedPromptLifecycle --> <!-- @test: host/__tests__/pi-goal-review-control-patch.test.js (REQ-AGENT-299: altered and stale hidden Goal prompts do not start work or replace ordinary input) -->
 7. Pi surfaces that support notifications show one fixed **Goal reminder fired** notice per automatic reminder dispatched, without the Goal text. <!-- @impl: scripts/patch-pi-goal-review-control.mjs::patchHiddenReminderRuntime --> <!-- @manual --> <!-- @test: host/__tests__/pi-goal-review-control-patch.test.js (REQ-AGENT-299: ${surface} gets one fixed notice per dispatched automatic reminder) -->
 
 **Constraints:** Startup cancellation preparation rejects unreviewed Pi session or CLI bundle bytes before writing any file. <!-- @impl: scripts/patch-pi-native-model-display.mjs::patchPiNativeModelDisplay --> <!-- @test: preseed/agents/pi/test/native-display-patch.test.mjs (REQ-AGENT-299: startup abort preparation rejects session byte drift before any writes) --> <!-- @test: preseed/agents/pi/test/native-display-patch.test.mjs (REQ-ENTERPRISE-082: display patch rejects ${damage} drift before any writes) -->
@@ -3967,6 +3969,7 @@ None.
 3. Skipping community labels never blocks graph publication. <!-- @impl: preseed/agents/pi/skills/graphify/references/build.md::graphify_labels --> <!-- @manual -->
 4. A repository-specific persistence policy may omit regenerable HTML and callflow artifacts while retaining the queryable graph and report. <!-- @manual: Inspect the Codeflare repository graph outputs and ignore policy. -->
 5. Claude and Pi safe AST refreshes retain graph and report without generating HTML by default, even when a visualization limit is inherited. Explicit `--html` requests rendering even on unchanged inputs. <!-- @impl: preseed/agents/claude/plugins/graphify/scripts/safe-graphify-update.sh::GRAPHIFY_VIZ_NODE_LIMIT --> <!-- @impl: preseed/agents/pi/scripts/safe-graphify-update.sh::GRAPHIFY_VIZ_NODE_LIMIT --> <!-- @test: host/__tests__/safe-graphify-update.test.js (REQ-AGENT-127: ${runtime} safe refresh requires explicit HTML opt-in) -->
+6. On supporting Graphify versions, Claude and Pi label application retain isolated external imports in the report without rewriting the saved graph. <!-- @impl: preseed/agents/claude/plugins/graphify/scripts/local-graphify-labels.sh::prune_external_stubs --> <!-- @impl: preseed/agents/pi/scripts/local-graphify-labels.sh::prune_external_stubs --> <!-- @test: host/__tests__/query-graph.test.js (REQ-AGENT-127: ${runtime} label publication retains isolated external imports in the saved graph's report) -->
 
 **Constraints:** Optional labels never replace the official graph artifacts.
 
@@ -3974,7 +3977,7 @@ None.
 
 **Dependencies:** [REQ-AGENT-024](#req-agent-024-advanced-session-mode-graph-first-discipline), [REQ-AGENT-270](#req-agent-270-graphify-semantic-worker-handoff)
 
-**Verification:** Automated: [safe-graphify-update.test.js](../../host/__tests__/safe-graphify-update.test.js); Manual: [Graphify workflow acceptance](../../documentation/lanes/preseed.md#graphify-workflow-acceptance)
+**Verification:** Automated: [safe-graphify-update.test.js](../../host/__tests__/safe-graphify-update.test.js), [query-graph.test.js](../../host/__tests__/query-graph.test.js); Manual: [Graphify workflow acceptance](../../documentation/lanes/preseed.md#graphify-workflow-acceptance)
 
 **Status:** Implemented
 

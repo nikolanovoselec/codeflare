@@ -457,22 +457,25 @@ export function extractionTranscriptFacts(input: {
     }
   }
   const pendingLaunch = launchCount > calls.length;
+  const backgroundCalls = new Set(launchesByAgent.values());
   const notifications = new Map<string, string>();
   for (const entry of input.entries) {
     const notification = notificationFacts(entry);
     if (notification) notifications.set(notification.toolUseId, notification.status);
-    const message = entry?.type === "message" && entry.message?.role === "toolResult" && !entry.message.isError
-      ? entry.message : undefined;
+    const message = entry?.type === "message" && entry.message?.role === "toolResult" ? entry.message : undefined;
     const details = message?.details;
-    // A native background spawn refusal returns only text, not a worker ID.
-    if (message?.toolName === "subagent" && !details && message.content?.length === 1
-      && message.content[0]?.type === "text" && typeof message.content[0].text === "string"
-      && message.content[0].text.trim() && !/^Agent ID:/m.test(message.content[0].text)) {
+    // Pi reports a refused spawn as text or a thrown tool error with empty
+    // details. Neither supersedes an actual background receipt or user stop.
+    if (message?.toolName === "subagent" && !details?.agentId && !details?.status
+      && !notifications.has(message.toolCallId) && !backgroundCalls.has(message.toolCallId)
+      && (message.isError === true || (!details && message.content?.length === 1
+        && message.content[0]?.type === "text" && typeof message.content[0].text === "string"
+        && message.content[0].text.trim() && !/^Agent ID:/m.test(message.content[0].text)))) {
       notifications.set(message.toolCallId, "Failed");
     }
     const native = entry?.type === "custom" && entry.customType === "subagents:record" && entry.data?.type === input.job
       && Number.isFinite(entry.data.completedAt);
-    const retrieved = message?.toolName === "get_subagent_result" && details?.displayName === input.job
+    const retrieved = message?.toolName === "get_subagent_result" && !message.isError && details?.displayName === input.job
       && pulls.get(message.toolCallId) === details.agentId;
     if (!native && !retrieved) continue;
     const outcome = native ? entry.data : details;

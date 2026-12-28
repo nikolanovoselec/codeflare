@@ -1,5 +1,5 @@
 import { cleanup, render, screen } from '@solidjs/testing-library';
-import { Route, Router } from '@solidjs/router';
+import { createRouter } from '@solidjs/router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 const configuration = {
@@ -27,12 +27,19 @@ vi.mock('../../api/client', () => ({ getAdminUsage: usage }));
 
 import AdministrationOverview from '../../components/admin/AdministrationOverview';
 
+const Router = createRouter({
+  scrollRestoration: false,
+  routes: [
+    { path: '*', component: AdministrationOverview },
+  ],
+});
+
 afterEach(cleanup);
 
 describe('Administration overview Environment navigation', () => {
   it('renders returned history instead of claiming history is empty', async () => {
     usage.mockResolvedValueOnce({ summary: { runtimeSeconds: 7200, sessionCount: 3, activeUsers: 2 }, dataSince: '2026-09-01', historyUpdatedAt: '2026-09-06T12:00:00Z', series: [] });
-    render(() => <Router><Route path="*" component={AdministrationOverview} /></Router>);
+    render(() => <Router />);
     expect(await screen.findByText('2h 0m')).toBeVisible();
     expect(screen.queryByText('No historical data yet')).toBeNull();
     expect(usage).toHaveBeenCalledWith(expect.objectContaining({ period: 'day', limit: 1 }));
@@ -40,7 +47,7 @@ describe('Administration overview Environment navigation', () => {
 
   it('identifies a single active user and session and states the UTC history time', async () => {
     usage.mockResolvedValueOnce({ summary: { runtimeSeconds: 60, sessionCount: 1, activeUsers: 1 }, historyUpdatedAt: '2026-09-06T12:00:00Z' });
-    render(() => <Router><Route path="*" component={AdministrationOverview} /></Router>);
+    render(() => <Router />);
     expect(await screen.findByText('1 active user')).toBeVisible();
     expect(screen.getByText('1 session')).toBeVisible();
     expect(screen.getByText(/6 Sep 2026, 12:00 UTC/)).toBeVisible();
@@ -48,7 +55,7 @@ describe('Administration overview Environment navigation', () => {
   });
 
   it('links each summary directly to its Environment area without duplicate navigation', () => {
-    render(() => <Router><Route path="*" component={AdministrationOverview} /></Router>);
+    render(() => <Router />);
 
     expect(screen.queryByText('Environment settings')).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'Open Environment' })).not.toBeInTheDocument();

@@ -1,5 +1,5 @@
 import { Component, Show, createSignal, createUniqueId } from 'solid-js';
-import { Portal } from 'solid-js/web';
+import { Portal } from '@solidjs/web';
 import { mdiSourceBranch } from '@mdi/js';
 import Icon from '../Icon';
 import type { GithubRepo } from '../../api/github';
@@ -49,7 +49,7 @@ const RepoRow: Component<RepoRowProps> = (props) => {
         aria-describedby={size() ? `${visibilityId} ${sizeId}` : visibilityId}
         title="Clone into a session"
         aria-haspopup="dialog"
-        aria-expanded={pickerOpen()}
+        aria-expanded={pickerOpen() ? 'true' : 'false'}
         onClick={() => setOpenedAt(pickerOpen() ? undefined : epoch())}
       >
         <span id={visibilityId} data-visibility={visibility()}>{visibility()}</span>

@@ -1,5 +1,5 @@
-import { createStore, produce } from 'solid-js/store';
-import { createSignal } from 'solid-js';
+import { createSignal, createStore } from 'solid-js';
+import { publishStore, synchronousSetter } from './store-write';
 import type { TerminalConnectionState } from '../types';
 import { getTerminalWebSocketUrl } from '../api/client';
 import type { Terminal } from '@xterm/xterm';
@@ -31,6 +31,7 @@ export { parseControlMessage, reconnectBackoffMs, cleanupMapByPrefix };
 export { READ_HOLD_MAX_CHARS, RELEASE_SLICE_MAX_CHARS } from './terminal-output';
 import {
   registerUrlDetectionDeps,
+  setDetectedUrl,
   startUrlDetection as _startUrlDetection,
   stopUrlDetection as _stopUrlDetection,
   getLastUrlFromBuffer as _getLastUrlFromBuffer,
@@ -98,13 +99,14 @@ function clearConnectTimer(key: string): void {
 }
 
 // Use plain objects to store references (Solid.js stores don't track Map mutations well)
-const [state, setState] = createStore<{
+const [state, writeState] = createStore<{
   connectionStates: Record<string, TerminalConnectionState>;
   retryMessages: Record<string, string>;
 }>({
   connectionStates: {},
   retryMessages: {},
 });
+const setState = synchronousSetter(writeState);
 
 // External storage for WebSocket and Terminal instances (keyed by sessionId:terminalId)
 const connections = new Map<string, WebSocket>();
@@ -165,32 +167,19 @@ function getRetryMessage(sessionId: string, terminalId: string): string | null {
   return state.retryMessages[key] || null;
 }
 
-// Set connection state
+// The connection and its UI message must be observed together.
 function setConnectionState(
   sessionId: string,
   terminalId: string,
-  connectionState: TerminalConnectionState
+  connectionState: TerminalConnectionState,
+  message?: string | null,
 ): void {
   const key = makeKey(sessionId, terminalId);
-  setState(
-    produce((s) => {
-      s.connectionStates[key] = connectionState;
-    })
-  );
-}
-
-// Set retry message
-function setRetryMessage(sessionId: string, terminalId: string, message: string | null): void {
-  const key = makeKey(sessionId, terminalId);
-  setState(
-    produce((s) => {
-      if (message === null) {
-        delete s.retryMessages[key];
-      } else {
-        s.retryMessages[key] = message;
-      }
-    })
-  );
+  setState(s => {
+    s.connectionStates[key] = connectionState;
+    if (message === null) delete s.retryMessages[key];
+    else if (message !== undefined) s.retryMessages[key] = message;
+  });
 }
 
 // Store terminal instance
@@ -286,14 +275,9 @@ function connect(
     // Clear any prior connect-timeout (a superseding attempt)
     clearConnectTimer(key);
 
-    setConnectionState(sessionId, terminalId, 'connecting');
+    setConnectionState(sessionId, terminalId, 'connecting',
+      attemptNumber > 1 ? `Reconnecting... (attempt ${attemptNumber})` : 'Connecting...');
     if (desiredFocusClaims.has(key)) pendingFocusClaims.add(key);
-
-    if (attemptNumber > 1) {
-      setRetryMessage(sessionId, terminalId, `Reconnecting... (attempt ${attemptNumber})`);
-    } else {
-      setRetryMessage(sessionId, terminalId, 'Connecting...');
-    }
 
     const url = getTerminalWebSocketUrl(sessionId, terminalId, manual);
     const ws = new WebSocket(url);
@@ -323,8 +307,7 @@ function connect(
       logger.debug(`[Terminal ${key}] WebSocket opened`);
       currentAttempt = 0; // REQ-TERM-020 AC3: reset backoff on successful open
       const foregroundAtOpen = maySendTerminalTraffic(key);
-      setConnectionState(sessionId, terminalId, 'connected');
-      setRetryMessage(sessionId, terminalId, null);
+      setConnectionState(sessionId, terminalId, 'connected', null);
 
       // Bug 1 fix: Dispose any existing input handler before creating a new one
       const existingDisposable = inputDisposables.get(key);
@@ -463,8 +446,7 @@ function connect(
         abortControllers.delete(key);
         connectionOwners.delete(key);
         releaseTrailingOutput(key, terminal);
-        setConnectionState(sessionId, terminalId, 'disconnected');
-        setRetryMessage(sessionId, terminalId, 'Session stopped');
+        setConnectionState(sessionId, terminalId, 'disconnected', 'Session stopped');
         onSessionStopped?.(sessionId);
         return;
       }
@@ -485,8 +467,7 @@ function connect(
       abortControllers.delete(key);
       connectionOwners.delete(key);
       releaseTrailingOutput(key, terminal);
-      setConnectionState(sessionId, terminalId, 'disconnected');
-      setRetryMessage(sessionId, terminalId, null);
+      setConnectionState(sessionId, terminalId, 'disconnected', null);
     }
 
     ws.onmessage = handleWebSocketMessage;
@@ -616,7 +597,7 @@ function disconnect(sessionId: string, terminalId: string): void {
   }
   pendingFocusClaims.delete(key);
   desiredFocusClaims.delete(key);
-  setConnectionState(sessionId, terminalId, 'disconnected');
+  setConnectionState(sessionId, terminalId, 'disconnected', null);
 }
 
 const AGENT_EVENT_ID_PATTERN = /^[A-Za-z0-9_-]{1,128}$/;
@@ -758,7 +739,7 @@ function disposeSession(sessionId: string): void {
   }
 
   // Clean up state
-  setState(produce((s) => {
+  setState((s) => {
     for (const key of Object.keys(s.connectionStates)) {
       if (key.startsWith(prefix)) {
         delete s.connectionStates[key];
@@ -769,7 +750,7 @@ function disposeSession(sessionId: string): void {
         delete s.retryMessages[key];
       }
     }
-  }));
+  });
 }
 
 // Dispose all terminals and connections
@@ -811,6 +792,7 @@ function disposeAll(): void {
   desiredFocusClaims.clear();
 
   clearFitAddons();
+  setState(s => { s.connectionStates = {}; s.retryMessages = {}; });
 }
 
 // Reconnect to terminal WebSocket
@@ -966,7 +948,7 @@ function disconnectAll(): void {
   abortControllers.clear();
 
   // Mark all connections as disconnected in the reactive store
-  setState(produce((s) => {
+  setState((s) => {
     for (const key of Object.keys(s.connectionStates)) {
       s.connectionStates[key] = 'disconnected';
     }
@@ -974,7 +956,7 @@ function disconnectAll(): void {
     for (const key of Object.keys(s.retryMessages)) {
       delete s.retryMessages[key];
     }
-  }));
+  });
 }
 
 /**
@@ -1039,8 +1021,8 @@ export const terminalStore = {
   clearPendingResizeAuthority,
   resize,
   dispose,
-  disposeSession,
-  disposeAll,
+  disposeSession: (id: string) => publishStore(() => disposeSession(id)),
+  disposeAll: () => publishStore(disposeAll),
 
   // FitAddon management for layout changes (L26: delegated to terminal-layout.ts)
   registerFitAddon: _registerFitAddon,
@@ -1048,11 +1030,7 @@ export const terminalStore = {
   triggerLayoutResize: _triggerLayoutResize,
 
   // URL detection (L26: delegated to terminal-url-detection.ts)
-  setDetectedUrl: (url: string | null) => {
-    if (url && _isActionableUrl(url)) { setAuthUrl(url); setNormalUrl(null); }
-    else if (url) { setAuthUrl(null); setNormalUrl(url); }
-    else { setAuthUrl(null); setNormalUrl(null); }
-  },
+  setDetectedUrl,
   startUrlDetection: _startUrlDetection,
   stopUrlDetection: _stopUrlDetection,
   getLastUrlFromBuffer: _getLastUrlFromBuffer,

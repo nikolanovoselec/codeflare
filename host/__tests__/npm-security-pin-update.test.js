@@ -31,6 +31,20 @@ test('REQ-OPS-020: atomic Undici 7 overlay/floor/override candidate preserves se
   assert.equal(currentSecurityVersion(next8, 'undici-8'), '8.999.0');
 });
 
+test('REQ-OPS-020: root Wrangler and legacy transport overrides advance independently', () => {
+  const before = files();
+  const root = JSON.parse(before['package.json']);
+  delete root.overrides.undici;
+  root.overrides['undici@<8'] = '7.30.5';
+  root.overrides['undici@8'] = '8.14.1';
+  before['package.json'] = JSON.stringify(root);
+  const seven = updateNpmSecurityPins(before, 'undici-7', currentSecurityVersion(before, 'undici-7'), candidate('undici', '7.999.0'));
+  assert.deepEqual(JSON.parse(seven['package.json']).overrides, { ...root.overrides, 'undici@<8': '7.999.0' });
+  const eight = updateNpmSecurityPins(seven, 'undici-8', currentSecurityVersion(seven, 'undici-8'), candidate('undici', '8.999.0'));
+  assert.deepEqual(JSON.parse(eight['package.json']).overrides, { ...root.overrides, 'undici@<8': '7.999.0', 'undici@8': '8.999.0' });
+  assert.equal(eight['.github/npm-tools/wrangler/package.json'], seven['.github/npm-tools/wrangler/package.json']);
+});
+
 test('REQ-OPS-020: security override and floor bumps are forward-only, same-major, and fail closed on registry identity', () => {
   const before = files();
   const current = currentSecurityVersion(before, 'ip-address');

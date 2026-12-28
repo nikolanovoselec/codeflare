@@ -1,4 +1,4 @@
-import { Component, For, Show, createMemo, createSignal, onMount } from 'solid-js';
+import { Component, For, Show, createMemo, createSignal, onSettled } from 'solid-js';
 import { setupStore, DEFAULT_ROUTE_CONTEXT_WINDOW, type ReasoningLevel, type ReasoningProfileId } from '../../stores/setup';
 import Button from '../ui/Button';
 import Input from '../ui/Input';
@@ -49,14 +49,16 @@ const ConfigureStep: Component = () => {
   const pageIndex = createMemo(() => pages().indexOf(page()));
 
   // Pre-fill from existing config when re-configuring
-  onMount(async () => {
+  onSettled(() => { void initialize(); });
+
+  async function initialize() {
     try {
       await setupStore.loadExistingConfig();
       setAigUrlFormat(!setupStore.aigGatewayUrl || setupStore.aigGatewayUrl.includes('/client/v4/accounts/') ? 'account-api' : 'legacy');
     } catch {
       // Best-effort pre-fill
     }
-  });
+  }
 
   // onAdd callbacks return true when the value is accepted (ChipListField then clears
   // its input), preserving the original "don't clear on invalid" behavior.

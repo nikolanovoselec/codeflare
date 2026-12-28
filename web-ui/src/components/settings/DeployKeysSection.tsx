@@ -1,4 +1,4 @@
-import { Component, Show, createSignal, onMount } from 'solid-js';
+import { Component, Show, createSignal, onSettled } from 'solid-js';
 import OAuthConnectCard from '../connect/OAuthConnectCard';
 import { createConnections } from '../../lib/oauth-connections';
 import { cloudflareConnectUrl } from '../../api/cloudflare';
@@ -24,7 +24,7 @@ const DeployKeysSection: Component<{ accountSelectionReturn?: boolean }> = (prop
     finally { disconnecting = false; }
   };
 
-  onMount(() => { void conn.refreshCloudflare(); });
+  onSettled(() => { void conn.refreshCloudflare(); });
 
   return (
     <>

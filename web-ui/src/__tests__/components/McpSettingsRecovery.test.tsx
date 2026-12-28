@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen } from '@solidjs/testing-library';
+import { cleanup, fireEvent, render, screen, waitFor } from '@solidjs/testing-library';
 import { createSignal } from 'solid-js';
 import SettingsPanel from '../../components/SettingsPanel';
 
@@ -36,6 +36,11 @@ beforeEach(() => {
 });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
+async function changePanel(setIsOpen: (open: boolean) => void, open: boolean) {
+  setIsOpen(open);
+  await waitFor(() => expect(screen.getByTestId('settings-panel')).toHaveAttribute('aria-hidden', String(!open)));
+}
+
 const openMcp = () => fireEvent.click(screen.getByTestId('accordion-header-mcp'));
 
 describe('REQ-AGENT-228 AC4: mounted Settings MCP status recovery', () => {
@@ -48,15 +53,15 @@ describe('REQ-AGENT-228 AC4: mounted Settings MCP status recovery', () => {
     const [isOpen, setIsOpen] = createSignal(false);
     render(() => <SettingsPanel isOpen={isOpen()} onClose={() => setIsOpen(false)} currentUserEmail="owner@example.test" enterpriseMode />);
 
-    setIsOpen(true);
+    await changePanel(setIsOpen, true);
     expect(await screen.findByTestId('accordion-header-appearance')).toHaveAttribute('aria-expanded', 'true');
     await fireEvent.click(screen.getByTestId('accordion-header-session'));
     expect(screen.getByTestId('accordion-header-session')).toHaveAttribute('aria-expanded', 'true');
     await Promise.resolve();
     expect(requests).toEqual([]);
 
-    setIsOpen(false);
-    setIsOpen(true);
+    await changePanel(setIsOpen, false);
+    await changePanel(setIsOpen, true);
     expect(screen.getByTestId('accordion-header-appearance')).toHaveAttribute('aria-expanded', 'true');
     await Promise.resolve();
     expect(requests).toEqual([]);
@@ -71,12 +76,15 @@ describe('REQ-AGENT-228 AC4: mounted Settings MCP status recovery', () => {
     render(() => <SettingsPanel isOpen={isOpen()} onClose={() => setIsOpen(false)} currentUserEmail="owner@example.test" enterpriseMode />);
     await openMcp();
     expect(await screen.findByRole('button', { name: 'Disconnect Model Context Protocol portal alpha' })).toBeEnabled();
-    setIsOpen(false);
-    statusResponse = async () => response([disconnected]);
-    setIsOpen(true);
+    await changePanel(setIsOpen, false);
+    let refreshes = 0;
+    statusResponse = async () => { refreshes++; return response([disconnected]); };
+    await changePanel(setIsOpen, true);
+    expect(refreshes).toBe(0);
     expect(screen.getByTestId('accordion-header-appearance')).toHaveAttribute('aria-expanded', 'true');
     await openMcp();
     expect(await screen.findByRole('button', { name: 'Connect Model Context Protocol portal alpha' })).toBeEnabled();
+    expect(refreshes).toBe(1);
     expect(screen.queryByTestId('mcp-alpha-connected-badge')).not.toBeInTheDocument();
     await fireEvent.click(screen.getByTestId('accordion-header-appearance'));
     statusResponse = async () => response([saved]);
@@ -96,8 +104,8 @@ describe('REQ-AGENT-228 AC4: mounted Settings MCP status recovery', () => {
     const [isOpen, setIsOpen] = createSignal(true);
     render(() => <SettingsPanel isOpen={isOpen()} onClose={() => setIsOpen(false)} currentUserEmail="owner@example.test" enterpriseMode />);
     await openMcp();
-    setIsOpen(false);
-    setIsOpen(true);
+    await changePanel(setIsOpen, false);
+    await changePanel(setIsOpen, true);
     await openMcp();
     expect(await screen.findByRole('button', { name: 'Connect Model Context Protocol portal alpha' })).toBeEnabled();
     finishOld(response([{ name: 'stale-private-portal', url: 'https://stale.example/mcp', connected: true }]));
@@ -111,14 +119,16 @@ describe('REQ-AGENT-228 AC4: mounted Settings MCP status recovery', () => {
     render(() => <SettingsPanel isOpen={isOpen()} onClose={() => setIsOpen(false)} currentUserEmail="owner@example.test" enterpriseMode />);
     await openMcp();
     await screen.findByRole('button', { name: 'Disconnect Model Context Protocol portal alpha' });
-    setIsOpen(false);
+    await changePanel(setIsOpen, false);
     statusResponse = async () => { throw new TypeError('offline'); };
-    setIsOpen(true); await openMcp();
+    await changePanel(setIsOpen, true);
+    await openMcp();
     expect(await screen.findByRole('alert')).toHaveTextContent('Portals could not be loaded');
     expect(screen.queryByText('Connected', { exact: true })).not.toBeInTheDocument();
-    setIsOpen(false);
+    await changePanel(setIsOpen, false);
     statusResponse = async () => response([disconnected]);
-    setIsOpen(true); await openMcp();
+    await changePanel(setIsOpen, true);
+    await openMcp();
     expect(await screen.findByRole('button', { name: 'Connect Model Context Protocol portal alpha' })).toBeEnabled();
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });

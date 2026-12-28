@@ -39,7 +39,7 @@ function rotationHint(strip: HTMLElement, dialog: HTMLDialogElement, reduced: Me
   };
 }
 
-/** Share the same playback and visibility rules across all seven views. */
+/** Share the same playback and visibility rules across all views. */
 function appearance(strip: HTMLElement, dialog: HTMLDialogElement, advance: () => void) {
   const doc = strip.ownerDocument;
   const win = doc.defaultView!;

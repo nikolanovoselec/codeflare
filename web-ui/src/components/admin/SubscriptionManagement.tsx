@@ -3,7 +3,7 @@
  * Tier dropdown to select one tier, then edit that tier's config.
  * Paid tiers have normal + advanced pricing flavors.
  */
-import { Component, createSignal, createMemo, createEffect, onMount, Show, For } from 'solid-js';
+import { Component, createSignal, createMemo, createEffect, onSettled, Show, For } from 'solid-js';
 import { mdiArrowExpandLeft } from '@mdi/js';
 import { getTiers, updateTiers } from '../../api/client';
 import Icon from '../Icon';
@@ -42,7 +42,7 @@ const SubscriptionManagement: Component<SubManagementProps> = (props) => {
   const [error, setError] = createSignal<string | null>(null);
   const [success, setSuccess] = createSignal(false);
 
-  onMount(async () => {
+  const load = async () => {
     try {
       const data = await getTiers();
       setAllTiers(data.tiers as TierConfig[]);
@@ -52,7 +52,8 @@ const SubscriptionManagement: Component<SubManagementProps> = (props) => {
       setError(err instanceof Error ? err.message : 'Failed to load tier config');
     }
     setLoading(false);
-  });
+  };
+  onSettled(() => { void load(); });
 
   const editableTiers = () => allTiers().filter((t) => EDITABLE_TIERS.has(t.id));
   const selectedTier = createMemo(() => allTiers().find((t) => t.id === selectedTierId()) ?? null);
@@ -62,10 +63,7 @@ const SubscriptionManagement: Component<SubManagementProps> = (props) => {
   // new <option> elements from <For>. Without this, editing an input field
   // triggers setAllTiers → editableTiers() re-renders → select loses its value.
   let selectRef: HTMLSelectElement | undefined;
-  createEffect(() => {
-    const id = selectedTierId();
-    // Also track allTiers so this runs when tier data changes (not just selection)
-    allTiers();
+  createEffect(() => ({ id: selectedTierId(), tiers: allTiers() }), ({ id }) => {
     queueMicrotask(() => { if (selectRef) selectRef.value = id; });
   });
 
@@ -244,7 +242,7 @@ const SubscriptionManagement: Component<SubManagementProps> = (props) => {
                     class="sub-mgmt-input sub-mgmt-input--wide"
                     value={selectedTier()!.description}
                     placeholder="Shown on subscribe page"
-                    maxLength={200}
+                    maxlength={200}
                     onChange={(e) => updateField('description', e.currentTarget.value)}
                   />
                 </label>

@@ -1,4 +1,4 @@
-import { Component, createSignal, onMount, onCleanup, Show } from 'solid-js';
+import { Component, createSignal, onSettled, onCleanup, Show } from 'solid-js';
 import { getUsage } from '../api/client';
 import { sessionStore } from '../stores/session';
 import { formatDuration } from '../lib/format';
@@ -31,7 +31,7 @@ const UsagePage: Component = () => {
     setLoading(false);
   }
 
-  onMount(() => {
+  onSettled(() => {
     void fetchUsage();
     pollInterval = setInterval(() => void fetchUsage(), 30_000);
   });

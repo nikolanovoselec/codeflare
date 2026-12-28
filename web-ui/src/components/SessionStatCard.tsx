@@ -1,4 +1,5 @@
-import { Component, For, Show, createMemo, createSignal, onCleanup, useContext, type JSX } from 'solid-js';
+import type { JSX } from '@solidjs/web';
+import { Component, For, Show, createMemo, createSignal, onSettled, useContext } from 'solid-js';
 import { mdiConsole, mdiChip, mdiMemory, mdiHarddisk, mdiDotsVertical, mdiClockTimeEightOutline } from '@mdi/js';
 import Icon from './Icon';
 import type { SessionWithStatus, SessionStatus, ShutdownPhase } from '../types';
@@ -88,8 +89,10 @@ const SessionStatCard: Component<SessionStatCardProps> = (props) => {
 
   // Tick signal forces timer recomputation every 15s (Date.now() isn't reactive)
   const [timerTick, setTimerTick] = createSignal(0);
-  const timerInterval = setInterval(() => setTimerTick(t => t + 1), 15_000);
-  onCleanup(() => clearInterval(timerInterval));
+  onSettled(() => {
+    const timerInterval = setInterval(() => setTimerTick(t => t + 1), 15_000);
+    return () => clearInterval(timerInterval);
+  });
 
   const timerInfo = createMemo(() => {
     timerTick(); // subscribe to tick
@@ -122,7 +125,7 @@ const SessionStatCard: Component<SessionStatCardProps> = (props) => {
         />
       </Show>
       <div class="stat-card__header">
-        <span class="stat-card__icon" classList={{ 'stat-card__icon--pi': props.session.agentType === 'pi' }}>
+        <span class={['stat-card__icon', { 'stat-card__icon--pi': props.session.agentType === 'pi' }]}>
           <Icon path={AGENT_ICON_MAP[props.session.agentType || ''] || mdiConsole} size={16}
             viewBox={props.session.agentType === 'pi' ? '2 2 20 20' : '0 0 24 24'} aria-hidden="true" />
         </span>
@@ -146,7 +149,7 @@ const SessionStatCard: Component<SessionStatCardProps> = (props) => {
                 title={info().bucket}
                 onClick={(e) => {
                   e.stopPropagation();
-                  setShowTimerTooltip(!showTimerTooltip());
+                  setShowTimerTooltip(open => !open);
                 }}
               >
                 <Icon path={mdiClockTimeEightOutline} size={14} />

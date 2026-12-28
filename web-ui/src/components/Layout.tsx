@@ -1,5 +1,5 @@
 import { preloadPiClient } from './preloadPiClient';
-import { Component, batch, createSignal, createMemo, createEffect, createRoot, mapArray, on, onMount, onCleanup, For, Show, untrack, type Signal } from 'solid-js';
+import { type Component, createSignal, createMemo, createEffect, createTrackedEffect, createRoot, flush, mapArray, onSettled, onCleanup, For, Show, runWithOwner, untrack, type Signal } from 'solid-js';
 import Header from './Header';
 import GuidedTourHost from './tours/GuidedTourHost';
 import { createGuidedTours } from '../lib/guided-tours/controller';
@@ -158,26 +158,32 @@ const Layout: Component<LayoutProps> = (props) => {
     chatRecovery.delete(id);
     setRetainedChats(entries => entries.filter(entry => entry.frame.id !== id));
   };
-  const [retainedTerminal, setRetainedTerminal] = createSignal<{ pane: VisibleTerminalPane; generation: number; awaitingKillExit: boolean }>();
+  type RetainedTerminal = { pane: VisibleTerminalPane; generation: number; awaitingKillExit: boolean };
+  const [retainedTerminal, setRetainedTerminal] = createSignal<RetainedTerminal>();
+  // Stop/delete can follow parking in the same event, before the next render.
+  let parkedTerminal: RetainedTerminal | undefined;
   const clearRetainedTerminal = () => {
-    const pane = retainedTerminal()?.pane;
+    const pane = parkedTerminal?.pane;
     if (!pane) return;
     terminalStore.setParked(pane.sessionId, pane.terminalId, false);
+    parkedTerminal = undefined;
     setRetainedTerminal(undefined);
   };
   // A logout navigation can place this document in the browser's back/forward cache.
   // Do not carry parked surfaces into that cached document.
-  const discardParkedSurfaces = () => batch(() => {
+  const discardParkedSurfaces = () => {
     pageHiddenChatStart = sessionStore.freshChatStart;
     interruptedChat.clear();
     setRetainedChats([]);
     clearRetainedTerminal();
-  });
-  onMount(() => {
+  };
+  onSettled(() => {
     window.addEventListener('pagehide', discardParkedSurfaces);
-    onCleanup(() => window.removeEventListener('pagehide', discardParkedSurfaces));
+    return () => {
+      window.removeEventListener('pagehide', discardParkedSurfaces);
+      clearRetainedTerminal();
+    };
   });
-  onCleanup(clearRetainedTerminal);
   const showTerminal = createMemo(() => viewState() === 'terminal' || viewState() === 'expanding');
   // Samsung temporarily deactivates the terminal on resume. This is not a
   // navigation: keep the header anchor and the same Storage listing mounted.
@@ -188,12 +194,12 @@ const Layout: Component<LayoutProps> = (props) => {
     resumeTimer = undefined;
     setResettingBehindStorage(false);
   };
-  onCleanup(cancelResume);
+  onCleanup(() => clearTimeout(resumeTimer));
   const showDashboard = createMemo(() => !resettingBehindStorage() && (viewState() === 'dashboard' || viewState() === 'collapsing'));
 
   // Storage belongs to the session header, including when Back opens Dashboard.
-  createEffect(() => {
-    if (showDashboard()) setStorageAnchor(undefined);
+  createEffect(showDashboard, dashboard => {
+    if (dashboard) setStorageAnchor(undefined);
   });
 
   // A Ready receipt keeps the local row running through Open, even when
@@ -237,14 +243,15 @@ const Layout: Component<LayoutProps> = (props) => {
   // the observer avoids reapplying the Dashboard's default surface on return.
   const observers = new Map<ChatFrame['scope'], () => void>();
   const startupSubmissions = new Map<ChatFrame['scope'], { id: string; generation: number }>();
-  const activePi = createMemo((previous?: { id: string; generation: number; scope: ChatFrame['scope'] }) => {
+  const activePi = createMemo<{ id: string; generation: number; scope: ChatFrame['scope'] } | undefined>(previous => {
     const id = piWebSid();
     const generation = piWebGeneration();
     if (!id || generation === undefined || generation < 1) return;
     if (previous && previous.id === id && previous.generation === generation) return previous;
     const parked = retainedChats().find(entry => entry.frame.id === id && entry.frame.generation === generation);
     const submitting = [...startupSubmissions].find(([, owner]) => owner.id === id && owner.generation === generation)?.[0];
-    const scope = parked?.frame.scope ?? submitting ?? createRoot(dispose => {
+    // The observer outlives this memo pass; eviction and Layout teardown dispose it.
+    const scope = parked?.frame.scope ?? submitting ?? runWithOwner(null, () => createRoot(dispose => {
       const observer = createPiWebSurface(id, generation, requestId => {
         const record = chatRecovery.get(id);
         const retry = record?.generation === generation ? record.writers.get(requestId) : undefined;
@@ -256,12 +263,12 @@ const Layout: Component<LayoutProps> = (props) => {
       });
       observers.set(observer, dispose);
       return observer;
-    });
+    }));
     return { id, generation, scope };
   });
   const piWeb = () => activePi()?.scope;
   const piWebStatus = () => piWeb()?.status();
-  createEffect(() => {
+  createTrackedEffect(() => {
     const entries = retainedChats();
     const sessions = sessionStore.sessions;
     for (const [id, { generation }] of chatRecovery) {
@@ -283,7 +290,7 @@ const Layout: Component<LayoutProps> = (props) => {
       ? valid.slice(-1) : valid;
     if (keep.length !== entries.length) setRetainedChats(keep);
   });
-  createEffect(() => {
+  createTrackedEffect(() => {
     const keep = new Set(retainedChats().map(entry => entry.frame.scope));
     const active = piWeb();
     if (active) keep.add(active);
@@ -339,8 +346,8 @@ const Layout: Component<LayoutProps> = (props) => {
       || (isPiWebSession(session) && piWebStatus()?.surface !== 'terminal')) return;
     return retained.pane;
   });
-  createEffect(() => {
-    if (!showTerminal() && retainedTerminal() && !parkedTerminalPane()) clearRetainedTerminal();
+  createEffect(() => !showTerminal() && retainedTerminal() && !parkedTerminalPane(), expired => {
+    if (expired) clearRetainedTerminal();
   });
   const rememberOpenTerminal = (awaitingKillExit = false) => {
     const session = sessionStore.getActiveSession();
@@ -354,7 +361,8 @@ const Layout: Component<LayoutProps> = (props) => {
     const pane = terminalWorkspaceStore.getVisiblePanes().find(row => row.source === 'session' && row.sessionId === session.id);
     if (!pane || terminalStore.getConnectionState(pane.sessionId, pane.terminalId) !== 'connected') return;
     terminalStore.setParked(pane.sessionId, pane.terminalId, true);
-    setRetainedTerminal({ pane, generation: session.generation, awaitingKillExit });
+    parkedTerminal = { pane, generation: session.generation, awaitingKillExit };
+    setRetainedTerminal(parkedTerminal);
   };
   const piWebSwitchingTarget = () => piWeb()?.switchingTarget();
   const modeAvailable = () => canChoosePiSurface(sessionStore.preferences, sessionStore.allowedAgents);
@@ -387,7 +395,7 @@ const Layout: Component<LayoutProps> = (props) => {
     return !!load && load.frame.scope === piWeb()
       && (requestId === undefined || load.frame.requestId === requestId);
   };
-  const codeAttachment = createMemo((previous?: { scope: ReturnType<typeof piWeb>; requestId: string; terminalId: string }) => {
+  const codeAttachment = createMemo<{ scope: ReturnType<typeof piWeb>; requestId: string; terminalId: string } | undefined>(previous => {
     const scope = piWeb();
     const session = piWebSession();
     const status = scope?.status();
@@ -412,17 +420,15 @@ const Layout: Component<LayoutProps> = (props) => {
       terminalId: attempt.terminalId,
       onAttached: () => {
         if (codeAttachment() !== attempt) return;
-        batch(() => {
-          const session = piWebSession();
-          if (session && terminalIdForSession(session) !== attempt.terminalId) handleTileClick(attempt.terminalId);
-          setAttachedCode(attempt);
-        });
+        const session = piWebSession();
+        if (session && terminalIdForSession(session) !== attempt.terminalId) handleTileClick(attempt.terminalId);
+        setAttachedCode(attempt);
       },
     };
   });
   // Rendering and writer admission are separate: keep the previous view until
   // the confirmed destination has finished preparing its browser attachment.
-  const displayedPi = createMemo((previous?: { scope: ReturnType<typeof piWeb>; surface?: PiSurface }) => {
+  const displayedPi = createMemo<{ scope: ReturnType<typeof piWeb>; surface?: PiSurface }>(previous => {
     const scope = piWeb();
     const status = scope?.status();
     const active = activePi();
@@ -458,8 +464,12 @@ const Layout: Component<LayoutProps> = (props) => {
   const prepareNativeTerminal = () => (handoffTarget() === 'terminal' && piWebStatus()?.surface === 'terminal')
     || (handoffTarget() === 'chat' && displayedPi().surface === 'terminal' && !!piWebStatus()?.startupQuestion);
   const preparePiWebPanel = () => handoffTarget() === 'chat';
+  // Keep conditional expressions out of JSX prop getters: a terminal may read
+  // them from a leaf effect where the compiler cannot create a branch memo.
+  const terminalConnect = () => handoffTarget() ? piWebStatus()?.surface === 'terminal' : undefined;
+  const pendingCodeAttachment = () => prepareNativeTerminal() ? prepareCodeAttachment() : undefined;
   const [conversationChange, setConversationChange] = createSignal<{ frame: ChatFrame; action: ChatConversationAction; status: PiWebStatus }>();
-  const shownChatStatus = createMemo((previous?: { frame?: ChatFrame; status?: NonNullable<ReturnType<typeof piWebStatus>> }) => {
+  const shownChatStatus = createMemo<{ frame?: ChatFrame; status?: NonNullable<ReturnType<typeof piWebStatus>> }>(previous => {
     const active = activePi();
     const scope = active?.scope;
     const status = piWebStatus();
@@ -511,11 +521,14 @@ const Layout: Component<LayoutProps> = (props) => {
     if (change.frame.scope !== piWeb()
       || (status?.requestId !== change.status.requestId && (status?.phase === 'failed' || status?.phase === 'uncertain' || status?.phase === 'cancelled'))
       || (selected && selected.url !== change.frame.url && (chatLoad()?.frame === selected || exhaustedChatFrame() === selected))) {
-      setConversationChange(undefined);
+      return change;
     }
+  }, completed => {
+    if (completed) setConversationChange(current => current === completed ? undefined : current);
   });
-  const chatStartupReady = () => !!chatLoad() && chatLoad()?.frame === shownChatStatus().frame;
-  const freshChatOpen = createMemo((previous?: { start: FreshChatStart; frame?: ChatFrame; blocked: boolean }) => {
+  const chatOpenReady = () => !!chatLoad() && chatLoad()?.frame === shownChatStatus().frame
+    && piWebStatus()?.surface === 'chat' && !piWebStatus()?.startupQuestion;
+  const freshChatOpen = createMemo<{ start: FreshChatStart; frame?: ChatFrame; blocked: boolean } | undefined>(previous => {
     const start = sessionStore.freshChatStart;
     if (!start) return;
     const prior = previous?.start === start ? previous : undefined;
@@ -552,8 +565,10 @@ const Layout: Component<LayoutProps> = (props) => {
     const opening = selectedStartupSurface();
     const id = piWebSid();
     if (opening && piWebStatus()?.surface && (!id || !sessionStore.isSessionInitializing(id))) {
-      setStartupSurface(undefined);
+      return startupSurface();
     }
+  }, completed => {
+    if (completed) setStartupSurface(current => current === completed ? undefined : current);
   });
   const [chatPanelSizes, setChatPanelSizes] = createSignal(new Map<ChatFrame, ChatPanelSize>());
   const activeChatPanelSize = () => {
@@ -636,6 +651,10 @@ const Layout: Component<LayoutProps> = (props) => {
     const status = handoff?.status();
     const requestId = status?.requestId;
     if (!active || !handoff || !requestId || !retryableChatStart() || !handoff.canRetryFailedStartup(requestId) || !chatForeground()) return;
+    return { active, handoff, status, requestId };
+  }, failed => {
+    if (!failed) return;
+    const { active, handoff, status, requestId } = failed;
     const { writers } = recoveryFor(active.id, active.generation);
     const record = writers.get(requestId) ?? { attempts: 0, denied: false };
     if (record.attempts >= 2 || record.denied) return;
@@ -647,7 +666,7 @@ const Layout: Component<LayoutProps> = (props) => {
       startupSubmissions.set(handoff, active);
       handoff.retry();
     }, 1000 * (record.attempts + 1));
-    onCleanup(() => clearTimeout(retry));
+    return () => clearTimeout(retry);
   });
   const saveMode = (target: PiSurface) => {
     if (modeAvailable()) void sessionStore.updatePreferences({ defaultPiSurface: target });
@@ -730,12 +749,11 @@ const Layout: Component<LayoutProps> = (props) => {
   // those latches so returning opens immediately. Session status is authoritative:
   // once a session is absent or no longer running, discard all transient Vault state
   // so a later restart under the same id derives readiness from scratch.
-  createEffect(() => {
-    const runningSessionIds = new Set(
-      sessionStore.sessions
-        .filter((session) => session.status === 'running')
-        .map((session) => session.id),
-    );
+  createEffect(() => new Set(
+    sessionStore.sessions
+      .filter((session) => session.status === 'running')
+      .map((session) => session.id),
+  ), runningSessionIds => {
     setVaultReadyBySession((prev) => pruneNonRunningSessionState(prev, runningSessionIds));
     setVaultPrewarmBySession((prev) => pruneNonRunningSessionState(prev, runningSessionIds));
     setVaultPrewarmRetryBySession((prev) => pruneNonRunningSessionState(prev, runningSessionIds));
@@ -745,12 +763,12 @@ const Layout: Component<LayoutProps> = (props) => {
 
   // Key the probes by session ID, so card updates and metrics polling do not
   // restart any existing readiness chain.
-  const vaultProbeSessions = mapArray(() => {
+  mapArray(() => {
     const active = activeRunningSid();
     const cards = dashboardVaultSids();
     return active && !cards.includes(active) ? [active, ...cards] : cards;
   }, (sid) => {
-    const cancel = startVaultReadinessProbe({
+    onSettled(() => startVaultReadinessProbe({
       probe: () => probeVaultReady(sid),
       setLatch: () => setVaultReadyBySession((prev) => {
         if (prev[sid] === true) return prev;
@@ -780,10 +798,8 @@ const Layout: Component<LayoutProps> = (props) => {
       initiallyReady: () => untrack(vaultReadyBySession)[sid] === true,
       warmupIntervalMs: WARMUP_INTERVAL_MS,
       steadyIntervalMs: STEADY_INTERVAL_MS,
-    });
-    onCleanup(cancel);
+    }));
   });
-  createEffect(() => { vaultProbeSessions(); });
 
   // Best-effort, once per session: ask the browser to keep the Vault cache from
   // being evicted. Triggered on the first prewarm (click 1), not on idle mount.
@@ -830,8 +846,11 @@ const Layout: Component<LayoutProps> = (props) => {
   createEffect(() => {
     const sid = vaultWorkSid();
     if (!sid || !vaultWorkReady() || vaultWorkIntent() !== 'preparing') return;
-    vaultWorkRetry();
-    const current = untrack(vaultPrewarmBySession)[sid];
+    return { sid, retry: vaultWorkRetry() };
+  }, work => {
+    if (!work) return;
+    const { sid } = work;
+    const current = vaultPrewarmBySession()[sid];
     if (current === 'ready' || current === 'prewarming') return;
 
     setVaultPrewarmBySession((prev) => ({ ...prev, [sid]: 'prewarming' }));
@@ -843,10 +862,10 @@ const Layout: Component<LayoutProps> = (props) => {
       onReady: () => setVaultPrewarmBySession((prev) => ({ ...prev, [sid]: 'ready' })),
       onError: (status) => setVaultPrewarmBySession((prev) => ({ ...prev, [sid]: status })),
     });
-    onCleanup(() => {
+    return () => {
       handle?.cancel();
       setVaultPrewarmBySession((prev) => clearPrewarmingVaultStatus(prev, sid));
-    });
+    };
   });
 
   // Button lifecycle: idle (SB server not ready) -> available (neutral; server
@@ -916,14 +935,13 @@ const Layout: Component<LayoutProps> = (props) => {
     // Dismissing an already-ready overlay (including via Open) is not lost readiness.
     if (!sessionStore.isSessionInitializing(id)) return true;
     if (sessionStore.getInitProgressForSession(id)?.stage !== 'ready') return false;
-    return piWebSid() !== id || !awaitingChatStart()
-      || (chatStartupReady() && piWebStatus()?.surface === 'chat' && !piWebStatus()?.startupQuestion);
+    return piWebSid() !== id || !awaitingChatStart() || chatOpenReady();
   };
   // Track nested store writes and snapshot values, not the live row proxies.
   const readinessStates = () => new Map(sessionStore.sessions.map(session =>
     [session.id, { generation: session.generation, status: session.status, workspace: session.workspace,
       editorReady: editorOpenReady(session) }] as const));
-  createEffect(on(readinessStates, (sessions, previous) => {
+  createEffect(readinessStates, (sessions, previous) => {
     for (const [id, request] of readinessNotifications) {
       const current = sessions.get(id);
       if (!current || current.generation !== request.generation) { clearReadinessNotification(id); continue; }
@@ -942,7 +960,7 @@ const Layout: Component<LayoutProps> = (props) => {
         request.pending = undefined;
       }
     }
-  }));
+  });
   const publishReadyWorkspace = (id: string) => {
     const generation = sessionStore.sessions.find(item => item.id === id)?.generation;
     if (!SESSION_ID_RE.test(id) || !generation || !Number.isSafeInteger(generation) || generation < 1 || !workspaceReadyForGeneration(id, generation)) return;
@@ -1001,12 +1019,12 @@ const Layout: Component<LayoutProps> = (props) => {
   const readyEditorGenerations = createMemo(() => sessionStore.sessions
     .filter(editorOpenReady)
     .map(session => `${session.id}:${session.generation}`).sort().join(','));
-  createEffect(on(readyEditorGenerations, (ready, previous) => {
+  createEffect(readyEditorGenerations, (ready, previous) => {
     const alreadyReady = new Set(previous?.split(','));
     for (const key of ready.split(',')) {
       if (key && !alreadyReady.has(key)) publishReadyWorkspace(key.split(':', 1)[0]);
     }
-  }));
+  });
 
   // Keep browser opening synchronous and isolated behind one explicit gesture
   // seam. Startup, selection, readiness, and routing never call this.
@@ -1041,10 +1059,8 @@ const Layout: Component<LayoutProps> = (props) => {
     if (intent === 'preparing') {
       const status = untrack(vaultPrewarmBySession)[sid];
       if (status === 'timeout' || status === 'error') {
-        batch(() => {
-          setVaultPrewarmBySession((prev) => ({ ...prev, [sid]: 'idle' }));
-          setVaultPrewarmRetryBySession((prev) => ({ ...prev, [sid]: (prev[sid] ?? 0) + 1 }));
-        });
+        setVaultPrewarmBySession((prev) => ({ ...prev, [sid]: 'idle' }));
+        setVaultPrewarmRetryBySession((prev) => ({ ...prev, [sid]: (prev[sid] ?? 0) + 1 }));
       }
       return;
     }
@@ -1083,7 +1099,9 @@ const Layout: Component<LayoutProps> = (props) => {
   // Once the prewarm proof lands, poll for key recoverability before arming.
   createEffect(() => {
     const sid = vaultWorkSid();
-    if (!sid || vaultWorkIntent() !== 'preparing' || !vaultWorkHasProof()) return;
+    return sid && vaultWorkIntent() === 'preparing' && vaultWorkHasProof() ? sid : undefined;
+  }, sid => {
+    if (!sid) return;
     let cancelled = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const tick = async () => {
@@ -1102,19 +1120,19 @@ const Layout: Component<LayoutProps> = (props) => {
       setVaultPrewarmBySession((prev) => ({ ...prev, [sid]: 'timeout' }));
     }, DEFAULT_VAULT_PREWARM_TIMEOUT_MS);
     void tick();
-    onCleanup(() => {
+    return () => {
       cancelled = true;
       clearTimeout(deadline);
       if (timer) clearTimeout(timer);
-    });
+    };
   });
 
-  createEffect(on(() => props.userName, user => { void sessionStore.loadPreferences(user); }));
+  createEffect(() => props.userName, user => { void sessionStore.loadPreferences(user); });
 
   // Load the authenticated user's sessions before resolving a deep link. The
   // store is the ownership boundary: a syntactically valid ID is not selectable
   // until it appears in this loaded list.
-  onMount(() => {
+  onSettled(() => {
     if (window.location.pathname === dashboardPath()) {
       const query = new URLSearchParams(window.location.search);
       const outcome = parseCloudflareReturn(query.get('cloudflare'));
@@ -1144,17 +1162,18 @@ const Layout: Component<LayoutProps> = (props) => {
       setTourRouteReady(true);
     });
 
-    onCleanup(() => {
+    return () => {
       disposed = true;
       window.removeEventListener('popstate', handlePopState);
-    });
+    };
   });
 
   // Poll session statuses (metrics, status changes) regardless of view state
   // so dashboard cards always show fresh CPU/mem/HDD when the user returns.
   // refreshSessionStatuses() updates in-place and won't trigger viewState flips.
-  onMount(() => {
+  onSettled(() => {
     sessionStore.startSessionListPolling();
+    return () => sessionStore.stopSessionListPolling();
   });
 
   const visibleTerminalKeys = createMemo(() => {
@@ -1173,17 +1192,17 @@ const Layout: Component<LayoutProps> = (props) => {
       sessionStore.refreshSessionStatuses?.();
     }
   };
-  onMount(() => document.addEventListener('visibilitychange', handleVisibilityChange));
-
-  onCleanup(() => {
-    sessionStore.stopSessionListPolling();
-    document.removeEventListener('visibilitychange', handleVisibilityChange);
-    cleanupDebugOverlay();
+  onSettled(() => {
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    return () => {
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+      cleanupDebugOverlay();
+    };
   });
 
   // On Dashboard the one parked socket is exempt from the disconnect timer.
   // On foreground return, lift that guard before reconnecting any dropped socket.
-  createEffect(() => {
+  createTrackedEffect(() => {
     const foreground = showTerminal();
     if (foreground) untrack(clearRetainedTerminal);
     if (foreground && prepareCodeAttachment() && prepareNativeTerminal()) {
@@ -1199,7 +1218,7 @@ const Layout: Component<LayoutProps> = (props) => {
   // Reconnect stale WebSockets when the browser tab regains focus.
   // Without this, returning after ~5 min finds exhausted retry loops and
   // a stuck "Reconnecting..." overlay that only clears on full page refresh.
-  {
+  onSettled(() => {
     const onVisibilityChange = () => {
       if (document.visibilityState !== 'visible' || !showTerminal()) return;
       const preparing = prepareNativeTerminal() && codeAttachment();
@@ -1218,22 +1237,20 @@ const Layout: Component<LayoutProps> = (props) => {
           // Terminal keyboard lifecycle cleanup and re-init.
           const sessionId = untrack(() => sessionStore.activeSessionId);
           if (sessionId) {
-            batch(() => {
-              setResettingBehindStorage(!!storageAnchor());
-              sessionStore.setActiveSession(null);
-              setViewState('dashboard');
-            });
+            setResettingBehindStorage(!!storageAnchor());
+            sessionStore.setActiveSession(null);
+            setViewState('dashboard');
             resumeTimer = setTimeout(() => {
               resumeTimer = undefined;
               if (sessionStore.activeSessionId || viewState() !== 'dashboard') {
                 setResettingBehindStorage(false);
                 return;
               }
-              batch(() => {
-                sessionStore.setActiveSession(sessionId);
-                setViewState('terminal');
-                setResettingBehindStorage(false);
-              });
+              sessionStore.setActiveSession(sessionId);
+              setViewState('terminal');
+              setResettingBehindStorage(false);
+              // Reconnect only the panes mounted by the restored workspace.
+              flush();
               setTimeout(() => terminalStore.triggerLayoutResize(), 50);
               reconnectOnVisibilityReturn(undefined, visibleTerminalKeys());
             }, 50);
@@ -1248,14 +1265,14 @@ const Layout: Component<LayoutProps> = (props) => {
       }
     };
     document.addEventListener('visibilitychange', onVisibilityChange);
-    onCleanup(() => document.removeEventListener('visibilitychange', onVisibilityChange));
-  }
+    return () => document.removeEventListener('visibilitychange', onVisibilityChange);
+  });
 
   let chatCloneRoute: string | undefined;
 
   // Sync viewState with terminal-owned session state. Missing workspace fields
   // are historical Terminal sessions; only explicit `vscode` stays dashboard-owned.
-  createEffect(() => {
+  createTrackedEffect(() => {
     const session = sessionStore.getActiveSession();
     const hasActiveTerminal = session
       && session.workspace !== 'vscode'
@@ -1311,7 +1328,7 @@ const Layout: Component<LayoutProps> = (props) => {
     }
   };
 
-  const keepDashboardOwnership = (historyMode?: 'push' | 'replace', awaitingKillExit = false) => batch(() => {
+  const keepDashboardOwnership = (historyMode?: 'push' | 'replace', awaitingKillExit = false) => {
     rememberOpenChat();
     rememberOpenTerminal(awaitingKillExit);
     setViewState('dashboard');
@@ -1320,20 +1337,17 @@ const Layout: Component<LayoutProps> = (props) => {
     clearViewTransitionTimer();
     sessionStore.setActiveSession(null);
     if (historyMode) writeHistoryPath(dashboardPath(), historyMode);
+  };
+
+  createEffect(() => props.usageOpen, open => {
+    if (open) keepDashboardOwnership();
   });
 
-  createEffect(() => {
-    if (props.usageOpen) untrack(keepDashboardOwnership);
-  });
-
-  createEffect(() => {
-    const id = retiredChatStart();
+  createEffect(retiredChatStart, id => {
     if (!id) return;
-    untrack(() => batch(() => {
-      keepDashboardOwnership(parseSessionPath(window.location.pathname) === id ? 'replace' : undefined);
-      setStartupSurface(undefined);
-      sessionStore.dismissInitProgressForSession(id);
-    }));
+    keepDashboardOwnership(parseSessionPath(window.location.pathname) === id ? 'replace' : undefined);
+    setStartupSurface(undefined);
+    sessionStore.dismissInitProgressForSession(id);
   });
 
   const shutdownBlocksSelection = (session: SessionWithStatus) => isShutdownInProgress(session.shutdownPhase)
@@ -1355,7 +1369,7 @@ const Layout: Component<LayoutProps> = (props) => {
       rememberOpenChat();
       if (shouldStart) forgetChat(id);
     }
-    if (id !== retainedTerminal()?.pane.sessionId || shouldStart || explicitVscodeOpen) clearRetainedTerminal();
+    if (id !== parkedTerminal?.pane.sessionId || shouldStart || explicitVscodeOpen) clearRetainedTerminal();
 
     if (explicitVscodeOpen) {
       openVscodeSession(id);
@@ -1376,15 +1390,13 @@ const Layout: Component<LayoutProps> = (props) => {
       setStartupSurface(undefined);
     }
     const clearStartup = shouldStart ? selectStartupSurface(session, surface) : undefined;
-    const parkedPane = parkedTerminalPane();
+    const parkedPane = parkedTerminal?.pane.sessionId === id ? parkedTerminalPane() : undefined;
     const terminalId = shouldStart ? '1' : parkedPane?.terminalId ?? terminalIdForSession(session);
-    batch(() => {
-      sessionStore.setActiveSession(id);
-      terminalWorkspaceStore.setSingleSessionWorkspace(id, terminalId, session);
-      enterTerminalView();
-      // Retirement may replace this selection as soon as the batch flushes.
-      if (updateHistory) writeSessionHistoryPath(id, 'push');
-    });
+    sessionStore.setActiveSession(id);
+    terminalWorkspaceStore.setSingleSessionWorkspace(id, terminalId, session);
+    enterTerminalView();
+    // Retirement may replace this selection as soon as the batch flushes.
+    if (updateHistory) writeSessionHistoryPath(id, 'push');
     if (shouldStart) {
       void startWithVibeWarning(id, surface)
         .then(outcome => { if (outcome === 'cancelled') clearStartup?.(); }, () => clearStartup?.());
@@ -1403,13 +1415,13 @@ const Layout: Component<LayoutProps> = (props) => {
     const status = sessionCardStatus(session);
     if (status === 'stopped') {
       // A stopped workspace needs a full Start to restore saved files.
-      batch(() => openSessionWorkspace(id, { shouldStart: true }));
+      openSessionWorkspace(id, { shouldStart: true });
     } else if (status === 'initializing' || (status !== 'error' && isMountedLifecycle(status))) {
       openSessionWorkspace(id);
     }
   };
 
-  const handleStartSession = (id: string) => batch(async () => {
+  const handleStartSession = async (id: string) => {
     const session = sessionStore.sessions.find((candidate) => candidate.id === id);
     if (!session || shutdownBlocksSelection(session)) return;
     clearVibeStartWarning(id);
@@ -1431,16 +1443,21 @@ const Layout: Component<LayoutProps> = (props) => {
       clearStartup();
       logger.error('Failed to start session:', err);
     }
-  });
+  };
+
+  const returnFromDropdown = (id: string, awaitingKillExit = false) => {
+    const active = sessionStore.activeSessionId === id;
+    keepDashboardOwnership('replace', awaitingKillExit);
+    // Commit the dropdown dismissals and Dashboard together before the store sees the command.
+    if (active) flush();
+  };
 
   const handleStopSession = async (id: string) => {
     forgetChat(id);
-    if (retainedTerminal()?.pane.sessionId === id) clearRetainedTerminal();
-    await batch(() => {
-      const stop = sessionStore.stopSession(id);
-      setStartupSurface(current => current?.id === id ? undefined : current);
-      return stop;
-    });
+    if (parkedTerminal?.pane.sessionId === id) clearRetainedTerminal();
+    const stop = sessionStore.stopSession(id);
+    setStartupSurface(current => current?.id === id ? undefined : current);
+    await stop;
   };
 
   const handleDeleteSession = async (id: string, discardMemory?: string) => {
@@ -1449,15 +1466,14 @@ const Layout: Component<LayoutProps> = (props) => {
       return;
     }
     forgetChat(id);
-    if (retainedTerminal()?.pane.sessionId === id) clearRetainedTerminal();
-    await batch(() => {
-      const deletion = sessionStore.deleteSession(id);
-      setStartupSurface(current => current?.id === id ? undefined : current);
-      return deletion;
-    });
+    if (parkedTerminal?.pane.sessionId === id) clearRetainedTerminal();
+    const deletion = sessionStore.deleteSession(id);
+    setStartupSurface(current => current?.id === id ? undefined : current);
+    await deletion;
   };
 
   const [launchingVibe, setLaunchingVibe] = createSignal(false);
+  let vibeLaunchInFlight = false;
   const createAndStartSession = async (name: string, agentType?: AgentType, tabConfig?: TabConfig[], selectedSurface?: PiSurface,
     implicitAgent = false, repo?: string, warnOnStartError = false) => {
     const surface = modeAvailable() ? selectedSurface : undefined;
@@ -1493,10 +1509,18 @@ const Layout: Component<LayoutProps> = (props) => {
   };
 
   const handleCreateSession: typeof createAndStartSession = async (name, agent, tabs, surface, implicitAgent, repo, warnOnStartError) => {
-    if (implicitAgent && launchingVibe()) return;
-    if (implicitAgent) setLaunchingVibe(true);
+    if (implicitAgent && vibeLaunchInFlight) return;
+    if (implicitAgent) {
+      vibeLaunchInFlight = true;
+      setLaunchingVibe(true);
+    }
     try { await createAndStartSession(name, agent, tabs, surface, implicitAgent, repo, warnOnStartError); }
-    finally { if (implicitAgent) setLaunchingVibe(false); }
+    finally {
+      if (implicitAgent) {
+        vibeLaunchInFlight = false;
+        setLaunchingVibe(false);
+      }
+    }
   };
 
   const vibeMode = () => (showDashboard() ? dashboardWorkspaceMode()?.value
@@ -1540,8 +1564,11 @@ const Layout: Component<LayoutProps> = (props) => {
       && sessionStore.getActiveSession()?.status === 'running' && sessionStore.getInitProgressForSession(id)?.stage === 'ready'
       && loaded?.frame === frame ? loaded.focusPrompt : undefined;
     handleOpenSessionById(id);
-    // Solid updates the retained wrapper synchronously. Stay on the Open click stack.
-    if (shownChatStatus().frame === frame) focus?.();
+    // Remove inert before focusing, without leaving the trusted Open click stack.
+    if (focus) {
+      flush();
+      if (shownChatStatus().frame === frame) focus();
+    }
   };
 
   const _handleReconnect = (sessionId: string, terminalId: string = '1') => {
@@ -1595,15 +1622,13 @@ const Layout: Component<LayoutProps> = (props) => {
   };
 
   const handleOpenDashboard = () => {
-    batch(() => {
-      rememberOpenChat();
-      rememberOpenTerminal();
-      setViewState('collapsing');
-      terminalWorkspaceStore.setDashboardWorkspace();
-      setShowTilingOverlay(false);
-      clearViewTransitionTimer();
-      sessionStore.setActiveSession(null);
-    });
+    rememberOpenChat();
+    rememberOpenTerminal();
+    setViewState('collapsing');
+    terminalWorkspaceStore.setDashboardWorkspace();
+    setShowTilingOverlay(false);
+    clearViewTransitionTimer();
+    sessionStore.setActiveSession(null);
     writeHistoryPath(dashboardPath(), 'push');
     viewTransitionTimer = setTimeout(() => {
       viewTransitionTimer = undefined;
@@ -1632,7 +1657,7 @@ const Layout: Component<LayoutProps> = (props) => {
 
   // Tiling handlers
   const handleTilingButtonClick = () => {
-    setShowTilingOverlay(!showTilingOverlay());
+    setShowTilingOverlay(open => !open);
   };
 
   const handleSelectTilingLayout = (layout: TileLayout) => {
@@ -1685,7 +1710,7 @@ const Layout: Component<LayoutProps> = (props) => {
                   : status() === 'restoring' ? 'Restoring repositories…'
                     : status() === 'complete' ? 'Repositories restored' : 'Some repositories weren’t restored'}</strong>
                 <Show when={!notice()?.repo && notice()?.repos?.length} fallback={<div class="repository-restore-notice__session">{name()}</div>}>
-                  <ul class="repository-restore-notice__repos repository-restore-notice__session" role="list" aria-label="Repositories" tabIndex={0}>
+                  <ul class="repository-restore-notice__repos repository-restore-notice__session" role="list" aria-label="Repositories" tabindex={0}>
                     <For each={notice()?.repos}>{repo => <li>{repo}</li>}</For>
                   </ul>
                 </Show>
@@ -1703,8 +1728,7 @@ const Layout: Component<LayoutProps> = (props) => {
       }}</For>
     </section>
   ) as HTMLElement;
-  createEffect(() => {
-    const anchor = showOpenChatPanel() ? chatNoticeAnchor() : codeNoticeAnchor();
+  createEffect(() => showOpenChatPanel() ? chatNoticeAnchor() : codeNoticeAnchor(), anchor => {
     // Move the existing live region so a surface switch does not remount its notices.
     if (anchor && repositoryRestoreNotices.parentNode !== anchor) anchor.appendChild(repositoryRestoreNotices);
   });
@@ -1778,11 +1802,11 @@ const Layout: Component<LayoutProps> = (props) => {
         </div>
       </Show>
 
-      <SessionPresence.Provider value={presenceSource}>
-      <div class="layout-workspace" classList={{
+      <SessionPresence value={presenceSource}>
+      <div class={['layout-workspace', {
         'layout-workspace--framed': framedWorkspace(),
         'layout-workspace--chat': showOpenChatPanel(),
-      }}
+      }]}
         data-workspace-keyboard={workspaceKeyboardInset() > 0 ? 'open' : undefined}
         data-chat-compact={activeChatCompactHeight() === undefined ? undefined : ''}
         style={{ '--workspace-keyboard-inset': `${workspaceKeyboardInset()}px`,
@@ -1811,15 +1835,15 @@ const Layout: Component<LayoutProps> = (props) => {
             sessions={sessionStore.sessions}
             activeSessionId={sessionStore.activeSessionId}
             onSelectSession={handleSelectSession}
-            onStopSession={id => batch(() => { keepDashboardOwnership('replace'); void handleStopSession(id); })}
-            onKillSession={id => batch(() => {
-              if (sessionStore.activeSessionId === id) keepDashboardOwnership('replace', true);
+            onStopSession={id => { returnFromDropdown(id); void handleStopSession(id); }}
+            onKillSession={id => {
+              if (sessionStore.activeSessionId === id) returnFromDropdown(id, true);
               void sessionStore.killSession(id);
-            })}
-            onDeleteSession={(id, discardMemory) => batch(() => {
-              if (discardMemory === undefined || sessionStore.activeSessionId === id) keepDashboardOwnership('replace');
+            }}
+            onDeleteSession={(id, discardMemory) => {
+              if (discardMemory === undefined || sessionStore.activeSessionId === id) returnFromDropdown(id);
               void handleDeleteSession(id, discardMemory);
-            })}
+            }}
             onCreateSession={handleCreateSession}
             vibeLaunch={vibeMode() ? {
               disabled: launchingVibe() || !sessionStore.r2Ready || isAtUsageQuota() || sessionStore.isAtSessionLimit()
@@ -1837,7 +1861,7 @@ const Layout: Component<LayoutProps> = (props) => {
         </Show>
 
         {/* Middle section - main content */}
-        <div ref={workspaceRef} class="layout-middle" classList={{ 'layout-middle--chat-expanding': !!activeChatPanelSize()?.expanding }}>
+        <div ref={workspaceRef} class={['layout-middle', { 'layout-middle--chat-expanding': !!activeChatPanelSize()?.expanding }]}>
           <p class="pi-web-conversation-announcement" role="status">{conversationChange()?.action === 'new'
             ? 'Creating conversation…' : conversationChange()?.action === 'select' ? 'Opening conversation…' : ''}</p>
           {/* Main content */}
@@ -1854,12 +1878,12 @@ const Layout: Component<LayoutProps> = (props) => {
             showPiWebPanel={showPiWebPanel()}
             preparePiWebPanel={preparePiWebPanel()}
             prepareNativeTerminal={prepareNativeTerminal()}
-            codeAttachment={prepareNativeTerminal() ? prepareCodeAttachment() : undefined}
+            codeAttachment={pendingCodeAttachment()}
             preserveDomFocus={preserveModeFocusOnAttach}
             handoffPending={!!handoffTarget()}
             switchShadeVisible={!!switchLoadingWord()}
-            piWebTerminalConnect={handoffTarget() ? piWebStatus()?.surface === 'terminal' : undefined}
-            piWebOpenReady={chatStartupReady() && piWebStatus()?.surface === 'chat' && !piWebStatus()?.startupQuestion}
+            piWebTerminalConnect={terminalConnect()}
+            piWebOpenReady={chatOpenReady()}
             onOpenChatStartup={handleChatStartupOpen}
             piWebShowDuringStartup={!!piWebStatus()?.startupQuestion
               || (piWebStatus()?.phase === 'failed' && !retryableChatStart()) || piWebStatus()?.phase === 'uncertain'}
@@ -1888,6 +1912,10 @@ const Layout: Component<LayoutProps> = (props) => {
               <For each={chatFrames()}>{frame => {
                 const [, setConnected] = frame.connection;
                 const selected = () => shownChatStatus().frame === frame;
+                const selectedOpen = () => selected() && showOpenChatPanel();
+                const recoveryEnabled = () => selected() && showTerminal();
+                const prepareChatStart = () => recoveryEnabled() && awaitingChatStart() && frame.id === sessionStore.activeSessionId
+                  && sessionStore.getInitProgressForSession(frame.id)?.readyGeneration === frame.generation;
                 const outgoing = () => conversationChange()?.frame;
                 const transferring = () => outgoing()?.scope === frame.scope && outgoing() !== shownChatStatus().frame;
                 const showOutgoing = () => transferring() && outgoing() === frame && !questionConversationFrame();
@@ -1897,30 +1925,33 @@ const Layout: Component<LayoutProps> = (props) => {
                 const retryBudget = frames.get(attachment) ?? { attempts: 0 };
                 frames.set(attachment, retryBudget);
                 const parked = untrack(() => retainedChats().find(entry => entry.frame === frame)?.status ?? shownChatStatus().status!);
-                return <div class="pi-web-chat" classList={{ 'layout-hidden-handoff-pane': preloading(), 'pi-web-chat--active': selected() && !preloading() }}
+                const frameStatus = () => selected() ? shownChatStatus().status! : showOutgoing() ? conversationChange()!.status : parked;
+                const conversationAction = () => (selected() || showOutgoing()) && conversationChange()?.frame.scope === frame.scope
+                  ? conversationChange()?.action : undefined;
+                const switchingTarget = () => selected() ? piWebSwitchingTarget() : undefined;
+                return <div class={['pi-web-chat', { 'layout-hidden-handoff-pane': preloading(), 'pi-web-chat--active': selected() && !preloading() }]}
                   style={{ display: selected() || showOutgoing() ? undefined : 'none', visibility: preloading() ? 'hidden' : undefined }}
                   inert={preloading() || showOutgoing()}>
-                  <PiWebChat sessionId={frame.id} generation={frame.generation} status={selected() ? shownChatStatus().status! : showOutgoing() ? conversationChange()!.status : parked}
-                    vibeEnterSends={selected() && showOpenChatPanel() && vibeEnterSends()}
+                  <PiWebChat sessionId={frame.id} generation={frame.generation} status={frameStatus()}
+                    vibeEnterSends={selectedOpen() && vibeEnterSends()}
                     progressInMenu={modeAvailable()} onRetry={selected() ? retryPiConversation() : undefined}
-                    conversationAction={(selected() || showOutgoing()) && conversationChange()?.frame.scope === frame.scope ? conversationChange()?.action : undefined}
+                    conversationAction={conversationAction()}
                     onConversationChange={(action, phase) => {
                       if (!selected() || frame.scope !== piWeb()) return;
                       if (phase === 'start') setConversationChange({ frame, action, status: shownChatStatus().status! });
-                      else if ((phase === 'rejected' || phase === 'unchanged') && conversationChange()?.frame === frame) setConversationChange(undefined);
+                      else if (phase === 'rejected' || phase === 'unchanged') setConversationChange(change => change?.frame === frame ? undefined : change);
                       else if (phase === 'accepted') void frame.scope.refresh();
                     }}
                     onPanelSize={size => reportChatPanelSize(frame, size)}
-                    fitTabletKeyboard={selected() && showOpenChatPanel()}
+                    fitTabletKeyboard={selectedOpen()}
                     onKeyboardInset={inset => { if (selected()) setChatKeyboardFit(inset > 0 ? { frame, inset } : undefined); }}
-                    prepareChatStart={selected() && showTerminal() && awaitingChatStart() && frame.id === sessionStore.activeSessionId
-                      && sessionStore.getInitProgressForSession(frame.id)?.readyGeneration === frame.generation}
-                    recoveryEnabled={selected() && showTerminal()} retryBudget={retryBudget}
+                    prepareChatStart={prepareChatStart()}
+                    recoveryEnabled={recoveryEnabled()} retryBudget={retryBudget}
                     onConnectionChange={setConnected}
                     onStartupReady={(ready, focus) => reportChatLoad(frame, ready, focus)}
                     onFrameExhausted={() => { if (selected()) setExhaustedChatFrame(frame); }}
                     problem={selected() ? piWebProblem() : undefined}
-                    switchingTarget={selected() ? piWebSwitchingTarget() : undefined} />
+                    switchingTarget={switchingTarget()} />
                 </div>;
               }}</For>
               </>
@@ -1956,7 +1987,7 @@ const Layout: Component<LayoutProps> = (props) => {
           )}</Show>
         </div>
       </div>
-      </SessionPresence.Provider>
+      </SessionPresence>
 
       {/* Settings Panel - slides in from right */}
       <SettingsPanel tours={tours} onVibeEnterChange={setVibeEnterSends} isOpen={isSettingsOpen()} onClose={handleSettingsClose} currentUserEmail={props.userName} currentUserRole={props.userRole} enterpriseMode={props.enterpriseMode} mcpReturnOutcome={props.mcpReturnOutcome} cloudflareReturn={cloudflareReturn()} splashCursorPreference={splashCursorPreference} />

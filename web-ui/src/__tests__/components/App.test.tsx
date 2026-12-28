@@ -1,7 +1,8 @@
 import { watchAppReady } from '../../lib/app-ready';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, waitFor, cleanup, fireEvent } from '@solidjs/testing-library';
-import { createSignal, Show, type JSX } from 'solid-js';
+import { createSignal, Show } from 'solid-js';
+import type { JSX } from '@solidjs/web';
 import { ApiError } from '../../api/fetch-helper';
 import type { DiagnosticHistory } from '../../api/operator-diagnostics-wire';
 
@@ -88,6 +89,10 @@ vi.mock('../../components/admin/AnalyticsPage', () => ({
   default: () => <div data-testid="administration-analytics" />,
 }));
 
+vi.mock('../../components/OperatorManagement', () => ({
+  default: () => <div data-testid="operator-catalog" />,
+}));
+
 vi.mock('../../components/admin/ReportsPage', () => ({
   default: () => <div data-testid="administration-reports" />,
 }));
@@ -166,6 +171,7 @@ describe('App setup routing', () => {
   });
 
   it('redirects to /setup when setup is explicitly not configured', async () => {
+    const entries = history.length;
     getSetupStatusMock.mockResolvedValue({ configured: false });
 
     render(() => <App />);
@@ -175,6 +181,33 @@ describe('App setup routing', () => {
     });
 
     expect(screen.getByTestId('setup-wizard')).toBeInTheDocument();
+    expect(history.length).toBe(entries);
+  });
+
+  it('ignores a setup response after leaving its guarded route', async () => {
+    let complete!: (value: { configured: boolean }) => void;
+    getSetupStatusMock.mockReturnValue(new Promise(resolve => { complete = resolve; }));
+    render(() => <App />);
+    await screen.findByRole('status', { name: 'Checking setup status...' });
+    getOnboardingConfigMock.mockResolvedValue({ active: true });
+    history.pushState({}, '', '/');
+    window.dispatchEvent(new PopStateEvent('popstate'));
+    await screen.findByTestId('onboarding-landing');
+    complete({ configured: false });
+    await new Promise(resolve => setTimeout(resolve, 0));
+    expect(location.pathname).toBe('/');
+    expect(screen.getByTestId('onboarding-landing')).toBeInTheDocument();
+  });
+
+  it('replaces a legacy Operators bookmark with the authorized catalog', async () => {
+    history.replaceState({}, '', '/admin/operators');
+    const entries = history.length;
+    getSetupStatusMock.mockResolvedValue({ configured: true });
+    getUserMock.mockResolvedValue({ email: 'admin@example.com', role: 'admin', enterpriseMode: true });
+    render(() => <App />);
+    expect(await screen.findByTestId('operator-catalog')).toBeInTheDocument();
+    expect(location.pathname).toBe('/operators');
+    expect(history.length).toBe(entries);
   });
 
   it('does not redirect to /setup when setup status check fails', async () => {
@@ -207,6 +240,7 @@ describe('REQ-SETUP-019 AC1: exposes Administration routes', () => {
   it.each([
     ['/admin', 'administration-overview'],
     ['/admin/environment', 'administration-environment'],
+    ['/admin/environment/domain', 'administration-environment-detail'],
     ['/admin/analytics', 'administration-analytics'],
     ['/admin/reports', 'administration-reports'],
     ['/admin/activity', 'administration-activity'],

@@ -27,11 +27,10 @@ interface IconButtonProps {
 const IconButton: Component<IconButtonProps> = (props) => (
   <button
     type="button"
-    class={`icon-button${props.class ? ` ${props.class}` : ''}`}
-    classList={{ 'icon-button--active': props.active }}
+    class={['icon-button', props.class, { 'icon-button--active': props.active }]}
     aria-label={props.label}
     title={props.label}
-    aria-pressed={props.active}
+    aria-pressed={props.active === undefined ? undefined : props.active ? 'true' : 'false'}
     data-testid={props.testId}
     disabled={props.disabled}
     onClick={() => props.onClick()}

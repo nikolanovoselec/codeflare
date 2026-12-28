@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 import { render, screen, fireEvent, cleanup } from '@solidjs/testing-library';
 import { mdiCircleMultipleOutline, mdiLightbulbOutline } from '@mdi/js';
+import { flush } from 'solid-js';
 import TipsRotator from '../../components/TipsRotator';
 import { isTouchDevice } from '../../lib/mobile';
 import { fitTip } from '../../lib/tip-layout';
@@ -66,6 +67,7 @@ describe('TipsRotator', () => {
     vi.advanceTimersByTime(14_999);
     expect(message()).toBe('Drag files into the Storage panel to upload them from your desktop.');
     vi.advanceTimersByTime(1);
+    flush();
     expect(message()).toBe('Use the tiling button to view several terminals side by side.');
     const swipe = (x: number, y: number) => {
       fireEvent.touchStart(button, { touches: [{ clientX: 100, clientY: 100 }] });
@@ -78,7 +80,7 @@ describe('TipsRotator', () => {
     expect(message()).toBe('Describe your idea in Vibe and ask for a prototype you can share.');
     expect(swipe(180, 90)).toBe(false);
     expect(message()).toBe('Switch between Vibe and Code without losing your conversation.');
-    button.click();
+    fireEvent.click(button);
     expect(message()).toBe('Tell your agent what to build and ask for a step-by-step guide.');
     expect(button).toHaveFocus();
   });
@@ -91,10 +93,12 @@ describe('TipsRotator', () => {
     const final = 'Use the tiling button to view several terminals side by side.';
     fireEvent.click(button);
     vi.advanceTimersByTime(100);
+    flush();
     expect(button).toHaveAccessibleDescription(final);
     expect(message()).not.toBe(final);
     expect(message().replace(/\S/g, '_')).toBe(final.replace(/\S/g, '_'));
     vi.advanceTimersByTime(4000);
+    flush();
     expect(message()).toBe(final);
     fireEvent.click(button);
     unmount();

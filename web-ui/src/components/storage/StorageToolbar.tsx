@@ -1,4 +1,5 @@
-import { Component, type JSX, Show, Accessor, createEffect, createMemo, createSignal, onCleanup, onMount } from 'solid-js';
+import type { JSX } from '@solidjs/web';
+import { Component, Show, Accessor, createEffect, createMemo, createSignal, onSettled } from 'solid-js';
 import { getContainerSyncStatus } from '../../api/client';
 import { storageStore } from '../../stores/storage';
 import { sessionStore } from '../../stores/session';
@@ -53,11 +54,10 @@ export const StorageSelectionActions: Component<SelectionActionsProps> = (props)
   const download = (
     <button
       type="button"
-      class="storage-action-btn storage-action-btn--download"
-      classList={{ 'storage-action-btn--blocked': storageStore.downloadsDisabled }}
+      class={['storage-action-btn storage-action-btn--download', { 'storage-action-btn--blocked': storageStore.downloadsDisabled }]}
       data-tour={props.standalone ? 'storage-download' : 'storage-save'} data-testid="storage-download-selected"
       title={storageStore.downloadsDisabled ? 'Downloads are disabled by your administrator' : 'Download selected'}
-      aria-disabled={storageStore.downloadsDisabled || undefined}
+      aria-disabled={storageStore.downloadsDisabled ? 'true' : undefined}
       onClick={props.onDownloadSelected}
       disabled={!storageStore.downloadsDisabled && storageStore.selectedKeys.length === 0}
     >
@@ -65,13 +65,15 @@ export const StorageSelectionActions: Component<SelectionActionsProps> = (props)
       <span>{props.standalone ? 'Download' : storageStore.selectedKeys.length}</span>
     </button>
   );
-  return props.standalone ? (
-    <footer class="storage-selection-footer">
-      <span role="status">{props.count} selected</span>
-      {download}
-      {remove}
-    </footer>
-  ) : <>{remove}{download}</>;
+  return (
+    <Show when={props.standalone} fallback={<>{remove}{download}</>}>
+      <footer class="storage-selection-footer">
+        <span role="status">{props.count} selected</span>
+        {download}
+        {remove}
+      </footer>
+    </Show>
+  );
 };
 
 const SYNC_STATUS_INTERVAL_MS = 2000;
@@ -80,29 +82,28 @@ const SYNC_STATUS_TIMEOUT_MS = 5000;
 const StorageToolbar: Component<StorageToolbarProps> = (props) => {
   const [sessionSyncing, setSessionSyncing] = createSignal(false);
   const [tabVisible, setTabVisible] = createSignal(document.visibilityState !== 'hidden');
-  onMount(() => {
+  onSettled(() => {
     const updateVisibility = () => setTabVisible(document.visibilityState !== 'hidden');
     document.addEventListener('visibilitychange', updateVisibility);
-    onCleanup(() => document.removeEventListener('visibilitychange', updateVisibility));
+    return () => document.removeEventListener('visibilitychange', updateVisibility);
   });
   const workloads = createMemo(() => sessionStore.sessions.flatMap((session) =>
-    (session.lifecycle ?? session.status) === 'stopped' ? [] : [{ id: session.id, generation: session.generation }]), undefined, {
+    (session.lifecycle ?? session.status) === 'stopped' ? [] : [{ id: session.id, generation: session.generation }]), {
     equals: (a, b) => a.length === b.length && a.every((session, index) =>
       session.id === b[index].id && session.generation === b[index].generation),
   });
   const syncing = new Set<string>();
   const publish = () => setSessionSyncing(syncing.size > 0);
 
-  createEffect(() => {
-    const sessions = workloads().map(({ id, generation }) => ({ id, key: JSON.stringify([id, generation]) }));
+  createEffect(() => ({ workloads: workloads(), active: props.active && tabVisible() }), state => {
+    const sessions = state.workloads.map(({ id, generation }) => ({ id, key: JSON.stringify([id, generation]) }));
     const keys = new Set(sessions.map(({ key }) => key));
     for (const key of syncing) if (!keys.has(key)) syncing.delete(key);
     publish();
-    if (!props.active || !tabVisible() || sessions.length === 0) return;
+    if (!state.active || sessions.length === 0) return;
 
     const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout> | undefined;
-    onCleanup(() => { controller.abort(); clearTimeout(timer); });
     const poll = async () => {
       await Promise.all(sessions.map(async ({ id, key }) => {
         try {
@@ -117,6 +118,7 @@ const StorageToolbar: Component<StorageToolbarProps> = (props) => {
       if (!controller.signal.aborted) timer = setTimeout(() => { void poll(); }, SYNC_STATUS_INTERVAL_MS);
     };
     void poll();
+    return () => { controller.abort(); clearTimeout(timer); };
   });
 
   const syncDisabled = () => storageStore.syncing || sessionSyncing();
@@ -166,10 +168,9 @@ const StorageToolbar: Component<StorageToolbarProps> = (props) => {
       <Show when={!props.standalone}><div class="storage-toolbar-separator" /></Show>
       <button
         type="button"
-        class="storage-icon-btn"
-        classList={{ 'storage-icon-btn--active': props.showHiddenItems() }}
+        class={['storage-icon-btn', { 'storage-icon-btn--active': props.showHiddenItems() }]}
         data-tour="storage-hidden" data-testid="storage-hidden-toggle"
-        aria-pressed={props.showHiddenItems()}
+        aria-pressed={props.showHiddenItems() ? 'true' : 'false'}
         title={props.showHiddenItems() ? 'Hide Hidden Items' : 'Show Hidden Items'}
         onClick={() => props.setShowHiddenItems(!props.showHiddenItems())}
       >
@@ -178,10 +179,9 @@ const StorageToolbar: Component<StorageToolbarProps> = (props) => {
       </button>
       <button
         type="button"
-        class="storage-icon-btn"
-        classList={{ 'storage-icon-btn--active': props.selectionModeEnabled() }}
+        class={['storage-icon-btn', { 'storage-icon-btn--active': props.selectionModeEnabled() }]}
         data-tour="storage-select" title="Selection mode"
-        aria-pressed={props.selectionModeEnabled()}
+        aria-pressed={props.selectionModeEnabled() ? 'true' : 'false'}
         onClick={props.toggleSelectionMode}
       >
         <Icon path={mdiSelect} size={16} />

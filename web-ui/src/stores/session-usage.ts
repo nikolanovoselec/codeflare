@@ -1,4 +1,5 @@
 import { createSignal } from 'solid-js';
+import { publishStore } from './store-write';
 
 /**
  * Usage Quota State — extracted from session.ts (CF-013).
@@ -46,7 +47,7 @@ const [usageSignal, setUsageSignal] = createSignal<UsageState>(loadCachedUsage()
 
 export function setUsageState(monthly: number, quota: number | null): void {
   const next: UsageState = { monthlySeconds: monthly, monthlyQuotaSeconds: quota };
-  setUsageSignal(next);
+  publishStore(() => setUsageSignal(next));
   try {
     localStorage.setItem('cf_usage', JSON.stringify(next));
   } catch { /* localStorage unavailable */ }

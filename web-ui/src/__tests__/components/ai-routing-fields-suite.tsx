@@ -1,7 +1,5 @@
 import { cleanup, fireEvent, render, waitFor, within } from '@solidjs/testing-library';
-import { Route, Router } from '@solidjs/router';
-import AdministrationLayout from '../../components/admin/AdministrationLayout';
-import { EnvironmentAreaDetail } from '../../components/admin/EnvironmentIndex';
+import { EnvironmentDetailRouter } from '../helpers/environment-detail-router';
 import { ConfigurationRequestError, type ConfigurationPreview } from '../../api/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import EnvironmentAreaFields, { environmentValues } from '../../components/admin/EnvironmentAreaFields';
@@ -202,9 +200,7 @@ const mountPublicReview = (routing = nativeOnlyCurrent()) => {
   window.history.replaceState({}, '', '/admin/environment/aiRouting');
   api.configuration.mockResolvedValue({ mode: 'enterprise', revision: 7, applicableSections: ['aiRouting'],
     sections: { aiRouting: routing, domain: {} }, activeRunId: null, latest: {} });
-  return render(() => <Router><Route path="/admin" component={AdministrationLayout}>
-    <Route path="/environment/:section" component={EnvironmentAreaDetail} />
-  </Route></Router>);
+  return render(() => <EnvironmentDetailRouter />);
 };
 const nativePreview = (values: Record<string, unknown>): ConfigurationPreview => ({
   section: 'aiRouting', baseRevision: 7, currentRevision: 7,

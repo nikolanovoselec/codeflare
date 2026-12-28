@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { createSignal } from 'solid-js';
-import { render, screen, fireEvent, cleanup } from '@solidjs/testing-library';
+import { render, screen, fireEvent, cleanup, waitFor } from '@solidjs/testing-library';
 import TierChooserDialog from '../../../components/connect/TierChooserDialog';
 import { GITHUB_TIERS } from '../../../lib/token-scopes';
 
@@ -82,14 +82,14 @@ describe('TierChooserDialog', () => {
     expect(document.activeElement).toBe(last);
   });
 
-  it('restores focus to the trigger when it closes', () => {
+  it('restores focus to the trigger when it closes', async () => {
     const trigger = document.createElement('button');
     document.body.appendChild(trigger);
     const [open, setOpen] = createSignal(true);
     render(() => <TierChooserDialog {...base} open={open()} anchorRef={trigger} />);
     // Closing the dialog returns focus to the trigger (the connect button).
     setOpen(false);
-    expect(document.activeElement).toBe(trigger);
+    await waitFor(() => expect(document.activeElement).toBe(trigger));
     trigger.remove();
   });
 

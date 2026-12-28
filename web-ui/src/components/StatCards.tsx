@@ -1,4 +1,5 @@
-import { Component, type JSX, Show } from 'solid-js';
+import { Component, Show } from 'solid-js';
+import type { JSX } from '@solidjs/web';
 import Icon from './Icon';
 import { mdiFileDocumentOutline, mdiFolderOutline, mdiHarddisk, mdiDatabase } from '@mdi/js';
 import { StatCard, StatCardMetric } from './StatCard';

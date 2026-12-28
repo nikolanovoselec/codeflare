@@ -121,7 +121,12 @@ describe('OnboardingLanding', () => {
   });
 
   describe('Turnstile Integration', () => {
-    it('should show Turnstile placeholder when site key is available', async () => {
+    const script = 'script[src="https://challenges.cloudflare.com/turnstile/v0/api.js"]';
+    const clearTurnstile = () => document.head.querySelectorAll(script).forEach(node => node.remove());
+    beforeEach(clearTurnstile);
+    afterEach(clearTurnstile);
+
+    it('loads one Turnstile script for the configured waitlist even on repeated mounts', async () => {
       render(() => <OnboardingLanding />);
 
       // The component should have a container for the Turnstile widget
@@ -129,6 +134,7 @@ describe('OnboardingLanding', () => {
       await waitFor(() => {
         const turnstileContainer = container.querySelector('[data-testid="turnstile-container"]');
         expect(turnstileContainer).toBeInTheDocument();
+        expect(document.head.querySelectorAll(script)).toHaveLength(1);
       });
     });
 
@@ -142,6 +148,7 @@ describe('OnboardingLanding', () => {
 
       await waitFor(() => {
         expect(screen.getByText(/waitlist is not configured/i)).toBeInTheDocument();
+        expect(document.head.querySelector(script)).toBeNull();
       });
     });
   });

@@ -19,8 +19,9 @@ const GOAL_FIXTURES = {
   '0.55.11': 'sha512-4AiswhBPxnEvozJypbanFBSlWORmemSXs9LVRiVBsEjZaCeUh/chDIdYbO1C3hmf2fpj00eXxQB7+TGLoxWibA==',
   '0.55.13': 'sha512-kJYjfI8mw+tOICtf8SoyXc9WCAUUDXRkoytgkMeLvep6nnUJ6HBKORzkHHNegXZXNs9XR0HgzN0NvvB4qwL6OQ==',
   '0.56.0': 'sha512-B3XriiKbiPYtMNzBnwECmvATf4VM5BN5eFdvJL6zBarMUej5RlGyYbMp7z2Qe39BUCWsfNr6cfqR6IuuPzt4eg==',
+  '0.58.3': 'sha512-tKGqdNAVY8XoHQzdbvpzM5o4wpU+PD+9G9AHWYxEkAKfINX2/q9vF4G1IhaecJoZKAN1AG7hbHbqs4kprnPxUA==',
 };
-const LATEST = '0.56.0';
+const LATEST = '0.58.3';
 
 function unpack(t, fixture, integrity) {
   const archive = fileURLToPath(new URL(`../__fixtures__/${fixture}`, import.meta.url));
@@ -242,9 +243,14 @@ async function createStallScenario(t, version, limits = {}, preferences = {}, st
     const prompt = typeof input === 'string' ? input : input?.content;
     assert.equal(typeof prompt, 'string', 'a queued Goal prompt is delivered');
     const trigger = message ? { messageType: 'custom', message } : { messageType: 'user', prompt };
+    const aborts = harness.aborts.length;
     await harness.dispatch('before_agent_start', { ...trigger, systemPrompt: '' });
+    // The prepared Pi SDK cancels a rejected reminder before agent_start.
+    if (message?.customType === 'codeflare-goal-reminder' && message.details && harness.aborts.length !== aborts) return;
     await harness.dispatch('agent_start');
     if (message) await harness.dispatch('message_start', { message });
+    // Native continuation admission occurs at Pi’s pre-provider context boundary.
+    if (message?.customType === 'codeflare-goal-reminder' && message.details) await harness.runContext([message]);
   };
   const finish = async (text = 'External result is not available yet.', turns = 1, errorMessage, settle = true) => {
     const message = { role: 'assistant', content: [{ type: 'text', text }],
@@ -633,6 +639,75 @@ it('REQ-OPS-025 AC6: Goal 0.56.0 rejects a prepared 0.55 runtime before writing'
   assert.deepEqual(snapshot(root), before);
 });
 
+it('REQ-OPS-025 AC6: the locked Goal matches the reviewed behavior fixture', () => {
+  const lock = JSON.parse(readFileSync(new URL('../../preseed/agents/pi/package-lock.json', import.meta.url)));
+  const candidate = lock.packages['node_modules/@narumitw/pi-goal'];
+  assert.equal(candidate.version, LATEST);
+  if (process.env.GOAL_CANDIDATE !== undefined) assert.equal(candidate.version, process.env.GOAL_CANDIDATE);
+  assert.equal(candidate.integrity, GOAL_FIXTURES[candidate.version]);
+});
+
+it('REQ-AGENT-293: explicit completion report consent preserves the native tool-free report', async t => {
+  const s = await createStallScenario(t, LATEST, {}, { completionSummary: { enabled: true } });
+  await s.begin();
+  assert.equal((await standaloneCompletion(s)).terminate, true);
+  assert.equal(s.harness.messages.length, 1);
+  assert.equal(s.harness.messages[0].custom.customType, 'goal-summary');
+  await s.begin();
+  const result = await s.harness.dispatch('tool_call', { toolCallId: 'denied', toolName: 'bash' });
+  assert.equal(result.block, true);
+  assert.equal(result.terminate, true);
+});
+
+it('REQ-AGENT-293: completion does not start a separate paid report by default', async t => {
+  const s = await createStallScenario(t, LATEST);
+  await s.begin();
+  const result = await standaloneCompletion(s);
+  assert.match(result.content[0].text, /^Goal complete:/);
+  assert.equal(result.terminate, true);
+  t.mock.timers.tick(180_000);
+  assert.deepEqual(s.harness.messages, []);
+});
+
+it('REQ-AGENT-299: matching text with a forged continuation ticket cannot start or enter context', async t => {
+  const s = await createStallScenario(t, LATEST);
+  await s.begin();
+  await s.finish();
+  t.mock.timers.tick(180_000);
+  const reminder = s.harness.messages.shift();
+  assert.equal(reminder.custom.customType, 'codeflare-goal-reminder');
+  reminder.custom.details.iteration++;
+  await s.begin(reminder);
+  assert.equal(s.harness.aborts.length, 1);
+  const context = await s.harness.runContext([reminder.custom]);
+  assert.ok(!context.messages.some(message => message.content === reminder.content));
+});
+
+it('REQ-AGENT-299: an invalid queued ticket aborts before the provider, even without a new prompt boundary', async t => {
+  const s = await createStallScenario(t, LATEST);
+  await s.begin();
+  await s.finish();
+  t.mock.timers.tick(180_000);
+  const { custom } = s.harness.messages.shift();
+  custom.details.marker = 'invalid';
+  await s.harness.dispatch('message_start', { message: custom });
+  const context = await s.harness.runContext([custom]);
+  assert.equal(s.harness.aborts.length, 1);
+  assert.ok(!context.messages.some(message => message.content === custom.content));
+});
+
+it('REQ-AGENT-293: native mixed wait batches reject every sibling before execution', async t => {
+  const s = await createStallScenario(t, LATEST);
+  await s.begin();
+  const calls = ['bash', 'goal_wait'].map(name => ({ type: 'toolCall', id: name, name }));
+  s.harness.ctx.sessionManager.getLeafEntry = () => ({ type: 'message', message: { role: 'assistant', content: calls } });
+  for (const call of calls) {
+    const result = await s.harness.dispatch('tool_call', { toolCallId: call.id, toolName: call.name });
+    assert.equal(result?.block, true);
+    assert.match(result.reason, /entire batch was rejected/);
+  }
+});
+
 for (const version of Object.keys(GOAL_FIXTURES)) {
   describe(`Goal ${version}`, () => {
     it('REQ-AGENT-111 / REQ-OPS-020: prepares the exact release and repeats byte-identically', t => {
@@ -649,8 +724,13 @@ for (const version of Object.keys(GOAL_FIXTURES)) {
         ['package.json', manifest => ({ ...manifest, name: 'unreviewed' }), /identity mismatch/],
         ['package.json', manifest => ({ ...manifest, version: '0.0.0' }), /!= expected/],
         ['package.json', manifest => ({ ...manifest, pi: { extensions: ['./unknown.ts'] } }), /unsupported Pi extension entrypoint/],
+        ...(version === '0.58.3' ? [
+          ['package.json', manifest => ({ ...manifest, imports: { '#summary-template': './README.md' } }), /summary template/],
+          ['templates/summary.md', null, /source digest changed/],
+        ] : []),
         ...['index', 'commands', 'goal', 'lifecycle', 'persistence', 'prompts', 'runtime', 'safety',
           'settings', 'tool-policy', 'tools', 'usage-limit-recovery', 'usage-reset',
+          ...(version === '0.58.3' ? ['completion-summary', 'continuation', 'markers', 'settings-ui'] : []),
           ...(version !== '0.55.1' ? ['wait-renderer'] : []), 'command-registration', 'command'].map(name => [`src/${name}.ts`, null, /source digest changed/]),
       ]) {
         it(`rejects ${phase} ${path} drift (${diagnostic.source}) before any package write`, t => {
@@ -1674,6 +1754,7 @@ it('REQ-AGENT-129 AC6: defaults missing limits to bounded stalls and three-minut
   assert.deepEqual(normalized, {
     retryUsageLimits: false,
     defaultWaitDelayMs: 300_000,
+    completionSummary: { enabled: false },
     rpc: { enabled: false },
     continuationLimits: { automaticTurns: null, noProgressTurns: 5, minIntervalMs: 180_000 },
   });
@@ -1689,6 +1770,7 @@ it('REQ-AGENT-129 AC7: saves the delay without dropping unknown fields', async (
     unknownRoot: 'keep',
     retryUsageLimits: false,
     defaultWaitDelayMs: null,
+    completionSummary: { enabled: false },
     rpc: { enabled: false, unknownRpc: 'keep' },
     continuationLimits: {
       unknownLimit: 'keep',

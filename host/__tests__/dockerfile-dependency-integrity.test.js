@@ -125,7 +125,7 @@ describe('REQ-OPS-033: build dependencies have committed integrity', () => {
   });
 
   it('image-owned Oxlint has an exact pin and complete committed integrity tree', () => {
-    assert.equal(oxlintPackage.dependencies.oxlint, '1.97.0');
+    assert.equal(oxlintPackage.dependencies.oxlint, '1.98.0');
     assert.deepEqual(oxlintLock.packages[''].dependencies, oxlintPackage.dependencies);
     assertCompleteIntegrityTree(oxlintLock);
   });
@@ -177,7 +177,10 @@ describe('REQ-OPS-033: build dependencies have committed integrity', () => {
       npmToolsPackage.dependencies['@earendil-works/pi-coding-agent'],
     );
     assert.deepEqual(browserRunLock.packages[''].dependencies, browserRunPackage.dependencies);
-    assert.equal(browserRunPackage.overrides['@hono/node-server'], '2.1.12');
+    const browserServer = browserRunPackage.overrides['@hono/node-server'];
+    assert.match(browserServer, /^2\.\d+\.\d+$/);
+    assert.ok(atLeast(browserServer, '2.1.13'));
+    assert.deepEqual(new Set(versionsOf(browserRunLock, '@hono/node-server')), new Set([browserServer]));
     assert.deepEqual(wranglerLock.packages[''].dependencies, wranglerPackage.dependencies);
     assertCompleteIntegrityTree(piLock);
     assertCompleteIntegrityTree(browserRunLock);
@@ -285,11 +288,31 @@ describe('REQ-OPS-033: build dependencies have committed integrity', () => {
         'committed runtime packages must agree with the regeneration override');
     }
 
-    for (const [lockfile, manifest] of [[rootLock, rootPackage], [wranglerLock, wranglerPackage]]) {
-      const versions = versionsOf(lockfile, 'undici');
-      assert.ok(versions.length > 0, 'undici must be represented in each 7.x runtime lock');
-      assert.ok(versions.every((version) => version.startsWith('7.') && atLeast(version, '7.29.1')));
-      assert.ok(atLeast(manifest.overrides.undici, '7.29.1'), 'the manifest override must not restore vulnerable undici');
+    const workflowTransport = versionsOf(wranglerLock, 'undici');
+    assert.ok(workflowTransport.length > 0);
+    assert.ok(workflowTransport.every(version => version.startsWith('7.') && atLeast(version, '7.29.1')));
+    assert.ok(atLeast(wranglerPackage.overrides.undici, '7.29.1'));
+
+    const legacy = rootPackage.overrides['undici@<8'];
+    const modern = rootPackage.overrides['undici@8'];
+    assert.equal(rootPackage.overrides.undici, undefined, 'a global override can downgrade Wrangler');
+    assert.match(legacy, /^7\.\d+\.\d+$/);
+    assert.match(modern, /^8\.\d+\.\d+$/);
+    assert.ok(atLeast(legacy, '7.29.1') && atLeast(modern, '8.13.1'));
+    assert.deepEqual(new Set(versionsOf(rootLock, 'undici')), new Set([legacy, modern]));
+    // Check actual nearest resolutions: npm may hoist either major.
+    for (const [path, metadata] of Object.entries(rootLock.packages)) {
+      const requested = metadata.dependencies?.undici;
+      if (!requested) continue;
+      const parents = path.split('/node_modules/');
+      let resolved;
+      while (parents.length && !resolved) {
+        resolved = rootLock.packages[`${parents.join('/node_modules/')}/node_modules/undici`];
+        parents.pop();
+      }
+      resolved ??= rootLock.packages['node_modules/undici'];
+      assert.match(requested, /^\^?[678]\./, path);
+      assert.equal(resolved?.version, /^\^?8\./.test(requested) ? modern : legacy, path);
     }
     // GHSA-wq5f-xc86-pv6w: patched sharp and its coherent prebuilt libvips family.
     for (const lockfile of [rootLock, wranglerLock, landingLock]) {

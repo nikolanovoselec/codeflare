@@ -439,7 +439,7 @@ describe('SettingsPanel Component / REQ-AGENT-019 (branded settings UI)', () => 
       await fireEvent.click(control);
 
       expect(mockSetAgentNotificationsEnabled).toHaveBeenCalledWith(true);
-      expect(control).toHaveAttribute('aria-checked', 'true');
+      await waitFor(() => expect(control).toHaveAttribute('aria-checked', 'true'));
     });
 
     it('turning the switch off unsubscribes locally and deletes server registration', async () => {
@@ -453,7 +453,7 @@ describe('SettingsPanel Component / REQ-AGENT-019 (branded settings UI)', () => 
       await fireEvent.click(control);
 
       expect(mockSetAgentNotificationsEnabled).toHaveBeenCalledWith(false);
-      expect(control).toHaveAttribute('aria-checked', 'false');
+      await waitFor(() => expect(control).toHaveAttribute('aria-checked', 'false'));
     });
 
     it('legacy granted permission without a valid subscription still reads off', async () => {
@@ -473,7 +473,7 @@ describe('SettingsPanel Component / REQ-AGENT-019 (branded settings UI)', () => 
       const control = await screen.findByTestId('settings-agent-notifications');
       await fireEvent.click(control);
       expect(control).toHaveAttribute('aria-checked', 'false');
-      expect(screen.getByTestId('settings-agent-notifications-status')).toHaveTextContent('Blocked in browser site settings');
+      await waitFor(() => expect(screen.getByTestId('settings-agent-notifications-status')).toHaveTextContent('Blocked in browser site settings'));
     });
 
     it('keeps a successful enable when an earlier passive read resolves off', async () => {
@@ -571,8 +571,8 @@ describe('SettingsPanel Component / REQ-AGENT-019 (branded settings UI)', () => 
         fireEvent.click(screen.getByTestId('accordion-header-session'));
         const control = await screen.findByTestId('settings-agent-notifications');
         await fireEvent.click(control);
-        expect(screen.getByTestId('settings-agent-notifications-status'))
-          .toHaveAttribute('data-guidance', 'ios-install');
+        await waitFor(() => expect(screen.getByTestId('settings-agent-notifications-status'))
+          .toHaveAttribute('data-guidance', 'ios-install'));
       } finally {
         mobileState.iosInstall = false;
       }
@@ -724,9 +724,11 @@ describe('SettingsPanel Component / REQ-AGENT-019 (branded settings UI)', () => 
       fireEvent.click(screen.getByTestId('accordion-header-session'));
       await waitFor(() => expect(screen.getByTestId('session-mode-advanced')).not.toBeDisabled());
       setIsOpen(false);
+      await waitFor(() => expect(screen.getByTestId('settings-panel')).toHaveAttribute('aria-hidden', 'true'));
       mockGetUser.mockResolvedValueOnce({ email: 'test@example.com', authenticated: true,
         bucketName: 'test', subscribedMode: 'advanced', allowedModes: ['default'] });
       setIsOpen(true);
+      await waitFor(() => expect(screen.getByTestId('settings-panel')).toHaveAttribute('aria-hidden', 'false'));
       fireEvent.click(screen.getByTestId('accordion-header-session'));
       await waitFor(() => expect(screen.getByTestId('session-mode-advanced')).toBeDisabled());
     });
@@ -840,7 +842,7 @@ describe('SettingsPanel Component / REQ-AGENT-019 (branded settings UI)', () => 
     const original = branding();
     afterEach(() => { applyPersonalAppearance(); applyBranding(original); });
 
-    it('hides all personal fields and Reset when disabled, keeping unrelated settings available', () => {
+    it('hides all personal fields and Reset when disabled, keeping unrelated settings available', async () => {
       localStorageMock.getItem.mockReturnValue(JSON.stringify({ accentColor: '#ff0000' }));
       applyBranding({ ...defaults, allowPersonalOverrides: false });
       render(() => <SettingsPanel isOpen onClose={() => {}} />);
@@ -852,7 +854,7 @@ describe('SettingsPanel Component / REQ-AGENT-019 (branded settings UI)', () => 
       expect(screen.getByRole('switch', { name: 'Show tips on dashboard' })).toBeVisible();
       expect(screen.getByRole('switch', { name: 'Show button labels' })).toBeVisible();
       applyBranding(defaults);
-      expect(screen.getByLabelText('Accent color')).toHaveValue('#112233');
+      expect(await screen.findByLabelText('Accent color')).toHaveValue('#112233');
       expect(screen.getByRole('button', { name: 'Reset to admin defaults' })).toBeDisabled();
     });
 
@@ -1411,7 +1413,7 @@ describe('SettingsPanel Component / REQ-AGENT-019 (branded settings UI)', () => 
       expect(screen.getByTestId('accordion-header-appearance')).toHaveAttribute('aria-expanded', 'false');
     });
 
-    it('shows available tour progress and starts Settings without closing', () => {
+    it('shows available tour progress and starts Settings without closing', async () => {
       const { panel, launches, setItems } = manage();
       for (const status of ['Not started', 'In progress', 'Completed', 'Dismissed']) {
         expect(panel.getByText(status)).toBeInTheDocument();
@@ -1421,7 +1423,7 @@ describe('SettingsPanel Component / REQ-AGENT-019 (branded settings UI)', () => 
       fireEvent.click(panel.getByRole('button', { name: 'Start Settings' }));
       expect(launches).toEqual([{ id: 'settings', settingsOpen: true }]);
       setItems([]);
-      expect(panel.queryByRole('listitem')).not.toBeInTheDocument();
+      await waitFor(() => expect(panel.queryByRole('listitem')).not.toBeInTheDocument());
       expect(panel.getByText(/no tours available/i)).toBeInTheDocument();
     });
 
@@ -1432,7 +1434,7 @@ describe('SettingsPanel Component / REQ-AGENT-019 (branded settings UI)', () => 
         expect(launches).toEqual([{ id, settingsOpen: false }]);
       });
 
-    it('allows manual tours with automatic tours off and cancels a queued tour', () => {
+    it('allows manual tours with automatic tours off and cancels a queued tour', async () => {
       const { panel, setPending } = manage();
       const toggle = panel.getByRole('switch', { name: 'Automatic tours' });
       expect(toggle).toHaveAttribute('aria-checked', 'true');
@@ -1440,19 +1442,19 @@ describe('SettingsPanel Component / REQ-AGENT-019 (branded settings UI)', () => 
       expect(toggle).toHaveAttribute('aria-checked', 'false');
       expect(panel.getByRole('button', { name: 'Resume Storage Browser' })).toBeEnabled();
       setPending('Storage Browser');
-      expect(panel.getByRole('status')).toHaveTextContent('Storage Browser');
+      expect(await panel.findByRole('status')).toHaveTextContent('Storage Browser');
       fireEvent.click(panel.getByRole('button', { name: 'Cancel queued tour' }));
       expect(panel.queryByText(/Storage Browser is queued/)).not.toBeInTheDocument();
       expect(panel.queryByRole('button', { name: 'Cancel queued tour' })).not.toBeInTheDocument();
     });
 
-    it('keeps Guided Setup available while loading and retries tour errors', () => {
+    it('keeps Guided Setup available while loading and retries tour errors', async () => {
       const { panel, setReady, setError } = manage();
       setReady(false);
-      expect(panel.getByRole('status')).toHaveTextContent(/loading/i);
+      expect(await panel.findByRole('status')).toHaveTextContent(/loading/i);
       expect(panel.queryByRole('switch')).not.toBeInTheDocument();
       setError('Could not load tours.');
-      expect(panel.getByRole('alert')).toHaveTextContent('Could not load tours.');
+      expect(await panel.findByRole('alert')).toHaveTextContent('Could not load tours.');
       expect(panel.getByRole('link', { name: 'Guided Setup' })).toHaveAttribute('href', '/app/onboarding');
       fireEvent.click(panel.getByRole('button', { name: 'Retry' }));
       expect(panel.queryByRole('alert')).not.toBeInTheDocument();
@@ -1582,7 +1584,9 @@ describe('SettingsPanel Component / REQ-AGENT-019 (branded settings UI)', () => 
 
       // Close and reopen
       setIsOpen(false);
+      await waitFor(() => expect(screen.getByTestId('settings-panel')).toHaveAttribute('aria-hidden', 'true'));
       setIsOpen(true);
+      await waitFor(() => expect(screen.getByTestId('settings-panel')).toHaveAttribute('aria-hidden', 'false'));
 
       // Appearance should be expanded again
       const appearanceHeader = screen.getByTestId('accordion-header-appearance');

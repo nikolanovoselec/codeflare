@@ -4,7 +4,19 @@ Semantic changes to the specification. Git history captures diffs; this file cap
 
 Earlier history is retained in the [November archive](changes-archive-2026-11.md).
 
+## 2026-12-28
+
+- REQ-IDE-059: Exclude Claude’s separate desktop voice installer from the browser IDE while retaining the ban on staged VSIX archives.
+
+- REQ-LANDING-019: Include Guided Tours in the workspace comparison with desktop views of session actions and Storage Browser sync.
+
+- REQ-MEM-015 and REQ-MEM-030: Retry failed extraction launches within the existing limits. Preserve a trim check interrupted before dispatch until user work resumes on that branch.
+
 ## 2026-12-27
+
+- REQ-BROWSER-009: Keep the six-minute remote CDP budget separate from Chrome’s opening handshake deadline and preserve authorization without logging header values.
+
+- REQ-AGENT-293, REQ-AGENT-299 and REQ-OPS-025: Require valid Goal continuation tickets, keep paid completion reports opt-in and qualify the prepared Goal under both Pi installations before publishing a bump.
 
 - REQ-TERM-060 through REQ-TERM-063 cover spotlight presentation and walkthroughs. Follow newly opened Code agent choices and leave reset confirmation available before advancing.
 
@@ -16,7 +28,7 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 
 - REQ-TERM-062, REQ-TERM-063 and REQ-TERM-059: Distinguish task counts, cleanup and creation drafts, explain the browser editor’s session runtime and follow the actual order of browser, switcher and terminal controls.
 
-- REQ-TERM-060: Distinguish the opaque Guided tour card from the accent-outlined feature throughout the app.
+- REQ-TERM-060: Use a dark Guided tour card with an accent border and connector, compass progress and the active interface font and scale throughout the app.
 
 - REQ-TERM-063: Reveal Settings controls in panel order, respecting device and account restrictions without activating the settings.
 

@@ -1,4 +1,4 @@
-import { Component, Show, onMount } from 'solid-js';
+import { Component, Show, onSettled } from 'solid-js';
 import {
   mdiCheckCircleOutline,
   mdiAlertCircleOutline,
@@ -19,7 +19,7 @@ const WelcomeStep: Component<{ initializationComplete?: boolean }> = (props) => 
         ? { id: 'onboarding', label: 'Onboarding' }
         : { id: 'default', label: 'Default' };
 
-  onMount(() => {
+  onSettled(() => {
     setupStore.detectToken();
   });
 

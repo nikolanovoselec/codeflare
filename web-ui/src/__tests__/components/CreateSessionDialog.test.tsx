@@ -452,7 +452,7 @@ describe('CreateSessionDialog', () => {
       pi.focus();
       vi.stubGlobal('innerWidth', 768);
       rect = new DOMRect(560, 72, 176, 52);
-      window.dispatchEvent(new Event('resize'));
+      fireEvent.resize(window);
       expect(parseFloat(getComputedStyle(dialog).width)).toBe(width);
       expect(dialog.style.top).toBe('132px');
       expect(dialog.style.right).toBe('32px');
@@ -472,25 +472,25 @@ describe('CreateSessionDialog', () => {
       const right = window.innerWidth - parseFloat(dialog.style.right);
       expect(right - width).toBe(8);
       rect = new DOMRect(900, 100, 180, 44);
-      window.dispatchEvent(new Event('resize'));
+      fireEvent.resize(window);
       expect(dialog.style.right).toBe('8px');
     });
 
     it('uses the available height for a tall catalog and flips above a low button on resize', () => {
       const { dialog } = openPicker();
       Object.defineProperty(dialog, 'scrollHeight', { value: 500 });
-      window.dispatchEvent(new Event('resize'));
+      fireEvent.resize(window);
       expect(parseFloat(dialog.style.maxHeight)).toBeGreaterThanOrEqual(dialog.scrollHeight);
 
       vi.stubGlobal('innerHeight', 500);
       rect = new DOMRect(800, 450, 160, 40);
-      window.dispatchEvent(new Event('resize'));
+      fireEvent.resize(window);
       expect(dialog.style.bottom).toBe('58px');
       expect(dialog.style.top).toBe('');
       expect(dialog.style.maxHeight).toBe('434px');
 
       rect = new DOMRect(800, 160, 160, 40);
-      window.dispatchEvent(new Event('resize'));
+      fireEvent.resize(window);
       expect(dialog.style.top).toBe('208px');
       expect(dialog.style.bottom).toBe('');
       expect(dialog.style.maxHeight).toBe('284px');

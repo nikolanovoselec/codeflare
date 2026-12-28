@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, cleanup, fireEvent, waitFor, within } from '@solidjs/testing-library';
-import { createSignal, type ComponentProps } from 'solid-js';
+import { createSignal, flush, type ComponentProps } from 'solid-js';
 import FileList from '../../components/storage/FileList';
 import { getViewUrl } from '../../api/storage';
 import * as storageApi from '../../api/storage';
@@ -311,7 +311,7 @@ it.each([false, true])('REQ-STOR-016: only visible overflowing filenames and pat
     }
     await vi.advanceTimersByTimeAsync(3000);
     expect([file.scrollLeft, path.scrollLeft]).toEqual([0, 0]);
-    setActive(true);
+    flush(() => setActive(true));
     show(path);
     show(fit);
     await vi.advanceTimersByTimeAsync(2000);
@@ -323,8 +323,8 @@ it.each([false, true])('REQ-STOR-016: only visible overflowing filenames and pat
     await vi.advanceTimersByTimeAsync(1);
     expect(file.scrollLeft).toBe(250);
     expect(file.dataset.motion).toBe('smooth');
-    setActive(false);
-    setActive(true);
+    flush(() => setActive(false));
+    flush(() => setActive(true));
     show(file);
     expect(file.scrollLeft).toBe(0);
     await vi.advanceTimersByTimeAsync(1000);
@@ -363,7 +363,7 @@ async function verifySelectionOverflow(standalone: boolean) {
     show(file);
     await vi.advanceTimersByTimeAsync(2000);
     expect(file.scrollLeft).toBe(0);
-    setSelecting(true);
+    flush(() => setSelecting(true));
     resizes.get(file)?.([{ target: file }]);
     await vi.advanceTimersByTimeAsync(1999);
     expect(file.scrollLeft).toBe(0);
@@ -373,7 +373,7 @@ async function verifySelectionOverflow(standalone: boolean) {
     expect(file.scrollLeft).toBe(30);
     expect(getByText('12 B').scrollLeft).toBe(0);
     expect(getByRole('checkbox')).toBeVisible();
-    setSelecting(false);
+    flush(() => setSelecting(false));
     resizes.get(file)?.([{ target: file }]);
     expect(file.scrollLeft).toBe(0);
   } finally { vi.useRealTimers(); }
@@ -403,10 +403,10 @@ it('REQ-STOR-016: long folder paths reveal their end two seconds after appearing
     await vi.advanceTimersByTimeAsync(1);
     expect(long).toHaveBeenCalledWith({ left: 300, behavior: 'smooth' });
     expect(short).not.toHaveBeenCalled();
-    setPrefixes(['second/removed/']);
+    flush(() => setPrefixes(['second/removed/']));
     const abandoned = setup('removed', 420);
     await vi.advanceTimersByTimeAsync(1000);
-    setPrefixes(['third/current/']);
+    flush(() => setPrefixes(['third/current/']));
     const current = setup('current', 500);
     await vi.advanceTimersByTimeAsync(1000);
     expect(abandoned).not.toHaveBeenCalled();

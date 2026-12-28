@@ -1,4 +1,5 @@
-import { Component, JSX, createMemo } from 'solid-js';
+import { Component, createMemo } from 'solid-js';
+import type { JSX } from '@solidjs/web';
 import TerminalGrid, { type TerminalGridPane } from './TerminalGrid';
 import type { TerminalTab, TileLayout } from '../types';
 

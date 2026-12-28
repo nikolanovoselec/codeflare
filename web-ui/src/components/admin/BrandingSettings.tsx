@@ -1,4 +1,4 @@
-import { type Component, Show, createMemo, createSignal, onCleanup, onMount } from 'solid-js';
+import { type Component, Show, createMemo, createSignal, onCleanup, onSettled } from 'solid-js';
 import { brandColorPattern, brandTitlePattern, getBranding, resetDashboardTips, saveBranding, type Branding, type BrandingPatch } from '../../api/branding';
 import { apiErrorMessage } from '../../api/fetch-helper';
 import { mdiAccountCogOutline, mdiImageOutline } from '@mdi/js';
@@ -73,7 +73,7 @@ const BrandingSettings: Component = () => {
     try { reset(await getBranding()); }
     catch { setError('Branding could not be loaded.'); }
   };
-  onMount(() => void load());
+  onSettled(() => void load());
 
   const chooseIcon = async (input: HTMLInputElement) => {
     const file = input.files?.[0];
@@ -142,7 +142,7 @@ const BrandingSettings: Component = () => {
         <div class="admin-form-field">
           <label for="branding-title">Title</label>
           <input id="branding-title" placeholder="CODEFLARE" value={title()} aria-describedby="branding-title-help"
-            aria-invalid={invalidTitle()} onInput={event => { edited(); setTitle(event.currentTarget.value); }} />
+            aria-invalid={invalidTitle() ? 'true' : 'false'} onInput={event => { edited(); setTitle(event.currentTarget.value); }} />
           <span id="branding-title-help" class="admin-visually-hidden">Up to 32 printable ASCII characters. Leave blank for CODEFLARE.</span>
         </div>
         <div class="admin-branding-policy">

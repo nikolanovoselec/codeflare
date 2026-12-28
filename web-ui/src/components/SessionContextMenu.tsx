@@ -22,10 +22,8 @@ interface SessionContextMenuProps {
 
 const SessionContextMenu: Component<SessionContextMenuProps> = (props) => {
   const [confirmingDelete, setConfirmingDelete] = createSignal(false);
-  createEffect(() => {
-    // A new recovery revision needs its own explicit confirmation.
-    void props.discardMemory;
-    void props.canDelete;
+  // A new recovery revision needs its own explicit confirmation.
+  createEffect(() => [props.discardMemory, props.canDelete], () => {
     setConfirmingDelete(false);
   });
   const [renaming, setRenaming] = createSignal(false);
@@ -39,8 +37,8 @@ const SessionContextMenu: Component<SessionContextMenuProps> = (props) => {
   };
 
   let renameInput: HTMLInputElement | undefined;
-  createEffect(() => {
-    if (renaming()) {
+  createEffect(renaming, active => {
+    if (active) {
       renameInput?.focus();
       renameInput?.select();
     }
@@ -84,7 +82,7 @@ const SessionContextMenu: Component<SessionContextMenuProps> = (props) => {
 
   const handleRenameSubmit = (e: Event) => {
     e.preventDefault();
-    const next = draftName().trim();
+    const next = (renameInput?.value ?? draftName()).trim();
     if (!next) return;
     props.onRename(next);
     resetTransient();
@@ -138,7 +136,7 @@ const SessionContextMenu: Component<SessionContextMenuProps> = (props) => {
               data-testid="context-menu-rename-input"
               aria-label="Session name"
               value={draftName()}
-              maxLength={100}
+              maxlength={100}
               onInput={(e) => setDraftName(e.currentTarget.value)}
               onKeyDown={handleRenameKeyDown}
             />

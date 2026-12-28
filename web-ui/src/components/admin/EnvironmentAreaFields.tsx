@@ -1,5 +1,5 @@
 /* v8 ignore start -- user-validated administration UI */
-import { For, Match, Show, Switch, createSignal, type Component } from 'solid-js';
+import { For, Match, Show, Switch, createSignal, untrack, type Component } from 'solid-js';
 import type { AdministrationMode, ConfigurationSection } from '../../types';
 import { isUsageRate } from '../../../../src/lib/usage-rate';
 import { ianaTimezoneOptions } from '../../lib/iana-timezones';
@@ -23,8 +23,9 @@ function list(value: unknown): string[] { return Array.isArray(value) ? value.ma
 function lines(value: unknown): string { return list(value).join('\n'); }
 
 const CustomScopeFields: Component<{ saved: string; cloudflare?: boolean }> = props => {
-  const [enabled, setEnabled] = createSignal(Boolean(props.saved));
-  const [scopes, setScopes] = createSignal(props.saved);
+  const initial = untrack(() => props.saved);
+  const [enabled, setEnabled] = createSignal(Boolean(initial));
+  const [scopes, setScopes] = createSignal(initial);
   return <div class="admin-form-wide">
     <label class="admin-toggle-field">
       <input name="customScopesEnabled" type="checkbox" checked={enabled()} onChange={event => setEnabled(event.currentTarget.checked)} />
@@ -32,7 +33,7 @@ const CustomScopeFields: Component<{ saved: string; cloudflare?: boolean }> = pr
     </label>
     <Show when={enabled()}>
       <label class="admin-form-field"><span>OAuth scopes, one per line</span>
-        <textarea name="customScopes" rows="4" required maxLength={4096} value={scopes()}
+        <textarea name="customScopes" rows="4" required maxlength={4096} value={scopes()}
           onInput={event => setScopes(event.currentTarget.value)} />
       </label>
       <p class="admin-help-text">New connections request only these scopes. {props.cloudflare
@@ -49,10 +50,10 @@ const EnvironmentAreaFields: Component<Props> = (props) => {
     return isUsageRate(rate) ? rate : undefined;
   };
   const jwtCurrent = () => record(current().jwtStamping);
-  const [jwtMode, setJwtMode] = createSignal(text(jwtCurrent().mode) || 'off');
-  const [githubProvider, setGithubProvider] = createSignal(text(current().providerType) || 'app');
-  const [restrictCloudflareAccounts, setRestrictCloudflareAccounts] = createSignal(Boolean(text(current().allowedAccountIds)));
-  const [cloudflareClientId, setCloudflareClientId] = createSignal(text(current().clientId));
+  const [jwtMode, setJwtMode] = createSignal(untrack(() => text(jwtCurrent().mode) || 'off'));
+  const [githubProvider, setGithubProvider] = createSignal(untrack(() => text(current().providerType) || 'app'));
+  const [restrictCloudflareAccounts, setRestrictCloudflareAccounts] = createSignal(untrack(() => Boolean(text(current().allowedAccountIds))));
+  const [cloudflareClientId, setCloudflareClientId] = createSignal(untrack(() => text(current().clientId)));
   const field = (name: string, label: string, type = 'text', value: unknown = current()[name]) => (
     <label class="admin-form-field"><span>{label}</span><input name={name} type={type} value={value === null || value === undefined ? '' : String(value)} /></label>
   );
@@ -142,7 +143,7 @@ const EnvironmentAreaFields: Component<Props> = (props) => {
         </label>
         <Show when={restrictCloudflareAccounts()}>
           <label class="admin-form-field"><span>Cloudflare account IDs, one per line</span>
-            <textarea name="allowedAccountIds" rows="4" required maxLength={4096}>{text(current().allowedAccountIds)}</textarea>
+            <textarea name="allowedAccountIds" rows="4" required maxlength={4096}>{text(current().allowedAccountIds)}</textarea>
           </label>
           <p class="admin-help-text">Limits which accounts users can connect or select. API access still follows the permissions of the Cloudflare grant.</p>
         </Show>

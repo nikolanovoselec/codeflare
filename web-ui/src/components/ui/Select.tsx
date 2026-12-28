@@ -31,7 +31,7 @@ const Select: Component<SelectProps> = (props) => (
     onChange={(e) => props.onChange(e.currentTarget.value)}
   >
     <For each={props.options}>
-      {(opt) => <option value={opt.value}>{opt.label}</option>}
+      {(opt) => <option value={opt.value} selected={opt.value === props.value}>{opt.label}</option>}
     </For>
   </select>
 );

@@ -1,4 +1,4 @@
-import { Component, createEffect, createRenderEffect, onCleanup } from 'solid-js';
+import { Component, createEffect, createSignal } from 'solid-js';
 import { createOverlayPosition } from '../lib/overlay-position';
 import StorageBrowser from './StorageBrowser';
 import '../styles/storage-panel.css';
@@ -12,25 +12,26 @@ interface StoragePanelProps {
 }
 
 const StoragePanel: Component<StoragePanelProps> = (props) => {
-  let panel!: HTMLElement;
+  const [panel, setPanel] = createSignal<HTMLElement>();
   const position = createOverlayPosition(() => {
     const anchor = props.anchorRef;
-    if (!props.isOpen || !anchor) return;
-    return { anchor, panel, bounds: props.workspaceRef, placement: 'storage' };
+    const element = panel();
+    if (!props.isOpen || !anchor || !element) return;
+    return { anchor, panel: element, bounds: props.workspaceRef, placement: 'storage' };
   });
   const dismiss = () => {
     const anchor = props.anchorRef;
     props.onClose();
     anchor?.focus({ preventScroll: true });
   };
-  createEffect(() => {
-    if (!props.isOpen) return;
-    panel.focus({ preventScroll: true });
+  createEffect(() => props.isOpen && panel(), element => {
+    if (!element) return;
+    element.focus({ preventScroll: true });
     const escape = (event: KeyboardEvent) => {
       if (event.key === 'Escape' && !event.defaultPrevented) dismiss();
     };
     document.addEventListener('keydown', escape);
-    onCleanup(() => document.removeEventListener('keydown', escape));
+    return () => document.removeEventListener('keydown', escape);
   });
 
   return (
@@ -49,13 +50,10 @@ const StoragePanel: Component<StoragePanelProps> = (props) => {
         style={position()}
         role="dialog"
         aria-label="Storage Browser"
-        tabIndex={-1}
-        aria-hidden={!props.isOpen}
-        // Remove the closed dialog from the focus order before effects run.
-        ref={el => {
-          panel = el;
-          createRenderEffect(() => el.toggleAttribute('inert', !props.isOpen));
-        }}
+        tabindex={-1}
+        aria-hidden={props.isOpen ? 'false' : 'true'}
+        inert={!props.isOpen}
+        ref={setPanel}
       >
         <StorageBrowser standalone active={props.isOpen} onEntry={props.onStorageEntry} />
       </aside>

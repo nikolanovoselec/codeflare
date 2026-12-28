@@ -1,4 +1,5 @@
-import { createEffect, createSignal, onCleanup, type JSX } from 'solid-js';
+import type { JSX } from '@solidjs/web';
+import { createEffect, createSignal } from 'solid-js';
 
 // Header menus belong to the visible workspace, not a parked chat/terminal.
 // A Dashboard launcher instead supplies its scrolling panel as the boundary.
@@ -19,8 +20,7 @@ type Overlay = {
 
 export function createOverlayPosition(open: () => Overlay | undefined) {
   const [position, setPosition] = createSignal<JSX.CSSProperties>({});
-  createEffect(() => {
-    const overlay = open();
+  createEffect(open, overlay => {
     if (!overlay) {
       setPosition({});
       return;
@@ -92,7 +92,7 @@ export function createOverlayPosition(open: () => Overlay | undefined) {
     document.addEventListener('scroll', onScroll, true);
     viewport?.addEventListener('resize', update);
     viewport?.addEventListener('scroll', update);
-    onCleanup(() => {
+    return () => {
       resize?.disconnect();
       panes?.disconnect();
       storageSheet?.removeEventListener('change', update);
@@ -100,7 +100,7 @@ export function createOverlayPosition(open: () => Overlay | undefined) {
       document.removeEventListener('scroll', onScroll, true);
       viewport?.removeEventListener('resize', update);
       viewport?.removeEventListener('scroll', update);
-    });
+    };
   });
   return position;
 }

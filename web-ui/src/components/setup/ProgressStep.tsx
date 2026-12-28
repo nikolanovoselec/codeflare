@@ -1,4 +1,4 @@
-import { Component, Show, For, onMount } from 'solid-js';
+import { Component, Show, For, onSettled } from 'solid-js';
 import {
   mdiCog,
   mdiAlertCircle,
@@ -17,7 +17,7 @@ import SetupJourneyNav from './SetupJourneyNav';
 import '../../styles/progress-step.css';
 
 const ProgressStep: Component = () => {
-  onMount(() => {
+  onSettled(() => {
     setupStore.configure();
   });
 

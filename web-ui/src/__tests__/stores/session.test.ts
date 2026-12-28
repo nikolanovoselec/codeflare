@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@solidjs/testing-library';
-import { createComponent, createMemo, createSignal, Show } from 'solid-js';
+import { createComponent, createMemo, createRoot, createSignal, flush, onSettled, Show } from 'solid-js';
 import { createPiWebSurface } from '../../hooks/usePiWebSurface';
 import { getPiWebStatus } from '../../api/pi-web';
 import InitProgress from '../../components/InitProgress';
@@ -137,6 +137,44 @@ describe('Session Store', () => {
     sessionStore.stopAllPolling();
   });
 
+  it('allocates and persists distinct tabs during a single settled callback', () => {
+    const id = 'settled-tabs';
+    const added: Array<string | null> = [];
+    const dispose = createRoot(dispose => {
+      onSettled(() => {
+        sessionStore.initializeTerminalsForSession(id);
+        added.push(sessionStore.addTerminalTab(id), sessionStore.addTerminalTab(id));
+        sessionStore.setTilingLayout(id, '3-split');
+      });
+      return dispose;
+    });
+    try {
+      flush();
+      expect(added).toEqual(['2', '3']);
+      expect(sessionStore.getTabOrder(id)).toEqual(['1', '2', '3']);
+      expect(JSON.parse(localStorage.getItem('codeflare:terminalsPerSession')!)[id].tiling)
+        .toEqual({ enabled: true, layout: '3-split' });
+    } finally {
+      dispose();
+      sessionStore.cleanupTerminalsForSession(id);
+    }
+  });
+
+  it('persists each same-turn tab change and retains tabs across catalog replacement', async () => {
+    const id = 'same-turn-tabs';
+    const saved = () => JSON.parse(localStorage.getItem('codeflare:terminalsPerSession')!)[id];
+    sessionStore.initializeTerminalsForSession(id);
+    expect(sessionStore.addTerminalTab(id)).toBe('2');
+    expect(sessionStore.setTilingLayout(id, '2-split')).toBe(true);
+    expect(sessionStore.addTerminalTab(id)).toBe('3');
+    expect(saved()).toMatchObject({ activeTabId: '3', tabOrder: ['1', '2', '3'], tiling: { enabled: false } });
+    await sessionStore.loadSessions();
+    expect(sessionStore.removeTerminalTab(id, '3')).toBe(true);
+    expect(saved()).toMatchObject({ activeTabId: '1', tabOrder: ['1', '2'] });
+    sessionStore.cleanupTerminalsForSession(id);
+    expect(saved()).toBeUndefined();
+  });
+
   describe('running-session repository clone notices', () => {
     const repo = { full_name: 'octocat/hello', name: 'hello', owner: 'octocat', private: false,
       visibility: 'public' as const, default_branch: 'main', updated_at: '2026-01-01T00:00:00Z' };
@@ -158,7 +196,7 @@ describe('Session Store', () => {
 
     it('REQ-GITHUB-320 AC6: Dashboard clone notification survives picker dismissal and clears after success', async () => {
       const [pickerOpen, setPickerOpen] = createSignal(true);
-      render(() => createComponent(Show, {
+      render(() => Show<boolean>({
         keyed: true,
         get when() { return pickerOpen(); },
         get children() { return createComponent(ClonePicker, { repo, onClose: () => setPickerOpen(false) }); },
@@ -1661,7 +1699,7 @@ describe('Session Store', () => {
           return () => {};
         });
         const [open, setOpen] = createSignal(true);
-        render(() => createComponent(Show, {
+        render(() => Show<boolean>({
           keyed: true,
           get when() { return open(); },
           get children() { return createComponent(ClonePicker, { repo, vibeOnly, onClose: () => setOpen(false) }); },
@@ -1813,6 +1851,7 @@ describe('Session Store', () => {
       await creating;
 
       expect(sessionStore.getTerminalsForSession('clone-terminal')).not.toBeNull();
+      sessionStore.dismissInitProgressForSession('clone-terminal');
     });
   });
 
@@ -2327,8 +2366,14 @@ describe('Session Store', () => {
         ready = complete;
         return () => {};
       };
-      vi.mocked(api.startSession).mockImplementationOnce(captureStart).mockImplementationOnce(captureStart);
+      vi.mocked(api.startSession).mockImplementationOnce(captureStart);
       const [connecting, setConnecting] = createSignal<string | undefined>('Connecting Terminal');
+      // Each attachment event must render at its own timestamp, including the reconnect.
+      const attachmentAt = (time: number, message: string | undefined) => {
+        now.mockReturnValue(time);
+        setConnecting(message);
+        flush();
+      };
       const mount = () => render(() => createComponent(InitProgress, {
         sessionName: 'Code', get progress() { return sessionStore.getInitProgressForSession(id); },
         get connectingTerminal() { return connecting(); },
@@ -2353,14 +2398,11 @@ describe('Session Store', () => {
         expect(screen.getByTestId('init-progress-step-1-time')).toHaveTextContent('3.0s');
         expect(screen.getByTestId('init-progress-step-3-time')).toHaveTextContent('4.0s');
         expect(screen.getByText('Loading Terminal', { selector: '.init-progress-stage-label' })).toBeVisible();
-        now.mockReturnValue(11250);
-        setConnecting(undefined);
+        attachmentAt(11250, undefined);
         expect(surfaceDuration()).toHaveTextContent(/^1\.3s$/);
         expect(screen.getByText('Started in 10.3s')).toBeVisible();
-        now.mockReturnValue(11500);
-        setConnecting('Connecting Terminal');
-        now.mockReturnValue(11800);
-        setConnecting(undefined);
+        attachmentAt(11500, 'Connecting Terminal');
+        attachmentAt(11800, undefined);
         expect(surfaceDuration()).toHaveTextContent(/^1\.3s$/);
         expect(screen.getByText('Started in 10.3s')).toBeVisible();
         attaching.unmount();
@@ -2369,6 +2411,7 @@ describe('Session Store', () => {
         expect(screen.getByRole('button', { name: 'Open' })).toBeVisible();
         expect(surfaceDuration()).toHaveTextContent(/^1\.3s$/);
         expect(screen.getByText('Started in 10.3s')).toBeVisible();
+        vi.mocked(api.startSession).mockImplementationOnce(captureStart);
         const restarted = sessionStore.startSession(id);
         progress({ stage: 'mounting', progress: 90, message: 'Preparing', startedAt: 12000 });
         expect(screen.getByTestId('init-progress-step-0-time')).toHaveTextContent(/^$/);
@@ -2419,7 +2462,7 @@ describe('Session Store', () => {
               if (confirmed !== undefined && confirmed > 6) return createPiWebSurface(id, confirmed);
             });
           }
-          return createComponent(Show, {
+          return Show<boolean>({
             keyed: true,
             get when() { return sessionStore.isSessionInitializing(id); },
             get children() {
@@ -2607,6 +2650,7 @@ describe('Session Store', () => {
         sessionStore.dismissRepositoryRestore(id);
         expect(sessionStore.repositoryRestoreNotices[id]).toBeUndefined();
       } finally {
+        sessionStore.dismissInitProgressForSession(id);
         sessionStore.stopAllPolling();
         vi.useRealTimers();
       }

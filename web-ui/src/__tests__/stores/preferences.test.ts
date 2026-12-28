@@ -1,5 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import {
+  dashboardTipsEnabled,
+  tipsBusy,
   registerPreferencesDeps,
   loadPreferences,
   updateUserPreferences,
@@ -21,6 +23,15 @@ describe('Preferences Store', () => {
       logger: mockLogger,
       setPreferences: mockSetPreferences,
     });
+  });
+
+  it('publishes the optimistic tips choice immediately and releases it on rejection', async () => {
+    mockUpdatePreferences.mockRejectedValueOnce(new Error('save failed'));
+    const saving = updateUserPreferences({ showTips: false });
+    expect(tipsBusy()).toBe(true);
+    expect(dashboardTipsEnabled({})).toBe(false);
+    await expect(saving).rejects.toThrow('save failed');
+    expect(tipsBusy()).toBe(false);
   });
 
   describe('loadPreferences', () => {

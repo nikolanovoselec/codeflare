@@ -47,3 +47,9 @@ Existing flat semantic cache entries remain readable; new entries are sharded by
 [Graphify 0.9.132](https://github.com/Graphify-Labs/graphify/releases/tag/v0.9.132) advances the AST cache schema from 68 to 70. The next authorized refresh may re-extract Go, Kotlin, PHP, Python and Markdown. Do not clear caches or rebuild just for the upgrade.
 
 Compound names can rank differently in queries. `god_nodes` excludes documents, papers and images. If `def` or `outline` warns of partial extraction, check the source before concluding a symbol is absent.
+
+## Graphify 0.9.136 compatibility
+
+[0.9.133–0.9.136](https://github.com/Graphify-Labs/graphify/compare/v0.9.132...v0.9.136) advance the AST cache schema from 70 to 72 and add `.blood` extraction. The next authorized refresh can change call targets, OCaml symbol IDs and file labels after name collisions disappear. Do not clear caches or rebuild for the upgrade. Local label application keeps isolated external imports when rendering saved communities on 0.9.136.
+
+`update --history` opts into a separate `graphify-out/history.json` that retains past facts. Ordinary updates and read-only queries do not request it. Do not create, ingest, export or publish history without explicit authorization. A successful update alone does not prove history was saved; check for a skipped-history warning.

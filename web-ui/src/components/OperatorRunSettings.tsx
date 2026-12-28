@@ -3,18 +3,18 @@ import '../styles/operator-run-settings.css';
 
 const units = { seconds: 1, minutes: 60, hours: 3600 } as const;
 type Unit = keyof typeof units;
+const unitFor = (seconds: number): Unit => seconds % 3600 === 0 ? 'hours' : seconds % 60 === 0 ? 'minutes' : 'seconds';
 export const validRunSeconds = (seconds: number) => Number.isSafeInteger(seconds) && seconds > 0
   && Number.isFinite(new Date(Date.now() + seconds * 1000).getTime());
 
 /** Keep exact seconds on the wire, including values not divisible by a larger unit. */
 export function createRunInterval(seconds = 3600) {
-  const [quantity, setQuantity] = createSignal(1);
-  const [unit, setUnit] = createSignal<Unit>('hours');
+  const [quantity, setQuantity] = createSignal(seconds / units[unitFor(seconds)]);
+  const [unit, setUnit] = createSignal<Unit>(unitFor(seconds));
   const setSeconds = (value: number) => {
-    const next: Unit = value % 3600 === 0 ? 'hours' : value % 60 === 0 ? 'minutes' : 'seconds';
+    const next = unitFor(value);
     setUnit(next); setQuantity(value / units[next]);
   };
-  setSeconds(seconds);
   const value = () => quantity() * units[unit()];
   return { quantity, setQuantity, unit, setUnit, seconds: value, setSeconds,
     valid: () => Number.isSafeInteger(quantity()) && quantity() > 0 && validRunSeconds(value()) };
@@ -26,14 +26,17 @@ export const RunIntervalField: Component<{ interval: ReturnType<typeof createRun
   label?: string; defaultSeconds?: number; description?: string; onChange?: (seconds: number) => void }> = props => {
   const id = createUniqueId();
   let input: HTMLInputElement | undefined;
-  createEffect(() => input?.setCustomValidity(props.interval.valid() ? ''
+  createEffect(() => props.interval.valid(), valid => input?.setCustomValidity(valid ? ''
     : 'Enter a valid interval: positive whole seconds within the supported range.'));
   const label = () => props.label ?? 'Repeat interval';
-  const changed = () => props.onChange?.(props.interval.seconds());
-  const reset = () => { props.interval.setSeconds(props.defaultSeconds ?? 3600); changed(); };
+  const reset = () => {
+    const seconds = props.defaultSeconds ?? 3600;
+    props.interval.setSeconds(seconds);
+    props.onChange?.(seconds);
+  };
   const defaultLabel = () => {
     const seconds = props.defaultSeconds ?? 3600;
-    const unit = seconds % 3600 === 0 ? 'hours' : seconds % 60 === 0 ? 'minutes' : 'seconds';
+    const unit = unitFor(seconds);
     const quantity = seconds / units[unit];
     return `${quantity} ${quantity === 1 ? unit.slice(0, -1) : unit}`;
   };
@@ -41,10 +44,16 @@ export const RunIntervalField: Component<{ interval: ReturnType<typeof createRun
     <div class="operator-interval">
       <label class="admin-form-field">{label()}<input ref={input} type="number" min="1" step="1" required
         value={Number.isFinite(props.interval.quantity()) ? props.interval.quantity() : ''}
-        aria-invalid={!props.interval.valid()} aria-describedby={`${id}-help${!props.interval.valid() ? ` ${id}-error` : ''}`}
-        disabled={props.disabled} onInput={event => { props.interval.setQuantity(event.currentTarget.valueAsNumber); changed(); }} /></label>
+        aria-invalid={!props.interval.valid() ? 'true' : 'false'} aria-describedby={`${id}-help${!props.interval.valid() ? ` ${id}-error` : ''}`}
+        disabled={props.disabled} onInput={event => {
+          const quantity = props.interval.setQuantity(event.currentTarget.valueAsNumber);
+          props.onChange?.(quantity * units[props.interval.unit()]);
+        }} /></label>
       <label class="admin-form-field">Interval unit<select value={props.interval.unit()} disabled={props.disabled}
-        onChange={event => { props.interval.setUnit(event.currentTarget.value as Unit); changed(); }}>
+        onChange={event => {
+          const unit = props.interval.setUnit(event.currentTarget.value as Unit);
+          props.onChange?.(props.interval.quantity() * units[unit]);
+        }}>
         <For each={Object.keys(units) as Unit[]}>{unit => <option value={unit}>{unit}</option>}</For>
       </select></label>
     </div>

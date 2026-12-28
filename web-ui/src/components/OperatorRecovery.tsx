@@ -1,4 +1,4 @@
-import { For, Show, createSignal, createUniqueId, onCleanup, type Component } from 'solid-js';
+import { For, Show, createSignal, createUniqueId, onSettled, type Component } from 'solid-js';
 import { mdiLockReset } from '@mdi/js';
 import Icon from './Icon';
 import '../styles/operator-recovery.css';
@@ -49,9 +49,9 @@ const OperatorRecovery: Component<Props> = props => {
       const result = await resetApplicationRecovery(attempt.installationId, attempt.input);
       if (!sameContext()) return;
       validateResult(attempt.input, result);
-      setSkipped(values => [...values, ...result.skipped]);
+      const updated = setSkipped(values => [...values, ...result.skipped]);
       setUnconfirmed(undefined); setUncertain(false); setInvalid(true); setFinished(true);
-      setMessage(`${attempt.confirmed + result.reset} locks confirmed reset; ${skipped().length} skipped. ${attempt.remaining} not submitted. Refresh the preview and explicitly confirm before any further reset.`);
+      setMessage(`${attempt.confirmed + result.reset} locks confirmed reset; ${updated.length} skipped. ${attempt.remaining} not submitted. Refresh the preview and explicitly confirm before any further reset.`);
     } catch (error) {
       if (sameContext()) {
         if (error instanceof ApiError && error.status === 409) {
@@ -65,19 +65,19 @@ const OperatorRecovery: Component<Props> = props => {
   let alive = true;
   let trigger: HTMLButtonElement | undefined;
   let heading: HTMLHeadingElement | undefined;
-  onCleanup(() => { alive = false; if (pending()) props.onPending?.(false); });
+  onSettled(() => () => { alive = false; if (pending()) props.onPending?.(false); });
   const busy = (value: boolean) => { setPending(value); props.onPending?.(value); };
   const current = () => snapshot()?.installationId === props.installationId
     && snapshot()?.revision === props.revision && snapshot()?.prefix === props.recovery.prefix;
   const eligible = () => items().filter(item => item.status === 'resettable');
   const preview = async (more = false) => {
     if (pending() || props.blocked || more && (!current() || invalid() || !next())) return;
+    const scope = more ? snapshot()! : { installationId: props.installationId, revision: props.revision, prefix: props.recovery.prefix };
     if (!more) {
-      setSnapshot({ installationId: props.installationId, revision: props.revision, prefix: props.recovery.prefix });
+      setSnapshot(scope);
       setItems([]); setNext(null); setScopeCursor(undefined); cursors.clear(); setInvalid(true);
       if (!uncertain()) { setFinished(false); setSkipped([]); setOperations([]); setUnconfirmed(undefined); }
     }
-    const scope = snapshot()!;
     const after = more ? next()! : undefined;
     setOpen(true); busy(true);
     setMessage(uncertain() ? 'Inspecting current locks. The previous reset remains unconfirmed; no new reset is authorized.' : '');
@@ -110,6 +110,7 @@ const OperatorRecovery: Component<Props> = props => {
     const entries = eligible().map(({ key, version }) => ({ key, version }));
     busy(true); setFinished(true); setMessage('');
     let reset = 0;
+    let skippedCount = skipped().length;
     let submitted = 0;
     try {
       for (let offset = 0; offset < entries.length; offset += APPLICATION_RECOVERY_BATCH_SIZE) {
@@ -127,19 +128,19 @@ const OperatorRecovery: Component<Props> = props => {
         validateResult(input, result);
         setUnconfirmed(undefined);
         reset += result.reset;
-        setSkipped(values => [...values, ...result.skipped]);
-        setMessage(`${reset} locks reset; ${skipped().length} skipped. ${entries.length - submitted} not yet submitted.`);
+        skippedCount = setSkipped(values => [...values, ...result.skipped]).length;
+        setMessage(`${reset} locks reset; ${skippedCount} skipped. ${entries.length - submitted} not yet submitted.`);
       }
-      setMessage(`${reset} locks reset; ${skipped().length} skipped. No run or settings change was requested.`);
+      setMessage(`${reset} locks reset; ${skippedCount} skipped. No run or settings change was requested.`);
     } catch (error) {
       if (alive) {
         setInvalid(true);
         if (error instanceof ApiError && error.status === 409) {
           setUnconfirmed(undefined);
-          setMessage(`${reset} locks confirmed reset; ${skipped().length} skipped. This preview is stale. Remaining locks were not reset. Refresh current installation state and preview again.`);
+          setMessage(`${reset} locks confirmed reset; ${skippedCount} skipped. This preview is stale. Remaining locks were not reset. Refresh current installation state and preview again.`);
         } else {
           setUncertain(true);
-          setMessage(`${reset} locks confirmed reset; ${skipped().length} skipped. Reset outcome unconfirmed for the last batch; ${entries.length - submitted} not submitted. Inspect current locks before any further action. Do not start a new reset for the unconfirmed batch.`);
+          setMessage(`${reset} locks confirmed reset; ${skippedCount} skipped. Reset outcome unconfirmed for the last batch; ${entries.length - submitted} not submitted. Inspect current locks before any further action. Do not start a new reset for the unconfirmed batch.`);
         }
       }
     } finally { if (alive) busy(false); }
@@ -147,7 +148,7 @@ const OperatorRecovery: Component<Props> = props => {
   const close = () => { if (!pending()) { setOpen(false); trigger?.focus(); } };
   return <>
     <button ref={trigger} type="button" class="admin-icon-button operator-recovery-trigger" title={props.recovery.description}
-      aria-label={props.recovery.label} aria-describedby={`${id}-help`} aria-expanded={open()} aria-controls={id} disabled={pending() || props.blocked}
+      aria-label={props.recovery.label} aria-describedby={`${id}-help`} aria-expanded={open() ? 'true' : 'false'} aria-controls={id} disabled={pending() || props.blocked}
       onClick={() => { if (uncertain()) setOpen(true); else void preview(); }}><Icon path={mdiLockReset} size={20} aria-hidden="true" /></button>
     <span id={`${id}-help`} style={{ position: 'absolute', width: '1px', height: '1px', overflow: 'hidden',
       'clip-path': 'inset(50%)', 'white-space': 'nowrap' }}>{props.recovery.description}</span>

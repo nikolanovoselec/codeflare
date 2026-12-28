@@ -1,4 +1,4 @@
-import { Component, For, Show, createSignal, createMemo, onMount, onCleanup } from 'solid-js';
+import { Component, For, Show, createSignal, createMemo, flush, onSettled } from 'solid-js';
 import { mdiSourceBranch, mdiAlertCircleOutline, mdiClose } from '@mdi/js';
 import Icon from '../Icon';
 import { isPiWebSession } from '../../lib/pi-web-session';
@@ -82,28 +82,26 @@ const ClonePicker: Component<ClonePickerProps> = (props) => {
     }
   };
 
-  onMount(() => {
+  onSettled(() => {
     updatePosition();
     const observer = new ResizeObserver(updatePosition);
     if (dialogRef) observer.observe(dialogRef);
     if (props.anchorRef) observer.observe(props.anchorRef);
     window.addEventListener('resize', updatePosition);
     document.addEventListener('scroll', updatePosition, true);
-    onCleanup(() => {
-      observer.disconnect();
-      window.removeEventListener('resize', updatePosition);
-      document.removeEventListener('scroll', updatePosition, true);
-    });
     document.addEventListener('mousedown', handleClickOutside);
     document.addEventListener('keydown', handleKeyDown, true);
     (choices().find(button => button !== closeButton) ?? closeButton)?.focus();
-  });
-
-  onCleanup(() => {
-    disposed = true;
-    document.removeEventListener('mousedown', handleClickOutside);
-    document.removeEventListener('keydown', handleKeyDown, true);
-    if (props.anchorRef?.isConnected) props.anchorRef.focus();
+    const anchor = props.anchorRef;
+    return () => {
+      disposed = true;
+      observer.disconnect();
+      window.removeEventListener('resize', updatePosition);
+      document.removeEventListener('scroll', updatePosition, true);
+      document.removeEventListener('mousedown', handleClickOutside);
+      document.removeEventListener('keydown', handleKeyDown, true);
+      if (anchor?.isConnected) anchor.focus();
+    };
   });
 
   // Clone into an existing running session. ref is omitted (backend defaults to
@@ -125,6 +123,8 @@ const ClonePicker: Component<ClonePickerProps> = (props) => {
     setCreateFailed(false);
     const ticket = Symbol();
     setCloneAttempt(repo, { phase: 'creating', ticket }, surface);
+    // createSessionWithClone reads the launch ticket before its first await.
+    flush();
     const result = await (surface
       ? sessionStore.createSessionWithClone(repo, 'pi', 'chat')
       : sessionStore.createSessionWithClone(repo, agentType));
@@ -161,7 +161,7 @@ const ClonePicker: Component<ClonePickerProps> = (props) => {
         role="dialog"
         aria-modal="true"
         aria-label="Clone repository"
-        tabIndex={-1}
+        tabindex={-1}
         style={{
           top: `${position().top}px`,
           left: `${position().left}px`,

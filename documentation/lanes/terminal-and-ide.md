@@ -710,7 +710,9 @@ For [REQ-TERM-056](../../sdd/spec/terminal.md#req-term-056-guided-tour-entry) an
 
 For [REQ-TERM-060](../../sdd/spec/terminal.md#req-term-060-guided-tour-spotlight) AC1–4, advance to the Dashboard mode selector on phone, tablet and desktop. Check that the full border is visible and a line draws once from the selector to the adjacent card. Resize or rotate: both ends stay attached. The line extends where space allows and shortens when the keyboard or screen edge leaves less room for the card. With reduced motion the line appears immediately. For oversized targets, **Move tour** should uncover the opposite side.
 
-For AC5, advance to GitHub Latest with session cards behind the instructions. Check phone, tablet and desktop with coral and blue accents. No session text should show through the solid slate card. Look for the compass and **Guided tour** heading, feature name, progress and an uninterrupted line to the accent-outlined target. Check keyboard focus, touch targets and larger text on another tour.
+For AC5–6, advance to GitHub Latest with session cards behind the instructions. On phone, tablet and desktop, try coral and blue. No session text should show through the dark card. Follow its accent border and connector to the highlighted control. Use **Back** and **Next** by touch and keyboard. Check focus and confirm the compass ring and announced step follow the same progress.
+
+For AC7, replay a second tour with default appearance, then with a different font and UI scale. Compare the heading, body, progress and buttons with the selected interface font. At 80% and 120%, check that text resizes, wraps without clipping and all controls remain reachable.
 
 | Open or use | Expected result |
 |---|---|
@@ -798,7 +800,7 @@ During startup compare the disabled Vibe and Code controls with the unavailable 
 
 In a running workspace, compare the session switcher icon or chevron, Profile fallback, VS Code, Operators, available Vault, closed Storage and Settings with the mode trigger’s white base. The Dashboard shortcut keeps the selected accent, as does open Storage. Check that the profile photo and mode sweep are unchanged.
 
-Narrow the viewport and verify VS Code, then Operators, then Vault enter Profile as needed. Check each moved action remains reachable. See [Operators](../../sdd/spec/operators.md#req-operator-040-owned-activity-control-presentation) and [Vault](../../sdd/spec/vault.md#req-vault-033-vault-button-availability-and-opening).
+Check the **Visual Studio Code** tooltip. Narrow the viewport and verify **Visual Studio Code**, then Operators, then Vault enter Profile as needed. Check each moved action remains reachable. See [Operators](../../sdd/spec/operators.md#req-operator-040-owned-activity-control-presentation) and [Vault](../../sdd/spec/vault.md#req-vault-033-vault-button-availability-and-opening).
 
 In both Dashboard and workspace headers, open Profile after Operators moves into it. Verify Operators and Usage have equally sized icons and aligned label starts ([REQ-OPERATOR-040](../../sdd/spec/operators.md#req-operator-040-owned-activity-control-presentation)).
 

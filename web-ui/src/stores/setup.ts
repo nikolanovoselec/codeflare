@@ -1,5 +1,5 @@
-import { createStore, produce } from 'solid-js/store';
-import { batch } from 'solid-js';
+import { createStore } from 'solid-js';
+import { synchronousSetter } from './store-write';
 import * as api from '../api/client';
 
 /** Whether existing configuration has loaded, plus any shared in-flight hydration. */
@@ -86,88 +86,81 @@ const initialState: SetupState = {
   groupRouting: {},
 };
 
-const [state, setState] = createStore<SetupState>({ ...initialState });
+const [state, writeState] = createStore<SetupState>({ ...initialState });
+const setState = synchronousSetter(writeState);
 
 async function detectToken(): Promise<void> {
-  batch(() => {
-    setState('tokenDetecting', true);
-    setState('tokenDetectError', null);
+  setState(s => {
+    s.tokenDetecting = true;
+    s.tokenDetectError = null;
   });
   try {
     const data = await api.detectToken();
-    batch(() => {
+    setState(s => {
       if (data.detected && data.valid) {
-        setState('tokenDetected', true);
-        setState('accountInfo', data.account ?? null);
+        s.tokenDetected = true;
+        s.accountInfo = data.account ?? null;
       } else {
-        setState('tokenDetectError', data.error || 'Token not detected');
+        s.tokenDetectError = data.error || 'Token not detected';
       }
     });
   } catch (err) {
     const msg = err instanceof Error ? err.message : 'Failed to detect token';
-    setState('tokenDetectError', msg);
+    setState(s => { s.tokenDetectError = msg; });
   } finally {
-    setState('tokenDetecting', false);
+    setState(s => { s.tokenDetecting = false; });
   }
 }
 
 /** Add a user as admin. If already in allowedUsers, promotes to admin. */
 function addAdminUser(email: string): void {
   if (email && !state.adminUsers.includes(email)) {
-    setState(
-      produce((s) => {
-        // If already in regular users list, remove from there
-        const regularIndex = s.allowedUsers.indexOf(email);
-        if (regularIndex !== -1) {
-          s.allowedUsers.splice(regularIndex, 1);
-        }
-        s.adminUsers.push(email);
-      })
-    );
+    setState(s => {
+      // If already in regular users list, remove from there
+      const regularIndex = s.allowedUsers.indexOf(email);
+      if (regularIndex !== -1) {
+        s.allowedUsers.splice(regularIndex, 1);
+      }
+      s.adminUsers.push(email);
+    });
   }
 }
 
 function removeAdminUser(email: string): void {
-  setState(
-    produce((s) => {
-      const index = s.adminUsers.indexOf(email);
-      if (index !== -1) {
-        s.adminUsers.splice(index, 1);
-      }
-    })
-  );
+  setState(s => {
+    const index = s.adminUsers.indexOf(email);
+    if (index !== -1) {
+      s.adminUsers.splice(index, 1);
+    }
+  });
 }
 
 /** Add a user as regular allowed user. If already in adminUsers, demotes to regular user. */
 function addAllowedUser(email: string): void {
   if (email && !state.allowedUsers.includes(email)) {
-    setState(
-      produce((s) => {
-        // If already in admin list, remove from there
-        const adminIndex = s.adminUsers.indexOf(email);
-        if (adminIndex !== -1) {
-          s.adminUsers.splice(adminIndex, 1);
-        }
-        s.allowedUsers.push(email);
-      })
-    );
+    setState(s => {
+      // If already in admin list, remove from there
+      const adminIndex = s.adminUsers.indexOf(email);
+      if (adminIndex !== -1) {
+        s.adminUsers.splice(adminIndex, 1);
+      }
+      s.allowedUsers.push(email);
+    });
   }
 }
 
 function removeAllowedUser(email: string): void {
-  setState(
-    produce((s) => {
-      const index = s.allowedUsers.indexOf(email);
-      if (index !== -1) {
-        s.allowedUsers.splice(index, 1);
-      }
-    })
-  );
+  setState(s => {
+    const index = s.allowedUsers.indexOf(email);
+    if (index !== -1) {
+      s.allowedUsers.splice(index, 1);
+    }
+  });
 }
 
 function addAccessGroup(name: string): void {
   if (name && !state.enterpriseAccessGroups.includes(name)) {
-    setState(produce((s) => {
+    setState((s) => {
       s.enterpriseAccessGroups.push(name);
       // REQ-ENTERPRISE-013: seed a new group's routing from the current global default
       // + full catalog, so its card is never empty and "Apply to all" has a source.
@@ -178,15 +171,15 @@ function addAccessGroup(name: string): void {
           reasoning: s.defaultRouteName ? s.defaultRouteReasoning : 'off',
         };
       }
-    }));
+    });
   }
 }
 function removeAccessGroup(name: string): void {
-  setState(produce((s) => {
+  setState((s) => {
     const i = s.enterpriseAccessGroups.indexOf(name);
     if (i !== -1) s.enterpriseAccessGroups.splice(i, 1);
     delete s.groupRouting[name];
-  }));
+  });
 }
 
 // ─── REQ-ENTERPRISE-014: admin Access groups (Setup access, NOT routing) ───────
@@ -194,62 +187,62 @@ function removeAccessGroup(name: string): void {
 // routing; they only grant admin/Setup access.
 function addAdminAccessGroup(name: string): void {
   if (name && !state.adminAccessGroups.includes(name)) {
-    setState(produce((s) => { s.adminAccessGroups.push(name); }));
+    setState((s) => { s.adminAccessGroups.push(name); });
   }
 }
 function removeAdminAccessGroup(name: string): void {
-  setState(produce((s) => {
+  setState((s) => {
     const i = s.adminAccessGroups.indexOf(name);
     if (i !== -1) s.adminAccessGroups.splice(i, 1);
-  }));
+  });
 }
 
 // ─── REQ-GITHUB-008: GitHub provider config setters ───────────────────────────
-function setGithubProviderType(t: 'app' | 'oauth'): void { setState('githubProviderType', t); }
-function setGithubAppClientId(v: string): void { setState('githubAppClientId', v); }
-function setGithubAppClientSecret(v: string): void { setState('githubAppClientSecret', v); }
-function setGithubOauthClientId(v: string): void { setState('githubOauthClientId', v); }
-function setGithubOauthClientSecret(v: string): void { setState('githubOauthClientSecret', v); }
+function setGithubProviderType(t: 'app' | 'oauth'): void { setState(s => { s.githubProviderType = t; }); }
+function setGithubAppClientId(v: string): void { setState(s => { s.githubAppClientId = v; }); }
+function setGithubAppClientSecret(v: string): void { setState(s => { s.githubAppClientSecret = v; }); }
+function setGithubOauthClientId(v: string): void { setState(s => { s.githubOauthClientId = v; }); }
+function setGithubOauthClientSecret(v: string): void { setState(s => { s.githubOauthClientSecret = v; }); }
 
 // ─── Connect-to-Cloudflare OAuth client setters ───────────────────────────────
-function setCloudflareOauthClientId(v: string): void { setState('cloudflareOauthClientId', v); }
-function setCloudflareOauthClientSecret(v: string): void { setState('cloudflareOauthClientSecret', v); }
+function setCloudflareOauthClientId(v: string): void { setState(s => { s.cloudflareOauthClientId = v; }); }
+function setCloudflareOauthClientSecret(v: string): void { setState(s => { s.cloudflareOauthClientSecret = v; }); }
 
 // ─── Managed environment (all deployment modes) ──────────────────────
 function setManagedEnvironmentEnabled(v: boolean): void {
-  setState({
-    managedEnvironmentEnabled: v,
-    managedEnvironmentTouched: true,
-    ...(!v ? {
-      managedEnvironmentImmutableResources: false,
-      managedEnvironmentDisableUserCreatedResources: false,
-    } : {}),
+  setState(s => {
+    s.managedEnvironmentEnabled = v;
+    s.managedEnvironmentTouched = true;
+    if (!v) {
+      s.managedEnvironmentImmutableResources = false;
+      s.managedEnvironmentDisableUserCreatedResources = false;
+    }
   });
 }
 function setManagedEnvironmentImmutableResources(v: boolean): void {
-  setState({
-    managedEnvironmentImmutableResources: v,
-    managedEnvironmentTouched: true,
-    ...(!v ? { managedEnvironmentDisableUserCreatedResources: false } : {}),
+  setState(s => {
+    s.managedEnvironmentImmutableResources = v;
+    s.managedEnvironmentTouched = true;
+    if (!v) s.managedEnvironmentDisableUserCreatedResources = false;
   });
 }
 function setManagedEnvironmentDisableUserCreatedResources(v: boolean): void {
-  setState({
-    managedEnvironmentImmutableResources: v ? true : state.managedEnvironmentImmutableResources,
-    managedEnvironmentDisableUserCreatedResources: v,
-    managedEnvironmentTouched: true,
+  setState(s => {
+    if (v) s.managedEnvironmentImmutableResources = true;
+    s.managedEnvironmentDisableUserCreatedResources = v;
+    s.managedEnvironmentTouched = true;
   });
 }
-function setManagedEnvironmentRepository(v: string): void { setState('managedEnvironmentRepository', v); }
-function setManagedEnvironmentPersonalAccessToken(v: string): void { setState('managedEnvironmentPersonalAccessToken', v); }
-function setManagedEnvironmentPublicKey(v: string): void { setState('managedEnvironmentPublicKey', v); }
+function setManagedEnvironmentRepository(v: string): void { setState(s => { s.managedEnvironmentRepository = v; }); }
+function setManagedEnvironmentPersonalAccessToken(v: string): void { setState(s => { s.managedEnvironmentPersonalAccessToken = v; }); }
+function setManagedEnvironmentPublicKey(v: string): void { setState(s => { s.managedEnvironmentPublicKey = v; }); }
 
 // ─── REQ-ENTERPRISE-013: per-group routing setters ────────────────────────────
 function emptyGroupRouting(): GroupRouting { return { routes: [], defaultRoute: '', reasoning: 'off' }; }
 
 /** Toggle a route's membership in a group's active set, fixing the default if needed. */
 function toggleGroupRoute(group: string, route: string): void {
-  setState(produce((s) => {
+  setState((s) => {
     if (!s.groupRouting[group]) s.groupRouting[group] = emptyGroupRouting();
     const g = s.groupRouting[group];
     const i = g.routes.indexOf(route);
@@ -265,33 +258,33 @@ function toggleGroupRoute(group: string, route: string): void {
         g.reasoning = 'off';
       }
     }
-  }));
+  });
 }
 
 function setGroupDefaultRoute(group: string, route: string): void {
-  setState(produce((s) => {
+  setState((s) => {
     if (!s.groupRouting[group]) s.groupRouting[group] = emptyGroupRouting();
     s.groupRouting[group].defaultRoute = route;
-  }));
+  });
 }
 
 function setGroupReasoning(group: string, level: ReasoningLevel): void {
-  setState(produce((s) => {
+  setState((s) => {
     if (!s.groupRouting[group]) s.groupRouting[group] = emptyGroupRouting();
     s.groupRouting[group].reasoning = level;
-  }));
+  });
 }
 
 /** Copy one group's routing config to every other configured group. */
 function applyGroupRoutingToAll(source: string): void {
-  setState(produce((s) => {
+  setState((s) => {
     const src = s.groupRouting[source];
     if (!src) return;
     for (const g of s.enterpriseAccessGroups) {
       if (g === source) continue;
       s.groupRouting[g] = { routes: [...src.routes], defaultRoute: src.defaultRoute, reasoning: src.reasoning };
     }
-  }));
+  });
 }
 
 // REQ-ENTERPRISE-012: default per-route context window. Mirrors the worker's
@@ -299,7 +292,7 @@ function applyGroupRoutingToAll(source: string): void {
 // the value is duplicated, like the enterprise placeholder credentials.
 function addDynamicRoute(name: string): void {
   if (name && !state.dynamicRoutes.includes(name)) {
-    setState(produce((s) => {
+    setState((s) => {
       s.dynamicRoutes.push(name);
       // The first route added auto-becomes the default an agent uses when it
       // names none; a later explicit pick overrides it.
@@ -307,11 +300,11 @@ function addDynamicRoute(name: string): void {
       // Seed the new route's context window with the default (REQ-ENTERPRISE-012).
       if (s.routeContextWindows[name] === undefined) s.routeContextWindows[name] = DEFAULT_ROUTE_CONTEXT_WINDOW;
       if (s.routeReasoningProfiles[name] === undefined) s.routeReasoningProfiles[name] = '';
-    }));
+    });
   }
 }
 function removeDynamicRoute(name: string): void {
-  setState(produce((s) => {
+  setState((s) => {
     const i = s.dynamicRoutes.indexOf(name);
     if (i !== -1) s.dynamicRoutes.splice(i, 1);
     // Drop the removed route's context-window entry (REQ-ENTERPRISE-012).
@@ -325,82 +318,82 @@ function removeDynamicRoute(name: string): void {
       s.defaultRouteName = s.dynamicRoutes[0] ?? '';
       s.defaultRouteReasoning = 'off';
     }
-  }));
+  });
 }
 
 function setDefaultRouteName(name: string): void {
-  setState('defaultRouteName', name);
+  setState(s => { s.defaultRouteName = name; });
 }
 function setDefaultRouteReasoning(level: ReasoningLevel): void {
-  setState('defaultRouteReasoning', level);
+  setState(s => { s.defaultRouteReasoning = level; });
 }
 // REQ-ENTERPRISE-012: set / reset a route's context window.
 function setRouteContextWindow(name: string, tokens: number): void {
-  setState(produce((s) => { s.routeContextWindows[name] = tokens; }));
+  setState((s) => { s.routeContextWindows[name] = tokens; });
 }
 function resetRouteContextWindow(name: string): void {
-  setState(produce((s) => { s.routeContextWindows[name] = DEFAULT_ROUTE_CONTEXT_WINDOW; }));
+  setState((s) => { s.routeContextWindows[name] = DEFAULT_ROUTE_CONTEXT_WINDOW; });
 }
 function setRouteReasoningProfile(name: string, profile: ReasoningProfileId | ''): void {
-  setState(produce((s) => { s.routeReasoningProfiles[name] = profile; }));
+  setState((s) => { s.routeReasoningProfiles[name] = profile; });
 }
 
 function setCloudflareBrowserToken(token: string): void {
-  setState('cloudflareBrowserToken', token);
+  setState(s => { s.cloudflareBrowserToken = token; });
 }
 function setCloudflareBrowserAccountId(accountId: string): void {
-  setState('cloudflareBrowserAccountId', accountId);
+  setState(s => { s.cloudflareBrowserAccountId = accountId; });
 }
 // REQ-ENTERPRISE-017: AI Gateway URL (non-secret) + token (write-only) setters.
 function setAigGatewayUrl(url: string): void {
-  setState('aigGatewayUrl', url);
+  setState(s => { s.aigGatewayUrl = url; });
 }
 function setAigGatewayId(id: string): void {
-  setState('aigGatewayId', id);
+  setState(s => { s.aigGatewayId = id; });
 }
 function setAigToken(token: string): void {
-  setState('aigToken', token);
+  setState(s => { s.aigToken = token; });
 }
 // REQ-ENTERPRISE-016: strict gateway egress toggle setter.
 function setStrictGatewayEgress(value: boolean): void {
-  setState('strictGatewayEgress', value);
+  setState(s => { s.strictGatewayEgress = value; });
 }
 // REQ-ENTERPRISE-018: Governed Mode (R2 SSE-C disable) toggle setter.
 function setR2SseDisabled(value: boolean): void {
-  setState('r2SseDisabled', value);
+  setState(s => { s.r2SseDisabled = value; });
 }
 // View-only-storage toggle setter.
 function setDownloadsDisabled(value: boolean): void {
-  setState('downloadsDisabled', value);
+  setState(s => { s.downloadsDisabled = value; });
 }
 // REQ-ENTERPRISE-025: toggle an active coding agent. Unchecking the last active
 // agent is a no-op (min-1 client-side; the backend schema also rejects an empty
 // list). Checking re-inserts in the server's canonical (configurableAgents) order.
 function toggleActiveAgent(agent: string): void {
-  const current = state.activeAgents;
-  if (current.includes(agent)) {
-    if (current.length > 1) setState('activeAgents', current.filter((a) => a !== agent));
-  } else {
-    setState('activeAgents', state.configurableAgents.filter((a) => a === agent || current.includes(a)));
-  }
+  setState(s => {
+    const current = s.activeAgents;
+    if (current.includes(agent)) {
+      if (current.length > 1) s.activeAgents = current.filter(a => a !== agent);
+    } else {
+      s.activeAgents = s.configurableAgents.filter(a => a === agent || current.includes(a));
+    }
+  });
 }
 
 function setCustomDomain(domain: string): void {
-  setState({ customDomain: domain, customDomainError: null });
+  setState(s => { s.customDomain = domain; s.customDomainError = null; });
 }
 
 function nextStep(): void {
-  if (state.step < TOTAL_STEPS) {
-    setState('step', state.step + 1);
-  }
+  setState(s => { if (s.step < TOTAL_STEPS) s.step++; });
 }
 
 function prevStep(): void {
-  setState('step', Math.max(1, state.step - 1));
+  setState(s => { s.step = Math.max(1, s.step - 1); });
 }
 
 function goToStep(step: number): void {
-  setState('step', Math.max(1, Math.min(TOTAL_STEPS, step)));
+  setState(s => { s.step = Math.max(1, Math.min(TOTAL_STEPS, step)); });
 }
 
 /**
@@ -411,15 +404,11 @@ async function hydrateExistingConfig(): Promise<boolean> {
   try {
     const statusRes = await api.getSetupStatus();
 
-    if (statusRes.saasMode) {
-      setState('saasMode', true);
-    }
-    if (statusRes.enterpriseMode) {
-      setState('enterpriseMode', true);
-    }
-    if (statusRes.onboardingMode) {
-      setState('onboardingMode', true);
-    }
+    setState(s => {
+      if (statusRes.saasMode) s.saasMode = true;
+      if (statusRes.enterpriseMode) s.enterpriseMode = true;
+      if (statusRes.onboardingMode) s.onboardingMode = true;
+    });
 
     if (statusRes.configured) {
       // Enterprise reconfiguration: GET /api/users returns 403 in enterprise mode
@@ -429,9 +418,7 @@ async function hydrateExistingConfig(): Promise<boolean> {
       // stored value on the next save. The non-enterprise path below is unchanged.
       if (statusRes.enterpriseMode) {
         const prefill = await api.getSetupPrefill();
-        setState(
-          produce((s) => applyEnterprisePrefill(s, prefill, statusRes.customDomain))
-        );
+        setState((s) => applyEnterprisePrefill(s, prefill, statusRes.customDomain));
         return true;
       }
       // Reconfiguration: load existing config so admin can see what's set.
@@ -439,9 +426,7 @@ async function hydrateExistingConfig(): Promise<boolean> {
       // Provider and managed-environment values are part of configured recovery.
       // Fail closed rather than presenting defaults as deployed values.
       const reconfigPrefill = await api.getSetupPrefill();
-      setState(
-        produce((s) => applyReconfigPrefill(s, usersRes, reconfigPrefill, statusRes.customDomain, statusRes.saasMode))
-      );
+      setState((s) => applyReconfigPrefill(s, usersRes, reconfigPrefill, statusRes.customDomain, statusRes.saasMode));
       return true;
     }
 
@@ -451,9 +436,7 @@ async function hydrateExistingConfig(): Promise<boolean> {
     }
 
     const prefill = await api.getSetupPrefill();
-    setState(
-      produce((s) => applyInitialPrefill(s, prefill))
-    );
+    setState((s) => applyInitialPrefill(s, prefill));
     return true;
   } catch {
     return false;
@@ -475,7 +458,7 @@ async function loadExistingConfig(): Promise<boolean> {
 }
 
 async function configure(): Promise<boolean> {
-  setState({ configuring: true, configureSteps: [], configureError: null });
+  setState(s => { s.configuring = true; s.configureSteps = []; s.configureError = null; });
 
   try {
     const response = await fetch('/api/setup/configure', {
@@ -491,7 +474,7 @@ async function configure(): Promise<boolean> {
 
     // Detect CF Access auth redirects
     if (response.type === 'opaqueredirect' || (response.status >= 300 && response.status < 400)) {
-      setState({ configureError: 'Authentication redirect detected. Your session may have expired.' });
+      setState(s => { s.configureError = 'Authentication redirect detected. Your session may have expired.'; });
       return false;
     }
 
@@ -501,9 +484,9 @@ async function configure(): Promise<boolean> {
       try {
         const parsed = JSON.parse(text);
         if (parsed.error) errorMsg = parsed.error;
-        if (Array.isArray(parsed.steps)) setState({ configureSteps: parsed.steps });
+        if (Array.isArray(parsed.steps)) setState(s => { s.configureSteps = parsed.steps; });
       } catch { /* not JSON */ }
-      setState({ configureError: errorMsg });
+      setState(s => { s.configureError = errorMsg; });
       return false;
     }
 
@@ -529,40 +512,33 @@ async function configure(): Promise<boolean> {
 
           if (msg.done) {
             // Final summary message
-            if (msg.success) {
-              success = true;
-              setState({
-                setupComplete: true,
-                customDomainUrl: (msg.customDomainUrl as string) || null,
-                accountId: (msg.accountId as string) || null,
-              });
-              if (Array.isArray(msg.steps)) {
-                setState({ configureSteps: msg.steps as SetupState['configureSteps'] });
+            setState(s => {
+              if (msg.success) {
+                success = true;
+                s.setupComplete = true;
+                s.customDomainUrl = (msg.customDomainUrl as string) || null;
+                s.accountId = (msg.accountId as string) || null;
+              } else {
+                s.configureError = (msg.error as string) || 'Configuration failed';
               }
-            } else {
-              setState({ configureError: (msg.error as string) || 'Configuration failed' });
-              if (Array.isArray(msg.steps)) {
-                setState({ configureSteps: msg.steps as SetupState['configureSteps'] });
-              }
-            }
+              if (Array.isArray(msg.steps)) s.configureSteps = msg.steps as SetupState['configureSteps'];
+            });
           } else if (msg.step && msg.status) {
             // Progressive step update
-            setState(
-              produce((s) => {
-                const existing = s.configureSteps.find((st) => st.step === msg.step);
-                if (existing) {
-                  existing.status = msg.status as string;
-                  if (msg.error) existing.error = msg.error as string;
-                } else {
-                  const entry: { step: string; status: string; error?: string } = {
-                    step: msg.step as string,
-                    status: msg.status as string,
-                  };
-                  if (msg.error) entry.error = msg.error as string;
-                  s.configureSteps.push(entry);
-                }
-              })
-            );
+            setState(s => {
+              const existing = s.configureSteps.find((st) => st.step === msg.step);
+              if (existing) {
+                existing.status = msg.status as string;
+                if (msg.error) existing.error = msg.error as string;
+              } else {
+                const entry: { step: string; status: string; error?: string } = {
+                  step: msg.step as string,
+                  status: msg.status as string,
+                };
+                if (msg.error) entry.error = msg.error as string;
+                s.configureSteps.push(entry);
+              }
+            });
           }
         } catch {
           // Skip malformed lines
@@ -575,17 +551,20 @@ async function configure(): Promise<boolean> {
     return success;
   } catch (err) {
     const msg = err instanceof Error ? err.message : 'Configuration request failed';
-    setState({ configureError: msg });
+    setState(s => { s.configureError = msg; });
     return false;
   } finally {
-    setState({ configuring: false });
+    setState(s => { s.configuring = false; });
   }
 }
 
 function reset(): void {
   configLoaded = false;
   configLoadPromise = null;
-  setState({ ...initialState, adminUsers: [], allowedUsers: [], enterpriseAccessGroups: [], adminAccessGroups: [], dynamicRoutes: [], configureSteps: [], groupRouting: {} });
+  setState(() => ({
+    ...initialState, adminUsers: [], allowedUsers: [], enterpriseAccessGroups: [], adminAccessGroups: [],
+    dynamicRoutes: [], configureSteps: [], groupRouting: {}, routeContextWindows: {}, routeReasoningProfiles: {},
+  }));
 }
 
 export const setupStore = {

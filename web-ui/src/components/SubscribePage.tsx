@@ -7,7 +7,8 @@ declare global {
   }
 }
 
-import { Component, onMount, onCleanup, createSignal, createEffect, createMemo, Show, For, type JSX } from 'solid-js';
+import { Component, onSettled, onCleanup, createSignal, createTrackedEffect, createMemo, Show, For } from 'solid-js';
+import type { JSX } from '@solidjs/web';
 import PageFooter from './PageFooter';
 import {
   mdiRocketLaunchOutline,
@@ -180,7 +181,9 @@ const SubscribePage: Component = () => {
     if (pollReportTimer) clearTimeout(pollReportTimer);
   });
 
-  onMount(async () => {
+  onSettled(() => { void initialize(); });
+
+  async function initialize() {
     // Detect Stripe checkout redirect: ?checkout=success or ?checkout=canceled
     const params = new URLSearchParams(window.location.search);
     if (params.get('checkout') === 'canceled') {
@@ -272,10 +275,10 @@ const SubscribePage: Component = () => {
       setError('Unable to load subscription options. Please try again.');
     }
     setLoading(false);
-  });
+  }
 
   // Initialize Turnstile when tier phase renders for pending users
-  createEffect(() => {
+  createTrackedEffect(() => {
     if (subscribePhase() === 'tiers' && !isActive() && !turnstileReady()) {
       renderTurnstileWidget();
       startTurnstileWatch();
@@ -284,7 +287,7 @@ const SubscribePage: Component = () => {
 
   // Scroll to top when entering tier phase. Skip in jsdom (test environment)
   // because jsdom logs a "Not implemented: Window.scrollTo" warning every call.
-  createEffect(() => {
+  createTrackedEffect(() => {
     if (subscribePhase() !== 'tiers') return;
     if (typeof navigator !== 'undefined' && navigator.userAgent.includes('jsdom')) return;
     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -449,7 +452,7 @@ const SubscribePage: Component = () => {
   });
 
   // Force Standard mode when selected tier doesn't support Pro
-  createEffect(() => {
+  createTrackedEffect(() => {
     if (!selectedTierSupportsPro() && globalMode() === 'advanced') {
       setGlobalMode('default');
     }
@@ -768,11 +771,10 @@ const SubscribePage: Component = () => {
                             {(td) => (
                               <button
                                 type="button"
-                                class="subscribe-lifeline-stop"
-                                classList={{
+                                class={['subscribe-lifeline-stop', {
                                   'subscribe-lifeline-stop--selected': selectedTierId() === tierId,
                                   'subscribe-lifeline-stop--passed': TIER_ORDER.indexOf(tierId as typeof TIER_ORDER[number]) <= TIER_ORDER.indexOf(selectedTierId() as typeof TIER_ORDER[number]),
-                                }}
+                                }]}
                                 onClick={() => setSelectedTierId(tierId)}
                                 data-testid={`lifeline-stop-${tierId}`}
                               >
@@ -794,11 +796,10 @@ const SubscribePage: Component = () => {
                   <div class="subscribe-mode-toggle">
                     <button
                       type="button"
-                      class="subscribe-mode-toggle-btn"
-                      classList={{
+                      class={['subscribe-mode-toggle-btn', {
                         'subscribe-mode-toggle-btn--active': globalMode() === 'default',
                         'subscribe-mode-toggle-btn--current': isActive() && currentMode() === 'default',
-                      }}
+                      }]}
                       data-testid="mode-card-standard"
                       onClick={() => setGlobalMode('default')}
                     >
@@ -806,12 +807,11 @@ const SubscribePage: Component = () => {
                     </button>
                     <button
                       type="button"
-                      class="subscribe-mode-toggle-btn"
-                      classList={{
+                      class={['subscribe-mode-toggle-btn', {
                         'subscribe-mode-toggle-btn--active': globalMode() === 'advanced',
                         'subscribe-mode-toggle-btn--current': isActive() && currentMode() === 'advanced',
                         'subscribe-mode-toggle-btn--disabled': !selectedTierSupportsPro(),
-                      }}
+                      }]}
                       data-testid="mode-card-pro"
                       disabled={!selectedTierSupportsPro()}
                       onClick={() => {

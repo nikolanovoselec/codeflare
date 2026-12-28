@@ -6528,15 +6528,6 @@ export class OperatorActivity extends Agent {
       sessionId: null, source: null, updatedAt: state.updatedAt ?? Date.now() };
   }
 
-  /** Local projection only: the reconciliation caller publishes after consuming EOF. */
-  private async prospectiveBrowserSummary(raw?: RawCapture): Promise<OperatorBrowserSummary | null> {
-    const state = await captureRawInteraction(raw, 'activity-summary-state', () => 'admission',
-      () => this.ctx.storage.get<AdmissionState>('admission'));
-    if (!state?.ownerKey) return null;
-    return this.browserSummary(state, await captureRawInteraction(raw, 'activity-summary-lease',
-      () => DISPATCHER_LEASE, () => this.ctx.storage.get<DispatcherLease>(DISPATCHER_LEASE)));
-  }
-
   private async publishBrowserSummary(state?: AdmissionState, summary?: OperatorBrowserSummary,
     observed?: OperatorBrowserSummary, raw?: RawCapture): Promise<void> {
     state ??= await captureRawInteraction(raw, 'activity-summary-state', () => 'admission',

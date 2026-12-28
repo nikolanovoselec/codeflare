@@ -1,5 +1,5 @@
 import { fireEvent, render, screen, waitFor, cleanup } from '@solidjs/testing-library';
-import { createSignal } from 'solid-js';
+import { createSignal, flush } from 'solid-js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { getTourProgress, updateTourProgress } from '../../api/guided-tours';
 import { createGuidedTours } from '../../lib/guided-tours/controller';
@@ -77,6 +77,7 @@ describe('REQ-TERM-055: Guided Tours', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
     tours.start('dashboard'); await screen.findByRole('dialog');
     click('Close tour'); tours.reset();
+    flush();
     expect(tours.automatic()).toBe(true);
     expect(tours.items().every(item => item.status === 'Not started')).toBe(true);
     await waitFor(() => expect(save).toHaveBeenLastCalledWith({ reset: true }));
@@ -154,6 +155,7 @@ describe('REQ-TERM-055: Guided Tours', () => {
     const { tours, launch, changeOwner } = mount();
     await waitFor(() => expect(tours.ready()).toBe(true));
     launch('workspace');
+    flush(); // The first launch occurred while automatic tours were off.
     tours.setAutomatic(true);
     await screen.findByRole('heading', { name: 'Your dashboard' });
     launch('workspace');
@@ -170,7 +172,9 @@ describe('REQ-TERM-055: Guided Tours', () => {
     read.mockResolvedValue({ automatic: true, tours: { settings: 'session' } });
     const { block } = mount('settings');
     await screen.findByRole('heading', { name: 'Fast Start' });
-    block(true); expect(screen.queryByRole('dialog')).toBeNull();
+    block(true);
+    flush();
+    expect(screen.queryByRole('dialog')).toBeNull();
     block(false); await screen.findByRole('dialog');
     click('Fast Start');
     await screen.findByRole('heading', { name: 'Replay a tour' });
@@ -219,7 +223,9 @@ describe('REQ-TERM-055: Guided Tours', () => {
     read.mockResolvedValue({ automatic: false, tours: {} });
     const { tours, change } = mount();
     await waitFor(() => expect(tours.ready()).toBe(true));
-    tours.start('code'); expect(tours.pending()).toBe('Code Mode');
+    tours.start('code');
+    flush();
+    expect(tours.pending()).toBe('Code Mode');
     expect(screen.queryByRole('dialog')).toBeNull();
     change('code'); await screen.findByRole('dialog');
     expect(tours.pending()).toBeUndefined();
@@ -337,6 +343,7 @@ describe('REQ-TERM-055: Guided Tours', () => {
     const { tours, setCaps } = mount();
     await screen.findByRole('dialog');
     setCaps({ demo: false, pi: false, github: false, vscode: false });
+    flush();
     expect(tours.items().map(i => i.id)).toEqual(['dashboard', 'code', 'storage', 'switcher', 'settings']);
   });
 });

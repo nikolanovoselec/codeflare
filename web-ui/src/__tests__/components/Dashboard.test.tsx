@@ -5,7 +5,7 @@ import { getTourProgress } from '../../api/guided-tours';
 import { applyBranding } from '../../lib/brand';
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 import { render, screen, fireEvent, cleanup, waitFor, within } from '@solidjs/testing-library';
-import { createRoot, createSignal } from 'solid-js';
+import { createRoot, createSignal, flush } from 'solid-js';
 import { mdiReflectHorizontal, mdiViewCompactOutline } from '@mdi/js';
 import Dashboard from '../../components/Dashboard';
 import { createMigrationRetry, MigrationRetryNotice } from '../../components/MigrationRetryNotice';
@@ -53,7 +53,7 @@ vi.mock('../../components/SessionStatCard', () => ({
 }));
 
 vi.mock('../../components/StorageBrowser', () => ({
-  default: (props: { hidden?: boolean; guide?: import('solid-js').JSX.Element }) => <div data-testid="storage-browser" hidden={props.hidden}>{props.guide}<button type="button" data-tour="storage-refresh">Refresh storage</button></div>
+  default: (props: { hidden?: boolean; guide?: import('@solidjs/web').JSX.Element }) => <div data-testid="storage-browser" hidden={props.hidden}>{props.guide}<button type="button" data-tour="storage-refresh">Refresh storage</button></div>
 }));
 
 const initialRepoPage = vi.hoisted(() => ({ page: 0, hasMore: false, loading: false, error: null as string | null, canRetryInitialRepos: false, repoErrorCode: undefined as string | undefined }));
@@ -121,7 +121,7 @@ vi.mock('../../components/SessionLimitPopup', () => ({
   default: (props: any) => {
     (window as any).__sessionLimitPopupProps = props;
     return (
-      <div data-testid="session-limit-popup" data-open={props.isOpen}>
+      <div data-testid="session-limit-popup" data-open={String(props.isOpen)}>
         <button data-testid="slp-dismiss" onClick={props.onClose}>Got it</button>
       </div>
     );
@@ -206,7 +206,7 @@ vi.mock('../../components/CreateSessionDialog', async (importOriginal) => {
     // Store props on window for inspection in tests
     (window as any).__createSessionDialogProps = props;
     return (
-      <div data-testid="create-session-dialog" data-open={props.isOpen}>
+      <div data-testid="create-session-dialog" data-open={String(props.isOpen)}>
         <button data-testid="csd-select-agent" onClick={() => props.onSelect('claude-code')}>
           Select Agent
         </button>
@@ -402,6 +402,7 @@ describe('Dashboard / REQ-SUB-019 (session limit popup in frontend)', () => {
     const names = () => screen.getAllByTestId('session-name').map(node => node.textContent);
     expect(names()).toEqual(['First', 'Second', 'Stopped', 'Retained']);
     update(list => list.map(s => s.id === 'd' ? { ...s, status: 'stopped', lastActiveAt: '2026-01-02T15:00:00Z' } : s));
+    flush();
     expect(names()).toEqual(['Second', 'First', 'Stopped', 'Retained']);
   });
 
@@ -593,7 +594,7 @@ describe('Dashboard / REQ-SUB-019 (session limit popup in frontend)', () => {
       expect(profile).toHaveFocus();
       width = 800;
       measurements.forEach(measure => measure());
-      expect(screen.getByRole('button', { name: 'Operator activity' })).toBeVisible();
+      expect(await screen.findByRole('button', { name: 'Operator activity' })).toBeVisible();
     } finally {
       cleanup();
       layout.mockRestore();
@@ -636,12 +637,14 @@ describe('Dashboard / REQ-SUB-019 (session limit popup in frontend)', () => {
     checkOverview();
     expect(screen.queryByTestId('dashboard-panel-right')).not.toBeInTheDocument();
     setMode('terminal');
+    flush();
     checkOverview();
     const browsers = within(frame).getByTestId('dashboard-panel-right');
     expect(overview.compareDocumentPosition(browsers) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(within(browsers).getByRole('heading', { name: 'GitHub Browser' })).toBeVisible();
     expect(within(browsers).getByRole('region', { name: 'Repositories' })).toBeVisible();
     setMode('chat');
+    flush();
     checkOverview();
     expect(browsers).not.toBeInTheDocument();
     expect(defaultProps.onCreateSession).not.toHaveBeenCalled();
@@ -685,6 +688,7 @@ describe('Dashboard / REQ-SUB-019 (session limit popup in frontend)', () => {
     };
     verifyMenu();
     setMode(mode === 'chat' ? 'terminal' : 'chat');
+    flush();
     verifyMenu();
   });
 
@@ -694,7 +698,7 @@ describe('Dashboard / REQ-SUB-019 (session limit popup in frontend)', () => {
     fireEvent.click(screen.getByRole('button', { name: 'User menu' }));
     expect(screen.getByText('fixture@example.com')).toBeVisible();
     setEmail(undefined);
-    window.dispatchEvent(new Event('resize'));
+    fireEvent.resize(window);
     expect(screen.queryByText('fixture@example.com')).not.toBeInTheDocument();
     expect(within(screen.getByRole('group', { name: 'Account actions' })).getByRole('link', { name: /Usage/ })).toBeVisible();
   });
@@ -706,8 +710,10 @@ describe('Dashboard / REQ-SUB-019 (session limit popup in frontend)', () => {
     const github = screen.getByRole('button', { name: 'Search repositories' });
     for (const control of [storage, github, screen.getByTestId('dashboard-new-session')]) {
       viewportMock.setViewport?.('desktop');
+      flush();
       control.focus();
       viewportMock.setViewport?.('mobile');
+      flush();
       expect(control).toBeVisible();
       expect(control).toHaveFocus();
     }
@@ -724,12 +730,12 @@ describe('Dashboard / REQ-SUB-019 (session limit popup in frontend)', () => {
     expect(screen.getByText('No repositories found.')).toBeVisible();
     expect(ageAction()).toBeVisible();
     setMode('chat');
-    expect(search).not.toBeInTheDocument();
+    await waitFor(() => expect(search).not.toBeInTheDocument());
     await waitFor(() => expect(screen.getByRole('button', { name: 'Workspace mode: Vibe Mode' })).toHaveFocus());
     const profile = screen.getByRole('button', { name: 'User menu' });
     profile.focus();
     setMode('terminal');
-    expect(screen.getByTestId('github-search-input')).toHaveValue('no matches');
+    expect(await screen.findByTestId('github-search-input')).toHaveValue('no matches');
     expect(profile).toHaveFocus();
     setMode('chat');
     await Promise.resolve();
@@ -749,7 +755,7 @@ describe('Dashboard / REQ-SUB-019 (session limit popup in frontend)', () => {
     const portal = await screen.findByTestId(kind === 'clone' ? 'clone-picker' : 'github-tier-dialog');
     expect(portal).toBeVisible();
     setMode('chat');
-    expect(portal).not.toBeInTheDocument();
+    await waitFor(() => expect(portal).not.toBeInTheDocument());
     expect(screen.queryByTestId('clone-picker-backdrop')).not.toBeInTheDocument();
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(sessionStore.createSessionWithClone).not.toHaveBeenCalled();
@@ -772,6 +778,7 @@ describe('Dashboard / REQ-SUB-019 (session limit popup in frontend)', () => {
     render(() => <Dashboard {...defaultProps} workspaceMode={{ value: mode(), onSelect: setMode }} />);
     for (const value of ['terminal', 'chat'] as const) {
       setMode(value);
+      flush();
       const details = latest();
       const profile = details.getByRole('link', { name: 'OctoCat' });
       expect(profile).toBeVisible();
@@ -784,7 +791,7 @@ describe('Dashboard / REQ-SUB-019 (session limit popup in frontend)', () => {
     }
   });
 
-  it('REQ-GITHUB-327: shows the three latest valid repository shortcuts with their relative ages and no Start Chat action', () => {
+  it('REQ-GITHUB-327: shows the three latest valid repository shortcuts with their relative ages and no Start Chat action', async () => {
     connectedGithub([]);
     githubFixture._setRepoPage({ ...initialRepoPage, loading: true });
     const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-03-04T12:00:00Z'));
@@ -800,16 +807,17 @@ describe('Dashboard / REQ-SUB-019 (session limit popup in frontend)', () => {
       const second = repo('second', '2026-03-04T07:00:00Z');
       githubFixture._setRepos([invalid, first]);
       githubFixture._setRepoPage({ ...initialRepoPage, page: 1 });
-      expect(latest().getAllByRole('button')).toHaveLength(1);
+      await waitFor(() => expect(latest().getAllByRole('button')).toHaveLength(1));
       expect(ageAction()).toHaveTextContent('12m ago');
       githubFixture._setRepos([invalid, second, first]);
-      expect(latest().getAllByRole('button')).toHaveLength(2);
+      await waitFor(() => expect(latest().getAllByRole('button')).toHaveLength(2));
       githubFixture._setRepos([
         repo('older', '2026-03-04T11:58:00Z', '2026-02-28T12:00:00Z'),
         repo('third', '2026-03-01T12:00:00Z', 'invalid push time'), invalid, first, second,
       ]);
       for (const value of ['chat', 'terminal'] as const) {
         setMode(value);
+        flush();
         const details = latest();
         const links = details.getAllByRole('link').filter(link => link !== details.getByRole('link', { name: 'octocat' }));
         expect(links.map(link => link.textContent)).toEqual(['newest', 'second', 'third']);
@@ -879,7 +887,7 @@ describe('Dashboard / REQ-SUB-019 (session limit popup in frontend)', () => {
     fireEvent.click(age);
     const picker = await screen.findByRole('dialog', { name: 'Clone repository' });
     githubFixture._setRepos([newestRepo, { ...newestRepo, name: 'older', full_name: 'team/older', updated_at: '2025-01-01T00:00:00Z' }]);
-    expect(latest().getByRole('link', { name: 'team/older' })).toBeVisible();
+    expect(await latest().findByRole('link', { name: 'team/older' })).toBeVisible();
     expect(picker).toBeVisible();
     fireEvent.click(within(picker).getByRole('button', { name: 'Close clone picker' }));
     expect(age).toHaveFocus();
@@ -970,7 +978,7 @@ describe('Dashboard / REQ-SUB-019 (session limit popup in frontend)', () => {
     { ...initialRepoPage, page: 1, loading: true },
     { ...initialRepoPage, page: 1, error: 'GitHub returned a server error' },
     { ...initialRepoPage, page: 1, hasMore: true },
-  ])('REQ-GITHUB-327: only a settled empty repository list shows both empty-state lines (%#)', page => {
+  ])('REQ-GITHUB-327: only a settled empty repository list shows both empty-state lines (%#)', async page => {
     githubFixture._setEnabled(true);
     githubFixture._setLogin('octocat');
     githubFixture._setRepoPage(page);
@@ -979,7 +987,7 @@ describe('Dashboard / REQ-SUB-019 (session limit popup in frontend)', () => {
     expect(details.queryByText('NOTHING TO SHOW.')).not.toBeInTheDocument();
     expect(details.queryByText('GO BUILD SOMETHING.')).not.toBeInTheDocument();
     githubFixture._setRepoPage({ ...initialRepoPage, page: 1 });
-    expect(details.getByText('NOTHING TO SHOW.', { exact: true })).toBeVisible();
+    expect(await details.findByText('NOTHING TO SHOW.', { exact: true })).toBeVisible();
     expect(details.getByText('GO BUILD SOMETHING.', { exact: true })).toBeVisible();
   });
 
@@ -1100,11 +1108,12 @@ describe('Dashboard / REQ-SUB-019 (session limit popup in frontend)', () => {
     expect(latest().queryByText(/loading .*repositor/i)).not.toBeInTheDocument();
     settle();
     await pending;
+    flush();
     expect(ageAction()).toBeVisible();
     expect(latest().queryByText(/RECONNECT GITHUB/)).not.toBeInTheDocument();
     githubFixture._setRepoPage({ ...initialRepoPage, page: 1 });
     githubFixture._setRepos([{ ...newestRepo, name: 'updated', full_name: 'team/updated' }]);
-    expect(within(region).getByRole('link', { name: 'team/updated' })).toBeVisible();
+    expect(await within(region).findByRole('link', { name: 'team/updated' })).toBeVisible();
     expect(latest().queryByRole('link', { name: 'team/newest' })).not.toBeInTheDocument();
   });
 
@@ -1307,6 +1316,7 @@ describe('Dashboard / REQ-SUB-019 (session limit popup in frontend)', () => {
       render(() => <Dashboard {...defaultProps} workspaceMode={{ value: 'chat', onSelect: () => {} }} />);
       if (cached === 'ancillary') {
         (storageStore as any)._setStats({ totalFiles: 6, totalFolders: 2, totalSizeBytes: 4096 });
+        flush();
         expect(within(screen.getByTestId('stat-card-files')).getByText('6')).toBeVisible();
       } else expect(screen.getByTestId('stat-card-skeleton-0')).toBeVisible();
       expect(requests).toEqual([]);
@@ -1318,6 +1328,7 @@ describe('Dashboard / REQ-SUB-019 (session limit popup in frontend)', () => {
       await vi.advanceTimersByTimeAsync(360_000);
       expect(requests).toEqual(['/api/storage/stats']);
       (storageStore as typeof storageStore & { _setStats: (stats: unknown) => void })._setStats({ totalFiles: 9, totalFolders: 2, totalSizeBytes: 8192 });
+      flush();
       expect(within(screen.getByTestId('stat-card-files')).getByText('9')).toBeVisible();
     } finally { cleanup(); vi.useRealTimers(); fetch.mockRestore(); }
   });
@@ -1383,7 +1394,7 @@ describe('Dashboard / REQ-SUB-019 (session limit popup in frontend)', () => {
     expect(screen.queryByTestId('splash-cursor')).not.toBeInTheDocument();
   });
 
-  it('REQ-GITHUB-323: renders the shuffling CODEFLARE title in uppercase', () => {
+  it('REQ-GITHUB-323: renders the shuffling CODEFLARE title in uppercase', async () => {
     vi.useFakeTimers();
     vi.stubGlobal('matchMedia', (media: string) => ({ media, matches: false }));
     const random = vi.spyOn(Math, 'random');
@@ -1391,10 +1402,10 @@ describe('Dashboard / REQ-SUB-019 (session limit popup in frontend)', () => {
       render(() => <Dashboard {...defaultProps} />);
       const title = screen.getByText('CODEFLARE');
       random.mockReturnValue(0.1);
-      vi.advanceTimersByTime(3500);
+      await vi.advanceTimersByTimeAsync(3500);
       expect(title.textContent).toHaveLength('CODEFLARE'.length);
       expect(title.textContent).not.toBe('CODEFLARE');
-      vi.advanceTimersByTime(3500);
+      await vi.advanceTimersByTimeAsync(3500);
       expect(title.textContent).toBe('CODEFLARE');
     } finally {
       random.mockRestore();
@@ -1610,28 +1621,29 @@ describe('Dashboard / REQ-SUB-019 (session limit popup in frontend)', () => {
     expect(screen.getByTestId('header-user-dropdown-logout')).toBeInTheDocument();
   });
 
-  it('REQ-AGENT-300: inherits branding only without a current personal choice', () => {
+  it('REQ-AGENT-300: inherits branding only without a current personal choice', async () => {
     const blank = { allowPersonalOverrides: false, tipsDefault: false, tipsRevision: 0, uiScale: 90, fontFamily: '', title: '', accentColor: '', iconVersion: '' } as const;
-    const visible = () => screen.queryByTestId('tips-card') !== null;
+    const expectTips = (visible: boolean) => waitFor(() => expect(screen.queryByTestId('tips-card') !== null).toBe(visible));
     try {
       (sessionStore as any)._setTips({});
       render(() => <Dashboard {...defaultProps} />);
-      expect(visible()).toBe(false);
+      await expectTips(false);
       applyBranding({ ...blank, tipsDefault: true });
-      expect(visible()).toBe(true);
+      await expectTips(true);
       (sessionStore as any)._setTips({ showTips: false, tipsRevision: 0 });
-      expect(visible()).toBe(false);
+      await expectTips(false);
       applyBranding({ ...blank, tipsDefault: true, tipsRevision: 1 });
-      expect(visible()).toBe(true);
+      await expectTips(true);
       applyBranding({ ...blank, tipsRevision: 1 });
+      await expectTips(false);
       (sessionStore as any)._setTips({ showTips: true, tipsRevision: 1 });
-      expect(visible()).toBe(true);
+      await expectTips(true);
       (sessionStore as any)._setTips({});
-      expect(visible()).toBe(false);
+      await expectTips(false);
     } finally { applyBranding(blank); }
   });
 
-  it('REQ-GITHUB-331: one preference controls the strip and all five guides without hiding actions', () => {
+  it('REQ-GITHUB-331: one preference controls the strip and all five guides without hiding actions', async () => {
     connectedGithub();
     const setTips = (showTips: boolean) => (sessionStore as any)._setTips({ showTips, tipsRevision: 0 });
     const guides = [/Open or resume a session/i, /timestamp to clone/i, /how much space/i, /visibility or size/i, /file counts and sizes/i];
@@ -1649,14 +1661,14 @@ describe('Dashboard / REQ-SUB-019 (session limit popup in frontend)', () => {
       };
       checkHidden();
       setTips(true);
-      expect(screen.getByTestId('tips-card')).toBeVisible();
+      expect(await screen.findByTestId('tips-card')).toBeVisible();
       for (const guide of guides) {
         const tip = screen.getByText(guide);
         expect(tip).toBeVisible();
         expect(tip.textContent?.split('\n')).toEqual([expect.stringMatching(/\S/), expect.stringMatching(/\S/)]);
       }
       setTips(false);
-      checkHidden();
+      await waitFor(checkHidden);
     } finally {
       (sessionStore as any)._setTips({});
     }
@@ -1751,7 +1763,7 @@ describe('Dashboard / REQ-SUB-019 (session limit popup in frontend)', () => {
         expect(last).toBeVisible();
       }
       setSessions([]);
-      expect(list).not.toBeInTheDocument();
+      await waitFor(() => expect(list).not.toBeInTheDocument());
       expect(screen.queryByText('Recent Sessions')).not.toBeInTheDocument();
     } finally { cleanup(); vi.unstubAllGlobals(); }
   });
@@ -1765,6 +1777,7 @@ describe('Dashboard / REQ-SUB-019 (session limit popup in frontend)', () => {
       onStorageEntry={async () => { policyEntries.push(mode()); return true; }} />);
     expect(policyEntries).toEqual([]);
     setMode('terminal');
+    flush();
     if (viewport === 'mobile') {
       expect(policyEntries).toEqual([]);
       fireEvent.click(screen.getByRole('button', { name: 'Show storage' }));
@@ -1772,21 +1785,24 @@ describe('Dashboard / REQ-SUB-019 (session limit popup in frontend)', () => {
     expect(policyEntries).toEqual(['terminal']);
     setMode('chat');
     (sessionStore as any)._setR2Ready(false);
+    flush();
     (sessionStore as any)._setR2Ready(true);
+    flush();
     expect(policyEntries).toEqual(['terminal']);
     setMode('terminal');
+    flush();
     const flip = screen.queryByRole('button', { name: 'Show storage' });
     if (flip) fireEvent.click(flip);
     expect(screen.getByRole('heading', { name: 'Storage Browser' })).toBeVisible();
     expect(policyEntries).toEqual(['terminal', 'terminal']);
   });
 
-  it('REQ-STOR-015 AC6: returns from a dashboard file preview to the mounted Storage browser', () => {
+  it('REQ-STOR-015 AC6: returns from a dashboard file preview to the mounted Storage browser', async () => {
     render(() => <Dashboard {...defaultProps} />);
     const browser = screen.getByTestId('storage-browser');
     (storageStore as typeof storageStore & { _setPreviewFile(value: { key: string }): void })._setPreviewFile({ key: 'example.txt' });
     try {
-      expect(screen.getByTestId('file-preview')).toBeVisible();
+      expect(await screen.findByTestId('file-preview')).toBeVisible();
       expect(browser).not.toBeVisible();
       fireEvent.click(screen.getByTestId('fp-back'));
       expect(browser).toBeVisible();
@@ -1829,6 +1845,7 @@ describe('Dashboard / REQ-SUB-019 (session limit popup in frontend)', () => {
     expect(screen.getByTestId('storage-browser')).toBeVisible();
     for (const value of ['terminal', 'chat'] as const) {
       setMode(value);
+      flush();
       expect(screen.getByTestId('stat-cards')).toBeVisible();
       expect(screen.queryByRole('region', { name: 'GitHub Latest' })).not.toBeInTheDocument();
       expect(screen.queryByTestId('github-panel')).not.toBeInTheDocument();
@@ -1995,18 +2012,18 @@ describe('Dashboard / REQ-SUB-019 (session limit popup in frontend)', () => {
     expect(onSettingsClick).toHaveBeenCalledTimes(1);
   });
 
-  it('REQ-SETUP-034: shows the configured title and only an uploaded Dashboard icon', () => {
+  it('REQ-SETUP-034: shows the configured title and only an uploaded Dashboard icon', async () => {
     render(() => <Dashboard {...defaultProps} />);
     const logo = document.querySelector('.header-logo')!;
     expect(logo.querySelector('img,svg')).toBeNull();
     try {
       applyBranding({ allowPersonalOverrides: false, tipsDefault: false, tipsRevision: 0, uiScale: 90, fontFamily: '', title: 'Studio', accentColor: '', iconVersion: 'a'.repeat(64) });
-      expect(logo).toHaveTextContent('Studio');
+      await waitFor(() => expect(logo).toHaveTextContent('Studio'));
       expect(logo.querySelector('img')).toHaveAttribute('src', '/api/branding/icon/' + 'a'.repeat(64));
     } finally {
       applyBranding({ allowPersonalOverrides: false, tipsDefault: false, tipsRevision: 0, uiScale: 90, fontFamily: '', title: '', accentColor: '', iconVersion: '' });
     }
-    expect(logo).toHaveTextContent('CODEFLARE');
+    await waitFor(() => expect(logo).toHaveTextContent('CODEFLARE'));
     expect(logo.querySelector('img,svg')).toBeNull();
   });
 
@@ -2173,10 +2190,11 @@ describe('Dashboard / REQ-SUB-019 (session limit popup in frontend)', () => {
 
     const launch = screen.getByTestId('dashboard-new-session');
     (sessionStore as any)._setPreseedUpgrading(true);
+    flush();
     for (const phase of ['writing', 'finalizing']) {
       (sessionStore as any)._setManagedReleaseProgress({ phase, completed: 10, total: 10 });
       (sessionStore as any)._setPreseedUpgrading(false);
-      expect(launch).toHaveTextContent(phase === 'writing' ? 'UPGRADING 10/10' : 'Finalizing');
+      await waitFor(() => expect(launch).toHaveTextContent(phase === 'writing' ? 'UPGRADING 10/10' : 'Finalizing'));
       expect(launch).toBeDisabled();
       expect(launch).toHaveAttribute('data-seed-update');
       launch.click();
@@ -2184,8 +2202,8 @@ describe('Dashboard / REQ-SUB-019 (session limit popup in frontend)', () => {
     }
     (sessionStore as any)._setR2Ready(false);
     (sessionStore as any)._setManagedReleaseStatus('current');
+    await waitFor(() => expect(launch).not.toHaveAttribute('data-seed-update'));
     expect(launch).toBeDisabled();
-    expect(launch).not.toHaveAttribute('data-seed-update');
     (sessionStore as any)._setR2Ready(true);
     await waitFor(() => expect(screen.getByTestId('dashboard-new-session')).toBeEnabled());
     expect(screen.getByTestId('dashboard-new-session')).toHaveTextContent('New Session');
@@ -2237,12 +2255,12 @@ describe('Dashboard / REQ-SUB-019 (session limit popup in frontend)', () => {
     // The store's exclusion is covered by its real-store test. Drive its public
     // reactive state here to verify the dashboard's in-flight presentation.
     (sessionStore as any)._setPreseedUpgrading(true);
-    expect(screen.queryByRole('button', { name: 'Recreate Agent Skills & Rules' })).not.toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Recreate Agent Skills & Rules' })).not.toBeInTheDocument());
     expect(screen.getByTestId('dashboard-new-session')).toBeDisabled();
     finish();
     expect(await screen.findByText('Recreated 0 agent config file(s).')).toHaveRole('status');
     (sessionStore as any)._setPreseedUpgrading(false);
-    expect(screen.getByRole('button', { name: 'Recreate Agent Skills & Rules' })).toBeEnabled();
+    expect(await screen.findByRole('button', { name: 'Recreate Agent Skills & Rules' })).toBeEnabled();
     expect(screen.getByRole('button', { name: 'Retry upgrade' })).toBeEnabled();
   });
 
@@ -2386,7 +2404,7 @@ describe('Dashboard / REQ-SUB-019 (session limit popup in frontend)', () => {
     expect(screen.queryByRole('button', { name: 'Recreate Agent Skills & Rules' })).not.toBeInTheDocument();
   });
 
-  it('REQ-AGENT-213: clearing a halt does not transfer focus to seed recreation', () => {
+  it('REQ-AGENT-213: clearing a halt does not transfer focus to seed recreation', async () => {
     upgradeRecovery.preseedUpgradeFailed = true;
     setBucketMigrationHaltedAt(haltedAt);
     renderMigrationDashboard();
@@ -2396,7 +2414,7 @@ describe('Dashboard / REQ-SUB-019 (session limit popup in frontend)', () => {
     expect(retry).toHaveFocus();
     setBucketMigrationHaltedAt(null);
 
-    const recreate = screen.getByRole('button', { name: 'Recreate Agent Skills & Rules' });
+    const recreate = await screen.findByRole('button', { name: 'Recreate Agent Skills & Rules' });
     expect(retry).not.toBeInTheDocument();
     expect(recreate).toBeEnabled();
     expect(recreate).not.toHaveFocus();
@@ -2438,11 +2456,11 @@ describe('Dashboard / REQ-SUB-019 (session limit popup in frontend)', () => {
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
 
     setBucketMigrationHaltedAt('2026-11-21T14:25:00.000Z');
-    expect(retry).toBeEnabled();
+    await waitFor(() => expect(retry).toBeEnabled());
     expect(progress).not.toHaveTextContent('Retry accepted.');
     (sessionStore as any)._setBucketMigrating(true);
     setBucketMigrationHaltedAt(null);
-    expect(screen.getByRole('button', { name: 'Migrating' })).toBeDisabled();
+    expect(await screen.findByRole('button', { name: 'Migrating' })).toBeDisabled();
     expect(progress.textContent).toBe('');
   });
 
@@ -2456,7 +2474,7 @@ describe('Dashboard / REQ-SUB-019 (session limit popup in frontend)', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Retry migration' }));
     (sessionStore as any)._setBucketMigrating(true);
     setBucketMigrationHaltedAt(null);
-    expect(screen.queryByRole('button', { name: 'Retry migration' })).not.toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Retry migration' })).not.toBeInTheDocument());
     expect(progress).toHaveTextContent('Retrying migration');
     expect(screen.getByRole('button', { name: 'Migrating' })).toBeDisabled();
 
@@ -2465,7 +2483,7 @@ describe('Dashboard / REQ-SUB-019 (session limit popup in frontend)', () => {
     expect(screen.getByRole('button', { name: 'Migrating' })).toBeDisabled();
 
     (sessionStore as any)._setBucketMigrating(false);
-    expect(progress).toHaveTextContent('Storage is ready.');
+    await waitFor(() => expect(progress).toHaveTextContent('Storage is ready.'));
     fireEvent.click(within(noticeOverlay).getByRole('button', { name: 'Dismiss migration notification' }));
     expect(progress.textContent).toBe('');
   });
@@ -2560,7 +2578,7 @@ describe('Dashboard / REQ-SUB-019 (session limit popup in frontend)', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Retry migration' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('Retry refused for the first halt');
     setBucketMigrationHaltedAt('2026-11-21T14:25:00.000Z');
-    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument());
     expect(screen.getByRole('button', { name: 'Retry migration' })).toBeEnabled();
   });
 
@@ -2572,6 +2590,7 @@ describe('Dashboard / REQ-SUB-019 (session limit popup in frontend)', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Retry migration' }));
     setBucketMigrationHaltedAt('2026-11-21T14:25:00.000Z');
+    flush();
     expect(screen.getByRole('button', { name: 'Retry migration' })).toBeDisabled();
     refuse(new ApiError('Retry refused for the previous halt', 409, 'Conflict'));
 
@@ -2588,8 +2607,10 @@ describe('Dashboard / REQ-SUB-019 (session limit popup in frontend)', () => {
     const progress = within(noticeOverlay).getByRole('status');
     fireEvent.click(screen.getByRole('button', { name: 'Retry migration' }));
     setBucketMigrationHaltedAt('2026-11-21T14:25:00.000Z');
+    flush();
     (sessionStore as any)._setBucketMigrating(true);
     setBucketMigrationHaltedAt(null);
+    flush();
     expect(progress).toHaveTextContent('Retrying migration');
 
     finish({ success: true });

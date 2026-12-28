@@ -1,4 +1,5 @@
 import { createSignal } from 'solid-js';
+import { publishStore } from './store-write';
 
 /**
  * R2 Scoped Token Readiness Store
@@ -33,7 +34,7 @@ async function checkR2Status(): Promise<void> {
   try {
     const { ready } = await api.getR2Status();
     if (ready) {
-      setR2Ready(true);
+      publishStore(() => setR2Ready(true));
       stopR2Polling();
     }
   } catch {
@@ -50,7 +51,7 @@ export async function startR2Polling(): Promise<void> {
   try {
     const { ready } = await api.ensureR2Token();
     if (ready) {
-      setR2Ready(true);
+      publishStore(() => setR2Ready(true));
       return; // Already ready, no need to poll
     }
   } catch {
@@ -75,6 +76,6 @@ export function isR2Ready(): boolean {
 
 /** @internal — exposed for tests */
 export function _resetR2Ready(): void {
-  setR2Ready(false);
+  publishStore(() => setR2Ready(false));
   stopR2Polling();
 }

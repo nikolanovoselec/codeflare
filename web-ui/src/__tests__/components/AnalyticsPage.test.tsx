@@ -1,5 +1,5 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@solidjs/testing-library';
-import { Route, Router } from '@solidjs/router';
+import { createRouter } from '@solidjs/router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { getAnalyticsDetail, getAnalyticsReport } from '../../api/analytics';
 import AnalyticsPage from '../../components/admin/AnalyticsPage';
@@ -113,12 +113,17 @@ function serve(...pages: { report: Report; view?: 'compare'; cursor?: string; pe
   });
 }
 
+const Router = createRouter({
+  scrollRestoration: false,
+  routes: [
+    { path: '/admin/analytics', component: AnalyticsPage },
+    { path: '/admin/analytics/users/:userKey', component: AnalyticsUserDetail },
+  ],
+});
+
 function mount(search = '', path = '/admin/analytics') {
   history.replaceState({}, '', `${path}?${search}`);
-  return render(() => <Router root={UsageRateProvider}>
-    <Route path="/admin/analytics" component={AnalyticsPage} />
-    <Route path="/admin/analytics/users/:userKey" component={AnalyticsUserDetail} />
-  </Router>);
+  return render(() => <Router>{props => <UsageRateProvider>{props.children}</UsageRateProvider>}</Router>);
 }
 
 const users = () => screen.findByRole('table', { name: ranking });

@@ -1,15 +1,15 @@
 import { branding, WORDMARK } from '../lib/brand';
 import { isPiWebSession } from '../lib/pi-web-session';
-import { Component, Show, For, onMount, onCleanup, createSignal, createMemo, createEffect, on, Switch, Match, type JSX } from 'solid-js';
+import { Component, Show, For, flush, onSettled, onCleanup, createSignal, createMemo, createEffect, createTrackedEffect, Switch, Match } from 'solid-js';
 import PiWorkspaceMode, { type PiWorkspaceModeBinding } from './PiWorkspaceMode';
 import ConnectCard from './github/ConnectCard';
 import ClonePicker from './github/ClonePicker';
 import '../styles/github-panel.css';
-import { Portal } from 'solid-js/web';
+import { Portal, type JSX } from '@solidjs/web';
 import { mdiCogOutline, mdiShieldAccount, mdiAccountOutline, mdiRocketLaunchOutline, mdiChartBar, mdiLogout, mdiFlipVertical, mdiReflectHorizontal, mdiGithub, mdiSourceRepository } from '@mdi/js';
 import Icon from './Icon';
 import IconButton from './ui/IconButton';
-import type { SessionWithStatus, AgentType, TabConfig, PiSurface } from '../types';
+import type { MultiViewWorkspace, SessionWithStatus, AgentType, TabConfig, PiSurface } from '../types';
 import { storageStore } from '../stores/storage';
 import { recreateAgentConfigs } from '../api/storage';
 import type { MigrationRetry } from './MigrationRetryNotice';
@@ -71,7 +71,10 @@ const Dashboard: Component<DashboardProps> = (props) => {
   const viewport = createTerminalViewportClass();
   const [panelFace, setPanelFace] = createSignal<'github' | 'storage'>('github');
   const vibe = () => props.workspaceMode?.value === 'chat';
-  const multiViewWorkspace = createMemo(() => vibe() ? null : terminalWorkspaceStore.reconcileMultiView(props.sessions, viewport()));
+  const [multiViewWorkspace, setMultiViewWorkspace] = createSignal<MultiViewWorkspace | null>(null);
+  createTrackedEffect(() => {
+    setMultiViewWorkspace(vibe() ? null : terminalWorkspaceStore.reconcileMultiView(props.sessions, viewport()));
+  });
   const directPiLaunch = () => vibe() || (sessionStore.preferences.sessionMode === 'advanced'
     && sessionStore.preferences.defaultWorkspace === 'vscode' && sessionStore.allowedAgents?.includes('pi') === true);
   const [githubReturnError, setGithubReturnError] = createSignal<string | null>(null);
@@ -92,19 +95,19 @@ const Dashboard: Component<DashboardProps> = (props) => {
   const offerClonePicker = () => !vibe() || sessionStore.sessions.some(session => isSessionCloneTarget(session) && isPiWebSession(session));
   const [repoClonePicker, setRepoClonePicker] = createSignal<{ repo: GithubRepo; anchor: HTMLButtonElement; vibeOnly: boolean }>();
   const [retryingRepos, setRetryingRepos] = createSignal(false);
-  createEffect(() => {
-    if (!githubStore.canRetryInitialRepos || retryingRepos()) return;
+  createEffect(() => githubStore.canRetryInitialRepos && !retryingRepos(), retry => {
+    if (!retry) return;
     const timer = setTimeout(async () => {
       setRetryingRepos(true);
       try { await githubStore.retryInitialRepos(); }
       finally { setRetryingRepos(false); }
     }, 5000);
-    onCleanup(() => clearTimeout(timer));
+    return () => clearTimeout(timer);
   });
   const knownEmptyRepos = () => githubStore.page > 0 && !githubStore.loading && !githubStore.error
     && !githubStore.hasMore && githubStore.repos.length === 0;
   const credentialRejected = () => githubStore.repoErrorCode === 'GITHUB_CREDENTIAL_REJECTED';
-  createEffect(() => {
+  createTrackedEffect(() => {
     const selected = repoClonePicker();
     if (selected && (selected.vibeOnly !== vibe() || !githubStore.enabled || !githubStore.connected
       || credentialRejected() || githubStore.repoErrorCode === 'NOT_CONNECTED'
@@ -123,11 +126,10 @@ const Dashboard: Component<DashboardProps> = (props) => {
     : sessionStore.bucketMigrating
       ? (sessionStore.bucketMigrationPercent != null ? `Migrating ${sessionStore.bucketMigrationPercent}%` : 'Migrating')
       : null;
-  createEffect(() => {
-    if (showCreateDialog() && (sessionCreateDisabled() || sessionStore.isAtSessionLimit() || sessionStore.preseedUpgradeFailed || directPiLaunch())) {
-      setShowCreateDialog(false);
-    }
-  });
+  createEffect(
+    () => showCreateDialog() && (sessionCreateDisabled() || sessionStore.isAtSessionLimit() || sessionStore.preseedUpgradeFailed || directPiLaunch()),
+    blocked => { if (blocked) setShowCreateDialog(false); },
+  );
   const showUpgradeRecovery = () => sessionStore.preseedUpgradeFailed
     && !sessionStore.preseedUpgrading
     && !migrationStatus()
@@ -152,17 +154,24 @@ const Dashboard: Component<DashboardProps> = (props) => {
   const [showUserMenu, setShowUserMenu] = createSignal(false);
   const [gravatarOk, setGravatarOk] = createSignal(false);
   // Probe Gravatar existence once via fetch (no <img onError> console noise).
-  createEffect(() => {
-    const email = props.userName;
-    if (props.enterpriseMode || !email) { setGravatarOk(false); return; }
+  createEffect(() => props.enterpriseMode ? undefined : props.userName, email => {
+    if (!email) { setGravatarOk(false); return; }
     gravatarExists(email, 48).then(setGravatarOk);
   });
   const [profileEmail, setProfileEmail] = createSignal<HTMLDivElement>();
+  // Register disposal on the conditional branch, not in the unowned ref callback.
+  const bindDiv = (set: typeof setProfileEmail) => {
+    let element: HTMLDivElement;
+    onSettled(() => {
+      set(element);
+      return () => { set(current => current === element ? undefined : current); };
+    });
+    return (node: HTMLDivElement) => { element = node; };
+  };
   const [userMenuPos, setUserMenuPos] = createSignal({ top: 0, right: 0, sheet: false });
   let userBtnRef: HTMLButtonElement | undefined;
-  createEffect(() => {
-    if (!showUserMenu()) return;
-    const email = profileEmail();
+  createEffect(() => showUserMenu() ? profileEmail() : null, email => {
+    if (email === null) return;
     const update = () => {
       const emailHeight = email?.parentElement
         ? email.offsetHeight + (Number.parseFloat(getComputedStyle(email.parentElement).rowGap) || 0) : 0;
@@ -172,17 +181,17 @@ const Dashboard: Component<DashboardProps> = (props) => {
     window.addEventListener('resize', update);
     const observer = email && typeof ResizeObserver !== 'undefined' ? new ResizeObserver(update) : undefined;
     if (email) observer?.observe(email);
-    onCleanup(() => {
+    return () => {
       window.removeEventListener('resize', update);
       observer?.disconnect();
-    });
+    };
   });
   let dashboardHeader!: HTMLDivElement;
   let headerActions!: HTMLDivElement;
   const [operatorInProfile, setOperatorInProfile] = createSignal(false);
   const [operatorProfileMount, setOperatorProfileMount] = createSignal<HTMLDivElement>();
-  createEffect(() => {
-    if (!props.workspaceMode || !sessionStore.enterpriseMode || typeof ResizeObserver === 'undefined') {
+  createEffect(() => props.workspaceMode && sessionStore.enterpriseMode, enabled => {
+    if (!enabled || typeof ResizeObserver === 'undefined') {
       setOperatorInProfile(false);
       return;
     }
@@ -195,16 +204,14 @@ const Dashboard: Component<DashboardProps> = (props) => {
     observer.observe(dashboardHeader);
     observer.observe(headerActions);
     measure();
-    onCleanup(() => observer.disconnect());
+    return () => observer.disconnect();
   });
 
   const [newSessionBtnRef, setNewSessionBtnRef] = createSignal<HTMLButtonElement>();
   const visibleSessions = createMemo(() => orderedSessionCards(props.sessions));
   const [sessionList, setSessionList] = createSignal<HTMLDivElement>();
   const [sessionOverflow, setSessionOverflow] = createSignal(false);
-  createEffect(() => {
-    const list = sessionList();
-    const sessions = visibleSessions();
+  createEffect(() => [sessionList(), visibleSessions()] as const, ([list, sessions]) => {
     if (!list || !sessions.length) {
       setSessionOverflow(false);
       return;
@@ -218,12 +225,12 @@ const Dashboard: Component<DashboardProps> = (props) => {
     const observer = new ResizeObserver(measure);
     observer.observe(list);
     for (const card of list.children) observer.observe(card);
-    onCleanup(() => observer.disconnect());
+    return () => observer.disconnect();
   });
 
   // Wait for a confirmed removal. A rejected delete or a change of focus is not a handoff.
   let pendingDelete: string | undefined;
-  createEffect(on(visibleSessions, sessions => {
+  createEffect(visibleSessions, sessions => {
     if (!pendingDelete || sessions.some(session => session.id === pendingDelete)) return;
     pendingDelete = undefined;
     // Resolve against the live list after the confirmation portal and removed card are gone.
@@ -233,7 +240,7 @@ const Dashboard: Component<DashboardProps> = (props) => {
       const target = sessionList()?.querySelector<HTMLButtonElement>('button:not([disabled])') ?? newSessionBtnRef();
       if (target?.isConnected && !target.disabled) target.focus();
     });
-  }));
+  });
   const managedUpgradePercent = createMemo(() => {
     if (sessionStore.managedReleaseStatus !== 'upgrading' || sessionStore.preseedUpgradeFailed || migrationStatus()) return undefined;
     const progress = sessionStore.managedReleaseProgress;
@@ -275,19 +282,23 @@ const Dashboard: Component<DashboardProps> = (props) => {
   const flipBrowsers = () => viewport() === 'mobile';
   const flipTo = (face: 'github' | 'storage') => {
     const incoming = face === 'github' ? githubFaceRef : storageFaceRef;
-    // The tour's capture handler may already have revealed the destination.
-    // Restarting the flip then would collapse its target during measurement.
-    if (incoming?.hidden) incoming.removeAttribute('data-tour-revealed');
+    if (incoming?.hidden) {
+      // Publish the tour's capture-phase reveal before reading the DOM. Restarting
+      // a revealed face's animation would collapse its target during measurement.
+      flush();
+      if (incoming.hidden) incoming.removeAttribute('data-tour-revealed');
+    }
     setPanelFace(face);
     if (!flipBrowsers()) return;
-    queueMicrotask(() => {
+    onSettled(() => {
       if (vibe() || !flipBrowsers() || effectiveFace() !== face) return;
       const destination = face === 'github' ? githubFaceRef : storageFaceRef;
       destination?.querySelector<HTMLButtonElement>('.github-flip-btn, .panel-flip-back-btn')?.focus();
     });
   };
 
-  const bindBrowserBand = (band: HTMLDivElement) => {
+  const bindBrowserBand = () => {
+    let band: HTMLDivElement | undefined;
     // Reveal for Back/Next without activating a control, transferring focus,
     // or measuring the zero-height first frame of the manual flip animation.
     const reveal = (event: Event) => {
@@ -297,8 +308,9 @@ const Dashboard: Component<DashboardProps> = (props) => {
       face.setAttribute('data-tour-revealed', '');
       setPanelFace(face === githubFaceRef ? 'github' : 'storage');
     };
-    band.addEventListener('tour-reveal', reveal);
+
     onCleanup(() => {
+      if (!band) return;
       band.removeEventListener('tour-reveal', reveal);
       if (!band.contains(document.activeElement)) return;
       queueMicrotask(() => {
@@ -307,9 +319,13 @@ const Dashboard: Component<DashboardProps> = (props) => {
         }
       });
     });
+    return (element: HTMLDivElement) => {
+      band = element;
+      band.addEventListener('tour-reveal', reveal);
+    };
   };
 
-  onMount(() => {
+  onSettled(() => {
     setGithubReturnError(consumeGithubConnectReturn());
     sessionStore.startR2Polling();
 
@@ -334,8 +350,8 @@ const Dashboard: Component<DashboardProps> = (props) => {
 
   // Double requestAnimationFrame to ensure the browser has painted with --expanded
   // before removing the class, so the CSS transition actually fires.
-  createEffect(() => {
-    if (props.viewState === 'collapsing') {
+  createEffect(() => props.viewState, state => {
+    if (state === 'collapsing') {
       setCollapseReady(false);
       requestAnimationFrame(() => {
         requestAnimationFrame(() => {
@@ -372,12 +388,12 @@ const Dashboard: Component<DashboardProps> = (props) => {
   const storageVisible = () => props.viewState === 'dashboard' && !vibe()
     && (!flipBrowsers() || effectiveFace() === 'storage');
   const storagePolicy = createStorageDownloadPolicy(() => props.onStorageEntry?.());
-  createEffect(on(() => storageVisible() && sessionStore.r2Ready, storagePolicy.setActive));
-  createEffect(on(() => props.viewState === 'dashboard' && sessionStore.r2Ready, (ready) => {
+  createEffect(() => storageVisible() && sessionStore.r2Ready, storagePolicy.setActive);
+  createEffect(() => props.viewState === 'dashboard' && sessionStore.r2Ready, (ready) => {
     // Ancillary status can supply counts without the bucket name or quota.
     const stats = storageStore.stats;
     if (ready && (!stats?.bucketName || stats.maxStorageBytes === undefined)) void storageStore.fetchStats();
-  }));
+  });
   onCleanup(() => storagePolicy.setActive(false));
 
   const handlePreviewDownload = async () => {
@@ -404,15 +420,15 @@ const Dashboard: Component<DashboardProps> = (props) => {
     setMenuState({ isOpen: false, position: { x: 0, y: 0 }, session: null });
   };
 
-  createEffect(() => {
-    if (menuState().isOpen && !menuSession()) handleMenuClose();
+  createEffect(() => menuState().isOpen && !menuSession(), stale => {
+    if (stale) handleMenuClose();
   });
 
   return (
     <div class="dashboard-container" data-testid="dashboard">
       <div class="dashboard-panel-wrapper">
-        <div class="dashboard-panel-header" classList={{ 'header-with-workspace-mode': !!props.workspaceMode }} ref={dashboardHeader}>
-          <div data-tour="dashboard-home" class="header-logo" classList={{ 'header-navigation': !!props.workspaceMode }}>
+        <div class={['dashboard-panel-header', { 'header-with-workspace-mode': !!props.workspaceMode }]} ref={dashboardHeader}>
+          <div data-tour="dashboard-home" class={['header-logo', { 'header-navigation': !!props.workspaceMode }]}>
             <Show when={branding().iconVersion} keyed>{version => (
               <img src={`/api/branding/icon/${version}`} width={22} height={22} alt="" class="header-logo-icon"
                 onError={event => { event.currentTarget.hidden = true; }} />
@@ -431,7 +447,7 @@ const Dashboard: Component<DashboardProps> = (props) => {
                 data-tour="dashboard-profile" data-testid="header-user-menu"
                 aria-label="User menu"
                 title="User menu"
-                onClick={() => setShowUserMenu(!showUserMenu())}
+                onClick={() => setShowUserMenu(open => !open)}
               >
                 <Show when={!props.enterpriseMode && props.userName && gravatarOk()} fallback={<Icon path={mdiShieldAccount} size={24} class="header-user-avatar" />}>
                   <img src={getGravatarUrl(props.userName!, 48)} alt="Avatar" class="header-user-avatar-img" width={24} height={24} />
@@ -440,29 +456,25 @@ const Dashboard: Component<DashboardProps> = (props) => {
             </div>
             {/* Profile and Guided Setup use plain <a> tags — SolidJS Router's
                 top-level DOM listener intercepts clicks for client-side navigation.
-                No onClick handlers = no touch event race conditions on mobile.
+                Keep Usage mounted through bubbling before dismissing the portal.
                 Logout uses window.location.href since it's a real server redirect. */}
             <Portal>
               <Show when={showUserMenu()}>
-                <div class="header-user-dropdown-overlay" data-testid="header-user-dropdown-overlay" onClick={() => setShowUserMenu(false)}>
+                <div class="header-user-dropdown-overlay" data-testid="header-user-dropdown-overlay"
+                  onClick={event => { if (event.target === event.currentTarget) setShowUserMenu(false); }}>
                   <div
-                    class="header-user-dropdown header-user-dropdown--portal header-user-dropdown--profile"
+                    class={['header-user-dropdown header-user-dropdown--portal header-user-dropdown--profile', { 'header-user-dropdown--sheet': userMenuPos().sheet }]}
                     data-testid="header-user-dropdown"
-                    onClick={(e) => e.stopPropagation()}
-                    classList={{ 'header-user-dropdown--sheet': userMenuPos().sheet }}
                     style={!userMenuPos().sheet ? {
                       top: `${userMenuPos().top}px`, right: `${userMenuPos().right}px`,
                       '--profile-menu-top': `${userMenuPos().top}px`, '--profile-menu-right': `${userMenuPos().right}px`,
                     } : undefined}
                   >
                     <Show when={props.userName}>{email => (
-                      <div class="header-user-email" ref={element => {
-                        setProfileEmail(element);
-                        onCleanup(() => setProfileEmail(current => current === element ? undefined : current));
-                      }}><span title={email()}>{email()}</span></div>
+                      <div class="header-user-email" ref={bindDiv(setProfileEmail)}><span title={email()}>{email()}</span></div>
                     )}</Show>
                     <div class="header-user-profile-actions" role="group" aria-label="Account actions">
-                      <Show when={operatorInProfile()}><div ref={setOperatorProfileMount} /></Show>
+                      <Show when={operatorInProfile()}><div ref={bindDiv(setOperatorProfileMount)} /></Show>
                       <Show when={sessionStore.saasMode}>
                         <a
                           href="/app/subscribe"
@@ -477,7 +489,7 @@ const Dashboard: Component<DashboardProps> = (props) => {
                         href="/app/usage"
                         class="header-user-dropdown-item"
                         data-testid="header-user-dropdown-usage"
-                        onClick={() => setShowUserMenu(false)}
+                        onClick={() => queueMicrotask(() => setShowUserMenu(false))}
                       >
                         <Icon path={mdiChartBar} size={16} />
                         <span>Usage</span>
@@ -566,13 +578,13 @@ const Dashboard: Component<DashboardProps> = (props) => {
                           return;
                         }
                         if (sessionStore.isAtSessionLimit()) {
-                          setShowLimitPopup(!showLimitPopup());
+                          setShowLimitPopup(open => !open);
                         } else if (directPiLaunch()) {
                           setShowCreateDialog(false);
                           try { await props.onCreateSession('pi', undefined, vibe() ? 'chat' : undefined, true); }
                           catch { /* The session store already reports launch errors. */ }
                         } else {
-                          setShowCreateDialog(!showCreateDialog());
+                          setShowCreateDialog(open => !open);
                         }
                       }}
                     >
@@ -589,7 +601,7 @@ const Dashboard: Component<DashboardProps> = (props) => {
                             aria-label={label}
                             title={label}
                             disabled={migration ? props.migrationRetry.disabled() : recreateLoading() || sessionStore.preseedUpgrading}
-                            aria-busy={migration ? props.migrationRetry.pending() : undefined}
+                            aria-busy={!migration ? undefined : props.migrationRetry.pending() ? 'true' : 'false'}
                             onClick={() => void (migration ? props.migrationRetry.submit() : handleRecreate())}
                           >
                             <Icon path={mdiReflectHorizontal} size={22} />
@@ -642,11 +654,8 @@ const Dashboard: Component<DashboardProps> = (props) => {
                       </div>
                       <div class="dashboard-session-frame">
                         <Show when={showTips()}><DashboardGuide topic="sessions" /></Show>
-                        <div ref={el => {
-                          setSessionList(el);
-                          onCleanup(() => setSessionList(undefined));
-                        }} class="dashboard-session-list" data-testid="dashboard-session-list"
-                          role="region" aria-label="Recent Sessions" tabIndex={sessionOverflow() ? 0 : undefined}>
+                        <div ref={bindDiv(setSessionList)} class="dashboard-session-list" data-testid="dashboard-session-list"
+                          role="region" aria-label="Recent Sessions" tabindex={sessionOverflow() ? 0 : undefined}>
                           <For each={visibleSessions()}>
                             {(session) => (
                               <SessionStatCard
@@ -729,7 +738,7 @@ const Dashboard: Component<DashboardProps> = (props) => {
                                         data-tour={offerClonePicker() ? 'latest-clone' : 'latest-start'}
                                         title="Clone into a session" aria-label={`Clone into a session: ${repo.full_name}`}
                                         aria-haspopup={offerClonePicker() ? 'dialog' : undefined}
-                                        aria-expanded={offerClonePicker() ? repoClonePicker()?.repo.full_name === repo.full_name : undefined}
+                                        aria-expanded={!offerClonePicker() ? undefined : repoClonePicker()?.repo.full_name === repo.full_name ? 'true' : 'false'}
                                         disabled={!offerClonePicker() && (sessionCreateDisabled() || sessionStore.preseedUpgradeFailed || sessionStore.isAtSessionLimit())}
                                         onClick={async event => {
                                           if (offerClonePicker()) {
@@ -778,20 +787,20 @@ const Dashboard: Component<DashboardProps> = (props) => {
               </div>
 
               <Show when={!vibe()}>
-                <div class="dashboard-browsers" data-testid="dashboard-panel-right" ref={bindBrowserBand}
+                <div class="dashboard-browsers" data-testid="dashboard-panel-right" ref={bindBrowserBand()}
                   data-layout={flipBrowsers() ? 'flip' : undefined}>
                   <Show when={githubStore.enabled}>
                     <div class="panel-flip-face panel-flip-face--github" ref={githubFaceRef}
-                      on:focusin={() => { if (!flipBrowsers() && githubStore.enabled) setPanelFace('github'); }}
-                      data-active={effectiveFace() === 'github'} hidden={flipBrowsers() && effectiveFace() !== 'github'}>
+                      onFocusIn={() => { if (!flipBrowsers() && githubStore.enabled) setPanelFace('github'); }}
+                      data-active={String(effectiveFace() === 'github')} hidden={flipBrowsers() && effectiveFace() !== 'github'}>
                       <GitHubPanel connectReturnError={null}
                         guide={showTips() && <DashboardGuide topic={githubStore.connected && !credentialRejected() && githubStore.repoErrorCode !== 'NOT_CONNECTED' ? 'github' : 'connect'} />}
                         onFlip={flipBrowsers() ? () => flipTo('storage') : undefined} />
                     </div>
                   </Show>
                   <div class="panel-flip-face panel-flip-face--storage" ref={storageFaceRef}
-                    on:focusin={() => { if (!flipBrowsers() && githubStore.enabled) setPanelFace('storage'); }}
-                    data-active={effectiveFace() === 'storage'} hidden={flipBrowsers() && effectiveFace() !== 'storage'}>
+                    onFocusIn={() => { if (!flipBrowsers() && githubStore.enabled) setPanelFace('storage'); }}
+                    data-active={String(effectiveFace() === 'storage')} hidden={flipBrowsers() && effectiveFace() !== 'storage'}>
                     <div class="dashboard-browser-heading" data-testid="files-panel-header">
                       <h2 class="files-panel-title" data-testid="files-panel-title"
                         data-tour={sessionStore.r2Ready && !storageStore.previewFile ? 'storage-browser' : undefined}>Storage Browser</h2>

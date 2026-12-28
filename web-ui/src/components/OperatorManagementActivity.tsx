@@ -1,4 +1,4 @@
-import { For, Show, createEffect, createSignal, onCleanup, type Component } from 'solid-js';
+import { For, Show, createEffect, createSignal, onCleanup, onSettled, type Component } from 'solid-js';
 import * as api from '../api/operator-management';
 import { getSessions } from '../api/client';
 import type { Session } from '../types';
@@ -56,8 +56,7 @@ const OperatorManagementActivity: Component<{ installationId?: string; onBackToC
   let detailSequence = 0;
   let sourceSequence = 0;
   onCleanup(() => { active = false; });
-  createEffect(() => {
-    const id = props.installationId;
+  createEffect(() => props.installationId, id => {
     setPreview(undefined); setPreviewError(false);
     if (!id) return;
     let current = true;
@@ -65,10 +64,10 @@ const OperatorManagementActivity: Component<{ installationId?: string; onBackToC
     void api.getInstallationActivityPreview(id).then(value => { if (current) setPreview(value); })
       .catch(() => { if (current) setPreviewError(true); })
       .finally(() => { if (current) setPreviewLoading(false); });
-    onCleanup(() => { current = false; });
+    return () => { current = false; };
   });
-  createEffect(() => {
-    const requiresSource = preview()?.application?.controlVersion === 1 && preview()?.requiresSourceHost;
+  createEffect(preview, value => {
+    const requiresSource = value?.application?.controlVersion === 1 && value.requiresSourceHost;
     sourceSequence++;
     setSourceHosts([]); setSourceSession(undefined); setSourceLoading(false); setSourceError(false);
     if (requiresSource) void refreshSources();
@@ -115,7 +114,7 @@ const OperatorManagementActivity: Component<{ installationId?: string; onBackToC
     catch (cause) { if (active && sequence === detailSequence) setError(message(cause)); }
     finally { if (active && sequence === detailSequence) setDetailLoading(false); }
   }
-  createEffect(() => { void refresh(); });
+  onSettled(() => { void refresh(); });
   async function perform(action: () => Promise<unknown>, success: string, onUncertain?: () => void) {
     if (busy() || uncertain()) return;
     setBusy(true); setError(''); setNotice('');

@@ -1,4 +1,4 @@
-import { Component, For, Show, Accessor, createEffect, onCleanup } from 'solid-js';
+import { Component, For, Show, Accessor, createEffect } from 'solid-js';
 import { createStorageLabelObserver } from './storage-labels';
 import { storageStore } from '../../stores/storage';
 import { getFileIcon } from '../../lib/file-icons';
@@ -61,10 +61,12 @@ function folderShortPath(prefix: string): string {
 
 const FileList: Component<FileListProps> = (props) => {
   const observeLabel = createStorageLabelObserver();
-  const revealOverflow = (label: HTMLElement) => {
-    createEffect(() => {
-      if (props.active !== false) onCleanup(observeLabel(label));
+  const revealOverflow = () => {
+    let label!: HTMLElement;
+    createEffect(() => props.active !== false, active => {
+      if (active) return observeLabel(label);
     });
+    return (element: HTMLElement) => { label = element; };
   };
 
   const selectionBox = (id: string, name: string, checked: Accessor<boolean>) => (
@@ -84,8 +86,7 @@ const FileList: Component<FileListProps> = (props) => {
 
   return (
     <div
-      class="storage-drop-zone"
-      classList={{ 'storage-drop-zone--active': props.isDragOver() }}
+      class={['storage-drop-zone', { 'storage-drop-zone--active': props.isDragOver() }]}
       data-testid="storage-drop-zone"
       onDragOver={props.handleDragOver}
       onDragLeave={props.handleDragLeave}
@@ -108,9 +109,8 @@ const FileList: Component<FileListProps> = (props) => {
           const checkbox = selectionBox(`p:${prefix}`, name, () => props.selectedPrefixSet().has(prefix));
           return (
             <div
-              class="storage-item storage-item--folder"
+              class={['storage-item storage-item--folder', { 'storage-item--selected': props.selectedPrefixSet().has(prefix) }]}
               data-testid={`folder-${rawName}`}
-              classList={{ 'storage-item--selected': props.selectedPrefixSet().has(prefix) }}
               onClick={(e) => {
                 if (props.selectionModeEnabled()) {
                   props.applySelection(`p:${prefix}`, e.shiftKey);
@@ -127,7 +127,7 @@ const FileList: Component<FileListProps> = (props) => {
                     class="workspace-container-icon"
                     data-testid={`special-folder-icon-${sf.id}`}
                     title={`About ${sf.label}`}
-                    aria-expanded={props.openSpecialTooltip() === prefix}
+                    aria-expanded={props.openSpecialTooltip() === prefix ? 'true' : 'false'}
                     onClick={(e) => {
                       e.stopPropagation();
                       props.setOpenSpecialTooltip(props.openSpecialTooltip() === prefix ? null : prefix);
@@ -138,10 +138,10 @@ const FileList: Component<FileListProps> = (props) => {
                 )}
               </Show>
               <Show when={props.standalone} fallback={
-                <span ref={revealOverflow} data-tour={props.selectionModeEnabled() ? undefined : 'storage-directory'} class="storage-item-folder-meta" data-testid={pathId}>{path}</span>
+                <span ref={revealOverflow()} data-tour={props.selectionModeEnabled() ? undefined : 'storage-directory'} class="storage-item-folder-meta" data-testid={pathId}>{path}</span>
               }>
-                <button type="button" ref={revealOverflow} data-tour={props.selectionModeEnabled() ? undefined : 'storage-directory'} class="storage-item-folder-meta" data-testid={pathId}
-                  tabIndex={props.selectionModeEnabled() ? -1 : 0}>{path}</button>
+                <button type="button" ref={revealOverflow()} data-tour={props.selectionModeEnabled() ? undefined : 'storage-directory'} class="storage-item-folder-meta" data-testid={pathId}
+                  tabindex={props.selectionModeEnabled() ? -1 : 0}>{path}</button>
               </Show>
               <Show when={prefix.endsWith('/') ? storageStore.stats?.folderTotals?.[prefix] : undefined}>
                 {(total) => (
@@ -182,9 +182,8 @@ const FileList: Component<FileListProps> = (props) => {
           };
           return (
             <div
-              class="storage-item storage-item--file"
+              class={['storage-item storage-item--file', { 'storage-item--selected': props.selectedKeySet().has(obj.key) }]}
               data-testid={`file-${name}`}
-              classList={{ 'storage-item--selected': props.selectedKeySet().has(obj.key) }}
               draggable="true"
               onDragStart={(e) => props.handleFileDragStart(obj.key, e)}
               onClick={(event) => { if (props.standalone && props.selectionModeEnabled()) openFile(event); }}
@@ -193,10 +192,10 @@ const FileList: Component<FileListProps> = (props) => {
               <Icon path={mdiFileDocumentOutline} size={props.standalone ? 19 : 16} class="storage-item-icon"
                 aria-label={props.standalone ? getFileIcon(name).label : undefined} />
               <Show when={props.standalone} fallback={
-                <span ref={revealOverflow} data-tour={props.selectionModeEnabled() ? undefined : 'storage-file'} class="storage-item-name" onClick={openFile}>{name}</span>
+                <span ref={revealOverflow()} data-tour={props.selectionModeEnabled() ? undefined : 'storage-file'} class="storage-item-name" onClick={openFile}>{name}</span>
               }>
-                <button type="button" ref={revealOverflow} data-tour={props.selectionModeEnabled() ? undefined : 'storage-file'} class="storage-item-name" title={name}
-                  tabIndex={props.selectionModeEnabled() ? -1 : 0}
+                <button type="button" ref={revealOverflow()} data-tour={props.selectionModeEnabled() ? undefined : 'storage-file'} class="storage-item-name" title={name}
+                  tabindex={props.selectionModeEnabled() ? -1 : 0}
                   onClick={(event) => { if (!props.selectionModeEnabled()) openFile(event); }}
                 >{name}</button>
               </Show>

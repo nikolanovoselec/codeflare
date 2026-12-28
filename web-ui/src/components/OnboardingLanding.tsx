@@ -7,7 +7,7 @@ declare global {
   }
 }
 
-import { Component, onMount, createSignal, Show } from 'solid-js';
+import { Component, createEffect, onSettled, createSignal, Show } from 'solid-js';
 import { mdiXml } from '@mdi/js';
 import { getOnboardingConfig, getUser } from '../api/client';
 import SplashCursor from './SplashCursor';
@@ -25,7 +25,9 @@ const OnboardingLanding: Component = () => {
   const [messageType, setMessageType] = createSignal<'error' | 'success' | ''>('');
   const [submitting, setSubmitting] = createSignal(false);
 
-  onMount(async () => {
+  onSettled(() => { void initialize(); });
+
+  async function initialize() {
     // Check if user is already authenticated — redirect to app if so
     try {
       const user = await getUser();
@@ -51,11 +53,10 @@ const OnboardingLanding: Component = () => {
     }
 
     setLoading(false);
+  }
 
-    // Load Turnstile script dynamically if site key is available
-    if (turnstileSiteKey()) {
-      loadTurnstileScript();
-    }
+  createEffect(turnstileSiteKey, key => {
+    if (key) loadTurnstileScript();
   });
 
   function loadTurnstileScript() {
@@ -171,7 +172,7 @@ const OnboardingLanding: Component = () => {
                 autocomplete="off"
                 autocorrect="off"
                 autocapitalize="off"
-                spellcheck={false}
+                spellcheck="false"
               />
 
               <div class="onboarding-form-controls">

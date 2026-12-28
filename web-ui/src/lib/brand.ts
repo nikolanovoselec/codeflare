@@ -1,4 +1,5 @@
 import { createSignal } from 'solid-js';
+import { publishStore } from '../stores/store-write';
 import { type Appearance, brandFonts, defaultUiScale, uiScales } from '../../../src/lib/brand-fonts';
 import type { Branding } from '../api/branding';
 import { applyAccentColor } from './settings';
@@ -53,11 +54,11 @@ export function applyAppearance(): void {
 }
 
 export function applyPersonalAppearance(choice?: Appearance | null): void {
-  setPersonalAppearance(choice ?? undefined);
+  publishStore(() => setPersonalAppearance(choice ?? undefined));
   applyAppearance();
 }
 
 export function applyBranding(next: Branding): void {
-  setBranding(next);
+  publishStore(() => setBranding(next));
   applyAppearance();
 }

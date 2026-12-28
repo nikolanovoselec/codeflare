@@ -93,7 +93,7 @@ describe('REQ-OPERATOR-027: operator activity header control', () => {
     await fireEvent.click(screen.getByRole('button', { name: 'Operator activity' }));
     const dialog = await screen.findByRole('dialog', { name: 'Operator activity' });
     setOverflowed(true);
-    const trigger = within(screen.getByRole('group', { name: 'Profile actions' })).getByRole('button', { name: 'Operator activity' });
+    const trigger = await within(screen.getByRole('group', { name: 'Profile actions' })).findByRole('button', { name: 'Operator activity' });
     expect(screen.getByRole('dialog', { name: 'Operator activity' })).toBe(dialog);
     await fireEvent.click(within(dialog).getByRole('button', { name: 'Close operators' }));
     expect(trigger).toHaveFocus();
@@ -309,13 +309,34 @@ describe('REQ-OPERATOR-027: operator activity header control', () => {
     expect(screen.getByText('No activity')).toBeTruthy();
   });
 
+  it('ignores a superseded opening response when refreshing runs during loading', async () => {
+    listMock.mockResolvedValue({ items: [], unreadCount: 1 });
+    render(() => <OperatorActivityButton enabled />);
+    expect(await screen.findByText('1')).toBeVisible();
+    let release!: () => void;
+    const opening = new Promise<void>(resolve => { release = resolve; });
+    listMock.mockImplementationOnce(async () => {
+      await opening;
+      return { items: [], unreadCount: 2, latestSequence: 2 };
+    }).mockResolvedValue({ items: [active] });
+    await fireEvent.click(screen.getByRole('button', { name: /operator activity/i }));
+    expect(await screen.findByText('Loading activity…')).toBeVisible();
+    await fireEvent.click(screen.getByRole('button', { name: 'Refresh runs' }));
+    expect(await screen.findByText('running')).toBeVisible();
+    release();
+    await new Promise(resolve => setTimeout(resolve, 0));
+    expect(screen.getByText('running')).toBeVisible();
+    expect(readMock).not.toHaveBeenCalled();
+  });
+
   it('does not present request failures as empty and supports retry, outside-click and Escape dismissal', async () => {
-    listMock.mockRejectedValueOnce(new Error('offline')).mockResolvedValue({ items: [] });
+    listMock.mockRejectedValue(new Error('offline'));
     render(() => <OperatorActivityButton enabled />);
     const trigger = screen.getByRole('button', { name: /operator activity/i });
     await fireEvent.click(trigger);
     await waitFor(() => expect(screen.getByText('Activity unavailable')).toBeTruthy());
     expect(screen.queryByText('No activity')).toBeNull();
+    listMock.mockResolvedValue({ items: [] });
     await fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
     await waitFor(() => expect(screen.getByText('No activity')).toBeTruthy());
     await fireEvent.mouseDown(document.body);
