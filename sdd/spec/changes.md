@@ -6,6 +6,10 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 
 ## 2026-12-28
 
+- REQ-AGENT-210: Include the deployment watcher and its imported helper in the image startup cache and fresh replay.
+
+- REQ-AGENT-287: Recenter empty Vibe after keyboard dismissal even when the editor stays focused.
+
 - REQ-GITHUB-010: Switch Dashboard browsers on the first mobile tap without treating a scroll as activation.
 
 - REQ-AUTH-032: Notify approved hosted applicants with sign-in guidance. Both access emails use the same style and “Hey there,” greeting.

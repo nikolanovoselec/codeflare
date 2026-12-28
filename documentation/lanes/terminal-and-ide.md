@@ -258,7 +258,7 @@ Check centering without an active [repository restore notice](#repository-restor
 - In portrait with the keyboard closed, the compact panel stays centered and edge to edge, with a gray outline and the complete copyright and context footer visible. The footer must not require a keyboard cycle.
 - At 360, 390 and 432 CSS px, focus the prompt. Verify its accent ring sits inside matching one-pixel gray edges, including the right side. Check that the entire toolbar still fits.
 - Open the phone keyboard and change its height. The compact frame’s bottom edge should follow the keyboard without a second gap below the footer. The header stays at the top.
-- Close the keyboard and verify the same frame recenters. Repeat the open, resize and close checks with an active repository restore notice.
+- Dismiss the keyboard with Android Back while the prompt stays focused. Verify the same frame recenters without another tap. Repeat the open, resize and close checks with an active repository restore notice.
 - At 641 CSS px, verify the centered header and frame return.
 - For [Vibe speaker presentation](../../sdd/spec/agents.md#req-agent-321-vibe-transcript-speaker-presentation), check a long prompt and an ordinary agent reply at phone and desktop widths. Both stay full-width. The prompt has the Codeflare `#00baff30` tint and aligns right; the untinted reply aligns left.
 - The [packaged browser fixture](../../scripts/ci/smoke-pi-web-system-rows.mjs) checks visible pending source and rendered prose separately, without requiring a source flash. It samples typography; the manual check covers all listed surfaces.

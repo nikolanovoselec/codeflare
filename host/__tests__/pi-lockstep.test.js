@@ -297,6 +297,9 @@ function runImageWarmFixture(omitPackage = '', wrongLocalPath = false, omitHando
     });
     const completionSource = join(npmRoot, 'node_modules/@juicesharp/rpiv-todo/completion.ts');
     writeFileSync(completionSource, 'export const name: string = "completion";\n');
+    const watch = join(dirname(localSource), 'deployment-watch');
+    mkdirSync(watch);
+    for (const file of ['index', 'watch']) writeFileSync(join(watch, `${file}.ts`), `export const name: string = "${file}";\n`);
     const validator = join(dirname(localSource), 'todo-validator');
     mkdirSync(validator);
     for (const file of ['index', 'packet']) writeFileSync(join(validator, `${file}.ts`), `export const name: string = "${file}";\n`);
@@ -348,8 +351,11 @@ const sources = args.flatMap((arg, i) => arg === '--extension' ? [args[i + 1]] :
 const completion = ${JSON.stringify(completionSource)};
 const validator = join(process.env.PI_CODING_AGENT_DIR, 'extensions/todo-validator');
 const helpers = ['packet.ts'].map(file => join(validator, file));
-if ([completion, ...helpers].some(file => sources.includes(file))) throw new Error('Helper loaded as an extension');
+const watcher = join(process.env.PI_CODING_AGENT_DIR, 'extensions/deployment-watch');
+const watchHelper = join(watcher, 'watch.ts');
+if ([completion, watchHelper, ...helpers].some(file => sources.includes(file))) throw new Error('Helper loaded as an extension');
 if (sources.includes(join(validator, 'index.ts'))) sources.push(...helpers);
+if (sources.includes(join(watcher, 'index.ts'))) sources.push(watchHelper);
 if (sources.includes(join(dirname(completion), 'index.ts'))) sources.push(completion);
 const hermes = ${JSON.stringify(hermesSource)};
 if (sources.includes(hermes)) throw new Error('Hermes must load through the managed adapter');
@@ -422,10 +428,11 @@ describe('REQ-AGENT-111/REQ-AGENT-056/REQ-AGENT-133/REQ-AGENT-152/REQ-AGENT-210:
       const cache = join(fixture.imageRoot, 'jiti-cache');
       const completion = resolveCachePath(fixture.completionSource, cache);
       assert.equal((await import(pathToFileURL(completion).href)).name, 'completion');
-      for (const file of ['index', 'packet']) {
-        const source = join(dirname(fixture.localRuntimeSource), 'todo-validator', `${file}.ts`);
+      for (const [extension, file] of [['todo-validator', 'index'], ['todo-validator', 'packet'],
+        ['deployment-watch', 'index'], ['deployment-watch', 'watch']]) {
+        const source = join(dirname(fixture.localRuntimeSource), extension, `${file}.ts`);
         const hash = createHash(getFips?.() ? 'sha256' : 'md5').update(source).digest('hex').slice(0, 8);
-        const compiled = await import(pathToFileURL(join(cache, `todo-validator-${file}.${hash}.mjs`)).href);
+        const compiled = await import(pathToFileURL(join(cache, `${extension}-${file}.${hash}.mjs`)).href);
         assert.equal(compiled.name, file);
       }
       for (const { source, name } of fixture.sources) {

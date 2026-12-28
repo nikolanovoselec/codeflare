@@ -1797,6 +1797,33 @@ describe('Pi web Chat wrapper (REQ-AGENT-272)', () => {
     } finally { vi.unstubAllGlobals(); }
   });
 
+  it('undocks phone Chat when Back closes the keyboard without blurring the prompt', async () => {
+    vi.useFakeTimers();
+    const viewport = Object.assign(new EventTarget(), { height: 550, offsetTop: 0, scale: 1 });
+    vi.stubGlobal('visualViewport', viewport);
+    const layout = vi.spyOn(document.documentElement, 'clientHeight', 'get').mockReturnValue(900);
+    try {
+      render(() => <PiWebChat sessionId={SESSION_ID} generation={GENERATION} status={active} />);
+      const frame = loadChatFrame(chatFrame());
+      const region = screen.getByRole('region', { name: 'Pi Chat' });
+      const editor = frame.contentDocument!.body.appendChild(frame.contentDocument!.createElement('div'));
+      editor.className = 'cm-content';
+      editor.setAttribute('contenteditable', 'true');
+      editor.dispatchEvent(new Event('focusin', { bubbles: true, composed: true }));
+      await vi.advanceTimersByTimeAsync(600);
+      expect(region).toHaveAttribute('data-chat-keyboard');
+      viewport.height = 810;
+      viewport.dispatchEvent(new Event('resize'));
+      await Promise.resolve();
+      expect(region.style.marginBlockEnd).toBe('90px');
+      viewport.height = 899.625;
+      await vi.advanceTimersByTimeAsync(500);
+      expect(region).not.toHaveAttribute('data-chat-keyboard');
+      expect(region.style.marginBlockEnd).toBe('0px');
+      expect(chatFrame()).toBe(frame);
+    } finally { layout.mockRestore(); vi.unstubAllGlobals(); vi.useRealTimers(); }
+  });
+
   it.each(['focusout', 'click'])('releases stale phone space after an embedded composer %s without a final resize', async event => {
     vi.useFakeTimers();
     const viewport = Object.assign(new EventTarget(), { height: 540, offsetTop: 0, scale: 1 });
