@@ -364,12 +364,17 @@ describe('REQ-AUTH-020 / REQ-AUTH-021: onboarding login + access-request', () =>
   // CHANGE 3 — user confirmation email helper
   // =========================================================================
   describe('sendAccessRequestConfirmation', () => {
-    it('calls the Resend API with the user address in `to`', async () => {
+    it('REQ-AUTH-021 AC8: sends hosted evaluation guidance to the requester', async () => {
       let sentTo: string[] | null = null;
+      let sentSubject = '';
+      let sentHtml = '';
       globalThis.fetch = vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
         const u = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
         if (u.includes('api.resend.com/emails')) {
-          sentTo = (JSON.parse(String(init?.body ?? '{}')) as { to: string[] }).to;
+          const sent = JSON.parse(String(init?.body ?? '{}')) as { to: string[]; subject: string; html: string };
+          sentTo = sent.to;
+          sentSubject = sent.subject;
+          sentHtml = sent.html;
           return new Response(JSON.stringify({ id: 'x' }), { status: 200 });
         }
         return new Response('unexpected', { status: 500 });
@@ -381,7 +386,18 @@ describe('REQ-AUTH-020 / REQ-AUTH-021: onboarding login + access-request', () =>
       });
 
       expect(ok).toBe(true);
-      expect(sentTo).toContain('requester@example.com');
+      expect(sentTo).toEqual(['requester@example.com']);
+      expect(sentSubject).toBe("You're on the list for Codeflare");
+      expect(sentHtml).toContain('Hi requester@example.com');
+      expect(sentHtml).toContain('as soon as your access is approved');
+      expect(sentHtml).toContain('agentic engineering engine built for software delivery and infrastructure operations');
+      expect(sentHtml).toContain('<a href="https://codeflare.ch/">codeflare.ch</a>');
+      expect(sentHtml).toContain('GitHub account you used to request access');
+      expect(sentHtml).toContain('Bring your own subscription or API key');
+      expect(sentHtml).toContain('<code>/login</code>');
+      expect(sentHtml).toContain('hosted evaluation');
+      expect(sentHtml).toContain('Enterprise features that depend on your own Zero Trust configuration are disabled');
+      expect(sentHtml).not.toMatch(/your own estate|your identity provider|your own tenancy|your AI Gateway|never leaves your boundary/i);
     });
   });
 });
