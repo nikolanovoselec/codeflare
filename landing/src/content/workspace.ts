@@ -4,6 +4,8 @@ import code from '../assets/workspace/code.webp';
 import codeBlue from '../assets/workspace/code-blue.webp';
 import tasks from '../assets/workspace/tasks.webp';
 import tasksBlue from '../assets/workspace/tasks-blue.webp';
+import tours from '../assets/workspace/tours.webp';
+import toursBlue from '../assets/workspace/tours-blue.webp';
 import anatomy from '../assets/workspace/anatomy.webp';
 import anatomyBlue from '../assets/workspace/anatomy-blue.webp';
 import dashboard from '../assets/workspace/dashboard.webp';
@@ -81,6 +83,19 @@ export const WORKSPACE = {
         alt: 'Coral shows checkout concurrency tests. Blue shows a VMware migration to EC2.',
       }],
       caption: 'Track progress and follow task dependencies to see what can run in parallel and what’s blocking the next step.',
+    },
+    {
+      name: 'Guided Tours',
+      shots: [{
+        image: tours, blue: toursBlue,
+        opening: 'Manage a session · Sync your work',
+        alt: 'Dashboard tour: Manage a session highlights the three-dot menu to rename or stop a session.',
+        tour: {
+          coral: 'Manage a session: Dashboard three-dot menu',
+          blue: 'Sync your work: Code Mode with Pi terminal history and the Storage Browser open to Sync now',
+        },
+      }],
+      caption: 'Guided tours show you where to rename or stop a session on the Dashboard and how to sync your work in the Storage Browser.',
     },
     {
       name: 'Mobile',
