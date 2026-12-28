@@ -1218,6 +1218,9 @@ describe('REQ-MEM-035 AC2 / REQ-MEM-041 AC2: session Markdown sync', () => {
         'global/.MEMORY.md.recovery-1700000000000-00000000-0000-4000-8000-000000000000',
         'global/.MEMORY.md.retired-1700000000000-00000000-0000-4000-8000-000000000000',
         'global/.tmp-example/write.tmp',
+        ...['global', 'Projects/workspace'].flatMap(dir => [
+          '.memory-ledger.key', '.memory-ledger.jsonl', '.memory-ledger.1.jsonl', '.memory-ledger.stale', '.overflow-episodes.json',
+        ].map(file => `${dir}/${file}`)),
       ];
       initializeRemote(fx, 'abc12345', 'Previously persisted text.');
       fx.put(fx.remote, `${session}/checkpoint.json`, '{"legacy":true}\n');
@@ -1231,12 +1234,16 @@ describe('REQ-MEM-035 AC2 / REQ-MEM-041 AC2: session Markdown sync', () => {
       for (const path of transients) fx.put(fx.home, `${session}/${path}`, 'do not transfer');
       fx.run('bisync_with_r2 ""');
       assert.deepEqual(readFileSync(join(fx.remote, memory)), Buffer.alloc(0));
-      for (const path of transients) assert.equal(existsSync(join(fx.remote, session, path)), false, path);
+      for (const path of transients) {
+        assert.equal(existsSync(join(fx.remote, session, path)), false, path);
+        fx.put(fx.remote, `${session}/${path}`, 'foreign sidecar');
+      }
       rmSync(fx.home, { recursive: true });
       mkdirSync(fx.home);
       fx.run('restore_hermes');
       assert.deepEqual(readFileSync(join(fx.home, memory)), Buffer.alloc(0));
       assert.deepEqual(readFileSync(join(fx.home, empty)), Buffer.alloc(0));
+      for (const path of transients) assert.equal(existsSync(join(fx.home, session, path)), false, path);
       assert.equal(readFileSync(join(fx.remote, `${session}/checkpoint.json`), 'utf8'), '{"legacy":true}\n');
       assert.equal(readFileSync(join(fx.remote, 'Vault/Memory/MEMORY.md'), 'utf8'), 'Shared master.');
     });

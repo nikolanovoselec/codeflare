@@ -6,31 +6,38 @@ import { join, resolve } from 'node:path';
 
 const pkg = process.argv[2];
 const manifest = pkg && JSON.parse(readFileSync(join(pkg, 'package.json'), 'utf8'));
-if (manifest?.name !== 'pi-hermes-memory' || manifest.version !== '0.14.1') {
+if (manifest?.name !== 'pi-hermes-memory' || manifest.version !== '0.15.0') {
   throw new Error('Unsupported Hermes version: review the live index patch before updating the pin');
 }
 const reviewed = {
   'src/config.ts': 'd1eb13942fb2392d20f028704040d327c50cf109a7cdb8eddf9d3946ad175e03',
-  'src/constants.ts': '81b43720a83289d2ea51f316e2775a7509a3eb4b7819868c0263a186765c54b0',
+  'src/constants.ts': '4f1d0ba98a53fa8f365aa8d888b75f90ad9f63f99ffaab683b25382ecddf715c',
+  'src/handlers/auto-consolidate.ts': '57859ef3e8ec98be2a2309dcef59cdc8cc3cb0486ab89a482bc5a6015a1bc4cf',
   'src/handlers/child-process-watchdog.mjs': '040f4b9f963ef2ed7850d47cb457368333e0f76b6086b81f3f13ae4de4e52d3b',
-  'src/handlers/pi-child-process.ts': 'ed444c3ac28b9f14054686550f6f7e8b9381fca7ec4dbdb124efbae1830383dd',
+  'src/handlers/consolidation-sweep.ts': '8a38645f30713ebdc664ed41f1c9e6748243cde5049900a0a85227229e123371',
+  'src/handlers/pi-child-process.ts': 'a53954a888e8b23132a387552176ab10d5a142a271a62f8bc8654be26fe34c50',
+  'src/handlers/session-backfill.ts': 'ab65efc6527649d17c2a5cf7343a7aad1e18bd21b882cf5f61a8fcce02a1adce',
   'src/handlers/sync-markdown-memories.ts': '06627e2962619c030f129b7b924bbe2ba63c8a3df41d908e8a01d8680c31afad',
-  'src/index.ts': '6aa33ef411a341143767ab174a0d368f1e7f9e611eff35feeb7ccb86d5d23dd2',
+  'src/index.ts': '0bb01947add62bab4e2b78cf3fe9d3d339b8b97a1a5b14b5075a11169104b95a',
   'src/memory-initialization.ts': 'd56b98d112df9a73fa7622d8436123e885e92c89603ebf681b6be8e7d086b0bb',
   'src/project.ts': '6fc0188e8415d27fa35eda76d403c4ced319d1ee90b4562b39f4d9991096c3da',
   'src/store/db-integrity-worker.mjs': '899b1cebb898b25c49519d50bab6f1e8fd16e669561667ad1fbe56878724413e',
-  'src/store/db.ts': 'beae1d6f7749c942ef7d60cb926b5773e72c5d506cbb2f962c1de55ae49027a2',
+  'src/store/db.ts': 'd50b5c17c5c98a8af21fa8bbba36453274e91ae5c219e3b0fb1e9c125ca6d7ff',
+  'src/store/entry-ledger.ts': 'cf4ff2b12843b2f128e6d4bc4518a510fa6e1a14cc488d17c3619bb741673328',
+  'src/store/memory-store.ts': 'e6ef9bf4b1a197f5b016e9621ff770b883a5d7febab711bd9e7d99528374b012',
   'src/store/schema.ts': '5c4fe19b10be2986d7cab9784b7016ba68376aeb8dcdaeaceab60300af298a46',
   'src/store/session-checkpoint.ts': '709f45f674f475ec076dffe4e3d0d0cd2942a8035f36db6e06026da70e7640f5',
-  'src/store/session-indexer.ts': '87b93390f5da572be020e7cd0b621f85611266c2b7a14cc93cefa4ef46b5c531',
-  'src/store/session-parser.ts': '3ad5a800e00403215228bf112a3c7a92e545648231ef65f0bb215572ab65603a',
+  'src/store/session-discovery.ts': '1e67169747b247b771a320d591c7ca44f92f4509a21c9c52541127ca80735eb0',
+  'src/store/session-indexer.ts': '24459a79b54032311aad6e70ea98492ae5b28818fdb151df7f989b26937ecbee',
+  'src/store/session-parser.ts': 'a3a816fe48973d1234060541dd32ff9741da35d0f2006f6befcd69571e1ba17d',
   'src/store/session-search.ts': '58b429c616829300a2d3202a5bbc57b37be3037ba5e18b0b8dee387848c6bd3e',
   'src/store/session-stream.ts': '46bddfbc5cd5025230e21f7cad28cdb28ce70faa76b8b52a08edfd86eab1c826',
   'src/store/skill-store.ts': '1566d6ee6924ced63e8f4078e165efec79123c28233d140b5e4b810b5f93eeb9',
   'src/store/skill-utils.ts': 'a3119d97d14d59f85017e4463e57e8cdf8ca7c85e218595d3c67b89bd2e3cc42',
-  'src/store/sqlite-memory-store.ts': 'd12bbac30e4848549977a5355d482e74c4a9ee23061e57d9f12f75babc20963f',
+  'src/store/sqlite-memory-store.ts': 'df25535bfe0cbd80c105ff7cf6fa2a2929bc5fb7049553636d70eb457c341ba3',
   'src/store/sqlite/node-driver.ts': 'ac70d4ace8bf550e7f4cb981056032d66568251c2e244e989099dfa1326b28d8',
-  'src/tools/memory-tool.ts': '8f2876a19e2f7e66538e655d2b42b053c17c62e167445610d9f4b539fafa3e19',
+  'src/store/sqlite/write-ahead-log.ts': '0ea88e8e012b03989fa5d2a291c95703d62528b5050b25bfb5732c1fac2b6040',
+  'src/tools/memory-tool.ts': 'e6501de88a4c8a7f87f2b59863e7fc76fe58b196c2015531854af425e31ea1ea',
   'src/tools/skill-tool.ts': '7b7b6b21ed6367a264744a084a220d2e62b47e14ba6a43944ca7593b80110e63',
   'src/user-message.ts': '865f435dee4045e48a8a8f6229e212565d11df4a434d863e432790bf2b4844bd',
 };
@@ -73,22 +80,27 @@ main = changeUntil(main, 'import { scheduleLiveSessionIndex,', '\n',
   'import { createLiveIndex } from "./handlers/codeflare-live-index.mjs";\nimport { existsSync } from "node:fs";');
 main = change(main, 'const liveIndexState: SessionLiveIndexState = { inProgress: false, promise: null };',
   'const liveIndex = createLiveIndex(path.join(globalDir, "sessions.db"), (error) => console.warn(`⚠️ Live session indexing failed: ${error}`));');
-main = change(main, `scheduleLiveSessionIndex(dbManager, ctx.sessionManager, {
-      state: liveIndexState,
-      // A close is teardown noise, not a failure; real errors still warn.
-      onError: (err) => reportLiveSessionIndexError(err, (message) => console.warn(message)),
-    });`, 'liveIndex.enqueue(ctx.sessionManager.getSessionFile(), ctx.sessionManager.getSessionId());');
-main = change(main, '      scheduleSessionBackfill(dbManager, sessionsDir, {', `      const current = sessionContext?.sessionManager;
+main = changeUntil(main, '    scheduleLiveSessionIndex(dbManager, ctx.sessionManager, {', '\n  });',
+  '    liveIndex.enqueue(ctx.sessionManager.getSessionFile(), ctx.sessionManager.getSessionId());');
+// Initialize the bound transcript even when background maintenance is paused.
+// No history import is pending under the managed all-history exclusion.
+main = change(main, '      scheduleHistory();', `      const current = sessionContext?.sessionManager;
       const input = current?.getSessionFile();
       if (current && input && existsSync(input)) liveIndex.enqueue(input, current.getSessionId());
-      scheduleSessionBackfill(dbManager, sessionsDir, {`);
-// Keep upstream's Effect initialization/sweep and lock ownership. Only replace
-// the in-process scan and timer with the bounded, separately owned worker.
-main = changeUntil(main, '    closeLiveSessionIndex(liveIndexState);', '\n  }\n}', `    liveIndex.stop();
-    closeSessionBackfill(backfillState);
-    try {
+      if (config.sessionIndexExclude?.includes("*")) historyIncomplete = false;
+      else scheduleHistory();`);
+// Explicit history commands must not open a second database outside the store.
+main = change(main, '    dbManager: globalDir === defaultGlobalDir ? dbManager : undefined,', '    dbManager,');
+// Preserve upstream cancellation, maintenance teardown, sweep drain and lease
+// release. Only the bound live worker may write the final transcript receipt.
+main = change(main, 'makeTaskOwner, runAbortable', 'makeTaskOwner');
+main = change(main, '    closeLiveSessionIndex(liveIndexState);', '    liveIndex.stop();');
+main = changeUntil(main, '    await initialization.close();', '\n  }\n}', `    try {
       try { await initialization.close(); }
-      finally { await sweeps.close(); }
+      finally {
+        try { await sweeps.drain(SESSION_BACKFILL_SHUTDOWN_TIMEOUT_MS); }
+        finally { await sweeps.close(); }
+      }
       const ready = !lazy || initialization.isReady();
       await measureLifecycle("shutdown.index-waits", () => Promise.allSettled([
         waitForSessionBackfill(SESSION_BACKFILL_SHUTDOWN_TIMEOUT_MS, backfillState),
@@ -99,7 +111,7 @@ main = changeUntil(main, '    closeLiveSessionIndex(liveIndexState);', '\n  }\n}
       finally {
         databaseClosed = true;
         try { measureLifecycleSync("shutdown.database-close", () => dbManager.close()); }
-        catch { /* Best effort only. */ }
+        catch { /* best effort — never block shutdown */ }
       }
     }`);
 // Skills belong to the bucket owner, not to the configured session fact store.
@@ -172,6 +184,12 @@ skillStore = change(skillStore, '        name: skillName,', '        name: skill
 // history (including top-level JSONL) may be scanned during initialization.
 const parser = change(files['src/store/session-parser.ts'], '  const collect = (dir:',
   "  if (!projectDir && excludeDirs.includes('*')) return [];\n  const collect = (dir:");
+// 0.15 has a separate async discovery pass. It must neither walk excluded
+// history nor consider a worker's in-progress (-1) receipt stale.
+let discovery = change(files['src/store/session-discovery.ts'], '  const excludes = options.excludeDirs ?? [];',
+  `  const excludes = options.excludeDirs ?? [];
+  if (!options.projectDir && excludes.includes('*')) return found;`);
+discovery = change(discovery, '    return Boolean(\n      row\n', '    return row?.size === -1 || Boolean(\n      row\n');
 // Share the streaming parser but lend it our O_NOFOLLOW descriptor. Live Pi
 // records commit at a newline; a complete-looking tail can still be in flight.
 let stream = change(files['src/store/session-stream.ts'], '  filePath: string,', '  filePath: string | number,');
@@ -291,6 +309,7 @@ writeFileSync(join(pkg, integrityWorker), integrity);
 writeFileSync(join(pkg, 'src/handlers/sync-markdown-memories.ts'), syncMarkdown);
 writeFileSync(join(pkg, 'src/index.ts'), main);
 writeFileSync(join(pkg, 'src/store/session-parser.ts'), parser);
+writeFileSync(join(pkg, 'src/store/session-discovery.ts'), discovery);
 writeFileSync(join(pkg, 'src/store/session-stream.ts'), stream);
 writeFileSync(join(pkg, 'src/store/session-indexer.ts'), indexer);
 writeFileSync(join(pkg, 'src/store/session-search.ts'), search);
@@ -298,4 +317,4 @@ writeFileSync(join(pkg, 'src/store/sqlite-memory-store.ts'), memoryStore);
 writeFileSync(join(pkg, 'src/tools/skill-tool.ts'), skillTool);
 writeFileSync(join(pkg, 'src/constants.ts'), skillGuidance);
 writeFileSync(join(pkg, 'src/store/skill-store.ts'), skillStore);
-console.log('Prepared Hermes live transcript index worker and owner-wide skills (0.14.1)');
+console.log('Prepared Hermes live transcript index worker and owner-wide skills (0.15.0)');

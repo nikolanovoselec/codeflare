@@ -690,6 +690,9 @@ RCLONE_FILTERS_COMMON=(
     # Startup regenerates this exact binding for the current session.
     --filter "- /.pi/agent/hermes-memory-config.json"
     --filter "- /.pi/agent/pi-hermes-memory/.consolidation-locks/**"
+    # Ledger state belongs to one local store, never the shared masters.
+    --filter "- /Vault/Memory/.memory-ledger.*"
+    --filter "- /Vault/Memory/Projects/workspace/.memory-ledger.*"
     --filter "- /Vault/.pi-hermes-locks.sqlite*"
     --filter "- /Vault/Memory/**/.pi-hermes-locks.sqlite*"
     --filter "- /Vault/Memory/**/.*.md.recovery-*"
@@ -4198,7 +4201,7 @@ const required = [
   'npm:pi-smart-memory@0.1.1',
   'npm:pi-smart-session@0.1.1',
   // The Advanced-only Codeflare adapter owns foreground initialization.
-  { source: 'npm:pi-hermes-memory@0.14.1', extensions: [] },
+  { source: 'npm:pi-hermes-memory@0.15.0', extensions: [] },
   'npm:@narumitw/pi-goal@0.58.3',
   'npm:@narumitw/pi-plan-mode@0.62.0',
   // The managed terminal adapter initializes the native UI once.

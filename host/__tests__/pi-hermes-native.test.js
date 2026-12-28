@@ -129,6 +129,7 @@ async function fixture(t) {
     await child('bash', ['-c', `${prepare}\nconfigure_pi_hermes_memory`], { env: {
       PATH: process.env.PATH, USER_HOME: home, SESSION_MODE: 'advanced', SESSION_ID: sessionId,
       CODEFLARE_RUNTIME_ROOT: runtimeRoot, CODEFLARE_HERMES_PERSISTENCE: persistence, PI_WARM_EXTENSIONS_DIR: warmExtensions,
+      ...(scenario === 'manual' ? { ENTERPRISE_MODE: 'active' } : {}),
     } });
     // Accelerate review and disable shutdown/compact flush in this fixture only.
     const configPath = join(agent, 'hermes-memory-config.json');
@@ -278,6 +279,21 @@ test('REQ-MEM-035: shared Pi Web process keeps helpers inert and restores foregr
     for (const [path, fact] of [[join(f.memory, 'USER.md'), f.facts.user], [join(f.memory, 'MEMORY.md'), f.facts.global],
       [join(f.memory, 'failures.md'), f.facts.lesson], [join(f.project, 'MEMORY.md'), f.facts.workspace]]) put(path, fact);
     assert.equal((await f.run('web')).matches, 4);
+  });
+
+test('REQ-MEM-040: manual consolidation shrinks local stores without automatic sweeps or master writes',
+  { timeout: 120000 }, async t => {
+    const f = await fixture(t);
+    const masters = [join(f.memory, 'MEMORY.md'), join(f.memory, 'USER.md'), join(f.memory, 'failures.md'), join(f.project, 'MEMORY.md')];
+    const contents = ['global', 'user', 'lesson', 'workspace'].map(key =>
+      `${f.facts[key]}\n§\nRedundantQuartz ${key} ${'duplicate observation '.repeat(10)}`.trim());
+    masters.forEach((path, i) => put(path, contents[i]));
+    const result = await f.run('manual');
+    assert.equal(result.compacted, 4);
+    assert.deepEqual(masters.map(path => readFileSync(path, 'utf8')), contents);
+    const baseline = JSON.parse(readFileSync(join(f.memory, 'Sessions/hermesnative/baseline.json'), 'utf8'));
+    assert.deepEqual(['global/MEMORY.md', 'global/USER.md', 'global/failures.md', 'Projects/workspace/MEMORY.md']
+      .map(key => baseline[key]), contents, 'Stop still compares against the original seed');
   });
 
 test('REQ-MEM-036: policy-only stores above 5000 units remain searchable and support explicit add/replace/remove without losing original facts',

@@ -117,6 +117,19 @@ describe('REQ-MEM-044 AC1: whole-entry deltas', () => {
     assert.equal(f.writes().length, 12);
   });
 
+  test('REQ-MEM-044: literal metadata examples and failure project scope survive the saved delta', async () => {
+    const f = fixture();
+    const id = source(1);
+    const fact = 'Preserve <!-- created=example --> and the following instructions.';
+    const scoped = scope => `Check units. <!-- created=2026-12-01, last=2026-12-02, project64=${scope} -->`;
+    f.saved(id, all({ [memory]: metadata('Preserve'), [failures]: scoped('b2xk') }),
+      all({ [memory]: metadata(fact), [failures]: scoped('bmV3') }));
+    let delta;
+    await f.run(id, ({ changes }) => { delta = changes; return bytes(all()); });
+    assert.deepEqual(delta[memory], [fact]);
+    assert.deepEqual(delta[failures], ['Check units. <!-- project64=bmV3 -->']);
+  });
+
   test('REQ-MEM-044: timestamp-only changes and removals alone skip inference and do not advance the masters', async () => {
     const f = fixture({ initial: original });
     let inferred = false;

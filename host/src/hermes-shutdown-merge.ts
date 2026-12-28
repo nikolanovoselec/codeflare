@@ -50,9 +50,9 @@ function entries(text: string): string[] {
 }
 
 function comparable(raw: string): string {
-  // Stock Hermes stores timestamps in an optional last-line HTML comment;
+  // Match the trailing Hermes metadata only, never across a literal comment;
   // keep project scope material even when the dates are the only text removed.
-  const metadata = raw.match(/^(.*?)\s*<!--\s*created=([^,]+),\s*last=([^,>]+)(?:,\s*project64=([A-Za-z0-9_-]+))?\s*-->\s*$/s);
+  const metadata = raw.match(/^(.*?)\s*<!--\s*created=([^,\r\n<>]+),\s*last=([^,\r\n<>]+)(?:,\s*project64=([A-Za-z0-9_-]+))?\s*-->\s*$/s);
   return metadata ? metadata[1].trim() + (metadata[4] ? ` <!-- project64=${metadata[4]} -->` : '') : raw;
 }
 
