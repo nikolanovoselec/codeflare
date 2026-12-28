@@ -17,18 +17,25 @@
   overflow-y: auto;
   overscroll-behavior-y: contain;
   padding: 0 12px 12px;
-  container: session-layout / inline-size;
   height: var(--session-picker-height, auto);
   scrollbar-width: none;
 }
 
 .session-dropdown--popover {
   position: fixed;
-  /* Match the Dashboard frame minus its two insets, plus the popup chrome.
+  /* One Dashboard column, plus the list border and popover padding/border.
      The overlay positioner further caps the width inside a split pane. */
   --session-frame: min(80dvw, 800px);
-  width: calc(min(var(--dashboard-max-width), var(--session-frame) - 2rem) + 26px);
+  --session-content: min(var(--dashboard-max-width), var(--session-frame) - 2rem);
+  width: calc((var(--session-content) - 2px) / 2 + 2px + 26px);
   z-index: 80;
+}
+
+/* A solitary Dashboard card aligns with the narrower summary column. */
+.session-dropdown--popover:has(.session-dropdown__selectable-card:only-child) {
+  /* The summary gap steps up at 53.125rem of content, not viewport width. */
+  --summary-gap: clamp(1rem, round(down, var(--session-content), 53.125rem), var(--dashboard-section-gap));
+  width: calc((var(--session-content) - var(--summary-gap)) / 2 + 26px);
 }
 
 @media (max-width: 760px), (max-height: 480px) {
@@ -63,6 +70,7 @@
 .session-dropdown__title + .session-dropdown__new-session { margin-top: 12px; }
 
 .session-dropdown__list:not(:empty) {
+  --session-corner: calc(var(--radius-lg) - 1px);
   border: 1px solid #555;
   border-radius: var(--radius-lg);
 }
@@ -70,6 +78,17 @@
 .session-dropdown__list .stat-card.session-stat-card {
   border: none;
   border-radius: 0;
+}
+
+/* Follow the inside of the list border, leaving shared edges square. */
+.session-dropdown__selectable-card:first-child .session-stat-card--active::after {
+  border-top-left-radius: var(--session-corner);
+  border-top-right-radius: var(--session-corner);
+}
+
+.session-dropdown__selectable-card:last-child .session-stat-card--active::after {
+  border-bottom-left-radius: var(--session-corner);
+  border-bottom-right-radius: var(--session-corner);
 }
 
 .session-dropdown__list {
@@ -87,8 +106,6 @@
 .session-dropdown__selectable-card + .session-dropdown__selectable-card {
   --session-gap: 1px;
 }
-
-.session-dropdown__selectable-card:nth-child(n + 3) { --paired-top-gap: 1px; }
 
 .session-dropdown__new-session {
   text-transform: uppercase;

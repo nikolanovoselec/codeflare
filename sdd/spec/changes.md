@@ -11,7 +11,7 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 
 - REQ-GITHUB-323 and REQ-GITHUB-334: Grow Recent Sessions above the summaries. Pair tablet and desktop cards with a single card aligned left, preview the next row only when present and retain one column on phones.
 
-- REQ-TERM-051: Share the responsive Dashboard grid and preview with the running-session switcher, within the visible pane.
+- REQ-TERM-051: Stack Dashboard-style cards in one switcher column at every width. Follow the list corners with the active outline and keep shared edges square.
 - REQ-TERM-052: Fit Vibe’s session popover below the centered header so users can scroll to the entire last session.
 
 - REQ-LANDING-019: Show consecutive Dashboard and Vibe Mode tour stations every two seconds in both gallery sizes.

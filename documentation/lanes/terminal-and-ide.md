@@ -930,7 +930,7 @@ Leave 1.5rem above both Storage Usage and Storage Browser. With zero sessions th
 
 With authorized disposable sessions, start two and reopen the first. Verify both use the chosen action accent, the earlier start stays first and other sessions follow by most recent activity. With both bright and dark accents, verify that text and visible controls contrast with the fill while the session runs, consolidates memory and shuts down. The Dashboard and switcher each use one frame. Check for a 3 px dark strip only between accented sessions, including while shutting down.
 
-On wide desktops, check a 60rem switcher list when full and ordinary rows at least 7.75rem tall. CPU, MEM and HDD span the row, with labels above the values when space is tight. Check 0.75rem gaps between inline labels and values, including Transcript and Repos.
+On wide desktops, check that the switcher fits one Dashboard column and ordinary rows are at least 7.75rem tall. CPU, MEM and HDD span the row, with labels above the values when space is tight. Check 0.75rem gaps between inline labels and values, including Transcript and Repos.
 
 On the Dashboard and in the switcher, use a test fixture with CPU samples of `0%`, `18%` and `124%`. Expect `0/100%`, `18/100%` and `124/100%`, not a capped value. With no sample expect `...`. Verify status colors, idle timers, the session menu and conditional controls remain distinct and reachable. Repeat the [shutdown, Retry and Resume checks](container.md#shutdown-card-layout-acceptance). Compare the readings, Transcript and Repos with GitHub Latest: the text matches the 0.875rem repository names and the resource icons are 16 px. Confirm the [resume details](../../sdd/spec/session-lifecycle.md#req-session-248-session-card-summaries) show size and count without repository names.
 
@@ -1406,7 +1406,7 @@ AC7 and [REQ-TERM-051](../../sdd/spec/terminal.md#req-term-051-session-switcher-
 
 In Vibe, check that the dashed **+ NEW SESSION** uses the same white as inactive session names and matches their 0.875rem text. Code retains its filled button and contrasting text.
 
-Compare both switchers with the Dashboard at the same width. Try one, three and six cards. Match columns, left alignment, metric wrapping and the 42 px preview when there is room. Check the current outline on either side of a divider. Verify that a narrow Code pane falls back to one column.
+Compare both switchers with the Dashboard at the same width. Try one, two, three and six cards on phone, tablet and desktop. The switcher always stacks one column, even when the Dashboard pairs cards. Match card widths and metric wrapping where the pane permits. With enough height, check for three complete cards and 42 px of the fourth. Repeat in a narrow Code pane.
 
 With more sessions than fit on screen, open the switcher over centered Vibe Chat and scroll to the end. Verify the last card, Transcript and Repos row, and bottom border are fully visible. Repeat after rotating a tablet and with the phone sheet. A short list should not fill the available space.
 
@@ -1422,7 +1422,7 @@ Use Enter to open the sleep timer. Tab to Profile or Operators and press Enter. 
 
 Ordinary text and icons stay opaque. Running cards retain the Dashboard accent. Current, hover, selected and disabled states remain distinguishable.
 
-Compare both modes with [Recent Sessions](#recent-sessions-acceptance). Verify matching typography, metrics and order. Names truncate before the controls. Check all four edges of the current workspace outline, especially the top edge below the dark divider when the middle row is active.
+Compare both modes with [Recent Sessions](#recent-sessions-acceptance). Verify matching typography, metrics and order. Names truncate before the controls. Check the current outline on a lone card, then the first, middle and last cards. It follows all four corners when alone. Shared edges stay square and the outline starts below the dark divider.
 
 1. Scroll a long list to the last row without moving the workspace. Check the popover stays anchored below the trigger and the bottom sheet clears the phone safe area.
 2. Near the viewport edge, open **Session actions**. The menu must sit above the picker and workspace, remain reachable and use its own 90%-opaque background.

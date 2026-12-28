@@ -60,7 +60,7 @@
 }
 
 .dashboard-content {
-  container: dashboard session-layout / inline-size;
+  container: dashboard / inline-size;
   max-width: var(--dashboard-max-width);
   margin-inline: auto;
 }

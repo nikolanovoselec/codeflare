@@ -3926,31 +3926,20 @@ async function verifyRows() {
     for (let i = 0; i < 20; i++) historyList.append(historyList.firstElementChild.cloneNode(true));
     doc.body.append(history);
     presentation.fitRecentSessions(historyList, history);
-    const nextRow = historyList.children[capacity];
+    const nextRow = historyList.children[3];
+    near(box(nextRow).top, box(historyList.children[2]).bottom, 'fourth switcher card follows the third');
     const available = phone ? 0.6 * doc.defaultView.innerHeight : doc.defaultView.innerHeight - 154;
     near(box(history).height, Math.min(available, box(nextRow).top - box(history).top + 42 + history.clientTop), 'switcher preview respects available height');
     scrollToEnd(history, historyList.lastElementChild);
     if (box(history).bottom > doc.defaultView.innerHeight) throw Error(width + ': clipped Vibe history panel');
     history.remove();
-    picker.classList.add('session-dropdown--code');
     const switchList = picker.querySelector('.session-dropdown__list');
     const current = switchList.firstElementChild.firstElementChild;
     const neighbor = switchList.lastElementChild;
-    neighbor.remove();
-    if (pairedGrid) {
-      near(box(switchList).width, box(summaries.firstElementChild).width, 'one switcher card matches Dashboard');
-      near(box(switchList).left, box(create).left, 'one card starts on the left');
-    }
-    switchList.append(neighbor);
-    near(box(current).width, box(list.firstElementChild).width, 'Dashboard and picker card widths');
-    near(box(current).height, box(list.firstElementChild).height, 'Dashboard and picker card heights');
-    checkSessionCard(current);
-    create.remove();
-    neighbor.after(neighbor.cloneNode(true));
-    const nextCard = switchList.children[pairedGrid ? 2 : 1].firstElementChild;
-    function checkCurrentOutline(row, gap, left = '0px') {
+    function checkCurrentOutline(row, gap) {
+      row.classList.add('session-stat-card--active');
       const marker = doc.defaultView.getComputedStyle(row, '::after');
-      if (marker.top !== gap || marker.bottom !== '0px' || marker.left !== left || marker.right !== '0px'
+      if (marker.top !== gap || marker.bottom !== '0px' || marker.left !== '0px' || marker.right !== '0px'
           || marker.pointerEvents !== 'none' || marker.content === 'none') {
         throw Error(width + ': current workspace outline must start below the divider and cover the full card');
       }
@@ -3959,21 +3948,44 @@ async function verifyRows() {
           throw Error(width + ': missing current workspace outline at ' + edge);
         }
       }
+      const rim = textStyle(switchList);
+      for (const side of ['Top', 'Bottom']) {
+        const exposed = row.parentElement === (side === 'Top' ? switchList.firstElementChild : switchList.lastElementChild);
+        for (const corner of [side + 'Left', side + 'Right']) {
+          const radius = 'border' + corner + 'Radius';
+          const inner = parseFloat(rim[radius]) - parseFloat(rim.borderLeftWidth);
+          if (inner <= 0 || parseFloat(marker[radius]) !== (exposed ? inner : 0)) {
+            throw Error(width + ': current outline must follow the list at ' + corner + ', got ' + marker[radius]);
+          }
+        }
+      }
+      row.classList.remove('session-stat-card--active');
     }
-    if (pairedGrid) {
-      const rightCard = neighbor.firstElementChild;
-      rightCard.classList.add('session-stat-card--active');
-      checkCurrentOutline(rightCard, '0px', '3px');
-      rightCard.classList.remove('session-stat-card--active');
+    for (const code of [false, true]) {
+      picker.classList.toggle('session-dropdown--code', code);
+      neighbor.remove();
+      checkCurrentOutline(current, '0px');
+      if (pairedGrid) {
+        near(box(switchList).width, box(summaries.firstElementChild).width, 'one switcher card matches Dashboard');
+        near(box(switchList).left, box(create).left, 'one card starts on the left');
+      }
+      switchList.append(neighbor);
+      checkCurrentOutline(current, '0px');
+      checkCurrentOutline(neighbor.firstElementChild, '3px');
+      near(box(neighbor).top, box(current).bottom, 'switcher stacks cards without gaps');
+      near(box(neighbor).left, box(current).left, 'one switcher column');
+      near(box(current).width, box(list.firstElementChild).width, 'Dashboard and picker card widths');
+      near(box(current).height, box(list.firstElementChild).height, 'Dashboard and picker card heights');
     }
-    nextCard.classList.add('session-stat-card--active');
+    checkSessionCard(current);
+    create.remove();
+    neighbor.after(neighbor.cloneNode(true));
+    const nextCard = neighbor.firstElementChild;
     checkDivider(current, nextCard);
     checkCurrentOutline(nextCard, '3px');
     current.dataset.status = 'stopped';
     checkCurrentOutline(nextCard, '1px');
     current.dataset.status = 'running';
-    nextCard.classList.remove('session-stat-card--active');
-    current.classList.add('session-stat-card--active');
     checkCurrentOutline(current, '0px');
     picker.remove();
     const [latest, usage] = summaries.children;
