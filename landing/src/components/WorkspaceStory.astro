@@ -127,7 +127,7 @@ const files = blue
   </span>}
   {scene === 'Tasks & Graph' && <>
     <WorkspaceHeader blue={blue} />
-    <span class="task-history">
+    <span class="task-history"><span class="turns">
     <span class="prior">
       {blue ? <>
         <b>Migration constraints · VMware P-31 to AWS</b>
@@ -142,12 +142,12 @@ const files = blue
       </>}
     </span>
     <span class="question" data-submit="3.4">{prompts[scene]}</span>
-    <span class="dependencies" data-at="4.3" data-until="16.4">
+    <span class="dependencies" data-at="4.3">
       <span>{blue ? 'VMware P-31 to Amazon EC2:' : 'Checkout dependencies:'}</span>
       {tasks.map(([task,blockers,at],i) => <span class="entry" data-at={at || 4.3}>
         {i+1}. <b>{task}</b>: {blockers ? `needs ${blockers.replace(', ', ' and ')}.` : 'start here.'}
       </span>)}
-      <span class="entry" data-at="12" data-until={blue ? previewAt : undefined}>{blue ? 'No cutover until the pilot passes.' : 'All five tasks are pending.'}</span>
+      <span class="entry" data-at="12">{blue ? 'No cutover until the pilot passes.' : 'All five tasks are pending.'}</span>
       {blue && <span class="what-if" data-at={previewAt}>Inventory ready. Planning the landing zone.</span>}
     </span>
     <span class="next-task" data-at="16.4">
@@ -155,7 +155,7 @@ const files = blue
       <span class="progress" data-stream data-type="17.25">{blue ? 'Comparing the VM subnets with the proposed VPC ranges.' : 'Reusing a key returns the original receipt. A new amount requires a new key.'}</span>
       <span class="progress" data-stream data-type="19.9">{blue ? 'Checking for overlapping CIDRs, then tracing the route from the pilot subnet to the firewall endpoint.' : 'Adding a timeout case: the first charge succeeds, the response is lost, and the client retries with the original key.'}</span>
     </span>
-    </span>
+    </span></span>
     <span class="task-editor"><span data-input data-type="3.4"></span><span data-input data-type="16.4"></span></span>
     <span class="task-footer"><ChatFooter /></span>
   </>}
@@ -308,7 +308,7 @@ const files = blue
   .task-chat .question { position: static; display: block; padding: .65cqw 1cqw; line-height: inherit; border-right: .15cqw solid var(--signal); }
   .task-chat .dependencies { position: relative; width: 44%; margin-top: .4cqw; }
   .task-chat .next-task { display: block; }
-  .task-history > [hidden] { display: none !important; }
+  .task-history .turns > [hidden] { display: none; }
   .touch {
     position: absolute; left: 82%; top: 2.7%; translate: -50% -50%; width: 10cqw; aspect-ratio: 1;
     border-radius: 50%; border: .5cqw solid var(--signal); background: #fff3;
@@ -404,6 +404,8 @@ const files = blue
   /* Scroll only once the conversation outgrows the space above the editor. */
   .phone-history {
     position: absolute; inset: 15.5% 0 calc(100% - var(--editor-top)); background: var(--panel);
+  }
+  .phone-history, .task-history {
     display: flex; flex-direction: column; justify-content: flex-end; overflow: hidden;
   }
   .turns { flex: none; min-height: 100%; }

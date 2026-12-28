@@ -807,6 +807,27 @@ describe('Workspace photography (REQ-LANDING-019)', () => {
     }
   });
 
+  it('retains the five dependencies through the Tasks follow-up until reset', () => {
+    const g = gallery();
+    g.visible(true);
+    g.buttons[5].click();
+    g.key(g.links()[0].parentElement!.querySelector<HTMLElement>('[role=slider]')!, 'End');
+    const tracks = [...g.links()[0].querySelectorAll('[data-track]')];
+    const dependencies = (side: Element) => [...side.querySelectorAll('.dependencies .entry')]
+      .filter(row => !row.closest('[hidden]')).map(row => row.textContent);
+    g.time(12_500);
+    const replies = tracks.map(dependencies);
+    expect(replies[0]).toContain('5. Release sign-off: needs #4.');
+    expect(replies[1]).toContain('5. EC2 pilot: needs #4.');
+    for (const step of [1_500, 2_400, 5_560]) {
+      g.time(step);
+      expect(tracks.map(dependencies)).toEqual(replies);
+    }
+    for (const side of tracks) expect(side.querySelector('.next-task .sent')!.textContent).not.toBe('');
+    g.time(40);
+    expect(tracks.map(dependencies)).toEqual([[], []]);
+  });
+
   it('uses the same Tasks composer for the opening and follow-up drafts', () => {
     const g = gallery();
     g.visible(true);
