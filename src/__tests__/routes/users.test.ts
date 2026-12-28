@@ -738,7 +738,8 @@ describe('Users Routes / REQ-AUTH-018 (user management admin panel)', () => {
           [['applicant@example.com'], 'Codeflare access request'],
           [['admin@example.com'], 'Tier change: applicant@example.com → unlimited'],
         ]);
-        expect(mails[0].html).toContain('Hey Alice &lt;Smith&gt;,');
+        expect(mails[0].html).toContain('Hey there,');
+        expect(mails[0].html).not.toMatch(/Alice|applicant@example\.com/);
         expect(mails[0].html).toContain('We have approved your access request.');
         expect(mails[0].html).toContain('same GitHub account');
         expect(mails[0].html).toContain('href="https://codeflare.ch/"');

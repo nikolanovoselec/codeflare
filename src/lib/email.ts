@@ -185,14 +185,14 @@ export async function sendWelcomeEmail(opts: {
 }
 
 // Keep the hosted request and approval messages readable without external CSS.
-function accessEmail(title: string, greeting: string, paragraphs: string[], closing: string, footer = ''): string {
+function accessEmail(title: string, paragraphs: string[], closing: string, footer = ''): string {
   const body = "font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;" +
     'max-width:480px;margin:0 auto;padding:8px 4px;color:#1a1a1f;line-height:1.6;font-size:15px';
   return [
     `<div style="${body}">`,
     '<p style="font-weight:700;letter-spacing:-0.01em;font-size:18px;color:#ff5c3c;margin:0 0 28px">codeflare</p>',
     `<h1 style="font-size:24px;letter-spacing:-0.02em;line-height:1.25;margin:0 0 16px;color:#0a0a0c">${title}</h1>`,
-    `<p style="margin:0 0 16px">${escapeXml(greeting)}</p>`,
+    `<p style="margin:0 0 16px">Hey there,</p>`,
     ...paragraphs.map(text => `<p style="margin:0 0 16px">${text}</p>`),
     `<p style="margin:28px 0 4px">${closing},</p>`,
     '<p style="margin:0 0 28px">The Codeflare team</p>',
@@ -212,7 +212,7 @@ export async function sendAccessRequestConfirmation(opts: {
   return sendEmail({
     to: [opts.userEmail],
     subject: "You're on the list for Codeflare",
-    html: accessEmail("You're on the list", `Hi ${opts.userEmail},`, [
+    html: accessEmail("You're on the list", [
       "Thanks for requesting access to Codeflare. Your request is in and queued for review. We'll email you as soon as your access is approved.",
       '<strong>While you wait</strong><br>This is not a coding assistant.',
       'Codeflare is an agentic engineering engine built for software delivery and infrastructure operations.',
@@ -223,12 +223,12 @@ export async function sendAccessRequestConfirmation(opts: {
   });
 }
 
-function accessApproval(name: string) {
+function accessApproval() {
   const subject = 'Codeflare access request';
   const site = hostedLink('https://codeflare.ch/');
   return {
     subject,
-    html: accessEmail(subject, `Hey ${name},`, [
+    html: accessEmail(subject, [
       `Thanks for your interest in Codeflare. We have approved your access request. You can now log in at ${site} using the same GitHub account you used to request access.`,
       "All you need is your own subscription or API key for one of the many supported inference providers. Start a Codeflare session, run <code>/login</code>, select your provider and authenticate. You're good to go.",
       "This isn't a Codeflare Enterprise instance. The specialised Enterprise features that rely on Zero Trust capabilities are disabled, so we don't decrypt or inspect the contents of your storage buckets, your inference traffic or your other network traffic. Even without those features, Codeflare is fully loaded for agentic coding. Try it out!",
@@ -337,7 +337,7 @@ export async function sendTierChangeNotification(opts: {
   newTier: string;
   changedBy: string;
   adminEmails: string[];
-  approvalName?: string;
+  approved?: boolean;
   env: { RESEND_API_KEY?: string; RESEND_EMAIL?: string };
 }): Promise<void> {
   const { userEmail, previousTier, newTier, changedBy, adminEmails, env } = opts;
@@ -349,7 +349,7 @@ export async function sendTierChangeNotification(opts: {
   const safeBy = escapeXml(changedBy);
 
   // Notify user
-  const message = opts.approvalName ? accessApproval(opts.approvalName) : {
+  const message = opts.approved ? accessApproval() : {
     subject: `Your Codeflare plan has been updated to ${newTier}`,
     html: [
       '<h2>Plan Update</h2>',

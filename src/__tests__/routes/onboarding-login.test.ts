@@ -222,7 +222,7 @@ describe('REQ-AUTH-020 / REQ-AUTH-021: onboarding login + access-request', () =>
       // requestedAt stamped on a now-provisioned pending user record.
       const record = await mockKV.get('user:alice@example.com', 'json') as Record<string, unknown>;
       expect(typeof record.requestedAt).toBe('string');
-      expect(record.requesterName).toBe('Alice Smith');
+      expect(record).not.toHaveProperty('requesterName');
       expect(record.accessTier).toBe('pending');
 
       // Both the admin and the requesting user were emailed.
@@ -318,7 +318,7 @@ describe('REQ-AUTH-020 / REQ-AUTH-021: onboarding login + access-request', () =>
       expect(response.headers.get('Set-Cookie')).toBe('codeflare_session=mock-jwt-token; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=3600');
       const record = await mockKV.get('user:alice@example.com', 'json') as Record<string, unknown>;
       if (destination === '/login?status=requested') {
-        expect(record).toEqual({ ...stored, requesterName: 'alice', requestedAt: expect.any(String) });
+        expect(record).toEqual({ ...stored, requestedAt: expect.any(String) });
         expect(Date.parse(record.requestedAt as string)).toBeGreaterThanOrEqual(startedAt);
         expect(Date.parse(record.requestedAt as string)).toBeLessThanOrEqual(Date.now());
         expect(resendRecipients).toEqual(['admin@example.com', 'alice@example.com']);
@@ -389,7 +389,8 @@ describe('REQ-AUTH-020 / REQ-AUTH-021: onboarding login + access-request', () =>
       expect(ok).toBe(true);
       expect(sentTo).toEqual(['requester@example.com']);
       expect(sentSubject).toBe("You're on the list for Codeflare");
-      expect(sentHtml).toContain('Hi requester@example.com');
+      expect(sentHtml).toContain('Hey there,');
+      expect(sentHtml).not.toContain('requester@example.com');
       expect(sentHtml).toContain('as soon as your access is approved');
       expect(sentHtml).toContain('agentic engineering engine built for software delivery and infrastructure operations');
       expect(sentHtml).toContain('<a href="https://codeflare.ch/">codeflare.ch</a>');

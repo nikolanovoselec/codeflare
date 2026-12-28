@@ -173,7 +173,6 @@ app.patch('/:email', requireAdmin, userMutationRateLimiter, async (c) => {
   const hosted = !isSaasModeActive(c.env.SAAS_MODE);
   if (!hosted || previousTier !== newTier) {
     const approved = hosted && (previousTier === 'pending' || previousTier === 'blocked') && isActiveTier(newTier);
-    const name = typeof existing.requesterName === 'string' ? existing.requesterName.trim() : '';
     // A failed admin lookup must not suppress the applicant's email.
     const changedBy = c.get('user').email;
     const env = c.env;
@@ -183,7 +182,7 @@ app.patch('/:email', requireAdmin, userMutationRateLimiter, async (c) => {
       newTier,
       changedBy,
       adminEmails,
-      approvalName: approved ? name || 'there' : undefined,
+      approved,
       env,
     })).catch(err => logger.error('Tier notification failed', toError(err)));
     try { c.executionCtx.waitUntil(notify); } catch { await notify; }

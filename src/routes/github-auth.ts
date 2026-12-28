@@ -156,7 +156,6 @@ app.get('/callback', callbackRateLimiter, async (c) => {
   // Fetch user profile + emails
   let userId: number;
   let userLogin: string;
-  let requesterName: string;
   let email: string | null = null;
   try {
     let profile = await loadLoginProfile(grant.accessToken);
@@ -175,10 +174,9 @@ app.get('/callback', callbackRateLimiter, async (c) => {
     const userRes = user.value;
     const emailsRes = emailsResult.value;
 
-    const userData = await userRes.json() as { id: number; login: string; name?: unknown };
+    const userData = await userRes.json() as { id: number; login: string };
     userId = userData.id;
     userLogin = userData.login;
-    requesterName = (typeof userData.name === 'string' && userData.name.trim()) || userLogin;
 
     const emails = await emailsRes.json() as Array<{ email: string; primary: boolean; verified: boolean }>;
     const primary = emails.find(e => e.primary && e.verified);
@@ -227,7 +225,7 @@ app.get('/callback', callbackRateLimiter, async (c) => {
       // so first-time onboarding users get a pending record provisioned here.
       await updateUserRecord(c.env.KV, normalizedEmail, {
         ...(userRecord ? {} : { addedBy: 'github-oauth', addedAt: requestedAt, role: 'user', accessTier: 'pending', subscriptionTier: 'pending' }),
-        requestedAt, requesterName,
+        requestedAt,
       });
       try {
         const adminEmails = await getAdminEmails(c.env.KV);
