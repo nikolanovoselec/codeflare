@@ -378,7 +378,7 @@ A full code-server browser editor for an advanced running session. The editor op
 **Constraints:**
 
 - The exact upstream artifacts and fixed inventories remain unchanged at runtime.
-- When extracting Claude, omit only the separate desktop voice installer (`extension/resources/claude-code-voice.vsix`). Any other embedded VSIX fails the build. <!-- @impl: Dockerfile::openvscode-official-claude-extension --> <!-- @test: host/__tests__/dockerfile-claude-extension.test.js (REQ-IDE-059 AC2: extract Claude without the separate desktop voice installer) --> <!-- @test: host/__tests__/dockerfile-claude-extension.test.js (REQ-IDE-059 AC2: reject any other VSIX in the Claude inventory) -->
+- When extracting Claude, omit only `extension/resources/claude-code-voice.vsix` and fail the build if any VSIX remains in the extracted extension. <!-- @impl: Dockerfile::openvscode-official-claude-extension --> <!-- @test: host/__tests__/dockerfile-claude-extension.test.js (REQ-IDE-059 AC2: extract Claude without the separate desktop voice installer) --> <!-- @test: host/__tests__/dockerfile-claude-extension.test.js (REQ-IDE-059 AC2: reject any other VSIX in the Claude inventory) -->
 - Agent-process laziness remains behaviorally owned by [REQ-IDE-005](#req-ide-005-selected-native-ide-agent) AC4.
 
 **Priority:** P1
