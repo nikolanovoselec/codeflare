@@ -74,9 +74,9 @@ Start or resume sessions, check resource usage and choose Terminal or VS Code as
 
 ## Guided Tours
 
-Each tour points to the control it explains. On the Dashboard, open the three-dot menu to rename or stop a session. In Code Mode, **Sync now** in the Storage Browser asks all running sessions to sync their files with storage.
+Each tour points to the control it explains. On the Dashboard, find the three-dot menu to rename or stop a session. In Vibe Mode, see where to open your Vault, launch Visual Studio Code or browse your files.
 
-[![Guided Tours highlighting the Dashboard session menu and Sync now in the Code Mode Storage Browser](assets/documentation/workspace-tours.gif)](https://codeflare.ch/#workspace)
+[![Guided Tours stepping through Dashboard session controls and the Vibe Mode toolbar](assets/documentation/workspace-tours.gif)](https://codeflare.ch/#workspace)
 
 ## Tasks & Graphs, Validator, Loop and Goal
 

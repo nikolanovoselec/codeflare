@@ -393,6 +393,48 @@ describe('SessionDropdown', () => {
       expect(actions).toEqual([]);
     });
 
+    it('fits a long Vibe session list below the centered header as the viewport changes', async () => {
+      const style = document.createElement('style');
+      style.textContent = readFileSync('src/styles/session-dropdown.css', 'utf8');
+      document.head.append(style);
+      const sheetLimit = document.createElement('div');
+      sheetLimit.style.maxHeight = '60dvh';
+      document.body.append(sheetLimit);
+      try {
+        vi.stubGlobal('innerWidth', 955);
+        vi.stubGlobal('innerHeight', 1000);
+        const anchor = document.createElement('button');
+        anchor.getBoundingClientRect = () => new DOMRect(154, 104, 158, 34);
+        const [mobile, setMobile] = createSignal(false);
+        const sessions = Array.from({ length: 20 }, (_, i) => createSession({ id: String(i) }));
+        render(() => <SessionDropdown {...defaultProps} sessions={sessions} anchorRef={anchor}
+          vibeLaunch={{ disabled: false, create: vi.fn() }} isMobileView={mobile()} />);
+        const menu = screen.getByTestId('session-dropdown');
+        const checkBounds = (bottom: number) => {
+          const surface = getComputedStyle(menu);
+          expect(surface.position).toBe('fixed');
+          expect(surface.overflowY).toBe('auto');
+          expect(parseFloat(menu.style.top)).toBe(146);
+          expect(parseFloat(menu.style.top) + parseFloat(menu.style.maxHeight)).toBe(bottom - 8);
+        };
+        await vi.waitFor(() => checkBounds(1000));
+        vi.stubGlobal('innerHeight', 600);
+        fireEvent.resize(window);
+        checkBounds(600);
+        vi.stubGlobal('innerWidth', 390);
+        setMobile(true);
+        fireEvent.resize(window);
+        await vi.waitFor(() => expect(getComputedStyle(menu).maxHeight).toBe(getComputedStyle(sheetLimit).maxHeight));
+        expect(getComputedStyle(menu).bottom).toBe('0px');
+        fireEvent.click(screen.getByTestId('session-stat-card-19'));
+        expect(defaultProps.onSelectSession).toHaveBeenCalledWith('19');
+      } finally {
+        vi.unstubAllGlobals();
+        sheetLimit.remove();
+        style.remove();
+      }
+    });
+
     it('keeps the open Code switcher at 90% opacity and above the keyboard across phone breakpoints', async () => {
       const style = document.createElement('style');
       style.textContent = readFileSync('src/styles/workspace-overlay.css', 'utf8') + readFileSync(resolve('src/styles/session-dropdown.css'), 'utf8');

@@ -17,17 +17,37 @@
   overflow-y: auto;
   overscroll-behavior-y: contain;
   padding: 0 12px 12px;
+  height: var(--session-picker-height, auto);
+  scrollbar-width: none;
 }
 
 .session-dropdown--popover {
-  position: absolute;
-  top: calc(100% + 8px);
-  left: 0;
-  /* A 468px Dashboard column plus the popover border and padding. */
-  --session-column: calc((var(--dashboard-max-width) - var(--dashboard-section-gap)) / 2);
-  width: min(var(--session-column) + 24px + 2px, 100dvw - 96px);
-  max-height: calc(100dvh - 100px);
+  position: fixed;
+  /* One Dashboard column, plus the list border and popover padding/border.
+     The overlay positioner further caps the width inside a split pane. */
+  --session-frame: min(80dvw, 800px);
+  --session-content: min(var(--dashboard-max-width), var(--session-frame) - 2rem);
+  /* Use the full row whenever the Dashboard's 29.0625rem pairing query is false. */
+  --paired: max(0, sign(var(--session-content) - 29.0625rem));
+  --session-column: calc((var(--session-content) - 2px) / 2 + 2px);
+  width: calc(max(var(--session-column), (1 - var(--paired)) * var(--session-content)) + 26px);
   z-index: 80;
+}
+
+/* A solitary Dashboard card aligns with the narrower summary column. */
+.session-dropdown--popover:has(.session-dropdown__selectable-card:only-child) {
+  /* The summary gap steps up at 53.125rem of content, not viewport width. */
+  --summary-gap: clamp(1rem, round(down, var(--session-content), 53.125rem), var(--dashboard-section-gap));
+  --session-column: calc((var(--session-content) - var(--summary-gap)) / 2);
+}
+
+@media (max-width: 760px), (max-height: 480px) {
+  .session-dropdown--popover {
+    --session-frame: min(800px, 100dvw - 24px - 2 * max(env(safe-area-inset-left), env(safe-area-inset-right)));
+  }
+}
+@media (min-width: 1440px) {
+  .session-dropdown--popover { --session-frame: 1200px; }
 }
 
 /* Mobile bottom sheet */
@@ -53,6 +73,7 @@
 .session-dropdown__title + .session-dropdown__new-session { margin-top: 12px; }
 
 .session-dropdown__list:not(:empty) {
+  --session-corner: calc(var(--radius-lg) - 1px);
   border: 1px solid #555;
   border-radius: var(--radius-lg);
 }
@@ -62,18 +83,30 @@
   border-radius: 0;
 }
 
-.session-dropdown__selectable-card:first-child .session-stat-card {
-  border-start-start-radius: 7px;
-  border-start-end-radius: 7px;
+/* Follow the inside of the list border, leaving shared edges square. */
+.session-dropdown__selectable-card:first-child .session-stat-card--active::after {
+  border-top-left-radius: var(--session-corner);
+  border-top-right-radius: var(--session-corner);
 }
 
-.session-dropdown__selectable-card:last-child .session-stat-card {
-  border-end-start-radius: 7px;
-  border-end-end-radius: 7px;
+.session-dropdown__selectable-card:last-child .session-stat-card--active::after {
+  border-bottom-left-radius: var(--session-corner);
+  border-bottom-right-radius: var(--session-corner);
+}
+
+.session-dropdown__list {
+  max-width: min(var(--dashboard-max-width), 100dvw - 2rem);
+  margin-inline: auto;
+  overflow: clip;
+}
+
+.session-dropdown__selectable-card {
+  display: grid;
+  position: relative;
+  min-width: 0;
 }
 
 .session-dropdown__selectable-card + .session-dropdown__selectable-card {
-  /* The card paints the divider above its fill, not behind it on the wrapper. */
   --session-gap: 1px;
 }
 
@@ -103,9 +136,7 @@
 
 /* Code reveals its choices in the same scrolling surface as the cards. */
 .session-dropdown--code {
-  position: fixed;
   left: auto;
-  top: auto;
   overscroll-behavior: contain;
 }
 .session-dropdown--code.session-dropdown--bottom-sheet { width: 100%; }

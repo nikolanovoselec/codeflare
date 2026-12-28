@@ -19,8 +19,8 @@ for (const tablet of [false, true]) test(`REQ-AGENT-287 AC6: keep the typing edg
   const doc = Object.assign(new EventTarget(), { visibilityState: 'visible', documentElement: { clientHeight: 900 } });
   const frames = new Set(), deadlines = new Set();
   const module = { exports: {} };
-  const keyboard = { overlaysContent: true };
-  const mobile = { disableVirtualKeyboardOverlay() { keyboard.overlaysContent = false; } };
+  const keyboard = Object.assign(new EventTarget(), { overlaysContent: true, boundingRect: { height: 0, top: 0 } });
+  const mobile = { getVirtualKeyboard: () => keyboard, disableVirtualKeyboardOverlay() { keyboard.overlaysContent = false; } };
   runInNewContext(code, { module, require: name => name === '../lib/mobile' ? mobile : {}, window: win, document: doc,
     setTimeout(fn) { deadlines.add(fn); return fn; }, clearTimeout(fn) { deadlines.delete(fn); },
     requestAnimationFrame(fn) { frames.add(fn); return fn; }, cancelAnimationFrame(fn) { frames.delete(fn); } });
@@ -46,7 +46,7 @@ for (const tablet of [false, true]) test(`REQ-AGENT-287 AC6: keep the typing edg
     assert.equal(composer.value, 'unsent');
     assert.equal(keyboard.overlaysContent, false);
     assert.equal(tablet ? region.style.marginBlockEnd : workspace.style.getPropertyValue('--workspace-keyboard-inset'), '0px');
-    const edge = viewport.offsetTop + viewport.height;
+    const edge = Math.min(viewport.offsetTop + viewport.height, keyboard.boundingRect.height ? keyboard.boundingRect.top : Infinity);
     assert.equal(frame.getBoundingClientRect().bottom, Math.min(bottom, edge));
     assert.ok(frame.getBoundingClientRect().top + composer.getBoundingClientRect().bottom <= edge);
   };
@@ -106,8 +106,39 @@ for (const tablet of [false, true]) test(`REQ-AGENT-287 AC6: keep the typing edg
   viewport.scale = 1.25;
   viewport.dispatchEvent(new Event('resize'));
   assert.equal(inset, 0, 'zoom is not a keyboard');
+  viewport.scale = 1;
+  viewport.height = 900;
+  viewport.offsetTop = 0;
+  keyboard.boundingRect = { top: 510, height: 390 };
+  keyboard.dispatchEvent(new Event('geometrychange'));
+  assert.equal(inset, 390, 'overlay keyboard without visual viewport resize');
+  visible();
+  viewport.height = 510;
+  viewport.dispatchEvent(new Event('resize'));
+  assert.equal(inset, 390, 'keyboard and visual viewport never stack');
+  bottom = 510;
+  win.dispatchEvent(new Event('resize'));
+  assert.equal(inset, 0, 'resized workspace already clears the keyboard');
+  bottom = viewport.height = 900;
+  keyboard.boundingRect = { top: 0, height: 0 };
+  keyboard.dispatchEvent(new Event('geometrychange'));
+  visible();
+  // Focus can precede the final keyboard geometry, without a resize event.
+  binding.settle(true);
+  viewport.height = 410;
+  viewport.scale = 1.2;
+  viewport.offsetTop = 30;
+  for (const callback of [...deadlines]) if (deadlines.delete(callback)) callback();
+  assert.equal(inset, 460, 'focused prompt above a keyboard with non-unit browser scale');
+  visible();
+  viewport.height = 750;
+  viewport.dispatchEvent(new Event('resize'));
+  assert.equal(inset, 0, 'pinch zoom alone still reserves nothing');
+  binding.settle(false);
   win.dispatchEvent(Object.assign(new Event('pageshow'), { persisted: true }));
   binding.dispose();
+  keyboard.boundingRect = { top: 380, height: 520 };
+  keyboard.dispatchEvent(new Event('geometrychange'));
   viewport.scale = 1;
   viewport.dispatchEvent(new Event('resize'));
   for (const frame of frames) frame();

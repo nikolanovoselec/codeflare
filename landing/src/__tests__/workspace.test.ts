@@ -13,8 +13,9 @@ beforeAll(async () => {
 const views = ['Anatomy', 'Dashboard', 'Vibe Mode', 'Code Mode', 'VS Code', 'Tasks & Graph', 'Guided Tours', 'Mobile'];
 const phones = ['Chat', 'Tasks', 'Storage Browser'];
 function cycleMs(name: string) {
-  if (name === 'Mobile' || name === 'Storage Browser') return 28_000;
-  return name === 'Code Mode' ? 33_500 : name === 'Dashboard' ? 26_000 : 22_000;
+  if (name === 'Guided Tours') return 14_000;
+  if (name === 'Code Mode' || name === 'Mobile' || name === 'Storage Browser') return 38_000;
+  return name === 'Dashboard' ? 26_000 : 22_000;
 }
 
 function gallery(narrow = false, reduced = false, portrait = false) {
@@ -47,6 +48,7 @@ function gallery(narrow = false, reduced = false, portrait = false) {
   let intersect: (visible: boolean, ratio: number) => void;
   const timeline = new Set<{ advance: (ms: number) => void }>();
   const moving = new Set<Element>();
+  const cues = new Map<Element, { frames: Keyframe[]; timing: KeyframeAnimationOptions }>();
   const transitions = new Map<Element, Keyframe[]>();
   const running = new Map<HTMLImageElement, { frames: Keyframe[]; timing: KeyframeAnimationOptions }>();
   let paint: FrameRequestCallback | undefined;
@@ -74,6 +76,7 @@ function gallery(narrow = false, reduced = false, portrait = false) {
       }
       const image = this instanceof win.HTMLImageElement ? this : null;
       if (frames.some(frame => frame.opacity === 0) && this.matches('.comparison')) transitions.set(this, frames);
+      cues.set(this, { frames, timing });
       moving.add(this);
       if (image) running.set(image, { frames, timing });
       let paused = false;
@@ -107,7 +110,7 @@ function gallery(narrow = false, reduced = false, portrait = false) {
   return {
     buttons: Array.from(root.querySelectorAll<HTMLButtonElement>('nav button')),
     pause: root.querySelector<HTMLButtonElement>('button[aria-label="Pause automatic switching"]')!,
-    doc, dialog, links, key, swipe, touch, blue, load, running, moving, background, transitions,
+    doc, dialog, links, key, swipe, touch, blue, load, running, moving, cues, background, transitions,
     phoneViews: root.querySelector<HTMLElement>('[aria-label="Mobile screenshots"]')!,
     visible: (visible: boolean, ratio = 1) => intersect(visible, ratio),
     portrait: (matches: boolean) => change(upright, matches),
@@ -130,7 +133,7 @@ describe('Workspace photography (REQ-LANDING-019)', () => {
       expect(photo.hidden).toBe(false);
       const caption = photo.querySelector('figcaption > span')!.textContent!.trim();
       expect(caption).not.toMatch(/session replay|Payment Reliability|Inference Mesh|EC2|waitlist|30 servers/i);
-      expect(caption).toMatch([/Validator/, /memory/i, /chat/i, /terminal/i, /VS Code/, /dependencies/i, /tour.*session.*sync/i, /phone/i][i]);
+      expect(caption).toMatch([/Validator/, /memory/i, /chat/i, /terminal/i, /VS Code/, /dependencies/i, /tour.*Dashboard.*Vibe Mode/i, /phone/i][i]);
       const links = Array.from(photo.querySelectorAll<HTMLAnchorElement>('a[aria-label]'));
       expect(links).toHaveLength(views[i] === 'Mobile' ? 3 : 1);
       for (const [j, link] of links.entries()) {
@@ -164,7 +167,7 @@ describe('Workspace photography (REQ-LANDING-019)', () => {
     expect(coral.getAttribute('aria-label')).toMatch(/Manage a session/);
     expect(coral.querySelector('img')!.alt).toMatch(/Dashboard.*three-dot menu/i);
     expect(blue.hidden).toBe(false);
-    expect(blue.textContent).toMatch(/Sync your work.*Storage Browser.*Sync now/i);
+    expect(blue.textContent).toMatch(/Open VS Code.*Vibe Mode/i);
     const alternate = coral.querySelector('template')!.content.querySelector('img')!;
     expect(blue.getAttribute('href')).toBe(alternate.getAttribute('src'));
     expect(blue.getAttribute('href')).not.toBe(coral.getAttribute('href'));
@@ -173,7 +176,7 @@ describe('Workspace photography (REQ-LANDING-019)', () => {
     }
   });
 
-  it('pulses only the two Guided Tours targets on visible playback without moving the split', () => {
+  it('advances both Guided Tours every two seconds without moving the split', () => {
     const g = gallery();
     g.buttons[views.indexOf('Guided Tours')].click();
     const [link] = g.links();
@@ -181,14 +184,25 @@ describe('Workspace photography (REQ-LANDING-019)', () => {
     const moving = () => [...g.moving].filter(node => link.contains(node));
     expect(moving()).toHaveLength(0);
     g.visible(true);
+    const targets = moving();
+    const sides = link.querySelectorAll('[data-track]');
+    expect(sides).toHaveLength(2);
+    for (const side of sides) {
+      const stations = targets.filter(node => side.contains(node));
+      expect(stations).toHaveLength(7);
+      for (const [i, station] of stations.entries()) {
+        const { frames, timing } = g.cues.get(station)!;
+        expect(timing.duration).toBe(14_000);
+        expect(timing.iterations).toBe(Infinity);
+        const visible = frames.findIndex(frame => frame.visibility === 'visible');
+        expect(frames[visible].offset).toBeCloseTo(i / 7);
+        expect(frames[visible].easing).toBe('step-end');
+        expect(frames[visible + 1].offset).toBeCloseTo((i + 1) / 7);
+        expect(frames[visible + 1].visibility).toBe('hidden');
+      }
+    }
     g.time(11_000);
     expect(slider.getAttribute('aria-valuenow')).toBe('50');
-    const targets = moving();
-    expect(targets).toHaveLength(2);
-    for (const side of link.querySelectorAll('[data-track]')) {
-      expect(side.textContent!.trim()).toBe('');
-      expect(targets.filter(node => side.contains(node))).toHaveLength(1);
-    }
     g.background(true);
     expect(moving()).toHaveLength(0);
     g.background(false);
@@ -1063,6 +1077,29 @@ describe('Workspace photography (REQ-LANDING-019)', () => {
     expect(answer.textContent).toContain('roll back');
   });
 
+  it('keeps checkout triage above the first mobile remediation edit through the cut', () => {
+    const g = gallery();
+    g.visible(true);
+    g.buttons[7].click();
+    g.key(g.links()[2].parentElement!.querySelector<HTMLElement>('[role=slider]')!, 'End');
+    const phone = g.links()[2].querySelector('[data-track=coral]')!;
+    const report = phone.querySelector('[aria-label="Checkout review: joint triage"]')!;
+    g.time(25_900);
+    expect(report.hasAttribute('hidden')).toBe(true);
+    g.time(1_100);
+    expect(report.hasAttribute('hidden')).toBe(false);
+    expect(report.textContent).toMatch(/Retry.*original key.*Late failure.*paid/s);
+    expect(phone.textContent).not.toContain('Starting remediation');
+    g.time(5_500);
+    expect(phone.textContent).toContain('Starting remediation');
+    g.time(4_500);
+    expect(report.hasAttribute('hidden')).toBe(false);
+    expect(phone.textContent).toMatch(/joint triage.*Starting remediation.*status === 'paid'.*vitest run/s);
+    g.time(1_000);
+    expect(report.hasAttribute('hidden')).toBe(true);
+    expect(phone.textContent).not.toContain('Starting remediation');
+  });
+
   it('keeps Working on the terminal border separate from drafts and elapsed time', () => {
     const g = gallery();
     g.visible(true);
@@ -1495,6 +1532,7 @@ describe('Recorded workspace comparisons (REQ-LANDING-019)', () => {
     g.visible(true);
     g.buttons[3].click();
     const code = g.links()[0];
+    g.key(code.parentElement!.querySelector<HTMLElement>('[role=slider]')!, 'End');
     const report = () => code.querySelector('[aria-label="PR boundary: joint triage"]')!;
     expect(report().textContent).toContain('Host tests');
     expect(report().textContent).toContain('acknowledged');
@@ -1510,6 +1548,12 @@ describe('Recorded workspace comparisons (REQ-LANDING-019)', () => {
     g.time(3_000);
     expect(code.textContent).toMatch(/joint triage[\s\S]*Review remediation[\s\S]*attempt.status = response.statusCode/);
     expect(code.querySelector('[aria-label=Agents]')!.textContent).not.toContain('joint triage');
+    g.time(4_500);
+    expect(report().hasAttribute('hidden')).toBe(false);
+    expect(code.textContent).toMatch(/attempt.status = response.statusCode[\s\S]*node --test/);
+    g.time(1_000);
+    expect(report().hasAttribute('hidden')).toBe(true);
+    expect(code.textContent).not.toContain('Starting remediation');
   });
 
   it('keeps a prompt available under both terminals while output changes', () => {

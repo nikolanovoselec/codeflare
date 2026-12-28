@@ -277,6 +277,10 @@ export function disableVirtualKeyboardOverlay(): void {
   }
 }
 
+export function getVirtualKeyboard() {
+  return nav.virtualKeyboard;
+}
+
 export function isVirtualKeyboardOpen(): boolean {
   return vkOpen();
 }

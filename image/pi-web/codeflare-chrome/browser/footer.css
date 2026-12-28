@@ -480,7 +480,7 @@
   box-sizing: border-box;
   max-block-size: calc(100cqb - 14px);
   overflow: auto;
-  overscroll-behavior: contain;
+  overscroll-behavior-y: auto;
 }
 
 :host(extension-dialog-card[data-codeflare-questionnaire-choices]) .open-card .card-header {
@@ -498,7 +498,7 @@
   min-block-size: 0;
   align-items: start;
   overflow: auto;
-  overscroll-behavior: contain;
+  overscroll-behavior-y: auto;
 }
 
 :host(extension-dialog-card[data-codeflare-questionnaire-input]) .dialog-input {

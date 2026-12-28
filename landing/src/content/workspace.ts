@@ -88,14 +88,14 @@ export const WORKSPACE = {
       name: 'Guided Tours',
       shots: [{
         image: tours, blue: toursBlue,
-        opening: 'Manage a session · Sync your work',
+        opening: 'Dashboard · Vibe Mode',
         alt: 'Dashboard tour: Manage a session highlights the three-dot menu to rename or stop a session.',
         tour: {
           coral: 'Manage a session: Dashboard three-dot menu',
-          blue: 'Sync your work: Code Mode with Pi terminal history and the Storage Browser open to Sync now',
+          blue: 'Open VS Code: Vibe Mode editor shortcut',
         },
       }],
-      caption: 'Guided tours show you where to rename or stop a session on the Dashboard and how to sync your work in the Storage Browser.',
+      caption: 'Guided tours show you how to manage sessions on the Dashboard and find the Vault, editor and storage controls in Vibe Mode.',
     },
     {
       name: 'Mobile',

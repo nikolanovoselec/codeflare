@@ -247,7 +247,10 @@
   column-gap: var(--dashboard-inset);
 }
 
-.dashboard-summaries { grid-auto-rows: 1fr; }
+.dashboard-summaries {
+  grid-auto-rows: 1fr;
+  --summary-pitch: 2.25rem;
+}
 .dashboard-stats-section,
 .dashboard-stats-section .stat-cards {
   display: flex;
@@ -304,7 +307,7 @@
 .dashboard-summaries .stat-card {
   flex: 1;
   /* Reserve all three lines even when the summary is empty. */
-  min-block-size: calc(var(--guide-height, 0px) + 2 * var(--dashboard-inset) + 2px + 3.5rem + 2 * var(--summary-pitch, 2.25rem));
+  min-block-size: calc(var(--guide-height, 0px) + 2 * var(--dashboard-inset) + 2px + 3.5rem + 2 * var(--summary-pitch));
   justify-content: flex-start;
   gap: 1.25rem;
 }
@@ -342,7 +345,7 @@
 .dashboard-summaries .stat-card__metric {
   position: relative;
   gap: var(--space-2);
-  padding-block: calc((var(--summary-pitch, 2.25rem) - 1rem) / 2) calc((var(--summary-pitch, 2.25rem) - 1.25rem) / 2);
+  padding-block: calc((var(--summary-pitch) - 1rem) / 2) calc((var(--summary-pitch) - 1.25rem) / 2);
 }
 .dashboard-summaries :is(.stat-card__metric, .stat-card__header) {
   margin-inline: calc(-1 * var(--dashboard-inset));
@@ -490,21 +493,6 @@
 
 /* Keep the same number of text columns at every Branding scale. */
 @container dashboard (min-width: 53.125rem) {
-  .dashboard-overview:has(.dashboard-sessions-section) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .dashboard-sessions-section { display: flex; flex-direction: column; min-height: 0; }
-  .dashboard-session-frame { flex: 1; min-height: 0; }
-  .dashboard-session-list {
-    contain: size;
-    flex: 1;
-    min-height: 0;
-    max-block-size: none;
-  }
-  .dashboard-sessions-section + .dashboard-summaries {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .dashboard-sessions-section + .dashboard-summaries:not(:has(.dashboard-guide)) {
-    --summary-pitch: 2.8125rem;
-  }
   .dashboard-summaries,
   .dashboard-browsers { gap: var(--dashboard-section-gap); }
 }

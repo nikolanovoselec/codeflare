@@ -50,7 +50,7 @@ const { code: presentationScript } = await transform(await readFile(new URL('../
 const appBaseCss = (await readFile(new URL('../../web-ui/src/index.css', import.meta.url), 'utf8')).replace(/^@import .*;$/gm, '');
 const dashboardReset = ':where(.dashboard, .dashboard *) { box-sizing:border-box; margin:0; padding:0; font-family:inherit; scrollbar-width:thin;'
   + 'transition:none !important } :where(.dashboard *:not([data-workspace-mode], [data-workspace-mode] *)) { animation:none !important }'
-  + ':where(.dashboard button) { font-size:inherit; border:none; background:none; color:inherit } :where(.dashboard) button:disabled { opacity:0.5 }';
+  + ':where(.session-dropdown *) { box-sizing:border-box } :where(.dashboard button) { font-size:inherit; border:none; background:none; color:inherit } :where(.dashboard) button:disabled { opacity:0.5 }';
 // Use the same actionable cells for layout measurements and real pointer events.
 const dashboardRows = {
   latest: '<div class="stat-card__metric"><a href="#repo" class="stat-card__metric-label dashboard-github-card__repo"><svg width="12" height="12"></svg><span>Example</span></a>'
@@ -2042,6 +2042,19 @@ async function verifyRows() {
         await frame();
         if (!visible(buttons[buttons.length - 1]) || !visible(choicesPanel.querySelector('.dialog-footer'))
             || scroller.scrollTop !== stationary || !view.followingLive) throw Error('Scrolling choices lost the live edge or hid the final action');
+        // An upward gesture from the first option must reach Chat's native
+        // scroll intent handler. Synthetic events have no default scroll.
+        choicesPanel.scrollTop = 0;
+        buttons[0].dispatchEvent(new WheelEvent('wheel', { deltaY: -120, bubbles: true, composed: true }));
+        if (view.followingLive || getComputedStyle(choicesPanel).overscrollBehaviorY !== 'auto') {
+          throw Error('A questionnaire at its top edge trapped the transcript');
+        }
+        scroller.scrollTop -= 90;
+        await frame(); await frame();
+        if (scroller.scrollTop >= stationary || open() !== tall) throw Error('Cannot read history with the same question open');
+        view.handleJumpEnd();
+        await frame();
+        choicesPanel.scrollTop = choicesPanel.scrollHeight;
         const next = await present({ ...long, dialogId: 'next-select' });
         await frame();
         if (!visible(next.shadowRoot.querySelector('h2'))) throw Error('The next question inherited the last scroll offset');
@@ -3649,9 +3662,26 @@ async function verifyRows() {
       + '<div class="dashboard-session-list" role="region" aria-label="Recent Sessions"></div></div></section>');
     const frame = find('.dashboard-session-frame'), list = find('.dashboard-session-list');
     const sessionGuide = frame.querySelector('.dashboard-guide');
-    for (const count of [1, 3, 4, 8]) {
+    const pairedGrid = !phone && box(content).width > 29.0625 * parseFloat(textStyle(doc.documentElement).fontSize);
+    const capacity = pairedGrid ? 4 : 3;
+    for (const count of [1, 2, 3, 4, 5, 6, 8]) {
       list.innerHTML = card.repeat(count);
       presentation.fitRecentSessions(list);
+      if (pairedGrid) {
+        const first = box(list.firstElementChild);
+        if (count === 1) {
+          near(box(frame).width, box(summaries.firstElementChild).width, 'one session matches the left summary');
+          near(first.width, list.clientWidth, 'no empty cell beside a single session');
+        } else {
+          const second = box(list.children[1]);
+          near(first.top, second.top, 'first pair shares a row');
+          near(first.width, second.width, 'equal session columns');
+          near(first.right, second.left, 'contiguous session columns');
+        }
+        if (count <= capacity) near(box(list).bottom, box(list.lastElementChild).bottom, 'no reserved session rows');
+        if (count >= 3) near(box(list.children[2]).left, first.left, 'third session starts on the left');
+        if (count === 6) near(box(list.children[5]).top, box(list.children[4]).top, 'paired preview');
+      }
       if (phone) {
         checkFrame();
         if (count === 1) {
@@ -3662,23 +3692,20 @@ async function verifyRows() {
         }
       }
       if (wide && count === 1) checkSessionCard(list.firstElementChild);
-      if (count === 4) list.tabIndex = 0;
+      if (count === capacity + 1) list.tabIndex = 0;
+      if (box(summaries).top < box(frame).bottom) throw Error(width + ': summaries overlap the session list');
       if (textStyle(frame).borderTopStyle !== 'solid' || list.clientTop || textStyle(list.firstElementChild).borderLeftStyle !== 'none') throw Error(width + ': expected one session frame');
       for (const label of [list.querySelector('.session-stat-card__name'), find('.dashboard-github-card__link'), summaries.lastElementChild.querySelector('.stat-card__title')]) {
         if (textStyle(label).textTransform !== 'uppercase' || textStyle(label).fontWeight !== '400') throw Error(width + ': card title hierarchy');
       }
       if (textStyle(find('.dashboard-session-heading h2')).textTransform !== 'uppercase') throw Error(width + ': section title case');
       if (wide) {
-        near(box(frame).top, box(summaries.querySelector('.stat-card')).top, 'session frame top');
-        near(box(frame).bottom, box(summaries).bottom, 'session frame bottom');
-        near(box(summaries.lastElementChild).top - box(summaries.firstElementChild).bottom, 24, 'summary section gap');
         for (const row of list.children) near(box(row).height, 124, 'session row height');
       }
-      if ((list.scrollHeight > list.clientHeight) !== (count >= 4)) throw Error(width + ': unexpected session overflow for ' + count);
-      if (count >= 4) {
-        const preview = box(list).bottom - box(list.children[3]).top;
-        if (!wide || !tips) near(preview, 42, 'fourth session preview');
-        else if (preview <= 42 || preview >= 124) throw Error(width + ': expected a larger partial fourth session with guides, got ' + preview);
+      if ((list.scrollHeight > list.clientHeight) !== (count > capacity)) throw Error(width + ': unexpected session overflow for ' + count);
+      if (count > capacity) {
+        const preview = box(list).bottom - box(list.children[capacity]).top;
+        near(preview, 42, 'next session row preview');
         scrollToEnd(list, list.lastElementChild, sessionGuide);
       }
     }
@@ -3718,7 +3745,17 @@ async function verifyRows() {
       notice.remove();
       first.dataset.status = 'running';
     }
-    checkDivider(list.firstElementChild, list.children[1]);
+    if (pairedGrid) {
+      const side = doc.defaultView.getComputedStyle(list.children[1], '::after');
+      if (side.width !== '3px' || side.backgroundColor !== 'rgb(9, 9, 11)') throw Error(width + ': missing dark column separator');
+      const viewport = doc.defaultView.frameElement;
+      for (const rotated of [640, width]) {
+        viewport.style.width = rotated + 'px';
+        presentation.fitRecentSessions(list);
+        near(box(list).bottom - box(list.children[rotated === 640 ? 3 : 4]).top, 42, 'preview after rotation');
+      }
+    }
+    checkDivider(list.firstElementChild, list.children[pairedGrid ? 2 : 1]);
     function checkSessionCard(row) {
       const originalHeight = box(row).height;
       const piIcon = row.querySelector('.stat-card__icon svg');
@@ -3812,9 +3849,7 @@ async function verifyRows() {
         const accented = textStyle(row).backgroundColor === activeColor;
         checkInk(piIcon, accented ? textStyle(row).color : textStyle(summaryIcon).color);
         if (accented === failed) throw Error(width + ': incorrect accent for ' + message);
-        if (row.parentElement === list && list.childElementCount === 1 && textStyle(row).boxShadow === 'none') {
-          throw Error(width + ': missing separator above empty session space during ' + message);
-        }
+        if (row.parentElement === list && list.childElementCount === 1) near(box(list).height, box(row).height, 'single card grows with its contents');
         notice.innerHTML = message.split(' ').map(word => '<span>' + word + '</span>').join('');
         near(box(menu).left, menuLeft, 'menu stays aligned');
         near(box(row).height, originalHeight, message + ' card height');
@@ -3879,13 +3914,30 @@ async function verifyRows() {
         || launchStyle.fontFamily !== nameStyle.fontFamily || create.scrollWidth > create.clientWidth + 1) {
       throw Error(width + ': Vibe New Session must match the white session labels');
     }
-    picker.classList.add('session-dropdown--code');
-    create.remove();
-    const [current, nextCard] = picker.querySelectorAll('.session-stat-card');
-    checkSessionCard(current);
-    if (wide) near(box(current).width, 466, 'full-width picker card inside one border');
-    nextCard.parentElement.after(nextCard.parentElement.cloneNode(true));
+    // A long Vibe history must scroll inside the panel, including its bottom padding.
+    const history = picker.cloneNode(true);
+    history.style.cssText = 'animation:none;box-sizing:border-box';
+    if (!phone) {
+      history.style.top = '146px';
+      history.style.right = '8px';
+      history.style.maxHeight = (doc.defaultView.innerHeight - 154) + 'px';
+    }
+    const historyList = history.querySelector('.session-dropdown__list');
+    for (let i = 0; i < 20; i++) historyList.append(historyList.firstElementChild.cloneNode(true));
+    doc.body.append(history);
+    presentation.fitRecentSessions(historyList, history);
+    const nextRow = historyList.children[3];
+    near(box(nextRow).top, box(historyList.children[2]).bottom, 'fourth switcher card follows the third');
+    const available = phone ? 0.6 * doc.defaultView.innerHeight : doc.defaultView.innerHeight - 154;
+    near(box(history).height, Math.min(available, box(nextRow).top - box(history).top + 42 + history.clientTop), 'switcher preview respects available height');
+    scrollToEnd(history, historyList.lastElementChild);
+    if (box(history).bottom > doc.defaultView.innerHeight) throw Error(width + ': clipped Vibe history panel');
+    history.remove();
+    const switchList = picker.querySelector('.session-dropdown__list');
+    const current = switchList.firstElementChild.firstElementChild;
+    const neighbor = switchList.lastElementChild;
     function checkCurrentOutline(row, gap) {
+      row.classList.add('session-stat-card--active');
       const marker = doc.defaultView.getComputedStyle(row, '::after');
       if (marker.top !== gap || marker.bottom !== '0px' || marker.left !== '0px' || marker.right !== '0px'
           || marker.pointerEvents !== 'none' || marker.content === 'none') {
@@ -3896,37 +3948,76 @@ async function verifyRows() {
           throw Error(width + ': missing current workspace outline at ' + edge);
         }
       }
+      const rim = textStyle(switchList);
+      for (const side of ['Top', 'Bottom']) {
+        const exposed = row.parentElement === (side === 'Top' ? switchList.firstElementChild : switchList.lastElementChild);
+        for (const corner of [side + 'Left', side + 'Right']) {
+          const radius = 'border' + corner + 'Radius';
+          const inner = parseFloat(rim[radius]) - parseFloat(rim.borderLeftWidth);
+          if (inner <= 0 || parseFloat(marker[radius]) !== (exposed ? inner : 0)) {
+            throw Error(width + ': current outline must follow the list at ' + corner + ', got ' + marker[radius]);
+          }
+        }
+      }
+      row.classList.remove('session-stat-card--active');
     }
-    nextCard.classList.add('session-stat-card--active');
+    for (const code of [false, true]) {
+      picker.classList.toggle('session-dropdown--code', code);
+      neighbor.remove();
+      checkCurrentOutline(current, '0px');
+      if (pairedGrid) {
+        near(box(switchList).width, box(summaries.firstElementChild).width, 'one switcher card matches Dashboard');
+        near(box(switchList).left, box(create).left, 'one card starts on the left');
+      }
+      switchList.append(neighbor);
+      checkCurrentOutline(current, '0px');
+      checkCurrentOutline(neighbor.firstElementChild, '3px');
+      near(box(neighbor).top, box(current).bottom, 'switcher stacks cards without gaps');
+      near(box(neighbor).left, box(current).left, 'one switcher column');
+      near(box(current).width, box(list.firstElementChild).width, 'Dashboard and picker card widths');
+      near(box(current).height, box(list.firstElementChild).height, 'Dashboard and picker card heights');
+      if (width === 797) {
+        // Enlarged tablet text stacks the Dashboard without switching to the phone sheet.
+        const root = doc.documentElement;
+        const original = root.style.fontSize;
+        root.style.fontSize = '21px';
+        const stacked = box(list.firstElementChild).width;
+        const fullWidth = list.clientWidth;
+        const multiple = box(current).width;
+        neighbor.remove();
+        const single = box(current).width;
+        switchList.append(neighbor);
+        root.style.fontSize = original;
+        near(stacked, fullWidth, 'scaled Dashboard uses one full column');
+        near(multiple, stacked, 'scaled switcher matches stacked Dashboard');
+        near(single, stacked, 'scaled solitary card matches stacked Dashboard');
+      }
+    }
+    checkSessionCard(current);
+    create.remove();
+    neighbor.after(neighbor.cloneNode(true));
+    const nextCard = neighbor.firstElementChild;
     checkDivider(current, nextCard);
     checkCurrentOutline(nextCard, '3px');
     current.dataset.status = 'stopped';
     checkCurrentOutline(nextCard, '1px');
     current.dataset.status = 'running';
-    nextCard.classList.remove('session-stat-card--active');
-    current.classList.add('session-stat-card--active');
     checkCurrentOutline(current, '0px');
     picker.remove();
     const [latest, usage] = summaries.children;
     near(box(latest).width, box(usage).width, 'summary widths');
     near(box(latest).height, box(usage).height, 'summary heights');
     if (sessionGuide && box(sessionGuide).bottom > box(list).top + 1) throw Error(width + ': guide overlaps session rows');
-    if (wide) {
-      near(box(summaries).left - box(frame).right, 24, 'overview column gap');
-      near(box(frame).width, (box(content).width - 24) / 2, 'session frame width');
-      near(box(frame).height, box(summaries).bottom - box(latest.querySelector('.stat-card')).top, 'session frame matches summary stack');
-      if (!tips) near(box(frame).height, 416, 'session frame height');
-    } else {
-      if (box(summaries).top < box(frame).bottom) {
-        throw Error(width + ': summaries overlap the scrolling session frame');
-      }
-      if (body.scrollHeight > body.clientHeight) scrollToEnd(body, usage);
+    if (pairedGrid) {
+      near(box(frame).width, box(content).width, 'two columns use the available width');
+      near(box(latest).top, box(usage).top, 'summaries below the grid');
     }
+    if (body.scrollHeight > body.clientHeight) scrollToEnd(body, usage);
 
     // An overflowing phone and the larger shared frames stay put when Code adds browsers.
     const before = box(button), overviewTop = box(overview).top;
     if (phone) near(box(usage).top - box(latest).bottom, 24, 'stacked summary gap');
-    near(box(list.children[1]).top - box(list.firstElementChild).bottom, 0, 'contiguous session rows');
+    near(box(list.children[pairedGrid ? 2 : 1]).top - box(list.firstElementChild).bottom, 0, 'contiguous session rows');
     for (const section of [latest, usage]) {
       const tile = section.querySelector('.stat-card'), row = tile.querySelector('.stat-card__metric');
       checkInk(section.querySelector('h2'), primary);
@@ -3936,7 +4027,7 @@ async function verifyRows() {
       near(box(tile).top - box(section.querySelector('h2')).bottom, 12, 'summary heading clearance');
       near(box(row.firstElementChild).left - box(tile).left, 17, 'summary border and inset');
       near(box(tile).right - box(row.lastElementChild).right + parseFloat(textStyle(row.lastElementChild).paddingRight), 17, 'aligned value inset');
-      near(box(row.nextElementSibling.firstElementChild).top - box(row.firstElementChild).top, wide && !tips ? 45 : 36, 'summary row pitch');
+      near(box(row.nextElementSibling.firstElementChild).top - box(row.firstElementChild).top, 36, 'summary row pitch');
     }
     function checkBodyType(element) {
       if (!textStyle(element).fontFamily.includes('JetBrains Mono')) throw Error(width + ': wrong Dashboard family for ' + element.className);

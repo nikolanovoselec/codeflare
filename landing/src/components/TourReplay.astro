@@ -1,0 +1,37 @@
+---
+import create from '../assets/workspace/tour-steps/dashboard-1.webp';
+import recent from '../assets/workspace/tour-steps/dashboard-2.webp';
+import latest from '../assets/workspace/tour-steps/dashboard-4.webp';
+import repository from '../assets/workspace/tour-steps/dashboard-5.webp';
+import clone from '../assets/workspace/tour-steps/dashboard-6.webp';
+import usage from '../assets/workspace/tour-steps/dashboard-7.webp';
+import mode from '../assets/workspace/tour-steps/vibe-1.webp';
+import account from '../assets/workspace/tour-steps/vibe-2.webp';
+import vault from '../assets/workspace/tour-steps/vibe-3.webp';
+import operators from '../assets/workspace/tour-steps/vibe-5.webp';
+import storage from '../assets/workspace/tour-steps/vibe-6.webp';
+import settings from '../assets/workspace/tour-steps/vibe-7.webp';
+
+interface Props { blue: boolean }
+// Offsets in the 3840 × 2400 capture. A null tile exposes the poster itself.
+const dashboard = [
+  [create, 184, 256], [recent, 296, 800], null, [latest, 184, 632],
+  [repository, 184, 576], [clone, 184, 632], [usage, 184, 840],
+] as const;
+const vibe = [
+  [mode, 2088, 56], [account, 2184, 56], [vault, 2328, 56], null,
+  [operators, 2344, 56], [storage, 2344, 56], [settings, 2344, 56],
+] as const;
+const stations = Astro.props.blue ? vibe : dashboard;
+---
+{stations.map((tile, i) => (
+  <span aria-hidden="true" data-station data-at={2 * i} data-until={2 * (i + 1)}
+    style={tile ? {
+      backgroundImage: `url(${tile[0].src})`,
+      left: `${tile[1] / 3840 * 100}%`, top: `${tile[2] / 2400 * 100}%`,
+      width: `${tile[0].width / 3840 * 100}%`, height: `${tile[0].height / 2400 * 100}%`,
+    } : undefined} />
+))}
+<style>
+  [data-station] { position: absolute; background-size: 100% 100%; visibility: hidden; pointer-events: none; }
+</style>

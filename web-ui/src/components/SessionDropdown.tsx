@@ -8,7 +8,7 @@ import { createOverlayPosition } from '../lib/overlay-position';
 import { SessionAgentChoices } from './CreateSessionDialog';
 import type { MultiViewWorkspace, SessionWithStatus, AgentType, TabConfig } from '../types';
 import { sessionStore } from '../stores/session';
-import { isCodeSession, orderedSessionCards, isShutdownInProgress, isVibeSession, recoveryDeleteFence, seedBlocksResume, sessionCardStatus } from '../lib/session-presentation';
+import { fitRecentSessions, isCodeSession, orderedSessionCards, isShutdownInProgress, isVibeSession, recoveryDeleteFence, seedBlocksResume, sessionCardStatus } from '../lib/session-presentation';
 import { generateSessionName } from '../lib/session-utils';
 import '../styles/session-dropdown.css';
 
@@ -65,8 +65,10 @@ const SessionDropdown: Component<SessionDropdownProps> = (props) => {
   const position = createOverlayPosition(() => {
     const anchor = props.anchorRef;
     const menu = panel();
-    if (!props.isOpen || props.vibeLaunch || !anchor || !menu) return;
-    const bounds = anchor.closest('.layout-workspace')?.querySelector<HTMLElement>('.layout-middle');
+    if (!props.isOpen || !anchor || !menu || (props.vibeLaunch && props.isMobileView)) return;
+    // Vibe's header moves with centered Chat. Fit the popover below the trigger,
+    // not inside a potentially compact conversation. Phones keep the CSS sheet.
+    const bounds = props.vibeLaunch ? undefined : anchor.closest('.layout-workspace')?.querySelector<HTMLElement>('.layout-middle');
     return { anchor, panel: menu, bounds, placement: 'switcher' };
   });
   const launchDisabled = () => props.vibeLaunch?.disabled || sessionStore.preseedUpgrading
@@ -117,6 +119,19 @@ const SessionDropdown: Component<SessionDropdownProps> = (props) => {
       setSelectedMultiViewIds(selection);
       setLimitHit(false);
     }
+  });
+
+  createEffect(() => [props.isOpen && panel(), visibleSessions(), expanded(), selectingMultiView(), showMultiViewRow()] as const, ([menu]) => {
+    if (!menu) return;
+    const list = menu.querySelector<HTMLElement>('.session-dropdown__list');
+    if (!list) return;
+    const measure = () => fitRecentSessions(list, menu);
+    measure();
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(measure);
+    for (const child of menu.children) observer.observe(child);
+    for (const row of list.children) observer.observe(row);
+    return () => observer.disconnect();
   });
 
   const beginMultiViewSelection = () => {

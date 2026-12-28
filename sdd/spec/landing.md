@@ -176,8 +176,8 @@ Public enterprise marketing landing page (codeflare.ch), its mode-aware serving,
 - With JavaScript on narrow screens, each phone’s subtitle describes capabilities rather than projects, starting with Dashboard session management, switching running sessions and choosing Vibe or Code Mode on the first phone. <!-- @impl: landing/src/scripts/workspace.ts::enhanceWorkspace --> <!-- @test: landing/src/__tests__/workspace.test.ts (steps through each phone by keyboard under one Mobile selection) -->
 - Guided Tours compares two full-frame 3840 × 2400 lossless captures (1280 × 800 at 3×). <!-- @test: landing/src/__tests__/workspace.test.ts (links both full-frame Guided Tours with descriptive captions without scripting) --> <!-- @manual: landing/README.md#landing-responsive-navigation-acceptance -->
 - Coral shows “Manage a session” at the Dashboard’s vertical three-dot menu. <!-- @manual: landing/README.md#manual-browser-acceptance -->
-- Blue shows “Sync your work” at Sync now in the open Storage Browser with Pi terminal history in Code Mode. <!-- @manual: landing/README.md#manual-browser-acceptance -->
-- During inline and enlarged playback, pulse only the captured targets without a scripted conversation or automatic split movement. <!-- @impl: landing/src/components/Workspace.astro::tour-pulse --> <!-- @impl: landing/src/scripts/workspace-demo.ts::animateSession --> <!-- @test: landing/src/__tests__/workspace.test.ts (pulses only the two Guided Tours targets on visible playback without moving the split) -->
+- Blue shows “Open VS Code” in a populated Vibe Mode session. <!-- @manual: landing/README.md#manual-browser-acceptance -->
+- During inline and enlarged playback, advance both sequences through seven consecutive stations at two seconds per station, without moving the split. <!-- @impl: landing/src/components/TourReplay.astro::data-station --> <!-- @impl: landing/src/scripts/workspace-demo.ts::animateSession --> <!-- @test: landing/src/__tests__/workspace.test.ts (advances both Guided Tours every two seconds without moving the split) -->
 
 **Priority:** P1
 
@@ -201,7 +201,7 @@ Public enterprise marketing landing page (codeflare.ch), its mode-aware serving,
 2. Use a plain Anatomy caption with enlargement on the photograph instead of separate appearance and zoom buttons. <!-- @impl: landing/src/components/Workspace.astro::figcaption --> <!-- @test: landing/src/__tests__/workspace.test.ts (offers a plain Anatomy caption and static zoom with reduced motion) -->
 3. At widths up to 750px, show Chat, Tasks and Storage Browser in sequence. Put captions, progress and pause/resume below the image without a segmented selector. Start all three phones together when grouped. <!-- @impl: landing/src/scripts/workspace.ts::enhanceWorkspace --> <!-- @test: landing/src/__tests__/workspace.test.ts (gives each phone a full cycle and reading pause before Anatomy) --> <!-- @test: landing/src/__tests__/workspace.test.ts (steps through each phone by keyboard under one Mobile selection) --> <!-- @manual -->
 4. Share one visitor-controlled diagonal across views, including grouped phones. Manual desktop exploration suspends advancement. Touch gestures keep progress running. Tapping either side opens the comparison without selecting a theme. Animate only in view. <!-- @impl: landing/src/components/WorkspaceStory.astro::scene --> <!-- @test: landing/src/__tests__/workspace.test.ts (runs only the visible workspace story and pauses it on demand) --> <!-- @impl: landing/src/scripts/workspace.ts::enhanceWorkspace --> <!-- @test: landing/src/__tests__/workspace.test.ts (shares a manual diagonal across the three phones and holds the selected view) --> <!-- @manual --> <!-- @test: landing/src/__tests__/workspace.test.ts (keeps automatic timing after a phone divider gesture and an ignored swipe) -->
-5. Unless paused or held, cycle in navigation order every 22 visible seconds (33.5 for Code Mode, 26 for Dashboard, 28 whenever the third phone appears). Fade out before automatic changes and fade in incoming views unless motion is reduced. <!-- @test: landing/src/__tests__/workspace.test.ts (fades in both selected and automatically advanced views unless motion is reduced) --> <!-- @impl: landing/src/scripts/workspace.ts::enhanceWorkspace --> <!-- @test: landing/src/__tests__/workspace.test.ts (shares a manual diagonal across the three phones and holds the selected view) --> <!-- @test: landing/src/__tests__/workspace.test.ts (gives each phone a full cycle and reading pause before Anatomy) --> <!-- @manual --> <!-- @test: landing/src/__tests__/workspace.test.ts (plays the full gallery in navigation order and wraps with phone layout %s) -->
+5. Unless paused or held, cycle in navigation order every 22 visible seconds (14 for Guided Tours, 26 for Dashboard, 38 for Code Mode or whenever the third phone appears). Fade out before automatic changes and fade in incoming views unless motion is reduced. <!-- @test: landing/src/__tests__/workspace.test.ts (fades in both selected and automatically advanced views unless motion is reduced) --> <!-- @impl: landing/src/scripts/workspace.ts::enhanceWorkspace --> <!-- @test: landing/src/__tests__/workspace.test.ts (shares a manual diagonal across the three phones and holds the selected view) --> <!-- @test: landing/src/__tests__/workspace.test.ts (gives each phone a full cycle and reading pause before Anatomy) --> <!-- @manual --> <!-- @test: landing/src/__tests__/workspace.test.ts (plays the full gallery in navigation order and wraps with phone layout %s) -->
 6. When playback replaces a focused photograph, keep focus on the incoming photograph without scrolling or taking focus from other controls. <!-- @impl: landing/src/scripts/workspace.ts::enhanceWorkspace --> <!-- @test: landing/src/__tests__/workspace.test.ts (keeps focus on the incoming photo only when a timed change hides the focused link) --> <!-- @manual -->
 7. While enlarged, keep the frame, gallery and underlying page stationary, including during wheel and touch scrolling. <!-- @impl: landing/src/scripts/workspace.ts::enhanceWorkspace --> <!-- @test: landing/src/__tests__/workspace.test.ts (cancels stale advances on navigation, visibility changes and zoom) --> <!-- @manual -->
 
@@ -308,7 +308,7 @@ Public enterprise marketing landing page (codeflare.ch), its mode-aware serving,
 4. Keep both terminal prompts visible as output scrolls. On desktop and mobile, animate the Working spinner in a fixed cell on the top prompt border beside its label, with the elapsed clock below. <!-- @test: landing/src/__tests__/workspace.test.ts (keeps a prompt available under both terminals while output changes) --> <!-- @test: landing/src/__tests__/workspace.test.ts (keeps Working on the terminal border separate from drafts and elapsed time) --> <!-- @impl: landing/src/components/TerminalBorder.astro::border-status --> <!-- @manual: landing/README.md#manual-browser-acceptance --> <!-- @impl: landing/src/scripts/workspace-demo.ts::typePrompts -->
 5. On desktop coral, type the full delivery request from the first character on opening and reset. Push to develop and finish announcing review before showing agents. <!-- @test: landing/src/__tests__/workspace.test.ts (retains the prior conversation and command output through every session reset) --> <!-- @test: landing/src/__tests__/workspace.test.ts (animates both text sessions only in view and preserves visible playback time) --> <!-- @impl: landing/src/components/SessionReplay.astro::sendAt --> <!-- @manual: landing/README.md#manual-browser-acceptance -->
 6. On blue investigate HTTP behavior. Reveal each table row and its borders together. <!-- @manual: landing/README.md#manual-browser-acceptance -->
-7. Keep desktop coral reviewers and spinners in fixed rows above the prompt, with only running agents counted in the status line. Hold completed results for 1.5 seconds, then clear them for joint triage before remediation. <!-- @test: landing/src/__tests__/workspace.test.ts (animates both text sessions only in view and preserves visible playback time) --> <!-- @test: landing/src/__tests__/workspace.test.ts (publishes the failed Host check in joint triage before beginning remediation) --> <!-- @impl: landing/src/components/SessionReplay.astro::jobs --> <!-- @impl: landing/src/content/review-jobs.ts::counts --> <!-- @impl: landing/src/components/SessionReplay.astro::triage --> <!-- @manual: landing/README.md#manual-browser-acceptance -->
+7. Keep desktop coral reviewers and spinners in fixed rows above the prompt, with only running agents counted in the status line. Hold results for 1.5 seconds, then show joint triage above the remediation edit through the cut. <!-- @test: landing/src/__tests__/workspace.test.ts (animates both text sessions only in view and preserves visible playback time) --> <!-- @test: landing/src/__tests__/workspace.test.ts (publishes the failed Host check in joint triage before beginning remediation) --> <!-- @impl: landing/src/components/SessionReplay.astro::jobs --> <!-- @impl: landing/src/content/review-jobs.ts::counts --> <!-- @impl: landing/src/components/SessionReplay.astro::triage --> <!-- @manual: landing/README.md#manual-browser-acceptance -->
 
 **Constraints:** None.
 
@@ -352,7 +352,7 @@ Public enterprise marketing landing page (codeflare.ch), its mode-aware serving,
 
 ### REQ-LANDING-028: Task and session stories
 
-**Intent:** Follow distinct checkout and infrastructure workflows through overlays and mobile sessions.
+**Intent:** Follow checkout and infrastructure work through Tasks and the Dashboard.
 
 **Applies To:** User
 
@@ -363,8 +363,6 @@ Public enterprise marketing landing page (codeflare.ch), its mode-aware serving,
 3. Highlight the current mode in the blue Dashboard switcher. Scroll to the native GitHub and Storage browsers only in Code Mode, showing repository metadata, toolbars and root folders. <!-- @test: landing/src/__tests__/workspace.test.ts (shows session actions and previews workspace modes and settings on blue) --> <!-- @impl: landing/src/components/DashboardTour.astro::browsers -->
 4. Return to Vibe on blue, scroll the native Settings drawer from Appearance to Session Defaults and reopen the active checkout session. <!-- @test: landing/src/__tests__/workspace.test.ts (opens the checkout session from Dashboard and shows both concurrency prerequisites) --> <!-- @manual: landing/README.md#manual-browser-acceptance -->
 5. Only coral opens the session menu and demonstrates Stop and memory consolidation without making a request. <!-- @test: landing/src/__tests__/workspace.test.ts (shows memory consolidation after Stop on coral only) --> <!-- @impl: landing/src/components/DashboardTour.astro::actions -->
-6. From Storage, tap between two running coral sessions (Vibe to Code) for parallel checkout reviews or enter the blue VMware EC2 pilot directly. Keep spinners fixed above the prompt as rows collapse, holding both checks for 1.5 seconds. <!-- @test: landing/src/__tests__/workspace.test.ts (switches from checkout files to a mobile Code review with agents above the prompt) --> <!-- @impl: landing/src/components/MobileReview.astro::reviews --> <!-- @impl: landing/src/components/MobileReview.astro::advice --> <!-- @manual: landing/README.md#manual-browser-acceptance -->
-7. Use full-width mobile terminal turns without a scrollbar gutter. Keep context usage, model and session status in the live terminal grid. Animate Working and its clock with playback. <!-- @test: landing/src/__tests__/workspace.test.ts (shows context usage, model and session status as mobile terminal text in both themes) --> <!-- @test: landing/src/__tests__/workspace.test.ts (advances both live mobile terminal clocks and freezes them on pause) --> <!-- @impl: landing/src/components/MobileReview.astro::phone-code --> <!-- @impl: landing/src/scripts/workspace-demo.ts::typePrompts -->
 
 **Constraints:**
 
@@ -377,6 +375,36 @@ Public enterprise marketing landing page (codeflare.ch), its mode-aware serving,
 **Priority:** P1
 
 **Dependencies:** [REQ-LANDING-019](#req-landing-019-workspace-gallery)
+
+**Verification:** Automated: [workspace](../../landing/src/__tests__/workspace.test.ts); Manual: [Gallery acceptance](../../landing/README.md#manual-browser-acceptance)
+
+**Status:** Implemented
+
+---
+
+### REQ-LANDING-035: Mobile terminal replay
+
+**Intent:** Follow checkout reviews into remediation or plan a VMware rollback from the phone terminal.
+
+**Applies To:** User
+
+**Acceptance Criteria:**
+
+1. From Storage, tap between two running coral sessions (Vibe to Code) for parallel checkout reviews or enter the blue VMware EC2 pilot directly. Keep spinners fixed above the prompt as rows collapse. Hold both checks for 1.5 seconds. <!-- @test: landing/src/__tests__/workspace.test.ts (switches from checkout files to a mobile Code review with agents above the prompt) --> <!-- @impl: landing/src/components/MobileReview.astro::reviews --> <!-- @impl: landing/src/components/MobileReview.astro::advice --> <!-- @manual: landing/README.md#manual-browser-acceptance -->
+2. Use full-width mobile terminal turns without a scrollbar gutter. Keep context usage, model and session status in the live terminal grid. Animate Working and its clock with playback. <!-- @test: landing/src/__tests__/workspace.test.ts (shows context usage, model and session status as mobile terminal text in both themes) --> <!-- @test: landing/src/__tests__/workspace.test.ts (advances both live mobile terminal clocks and freezes them on pause) --> <!-- @impl: landing/src/components/MobileReview.astro::phone-code --> <!-- @impl: landing/src/scripts/workspace-demo.ts::typePrompts -->
+3. Keep both checkout findings and their decisions visible above the first remediation edit and test command until reset. <!-- @test: landing/src/__tests__/workspace.test.ts (keeps checkout triage above the first mobile remediation edit through the cut) --> <!-- @impl: landing/src/components/MobileReview.astro::triage --> <!-- @manual: landing/README.md#manual-browser-acceptance -->
+
+**Constraints:**
+
+- Match mobile headers across the distinct chat, tasks, files and Code Mode views. <!-- @manual: landing/README.md#manual-browser-acceptance -->
+- Match Storage, Tasks and Sessions to the application’s 90% surface, opaque controls, heading, padding, shade and motion throughout playback. <!-- @impl: landing/src/components/WorkspaceOverlay.astro::sheet --> <!-- @impl: landing/src/scripts/workspace-demo.ts::animateSession --> <!-- @manual: landing/README.md#manual-browser-acceptance -->
+- Keep Storage’s top border continuous through both corners, including during entry. <!-- @impl: landing/src/components/WorkspaceOverlay.astro::sheet --> <!-- @manual: landing/README.md#manual-browser-acceptance -->
+- Show each running mobile reviewer’s model and activity in the tree, with only active reviewers counted in the status line. <!-- @impl: landing/src/components/MobileReview.astro::agents --> <!-- @manual: landing/README.md#manual-browser-acceptance -->
+- Dismiss Tasks before the next mobile draft. <!-- @impl: landing/src/components/WorkspaceStory.astro::WorkspaceOverlay --> <!-- @manual: landing/README.md#manual-browser-acceptance -->
+
+**Priority:** P1
+
+**Dependencies:** [REQ-LANDING-019](#req-landing-019-workspace-gallery), [REQ-LANDING-028](#req-landing-028-task-and-session-stories)
 
 **Verification:** Automated: [workspace](../../landing/src/__tests__/workspace.test.ts); Manual: [Gallery acceptance](../../landing/README.md#manual-browser-acceptance)
 

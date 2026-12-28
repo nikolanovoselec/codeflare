@@ -6,6 +6,17 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 
 ## 2026-12-28
 
+- REQ-AGENT-287 and REQ-AGENT-292: Refit the focused Vibe composer on phone and tablet keyboard changes even without a visual viewport resize.
+- REQ-AGENT-327: Let scrolling reach the transcript at the edges of an open questionnaire without changing the answer.
+
+- REQ-GITHUB-323 and REQ-GITHUB-334: Grow Recent Sessions above the summaries. Pair tablet and desktop cards with a single card aligned left, preview the next row only when present and retain one column on phones.
+
+- REQ-TERM-051: Stack Dashboard-style cards in one switcher column at every width. Follow the list corners with the active outline and keep shared edges square.
+- REQ-TERM-052: Fit Vibe’s session popover below the centered header so users can scroll to the entire last session.
+
+- REQ-LANDING-023, REQ-LANDING-027 and REQ-LANDING-035: Give both review replays 38 seconds so the triage decisions remain visible as the first fix and test command appear.
+- REQ-LANDING-019: Show consecutive Dashboard and Vibe Mode tour stations every two seconds in both gallery sizes.
+
 - REQ-IDE-059: Exclude Claude’s separate desktop voice installer from the browser IDE while retaining the ban on staged VSIX archives.
 
 - REQ-LANDING-019: Include Guided Tours in the workspace comparison with desktop views of session actions and Storage Browser sync.
