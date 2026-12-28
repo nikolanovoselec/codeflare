@@ -1,5 +1,5 @@
-import { Portal } from 'solid-js/web';
-import { Component, Show, createMemo, createSignal, createEffect, onMount, onCleanup } from 'solid-js';
+import { Portal } from '@solidjs/web';
+import { Component, Show, createMemo, createSignal, createEffect, onSettled, onCleanup } from 'solid-js';
 import PiWorkspaceMode, { type PiWorkspaceModeBinding } from './PiWorkspaceMode';
 import {
   mdiCogOutline,
@@ -29,6 +29,8 @@ import { measureHeaderActions, measureProfileMenu, type OverflowHeaderAction } f
 import type { SessionWithStatus, AgentType, TabConfig } from '../types';
 import type { VibeSessionLaunch } from './SessionDropdown';
 import '../styles/header.css';
+
+const editorLabel = 'Visual Studio Code';
 
 interface HeaderProps {
   workspaceMode?: PiWorkspaceModeBinding;
@@ -72,9 +74,8 @@ const Header: Component<HeaderProps> = (props) => {
   const profileSheetOpen = () => showUserMenu() && userMenuPos().sheet;
   const [gravatarOk, setGravatarOk] = createSignal(false);
   // Probe Gravatar existence once via fetch (no <img onError> console noise).
-  createEffect(() => {
-    const email = props.userName;
-    if (props.enterpriseMode || !email) { setGravatarOk(false); return; }
+  createEffect(() => props.enterpriseMode ? undefined : props.userName, email => {
+    if (!email) { setGravatarOk(false); return; }
     gravatarExists(email, 48).then(setGravatarOk);
   });
   const [showTimerDropdown, setShowTimerDropdown] = createSignal(false);
@@ -85,9 +86,8 @@ const Header: Component<HeaderProps> = (props) => {
     setShowUserMenu(false);
     userButtonRef?.focus();
   };
-  createEffect(() => {
-    if (!showUserMenu()) return;
-    const email = profileEmail();
+  createEffect(() => showUserMenu() ? profileEmail() : null, email => {
+    if (email === null) return;
     const update = () => {
       const emailHeight = email?.parentElement
         ? email.offsetHeight + (Number.parseFloat(getComputedStyle(email.parentElement).rowGap) || 0) : 0;
@@ -105,10 +105,10 @@ const Header: Component<HeaderProps> = (props) => {
     window.addEventListener('resize', update);
     const observer = email && typeof ResizeObserver !== 'undefined' ? new ResizeObserver(update) : undefined;
     if (email) observer?.observe(email);
-    onCleanup(() => {
+    return () => {
       window.removeEventListener('resize', update);
       observer?.disconnect();
-    });
+    };
   });
   const [operatorProfileMount, setOperatorProfileMount] = createSignal<HTMLDivElement>();
   let timerMenuRef: HTMLDivElement | undefined;
@@ -139,8 +139,10 @@ const Header: Component<HeaderProps> = (props) => {
   );
   // Tick signal forces timer recomputation every 15s (Date.now() isn't reactive)
   const [timerTick, setTimerTick] = createSignal(0);
-  const timerInterval = setInterval(() => setTimerTick(t => t + 1), 15_000);
-  onCleanup(() => clearInterval(timerInterval));
+  onSettled(() => {
+    const timerInterval = setInterval(() => setTimerTick(t => t + 1), 15_000);
+    return () => clearInterval(timerInterval);
+  });
 
   const timerInfo = createMemo(() => {
     timerTick(); // subscribe to tick for periodic recomputation
@@ -160,17 +162,16 @@ const Header: Component<HeaderProps> = (props) => {
     }
   };
 
-  onMount(() => {
+  onSettled(() => {
     document.addEventListener('mousedown', handleClickOutside);
     const observer = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(measureHeader);
     observer?.observe(headerRef);
     observer?.observe(actionsRef);
     measureHeader();
-    onCleanup(() => observer?.disconnect());
-  });
-
-  onCleanup(() => {
-    document.removeEventListener('mousedown', handleClickOutside);
+    return () => {
+      observer?.disconnect();
+      document.removeEventListener('mousedown', handleClickOutside);
+    };
   });
 
   const focusProfileSheet = (sheet: HTMLDivElement) => {
@@ -184,36 +185,51 @@ const Header: Component<HeaderProps> = (props) => {
     });
   };
 
+  const bindProfileSheet = () => {
+    let sheet: HTMLDivElement;
+    // The portaled Operators trigger bubbles through the sheet only in the native DOM.
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      event.preventDefault();
+      event.stopPropagation();
+      dismissProfileSheet();
+    };
+    onCleanup(() => {
+      sheet.removeEventListener('keydown', onKeyDown);
+      if (profileSheetRef === sheet) profileSheetRef = undefined;
+    });
+    return (element: HTMLDivElement) => {
+      sheet = element;
+      profileSheetRef = element;
+      sheet.addEventListener('keydown', onKeyDown);
+      focusProfileSheet(element);
+    };
+  };
+
+  const bindProfileDiv = (set: typeof setProfileEmail) => {
+    let element: HTMLDivElement;
+    onSettled(() => {
+      set(element);
+      return () => { set(current => current === element ? undefined : current); };
+    });
+    return (node: HTMLDivElement) => { element = node; };
+  };
+
   // Keep the existing account links delegated to the router in either placement.
   const profileMenu = (sheet = false) => (
-    <div class="header-user-dropdown header-user-dropdown--profile" data-testid="header-user-dropdown"
-      classList={{ 'header-user-dropdown--sheet': sheet }}
-      ref={element => {
-        if (!sheet) return;
-        profileSheetRef = element;
-        onCleanup(() => { if (profileSheetRef === element) profileSheetRef = undefined; });
-        focusProfileSheet(element);
-      }}
-      on:keydown={sheet ? (event: KeyboardEvent) => {
-        if (event.key !== 'Escape') return;
-        event.preventDefault();
-        event.stopPropagation();
-        dismissProfileSheet();
-      } : undefined}
+    <div class={['header-user-dropdown header-user-dropdown--profile', { 'header-user-dropdown--sheet': sheet }]} data-testid="header-user-dropdown"
+      ref={sheet ? bindProfileSheet() : undefined}
       style={{ '--profile-menu-top': `${userMenuPos().top}px`, '--profile-menu-right': `${userMenuPos().right}px` }}>
       <Show when={props.userName}>{email => (
-        <div class="header-user-email" ref={element => {
-          setProfileEmail(element);
-          onCleanup(() => setProfileEmail(current => current === element ? undefined : current));
-        }}><span title={email()}>{email()}</span></div>
+        <div class="header-user-email" ref={bindProfileDiv(setProfileEmail)}><span title={email()}>{email()}</span></div>
       )}</Show>
       <div class="header-user-profile-actions" role="group" aria-label="Account actions">
         <Show when={inProfile('vscode') && props.onVscodeOpen}>{onOpen =>
           <button type="button" class="header-user-dropdown-item" onClick={() => { setShowUserMenu(false); onOpen()(); }}>
-            <Icon path={mdiMicrosoftVisualStudioCode} size={20} /><span>Open editor (VS Code)</span>
+            <Icon path={mdiMicrosoftVisualStudioCode} size={20} /><span>{editorLabel}</span>
           </button>}
         </Show>
-        <Show when={inProfile('operators')}><div ref={setOperatorProfileMount} /></Show>
+        <Show when={inProfile('operators')}><div ref={bindProfileDiv(setOperatorProfileMount)} /></Show>
         <Show when={inProfile('vault') && props.onVaultOpen}>{onOpen =>
           <VaultButton status={props.vaultStatus ?? (props.vaultReady ? 'ready' : 'prewarming')} onOpen={onOpen()} inProfile />}
         </Show>
@@ -260,17 +276,16 @@ const Header: Component<HeaderProps> = (props) => {
   );
 
   return (
-    <header ref={headerRef} class="header" classList={{ 'animate-fadeInUp': headerEntryEnabled(), 'header-with-workspace-mode': !!props.workspaceMode }} data-header-fits={headerFits()}>
-      <div classList={{ 'header-navigation': !!props.workspaceMode, 'header-navigation--contents': !props.workspaceMode }}>
+    <header ref={headerRef} class={['header', { 'animate-fadeInUp': headerEntryEnabled(), 'header-with-workspace-mode': !!props.workspaceMode }]} data-header-fits={headerFits() ? 'true' : 'false'}>
+      <div class={{ 'header-navigation': !!props.workspaceMode, 'header-navigation--contents': !props.workspaceMode }}>
       {/* Logo */}
       <div
-        class={`header-logo ${props.onLogoClick ? 'header-logo--clickable' : ''}`}
-        classList={{ 'session-switcher--mobile': isMobile() }}
+        class={[`header-logo ${props.onLogoClick ? 'header-logo--clickable' : ''}`, { 'session-switcher--mobile': isMobile() }]}
         data-tour={props.onLogoClick ? 'session-home' : undefined} data-testid="header-logo"
         onClick={() => props.onLogoClick?.()}
         role={props.onLogoClick ? 'button' : undefined}
         aria-label={props.onLogoClick ? 'Dashboard' : undefined}
-        tabIndex={props.onLogoClick ? 0 : undefined}
+        tabindex={props.onLogoClick ? 0 : undefined}
         onKeyDown={event => {
           if (!props.onLogoClick || event.repeat || (event.key !== 'Enter' && event.key !== ' ')) return;
           event.preventDefault();
@@ -325,11 +340,10 @@ const Header: Component<HeaderProps> = (props) => {
             <div class="header-timer-wrapper" ref={timerMenuRef}>
               <button
                 type="button"
-                class={`header-timer-button header-timer-button--${info().severity}`}
-                classList={{ 'session-switcher--mobile': isMobile() }}
+                class={[`header-timer-button header-timer-button--${info().severity}`, { 'session-switcher--mobile': isMobile() }]}
                 data-tour="session-timer" data-testid="header-timer-button"
                 title={info().bucket}
-                onClick={() => setShowTimerDropdown(!showTimerDropdown())}
+                onClick={() => setShowTimerDropdown(open => !open)}
               >
                 <Icon path={mdiClockTimeEightOutline} size={20} />
               </button>
@@ -352,12 +366,12 @@ const Header: Component<HeaderProps> = (props) => {
             type="button"
             ref={userButtonRef}
             class="header-user-menu"
-            data-tour-editor={inProfile('vscode') && props.onVscodeOpen ? props.activeSessionId : undefined}
+            data-tour-editor={inProfile('vscode') && props.onVscodeOpen ? props.activeSessionId ?? undefined : undefined}
             data-tour="session-profile" data-testid="header-user-menu"
             aria-label="User menu"
-            aria-expanded={showUserMenu()}
+            aria-expanded={showUserMenu() ? 'true' : 'false'}
             title="User menu"
-            onClick={() => setShowUserMenu(!showUserMenu())}
+            onClick={() => setShowUserMenu(open => !open)}
           >
             <Show when={!props.enterpriseMode && props.userName && gravatarOk()} fallback={<Icon path={mdiShieldAccount} size={24} class="header-user-avatar" />}>
               <img
@@ -401,8 +415,8 @@ const Header: Component<HeaderProps> = (props) => {
           {(onOpen) => (
             <button
               data-overflow-action="vscode" class="header-vscode-button"
-              data-tour="editor" data-tour-editor={props.activeSessionId} data-testid="header-vscode-button"
-              title="Open editor (VS Code)"
+              data-tour="editor" data-tour-editor={props.activeSessionId ?? undefined} data-testid="header-vscode-button"
+              title={editorLabel} aria-label={editorLabel}
               type="button"
               onClick={onOpen()}
             >
@@ -426,7 +440,7 @@ const Header: Component<HeaderProps> = (props) => {
           title="Storage"
           type="button"
           aria-haspopup="dialog"
-          aria-expanded={!!props.storageOpen}
+          aria-expanded={props.storageOpen ? 'true' : 'false'}
           onClick={event => props.onStoragePanelToggle?.(event.currentTarget)}
         >
           <Icon path={mdiFileCabinet} size={20} />

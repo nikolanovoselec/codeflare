@@ -1,4 +1,4 @@
-import { Component, Show, createEffect, createMemo, createSignal, createUniqueId, onCleanup } from 'solid-js';
+import { Component, Show, createEffect, createMemo, createSignal, createUniqueId } from 'solid-js';
 import { mdiChartGantt } from '@mdi/js';
 import Icon from './Icon';
 import type { VaultPrewarmStatus } from '../lib/vault-prewarm';
@@ -75,8 +75,8 @@ const VaultButton: Component<VaultButtonProps> = (props) => {
   const messageId = `vault-button-status-${createUniqueId()}`;
   let wrapRef: HTMLDivElement | undefined;
 
-  createEffect(() => {
-    if (!showMessage() || typeof document === 'undefined') return;
+  createEffect(showMessage, visible => {
+    if (!visible || typeof document === 'undefined') return;
     const dismissOnOutsideClick = (event: MouseEvent) => {
       const target = event.target;
       if (target instanceof Node && wrapRef?.contains(target)) return;
@@ -87,10 +87,10 @@ const VaultButton: Component<VaultButtonProps> = (props) => {
     };
     document.addEventListener('click', dismissOnOutsideClick);
     document.addEventListener('keydown', dismissOnEscape);
-    onCleanup(() => {
+    return () => {
       document.removeEventListener('click', dismissOnOutsideClick);
       document.removeEventListener('keydown', dismissOnEscape);
-    });
+    };
   });
 
   // On-demand model: surface the status tooltip automatically. 'preparing' shows the
@@ -101,9 +101,8 @@ const VaultButton: Component<VaultButtonProps> = (props) => {
   // armed — a warm reload / returning from the vault tab, which on the mobile
   // standalone PWA remounts the component — so we gate it on the previous status.
   let prevStatus: VaultButtonStatus | undefined;
-  createEffect(() => {
-    if (props.hideTooltip) return;
-    const status = props.status;
+  createEffect(() => props.hideTooltip ? undefined : props.status, status => {
+    if (!status) return;
     const justBecameReady = prevStatus === 'preparing' && status === 'armed';
     prevStatus = status;
     if (status === 'preparing') {
@@ -114,7 +113,7 @@ const VaultButton: Component<VaultButtonProps> = (props) => {
       if (justBecameReady) {
         setShowMessage(true);
         const timer = setTimeout(() => setShowMessage(false), VAULT_READY_MESSAGE_AUTO_HIDE_MS);
-        onCleanup(() => clearTimeout(timer));
+        return () => clearTimeout(timer);
       }
       return;
     }

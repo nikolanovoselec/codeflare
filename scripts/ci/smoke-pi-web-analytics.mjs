@@ -127,7 +127,7 @@ function checkRanking() {
   }
 }
 
-function checkRate() {
+async function checkRate() {
   const ui = within(page());
   const amount = ui.getByLabelText('Usage rate', { selector: 'input' });
   const unit = ui.getByLabelText('Rate unit', { selector: 'select' });
@@ -156,7 +156,7 @@ function checkRate() {
   }
   for (const [value, expected] of [['minute', 0.03], ['second', 0.0005], ['hour', 1.8]]) {
     fireEvent.change(unit, { target: { value } });
-    check(unit.value === value && Number(amount.value) === expected, `Hourly rate did not convert to ${value}`);
+    await waitFor(() => check(unit.value === value && Number(amount.value) === expected, `Hourly rate did not convert to ${value}`));
     check(/CHF\s*22[,'’\s]?222\.77/.test(page().querySelector('.admin-metrics').innerText), `Changing to ${value} repriced the report`);
   }
 }
@@ -228,11 +228,11 @@ window.analytics = {
     }
     checkBounds('Dec', 31);
     checkRanking();
-    checkRate();
+    await checkRate();
     await checkMonth();
     const amount = within(page()).getByLabelText('Usage rate', { selector: 'input' });
     fireEvent.input(amount, { target: { value: '2.40' } });
-    check(/CHF\s*2\.40/.test(page().querySelector('.admin-metrics').innerText), 'The one-hour report must preview the edited rate');
+    await waitFor(() => check(/CHF\s*2\.40/.test(page().querySelector('.admin-metrics').innerText), 'The one-hour report must preview the edited rate'));
     const all = within(page()).getByRole('checkbox', { name: /show all accounts/i });
     check(!all.checked && !table().innerText.includes(missingName), 'Month navigation must keep the recorded roster');
     const shell = document.querySelector('.admin-shell');
@@ -259,7 +259,7 @@ window.analytics = {
         `Roster query must preserve Analytics scroll: ${offset} became ${shell.scrollTop}`);
     }
     button('Custom').click();
-    for (const label of ['From', 'To']) checkTarget(within(page()).getByLabelText(label));
+    for (const label of ['From', 'To']) checkTarget(await within(page()).findByLabelText(label));
     checkTarget(button('Apply'));
     checkFit(document.querySelector('.admin-shell'));
     // The schedule must use the saved price, not the unsaved preview. No delivery is queued.
@@ -269,7 +269,7 @@ window.analytics = {
     const enable = await ui.findByRole('checkbox', { name: 'Enable monthly reports' });
     check(!enable.checked && document.body.innerText.includes('CHF 1.80 per hour'), 'Monthly CSV must be opt-in at the saved rate');
     enable.click();
-    const recipients = ui.getByLabelText('Recipients, one email per line');
+    const recipients = await ui.findByLabelText('Recipients, one email per line');
     fireEvent.input(recipients, { target: { value: 'reports@example.test' } });
     const values = new FormData(enable.form);
     check(values.has('enabled') && values.get('recipients') === 'reports@example.test' && values.get('timezone') === 'UTC'
@@ -281,11 +281,13 @@ window.analytics = {
       const drawer = await ui.findByRole('dialog', { name: 'Administration' });
       check(drawer.contains(document.activeElement), 'Opening navigation must focus its controls');
       within(drawer).getByRole('button', { name: 'Close navigation' }).click();
-      check(document.activeElement === menu, 'Dismissal must return focus to the menu');
+      await waitFor(() => check(document.activeElement === menu, 'Dismissal must return focus to the menu'));
     }
     shell.scrollTop = shell.scrollHeight;
     if (menu) menu.click();
     const navigation = menu ? await ui.findByRole('dialog', { name: 'Administration' }) : document.body;
+    if (menu) check(navigation.open && navigation.contains(document.activeElement) && menu.getAttribute('aria-expanded') === 'true',
+      'Reopening navigation after dismissal must focus the open drawer');
     within(navigation).getByRole('link', { name: 'Environment' }).click();
     const heading = await ui.findByRole('heading', { name: 'Environment', level: 1 });
     await new Promise(requestAnimationFrame);
@@ -295,6 +297,7 @@ window.analytics = {
     checkFit(shell);
 
     if (innerWidth === 899) {
+      check(!navigation.open && menu.getAttribute('aria-expanded') === 'false', 'Route selection must dismiss navigation before reopening');
       menu.click();
       const drawer = await ui.findByRole('dialog', { name: 'Administration' });
       frameElement.style.width = '899.5px';

@@ -97,3 +97,87 @@ test('REQ-MEM-030 AC2: model-facing contract omits large internal branch ownersh
  const f=fixture(t,{extra:20_001});f.emit('turn_end',f.stop);const item=f.trimItem(),path=item.request.prompt.match(/^VARS_FILE=(.+)$/m)[1],before=fs.readFileSync(path);
  const result=await f.tools.get('transcript_trim').execute('contract',{operation:'contract'},undefined,undefined,f.child());const text=result.content[0].text,v=JSON.parse(text);assert.ok(Buffer.byteLength(text)<12_000);assert.equal(v.request.branchIds,undefined);assert.ok(v.request.branchEntryCount>20_000);assert.ok(fs.readFileSync(path).equals(before));assert.ok(JSON.parse(before).branchIds.length>20_000);
 });
+
+test('REQ-MEM-030: an abort before dispatch keeps the automatic size check for resumed user work', t => {
+  const f = fixture(t);
+  f.append({ type: 'message', message: { role: 'assistant', stopReason: 'aborted', content: [] } });
+  f.emit('turn_end', { outcome: 'aborted' });
+  f.emit('agent_settled', { aborted: true });
+  assert.equal(f.shared().length, 0);
+
+  // Advance the same branch without crossing another capture boundary.
+  const retry = 'Continue the interrupted turn';
+  f.append({ type: 'message', message: { role: 'user', content: retry } });
+  f.emit('before_agent_start', { prompt: retry });
+  f.append({ type: 'message', message: { role: 'assistant', stopReason: 'aborted', content: [] } });
+  f.emit('turn_end', { outcome: 'aborted' });
+  f.emit('agent_settled', { aborted: true });
+  assert.equal(f.shared().length, 0);
+
+  f.append({ type: 'message', message: { role: 'user', content: '<task-notification>background only' } });
+  f.emit('agent_settled');
+  assert.equal(f.trimItem(), undefined);
+  const prompt = 'Resume the interrupted turn';
+  f.append({ type: 'message', message: { role: 'user', content: prompt } });
+  f.emit('before_agent_start', { prompt });
+  f.emit('turn_end', f.stop);
+  f.emit('agent_settled');
+  const jobs = f.shared().flatMap(message => message.details.items);
+  assert.deepEqual(jobs.map(item => item.jobType).sort(), ['memory-capture', 'transcript-trim', 'vault-extract']);
+  assert.equal(f.trimItem().reminder, 0, 'an undispatched check spends no attempt');
+});
+
+test('REQ-MEM-030: a second abort on a sibling branch cannot inherit an undispatched trim check', t => {
+  const f = fixture(t);
+  const parentId = f.ctx.sessionManager.getLeafId();
+  const aborted = { role: 'assistant', stopReason: 'aborted', content: [] };
+  const first = f.append({ type: 'message', message: aborted });
+  f.emit('turn_end', { outcome: 'aborted' });
+  f.emit('agent_settled', { aborted: true });
+
+  // Keep the first leaf in the same session file, outside the selected branch.
+  f.append({ type: 'message', parentId, message: { role: 'user', content: 'Take a different path' } });
+  f.ctx.sessionManager.getBranch = () => f.rows.slice(1).filter(entry => entry.id !== first.id);
+  f.emit('before_agent_start', { prompt: 'Take a different path' });
+  f.append({ type: 'message', message: aborted });
+  f.emit('turn_end', { outcome: 'aborted' });
+  f.emit('agent_settled', { aborted: true });
+
+  const prompt = 'Continue on the sibling branch';
+  f.append({ type: 'message', message: { role: 'user', content: prompt } });
+  f.emit('before_agent_start', { prompt });
+  f.emit('turn_end', f.stop);
+  f.emit('agent_settled');
+  assert.deepEqual(f.shared().flatMap(message => message.details.items.map(item => item.jobType)).sort(),
+    ['memory-capture', 'vault-extract']);
+});
+
+test('REQ-MEM-015 AC6: all three jobs retry terminal spawn errors once per failure through give-up', async () => {
+  const { extractionTranscriptFacts, extractionDue, buildPublicExtractionRequest, buildPublicTranscriptTrimRequest } = await importPiExtension('memory-vault-helpers');
+  for (const job of ['memory-capture', 'vault-extract', 'transcript-trim']) {
+    const requestId = '00000000-0000-4000-8000-000000000001';
+    const entries = [];
+    const next = () => extractionDue(extractionTranscriptFacts({ entries, requestId, job, now: Date.now(), successQualifies: () => false }));
+    for (let reminder = 0; reminder < 6; reminder++) {
+      assert.deepEqual(next(), { kind: 'launch', reminder }, job);
+      const spec = { requestId, job, reminder, promptFile: '/prompt', varsFile: '/vars' };
+      const request = job === 'transcript-trim' ? buildPublicTranscriptTrimRequest(spec) : buildPublicExtractionRequest(spec);
+      entries.push({ type: 'custom_message', customType: 'background-extraction-launch', details: { items: [{ jobType: job, requestId, reminder, request }] } });
+      assert.equal(next().kind, 'none');
+      const id = `attempt-${reminder}`;
+      entries.push({ type: 'message', message: { role: 'assistant', content: [{ type: 'toolCall', id, name: 'subagent', arguments: request }] } });
+      assert.equal(next().kind, 'none');
+      const failure = { type: 'message', message: { role: 'toolResult', toolName: 'subagent', toolCallId: id, isError: true, details: {},
+        content: [{ type: 'text', text: 'Worker failed to start' }] } };
+      entries.push(failure, failure);
+      if (!reminder) {
+        entries.push({ type: 'custom_message', customType: 'subagent-notification', content: `<tool-use-id>${id}</tool-use-id><status>Stopped (user request)</status>` });
+        assert.equal(next().kind, 'none');
+        entries.pop();
+      }
+    }
+    assert.deepEqual(next(), { kind: 'giveup' });
+    entries.push({ type: 'custom_message', customType: 'background-extraction-giveup', details: { items: [{ jobType: job, requestId }] } });
+    assert.equal(next().kind, 'none');
+  }
+});

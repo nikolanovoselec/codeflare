@@ -1,4 +1,5 @@
-import { Component, JSX, Show } from 'solid-js';
+import { Component, Show } from 'solid-js';
+import type { JSX } from '@solidjs/web';
 import Icon from '../Icon';
 import '../../styles/button.css';
 

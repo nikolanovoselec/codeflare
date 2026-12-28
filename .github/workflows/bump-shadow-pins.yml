@@ -1881,9 +1881,9 @@ jobs:
         run: |
           set -euo pipefail
           CURRENT=$(node -p "require('./preseed/npm-tools/package.json').dependencies['chrome-devtools-mcp']")
+          echo "current=$CURRENT" >> "$GITHUB_OUTPUT"
           LATEST="$COOLDOWN_VERSION"
           if [ -z "$LATEST" ]; then echo "skip=true" >> "$GITHUB_OUTPUT"; echo "Nothing past the cooldown."; exit 0; fi
-          echo "current=$CURRENT" >> "$GITHUB_OUTPUT"
           echo "latest=$LATEST" >> "$GITHUB_OUTPUT"
           DECISION=$(node scripts/ci/semver-forward.mjs "$CURRENT" "$LATEST")
           if [ "$DECISION" = upgrade ]; then
@@ -1934,10 +1934,9 @@ jobs:
           CUR: ${{ steps.ver.outputs.current }}
           LAT: ${{ steps.ver.outputs.latest }}
 
+      # Exercise the image lock even when no new bump will be published.
+      # Only the preceding Apply bump step can change the lock under test.
       - name: Check image patch compatibility
-        if: steps.ver.outputs.skip != 'true' && steps.branch.outputs.skip != 'true'
-        env:
-          LAT: ${{ steps.ver.outputs.latest }}
         run: |
           set -euo pipefail
           (cd preseed/npm-tools && npm ci --ignore-scripts --no-audit --no-fund)
@@ -1982,7 +1981,7 @@ jobs:
       - name: Report failed shadow pin
         if: failure()
         env:
-          VERSION: ${{ steps.ver.outputs.latest }}
+          VERSION: ${{ (steps.ver.outputs.skip == 'true' || steps.branch.outputs.skip == 'true') && steps.ver.outputs.current || steps.ver.outputs.latest }}
         run: *report-failure
 
   browser-run-mcp:

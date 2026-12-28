@@ -1,5 +1,5 @@
 import { cleanup, fireEvent, render, screen, within } from '@solidjs/testing-library';
-import { createSignal } from 'solid-js';
+import { createSignal, flush } from 'solid-js';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import TourSpotlight from '../../components/tours/TourSpotlight';
 
@@ -47,6 +47,7 @@ it('portals a named, described nonmodal step and delegates each action to the pa
   expect(button('Back')).toBeDisabled();
   fireEvent.click(button('Next'));
   view.step(1);
+  flush();
   expect(card()).toHaveTextContent(/Guided tour.*Workspace.*2 of 2/);
   fireEvent.click(button('Finish'));
   fireEvent.click(button('Back'));
@@ -56,6 +57,26 @@ it('portals a named, described nonmodal step and delegates each action to the pa
   expect(view.onBack).toHaveBeenCalledOnce();
   expect(view.onClose).toHaveBeenCalledOnce();
   expect(view.onDisable).toHaveBeenCalledOnce();
+});
+
+it('reports compass progress as the step and available total change', () => {
+  const [index, setIndex] = createSignal(0);
+  const [count, setCount] = createSignal(3);
+  render(() => <TourSpotlight target={target} title="Open files" body="Choose a folder."
+    tour="Workspace" index={index()} count={count()}
+    onBack={() => setIndex(0)} onNext={() => setIndex(1)} onClose={vi.fn()} onDisable={vi.fn()} />);
+  const progress = () => within(card()).getByRole('progressbar', { name: 'Workspace' });
+  expect(progress()).toHaveAttribute('aria-valuenow', '1');
+  expect(progress()).toHaveAttribute('aria-valuemax', '3');
+  fireEvent.click(button('Next'));
+  expect(progress()).toHaveAttribute('aria-valuetext', 'Step 2 of 3');
+  flush(() => setCount(2));
+  expect(progress()).toHaveAttribute('aria-valuemax', '2');
+  expect(progress()).toHaveAttribute('aria-valuenow', '2');
+  expect(progress()).toHaveTextContent('Step 2 of 2');
+  expect(button('Finish')).toBeEnabled();
+  fireEvent.click(button('Back'));
+  expect(progress()).toHaveAttribute('aria-valuetext', 'Step 1 of 2');
 });
 
 it('offers keyboard entry without trapping focus and consumes only dismissal on the target', () => {
@@ -236,6 +257,7 @@ it('draws once per step and keeps the same timeline while the target moves', () 
     expect(motion.draws(path)).toEqual([first]);
     expect(motion.draws(path)[0]).toBe(first);
     view.step(1);
+    flush();
     expect(motion.draws(path)).toEqual([{ from: 1, to: 0 }]);
     expect(motion.draws(path)[0]).not.toBe(first);
     view.unmount();

@@ -1,5 +1,6 @@
-import { A, useLocation, useNavigate } from '@solidjs/router';
-import { Show, createEffect, createMemo, createResource, createSignal } from 'solid-js';
+import { useLocation, useNavigate } from '@solidjs/router';
+import { Show, createEffect, createMemo, createSignal } from 'solid-js';
+import { createRequest } from '../../hooks/createRequest';
 import { analyticsParams, getAnalyticsReport, type AnalyticsQuery } from '../../api/analytics';
 import { appliedQuery } from './analytics-period';
 import { UsageRateControls, useUsageRate } from './UsageRate';
@@ -14,19 +15,19 @@ export default function AnalyticsPage() {
   const [dirty, setDirty] = createSignal(false);
   const pricing = useUsageRate();
   let page: HTMLDivElement | undefined;
-  const [usage, { refetch }] = createResource(query, q => {
+  const { data: usage, loading, failed, refetch } = createRequest(query, q => {
     // Reserve the current scroll range before the loading message replaces the rows.
     if (page) page.style.minHeight = `${page.offsetHeight}px`;
     return getAnalyticsReport({ ...q, roster: q.roster ?? 'recorded' });
   });
-  createEffect(() => {
-    if (!usage.loading && page) page.style.minHeight = '';
+  createEffect(loading, pending => {
+    if (!pending && page) page.style.minHeight = '';
   });
   const apply = (next: AnalyticsQuery) => navigate(`/admin/analytics?${analyticsParams(next)}`, { scroll: false });
   const FirstPage = () => <Show when={query().cursor}>
     <button type="button" class="admin-secondary-button" onClick={() => apply({ ...query(), cursor: undefined })}>First page</button>
   </Show>;
-  const ready = () => usage.loading || usage.error ? undefined : usage();
+  const ready = () => loading() || failed() ? undefined : usage();
   const canExport = () => !dirty() && ready() && usage()?.rosterComplete;
 
   const download = (breakdown = false) => analyticsParams({ ...query(), roster: undefined, cursor: undefined,
@@ -35,7 +36,7 @@ export default function AnalyticsPage() {
     <header class="admin-page-header">
       <h1>Analytics</h1>
       <div class="analytics-exports">
-        <A class="analytics-email" href="/admin/environment/usageReports">Monthly email reports</A>
+        <a class="analytics-email" href="/admin/environment/usageReports">Monthly email reports</a>
         <Show when={canExport()} fallback={<button type="button" class="admin-primary-button" disabled>Export CSV</button>}>
           <Show when={query().view !== 'compare'}>
             <Show when={pricing.rate() && !pricing.dirty() && pricing.revision()}>{revision =>
@@ -58,7 +59,7 @@ export default function AnalyticsPage() {
       <AnalyticsFilters query={query()} apply={apply} dirty={setDirty} />
       <UsageRateControls />
     </div>
-    <Show when={!usage.loading} fallback={<p role="status" class="admin-state-panel">Loading organization usage…</p>}>
+    <Show when={!loading()} fallback={<p role="status" class="admin-state-panel">Loading organization usage…</p>}>
       <Show when={ready()} fallback={<div class="admin-state-panel" role="alert">
         <h2>Analytics unavailable</h2><p>We couldn’t load historical usage for this period.</p>
         <div class="admin-table-actions">

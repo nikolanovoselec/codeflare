@@ -83,9 +83,9 @@ describe('REQ-OPS-003 AC5: bounded npm security lock pins', () => {
 
       const lock = JSON.parse(readFileSync(lockPath, 'utf8'));
       assert.deepEqual(lock.packages['node_modules/vendor/node_modules/brace-expansion'], {
-        version: '5.1.4',
-        resolved: 'https://registry.npmjs.org/brace-expansion/-/brace-expansion-5.1.4.tgz',
-        integrity: 'sha512-67xbBmHsLUybwUsV3GakzDq/IcaE7bdwqj3BVasf47RkxthHS8jWUTDVydoODGiIUJbsgqDlII9SAIA83YlfHQ==',
+        version: '5.1.6',
+        resolved: 'https://registry.npmjs.org/brace-expansion/-/brace-expansion-5.1.6.tgz',
+        integrity: 'sha512-5lEFQ+l0ycwynRkc7f9Cny32Pe2tmBvE2G7qtlXR+bFo270j9N0v5pUDuJQDzbzFPwVjEEijs70FMeAnv4bsSw==',
         license: 'MIT',
         engines: { node: '20 || >=22' },
         dependencies: { 'balanced-match': '^4.0.2' },
@@ -208,7 +208,17 @@ describe('REQ-OPS-003 AC5: bounded npm security lock pins', () => {
       const { packages } = JSON.parse(readFileSync(new URL('package-lock.json', base), 'utf8'));
       const floor = tree === 'web-ui' ? '6.3.2' : '7.8.6';
       const copies = Object.entries(packages).filter(([path]) => /(?:^|\/)node_modules\/semver$/.test(path));
-      assert.ok(copies.length > 0, `${tree}: missing audited semver dependency`);
+      // Solid 2's native compiler removed the Babel semver consumer. Reject
+      // dangling requests as well as vulnerable copies if a consumer returns.
+      if (tree === 'web-ui' && !copies.length) {
+        for (const [path, entry] of Object.entries(packages)) {
+          for (const field of ['dependencies', 'devDependencies', 'optionalDependencies']) {
+            assert.equal(entry[field]?.semver, undefined, `${tree}/${path}: unresolved semver`);
+          }
+        }
+      } else {
+        assert.ok(copies.length > 0, `${tree}: missing audited semver dependency`);
+      }
       for (const [path, { version, resolved, integrity }] of copies) {
         const label = `${tree}/${path}: semver ${version}`;
         assert.equal(version.split('.')[0], floor.split('.')[0], label);

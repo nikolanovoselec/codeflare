@@ -1,4 +1,4 @@
-import { Component, Show, createSignal, createEffect, onMount, onCleanup } from 'solid-js';
+import { Component, Show, createSignal, createEffect, onSettled } from 'solid-js';
 import { mdiAlertCircleOutline } from '@mdi/js';
 import Icon from './Icon';
 import '../styles/session-limit-popup.css';
@@ -18,9 +18,9 @@ const SessionLimitPopup: Component<SessionLimitPopupProps> = (props) => {
   const POPUP_ESTIMATED_HEIGHT = 220;
   const GAP = 8;
 
-  const updatePosition = () => {
-    if (!props.anchorRef) return;
-    const rect = props.anchorRef.getBoundingClientRect();
+  const updatePosition = (anchor: HTMLElement | undefined) => {
+    if (!anchor) return;
+    const rect = anchor.getBoundingClientRect();
     const viewportHeight = window.innerHeight;
 
     const spaceBelow = viewportHeight - rect.bottom - GAP;
@@ -46,9 +46,7 @@ const SessionLimitPopup: Component<SessionLimitPopupProps> = (props) => {
     });
   };
 
-  createEffect(() => {
-    if (props.isOpen) updatePosition();
-  });
+  createEffect(() => props.isOpen ? props.anchorRef : undefined, updatePosition);
 
   const handleClickOutside = (e: MouseEvent) => {
     if (!props.isOpen) return;
@@ -64,14 +62,13 @@ const SessionLimitPopup: Component<SessionLimitPopupProps> = (props) => {
     }
   };
 
-  onMount(() => {
+  onSettled(() => {
     document.addEventListener('mousedown', handleClickOutside);
     document.addEventListener('keydown', handleKeyDown);
-  });
-
-  onCleanup(() => {
-    document.removeEventListener('mousedown', handleClickOutside);
-    document.removeEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
   });
 
   const usagePercent = () => Math.round((props.sessionsRunning / props.sessionsLimit) * 100);

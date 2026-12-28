@@ -1,5 +1,5 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@solidjs/testing-library';
-import { Route, Router } from '@solidjs/router';
+import { EnvironmentDetailRouter } from '../helpers/environment-detail-router';
 import { Show, createSignal } from 'solid-js';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ConfigurationPreview } from '../../api/client';
@@ -19,8 +19,6 @@ vi.mock('../../api/client', async original => ({
 }));
 
 import AiRoutingReview, { AiRoutingSummary } from '../../components/admin/AiRoutingReview';
-import AdministrationLayout from '../../components/admin/AdministrationLayout';
-import { EnvironmentAreaDetail } from '../../components/admin/EnvironmentIndex';
 import { getBuiltInProfileRef, normalizeCustomProfile } from '../../../../src/lib/reasoning-profiles';
 
 const builtin = { id: 'workers-ai-glm-thinking', revision: 1, hash: 'a'.repeat(64) };
@@ -502,7 +500,7 @@ describe('AI routing review', () => {
     ], warnings: [{ code: 'reasoning_observed_path', message: 'Production passed on the observed path. Other backends remain untested.' }] }));
     api.start.mockResolvedValue(new Response(`${JSON.stringify({ type: 'snapshot', run: { runId: 'private-execution-id', section: 'aiRouting', state: 'succeeded', tasks: [{ id: 'configure_model_routing', state: 'succeeded' }], resultingRevision: 8 } })}\n`));
     window.history.replaceState({}, '', '/admin/environment/aiRouting');
-    render(() => <Router><Route path="/admin" component={AdministrationLayout}><Route path="/environment/:section" component={EnvironmentAreaDetail} /></Route></Router>);
+    render(() => <EnvironmentDetailRouter />);
     const section = async (name: string) => {
       const navigation = await screen.findByRole('navigation', { name: 'AI Gateway configuration sections' });
       await fireEvent.click(within(navigation).getByRole('button', { name }));

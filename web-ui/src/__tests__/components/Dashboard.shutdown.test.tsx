@@ -1,4 +1,4 @@
-import { createSignal } from 'solid-js';
+import { createSignal, flush } from 'solid-js';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@solidjs/testing-library';
 import Dashboard from '../../components/Dashboard';
@@ -713,6 +713,7 @@ it('REQ-TERM-013: Vibe is visible but cannot take a MultiView slot', () => {
 
   expect(screen.queryByRole('button', { name: 'Launch MultiView' })).not.toBeInTheDocument();
   setSessions([code, second, vibe]);
+  flush();
   expect(screen.getByRole('button', { name: 'Launch MultiView' })).toBeEnabled();
   fireEvent.click(screen.getByRole('button', { name: 'Launch MultiView' }));
   expect(screen.getByText('Vibe')).toBeVisible();
@@ -748,6 +749,7 @@ it('REQ-TERM-013: MultiView dismisses a row menu on switching to Vibe but preser
   fireEvent.click(actions(other.id));
   expect(screen.getByRole('button', { name: 'Stop' })).toBeVisible();
   setSessions([code, { ...other, effectivePiSurface: 'chat' }, editor]);
+  flush();
   expect(actions(other.id)).toBeDisabled();
   expect(screen.queryByRole('button', { name: 'Stop' })).not.toBeInTheDocument();
 });

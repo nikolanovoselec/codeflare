@@ -218,6 +218,7 @@ from collections import defaultdict
 from pathlib import Path
 from graphify.analyze import god_nodes, surprising_connections, suggest_questions
 from graphify.build import build_from_json
+from inspect import signature
 from graphify.cluster import score_all
 from graphify.export import to_html
 from graphify.report import generate
@@ -228,7 +229,11 @@ graph_path = out / 'graph.json'
 labels_path = out / '.graphify_labels.json'
 raw = json.loads(graph_path.read_text(encoding='utf-8'))
 labels = {int(k): v for k, v in json.loads(labels_path.read_text(encoding='utf-8')).items()}
-G = build_from_json(raw, directed=bool(raw.get('directed', False)), root=root)
+# Render saved communities, not a fresh extraction. Older images lack this option.
+options = {}
+if 'prune_external_stubs' in signature(build_from_json).parameters:
+    options['prune_external_stubs'] = False
+G = build_from_json(raw, directed=bool(raw.get('directed', False)), root=root, **options)
 communities_map: dict[int, list[str]] = defaultdict(list)
 next_cid = 0
 for node in raw.get('nodes', []):

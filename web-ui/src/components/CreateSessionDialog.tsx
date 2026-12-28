@@ -1,4 +1,4 @@
-import { Component, For, Show, createEffect, createSignal, onCleanup } from 'solid-js';
+import { Component, For, Show, createEffect, createSignal } from 'solid-js';
 import { mdiArrowRight, mdiClose } from '@mdi/js';
 import { createOverlayPosition } from '../lib/overlay-position';
 import Icon from './Icon';
@@ -25,7 +25,7 @@ export const SessionAgentChoices: Component<Pick<CreateSessionDialogProps, 'onSe
         const description = agent.type === 'pi' ? 'Work with an AI coding agent'
           : agent.type === 'bash' ? 'Open a plain terminal' : agent.description;
         return (
-          <button type="button" class="csd-agent-btn" classList={{ 'csd-agent-btn--last-used': last() }}
+          <button type="button" class={['csd-agent-btn', { 'csd-agent-btn--last-used': last() }]}
             aria-label={[agent.label, agent.badge, last() && 'Last used', description].filter(Boolean).join(' ')}
             data-testid={`csd-agent-${agent.type}`} onClick={() => props.onSelect(agent.type)}>
             <Icon path={agent.icon} size={22} class="csd-agent-icon" aria-hidden="true" />
@@ -57,13 +57,13 @@ const CreateSessionDialog: Component<CreateSessionDialogProps> = (props) => {
     props.onClose();
     props.anchorRef?.focus({ preventScroll: true });
   };
-  createEffect(() => {
-    if (!props.isOpen) return;
+  createEffect(() => props.isOpen, open => {
+    if (!open) return;
     const escape = (event: KeyboardEvent) => {
       if (event.key === 'Escape') dismiss();
     };
     document.addEventListener('keydown', escape);
-    onCleanup(() => document.removeEventListener('keydown', escape));
+    return () => document.removeEventListener('keydown', escape);
   });
 
   return (

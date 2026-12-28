@@ -302,13 +302,16 @@ export async function validateNativePiEgress(request: Request, selection: {
   switch (model.api) {
     case 'openai-responses':
     case 'openai-codex-responses':
-    case 'azure-openai-responses':
+    case 'azure-openai-responses': {
+      // Pi can encode a supported logical level differently on each provider.
+      const effort = model.thinkingLevelMap?.[selection.reasoningLevel as ModelThinkingLevel] ?? selection.reasoningLevel;
       // Pi's Codex API adds /codex to the registered backend-api base.
       return (operationPath(model.api === 'openai-codex-responses' ? 'codex/responses' : 'responses')
         || provider.id === 'azure' && path === '/openai/v1/responses')
         && payload.model === model.id && (selection.reasoningLevel === 'off'
           ? payload.reasoning === undefined || record(payload.reasoning) && payload.reasoning.effort === 'none'
-          : record(payload.reasoning) && payload.reasoning.effort === selection.reasoningLevel);
+          : record(payload.reasoning) && payload.reasoning.effort === effort);
+    }
     case 'openai-completions':
       return operationPath('chat/completions') && payload.model === model.id
         && (payload.reasoning_effort === undefined || payload.reasoning_effort === selection.reasoningLevel);

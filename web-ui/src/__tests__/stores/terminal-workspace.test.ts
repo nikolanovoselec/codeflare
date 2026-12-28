@@ -116,6 +116,23 @@ describe('terminalWorkspaceStore visible pane ownership', () => {
     expect(terminalWorkspaceStore.getMultiView()?.memberSessionIds).toEqual(['a', 'b']);
   });
 
+  it('REQ-TERM-012/013: shrinking an open desktop grid to tablet moves focus to a surviving pane', () => {
+    const sessions = [session('a'), session('b'), session('c')];
+    const workspace = terminalWorkspaceStore;
+    expect(workspace.createOrUpdateMultiView(['a', 'b', 'c'], sessions, 'desktop')).toBe(true);
+    expect(workspace.openMultiView(sessions, id => id === 'a' ? '2' : '1')).toBe(true);
+    workspace.setFocusedPane('multiview:c:1');
+    expect(workspace.getFocusedPaneId()).toBe('multiview:c:1');
+    expect(workspace.getLayout()).toBe('3-split');
+
+    workspace.reconcileMultiView(sessions, 'tablet');
+
+    expect(workspace.getVisiblePanes().map(pane => pane.id)).toEqual(['multiview:a:2', 'multiview:b:1']);
+    expect(workspace.getLayout()).toBe('2-split');
+    expect(workspace.getFocusedPaneId()).toBe('multiview:a:2');
+    expect(workspace.getMultiView()).toMatchObject({ memberSessionIds: ['a', 'b'], focusedSessionId: 'a' });
+  });
+
   it('REQ-TERM-012: mobile cannot create MultiView', () => {
     const sessions = [session('a'), session('b')];
 

@@ -1,4 +1,4 @@
-import { Component, Show, For, createSignal, createMemo, createEffect, onCleanup } from 'solid-js';
+import { Component, Show, For, createSignal, createMemo, createEffect } from 'solid-js';
 import { mdiChevronDown, mdiChevronUp, mdiLayersTripleOutline, mdiPlus } from '@mdi/js';
 import Icon from './Icon';
 import SelectableSessionCard from './SelectableSessionCard';
@@ -72,11 +72,12 @@ const SessionDropdown: Component<SessionDropdownProps> = (props) => {
   const launchDisabled = () => props.vibeLaunch?.disabled || sessionStore.preseedUpgrading
     || sessionStore.preseedUpgradeFailed || sessionStore.managedReleaseStatus === 'upgrading'
     || sessionStore.managedReleaseStatus === 'update_pending';
-  createEffect(() => {
-    if (!props.isOpen || props.vibeLaunch || launchDisabled()) setExpanded(false);
+  const codeMenuOpen = () => props.isOpen && !props.vibeLaunch;
+  createEffect(() => codeMenuOpen() && !launchDisabled(), available => {
+    if (!available) setExpanded(false);
   });
-  createEffect(() => {
-    if (!props.isOpen || props.vibeLaunch) return;
+  createEffect(codeMenuOpen, open => {
+    if (!open) return;
     const escape = (event: KeyboardEvent) => {
       if (event.key !== 'Escape' || event.defaultPrevented || menuState().isOpen) return;
       if (expanded()) {
@@ -88,7 +89,7 @@ const SessionDropdown: Component<SessionDropdownProps> = (props) => {
       }
     };
     document.addEventListener('keydown', escape);
-    onCleanup(() => document.removeEventListener('keydown', escape));
+    return () => document.removeEventListener('keydown', escape);
   });
   const [selectedMultiViewIds, setSelectedMultiViewIds] = createSignal<string[]>([]);
   const [limitHit, setLimitHit] = createSignal(false);
@@ -101,15 +102,18 @@ const SessionDropdown: Component<SessionDropdownProps> = (props) => {
   const showMultiViewRow = createMemo(() => !multiViewDisabled() && (selectingMultiView() || !!props.multiView?.existing || liveSessions().length >= 2));
   const liveSelection = createMemo(() => selectedMultiViewIds().filter(id => liveSessions().some(s => s.id === id)));
   const canLaunchMultiView = createMemo(() => !multiViewDisabled() && liveSelection().length >= 2);
-  createEffect(() => {
-    if (multiViewDisabled() && selectingMultiView()) {
+  createEffect(() => ({
+    reset: multiViewDisabled() && selectingMultiView(),
+    selection: liveSelection(),
+    requested: selectedMultiViewIds().length,
+  }), ({ reset, selection, requested }) => {
+    if (reset) {
       setSelectingMultiView(false);
       setSelectedMultiViewIds([]);
       setLimitHit(false);
       return;
     }
-    const selection = liveSelection();
-    if (selection.length < selectedMultiViewIds().length) {
+    if (selection.length < requested) {
       setSelectedMultiViewIds(selection);
       setLimitHit(false);
     }
@@ -197,8 +201,8 @@ const SessionDropdown: Component<SessionDropdownProps> = (props) => {
     submit();
   };
 
-  createEffect(() => {
-    if (menuState().isOpen && !menuSession()) handleMenuClose();
+  createEffect(() => menuState().isOpen && !menuSession(), stale => {
+    if (stale) handleMenuClose();
   });
 
   const handleAgentSelect = (agentType: AgentType, tabConfig?: TabConfig[]) => {
@@ -211,7 +215,7 @@ const SessionDropdown: Component<SessionDropdownProps> = (props) => {
   const handleNewSession = () => {
     const vibe = props.vibeLaunch;
     if (!vibe) {
-      setExpanded(!expanded());
+      setExpanded(open => !open);
     } else if (!vibe.disabled) {
       setExpanded(false);
       props.onClose();
@@ -223,13 +227,12 @@ const SessionDropdown: Component<SessionDropdownProps> = (props) => {
     <Show when={props.isOpen}>
       <div class="session-dropdown__backdrop" onClick={props.onClose} />
       <div
-        class="session-dropdown"
-        ref={setPanel}
-        classList={{
+        class={['session-dropdown', {
           'session-dropdown--bottom-sheet': props.isMobileView,
           'session-dropdown--popover': !props.isMobileView,
           'session-dropdown--code': !props.vibeLaunch,
-        }}
+        }]}
+        ref={setPanel}
         style={position()}
         data-testid="session-dropdown"
       >
@@ -237,7 +240,7 @@ const SessionDropdown: Component<SessionDropdownProps> = (props) => {
         <button
           type="button"
           ref={createButton}
-          aria-expanded={props.vibeLaunch ? undefined : expanded()}
+          aria-expanded={props.vibeLaunch ? undefined : expanded() ? 'true' : 'false'}
           class="session-dropdown__new-session"
           data-tour="switcher-new" data-testid="session-dropdown-new"
           disabled={launchDisabled()}

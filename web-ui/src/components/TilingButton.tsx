@@ -18,7 +18,7 @@ const TilingButton: Component<TilingButtonProps> = (props) => {
       <button
         type="button"
         data-testid="tiling-button"
-        data-active={props.isActive}
+        data-active={props.isActive ? 'true' : 'false'}
         class="tiling-button"
         aria-label="Toggle terminal tiling layout"
         title="Toggle terminal tiling layout"

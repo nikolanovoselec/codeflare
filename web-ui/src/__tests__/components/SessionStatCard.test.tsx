@@ -1,3 +1,4 @@
+import { flush } from 'solid-js';
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 import { render, screen, fireEvent, cleanup } from '@solidjs/testing-library';
 import SessionStatCard from '../../components/SessionStatCard';
@@ -517,12 +518,14 @@ describe('SessionStatCard', () => {
       (sessionStore as any)._setManagedReleaseStatus('upgrading');
       for (const requestActive of [true, false]) {
         (sessionStore as any)._setPreseedUpgrading(requestActive);
+        flush();
         expect(card.style.opacity).toBe('0.6');
         expect(selector()).toBeNull();
         fireEvent.click(card);
         expect(onSelect).not.toHaveBeenCalled();
       }
       (sessionStore as any)._setManagedReleaseStatus('current');
+      flush();
       expect(card.style.opacity).toBe('');
       fireEvent.click(selector()!);
       expect(onSelect).toHaveBeenCalledOnce();

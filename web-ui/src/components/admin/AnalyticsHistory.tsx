@@ -1,4 +1,3 @@
-import { A } from '@solidjs/router';
 import { For, Show, createMemo, createSignal } from 'solid-js';
 import { analyticsParams, type AnalyticsQuery, type AnalyticsReport } from '../../api/analytics';
 import { dateLabel, duration, span } from './analytics-period';
@@ -46,9 +45,9 @@ export default function AnalyticsHistory(props: {
       <div class="admin-panel-heading"><h2>Period history</h2>
         <button type="button" class="admin-secondary-button" onClick={() => props.apply({ ...props.query, view: 'compare', cursor: undefined })}>Compare periods</button>
       </div>
-      <div class="analytics-periods" classList={{ 'has-spend': !!pricing.rate() }}>
+      <div class={['analytics-periods', { 'has-spend': !!pricing.rate() }]}>
         <For each={[...report().series].reverse()}>{point =>
-          <button type="button" aria-pressed={point.start === report().start} onClick={() => select(point.start)}>
+          <button type="button" aria-pressed={point.start === report().start ? 'true' : 'false'} onClick={() => select(point.start)}>
             <span class="analytics-period-label">
               <Show when={report().period === 'month' || report().period === 'year'} fallback={span(point)}>
                 <span aria-hidden="true">{report().period === 'year' ? point.start : monthLabel.format(new Date(point.periodStart))}</span>
@@ -72,12 +71,12 @@ export default function AnalyticsHistory(props: {
     <section class="admin-panel analytics-matrix">
       <div class="admin-panel-heading"><h2>{title()}</h2>
         <Show when={compare()} fallback={<button type="button" class="admin-secondary-button analytics-collapse"
-          aria-expanded={!collapsed()} onClick={() => setCollapsed(!collapsed())}>{collapsed() ? 'Show dates' : 'Hide dates'}</button>}>
+          aria-expanded={!collapsed() ? 'true' : 'false'} onClick={() => setCollapsed(!collapsed())}>{collapsed() ? 'Show dates' : 'Hide dates'}</button>}>
           <button type="button" class="admin-secondary-button" onClick={() => select(report().start)}>Back to selected period</button>
         </Show>
       </div>
       <Show when={report().series.length} fallback={<p>No recorded breakdown for this period.</p>}>
-        <div class="admin-table-scroll" classList={{ 'is-collapsed': collapsed() && !compare() }} tabindex="0" role="region" aria-label="Dated usage columns">
+        <div class={['admin-table-scroll', { 'is-collapsed': collapsed() && !compare() }]} tabindex="0" role="region" aria-label="Dated usage columns">
           <table class="admin-data-table"><caption class="admin-visually-hidden">{title()} · UTC</caption>
             <thead><tr><th scope="col">User</th><For each={report().series}>{point => <th scope="col">
               <Show when={compare()} fallback={span(point)}><button type="button" onClick={() => select(point.start)}>{span(point)}</button></Show>
@@ -85,7 +84,7 @@ export default function AnalyticsHistory(props: {
             </th>}</For><Show when={!compare()}><th scope="col">Total</th></Show></tr></thead>
             <tbody><For each={report().users}>{user => <tr>
               <th scope="row"><Show when={compare() && user.runtimeSeconds !== null} fallback={user.email}>
-                <A href={`/admin/analytics/users/${user.userKey}?${analyticsParams(props.query)}`}>{user.email}</A>
+                <a href={`/admin/analytics/users/${user.userKey}?${analyticsParams(props.query)}`}>{user.email}</a>
               </Show>
                 <Show when={user.accountStatus === 'deleted'}><small>Deleted</small></Show>
               </th>

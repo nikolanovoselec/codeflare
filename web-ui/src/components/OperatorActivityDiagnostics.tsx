@@ -1,4 +1,4 @@
-import { For, Show, createEffect, createSignal, onCleanup, onMount, type Component } from 'solid-js';
+import { For, Show, createEffect, createSignal, onSettled, type Component } from 'solid-js';
 import { ApiError } from '../api/fetch-helper';
 import { formatOperatorTimestamp } from '../lib/operator-time';
 import { exportOperatorActivityDiagnostics, getOperatorActivityDiagnosticHistory,
@@ -88,10 +88,12 @@ const OperatorActivityDiagnostics: Component<{ activityId: string; openOnMount?:
     setExportPart(undefined); setPartCount(0);
     releaseDownloads(); setLoading(''); setRecordLoading('');
   }
-  createEffect(() => { void props.activityId; discard(); setOpened(false); setError(''); });
+  createEffect(() => props.activityId, () => { discard(); setOpened(false); setError(''); });
   // The dropdown mounts this reader only after its own explicit View action.
-  onMount(() => { if (props.openOnMount) void open(); });
-  onCleanup(() => { exportController?.abort(); active = false; ++revision; ++recordRevision; releaseDownloads(); });
+  onSettled(() => {
+    if (props.openOnMount) void open();
+    return () => { exportController?.abort(); active = false; ++revision; ++recordRevision; releaseDownloads(); };
+  });
   function current(id: string, token: number) { return active && props.activityId === id && revision === token; }
   function fail(cause: unknown, id: string, token: number) {
     if (!current(id, token)) return;
@@ -206,9 +208,9 @@ const OperatorActivityDiagnostics: Component<{ activityId: string; openOnMount?:
   }
   const disabled = () => !!loading() || !!recordLoading();
   return <div class="operator-diagnostics">
-    <Show when={!props.openOnMount}><div class="operator-actions"><button class="admin-secondary-button" disabled={disabled()} aria-expanded={opened()}
+    <Show when={!props.openOnMount}><div class="operator-actions"><button class="admin-secondary-button" disabled={disabled()} aria-expanded={opened() ? 'true' : 'false'}
       onClick={() => void open()}>View diagnostics</button></div></Show>
-    <Show when={opened()}><section aria-label="Activity Diagnostics" aria-busy={disabled()} class="operator-diagnostic-panel">
+    <Show when={opened()}><section aria-label="Activity Diagnostics" aria-busy={disabled() ? 'true' : 'false'} class="operator-diagnostic-panel">
       <h3>Diagnostics</h3>
       <Show when={loading()}><p role="status" aria-live="polite">{loading()}</p></Show>
       <Show when={error()}><p class="operator-message" role="alert">{error()}</p></Show>
@@ -285,7 +287,7 @@ const OperatorActivityDiagnostics: Component<{ activityId: string; openOnMount?:
           </details>
           <ol class="operator-diagnostic-timeline" aria-label="Diagnostic timeline"><For each={records().filter(row => row.kind === 'event')}>{record => <li>
             <DiagnosticRecordMetadata record={record} />
-            <button class="admin-secondary-button" disabled={disabled()} aria-expanded={detail()?.record.id === record.id}
+            <button class="admin-secondary-button" disabled={disabled()} aria-expanded={detail()?.record.id === record.id ? 'true' : 'false'}
               onClick={() => void inspect(record.id)}>View record {record.id}</button>
             <Show when={recordLoading() === record.id}><p role="status" aria-live="polite">Loading record detail…</p></Show>
             <Show when={detailPlacement() === 'timeline' && detail()?.record.id === record.id ? detail() : undefined}>{selected => <OperatorDiagnosticRecord detail={selected()} />}</Show>
@@ -295,7 +297,7 @@ const OperatorActivityDiagnostics: Component<{ activityId: string; openOnMount?:
           <Show when={records().some(row => row.kind === 'operation')}><h4>Retained operation metadata</h4>
             <ul class="operator-diagnostic-operations" aria-label="Retained operations"><For each={records().filter(row => row.kind === 'operation')}>{record => <li>
               <DiagnosticRecordMetadata record={record} />
-              <button class="admin-secondary-button" disabled={disabled()} aria-expanded={detail()?.record.id === record.id}
+              <button class="admin-secondary-button" disabled={disabled()} aria-expanded={detail()?.record.id === record.id ? 'true' : 'false'}
                 onClick={() => void inspect(record.id)}>View record {record.id}</button>
               <Show when={recordLoading() === record.id}><p role="status" aria-live="polite">Loading record detail…</p></Show>
             <Show when={detailPlacement() === 'timeline' && detail()?.record.id === record.id ? detail() : undefined}>{selected => <OperatorDiagnosticRecord detail={selected()} />}</Show>

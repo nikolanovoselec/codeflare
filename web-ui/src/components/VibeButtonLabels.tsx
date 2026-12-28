@@ -1,5 +1,5 @@
-import { createEffect, createMemo, createSignal, For, on, onCleanup, onMount, Show } from 'solid-js';
-import { Portal } from 'solid-js/web';
+import { createEffect, createMemo, createSignal, For, onFlush, onSettled, Show, untrack } from 'solid-js';
+import { Portal } from '@solidjs/web';
 import { BUTTON_LABEL_VISIBLE_DURATION_MS } from '../lib/constants';
 import { loadSettings } from '../lib/settings';
 import { placeVibeLabels, vibeCaptions } from '../lib/vibe-label-layout';
@@ -13,7 +13,7 @@ type Controls = { editor: ShadowRoot; input: Element; buttons: Element[] };
 /** The compact iframe has no history space. Paint in the embedder, not in
  * the editor, so the hints can extend above it without growing the frame. */
 export default function VibeButtonLabels(props: Props) {
-  const { frame, shell } = props;
+  const { frame, shell } = untrack(() => ({ frame: props.frame, shell: props.shell }));
   const doc = shell.ownerDocument;
   // Keep the active composer separate from its transient hint. A render or
   // resize of the same Chat must not restart a dismissed or expired hint.
@@ -26,12 +26,12 @@ export default function VibeButtonLabels(props: Props) {
   };
   // A phone can dismiss and reopen the keyboard without blurring CodeMirror.
   const keyboardOpen = createMemo(() => props.keyboardOpen);
-  createEffect(on(keyboardOpen, open => {
+  createEffect(keyboardOpen, open => {
     if (!open) dismiss();
     else if (current?.editor.activeElement?.matches('.cm-content[contenteditable="true"]')) reveal();
-  }, { defer: true }));
+  }, { defer: true });
 
-  onMount(() => {
+  onSettled(() => {
     const sync = () => {
       const active = !document.hidden && frame.isConnected && frame.contentDocument === doc &&
         frame.closest('.pi-web-chat--active') && !frame.closest('[inert], [hidden]');
@@ -83,7 +83,7 @@ export default function VibeButtonLabels(props: Props) {
     document.addEventListener('visibilitychange', sync);
     window.addEventListener('pageshow', restore);
     sync();
-    onCleanup(() => {
+    return () => {
       pending.disconnect();
       changes.disconnect();
       document.removeEventListener('visibilitychange', sync);
@@ -92,17 +92,17 @@ export default function VibeButtonLabels(props: Props) {
         target?.removeEventListener('blur', leave);
         target?.removeEventListener('focus', resume);
       }
-    });
+    };
   });
-  createEffect(() => {
-    if (!hint()) return;
+  createEffect(hint, controls => {
+    if (!controls) return;
     const events = ['focusout', 'pointerdown', 'keydown', 'input', 'codeflare-todo-open'];
     for (const type of events) doc.addEventListener(type, dismiss, true);
     document.addEventListener('pointerdown', dismiss, true);
-    onCleanup(() => {
+    return () => {
       for (const type of events) doc.removeEventListener(type, dismiss, true);
       document.removeEventListener('pointerdown', dismiss, true);
-    });
+    };
   });
 
   return <Show when={hint()} keyed>{controls => <Portal>
@@ -114,7 +114,7 @@ function Captions(props: { frame: HTMLIFrameElement; controls: Controls; dismiss
   let layer!: HTMLDivElement;
   const captions: HTMLSpanElement[] = [];
   const [visible, setVisible] = createSignal(true);
-  onMount(() => {
+  onSettled(() => {
     const { frame, dismiss } = props;
     const { editor, input, buttons } = props.controls;
     const workspace = frame.closest('.layout-workspace');
@@ -127,10 +127,13 @@ function Captions(props: { frame: HTMLIFrameElement; controls: Controls; dismiss
     let timeout: ReturnType<typeof setTimeout> | undefined;
     const expire = () => {
       setVisible(false);
-      const fades = captions[0].getAnimations?.() ?? [];
-      if (!fades.length) return dismiss();
-      void Promise.allSettled(fades.map(fade => fade.finished)).then(() => {
-        if (layer.isConnected) dismiss();
+      onFlush(() => {
+        if (!layer.isConnected) return;
+        const fades = captions[0].getAnimations?.() ?? [];
+        if (!fades.length) return dismiss();
+        void Promise.allSettled(fades.map(fade => fade.finished)).then(() => {
+          if (layer.isConnected) dismiss();
+        });
       });
     };
     const update = () => {
@@ -188,17 +191,17 @@ function Captions(props: { frame: HTMLIFrameElement; controls: Controls; dismiss
     changes.observe(workspace, { attributes: true, attributeFilter: ['data-chat-compact', 'style'] });
     viewport?.addEventListener('resize', update);
     viewport?.addEventListener('scroll', update);
-    onCleanup(() => {
+    update();
+    return () => {
       clearTimeout(timeout);
       resize.disconnect();
       changes.disconnect();
       viewport?.removeEventListener('resize', update);
       viewport?.removeEventListener('scroll', update);
-    });
-    update();
+    };
   });
   return <div ref={layer} class="vibe-button-labels" aria-hidden="true">
     <For each={vibeCaptions}>{(name, index) => <span ref={element => { captions[index()] = element; }}
-      class="floating-btn-label" classList={{ visible: visible() }}>{name}</span>}</For>
+      class={{ 'floating-btn-label': true, visible: visible() }}>{name}</span>}</For>
   </div>;
 }

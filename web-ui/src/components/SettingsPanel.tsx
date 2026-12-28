@@ -1,4 +1,5 @@
-import { Component, createSignal, createEffect, createRenderEffect, on, Show, onMount, onCleanup, JSX } from 'solid-js';
+import type { JSX } from '@solidjs/web';
+import { Component, createSignal, createEffect, Show, onSettled, untrack } from 'solid-js';
 import {
   mdiClose,
   mdiCogOutline,
@@ -74,13 +75,31 @@ const AccordionSection: Component<AccordionSectionProps> = (props) => {
   const headerId = () => `accordion-header-${props.group}`;
   const panelId = () => `accordion-panel-${props.group}`;
 
+  let panel!: HTMLDivElement;
+  onSettled(() => {
+    const reveal = () => {
+      props.onToggle();
+      // Finish only the two accordion transitions before measuring a
+      // destination. Never click a header or activate a setting.
+      queueMicrotask(() => {
+        for (const body of panel.closest('.settings-content')?.querySelectorAll('.accordion-body') ?? []) {
+          for (const transition of body.getAnimations?.() ?? []) {
+            if ('transitionProperty' in transition && transition.transitionProperty === 'grid-template-rows') transition.finish();
+          }
+        }
+      });
+    };
+    panel.addEventListener('tour-reveal', reveal);
+    return () => panel.removeEventListener('tour-reveal', reveal);
+  });
+
   return (
     <div class="settings-group">
       <h3 class="settings-group-heading">
         <button
           type="button"
           class="accordion-header"
-          aria-expanded={props.isOpen}
+          aria-expanded={props.isOpen ? 'true' : 'false'}
           aria-controls={panelId()}
           id={headerId()}
           data-testid={headerId()}
@@ -103,26 +122,11 @@ const AccordionSection: Component<AccordionSectionProps> = (props) => {
       <div
         class={`accordion-body ${props.isOpen ? 'accordion-body--open' : ''}`}
         id={panelId()}
-        ref={panel => {
-          const reveal = () => {
-            props.onToggle();
-            // Finish only the two accordion transitions before measuring a
-            // destination. Never click a header or activate a setting.
-            queueMicrotask(() => {
-              for (const body of panel.closest('.settings-content')?.querySelectorAll('.accordion-body') ?? []) {
-                for (const transition of body.getAnimations?.() ?? []) {
-                  if ('transitionProperty' in transition && transition.transitionProperty === 'grid-template-rows') transition.finish();
-                }
-              }
-            });
-          };
-          panel.addEventListener('tour-reveal', reveal);
-          onCleanup(() => panel.removeEventListener('tour-reveal', reveal));
-        }}
+        ref={panel}
         data-testid={panelId()}
         role="region"
         aria-labelledby={headerId()}
-        aria-hidden={!props.isOpen}
+        aria-hidden={props.isOpen ? 'false' : 'true'}
       >
         <div class="accordion-body-inner">
           {props.children}
@@ -161,13 +165,16 @@ const SettingsPanel: Component<SettingsPanelProps> = (props) => {
 
   // Refresh on opening or owner/deployment changes. A closed/replaced read may
   // not restore stale availability after a newer read or owner has taken over.
-  createEffect(on(
+  createEffect(
     () => [props.isOpen, props.currentUserEmail, sessionStore.saasMode] as const,
     ([isOpen, owner, saasMode], previous) => {
       let current = true;
-      onCleanup(() => { current = false; });
       setLiveAllowedModes(undefined);
-      if (!isOpen) return;
+      if (!isOpen) {
+        // Do not briefly reactivate the previous MCP section on the next open.
+        setOpenGroup('appearance');
+        return;
+      }
       if (!previous?.[0]) setOpenGroup(props.cloudflareReturn ? 'deploy' : 'appearance');
       getUser().then((user) => {
         if (!current || !props.isOpen || props.currentUserEmail !== owner
@@ -178,8 +185,9 @@ const SettingsPanel: Component<SettingsPanelProps> = (props) => {
       }).catch(() => {
         // Missing/failed SaaS availability remains disabled until a fresh read.
       });
+      return () => { current = false; };
     }
-  ));
+  );
 
   const handleAccordionClick = (group: AccordionGroup) => {
     if (openGroup() !== group) setOpenGroup(group);
@@ -188,7 +196,7 @@ const SettingsPanel: Component<SettingsPanelProps> = (props) => {
   const isAdmin = () => props.currentUserRole === 'admin';
   // Preserve legacy metadata/preference behavior outside SaaS.
   const [liveSubscribedMode, setLiveSubscribedMode] = createSignal<'default' | 'advanced'>(
-    (sessionStore.preferences.sessionMode as 'default' | 'advanced') ?? 'default'
+    untrack(() => sessionStore.preferences.sessionMode ?? 'default')
   );
   const canUseAdvanced = () => {
     // Admin always has access
@@ -219,10 +227,13 @@ const SettingsPanel: Component<SettingsPanelProps> = (props) => {
   const samsungAddressBarTop = () => settings().samsungAddressBarTop !== false;
   const clipboardAccess = () => settings().clipboardAccess === true;
   const vibeEnterSends = () => isTouchDevice() && isPhoneBrowser() ? settings().vibeEnterSends === true : undefined;
-  createEffect(() => props.onVibeEnterChange?.(vibeEnterSends() === true));
+  createEffect(
+    () => [props.onVibeEnterChange, vibeEnterSends() === true] as const,
+    ([notify, enabled]) => { notify?.(enabled); },
+  );
 
   // Load settings on mount
-  onMount(() => {
+  onSettled(() => {
     const loaded = loadSettings();
     setSettings(loaded);
     setNotificationPermission(agentNotificationPermission());
@@ -237,21 +248,21 @@ const SettingsPanel: Component<SettingsPanelProps> = (props) => {
   });
 
   // Save settings whenever they change (deferred to skip initial mount)
-  createEffect(on(() => settings(), (s) => saveSettings(s), { defer: true }));
+  createEffect(settings, saveSettings, { defer: true });
 
   const updateSetting = <K extends keyof Settings>(key: K, value: Settings[K]) => {
     setSettings((prev) => ({ ...prev, [key]: value }));
   };
 
   let closeButton!: HTMLButtonElement;
-  createEffect(on(() => props.isOpen, open => {
+  createEffect(() => props.isOpen, open => {
     if (!open) return;
     const opener = document.activeElement;
     closeButton.focus({ preventScroll: true });
-    onCleanup(() => {
+    return () => {
       if (opener instanceof HTMLElement && opener.isConnected) opener.focus({ preventScroll: true });
-    });
-  }));
+    };
+  });
 
   const handleKeyDown = (e: KeyboardEvent) => {
     if (e.key === 'Escape' && !e.defaultPrevented && !e.isComposing && props.isOpen) {
@@ -388,12 +399,8 @@ const SettingsPanel: Component<SettingsPanelProps> = (props) => {
         role="dialog"
         onKeyDown={handleKeyDown}
         aria-label="Settings"
-        aria-hidden={!props.isOpen}
-        // inert when closed: removes the subtree (incl. the close button) from the
-        // tab/focus order, so focus cannot be retained under aria-hidden (a11y warning).
-        // Set imperatively (ref + render effect) so it compiles regardless of the JSX
-        // typing for `inert`, while staying reactive to isOpen and set during render.
-        ref={(el) => createRenderEffect(() => el.toggleAttribute('inert', !props.isOpen))}
+        aria-hidden={props.isOpen ? 'false' : 'true'}
+        inert={!props.isOpen}
       >
         {/* Header */}
         <header class="settings-header">

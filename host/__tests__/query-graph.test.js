@@ -2,7 +2,7 @@ import { it } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { once } from 'node:events';
 import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
@@ -105,5 +105,30 @@ runpy.run_path(sys.argv[0], run_name='__main__')
     assert.throws(() => process.kill(pid, 0), { code: 'ESRCH' });
     pid = undefined;
     assert.deepEqual(readdirSync(root).sort(), ['Vault', 'checkout', 'worker']);
+  });
+}
+
+for (const [runtime, scripts] of [['Claude', 'claude/plugins/graphify/scripts'], ['Pi', 'pi/scripts']]) {
+  it(`REQ-AGENT-127: ${runtime} label publication retains isolated external imports in the saved graph's report`, t => {
+    const root = mkdtempSync(join(tmpdir(), 'graph-labels-'));
+    t.after(() => rmSync(root, { recursive: true, force: true }));
+    const out = join(root, 'graphify-out');
+    mkdirSync(out);
+    const graph = JSON.stringify({ directed: true, multigraph: false, graph: {}, nodes: [
+      { id: 'start', label: 'start', source_file: 'app.py', file_type: 'code', community: 0 },
+      { id: 'stop', label: 'stop', source_file: 'app.py', file_type: 'code', community: 0 },
+      { id: 'vendor', label: 'vendor', file_type: 'concept', type: 'external', external: true, source_file: '', community: 0 },
+    ], links: [{ source: 'start', target: 'stop', relation: 'calls', confidence: 'EXTRACTED' }] });
+    writeFileSync(join(out, 'graph.json'), graph);
+    writeFileSync(join(out, '.graphify_labels.json'), JSON.stringify({ 0: 'Application lifecycle' }));
+    const script = fileURLToPath(new URL(`../../preseed/agents/${scripts}/local-graphify-labels.sh`, import.meta.url));
+    const result = spawnSync('bash', [script, 'apply', root], {
+      cwd: root, encoding: 'utf8', timeout: 30000,
+      env: { HOME: root, PATH: `${dirname(python)}:/usr/bin:/bin`, GRAPHIFY_PYTHON: python,
+        GRAPHIFY_NO_AUTO_REFRESH: '1', GRAPHIFY_NO_TIPS: '1' },
+    });
+    assert.equal(result.status, 0, result.stderr + result.stdout);
+    assert.match(readFileSync(join(out, 'GRAPH_REPORT.md'), 'utf8'), /\b3 nodes\b/);
+    assert.equal(readFileSync(join(out, 'graph.json'), 'utf8'), graph);
   });
 }

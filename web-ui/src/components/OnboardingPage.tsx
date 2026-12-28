@@ -1,4 +1,5 @@
-import { Component, onMount, onCleanup, createSignal, Show, For, type JSX } from 'solid-js';
+import { Component, onSettled, createSignal, Show, For } from 'solid-js';
+import type { JSX } from '@solidjs/web';
 import { markOnboardingComplete, getPreferences, getUser, updatePreferences } from '../api/client';
 import { DEFAULT_IDLE_TIMEOUT, IDLE_TIMEOUT_PRESETS } from '../lib/sleep-timer';
 import OAuthConnectCard from './connect/OAuthConnectCard';
@@ -133,7 +134,7 @@ const OnboardingPage: Component = () => {
   // Idle timeout state
   const [sleepAfter, setSleepAfter] = createSignal<string>(DEFAULT_IDLE_TIMEOUT);
 
-  onMount(async () => {
+  onSettled(() => {
     // Override global overflow:hidden on html/body so this standalone page can scroll.
     // Capture previous values so cleanup restores exact prior state (not blank).
     const prevHtmlOverflow = document.documentElement.style.overflow;
@@ -141,12 +142,11 @@ const OnboardingPage: Component = () => {
     document.documentElement.style.overflow = 'auto';
     document.body.style.overflow = 'auto';
 
-    onCleanup(() => {
+    void load();
+    return () => {
       document.documentElement.style.overflow = prevHtmlOverflow;
       document.body.style.overflow = prevBodyOverflow;
-    });
-
-    await load();
+    };
   });
 
   async function load() {

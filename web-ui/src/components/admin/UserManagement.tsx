@@ -1,4 +1,4 @@
-import { Component, createSignal, createMemo, onMount, For, Show } from 'solid-js';
+import { Component, createSignal, createMemo, onSettled, For, Show } from 'solid-js';
 import { mdiArrowExpandLeft } from '@mdi/js';
 import { getUsers, type UserEntry, updateUserTier, deleteUser, updateMaxUsers, getAuthStatus } from '../../api/client';
 import type { SubscriptionTier } from '../../types';
@@ -60,7 +60,7 @@ const UserManagement: Component<UserManagementProps> = (props) => {
   // mode collapses them to a plain Approve (full access) / Block decision.
   const [saasMode, setSaasMode] = createSignal(false);
 
-  onMount(async () => {
+  const load = async () => {
     try {
       const [{ users: fetched, maxUsers: cap }, auth] = await Promise.all([
         getUsers(),
@@ -75,7 +75,8 @@ const UserManagement: Component<UserManagementProps> = (props) => {
     } finally {
       setLoading(false);
     }
-  });
+  };
+  onSettled(() => { void load(); });
 
   // Filtered users based on search query
   const filteredUsers = createMemo(() => {
@@ -233,7 +234,7 @@ const UserManagement: Component<UserManagementProps> = (props) => {
           <button
             type="button"
             class="admin-secondary-button"
-            aria-expanded={editingMaxUsers()}
+            aria-expanded={editingMaxUsers() ? 'true' : 'false'}
             onClick={() => { setEditingMaxUsers(!editingMaxUsers()); setMaxUsersInput(String(maxUsers())); }}
           >
             {editingMaxUsers() ? 'Cancel' : 'Set Limit'}
@@ -282,7 +283,7 @@ const UserManagement: Component<UserManagementProps> = (props) => {
         autocomplete="off"
         autocorrect="off"
         autocapitalize="off"
-        spellcheck={false}
+        spellcheck="false"
       />
 
       {/* Error */}

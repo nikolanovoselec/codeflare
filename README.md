@@ -72,6 +72,12 @@ Start or resume sessions, check resource usage and choose Terminal or VS Code as
 
 [![Dashboard showing session shutdown, GitHub and storage browsers, and session settings](assets/documentation/workspace-dashboard.gif)](https://codeflare.ch/#workspace)
 
+## Guided Tours
+
+Each tour points to the control it explains. On the Dashboard, open the three-dot menu to rename or stop a session. In Code Mode, **Sync now** in the Storage Browser asks all running sessions to sync their files with storage.
+
+[![Guided Tours highlighting the Dashboard session menu and Sync now in the Code Mode Storage Browser](assets/documentation/workspace-tours.gif)](https://codeflare.ch/#workspace)
+
 ## Tasks & Graphs, Validator, Loop and Goal
 
 Open **Tasks & Graphs** to see why a release is waiting. Here, concurrency testing depends on two changes: retry handling and the payment status customers see.

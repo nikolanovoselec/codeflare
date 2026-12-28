@@ -1,6 +1,5 @@
 /* v8 ignore start -- administration UI exercised by component fixtures */
-import { For, Index, Show, batch, createEffect, createMemo, createSignal, onCleanup, onMount, type Component } from 'solid-js';
-import { createStore, reconcile } from 'solid-js/store';
+import { createStore, reconcile, flush, For, Show, createEffect, createMemo, createSignal, onCleanup, onSettled, untrack, type Component } from 'solid-js';
 import { checkNativeTarget, discoverNativeCompatibility, discoverReasoningCompatibility, discoverTargetCapabilities, getReasoningCatalog, getReasoningRouteInventory } from '../../api/client';
 import { TargetCapabilityDiscovery, TargetCheckResult, DiscoveryCheckEvidence, CapabilityEvidence } from './TargetCapabilityDiscovery';
 import { CapabilitySummarySchema } from '../../lib/schemas';
@@ -109,10 +108,10 @@ const PolicyFields: Component<PolicyFieldsProps> = (props) => {
     <legend>Available routes</legend>
     <p class="admin-field-help">Live-verified and administrator-confirmed routes are available here.</p>
     <Show when={props.options.length} fallback={<p class="admin-status-text">Verify or confirm a profile in Dynamic routes or Native routes before assigning access.</p>}>
-      <div class="admin-policy-routes"><For each={props.options}>{(route) => <label>
-        <input type="checkbox" aria-label={`${props.label} ${optionLabel(route.name)} route`} checked={props.policy.routes.includes(route.name)} onChange={() => props.onToggle(route.name)} />
-        <span>{optionLabel(route.name)}</span>
-        <Show when={route.observedPath && !route.administratorConfirmed}><small>Backup untested</small></Show>
+      <div class="admin-policy-routes"><For each={props.options} keyed={(option: PolicyOption) => option.name}>{(route) => <label>
+        <input type="checkbox" aria-label={`${props.label} ${route().label ?? route().name} route`} checked={props.policy.routes.includes(route().name)} onChange={() => props.onToggle(route().name)} />
+        <span>{route().label ?? route().name}</span>
+        <Show when={route().observedPath && !route().administratorConfirmed}><small>Backup untested</small></Show>
       </label>}</For></div>
     </Show>
   </fieldset>
@@ -131,15 +130,14 @@ const PolicyFields: Component<PolicyFieldsProps> = (props) => {
 };
 
 const AiRoutingFields: Component<Props> = (props) => {
-  const current = record(props.current);
+  const current = untrack(() => record(props.current));
   const configuration = record(current.reasoningConfiguration);
   const assignments = record(configuration.routeAssignments);
   const contextWindows = record(current.routeContextWindows);
   let storedRoutes = [...new Set([...stringList(current.dynamicRoutes), ...Object.keys(assignments)])];
   const removedSavedRoutes = new Set<string>();
-  const [catalogRevision, setCatalogRevision] = createSignal(props.baseRevision);
-  createEffect(() => {
-    const revision = props.baseRevision;
+  const [catalogRevision, setCatalogRevision] = createSignal(untrack(() => props.baseRevision));
+  createEffect(() => props.baseRevision, revision => {
     if (revision !== undefined) setCatalogRevision((prior) => prior === undefined ? revision : Math.max(prior, revision));
   });
   const [routeState, setRouteState] = createStore<RouteDraft[]>(storedRoutes.map((name) => ({ name, contextWindow: typeof contextWindows[name] === 'number' ? contextWindows[name] as number : DEFAULT_CONTEXT_WINDOW, assignment: routeAssignment(assignments[name]) })));
@@ -161,7 +159,9 @@ const AiRoutingFields: Component<Props> = (props) => {
   const nativeSubmission = () => nativeSubmissionOf(nativeTargets());
   const [initialNativeSubmission, setInitialNativeSubmission] = createSignal(nativeSubmissionOf(initialNativeDrafts));
   const nativeDirty = () => JSON.stringify(nativeSubmission()) !== JSON.stringify(initialNativeSubmission()) || Object.keys(nativeChecks()).length > 0;
-  const setRoutes = (update: (items: RouteDraft[]) => RouteDraft[]) => setRouteState(reconcile(update(routeState), { key: 'name' }));
+  const setRoutes = (update: (items: RouteDraft[]) => RouteDraft[]) => setRouteState(draft => {
+    reconcile(update(draft), 'name')(draft);
+  });
   const updateRoute = (name: string, update: (route: RouteDraft) => RouteDraft) => setRoutes((items) => items.map((route) => route.name === name ? update(route) : route));
   const routeByName = (name: string) => routes().find((route) => route.name === name);
   const [gatewayRoutes, setGatewayRoutes] = createSignal<string[]>([]);
@@ -195,10 +195,10 @@ const AiRoutingFields: Component<Props> = (props) => {
   const [expandedRoute, setExpandedRoute] = createSignal<string>();
   const [expandedNative, setExpandedNative] = createSignal<number>();
   const [groups, setGroups] = createSignal<GroupDraft[]>(groupDrafts(current.groupRouting));
-  const [expandedGroup, setExpandedGroup] = createSignal<string | undefined>(groups()[0]?.accessGroup);
+  const [expandedGroup, setExpandedGroup] = createSignal<string | undefined>(untrack(groups)[0]?.accessGroup);
   const availableAccessGroups = stringList(current.availableAccessGroups);
   const unconfiguredGroups = createMemo(() => availableAccessGroups.filter((name) => !groups().some((group) => group.accessGroup === name)));
-  const [groupToAdd, setGroupToAdd] = createSignal(unconfiguredGroups()[0] ?? '');
+  const [groupToAdd, setGroupToAdd] = createSignal(untrack(unconfiguredGroups)[0] ?? '');
   const fallback = record(current.fallbackRouting ?? configuration.fallbackRouting);
   const [fallbackEnabled, setFallbackEnabled] = createSignal(fallback.enabled === true);
   const [fallbackPolicy, setFallbackPolicy] = createSignal({ piDefaultSource: (fallback.piDefaultSource === 'pi-native' || fallback.piDefaultSource === 'managed' ? fallback.piDefaultSource : undefined) as PiDefaultSource | undefined, ...(fallback.allowPersonalPiProviders === true && { allowPersonalPiProviders: true }), routes: stringList(fallback.routes), defaultRoute: text(fallback.defaultRoute), reasoning: isLevel(fallback.reasoning) ? fallback.reasoning : 'off' as PiReasoningLevel });
@@ -213,7 +213,7 @@ const AiRoutingFields: Component<Props> = (props) => {
   const [unavailableRouteProfiles, setUnavailableRouteProfiles] = createSignal<Record<string, string>>({});
   const [pendingRemoval, setPendingRemoval] = createSignal<string>();
   const [applyGroupsOpen, setApplyGroupsOpen] = createSignal(false);
-  const [applyGroupSource, setApplyGroupSource] = createSignal(groups()[0]?.accessGroup ?? '');
+  const [applyGroupSource, setApplyGroupSource] = createSignal(untrack(groups)[0]?.accessGroup ?? '');
   const [verifications, setVerifications] = createSignal<Record<string, VerificationDraft>>({});
   const verificationFor = (name: string): VerificationDraft => verifications()[name] ?? {};
   const updateVerification = (name: string, update: VerificationDraft) => setVerifications((items) => ({ ...items, [name]: update }));
@@ -230,13 +230,13 @@ const AiRoutingFields: Component<Props> = (props) => {
     customRevisions: customRevisions(),
     nativeTargets: nativeSubmission(),
   });
-  const initialRouteDraftKeys = new Map(routeDraft().map((route) => [route.name, JSON.stringify(route)]));
+  const initialRouteDraftKeys = new Map(untrack(routeDraft).map((route) => [route.name, JSON.stringify(route)]));
   const draftKey = (draft = draftSnapshot()) => JSON.stringify({ ...draft,
     groups: draft.groups.map((group) => ({ ...group, routes: [...group.routes].sort() })),
     fallback: draft.fallback.enabled ? { ...draft.fallback, routes: [...draft.fallback.routes].sort() } : draft.fallback,
   });
-  const [initialDraft, setInitialDraft] = createSignal(JSON.parse(JSON.stringify(draftSnapshot())) as ReturnType<typeof draftSnapshot>);
-  createEffect(() => props.onDirtyChange?.(draftKey() !== draftKey(initialDraft())));
+  const [initialDraft, setInitialDraft] = createSignal(JSON.parse(JSON.stringify(untrack(draftSnapshot))) as ReturnType<typeof draftSnapshot>);
+  createEffect(() => draftKey() !== draftKey(initialDraft()), dirty => { props.onDirtyChange?.(dirty); });
   let disposed = false;
   onCleanup(() => { disposed = true; });
 
@@ -334,7 +334,7 @@ const AiRoutingFields: Component<Props> = (props) => {
     && (activeGroups().length > 0 || groups().some(personalPolicy) || fallbackEnabled() && fallbackReady() || normalizedFallback().routes.length > 0 || gatewayDraft() !== undefined || nativeConfigurationReady()
       || verifiedRouteConfigurationReady());
   const saveHelp = () => !connectionReady() ? 'Check the AI Gateway connection before saving.' : policyInventoryPending() ? 'Wait for selected route models to finish loading.' : checksBusy() ? 'Wait for the current profile check to finish.' : fallbackEnabled() && !fallbackReady() ? 'Choose an available route or Pi built-in providers for fallback access, or turn fallback off.' : '';
-  createEffect(() => props.onReadyChange?.(canSave()));
+  createEffect(canSave, ready => { props.onReadyChange?.(ready); });
 
   const clearRouteVerification = (name: string) => {
     setCapabilityResults((items) => ({ ...items, [name]: undefined }));
@@ -350,7 +350,7 @@ const AiRoutingFields: Component<Props> = (props) => {
     else if (field === 'gateway') setGatewayId(value);
     else setReplacementToken(value);
     setCheckedConnection(undefined);
-    for (const route of routes()) updateRoute(route.name, (draft) => ({ ...draft, inventory: undefined, inventoryBusy: false, inventoryError: undefined }));
+    setRoutes(items => items.map(route => ({ ...route, inventory: undefined, inventoryBusy: false, inventoryError: undefined })));
     // Saved route and native authority remain draft inputs while connection changes are checked.
     // Preview revalidates it against the resolved gateway and provider configuration before Save.
   };
@@ -393,29 +393,27 @@ const AiRoutingFields: Component<Props> = (props) => {
       ...nativeTargets().filter((target) => target.id && removedIds.has(target.id)).map(nativeHandle)]);
     const prunePolicy = <T extends Pick<GroupDraft, 'routes' | 'defaultRoute' | 'reasoning'>>(policy: T) => withoutRoutes(policy, removedNames);
     const pruneFallback = (policy: FallbackRouting) => withoutFallbackRoutes(policy, removedNames);
-    batch(() => {
-      for (const name of removedRoutes) { removedSavedRoutes.add(name); initialRouteDraftKeys.delete(name); }
-      storedRoutes = storedRoutes.filter((name) => !removedRoutes.has(name));
-      setRoutes((items) => items.filter((route) => !removedRoutes.has(route.name)));
-      setNativeTargets((items) => items.filter((target) => !target.id || !removedIds.has(target.id)));
-      setInitialNativeSubmission((items) => items.filter((target) => !target.id || !removedIds.has(target.id)));
-      setGroups((items) => items.map(prunePolicy));
-      const nextFallback = pruneFallback(fallbackEnabled() ? { enabled: true, ...fallbackPolicy() } : { enabled: false });
-      setFallbackPolicy(prunePolicy);
-      setFallbackEnabled(nextFallback.enabled);
-      setRouteChecks((items) => Object.fromEntries(Object.entries(items).filter(([name]) => !removedRoutes.has(name))));
-      setNativeChecks((items) => Object.fromEntries(Object.entries(items).filter(([id]) => !removedIds.has(id))));
-      setVerifications((items) => Object.fromEntries(Object.entries(items).filter(([name]) => !removedRoutes.has(name))));
-      setCapabilityResults((items) => Object.fromEntries(Object.entries(items).filter(([name]) => !removedRoutes.has(name))));
-      setInitialDraft((draft) => ({ ...draft,
-        routes: draft.routes.filter((route) => !removedRoutes.has(route.name)),
-        nativeTargets: draft.nativeTargets.filter((target) => !target.id || !removedIds.has(target.id)),
-        groups: draft.groups.map(prunePolicy), fallback: pruneFallback(draft.fallback),
-      }));
-      if (expandedRoute() && removedRoutes.has(expandedRoute()!)) setExpandedRoute(undefined);
-      if (profileEditorRoute() && removedRoutes.has(profileEditorRoute()!)) setProfileEditorRoute(undefined);
-      if (removedIds.size) { setExpandedNative(undefined); setNativeProfileEditor(undefined); }
-    });
+    for (const name of removedRoutes) { removedSavedRoutes.add(name); initialRouteDraftKeys.delete(name); }
+    storedRoutes = storedRoutes.filter((name) => !removedRoutes.has(name));
+    setRoutes((items) => items.filter((route) => !removedRoutes.has(route.name)));
+    setNativeTargets((items) => items.filter((target) => !target.id || !removedIds.has(target.id)));
+    setInitialNativeSubmission((items) => items.filter((target) => !target.id || !removedIds.has(target.id)));
+    setGroups((items) => items.map(prunePolicy));
+    const nextFallback = pruneFallback(fallbackEnabled() ? { enabled: true, ...fallbackPolicy() } : { enabled: false });
+    setFallbackPolicy(prunePolicy);
+    setFallbackEnabled(nextFallback.enabled);
+    setRouteChecks((items) => Object.fromEntries(Object.entries(items).filter(([name]) => !removedRoutes.has(name))));
+    setNativeChecks((items) => Object.fromEntries(Object.entries(items).filter(([id]) => !removedIds.has(id))));
+    setVerifications((items) => Object.fromEntries(Object.entries(items).filter(([name]) => !removedRoutes.has(name))));
+    setCapabilityResults((items) => Object.fromEntries(Object.entries(items).filter(([name]) => !removedRoutes.has(name))));
+    setInitialDraft((draft) => ({ ...draft,
+      routes: draft.routes.filter((route) => !removedRoutes.has(route.name)),
+      nativeTargets: draft.nativeTargets.filter((target) => !target.id || !removedIds.has(target.id)),
+      groups: draft.groups.map(prunePolicy), fallback: pruneFallback(draft.fallback),
+    }));
+    if (expandedRoute() && removedRoutes.has(expandedRoute()!)) setExpandedRoute(undefined);
+    if (profileEditorRoute() && removedRoutes.has(profileEditorRoute()!)) setProfileEditorRoute(undefined);
+    if (removedIds.size) { setExpandedNative(undefined); setNativeProfileEditor(undefined); }
   };
   const checkConnection = async () => {
     if (gatewayKind() === 'account-api') {
@@ -459,16 +457,20 @@ const AiRoutingFields: Component<Props> = (props) => {
     } catch (error) {
       if (!disposed) { setCheckedConnection(undefined); setCatalogError(apiErrorMessage(error, 'The connection could not be checked. Try again.')); }
     } finally { if (!disposed) setCatalogBusy(false); }
+    // Inspect the reconciled catalog, not the previous connection's routes.
+    if (disposed) return;
+    flush();
     if (connectionReady()) for (const name of gatewayRoutes()) { if (disposed) break; await inspect(name); }
   };
-  onMount(() => { void checkConnection(); });
+  onSettled(() => { void checkConnection(); });
 
-  const setRouteProfile = (name: string, key: string) => {
-    const selected = dynamicRouteProfiles().find((profile) => refKey(profile) === key);
+  const setRouteProfile = (name: string, selection: string | ProfileRevisionRef | undefined) => {
+    const selected = typeof selection === 'string'
+      ? profileRef(dynamicRouteProfiles().find((profile) => refKey(profile) === selection)) : selection;
     setUnavailableRouteProfiles((items) => Object.fromEntries(Object.entries(items).filter(([route]) => route !== name)));
     clearRouteVerification(name);
-    updateRoute(name, (route) => ({ ...route, assignment: { ...route.assignment, activeProfile: selected ? profileRefFromEntry(selected) : undefined,
-      ...(route.assignment.legs && { legs: route.assignment.legs.map((leg) => ({ ...leg, ...(selected && { profileRef: profileRefFromEntry(selected) }) })) }),
+    updateRoute(name, (route) => ({ ...route, assignment: { ...route.assignment, activeProfile: selected,
+      ...(route.assignment.legs && { legs: route.assignment.legs.map((leg) => ({ ...leg, ...(selected && { profileRef: selected }) })) }),
     } }));
   };
   const adoptContract = (result: TargetDiscoveryResult) => {
@@ -639,7 +641,7 @@ const AiRoutingFields: Component<Props> = (props) => {
     if (!unconfiguredGroups().includes(accessGroup)) return;
     const selected = eligibleNames().length === 1 ? eligibleNames() : [];
     setGroups((items) => [...items, { accessGroup, routes: selected, defaultRoute: selected[0] ?? '', reasoning: preferredLevel(selected[0] ?? '') }]);
-    setExpandedGroup(accessGroup); setGroupToAdd(unconfiguredGroups()[0] ?? '');
+    setExpandedGroup(accessGroup); setGroupToAdd(unconfiguredGroups().find(name => name !== accessGroup) ?? '');
   };
   const copyGroupToAll = () => {
     const source = groups().find((group) => group.accessGroup === applyGroupSource());
@@ -667,19 +669,17 @@ const AiRoutingFields: Component<Props> = (props) => {
     const target = nativeTargets()[index];
     if (!target || target.busy) return;
     const handle = nativeHandle(target);
-    batch(() => {
-      if (target.id) setNativeChecks((checks) => Object.fromEntries(Object.entries(checks).filter(([id]) => id !== target.id)));
-      setNativeTargets((items) => items.filter((_, at) => at !== index));
-      if (handle) {
-        const removed = new Set([handle]);
-        setGroups((items) => items.map((policy) => withoutDraftRoutes(policy, removed)));
-        const nextFallback = withoutFallbackRoutes(fallbackEnabled() ? { enabled: true, ...fallbackPolicy() } : { enabled: false }, removed);
-        setFallbackPolicy((policy) => withoutDraftRoutes(policy, removed));
-        setFallbackEnabled(nextFallback.enabled);
-      }
-      setExpandedNative(undefined);
-      setNativeProfileEditor(undefined);
-    });
+    if (target.id) setNativeChecks((checks) => Object.fromEntries(Object.entries(checks).filter(([id]) => id !== target.id)));
+    setNativeTargets((items) => items.filter((_, at) => at !== index));
+    if (handle) {
+      const removed = new Set([handle]);
+      setGroups((items) => items.map((policy) => withoutDraftRoutes(policy, removed)));
+      const nextFallback = withoutFallbackRoutes(fallbackEnabled() ? { enabled: true, ...fallbackPolicy() } : { enabled: false }, removed);
+      setFallbackPolicy((policy) => withoutDraftRoutes(policy, removed));
+      setFallbackEnabled(nextFallback.enabled);
+    }
+    setExpandedNative(undefined);
+    setNativeProfileEditor(undefined);
   };
   const serializedConfiguration = createMemo<ReasoningConfiguration>(() => ({ schemaVersion: 1, customProfileRevisions: customRevisions(), fallbackRouting: fallbackRouting(),
     routeAssignments: Object.fromEntries(routes().flatMap((route) => route.assignment.activeProfile ? [[route.name, { ...route.assignment, activeProfile: route.assignment.activeProfile,
@@ -724,10 +724,10 @@ const AiRoutingFields: Component<Props> = (props) => {
       <Show when={!connectionReady() && !catalogBusy()}><p role="alert">{catalogError() || (catalog().routeCatalogStatus === 'ready' ? 'Check the edited connection before verifying routes.' : catalog().connection?.message) || 'Routes could not be read. Check the gateway URL, token, and AI Gateway Read permission.'}</p></Show>
     </section>
     <nav class="admin-routing-nav" aria-label="AI Gateway configuration sections">
-      <button type="button" aria-pressed={section() === 'connection'} onClick={() => setSection('connection')}>Connection</button>
-      <button type="button" aria-pressed={section() === 'routes'} onClick={() => setSection('routes')}>Dynamic routes</button>
-      <button type="button" aria-pressed={section() === 'native'} onClick={() => setSection('native')}>Native routes</button>
-      <button type="button" aria-pressed={section() === 'access'} onClick={() => setSection('access')}>Access &amp; fallback</button>
+      <button type="button" aria-pressed={section() === 'connection' ? 'true' : 'false'} onClick={() => setSection('connection')}>Connection</button>
+      <button type="button" aria-pressed={section() === 'routes' ? 'true' : 'false'} onClick={() => setSection('routes')}>Dynamic routes</button>
+      <button type="button" aria-pressed={section() === 'native' ? 'true' : 'false'} onClick={() => setSection('native')}>Native routes</button>
+      <button type="button" aria-pressed={section() === 'access' ? 'true' : 'false'} onClick={() => setSection('access')}>Access &amp; fallback</button>
     </nav>
 
     <section hidden={section() !== 'connection'} class="admin-routing-pane" aria-labelledby="connection-heading">
@@ -752,7 +752,7 @@ const AiRoutingFields: Component<Props> = (props) => {
         const evidence = () => route.assignment.verification?.capabilities ?? check().result?.capabilitySummary;
         const legs = () => route.inventory?.legs ?? [];
         return <article class="admin-route-entry" aria-label={`${route.name} route`}>
-          <button type="button" class="admin-route-toggle" aria-label={`Configure ${route.name}`} aria-expanded={expandedRoute() === route.name} aria-controls={`route-panel-${encodeURIComponent(route.name)}`} onClick={() => setExpandedRoute(expandedRoute() === route.name ? undefined : route.name)}>
+          <button type="button" class="admin-route-toggle" aria-label={`Configure ${route.name}`} aria-expanded={expandedRoute() === route.name ? 'true' : 'false'} aria-controls={`route-panel-${encodeURIComponent(route.name)}`} onClick={() => setExpandedRoute(expandedRoute() === route.name ? undefined : route.name)}>
             <span><strong>Dynamic Route - {route.name}</strong><small>{activeNames().includes(route.name) ? 'Assigned to access policy' : 'Not active in a policy'}</small></span>
             <span class="admin-check-pill" data-state={routeStatus(route).state}>{routeStatus(route).label}</span><span class="admin-route-chevron" aria-hidden="true">›</span>
           </button>
@@ -802,7 +802,7 @@ const AiRoutingFields: Component<Props> = (props) => {
 
             <p class="admin-field-help">Verify runs a live check and may use provider credits. Its result appears above.</p>
             <Show when={profile()}><p class="admin-field-help">Mark as verified records your own assessment without a live check; it is not automated evidence.</p></Show>
-            <Show when={profileEditorRoute() === route.name}><ReasoningProfileEditor route={route.name} context={managementContext(route.name)} onBusyChange={setProfileEditorBusy} existingRevisions={customRevisions()} onCancel={() => setProfileEditorRoute(undefined)} onSelectProfile={(ref) => { setProfileEditorRoute(undefined); setRouteProfile(route.name, refKey(ref)); }} onSave={(revision) => { setProfileEditorRoute(undefined); setCustomRevisions((items) => [...items, revision]); setRouteProfile(route.name, refKey(profileRef(revision))); setPendingProfileName(String(revision.name ?? 'New profile')); }} /></Show>
+            <Show when={profileEditorRoute() === route.name}><ReasoningProfileEditor route={route.name} context={managementContext(route.name)} onBusyChange={setProfileEditorBusy} existingRevisions={customRevisions()} onCancel={() => setProfileEditorRoute(undefined)} onSelectProfile={(ref) => { setProfileEditorRoute(undefined); setRouteProfile(route.name, refKey(ref)); }} onSave={(revision) => { setProfileEditorRoute(undefined); setCustomRevisions((items) => [...items, revision]); setRouteProfile(route.name, profileRef(revision)); setPendingProfileName(String(revision.name ?? 'New profile')); }} /></Show>
             </details>
             <Show when={!gatewayRoutes().includes(route.name)}><button type="button" class="admin-link-button admin-danger-link" aria-label={`Remove ${route.name} stale route`} onClick={() => setPendingRemoval(route.name)}>Remove stale route</button></Show>
             <Show when={pendingRemoval() === route.name}><div class="admin-confirmation" role="alert"><strong>Remove this stale route?</strong><p>It will also be removed from draft access policies.</p><button type="button" class="admin-secondary-button" onClick={() => setPendingRemoval(undefined)}>Keep route</button><button type="button" class="admin-primary-button" aria-label={`Confirm remove ${route.name}`} onClick={() => confirmRemove(route.name)}>Confirm removal</button></div></Show>
@@ -814,7 +814,7 @@ const AiRoutingFields: Component<Props> = (props) => {
 
     <section hidden={section() !== 'native'} class="admin-routing-pane" aria-labelledby="native-heading">
       <div class="admin-subsection-heading"><div><h3 id="native-heading">Native routes</h3><p>Select a Bedrock model and Discover its configuration automatically. Saved transports remain unchanged. Other native protocols retain their existing advanced workflow until explicitly extended.</p></div><span class="admin-status">{nativeTargets().length} targets</span></div>
-      <div class="admin-route-overview"><Index each={nativeTargets()}>{(target, index) => {
+      <div class="admin-route-overview"><For keyed={false} each={nativeTargets()}>{(target, index) => {
         const clearProof = (update: Partial<NativeDraft>) => {
           if (target().id) setNativeChecks((checks) => ({ ...checks, [target().id!]: null }));
           setNativeTargets((items) => items.map((item, at) => at === index ? { ...item, ...update, enabled: false, verification: undefined, discoveryResult: undefined, checkResult: undefined, error: undefined } : item));
@@ -826,7 +826,7 @@ const AiRoutingFields: Component<Props> = (props) => {
         const title = () => `Native Route - ${providerLabel(target().provider)} - ${target().model || 'Add model'}`;
         return <article class="admin-route-entry" aria-label={`${target().label || 'New'} native target`}>
           <div class="admin-native-target-heading">
-            <button type="button" class="admin-route-toggle" aria-label={`Configure ${title()}`} aria-expanded={expandedNative() === index} aria-controls={`native-panel-${index}`} onClick={() => setExpandedNative(expandedNative() === index ? undefined : index)}>
+            <button type="button" class="admin-route-toggle" aria-label={`Configure ${title()}`} aria-expanded={expandedNative() === index ? 'true' : 'false'} aria-controls={`native-panel-${index}`} onClick={() => setExpandedNative(expandedNative() === index ? undefined : index)}>
               <span><strong>{title()}</strong><small>{target().label || 'New target'}</small></span>
               <span class="admin-check-pill" data-state={nativeReady(target()) ? 'passed' : 'unclear'}>{nativeReady(target()) ? target().verification?.method === 'administrator' ? 'Administrator-confirmed' : 'Verified' : target().busy ? 'Checking…' : providerMissing() ? 'Provider not configured' : 'Not ready'}</span><span class="admin-route-chevron" aria-hidden="true">›</span>
             </button>
@@ -880,7 +880,7 @@ const AiRoutingFields: Component<Props> = (props) => {
               <Show when={nativeProfileEditor() === index}><ReasoningProfileEditor route={`${target().provider}/${target().model}`} discoverCompatibility={() => discoverNativeCompatibility({ target: nativeSubmission()[index], ...(gatewayDraft() && { gateway: gatewayDraft()! }), maxCompletionTokens: DISCOVERY_COMPLETION_TOKENS })} onBusyChange={setProfileEditorBusy} existingRevisions={customRevisions()} onCancel={() => setNativeProfileEditor(undefined)} onSelectProfile={(ref) => { setNativeProfileEditor(undefined); clearProof({ profileRef: ref }); }} onSave={(revision) => { const ref = profileRef(revision); if (!ref) return; setNativeProfileEditor(undefined); setCustomRevisions((items) => [...items, revision]); clearProof({ profileRef: ref }); setPendingProfileName(String(revision.name ?? 'New profile')); }} /></Show>
               </details>
             </div></article>;
-          }}</Index></div>
+          }}</For></div>
       <Show when={!selectableProviders().length}><p class="admin-status-text">{catalog().providerCatalogStatus === 'ready'
         ? 'No provider configurations are available to add.'
         : 'Provider discovery is unavailable. Check the connection to add a Native Route.'}</p></Show>
@@ -896,7 +896,7 @@ const AiRoutingFields: Component<Props> = (props) => {
       <Show when={unconfiguredGroups().length}><div class="admin-add-row"><label class="admin-form-field"><span>Access group</span><select aria-label="Unconfigured access group" value={groupToAdd()} onChange={(event) => setGroupToAdd(event.currentTarget.value)}><For each={unconfiguredGroups()}>{(group) => <option value={group} selected={group === groupToAdd()}>{group}</option>}</For></select></label><button type="button" class="admin-secondary-button" onClick={addGroupPolicy}>Add group policy</button></div></Show>
       <Show when={!availableAccessGroups.length}><p class="admin-status-text">Configure an Access group in Environment → Access before assigning a route.</p></Show>
       <For each={groups()}>{(group) => <section class="admin-access-policy">
-        <div class="admin-policy-heading"><button type="button" class="admin-policy-toggle" aria-label={`${group.accessGroup} policy`} aria-expanded={expandedGroup() === group.accessGroup} onClick={() => setExpandedGroup(expandedGroup() === group.accessGroup ? undefined : group.accessGroup)}><strong>{group.accessGroup}</strong><span>{normalizedPolicy(group).routes.length} available routes</span></button><button type="button" class="admin-link-button admin-danger-link" aria-label={`Remove ${group.accessGroup} policy`} onClick={() => setGroups((items) => items.filter((item) => item.accessGroup !== group.accessGroup))}>Remove policy</button></div>
+        <div class="admin-policy-heading"><button type="button" class="admin-policy-toggle" aria-label={`${group.accessGroup} policy`} aria-expanded={expandedGroup() === group.accessGroup ? 'true' : 'false'} onClick={() => setExpandedGroup(expandedGroup() === group.accessGroup ? undefined : group.accessGroup)}><strong>{group.accessGroup}</strong><span>{normalizedPolicy(group).routes.length} available routes</span></button><button type="button" class="admin-link-button admin-danger-link" aria-label={`Remove ${group.accessGroup} policy`} onClick={() => setGroups((items) => items.filter((item) => item.accessGroup !== group.accessGroup))}>Remove policy</button></div>
         <div hidden={expandedGroup() !== group.accessGroup}>
           <Show when={group.routes.some((name) => !eligibleNames().includes(name))}><p class="admin-route-scope-warning">{connectionDraft() ? 'Unavailable routes cannot be selected. Retained references are still checked during Review.' : 'Unconfirmed or unavailable routes are inactive and will not be included when you Save.'}</p></Show>
           <PolicyFields onSource={source => setGroups(items => items.map(item => item.accessGroup === group.accessGroup ? { ...item, piDefaultSource: source } : item))} onPersonalProviders={enabled => setGroups(items => items.map(item => item.accessGroup === group.accessGroup ? personalPermission(item, enabled) : item))} label={group.accessGroup} options={eligiblePolicyOptions()} policy={normalizedPolicy(group)} levels={supportedLevels(normalizedPolicy(group).defaultRoute)} defaultPlaceholder={defaultPlaceholder(group)} onToggle={(name) => setGroups((items) => items.map((item) => item.accessGroup === group.accessGroup ? togglePolicyRoute(item, name) : item))} onDefault={(name) => setGroups((items) => items.map((item) => item.accessGroup === group.accessGroup ? editPolicyDefault(item, name) : item))} onReasoning={(level) => setGroups((items) => items.map((item) => item.accessGroup === group.accessGroup ? editPolicyReasoning(item, level) : item))} />

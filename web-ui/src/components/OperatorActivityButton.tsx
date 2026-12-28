@@ -1,5 +1,6 @@
-import { For, Show, createMemo, createResource, createSignal, onCleanup, onMount, type Component } from 'solid-js';
-import { Portal } from 'solid-js/web';
+import { For, Show, createMemo, createSignal, onSettled, type Component } from 'solid-js';
+import { createRequest } from '../hooks/createRequest';
+import { Portal } from '@solidjs/web';
 import { mdiDeveloperBoard, mdiClose, mdiMagnify, mdiChevronLeft } from '@mdi/js';
 import Icon from './Icon';
 import OperatorInstalled from './OperatorInstalled';
@@ -32,24 +33,19 @@ const OperatorActivityButton: Component<Props> = props => {
   const [locked, setLocked] = createSignal(false);
   const [cancelling, setCancelling] = createSignal<string>();
   const [actionMessage, setActionMessage] = createSignal('');
-  const [loadError, setLoadError] = createSignal(false);
   const [loadedAt, setLoadedAt] = createSignal<number>();
   const [cursor, setCursor] = createSignal<string | null>(null);
   const [previous, setPrevious] = createSignal<Array<string | null>>([]);
   const [search, setSearch] = createSignal('');
   const [operator, setOperator] = createSignal('');
-  const [activities, { refetch }] = createResource(() => [props.enabled, cursor()] as const, async ([enabled, after]) => {
-    if (!enabled) return { items: [], nextCursor: null, workingCount: 0, unreadCount: 0, latestSequence: 0 };
-    try {
-      const value = await listOperatorActivities(after);
-      if (!active) return null;
-      setLoadError(false); setLoadedAt(Date.now()); return value;
-    }
-    catch { if (active) setLoadError(true); return null; }
-  });
+  const { data: activities, loading: activitiesLoading, failed: loadError, refetch } = createRequest(
+    () => props.enabled ? { after: cursor() } : null,
+    ({ after }) => listOperatorActivities(after),
+    () => setLoadedAt(Date.now()),
+  );
   const [selected, setSelected] = createSignal<string | null>(null);
   const [diagnostics, setDiagnostics] = createSignal(false);
-  const [detail, { refetch: refetchDetail }] = createResource(selected, async id => id ? getOperatorActivity(id) : null);
+  const { data: detail, loading: detailLoading, failed: detailFailed, refetch: refetchDetail } = createRequest(selected, getOperatorActivity);
   const select = (id: string | null) => { setDiagnostics(false); setActionMessage(''); setSelected(id); };
   const nextPage = () => {
     const next = activities()?.nextCursor;
@@ -110,14 +106,14 @@ const OperatorActivityButton: Component<Props> = props => {
       setPosition({ top: rect.bottom + 8, right: window.innerWidth - rect.right });
     }
   };
-  onMount(() => {
+  onSettled(() => {
     document.addEventListener('keydown', keydown); document.addEventListener('mousedown', clickOutside);
     window.addEventListener('resize', closeOnResize);
-  });
-  onCleanup(() => {
-    active = false;
-    document.removeEventListener('keydown', keydown); document.removeEventListener('mousedown', clickOutside);
-    window.removeEventListener('resize', closeOnResize);
+    return () => {
+      active = false;
+      document.removeEventListener('keydown', keydown); document.removeEventListener('mousedown', clickOutside);
+      window.removeEventListener('resize', closeOnResize);
+    };
   });
   const updatedDate = (value: string | number) => new Date(value);
   const stale = (value: string | number) => Date.now() - updatedDate(value).getTime() > 2 * 60_000;
@@ -137,9 +133,9 @@ const OperatorActivityButton: Component<Props> = props => {
     catch { setActionMessage('Copy unavailable. Select the full activity ID to copy it.'); }
   };
   const renderTrigger = () => (
-      <button ref={trigger} type="button" class={props.inProfile ? 'header-user-dropdown-item operator-activity-trigger' : 'header-icon-button operator-activity-trigger'}
-        classList={{ 'session-switcher--mobile': props.compact && !props.inProfile }}
-        aria-label="Operator activity" aria-expanded={open()} onClick={toggle}>
+      <button ref={trigger} type="button" class={[props.inProfile ? 'header-user-dropdown-item operator-activity-trigger' : 'header-icon-button operator-activity-trigger',
+          { 'session-switcher--mobile': props.compact && !props.inProfile }]}
+        aria-label="Operator activity" aria-expanded={open() ? 'true' : 'false'} onClick={toggle}>
         <Icon path={mdiDeveloperBoard} size={props.inProfile ? 16 : 22} />
         <Show when={props.inProfile}><span>Operators</span></Show>
         <Show when={unread() > 0}><span class="operator-activity-badge">{unread()}</span></Show>
@@ -152,15 +148,15 @@ const OperatorActivityButton: Component<Props> = props => {
       </Show>
       <Portal><Show when={open()}>
         <div class="operator-activity-backdrop" aria-hidden="true" />
-        <section ref={panel} class="operator-activity-panel operator-activity-panel--portal operator-dropdown" classList={{
+        <section ref={panel} class={['operator-activity-panel operator-activity-panel--portal operator-dropdown', {
           'operator-activity-panel--active': segment() === 'Installed' || working() > 0 || (activities()?.items.length ?? 0) > 1 || !!selected(),
           'operator-activity-panel--compact': segment() === 'Runs' && working() === 0 && (activities()?.items.length ?? 0) <= 1 && !selected(),
-          'operator-activity-panel--empty': !activities.loading && !loadError() && !activities()?.items.length,
-        }} style={viewportWidth() > 640 ? { top: `${position().top}px`, right: `${position().right}px` } : undefined}
+          'operator-activity-panel--empty': !activitiesLoading() && !loadError() && !activities()?.items.length,
+        }]} style={viewportWidth() > 640 ? { top: `${position().top}px`, right: `${position().right}px` } : undefined}
           tabindex="-1" role="dialog" aria-label="Operator activity" aria-modal="false">
           <header><h2>Operators</h2><button type="button" class="header-icon-button" aria-label="Close operators" disabled={locked()} onClick={close}><Icon path={mdiClose} size={20} /></button></header>
           <div class="operator-dropdown-segments" role="tablist" aria-label="Operator views">
-            <For each={['Runs', 'Installed'] as const}>{name => <button type="button" role="tab" aria-selected={segment() === name}
+            <For each={['Runs', 'Installed'] as const}>{name => <button type="button" role="tab" aria-selected={segment() === name ? 'true' : 'false'}
               aria-controls={`operator-${name.toLowerCase()}-panel`} id={`operator-${name.toLowerCase()}-tab`}
               tabindex={segment() === name ? 0 : -1} disabled={locked()} onClick={() => changeSegment(name)}
               onKeyDown={event => { if (!locked() && ['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) {
@@ -173,7 +169,7 @@ const OperatorActivityButton: Component<Props> = props => {
               <div class="operator-run-filters"><label class="operator-run-search"><Icon path={mdiMagnify} size={18} aria-hidden="true" /><input type="search" aria-label="Find a run" placeholder="Find a run…" value={search()} onInput={event => setSearch(event.currentTarget.value)} /></label>
                 <div class="operator-dropdown-heading"><h3>Recent runs</h3><select aria-label="Filter runs by operator" value={operator()} onChange={event => setOperator(event.currentTarget.value)}><option value="">ALL OPERATORS</option><For each={operators()}>{entry => <option value={entry[0]}>{entry[1].toUpperCase()}</option>}</For></select></div>
                 <small class="operator-dropdown-muted">Search and filter apply to the current page.</small></div>
-              <Show when={!activities.loading} fallback={<div class="operator-activity-state">Loading activity…</div>}>
+              <Show when={!activitiesLoading()} fallback={<div class="operator-activity-state">Loading activity…</div>}>
                 <Show when={!loadError()} fallback={<div class="operator-activity-state"><strong>Activity unavailable</strong><span>Last known state cannot be treated as current.</span><button type="button" onClick={() => void refetch()}>Retry</button><Show when={cursor()}><button type="button" onClick={() => { setPrevious([]); setCursor(null); }}>Return to newest</button></Show></div>}>
                   <div class="operator-activity-list"><Show when={visible().length} fallback={<p class="operator-activity-state">{activities()?.items.length ? 'No matching runs' : 'No activity'}</p>}>
                     <For each={visible()}>{item => <article class="operator-activity-item">
@@ -194,7 +190,7 @@ const OperatorActivityButton: Component<Props> = props => {
               </Show>
             </>}>
               <div class="operator-dropdown-body"><button type="button" class="operator-back-action" onClick={() => select(null)}><Icon path={mdiChevronLeft} size={18} aria-hidden="true" />Back to activities</button>
-                <Show when={!detail.loading} fallback={<p>Loading activity detail…</p>}><Show when={!detail.error && detail()} fallback={<div role="alert">Activity detail unavailable<button type="button" onClick={() => void refetchDetail()}>Retry detail</button></div>}>
+                <Show when={!detailLoading()} fallback={<p>Loading activity detail…</p>}><Show when={!detailFailed() && detail()} fallback={<div role="alert">Activity detail unavailable<button type="button" onClick={() => void refetchDetail()}>Retry detail</button></div>}>
                   {value => <div class="operator-activity-detail"><h3>{value().operatorName || value().operatorId}</h3><Show when={value().context}><p>{value().context}</p></Show>
                     <Show when={value().version}><p>Version: {value().version}</p></Show><p>Execution: {value().executionStatus}</p>
                     <Show when={nativeSelection(value().inferenceSelection)}>{selection => <p>Inference: Pi built-in providers · {selection().provider} / {selection().model} · {reasoningLabel(selection().reasoningLevel)}<Show when={selection().reasoningLevel !== null}> ({selection().reasoningSource === 'installation' ? 'installation override' : selection().reasoningSource === 'default' ? 'Medium default' : selection().reasoningSource ? 'inherited Pi default' : 'reasoning origin unavailable'})</Show></p>}</Show>
@@ -204,7 +200,7 @@ const OperatorActivityButton: Component<Props> = props => {
                       <Show when={value().attention && !value().authFailure}><p class="operator-activity-attention">Needs attention</p></Show><Show when={value().progress}><p>Progress: {value().progress}</p></Show><Show when={value().checkpoint != null}><p>Checkpoint saved. Work may still be in progress.</p></Show>
                       <p>Activity ID: <span class="operator-full-id">{value().activityId}</span></p><button type="button" onClick={() => void copyId()}>Copy activity ID</button>
                       <small>Updated {formatOperatorTimestamp(updatedDate(value().updatedAt))}<Show when={stale(value().updatedAt) && workingStates.has(value().executionStatus)}> · Last observation may be stale</Show></small></div>
-                    <button type="button" aria-expanded={diagnostics()} onClick={() => setDiagnostics(value => !value)}>{diagnostics() ? 'Hide diagnostics' : 'View diagnostics'}</button><Show when={diagnostics()}><OperatorActivityDiagnostics activityId={value().activityId} openOnMount /></Show>
+                    <button type="button" aria-expanded={diagnostics() ? 'true' : 'false'} onClick={() => setDiagnostics(value => !value)}>{diagnostics() ? 'Hide diagnostics' : 'View diagnostics'}</button><Show when={diagnostics()}><OperatorActivityDiagnostics activityId={value().activityId} openOnMount /></Show>
                   </div>}
                 </Show></Show>
               </div>

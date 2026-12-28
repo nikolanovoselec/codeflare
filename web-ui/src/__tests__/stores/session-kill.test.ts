@@ -1,4 +1,4 @@
-import { createComputed, createRoot } from 'solid-js';
+import { createEffect, createRoot } from 'solid-js';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 // Like session.test.ts, model the mounted runtime through the terminal store's
@@ -248,7 +248,10 @@ describe('REQ-SESSION-038: session KILL through the public store and HTTP bounda
       ? original.promise : replacement.promise;
     const canRetry: boolean[] = [];
     const dispose = createRoot(dispose => {
-      createComputed(() => { canRetry.push(sessionStore.canRetryCloneStart(restart)); });
+      createEffect(
+        () => sessionStore.canRetryCloneStart(restart),
+        allowed => { canRetry.push(allowed); },
+      );
       return dispose;
     });
     const oldStop = sessionStore.stopSession(restart);

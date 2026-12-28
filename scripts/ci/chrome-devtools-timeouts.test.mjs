@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { channel } from 'node:diagnostics_channel';
 import { appendFileSync, cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import test from 'node:test';
@@ -81,7 +82,29 @@ test('REQ-BROWSER-009 AC3: the real Chrome SDK applies six-minute page and remot
     const { saveLogsToFile, flushLogs } = await load('utils/logger.js');
     const logPath = resolve(root, 'connect.log');
     const log = saveLogsToFile(logPath);
-    const remote = await manager.ensureBrowser().finally(() => flushLogs(log));
+    // A longer CDP budget must not reopen an expired handshake window.
+    // Observe the actual outgoing HTTP upgrade, not the SDK's option object.
+    const requests = channel('http.client.request.start');
+    const authenticatedUpgrades = [];
+    const observe = ({ request }) => {
+      if (request.getHeader('upgrade') === 'websocket') {
+        authenticatedUpgrades.push(request.getHeader('authorization') === 'Bearer fixture-only');
+      }
+    };
+    requests.subscribe(observe);
+    let remote;
+    try {
+      await assert.rejects(manager.ensureBrowser(performance.now() - 1), error => {
+        assert.match(error.cause?.message ?? '', /timed out before starting the WebSocket handshake/);
+        return true;
+      });
+      assert.deepEqual(authenticatedUpgrades, []);
+      remote = await manager.ensureBrowser();
+      assert.deepEqual(authenticatedUpgrades, [true]);
+    } finally {
+      requests.unsubscribe(observe);
+      await flushLogs(log);
+    }
     const diagnostics = readFileSync(logPath, 'utf8');
     assert.match(diagnostics, /Authorization/);
     assert.doesNotMatch(diagnostics, /fixture-only/);

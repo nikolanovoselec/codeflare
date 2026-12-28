@@ -1,4 +1,5 @@
 import { createSignal } from 'solid-js';
+import { publishStore } from './store-write';
 import type { Terminal } from '@xterm/xterm';
 import type { FitAddon } from '@xterm/addon-fit';
 import { CSS_TRANSITION_DELAY_MS } from '../lib/constants';
@@ -108,7 +109,7 @@ function refitAllTerminals(): void {
 }
 
 export function triggerLayoutResize(): void {
-  setLayoutChangeCounter((c) => c + 1);
+  publishStore(() => setLayoutChangeCounter((c) => c + 1));
 
   setTimeout(() => {
     requestAnimationFrame(() => refitAllTerminals());

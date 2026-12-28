@@ -1,6 +1,6 @@
-import { For, Show, createEffect, createSignal, onCleanup, onMount } from 'solid-js';
+import { For, Show, createEffect, createSignal, onFlush } from 'solid-js';
 import { mdiCheck, mdiChevronDown, mdiFormDropdown } from '@mdi/js';
-import { Portal } from 'solid-js/web';
+import { Portal } from '@solidjs/web';
 import type { PiSurface } from '../types';
 import Icon from './Icon';
 import ScrambleText from './ScrambleText';
@@ -41,7 +41,7 @@ export default function PiWorkspaceMode(props: PiWorkspaceModeBinding & { presen
   let popup: HTMLDivElement | undefined;
   const [position, setPosition] = createSignal<{ top: number; right: number }>();
 
-  onMount(() => {
+  createEffect(() => [current(), preferred(), props.fitContainer] as const, () => {
     const actions = root?.parentElement;
     const header = actions?.parentElement;
     if (!props.fitContainer || !header || !actions || !root || typeof ResizeObserver === 'undefined') return;
@@ -66,34 +66,27 @@ export default function PiWorkspaceMode(props: PiWorkspaceModeBinding & { presen
     observer.observe(actions);
     observer.observe(labelBox);
     for (const child of header.children) if (child !== actions) observer.observe(child);
-    createEffect(() => {
-      current();
-      measure();
-    });
-    onCleanup(() => observer.disconnect());
+    measure();
+    return () => observer.disconnect();
   });
 
   const triggerDisabled = () => props.disabled && !props.pendingTarget;
-  createEffect(() => {
-    if (open() && triggerDisabled()) setOpen(false);
+  createEffect(() => open() && triggerDisabled(), disabled => {
+    if (disabled) setOpen(false);
   });
 
   const close = () => {
     setOpen(false);
     trigger?.focus();
   };
-  createEffect((previous: PiSurface) => {
-    const active = props.value;
+  createEffect(() => props.value, (active, previous) => {
     if (active !== previous && open()) close();
-    return active;
-  }, props.value);
-  createEffect((previous?: PiSurface) => {
-    const pending = props.pendingTarget;
+  }, { defer: true });
+  createEffect(() => props.pendingTarget, (pending, previous) => {
     if (previous && !pending && open()) close();
-    return pending;
   });
-  createEffect(() => {
-    if (!open() || !props.pendingTarget) return;
+  createEffect(() => open() && props.pendingTarget, pending => {
+    if (!pending) return;
     // The pending backdrop is pointer-transparent so header actions still work.
     const dismissOutside = (event: PointerEvent) => {
       const hit = event.target;
@@ -101,7 +94,7 @@ export default function PiWorkspaceMode(props: PiWorkspaceModeBinding & { presen
       setOpen(false);
     };
     document.addEventListener('pointerdown', dismissOutside, true);
-    onCleanup(() => document.removeEventListener('pointerdown', dismissOutside, true));
+    return () => document.removeEventListener('pointerdown', dismissOutside, true);
   });
   const toggle = () => {
     if (open()) { close(); return; }
@@ -111,8 +104,11 @@ export default function PiWorkspaceMode(props: PiWorkspaceModeBinding & { presen
   };
   const select = (value: PiSurface) => {
     if (value !== props.value) props.onSelect(value);
-    if (props.pendingTarget) popup?.focus();
-    else if (open()) close();
+    onFlush(() => {
+      if (!popup?.isConnected || !open()) return;
+      if (props.pendingTarget) popup.focus();
+      else close();
+    });
   };
 
   const triggerLabel = () => <>
@@ -127,8 +123,8 @@ export default function PiWorkspaceMode(props: PiWorkspaceModeBinding & { presen
         </span>
       </Show>
       <button ref={trigger} type="button" data-tour="mode" data-workspace-mode-focus data-workspace-mode={props.value}
-        classList={{ 'session-switcher': true, 'session-switcher--mobile': presentation() === 'icon' }}
-        aria-label={`Workspace mode: ${label(current())}`} aria-expanded={open()}
+        class={{ 'session-switcher': true, 'session-switcher--mobile': presentation() === 'icon' }}
+        aria-label={`Workspace mode: ${label(current())}`} aria-expanded={open() ? 'true' : 'false'}
         disabled={triggerDisabled()} onClick={toggle}
         onKeyDown={event => { if (event.key === 'Escape' && open()) { event.stopPropagation(); close(); } }}>
         <Show when={presentation() === 'text'} fallback={
@@ -144,8 +140,7 @@ export default function PiWorkspaceMode(props: PiWorkspaceModeBinding & { presen
       </span>
       <Show when={open()}>
         <Portal>
-          <div class="header-user-dropdown-overlay"
-            classList={{ 'workspace-mode-overlay--pending': !!props.pendingTarget }} data-testid="workspace-mode-overlay"
+          <div class={{ 'header-user-dropdown-overlay': true, 'workspace-mode-overlay--pending': !!props.pendingTarget }} data-testid="workspace-mode-overlay"
             onClick={event => { if (event.target === event.currentTarget) close(); }}>
             <div ref={element => {
               popup = element;
@@ -161,7 +156,7 @@ export default function PiWorkspaceMode(props: PiWorkspaceModeBinding & { presen
               }}>
               <For each={choices}>{choice => (
                 <button type="button" class="header-user-dropdown-item header-workspace-mode-choice" aria-label={label(choice)}
-                  aria-pressed={props.value === choice.value} disabled={props.disabled || !!props.pendingTarget} onClick={() => select(choice.value)}>
+                  aria-pressed={props.value === choice.value ? 'true' : 'false'} disabled={props.disabled || !!props.pendingTarget} onClick={() => select(choice.value)}>
                   <span aria-hidden="true" class="workspace-mode-choice-label" data-label={label(choice)}>
                     <Show when={props.pendingTarget === choice.value} fallback={<span>{label(choice)}</span>}>
                       <ScrambleText text={label(choice)} skipInitialHold />

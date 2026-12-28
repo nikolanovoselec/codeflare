@@ -1,6 +1,6 @@
 /**
  * Prefill hydration appliers, extracted from setup.ts's loadExistingConfig.
- * Each function mutates a Solid `produce()` draft of the setup-wizard state —
+ * Each function mutates a Solid store draft of the setup-wizard state —
  * the store owns WHEN to hydrate (status branching and request success);
  * these own WHAT maps from the backend payloads into the state.
  */

@@ -103,7 +103,7 @@ const SessionSection: Component<SessionSectionProps> = (props) => {
               onChange={() => props.onSessionModeChange('default')}
               disabled={props.seedUpdateActive()}
               role="radio"
-              aria-checked={props.currentSessionMode() === 'default'}
+              aria-checked={props.currentSessionMode() === 'default' ? 'true' : 'false'}
               data-testid="session-mode-default"
             />
             Standard
@@ -119,7 +119,7 @@ const SessionSection: Component<SessionSectionProps> = (props) => {
               onChange={() => props.onSessionModeChange('advanced')}
               disabled={!props.canUseAdvanced() || props.seedUpdateActive()}
               role="radio"
-              aria-checked={props.currentSessionMode() === 'advanced'}
+              aria-checked={props.currentSessionMode() === 'advanced' ? 'true' : 'false'}
               data-testid="session-mode-advanced"
             />
             Pro
@@ -153,7 +153,7 @@ const SessionSection: Component<SessionSectionProps> = (props) => {
                 checked={props.defaultWorkspace() === 'terminal'}
                 onChange={() => props.onDefaultWorkspaceChange('terminal')}
                 role="radio"
-                aria-checked={props.defaultWorkspace() === 'terminal'}
+                aria-checked={props.defaultWorkspace() === 'terminal' ? 'true' : 'false'}
                 data-testid="default-workspace-terminal"
               />
               Agent
@@ -166,7 +166,7 @@ const SessionSection: Component<SessionSectionProps> = (props) => {
                 checked={props.defaultWorkspace() === 'vscode'}
                 onChange={() => props.onDefaultWorkspaceChange('vscode')}
                 role="radio"
-                aria-checked={props.defaultWorkspace() === 'vscode'}
+                aria-checked={props.defaultWorkspace() === 'vscode' ? 'true' : 'false'}
                 data-testid="default-workspace-vscode"
               />
               VS Code
@@ -190,7 +190,7 @@ const SessionSection: Component<SessionSectionProps> = (props) => {
             <span class="type-label">Enter key as send</span>
             <button type="button" id="settings-vibe-enter" role="switch"
               class={`toggle ${props.vibeEnterSends ? 'toggle-on' : ''}`}
-              aria-checked={props.vibeEnterSends} aria-describedby="settings-vibe-enter-hint"
+              aria-checked={props.vibeEnterSends ? 'true' : 'false'} aria-describedby="settings-vibe-enter-hint"
               onClick={() => props.updateSetting('vibeEnterSends', !props.vibeEnterSends)}>
               <span class="toggle-thumb" />
             </button>
@@ -221,7 +221,7 @@ const SessionSection: Component<SessionSectionProps> = (props) => {
             class={`toggle ${props.herdrEnabled() ? 'toggle-on' : ''}`}
             onClick={props.onHerdrToggle}
             role="switch"
-            aria-checked={props.herdrEnabled()}
+            aria-checked={props.herdrEnabled() ? 'true' : 'false'}
             data-testid="settings-herdr-toggle"
           >
             <span class="toggle-thumb" />
@@ -250,7 +250,7 @@ const SessionSection: Component<SessionSectionProps> = (props) => {
             class={`toggle ${props.fastStartEnabled() ? 'toggle-on' : ''}`}
             onClick={props.onFastStartToggle}
             role="switch"
-            aria-checked={props.fastStartEnabled()}
+            aria-checked={props.fastStartEnabled() ? 'true' : 'false'}
             data-testid="settings-fast-start-toggle"
           >
             <span class="toggle-thumb" />
@@ -278,10 +278,10 @@ const SessionSection: Component<SessionSectionProps> = (props) => {
               class={`toggle ${notificationEnabled() ? 'toggle-on' : ''}`}
               onClick={props.onEnableAgentNotifications}
               disabled={Boolean(props.notificationPending?.())}
-              aria-busy={Boolean(props.notificationPending?.())}
+              aria-busy={props.notificationPending?.() ? 'true' : 'false'}
               aria-describedby="settings-agent-notifications-status"
               role="switch"
-              aria-checked={notificationEnabled()}
+              aria-checked={notificationEnabled() ? 'true' : 'false'}
               data-testid="settings-agent-notifications"
             >
               <span class="toggle-thumb" />
@@ -317,7 +317,7 @@ const SessionSection: Component<SessionSectionProps> = (props) => {
             class={`toggle ${props.workspaceSyncEnabled() ? 'toggle-on' : ''}`}
             onClick={props.onWorkspaceSyncToggle}
             role="switch"
-            aria-checked={props.workspaceSyncEnabled()}
+            aria-checked={props.workspaceSyncEnabled() ? 'true' : 'false'}
             data-testid="settings-workspace-sync-toggle"
           >
             <span class="toggle-thumb" />
@@ -417,7 +417,7 @@ const SessionSection: Component<SessionSectionProps> = (props) => {
               class={`toggle ${props.clipboardAccess() ? 'toggle-on' : ''}`}
               onClick={() => props.updateSetting('clipboardAccess', !props.clipboardAccess())}
               role="switch"
-              aria-checked={props.clipboardAccess()}
+              aria-checked={props.clipboardAccess() ? 'true' : 'false'}
               data-testid="settings-clipboard-access-toggle"
             >
               <span class="toggle-thumb" />

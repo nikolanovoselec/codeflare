@@ -25,6 +25,7 @@ export const SUPPORTED_PI_GOAL_VERSIONS = Object.freeze([
   '0.55.12',
   '0.55.13',
   '0.56.0',
+  '0.58.3',
 ]);
 // 0.54.15 npm SHA-512 verified; all src bytes also matched authenticated
 // narumiruna/pi-extensions@980db40db9b1db3b8dc92b2b1837eb06841bfea2.
@@ -149,12 +150,28 @@ const REVIEWED_0560 = {
   'src/settings.ts': ['020f01027b1f10d45f396561791d60e5e47e9469c65b3ecdcc59a7d92c60235e', '5f4b4b777aa440c44405dac9effdeae528357e6147a97acb67c27a772f6bfd82'],
   'src/tools.ts': ['8e152854b06665139f1c71a52f535adce16e238b7169105e3fbead25bcc9af36', '93371ca1badd4d7b0c61302d3ae7b849a6892bea028886f822a7afdaa2df6bd4'],
 };
+// Native continuation tickets and optional post-completion reports.
+const REVIEWED_0583 = {
+  ...REVIEWED_0560,
+  'src/completion-summary.ts': ['2d76cffd383f8d9af95050a0726b1d8dea425fbc170f28fb5a73ed377b9c08f8'],
+  'src/continuation.ts': ['d18e1d58e9d25806f698bec04dfe73608ade007fce1af1cf9f95c878cb117335'],
+  'src/lifecycle.ts': ['3ba5149066d8c5082ab57c5925130f449908bdaa6597799e3616404f6e6d097a', '636af6a2e8b691cc800d9831e877d0960d9c71e3073da8a81155f349fa4ea039'],
+  'src/markers.ts': ['92aed2507a92df786727af7e1fa9fcc6924b7016356e27924a137fed0f0f253e'],
+  'src/prompts.ts': ['426bb47787fb0988df986fd7d222ce125155dca44e200d4172b87cbc41278da2', 'd201a09f167358b95b595d10a8304a2924fba6ef79c47fb48df6a8fa2585daf6'],
+  'src/runtime.ts': ['d70627ba09c5fbd2c1b3aa8a4f7073601df0d9ce7f31bacae9b84a05a0d4dcce', '8c8175b173efc126b1a203a862ef8939932a148379a41d5a9a7afa5214268fe8'],
+  'src/settings-ui.ts': ['8ba6fa8362a387704d89e19629a06eff04b8bcf395ea638439eadd3d9bd91c91'],
+  'src/settings.ts': ['864d585dbc65522fcadadb8a1ac36ef8ed68f7f761847f99ab015c8aefa1ddae', 'f8603bd1ab2ae20a3ad9a0a40fc0652c96addd83c8925e20644b341007676b7b'],
+  'src/tool-policy.ts': ['48fc69a6865239c519da6be1bae15ca8b12b8a0eb7e3453b7194caf9d8218565', '590e2e4cc9e7997d34a2ba5e8b6e6c78cfdbeda3f98f10ab54522390f39fae05'],
+  'src/tools.ts': ['f3d29656c6deb794a9ef64d38d5609d076dd9e15decdc1e910c70f6b8e5712d8', 'e8fc69a396eb8dee82270f386ccc9b2fb346a2e5f81dd76469989fcb98f6b0f9'],
+  'templates/summary.md': ['e2fcc8d5d35c339e1c3af7e3e2b0c43e9ce56dda6407345bafe2889f9de9e637'],
+};
 const WORKFLOW_REVIEWED_GOAL = {
   '0.55.5': REVIEWED_0555,
   '0.55.11': REVIEWED_05511,
   '0.55.12': REVIEWED_05512,
   '0.55.13': REVIEWED_05513,
   '0.56.0': REVIEWED_0560,
+  '0.58.3': REVIEWED_0583,
 };
 function validateReviewedGoal(directory, profile) {
   for (const [path, reviewed] of Object.entries(profile)) {
@@ -548,11 +565,14 @@ export function patchPiGoalPromptsSource(source) {
       '\t\t`- Only call the goal_complete tool after evidence proves every requirement of ${goalLabel} is satisfied and no required work remains. Pass this exact goal_id and never reuse an id from an older, stopped, replaced, or cleared turn.`,',
       '\t\t"- Use goal_blocked only at a true impasse after the same blocker recurs for at least three consecutive goal turns, with concrete evidence that user or external action is required. Never use it merely because work is hard, slow, uncertain, incomplete, needs ordinary clarification, or hit a recoverable failure.",',
       '\t\t"- After a blocked goal is resumed, start a fresh three-turn blocker audit before using goal_blocked again.",',
+      ...(source.includes('Do not busy-wait') ? ['\t\t"- Do not busy-wait with sleep loops or repeatedly poll status or logs while waiting for external work.",'] : []),
       '\t\t"- When progress genuinely depends on a later external event, first arrange a non-goal wake message, then call goal_wait with the exact current goal_id to keep the goal active without automatic continuation. Use resume_after_ms only as a bounded safety wake-up, not as a polling interval.",',
       source.includes("omitting resume_after_ms uses the configured default wait deadline")
         ? '\t\t`- Prefer longer goal_wait deadlines measured in minutes to avoid busy polling. Requests below ${MIN_GOAL_WAIT_DELAY_MS}ms are clamped to ${MIN_GOAL_WAIT_DELAY_MS}ms, and omitting resume_after_ms uses the configured default wait deadline (normally five minutes). If the default is Off, an omitted delay waits for external input or explicit resume.`,'
         : '\t\t`- Prefer longer goal_wait deadlines measured in minutes to avoid busy polling. Requests below ${MIN_GOAL_WAIT_DELAY_MS}ms are clamped to ${MIN_GOAL_WAIT_DELAY_MS}ms, and omitting resume_after_ms keeps the goal quiet until external input or explicit resume.`,',
-      '\t\t"- Call goal_wait alone because parallel sibling tools can prevent immediate turn termination. Do not use it for ordinary unfinished work, and do not use goal_blocked for a recoverable external wait.",',
+      source.includes('Combining it with other tool calls')
+        ? '\t\t"- Call goal_wait alone. Combining it with other tool calls rejects the entire batch. Do not use it for ordinary unfinished work, and do not use goal_blocked for a recoverable external wait.",'
+        : '\t\t"- Call goal_wait alone because parallel sibling tools can prevent immediate turn termination. Do not use it for ordinary unfinished work, and do not use goal_blocked for a recoverable external wait.",',
       '\t\t"- If the goal is incomplete at the end of a turn and goal_wait was not accepted, expect automatic continuation and keep working from the current state.",',
       '\t].join("\\n");',
       '}',
@@ -930,15 +950,19 @@ export function patchPiGoalRuntimeSource(source) {
       '\tdispatchContinuationIfSettled(\n\t\tctx: StatusContext,\n\t\toptions: { intervalElapsed?: boolean } = {},\n\t) {',
       'native continuation dispatcher options',
     );
+    const ticketGuard = source.includes('ownsContinuation(ctx: StatusContext, ticket: ContinuationTicket)')
+      ? ['\t\tif (this.continuationIntent !== intent || !this.ownsContinuation(ctx, intent)) return false;'] : [];
     patched = replaceOnce(
       patched,
       [
         '\t\tif (ctx.isIdle?.() !== true || hasPendingMessages(ctx)) return false;',
+        ...ticketGuard,
         '',
         '\t\tthis.clearContinuationDispatchTimer();',
       ].join('\n'),
       [
         '\t\tif (ctx.isIdle?.() !== true || hasPendingMessages(ctx)) return false;',
+        ...ticketGuard,
         '',
         '\t\tif (options.intervalElapsed !== true) {',
         '\t\t\tif (this.settings.continuationLimits.minIntervalMs > 0) {',
@@ -957,14 +981,28 @@ export function patchPiGoalRuntimeSource(source) {
       `\tprivate continuationDispatchTimer?: NodeJS.Timeout; // ${RUNTIME_PATCH_MARKER}`,
       'native continuation scheduler marker',
     );
+    const ticketScheduler = `\tscheduleContinuationDispatch(ctx: StatusContext, goalId: string) {
+\t\tthis.clearContinuationDispatchTimer();
+\t\tconst intent = this.continuationIntent;
+\t\tif (!intent || intent.goalId !== goalId) return;
+\t\tconst generation = this.menuGeneration;
+\t\tthis.continuationDispatchTimer = setTimeout(() => {
+\t\t\tif (generation !== this.menuGeneration || this.continuationIntent !== intent) return;
+\t\t\tthis.continuationDispatchTimer = undefined;
+\t\t\tthis.dispatchContinuationIfSettled(ctx);
+\t\t}, 0);
+\t}`;
     const compactScheduler = RUNTIME_NATIVE_SCHEDULER_SOURCE.replace(
       '\t\t\tif (\n\t\t\t\tgeneration !== this.menuGeneration ||\n\t\t\t\tthis.activeGoal?.id !== goalId ||\n\t\t\t\t!this.ownsWorkflow(this.activeGoal)\n\t\t\t) {',
       '\t\t\tif (generation !== this.menuGeneration || this.activeGoal?.id !== goalId || !this.ownsWorkflow(this.activeGoal)) {',
     );
     patched = replaceOnce(
       patched,
-      source.includes(compactScheduler) ? compactScheduler : RUNTIME_NATIVE_SCHEDULER_SOURCE,
-      RUNTIME_NATIVE_SCHEDULER_PATCH,
+      source.includes(ticketScheduler) ? ticketScheduler : source.includes(compactScheduler) ? compactScheduler : RUNTIME_NATIVE_SCHEDULER_SOURCE,
+      source.includes(ticketScheduler) ? RUNTIME_NATIVE_SCHEDULER_PATCH
+        .replace('const marker = this.continuationIntent?.marker;', 'const intent = this.continuationIntent;\n\t\tif (!intent || intent.goalId !== goalId) return false;\n\t\tconst marker = intent.marker;')
+        .replace('this.continuationDispatchTimer = undefined;', 'if (this.continuationIntent !== intent) return;\n\t\t\t\tthis.continuationDispatchTimer = undefined;')
+        : RUNTIME_NATIVE_SCHEDULER_PATCH,
       'native continuation scheduler interval',
     );
     return patched;
@@ -1092,6 +1130,8 @@ function patchProgressSafety(source) {
 
 function patchProgressSettings(source) {
   if (isCompleteMarkedPatch(source, PROGRESS_MARKER, ['automaticTurns: null, noProgressTurns: 5, minIntervalMs: 180000', 'noProgressTurns: 5, minIntervalMs: Math.max(180000, minIntervalMs)'], 'Goal owned progress settings')) return source;
+  // A separate paid summary is opt-in, never a side effect of the upgrade.
+  if (source.includes('completionSummary:')) source = replaceOnce(source, 'completionSummary: { enabled: true },', 'completionSummary: { enabled: false },', 'summary default');
   let patched = source.replace(/automaticTurns: (?:25|null), noProgressTurns: 3, minIntervalMs: 0/, 'automaticTurns: null, noProgressTurns: 5, minIntervalMs: 180000');
   if (patched === source) throw new Error('progress settings default anchor missing');
   patched = replaceOnce(patched, '\t\tcontinuationLimits: { automaticTurns, noProgressTurns, minIntervalMs },',
@@ -1113,7 +1153,7 @@ function patchProgressTools(source) {
   if (isCompleteMarkedPatch(source, PROGRESS_MARKER, ['name: "goal_progress",', 'runtime.reportGoalProgress(ctx, params.goal_id, params.state, params.evidence)', 'repeatedTurns !== runtime.eligibleBlockerAttempts(blockedGoal.id)', 'minimum: 5,'], 'Goal progress tools')) return source;
   let patched = replaceOnce(source, '\tpi.registerTool(goalCompleteTool);', `\t// ${PROGRESS_MARKER}
 \tpi.registerTool(defineTool({
-\t\tname: "goal_progress",
+\t\tname: "goal_progress",${source.includes('exposure: "model-only"') ? '\n\t\texposure: "model-only",' : ''}
 \t\tlabel: "Goal Progress",
 \t\tdescription: "Report progress for the current owned Goal run with its exact goal_id. Use advanced only with concrete evidence of completed objective work; attempts, polling, failed tools, memory capture and paraphrased waiting are stalled, not advanced. Missing reports count as stalled. This tool does not complete or stop the Goal.",
 \t\tparameters: Type.Object({
@@ -1162,6 +1202,17 @@ function patchProgressRuntime(source) {
 \t\t\treturn;
 \t\t}
 \t\tthis.beginAgentRun(recovery.goalId, recovery.automaticOwner ? "automatic" : "manual"${transactionalAbort ? ', recovery.usageLimitScope' : ''});`, 'paced automatic recovery');
+  if (source.includes('private directResponseGoalId?')) {
+    patched = replaceOnce(patched, `\t\tconst reset = resetGoalSafetyEpoch(goal);
+\t\tthis.activeGoal = reset;
+\t\tthis.directResponseGoalId = goal.id;
+\t\tthis.reclassifyAgentRunAsManual();
+\t\tthis.persistGoal(reset);
+\t\tif (this.activeGoal !== reset || !this.ownsWorkflow(reset)) return false;
+\t\tthis.updateStatus(ctx, reset);`, `\t\tif (!this.ownsWorkflow(goal)) return false;
+\t\tthis.directResponseGoalId = goal.id;
+\t\tthis.reclassifyAgentRunAsManual();`, 'retain finite budget on input');
+  }
   const progressMethod = patched.match(/\trecordAutomaticRunProgress\([\s\S]*?\n\t\}/g);
   if (progressMethod?.length !== 1) throw new Error('automatic progress method drift');
   patched = replaceOnce(patched, progressMethod[0], `\teligibleBlockerAttempts(goalId: string) {
@@ -1268,7 +1319,8 @@ ${restoreContinuation}
 }
 
 function patchProgressLifecycle(source) {
-  const usageRecovery = source.includes('const continuationGoalId = continuation?.goalId;');
+  const nativeTickets = source.includes('new ContinuationGuard(runtime)');
+  const usageRecovery = nativeTickets || source.includes('const continuationGoalId = continuation?.goalId;');
   if (isCompleteMarkedPatch(source, PROGRESS_MARKER, ['if (run.goalId === undefined) return;', 'runtime.recordAutomaticRunProgress(ctx, goalId, run.progress, run.origin === "automatic", retryingGoalId)', 'if (runtime.enforceNoProgressLimit(ctx, true)) return;', 'runtime.beginRecoveryRunIfNeeded(_ctx);', 'runtime.resetStallsForUserInput(ctx);', 'runtime.unrelatedCustomRun = event.messageType === "custom"', 'runtime.unrelatedCustomRun = false;'], 'Goal progress lifecycle')) return source;
   let patched = replaceOnce(source, 'import { hasAssistantToolCall } from "./safety.js";\n', '', 'remove attempted-tool progress inference');
   patched = replaceOnce(patched, '\t\tconst run = runtime.finishAgentRun();', `\t\tconst run = runtime.finishAgentRun(); // ${PROGRESS_MARKER}
@@ -1278,14 +1330,22 @@ function patchProgressLifecycle(source) {
   if (!goalCommandGuard) throw new Error('Goal input boundary drift');
   patched = replaceOnce(patched, goalCommandGuard, `${goalCommandGuard}
 \t\tif (event.source === "interactive" || event.source === "rpc") runtime.resetStallsForUserInput(ctx);`, 'direct user input stall reset');
-  patched = replaceOnce(patched, '\t\truntime.resetActiveSafetyEpoch(ctx);', '', 'retain the automatic-turn budget on input');
-  patched = replaceOnce(patched, '\t\tif (resetSafetyEpoch && activeGoalId) runtime.resetActiveSafetyEpoch(ctx);', '\t\t// A non-Goal notification never resets stalled progress.', 'notification safety reset removal');
-  patched = replaceOnce(patched, '\t\tif (!sessionActive || event.messageType === "custom") return;', `\t\tif (!sessionActive) return;
+  if (!nativeTickets) patched = replaceOnce(patched, '\t\tif (resetSafetyEpoch && activeGoalId) runtime.resetActiveSafetyEpoch(ctx);', '\t\t// A non-Goal notification never resets stalled progress.', 'notification safety reset removal');
+  if (nativeTickets) {
+    // Keep the native direct-response exemption and reclassification without
+    // resetting the finite budget. Queued input uses the same native method.
+    patched = replaceOnce(patched, '\t\tif (event.messageType === "custom") {', `\t\truntime.unrelatedCustomRun = event.messageType === "custom" &&
+\t\t\tevent.message.customType !== GOAL_CONTRACT_MESSAGE_TYPE && !runtime.isActiveBudgetWrapUpMessage(event.message);
+\t\tif (event.messageType === "custom") {`, 'native custom trigger ownership');
+  } else {
+    patched = replaceOnce(patched, '\t\truntime.resetActiveSafetyEpoch(ctx);', '', 'retain the automatic-turn budget on input');
+    patched = replaceOnce(patched, '\t\tif (!sessionActive || event.messageType === "custom") return;', `\t\tif (!sessionActive) return;
 \t\t// Track the Pi run, not message_start notifications injected into other runs.
 \t\t// This classification survives agent_end and Pi's native retries.
 \t\truntime.unrelatedCustomRun = event.messageType === "custom" &&
 \t\t\tevent.message.customType !== GOAL_CONTRACT_MESSAGE_TYPE && !runtime.isActiveBudgetWrapUpMessage(event.message);
 \t\tif (event.messageType === "custom") return;`, 'custom trigger stall ownership');
+  }
   patched = replaceOnce(patched, '\t\truntime.beginAgentRun(ownedPrompt.goalId, "manual");',
     '\t\truntime.unrelatedCustomRun = false;\n\t\truntime.beginAgentRun(ownedPrompt.goalId, "manual");', 'validated follow-up ownership');
   const legacyProgress = patched.match(/\t\tif \(\n\t\t\trun.origin === "automatic" &&\n\t\t\truntime.recordAutomaticRunProgress\([\s\S]*?\n\t\t\}/g);
@@ -1345,8 +1405,9 @@ export function patchPiGoalStatusSource(source) {
   if (isCompleteMarkedPatch(source, STATUS_PATCH_MARKER, [compactFormatter], 'Goal status formatter')) return source;
   const formatters = [...source.matchAll(/function formatStatus\([\s\S]*?\n\}/g)];
   // Reviewed formatter bytes from the existing immutable fixtures, after the
-  // directory patch's indentation normalization: 0.54.3/4 and 0.54.8/11.
+  // directory patch's indentation normalization.
   const reviewed = [
+    '88e0177205e0ebd42e568eda1087af197d025231aff662741243a222be0a27ba',
     '9b91ae43f8ffd7cb79d6e2a1ce740766424c720560e49f136c5b87d86740e74b',
     '3dbaaefd124ef663f783f6dd118c07b4bcfa54e10d865300530faf0ad5ce47e3',
     '9da50270f7b7d2a8045bf72e07072da1fef439f07bf57a71c514676a9546bd82',
@@ -1366,6 +1427,13 @@ function patchHiddenReminderRuntime(source) {
 \t\t\t\ttry { ctx.ui.notify("Goal reminder fired", "info"); } catch { /* UI delivery must not retry the Goal. */ }
 \t\t\t}`;
   const notice = `try { ctx.ui.notify("Goal reminder fired", "info"); } catch { /* UI delivery must not retry the Goal. */ }`;
+  if (source.includes('export const CONTINUATION_MESSAGE =')) {
+    if (source.includes(notice)) return source;
+    const renamed = replaceOnce(source, 'export const CONTINUATION_MESSAGE = "pi-goal-continuation";',
+      `export const CONTINUATION_MESSAGE = "${REMINDER_TYPE}";`, 'native reminder type');
+    const sent = '\t\t\t\t{ triggerTurn: true, deliverAs: "followUp" },\n\t\t\t);';
+    return replaceOnce(renamed, sent, `${sent}\n\t\t\t${notice}`, 'native reminder notice');
+  }
   if (source.includes(`${delivery}\n\t\t\t${notice}`)) return source;
   const previous = `${delivery}\n\t\t\t${previousNotice}`;
   if (source.includes(previous)) return replaceOnce(source, previous, `${delivery}\n\t\t\t${notice}`, 'upgrade Vibe-only Goal notice');
@@ -1375,7 +1443,8 @@ function patchHiddenReminderRuntime(source) {
 }
 
 function patchHiddenOwnedPromptRuntime(source) {
-  const delivery = `await pi.sendMessage({ customType: "${OWNED_PROMPT_TYPE}", content: prompt, display: false }, { triggerTurn: true, deliverAs: "followUp" });`;
+  const mode = source.includes('deliverAs: "steer" | "followUp"') ? 'deliverAs' : 'deliverAs: "followUp"';
+  const delivery = `await pi.sendMessage({ customType: "${OWNED_PROMPT_TYPE}", content: prompt, display: false }, { triggerTurn: true, ${mode} });`;
   const matcher = `canClaimHiddenGoalPrompt(ctx: StatusContext, prompt: unknown) {
 \t\tif (typeof prompt !== "string" || ctx.sessionManager !== this.workflowSession) return false;
 \t\tconst marker = extractGoalPromptMarker(prompt);
@@ -1384,13 +1453,14 @@ function patchHiddenOwnedPromptRuntime(source) {
 \t\t\tpending.goalId === this.activeGoal?.id && this.ownsWorkflow();
 \t}`;
   if (source.includes(delivery) && source.includes(matcher)) return source;
-  let patched = replaceOnce(source, 'await pi.sendUserMessage(prompt, { deliverAs: "followUp" });', delivery, 'hidden owned Goal prompt');
+  let patched = replaceOnce(source, `await pi.sendUserMessage(prompt, { ${mode} });`, delivery, 'hidden owned Goal prompt');
   patched = replaceOnce(patched, '\tconsumeOwnedGoalPrompt(prompt: string) {',
     `\t${matcher}\n\n\tconsumeOwnedGoalPrompt(prompt: string) {`, 'validate current hidden Goal prompt');
   return patched;
 }
 
 function patchHiddenReminderLifecycle(source) {
+  if (source.includes('new ContinuationGuard(runtime)')) return patchNativeTicketLifecycle(source);
   const marker = 'CODEFLARE_GOAL_HIDDEN_REMINDER';
   if (isCompleteMarkedPatch(source, marker, [REMINDER_TYPE, 'event.message.content !== delivery.prompt', 'message.content === claimedReminder'], 'hidden Goal reminder')) return source;
   let patched = replaceOnce(source, '\tpi.on("message_start", (event, ctx) => {', `\tlet claimedReminder: string | undefined; // ${marker}
@@ -1427,6 +1497,40 @@ function patchHiddenReminderLifecycle(source) {
   return patched.slice(0, start) + normalized + patched.slice(end);
 }
 
+// 0.58 checks full ticket identity at before_agent_start, message_start and
+// context. Retain all three checks, but reject stale deliveries before Pi
+// starts inference and exclude previous turns' tickets from model context.
+function patchNativeTicketLifecycle(source) {
+  const marker = 'CODEFLARE_GOAL_NATIVE_TICKET';
+  if (isCompleteMarkedPatch(source, marker, ['claimedReminder = delivery;', 'continuation.admit(event, ctx);'], 'native ticket')) return source;
+  let patched = replaceOnce(source, '\tconst continuation = new ContinuationGuard(runtime);',
+    `\tconst continuation = new ContinuationGuard(runtime);
+\tlet claimedReminder: ReturnType<typeof continuation.delivery>; // ${marker}`, 'native reminder state');
+  patched = replaceOnce(patched, '\t\t\tif (continuation.delivery(event.message, ctx)) return goalContractBoundaryResult(ctx, runtime.activeGoal);',
+    `\t\t\tif (event.message.customType === CONTINUATION_MESSAGE) {
+\t\t\t\tconst delivery = continuation.delivery(event.message, ctx);
+\t\t\t\tif (!delivery) { abortCurrentTurn(ctx); return; }
+\t\t\t\tclaimedReminder = delivery;
+\t\t\t\truntime.unrelatedCustomRun = false;
+\t\t\t\treturn goalContractBoundaryResult(ctx, runtime.activeGoal);
+\t\t\t}`, 'early native reminder admission');
+  patched = replaceOnce(patched, '\t\t\t\tcontinuation.start(message, ctx);', `\t\t\t\tclaimedReminder = continuation.delivery(message, ctx);
+\t\t\t\tif (claimedReminder) runtime.unrelatedCustomRun = false;
+\t\t\t\tcontinuation.start(message, ctx);`, 'queued native reminder ownership');
+  patched = replaceOnce(patched, '\t\tconst rejected = continuation.rejectedIndexes(event.messages, ctx);',
+    `\t\tconst rejected = continuation.rejectedIndexes(event.messages, ctx);
+\t\tconst keepReminder = (message: (typeof event.messages)[number]) => {
+\t\t\tif (message.role !== "custom" || message.customType !== CONTINUATION_MESSAGE) return true;
+\t\t\tconst ticket = claimedReminder;
+\t\t\tconst details = message.details as Partial<NonNullable<typeof ticket>> | undefined;
+\t\t\treturn ticket && message.display === false && message.content === ticket.prompt &&
+\t\t\t\tdetails?.marker === ticket.marker && details.goalId === ticket.goalId &&
+\t\t\t\tdetails.iteration === ticket.iteration && runtime.ownsContinuation(ctx, ticket);
+\t\t};`, 'current native reminder context');
+  return replaceOnce(patched, 'report.keepMessage(message) && runtime.keepBudgetWrapUpMessage(message),',
+    'report.keepMessage(message) && runtime.keepBudgetWrapUpMessage(message) && keepReminder(message),', 'native reminder filter');
+}
+
 function patchHiddenOwnedPromptLifecycle(source) {
   const marker = 'CODEFLARE_GOAL_HIDDEN_PROMPT';
   if (isCompleteMarkedPatch(source, marker, [OWNED_PROMPT_TYPE, 'runtime.canClaimHiddenGoalPrompt(ctx,',
@@ -1436,16 +1540,45 @@ function patchHiddenOwnedPromptLifecycle(source) {
   patched = replaceOnce(patched, '\t\tsessionActive = false;', '\t\tsessionActive = false;\n\t\tclaimedGoalPrompt = undefined;', 'clear hidden Goal prompt on shutdown');
   // Pi may deliver a queued follow-up inside an existing run, without another
   // before_agent_start. Route it through the existing owned message boundary.
+  const nativeTickets = source.includes('new ContinuationGuard(runtime)');
   const customMessage = '\t\tif (message.role === "custom") {\n\t\t\tif (Reflect.get(message, "customType") === "' + REMINDER_TYPE + '") return;';
-  patched = replaceOnce(patched, customMessage, `\t\tconst hiddenGoalPrompt = message.role === "custom" && Reflect.get(message, "customType") === "${OWNED_PROMPT_TYPE}";
+  const customBoundary = nativeTickets ? '\t\tif (message.role === "custom") {' : customMessage;
+  patched = replaceOnce(patched, customBoundary, `\t\tconst hiddenGoalPrompt = message.role === "custom" && Reflect.get(message, "customType") === "${OWNED_PROMPT_TYPE}";
 \t\tif (hiddenGoalPrompt && !runtime.canClaimHiddenGoalPrompt(ctx, message.content)) return;
-\t\tif (message.role === "custom" && !hiddenGoalPrompt) {
-\t\t\tif (Reflect.get(message, "customType") === "${REMINDER_TYPE}") return;`, 'recognize queued hidden Goal prompt');
+\t\tif (message.role === "custom" && !hiddenGoalPrompt) {${nativeTickets ? '' : `\n\t\t\tif (Reflect.get(message, "customType") === "${REMINDER_TYPE}") return;`}`, 'recognize queued hidden Goal prompt');
   patched = replaceOnce(patched, '\t\tif (message.role !== "user") return;', '\t\tif (message.role !== "user" && !hiddenGoalPrompt) return;', 'read queued Goal context');
-  patched = replaceOnce(patched, 'const queuedNonGoalInput = runtime.consumeQueuedNonGoalInput(prompt, !ownedPromptBoundary);',
+  if (!nativeTickets) patched = replaceOnce(patched, 'const queuedNonGoalInput = runtime.consumeQueuedNonGoalInput(prompt, !ownedPromptBoundary);',
     'const queuedNonGoalInput = hiddenGoalPrompt ? undefined : runtime.consumeQueuedNonGoalInput(prompt, !ownedPromptBoundary);', 'preserve queued ordinary input');
   patched = replaceOnce(patched, '\t\truntime.beginAgentRun(ownedPrompt.goalId, "manual");',
     '\t\tif (hiddenGoalPrompt) claimedGoalPrompt = { prompt, goalId: ownedPrompt.goalId };\n\t\truntime.beginAgentRun(ownedPrompt.goalId, "manual");', 'claim queued Goal prompt');
+  if (nativeTickets) {
+    patched = replaceOnce(patched, 'keepReminder(message),', `keepReminder(message) &&
+\t\t\t\t(message.role !== "custom" || message.customType !== "${OWNED_PROMPT_TYPE}" ||
+\t\t\t\t\t(claimedGoalPrompt && message.content === claimedGoalPrompt.prompt &&
+\t\t\t\t\t\truntime.activeGoal?.id === claimedGoalPrompt.goalId && runtime.ownsWorkflow())),`, 'current native prompt context');
+    const start = patched.indexOf('\tpi.on("before_agent_start",');
+    const end = patched.indexOf('\tpi.on("agent_start",', start);
+    if (start < 0 || end < 0) throw new Error('Goal native prompt boundary drift');
+    let boundary = replaceOnce(patched.slice(start, end).replaceAll('event.prompt', 'prompt'),
+      '\t\tif (event.messageType === "custom") {', `\t\tclaimedReminder = undefined;
+\t\tclaimedGoalPrompt = undefined;
+\t\tlet prompt: string;
+\t\tconst hiddenGoalPrompt = event.messageType === "custom" && event.message.customType === "${OWNED_PROMPT_TYPE}";
+\t\tif (hiddenGoalPrompt) {
+\t\t\tif (typeof event.message.content !== "string" || !runtime.canClaimHiddenGoalPrompt(ctx, event.message.content)) {
+\t\t\t\tabortCurrentTurn(ctx);
+\t\t\t\treturn;
+\t\t\t}
+\t\t\tprompt = event.message.content;
+\t\t\truntime.unrelatedCustomRun = false;
+\t\t} else if (event.messageType === "custom") {`, 'native prompt claim');
+    boundary = replaceOnce(boundary, '\t\t}\n\t\truntime.pendingLengthRecovery = undefined;',
+      '\t\t} else { prompt = event.prompt; }\n\t\truntime.pendingLengthRecovery = undefined;', 'ordinary prompt');
+    boundary = replaceOnce(boundary, 'const ownedPromptGoalId = goalPrompt?.goalId;', `const ownedPromptGoalId = goalPrompt?.goalId;
+\t\tif (hiddenGoalPrompt && ownedPromptGoalId) claimedGoalPrompt = { prompt, goalId: ownedPromptGoalId };`, 'retain native prompt');
+    boundary = replaceOnce(boundary, 'if (!activeBudgetWrapUp) beginQueuedInput', 'if (!hiddenGoalPrompt && !activeBudgetWrapUp) beginQueuedInput', 'preserve ordinary input');
+    return patched.slice(0, start) + boundary + patched.slice(end);
+  }
   patched = replaceOnce(patched, 'message.content === claimedReminder))', `message.content === claimedReminder) &&
 \t\t\t(message.role !== "custom" || message.customType !== "${OWNED_PROMPT_TYPE}" ||
 \t\t\t\t(claimedGoalPrompt && message.content === claimedGoalPrompt.prompt &&
@@ -1677,7 +1810,7 @@ export function preparePiGoalSources(originals, workflowObservation = false) {
   const runtime = preserveProgressActivationOnRetry(patchProgressActivationRuntime(progress(originals.runtime,
     source => patchPiGoalStatusSource(patchPiGoalRuntimeSource(source)), patchProgressRuntime)));
   // The reviewed 0.55 lifecycle exposes the typed custom-run boundary.
-  const supportsHiddenGoalMessages = lifecycle.includes('const continuationGoalId = continuation?.goalId;');
+  const supportsHiddenGoalMessages = lifecycle.includes('new ContinuationGuard(runtime)') || lifecycle.includes('const continuationGoalId = continuation?.goalId;');
   const prepared = {
     commands: patchProgressActivationCommands(patchPiGoalCommandsSource(originals.commands)),
     goal: patchPiGoalEntrypointSource(originals.goal),
@@ -1748,6 +1881,9 @@ export function patchPiGoalDirectory(expectedVersion, directory) {
   }
   if (reviewed && packageManifest.name !== '@narumitw/pi-goal') {
     throw new Error('Goal package identity mismatch');
+  }
+  if (reviewed === REVIEWED_0583 && packageManifest.imports?.['#summary-template'] !== './templates/summary.md') {
+    throw new Error('Unsupported Goal summary template mapping');
   }
   const declaredEntrypoints = packageManifest.pi?.extensions;
   const entrypointIsSupported = Array.isArray(declaredEntrypoints)

@@ -1,16 +1,16 @@
-import { Component, For, Show, onMount } from 'solid-js';
+import { Component, For, Show, onSettled } from 'solid-js';
 import { storageStore } from '../../stores/storage';
 import Button from '../ui/Button';
 
 const UploadQueue: Component = () => {
-  onMount(() => { void storageStore.refreshMultipartRecovery(); });
+  onSettled(() => { void storageStore.refreshMultipartRecovery(); });
   return (
     <Show when={storageStore.uploads.length > 0}>
       <div class="storage-upload-queue" data-testid="storage-upload-queue">
         <For each={storageStore.uploads}>
           {(upload) => (
             <div>
-              <div class="upload-item" classList={{ [`upload-item--${upload.status}`]: true }}>
+              <div class={`upload-item upload-item--${upload.status}`}>
                 <span class="upload-item-name">{upload.fileName}</span>
                 <div class="upload-item-progress">
                   <div class="upload-item-bar" style={{ width: `${upload.progress}%` }} />

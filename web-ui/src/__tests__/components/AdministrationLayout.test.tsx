@@ -1,5 +1,5 @@
 import { cleanup, render, screen, waitFor } from '@solidjs/testing-library';
-import { Route, Router } from '@solidjs/router';
+import { createRouter } from '@solidjs/router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 const getAdminConfigurationMock = vi.fn();
@@ -17,6 +17,13 @@ const response = (mode: 'default' | 'onboarding' | 'saas' | 'enterprise') => ({
   sections: { domain: {} },
 });
 
+const Router = createRouter({
+  scrollRestoration: false,
+  routes: [
+    { path: '/admin', component: AdministrationLayout },
+  ],
+});
+
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
@@ -32,7 +39,7 @@ describe('REQ-SETUP-019 AC2: gates navigation by deployment mode', () => {
     window.history.replaceState({}, '', '/admin');
     getAdminConfigurationMock.mockResolvedValue(response(mode));
 
-    render(() => <Router><Route path="/admin" component={AdministrationLayout} /></Router>);
+    render(() => <Router />);
 
     await waitFor(() => expect(screen.getByRole('link', { name: 'Overview' })).toBeInTheDocument());
     expect(screen.getByRole('link', { name: 'Environment' })).toHaveAttribute('href', '/admin/environment');

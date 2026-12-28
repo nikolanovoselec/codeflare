@@ -1,4 +1,5 @@
-import { Component, For, Show, createEffect, createMemo, createRenderEffect, untrack, Setter, type JSX } from 'solid-js';
+import { type Component, For, Show, createEffect, createMemo, untrack, type Setter } from 'solid-js';
+import type { JSX } from '@solidjs/web';
 import type { PiWorkspaceModeBinding } from './PiWorkspaceMode';
 import Terminal from './Terminal';
 import TerminalTabs from './TerminalTabs';
@@ -73,6 +74,11 @@ const TerminalArea: Component<TerminalAreaProps> = (props) => {
     return props.piWebTerminalConnect ?? true;
   };
 
+  const handoffCallback = (terminalId: string) => {
+    const attachment = props.codeAttachment;
+    return attachment?.terminalId === terminalId ? attachment.onAttached : undefined;
+  };
+
   // Derive session state from store directly (avoids prop drilling from Layout)
   const activeSession = createMemo(() => sessionStore.getActiveSession() ?? null);
   const activeSessionId = () => sessionStore.activeSessionId;
@@ -138,7 +144,7 @@ const TerminalArea: Component<TerminalAreaProps> = (props) => {
       : sessionStore.getTerminalsForSession(sessionId)?.activeTabId || '1';
   };
 
-  const sessionNamesById = createMemo((previous: { key: string; names: Map<string, string> } | undefined) => {
+  const sessionNamesById = createMemo<{ key: string; names: Map<string, string> }>(previous => {
     const entries = sessionStore.sessions.map((session) => [session.id, session.name] as const);
     const key = entries.map(([id, name]) => `${id}\u0000${name}`).join('\u0001');
     if (previous?.key === key) return previous;
@@ -151,11 +157,9 @@ const TerminalArea: Component<TerminalAreaProps> = (props) => {
 
     const session = activeTerminalSession();
     if (!session) return;
-    terminalWorkspaceStore.setSingleSessionWorkspace(
-      session.id,
-      resolveTerminalIdForSession(session.id),
-      session,
-    );
+    return { session, terminalId: resolveTerminalIdForSession(session.id) };
+  }, workspace => {
+    if (workspace) terminalWorkspaceStore.setSingleSessionWorkspace(workspace.session.id, workspace.terminalId, workspace.session);
   });
 
   const multiViewGridPanes = createMemo<TerminalGridPane<VisibleTerminalPane>[]>((previous) => {
@@ -222,11 +226,11 @@ const TerminalArea: Component<TerminalAreaProps> = (props) => {
             />
           </div>
         </Show>
-        <div class="pi-web-chat" classList={{ 'layout-hidden-handoff-pane': !!props.preparePiWebPanel && !chatVisible() }} style={{
+        <div class={['pi-web-chat', { 'layout-hidden-handoff-pane': !!props.preparePiWebPanel && !chatVisible() }]} style={{
           display: props.showTerminal && (props.showPiWebPanel || props.preparePiWebPanel) ? undefined : 'none',
           visibility: chatVisible() ? undefined : 'hidden',
         }}
-          ref={el => createRenderEffect(() => el.toggleAttribute('inert', !chatVisible() || (!!props.handoffPending && !props.piWebShowDuringStartup)))}>
+          inert={!chatVisible() || (!!props.handoffPending && !props.piWebShowDuringStartup)}>
           {props.piWebPanel}
         </div>
       </Show>
@@ -234,9 +238,9 @@ const TerminalArea: Component<TerminalAreaProps> = (props) => {
       {/* Terminal container: render only visible workspace panes.
           Hidden (display:none) when on dashboard to prevent bleed-through and
           floating buttons from appearing during session creation. */}
-      <div class="layout-terminal-container" classList={{ 'layout-hidden-handoff-pane': !!props.prepareNativeTerminal && !showNativeTerminal() }}
+      <div class={['layout-terminal-container', { 'layout-hidden-handoff-pane': !!props.prepareNativeTerminal && !showNativeTerminal() }]}
         style={{ display: mountNativeTerminal() ? undefined : 'none', opacity: props.prepareNativeTerminal && !showNativeTerminal() ? 0 : undefined }}
-        ref={el => createRenderEffect(() => el.toggleAttribute('inert', !nativeInteractive()))}>
+        inert={!nativeInteractive()}>
         {/* Tiling button - only show when active session is running with 2+ tabs */}
         <Show when={showNativeTerminal() && !isMultiViewWorkspace() && !isHerdrSession() && activeTerminalSession() && activeTerminals()}>
           <div class="layout-tiling-button-wrapper">
@@ -300,7 +304,7 @@ const TerminalArea: Component<TerminalAreaProps> = (props) => {
                     focused={nativeInteractive() && tabId === activeTerminals()!.activeTabId}
                     connect={nativeConnect(tabId)}
                     preserveDomFocus={props.preserveDomFocus}
-                    onHandoffAttached={props.codeAttachment?.terminalId === tabId ? props.codeAttachment.onAttached : undefined}
+                    onHandoffAttached={handoffCallback(tabId)}
                     alwaysObserveResize={nativeInteractive()}
                     hideInitProgress={true}
                     onError={props.onTerminalError}
@@ -344,7 +348,7 @@ const TerminalArea: Component<TerminalAreaProps> = (props) => {
 
         {/* Reuse one tabbed instance by identity instead of remounting it when the pane store clears on Dashboard. */}
         <For each={standardPaneKeys()}>{() => {
-          const pane = standardPane()!;
+          const pane = untrack(standardPane)!;
           const session = () => terminalSessionsById().get(pane.sessionId);
           return (
             <Terminal sessionId={pane.sessionId} terminalId={pane.terminalId}
@@ -353,7 +357,7 @@ const TerminalArea: Component<TerminalAreaProps> = (props) => {
               active={nativeInteractive()} visible={showNativeTerminal()}
               focused={nativeInteractive() && pane.id === focusedPaneId()} connect={nativeConnect(pane.terminalId)}
               preserveDomFocus={props.preserveDomFocus}
-              onHandoffAttached={props.codeAttachment?.terminalId === pane.terminalId ? props.codeAttachment.onAttached : undefined}
+              onHandoffAttached={handoffCallback(pane.terminalId)}
               onError={props.onTerminalError} onInitComplete={() => props.onOpenSessionById(pane.sessionId)}
               onOpenReady={() => props.onWorkspaceReady?.(pane.sessionId)} />
           );

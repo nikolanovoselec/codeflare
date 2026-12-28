@@ -1,4 +1,4 @@
-import { batch, createEffect, createMemo, createSignal, on, onCleanup, Show } from 'solid-js';
+import { createEffect, createMemo, createSignal, onFlush, Show, untrack } from 'solid-js';
 import { catalogue, type TourId } from '../../lib/guided-tours/catalogue';
 import type { createGuidedTours } from '../../lib/guided-tours/controller';
 import { chatTargets, resolveTour, visibleSteps } from '../../lib/guided-tours/targets';
@@ -12,24 +12,25 @@ interface Props {
 }
 
 export default function GuidedTourHost(props: Props) {
-  const tours = props.tours;
+  const tours = untrack(() => props.tours);
   const [revision, refresh] = createSignal(0);
   const [context, select] = createSignal<TourId>();
   const [paused, pause] = createSignal<TourId>();
   const [editor, setEditor] = createSignal<string>();
   // Finish leaving the previous surface before a queued request can enter the next one.
   const [activeSurface, setActiveSurface] = createSignal<TourId>();
-  createEffect(on([() => props.surface, tours.generation], () => {
+  const surfaceId = createMemo(() => props.surface);
+  createEffect(() => [surfaceId(), tours.generation()] as const, ([surface]) => {
     select(undefined); pause(undefined); setEditor(undefined); tours.leave();
-    setActiveSurface(props.surface);
-  }));
+    setActiveSurface(surface);
+  });
   // Sample eligibility at the launch, not when a later preference change enables tours.
-  createEffect(on(() => props.editorSession, session => {
+  createEffect(() => props.editorSession, session => {
     setEditor(tours.ready() && tours.allowed('vscode') ? session : undefined);
-  }));
+  });
   const current = createMemo(() => {
     revision();
-    if (!tours.ready() || props.blocked) return;
+    if (!tours.ready() || props.blocked || activeSurface() !== surfaceId()) return;
     const base = resolveTour(activeSurface(), tours.request() ?? context());
     if (base && base !== 'settings' && base !== 'storage' && base === activeSurface() && editor() && tours.allowed('vscode')) return 'vscode';
     return base;
@@ -52,36 +53,33 @@ export default function GuidedTourHost(props: Props) {
   });
   // Dashboard and Settings reveal their own content. Wait for the visibility
   // mutation before exposing the target or attaching a listener.
-  createEffect(() => {
-    sequence()?.step.folded?.dispatchEvent(new Event('tour-reveal', { bubbles: true }));
+  createEffect(sequence, active => {
+    active?.step.folded?.dispatchEvent(new Event('tour-reveal', { bubbles: true }));
   });
   const resolved = createMemo(() => {
     const active = sequence();
     return active?.step.folded ? undefined : active;
   });
-  createEffect(() => {
-    const active = resolved();
+  createEffect(resolved, active => {
     if (!active) return;
     if (active.id === 'vibe' && tours.saved('vibe') === 'history' && active.step.id !== 'history') {
       tours.save('vibe', active.step.id);
     }
-    if (tours.request() === active.id) batch(() => {
+    if (tours.request() === active.id) {
       pause(undefined);
       if (active.id === 'github' || active.id === 'storage') select(active.id);
       tours.enter(active.id, active.step.id);
-    });
+    }
   });
-  createEffect(() => {
-    if (editor() && (!tours.allowed('vscode') || (current() === 'vscode' && !resolved()))) setEditor(undefined);
+  createEffect(() => editor() && (!tours.allowed('vscode') || (current() === 'vscode' && !resolved())), clear => {
+    if (clear) setEditor(undefined);
   });
   const close = (result: 'completed' | 'dismissed') => {
     const active = resolved();
     if (!active) return;
-    batch(() => {
-      tours.save(active.id, result);
-      tours.leave();
-      if (active.id === 'vscode') setEditor(undefined);
-    });
+    tours.save(active.id, result);
+    tours.leave();
+    if (active.id === 'vscode') setEditor(undefined);
   };
   const move = (offset: number) => {
     const active = resolved();
@@ -92,11 +90,19 @@ export default function GuidedTourHost(props: Props) {
   };
 
   const listening = createMemo(() => !tours.ready() || tours.automatic() || !!tours.request() || !!tours.manual());
+  const trackVibe = createMemo(() => {
+    const status = tours.saved('vibe');
+    return tours.allowed('vibe') && (tours.request() === 'vibe' ||
+      (paused() !== 'vibe' && status !== 'completed' && status !== 'dismissed'));
+  });
   // Keep selectors scoped to the current surface. Ignore terminal output,
   // rotating text and spotlight geometry, and coalesce changes before paint.
   createEffect(() => {
     const surface = activeSurface();
-    if (!surface || !listening()) return;
+    return surface && listening() ? { surface, history: surface === 'vibe' && trackVibe() } : undefined;
+  }, scope => {
+    if (!scope) return;
+    const { surface, history: watchHistory } = scope;
     let frame: number | undefined;
     const schedule = () => {
       if (frame === undefined) frame = requestAnimationFrame(() => {
@@ -124,11 +130,6 @@ export default function GuidedTourHost(props: Props) {
     const embedded = new MutationObserver(schedule);
     let previous: Document | undefined;
     let transcript: ShadowRoot | null | undefined;
-    const trackVibe = () => {
-      const status = tours.saved('vibe');
-      return tours.allowed('vibe') && (tours.request() === 'vibe' ||
-        (paused() !== 'vibe' && status !== 'completed' && status !== 'dismissed'));
-    };
     function observeChat() {
       if (surface !== 'vibe') return;
       const targets = chatTargets();
@@ -141,7 +142,7 @@ export default function GuidedTourHost(props: Props) {
         previous = doc;
       }
       embedded.disconnect();
-      const history = trackVibe() ? targets?.history?.shadowRoot : undefined;
+      const history = watchHistory ? targets?.history?.shadowRoot : undefined;
       if (history !== transcript) {
         transcript?.removeEventListener('scroll', schedule, true);
         transcript = history;
@@ -154,7 +155,7 @@ export default function GuidedTourHost(props: Props) {
           attributeFilter: ['disabled', 'hidden', 'aria-disabled', 'aria-expanded', 'aria-pressed'] });
       }
     }
-    createEffect(() => { if (surface === 'vibe') observeChat(); });
+    observeChat();
     const interact = (event: Event) => {
       const node = event.target as Element;
       if (!node.closest || node.closest('.tour-spotlight,.tour-notice')) return;
@@ -186,7 +187,7 @@ export default function GuidedTourHost(props: Props) {
     document.addEventListener('load', schedule, true);
     window.addEventListener('resize', schedule);
     schedule();
-    onCleanup(() => {
+    return () => {
       if (frame !== undefined) cancelAnimationFrame(frame);
       observer.disconnect(); embedded.disconnect();
       transcript?.removeEventListener('scroll', schedule, true);
@@ -199,10 +200,9 @@ export default function GuidedTourHost(props: Props) {
       document.removeEventListener('visibilitychange', schedule);
       document.removeEventListener('load', schedule, true);
       window.removeEventListener('resize', schedule);
-    });
+    };
   });
-  createEffect(() => {
-    const active = resolved();
+  createEffect(resolved, active => {
     if (!active) return;
     const target = active.step.target;
     if (!target.matches('button, a, [role=button]')) return;
@@ -217,12 +217,14 @@ export default function GuidedTourHost(props: Props) {
         requestAnimationFrame(() => {
           if (!target.isConnected || resolved()?.step.target !== target) return;
           refresh(value => value + 1);
-          if (resolved()?.step.target === target) move(1);
+          onFlush(() => {
+            if (target.isConnected && resolved()?.step.target === target) move(1);
+          });
         });
       } else move(1);
     };
     target.addEventListener('click', advance, true);
-    onCleanup(() => target.removeEventListener('click', advance, true));
+    return () => target.removeEventListener('click', advance, true);
   });
 
   return <Show when={resolved()} fallback={

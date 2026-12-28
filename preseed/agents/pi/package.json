@@ -8,9 +8,9 @@
     "@juicesharp/rpiv-advisor": "2.16.0",
     "@juicesharp/rpiv-ask-user-question": "2.16.0",
     "@juicesharp/rpiv-todo": "2.16.0",
-    "@narumitw/pi-goal": "0.56.0",
+    "@narumitw/pi-goal": "0.58.3",
     "@narumitw/pi-plan-mode": "0.62.0",
-    "context-mode": "2.2.20",
+    "context-mode": "2.2.22",
     "pi-evaluate": "0.1.5",
     "pi-hermes-memory": "0.14.1",
     "pi-mcp-adapter": "7.0.1",
@@ -18,7 +18,7 @@
     "pi-smart-compact": "11.1.0",
     "pi-smart-memory": "0.1.1",
     "pi-smart-session": "0.1.1",
-    "pi-web-access": "0.48.0"
+    "pi-web-access": "0.49.0"
   },
   "devDependencies": {
     "@earendil-works/pi-agent-core": "1.10.0",
@@ -32,13 +32,13 @@
     "domutils": "4.1.2",
     "minimatch": "11.0.10",
     "@earendil-works/pi-coding-agent": "1.10.0",
-    "@hono/node-server": "2.1.12",
+    "@hono/node-server": "2.1.13",
     "@modelcontextprotocol/client": "2.3.1",
     "@modelcontextprotocol/core": "2.3.1",
     "@modelcontextprotocol/sdk": "1.32.2",
     "@mozilla/readability": "0.6.0",
     "body-parser": "2.4.0",
-    "brace-expansion": "5.1.4",
+    "brace-expansion": "5.1.6",
     "fast-uri": "3.1.9",
     "hono": "^4.13.27",
     "ip-address": "10.7.7",
@@ -46,7 +46,7 @@
     "semver@7.8.5": "7.8.6",
     "stream-json": "3.9.0",
     "undici": "8.14.1",
-    "ws": "8.23.2"
+    "ws": "8.23.4"
   },
   "private": true,
   "//smart-memory": "Library input only, outside Pi extension discovery. The image transform requires and checks its digest; never load the old compactor.",

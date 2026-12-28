@@ -55,6 +55,8 @@ for (const name of ['context-mode', 'chrome-devtools-mcp']) {
     const gate = steps.find(step => step.name === 'Check image patch compatibility');
     assert.ok(gate);
     assert.ok(steps.indexOf(gate) < steps.findIndex(step => step.run?.includes('git push ')));
+    // A Chrome no-op still needs to reject incompatible bytes in the image lock.
+    if (name === 'chrome-devtools-mcp') assert.equal(gate.if, undefined);
     const check = () => run(gate.run, cwd, { LAT: latest });
     const failed = check();
     assert.notEqual(failed.status, 0);

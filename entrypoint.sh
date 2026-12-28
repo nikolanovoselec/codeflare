@@ -4191,7 +4191,7 @@ const required = [
   'npm:@juicesharp/rpiv-advisor@2.16.0',
   'npm:@juicesharp/rpiv-ask-user-question@2.16.0',
   'npm:@juicesharp/rpiv-todo@2.16.0',
-  'npm:pi-web-access@0.48.0',
+  'npm:pi-web-access@0.49.0',
   'npm:pi-mcp-adapter@7.0.1',
   'npm:pi-evaluate@0.1.5',
   'npm:pi-smart-compact@11.1.0',
@@ -4199,7 +4199,7 @@ const required = [
   'npm:pi-smart-session@0.1.1',
   // The Advanced-only Codeflare adapter owns foreground initialization.
   { source: 'npm:pi-hermes-memory@0.14.1', extensions: [] },
-  'npm:@narumitw/pi-goal@0.56.0',
+  'npm:@narumitw/pi-goal@0.58.3',
   'npm:@narumitw/pi-plan-mode@0.62.0',
   // The managed terminal adapter initializes the native UI once.
   { source: 'npm:pi-open-tui@0.4.10', extensions: [] },
@@ -4208,7 +4208,7 @@ const required = [
 // Suppress package discovery; the managed foreground owner remains the only bridge owner.
 const defaultPackageIds = new Set(['npm:context-mode']);
 const defaultPackages = [
-  { source: 'npm:context-mode@2.2.20', extensions: [], skills: [] },
+  { source: 'npm:context-mode@2.2.22', extensions: [], skills: [] },
 ];
 // Migration: hard-remove retired managed packages from existing settings.
 // Retire managed registrations without deleting user files.
@@ -5451,7 +5451,7 @@ claude_context_mode_is_selected() {
 # A future contributor who adds a SessionStart-style ctx_* nudge for
 # commercial users would push us over the ELv2 line. Don't do that
 # without revisiting AD49 first.
-CONTEXT_MODE_VERSION="2.2.20"
+CONTEXT_MODE_VERSION="2.2.22"
 CONTEXT_MODE_MANIFEST="$USER_HOME/.claude/plugins/context-mode/.claude-plugin/plugin.json"
 if claude_context_mode_is_selected; then
 if [ -f "$CONTEXT_MODE_MANIFEST" ]; then
@@ -5459,7 +5459,7 @@ if [ -f "$CONTEXT_MODE_MANIFEST" ]; then
     # against the build-time-installed binary (= /usr/local/bin/context-mode
     # --version output) is visible. Bumping plugin.json without a Docker
     # rebuild is a deploy ordering issue caught by this log line.
-    CONTEXT_MODE_VERSION=$(jq -r '.version // "2.2.20"' "$CONTEXT_MODE_MANIFEST" 2>/dev/null || echo "2.2.20")
+    CONTEXT_MODE_VERSION=$(jq -r '.version // "2.2.22"' "$CONTEXT_MODE_MANIFEST" 2>/dev/null || echo "2.2.22")
 fi
 # MCP server registration: always register the context-mode MCP server in
 # ~/.claude.json (mirrors how codeflare-memory's `memory` MCP server is wired).

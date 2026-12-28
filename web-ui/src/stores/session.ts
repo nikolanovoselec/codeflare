@@ -1,5 +1,5 @@
-import { createStore, produce } from 'solid-js/store';
-import { batch, createSignal } from 'solid-js';
+import { createSignal, createStore } from 'solid-js';
+import { publishStore, synchronousSetter } from './store-write';
 import type { SessionWithStatus, SessionStatus, ShutdownPhase, InitProgress, RepositoryRestoreStatus, SessionTerminals, AgentType, TabConfig, UserPreferences, PiSurface } from '../types';
 import * as api from '../api/client';
 import { ApiError } from '../api/fetch-helper';
@@ -47,6 +47,8 @@ import {
 } from './preferences';
 import {
   registerPollingDeps,
+  applyBatchDetails,
+  applyBatchLifecycle,
   invalidateSessionStatusReads,
   getSessionCatalogRevision,
   beginSessionStatusRead,
@@ -105,7 +107,7 @@ type MemoryRetryAttempt = { token: symbol; generation?: number; revision?: numbe
 
 /**
  * Populate sessionMetrics from batch-status metrics.
- * Mutates the `sessionMetrics` record in place — designed for use inside `produce()` or direct object mutation.
+ * Mutates the `sessionMetrics` record in place — designed for use inside a store setter or direct object mutation.
  */
 export function applyMetricsUpdate(
   sessionMetrics: Record<string, SessionMetrics>,
@@ -169,7 +171,7 @@ export interface SessionState {
   allowedAgents: AgentType[] | null;
 }
 
-const [state, setState] = createStore<SessionState>({
+const [state, writeState] = createStore<SessionState>({
   sessions: [],
   activeSessionId: null,
   loading: false,
@@ -194,6 +196,7 @@ const [state, setState] = createStore<SessionState>({
   saasMode: false,
   allowedAgents: null,
 });
+const setState = synchronousSetter(writeState);
 
 // Auth expiry detection — set when background polling gets a 401/auth redirect.
 // Exposed as a reactive signal so Layout can show a re-auth banner.
@@ -203,16 +206,16 @@ const [authExpired, setAuthExpired] = createSignal(false);
 
 registerTabsDeps(
   () => state,
-  (fn) => setState(produce(fn)),
+  setState,
   terminalStore,
-  () => saveTerminalsToStorage(state.terminalsPerSession),
+  saveTerminalsToStorage,
 );
 
 // Register session store access for tiling module (avoids circular imports)
 registerSessionStoreAccess(
   () => state,
-  (fn) => setState(produce(fn)),
-  () => saveTerminalsToStorage(state.terminalsPerSession),
+  setState,
+  saveTerminalsToStorage,
 );
 
 // Register process-name callback for terminal store (avoids circular imports)
@@ -244,8 +247,10 @@ function updateSessionStatus(id: string, status: SessionStatus, shutdownPhase?: 
       // otherwise the mounted-runtime guard would mask the eventual exit.
       status = 'stopping';
     }
-    setState('sessions', index, 'status', status);
-    if (status === 'initializing') setState('sessions', index, 'cardStoppedGeneration', undefined);
+    setState(s => {
+      s.sessions[index].status = status;
+      if (status === 'initializing') delete s.sessions[index].cardStoppedGeneration;
+    });
     if (status === 'running') markSessionStarted(id);
     if (status === 'stopped' || status === 'stopping') clearSessionStartedGuard(id);
   }
@@ -265,11 +270,11 @@ function shouldRetainNegativeKv(sessionId: string): boolean {
 
 async function runPreseedUpdate<T>(operation: () => Promise<T>): Promise<T> {
   if (state.preseedUpgrading) throw new Error('Session environment update already in progress');
-  setState('preseedUpgrading', true);
+  setState(s => { s.preseedUpgrading = true; });
   try {
     return await operation();
   } finally {
-    setState('preseedUpgrading', false);
+    setState(s => { s.preseedUpgrading = false; });
   }
 }
 
@@ -285,7 +290,7 @@ async function performPreseedUpgrade(): Promise<void> {
   const target = preseedUpgradeTarget;
   const epoch = preseedUpgradeEpoch;
   preseedAttempts.set(target, 'started');
-  setState('preseedUpgradeFailed', false);
+  setState(s => { s.preseedUpgradeFailed = false; });
   try {
     const result = await runPreseedUpdate(upgradeAgentConfigs);
     if (epoch !== preseedUpgradeEpoch) return;
@@ -294,15 +299,15 @@ async function performPreseedUpgrade(): Promise<void> {
     // Completion is observational; only a status check can establish current.
     const completion = result.managedReleaseProgress;
     if (completion && state.managedReleaseProgress?.phase !== 'finalizing') {
-      setState('managedReleaseProgress', completion.total > 0
-        ? { ...completion, phase: 'writing' }
-        : completion);
+      setState(s => {
+        s.managedReleaseProgress = completion.total > 0 ? { ...completion, phase: 'writing' } : completion;
+      });
     }
   } catch (err) {
     logger.warn('[SessionStore] preseed auto-upgrade failed:', err);
     if (epoch !== preseedUpgradeEpoch) return;
     preseedAttempts.set(target, 'failed');
-    if (preseedUpgradeNeeded && target === preseedUpgradeTarget) setState('preseedUpgradeFailed', true);
+    if (preseedUpgradeNeeded && target === preseedUpgradeTarget) setState(s => { s.preseedUpgradeFailed = true; });
   }
 }
 
@@ -317,20 +322,22 @@ function applyManagedReleaseBatch(
   target?: string,
 ): void {
   if (status !== undefined) {
-    setState('managedReleaseStatus', status);
-    setState('managedReleaseProgress', status === 'upgrading' ? progress ?? null : null);
+    setState(s => {
+      s.managedReleaseStatus = status;
+      s.managedReleaseProgress = status === 'upgrading' ? progress ?? null : null;
+    });
   }
   if (needsUpgrade === undefined) return;
   if (!needsUpgrade || status === 'current' || status === 'update_pending') {
     preseedUpgradeNeeded = false;
     preseedUpgradeEpoch++;
     preseedAttempts.clear();
-    setState('preseedUpgradeFailed', false);
+    setState(s => { s.preseedUpgradeFailed = false; });
     return;
   }
   preseedUpgradeNeeded = true;
   preseedUpgradeTarget = target;
-  setState('preseedUpgradeFailed', preseedAttempts.get(target) === 'failed');
+  setState(s => { s.preseedUpgradeFailed = preseedAttempts.get(target) === 'failed'; });
   if (!preseedAttempts.has(target)) void performPreseedUpgrade();
 }
 
@@ -358,7 +365,7 @@ function reconcileMemoryRetry(id: string, session?: SessionWithStatus): void {
   if (!session || session.generation !== attempt.generation || session.retryingMemory
     || (!isShutdownInProgress(session.shutdownPhase)
       && session.revision !== undefined && session.revision > (attempt.revision ?? -1))) {
-    setState('memoryRetryAttempts', id, undefined);
+    setState(s => { delete s.memoryRetryAttempts[id]; });
   }
 }
 
@@ -374,7 +381,9 @@ function applyShutdownFields(index: number, incoming: BatchStatusResponse['statu
   const { shutdownPhase, pendingDelete, retryingMemory, snapshotUnavailable, mergeFailure } = incoming;
   const session = state.sessions[index];
   const cardStoppedGeneration = stoppedCardGeneration(session.id, incoming, session.cardStoppedGeneration);
-  setState('sessions', index, { shutdownPhase, pendingDelete, retryingMemory, snapshotUnavailable, mergeFailure, cardStoppedGeneration });
+  setState(s => {
+    Object.assign(s.sessions[index], { shutdownPhase, pendingDelete, retryingMemory, snapshotUnavailable, mergeFailure, cardStoppedGeneration });
+  });
   reconcileMemoryRetry(session.id, session);
   reconcileAcceptedDelete(session.id, incoming);
   if (session.status !== 'initializing' && !isSessionInitializing(session.id)) {
@@ -429,8 +438,7 @@ function isLocallyStopping(id: string, incoming?: { generation?: number; revisio
 // Register polling dependencies (extracted to session-polling.ts)
 registerPollingDeps({
   getState: () => state,
-  setStateProduce: (fn) => setState(produce(fn)),
-  setStateRaw: (...args: any[]) => (setState as any)(...args),
+  setState,
   updateSessionStatus,
   applyShutdownFields,
   removeConfirmedSession,
@@ -438,7 +446,7 @@ registerPollingDeps({
   hasCompletedReady: (id) => state.initProgressBySession[id]?.readyGeneration !== undefined,
   isLocallyStopping,
   shouldRetainNegativeKv,
-  setAuthExpired,
+  setAuthExpired: expired => publishStore(() => setAuthExpired(expired)),
   applyMetricsUpdate,
   applyManagedReleaseBatch,
 });
@@ -462,8 +470,7 @@ async function loadSessions(): Promise<void> {
   let acceptedCatalogRevision = requestedCatalogRevision;
   const { version, reportAvailability } = beginSessionStatusRead();
 
-  setState('loading', true);
-  setState('error', null);
+  setState(s => { s.loading = true; s.error = null; });
 
   let batchError: string | null = null;
   let batchAuthFailure = false;
@@ -523,15 +530,14 @@ async function loadSessions(): Promise<void> {
     sessionMissCounters.clear();
     setState(s => {
       // Publish the replacement and its cache together before the status batch arrives.
-      let sessionMetrics = s.sessionMetrics;
       for (const { id, generation } of sessionsWithStatus) {
-        const cached = sessionMetrics[id];
+        const cached = s.sessionMetrics[id];
         if (cached && generation !== undefined && cached.generation !== generation) {
-          if (sessionMetrics === s.sessionMetrics) sessionMetrics = { ...sessionMetrics };
-          delete sessionMetrics[id];
+          delete s.sessionMetrics[id];
         }
       }
-      return { sessions: sessionsWithStatus, sessionMetrics, loading: false };
+      s.sessions = sessionsWithStatus;
+      s.loading = false;
     });
     for (const [id, provisional] of provisionalRunning) {
       const current = sessionsWithStatus.find(session => session.id === id);
@@ -566,7 +572,7 @@ async function loadSessions(): Promise<void> {
     const batchResponse = await batchRequest;
     if (thisGen !== loadSessionsGeneration || acceptedCatalogRevision !== getSessionCatalogRevision()) return;
     if (batchError !== null) {
-      if (reportAvailability(batchAuthFailure ? sessionStatusUnavailable() : true)) setState('error', batchError);
+      if (reportAvailability(batchAuthFailure ? sessionStatusUnavailable() : true)) setState(s => { s.error = batchError; });
     } else {
       reportAvailability(false);
     }
@@ -604,28 +610,19 @@ async function loadSessions(): Promise<void> {
       // device-local and is never overwritten by a backend projection.
       const idx = state.sessions.findIndex(s => s.id === session.id);
       if (idx === -1) continue;
-      if (current?.cardMisses) setState('sessions', idx, 'cardMisses', undefined);
-      if (batchStatus.piSurface !== undefined) setState('sessions', idx, 'piSurface', batchStatus.piSurface);
-      if (batchStatus.lastActiveAt) setState('sessions', idx, 'lastActiveAt', batchStatus.lastActiveAt);
-      if (batchStatus.lastStartedAt) setState('sessions', idx, 'lastStartedAt', batchStatus.lastStartedAt);
-      if (batchStatus.restoreRepoCount !== undefined) setState('sessions', idx, 'restoreRepoCount', batchStatus.restoreRepoCount);
-      if (batchStatus.transcriptBytes !== undefined) setState('sessions', idx, 'transcriptBytes', batchStatus.transcriptBytes ?? undefined);
-      setState('sessions', idx, 'startupStage', batchStatus.startupStage);
-      if (batchStatus.editorReady !== undefined) setState('sessions', idx, 'editorReady', batchStatus.editorReady);
-      setState('sessions', idx, 'editorReadyError', batchStatus.editorReadyError === true);
-
-      if (batchStatus.metrics) {
-        setState(produce(s => {
-          applyMetricsUpdate(s.sessionMetrics, session.id, batchStatus.metrics!, version, batchStatus.generation);
-        }));
-      }
+      setState(s => {
+        applyBatchDetails(s.sessions[idx], batchStatus);
+        if (batchStatus.metrics) {
+          applyMetricsUpdate(s.sessionMetrics, session.id, batchStatus.metrics, version, batchStatus.generation);
+        }
+      });
 
       const currentStatus = state.sessions.find((candidate) => candidate.id === session.id)?.status;
       if (isLocallyStopping(session.id, batchStatus)) continue;
       if (currentStatus === 'initializing' || isSessionInitializing(session.id)) {
         if (batchStatus.generation !== undefined && batchStatus.revision !== undefined) {
-          batch(() => {
-            setState('sessions', idx, { lifecycle: batchStatus.lifecycle ?? batchStatus.status,
+          setState(s => {
+            Object.assign(s.sessions[idx], { lifecycle: batchStatus.lifecycle ?? batchStatus.status,
               generation: batchStatus.generation, revision: batchStatus.revision, effectivePiSurface: batchStatus.effectivePiSurface });
             applyShutdownFields(idx, batchStatus, true);
           });
@@ -645,14 +642,9 @@ async function loadSessions(): Promise<void> {
         && shouldRetainNegativeKv(session.id)) continue;
 
       const wasRunning = existingStatuses.get(session.id) === 'running';
-      batch(() => {
+      setState(s => {
         updateSessionStatus(session.id, batchStatus.status, batchStatus.shutdownPhase);
-        setState('sessions', idx, 'lifecycle', batchStatus.lifecycle ?? batchStatus.status);
-        if (batchStatus.generation !== undefined) {
-          setState('sessions', idx, { generation: batchStatus.generation, effectivePiSurface: batchStatus.effectivePiSurface });
-        }
-        if (batchStatus.revision !== undefined) setState('sessions', idx, 'revision', batchStatus.revision);
-        if (batchStatus.unreachableDeadlineMs !== undefined) setState('sessions', idx, 'unreachableDeadlineMs', batchStatus.unreachableDeadlineMs);
+        applyBatchLifecycle(s.sessions[idx], batchStatus);
         applyShutdownFields(idx, batchStatus, true);
       });
       if (batchStatus.status === 'running') {
@@ -677,10 +669,10 @@ async function loadSessions(): Promise<void> {
   } catch (err) {
     if (thisGen !== loadSessionsGeneration || acceptedCatalogRevision !== getSessionCatalogRevision()
       || !reportAvailability(err instanceof ApiError && err.status === 401 ? sessionStatusUnavailable() : true)) return;
-    setState('error', err instanceof Error ? err.message : 'Failed to load sessions');
+    setState(s => { s.error = err instanceof Error ? err.message : 'Failed to load sessions'; });
   } finally {
     if (thisGen === loadSessionsGeneration) {
-      setState('loading', false);
+      setState(s => { s.loading = false; });
     }
   }
 }
@@ -698,14 +690,12 @@ async function createSession(name: string, agentType?: AgentType, tabConfig?: Ta
       status: 'stopped',
     };
     invalidateSessionStatusReads();
-    setState(
-      produce((s) => {
-        s.sessions.push(sessionWithStatus);
-      })
-    );
+    setState(s => {
+      s.sessions.push(sessionWithStatus);
+    });
     return sessionWithStatus;
   } catch (err) {
-    setState('error', err instanceof Error ? err.message : 'Failed to create session');
+    setState(s => { s.error = err instanceof Error ? err.message : 'Failed to create session'; });
     return null;
   }
 }
@@ -772,10 +762,10 @@ async function renameSession(id: string, name: string): Promise<void> {
     const updated = await api.updateSession(id, { name });
     const index = state.sessions.findIndex((s) => s.id === id);
     if (index !== -1) {
-      setState('sessions', index, 'name', updated.name);
+      setState(s => { s.sessions[index].name = updated.name; });
     }
   } catch (err) {
-    setState('error', err instanceof Error ? err.message : 'Failed to rename session');
+    setState(s => { s.error = err instanceof Error ? err.message : 'Failed to rename session'; });
   }
 }
 
@@ -808,15 +798,13 @@ function removeConfirmedSession(id: string, confirmedDelete = false): void {
   void cleanupSessionVaultCache(id).catch((err) =>
     logger.warn('vault cache cleanup failed', { id, error: err instanceof Error ? err.message : String(err) }),
   );
-  setState(
-    produce((s) => {
-      s.sessions = s.sessions.filter((session) => session.id !== id);
-      if (s.activeSessionId === id) {
-        s.activeSessionId = null;
-      }
-      delete s.sessionMetrics[id];
-    })
-  );
+  setState(s => {
+    s.sessions = s.sessions.filter((session) => session.id !== id);
+    if (s.activeSessionId === id) {
+      s.activeSessionId = null;
+    }
+    delete s.sessionMetrics[id];
+  });
 }
 
 async function deleteSession(id: string, discardMemory?: string): Promise<void> {
@@ -827,7 +815,7 @@ async function deleteSession(id: string, discardMemory?: string): Promise<void> 
       invalidateSessionStatusReads();
       removeConfirmedSession(id, true);
     } catch (err) {
-      setState('error', err instanceof Error ? err.message : 'Failed to delete session');
+      setState(s => { s.error = err instanceof Error ? err.message : 'Failed to delete session'; });
     }
     return;
   }
@@ -853,7 +841,7 @@ async function deleteSession(id: string, discardMemory?: string): Promise<void> 
     invalidateSessionStatusReads();
     removeConfirmedSession(id, true);
   } catch (err) {
-    setState('error', err instanceof Error ? err.message : 'Failed to delete session');
+    setState(s => { s.error = err instanceof Error ? err.message : 'Failed to delete session'; });
   }
 }
 
@@ -864,7 +852,8 @@ interface RepositoryRestoreNotice {
   outcome?: CloneIntoSessionResult['outcome'];
 }
 
-const [repositoryRestoreNotices, setRepositoryRestoreNotices] = createStore<Record<string, RepositoryRestoreNotice>>({});
+const [repositoryRestoreNotices, writeRepositoryRestoreNotices] = createStore<Record<string, RepositoryRestoreNotice>>({});
+const setRepositoryRestoreNotices = synchronousSetter(writeRepositoryRestoreNotices);
 const repositoryRestoreTimers = new Map<string, ReturnType<typeof setTimeout>>();
 const repositoryCloneRequests = new Map<string, symbol>();
 
@@ -872,7 +861,7 @@ function dismissRepositoryRestore(id: string): void {
   clearTimeout(repositoryRestoreTimers.get(id));
   repositoryRestoreTimers.delete(id);
   repositoryCloneRequests.delete(id);
-  setRepositoryRestoreNotices(produce(notices => { delete notices[id]; }));
+  setRepositoryRestoreNotices(notices => { delete notices[id]; });
 }
 
 async function cloneRepositoryIntoSession(args: { repo: string; sessionId: string }): Promise<CloneIntoSessionResult> {
@@ -880,13 +869,13 @@ async function cloneRepositoryIntoSession(args: { repo: string; sessionId: strin
   dismissRepositoryRestore(id);
   const request = Symbol();
   repositoryCloneRequests.set(id, request);
-  setRepositoryRestoreNotices(id, { status: 'restoring', repo });
+  setRepositoryRestoreNotices(notices => { notices[id] = { status: 'restoring', repo }; });
 
   const result = await cloneIntoSession(args);
   if (repositoryCloneRequests.get(id) === request) {
     repositoryCloneRequests.delete(id);
-    setRepositoryRestoreNotices(id, {
-      status: result.outcome === 'cloned' ? 'complete' : 'issues', repo, outcome: result.outcome,
+    setRepositoryRestoreNotices(notices => {
+      notices[id] = { status: result.outcome === 'cloned' ? 'complete' : 'issues', repo, outcome: result.outcome };
     });
     if (result.outcome === 'cloned') {
       repositoryRestoreTimers.set(id, setTimeout(() => dismissRepositoryRestore(id), 5_000));
@@ -905,7 +894,7 @@ function watchRepositoryRestore(id: string, generation: number, initial: Reposit
       && (session.generation === undefined || session.generation <= generation);
   };
   const update = (status: RepositoryRestoreStatus) => {
-    if (status !== 'pending') setRepositoryRestoreNotices(id, { status, ...(repos?.length ? { repos } : {}) });
+    if (status !== 'pending') setRepositoryRestoreNotices(notices => { notices[id] = { status, ...(repos?.length ? { repos } : {}) }; });
     if (status === 'complete') {
       repositoryRestoreTimers.set(id, setTimeout(() => dismissRepositoryRestore(id), 5_000));
     } else if (status === 'pending' || status === 'restoring') {
@@ -968,21 +957,19 @@ function startSession(id: string, surface?: PiSurface, freshChat = false): Promi
   const abandonLaunch = () => setFreshChatStart(current => current === launch ? undefined : current);
   return new Promise((resolve, reject) => {
     let pending = true;
-    setState(
-      produce((s) => {
-        s.initializingSessionIds[id] = true;
-        delete s.initProgressBySession[id];
-      })
-    );
+    setState(s => {
+      s.initializingSessionIds[id] = true;
+      delete s.initProgressBySession[id];
+    });
     updateSessionStatus(id, 'initializing');
 
     const releaseUnconfirmedStart = (error: string) => {
       abandonLaunch();
       startupCleanups.delete(id);
-      setState(produce((s) => {
+      setState((s) => {
         delete s.initializingSessionIds[id];
         delete s.initProgressBySession[id];
-      }));
+      });
       const current = state.sessions.find((candidate) => candidate.id === id);
       if (current?.status === 'initializing') updateSessionStatus(id, current.lifecycle ?? 'stopped');
       void loadSessions();
@@ -1005,11 +992,9 @@ function startSession(id: string, surface?: PiSurface, freshChat = false): Promi
           readyProgress = observed; // Publish only after checking generation ownership below.
           return;
         }
-        setState(
-          produce((s) => {
-            s.initProgressBySession[id] = observed;
-          })
-        );
+        setState(s => {
+          s.initProgressBySession[id] = observed;
+        });
       },
       (generation, revision, claimedStart) => {
         if (!pending) return;
@@ -1024,13 +1009,13 @@ function startSession(id: string, surface?: PiSurface, freshChat = false): Promi
           return;
         }
         startupCleanups.delete(id);
-        batch(() => {
+        setState(s => {
           // A generation-confirmed Ready can advance the launch projection before the next catalog poll.
           const effectivePiSurface = readyProgress?.effectivePiSurface;
           if ((effectivePiSurface || surface === 'chat') && revision !== undefined && (generation > (current.generation ?? 0)
             || (generation === current.generation && (current.revision === undefined || revision > current.revision)))) {
             const replacesGeneration = generation !== current.generation;
-            setState('sessions', index, { generation, lifecycle: 'running', revision, effectivePiSurface, ...(replacesGeneration && {
+            Object.assign(s.sessions[index], { generation, lifecycle: 'running', revision, effectivePiSurface, ...(replacesGeneration && {
               shutdownPhase: undefined, pendingDelete: undefined, retryingMemory: undefined, snapshotUnavailable: undefined, mergeFailure: undefined,
               cardMisses: undefined,
             }) });
@@ -1045,15 +1030,16 @@ function startSession(id: string, surface?: PiSurface, freshChat = false): Promi
         const repositoryRestore = readyProgress?.repositoryRestore;
         if (current.workspace !== 'vscode' && repositoryRestore) watchRepositoryRestore(id, generation, repositoryRestore, readyProgress?.repositoryRestoreRepos);
         if (index !== -1 && state.sessions[index].workspace === 'vscode') {
-          setState('sessions', index, 'editorReady', true);
-          setState('sessions', index, 'editorReadyError', false);
-          setState(produce((s) => {
+          setState(s => {
+            s.sessions[index].editorReady = true;
+            s.sessions[index].editorReadyError = false;
             delete s.initializingSessionIds[id];
             delete s.initProgressBySession[id];
-          }));
+          });
         } else {
           initializeTerminalsForSession(id);
-          if (readyProgress) setState('initProgressBySession', id, { ...readyProgress, readyGeneration: generation });
+          const progress = readyProgress;
+          if (progress) setState(s => { s.initProgressBySession[id] = { ...progress, readyGeneration: generation }; });
         }
         resolve();
       },
@@ -1066,20 +1052,17 @@ function startSession(id: string, surface?: PiSurface, freshChat = false): Promi
           return;
         }
         startupCleanups.delete(id);
-        setState(
-          produce((s) => {
-            delete s.initializingSessionIds[id];
-            delete s.initProgressBySession[id];
-          })
-        );
+        setState(s => {
+          delete s.initializingSessionIds[id];
+          delete s.initProgressBySession[id];
+        });
         updateSessionStatus(id, 'error');
-        setState('error', error);
+        setState(s => { s.error = error; });
         if (code === 'MANAGED_ENVIRONMENT_UPDATE_PENDING') {
           // The rejection itself is evidence of a blocked start, not of why it
           // is blocked. Show it immediately, then ask the managed-status owner
           // directly; an unrelated batch-status failure must not hide the gate.
-          setState('managedReleaseStatus', 'update_pending');
-          setState('managedReleaseProgress', null);
+          setState(s => { s.managedReleaseStatus = 'update_pending'; s.managedReleaseProgress = null; });
           // Keep the observed block visible if the follow-up read is unavailable.
           void refreshSessionAncillaryStatus().catch(() => undefined);
         }
@@ -1103,15 +1086,15 @@ async function retryMemoryConsolidation(id: string): Promise<void> {
   if (!session || sessionCardStatus(session) !== 'stopped' || session.shutdownPhase !== 'memory-not-merged'
     || isMemoryRetryPending(id)) return;
   const token = Symbol();
-  setState('memoryRetryAttempts', id, { token, generation: session.generation, revision: session.revision });
+  setState(s => { s.memoryRetryAttempts[id] = { token, generation: session.generation, revision: session.revision }; });
   rescheduleShutdownPolling();
   try {
     await api.retryMemoryConsolidation(id);
     refreshAfterShutdownAccepted();
   } catch (err) {
     if (state.memoryRetryAttempts[id]?.token !== token) return;
-    setState('memoryRetryAttempts', id, undefined);
-    setState('error', err instanceof Error ? err.message : 'Failed to retry memory consolidation');
+    setState(s => { delete s.memoryRetryAttempts[id]; });
+    setState(s => { s.error = err instanceof Error ? err.message : 'Failed to retry memory consolidation'; });
   }
 }
 
@@ -1133,12 +1116,10 @@ async function stopSession(id: string): Promise<void> {
       startupCleanup();
       startupCleanups.delete(id);
     }
-    setState(
-      produce((s) => {
-        delete s.initializingSessionIds[id];
-        delete s.initProgressBySession[id];
-      })
-    );
+    setState(s => {
+      delete s.initializingSessionIds[id];
+      delete s.initProgressBySession[id];
+    });
     localStopAttempts.set(id, attempt);
     updateSessionStatus(id, 'stopping');
     const queued = await api.stopSession(id);
@@ -1170,7 +1151,7 @@ async function stopSession(id: string): Promise<void> {
             updateSessionStatus(id, 'stopped');
             terminalStore.disposeSession(id);
           } else if (confirmed === false) {
-            setState('error', 'Stop could not be confirmed. Refresh status or retry stopping.');
+            setState(s => { s.error = 'Stop could not be confirmed. Refresh status or retry stopping.'; });
           }
           resolve();
         };
@@ -1215,8 +1196,8 @@ async function stopSession(id: string): Promise<void> {
             if (ordered === incoming && incoming.lifecycle === 'stopped'
               && incoming.revision > revision) {
               const index = state.sessions.findIndex((session) => session.id === id);
-              batch(() => {
-                setState('sessions', index, { lifecycle: incoming.lifecycle, revision: incoming.revision, effectivePiSurface: undefined });
+              setState(s => {
+                Object.assign(s.sessions[index], { lifecycle: incoming.lifecycle, revision: incoming.revision, effectivePiSurface: undefined });
                 finishStopPolling(true);
               });
             }
@@ -1236,7 +1217,7 @@ async function stopSession(id: string): Promise<void> {
     await pollForStopped();
   } catch (err) {
     if (ownsStop()) {
-      setState('error', err instanceof Error ? err.message : 'Failed to stop session');
+      setState(s => { s.error = err instanceof Error ? err.message : 'Failed to stop session'; });
     }
   } finally {
     if (!attempt.accepted) releaseStopAttempt(id, attempt);
@@ -1257,10 +1238,10 @@ function killSession(id: string): Promise<void> {
   }
   startupCleanups.get(id)?.();
   startupCleanups.delete(id);
-  setState(produce((s) => {
+  setState((s) => {
     delete s.initializingSessionIds[id];
     delete s.initProgressBySession[id];
-  }));
+  });
   // This is local command intent, not exit evidence. Existing ordered status
   // polling remains responsible for confirming stopped and disposing transport.
   updateSessionStatus(id, 'stopping');
@@ -1270,7 +1251,7 @@ function killSession(id: string): Promise<void> {
     if (localKillAttempts.get(id)?.request === request) {
       // Uncertainty releases submission deduplication, not runtime ownership.
       localKillAttempts.set(id, { request: null, generation });
-      setState('error', err instanceof Error ? err.message : 'Failed to kill session');
+      setState(s => { s.error = err instanceof Error ? err.message : 'Failed to kill session'; });
     }
   });
   localKillAttempts.set(id, { request, generation });
@@ -1278,29 +1259,24 @@ function killSession(id: string): Promise<void> {
 }
 
 function setActiveSession(id: string | null): void {
-  if (id !== state.activeSessionId) setFreshChatStart(undefined);
-  setState('activeSessionId', id);
-
-  if (id) {
-    const index = state.sessions.findIndex((sess) => sess.id === id);
-    if (index !== -1) {
-      setState('sessions', index, 'lastAccessedAt', new Date().toISOString());
-    }
-  }
+  setState(s => {
+    if (id !== s.activeSessionId) setFreshChatStart(undefined);
+    s.activeSessionId = id;
+    const active = id && s.sessions.find(session => session.id === id);
+    if (active) active.lastAccessedAt = new Date().toISOString();
+  });
 }
 
 function clearError(): void {
-  setState('error', null);
+  setState(s => { s.error = null; });
 }
 
 function dismissInitProgressForSession(sessionId: string): void {
   clearFreshChatStart(sessionId);
-  setState(
-    produce((s) => {
-      delete s.initializingSessionIds[sessionId];
-      delete s.initProgressBySession[sessionId];
-    })
-  );
+  setState(s => {
+    delete s.initializingSessionIds[sessionId];
+    delete s.initProgressBySession[sessionId];
+  });
 }
 
 function getInitProgressForSession(sessionId: string): SessionInitProgress | null {
@@ -1308,7 +1284,7 @@ function getInitProgressForSession(sessionId: string): SessionInitProgress | nul
 }
 
 function stopAllPolling(): void {
-  setFreshChatStart(undefined);
+  publishStore(() => setFreshChatStart(undefined));
   for (const id of new Set([...repositoryRestoreTimers.keys(), ...Object.keys(repositoryRestoreNotices)])) dismissRepositoryRestore(id);
   for (const [sessionId, cleanup] of startupCleanups) {
     cleanup();
@@ -1325,7 +1301,7 @@ function getMetricsForSession(sessionId: string): SessionMetrics | null {
 registerPreferencesDeps({
   api: { getPreferences: api.getPreferences, updatePreferences: api.updatePreferences },
   logger,
-  setPreferences: (prefs: UserPreferences) => setState('preferences', prefs),
+  setPreferences: (prefs: UserPreferences) => setState(s => { Object.assign(s.preferences, prefs); }),
 });
 
 /** Check if user has reached max concurrent running sessions (counts running + initializing). */
@@ -1403,11 +1379,11 @@ export const sessionStore = {
   get bucketMigrationHaltedAt() { return state.bucketMigrationHaltedAt; },
   get bucketMigrationPercent() { return state.bucketMigrationPercent; },
   get enterpriseMode() { return state.enterpriseMode; },
-  setEnterpriseMode: (value: boolean) => setState('enterpriseMode', value),
+  setEnterpriseMode: (value: boolean) => setState(s => { s.enterpriseMode = value; }),
   get saasMode() { return state.saasMode; },
-  setSaasMode: (value: boolean) => setState('saasMode', value),
+  setSaasMode: (value: boolean) => setState(s => { s.saasMode = value; }),
   get allowedAgents() { return state.allowedAgents; },
-  setAllowedAgents: (value: AgentType[] | null) => setState('allowedAgents', value),
+  setAllowedAgents: (value: AgentType[] | null) => setState(s => { s.allowedAgents = value; }),
   get r2Ready() { return isR2Ready(); },
   startR2Polling,
   stopR2Polling,
@@ -1417,6 +1393,6 @@ export const sessionStore = {
   refreshSessionStatuses,
   _resetMissCounters: () => sessionMissCounters.clear(),
   _resetStartupGuards: () => resetStartupGuards(),
-  _resetAuthExpired: () => setAuthExpired(false),
+  _resetAuthExpired: () => publishStore(() => setAuthExpired(false)),
   _resetManagedCheckState: () => resetManagedCheckState(),
 };

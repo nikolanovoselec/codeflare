@@ -24,7 +24,7 @@ const RepoSearch: Component<RepoSearchProps> = (props) => {
         autocomplete="off"
         autocorrect="off"
         autocapitalize="off"
-        spellcheck={false}
+        spellcheck="false"
       />
     </div>
   );

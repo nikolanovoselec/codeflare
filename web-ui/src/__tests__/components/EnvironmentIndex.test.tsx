@@ -1,5 +1,5 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@solidjs/testing-library';
-import { Route, Router } from '@solidjs/router';
+import { createRouter } from '@solidjs/router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ConfigurationRequestError, type ConfigurationPreview } from '../../api/client';
 import { ApiError } from '../../api/fetch-helper';
@@ -93,7 +93,18 @@ const preview = (section: ConfigurationPreview['section'], baseRevision: number,
   tasks: [{ id: 'configure_model_routing', dependsOn: [] }], warnings: [], exclusions: [],
 });
 const stream = () => new Response(`${JSON.stringify({ type: 'snapshot', run: { runId: 'saved-routing', section: 'aiRouting', state: 'succeeded', tasks: [], resultingRevision: 8 } })}\n`);
-const mount = () => render(() => <Router><Route path="/admin" component={AdministrationLayout}><Route path="/environment" component={EnvironmentIndex} /><Route path="/environment/:section" component={EnvironmentAreaDetail} /></Route></Router>);
+const Router = createRouter({
+  scrollRestoration: false,
+  routes: [{
+    path: '/admin', component: AdministrationLayout,
+    children: [
+      { path: '/environment', component: EnvironmentIndex },
+      { path: '/environment/:section', component: EnvironmentAreaDetail },
+    ],
+  }],
+});
+
+const mount = () => render(() => <Router />);
 async function section(name: string) {
   const navigation = await screen.findByRole('navigation', { name: 'AI Gateway configuration sections' });
   await fireEvent.click(within(navigation).getByRole('button', { name }));
@@ -288,7 +299,7 @@ describe('REQ-ENTERPRISE-031 explicit routing activation', () => {
       const values = { ...(mode === 'enterprise' && { governedMode: false, viewOnlyStorage: false }), syncPolicyMode };
       await fireEvent.click(screen.getByRole('button', { name: 'Review changes' }));
       expect(await screen.findByText(syncPolicyMode === 'include'
-        ? 'Include: save only approved locations' : 'Exclude (default): save unless excluded')).toBeVisible();
+        ? 'Include: save only approved locations' : 'Exclude (default): save unless excluded', { selector: 'dd' })).toBeVisible();
       expect(screen.getByText('Nothing is saved until Apply change. Only the tasks listed below will run.')).toBeVisible();
       expect(screen.getByText('Update saved-file locations')).toBeVisible();
       expect(screen.queryByRole('heading', { name: 'Execution succeeded' })).not.toBeInTheDocument();
@@ -763,7 +774,7 @@ describe('REQ-ENTERPRISE-031 explicit routing activation', () => {
     });
     await fireEvent.click(reviewButton);
     expect(api.preview).toHaveBeenLastCalledWith('aiRouting', 7, expected);
-    await fireEvent.click(screen.getByRole('button', { name: 'Back to edit' }));
+    await fireEvent.click(await screen.findByRole('button', { name: 'Back to edit' }));
     await section('Connection');
     await fireEvent.click(screen.getByRole('button', { name: 'Check connection' }));
     await screen.findByText('Connected · 0 routes readable');

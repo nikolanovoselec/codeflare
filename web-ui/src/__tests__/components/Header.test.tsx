@@ -2,7 +2,7 @@ import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 import { render, screen, fireEvent, cleanup, within } from '@solidjs/testing-library';
 import { mdiViewDashboardOutline, mdiMicrosoftVisualStudioCode } from '@mdi/js';
 import Header from '../../components/Header';
-import { createSignal } from 'solid-js';
+import { createSignal, flush } from 'solid-js';
 import * as gravatar from '../../lib/gravatar';
 import type { SessionWithStatus, SleepAfterOption } from '../../types';
 import { readFileSync } from 'node:fs';
@@ -228,19 +228,19 @@ describe('Header Component / REQ-VAULT-012 (vault button render and readiness ga
       expect(screen.queryByTestId('header-timer-dropdown')).not.toBeInTheDocument();
     });
 
-    it('REQ-SESSION-036 AC6: recomputes the configured idle countdown as time passes without session updates', () => {
+    it('REQ-SESSION-036 AC6: recomputes the configured idle countdown as time passes without session updates', async () => {
       sessionStoreState.sleepAfter = '15m';
       const session = runningSession({ lastStartedAt: minutesAgo(6), lastActiveAt: minutesAgo(5) });
       render(() => <Header {...defaultSessionProps} sessions={[session]} activeSessionId={session.id} />);
       expect(screen.queryByTestId('header-timer-button')).not.toBeInTheDocument();
 
-      vi.advanceTimersByTime(15_000);
+      await vi.advanceTimersByTimeAsync(15_000);
       fireEvent.click(screen.getByRole('button', { name: '< 10 min' }));
       expect(screen.getByTestId('header-timer-dropdown')).toHaveTextContent('< 10 min');
-      vi.advanceTimersByTime(300_000);
+      await vi.advanceTimersByTimeAsync(300_000);
       expect(screen.getByRole('button', { name: '< 5 min' })).toBeVisible();
       expect(screen.getByTestId('header-timer-dropdown')).toHaveTextContent('< 5 min');
-      vi.advanceTimersByTime(285_000);
+      await vi.advanceTimersByTimeAsync(285_000);
       expect(screen.queryByTestId('header-timer-button')).not.toBeInTheDocument();
       expect(screen.queryByTestId('header-timer-dropdown')).not.toBeInTheDocument();
     });
@@ -265,6 +265,7 @@ describe('Header Component / REQ-VAULT-012 (vault button render and readiness ga
       expect(screen.getByTestId('header-timer-dropdown')).toBeVisible();
 
       setSession({ ...session(), lastActiveAt: new Date(now).toISOString() });
+      flush();
       expect(screen.queryByTestId('header-timer-button')).not.toBeInTheDocument();
       expect(screen.queryByTestId('header-timer-dropdown')).not.toBeInTheDocument();
     });
@@ -381,9 +382,8 @@ describe('Header Component / REQ-VAULT-012 (vault button render and readiness ga
       const onVscodeOpen = vi.fn();
       render(() => <Header {...defaultSessionProps} onVscodeOpen={onVscodeOpen} />);
 
-      const button = screen.getByTestId('header-vscode-button');
-      expect(button).toBeInTheDocument();
-      expect(button).toHaveAttribute('title');
+      const button = screen.getByRole('button', { name: 'Visual Studio Code' });
+      expect(button).toHaveAttribute('title', 'Visual Studio Code');
       fireEvent.click(button);
       expect(onVscodeOpen).toHaveBeenCalledOnce();
     });
@@ -473,7 +473,7 @@ describe('Header Component / REQ-VAULT-012 (vault button render and readiness ga
       expect(screen.getByTestId('header-user-dropdown-usage')).toHaveFocus();
       if (!ownsFocus) background.focus();
       narrow = false;
-      window.dispatchEvent(new Event('resize'));
+      fireEvent.resize(window);
       expect(screen.queryByTestId('header-profile-dismiss-surface')).not.toBeInTheDocument();
       if (ownsFocus) {
         expect(screen.queryByTestId('header-user-dropdown')).not.toBeInTheDocument();
@@ -493,7 +493,7 @@ describe('Header Component / REQ-VAULT-012 (vault button render and readiness ga
     fireEvent.click(screen.getByRole('button', { name: 'User menu' }));
     expect(screen.getByText('fixture@example.com')).toBeVisible();
     setEmail(undefined);
-    window.dispatchEvent(new Event('resize'));
+    fireEvent.resize(window);
     expect(screen.queryByText('fixture@example.com')).not.toBeInTheDocument();
     expect(within(screen.getByRole('group', { name: 'Account actions' })).getByRole('link', { name: /Usage/ })).toBeVisible();
   });
@@ -549,11 +549,12 @@ describe('Header Component / REQ-VAULT-012 (vault button render and readiness ga
       ] as const) {
         width = nextWidth;
         measure();
+        flush();
         expectToolbar(vscode, operators, vault);
       }
       await fireEvent.click(screen.getByTestId('header-user-menu'));
       const menu = screen.getByTestId('header-user-dropdown');
-      expect(menu).toHaveTextContent(/VS Code.*Operators.*Vault/);
+      expect(menu).toHaveTextContent(/Visual Studio Code.*Operators.*Vault/);
       const operators = within(menu).getByRole('button', { name: 'Operator activity' });
       operators.focus();
       fireEvent.keyDown(operators, { key: 'Escape' });
@@ -565,7 +566,7 @@ describe('Header Component / REQ-VAULT-012 (vault button render and readiness ga
       await fireEvent.click(within(reopened).getByTestId('header-vault-button'));
       expect(within(reopened).getByRole('status')).toHaveTextContent('Preparing Vault on this device');
       expect(openVault).not.toHaveBeenCalled();
-      await fireEvent.click(screen.getByRole('button', { name: 'Open editor (VS Code)' }));
+      await fireEvent.click(within(reopened).getByRole('button', { name: 'Visual Studio Code' }));
       expect(openEditor).toHaveBeenCalledOnce();
       fireEvent.click(screen.getByTestId('header-user-menu'));
       fireEvent.click(within(screen.getByTestId('header-user-dropdown')).getByRole('button', { name: 'Operator activity' }));
@@ -577,6 +578,7 @@ describe('Header Component / REQ-VAULT-012 (vault button render and readiness ga
       ] as const) {
         width = nextWidth;
         measure();
+        flush();
         expectToolbar(vscode, operators, vault);
       }
     } finally {

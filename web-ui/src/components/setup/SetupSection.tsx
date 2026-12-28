@@ -1,4 +1,5 @@
-import { Component, Show, type JSX } from 'solid-js';
+import { Component, Show } from 'solid-js';
+import type { JSX } from '@solidjs/web';
 
 interface SetupSectionProps {
   title: string;

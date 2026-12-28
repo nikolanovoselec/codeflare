@@ -74,6 +74,23 @@ case "$PKG" in
     ;;
 esac
 npm ci --no-audit --no-fund --silent
+if [ "$PKG" = '@narumitw/pi-goal' ]; then
+  GOAL_CANDIDATE="$LAT" node --test host/__tests__/pi-goal-review-control-patch.test.js
+  (cd preseed/npm-tools && npm ci --ignore-scripts --no-audit --no-fund)
+  # Goal lives only in the prewarm tree. Both Pi installations must load
+  # that same transformed entrypoint and independently replay their cache.
+  for sdk in preseed/agents/pi preseed/npm-tools; do
+    (
+      scratch=$(mktemp -d)
+      trap 'rm -rf -- "$scratch"' EXIT
+      mkdir -p "$scratch/jiti"
+      TMPDIR="$scratch" HOME="$scratch" PI_CODING_AGENT_DIR="$scratch/agent" \
+        PI_OFFLINE=1 PI_SKIP_VERSION_CHECK=1 \
+        node scripts/verify-pi-lockstep.mjs --warm-jiti-entrypoints \
+          "$sdk/node_modules/.bin/pi" "$scratch/jiti" preseed/agents/pi/node_modules/@narumitw/pi-goal/src/index.ts
+    )
+  done
+fi
 if [ "$PKG" = '@narumitw/pi-plan-mode' ]; then
   PLAN_MODE_CANDIDATE="$LAT" node --test host/__tests__/pi-plan-mode-policy-patch.test.js
   (

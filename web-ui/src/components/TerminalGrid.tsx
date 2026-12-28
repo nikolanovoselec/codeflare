@@ -1,4 +1,5 @@
-import { createMemo, For, JSX, Show } from 'solid-js';
+import { createMemo, For, Show } from 'solid-js';
+import type { JSX } from '@solidjs/web';
 import type { TileLayout } from '../types';
 import '../styles/tiled-terminal-container.css';
 

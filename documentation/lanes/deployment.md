@@ -270,7 +270,7 @@ The authoritative Node source, immutable indices and Linux amd64 manifest bounda
 
 ### REQ-OPS-054 preserved clauses
 
-The authoritative NAT64 classification and undici decompression floors, override and regeneration constraints are [REQ-OPS-054](../../sdd/spec/operations.md#req-ops-054-committed-npm-runtime-lock-integrity). Verify committed lock integrity and clean packaged-runtime installation separately; static pin agreement is not deployment or alert-clearance evidence.
+The authoritative NAT64 classification and undici decompression floors, override and regeneration constraints are [REQ-OPS-054](../../sdd/spec/operations.md#req-ops-054-committed-npm-runtime-lock-integrity). Root Wrangler 4.175 requires Node.js ≥22.19.0 and Undici 8. Keep `undici@8` separate from `undici@<8` in root overrides: the Vitest plugin’s nested Miniflare still needs 7. Check the nearest installed transport for each consumer, not just the hoisted copy. Workflow Wrangler has its own lock. Verify committed lock integrity and clean packaged-runtime installation separately; static pin agreement is not deployment or alert-clearance evidence.
 
 ## Related Documentation
 - [CI/CD](ci-cd.md) - GitHub Actions workflows and testing

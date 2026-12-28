@@ -47,6 +47,10 @@ Cloudflare docs: https://developers.cloudflare.com/agents/
 | Think | [Think](https://developers.cloudflare.com/agents/api-reference/think/) | Experimental higher-level chat agent class |
 | Migrations | [AI SDK v5](https://developers.cloudflare.com/agents/guides/migration-to-ai-sdk-v5/), [AI SDK v6](https://developers.cloudflare.com/agents/guides/migration-to-ai-sdk-v6/) | Upgrading `@cloudflare/ai-chat` |
 
+## Agents 0.37.0 compatibility
+
+[Agents 0.37.0](https://github.com/cloudflare/agents/releases/tag/agents%400.37.0) accepts optional Pi peers `~1.9.0 || ~1.10.0` and retains 0.36.0’s MCP peers. When upgrading chat integrations, pair Think 0.26.0 or AI Chat 0.13.0 with Agents ≥0.37.0. **Review every OTLP exporter before upgrading:** Pi tracing now includes conversation and tool content by default. See [metadata-only tracing and migration](references/observability.md) before deploying.
+
 ## Agents 0.36.0 compatibility
 
 For the [Agents 0.36.0 Pi harness](https://github.com/cloudflare/agents/releases/tag/agents%400.36.0), align optional Pi peers to `~1.9.0`. Check the exact release’s peers before changing Pi. When upgrading through [0.35](https://github.com/cloudflare/agents/releases/tag/agents%400.35.0), replace `AiSdkHarness` with `ThinkHarness` and read experimental task `status` rather than `state`. Parking tools must return `{ kind: "sleep", signals, until }`; the old `{ sleep: … }` shape can compile but return an empty result. After a conversation runs on Pi 1.6, roll forward rather than rolling it back to 1.5. This guidance does not change Codeflare’s separate Pi TUI pin. See [MCP Integration](references/mcp.md) for reauthorization and reconnect behavior.
@@ -76,7 +80,7 @@ The Agents SDK provides:
 
 ## Version compatibility before upgrading
 
-Read the installed `agents` version and its release notes, not just the latest docs. Read Codeflare's parent Activity pin from root `package.json` (0.30.1 at checkpoint `8dae2161`); immutable Flue/Dispatcher children retain `agents@0.20.1` through the explicitly validated Scheduler bridge. Do not change child pins, rebuild immutable assets or infer compatibility from the parent's version.
+Read the installed `agents` version and its release notes, not just the latest docs. Read Codeflare's parent Activity pin from root `package.json`. Immutable Flue/Dispatcher children have separate exact runtime/plugin/Agents tuples in the compiler and host. Preserve the Scheduler bridge for legacy `agents@0.20.1` children. Do not change child pins, rebuild immutable assets or infer compatibility from the parent's version.
 
 In 0.22+, private `_cf_*ForFacet` scheduling RPCs are replaced by `_cf_routeLifecycle`. In 0.23+, `dynamicAgents` is the preferred facade (the public `subAgent()` aliases remain), Lifecycle owns the job queue, and the experimental memory subpaths are removed. In 0.24, queue inspection/removal becomes asynchronous, `QueueItem.created_at` becomes `createdAt`, and queued callbacks no longer inherit the enqueuing request or connection. Old queue rows migrate on startup; upstream says the temporary migration is removed in the next minor, so do not skip the upgrade step for populated objects.
 

@@ -67,7 +67,8 @@ const InitProgressComponent: Component<InitProgressProps> = (props) => {
   const connectingTerminal = () => props.progress?.stage === 'ready' && !!props.connectingTerminal;
   const displayStage = () => props.progress?.stage === 'verifying' ? 'syncing' : props.progress?.stage;
   const isComplete = createMemo(() => props.progress?.stage === 'ready' && props.openReady !== false && !connectingTerminal());
-  createEffect(() => { if (isComplete()) props.onReady?.(); });
+  const readyCallback = createMemo(() => isComplete() ? props.onReady : undefined);
+  createEffect(readyCallback, notify => { notify?.(); });
   const { getElapsedTime, formatTotalTime } = useStageTimings(
     displayStage,
     () => props.progress,

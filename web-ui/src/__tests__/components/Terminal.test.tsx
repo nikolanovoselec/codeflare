@@ -1,7 +1,7 @@
 import { visibleSteps } from '../../lib/guided-tours/targets';
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 import { render, screen, cleanup, fireEvent } from '@solidjs/testing-library';
-import { batch, createSignal, Show } from 'solid-js';
+import { createSignal, flush, Show } from 'solid-js';
 import Terminal from '../../components/Terminal';
 import TerminalArea from '../../components/TerminalArea';
 import { createMigrationRetry } from '../../components/MigrationRetryNotice';
@@ -256,7 +256,7 @@ describe('Terminal Component', () => {
     try {
       render(() => <TerminalArea migrationRetry={createMigrationRetry()} showTerminal viewState="terminal"
         showPiWebPanel={!revealed()} prepareNativeTerminal={!revealed()} handoffPending={!revealed()}
-        codeAttachment={!revealed() ? { terminalId: '1', onAttached: () => batch(() => { setTab('1'); reveal(true); }) } : undefined}
+        codeAttachment={!revealed() ? { terminalId: '1', onAttached: () => { setTab('1'); reveal(true); } } : undefined}
         piWebPanel={<span>Vibe source</span>} showTilingOverlay={false} onTilingButtonClick={noop}
         onSelectTilingLayout={noop} onCloseTilingOverlay={noop} onTileClick={setTab}
         onOpenSessionById={noop} onStartSession={noop} onOpenVscodeSession={noop} onStopSession={noop}
@@ -390,10 +390,10 @@ describe('Terminal Component', () => {
         render(() => <Terminal {...defaultProps} active agentType="pi" terminalId="1" />);
         const steps = (demo: boolean) => visibleSteps('code', { demo, pi: true, github: false, vscode: false });
         expect(steps(true)).toHaveLength(0);
-        setConnection('connected');
+        flush(() => setConnection('connected'));
         expect(steps(true)[0].body).toContain('/login');
         expect(steps(false)[0].body).not.toContain('/login');
-        setConnection('disconnected');
+        flush(() => setConnection('disconnected'));
         expect(steps(true)).toHaveLength(0);
       } finally { box.mockRestore(); }
     });
@@ -412,12 +412,12 @@ describe('Terminal Component', () => {
       expect(screen.getByText('Connecting...')).toBeInTheDocument();
 
       // Phase 2: transition to 'connected' — overlay disappears, hasConnected latches true
-      setConnState('connected');
+      flush(() => setConnState('connected'));
       expect(screen.queryByText('Connecting...')).not.toBeInTheDocument();
 
       // Phase 3: transition to 'disconnected' — overlay should NOT reappear
       // because hasConnected is a one-way latch (transparent reconnect)
-      setConnState('disconnected');
+      flush(() => setConnState('disconnected'));
       expect(screen.queryByText('Connecting...')).not.toBeInTheDocument();
     });
   });
@@ -438,10 +438,10 @@ describe('Terminal Component', () => {
       vi.mocked(terminalStore.getTerminal).mockReturnValue(undefined);
       render(() => <Terminal {...defaultProps} active={false} visible={false} connect onHandoffAttached={attached} />);
       expect(attached).not.toHaveBeenCalled();
-      setConnection('connecting');
+      flush(() => setConnection('connecting'));
       const calls = vi.mocked(terminalStore.connect).mock.calls;
       vi.mocked(terminalStore.getTerminal).mockReturnValue(calls[calls.length - 1]?.[2]);
-      setConnection('connected');
+      flush(() => setConnection('connected'));
       expect(attached).toHaveBeenCalled();
       vi.mocked(terminalStore.getTerminal).mockReturnValue(undefined);
     });
@@ -456,10 +456,10 @@ describe('Terminal Component', () => {
       render(() => <Terminal {...defaultProps} terminalId="1" />);
       const pane = document.querySelector<HTMLElement>('.terminal-container')!;
       expect(pane).not.toBeVisible();
-      setQuestion(true);
+      flush(() => setQuestion(true));
       expect(pane).toBeVisible();
       expect(screen.queryByRole('button', { name: 'Open' })).not.toBeInTheDocument();
-      setQuestion(false);
+      flush(() => setQuestion(false));
       expect(pane).not.toBeVisible();
     });
 
@@ -486,7 +486,7 @@ describe('Terminal Component', () => {
       expect(screen.queryByRole('button', { name: 'Open' })).not.toBeInTheDocument();
       expect(screen.getByText('Connecting Terminal')).toBeVisible();
 
-      setConnection('connected');
+      flush(() => setConnection('connected'));
       fireEvent.click(screen.getByRole('button', { name: 'Open' }));
 
       expect(document.querySelector('.terminal-container')).toBe(startupContainer);

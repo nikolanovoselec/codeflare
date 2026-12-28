@@ -1,19 +1,22 @@
-import { createStore } from 'solid-js/store';
+import { createStore } from 'solid-js';
+import { synchronousSetter } from './store-write';
 
-const [warnings, setWarnings] = createStore<Record<string, { attempt: symbol; message?: string } | undefined>>({});
+const [warnings, writeWarnings] = createStore<Record<string, { attempt: symbol; message?: string } | undefined>>({});
+const setWarnings = synchronousSetter(writeWarnings);
 
 export const getVibeStartWarning = (id: string) => warnings[id]?.message;
-export const clearVibeStartWarning = (id: string) => setWarnings(id, undefined);
+export const clearVibeStartWarning = (id: string) => setWarnings(s => { delete s[id]; });
 
 export function beginVibeStartWarning(id: string) {
   const attempt = Symbol();
-  setWarnings(id, { attempt, message: undefined });
+  setWarnings(s => { s[id] = { attempt }; });
   return (message?: string) => {
     // A confirmed deletion, dismissal, or newer Start must win over a late result.
-    if (warnings[id]?.attempt === attempt) {
-      if (message) setWarnings(id, { attempt, message });
-      else clearVibeStartWarning(id);
-    }
+    setWarnings(s => {
+      if (s[id]?.attempt !== attempt) return;
+      if (message) s[id] = { attempt, message };
+      else delete s[id];
+    });
   };
 }
 

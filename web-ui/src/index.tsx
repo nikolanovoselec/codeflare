@@ -1,6 +1,6 @@
 import { applyAppearance } from './lib/brand';
 import { watchAppReady } from './lib/app-ready';
-import { render } from 'solid-js/web';
+import { render } from '@solidjs/web';
 import App from './App';
 import './index.css';
 

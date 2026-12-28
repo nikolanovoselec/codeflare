@@ -1,5 +1,5 @@
+import { createEffect, createRoot, flush } from 'solid-js';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { createRoot } from 'solid-js';
 import type { Terminal } from '@xterm/xterm';
 import { useScrollCorrection } from '../../hooks/useScrollCorrection';
 
@@ -782,6 +782,37 @@ describe('Terminal Store / REQ-TERM-003 (WS reconnect with exponential backoff (
   });
 
   describe('disposeSession', () => {
+    it('never publishes a connecting state without its message or a stale message after disposal', () => {
+      const frames: Array<[string, string | null]> = [];
+      const dispose = createRoot(dispose => {
+        createEffect(
+          () => [terminalStore.getConnectionState(sessionId, '1'), terminalStore.getRetryMessage(sessionId, '1')] as const,
+          ([state, message]) => { frames.push([state, message]); },
+        );
+        return dispose;
+      });
+      try {
+        flush();
+        terminalStore.connect(sessionId, '1', createMockTerminal());
+        terminalStore.disposeSession(sessionId);
+        expect(frames).toContainEqual(['connecting', 'Connecting...']);
+        expect(frames[frames.length - 1]).toEqual(['disconnected', null]);
+        expect(frames.every(([state, message]) => state === 'connecting' ? message === 'Connecting...' : message === null)).toBe(true);
+      } finally {
+        dispose();
+      }
+    });
+
+    it('clears a pending connection and its retry message before returning', () => {
+      terminalStore.connect(sessionId, '1', createMockTerminal());
+      expect(terminalStore.getConnectionState(sessionId, '1')).toBe('connecting');
+      expect(terminalStore.getRetryMessage(sessionId, '1')).toBe('Connecting...');
+      terminalStore.disposeSession(sessionId);
+      expect(terminalStore.getConnectionState(sessionId, '1')).toBe('disconnected');
+      expect(terminalStore.getRetryMessage(sessionId, '1')).toBeNull();
+      expect(terminalStore.getTerminal(sessionId, '1')).toBeUndefined();
+    });
+
     it('should dispose all terminals for a session', async () => {
       const terminal1 = createMockTerminal();
       const terminal2 = createMockTerminal();

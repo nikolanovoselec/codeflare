@@ -116,13 +116,13 @@ type TerminalStoreRef = {
 let getState: StateGetter;
 let setStateFn: StateSetter;
 let terminalStoreRef: TerminalStoreRef;
-let saveFn: () => void;
+let saveFn: (terminals: SessionState['terminalsPerSession']) => void;
 
 export function registerTabsDeps(
   stateGetter: StateGetter,
   stateSetter: StateSetter,
   terminal: TerminalStoreRef,
-  save: () => void,
+  save: (terminals: SessionState['terminalsPerSession']) => void,
 ) {
   getState = stateGetter;
   setStateFn = stateSetter;
@@ -136,8 +136,8 @@ export function initializeTerminalsForSession(sessionId: string): void {
     const normalized = normalizeSessionTerminals(state.terminalsPerSession[sessionId]);
     setStateFn((s) => {
       s.terminalsPerSession[sessionId] = normalized;
+      saveFn(s.terminalsPerSession);
     });
-    saveFn();
     return;
   }
 
@@ -146,8 +146,8 @@ export function initializeTerminalsForSession(sessionId: string): void {
     const normalized = normalizeSessionTerminals(persisted);
     setStateFn((s) => {
       s.terminalsPerSession[sessionId] = normalized;
+      saveFn(s.terminalsPerSession);
     });
-    saveFn();
     return;
   }
 
@@ -162,65 +162,41 @@ export function resetTerminalsForSession(sessionId: string): void {
       tabOrder: ['1'],
       tiling: { enabled: false, layout: 'tabbed' },
     };
+    saveFn(s.terminalsPerSession);
   });
-  saveFn();
 }
 
 export function addTerminalTab(sessionId: string): string | null {
-  const state = getState();
-  const terminals = state.terminalsPerSession[sessionId];
-  if (!terminals || terminals.tabs.length >= MAX_TERMINALS_PER_SESSION) {
-    return null;
-  }
-
-  const existingIds = new Set(terminals.tabs.map(t => t.id));
   let newId: string | null = null;
-  for (let i = 1; i <= MAX_TERMINALS_PER_SESSION; i++) {
-    if (!existingIds.has(String(i))) {
-      newId = String(i);
-      break;
-    }
-  }
-
-  if (!newId) return null;
-
-  const tabId = newId;
-
-  setStateFn((s) => {
-    s.terminalsPerSession[sessionId].tabs.push({
-      id: tabId,
-      createdAt: new Date().toISOString(),
-      manual: true,
-    });
-    s.terminalsPerSession[sessionId].activeTabId = tabId;
-    if (!s.terminalsPerSession[sessionId].tabOrder) {
-      s.terminalsPerSession[sessionId].tabOrder = s.terminalsPerSession[sessionId].tabs.map((t: TerminalTab) => t.id);
-    } else {
-      s.terminalsPerSession[sessionId].tabOrder.push(tabId);
-    }
-
-    // When tiling is enabled and the new tab exceeds the current layout's
-    // slot count, switch to tabbed view instead of auto-upgrading the layout.
-    // The user explicitly chose the current layout; expanding it automatically
-    // is surprising and disruptive (e.g., going from 3-split to 4-grid).
-    const currentTiling = s.terminalsPerSession[sessionId].tiling;
-    if (currentTiling?.enabled) {
-      const newTabCount = s.terminalsPerSession[sessionId].tabs.length;
-      const currentSlots = LAYOUT_MIN_TABS[currentTiling.layout as TileLayout];
-      if (newTabCount > currentSlots) {
-        s.terminalsPerSession[sessionId].tiling = {
-          enabled: false,
-          layout: 'tabbed',
-        };
+  let resize = false;
+  // During a settled callback only the draft sees tabs added earlier in the
+  // same turn. Allocate, update and persist from that single view.
+  setStateFn(s => {
+    const terminals = s.terminalsPerSession[sessionId];
+    if (!terminals || terminals.tabs.length >= MAX_TERMINALS_PER_SESSION) return;
+    const existingIds = new Set(terminals.tabs.map(t => t.id));
+    for (let i = 1; i <= MAX_TERMINALS_PER_SESSION; i++) {
+      if (!existingIds.has(String(i))) {
+        newId = String(i);
+        break;
       }
     }
+    if (!newId) return;
+
+    terminals.tabs.push({ id: newId, createdAt: new Date().toISOString(), manual: true });
+    terminals.activeTabId = newId;
+    if (terminals.tabOrder) terminals.tabOrder.push(newId);
+    else terminals.tabOrder = terminals.tabs.map(tab => tab.id);
+
+    // Don't expand a user-chosen layout when the new tab exceeds its slots.
+    const tiling = terminals.tiling;
+    if (tiling?.enabled && terminals.tabs.length > LAYOUT_MIN_TABS[tiling.layout as TileLayout]) {
+      terminals.tiling = { enabled: false, layout: 'tabbed' };
+    }
+    resize = terminals.tiling?.enabled === true;
+    saveFn(s.terminalsPerSession);
   });
-  saveFn();
-
-  if (getState().terminalsPerSession[sessionId]?.tiling?.enabled) {
-    terminalStoreRef.triggerLayoutResize();
-  }
-
+  if (resize) terminalStoreRef.triggerLayoutResize();
   return newId;
 }
 
@@ -261,8 +237,8 @@ export function removeTerminalTab(sessionId: string, terminalId: string): boolea
         layout: downgradedLayout,
       };
     }
+    saveFn(s.terminalsPerSession);
   });
-  saveFn();
 
   terminalStoreRef.triggerLayoutResize();
 
@@ -274,8 +250,8 @@ export function setActiveTerminalTab(sessionId: string, terminalId: string): voi
     if (s.terminalsPerSession[sessionId]) {
       s.terminalsPerSession[sessionId].activeTabId = terminalId;
     }
+    saveFn(s.terminalsPerSession);
   });
-  saveFn();
 }
 
 export function getTerminalsForSession(sessionId: string): SessionTerminals | null {
@@ -304,8 +280,8 @@ export function reorderTerminalTabs(sessionId: string, newOrder: string[]): bool
 
   setStateFn((s) => {
     s.terminalsPerSession[sessionId].tabOrder = [...newOrder];
+    saveFn(s.terminalsPerSession);
   });
-  saveFn();
 
   return true;
 }
@@ -326,6 +302,6 @@ export function cleanupTerminalsForSession(sessionId: string): void {
 
   setStateFn((s) => {
     delete s.terminalsPerSession[sessionId];
+    saveFn(s.terminalsPerSession);
   });
-  saveFn();
 }

@@ -1,5 +1,5 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@solidjs/testing-library';
-import { Route, Router } from '@solidjs/router';
+import { createRouter } from '@solidjs/router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AdministrationMode, McpPortal } from '../../../types';
 
@@ -18,13 +18,19 @@ import EnvironmentIndex, { EnvironmentAreaDetail } from '../../../components/adm
 let stored: McpPortal[];
 let mode: AdministrationMode;
 const portal = { name: 'tools', url: 'https://portal.example.com/mcp?codemode=search_and_execute' };
-const mount = () => render(() => <Router>
-  <Route path="/admin" component={AdministrationLayout}>
-    <Route path="/" component={AdministrationOverview} />
-    <Route path="/environment" component={EnvironmentIndex} />
-    <Route path="/environment/:section" component={EnvironmentAreaDetail} />
-  </Route>
-</Router>);
+const Router = createRouter({
+  scrollRestoration: false,
+  routes: [{
+    path: '/admin', component: AdministrationLayout,
+    children: [
+      { path: '/', component: AdministrationOverview },
+      { path: '/environment', component: EnvironmentIndex },
+      { path: '/environment/:section', component: EnvironmentAreaDetail },
+    ],
+  }],
+});
+
+const mount = () => render(() => <Router />);
 const item = () => screen.findByRole('link', { name: /Model Context Protocol/ });
 
 beforeEach(() => {

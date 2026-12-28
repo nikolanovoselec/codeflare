@@ -368,7 +368,8 @@ function registerTranscriptTrimTool(pi: ExtensionAPI, requestMaintenance: (ctx: 
 export function registerActiveSessionTranscriptTrimming(pi: ExtensionAPI, io: typeof fs = fs,
   checkpoint?: (owner: TranscriptTrimIdentity, phase: "before" | "verified" | "refused", ctx?: TrimContext) => void) {
   let due: (Identity & { threshold: number }) | undefined, request: TranscriptTrimRequest | undefined;
-  let interrupted: (TranscriptTrimIdentity & { leaf: string; attemptOffset?: number; stallOffset?: number }) | undefined;
+  type AutomaticCheck = Identity & { requestId?: string; attemptOffset?: number; stallOffset?: number };
+  let interrupted: (AutomaticCheck & { leaf: string }) | undefined;
   const receipts = new Map<string, TranscriptTrimRequest>();
   const receiptWorkers = new Map<string, AbortController>();
   registerTranscriptTrimTool(pi, ctx => {
@@ -398,12 +399,17 @@ export function registerActiveSessionTranscriptTrimming(pi: ExtensionAPI, io: ty
     else if (request) cleanupRequest(request);
     // The queued message survives abort. Retain only its identity and budget, not
     // its staging or authority. Lifecycle resets and explicit stops forget it.
-    const automatic = due?.threshold === CAP && !request?.committed ? request : undefined;
+    // A turn may abort between cadence recognition and the first dispatch.
+    // Keep that check on its branch without inventing a worker or an attempt.
+    const automatic: AutomaticCheck | undefined = due?.threshold === CAP && !request?.committed ? request ?? due : undefined;
     request = undefined; due = undefined;
     const prior = automatic ?? interrupted;
     interrupted = undefined;
     if (abortedTurn && prior && same(identity(abortedTurn), prior)) {
       const leaf = abortedTurn.sessionManager.getLeafId();
+      // A repeated abort can advance the saved leaf, but not move it to a sibling branch.
+      if ("leaf" in prior && prior.leaf !== leaf
+        && !abortedTurn.sessionManager.getBranch().some(entry => entry.id === prior.leaf)) return;
       const { sessionId, file, requestId, attemptOffset, stallOffset } = prior;
       if (leaf) interrupted = { sessionId, file, requestId, leaf, attemptOffset, stallOffset };
     }
@@ -522,22 +528,27 @@ export function registerActiveSessionTranscriptTrimming(pi: ExtensionAPI, io: ty
           const index = branch.findIndex(entry => entry.id === leaf);
           if (index < 0) { interrupted = undefined; return; }
           if (!branch.slice(index + 1).some(isRealUserPrompt)) return;
-          // Native Done cannot certify a revoked trim. Only a settled, exact call
-          // without a commit can spend an attempt and earn a fresh owner scope.
-          const facts = extractionTranscriptFacts({ entries: branch as any[], requestId, job: "transcript-trim",
-            now: Date.now(), stallOffset, successQualifies: () => false });
-          if (facts.stopped || facts.giveup) { interrupted = undefined; return; }
-          if (facts.state !== "failed" || facts.pendingLaunch) return;
-          interrupted = undefined;
-          const attempts = (attemptOffset ?? 0) + facts.attemptCount;
-          if (extractionDue({ ...facts, attemptCount: attempts }).kind === "giveup") {
-            return { requestId, jobType: "transcript-trim", giveup: true, ...(facts.stalledOut && { stalledOut: true }) };
+          if (!requestId) {
+            interrupted = undefined;
+            due = { sessionId, file, threshold: CAP };
+          } else {
+            // Native Done cannot certify a revoked trim. Only a settled, exact call
+            // without a commit can spend an attempt and earn a fresh owner scope.
+            const facts = extractionTranscriptFacts({ entries: branch as any[], requestId, job: "transcript-trim",
+              now: Date.now(), stallOffset, successQualifies: () => false });
+            if (facts.stopped || facts.giveup) { interrupted = undefined; return; }
+            if (facts.state !== "failed" || facts.pendingLaunch) return;
+            interrupted = undefined;
+            const attempts = (attemptOffset ?? 0) + facts.attemptCount;
+            if (extractionDue({ ...facts, attemptCount: attempts }).kind === "giveup") {
+              return { requestId, jobType: "transcript-trim", giveup: true, ...(facts.stalledOut && { stalledOut: true }) };
+            }
+            due = { sessionId, file, threshold: CAP };
+            request = createSimpleTrimRequest(ctx, CAP, "interrupted-delivery", {
+              attemptOffset: attempts, stallOffset: facts.consecutiveStalls ?? 0,
+            });
+            if (!request) { due = undefined; return; }
           }
-          due = { sessionId, file, threshold: CAP };
-          request = createSimpleTrimRequest(ctx, CAP, "interrupted-delivery", {
-            attemptOffset: attempts, stallOffset: facts.consecutiveStalls ?? 0,
-          });
-          if (!request) { due = undefined; return; }
         }
         if (!due) return;
         if (!request) request = createSimpleTrimRequest(ctx, due.threshold);

@@ -1,4 +1,4 @@
-import { Component, Switch, Match, createSignal, onMount, Show } from 'solid-js';
+import { Component, Switch, Match, createSignal, onSettled, Show } from 'solid-js';
 import { mdiAlertCircleOutline, mdiXml, mdiLoading } from '@mdi/js';
 import { setupStore } from '../../stores/setup';
 import { getSetupStatus, getUser } from '../../api/client';
@@ -14,7 +14,9 @@ const SetupWizard: Component = () => {
   const [authState, setAuthState] = createSignal<AuthState>('loading');
   const [initializationComplete, setInitializationComplete] = createSignal(false);
 
-  onMount(async () => {
+  onSettled(() => { void initialize(); });
+
+  async function initialize() {
     try {
       const status = await getSetupStatus();
       if (status.configured) {
@@ -34,7 +36,7 @@ const SetupWizard: Component = () => {
     } catch {
       setAuthState('denied');
     }
-  });
+  }
 
   return (
     <div class="setup-wizard">

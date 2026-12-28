@@ -10,7 +10,7 @@ beforeAll(async () => {
   html = await container.renderToString(Workspace);
 });
 
-const views = ['Anatomy', 'Dashboard', 'Vibe Mode', 'Code Mode', 'VS Code', 'Tasks & Graph', 'Mobile'];
+const views = ['Anatomy', 'Dashboard', 'Vibe Mode', 'Code Mode', 'VS Code', 'Tasks & Graph', 'Guided Tours', 'Mobile'];
 const phones = ['Chat', 'Tasks', 'Storage Browser'];
 function cycleMs(name: string) {
   if (name === 'Mobile' || name === 'Storage Browser') return 28_000;
@@ -124,13 +124,13 @@ describe('Workspace photography (REQ-LANDING-019)', () => {
     const root = dom(html);
     expect(root.querySelector('nav')!.hidden).toBe(true);
     const photos = Array.from(root.querySelectorAll('figure'));
-    expect(photos).toHaveLength(7);
+    expect(photos).toHaveLength(views.length);
     const urls = new Set<string>();
     for (const [i, photo] of photos.entries()) {
       expect(photo.hidden).toBe(false);
       const caption = photo.querySelector('figcaption > span')!.textContent!.trim();
       expect(caption).not.toMatch(/session replay|Payment Reliability|Inference Mesh|EC2|waitlist|30 servers/i);
-      expect(caption).toMatch([/Validator/, /memory/i, /chat/i, /terminal/i, /VS Code/, /dependencies/i, /phone/i][i]);
+      expect(caption).toMatch([/Validator/, /memory/i, /chat/i, /terminal/i, /VS Code/, /dependencies/i, /tour.*session.*sync/i, /phone/i][i]);
       const links = Array.from(photo.querySelectorAll<HTMLAnchorElement>('a[aria-label]'));
       expect(links).toHaveLength(views[i] === 'Mobile' ? 3 : 1);
       for (const [j, link] of links.entries()) {
@@ -153,8 +153,57 @@ describe('Workspace photography (REQ-LANDING-019)', () => {
         urls.add(image.src);
       }
     }
-    expect(urls.size).toBe(9);
-    expect(root.querySelectorAll('figure img')).toHaveLength(9);
+    expect(urls.size).toBe(10);
+    expect(root.querySelectorAll('figure img')).toHaveLength(10);
+  });
+
+  it('links both full-frame Guided Tours with descriptive captions without scripting', () => {
+    const photo = dom(html).querySelectorAll('figure')[views.indexOf('Guided Tours')];
+    const coral = photo.querySelector<HTMLAnchorElement>('a[aria-label]')!;
+    const blue = photo.querySelector<HTMLAnchorElement>('figcaption a')!;
+    expect(coral.getAttribute('aria-label')).toMatch(/Manage a session/);
+    expect(coral.querySelector('img')!.alt).toMatch(/Dashboard.*three-dot menu/i);
+    expect(blue.hidden).toBe(false);
+    expect(blue.textContent).toMatch(/Sync your work.*Storage Browser.*Sync now/i);
+    const alternate = coral.querySelector('template')!.content.querySelector('img')!;
+    expect(blue.getAttribute('href')).toBe(alternate.getAttribute('src'));
+    expect(blue.getAttribute('href')).not.toBe(coral.getAttribute('href'));
+    for (const image of [coral.querySelector('img')!, alternate]) {
+      expect([image.width, image.height]).toEqual([3 * 1280, 3 * 800]);
+    }
+  });
+
+  it('pulses only the two Guided Tours targets on visible playback without moving the split', () => {
+    const g = gallery();
+    g.buttons[views.indexOf('Guided Tours')].click();
+    const [link] = g.links();
+    const slider = link.parentElement!.querySelector<HTMLElement>('[role=slider]')!;
+    const moving = () => [...g.moving].filter(node => link.contains(node));
+    expect(moving()).toHaveLength(0);
+    g.visible(true);
+    g.time(11_000);
+    expect(slider.getAttribute('aria-valuenow')).toBe('50');
+    const targets = moving();
+    expect(targets).toHaveLength(2);
+    for (const side of link.querySelectorAll('[data-track]')) {
+      expect(side.textContent!.trim()).toBe('');
+      expect(targets.filter(node => side.contains(node))).toHaveLength(1);
+    }
+    g.background(true);
+    expect(moving()).toHaveLength(0);
+    g.background(false);
+    expect(moving()).toEqual(targets);
+    g.key(slider, 'ArrowRight');
+    g.time(30_000);
+    expect(g.links()[0]).toBe(link);
+    expect(slider.getAttribute('aria-valuenow')).toBe('55');
+    g.reduce(true);
+    expect(moving()).toHaveLength(0);
+    g.key(slider, 'Home');
+    link.click();
+    expect(slider.getAttribute('aria-valuenow')).toBe('0');
+    expect(g.dialog.querySelectorAll('img:not([srcset])')).toHaveLength(2);
+    expect(moving()).toHaveLength(0);
   });
 
   it('offers matching smaller sources for each theme without replacing full-size links', () => {
@@ -172,7 +221,7 @@ describe('Workspace photography (REQ-LANDING-019)', () => {
       expect(new Set(sources.map(source => source.url)).size).toBe(sources.length);
       return sources.map(source => source.width);
     };
-    for (let i = 0; i < 9; i++) {
+    for (let i = 0; i < 10; i++) {
       const [link] = links();
       const [base, alternate] = link.querySelectorAll('img');
       expect(base.getAttribute('loading')).toBe('lazy');
@@ -265,13 +314,17 @@ describe('Workspace photography (REQ-LANDING-019)', () => {
     expect(links()[0].querySelector('img')!.alt).toMatch(/Code Mode/);
     expect(buttons[3].getAttribute('aria-pressed')).toBe('true');
     key(buttons[3], 'End');
-    expect(doc.activeElement).toBe(buttons[6]);
+    expect(doc.activeElement).toBe(buttons[7]);
     expect(links().map((link) => link.getAttribute('aria-label'))).toEqual(phones.map((name) => expect.stringContaining(name)));
+    key(buttons[7], 'ArrowLeft');
+    expect(doc.activeElement).toBe(buttons[6]);
+    expect(links()[0].getAttribute('aria-label')).toContain('Guided Tours');
     key(buttons[6], 'ArrowLeft');
     expect(doc.activeElement).toBe(buttons[5]);
     expect(links()[0].getAttribute('aria-label')).toContain('Tasks & Graph');
     key(buttons[5], 'ArrowRight');
     key(buttons[6], 'ArrowRight');
+    key(buttons[7], 'ArrowRight');
     expect(links()).toHaveLength(1);
     expect(links()[0].getAttribute('aria-label')).toContain('Anatomy');
     expect(doc.activeElement).toBe(buttons[0]);
@@ -290,7 +343,11 @@ describe('Workspace photography (REQ-LANDING-019)', () => {
     key(links()[0], 'ArrowRight');
     expect(links()[0].getAttribute('aria-label')).toContain('Tasks & Graph');
     key(links()[0], 'ArrowRight');
+    expect(links()[0].getAttribute('aria-label')).toContain('Guided Tours');
+    key(links()[0], 'ArrowRight');
     expect(links()[0].getAttribute('aria-label')).toContain('Chat');
+    key(links()[0], 'ArrowLeft');
+    expect(links()[0].getAttribute('aria-label')).toContain('Guided Tours');
     key(links()[0], 'ArrowLeft');
     expect(links()[0].getAttribute('aria-label')).toContain('Tasks & Graph');
   });
@@ -376,7 +433,7 @@ describe('Workspace photography (REQ-LANDING-019)', () => {
 
   it('enlarges the selected view and restores its link on close', () => {
     const { buttons, links, dialog, doc } = gallery();
-    buttons[6].click();
+    buttons[7].click();
     for (const link of links()) {
       link.focus();
       link.click();
@@ -403,7 +460,7 @@ describe('Workspace photography (REQ-LANDING-019)', () => {
 
   it('steps through each phone by keyboard under one Mobile selection', () => {
     const { buttons, links, key, phoneViews } = gallery(true);
-    buttons[6].click();
+    buttons[7].click();
     for (const [i, name] of phones.entries()) {
       key(links()[0], 'ArrowRight');
       expect(links()).toHaveLength(1);
@@ -429,7 +486,7 @@ describe('Workspace photography (REQ-LANDING-019)', () => {
       expect(links()[0].getAttribute('aria-label')).toContain(name);
     }
     key(links()[0], 'ArrowLeft');
-    expect(buttons[6].getAttribute('aria-pressed')).toBe('true');
+    expect(buttons[7].getAttribute('aria-pressed')).toBe('true');
   });
 
   it('reaches each phone without swiping and keeps the opener across a resize', () => {
@@ -437,8 +494,8 @@ describe('Workspace photography (REQ-LANDING-019)', () => {
     expect(phoneViews.hidden).toBe(false);
     expect(phoneViews.querySelectorAll('button')).toHaveLength(0);
     key(buttons[0], 'End');
-    expect(doc.activeElement).toBe(buttons[6]);
-    key(buttons[6], 'Home');
+    expect(doc.activeElement).toBe(buttons[7]);
+    key(buttons[7], 'Home');
     for (const name of phones.slice(1)) {
       key(links()[0], 'ArrowRight');
       expect(links()[0].getAttribute('aria-label')).toContain(name);
@@ -464,7 +521,7 @@ describe('Workspace photography (REQ-LANDING-019)', () => {
     expect(blue()).toHaveLength(0);
     visible(true);
     const urls = new Set<string>();
-    for (let i = 0; i < 9; i++) {
+    for (let i = 0; i < 10; i++) {
       if (i) key(links()[0], 'ArrowRight');
       expect(blue()).toHaveLength(i + 1);
       const [base, alternate] = links()[0].querySelectorAll('img');
@@ -473,14 +530,14 @@ describe('Workspace photography (REQ-LANDING-019)', () => {
       expect(alternate.src).not.toBe(base.src);
       urls.add(alternate.src);
     }
-    expect(urls.size).toBe(9);
+    expect(urls.size).toBe(10);
     buttons[0].click();
-    expect(blue()).toHaveLength(9);
+    expect(blue()).toHaveLength(10);
   });
 
   it('shares a manual diagonal across the three phones and holds the selected view', () => {
     const g = gallery();
-    g.buttons[6].click();
+    g.buttons[7].click();
     g.visible(true);
     const slider = g.links()[0].parentElement!.querySelector<HTMLElement>('[role=slider]')!;
     expect(g.links()).toHaveLength(3);
@@ -499,13 +556,13 @@ describe('Workspace photography (REQ-LANDING-019)', () => {
     for (const [index, exchanges] of [
       [5, [['Turn those tests into five tasks.', 'All five tasks are pending.'],
            ['Plan the VMware P-31 migration', 'No cutover until the pilot passes.']]],
-      [6, [mobile, ['VMware P-31', 'Start with one VM.']]],
+      [7, [mobile, ['VMware P-31', 'Start with one VM.']]],
     ] as const) {
       g.buttons[index].click();
       g.time(2_000);
       const tracks = g.links()[0].querySelectorAll('[data-track]');
       exchanges.forEach(([question, reply], i) => {
-        if (index === 6) expect(tracks[i].textContent).toContain(i ? 'VMware P-31 to EC2' : 'Inference Mesh');
+        if (index === 7) expect(tracks[i].textContent).toContain(i ? 'VMware P-31 to EC2' : 'Inference Mesh');
         expect(tracks[i].textContent).toContain(question);
         expect(tracks[i].textContent).toContain(reply);
       });
@@ -515,7 +572,7 @@ describe('Workspace photography (REQ-LANDING-019)', () => {
   it('clears the mobile control guide before showing the draft and restores it only on reset', () => {
     const g = gallery();
     g.visible(true);
-    g.buttons[6].click();
+    g.buttons[7].click();
     g.key(g.links()[0].parentElement!.querySelector<HTMLElement>('[role=slider]')!, 'End');
     const [coral, blue] = g.links()[0].querySelectorAll('[data-track]');
     const guide = (side: Element) => side.querySelector<HTMLElement>('[aria-label="Chat controls"]')!;
@@ -541,7 +598,7 @@ describe('Workspace photography (REQ-LANDING-019)', () => {
   it('follows Inference Mesh from Chat to fleet checks alongside the VMware pilot and separate checkout review', () => {
     const g = gallery();
     g.visible(true);
-    g.buttons[6].click();
+    g.buttons[7].click();
     const [chat, fleet, checkout] = g.links().map(link => link.querySelector('[data-track="coral"]')!);
     g.time(2_000);
     const panel = fleet.querySelector('[aria-label="Tasks"]')!;
@@ -648,7 +705,7 @@ describe('Workspace photography (REQ-LANDING-019)', () => {
   it('paces long and short requests alike and continues the IDE reply into the next request', () => {
     const g = gallery();
     g.visible(true);
-    for (const i of [4, 5, 6]) {
+    for (const i of [4, 5, 7]) {
       g.buttons[i].click();
       const request = () => g.links()[0].querySelector('[data-track] [data-input]')!.textContent!;
       if (views[i] === 'Mobile') g.time(3_800); // Enter the session before measuring typing.
@@ -821,7 +878,7 @@ describe('Workspace photography (REQ-LANDING-019)', () => {
     for (const [index, start, end] of [
       [4, 'How would you roll out a patch', 'no tools.'],
       [5, 'Turn those tests into five tasks.', 'leave all five tasks pending.'],
-      [6, 'Where did we leave off?', 'open issues.'],
+      [7, 'Where did we leave off?', 'open issues.'],
     ] as const) {
       g.buttons[index].click();
       const link = g.links()[0];
@@ -847,7 +904,7 @@ describe('Workspace photography (REQ-LANDING-019)', () => {
       [2, ['What can you do?', 'three different calendars', 'a landing page for our launch',
         'I want to make a website.', 'first API call', 'Should we add llms.txt?']],
       [3, ['5 files changed', 'Use a short table.', 'HTTP/1.1 200 OK', 'CF-Cache-Status: HIT']],
-      [6, ['Clone codeflare-inference-mesh', 'Cloned on main', 'P-31 inventory', 'shared disk']],
+      [7, ['Clone codeflare-inference-mesh', 'Cloned on main', 'P-31 inventory', 'shared disk']],
     ] as const) {
       g.buttons[index].click();
       const link = g.links()[0];
@@ -878,6 +935,7 @@ describe('Workspace photography (REQ-LANDING-019)', () => {
     const g = gallery();
     g.visible(true);
     for (const button of g.buttons) {
+      if (button.textContent!.trim() === 'Guided Tours') continue; // Full-frame photos, not conversations.
       button.click();
       g.key(g.links()[0].parentElement!.querySelector<HTMLElement>('[role=slider]')!, 'End');
       for (const link of g.links()) for (const side of link.querySelectorAll('[data-track]')) {
@@ -911,6 +969,7 @@ describe('Workspace photography (REQ-LANDING-019)', () => {
     const g = gallery();
     g.visible(true);
     for (const button of g.buttons) {
+      if (button.textContent!.trim() === 'Guided Tours') continue; // Full-frame photos, not conversations.
       button.click();
       const name = button.textContent!.trim();
       const excerpts = () => g.links().flatMap(link => Array.from(link.querySelectorAll('[data-track]'), side => {
@@ -964,7 +1023,7 @@ describe('Workspace photography (REQ-LANDING-019)', () => {
   it('switches from checkout files to a mobile Code review with agents above the prompt', () => {
     const g = gallery();
     g.visible(true);
-    g.buttons[6].click();
+    g.buttons[7].click();
     const [review, answer] = g.links()[2].querySelectorAll('[data-track]');
     const sessions = review.querySelector('[aria-label="Sessions"]')!;
     const runningSessions = sessions.querySelectorAll('[data-status="running"]');
@@ -1007,7 +1066,7 @@ describe('Workspace photography (REQ-LANDING-019)', () => {
   it('keeps Working on the terminal border separate from drafts and elapsed time', () => {
     const g = gallery();
     g.visible(true);
-    for (const [screen, panel] of [[3, 0], [6, 2]]) {
+    for (const [screen, panel] of [[3, 0], [7, 2]]) {
       g.buttons[screen].click();
       g.time(views[screen] === 'Code Mode' ? 28_000 : 14_000);
       const borderText = () => Array.from(g.links()[panel].querySelectorAll('[aria-label="Terminal border status"]'), n => n.textContent);
@@ -1033,7 +1092,7 @@ describe('Workspace photography (REQ-LANDING-019)', () => {
   it('shows context usage, model and session status as mobile terminal text in both themes', () => {
     const g = gallery();
     g.visible(true);
-    g.buttons[6].click();
+    g.buttons[7].click();
     g.time(14_000);
     for (const side of g.links()[2].querySelectorAll('[data-track]')) {
       const activity = side.querySelector('[aria-label="Terminal activity"]')!;
@@ -1046,7 +1105,7 @@ describe('Workspace photography (REQ-LANDING-019)', () => {
   it('advances both live mobile terminal clocks and freezes them on pause', () => {
     const g = gallery();
     g.visible(true);
-    g.buttons[6].click();
+    g.buttons[7].click();
     const clocks = () => Array.from(g.links()[2].querySelectorAll('[aria-label="Terminal activity"]'), n => n.textContent);
     const indicators = () => Array.from(g.links()[2].querySelectorAll(
       '[data-track="coral"] [aria-label="Terminal border status"], .job:not([hidden]) [data-spinner]',
@@ -1121,7 +1180,7 @@ describe('Workspace photography (REQ-LANDING-019)', () => {
 
   it('opens each phone at the shared split and restores focus', () => {
     const g = gallery();
-    g.buttons[6].click();
+    g.buttons[7].click();
     g.visible(true);
     const slider = g.links()[0].parentElement!.querySelector<HTMLElement>('[role=slider]')!;
     for (const [index, link] of g.links().entries()) {
@@ -1160,7 +1219,7 @@ describe('Workspace photography (REQ-LANDING-019)', () => {
   it('keeps every landscape replay moving at either enlarged split endpoint', () => {
     const g = gallery();
     g.visible(true);
-    for (const button of g.buttons.slice(0, 6)) {
+    for (const button of g.buttons.slice(0, -1)) {
       button.click();
       const link = g.links()[0];
       const slider = link.parentElement!.querySelector<HTMLElement>('[role=slider]')!;

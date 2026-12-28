@@ -1,5 +1,5 @@
 import { cleanup, fireEvent, render, screen } from '@solidjs/testing-library';
-import { createSignal } from 'solid-js';
+import { createSignal, flush } from 'solid-js';
 import { describe, expect, it, vi } from 'vitest';
 import PiWorkspaceMode from '../../components/PiWorkspaceMode';
 import type { PiSurface } from '../../types';
@@ -34,7 +34,7 @@ async function withMeasuredHeader(check: (fixture: {
       </div>
     </header>);
     // Both the labeled trigger and its measurement use the mode's real text.
-    await check({ narrow: next => { width = next; resize(); },
+    await check({ narrow: next => { width = next; flush(resize); },
       trigger: mode => screen.getByRole('button', { name: `Workspace mode: ${mode}` }) });
   } finally {
     cleanup();
@@ -120,8 +120,10 @@ describe('Pi workspace mode selector', () => {
     expect(destination).not.toContainElement(screen.getByRole('status'));
     expect(screen.getByRole('status')).toHaveTextContent('Switching to Code Mode');
     expect(screen.queryByRole('button', { name: 'Cancel switch' })).not.toBeInTheDocument();
-    setActive('terminal');
-    setTarget(undefined);
+    flush(() => {
+      setActive('terminal');
+      setTarget(undefined);
+    });
     expect(screen.queryByRole('group', { name: 'Workspace mode options' })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: `Workspace mode: ${code}` })).toHaveFocus();
   });
@@ -143,7 +145,7 @@ describe('Pi workspace mode selector', () => {
     expect(popup).toBeVisible();
     const element = outside === 'Dashboard' ? screen.getByRole('button', { name: 'Dashboard' }) : screen.getByRole('main');
     const pointer = new Event('pointerdown', { bubbles: true, cancelable: true });
-    expect(element.dispatchEvent(pointer)).toBe(true);
+    expect(flush(() => element.dispatchEvent(pointer))).toBe(true);
     expect(screen.queryByRole('group', { name: 'Workspace mode options' })).not.toBeInTheDocument();
     if (outside === 'Dashboard') {
       fireEvent.click(element);

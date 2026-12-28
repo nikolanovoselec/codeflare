@@ -10,7 +10,7 @@ interface SessionStoreState {
 // Populated by session.ts via registerSessionStoreAccess() during module initialization.
 let _getState: (() => SessionStoreState) | null = null;
 let _setState: ((fn: (s: SessionStoreState) => void) => void) | null = null;
-let _saveTerminals: (() => void) | null = null;
+let _saveTerminals: ((terminals: Record<string, SessionTerminals>) => void) | null = null;
 
 /**
  * Called by session.ts to provide access to the session store's state/setState.
@@ -19,7 +19,7 @@ let _saveTerminals: (() => void) | null = null;
 export function registerSessionStoreAccess(
   getState: () => SessionStoreState,
   setState: (fn: (s: SessionStoreState) => void) => void,
-  saveTerminals: () => void,
+  saveTerminals: (terminals: Record<string, SessionTerminals>) => void,
 ): void {
   _getState = getState;
   _setState = setState;
@@ -72,21 +72,16 @@ export function setTilingLayout(sessionId: string, layout: TileLayout): boolean 
     throw new Error('Session store access not registered. Call registerSessionStoreAccess() first.');
   }
 
-  const terminals = _getState().terminalsPerSession[sessionId];
-  if (!terminals) return false;
-
-  const tabCount = terminals.tabs.length;
-
-  // Validate layout compatibility
-  if (!isLayoutCompatible(layout, tabCount)) return false;
-
-  _setState((s: SessionStoreState) => {
-    s.terminalsPerSession[sessionId].tiling = {
-      enabled: layout !== 'tabbed',
-      layout,
-    };
+  const save = _saveTerminals;
+  let applied = false;
+  _setState(s => {
+    const terminals = s.terminalsPerSession[sessionId];
+    if (!terminals || !isLayoutCompatible(layout, terminals.tabs.length)) return;
+    terminals.tiling = { enabled: layout !== 'tabbed', layout };
+    save(s.terminalsPerSession);
+    applied = true;
   });
-  _saveTerminals();
+  if (!applied) return false;
 
   // Trigger terminal resize for all tiled terminals after layout change
   // This ensures TUI apps (htop, yazi, etc.) receive SIGWINCH and redraw

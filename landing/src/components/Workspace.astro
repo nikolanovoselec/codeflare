@@ -36,6 +36,7 @@ async function preview(src: ImageMetadata) {
     </nav>
     <div class="views">
       {WORKSPACE.views.map(({ name, shots, caption }) => {
+        const tour = 'tour' in shots[0] ? shots[0].tour : null;
         const demo = 'demo' in shots[0] ? shots[0].demo : null;
         return (
         <figure id={name === 'VS Code' ? 'ide' : undefined}>
@@ -45,7 +46,7 @@ async function preview(src: ImageMetadata) {
               const seconds = scene === 'Storage Browser' ? 28 : scene === 'Code Mode' ? 33.5 : scene === 'Dashboard' ? 26 : 22;
               const [base, blue] = await Promise.all([preview(shot.image), preview(shot.blue)]);
               return (
-                <a class="shot" data-seconds={seconds} data-opening={'opening' in shot ? shot.opening : undefined} data-label={'label' in shot ? shot.label : undefined} data-subtitle={'subtitle' in shot ? shot.subtitle : undefined} href={base.src} aria-label={`Enlarge ${name}${'label' in shot ? ` ${shot.label}` : ''} screenshot`}>
+                <a class="shot" data-seconds={seconds} data-opening={'opening' in shot ? shot.opening : undefined} data-label={'label' in shot ? shot.label : undefined} data-subtitle={'subtitle' in shot ? shot.subtitle : undefined} href={base.src} aria-label={`Enlarge ${name}${'label' in shot ? ` ${shot.label}` : ''} screenshot${tour ? `: ${tour.coral}` : ''}`}>
                   <img {...base} alt={shot.alt} loading="lazy" decoding="async" />
                   <template>
                     <img {...blue} alt="" aria-hidden="true" decoding="async" />
@@ -53,6 +54,7 @@ async function preview(src: ImageMetadata) {
                   {[false, true].map(blue => (
                     <span data-track={blue ? 'blue' : 'coral'} hidden>
                       {demo ? <SessionReplay terminal={name === 'Code Mode'} blue={blue} />
+                        : tour ? <span class="tour-pulse" aria-hidden="true"></span>
                         : <WorkspaceStory scene={scene} blue={blue} />}
                     </span>
                   ))}
@@ -62,13 +64,14 @@ async function preview(src: ImageMetadata) {
                 </a>
               );
             })}
-            <span role="slider" tabindex="0" hidden aria-label={demo ? `${name}: coral ${demo.coral.name}, blue ${demo.blue.name}` : `${name} appearance`}
+            <span role="slider" tabindex="0" hidden aria-label={demo ? `${name}: coral ${demo.coral.name}, blue ${demo.blue.name}` : tour ? `${name}: coral ${tour.coral}, blue ${tour.blue}` : `${name} appearance`}
               aria-valuemin="0" aria-valuemax="100" aria-valuenow="50">
               <svg aria-hidden="true" viewBox="0 0 24 24"><path d="m9 7-5 5 5 5m6-10 5 5-5 5" /></svg>
             </span>
           </div>
           <figcaption>
             <span>{caption}</span>
+            {tour && <a href={shots[0].blue.src}>Blue: {tour.blue}</a>}
             {demo && <a href={shots[0].blue.src}>Blue: {demo.blue.name}</a>}
             {shots.length > 1 && (
               <span class="phone-caption" role="group" aria-label="Mobile screenshots" hidden>
@@ -265,6 +268,32 @@ async function preview(src: ImageMetadata) {
     --replay-weight: 700;
   }
   [data-track] { position: absolute; inset: 0; overflow: hidden; container-type: inline-size; }
+  .tour-pulse {
+    position: absolute;
+    pointer-events: none;
+    border: max(1px, .1cqw) solid currentColor;
+    border-radius: .45cqw;
+    opacity: 0;
+    left: calc(var(--x) * 100% / 1280);
+    top: calc(var(--y) * 100% / 800);
+    width: calc(var(--w) * 100% / 1280);
+    height: calc(var(--h) * 100% / 800);
+  }
+  /* Outer target bounds in the same 1280 × 800 grid as the desktop gallery. */
+  [data-track="coral"] .tour-pulse {
+    color: var(--accent);
+    --x: 554.34;
+    --y: 248.55;
+    --w: 30;
+    --h: 33.33;
+  }
+  [data-track="blue"] .tour-pulse {
+    color: #00baff;
+    --x: 790.83;
+    --y: 112.5;
+    --w: 76.82;
+    --h: 58.33;
+  }
   /* The replay clock freezes the caret on pause, selection and hidden tabs. */
   [data-track][data-blink] :global([data-input])::after,
   [data-track][data-blink] :global(.cursor) { opacity: 0; }

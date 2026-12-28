@@ -1,4 +1,5 @@
-import { createStore, produce } from 'solid-js/store';
+import { createStore } from 'solid-js';
+import { synchronousSetter } from './store-write';
 import * as storageApi from '../api/storage';
 import { ApiError } from '../api/fetch-helper';
 import { getStartupStatus } from '../api/client';
@@ -173,9 +174,9 @@ async function pollSessionSyncCompletion(sessionIds: string[]): Promise<void> {
       (id) => (consecutiveProbeErrors.get(id) ?? 0) >= PROBE_ERROR_THRESHOLD
     );
     if (allProbeFailing) {
-      setState('syncResult', (prev) =>
-        prev ? { ...prev, lastError: 'Unable to verify sync completion (network error).' } : prev
-      );
+      setState(s => {
+        if (s.syncResult) s.syncResult.lastError = 'Unable to verify sync completion (network error).';
+      });
       return;
     }
     if (stillSyncing) {
@@ -193,7 +194,8 @@ async function pollSessionSyncCompletion(sessionIds: string[]): Promise<void> {
   }
 }
 
-const [state, setState] = createStore<StorageState>({ ...initialState });
+const [state, writeState] = createStore<StorageState>({ ...initialState });
+const setState = synchronousSetter(writeState);
 let nextUploadId = 0;
 
 // A hard invalidation rejects the entire pending response, including metadata.
@@ -204,7 +206,7 @@ function fenceStatsReads() {
 
 function invalidateFolderTotals() {
   fenceStatsReads();
-  setState(produce(s => { if (s.stats) delete s.stats.folderTotals; }));
+  setState(s => { if (s.stats) delete s.stats.folderTotals; });
 }
 
 export const storageStore = {
@@ -228,12 +230,12 @@ export const storageStore = {
   get previewFile() { return state.previewFile; },
   get backgroundRefreshing() { return state.backgroundRefreshing; },
   get workerName() { return state.workerName; },
-  setWorkerName(name: string) { setState('workerName', name); },
+  setWorkerName(name: string) { setState(s => { s.workerName = name; }); },
   get downloadsDisabled() { return state.downloadsDisabled; },
-  setDownloadsDisabled(v: boolean) { setState('downloadsDisabled', v); },
+  setDownloadsDisabled(v: boolean) { setState(s => { s.downloadsDisabled = v; }); },
   get downloadsNoticeOpen() { return state.downloadsNoticeOpen; },
-  showDownloadsNotice() { setState('downloadsNoticeOpen', true); },
-  dismissDownloadsNotice() { setState('downloadsNoticeOpen', false); },
+  showDownloadsNotice() { setState(s => { s.downloadsNoticeOpen = true; }); },
+  dismissDownloadsNotice() { setState(s => { s.downloadsNoticeOpen = false; }); },
   get syncing() { return state.syncing; },
   get syncResult() { return state.syncResult; },
   get breadcrumbs() {
@@ -254,7 +256,7 @@ export const storageStore = {
     const silent = options?.silent ?? false;
     const generation = state.browseGeneration + 1;
 
-    setState(produce((s) => {
+    setState((s) => {
       s.browseGeneration = generation;
       if (s.currentPrefix !== browsePrefix) s.hasListing = false;
       s.currentPrefix = browsePrefix;
@@ -265,12 +267,12 @@ export const storageStore = {
       s.loadMoreError = null;
       s.paginationStarted = false;
       s.error = null;
-    }));
+    });
 
     const isCurrentBrowse = () => state.browseGeneration === generation && state.currentPrefix === browsePrefix;
     const applyResult = (result: Awaited<ReturnType<typeof storageApi.browseStorage>>) => {
       if (!isCurrentBrowse()) return;
-      setState(produce((s) => {
+      setState((s) => {
         s.hasListing = true;
         s.objects = result.objects.filter((object) => object.key !== browsePrefix);
         s.prefixes = result.prefixes;
@@ -278,7 +280,7 @@ export const storageStore = {
         s.nextContinuationToken = result.nextContinuationToken ?? null;
         s.loading = false;
         s.backgroundRefreshing = false;
-      }));
+      });
     };
 
     try {
@@ -286,7 +288,7 @@ export const storageStore = {
     } catch {
       if (!isCurrentBrowse()) return;
       if (silent) {
-        setState('backgroundRefreshing', false);
+        setState(s => { s.backgroundRefreshing = false; });
         return;
       }
       // Auto-retry once after delay (handles post-setup bucket creation / secret propagation)
@@ -296,11 +298,11 @@ export const storageStore = {
         applyResult(await storageApi.browseStorage(browsePrefix));
       } catch (retryErr) {
         if (!isCurrentBrowse()) return;
-        setState(produce((s) => {
+        setState((s) => {
           s.error = retryErr instanceof Error ? retryErr.message : String(retryErr);
           s.loading = false;
           s.backgroundRefreshing = false;
-        }));
+        });
       }
     }
   },
@@ -315,15 +317,15 @@ export const storageStore = {
     const generation = state.browseGeneration;
     const prefix = state.currentPrefix;
     const token = state.nextContinuationToken;
-    setState(produce((s) => {
+    setState((s) => {
       s.paginationStarted = true;
       s.loadingMore = true;
-    }));
+    });
 
     try {
       const result = await storageApi.browseStorage(prefix, token);
       if (state.browseGeneration !== generation || state.currentPrefix !== prefix || !state.loadingMore) return;
-      setState(produce((s) => {
+      setState((s) => {
         const objectKeys = new Set(s.objects.map((object) => object.key));
         const prefixKeys = new Set(s.prefixes);
         const appendedObjects = result.objects.filter((object) => {
@@ -342,19 +344,19 @@ export const storageStore = {
         s.nextContinuationToken = result.nextContinuationToken ?? null;
         s.loadMoreError = null;
         s.loadingMore = false;
-      }));
+      });
     } catch (error) {
       if (state.browseGeneration !== generation || state.currentPrefix !== prefix || !state.loadingMore) return;
-      setState(produce((s) => {
+      setState((s) => {
         s.loadMoreError = error instanceof Error ? error.message : String(error);
         s.loadingMore = false;
-      }));
+      });
     }
   },
 
   async retryLoadMore() {
     if (state.loadMoreError === null) return;
-    setState('loadMoreError', null);
+    setState(s => { s.loadMoreError = null; });
     await storageStore.loadMore();
   },
 
@@ -377,7 +379,7 @@ export const storageStore = {
       invalidateFolderTotals();
       await storageStore.refresh();
     } catch (e) {
-      setState('error', e instanceof Error ? e.message : 'Failed to create folder');
+      setState(s => { s.error = e instanceof Error ? e.message : 'Failed to create folder'; });
     }
   },
 
@@ -390,9 +392,9 @@ export const storageStore = {
       status: 'pending' as const,
     }));
 
-    setState(produce((s) => {
+    setState((s) => {
       s.uploads.push(...uploadItems);
-    }));
+    });
 
     let uploaded = false;
     for (let i = 0; i < files.length; i++) {
@@ -400,10 +402,10 @@ export const storageStore = {
       const uploadId = uploadItems[i].id;
       const key = destPrefix + fileWithPath.relativePath;
 
-      setState(produce((s) => {
+      setState((s) => {
         const item = s.uploads.find((u) => u.id === uploadId);
         if (item) item.status = 'uploading';
-      }));
+      });
 
       let multipart: { key: string; uploadId: string } | undefined;
       let completing = false;
@@ -421,10 +423,10 @@ export const storageStore = {
             const partResult = await storageApi.uploadPart(key, initResult.uploadId, p + 1, content);
             completedParts.push({ partNumber: p + 1, etag: partResult.etag });
 
-            setState(produce((s) => {
+            setState((s) => {
               const item = s.uploads.find((u) => u.id === uploadId);
               if (item) item.progress = Math.round(((p + 1) / parts.length) * 100);
-            }));
+            });
           }
 
           completing = true;
@@ -434,22 +436,22 @@ export const storageStore = {
           await storageApi.uploadFile(key, content);
         }
 
-        setState(produce((s) => {
+        setState((s) => {
           const item = s.uploads.find((u) => u.id === uploadId);
           if (item) {
             item.status = 'complete';
             item.progress = 100;
           }
-        }));
+        });
 
         invalidateFolderTotals();
         uploaded = true;
         // Auto-dismiss completed upload
         setTimeout(() => {
-          setState(produce((s) => {
+          setState((s) => {
             const idx = s.uploads.findIndex((u) => u.id === uploadId);
             if (idx !== -1) s.uploads.splice(idx, 1);
-          }));
+          });
         }, UPLOAD_DISMISS_DELAY_MS);
       } catch (err) {
         const restartRequired = err instanceof ApiError && err.code === 'MULTIPART_RESTART_REQUIRED';
@@ -458,14 +460,14 @@ export const storageStore = {
         if (multipart && !completing && !restartRequired) {
           void storageApi.abortMultipartUpload(multipart.key, multipart.uploadId).catch(() => {});
         }
-        setState(produce((s) => {
+        setState((s) => {
           const item = s.uploads.find((u) => u.id === uploadId);
           if (item) {
             item.status = 'error';
             item.error = err instanceof Error ? err.message : String(err);
             if (completing && multipart && !restartRequired) item.recovery = multipart;
           }
-        }));
+        });
       }
     }
 
@@ -476,13 +478,13 @@ export const storageStore = {
   async refreshMultipartRecovery() {
     try {
       const current = await storageApi.getMultipartRecovery();
-      setState(produce((s) => {
+      setState((s) => {
         s.uploads = s.uploads.filter(({ recovery }) => !recovery?.discovered || recovery.aborting
           || (current && recovery.key === current.key && recovery.uploadId === current.uploadId));
         if (!current || s.uploads.some(({ recovery }) => recovery?.uploadId === current.uploadId)) return;
         s.uploads.push({ id: `upload-${++nextUploadId}`, fileName: current.key, relativePath: current.key, progress: 100, status: 'error',
           recovery: { ...current, discovered: true } });
-      }));
+      });
     } catch {
       // Discovery failure does not discard an existing recovery action.
     }
@@ -493,15 +495,26 @@ export const storageStore = {
     if (!recovery || recovery.aborting) return;
     const { key, uploadId, discovered } = recovery;
     const isUpload = (upload: UploadItem) => upload.id === id;
-    setState('uploads', isUpload, 'recovery', { key, uploadId, discovered, aborting: true });
+    setState(s => {
+      const item = s.uploads.find(isUpload);
+      if (item?.recovery) item.recovery.aborting = true;
+    });
     try {
       if (discovered) await storageApi.recoverMultipartUpload(key, uploadId);
       else await storageApi.abortMultipartUpload(key, uploadId);
-      setState('uploads', isUpload, { status: 'aborted', recovery: undefined, error: undefined });
+      setState(s => {
+        const item = s.uploads.find(isUpload);
+        if (!item) return;
+        item.status = 'aborted';
+        delete item.recovery;
+        delete item.error;
+      });
     } catch (error) {
-      setState('uploads', isUpload, {
-        recovery: { key, uploadId, discovered, aborting: false },
-        error: error instanceof Error ? error.message : 'Unable to confirm abort.',
+      setState(s => {
+        const item = s.uploads.find(isUpload);
+        if (!item) return;
+        item.recovery = { key, uploadId, discovered, aborting: false };
+        item.error = error instanceof Error ? error.message : 'Unable to confirm abort.';
       });
       if (discovered && error instanceof ApiError && error.code === 'MULTIPART_RECOVERY_CHANGED') {
         void storageStore.refreshMultipartRecovery();
@@ -532,7 +545,7 @@ export const storageStore = {
       return current && errors.length === 0 && state.selectionRevision === settledRevision;
     } catch (err) {
       if (!standalone || state.selectionRevision === revision) {
-        setState('error', err instanceof Error ? err.message : String(err));
+        setState(s => { s.error = err instanceof Error ? err.message : String(err); });
       }
       return false;
     }
@@ -540,7 +553,7 @@ export const storageStore = {
 
 
   toggleSelect(key: string) {
-    setState(produce((s) => {
+    setState((s) => {
       s.selectionRevision++;
       const idx = s.selectedKeys.indexOf(key);
       if (idx >= 0) {
@@ -548,11 +561,11 @@ export const storageStore = {
       } else {
         s.selectedKeys.push(key);
       }
-    }));
+    });
   },
 
   toggleSelectPrefix(prefix: string) {
-    setState(produce((s) => {
+    setState((s) => {
       s.selectionRevision++;
       const idx = s.selectedPrefixes.indexOf(prefix);
       if (idx >= 0) {
@@ -560,11 +573,15 @@ export const storageStore = {
       } else {
         s.selectedPrefixes.push(prefix);
       }
-    }));
+    });
   },
 
   setSelection(keys: string[], prefixes: string[]) {
-    setState({ selectedKeys: keys, selectedPrefixes: prefixes, selectionRevision: state.selectionRevision + 1 });
+    setState(s => {
+      s.selectedKeys = keys;
+      s.selectedPrefixes = prefixes;
+      s.selectionRevision++;
+    });
   },
 
   selectAll() {
@@ -578,10 +595,10 @@ export const storageStore = {
   fetchStats({ fresh = false } = {}) {
     if (!fresh && statsRequest) return statsRequest;
     const sequence = ++statsReadSequence;
-    setState(produce(s => {
+    setState(s => {
       s.statsError = false;
       if (s.stats) delete s.stats.folderTotals;
-    }));
+    });
     const request: Promise<void> = Promise.resolve(storageApi.getStats()).then(stats => {
       if (sequence <= publishedStatsRead) return;
       publishedStatsRead = sequence;
@@ -590,23 +607,25 @@ export const storageStore = {
         const current = state.stats;
         if (sequence !== statsReadSequence || !current || !stats.bucketName
           || (current.bucketName && current.bucketName !== stats.bucketName)) return;
-        setState('stats', {
-          ...current,
-          bucketName: stats.bucketName,
-          maxStorageBytes: current.maxStorageBytes === undefined ? stats.maxStorageBytes : current.maxStorageBytes,
+        setState(s => {
+          s.stats = {
+            ...current,
+            bucketName: stats.bucketName,
+            maxStorageBytes: current.maxStorageBytes === undefined ? stats.maxStorageBytes : current.maxStorageBytes,
+          };
         });
         return;
       }
       // Replace the whole response: merging would retain another bucket's
       // details when the new response omits optional fields.
-      setState(produce(s => {
+      setState(s => {
         s.stats = { ...stats };
         if (sequence !== statsReadSequence) delete s.stats.folderTotals;
         s.statsError = false;
-      }));
+      });
     }).catch(() => {
       // Keep errors separate from listing state, including on initial load.
-      if (sequence === statsReadSequence && sequence > publishedStatsRead) setState('statsError', true);
+      if (sequence === statsReadSequence && sequence > publishedStatsRead) setState(s => { s.statsError = true; });
     }).finally(() => {
       if (statsRequest === request) statsRequest = undefined;
     });
@@ -625,14 +644,14 @@ export const storageStore = {
         ...(preview.type === 'text' ? { content: preview.content } : {}),
         ...(preview.type === 'image' ? { url: preview.url } : {}),
       };
-      setState('previewFile', previewFile);
+      setState(s => { s.previewFile = previewFile; });
     } catch (err) {
-      setState('error', err instanceof Error ? err.message : String(err));
+      setState(s => { s.error = err instanceof Error ? err.message : String(err); });
     }
   },
 
   closePreview() {
-    setState('previewFile', null);
+    setState(s => { s.previewFile = null; });
   },
 
   searchFiles(query: string) {
@@ -666,8 +685,7 @@ export const storageStore = {
    */
   async syncNow() {
     if (state.syncing) return;  // idempotent click guard
-    setState('syncing', true);
-    setState('syncResult', null);
+    setState(s => { s.syncing = true; s.syncResult = null; });
     try {
       const result = await storageApi.syncAllSessions();
       const aggregate: SyncNowResult = {
@@ -677,7 +695,7 @@ export const storageStore = {
         total: result.count,
         lastError: result.sessions.find((s) => s.status === 'failed')?.error,
       };
-      setState('syncResult', aggregate);
+      setState(s => { s.syncResult = aggregate; });
 
       // Poll each triggered session's bisync state until none report
       // 'syncing'. Without this the breathing animation only lasts the
@@ -692,15 +710,17 @@ export const storageStore = {
       // avoid a loading spinner on top of the breathing icon.
       await storageStore.refresh({ silent: true });
     } catch (err) {
-      setState('syncResult', {
-        triggered: 0,
-        notRunning: 0,
-        failed: 0,
-        total: 0,
-        lastError: err instanceof Error ? err.message : String(err),
+      setState(s => {
+        s.syncResult = {
+          triggered: 0,
+          notRunning: 0,
+          failed: 0,
+          total: 0,
+          lastError: err instanceof Error ? err.message : String(err),
+        };
       });
     } finally {
-      setState('syncing', false);
+      setState(s => { s.syncing = false; });
       // Auto-clear the result message after a brief display window.
       // Track the timer so a rapid-fire second syncNow() cancels the
       // first pending clear (otherwise the previous result wipes the
@@ -709,7 +729,7 @@ export const storageStore = {
       if (syncResultClearTimer !== null) clearTimeout(syncResultClearTimer);
       syncResultClearTimer = setTimeout(() => {
         syncResultClearTimer = null;
-        setState((s) => (s.syncing ? s : { ...s, syncResult: null }));
+        setState(s => { if (!s.syncing) s.syncResult = null; });
       }, SYNC_RESULT_DISPLAY_MS) as unknown as number;
     }
   },
@@ -725,17 +745,17 @@ export function updateStatsFromBatch(stats: { totalFiles: number; totalFolders: 
     if (!prev.bucketName || prev.maxStorageBytes === undefined) staleTotalsThrough = statsReadSequence;
     else fenceStatsReads();
   }
-  setState(produce(s => {
+  setState(s => {
     s.stats = { ...s.stats, ...stats };
     delete s.stats.folderTotals;
-  }));
+  });
 }
 
 /** @internal test-only */
 export function _resetForTests() {
   publishedStatsRead = statsReadSequence;
   statsRequest = undefined;
-  setState(produce((s) => {
+  setState((s) => {
     Object.assign(s, { ...initialState, selectedKeys: [], selectedPrefixes: [], uploads: [], backgroundRefreshing: false });
-  }));
+  });
 }

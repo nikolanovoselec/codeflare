@@ -1,5 +1,7 @@
-import { A, useLocation } from '@solidjs/router';
-import { Component, For, Show, createContext, createEffect, createResource, createSignal, on, onCleanup, useContext, type JSX } from 'solid-js';
+import type { JSX } from '@solidjs/web';
+import { useLocation } from '@solidjs/router';
+import { createStore, reconcile, Component, For, Show, createContext, createEffect, createSignal, useContext } from 'solid-js';
+import { createRequest } from '../../hooks/createRequest';
 import {
   mdiAccountMultipleOutline,
   mdiArrowLeft,
@@ -13,7 +15,6 @@ import {
   mdiWrenchOutline,
   mdiClose,
 } from '@mdi/js';
-import { createStore, reconcile } from 'solid-js/store';
 import Icon from '../Icon';
 import { getAdminConfiguration } from '../../api/client';
 import type { AdminConfigurationResponse } from '../../types';
@@ -36,29 +37,36 @@ export function useAdministration(): AdminConfigurationResponse {
 
 const AdministrationLayout: Component<{ children?: JSX.Element }> = (props) => {
   const [current, setCurrent] = createStore<AdminConfigurationResponse>({} as AdminConfigurationResponse);
-  const [configuration, { refetch }] = createResource(async () => {
-    const response = await getAdminConfiguration();
-    setCurrent(reconcile(response));
-    return current;
-  });
+  const { data: response, loading, failed, refetch } = createRequest(
+    () => true, getAdminConfiguration, value => setCurrent(reconcile(value)),
+  );
+  const configuration = () => response() ? current : undefined;
   const [drawerOpen, setDrawerOpen] = createSignal(false);
   const location = useLocation();
   let shell: HTMLDivElement | undefined;
   let drawer: HTMLDialogElement | undefined;
 
+  // close() restores focus immediately, but the native close event is queued.
+  // Reset the request now so the menu can reopen before that event arrives.
+  const closeDrawer = () => {
+    setDrawerOpen(false);
+    if (drawer?.open) drawer.close();
+  };
+
   // Solid keeps this scroll container mounted across child routes. Query-only
   // edits (e.g. the Analytics period) must not move the reader back to the top.
-  createEffect(on(() => location.pathname, () => {
-    if (drawer?.open) drawer.close();
+  createEffect(() => location.pathname, () => {
+    closeDrawer();
     if (shell) shell.scrollTop = 0;
-  }, { defer: true }));
+  }, { defer: true });
 
-  createEffect(() => {
-    if (!drawerOpen()) return;
+  createEffect(drawerOpen, open => {
+    if (!open) return;
+    drawer?.showModal();
     const mobile = window.matchMedia('(max-width: 899px)');
-    const closeOnExit = () => { if (!mobile.matches) drawer?.close(); };
+    const closeOnExit = () => { if (!mobile.matches) closeDrawer(); };
     mobile.addEventListener('change', closeOnExit);
-    onCleanup(() => mobile.removeEventListener('change', closeOnExit));
+    return () => mobile.removeEventListener('change', closeOnExit);
   });
 
   const navigation = () => {
@@ -89,17 +97,16 @@ const AdministrationLayout: Component<{ children?: JSX.Element }> = (props) => {
       </div>
       <nav class="admin-navigation" aria-label="Administration">
         <For each={navigation()}>{(item) => (
-          <A
+          <a
             href={item.href}
-            class="admin-navigation-item"
-            classList={{ 'is-active': isActive(item.href) }}
+            class={['admin-navigation-item', { 'is-active': isActive(item.href) }]}
             aria-current={isActive(item.href) ? 'page' : undefined}
             title={item.label}
-            onClick={() => drawer?.open && drawer.close()}
+            onClick={closeDrawer}
           >
             <Icon path={item.icon} size={18} aria-hidden="true" />
             <span>{item.label}</span>
-          </A>
+          </a>
         )}</For>
       </nav>
       <div class="admin-context">
@@ -107,32 +114,32 @@ const AdministrationLayout: Component<{ children?: JSX.Element }> = (props) => {
         <strong>{configuration()?.mode}</strong>
         <span>{(configuration()?.sections.domain as { customDomain?: string } | undefined)?.customDomain || 'Domain not configured'}</span>
       </div>
-      <A class="admin-workspace-link" href="/app/">
+      <a class="admin-workspace-link" href="/app/">
         <Icon path={mdiArrowLeft} size={18} aria-hidden="true" />
         <span>Back to workspace</span>
-      </A>
+      </a>
     </>
   );
 
   return (
     <Show
-      when={!configuration.loading || Boolean(configuration())}
+      when={!loading() || Boolean(configuration())}
       fallback={<div class="admin-state-page"><div class="app-loading-spinner" /><p>Loading Administration…</p></div>}
     >
       <Show
-        when={!configuration.error && configuration()}
+        when={!failed() && configuration()}
         fallback={
           <div class="admin-state-page">
             <h1>Administration unavailable</h1>
             <p>Settings could not be loaded. No changes were made.</p>
             <button type="button" class="admin-primary-button" onClick={() => void refetch()}>Retry</button>
-            <A href="/app/">Back to workspace</A>
+            <a href="/app/">Back to workspace</a>
           </div>
         }
       >
         {(resolved) => (
-          <AdministrationRefreshContext.Provider value={() => { void refetch(); }}>
-          <AdministrationContext.Provider value={resolved()}>
+          <AdministrationRefreshContext value={() => { void refetch(); }}>
+          <AdministrationContext value={resolved()}>
             <div class="admin-shell" ref={shell}>
               <aside class="admin-sidebar"><Navigation /></aside>
               <header class="admin-mobile-header">
@@ -140,11 +147,8 @@ const AdministrationLayout: Component<{ children?: JSX.Element }> = (props) => {
                   type="button"
                   class="admin-icon-button"
                   aria-label="Open administration navigation"
-                  aria-expanded={drawerOpen()}
-                  onClick={() => {
-                    setDrawerOpen(true);
-                    drawer?.showModal();
-                  }}
+                  aria-expanded={drawerOpen() ? 'true' : 'false'}
+                  onClick={() => setDrawerOpen(true)}
                 >
                   <Icon path={mdiMenu} size={22} />
                 </button>
@@ -154,14 +158,15 @@ const AdministrationLayout: Component<{ children?: JSX.Element }> = (props) => {
                 class="admin-drawer"
                 aria-label="Administration"
                 ref={drawer}
+                onCancel={event => { event.preventDefault(); closeDrawer(); }}
                 onClose={event => { if (!event.currentTarget.open) setDrawerOpen(false); }}
                 onClick={event => {
                   const panel = event.currentTarget;
-                  if (event.target === panel && event.clientX >= panel.getBoundingClientRect().right) panel.close();
+                  if (event.target === panel && event.clientX >= panel.getBoundingClientRect().right) closeDrawer();
                 }}
               >
                 <Show when={drawerOpen()}>
-                  <button type="button" class="admin-icon-button admin-drawer-close" aria-label="Close navigation" onClick={() => drawer?.close()}>
+                  <button type="button" class="admin-icon-button admin-drawer-close" aria-label="Close navigation" onClick={closeDrawer}>
                     <Icon path={mdiClose} size={22} />
                   </button>
                   <Navigation />
@@ -169,8 +174,8 @@ const AdministrationLayout: Component<{ children?: JSX.Element }> = (props) => {
               </dialog>
               <main class="admin-main">{props.children}</main>
             </div>
-          </AdministrationContext.Provider>
-          </AdministrationRefreshContext.Provider>
+          </AdministrationContext>
+          </AdministrationRefreshContext>
         )}
       </Show>
     </Show>

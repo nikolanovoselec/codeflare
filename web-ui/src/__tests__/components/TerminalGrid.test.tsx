@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { createSignal, onCleanup, onMount } from 'solid-js';
+import { createSignal, onCleanup, onSettled } from 'solid-js';
 import { render, screen, fireEvent, cleanup, waitFor } from '@solidjs/testing-library';
 import TerminalGrid from '../../components/TerminalGrid';
 
@@ -112,7 +112,7 @@ describe('TerminalGrid reusable pane layout', () => {
     const mounted: string[] = [];
     const disposed: string[] = [];
     const PaneProbe = (props: { id: string }) => {
-      onMount(() => mounted.push(props.id));
+      onSettled(() => { mounted.push(props.id); });
       onCleanup(() => disposed.push(props.id));
       return <div data-testid={`pane-content-${props.id}`} />;
     };

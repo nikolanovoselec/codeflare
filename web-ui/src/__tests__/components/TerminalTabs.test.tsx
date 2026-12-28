@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 import { render, screen, fireEvent, cleanup } from '@solidjs/testing-library';
+import { createSignal, flush } from 'solid-js';
 import TerminalTabs from '../../components/TerminalTabs';
 import { sessionStore } from '../../stores/session';
 
@@ -403,63 +404,99 @@ describe('TerminalTabs Component', () => {
       expect(tabs[2]).toHaveAttribute('data-testid', 'terminal-tab-2');
     });
 
-    it('should call reorderTerminalTabs when drag ends with valid reorder', () => {
+    function renderStrip() {
+      const [inert, setInert] = createSignal(false);
+      const [session, setSession] = createSignal(mockSessionId);
       vi.mocked(sessionStore.getTerminalsForSession).mockReturnValue({
-        tabs: [
-          { id: '1', createdAt: new Date().toISOString() },
-          { id: '2', createdAt: new Date().toISOString() },
-          { id: '3', createdAt: new Date().toISOString() },
-        ],
+        tabs: ['1', '2', '3', '4'].map(id => ({ id, createdAt: '' })),
         activeTabId: '1',
-        tabOrder: ['1', '2', '3'],
+        tabOrder: ['1', '3', '2', '4'],
         tiling: { enabled: false, layout: 'tabbed' },
       });
+      const { unmount } = render(() => <TerminalTabs sessionId={session()} inert={inert()} />);
+      flush();
+      screen.getAllByRole('tab').forEach((tab, index) => {
+        vi.spyOn(tab, 'getBoundingClientRect').mockReturnValue(new DOMRect(index * 100, 0, 100, 30));
+      });
+      return { handle: screen.getByTestId('terminal-tab-3-drag-handle'), setInert, setSession, unmount };
+    }
 
-      render(() => <TerminalTabs sessionId={mockSessionId} />);
+    // jsdom only recognizes pointer 1 as active for pointer capture.
+    const start = { pointerId: 1, isPrimary: true, button: 0, clientX: 115, clientY: 15 };
+    const end = { ...start, clientX: 350 };
 
-      // The component should expose drag-drop functionality
-      // We verify the drag handle exists which enables the functionality
-      expect(screen.getByTestId('terminal-tab-2-drag-handle')).toBeInTheDocument();
-      expect(screen.getByTestId('terminal-tab-3-drag-handle')).toBeInTheDocument();
+    it('moves a handle across the saved order without selecting the dragged tab', () => {
+      const { handle } = renderStrip();
+      fireEvent.pointerDown(handle, start);
+      fireEvent.pointerMove(handle, end);
+      flush();
+      expect(screen.getByTestId('terminal-tab-3')).toHaveClass('terminal-tab--dragging');
+      fireEvent.pointerUp(handle, { ...end, pointerId: 8 });
+      expect(sessionStore.reorderTerminalTabs).not.toHaveBeenCalled();
+      fireEvent.pointerUp(handle, end);
+      fireEvent.click(handle);
+      expect(sessionStore.reorderTerminalTabs).toHaveBeenCalledExactlyOnceWith(mockSessionId, ['1', '2', '4', '3']);
+      expect(sessionStore.setActiveTerminalTab).not.toHaveBeenCalled();
+      fireEvent.pointerDown(handle, start);
+      fireEvent.pointerMove(handle, { ...start, clientX: 117 });
+      fireEvent.pointerUp(handle, start);
+      fireEvent.click(handle);
+      expect(sessionStore.setActiveTerminalTab).toHaveBeenCalledWith(mockSessionId, '3');
     });
 
-    it('should ensure tab 1 remains first after any reorder attempt', () => {
-      // This tests the validation in sessionStore.reorderTerminalTabs
-      // which rejects any order that doesn't have '1' first
-      vi.mocked(sessionStore.getTerminalsForSession).mockReturnValue({
-        tabs: [
-          { id: '1', createdAt: new Date().toISOString() },
-          { id: '2', createdAt: new Date().toISOString() },
-        ],
-        activeTabId: '1',
-        tabOrder: ['1', '2'],
-        tiling: { enabled: false, layout: 'tabbed' },
-      });
-
-      render(() => <TerminalTabs sessionId={mockSessionId} />);
-
-      // Tab 1 should not be draggable (no drag handle)
-      expect(screen.queryByTestId('terminal-tab-1-drag-handle')).not.toBeInTheDocument();
-
-      // Tab 2 should be draggable
-      expect(screen.getByTestId('terminal-tab-2-drag-handle')).toBeInTheDocument();
+    it('ignores tab bodies, secondary presses, fixed and outside drops', () => {
+      const { handle } = renderStrip();
+      for (const [source, down, up] of [
+        [screen.getByTestId('terminal-tab-3'), start, end],
+        [handle, { ...start, button: 2 }, end],
+        [handle, { ...start, isPrimary: false }, end],
+        [handle, start, { ...end, clientX: 50 }],
+        [handle, start, { ...end, clientY: 200 }],
+      ] as const) {
+        fireEvent.pointerDown(source, down);
+        fireEvent.pointerMove(source, up);
+        fireEvent.pointerUp(source, up);
+      }
+      expect(sessionStore.reorderTerminalTabs).not.toHaveBeenCalled();
     });
 
-    it('should wrap sortable tabs in drag-drop provider', () => {
-      vi.mocked(sessionStore.getTerminalsForSession).mockReturnValue({
-        tabs: [
-          { id: '1', createdAt: new Date().toISOString() },
-          { id: '2', createdAt: new Date().toISOString() },
-        ],
-        activeTabId: '1',
-        tabOrder: ['1', '2'],
-        tiling: { enabled: false, layout: 'tabbed' },
-      });
+    it.each(['cancel', 'escape', 'blur', 'capture loss', 'inert', 'session', 'unmount'])('abandons a drag on %s', reason => {
+      const { handle, setInert, setSession, unmount } = renderStrip();
+      fireEvent.pointerDown(handle, start);
+      fireEvent.pointerMove(handle, end);
+      flush();
+      expect(screen.getByTestId('terminal-tab-3')).toHaveClass('terminal-tab--dragging');
+      if (reason === 'cancel') fireEvent.pointerCancel(handle, end);
+      if (reason === 'escape') fireEvent.keyDown(document, { key: 'Escape' });
+      if (reason === 'blur') window.dispatchEvent(new Event('blur'));
+      if (reason === 'capture loss') fireEvent.lostPointerCapture(handle, end);
+      if (reason === 'inert') setInert(true);
+      if (reason === 'session') setSession('other');
+      if (reason === 'unmount') unmount();
+      flush();
+      if (reason !== 'unmount') expect(screen.getByTestId('terminal-tab-3')).not.toHaveClass('terminal-tab--dragging');
+      if (reason === 'inert') expect(screen.getByTestId('terminal-tabs')).toHaveAttribute('inert');
+      fireEvent.pointerUp(document, end);
+      expect(sessionStore.reorderTerminalTabs).not.toHaveBeenCalled();
+    });
 
-      render(() => <TerminalTabs sessionId={mockSessionId} />);
-
-      // The terminal-tabs container should exist (provider wrapper)
-      expect(screen.getByTestId('terminal-tabs')).toBeInTheDocument();
+    it('sorts by touch at tablet width with a visible drag handle', () => {
+      vi.useFakeTimers();
+      try {
+        vi.stubGlobal('innerWidth', 820);
+        renderStrip();
+        const handle = screen.getByTestId('terminal-tab-4-drag-handle');
+        fireEvent.pointerDown(handle, { ...end, pointerType: 'touch' });
+        vi.advanceTimersByTime(550);
+        flush();
+        expect(screen.queryByTestId('close-popup-4')).not.toBeInTheDocument();
+        fireEvent.pointerMove(handle, { ...start, pointerType: 'touch' });
+        fireEvent.pointerUp(handle, { ...start, pointerType: 'touch' });
+        expect(sessionStore.reorderTerminalTabs).toHaveBeenCalledWith(mockSessionId, ['1', '4', '3', '2']);
+      } finally {
+        vi.unstubAllGlobals();
+        vi.useRealTimers();
+      }
     });
   });
 
@@ -548,6 +585,7 @@ describe('TerminalTabs Component', () => {
 
       // Tap the already-active tab 2
       fireEvent.click(screen.getByTestId('terminal-tab-2'));
+      flush();
 
       // Close popup should appear
       expect(screen.getByTestId('close-popup-2')).toBeInTheDocument();
@@ -570,6 +608,7 @@ describe('TerminalTabs Component', () => {
 
       // Tap active tab to show popup
       fireEvent.click(screen.getByTestId('terminal-tab-2'));
+      flush();
 
       // Click the close button in the popup
       const closeBtn = screen.getByTestId('close-popup-btn-2');
@@ -598,7 +637,7 @@ describe('TerminalTabs Component', () => {
       expect(screen.queryByTestId('close-popup-1')).not.toBeInTheDocument();
     });
 
-    it('long-press on tab (except tab 1) shows close popup', () => {
+    it('keeps the phone close popup open through long-press release without selecting or sorting', () => {
       vi.mocked(sessionStore.getTerminalsForSession).mockReturnValue({
         tabs: [
           { id: '1', createdAt: '' },
@@ -614,13 +653,21 @@ describe('TerminalTabs Component', () => {
 
       // Tab 3 is NOT active — long-press it
       const tab3 = screen.getByTestId('terminal-tab-3');
-      fireEvent.pointerDown(tab3);
+      fireEvent.pointerDown(tab3, { pointerType: 'touch' });
 
       // Advance 500ms for long-press threshold
       vi.advanceTimersByTime(500);
+      flush();
 
-      // Close popup should appear for tab 3
       expect(screen.getByTestId('close-popup-3')).toBeInTheDocument();
+      vi.advanceTimersToNextFrame();
+      fireEvent.pointerUp(tab3, { pointerType: 'touch' });
+      fireEvent.click(tab3); // Browser compatibility click after touch release.
+      expect(screen.getByTestId('close-popup-3')).toBeInTheDocument();
+      expect(sessionStore.setActiveTerminalTab).not.toHaveBeenCalled();
+      expect(sessionStore.reorderTerminalTabs).not.toHaveBeenCalled();
+      fireEvent.click(document.body);
+      expect(screen.queryByTestId('close-popup-3')).toBeNull();
     });
 
     it('long-press on tab 1 does NOT show close popup', () => {
@@ -639,19 +686,12 @@ describe('TerminalTabs Component', () => {
       const tab1 = screen.getByTestId('terminal-tab-1');
       fireEvent.pointerDown(tab1);
       vi.advanceTimersByTime(500);
+      flush();
 
       expect(screen.queryByTestId('close-popup-1')).not.toBeInTheDocument();
     });
 
-    it('close popup dismisses when clicking elsewhere', async () => {
-      // Use fake timers but manually flush requestAnimationFrame
-      const rafCallbacks: FrameRequestCallback[] = [];
-      const origRAF = globalThis.requestAnimationFrame;
-      globalThis.requestAnimationFrame = (cb: FrameRequestCallback) => {
-        rafCallbacks.push(cb);
-        return rafCallbacks.length;
-      };
-
+    it('close popup dismisses when clicking elsewhere', () => {
       vi.mocked(sessionStore.getTerminalsForSession).mockReturnValue({
         tabs: [
           { id: '1', createdAt: '' },
@@ -666,18 +706,18 @@ describe('TerminalTabs Component', () => {
 
       // Tap active tab to show popup
       fireEvent.click(screen.getByTestId('terminal-tab-2'));
+      flush();
       expect(screen.getByTestId('close-popup-2')).toBeInTheDocument();
 
       // Flush requestAnimationFrame to register the click-outside listener
-      rafCallbacks.forEach(cb => cb(0));
+      vi.advanceTimersToNextFrame();
 
       // Click elsewhere on the document
       fireEvent.click(document.body);
+      flush();
 
       // Popup should be dismissed
       expect(screen.queryByTestId('close-popup-2')).not.toBeInTheDocument();
-
-      globalThis.requestAnimationFrame = origRAF;
     });
   });
 });

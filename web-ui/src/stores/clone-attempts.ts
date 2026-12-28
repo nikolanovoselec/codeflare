@@ -1,4 +1,5 @@
 import { createSignal } from 'solid-js';
+import { publishStore } from './store-write';
 
 // In-memory ownership shared by both picker entry points and session deletion.
 type CloneAttempt =
@@ -13,12 +14,12 @@ export function cloneAttempt(repo: string, surface?: 'chat') {
 
 export function setCloneAttempt(repo: string, attempt?: CloneAttempt, surface?: 'chat') {
   const key = attemptKey(repo, surface);
-  setAttempts(previous => {
+  publishStore(() => setAttempts(previous => {
     const next = new Map(previous);
     if (attempt) next.set(key, attempt);
     else next.delete(key);
     return next;
-  });
+  }));
 }
 
 export function cloneLaunchPending(repo: string): boolean {
@@ -30,11 +31,11 @@ export function isStartingChatClone(id: string): boolean {
 }
 
 export function forgetCloneAttempt(id: string, failedOnly = false) {
-  setAttempts(previous => {
+  publishStore(() => setAttempts(previous => {
     const next = new Map(previous);
     for (const [key, attempt] of previous) {
       if (attempt.sessionId === id && (!failedOnly || attempt.phase === 'failed')) next.delete(key);
     }
     return next.size === previous.size ? previous : next;
-  });
+  }));
 }

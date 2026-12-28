@@ -1,4 +1,5 @@
-import { createStore } from 'solid-js/store';
+import { createStore } from 'solid-js';
+import { synchronousSetter } from './store-write';
 import type {
   ActiveWorkspace,
   MultiViewWorkspace,
@@ -94,7 +95,8 @@ function initialState(): TerminalWorkspaceState {
   };
 }
 
-const [state, setState] = createStore<TerminalWorkspaceState>(initialState());
+const [state, writeState] = createStore<TerminalWorkspaceState>(initialState());
+const setState = synchronousSetter(writeState);
 
 function getMultiViewCapacity(viewport: TerminalViewportClass): number {
   if (viewport === 'desktop') return 4;
@@ -117,12 +119,12 @@ function validateMultiViewMemberIds(
 
 function setDashboardWorkspace(): void {
   if (state.mode === 'dashboard' && state.panes.length === 0 && state.focusedPaneId === null) return;
-  setState({
-    mode: 'dashboard',
-    activeWorkspace: { kind: 'dashboard' },
-    panes: [],
-    focusedPaneId: null,
-    layout: 'tabbed',
+  setState(s => {
+    s.mode = 'dashboard';
+    s.activeWorkspace = { kind: 'dashboard' };
+    s.panes = [];
+    s.focusedPaneId = null;
+    s.layout = 'tabbed';
   });
 }
 
@@ -145,12 +147,12 @@ function setSingleSessionWorkspace(
     && state.panes[0]?.id === pane.id
     && state.focusedPaneId === pane.id
   ) return;
-  setState({
-    mode: 'single-session',
-    activeWorkspace: { kind: 'session', sessionId },
-    panes: [pane],
-    focusedPaneId: pane.id,
-    layout: 'tabbed',
+  setState(s => {
+    s.mode = 'single-session';
+    s.activeWorkspace = { kind: 'session', sessionId };
+    s.panes = [pane];
+    s.focusedPaneId = pane.id;
+    s.layout = 'tabbed';
   });
 }
 
@@ -187,11 +189,11 @@ function reconcileMultiView(sessions: SessionWithStatus[], viewport: TerminalVie
     || workspace.layout !== next.layout;
 
   if (changed) {
-    setState('multiView', next);
+    setState(s => {
+      s.multiView = next;
+      if (s.mode === 'multiview') openMultiView(sessions);
+    });
     persistMultiView(next);
-    if (state.mode === 'multiview') {
-      openMultiView(sessions);
-    }
   }
 
   return changed ? next : workspace;
@@ -219,7 +221,7 @@ function createOrUpdateMultiView(
     layout: layoutForCount(members.length),
   };
 
-  setState('multiView', workspace);
+  setState(s => { s.multiView = workspace; });
   persistMultiView(workspace);
   return true;
 }
@@ -255,18 +257,18 @@ function openMultiView(
     && state.layout === workspace.layout
   ) return true;
 
-  setState({
-    mode: 'multiview',
-    activeWorkspace: { kind: 'multiview', id: MULTIVIEW_ID },
-    panes,
-    focusedPaneId,
-    layout: workspace.layout,
+  setState(s => {
+    s.mode = 'multiview';
+    s.activeWorkspace = { kind: 'multiview', id: MULTIVIEW_ID };
+    s.panes = panes;
+    s.focusedPaneId = focusedPaneId;
+    s.layout = workspace.layout;
   });
   return true;
 }
 
 function closeMultiView(): void {
-  setState('multiView', null);
+  setState(s => { s.multiView = null; });
   persistMultiView(null);
   if (state.mode === 'multiview') {
     setDashboardWorkspace();
@@ -276,23 +278,24 @@ function closeMultiView(): void {
 function setFocusedPane(paneIdValue: string): void {
   const pane = state.panes.find((candidate) => candidate.id === paneIdValue);
   if (!pane) return;
-  setState('focusedPaneId', paneIdValue);
-  if (state.mode === 'multiview' && state.multiView) {
-    const next = { ...state.multiView, focusedSessionId: pane.sessionId };
-    setState('multiView', next);
-    persistMultiView(next);
-  }
+  setState(s => {
+    s.focusedPaneId = paneIdValue;
+    if (s.mode === 'multiview' && s.multiView) {
+      s.multiView.focusedSessionId = pane.sessionId;
+      persistMultiView(s.multiView);
+    }
+  });
 }
 
 function resetForTest(): void {
   persistMultiView(null);
-  setState({
-    mode: 'dashboard',
-    activeWorkspace: { kind: 'dashboard' },
-    panes: [],
-    focusedPaneId: null,
-    layout: 'tabbed',
-    multiView: null,
+  setState(s => {
+    s.mode = 'dashboard';
+    s.activeWorkspace = { kind: 'dashboard' };
+    s.panes = [];
+    s.focusedPaneId = null;
+    s.layout = 'tabbed';
+    s.multiView = null;
   });
 }
 

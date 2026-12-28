@@ -1,4 +1,4 @@
-import { createEffect, createSignal, Show, type Component } from 'solid-js';
+import { createTrackedEffect, createSignal, Show, type Component } from 'solid-js';
 import { mdiClose } from '@mdi/js';
 import Icon from './Icon';
 import { retryBucketMigration } from '../api/client';
@@ -9,7 +9,7 @@ export function createMigrationRetry() {
   const [migrationRetryPending, setMigrationRetryPending] = createSignal(false);
   const [migrationRetry, setMigrationRetry] = createSignal<{ haltedAt: string; error?: string }>();
   const [migrationNoticeDismissed, setMigrationNoticeDismissed] = createSignal(false);
-  createEffect(() => {
+  createTrackedEffect(() => {
     const retry = migrationRetry();
     const halt = sessionStore.bucketMigrationHaltedAt;
     // A replacement halt supersedes both settled feedback and an in-flight result.
@@ -75,7 +75,7 @@ export type MigrationRetry = ReturnType<typeof createMigrationRetry>;
 export const MigrationRetryNotice: Component<{ retry: MigrationRetry }> = (props) => {
   const hasNotice = () => Boolean(props.retry.status() || props.retry.error());
   return (
-    <div class="dashboard-migration-retry-notice" classList={{ 'repository-restore-notice': hasNotice() }}>
+    <div class={['dashboard-migration-retry-notice', { 'repository-restore-notice': hasNotice() }]}>
       <div>
         <div role="status">{props.retry.status()}</div>
         <Show when={props.retry.error()}>
