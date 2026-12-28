@@ -1887,6 +1887,38 @@ describe('Dashboard / REQ-SUB-019 (session limit popup in frontend)', () => {
     expect(within(right).getByRole('heading', { name: 'GitHub Browser' })).toBeVisible();
   });
 
+  it('REQ-GITHUB-010: switches on the first mobile tap without a browser-generated click', async () => {
+    viewportMock.setViewport?.('mobile');
+    connectedGithub();
+    render(() => <Dashboard {...defaultProps} />);
+    const browsers = within(screen.getByTestId('dashboard-panel-right'));
+    const point = { identifier: 1, clientX: 24, clientY: 22 };
+    for (const [from, to] of [['Show storage', 'Show GitHub'], ['Show GitHub', 'Show storage']]) {
+      const button = browsers.getByRole('button', { name: from });
+      const icon = button.querySelector('svg') ?? button;
+      fireEvent.touchStart(icon, { touches: [point] });
+      expect(fireEvent.touchEnd(icon, { cancelable: true, touches: [], changedTouches: [point] })).toBe(false);
+      await waitFor(() => expect(browsers.getByRole('button', { name: to })).toHaveFocus());
+      expect(browsers.queryByRole('button', { name: from })).not.toBeInTheDocument();
+    }
+  });
+
+  it('REQ-GITHUB-010: leaves scrolling and cancelled touches on the flip control alone', () => {
+    viewportMock.setViewport?.('mobile');
+    connectedGithub();
+    render(() => <Dashboard {...defaultProps} />);
+    const button = screen.getByRole('button', { name: 'Show storage' });
+    const point = { identifier: 1, clientX: 24, clientY: 22 };
+    fireEvent.touchStart(button, { touches: [point] });
+    expect(fireEvent.touchMove(button, { touches: [{ ...point, clientY: 80 }] })).toBe(true);
+    expect(fireEvent.touchEnd(button, { cancelable: true, touches: [], changedTouches: [point] })).toBe(true);
+    fireEvent.touchStart(button, { touches: [point] });
+    fireEvent.touchCancel(button);
+    expect(fireEvent.touchEnd(button, { cancelable: true, touches: [], changedTouches: [point] })).toBe(true);
+    expect(button).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Show GitHub' })).not.toBeInTheDocument();
+  });
+
   it('REQ-GITHUB-010: flips GitHub <-> storage when enabled and the flip controls are used', async () => {
     viewportMock.setViewport?.('mobile');
     githubFixture._setEnabled(true);

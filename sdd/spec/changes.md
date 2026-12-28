@@ -6,6 +6,8 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 
 ## 2026-12-28
 
+- REQ-GITHUB-010: Switch Dashboard browsers on the first mobile tap without treating a scroll as activation.
+
 - REQ-AUTH-032: Notify approved hosted applicants with sign-in guidance. Both access emails use the same style and “Hey there,” greeting.
 
 - REQ-AUTH-031: Explain hosted evaluation access and provider sign-in in the request confirmation email.
