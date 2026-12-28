@@ -6,6 +6,8 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 
 ## 2026-12-28
 
+- REQ-IDE-059: Exclude Claude’s separate desktop voice installer from the browser IDE while retaining the ban on staged VSIX archives.
+
 - REQ-LANDING-019: Include Guided Tours in the workspace comparison with desktop views of session actions and Storage Browser sync.
 
 - REQ-MEM-015 and REQ-MEM-030: Retry failed extraction launches within the existing limits. Preserve a trim check interrupted before dispatch until user work resumes on that branch.

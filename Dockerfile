@@ -173,8 +173,9 @@ COPY openvscode/agent-sidebar/media/ /out/extension/media/
 COPY openvscode/agent-sidebar/media/ /out/welcome/media/
 
 # ---- Official Claude Code Open VSX extension ----
-# Owner-accepted license risk: install Anthropic's exact unmodified linux-x64
-# package into the image, configured externally at runtime. Never serve the VSIX.
+# Owner-accepted license risk: install Anthropic's pinned linux-x64 extension
+# without patching its files. The nested voice VSIX installs a separate desktop
+# companion. Exclude only that installer; any other staged VSIX fails the build.
 FROM mirror.gcr.io/library/node:26.15.0-bookworm-slim@sha256:4a5807762790d6e489c993634938788d597859e636be4c5219f4f3690119ba2f AS openvscode-official-claude-extension
 
 ARG CODEFLARE_CODING_AGENTS=claude-code,codex,copilot,antigravity,opencode,pi
@@ -195,7 +196,8 @@ RUN selection="$(node /tmp/coding-agent-selection.mjs resolve "$CODEFLARE_CODING
       -o /tmp/anthropic.claude-code.vsix && \
     echo "${CLAUDE_VSCODE_SHA256}  /tmp/anthropic.claude-code.vsix" | sha256sum -c - && \
     mkdir -p /tmp/anthropic-claude && \
-    unzip -q /tmp/anthropic.claude-code.vsix 'extension/*' -d /tmp/anthropic-claude && \
+    unzip -q /tmp/anthropic.claude-code.vsix 'extension/*' \
+      -x 'extension/resources/claude-code-voice.vsix' -d /tmp/anthropic-claude && \
     mv /tmp/anthropic-claude/extension /out && \
     node -e 'const pin=require("/tmp/official-claude.json"),p=require("/out/package.json"); if(p.name!==pin.name||p.publisher!==pin.namespace||p.version!==pin.version||p.main!==pin.main||p.engines?.vscode!==pin.vscodeEngine) process.exit(1)' && \
     test -x /out/resources/native-binary/claude && \
