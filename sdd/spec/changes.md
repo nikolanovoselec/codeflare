@@ -4,6 +4,10 @@ Semantic changes to the specification. Git history captures diffs; this file cap
 
 Earlier history is retained in the [November archive](changes-archive-2026-11.md).
 
+## 2026-12-28
+
+- REQ-MEM-015 and REQ-MEM-030: Retry failed extraction launches within the existing limits. Preserve a trim check interrupted before dispatch until user work resumes on that branch.
+
 ## 2026-12-27
 
 - REQ-BROWSER-009: Keep the six-minute remote CDP budget separate from Chrome’s opening handshake deadline and preserve authorization without logging header values.
