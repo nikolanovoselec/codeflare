@@ -5018,9 +5018,12 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
   const startupRequests = new Map();
   const startupEvents = [];
   const triageFrames = [];
+  const workflowImageUrl = 'https://example.invalid/image.png';
+  let workflowImageRequests = 0;
   const cdp = connectDevTools(child, ({ method, params }) => {
     if (method === 'Network.requestWillBeSent') {
       const { requestId, request: { method, url, postData, headers } } = params;
+      if (url === workflowImageUrl) workflowImageRequests++;
       const { pathname } = new URL(url);
       if (pathname.startsWith(attachment) && /\/(?:machines|projects|workspaces|sessions|transcript-snapshot|notifications|unread|terminal\.list(?:-runs)?)$/.test(pathname)) {
         startupRequests.set(requestId, pathname);
@@ -6912,7 +6915,7 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
   async function verifyWorkflowLinks() {
     const urls = ['https://github.com/example/project/actions/runs/101', 'https://github.com/example/project/actions/runs/102'];
     const links = `[Integration](${urls[0]}) and [Enterprise Integration](${urls[1]}) are deploying.`;
-    const unsafe = ' [unsafe](javascript:void%200) <img src=x> ![remote](https://example.invalid/image.png)';
+    const unsafe = ` [unsafe](javascript:void%200) <img src=x> ![remote](${workflowImageUrl})`;
     const rows = [
       ['todo_loop_block', `The loop is stopped until a person replies or the work you named wakes you; the human sees: ${links}. Do not look for other work in the meantime.`],
       ['goal_complete', `Goal complete: ${links}${unsafe}`],
@@ -6931,7 +6934,7 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
         const urls = ${JSON.stringify(urls)};
         return innerWidth === ${width} && outcomes.length === 3 && outcomes.every((outcome, index) => {
           const body = outcome.shadowRoot?.querySelector('.enhanced-content');
-          if (!body?.checkVisibility() || body.querySelector('img[src], [onerror], script')
+          if (!body?.querySelector('p')?.checkVisibility() || body.querySelector('img[src], [onerror], script')
             || outcome.scrollWidth > outcome.clientWidth || body.innerText.includes('](')) return false;
           const anchors = [...body.querySelectorAll('a[href]')];
           const prefix = ['', 'Goal complete · ', 'Goal blocked · '][index];
@@ -6950,6 +6953,7 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
       })()`);
       await clickAt(...point);
       assert.equal(await page(`(${statuses})[0].shadowRoot.querySelector('a[href]').dataset.hit`), urls[0]);
+      assert.equal(workflowImageRequests, 0, `${width}px: rendering workflow messages must not fetch images`);
     }
   }
   async function verifyVibeHistoryMenus() {

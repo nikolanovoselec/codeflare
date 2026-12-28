@@ -6,7 +6,7 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 
 ## 2026-12-28
 
-- REQ-AGENT-343: Make Markdown links in confirmed Loop and Goal outcomes clickable in live and replayed Vibe Chat.
+- REQ-AGENT-343: Make Markdown links in confirmed Loop and Goal outcomes clickable in live and replayed Vibe Chat without fetching images.
 
 - REQ-MEM-044: Preserve literal metadata examples, including trailing comments with invalid dates, when comparing saved entries with the startup baseline.
 
