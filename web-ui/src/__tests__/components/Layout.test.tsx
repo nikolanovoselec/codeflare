@@ -3299,7 +3299,7 @@ describe('Layout Component / REQ-AUTH-014 (session expiry handling on 401)', () 
         expect(frame()).toBeNull();
         available.focus();
         expect(available).toHaveFocus();
-        available.click();
+        fireEvent.click(available);
         const attempt = frame()!;
         expect(new URL(attempt.src).pathname).toBe(`/api/vault/${first}/.codeflare-bootstrap`);
         expect(available).toHaveAttribute('aria-disabled', 'true');
@@ -3310,7 +3310,7 @@ describe('Layout Component / REQ-AUTH-014 (session expiry handling on 401)', () 
         expect(frame()).toBe(attempt);
         expect(open).not.toHaveBeenCalled();
 
-        proveReady(attempt);
+        flush(() => proveReady(attempt));
         expect(available).toHaveAccessibleName('Preparing your Vault…');
         expect(available).toHaveAttribute('aria-disabled', 'true');
         expect(frame()).toBeNull();
@@ -3330,7 +3330,7 @@ describe('Layout Component / REQ-AUTH-014 (session expiry handling on 401)', () 
         const thirdCard = within(screen.getByTestId(`session-stat-card-${third}`));
         fireEvent.click(await thirdCard.findByRole('button', { name: 'Open your Vault' }));
         vi.useFakeTimers();
-        proveReady(secondAttempt);
+        flush(() => proveReady(secondAttempt));
         await vi.advanceTimersByTimeAsync(300_000);
         const retry = b().getByRole('button', { name: 'Retry Vault preparation' });
         expect(retry).toHaveAttribute('aria-disabled', 'false');
@@ -3338,26 +3338,26 @@ describe('Layout Component / REQ-AUTH-014 (session expiry handling on 401)', () 
         fireEvent.click(retry);
         expect(new URL(frame()!.src).pathname).toBe(`/api/vault/${third}/.codeflare-bootstrap`);
         mockSessions = mockSessions.map(session => session.id === third ? { ...session, status: 'stopping' } : session);
-        bumpSessionStoreVersion();
+        flush(bumpSessionStoreVersion);
         const retryAttempt = frame()!;
         expect(new URL(retryAttempt.src).pathname).toBe(`/api/vault/${second}/.codeflare-bootstrap`);
         expect(new URL(retryAttempt.src).searchParams.get('prewarmId')).not.toBe(new URL(secondAttempt.src).searchParams.get('prewarmId'));
 
         mockSessions = mockSessions.map(session => session.id === second
           ? { ...session, status: 'stopping' } : session);
-        bumpSessionStoreVersion();
+        flush(bumpSessionStoreVersion);
         expect(frame()).toBeNull();
         expect(b().getByRole('button', { name: 'Vault waiting for this session' })).toHaveAttribute('aria-disabled', 'true');
         expect(b().getByRole('button', { name: 'Session actions' })).toBeEnabled();
         expect(armed).toHaveAccessibleName('Your Vault is ready.');
         expect(a().queryByTestId('header-vault-status')).toBeNull();
         expect(open).not.toHaveBeenCalled();
-        armed.click();
+        fireEvent.click(armed);
         expect(open).toHaveBeenLastCalledWith(`/api/vault/${first}/.codeflare-bootstrap`, '_blank', 'noopener');
         open.mockClear();
         mockSessions = mockSessions.map(session => session.id === first
           ? { ...session, status: 'running', lifecycle: 'stopped', generation: 7, cardStoppedGeneration: 7 } : session);
-        bumpSessionStoreVersion();
+        flush(bumpSessionStoreVersion);
         const stoppedVault = a().getByRole('button', { name: 'Vault waiting for this session' });
         expect(stoppedVault).toHaveAttribute('aria-disabled', 'true');
         fireEvent.click(stoppedVault);
@@ -4050,9 +4050,9 @@ describe('Layout Component / REQ-AUTH-014 (session expiry handling on 401)', () 
         toggle();
         fireEvent.click(screen.getByRole('menuitem', { name: 'Tabbed layout' }));
         checkFrame(true);
-        (window as any).__headerProps.onOpenMultiView();
+        flush(() => (window as any).__headerProps.onOpenMultiView());
         checkFrame(false);
-        (window as any).__headerProps.onSelectSession('sess1');
+        flush(() => (window as any).__headerProps.onSelectSession('sess1'));
         checkFrame(true);
       } finally {
         style.remove();

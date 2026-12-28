@@ -456,15 +456,15 @@ const Dashboard: Component<DashboardProps> = (props) => {
             </div>
             {/* Profile and Guided Setup use plain <a> tags — SolidJS Router's
                 top-level DOM listener intercepts clicks for client-side navigation.
-                No onClick handlers = no touch event race conditions on mobile.
+                Keep Usage mounted through bubbling before dismissing the portal.
                 Logout uses window.location.href since it's a real server redirect. */}
             <Portal>
               <Show when={showUserMenu()}>
-                <div class="header-user-dropdown-overlay" data-testid="header-user-dropdown-overlay" onClick={() => setShowUserMenu(false)}>
+                <div class="header-user-dropdown-overlay" data-testid="header-user-dropdown-overlay"
+                  onClick={event => { if (event.target === event.currentTarget) setShowUserMenu(false); }}>
                   <div
                     class={['header-user-dropdown header-user-dropdown--portal header-user-dropdown--profile', { 'header-user-dropdown--sheet': userMenuPos().sheet }]}
                     data-testid="header-user-dropdown"
-                    onClick={(e) => e.stopPropagation()}
                     style={!userMenuPos().sheet ? {
                       top: `${userMenuPos().top}px`, right: `${userMenuPos().right}px`,
                       '--profile-menu-top': `${userMenuPos().top}px`, '--profile-menu-right': `${userMenuPos().right}px`,
@@ -489,7 +489,7 @@ const Dashboard: Component<DashboardProps> = (props) => {
                         href="/app/usage"
                         class="header-user-dropdown-item"
                         data-testid="header-user-dropdown-usage"
-                        onClick={() => setShowUserMenu(false)}
+                        onClick={() => queueMicrotask(() => setShowUserMenu(false))}
                       >
                         <Icon path={mdiChartBar} size={16} />
                         <span>Usage</span>

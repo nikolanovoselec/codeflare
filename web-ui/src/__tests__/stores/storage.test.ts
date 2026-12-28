@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { createComponent, createSignal } from 'solid-js';
+import { createComponent, createSignal, flush } from 'solid-js';
 import { cleanup, fireEvent, render, screen, waitFor } from '@solidjs/testing-library';
 import { ApiError } from '../../api/fetch-helper';
 import UploadQueue from '../../components/storage/UploadQueue';
@@ -142,9 +142,9 @@ describe('Storage Store', () => {
         expect(requests).toEqual([]);
         setVisible(true);
         expect(await screen.findByText('policy.txt')).toBeVisible();
-        setVisible(false);
+        flush(() => setVisible(false));
         downloadsDisabled = true;
-        setVisible(true);
+        flush(() => setVisible(true));
         fireEvent.click(screen.getByTitle('Selection mode'));
         fireEvent.click(screen.getByText('policy.txt'));
         const download = screen.getByTestId('storage-download-selected');

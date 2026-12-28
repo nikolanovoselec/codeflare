@@ -1445,6 +1445,13 @@ const Layout: Component<LayoutProps> = (props) => {
     }
   };
 
+  const returnFromDropdown = (id: string, awaitingKillExit = false) => {
+    const active = sessionStore.activeSessionId === id;
+    keepDashboardOwnership('replace', awaitingKillExit);
+    // Commit the dropdown dismissals and Dashboard together before the store sees the command.
+    if (active) flush();
+  };
+
   const handleStopSession = async (id: string) => {
     forgetChat(id);
     if (parkedTerminal?.pane.sessionId === id) clearRetainedTerminal();
@@ -1828,13 +1835,13 @@ const Layout: Component<LayoutProps> = (props) => {
             sessions={sessionStore.sessions}
             activeSessionId={sessionStore.activeSessionId}
             onSelectSession={handleSelectSession}
-            onStopSession={id => { keepDashboardOwnership('replace'); void handleStopSession(id); }}
+            onStopSession={id => { returnFromDropdown(id); void handleStopSession(id); }}
             onKillSession={id => {
-              if (sessionStore.activeSessionId === id) keepDashboardOwnership('replace', true);
+              if (sessionStore.activeSessionId === id) returnFromDropdown(id, true);
               void sessionStore.killSession(id);
             }}
             onDeleteSession={(id, discardMemory) => {
-              if (discardMemory === undefined || sessionStore.activeSessionId === id) keepDashboardOwnership('replace');
+              if (discardMemory === undefined || sessionStore.activeSessionId === id) returnFromDropdown(id);
               void handleDeleteSession(id, discardMemory);
             }}
             onCreateSession={handleCreateSession}

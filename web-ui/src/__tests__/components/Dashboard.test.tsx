@@ -121,7 +121,7 @@ vi.mock('../../components/SessionLimitPopup', () => ({
   default: (props: any) => {
     (window as any).__sessionLimitPopupProps = props;
     return (
-      <div data-testid="session-limit-popup" data-open={props.isOpen}>
+      <div data-testid="session-limit-popup" data-open={String(props.isOpen)}>
         <button data-testid="slp-dismiss" onClick={props.onClose}>Got it</button>
       </div>
     );
@@ -206,7 +206,7 @@ vi.mock('../../components/CreateSessionDialog', async (importOriginal) => {
     // Store props on window for inspection in tests
     (window as any).__createSessionDialogProps = props;
     return (
-      <div data-testid="create-session-dialog" data-open={props.isOpen}>
+      <div data-testid="create-session-dialog" data-open={String(props.isOpen)}>
         <button data-testid="csd-select-agent" onClick={() => props.onSelect('claude-code')}>
           Select Agent
         </button>

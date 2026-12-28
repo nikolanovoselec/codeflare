@@ -187,10 +187,21 @@ const Header: Component<HeaderProps> = (props) => {
 
   const bindProfileSheet = () => {
     let sheet: HTMLDivElement;
-    onCleanup(() => { if (profileSheetRef === sheet) profileSheetRef = undefined; });
+    // The portaled Operators trigger bubbles through the sheet only in the native DOM.
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      event.preventDefault();
+      event.stopPropagation();
+      dismissProfileSheet();
+    };
+    onCleanup(() => {
+      sheet.removeEventListener('keydown', onKeyDown);
+      if (profileSheetRef === sheet) profileSheetRef = undefined;
+    });
     return (element: HTMLDivElement) => {
       sheet = element;
       profileSheetRef = element;
+      sheet.addEventListener('keydown', onKeyDown);
       focusProfileSheet(element);
     };
   };
@@ -208,12 +219,6 @@ const Header: Component<HeaderProps> = (props) => {
   const profileMenu = (sheet = false) => (
     <div class={['header-user-dropdown header-user-dropdown--profile', { 'header-user-dropdown--sheet': sheet }]} data-testid="header-user-dropdown"
       ref={sheet ? bindProfileSheet() : undefined}
-      onKeyDown={sheet ? (event: KeyboardEvent) => {
-        if (event.key !== 'Escape') return;
-        event.preventDefault();
-        event.stopPropagation();
-        dismissProfileSheet();
-      } : undefined}
       style={{ '--profile-menu-top': `${userMenuPos().top}px`, '--profile-menu-right': `${userMenuPos().right}px` }}>
       <Show when={props.userName}>{email => (
         <div class="header-user-email" ref={bindProfileDiv(setProfileEmail)}><span title={email()}>{email()}</span></div>
