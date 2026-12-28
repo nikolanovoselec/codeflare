@@ -130,6 +130,20 @@ describe('REQ-MEM-044 AC1: whole-entry deltas', () => {
     assert.deepEqual(delta[failures], ['Check units. <!-- project64=bmV3 -->']);
   });
 
+  test('REQ-MEM-044: a trailing literal comment alone is a material change, not a timestamp update', async () => {
+    for (const fields of ['created=example, last=example', 'created=2026-02-30, last=2026-03-01', 'created=2026-01-01, last=example']) {
+      const f = fixture();
+      const id = source(1);
+      const fact = `Example syntax: <!-- ${fields} -->`;
+      const saved = all({ [memory]: fact });
+      f.saved(id, all({ [memory]: 'Example syntax:' }), saved);
+      let delta;
+      const result = await f.run(id, ({ changes }) => { delta = changes; return bytes(saved); });
+      assert.deepEqual(delta?.[memory], [fact]);
+      assertPublished(f, result, id, saved);
+    }
+  });
+
   test('REQ-MEM-044: timestamp-only changes and removals alone skip inference and do not advance the masters', async () => {
     const f = fixture({ initial: original });
     let inferred = false;

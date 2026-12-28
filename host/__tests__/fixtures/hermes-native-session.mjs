@@ -236,7 +236,7 @@ async function start({ parentSession, context = false, managed = false, web = fa
   sessions.push(session);
   if (managed) process.title = 'pi';
   await session.bindExtensions({ mode: web ? 'rpc' : managed ? 'tui' : 'print', onError: error => errors.push(error),
-    ...(context || scenario === 'manual' ? { uiContext: {
+    ...(context || liveIndex || scenario === 'manual' ? { uiContext: {
       notify(message, level = 'info') { notifications.push({ message: String(message), level }); },
       setStatus() {}, setWidget() {}, confirm: async () => true,
     } } : {}),
@@ -461,6 +461,11 @@ async function run() {
       return indexed.details.count === 1 && indexed.content.some(part =>
         part.type === 'text' && part.text.includes(`${marker} is searchable before shutdown.`));
     }, 'session_search to return the persisted message before shutdown');
+    await f.session.prompt('/memory-index-sessions');
+    assert.ok(notifications.some(n => /session indexing complete/i.test(n.message)));
+    assert.equal(existsSync(join(agentDir, 'pi-hermes-memory/sessions.db')), false, 'no agent-wide history database');
+    assert.equal((await f.search({ query: marker }, 'session_search')).details.count, 1);
+    assert.equal((await f.search({ query: facts.excluded.split(' ')[0] }, 'session_search')).details.count, 0);
     await promptText(f, 'BeforeReloadQuartz remains searchable when the index drains.');
     await f.session.reload();
     const drained = openDatabase();
@@ -592,6 +597,15 @@ async function run() {
     await f.session.prompt('/memory-maintenance status');
     assert.ok(notifications.some(n => /state: paused/i.test(n.message)));
     assert.equal(existsSync(databasePath), false, 'cold maintenance controls do not initialize storage');
+    // A fresh store has no prior snapshots or ledger history for this entry.
+    const snapshot = join(workspaceMemoryDir, `.MEMORY.md.recovery-${Date.now()}-12345678-abcd-4321-8765-123456789abc`);
+    writeFileSync(snapshot, 'SnapshotOnlyQuartz appeared only in the recovery copy.');
+    await f.session.prompt('/memory-reconcile');
+    const report = notifications.find(n => /stores scanned: 2/i.test(n.message));
+    assert.match(report?.message, /snapshot-only entries: 1\b/i);
+    assert.match(report.message, /unknown provenance: 1\b/i);
+    assert.deepEqual(markdown(), before);
+    assert.equal((await f.search({ query: 'SnapshotOnlyQuartz', target: 'project' })).details.count, 0);
     assert.equal(requests.length, 0);
     await f.session.prompt('/memory-consolidate');
     const after = markdown();
@@ -604,9 +618,6 @@ async function run() {
       assert.doesNotMatch(ledger, /RedundantQuartz/);
       assert.ok(ledger.trim().split('\n').some(line => JSON.parse(line).op === 'remove'));
     }
-    await f.session.prompt('/memory-reconcile');
-    assert.ok(notifications.some(n => /stores scanned: 2/i.test(n.message)));
-    assert.deepEqual(markdown(), after);
     await f.session.prompt('/memory-maintenance resume');
     assert.ok(notifications.some(n => /maintenance resumed/i.test(n.message)));
     await f.session.reload();

@@ -49,11 +49,17 @@ function entries(text: string): string[] {
   return parts;
 }
 
+function isHermesDate(value: string): boolean {
+  // Date.parse can normalize an impossible day into the next month.
+  const time = Date.parse(value);
+  return Number.isFinite(time) && new Date(time).toISOString().slice(0, 10) === value;
+}
+
 function comparable(raw: string): string {
-  // Match the trailing Hermes metadata only, never across a literal comment;
-  // keep project scope material even when the dates are the only text removed.
-  const metadata = raw.match(/^(.*?)\s*<!--\s*created=([^,\r\n<>]+),\s*last=([^,\r\n<>]+)(?:,\s*project64=([A-Za-z0-9_-]+))?\s*-->\s*$/s);
-  return metadata ? metadata[1].trim() + (metadata[4] ? ` <!-- project64=${metadata[4]} -->` : '') : raw;
+  // Only the final pair of calendar dates is metadata. Keep examples and project scope.
+  const metadata = /<!--\s*created=(\d{4}-\d{2}-\d{2}),\s*last=(\d{4}-\d{2}-\d{2})(?:,\s*project64=([A-Za-z0-9_-]+))?\s*-->$/.exec(raw);
+  if (!metadata || !isHermesDate(metadata[1]) || !isHermesDate(metadata[2])) return raw;
+  return raw.slice(0, metadata.index).trimEnd() + (metadata[3] ? ` <!-- project64=${metadata[3]} -->` : '');
 }
 
 function validateMarkdown(text: string): void {

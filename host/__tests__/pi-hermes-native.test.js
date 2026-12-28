@@ -165,6 +165,16 @@ test('REQ-MEM-035: AC1/AC5 real foreground review and correction persist facts w
     assert.equal(warm.recalledCorrection, true, 'a new Pi process recalls automatic capture, not an in-memory store');
   });
 
+function seedExcludedHistory(f) {
+  // Real parseable historical transcript, excluded by the configured backfill policy.
+  put(join(f.agent, 'sessions/unrelated-clone/history.jsonl'), [
+    { type: 'session', version: 3, id: 'unrelated-history', timestamp: new Date().toISOString(), cwd: join(f.home, 'workspace/unrelated-clone') },
+    { type: 'message', id: 'history-message', parentId: null, timestamp: new Date().toISOString(),
+      message: { role: 'user', content: f.facts.excluded, timestamp: Date.now() } },
+  ].map(row => JSON.stringify(row)).join('\n') + '\n');
+  put(join(f.agent, 'sessions/flat-history.jsonl'), readFileSync(join(f.agent, 'sessions/unrelated-clone/history.jsonl')));
+}
+
 test('REQ-MEM-035 AC4: cold startup defers indexing until first search and warm search reuses SQLite without a model request',
   { timeout: 120000 }, async t => {
     const f = await fixture(t);
@@ -173,13 +183,7 @@ test('REQ-MEM-035 AC4: cold startup defers indexing until first search and warm 
     put(join(f.memory, 'Projects/unrelated-clone/MEMORY.md'), f.facts.excluded);
     put(join(f.home, 'workspace/unrelated-clone/MEMORY.md'), f.facts.excluded);
     put(join(f.home, 'workspace/unrelated-clone/.git/HEAD'), 'ref: refs/heads/main\n');
-    // Real parseable historical transcript, excluded by the configured backfill policy.
-    put(join(f.agent, 'sessions/unrelated-clone/history.jsonl'), [
-      { type: 'session', version: 3, id: 'unrelated-history', timestamp: new Date().toISOString(), cwd: join(f.home, 'workspace/unrelated-clone') },
-      { type: 'message', id: 'history-message', parentId: null, timestamp: new Date().toISOString(),
-        message: { role: 'user', content: f.facts.excluded, timestamp: Date.now() } },
-    ].map(row => JSON.stringify(row)).join('\n') + '\n');
-    put(join(f.agent, 'sessions/flat-history.jsonl'), readFileSync(join(f.agent, 'sessions/unrelated-clone/history.jsonl')));
+    seedExcludedHistory(f);
     const before = ['USER.md', 'MEMORY.md', 'failures.md'].map(name => readFileSync(join(f.memory, name)));
     const legacy = join(f.agent, 'workspace/MEMORY.md');
     const legacyFact = 'LegacyWorkspaceImportCanary must not enter this session.';
@@ -248,6 +252,7 @@ test('REQ-MEM-046: the prepared foreground extension publishes transcript search
   { timeout: 120000 }, async t => {
     const f = await fixture(t);
     put(join(f.memory, 'MEMORY.md'), f.facts.global);
+    seedExcludedHistory(f);
     assert.equal((await f.run('live-index')).searchableBeforeShutdown, true);
   });
 
@@ -255,6 +260,7 @@ test('REQ-MEM-046: the prepared Pi Web foreground indexes persisted messages and
   { timeout: 120000 }, async t => {
     const f = await fixture(t);
     put(join(f.memory, 'MEMORY.md'), f.facts.global);
+    seedExcludedHistory(f);
     assert.equal((await f.run('web-live-index')).searchableBeforeShutdown, true);
   });
 
