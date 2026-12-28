@@ -6,6 +6,8 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 
 ## 2026-12-28
 
+- REQ-AGENT-343: Make Markdown links in confirmed Loop and Goal outcomes clickable in live and replayed Vibe Chat.
+
 - REQ-MEM-044: Preserve literal metadata examples, including trailing comments with invalid dates, when comparing saved entries with the startup baseline.
 
 - REQ-MEM-035, REQ-MEM-040, REQ-MEM-046: Qualify Hermes 0.15.0 with local-only ledgers, explicit session consolidation, read-only snapshot reconciliation, session isolation for live and explicit transcript indexing, and bounded shutdown cleanup.

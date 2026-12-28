@@ -10,9 +10,11 @@ export function workflowResultRenderer(html) {
       // Returning undefined would expose the underlying tool and its arguments.
       // A silent result must also leave no disclosure or space in the transcript.
       const message = result(entry, pattern);
-      return message?.trim()
-        ? html`<div class="codeflare-workflow-result" role="status">${label ? html`<strong>${label}</strong> · ` : ''}${message}</div>`
-        : html`<span class="codeflare-workflow-silent" hidden></span>`;
+      if (!message?.trim()) return html`<span class="codeflare-workflow-silent" hidden></span>`;
+      // Use Chat's sanitized Markdown without loading images from tool results.
+      const text = label ? `**${label}** · ${message}` : message;
+      return html`<formatted-text class="codeflare-workflow-result" role="status"
+        .imagesEnabled=${false} .text=${text}></formatted-text>`;
     },
   });
   const wait = outcome('', /^The loop is stopped until a person replies or the work you named wakes you; the human sees: (.{1,200})\. Do not look for other work in the meantime\.$/u);

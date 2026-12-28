@@ -6780,7 +6780,8 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
         const root = ${appRoot}.querySelector('chat-view').shadowRoot;
         const wait = [...root.querySelectorAll('pi-web-transcript-renderer')]
           .map(host => host.shadowRoot?.querySelector('[role="status"]')).find(node => node?.checkVisibility());
-        return wait?.textContent.trim() === ${JSON.stringify(reason)} && !wait.querySelector('ready')
+        const body = wait?.shadowRoot?.querySelector('.enhanced-content');
+        return body?.innerText.trim() === ${JSON.stringify(reason)} && !body.querySelector('ready')
           && !wait.getRootNode().querySelector('summary')?.checkVisibility()
           && !root.querySelector('tool-execution-view')?.checkVisibility()
           && !${activityRoot}.querySelector('.activity-dock') && !root.querySelector('details.event-group')?.checkVisibility();
@@ -6827,8 +6828,8 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
         const root = ${appRoot}.querySelector('chat-view').shadowRoot;
         const visible = [...root.querySelectorAll('pi-web-transcript-renderer')]
           .map(host => host.shadowRoot?.querySelector('[role="status"]')).filter(node => node?.checkVisibility());
-        return visible.length === 1 && visible[0].innerText.includes(${JSON.stringify(reason)})
-          && !/Do not look|the human sees|Routine work finished/.test(visible[0].innerText)
+        const body = visible[0]?.shadowRoot?.querySelector('.enhanced-content');
+        return visible.length === 1 && body?.innerText.trim() === ${JSON.stringify(reason)}
           && !root.querySelector('details.event-group')?.checkVisibility();
       })()`), Boolean);
       const verifyOutcomeOnly = async label => {
@@ -6875,8 +6876,9 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
           const outcomes = [...root.querySelectorAll('pi-web-transcript-renderer')]
             .map(host => host.shadowRoot?.querySelector('[role="status"]')).filter(node => node?.checkVisibility());
           const outcome = outcomes[0];
-          if (outcomes.length !== 1 || !outcome.textContent.includes(${JSON.stringify(label)})
-            || !outcome.textContent.includes(${JSON.stringify(detail)}) || outcome.querySelector('checkout')) return false;
+          const body = outcome?.shadowRoot?.querySelector('.enhanced-content');
+          if (outcomes.length !== 1 || body?.innerText.trim() !== ${JSON.stringify(`${label} · ${detail}`)}
+            || body.querySelector('checkout')) return false;
           const renderer = outcome.getRootNode();
           const edge = getComputedStyle(outcome);
           return edge.borderLeftWidth === '2px' && edge.borderLeftColor === ${JSON.stringify(assistantEdge)}
@@ -6892,6 +6894,7 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
         await until(label + ' survives restored history and maintenance', visibleOutcome, Boolean);
         await verifyOutcomeOnly(label);
       }
+      await verifyWorkflowLinks();
     } finally {
       await page(`(async () => {
         const view = ${appRoot}.querySelector('chat-view');
@@ -6904,6 +6907,49 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
         layout.activity = activity;
         await Promise.all([layout.updateComplete, view.updateComplete]);
       })()`);
+    }
+  }
+  async function verifyWorkflowLinks() {
+    const urls = ['https://github.com/example/project/actions/runs/101', 'https://github.com/example/project/actions/runs/102'];
+    const links = `[Integration](${urls[0]}) and [Enterprise Integration](${urls[1]}) are deploying.`;
+    const unsafe = ' [unsafe](javascript:void%200) <img src=x> ![remote](https://example.invalid/image.png)';
+    const rows = [
+      ['todo_loop_block', `The loop is stopped until a person replies or the work you named wakes you; the human sees: ${links}. Do not look for other work in the meantime.`],
+      ['goal_complete', `Goal complete: ${links}${unsafe}`],
+      ['goal_blocked', `Goal blocked: ${links}${unsafe}`],
+    ].map(([toolName, resultText]) => ({ role: 'tool', parts: [{ type: 'toolExecution', toolName, toolCallId: toolName, status: 'success', resultText }] }));
+    const chat = `${appRoot}.querySelector('chat-view')`;
+    for (const width of [390, 1198]) {
+      await send('Emulation.setDeviceMetricsOverride', { width, height: 650, deviceScaleFactor: 1, mobile: false });
+      await afterRender();
+      const messages = width === 390 ? rows : rows.map((row, index) => ({ ...row, entryId: 'saved-workflow-' + index }));
+      await page(`(${chat}).messages = ${JSON.stringify(messages)}`);
+      const statuses = `[...(${chat}).shadowRoot.querySelectorAll('pi-web-transcript-renderer')]
+        .map(host => host.shadowRoot?.querySelector('[role="status"]')).filter(node => node?.checkVisibility())`;
+      await until(width + 'px: live and restored workflow links use safe Chat destinations', () => page(`(() => {
+        const outcomes = ${statuses};
+        const urls = ${JSON.stringify(urls)};
+        return innerWidth === ${width} && outcomes.length === 3 && outcomes.every((outcome, index) => {
+          const body = outcome.shadowRoot?.querySelector('.enhanced-content');
+          if (!body?.checkVisibility() || body.querySelector('img[src], [onerror], script')
+            || outcome.scrollWidth > outcome.clientWidth || body.innerText.includes('](')) return false;
+          const anchors = [...body.querySelectorAll('a[href]')];
+          const prefix = ['', 'Goal complete · ', 'Goal blocked · '][index];
+          return body.innerText.startsWith(prefix + 'Integration and Enterprise Integration are deploying.')
+            && anchors.length === 2 && anchors.every((a, i) => a.checkVisibility() && a.href === urls[i]
+              && a.textContent === ['Integration', 'Enterprise Integration'][i] && a.target === '_blank'
+              && a.relList.contains('noopener') && a.relList.contains('noreferrer'));
+        });
+      })()`), Boolean);
+      const point = await page(`(() => {
+        const link = (${statuses})[0].shadowRoot.querySelector('a[href]');
+        link.addEventListener('click', event => { event.preventDefault(); link.dataset.hit = link.href; }, { once: true });
+        link.scrollIntoView({ block: 'center' });
+        const box = link.getClientRects()[0];
+        return [box.left + box.width / 2, box.top + box.height / 2];
+      })()`);
+      await clickAt(...point);
+      assert.equal(await page(`(${statuses})[0].shadowRoot.querySelector('a[href]').dataset.hit`), urls[0]);
     }
   }
   async function verifyVibeHistoryMenus() {

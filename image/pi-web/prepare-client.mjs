@@ -46,7 +46,7 @@ export function patchPiWebUserText(source) {
   // replacement, including a final delta saved with its new ID. Use the
   // stock sanitized first pass for conversation rows; keep previews lazy.
   const boundary = 'this.preserveDeferredLayout=this.content===void 0||this.replacing||!e.has(`text`))}connectedCallback()';
-  const embedded = 'location.pathname.startsWith(`/api/pi-web/`)&&this.closest(`article.msg.user, article.msg.assistant`)';
+  const embedded = 'location.pathname.startsWith(`/api/pi-web/`)&&this.closest(`article.msg.user, article.msg.assistant, .codeflare-workflow-result`)';
   const next = 'this.preserveDeferredLayout=this.content===void 0||this.replacing||!e.has(`text`),'
     + '(e.has(`intentKey`)&&this.content!==void 0&&this.text===this.displayedText&&this.closest(`article.msg.user`)||'
     + '(this.replacing||this.content===void 0)&&' + embedded + ')&&'

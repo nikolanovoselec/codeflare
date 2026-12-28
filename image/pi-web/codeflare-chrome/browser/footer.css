@@ -131,15 +131,11 @@
 }
 
 :host(pi-web-transcript-renderer) .codeflare-workflow-result {
+  --codeflare-speaker-alignment: left;
   padding: 12px;
-  white-space: pre-wrap;
   text-align: left;
   line-height: 1.45;
   overflow-wrap: anywhere;
-}
-
-:host(pi-web-transcript-renderer) .codeflare-workflow-result strong {
-  font-weight: 600;
 }
 
 :host(chat-view) article[data-speaker="user"] formatted-text.part,
