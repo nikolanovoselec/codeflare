@@ -109,7 +109,7 @@ app.delete('/:email', requireAdmin, userMutationRateLimiter, async (c) => {
   return c.json({ success: true, email });
 });
 
-// PATCH /api/users/:email - Update a user's subscription tier (admin only, SaaS mode only)
+// PATCH /api/users/:email - Update a user's subscription tier (admin only, SaaS or onboarding)
 app.patch('/:email', requireAdmin, userMutationRateLimiter, async (c) => {
   // Tier mutation is the access-approval mechanism in the app-owned OIDC modes:
   // SaaS subscription tiers, and onboarding's Approve (unlimited) / Block. Enterprise
@@ -170,6 +170,25 @@ app.patch('/:email', requireAdmin, userMutationRateLimiter, async (c) => {
     ...(firstApproval ? { onboardingComplete: false } : {}),
   });
 
+  const hosted = !isSaasModeActive(c.env.SAAS_MODE);
+  if (!hosted || previousTier !== newTier) {
+    const approved = hosted && (previousTier === 'pending' || previousTier === 'blocked') && isActiveTier(newTier);
+    const name = typeof existing.requesterName === 'string' ? existing.requesterName.trim() : '';
+    // A failed admin lookup must not suppress the applicant's email.
+    const changedBy = c.get('user').email;
+    const env = c.env;
+    const notify = getAdminEmails(env.KV).catch(() => []).then(adminEmails => sendTierChangeNotification({
+      userEmail: email,
+      previousTier,
+      newTier,
+      changedBy,
+      adminEmails,
+      approvalName: approved ? name || 'there' : undefined,
+      env,
+    })).catch(err => logger.error('Tier notification failed', toError(err)));
+    try { c.executionCtx.waitUntil(notify); } catch { await notify; }
+  }
+
   // Auto-set sessionMode to 'advanced' for tiers that support it.
   if (newTier === 'advanced' || newTier === 'max' || newTier === 'unlimited') {
     const bucketName = await resolveBucketName(c.env, email);
@@ -186,19 +205,6 @@ app.patch('/:email', requireAdmin, userMutationRateLimiter, async (c) => {
     subscriptionTier: newTier,
     updatedBy: c.get('user').email,
   });
-
-  // Fire-and-forget tier change notification email (non-fatal)
-  try {
-    const adminEmails = await getAdminEmails(c.env.KV);
-    void sendTierChangeNotification({
-      userEmail: email,
-      previousTier,
-      newTier,
-      changedBy: c.get('user').email,
-      adminEmails,
-      env: c.env,
-    });
-  } catch { /* notification failure must not block tier update response */ }
 
   return c.json({ success: true, email, subscriptionTier: newTier, accessTier: legacyAccessTier });
 });

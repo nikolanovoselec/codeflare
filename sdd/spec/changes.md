@@ -6,6 +6,8 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 
 ## 2026-12-28
 
+- REQ-AUTH-032: Notify approved hosted applicants with personalized sign-in guidance styled like the request confirmation.
+
 - REQ-AUTH-031: Explain hosted evaluation access and provider sign-in in the request confirmation email.
 
 - REQ-LANDING-028: Keep the dependency reply in both Tasks & Graph conversations when the follow-up sends.

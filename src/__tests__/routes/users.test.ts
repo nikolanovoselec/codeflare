@@ -48,7 +48,7 @@ vi.mock('../../lib/r2-admin', () => ({
 }));
 
 import usersRoutes from '../../routes/users';
-import { getAllUsers, syncAccessPolicy } from '../../lib/access-policy';
+import { getAdminEmails, getAllUsers, syncAccessPolicy } from '../../lib/access-policy';
 import { AppError } from '../../lib/error-types';
 
 import { createMockKV } from '../helpers/mock-kv';
@@ -702,6 +702,74 @@ describe('Users Routes / REQ-AUTH-018 (user management admin panel)', () => {
       // No preferences should be written
       const prefsKey = 'user-prefs:codeflare-stduser-example-com';
       expect(mockKV._store.get(prefsKey)).toBeUndefined();
+    });
+
+    describe('REQ-AUTH-032: hosted approval email', () => {
+      const mails: { to: string[]; subject: string; html: string }[] = [];
+      beforeEach(() => {
+        mails.length = 0;
+        mockFetch.mockImplementation(async (url: string, init: RequestInit) => {
+          if (url !== 'https://api.resend.com/emails') throw new Error('Unexpected request');
+          mails.push(JSON.parse(String(init.body)));
+          return new Response('{}');
+        });
+      });
+
+      async function change(tier: string, saas = false) {
+        const env = {
+          KV: mockKV, USAGE_DB: mockUsageDb, CLOUDFLARE_WORKER_NAME: 'codeflare',
+          ONBOARDING_LANDING_PAGE: 'active', SAAS_MODE: saas ? 'active' : undefined, RESEND_API_KEY: 'test',
+        } as unknown as Env;
+        const work: Promise<unknown>[] = [];
+        const res = await usersRoutes.fetch(new Request('https://example.com/applicant%40example.com', {
+          method: 'PATCH', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ subscriptionTier: tier }),
+        }), env, { waitUntil: (task: Promise<unknown>) => work.push(task) } as unknown as ExecutionContext);
+        await Promise.all(work);
+        return res.status;
+      }
+
+      it('sends the approved access template once and preserves the admin notification', async () => {
+        mockKV._set('user:applicant@example.com', { subscriptionTier: 'pending', requesterName: 'Alice <Smith>' });
+        vi.mocked(getAdminEmails).mockResolvedValueOnce(['admin@example.com']);
+        expect(await change('unlimited')).toBe(200);
+        expect(await change('unlimited')).toBe(200);
+        expect(mails.map(m => [m.to, m.subject])).toEqual([
+          [['applicant@example.com'], 'Codeflare access request'],
+          [['admin@example.com'], 'Tier change: applicant@example.com → unlimited'],
+        ]);
+        expect(mails[0].html).toContain('Hey Alice &lt;Smith&gt;,');
+        expect(mails[0].html).toContain('We have approved your access request.');
+        expect(mails[0].html).toContain('same GitHub account');
+        expect(mails[0].html).toContain('href="https://codeflare.ch/"');
+        expect(mails[0].html).toContain('/login');
+        expect(mails[0].html).toContain("we don't decrypt or inspect the contents of your storage buckets");
+        expect(mails[0].html).toContain("I'd be interested to hear how you get on with it");
+      });
+
+      it('uses a neutral greeting for legacy approvals even if the admin list is unavailable', async () => {
+        mockKV._set('user:applicant@example.com', { accessTier: 'blocked' });
+        vi.mocked(getAdminEmails).mockRejectedValueOnce(new Error('list unavailable'));
+        expect(await change('unlimited')).toBe(200);
+        expect(mails[0].subject).toBe('Codeflare access request');
+        expect(mails[0].html).toContain('Hey there,');
+      });
+
+      it('keeps blocking and SaaS tier changes separate from hosted approval', async () => {
+        mockKV._set('user:applicant@example.com', { subscriptionTier: 'pending' });
+        expect(await change('blocked')).toBe(200);
+        expect(await change('standard', true)).toBe(200);
+        expect(mails.map(m => m.subject)).toEqual([
+          'Your Codeflare plan has been updated to blocked', 'Your Codeflare plan has been updated to standard',
+        ]);
+      });
+
+      it('keeps access approved when the provider rejects the email', async () => {
+        mockKV._set('user:applicant@example.com', { subscriptionTier: 'pending' });
+        mockFetch.mockResolvedValueOnce(new Response('{}', { status: 503 }));
+        expect(await change('unlimited')).toBe(200);
+        expect(await mockKV.get('user:applicant@example.com', 'json')).toMatchObject({ subscriptionTier: 'unlimited' });
+      });
     });
 
     it('PATCH approves a pending user in onboarding mode (Approve = unlimited + advanced)', async () => {

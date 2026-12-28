@@ -823,6 +823,32 @@ None.
 
 ---
 
+### REQ-AUTH-032: Hosted access approval email
+
+**Intent:** Tell approved applicants when they can sign in and how to start a session.
+
+**Applies To:** User
+
+**Acceptance Criteria:**
+
+1. In onboarding, an administrator granting active access to a pending or blocked user sends that user “Codeflare access request” instead of a plan update. Repeating the same grant sends no additional message. <!-- @impl: src/routes/users.ts::approved --> <!-- @test: src/__tests__/routes/users.test.ts (sends the approved access template once and preserves the admin notification) --> <!-- @test: src/__tests__/routes/users.test.ts (uses a neutral greeting for legacy approvals even if the admin list is unavailable) -->
+2. Address the recipient by their GitHub display name at request time, falling back to their login or “there” for missing names. Render names as text. <!-- @impl: src/routes/github-auth.ts::requesterName --> <!-- @impl: src/lib/email.ts::accessEmail --> <!-- @test: src/__tests__/routes/onboarding-login.test.ts (onboarding + new non-active user → /login?status=requested, stamps requestedAt, mails admin + user) --> <!-- @test: src/__tests__/routes/onboarding-login.test.ts (REQ-AUTH-021 AC2: onboarding preserves $tier and redirects to $destination) --> <!-- @test: src/__tests__/routes/users.test.ts (sends the approved access template once and preserves the admin notification) --> <!-- @test: src/__tests__/routes/users.test.ts (uses a neutral greeting for legacy approvals even if the admin list is unavailable) -->
+3. Explain same-account sign-in, provider setup with `/login`, hosted Zero Trust limitations and how to share feedback using the approval template. <!-- @impl: src/lib/email.ts::accessApproval --> <!-- @test: src/__tests__/routes/users.test.ts (sends the approved access template once and preserves the admin notification) -->
+4. Use the same brand, typography, spacing and signature layout as the request confirmation. <!-- @impl: src/lib/email.ts::accessEmail --> <!-- @manual: documentation/lanes/authentication.md#admin-user-panel-acceptance -->
+5. Delivery failure does not revoke approval, and administrator lookup failure does not prevent user notification. <!-- @impl: src/routes/users.ts::notify --> <!-- @test: src/__tests__/routes/users.test.ts (keeps access approved when the provider rejects the email) --> <!-- @test: src/__tests__/routes/users.test.ts (uses a neutral greeting for legacy approvals even if the admin list is unavailable) -->
+
+**Constraints:** Preserve administrator notifications and ordinary SaaS and blocking notices. <!-- @test: src/__tests__/routes/users.test.ts (keeps blocking and SaaS tier changes separate from hosted approval) --> <!-- @test: src/__tests__/routes/users.test.ts (sends the approved access template once and preserves the admin notification) -->
+
+**Priority:** P1
+
+**Dependencies:** [REQ-AUTH-018](#req-auth-018-user-management-admin-panel), [REQ-AUTH-031](#req-auth-031-hosted-evaluation-confirmation-email)
+
+**Verification:** Automated: [users.test.ts](../../src/__tests__/routes/users.test.ts), [onboarding-login.test.ts](../../src/__tests__/routes/onboarding-login.test.ts); Manual: [Admin user panel acceptance](../../documentation/lanes/authentication.md#admin-user-panel-acceptance)
+
+**Status:** Implemented
+
+---
+
 ### REQ-AUTH-022: Session-expiry on resume produces a clean sign-in redirect, never a blank page
 
 **Intent:** When a backgrounded SPA returns (mobile app-switch, tab eviction, bfcache restore) and the session cookie has expired, the app must revalidate promptly and redirect to sign-in cleanly. It must never hang on its loading shell, retain a partially styled document after Access intercepts asset revalidation, render nothing during navigation, or crash to a blank document.
