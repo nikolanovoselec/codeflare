@@ -102,7 +102,7 @@ const command = String.raw`$ for url in http://codeflare.ch https://codeflare.ch
     <span class="remedy" data-at="30.5">
       <b>Review remediation</b> · host/__tests__/entrypoint-storage-restart.test.js
       <span class="line green" data-type="30.6">+ if (attempt) attempt.status = response.statusCode;</span>
-      <span class="line" data-type="32.1">$ node --test --test-reporter=spec host/__tests__/entrypoint-storage-restart.test.js</span>
+      <span class="line" data-type="32.1" data-through-cut>$ node --test --test-reporter=spec host/__tests__/entrypoint-storage-restart.test.js</span>
     </span>
     </span></span>
     <span class="dock">
@@ -136,7 +136,7 @@ const command = String.raw`$ for url in http://codeflare.ch https://codeflare.ch
 
       <span class="sent" data-submit={sendAt} data-at={sendAt}>Separate DNS lookup from TCP connect time. Retry IPv4 and IPv6 independently.</span>
       <span class="reply" data-at="26.9"><span data-type="26.95">I’ll measure the first hop without following redirects so an HTTPS response can’t hide the timeout.</span></span>
-      <span class="tool pending" data-at="30"><span data-type="30.1">$ {probe}</span></span>
+      <span class="tool pending" data-at="30"><span data-type="30.1" data-through-cut>$ {probe}</span></span>
     </span></span>
     <span class="dock">
       <span class="command"><TerminalBorder at={sendAt}><span data-input data-type={sendAt}></span></TerminalBorder></span>

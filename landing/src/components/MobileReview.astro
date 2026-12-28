@@ -72,13 +72,26 @@ const reviews = [
     <span class="tool"><b>read</b> src/payments/retry.ts<br/><br/>const payment = await payments.create(order, {'{'}<br/>　idempotencyKey: attempt.key,<br/>{'}'});</span>
     <span class="tool"><b>read</b> src/payments/webhook.ts<br/><br/>if (event.type === "payment.failed") {'{'}<br/>　await updateStatus(event.id, "failed");<br/>{'}'}</span>
     <span class="previous">Use the original key after a timeout. Ignore late failures for a settled charge.</span>
-    <span class="request" data-at="12.6" data-submit="12.6">Review retries and webhooks in parallel.</span>
+    <span class="request" data-at="12.6" data-submit="12.6">Review and fix retries and webhooks.</span>
     {reviews.slice().reverse().map(({name,task,id}) => <span class="tool launch" data-at={started}>▸ <b>{name}</b>　{task}<br/>　<span class="branch"></span>　Running in background (ID: {id})</span>)}
     {reviews.map(({name,task,id,result,done}) => <span class="tool" data-at={done}>
       ▸ <b>Get Agent Result</b>　{id} (waiting)<br/>
       <span class="provider">✓</span> {name} · openai-codex/gpt-6.2-sol<br/>　<span class="branch"></span>　{task}<br/>　<span class="branch"></span>　{result}
     </span>)}
-    <span class="result" data-type={dismissAt}>Both reviews found a risk. I’ll test a timeout followed by a retry and a late failure after confirmation.</span>
+    <span class="triage" role="group" aria-label="Checkout review: joint triage" data-at="26.4">
+      <b>Checkout review: joint triage</b>
+      <span class="decisions">
+        <b>FINDING</b><b>DECISION</b><b>ACTION</b>
+        <span>Retry after timeout</span><span>Test</span><span>Reuse original key</span>
+        <span>Late failure</span><span>Fix</span><span>Keep paid status</span>
+      </span>
+    </span>
+    <span data-at="30.5"><span data-type="30.6">Starting remediation. I’ll guard paid orders against late failures and test both cases.</span></span>
+    <span class="remedy" data-at="33.25">
+      <b>Review remediation</b> · src/payments/webhook.ts<br/>
+      <span class="provider" data-type="33.35">+ if (order.status === 'paid') return;</span><br/>
+      <span class="result" data-type="34.75" data-through-cut>$ vitest run retry.test.ts webhook.test.ts</span>
+    </span>
   </>}
   </span></span>
   {!blue && <span class="agents" role="group" aria-label="Agents" data-at={started} data-until={dismissAt}>● Agents
@@ -151,6 +164,13 @@ const reviews = [
   .tool { background: #162b20; color: #99a9bf; }
   /* The terminal’s ⎿ is missing in the web font. Reserve exactly one cell. */
   .branch { display: inline-block; width: 1ch; height: .55em; border: solid currentColor; border-width: 0 0 .08em .08em; }
+  .triage { margin-bottom: var(--cell-row); }
+  .triage .decisions {
+    display: grid; grid-template-columns: 2fr 1fr 2fr;
+    margin-top: var(--cell-row); border: .1cqw solid #cfd5df; border-width: .1cqw 0 0 .1cqw;
+  }
+  .triage .decisions > * { padding: .5ch 1ch; border: .1cqw solid #cfd5df; border-width: 0 .1cqw .1cqw 0; }
+  .remedy { margin-top: var(--cell-row); }
   .launch { margin-block: var(--cell-row); }
   .count { display: inline-grid; vertical-align: top; white-space: pre; }
   .count > span { grid-area: 1 / 1; }

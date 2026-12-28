@@ -14,8 +14,8 @@ const views = ['Anatomy', 'Dashboard', 'Vibe Mode', 'Code Mode', 'VS Code', 'Tas
 const phones = ['Chat', 'Tasks', 'Storage Browser'];
 function cycleMs(name: string) {
   if (name === 'Guided Tours') return 14_000;
-  if (name === 'Mobile' || name === 'Storage Browser') return 28_000;
-  return name === 'Code Mode' ? 33_500 : name === 'Dashboard' ? 26_000 : 22_000;
+  if (name === 'Code Mode' || name === 'Mobile' || name === 'Storage Browser') return 38_000;
+  return name === 'Dashboard' ? 26_000 : 22_000;
 }
 
 function gallery(narrow = false, reduced = false, portrait = false) {
@@ -1077,6 +1077,29 @@ describe('Workspace photography (REQ-LANDING-019)', () => {
     expect(answer.textContent).toContain('roll back');
   });
 
+  it('keeps checkout triage above the first mobile remediation edit through the cut', () => {
+    const g = gallery();
+    g.visible(true);
+    g.buttons[7].click();
+    g.key(g.links()[2].parentElement!.querySelector<HTMLElement>('[role=slider]')!, 'End');
+    const phone = g.links()[2].querySelector('[data-track=coral]')!;
+    const report = phone.querySelector('[aria-label="Checkout review: joint triage"]')!;
+    g.time(25_900);
+    expect(report.hasAttribute('hidden')).toBe(true);
+    g.time(1_100);
+    expect(report.hasAttribute('hidden')).toBe(false);
+    expect(report.textContent).toMatch(/Retry.*original key.*Late failure.*paid/s);
+    expect(phone.textContent).not.toContain('Starting remediation');
+    g.time(5_500);
+    expect(phone.textContent).toContain('Starting remediation');
+    g.time(4_500);
+    expect(report.hasAttribute('hidden')).toBe(false);
+    expect(phone.textContent).toMatch(/joint triage.*Starting remediation.*status === 'paid'.*vitest run/s);
+    g.time(1_000);
+    expect(report.hasAttribute('hidden')).toBe(true);
+    expect(phone.textContent).not.toContain('Starting remediation');
+  });
+
   it('keeps Working on the terminal border separate from drafts and elapsed time', () => {
     const g = gallery();
     g.visible(true);
@@ -1509,6 +1532,7 @@ describe('Recorded workspace comparisons (REQ-LANDING-019)', () => {
     g.visible(true);
     g.buttons[3].click();
     const code = g.links()[0];
+    g.key(code.parentElement!.querySelector<HTMLElement>('[role=slider]')!, 'End');
     const report = () => code.querySelector('[aria-label="PR boundary: joint triage"]')!;
     expect(report().textContent).toContain('Host tests');
     expect(report().textContent).toContain('acknowledged');
@@ -1524,6 +1548,12 @@ describe('Recorded workspace comparisons (REQ-LANDING-019)', () => {
     g.time(3_000);
     expect(code.textContent).toMatch(/joint triage[\s\S]*Review remediation[\s\S]*attempt.status = response.statusCode/);
     expect(code.querySelector('[aria-label=Agents]')!.textContent).not.toContain('joint triage');
+    g.time(4_500);
+    expect(report().hasAttribute('hidden')).toBe(false);
+    expect(code.textContent).toMatch(/attempt.status = response.statusCode[\s\S]*node --test/);
+    g.time(1_000);
+    expect(report().hasAttribute('hidden')).toBe(true);
+    expect(code.textContent).not.toContain('Starting remediation');
   });
 
   it('keeps a prompt available under both terminals while output changes', () => {

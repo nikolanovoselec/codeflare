@@ -44,7 +44,7 @@ async function preview(src: ImageMetadata) {
           <div data-ide={name === 'VS Code' || undefined} class:list={['comparison', { phones: shots.length > 1, live: !!demo }]}>
             {shots.map(async (shot) => {
               const scene = 'label' in shot ? shot.label : name;
-              const seconds = tour ? 14 : scene === 'Storage Browser' ? 28 : scene === 'Code Mode' ? 33.5 : scene === 'Dashboard' ? 26 : 22;
+              const seconds = tour ? 14 : scene === 'Storage Browser' || scene === 'Code Mode' ? 38 : scene === 'Dashboard' ? 26 : 22;
               const [base, blue] = await Promise.all([preview(shot.image), preview(shot.blue)]);
               return (
                 <a class="shot" data-seconds={seconds} data-opening={'opening' in shot ? shot.opening : undefined} data-label={'label' in shot ? shot.label : undefined} data-subtitle={'subtitle' in shot ? shot.subtitle : undefined} href={base.src} aria-label={`Enlarge ${name}${'label' in shot ? ` ${shot.label}` : ''} screenshot${tour ? `: ${tour.coral}` : ''}`}>
