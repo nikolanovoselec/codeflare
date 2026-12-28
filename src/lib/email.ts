@@ -184,44 +184,57 @@ export async function sendWelcomeEmail(opts: {
   });
 }
 
-/**
- * Send a confirmation email to a user who just requested Codeflare access
- * (onboarding mode). Non-fatal — returns false on missing config / API error.
- */
+// Keep the hosted request and approval messages readable without external CSS.
+function accessEmail(title: string, paragraphs: string[], closing: string, footer = ''): string {
+  const body = "font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;" +
+    'max-width:480px;margin:0 auto;padding:8px 4px;color:#1a1a1f;line-height:1.6;font-size:15px';
+  return [
+    `<div style="${body}">`,
+    '<p style="font-weight:700;letter-spacing:-0.01em;font-size:18px;color:#ff5c3c;margin:0 0 28px">codeflare</p>',
+    `<h1 style="font-size:24px;letter-spacing:-0.02em;line-height:1.25;margin:0 0 16px;color:#0a0a0c">${title}</h1>`,
+    `<p style="margin:0 0 16px">Hey there,</p>`,
+    ...paragraphs.map(text => `<p style="margin:0 0 16px">${text}</p>`),
+    `<p style="margin:28px 0 4px">${closing},</p>`,
+    '<p style="margin:0 0 28px">The Codeflare team</p>',
+    footer && `<p style="color:#676770;font-size:13px;margin:0">${footer}</p>`,
+    '</div>',
+  ].join('\n');
+}
+
+function hostedLink(label: string): string {
+  return `<a href="https://codeflare.ch/">${label}</a>`;
+}
+
 export async function sendAccessRequestConfirmation(opts: {
   userEmail: string;
   env: { RESEND_API_KEY?: string; RESEND_EMAIL?: string };
 }): Promise<boolean> {
-  const safeEmail = escapeXml(opts.userEmail);
-  // Voice and lines mirror the landing (HERO + SECURITY copy) so the first email
-  // a prospect gets matches the page they just left. Light, inline-styled HTML so
-  // it renders consistently across mail clients. No em/en dashes in rendered copy.
-  const accent = '#ff5c3c';
-  const ink = '#0a0a0c';
-  const body =
-    "font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;" +
-    'max-width:480px;margin:0 auto;padding:8px 4px;color:#1a1a1f;line-height:1.6;font-size:15px';
   return sendEmail({
     to: [opts.userEmail],
     subject: "You're on the list for Codeflare",
-    html: [
-      `<div style="${body}">`,
-      `<p style="font-weight:700;letter-spacing:-0.01em;font-size:18px;color:${accent};margin:0 0 28px">codeflare</p>`,
-      `<h1 style="font-size:24px;letter-spacing:-0.02em;line-height:1.25;margin:0 0 16px;color:${ink}">You're on the list</h1>`,
-      `<p style="margin:0 0 16px">Hi ${safeEmail},</p>`,
-      "<p style=\"margin:0 0 16px\">Thanks for requesting access to Codeflare. Your request is in and queued for review. We'll email you the moment your workspace is approved, so there is nothing more you need to do right now.</p>",
-      `<div style="height:1px;background:#e6e6ea;margin:28px 0"></div>`,
-      `<p style="margin:0 0 12px;color:#6b6b76;font-size:12px;text-transform:uppercase;letter-spacing:0.1em">While you wait</p>`,
-      `<p style="margin:0 0 14px;font-size:19px;font-weight:600;letter-spacing:-0.01em;color:${ink}">This is not a coding assistant.</p>`,
-      '<p style="margin:0 0 16px">Codeflare runs governed engineering agents inside your own estate. Each change is backed by a spec, proven by tests, documented, and handed to your team to approve, whether that is a pull request to merge or a change to run.</p>',
-      '<p style="margin:0 0 16px">Every session authenticates through your identity provider, runs in an isolated container in your own tenancy, and reaches models only through your AI Gateway. Your code never leaves your boundary.</p>',
-      '<p style="margin:28px 0 4px">Talk soon,</p>',
-      '<p style="margin:0 0 28px">The Codeflare team</p>',
-      `<p style="color:#9a9aa4;font-size:13px;margin:0">Need help, or did not make this request? Just reply to this email.</p>`,
-      '</div>',
-    ].join('\n'),
+    html: accessEmail("You're on the list", [
+      "Thanks for requesting access to Codeflare. Your request is in and queued for review. We'll email you as soon as your access is approved.",
+      '<strong>While you wait</strong><br>This is not a coding assistant.',
+      'Codeflare is an agentic engineering engine built for software delivery and infrastructure operations.',
+      `Once approved, sign in at ${hostedLink('codeflare.ch')} with the GitHub account you used to request access. Bring your own subscription or API key from one of the supported inference providers and run <code>/login</code> in a Codeflare session to get started.`,
+      'You’re requesting access to the hosted evaluation. Enterprise features that depend on your own Zero Trust configuration are disabled, but Codeflare’s agentic coding capabilities are fully available for you to explore.',
+    ], 'Talk soon', 'Need help, or did not make this request? Just reply to this email.'),
     env: opts.env,
   });
+}
+
+function accessApproval() {
+  const subject = 'Codeflare access request';
+  const site = hostedLink('https://codeflare.ch/');
+  return {
+    subject,
+    html: accessEmail(subject, [
+      `Thanks for your interest in Codeflare. We have approved your access request. You can now log in at ${site} using the same GitHub account you used to request access.`,
+      "All you need is your own subscription or API key for one of the many supported inference providers. Start a Codeflare session, run <code>/login</code>, select your provider and authenticate. You're good to go.",
+      "This isn't a Codeflare Enterprise instance. The specialised Enterprise features that rely on Zero Trust capabilities are disabled, so we don't decrypt or inspect the contents of your storage buckets, your inference traffic or your other network traffic. Even without those features, Codeflare is fully loaded for agentic coding. Try it out!",
+      `You'll find more information on ${site}. I'd be interested to hear how you get on with it and what you're using it for.`,
+    ], 'Best'),
+  };
 }
 
 /**
@@ -324,6 +337,7 @@ export async function sendTierChangeNotification(opts: {
   newTier: string;
   changedBy: string;
   adminEmails: string[];
+  approved?: boolean;
   env: { RESEND_API_KEY?: string; RESEND_EMAIL?: string };
 }): Promise<void> {
   const { userEmail, previousTier, newTier, changedBy, adminEmails, env } = opts;
@@ -335,16 +349,15 @@ export async function sendTierChangeNotification(opts: {
   const safeBy = escapeXml(changedBy);
 
   // Notify user
-  await sendEmail({
-    to: [userEmail],
+  const message = opts.approved ? accessApproval() : {
     subject: `Your Codeflare plan has been updated to ${newTier}`,
     html: [
       '<h2>Plan Update</h2>',
       `<p>Your Codeflare subscription has been changed from <strong>${safePrev}</strong> to <strong>${safeNew}</strong>.</p>`,
       `<p>Changed by: ${safeBy}</p>`,
     ].join('\n'),
-    env,
-  });
+  };
+  await sendEmail({ to: [userEmail], ...message, env });
 
   // Notify admins
   if (adminEmails.length > 0) {

@@ -153,7 +153,7 @@ describe('REQ-AUTH-020 / REQ-AUTH-021: onboarding login + access-request', () =>
      * Mocks GitHub OAuth (token + profile + emails) AND the Resend email API.
      * Records every Resend recipient address so tests can assert who got mailed.
      */
-    function mockExternalCalls(opts: { email?: string; failRecipient?: string } = {}) {
+    function mockExternalCalls(opts: { email?: string; failRecipient?: string; name?: string } = {}) {
       const email = opts.email ?? 'alice@example.com';
       const resendRecipients: string[] = [];
       const resendDeliveries: Array<{ to: string[]; status: number; requestedAt: unknown }> = [];
@@ -168,7 +168,7 @@ describe('REQ-AUTH-020 / REQ-AUTH-021: onboarding login + access-request', () =>
           return new Response(JSON.stringify([{ email, primary: true, verified: true }]));
         }
         if (u.includes('api.github.com/user')) {
-          return new Response(JSON.stringify({ id: 12345, login: 'alice' }));
+          return new Response(JSON.stringify({ id: 12345, login: 'alice', name: opts.name }));
         }
         if (u.includes('api.resend.com/emails')) {
           const body = JSON.parse(String(init?.body ?? '{}')) as { to: string[] };
@@ -206,7 +206,7 @@ describe('REQ-AUTH-020 / REQ-AUTH-021: onboarding login + access-request', () =>
     }
 
     it('onboarding + new non-active user → /login?status=requested, stamps requestedAt, mails admin + user', async () => {
-      const { resendRecipients } = mockExternalCalls();
+      const { resendRecipients } = mockExternalCalls({ name: 'Alice Smith' });
       // An admin exists so getAdminEmails resolves a recipient.
       mockKV._set('user:admin@example.com', { role: 'admin', addedBy: 'setup', addedAt: '2025-01-01' });
 
@@ -222,6 +222,7 @@ describe('REQ-AUTH-020 / REQ-AUTH-021: onboarding login + access-request', () =>
       // requestedAt stamped on a now-provisioned pending user record.
       const record = await mockKV.get('user:alice@example.com', 'json') as Record<string, unknown>;
       expect(typeof record.requestedAt).toBe('string');
+      expect(record).not.toHaveProperty('requesterName');
       expect(record.accessTier).toBe('pending');
 
       // Both the admin and the requesting user were emailed.
@@ -364,12 +365,17 @@ describe('REQ-AUTH-020 / REQ-AUTH-021: onboarding login + access-request', () =>
   // CHANGE 3 — user confirmation email helper
   // =========================================================================
   describe('sendAccessRequestConfirmation', () => {
-    it('calls the Resend API with the user address in `to`', async () => {
+    it('REQ-AUTH-031 AC1: sends hosted evaluation guidance to the requester', async () => {
       let sentTo: string[] | null = null;
+      let sentSubject = '';
+      let sentHtml = '';
       globalThis.fetch = vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
         const u = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
         if (u.includes('api.resend.com/emails')) {
-          sentTo = (JSON.parse(String(init?.body ?? '{}')) as { to: string[] }).to;
+          const sent = JSON.parse(String(init?.body ?? '{}')) as { to: string[]; subject: string; html: string };
+          sentTo = sent.to;
+          sentSubject = sent.subject;
+          sentHtml = sent.html;
           return new Response(JSON.stringify({ id: 'x' }), { status: 200 });
         }
         return new Response('unexpected', { status: 500 });
@@ -381,7 +387,19 @@ describe('REQ-AUTH-020 / REQ-AUTH-021: onboarding login + access-request', () =>
       });
 
       expect(ok).toBe(true);
-      expect(sentTo).toContain('requester@example.com');
+      expect(sentTo).toEqual(['requester@example.com']);
+      expect(sentSubject).toBe("You're on the list for Codeflare");
+      expect(sentHtml).toContain('Hey there,');
+      expect(sentHtml).not.toContain('requester@example.com');
+      expect(sentHtml).toContain('as soon as your access is approved');
+      expect(sentHtml).toContain('agentic engineering engine built for software delivery and infrastructure operations');
+      expect(sentHtml).toContain('<a href="https://codeflare.ch/">codeflare.ch</a>');
+      expect(sentHtml).toContain('GitHub account you used to request access');
+      expect(sentHtml).toContain('Bring your own subscription or API key');
+      expect(sentHtml).toContain('<code>/login</code>');
+      expect(sentHtml).toContain('hosted evaluation');
+      expect(sentHtml).toContain('Enterprise features that depend on your own Zero Trust configuration are disabled');
+      expect(sentHtml).not.toMatch(/your own estate|your identity provider|your own tenancy|your AI Gateway|never leaves your boundary/i);
     });
   });
 });

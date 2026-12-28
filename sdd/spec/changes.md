@@ -6,6 +6,12 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 
 ## 2026-12-28
 
+- REQ-AUTH-032: Notify approved hosted applicants with sign-in guidance. Both access emails use the same style and “Hey there,” greeting.
+
+- REQ-AUTH-031: Explain hosted evaluation access and provider sign-in in the request confirmation email.
+
+- REQ-LANDING-028: Keep the dependency reply in both Tasks & Graph conversations when the follow-up sends.
+
 - REQ-AGENT-287 and REQ-AGENT-292: Refit the focused Vibe composer on phone and tablet keyboard changes even without a visual viewport resize.
 - REQ-AGENT-327: Let scrolling reach the transcript at the edges of an open questionnaire without changing the answer.
 
