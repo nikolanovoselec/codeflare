@@ -952,7 +952,8 @@ In both modes with tips on and off, confirm that no scroll hint appears, includi
 Reuse the protected Integration viewport checks in [REQ-GITHUB-012](../../sdd/spec/github.md#req-github-012-responsive-github-and-storage-panel-allocation) and the [Integration checklist](deployment.md#integration-acceptance-checklist), with an authorized connected test account. Record browser/device/version and viewport; these are methods, not executed results.
 
 - Select **Code**. At desktop/tablet sizes, confirm the two panels align at the top, repository overflow scrolls and every fetched repository remains reachable.
-  - On a fresh mobile Code Dashboard with GitHub enabled, tap **Show storage** once without first focusing it. Storage should replace GitHub and stay visible. Tap **Show GitHub** once to return. Start a vertical scroll on either control and confirm it does not switch browsers.
+  - On a fresh mobile Code Dashboard with GitHub enabled, tap **Show storage** once without first focusing it. Storage should replace GitHub and stay visible. Tap **Show GitHub** once to return.
+  - Start a vertical scroll on either control and confirm it does not switch browsers.
   - In mobile Code, activate each flip control by keyboard. Confirm focus lands on the incoming panel’s flip control in both directions ([REQ-GITHUB-010](../../sdd/spec/github.md#req-github-010-mobile-github-and-storage-face-switching), AC5). Repeat with reduced motion and confirm an instant swap.
   - With production styles on desktop and tablet, shorten each viewport until the frame height is under 600 CSS px. Verify both browsers remain visible without flip controls.
 - On a supported touch device, tap the search toggle: observe the actual OS keyboard opening and the input remaining visible above it while typing.
