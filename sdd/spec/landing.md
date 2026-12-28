@@ -176,8 +176,8 @@ Public enterprise marketing landing page (codeflare.ch), its mode-aware serving,
 - With JavaScript on narrow screens, each phone’s subtitle describes capabilities rather than projects, starting with Dashboard session management, switching running sessions and choosing Vibe or Code Mode on the first phone. <!-- @impl: landing/src/scripts/workspace.ts::enhanceWorkspace --> <!-- @test: landing/src/__tests__/workspace.test.ts (steps through each phone by keyboard under one Mobile selection) -->
 - Guided Tours compares two full-frame 3840 × 2400 lossless captures (1280 × 800 at 3×). <!-- @test: landing/src/__tests__/workspace.test.ts (links both full-frame Guided Tours with descriptive captions without scripting) --> <!-- @manual: landing/README.md#landing-responsive-navigation-acceptance -->
 - Coral shows “Manage a session” at the Dashboard’s vertical three-dot menu. <!-- @manual: landing/README.md#manual-browser-acceptance -->
-- Blue shows “Sync your work” at Sync now in the open Storage Browser with Pi terminal history in Code Mode. <!-- @manual: landing/README.md#manual-browser-acceptance -->
-- During inline and enlarged playback, pulse only the captured targets without a scripted conversation or automatic split movement. <!-- @impl: landing/src/components/Workspace.astro::tour-pulse --> <!-- @impl: landing/src/scripts/workspace-demo.ts::animateSession --> <!-- @test: landing/src/__tests__/workspace.test.ts (pulses only the two Guided Tours targets on visible playback without moving the split) -->
+- Blue shows “Open VS Code” in a populated Vibe Mode session. <!-- @manual: landing/README.md#manual-browser-acceptance -->
+- During inline and enlarged playback, advance both sequences through seven consecutive stations at two seconds per station, without moving the split. Keep static posters for reduced motion. <!-- @impl: landing/src/components/TourReplay.astro::data-station --> <!-- @impl: landing/src/scripts/workspace-demo.ts::animateSession --> <!-- @test: landing/src/__tests__/workspace.test.ts (advances both Guided Tours every two seconds without moving the split) -->
 
 **Priority:** P1
 

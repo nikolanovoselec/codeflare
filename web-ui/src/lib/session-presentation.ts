@@ -21,14 +21,26 @@ export function usesCodeFrame(view: {
 }
 
 /** Narrow cards grow when metrics stack or notices wrap. Measure the actual rows. */
-export function fitRecentSessions(list: HTMLElement): void {
-  const fourth = list.children[3];
-  if (!fourth) {
+export function fitRecentSessions(list: HTMLElement, panel?: HTMLElement): void {
+  // Read the rendered layout so rotation and text scaling use the same breakpoint as CSS.
+  const paired = list.children.length >= 4 && getComputedStyle(list).display === 'grid';
+  const preview = list.children[paired ? 4 : 3];
+  if (panel) {
+    // Keep creation, MultiView and history in one scroll surface. The viewport
+    // max-height from the positioner still wins when the keyboard is open.
+    if (!preview) panel.style.removeProperty('--session-picker-height');
+    else {
+      const top = preview.getBoundingClientRect().top - panel.getBoundingClientRect().top + panel.scrollTop;
+      panel.style.setProperty('--session-picker-height', `${top + 42 + panel.clientTop}px`);
+    }
+    return;
+  }
+  if (!preview) {
     list.style.removeProperty('--session-preview-height');
     return;
   }
-  const firstThree = fourth.getBoundingClientRect().top - list.children[0]!.getBoundingClientRect().top;
-  list.style.setProperty('--session-preview-height', `${firstThree + 42}px`);
+  const rows = preview.getBoundingClientRect().top - list.children[0]!.getBoundingClientRect().top;
+  list.style.setProperty('--session-preview-height', `${rows + 42}px`);
 }
 
 export function isShutdownInProgress(phase: ShutdownPhase | undefined): boolean {

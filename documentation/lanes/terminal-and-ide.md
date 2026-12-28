@@ -315,6 +315,7 @@ Check centering without an active [repository restore notice](#repository-restor
 - With the phone keyboard open or the wider viewport shortened, verify you can focus the field, see typed text, and reach Cancel and Send without activating them. Note the transcript position.
 - In a short viewport, scroll a long choice list to its final option and back. Chat should keep following live output. The next question should start at its heading.
 - Scroll only the question. Verify it moved, the transcript stayed put, and the field and both buttons remain reachable.
+- At the first choice, scroll toward earlier messages with touch and wheel. Read the preceding message, then return to the same unanswered question. Repeat from the references after typing a custom draft. The draft stays intact. A short question should never trap scrolling.
 - In separate disposable runs, verify Cancel closes without submitting the draft and Send closes with the entered answer shown once.
 - Open a file in **Files** and enlarge an image over a busy conversation. Verify each preview frame has background alpha `0.9` without fading its image, text, or controls ([REQ-AGENT-297 AC2](../../sdd/spec/agents.md#req-agent-297-readable-chat-overlays)).
 - Open the upload confirmation without submitting, then cancel it. Its background should have alpha `0.9`, with fully opaque text and controls ([REQ-AGENT-297 AC3](../../sdd/spec/agents.md#req-agent-297-readable-chat-overlays)).
@@ -485,7 +486,7 @@ For the empty-Chat comparison, keep the same ready, empty conversation with no d
 - **Trigger fallback:** Constrain the viewport, for example with split-screen. Look for a sample with two positive control heights whose sum exceeds `height`. Confirm the cap clears while tablet fit stays active and the controls remain reachable.
 - **Record the result:** If you cannot capture the shortfall and observe the resulting fallback, mark the case unexercised. An unset cap alone is not a pass.
 
-On phones and tablets, type a draft and pause a few lines above the live edge. Dismiss the keyboard. Check that the frame returns to its starting size and the same composer retains focus. Reopen the keyboard and confirm the draft and transcript are intact. If the taller view forced you to the end, reopening must return to the same lines, not resume following. Repeat after scrolling up with the keyboard closed: keep that new position instead. Jump to the end and repeat to check live follow.
+On phones and tablets, check the caret while typing a multiline draft in both compact and populated Chat. Dismiss the keyboard and tap the still-focused input to reopen it. Rotate and change keyboard height. Check that the input stays above the keyboard without manual scrolling or a second keyboard-sized gap. Then pause a few lines above the live edge in a populated chat. Dismiss the keyboard. Check that the frame returns to its starting size and the same composer retains focus. Reopen the keyboard and confirm the draft and transcript are intact. If the taller view forced you to the end, reopening must return to the same lines, not resume following. Repeat after scrolling up with the keyboard closed: keep that new position instead. Jump to the end and repeat to check live follow.
 
 Switch to Code and back, then lock and unlock the screen. Verify that the existing draft and typing area remain visible without manual scrolling. Check for jumps or reloads during both transitions. Repeat with reduced motion: Chat should follow the keyboard’s viewport changes without its own eased sizing transition or continued settling after the viewport stops changing. Mark unavailable device cases unexercised.
 
@@ -920,19 +921,21 @@ In both modes, verify Profile stays icon-only and the email appears on a black l
 
 ### Recent Sessions acceptance
 
-For [REQ-GITHUB-334](../../sdd/spec/github.md#req-github-334-recent-sessions-in-the-vibe-summary), use both modes with GitHub enabled. At 1440 × 844 check the session border aligns to the combined height of both summary cards and intervening heading and gap with tips off. Turn tips on: the border still aligns with the taller stack. Even one session keeps this full border. Check the thin separator between rows and below the last row when space remains. During consolidation and shutdown, verify the separator and accent fill stay visible with an amber dot. The fill clears when shutdown ends.
+For [REQ-GITHUB-334](../../sdd/spec/github.md#req-github-334-recent-sessions-in-the-vibe-summary), use both modes with GitHub enabled. At 1440 × 844 verify the summaries sit side by side below the session list with tips on and off. Check the thin separators between cards. During consolidation and shutdown, verify the separator and accent fill stay visible with an amber dot. The fill clears when shutdown ends.
 
 Leave 1.5rem above both Storage Usage and Storage Browser. With zero sessions the section is absent, GitHub Latest moves left and Storage Usage moves right. Only Code adds the browsers below.
 
 With authorized disposable sessions, start two and reopen the first. Verify both use the chosen action accent, the earlier start stays first and other sessions follow by most recent activity. With both bright and dark accents, verify that text and visible controls contrast with the fill while the session runs, consolidates memory and shuts down. The Dashboard and switcher each use one frame. Check for a 3 px dark strip only between accented sessions, including while shutting down.
 
-On wide desktops, check a 29.25rem switcher frame and ordinary rows at least 7.75rem tall. CPU, MEM and HDD span the row, with labels above the values when space is tight. Check 0.75rem gaps between inline labels and values, including Transcript and Repos.
+On wide desktops, check a 60rem switcher list when full and ordinary rows at least 7.75rem tall. CPU, MEM and HDD span the row, with labels above the values when space is tight. Check 0.75rem gaps between inline labels and values, including Transcript and Repos.
 
 On the Dashboard and in the switcher, use a test fixture with CPU samples of `0%`, `18%` and `124%`. Expect `0/100%`, `18/100%` and `124/100%`, not a capped value. With no sample expect `...`. Verify status colors, idle timers, the session menu and conditional controls remain distinct and reachable. Repeat the [shutdown, Retry and Resume checks](container.md#shutdown-card-layout-acceptance). Compare the readings, Transcript and Repos with GitHub Latest: the text matches the 0.875rem repository names and the resource icons are 16 px. Confirm the [resume details](../../sdd/spec/session-lifecycle.md#req-session-248-session-card-summaries) show size and count without repository names.
 
-With up to three ordinary sessions, check the cards retain their natural height. Below 53.125rem of usable width, check for three full cards and 42 px of the fourth, even when metrics stack. Scroll inside Recent Sessions to reach older cards and scroll the overview to reach the summaries.
+On phones, check one to three ordinary sessions at natural height, then three full cards and 42 px of the fourth. Scroll inside Recent Sessions to reach older cards and scroll the overview to reach the summaries.
 
-With four ordinary sessions at desktop reference size, 100% scale and tips off, expect three 124 px rows and a 42 px preview of the fourth session’s name and status dot. Turn tips on and confirm more of the fourth row is visible below the three full rows.
+On tablets and desktops with two summaries below the list, add sessions one at a time. One card aligns with the left summary without an empty bordered cell. The second completes the row, the third starts on the left below, and the fourth fills the second row. The next row shows a 42 px preview of only the sessions present. Verify row-major order, readable resource values and menus, and reach the last session by touch and keyboard. Rotate across the phone and desktop breakpoints and back. When enlarged type forces the summaries to stack, retain the phone list layout.
+
+With six ordinary sessions at desktop reference size and 100% scale, expect two 124 px rows and a 42 px preview of the final pair. Turn tips on and confirm the same preview below the guide.
 
 In both modes with tips on and off, confirm that no scroll hint appears, including with four or more cards. Only an actually overflowing list gains a keyboard scroll stop. Resize and repeat, reaching the final card by keyboard and touch.
 
@@ -1399,6 +1402,10 @@ AC6: On tablet or desktop in Code, use a browser workspace with no saved MultiVi
 AC7 and [REQ-TERM-051](../../sdd/spec/terminal.md#req-term-051-session-switcher-cards): Check the **host session switcher** over Chat, terminal and IDE, with high-contrast content behind it. Repeat for the desktop and tablet popover and the phone sheet. This check is separate from [Chat’s own overlays](../../sdd/spec/agents.md#req-agent-297-readable-chat-overlays).
 
 In Vibe, check that the dashed **+ NEW SESSION** uses the same white as inactive session names and matches their 0.875rem text. Code retains its filled button and contrasting text.
+
+Compare both switchers with the Dashboard at the same width. Try one, three and six cards. Match columns, left alignment, metric wrapping and the 42 px preview when there is room. Check the current outline on either side of a divider. Verify that a narrow Code pane falls back to one column.
+
+With more sessions than fit on screen, open the switcher over centered Vibe Chat and scroll to the end. Verify the last card, Transcript and Repos row, and bottom border are fully visible. Repeat after rotating a tablet and with the phone sheet. A short list should not fill the available space.
 
 On desktop and tablet check that a mixed-case running session name appears in capitals on the closed trigger but keeps its original case in the list. The phone trigger remains icon-only.
 

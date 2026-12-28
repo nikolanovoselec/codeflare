@@ -1,6 +1,7 @@
 ---
 import { getImage } from 'astro:assets';
 import type { ImageMetadata } from 'astro';
+import TourReplay from './TourReplay.astro';
 import WorkspaceStory from './WorkspaceStory.astro';
 import SessionReplay from './SessionReplay.astro';
 import Section from './Section.astro';
@@ -43,7 +44,7 @@ async function preview(src: ImageMetadata) {
           <div data-ide={name === 'VS Code' || undefined} class:list={['comparison', { phones: shots.length > 1, live: !!demo }]}>
             {shots.map(async (shot) => {
               const scene = 'label' in shot ? shot.label : name;
-              const seconds = scene === 'Storage Browser' ? 28 : scene === 'Code Mode' ? 33.5 : scene === 'Dashboard' ? 26 : 22;
+              const seconds = tour ? 14 : scene === 'Storage Browser' ? 28 : scene === 'Code Mode' ? 33.5 : scene === 'Dashboard' ? 26 : 22;
               const [base, blue] = await Promise.all([preview(shot.image), preview(shot.blue)]);
               return (
                 <a class="shot" data-seconds={seconds} data-opening={'opening' in shot ? shot.opening : undefined} data-label={'label' in shot ? shot.label : undefined} data-subtitle={'subtitle' in shot ? shot.subtitle : undefined} href={base.src} aria-label={`Enlarge ${name}${'label' in shot ? ` ${shot.label}` : ''} screenshot${tour ? `: ${tour.coral}` : ''}`}>
@@ -54,7 +55,7 @@ async function preview(src: ImageMetadata) {
                   {[false, true].map(blue => (
                     <span data-track={blue ? 'blue' : 'coral'} hidden>
                       {demo ? <SessionReplay terminal={name === 'Code Mode'} blue={blue} />
-                        : tour ? <span class="tour-pulse" aria-hidden="true"></span>
+                        : tour ? <TourReplay blue={blue} />
                         : <WorkspaceStory scene={scene} blue={blue} />}
                     </span>
                   ))}
@@ -268,32 +269,6 @@ async function preview(src: ImageMetadata) {
     --replay-weight: 700;
   }
   [data-track] { position: absolute; inset: 0; overflow: hidden; container-type: inline-size; }
-  .tour-pulse {
-    position: absolute;
-    pointer-events: none;
-    border: max(1px, .1cqw) solid currentColor;
-    border-radius: .45cqw;
-    opacity: 0;
-    left: calc(var(--x) * 100% / 1280);
-    top: calc(var(--y) * 100% / 800);
-    width: calc(var(--w) * 100% / 1280);
-    height: calc(var(--h) * 100% / 800);
-  }
-  /* Outer target bounds in the same 1280 × 800 grid as the desktop gallery. */
-  [data-track="coral"] .tour-pulse {
-    color: var(--accent);
-    --x: 554.34;
-    --y: 248.55;
-    --w: 30;
-    --h: 33.33;
-  }
-  [data-track="blue"] .tour-pulse {
-    color: #00baff;
-    --x: 790.83;
-    --y: 112.5;
-    --w: 76.82;
-    --h: 58.33;
-  }
   /* The replay clock freezes the caret on pause, selection and hidden tabs. */
   [data-track][data-blink] :global([data-input])::after,
   [data-track][data-blink] :global(.cursor) { opacity: 0; }

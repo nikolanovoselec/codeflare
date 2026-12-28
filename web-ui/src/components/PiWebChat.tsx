@@ -1,7 +1,7 @@
 import { Show, createEffect, createMemo, createSignal, onSettled, untrack } from 'solid-js';
 import { piWebPrefix, type PiWebStatus } from '../api/pi-web';
 import { readUiScale } from '../lib/brand';
-import { disableVirtualKeyboardOverlay } from '../lib/mobile';
+import { disableVirtualKeyboardOverlay, getVirtualKeyboard } from '../lib/mobile';
 import { showGrantedAgentEvent } from '../lib/agent-notifications';
 import { sessionStore } from '../stores/session';
 import { parseControlMessage, reconnectBackoffMs } from '../stores/terminal-protocol';
@@ -204,7 +204,7 @@ function StockChatFrame(props: ConversationFeedback & {
   watchShell: boolean;
   startupBudget?: ChatAttachmentBudget;
   onShellTimeout: () => void;
-  onComposerDismiss: () => void;
+  onComposerViewport: (focused?: boolean) => void;
   onConnectionChange?: PiWebChatProps['onConnectionChange']; src: string; workflowState?: WorkflowState; workflowBlocked: boolean; onTodoIntent: (source: string, frame: HTMLIFrameElement, doc: Document, type: 'todo-open' | 'todo-close', requestId: string, allowReconnect?: boolean) => void; keyboardInset: number; keyboardOpen: boolean; startupQuestion?: boolean; showFailure: boolean; onStartupReady?: PiWebChatProps['onStartupReady']; onStartupFailure?: (failed: false | 'navigation' | 'bootstrap') => void; onPanelSize?: PiWebChatProps['onPanelSize'] }) {
   // Pi Web 1.202611.5 prefers a saved browser theme to the gateway default.
   // Return to the Codeflare default once per origin, before the stock frame reads storage.
@@ -289,18 +289,22 @@ function StockChatFrame(props: ConversationFeedback & {
   const [feedbackDocument, setFeedbackDocument] = createSignal<Document>();
   createEffect(feedbackDocument, doc => {
     if (!doc) return;
-    // Focus and clicks stay inside the iframe. Tapping Send can also leave
-    // the editor focused while the OS dismisses its keyboard.
-    const dismiss = (event: Event) => {
-      if (!props.keyboardOpen || loadedFrame?.contentDocument !== doc) return;
-      if (event.type === 'focusout' || event.composedPath().some(target =>
-        (target as Element).hasAttribute?.('data-composer-action'))) props.onComposerDismiss();
+    // Tapping an already focused editor can reopen the keyboard without a
+    // new focus or resize event. Input also covers keyboard height changes.
+    const refit = (event: Event) => {
+      if (loadedFrame?.contentDocument !== doc) return;
+      const path = event.composedPath() as Element[];
+      if (path.some(node => node.matches?.('.cm-content[contenteditable="true"]'))) {
+        props.onComposerViewport(event.type !== 'focusout');
+      } else if (props.keyboardOpen && (event.type === 'focusout' || (event.type === 'click'
+        && path.some(node => node.hasAttribute?.('data-composer-action'))))) {
+        props.onComposerViewport();
+      }
     };
-    doc.addEventListener('focusout', dismiss, true);
-    doc.addEventListener('click', dismiss, true);
+    const events = ['focusin', 'focusout', 'click', 'input'];
+    for (const type of events) doc.addEventListener(type, refit, true);
     return () => {
-      doc.removeEventListener('focusout', dismiss, true);
-      doc.removeEventListener('click', dismiss, true);
+      for (const type of events) doc.removeEventListener(type, refit, true);
     };
   });
   createEffect(() => [feedbackDocument(), props.conversationAction] as const, ([doc, action]) => {
@@ -829,6 +833,8 @@ export function watchCompactHistory(frame: HTMLIFrameElement, doc: Document, app
 export function watchChatViewport(section: HTMLElement, apply: (inner: number, outer: number) => void) {
   const workspace = section.closest('.layout-workspace');
   const viewport = window.visualViewport;
+  const keyboard = getVirtualKeyboard();
+  let composerFocused = false;
   let fitTablet = false;
   // External mice and trackpads can become the primary pointer on tablets.
   const media = window.matchMedia?.('(width > 640px) and (any-pointer: coarse)');
@@ -839,16 +845,26 @@ export function watchChatViewport(section: HTMLElement, apply: (inner: number, o
     if (!viewport || !(viewport.height > 0)) return;
     const layoutBottom = workspace?.getBoundingClientRect().bottom;
     const bottom = layoutBottom && layoutBottom > 0 ? layoutBottom : document.documentElement.clientHeight || window.innerHeight;
-    const inset = Math.abs(viewport.scale - 1) < 0.001 ? Math.max(0, bottom - viewport.height - viewport.offsetTop) : 0;
+    // Zoom by itself changes the CSS height. A focused editor with a real
+    // loss of visible height still needs clearance at a non-unit scale.
+    const fitted = Math.abs(viewport.scale - 1) < 0.001
+      || (composerFocused && viewport.height * viewport.scale < bottom - 1);
+    const visibleEdge = fitted ? viewport.offsetTop + viewport.height : bottom;
+    // Overlay keyboards can report geometry without a viewport resize.
+    // Intersect edges rather than charging the same obstruction twice.
+    const rect = keyboard?.boundingRect;
+    const edge = rect && rect.height > 0 ? Math.min(visibleEdge, rect.top) : visibleEdge;
+    const inset = Math.max(0, bottom - edge);
     if (fitTablet && media?.matches) apply(0, inset);
     else apply(inset, 0);
   };
+  keyboard?.addEventListener?.('geometrychange', fitViewport);
   media?.addEventListener?.('change', fitViewport);
   const workspaceResize = workspace && typeof ResizeObserver !== 'undefined' ? new ResizeObserver(fitViewport) : undefined;
   if (workspace) workspaceResize?.observe(workspace);
   // The returned viewport can settle one frame after visibility without a resize.
   let refit: number | undefined;
-  let afterDismiss: ReturnType<typeof setTimeout> | undefined;
+  let afterKeyboard: ReturnType<typeof setTimeout> | undefined;
   const fitOnVisibilityReturn = () => {
     if (refit !== undefined) cancelAnimationFrame(refit);
     if (document.visibilityState !== 'visible') return;
@@ -862,14 +878,15 @@ export function watchChatViewport(section: HTMLElement, apply: (inner: number, o
   document.addEventListener('visibilitychange', fitOnVisibilityReturn);
   window.addEventListener('pageshow', fitOnPageRestore);
   return {
-    settle() {
-      // The last visualViewport resize can precede the restored height.
-      // Sample at paint and once after dismissal, never assume a zero inset:
+    settle(focused?: boolean) {
+      if (focused !== undefined) composerFocused = focused;
+      // The last visualViewport resize can precede the settled height.
+      // Sample at paint and once after the transition, never assume a zero inset:
       // a hardware action, queue or immediate refocus may keep the IME open.
       if (refit !== undefined) cancelAnimationFrame(refit);
       refit = requestAnimationFrame(fitViewport);
-      clearTimeout(afterDismiss);
-      afterDismiss = setTimeout(fitViewport, 400);
+      clearTimeout(afterKeyboard);
+      afterKeyboard = setTimeout(fitViewport, 400);
     },
     select(selected: boolean | undefined) {
       if (selected !== false) disableVirtualKeyboardOverlay();
@@ -878,8 +895,9 @@ export function watchChatViewport(section: HTMLElement, apply: (inner: number, o
     },
     dispose() {
       if (refit !== undefined) cancelAnimationFrame(refit);
-      clearTimeout(afterDismiss);
+      clearTimeout(afterKeyboard);
       workspaceResize?.disconnect();
+      keyboard?.removeEventListener?.('geometrychange', fitViewport);
       media?.removeEventListener?.('change', fitViewport);
       viewport?.removeEventListener('resize', fitViewport);
       viewport?.removeEventListener('scroll', fitViewport);
@@ -1173,7 +1191,7 @@ export default function PiWebChat(props: PiWebChatProps) {
             watchShell={props.status.phase === 'opening' && props.status.target === 'chat'
               && foreground() && props.recoveryEnabled !== false && !frameFailed()}
             onShellTimeout={() => retryFrame(source)}
-            onComposerDismiss={() => viewport?.settle()}
+            onComposerViewport={focused => viewport?.settle(focused)}
             showFailure={!!props.problem || props.status.phase === 'failed' || props.status.phase === 'uncertain'}
             onConnectionChange={props.onConnectionChange} workflowState={workflowSnapshot()?.source === source.src ? workflowSnapshot()?.state : undefined}
             workflowBlocked={!!props.switchingTarget || props.status.surface !== 'chat'

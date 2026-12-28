@@ -252,11 +252,27 @@ function patchPiWebQuestionnaire(source) {
       const match = /^Review completion is missing for ([^\n]+)\.\n(Reason: [^\n]+)$/.exec(dialog.title);
       return match ? { question: 'How should Pi handle the missing review?', support: '\n' + match[1] + '\n' + match[2] } : null;
     }
+    const codeflareQuestionTouches = new WeakMap();
     function codeflareQuestionScroll(event) {
-      if (event.type === 'keydown' && !['ArrowUp','ArrowDown','PageUp','PageDown','Home','End',' '].includes(event.key)) return;
-      // Let the browser scroll the question. Chat treats a bubbling upward
-      // gesture as a request to pause the live transcript, even if it never moves.
-      if (event.composedPath().some(node => node.matches?.('.open-card, .card-header') && node.scrollHeight > node.clientHeight)) {
+      // Let the browser chain the gesture into Chat at either edge. Only
+      // suppress Chat's pause-on-up intent while the question can consume it.
+      const area = event.composedPath().find(node => node.matches?.('.open-card, .card-header') && node.scrollHeight > node.clientHeight);
+      if (!area) return;
+      let delta = event.deltaY;
+      if (event.type === 'touchstart' || event.type === 'touchmove') {
+        if (event.touches.length !== 1) return;
+        const y = event.touches[0].clientY;
+        const previous = codeflareQuestionTouches.get(area);
+        codeflareQuestionTouches.set(area, y);
+        if (event.type === 'touchstart' || previous === undefined) return;
+        delta = previous - y;
+      } else if (event.type === 'keydown') {
+        if (['ArrowUp','PageUp','Home'].includes(event.key)) delta = -1;
+        else if (['ArrowDown','PageDown','End'].includes(event.key)) delta = 1;
+        else if (event.key === ' ') delta = event.shiftKey ? -1 : 1;
+        else return;
+      }
+      if ((delta < 0 && area.scrollTop > 0) || (delta > 0 && area.scrollTop + area.clientHeight < area.scrollHeight - 0.5)) {
         event.stopPropagation();
       }
     }
@@ -418,7 +434,7 @@ function patchPiWebQuestionnaire(source) {
     ['c2(this.closedDialogs,e=>e.dialog.dialogId,e=>l`', 'c2(this.closedDialogs.filter(outcome=>!codeflareRetired(outcome)),e=>e.dialog.dialogId,e=>l`'],
     ['kind:n,title:na(t,`title`,On),...A(`message`,ra(t,`message`,On)),',
       'kind:n,title:na(t,`title`,On),...(typeof t.codeflareQuestionId===`string`&&/^[a-f0-9-]{36}$/.test(t.codeflareQuestionId)?{codeflareQuestionId:t.codeflareQuestionId,...(typeof t.codeflareQuestionDisplay===`string`&&/^(?:[0-9]{1,4},){4,9}[0-9]{1,4}$/.test(t.codeflareQuestionDisplay)?{codeflareQuestionDisplay:t.codeflareQuestionDisplay}:{})}:{}),...A(`message`,ra(t,`message`,On)),'],
-    [openDialog, openDialog + ['wheel', 'touchmove', 'keydown'].map(type =>
+    [openDialog, openDialog + ['wheel', 'touchstart', 'touchmove', 'keydown'].map(type =>
       ' @' + type + '=${' + managed + '?codeflareQuestionScroll:null}').join('')
       + '\n          ?data-codeflare-questionnaire-choices=${' + embedded + '&&e.kind==="select"&&e.codeflareQuestionId}'
       + '\n          ?data-codeflare-questionnaire-input=${' + embedded + '&&e.kind==="input"&&' + questionnaire + '}'],

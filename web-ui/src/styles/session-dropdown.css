@@ -17,17 +17,27 @@
   overflow-y: auto;
   overscroll-behavior-y: contain;
   padding: 0 12px 12px;
+  container: session-layout / inline-size;
+  height: var(--session-picker-height, auto);
+  scrollbar-width: none;
 }
 
 .session-dropdown--popover {
-  position: absolute;
-  top: calc(100% + 8px);
-  left: 0;
-  /* A 468px Dashboard column plus the popover border and padding. */
-  --session-column: calc((var(--dashboard-max-width) - var(--dashboard-section-gap)) / 2);
-  width: min(var(--session-column) + 24px + 2px, 100dvw - 96px);
-  max-height: calc(100dvh - 100px);
+  position: fixed;
+  /* Match the Dashboard frame minus its two insets, plus the popup chrome.
+     The overlay positioner further caps the width inside a split pane. */
+  --session-frame: min(80dvw, 800px);
+  width: calc(min(var(--dashboard-max-width), var(--session-frame) - 2rem) + 26px);
   z-index: 80;
+}
+
+@media (max-width: 760px), (max-height: 480px) {
+  .session-dropdown--popover {
+    --session-frame: min(800px, 100dvw - 24px - 2 * max(env(safe-area-inset-left), env(safe-area-inset-right)));
+  }
+}
+@media (min-width: 1440px) {
+  .session-dropdown--popover { --session-frame: 1200px; }
 }
 
 /* Mobile bottom sheet */
@@ -62,20 +72,23 @@
   border-radius: 0;
 }
 
-.session-dropdown__selectable-card:first-child .session-stat-card {
-  border-start-start-radius: 7px;
-  border-start-end-radius: 7px;
+.session-dropdown__list {
+  max-width: min(var(--dashboard-max-width), 100dvw - 2rem);
+  margin-inline: auto;
+  overflow: clip;
 }
 
-.session-dropdown__selectable-card:last-child .session-stat-card {
-  border-end-start-radius: 7px;
-  border-end-end-radius: 7px;
+.session-dropdown__selectable-card {
+  display: grid;
+  position: relative;
+  min-width: 0;
 }
 
 .session-dropdown__selectable-card + .session-dropdown__selectable-card {
-  /* The card paints the divider above its fill, not behind it on the wrapper. */
   --session-gap: 1px;
 }
+
+.session-dropdown__selectable-card:nth-child(n + 3) { --paired-top-gap: 1px; }
 
 .session-dropdown__new-session {
   text-transform: uppercase;
@@ -103,9 +116,7 @@
 
 /* Code reveals its choices in the same scrolling surface as the cards. */
 .session-dropdown--code {
-  position: fixed;
   left: auto;
-  top: auto;
   overscroll-behavior: contain;
 }
 .session-dropdown--code.session-dropdown--bottom-sheet { width: 100%; }

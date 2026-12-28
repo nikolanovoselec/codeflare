@@ -10,7 +10,7 @@
 .session-stat-card--active::after {
   content: '';
   position: absolute;
-  inset: var(--session-gap, 0px) 0 0;
+  inset: var(--session-gap, 0px) 0 0 var(--session-left, 0px);
   border: 1px solid currentColor;
   border-radius: inherit;
   pointer-events: none;
@@ -220,6 +220,51 @@
   }
 }
 
+@container session-layout (min-width: 53.125rem) {
+  .dashboard-overview, .session-dropdown__list { --summary-gap: var(--dashboard-section-gap); }
+}
+
+/* Both surfaces size the solitary card to the left Dashboard summary. */
+@media (width > 640px) {
+  @container session-layout (width > 29.0625rem) {
+    .dashboard-session-frame:has(.dashboard-session-list > :only-child),
+    .session-dropdown__list:has(> :only-child) {
+      inline-size: calc((100% - var(--summary-gap, 1rem)) / 2);
+      margin-inline-start: 0;
+    }
+    :is(.dashboard-session-list, .session-dropdown__list):has(> :nth-child(2)) {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      grid-auto-rows: max-content;
+      align-content: start;
+    }
+    .session-dropdown__list > .session-dropdown__selectable-card:nth-child(2) { --session-gap: 0px; }
+    .session-dropdown__selectable-card:nth-child(even) { --session-left: var(--session-column-gap, 1px); }
+    .dashboard-session-list > .session-stat-card:nth-child(even)::after,
+    .session-dropdown__selectable-card:nth-child(even)::after {
+      content: '';
+      position: absolute;
+      inset: 0 auto 0 0;
+      width: var(--session-column-gap, 1px);
+      background: var(--session-column-color, rgb(255 255 255 / 9%));
+      pointer-events: none;
+    }
+    /* With three cards only the left column needs a second row. */
+    .dashboard-session-frame:has(.session-stat-card:nth-child(3):last-child),
+    .session-dropdown__list:has(> :nth-child(3):last-child) {
+      border-bottom: none;
+      border-right: none;
+      & .dashboard-session-list { border-bottom-right-radius: 0; }
+      & .dashboard-guide { border-inline-end: var(--dashboard-border); }
+      & .dashboard-session-list > :is(:nth-child(2), :last-child),
+      & > .session-dropdown__selectable-card:is(:nth-child(2), :last-child) .session-stat-card {
+        border-end-end-radius: 7px;
+        box-shadow: inset -1px -1px #555;
+      }
+    }
+  }
+}
+
 /* The picker wraps each row for multiview. Paint the gap inside the second
    row on both surfaces, without changing row pitch or the current outline. */
 .dashboard-session-list > .session-stat-card:not(.session-stat-card--recovery):is(
@@ -232,6 +277,22 @@
   & + & {
     --session-gap: 3px;
     --session-gap-color: var(--color-bg-base);
+  }
+
+  /* In paired rows, the card two places earlier is directly above. */
+  @media (width > 640px) {
+    @container session-layout (width > 29.0625rem) {
+      & + & {
+        --session-gap: var(--paired-top-gap, 0px);
+        --session-gap-color: rgb(255 255 255 / 9%);
+        --session-column-gap: 3px;
+        --session-column-color: var(--color-bg-base);
+      }
+      & + * + & {
+        --session-gap: 3px;
+        --session-gap-color: var(--color-bg-base);
+      }
+    }
   }
 }
 

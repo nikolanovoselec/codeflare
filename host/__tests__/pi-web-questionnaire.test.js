@@ -162,19 +162,31 @@ test('REQ-AGENT-327: scrolling inside a long managed question keeps chat followi
     'e => l`<extension-dialog-card class="open-dialog-card"></extension-dialog-card>`',
   ].join('\n'), {
     location: { pathname: '/api/pi-web/fixture/' },
-    l: (strings, ...values) => (type, target) => {
-      const listener = values[strings.findIndex(text => text.endsWith('@' + type + '='))];
+    l: (strings, ...values) => (type, target, delta = -40) => {
       let forwarded = true;
-      listener?.({ type, key: 'PageUp', composedPath: () => [target], stopPropagation() { forwarded = false; } });
+      const dispatch = (name, clientY) => {
+        const listener = values[strings.findIndex(text => text.endsWith('@' + name + '='))];
+        listener?.({ type: name, key: delta < 0 ? 'PageUp' : 'PageDown', deltaY: delta,
+          touches: [{ clientY }], composedPath: () => [target], stopPropagation() { forwarded = false; } });
+      };
+      if (type === 'touchmove') dispatch('touchstart', 100);
+      dispatch(type, 100 - delta);
       return forwarded;
     },
   });
   for (const type of ['wheel', 'touchmove', 'keydown']) {
-    const area = { matches: () => true, clientHeight: 230, scrollHeight: 600 };
-    assert.equal(render(choice)(type, area), false);
-    assert.equal(render(input)(type, area), false);
+    const area = { matches: () => true, clientHeight: 230, scrollHeight: 600, scrollTop: 140 };
+    for (const dialog of [choice, input]) {
+      const scroll = render(dialog);
+      assert.equal(scroll(type, area), false);
+      assert.equal(scroll(type, area, 40), false);
+      assert.equal(scroll(type, { ...area, scrollTop: 0 }), true, type + ' reaches earlier history at the start');
+      assert.equal(scroll(type, { ...area, scrollTop: 0 }, 40), false);
+      assert.equal(scroll(type, { ...area, scrollTop: 370 }, 40), true, type + ' reaches later history at the end');
+      assert.equal(scroll(type, { ...area, scrollTop: 370 }), false);
+      assert.equal(scroll(type, { ...area, scrollHeight: 230, scrollTop: 0 }), true);
+    }
     assert.equal(render({ ...choice, codeflareQuestionId: undefined })(type, area), true);
-    assert.equal(render(choice)(type, { ...area, scrollHeight: 230 }), true);
   }
 });
 

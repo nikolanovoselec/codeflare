@@ -1822,6 +1822,38 @@ describe('Pi web Chat wrapper (REQ-AGENT-272)', () => {
     } finally { layout.mockRestore(); vi.unstubAllGlobals(); vi.useRealTimers(); }
   });
 
+  it.each([false, true])('refits on prompt focus and typing without a resize event (tablet: %s)', async tablet => {
+    vi.useFakeTimers();
+    const viewport = Object.assign(new EventTarget(), { height: 900, offsetTop: 0, scale: 1 });
+    const layout = vi.spyOn(document.documentElement, 'clientHeight', 'get').mockReturnValue(900);
+    vi.stubGlobal('visualViewport', viewport);
+    vi.stubGlobal('matchMedia', () => Object.assign(new EventTarget(), { matches: tablet }));
+    try {
+      const [inset, setInset] = createSignal(0);
+      render(() => <PiWebChat sessionId={SESSION_ID} generation={GENERATION} status={active}
+        fitTabletKeyboard={tablet} onKeyboardInset={setInset} />);
+      const frame = loadChatFrame(chatFrame());
+      const doc = frame.contentDocument!;
+      const editor = doc.body.appendChild(doc.createElement('prompt-editor')).attachShadow({ mode: 'open' });
+      const prompt = editor.appendChild(doc.createElement('div'));
+      prompt.setAttribute('contenteditable', 'true');
+      prompt.className = 'cm-content';
+      const region = screen.getByRole('region', { name: 'Pi Chat' });
+      const clearance = () => inset() + parseFloat(region.style.marginBlockEnd);
+      prompt.dispatchEvent(new Event('focusin', { bubbles: true, composed: true }));
+      viewport.height = 570;
+      await vi.advanceTimersByTimeAsync(450);
+      expect(clearance()).toBe(330);
+      prompt.textContent = 'line one\nline two';
+      viewport.height = 510;
+      prompt.dispatchEvent(new Event('input', { bubbles: true, composed: true }));
+      await vi.advanceTimersByTimeAsync(35);
+      expect(clearance()).toBe(390);
+      expect(prompt.textContent).toBe('line one\nline two');
+      expect(chatFrame()).toBe(frame);
+    } finally { layout.mockRestore(); vi.unstubAllGlobals(); vi.useRealTimers(); }
+  });
+
   it('fits tablet Chat outside the frame through keyboard open, close and reopen', async () => {
     const viewport = Object.assign(new EventTarget(), { height: window.innerHeight, offsetTop: 0, scale: 1 });
     vi.stubGlobal('visualViewport', viewport);
