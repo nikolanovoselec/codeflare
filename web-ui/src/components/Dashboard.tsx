@@ -309,9 +309,36 @@ const Dashboard: Component<DashboardProps> = (props) => {
       setPanelFace(face === githubFaceRef ? 'github' : 'storage');
     };
 
+    // A phone can focus the flip button without synthesizing a click. Complete
+    // a tap on release through the same click path used by keyboard and tours.
+    let tap: { button: HTMLButtonElement; start: Touch } | undefined;
+    const cancelTap = () => { tap = undefined; };
+    const startTap = (event: TouchEvent) => {
+      const button = event.target instanceof Element
+        ? event.target.closest<HTMLButtonElement>('.github-flip-btn, .panel-flip-back-btn') : null;
+      tap = button && event.touches.length === 1 ? { button, start: event.touches[0] } : undefined;
+    };
+    const withinTap = (point: Touch | undefined) => tap && point && point.identifier === tap.start.identifier
+      && Math.hypot(point.clientX - tap.start.clientX, point.clientY - tap.start.clientY) <= 10;
+    const moveTap = (event: TouchEvent) => {
+      if (event.touches.length !== 1 || !withinTap(event.touches[0])) cancelTap();
+    };
+    const endTap = (event: TouchEvent) => {
+      const button = withinTap(event.changedTouches[0]) && tap?.button;
+      cancelTap();
+      if (!button || event.touches.length || event.defaultPrevented || !event.cancelable
+        || !flipBrowsers() || !band?.contains(button) || button.closest('[hidden]')) return;
+      event.preventDefault(); // Suppress the compatibility click on the incoming face.
+      button.click();
+    };
+
     onCleanup(() => {
       if (!band) return;
       band.removeEventListener('tour-reveal', reveal);
+      band.removeEventListener('touchstart', startTap);
+      band.removeEventListener('touchmove', moveTap);
+      band.removeEventListener('touchcancel', cancelTap);
+      band.removeEventListener('touchend', endTap);
       if (!band.contains(document.activeElement)) return;
       queueMicrotask(() => {
         if (vibe() && document.activeElement === document.body) {
@@ -322,6 +349,10 @@ const Dashboard: Component<DashboardProps> = (props) => {
     return (element: HTMLDivElement) => {
       band = element;
       band.addEventListener('tour-reveal', reveal);
+      band.addEventListener('touchstart', startTap, { passive: true });
+      band.addEventListener('touchmove', moveTap, { passive: true });
+      band.addEventListener('touchcancel', cancelTap);
+      band.addEventListener('touchend', endTap, { passive: false });
     };
   };
 
