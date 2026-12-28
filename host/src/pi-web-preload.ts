@@ -16,12 +16,13 @@ export function readPiWebDependencies(root: string, surface: 'chat' | 'terminal'
   let bytes = 0;
   // Fixed image directories only. Do not resolve via PATH, home, package
   // metadata or restored links. Reject links even in intermediate components.
-  const directories = surface === 'terminal' ? [`${sdk}/bundle`, `${sdk}/bundle/chunks`]
+  const bundle = `${sdk}/bundle`;
+  const directories = surface === 'terminal' ? [bundle, `${bundle}/chunks`]
     : [web, `${web}/server`, `${web}/server/sessions`, `${web}/server/sessiond`, `${web}/shared`,
-      sdk, `${sdk}/core`, `${sdk}/utils`, `${pi}/pi-agent-core/dist`, `${pi}/pi-ai/dist`, fastify, `${fastify}/lib`];
-  // The bundled CLI has multi-MiB chunks. Keep the same total read budget.
-  const maxFileBytes = surface === 'terminal' ? 4 * 1024 * 1024 : 512 * 1024;
+      bundle, `${bundle}/chunks`, `${pi}/pi-ai/dist`, fastify, `${fastify}/lib`];
   for (const relative of directories) {
+    // Both surfaces share multi-MiB chunks. Keep the total read budget fixed.
+    const maxFileBytes = surface === 'terminal' || relative === `${bundle}/chunks` ? 4 * 1024 * 1024 : 512 * 1024;
     let dir = root;
     if (!relative.split('/').every(part => {
       dir = join(dir, part);
@@ -30,6 +31,7 @@ export function readPiWebDependencies(root: string, surface: 'chat' | 'terminal'
     for (const entry of readdirSync(dir, { withFileTypes: true })) {
       if (files >= 768 || bytes >= maxBytes) return { files, bytes };
       if (!entry.isFile() || !entry.name.endsWith('.js')) continue;
+      if (surface === 'chat' && relative === bundle && entry.name !== 'index.js') continue;
       const fd = openSync(join(dir, entry.name), constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
       try {
         const stat = fstatSync(fd);

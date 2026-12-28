@@ -6,6 +6,8 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 
 ## 2026-12-28
 
+- REQ-AGENT-362: Warm the shared Pi bundle during restore and use its SDK in both managed Vibe processes.
+
 - REQ-AGENT-210: Include the deployment watcher and its imported helper in the image startup cache and fresh replay.
 
 - REQ-AGENT-287: Recenter empty Vibe after keyboard dismissal even when the editor stays focused.

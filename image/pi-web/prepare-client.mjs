@@ -893,6 +893,15 @@ function patchStartupStyles(name) {
   return [file, source, updated];
 }
 
+// Both managed Web processes import the SDK. Use the selected Pi release's
+// own bundle, not a second installation or a traversal of its loose modules.
+const runtime = new URL('dist/piRuntime.js', root);
+const runtimeSource = readFileSync(runtime, 'utf8');
+const runtimePatched = replaceReviewed(runtimeSource, [['const sdk = await import(entry);',
+  `const managed = process.env.CODEFLARE_PI_WEB_DAEMON === "1";
+        if (managed && !entry.endsWith("/dist/index.js")) throw new Error("Unexpected managed Pi SDK entry");
+        const sdk = await import(managed ? new URL("./bundle/index.js", entry).href : entry);`]]);
+
 const index = new URL('dist/client/index.html', root);
 const documentSource = readFileSync(index, 'utf8');
 const { html: documentPatched, entry, styles } = patchPiWebStartupDocument(documentSource);
@@ -975,7 +984,7 @@ const privateInput = new URL('dist/pi-packages/private-input/browser/pi-web-plug
 const privateInputSource = readFileSync(privateInput, 'utf8');
 const privateInputPatched = patchPiWebPrivateInputForm(privateInputSource);
 
-for (const [file, original, updated] of [entry, styles, [naming, namingSource, namingPatched], [path, source, patched], [index, documentSource, documentPatched],
+for (const [file, original, updated] of [entry, styles, [runtime, runtimeSource, runtimePatched], [naming, namingSource, namingPatched], [path, source, patched], [index, documentSource, documentPatched],
   [routes, routesSource, routesPatched], [gateway, gatewaySource, gatewayPatched], [transcript, transcriptSource, transcriptPatched], [dialogs, dialogsSource, dialogsPatched],
   [dialogService, dialogServiceSource, dialogServicePatched], [files, filesSource, filesPatched], [privateInput, privateInputSource, privateInputPatched]]) {
   if (updated !== original) writeFileSync(file, updated);

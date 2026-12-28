@@ -46,6 +46,18 @@ assert.equal(piVersion, json(join(toolsRoot, 'package.json')).dependencies[piNam
 assert.equal(realpathSync('/usr/local/bin/pi'), join(piPackage, bin.pi), 'CLI must link to this managed SDK');
 
 const home = mkdtempSync('/tmp/pi-web-services-');
+// Qualify the actual prepared loader in a fresh process, not just the files on disk.
+await test('managed Web reuses the selected CLI package’s bundled SDK', () => {
+  execFileSync(process.execPath, ['--input-type=module', '-e', `
+    import assert from 'node:assert/strict';
+    import { loadPiSdk } from '${webPackage}/dist/piRuntime.js';
+    const sdk = await loadPiSdk();
+    const bundled = await import('${piPackage}/dist/bundle/index.js');
+    assert.ok(sdk === bundled, 'Web must use the same SDK identity as the selected bundle');
+    assert.deepEqual(Object.keys(sdk), Object.keys(await import('${piPackage}/dist/index.js')));
+    assert.equal(sdk.getPackageDir(), '${piPackage}');
+  `], { cwd: home, env: { HOME: home, PI_OFFLINE: '1', CODEFLARE_PI_WEB_DAEMON: '1', PI_WEB_PI_PACKAGE_DIR: piPackage } });
+});
 const priority = priorityProbe(home);
 process.env.HOME = home;
 const cwd = join(home, 'workspace');
