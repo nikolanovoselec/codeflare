@@ -14,7 +14,8 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 - REQ-TERM-051: Stack Dashboard-style cards in one switcher column at every width. Follow the list corners with the active outline and keep shared edges square.
 - REQ-TERM-052: Fit Vibe’s session popover below the centered header so users can scroll to the entire last session.
 
-- REQ-LANDING-023, REQ-LANDING-027 and REQ-LANDING-028: Give both review replays 38 seconds so the triage decisions remain visible as the first fix and test command appear.
+- REQ-LANDING-028 and REQ-LANDING-035: Split mobile terminal playback from Tasks and Dashboard stories without changing the replay or its checks.
+- REQ-LANDING-023, REQ-LANDING-027 and REQ-LANDING-035: Give both review replays 38 seconds so the triage decisions remain visible as the first fix and test command appear.
 - REQ-LANDING-019: Show consecutive Dashboard and Vibe Mode tour stations every two seconds in both gallery sizes.
 
 - REQ-IDE-059: Exclude Claude’s separate desktop voice installer from the browser IDE while retaining the ban on staged VSIX archives.

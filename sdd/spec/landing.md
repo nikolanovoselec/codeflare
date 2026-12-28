@@ -352,7 +352,7 @@ Public enterprise marketing landing page (codeflare.ch), its mode-aware serving,
 
 ### REQ-LANDING-028: Task and session stories
 
-**Intent:** Follow distinct checkout and infrastructure workflows through overlays and mobile sessions.
+**Intent:** Follow checkout and infrastructure work through Tasks and the Dashboard.
 
 **Applies To:** User
 
@@ -363,9 +363,6 @@ Public enterprise marketing landing page (codeflare.ch), its mode-aware serving,
 3. Highlight the current mode in the blue Dashboard switcher. Scroll to the native GitHub and Storage browsers only in Code Mode, showing repository metadata, toolbars and root folders. <!-- @test: landing/src/__tests__/workspace.test.ts (shows session actions and previews workspace modes and settings on blue) --> <!-- @impl: landing/src/components/DashboardTour.astro::browsers -->
 4. Return to Vibe on blue, scroll the native Settings drawer from Appearance to Session Defaults and reopen the active checkout session. <!-- @test: landing/src/__tests__/workspace.test.ts (opens the checkout session from Dashboard and shows both concurrency prerequisites) --> <!-- @manual: landing/README.md#manual-browser-acceptance -->
 5. Only coral opens the session menu and demonstrates Stop and memory consolidation without making a request. <!-- @test: landing/src/__tests__/workspace.test.ts (shows memory consolidation after Stop on coral only) --> <!-- @impl: landing/src/components/DashboardTour.astro::actions -->
-6. From Storage, tap between two running coral sessions (Vibe to Code) for parallel checkout reviews or enter the blue VMware EC2 pilot directly. Keep spinners fixed above the prompt as rows collapse. Hold both checks for 1.5 seconds. <!-- @test: landing/src/__tests__/workspace.test.ts (switches from checkout files to a mobile Code review with agents above the prompt) --> <!-- @impl: landing/src/components/MobileReview.astro::reviews --> <!-- @impl: landing/src/components/MobileReview.astro::advice --> <!-- @manual: landing/README.md#manual-browser-acceptance -->
-7. Use full-width mobile terminal turns without a scrollbar gutter. Keep context usage, model and session status in the live terminal grid. Animate Working and its clock with playback. <!-- @test: landing/src/__tests__/workspace.test.ts (shows context usage, model and session status as mobile terminal text in both themes) --> <!-- @test: landing/src/__tests__/workspace.test.ts (advances both live mobile terminal clocks and freezes them on pause) --> <!-- @impl: landing/src/components/MobileReview.astro::phone-code --> <!-- @impl: landing/src/scripts/workspace-demo.ts::typePrompts -->
-8. Keep both checkout findings and their decisions visible above the first remediation edit and test command until reset. <!-- @test: landing/src/__tests__/workspace.test.ts (keeps checkout triage above the first mobile remediation edit through the cut) --> <!-- @impl: landing/src/components/MobileReview.astro::triage --> <!-- @manual: landing/README.md#manual-browser-acceptance -->
 
 **Constraints:**
 
@@ -378,6 +375,36 @@ Public enterprise marketing landing page (codeflare.ch), its mode-aware serving,
 **Priority:** P1
 
 **Dependencies:** [REQ-LANDING-019](#req-landing-019-workspace-gallery)
+
+**Verification:** Automated: [workspace](../../landing/src/__tests__/workspace.test.ts); Manual: [Gallery acceptance](../../landing/README.md#manual-browser-acceptance)
+
+**Status:** Implemented
+
+---
+
+### REQ-LANDING-035: Mobile terminal replay
+
+**Intent:** Follow checkout reviews into remediation or plan a VMware rollback from the phone terminal.
+
+**Applies To:** User
+
+**Acceptance Criteria:**
+
+1. From Storage, tap between two running coral sessions (Vibe to Code) for parallel checkout reviews or enter the blue VMware EC2 pilot directly. Keep spinners fixed above the prompt as rows collapse. Hold both checks for 1.5 seconds. <!-- @test: landing/src/__tests__/workspace.test.ts (switches from checkout files to a mobile Code review with agents above the prompt) --> <!-- @impl: landing/src/components/MobileReview.astro::reviews --> <!-- @impl: landing/src/components/MobileReview.astro::advice --> <!-- @manual: landing/README.md#manual-browser-acceptance -->
+2. Use full-width mobile terminal turns without a scrollbar gutter. Keep context usage, model and session status in the live terminal grid. Animate Working and its clock with playback. <!-- @test: landing/src/__tests__/workspace.test.ts (shows context usage, model and session status as mobile terminal text in both themes) --> <!-- @test: landing/src/__tests__/workspace.test.ts (advances both live mobile terminal clocks and freezes them on pause) --> <!-- @impl: landing/src/components/MobileReview.astro::phone-code --> <!-- @impl: landing/src/scripts/workspace-demo.ts::typePrompts -->
+3. Keep both checkout findings and their decisions visible above the first remediation edit and test command until reset. <!-- @test: landing/src/__tests__/workspace.test.ts (keeps checkout triage above the first mobile remediation edit through the cut) --> <!-- @impl: landing/src/components/MobileReview.astro::triage --> <!-- @manual: landing/README.md#manual-browser-acceptance -->
+
+**Constraints:**
+
+- Match mobile headers across the distinct chat, tasks, files and Code Mode views. <!-- @manual: landing/README.md#manual-browser-acceptance -->
+- Match Storage, Tasks and Sessions to the application’s 90% surface, opaque controls, heading, padding, shade and motion throughout playback. <!-- @impl: landing/src/components/WorkspaceOverlay.astro::sheet --> <!-- @impl: landing/src/scripts/workspace-demo.ts::animateSession --> <!-- @manual: landing/README.md#manual-browser-acceptance -->
+- Keep Storage’s top border continuous through both corners, including during entry. <!-- @impl: landing/src/components/WorkspaceOverlay.astro::sheet --> <!-- @manual: landing/README.md#manual-browser-acceptance -->
+- Show each running mobile reviewer’s model and activity in the tree, with only active reviewers counted in the status line. <!-- @impl: landing/src/components/MobileReview.astro::agents --> <!-- @manual: landing/README.md#manual-browser-acceptance -->
+- Dismiss Tasks before the next mobile draft. <!-- @impl: landing/src/components/WorkspaceStory.astro::WorkspaceOverlay --> <!-- @manual: landing/README.md#manual-browser-acceptance -->
+
+**Priority:** P1
+
+**Dependencies:** [REQ-LANDING-019](#req-landing-019-workspace-gallery), [REQ-LANDING-028](#req-landing-028-task-and-session-stories)
 
 **Verification:** Automated: [workspace](../../landing/src/__tests__/workspace.test.ts); Manual: [Gallery acceptance](../../landing/README.md#manual-browser-acceptance)
 
