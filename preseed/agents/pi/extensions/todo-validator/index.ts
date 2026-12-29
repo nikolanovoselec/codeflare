@@ -25,7 +25,7 @@ const gates = shared[gateKey] ??= new WeakMap<Manager, Gate>();
 type Feedback = { id: number; validation: 'checking' | 'accepted' | 'reopened' | 'unverified'; reason?: string };
 // Branch records keep intent hashes and file locations, never work contents.
 type Checkpoint = { id: number; revision: string; locations?: Focus[]; operations?: string[] };
-type RecordEntry = { enabled: boolean; activation: string } | { checkpoint: Checkpoint } | { feedback: Feedback; attempt: string; version: string };
+type RecordEntry = { enabled: boolean; activation: string } | { checkpoint: Checkpoint; attributed?: true } | { feedback: Feedback; attempt: string; version: string };
 type Attempt = { callId: string; settled: PromiseWithResolvers<void>; packet: Packet; workVersion: string; dependencies: Task[]; version: string; reopen(): boolean; child?: string; service: ValidatorService; timeout?: ReturnType<typeof setTimeout>; running: boolean };
 type Snapshot = { tasks: Task[]; action: string; nextId: number; params?: { id?: number; status?: string } };
 const digest = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex');
@@ -519,8 +519,22 @@ function session(pi: ExtensionAPI, ctx: ExtensionContext, register: Register | u
     enabled = false;
     const branch = manager.getBranch();
     const { tasks } = current(manager);
+    // Old releases kept sampling the foreground task during overlapping remediation.
+    // Follow only native task state and selection events, never message contents.
+    let state: Snapshot | undefined;
+    let awaitingSelection = false;
+    const unowned = new Map<number, Set<string>>();
     for (const entry of branch) {
-      if (snapshot(entry)?.action === 'clear') { checkpoints.clear(); results.clear(); versions.clear(); }
+      const next = snapshot(entry);
+      if (next) {
+        state = next;
+        if (next.action === 'clear') {
+          checkpoints.clear(); results.clear(); versions.clear(); unowned.clear();
+        }
+        if (next.action === 'clear' || (next.action === 'update' && next.params?.status === 'in_progress')) awaitingSelection = false;
+      }
+      if (entry.type === 'custom_message' && entry.customType === 'pr-boundary-fix-follow-up') awaitingSelection = true;
+      if (entry.type === 'custom' && entry.customType === selection) awaitingSelection = false;
       if (entry.type !== 'custom' || entry.customType !== journal) continue;
       const data = entry.data as RecordEntry;
       if (!validRecord(data)) continue;
@@ -540,7 +554,29 @@ function session(pi: ExtensionAPI, ctx: ExtensionContext, register: Register | u
         }) : [];
         const operations = Array.isArray(data.checkpoint.operations)
           ? [...new Set(data.checkpoint.operations.filter(op => typeof op === 'string' && operationNames.has(op)))] : [];
-        checkpoints.set(id, { id, revision, locations, operations });
+        // Checkpoints are cumulative. An unowned observation can recur after
+        // reselection or a prerequisite change. New admissions start from the
+        // filtered state and can legitimately touch the very same location.
+        const checkpoint = { id, revision, locations, operations };
+        const active = awaitingSelection && state ? state.tasks.filter(t => t?.status === 'in_progress') : [];
+        const ambiguous = active.length > 1 && active.some(t => t.id === id);
+        const excluded = unowned.get(id);
+        unowned.delete(id);
+        if (!data.attributed && (ambiguous || excluded)) {
+          const prior = checkpoints.get(id);
+          const key = (loc: Focus) => JSON.stringify(loc);
+          const owned = new Set([...(prior?.locations ?? []).map(key), ...(prior?.operations ?? [])]);
+          const omitted = new Set<string>();
+          const keep = (value: string) => {
+            if (ambiguous ? owned.has(value) : !excluded?.has(value)) return true;
+            omitted.add(value);
+            return false;
+          };
+          checkpoint.locations = locations.filter(loc => keep(key(loc)));
+          checkpoint.operations = operations.filter(keep);
+          if (omitted.size) unowned.set(id, omitted);
+        }
+        checkpoints.set(id, checkpoint);
       } else if ('feedback' in data) {
         const row = data.feedback;
         const task = tasks.find(t => t.id === row.id && t.status !== 'deleted');
@@ -667,7 +703,7 @@ function session(pi: ExtensionAPI, ctx: ExtensionContext, register: Register | u
       if (action) {
         if (checkpoint.operations?.includes(action)) return;
         checkpoint.operations = [...(checkpoint.operations ?? []), action];
-        save({ checkpoint });
+        save({ checkpoint, attributed: true });
         return;
       }
       if (!item) return;
@@ -680,7 +716,7 @@ function session(pi: ExtensionAPI, ctx: ExtensionContext, register: Register | u
       if (item.kind === 'read') reads.unshift(item);
       else edits.unshift(item);
       checkpoint.locations = [...edits, ...reads.slice(0, 3)].slice(0, 24);
-      save({ checkpoint });
+      save({ checkpoint, attributed: true });
     },
     workflow(key: string, state: string) {
       if (key === 'loop') loop = state === 'enabled';

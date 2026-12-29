@@ -299,6 +299,99 @@ test('REQ-AGENT-347 AC2: overlapping remediation requires a fresh task selection
   await h.settle(1, true);
 });
 
+const journal = 'codeflare:todo-validation';
+const savedWork = (h, id) => h.manager.getBranch().findLast(e => e.customType === journal && e.data?.checkpoint?.id === id).data.checkpoint;
+const remediation = h => h.manager.appendCustomMessageEntry('pr-boundary-fix-follow-up', 'Remediation', false);
+const select = (h, id) => h.call({ ...done, id, status: 'in_progress' });
+
+// Earlier releases accumulated observations even when remediation interrupted two tasks.
+test('REQ-AGENT-364 AC5: retry excludes only unowned remediation work across cumulative checkpoints', async t => {
+  const h = await plain(t, 'Qualify the graph runtime');
+  await h.call({ action: 'create', subject: 'Upgrade the context runtime' });
+  await select(h, 2);
+  await h.file('bridge.ts', 'contextBridge()');
+  await h.call({ command: 'git status' });
+  const prior = savedWork(h, 2);
+  remediation(h);
+  writeFileSync(join(h.cwd, 'fixture.json'), 'graphOnly()');
+  const ambiguous = { kind: 'write', path: 'fixture.json', line: 1 };
+  h.manager.appendCustomEntry(journal, { checkpoint: { ...prior, locations: [ambiguous, ...prior.locations], operations: [...prior.operations, 'git push'] } });
+  await h.call({ ...done, status: 'pending' });
+  writeFileSync(join(h.cwd, 'hooks.ts'), 'contextHooks()');
+  h.manager.appendCustomEntry(journal, { checkpoint: { ...prior, locations: [
+    { kind: 'edit', path: 'hooks.ts', line: 1 }, ambiguous, ...prior.locations,
+  ], operations: [...prior.operations, 'git push'] } });
+  await h.emit('session_shutdown', { reason: 'reload' });
+  await h.emit('session_start', { reason: 'reload' });
+  await h.control('resume');
+  await h.call({ ...done, id: 2 });
+  assert.deepEqual(h.packet(0).work.map(w => w.path), ['hooks.ts', 'bridge.ts']);
+  assert.deepEqual(h.packet(0).operations, prior.operations);
+  await h.settle(0, false, 'Bridge scope is too broad');
+  await h.control('pause');
+  await h.control('resume');
+  await h.emit('session_compact');
+  assert.match(await h.call({ action: 'get', id: 2 }, { readText: true }), /reopened.*Bridge scope/);
+  await select(h, 2);
+  await h.file('bridge.ts', 'narrowBridge()', 'edit');
+  await h.emit('session_compact');
+  await h.call({ ...done, id: 2 });
+  assert.match(h.requests[1].prompt, /narrowBridge/);
+  assert.doesNotMatch(h.requests[1].prompt, /graphOnly|fixture.json|git push/);
+  await h.settle(1, true);
+});
+
+test('REQ-AGENT-364 AC5: ambiguous activity alone cannot qualify, but a fresh edit at the same location can', async t => {
+  const h = await plain(t);
+  await h.call({ action: 'create', subject: 'Second task' });
+  await select(h, 2);
+  remediation(h);
+  writeFileSync(join(h.cwd, 'app.ts'), 'unowned()');
+  h.manager.appendCustomEntry(journal, { checkpoint: { ...savedWork(h, 2),
+    locations: [{ kind: 'edit', path: 'app.ts', line: 1 }], operations: ['shell'] } });
+  await h.emit('session_compact');
+  await select(h, 2);
+  await h.call({ ...done, id: 2 });
+  assert.equal((await h.list())[1].status, 'in_progress');
+  assert.match(await h.call({ action: 'get', id: 2 }, { readText: true }), /no usable local work/i);
+  await h.file('app.ts', 'owned()', 'edit');
+  await h.emit('session_compact');
+  await h.call({ ...done, id: 2 });
+  assert.deepEqual(h.packet(0).work.map(w => w.text), ['owned()']);
+  assert.deepEqual(h.packet(0).operations, []);
+  await h.settle(0, true);
+});
+
+test('REQ-AGENT-364 AC5: legacy reselection and intent replacement do not inherit old exclusions', async t => {
+  const h = await plain(t);
+  await h.call({ action: 'create', subject: 'Second task' });
+  await select(h, 2);
+  remediation(h);
+  const location = { kind: 'edit', path: 'app.ts', line: 1 };
+  h.manager.appendCustomEntry(journal, { checkpoint: { ...savedWork(h, 2), locations: [location] } });
+  await select(h, 2);
+  await h.revise({ action: 'update', id: 2, description: 'Fix the app layout' });
+  await select(h, 2);
+  writeFileSync(join(h.cwd, 'app.ts'), 'correctedLayout()');
+  h.manager.appendCustomEntry(journal, { checkpoint: { ...savedWork(h, 2), locations: [location] } });
+  await h.emit('session_compact');
+  await h.call({ ...done, id: 2 });
+  assert.deepEqual(h.packet(0).work.map(w => w.text), ['correctedLayout()']);
+  await h.settle(0, true);
+});
+
+test('REQ-AGENT-364 AC5: legacy single-owner remediation survives replay', async t => {
+  const h = await plain(t);
+  remediation(h);
+  writeFileSync(join(h.cwd, 'app.ts'), 'singleOwner()');
+  h.manager.appendCustomEntry(journal, { checkpoint: { ...savedWork(h, 1),
+    locations: [{ kind: 'edit', path: 'app.ts', line: 1 }] } });
+  await h.emit('session_compact');
+  await h.call(done);
+  assert.match(h.requests[0].prompt, /singleOwner/);
+  await h.settle(0, true);
+});
+
 test('REQ-AGENT-347 AC2: a delayed result stays with the task selected at tool admission', async t => {
   const h = await plain(t);
   const call = { toolName: 'edit', toolCallId: 'edit-a', input: { path: 'phone.ts' } };
