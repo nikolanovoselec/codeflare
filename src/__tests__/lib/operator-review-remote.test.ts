@@ -539,6 +539,7 @@ describe('REQ-OPERATOR-053: dedicated remote Operator Review result consumer', (
     expect(app.messages.map(message => message.customType)).toEqual([
       'pr-boundary-remote-plan', 'pr-boundary-original-findings', 'pr-boundary-fix-follow-up',
     ]);
+    expect(app.messages.at(-1)?.content).toContain('If multiple Todos are active, select the owning Todo with `todo update id=<id> status=in_progress` before any work calls, including parallel reads.');
     await app.emit('agent_end');
     expect(app.messages).toHaveLength(3);
   });

@@ -1,3 +1,4 @@
+import { isDeploymentLaunch } from "./deployment-monitor/request.mjs";
 import { randomUUID } from "node:crypto";
 import { execFile } from "node:child_process";
 import { closeSync, existsSync, openSync, readSync } from "node:fs";
@@ -39,6 +40,7 @@ import {
   verifiedPrRepositoryHost,
   escapeReviewTriageCell,
   REVIEW_TRIAGE_DIVIDER,
+  REMEDIATION_TASK_SELECTION,
   REVIEW_TRIAGE_HEADER,
   isReviewMergeCommand,
   isReviewTransitionSuspended,
@@ -718,7 +720,9 @@ function fixFollowUp(round: ActiveRound, submission: TriageSubmission) {
       `- Head: \`${round.identity.head}\``,
       `- Scope: ${scopeSummary(round.pr, round.range)}`,
       "- Review completion: saved", "",
-      "Apply only accepted minimal decisions from the preceding triage as review fixes. Check the live task list and user instructions separately.",
+      "Check the live task list and user instructions separately.",
+      REMEDIATION_TASK_SELECTION,
+      "Apply only accepted minimal decisions from the preceding triage as review fixes.",
       accepted.length > 0
         ? `Accepted decision text (JSON): ${JSON.stringify(accepted.map(({ decision }) => decision.text))}`
         : "No fixes were accepted. Still include authorized additions.",
@@ -925,6 +929,7 @@ export function registerReviewEnforcement(pi: ReviewPi, dependencies: Dependenci
     const requestedType = event.input?.subagent_type;
     if (typeof requestedType !== "string" || typeof event.toolCallId !== "string") return;
     if (requestedType.toLowerCase() === "ci-monitor" && round.ciEvent) {
+      if (isDeploymentLaunch(event.input)) return;
       const problems = ciLaunchProblems(event.input, { repository: round.repository, repo: round.repo,
         prNumber: round.pr.number, head: round.identity.head });
       if (problems.length) return blockTool(ctx, `Use the original CI resolver request: ${problems.join("; ")}.`);

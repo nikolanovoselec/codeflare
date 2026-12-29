@@ -20,6 +20,17 @@ async function verifySearch(pkg) {
   const jiti = createRequire(sdk)('jiti').createJiti(import.meta.url, { fsCache: false });
   const store = file => jiti.import(join(pkg, 'src/store', file));
   await verifyStreaming(pkg, store);
+  const stock = await jiti.import(join(upstream, 'src/constants.ts'));
+  const managed = await jiti.import(join(pkg, 'src/constants.ts'));
+  const prompt = managed.DIRECT_CONSOLIDATION_SYSTEM_PROMPT;
+  assert.match(prompt, /- action: "add" \| "remove"$/m);
+  assert.doesNotMatch(prompt, /\breplace\b/i, 'field descriptions must not invite lossy replacements either');
+  assert.match(prompt, /shorten one entry.*"remove".*"add"/i);
+  assert.match(prompt, /old_text: required for remove .*unique.*verbatim.*one line/i);
+  assert.match(prompt, /cannot identify a source unambiguously, leave it unchanged/i);
+  for (const key of ['DIRECT_REVIEW_SYSTEM_PROMPT', 'DIRECT_FLUSH_SYSTEM_PROMPT', 'DIRECT_CORRECTION_SYSTEM_PROMPT', 'CONSOLIDATION_PROMPT']) {
+    assert.equal(managed[key], stock[key], `${key} keeps the upstream operation choices`);
+  }
   const { collectMessageParts } = await jiti.import(join(pkg, 'src/handlers/message-parts.ts'));
   const { formatStoreExcerpt } = await jiti.import(join(pkg, 'src/prompt-context.ts'));
   const conversation = collectMessageParts([
@@ -100,7 +111,7 @@ async function verifyIntegrityWorker(pkg) {
 }
 
 test('REQ-MEM-046: image admits only the qualified Hermes streaming, child and storage boundaries', async t => {
-  for (const boundary of ['pristine', 'identity', 'src/store/session-stream.ts', 'src/store/session-checkpoint.ts',
+  for (const boundary of ['pristine', 'identity', 'src/constants.ts', 'src/store/session-stream.ts', 'src/store/session-checkpoint.ts',
     'src/store/session-discovery.ts', 'src/store/entry-ledger.ts', 'src/handlers/consolidation-sweep.ts',
     'src/handlers/pi-child-process.ts', 'src/store/db-integrity-worker.mjs', 'src/store/skill-utils.ts', 'occupied destination']) {
     await t.test(boundary, async t => {

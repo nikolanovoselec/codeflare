@@ -1,12 +1,22 @@
 ---
 name: ci-monitoring
-description: Watch CI checks for one exact PR head with an independent background monitor. Route standalone deployment alerts separately.
-version: 2.0.1
+description: Watch CI checks for a PR head or a standalone deployment with a visible background agent.
+version: 2.1.0
 ---
 
 # Independent Pi CI Monitoring
 
-For a standalone deployment, including manual workflow dispatch, follow [deployment monitoring](../ship/references/deploy.md#standalone-deployment-monitoring). Use `watch_deployment` for standalone GitHub.com runs. Do not invent a PR or use the PR resolver for a workflow run.
+## Standalone GitHub.com deployments
+
+Follow [Ship’s handoff](../ship/references/deploy.md#standalone-deployment-monitoring). Confirm the visible background agent is available before dispatch. For each authorized run without an active monitor, use the workflow ID selected **before** dispatch, the exact returned run ID and a short target slug such as `enterprise-integration`. Never guess from a title or the latest run. Use only safe slug characters (letters, digits, dot, underscore, hyphen; slash also allowed in branch and owner/repo).
+
+```bash
+node ~/.pi/agent/skills/ci-monitoring/scripts/monitor-ci.mjs deployment-request repo=<owner/repo> workflowId=<workflow-id> run=<run-id> branch=<branch> head=<full-sha> target=<target-slug>
+```
+
+Submit the returned JSON unchanged once through public `subagent`. Confirm the background receipt and give the user the run link. No receipt means no confirmed coverage. Reuse an existing live agent. Do not start a PR monitor, detach a shell or poll in root. Respect polling restrictions and stops.
+
+The agent checks the run every 30 seconds for up to 30 minutes. `DEPLOYMENT_RESULT` identifies that run, never PR evidence. An unconfirmed result, lost worker or interruption is not a deployment failure. On a recovery notice, verify the original request, current authorization and absence of an active monitor before reattaching. Never redispatch to restore monitoring.
 
 ## Pull request checks
 

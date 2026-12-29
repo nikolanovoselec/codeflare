@@ -295,7 +295,7 @@ test('REQ-MEM-040: manual consolidation shrinks local stores without automatic s
       `${f.facts[key]}\n§\nRedundantQuartz ${key} ${'duplicate observation '.repeat(10)}`.trim());
     // Identical redundant text in both scopes must not let one plan remove both copies.
     const scoped = ' <!-- created=2026-01-01, last=2026-01-01, project64=d29ya3NwYWNl -->';
-    const duplicate = `RedundantQuartz failure ${'duplicate observation '.repeat(10)}`.trim();
+    const duplicate = `RedundantQuartz failure. Check the manifest. ${'Verify the calibration checksum. '.repeat(7)}`.trim();
     contents[2] = [f.facts.lesson, duplicate, `WorkspaceQuartz: check manifests.${scoped}`, duplicate + scoped].join('\n§\n');
     masters.forEach((path, i) => put(path, contents[i]));
     const result = await f.run('manual');

@@ -251,7 +251,7 @@ ${name}
 
 it('REQ-STOR-054 AC6: ordinary cleanup uses the existing thirty-second network bound', t => {
   const f = fixture(t), bound = join(f.root, 'bound');
-  const r = f.run(`date() { printf '100\\n'; }
+  const r = f.run(`unset SECONDS; SECONDS=0
 timeout() { printf '%s' "$1" > ${quote(bound)}; shift; command timeout 1 "$@"; }
 cleanup_rclone_conflicts ${quote(f.local)} r2:bucket/scope 0`, { DELETE_STALL: '1' });
   assert.equal(r.status, 124, r.stderr);

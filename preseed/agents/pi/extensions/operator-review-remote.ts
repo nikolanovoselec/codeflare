@@ -3,7 +3,7 @@ import { promisify } from 'node:util';
 import type { ExtensionAPI } from '@earendil-works/pi-coding-agent';
 import type { ConsentedReview } from './review-enforcement';
 import { findGitRoot, recallActiveRepo, shellInvocations, resolveShellInvocationRepo } from './active-repo-memory';
-import { attributableReviewInvocation, classifyReviewBoundaryCommand, createdPrTarget, createdRestPrTarget, exposureTargetsCheckedOutBranch, githubRepository, verifiedPrRepositoryHost, reviewApiPrCreationRepository, REVIEW_TRIAGE_HEADER, REVIEW_TRIAGE_DIVIDER } from './review-helpers';
+import { attributableReviewInvocation, classifyReviewBoundaryCommand, createdPrTarget, createdRestPrTarget, exposureTargetsCheckedOutBranch, githubRepository, verifiedPrRepositoryHost, reviewApiPrCreationRepository, REMEDIATION_TASK_SELECTION, REVIEW_TRIAGE_HEADER, REVIEW_TRIAGE_DIVIDER } from './review-helpers';
 import { executableShellCommands, shellCommandArguments, shellCommandExecutable } from './guard-helpers';
 
 const execFile = promisify(execFileCallback);
@@ -367,7 +367,8 @@ export function registerOperatorReviewRemote(pi: ReviewPi, dependencies: Depende
       artifactDigest: report.details.artifactDigest, round: report.details.round });
     pi.sendMessage({ customType: 'pr-boundary-fix-follow-up', display: true,
       content: (active.ciRequired === false ? 'Joint protected Review triage is recorded. '
-        : 'Joint protected Review and exact-head CI triage is recorded. ') + 'In a separate Remediation phase, '
+        : 'Joint protected Review and exact-head CI triage is recorded. ') + REMEDIATION_TASK_SELECTION
+        + ' In a separate Remediation phase, '
         + 'apply only accepted minimal corrections; do not mark this remote Review complete or '
         + 'resolve rejected findings without independent next-round reassessment.' },
     { triggerTurn: true, deliverAs: 'followUp' });

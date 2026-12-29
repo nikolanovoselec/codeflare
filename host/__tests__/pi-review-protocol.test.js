@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { pathToFileURL, fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
+import { resolveDeploymentRequest } from '../../preseed/agents/pi/skills/ci-monitoring/scripts/monitor-ci.mjs';
 
 const extensions = fileURLToPath(new URL('../../preseed/agents/pi/extensions/', import.meta.url));
 const bundleRoot = mkdtempSync(join(tmpdir(), 'pi-review-protocol-module-'));
@@ -945,6 +946,28 @@ test('REQ-AGENT-170: a stalled CI monitor cannot overlap or launch a fourth atte
     }
   }
   await app.submit({ expectError: true });
+});
+
+test('REQ-AGENT-363: standalone monitors can launch alongside PR CI without reserving the round', async t => {
+  const f = fixture(t);
+  const app = f.application({ loadReviewerService: async () => undefined });
+  await app.emit('session_start');
+  await app.emit('tool_result', f.push('parallel'));
+  await app.emit('agent_end');
+  const { repository: repo, pr, head, branch } = f.identity;
+  const launch = async (toolCallId, input) => (await app.emit('tool_call', { toolName: 'subagent', toolCallId, input }))?.block;
+  const deployment = { repo, head, branch, run: 123, workflowId: 456, target: 'integration' };
+  const monitor = resolveDeploymentRequest(deployment);
+  const check = { subagent_type: 'ci-monitor', run_in_background: true, inherit_context: false,
+    prompt: JSON.stringify({ repo, head, pr, cwd: f.repo }) };
+  for (const patch of [{ prompt: JSON.stringify({ ...JSON.parse(monitor.prompt), pr }) }, { inherit_context: true },
+    { description: '' }, { model: 'other' }, { run_in_background: false }]) {
+    assert.equal(await launch('invalid', { ...monitor, ...patch }), true);
+  }
+  assert.notEqual(await launch('deploy', monitor), true);
+  assert.notEqual(await launch('check', check), true);
+  assert.notEqual(await launch('second', resolveDeploymentRequest({ ...deployment, run: 124, target: 'enterprise-integration' })), true);
+  assert.equal(await launch('duplicate', check), true);
 });
 
 test('REQ-AGENT-170: only the exact CI request can reserve the round before a receipt', async t => {

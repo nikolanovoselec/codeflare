@@ -49,7 +49,8 @@ export const DEPLOY_WORKFLOW = [
   "2. If a push is needed, follow the pr-workflow handover preflight, including on retries. Check PR eligibility before pushing. Use a dedicated foreground `git push origin HEAD:refs/heads/<branch>` with the literal branch and no pipes or redirects. After a qualifying push, report the result and end the turn immediately; resume only through the review boundary.",
   "3. For an eligible PR, use its review boundary and ci-monitoring to qualify the exact head. Without an eligible PR, use the repository’s approved exact-commit qualification path, including an existing deployment workflow’s fail-closed inline checks where supported. Identify superseded CI runs by repository, workflow, branch and SHA; cancel only when authorized. Never replace exact-head evidence with the latest run on the branch or block the main session on CI.",
   "4. Use the existing approved workflow for the exact commit and target. Required checks must pass before deployment steps run; if qualification is inline, confirm the dispatch pins the intended commit. Use deploy-credentials for account and credential routing. If no approved workflow exists, report the missing path; do not switch to a local build, another target, or a new credential.",
-  "5. Verify the workflow outcome and deployment identity, then read the approved hostname and check the intended content or health contract. Report workflow success separately from live verification.",
+  "5. For standalone GitHub.com deployments, confirm monitoring before dispatch and follow ci-monitoring's deployment-request procedure. Attach one visible background ci-monitor per run, not the PR resolver.",
+  "6. Verify the workflow outcome and deployment identity, then read the approved hostname and check the intended content or health contract. Report workflow success separately from live verification.",
 ].join("\n");
 
 export const BRAINSTORM_WORKFLOW = [

@@ -1,3 +1,4 @@
+import { isDeploymentLaunch } from "./deployment-monitor/request.mjs";
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
@@ -5,6 +6,7 @@ import { join } from "node:path";
 import { executableShellCommands, shellCommandArguments, shellCommandExecutable } from "./guard-helpers.js";
 
 export const ALL_REVIEW_LANES = ["code-reviewer", "spec-reviewer", "doc-updater"] as const;
+export const REMEDIATION_TASK_SELECTION = "If multiple Todos are active, select the owning Todo with `todo update id=<id> status=in_progress` before any work calls, including parallel reads.";
 export const REVIEW_TRIAGE_HEADER = "| FINDING | VALIDITY | PROPOSED FIX | PROPORTIONALITY | MINIMAL DECISION |";
 export const REVIEW_TRIAGE_DIVIDER = "|---|---|---|---|---|";
 export type ReviewLane = (typeof ALL_REVIEW_LANES)[number];
@@ -1219,6 +1221,7 @@ export function reviewTranscriptFacts(input: {
     later.forEach((entry, entryIndex) => {
       for (const call of toolCalls(entry)) {
         if (call.name !== "subagent" || call.arguments?.resume || call.arguments?.subagent_type !== "ci-monitor") continue;
+        if (isDeploymentLaunch(call.arguments)) continue;
         const problems = ciLaunchProblems(call.arguments, ci);
         if (problems.length > 0) {
           if (ciRequired && successfulSubagentToolIds.has(call.id)) {
