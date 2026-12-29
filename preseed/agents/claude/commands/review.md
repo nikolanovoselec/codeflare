@@ -99,7 +99,7 @@ The root does not repeat reviewer source analysis. It may read the exact report 
 
 ## Shell execution
 
-In context-mode sessions, route shell snippets through `mcp__context-mode__ctx_execute` (or `ctx_batch_execute` for multi-step batches). Otherwise use the Bash tool directly. Both produce identical output.
+In context-mode sessions, route shell snippets through `mcp__context-mode__ctx_execute` (or `mcp__context-mode__ctx_batch` for a batch of command strings). Otherwise use the Bash tool directly. Check each batch for nonzero exits, signals and commands that never ran. A missing search hit does not prove the check passed.
 
 ## Phase 1: Parse Arguments + Create Run Directory (main agent)
 
