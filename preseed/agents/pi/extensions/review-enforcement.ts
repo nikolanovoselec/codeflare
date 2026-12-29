@@ -1,3 +1,4 @@
+import { isDeploymentLaunch } from "./deployment-monitor/request.mjs";
 import { randomUUID } from "node:crypto";
 import { execFile } from "node:child_process";
 import { closeSync, existsSync, openSync, readSync } from "node:fs";
@@ -925,6 +926,7 @@ export function registerReviewEnforcement(pi: ReviewPi, dependencies: Dependenci
     const requestedType = event.input?.subagent_type;
     if (typeof requestedType !== "string" || typeof event.toolCallId !== "string") return;
     if (requestedType.toLowerCase() === "ci-monitor" && round.ciEvent) {
+      if (isDeploymentLaunch(event.input)) return;
       const problems = ciLaunchProblems(event.input, { repository: round.repository, repo: round.repo,
         prNumber: round.pr.number, head: round.identity.head });
       if (problems.length) return blockTool(ctx, `Use the original CI resolver request: ${problems.join("; ")}.`);

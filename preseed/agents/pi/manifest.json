@@ -126,6 +126,12 @@
       "advanced"
     ]
   },
+  "extensions/deployment-monitor/request.mjs": {
+    "modes": [
+      "default",
+      "advanced"
+    ]
+  },
   "extensions/deployment-recovery.ts": {
     "modes": [
       "default",

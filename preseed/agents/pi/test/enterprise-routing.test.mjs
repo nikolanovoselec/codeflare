@@ -58,7 +58,8 @@ describe('REQ-ENTERPRISE-058: generated routing consumed by the pinned Pi runtim
     const remote = join(agentDir, 'extensions/operator-review-remote.ts');
     const selector = join(agentDir, 'extensions/operator-review-selector.ts');
     const source = new URL('../extensions/', import.meta.url);
-    for (const name of ['review-enforcement.ts', 'operator-review-remote.ts',
+    mkdirSync(join(agentDir, 'extensions/deployment-monitor'));
+    for (const name of ['review-enforcement.ts', 'operator-review-remote.ts', 'deployment-monitor/request.mjs',
       'operator-review-selector.ts', 'active-repo-memory.ts', 'review-helpers.ts',
       'review-scope.ts', 'review-completion-state.ts', 'graphify-helpers.ts',
       'capability-helpers.ts', 'guard-helpers.ts']) {

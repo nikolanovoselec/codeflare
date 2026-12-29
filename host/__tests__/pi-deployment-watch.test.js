@@ -3,6 +3,7 @@ import test from 'node:test';
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
+import { registerHooks } from 'node:module';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { setImmediate } from 'node:timers/promises';
@@ -19,10 +20,11 @@ test('standalone deployments get isolated visible ci-monitor requests, not PR re
   const request = ci.resolveDeploymentRequest({ ...input, target: 'enterprise-integration' });
   assert.deepEqual(request, { subagent_type: 'ci-monitor', run_in_background: true, inherit_context: false,
     description: 'Watch enterprise-integration #123', prompt: JSON.stringify(input) });
-  assert.equal(ci.resolveDeploymentRequest({ ...input, pr: 1 }), null);
+  assert.equal(ci.resolveDeploymentRequest(input), null);
+  assert.equal(ci.resolveDeploymentRequest({ ...input, target: 'integration', pr: 1 }), null);
   for (const patch of [{ repo: '../org/site' }, { repo: 'org/..' }, { branch: 'a;exit' }, { workflowId: undefined },
     { workflowId: 1.5 }, { run: -1 }, { head: 'abc' }, { target: 'unsafe\nlabel' }]) {
-    assert.equal(ci.resolveDeploymentRequest({ ...input, ...patch }), null);
+    assert.equal(ci.resolveDeploymentRequest({ ...input, target: 'integration', ...patch }), null);
   }
 });
 
@@ -41,6 +43,33 @@ console.log(JSON.stringify(runs[process.argv.at(-1)]));`, { mode: 0o755 });
     const request = JSON.parse(cli('deployment-request', { ...input, run: id, target: 'integration' }));
     const report = cli('deployment', JSON.parse(request.prompt));
     assert.match(report, new RegExp(`^DEPLOYMENT_RESULT ${outcome}\\n.*actions/runs/${id}\\n$`));
+  }
+});
+
+test('standalone receipts neither satisfy nor invalidate PR CI on the same head', async t => {
+  const hooks = registerHooks({ resolve(specifier, context, next) {
+    return next(specifier === './guard-helpers.js' && context.parentURL?.endsWith('/review-helpers.ts')
+      ? new URL('./guard-helpers.ts', context.parentURL).href : specifier, context);
+  } });
+  t.after(() => hooks.deregister());
+  const { reviewTranscriptFacts } = await import('../../preseed/agents/pi/extensions/review-helpers.ts');
+  const request = ci.resolveDeploymentRequest({ ...input, target: 'integration' });
+  const { head, repo } = input;
+  const facts = args => reviewTranscriptFacts({ sessionFile: '/fixture/session.jsonl', activeBoundaryToolUseId: 'push',
+    reviewHead: head, requiredLanes: [], ci: { repository: repo, prNumber: 42, head, repo: '/checkout' }, entries: [
+      { type: 'custom_message', customType: 'pr-boundary-launch-plan', details: { head, boundaryToolUseId: 'push', ciEvent: 'push' } },
+      { type: 'message', message: { role: 'assistant', content: [{ type: 'toolCall', id: 'deploy', name: 'subagent', arguments: args }] } },
+      { type: 'message', message: { role: 'toolResult', toolCallId: 'deploy', toolName: 'subagent', isError: false } },
+      { type: 'custom_message', customType: 'subagent-notification', content:
+        `<task-notification><tool-use-id>deploy</tool-use-id><status>Done</status><result>CI_RESULT success\npr=42 head=${head} repo=${repo}</result></task-notification>` },
+    ] });
+  const standalone = facts(request);
+  assert.equal(standalone.ciRequired, true);
+  assert.equal(standalone.ciLaunched, false);
+  assert.equal(standalone.ciTerminal, false);
+  assert.deepEqual(standalone.launchIssues, []);
+  for (const patch of [{ pr: 42 }, { cwd: '/checkout' }, { workflowId: -1 }, { run: 124 }, { branch: 'a;exit' }]) {
+    assert.equal(facts({ ...request, prompt: JSON.stringify({ ...input, ...patch }) }).launchIssues.length, 1);
   }
 });
 
@@ -112,7 +141,7 @@ test('resumes only interrupted deployments in their owning session and ignores s
     sendMessage: (message, options) => alerts.push({ ...message, ...options }) };
   const ctx = (id = 'owner') => ({ sessionManager: { getSessionId: () => id, getBranch: () => entries } });
   const launch = (agentId, target) => handlers.tool_result({ toolName: 'subagent', isError: false,
-    input: ci.resolveDeploymentRequest(target), details: { subagentType: 'ci-monitor', status: 'background', agentId } }, ctx());
+    input: ci.resolveDeploymentRequest({ ...target, target: 'integration' }), details: { subagentType: 'ci-monitor', status: 'background', agentId } }, ctx());
   const settle = (id, status) => entries.push({ type: 'custom', customType: 'subagents:record',
     data: { id, type: 'ci-monitor', status, completedAt: Date.now() } });
   register(pi);

@@ -1,3 +1,4 @@
+import { deploymentDescription, validDeploymentIdentity } from '../../../extensions/deployment-monitor/request.mjs';
 import { execFile } from 'node:child_process';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -198,16 +199,12 @@ export async function monitorCi({
   return summary('timeout', { ...base, reason: 'deadline_exceeded' });
 }
 
-// Standalone runs never use PR checks or produce evidence for PR triage. The
-// target is a display label only; every read verifies the dispatch identity.
-export function resolveDeploymentRequest({ repo, workflowId, run, branch, head, target = 'run', pr } = {}) {
-  if (pr !== undefined || typeof repo !== 'string' || !/^[\w-]+\/[\w.-]+$/.test(repo) || /\/\.{1,2}$/.test(repo)
-    || !Number.isSafeInteger(workflowId) || workflowId <= 0 || !Number.isSafeInteger(run) || run <= 0
-    || typeof branch !== 'string' || !/^[\w.-][\w./-]{0,254}$/.test(branch)
-    || typeof head !== 'string' || !/^[0-9a-f]{40}$/.test(head)
-    || typeof target !== 'string' || !/^[\w.-]{1,60}$/.test(target)) return null;
+export function resolveDeploymentRequest(options = {}) {
+  const { repo, workflowId, run, branch, head, target } = options;
+  const description = deploymentDescription(target, run);
+  if (!description || !validDeploymentIdentity(options)) return null;
   return {
-    subagent_type: 'ci-monitor', description: `Watch ${target} #${run}`,
+    subagent_type: 'ci-monitor', description,
     prompt: JSON.stringify({ repo, workflowId, run, branch, head }),
     run_in_background: true, inherit_context: false,
   };
@@ -218,7 +215,7 @@ const conclusions = new Set(['success', 'failure', 'cancelled', 'timed_out', 'sk
 
 export async function monitorDeployment({ runner = runCommand, clock = Date,
   sleep = ms => new Promise(resolve => setTimeout(resolve, ms)), ...target } = {}) {
-  if (!resolveDeploymentRequest(target)) return 'DEPLOYMENT_RESULT unconfirmed invalid_request\n';
+  if (!validDeploymentIdentity(target)) return 'DEPLOYMENT_RESULT unconfirmed invalid_request\n';
   const { repo, workflowId, run, branch, head } = target;
   const path = `repos/${repo}/actions/runs/${run}`;
   const result = status => `DEPLOYMENT_RESULT ${status}\nrepo=${repo} workflowId=${workflowId} run=${run} branch=${branch} head=${head} https://github.com/${repo}/actions/runs/${run}\n`;

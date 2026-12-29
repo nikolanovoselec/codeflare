@@ -1,3 +1,4 @@
+import { isDeploymentLaunch } from "./deployment-monitor/request.mjs";
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
@@ -1219,6 +1220,7 @@ export function reviewTranscriptFacts(input: {
     later.forEach((entry, entryIndex) => {
       for (const call of toolCalls(entry)) {
         if (call.name !== "subagent" || call.arguments?.resume || call.arguments?.subagent_type !== "ci-monitor") continue;
+        if (isDeploymentLaunch(call.arguments)) continue;
         const problems = ciLaunchProblems(call.arguments, ci);
         if (problems.length > 0) {
           if (ciRequired && successfulSubagentToolIds.has(call.id)) {

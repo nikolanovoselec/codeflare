@@ -6003,13 +6003,16 @@ None.
 
 **Acceptance Criteria:**
 
-1. Each authorized standalone deployment uses a visible background `ci-monitor` labelled with its target and run ID, without inheriting conversation context. <!-- @impl: preseed/agents/pi/skills/ci-monitoring/scripts/monitor-ci.mjs::resolveDeploymentRequest --> <!-- @test: host/__tests__/pi-deployment-watch.test.js (standalone deployments get isolated visible ci-monitor requests, not PR requests) -->
+1. Each authorized standalone deployment uses a visible background `ci-monitor` labelled with its target and run ID, without inheriting conversation context. <!-- @impl: preseed/agents/pi/skills/ci-monitoring/scripts/monitor-ci.mjs::resolveDeploymentRequest --> <!-- @test: host/__tests__/pi-deployment-watch.test.js (standalone deployments get isolated visible ci-monitor requests, not PR requests) --> <!-- @impl: preseed/agents/pi/extensions/deployment-monitor/request.mjs::isDeploymentLaunch --> <!-- @test: host/__tests__/pi-review-protocol.test.js (REQ-AGENT-363: standalone monitors can launch alongside PR CI without reserving the round) --> <!-- @test: host/__tests__/pi-deployment-watch.test.js (standalone receipts neither satisfy nor invalidate PR CI on the same head) -->
 2. Only a confirmed standalone event matching the repository, selected workflow ID, run ID, branch and full commit can establish a deployment verdict. <!-- @impl: preseed/agents/pi/skills/ci-monitoring/scripts/monitor-ci.mjs::monitorDeployment --> <!-- @test: host/__tests__/pi-deployment-watch.test.js (rejects missing or different workflow identity on a successful matching revision) --> <!-- @test: host/__tests__/pi-deployment-watch.test.js (distinguishes PR checks from standalone deployments on the same workflow and revision) -->
 3. The agent reports one terminal result to its owner with the run link before optional log retrieval. <!-- @impl: preseed/agents/pi/skills/ci-monitoring/scripts/monitor-ci.mjs::monitorDeployment --> <!-- @test: host/__tests__/pi-deployment-watch.test.js (reports ${conclusion} with exact deployment identity before optional logs) -->
 4. Lost access, stalled reads or expiry report unconfirmed coverage, never a deployment verdict. <!-- @impl: preseed/agents/pi/skills/ci-monitoring/scripts/monitor-ci.mjs::monitorDeployment --> <!-- @test: host/__tests__/pi-deployment-watch.test.js (a hung read wakes the session with lost coverage, not a deployment verdict) --> <!-- @test: host/__tests__/pi-deployment-watch.test.js (a queued deployment cannot silently outlive its deadline) --> <!-- @test: host/__tests__/pi-deployment-watch.test.js (transient status loss recovers, but persistent failure wakes without leaking command output) -->
 5. On session restart, only the originating session receives a recovery prompt for interrupted monitoring. Ignore superseded agents, completed work and explicit stops. <!-- @impl: preseed/agents/pi/extensions/deployment-recovery.ts::deploymentRecovery --> <!-- @test: host/__tests__/pi-deployment-watch.test.js (resumes only interrupted deployments in their owning session and ignores settled or superseded agents) -->
 
-**Constraints:** Standalone monitoring cannot replace PR review or exact-head CI. Reattach only when still authorized; never redispatch to resume monitoring.
+**Constraints:**
+
+- Standalone monitoring cannot replace PR review or exact-head CI.
+- Reattach only when still authorized; never redispatch to resume monitoring.
 
 **Priority:** P1
 
