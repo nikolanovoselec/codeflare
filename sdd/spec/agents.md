@@ -732,6 +732,7 @@ These compatibility anchors resolve dated changelog references to retired review
 1. During review or CI, immediately perform ready, authorized work in isolation. When all work awaits human input, approval or external events, block once and end the turn. Resume only on replies or completion notifications. Never poll, relaunch or repeat requests, reminders or unchanged status. <!-- @impl: scripts/patch-pi-todo-loop-default-pause.mjs::patchTodoLoopDefaultPause --> <!-- @test: host/__tests__/pi-todo-loop-default-pause.test.js (REQ-AGENT-111: Pi registers Todo Loop paused for startup, new and resumed sessions) -->
 2. A successful standalone block shows `loop: waiting: <reason>` and ends the current turn without another model reply. The loop still waits for the person or already-started work; normal wake behavior is unchanged. <!-- @impl: scripts/patch-pi-todo-loop-default-pause.mjs::patchTodoLoopDefaultPause --> <!-- @test: host/__tests__/pi-todo-loop-default-pause.test.js (REQ-AGENT-302: blocking displays a short Loop notice with the reason) --> <!-- @test: host/__tests__/pi-todo-loop-default-pause.test.js (REQ-AGENT-111: Pi registers Todo Loop paused for startup, new and resumed sessions) --> <!-- @manual: documentation/lanes/container.md#agent-packaged-runtime-acceptance -->
 3. Only a standalone `todo_loop_block` may enter the waiting state. A batch with sibling tools or multiple blocks issues no wait notice and preserves sibling results. The tool directs the agent to finish progress reporting first and use the reason instead of repeating it in chat. <!-- @impl: scripts/patch-pi-todo-loop-default-pause.mjs::patchTodoLoopDefaultPause --> <!-- @test: host/__tests__/pi-todo-loop-default-pause.test.js (REQ-AGENT-302: only a standalone block announces a wait and sibling work survives) -->
+4. Loop accepts a cleaned reason up to 2,048 Unicode code points and refuses longer reasons instead of cutting a link. <!-- @impl: scripts/patch-pi-todo-loop-default-pause.mjs::patchTodoLoopDefaultPause --> <!-- @test: host/__tests__/pi-todo-loop-default-pause.test.js (REQ-AGENT-302: Loop admits 2048 cleaned code points without cutting the reason) --> <!-- @test: host/__tests__/pi-todo-loop-default-pause.test.js (REQ-AGENT-343: confirmed long Loop waits preserve both deployment links without linking clipped history) -->
 
 **Constraints:** The prompt guides the agent; it does not orchestrate or poll background jobs. Validator does not take ownership of an independent review wait.
 
@@ -2927,6 +2928,7 @@ Embedded startup request behavior is covered by [REQ-AGENT-289](#req-agent-289-e
 **Constraints:**
 
 - Rendering workflow outcomes must not fetch images.
+- Do not auto-link an unfinished Markdown destination at the former 200-character Loop cutoff. <!-- @impl: image/pi-web/codeflare-chrome/browser/status-bars.js::workflowResultRenderer --> <!-- @test: host/__tests__/pi-todo-loop-default-pause.test.js (REQ-AGENT-343: confirmed long Loop waits preserve both deployment links without linking clipped history) -->
 - Leave standalone Pi Web and stored transcript data unchanged.
 
 **Priority:** P2

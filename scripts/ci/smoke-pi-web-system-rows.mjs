@@ -6913,11 +6913,11 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
     }
   }
   async function verifyWorkflowLinks() {
-    const urls = ['https://github.com/example/project/actions/runs/101', 'https://github.com/example/project/actions/runs/102'];
+    const urls = ['52426894218', '52426894177'].map(id => `https://github.com/nikolanovoselec/codeflare/actions/runs/${id}`);
     const links = `[Integration](${urls[0]}) and [Enterprise Integration](${urls[1]}) are deploying.`;
     const unsafe = ` [unsafe](javascript:void%200) <img src=x> ![remote](${workflowImageUrl})`;
     const rows = [
-      ['todo_loop_block', `The loop is stopped until a person replies or the work you named wakes you; the human sees: ${links}. Do not look for other work in the meantime.`],
+      ['todo_loop_block', `The loop is stopped until a person replies or the work you named wakes you; the human sees: Waiting for deployment verification: ${links}. Do not look for other work in the meantime.`],
       ['goal_complete', `Goal complete: ${links}${unsafe}`],
       ['goal_blocked', `Goal blocked: ${links}${unsafe}`],
     ].map(([toolName, resultText]) => ({ role: 'tool', parts: [{ type: 'toolExecution', toolName, toolCallId: toolName, status: 'success', resultText }] }));
@@ -6937,7 +6937,7 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
           if (!body?.querySelector('p')?.checkVisibility() || body.querySelector('img[src], [onerror], script')
             || outcome.scrollWidth > outcome.clientWidth || body.innerText.includes('](')) return false;
           const anchors = [...body.querySelectorAll('a[href]')];
-          const prefix = ['', 'Goal complete · ', 'Goal blocked · '][index];
+          const prefix = ['Waiting for deployment verification: ', 'Goal complete · ', 'Goal blocked · '][index];
           return body.innerText.startsWith(prefix + 'Integration and Enterprise Integration are deploying.')
             && anchors.length === 2 && anchors.every((a, i) => a.checkVisibility() && a.href === urls[i]
               && a.textContent === ['Integration', 'Enterprise Integration'][i] && a.target === '_blank'

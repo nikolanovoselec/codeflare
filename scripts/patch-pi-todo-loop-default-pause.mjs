@@ -58,6 +58,14 @@ const REPLACEMENTS = [
   [CONTINUE, CONTINUE_WITH_GUIDANCE],
   ['Say what you are waiting for: the human sees it, and the loop resumes when they reply or when that work wakes you.',
     'Call alone as your final action, after all progress reports. The user sees the reason; do not repeat it in chat. Resume on reply or completion.'],
+  // Never trim a deployment URL into a different, still-valid destination.
+  ['const reason = [...cleaned].slice(0, 200).join("");', `const reason = cleaned;
+			if ([...reason].length > 2048) {
+				return {
+					content: [{ type: "text", text: "Not waiting. Shorten the reason to 2048 characters or fewer." }],
+					details: undefined,
+				};
+			}`],
   [WAIT_SNAPSHOT, STANDALONE_WAIT],
   [BLOCK_RESULT, BLOCK_RESULT.replace('return {', 'return {\n\t\t\t\tterminate: true,')],
   ['`todo-loop: waiting \u2014 ${reason}`', '`loop: waiting: ${reason}`'],

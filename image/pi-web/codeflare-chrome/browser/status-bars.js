@@ -12,12 +12,16 @@ export function workflowResultRenderer(html) {
       const message = result(entry, pattern);
       if (!message?.trim()) return html`<span class="codeflare-workflow-silent" hidden></span>`;
       // Use Chat's sanitized Markdown without loading images from tool results.
-      const text = label ? `**${label}** · ${message}` : message;
+      // Legacy Loop receipts were cut at 200 code points. Don't let Chat
+      // auto-link the fragment of an unfinished Markdown destination.
+      const reason = !label && [...message].length === 200
+        ? message.replace(/\]\([^)]*$/u, '] (link incomplete)') : message;
+      const text = label ? `**${label}** · ${message}` : reason;
       return html`<formatted-text class="codeflare-workflow-result" role="status"
         .imagesEnabled=${false} .text=${text}></formatted-text>`;
     },
   });
-  const wait = outcome('', /^The loop is stopped until a person replies or the work you named wakes you; the human sees: (.{1,200})\. Do not look for other work in the meantime\.$/u);
+  const wait = outcome('', /^The loop is stopped until a person replies or the work you named wakes you; the human sees: (.{1,2048})\. Do not look for other work in the meantime\.$/u);
   const completed = outcome('Goal complete', /^Goal complete: (.+)$/s);
   const blocked = outcome('Goal blocked', /^Goal blocked: (.+)$/s);
   return {

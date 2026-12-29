@@ -6,6 +6,8 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 
 ## 2026-12-29
 
+- REQ-AGENT-302, REQ-AGENT-343: Preserve complete deployment links in longer Loop waits and prevent clipped Markdown URLs in older waits from opening the wrong run.
+
 - REQ-MEM-040: Preserve global and workspace failure attribution when manual consolidation merges redundant entries.
 
 ## 2026-12-28
