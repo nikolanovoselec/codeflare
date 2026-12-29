@@ -10,7 +10,7 @@ async function decide(h, ...choices) {
   const questions = choices.map(([question, label]) => ({ question, header: 'Choice',
     options: [label, 'Alternative'].map(label => ({ label, description: label })) }));
   const answers = choices.map(([question, answer], questionIndex) => ({ questionIndex, question, answer, kind: 'option', automatic: true }));
-  await h.emit('tool_result', { toolName: 'ask_user_question', toolCallId: 'outer/1', parentToolCallId: 'outer',
+  await h.activity({ toolName: 'ask_user_question', toolCallId: 'outer/1', parentToolCallId: 'outer',
     isError: false, input: { questions }, details: { answers, cancelled: false, automatic: true }, content: [] });
 }
 async function start(h, id) {

@@ -58,6 +58,33 @@ test('REQ-AGENT-356 AC2: retry on current work with no metadata mutation', async
   assert.deepEqual((await h.list())[0].metadata, create.metadata);
 });
 
+for (const timing of ['before', 'after']) test(`REQ-AGENT-364 AC1: delayed work survives a prerequisite addition (${timing} Todo result)`, async t => {
+  const h = await fixture(t);
+  await h.control('resume');
+  await h.call({ action: 'create', subject: 'Publish changes' });
+  await h.call({ action: 'create', subject: 'Verify build' });
+  await h.call({ ...update, status: 'in_progress' });
+  const push = { toolName: 'bash', toolCallId: 'publish', input: { command: 'git push' } };
+  assert.deepEqual(await h.emit('tool_call', push), []);
+  const finish = async () => {
+    await h.emit('tool_result', { ...push, isError: false });
+    await h.emit('tool_execution_end', push);
+  };
+  await h.call({ ...update, addBlockedBy: [2] }, { beforeResult: timing === 'before' ? finish : undefined });
+  if (timing === 'after') await finish();
+  await h.call({ ...update, id: 2, status: 'in_progress' });
+  await h.call({ command: check });
+  await h.call({ ...done, id: 2 });
+  assert.deepEqual(h.packet(0).operations, ['shell']);
+  assert.match(await h.call(done, refuse), /policy.*#2/i);
+  await h.settle(0, true);
+  await h.call(done);
+  assert.equal(h.requests.length, 2, 'the push alone qualifies as work');
+  assert.deepEqual(h.packet(1).operations, ['git push']);
+  assert.deepEqual(h.packet(1).acceptedDependencyIds, [2]);
+  await h.settle(1, true);
+});
+
 test('REQ-AGENT-341 AC4: adding a prerequisite preserves the outstanding gate', async t => {
   const h = await fixture(t);
   await h.prepare();
