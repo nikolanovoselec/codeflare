@@ -83,6 +83,24 @@ globalThis.fetch = async (input, init) => {
     assert.equal(body.stream, true);
     if (['cold', 'warm', 'recall', 'managed', 'large', 'web'].includes(scenario)) assert.fail('index initialization/search must not call a provider');
     const lastUser = text(body.messages.findLast(message => message.role === 'user') ?? {});
+    if (scenario === 'manual') {
+      const target = lastUser.match(/target: '(memory|user|failure|project)'/)?.[1];
+      assert.ok(target, 'only manual consolidation may request the fixture provider');
+      assert.equal(body.tools?.length ?? 0, 0);
+      const oldText = lastUser.split('\n').find(line => line.startsWith('RedundantQuartz '));
+      assert.ok(oldText);
+      if (target === 'failure') {
+        const global = lastUser.includes(facts.lesson);
+        assert.notEqual(global, lastUser.includes('WorkspaceQuartz'), 'never combine failure scopes in a model request');
+        const retained = global ? facts.lesson : 'WorkspaceQuartz: check manifests.';
+        return completion(JSON.stringify({ operations: [
+          { action: 'remove', target, old_text: oldText.trim() },
+          { action: 'remove', target, old_text: retained },
+          { action: 'add', target, category: 'failure', content: retained },
+        ] }));
+      }
+      return completion(JSON.stringify({ operations: [{ action: 'remove', target, old_text: oldText.trim() }] }));
+    }
     if (lastUser.includes('--- User Correction to Save ---')) {
       assert.equal(childMode, false, 'helper prompts cannot start correction extraction');
       assert.ok(lastUser.includes(facts.user), 'correction review receives the existing fact');
@@ -228,7 +246,7 @@ async function start({ parentSession, context = false, managed = false, web = fa
   sessions.push(session);
   if (managed) process.title = 'pi';
   await session.bindExtensions({ mode: web ? 'rpc' : managed ? 'tui' : 'print', onError: error => errors.push(error),
-    ...(context ? { uiContext: {
+    ...(context || liveIndex || scenario === 'manual' ? { uiContext: {
       notify(message, level = 'info') { notifications.push({ message: String(message), level }); },
       setStatus() {}, setWidget() {}, confirm: async () => true,
     } } : {}),
@@ -453,6 +471,11 @@ async function run() {
       return indexed.details.count === 1 && indexed.content.some(part =>
         part.type === 'text' && part.text.includes(`${marker} is searchable before shutdown.`));
     }, 'session_search to return the persisted message before shutdown');
+    await f.session.prompt('/memory-index-sessions');
+    assert.ok(notifications.some(n => /session indexing complete/i.test(n.message)));
+    assert.equal(existsSync(join(agentDir, 'pi-hermes-memory/sessions.db')), false, 'no agent-wide history database');
+    assert.equal((await f.search({ query: marker }, 'session_search')).details.count, 1);
+    assert.equal((await f.search({ query: facts.excluded.split(' ')[0] }, 'session_search')).details.count, 0);
     await promptText(f, 'BeforeReloadQuartz remains searchable when the index drains.');
     await f.session.reload();
     const drained = openDatabase();
@@ -576,6 +599,52 @@ async function run() {
     assert.deepEqual(markdown(), before);
     return { reviewSaved, correctionSaved, primaryMemoryWrites, childHasMemoryTools: false, childLeakedContext: false, childChangedMarkdown: false };
   }
+  if (scenario === 'manual') {
+    const f = await start({ managed: true });
+    const before = markdown();
+    await f.session.prompt('/memory-maintenance pause');
+    assert.ok(notifications.some(n => /maintenance paused/i.test(n.message)));
+    await f.session.prompt('/memory-maintenance status');
+    assert.ok(notifications.some(n => /state: paused/i.test(n.message)));
+    assert.equal(existsSync(databasePath), false, 'cold maintenance controls do not initialize storage');
+    // A fresh store has no prior snapshots or ledger history for this entry.
+    const snapshot = join(workspaceMemoryDir, `.MEMORY.md.recovery-${Date.now()}-12345678-abcd-4321-8765-123456789abc`);
+    writeFileSync(snapshot, 'SnapshotOnlyQuartz appeared only in the recovery copy.');
+    await f.session.prompt('/memory-reconcile');
+    const report = notifications.find(n => /stores scanned: 2/i.test(n.message));
+    assert.match(report?.message, /snapshot-only entries: 1\b/i);
+    assert.match(report.message, /unknown provenance: 1\b/i);
+    assert.deepEqual(markdown(), before);
+    assert.equal((await f.search({ query: 'SnapshotOnlyQuartz', target: 'project' })).details.count, 0);
+    assert.equal(requests.length, 0);
+    await f.session.prompt('/memory-consolidate');
+    const after = markdown();
+    for (const key of Object.keys(paths)) {
+      assert.ok(after[key].length < before[key].length);
+      if (key !== 'lesson') assert.equal(after[key].trim(), facts[key], `retained ${key} fact`);
+    }
+    const failures = after.lesson.trim().split('\n§\n');
+    assert.equal(failures.length, 2);
+    for (const [fact, project] of [[facts.lesson, null], ['WorkspaceQuartz: check manifests.', 'workspace']]) {
+      const entry = failures.find(line => line.includes(fact));
+      assert.ok(entry, `retained ${fact}`);
+      assert.equal(entry.includes('project64=d29ya3NwYWNl'), project !== null);
+      const result = await f.search({ query: fact.split(':')[0], target: 'failure', project });
+      assert.equal(result.details.count, 1, JSON.stringify(result));
+      assert.ok(result.details.output.includes(project ? 'scope=project:workspace' : 'scope=global'));
+    }
+    for (const dir of [memoryDir, workspaceMemoryDir]) {
+      const ledger = readFileSync(join(dir, '.memory-ledger.jsonl'), 'utf8');
+      assert.doesNotMatch(ledger, /RedundantQuartz/);
+      assert.ok(ledger.trim().split('\n').some(line => JSON.parse(line).op === 'remove'));
+    }
+    await f.session.prompt('/memory-maintenance resume');
+    assert.ok(notifications.some(n => /maintenance resumed/i.test(n.message)));
+    await f.session.reload();
+    assert.equal((await f.search({ query: 'RedundantQuartz' })).details.count, 0);
+    assert.deepEqual(markdown(), after, 'manual consolidation survives reload');
+    return { compacted: Object.keys(after).length };
+  }
   if (scenario === 'large') {
     const before = markdown();
     const f = await start({ managed: true });
@@ -604,6 +673,13 @@ async function run() {
       assert.ok((await f.search({ query: facts[key].split(' ')[0], target })).details.output.includes(facts[key]));
     }
     assert.deepEqual(markdown(), before);
+    for (const dir of [memoryDir, workspaceMemoryDir]) {
+      assert.equal(existsSync(join(dir, '.overflow-episodes.json')), false, 'no automatic sweep is armed');
+      const ledger = readFileSync(join(dir, '.memory-ledger.jsonl'), 'utf8');
+      assert.doesNotMatch(ledger, /calibration record/);
+      const ops = ledger.trim().split('\n').map(line => JSON.parse(line).op);
+      assert.ok(ops.includes('ack') && ops.includes('remove'));
+    }
     assert.equal(requests.length, 0, 'search/CRUD over a large policy-only store needs no consolidation/provider');
     return { searchableScopes: 3, crudScopes: 3, originalsPreserved: true, providerRequests: requests.length };
   }

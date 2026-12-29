@@ -122,6 +122,7 @@ Codex/Copilot V8 warmups are disabled by image-size owner decision [AD96](../dec
 `pi --version` does not load extensions. A separate build layer pre-transpiles npm and local preseed extensions into `/opt/codeflare/jiti-cache` to reduce cold extension startup work within the host's 20-second prewarm cap. Startup duration depends on the selected image and extensions; this is not a measured timing guarantee.
 
 - The image precompiles the reviewed Goal package with exact local imports, preserving Pi host bindings. Compare warm workspace-switch lookup misses and lifecycle results in the offline build test, not dashboard time. <!-- @impl: image/scripts/precompile-pi-goal.mjs::precompilePiGoal -->
+- The deployment watcher loads its helper during warmup. A fresh process must reuse both cached modules at their runtime paths. <!-- @impl: Dockerfile::watch_dir -->
 - Warmup uses the shipped Pi launcher when installed, and redirects `$TMPDIR/jiti` before moving the cache. <!-- @impl: Dockerfile::PI_CODING_AGENT_DIR -->
 - [Classic Code](../../sdd/spec/agents.md#req-agent-339-classic-code-image-prewarm) warms the CLI and native preflight. Offline replay requires cache hits for Advanced handover and deferred MCP onboarding, initialization and OAuth imports at installed paths, without server connections or authentication. <!-- @impl: image/pi-web/warm-compile-cache.mjs::warmClassic -->
 - Only the CLI main thread installs the handoff counter. Code Mode workers inherit Node’s `--import` but start without a CLI path. <!-- @impl: image/pi-web/native-preflight.mjs::installPromptPreflight -->
@@ -302,7 +303,9 @@ The `PI_WEB_COMPILE_CACHE_WARMED` build log reports Host service startup with an
 
 The separate `web-stages` run measures daemon initialization with a synthetic restored profile. Its in-process inspector records elapsed milliseconds between startup milestones, not CPU time. Inspector overhead makes this trace unsuitable for comparing absolute boot times. <!-- @impl: scripts/ci/pi-web-boot-stages.mjs::observeStages -->
 
-During R2 restore, Classic Pi can read ahead at idle priority on both Start and Resume. Code reads the native CLI bundle and its chunks; Vibe reads the Chat service dependencies. This warms filesystem pages only. It never executes those modules or reads user settings, and initialization does not wait for it. <!-- @impl: host/src/pi-web-preload.ts::startPiWebPreload -->
+During R2 restore, Classic Pi can read ahead at idle priority on both Start and Resume. Code reads the native CLI bundle and its chunks. Vibe reads the Chat service dependencies, the bundled SDK entry and the shared chunks. Read-ahead warms filesystem pages without running code or reading user settings. Initialization does not wait for it. <!-- @impl: host/src/pi-web-preload.ts::startPiWebPreload --> <!-- @impl: host/src/pi-web-preload.ts::readPiWebDependencies -->
+
+Both managed Web processes load the bundled SDK from the selected Pi CLI installation, even when read-ahead is skipped. A missing bundle prevents startup. <!-- @impl: image/pi-web/prepare-client.mjs::runtimePatched -->
 
 Fresh Vibe and Code launches use the same native transcript header. Vibe can add the Enterprise startup marker without importing the full Pi SDK into the Host. Resume keeps the existing conversation binding. <!-- @impl: image/pi-web/classic-session-state.mjs::createClassicPiSeed --> <!-- @impl: host/src/pi-web-runtime.ts::createPiWebRuntime -->
 

@@ -1015,6 +1015,7 @@ RUN --network=none mkdir -p /opt/codeflare/jiti-warm-tmp /home/user/.pi/agent &&
     ask_user_source="/opt/codeflare/pi-agent/npm/node_modules/@juicesharp/rpiv-ask-user-question/index.ts" && \
     todo_source="/opt/codeflare/pi-agent/npm/node_modules/@juicesharp/rpiv-todo/index.ts" && \
     todo_completion_source="${todo_source%/*}/completion.ts" && \
+    watch_dir=/home/user/.pi/agent/extensions/deployment-watch && \
     validator_dir=/home/user/.pi/agent/extensions/todo-validator && \
     web_source="/opt/codeflare/pi-agent/npm/node_modules/pi-web-access/dist/index.js" && \
     smart_memory_source="/opt/codeflare/pi-agent/npm/node_modules/pi-smart-memory/dist/extension.js" && \
@@ -1043,12 +1044,12 @@ RUN --network=none mkdir -p /opt/codeflare/jiti-warm-tmp /home/user/.pi/agent &&
       SESSION_ID="$hermes_session" CODEFLARE_RUNTIME_ROOT="$hermes_run" CODEFLARE_HERMES_PERSISTENCE=new \
       node /opt/codeflare/scripts/verify-pi-lockstep.mjs --warm-jiti-entrypoints \
       "$pi_warm" /opt/codeflare/jiti-warm-tmp/jiti "$@" /home/user/.pi/agent/extensions/*.ts \
-      "$validator_dir/index.ts" /opt/codeflare/pi-web/handoff-extension.ts \
+      "$validator_dir/index.ts" "$watch_dir/index.ts" /opt/codeflare/pi-web/handoff-extension.ts \
       --dependencies /home/user/.pi/agent/extensions/transcript-trim/engine.mjs "$hermes_source" "$todo_completion_source" \
-      "$validator_dir/packet.ts" && \
+      "$validator_dir/packet.ts" "$watch_dir/watch.ts" && \
     mv /opt/codeflare/jiti-warm-tmp/jiti /opt/codeflare/jiti-cache && \
     test -n "$(ls -A /opt/codeflare/jiti-cache)" && \
-    for ext in /home/user/.pi/agent/extensions/*.ts "$validator_dir/index.ts" "$validator_dir/packet.ts" /opt/codeflare/pi-web/handoff-extension.ts; do \
+    for ext in /home/user/.pi/agent/extensions/*.ts "$validator_dir/index.ts" "$validator_dir/packet.ts" "$watch_dir/index.ts" "$watch_dir/watch.ts" /opt/codeflare/pi-web/handoff-extension.ts; do \
         node /opt/codeflare/scripts/verify-pi-lockstep.mjs --verify-jiti-cache "$ext" /opt/codeflare/jiti-cache || exit 1; \
     done && \
     todo_loop_hit="$(node /opt/codeflare/scripts/verify-pi-lockstep.mjs --verify-jiti-cache "$todo_loop_source" /opt/codeflare/jiti-cache)" && \

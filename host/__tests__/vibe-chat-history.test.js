@@ -216,7 +216,7 @@ test('REQ-AGENT-298 AC2: saving a reply during tool activity never paints its Ma
     showMarkdown(){this.displayedText=this.text;this.content=this.text.replaceAll('**','');this.replacing=false}
     paint(){return this.replacing ? this.text : this.content}
   })`, { location });
-  for (const role of ['user', 'assistant']) {
+  for (const role of ['user', 'assistant', 'codeflare-workflow-result']) {
     const initial = Object.assign(new Text(), { role, displayedText: '', text: '**First frame**' });
     initial.willUpdate(new Set(['intentKey', 'text']));
     assert.equal(initial.paint(), 'First frame', 'first visible ' + role + ' message');
