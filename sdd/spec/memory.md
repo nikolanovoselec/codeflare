@@ -1344,7 +1344,7 @@ Persistence and derived-graph artifact identities are documented in [Vault](../.
 1. Managed Advanced Pi startup sets `credentialScanning` to `false` on each admission. <!-- @impl: entrypoint.sh::configure_pi_hermes_memory = 'credentialScanning': False --> <!-- @test: host/__tests__/pi-hermes-startup.test.js (REQ-MEM-035: AC3 regenerates managed Hermes settings without changing Pi preferences) -->
 2. Only explicit boolean `false` disables Hermes credential-pattern rejection on memory, learned skill and standing instruction writes, including direct consolidation. Injection, exfiltration, secret-file and hidden Unicode checks still reject the entire unsafe mutation. <!-- @impl: scripts/patch-pi-hermes-live-index.mjs::scanner --> <!-- @test: host/__tests__/pi-hermes-package.test.js (REQ-MEM-046: image admits only the qualified Hermes streaming, child and storage boundaries) --> <!-- @test: host/__tests__/pi-hermes-native.test.js (REQ-MEM-040: manual consolidation shrinks local stores without automatic sweeps or master writes) -->
 
-**Constraints:** The opt-out applies only to credential patterns on writes. Independent prompt filters and consolidation scope remain unchanged.
+**Constraints:** The opt-out applies only to credential patterns on writes and preserves independent prompt filters and consolidation scope.
 
 **Priority:** P0
 
