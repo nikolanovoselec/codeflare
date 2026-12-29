@@ -25,6 +25,7 @@ import SessionSection from '../../components/settings/SessionSection';
 vi.mock('../../lib/mobile', () => ({
   isMobile: () => false,
   isTouchDevice: () => false,
+  isVibeTouchTablet: () => false,
   getKeyboardHeight: () => 0,
   get isSamsungBrowser() { return false; },
   needsHomeScreenInstallForNotifications: () => false,

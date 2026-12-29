@@ -1427,6 +1427,42 @@ describe('Layout Component / REQ-AUTH-014 (session expiry handling on 401)', () 
     }
   });
 
+  it('applies the tablet Enter preference only while the retained Vibe frame is active', async () => {
+    navigationRendering.realTerminalArea = true;
+    const id = 'abcdef0123456789';
+    mockSessions = [createMockSession({ id, workspace: 'terminal', agentType: 'pi', generation: 7 })];
+    window.history.replaceState(null, '', `/app/session/${id}`);
+    vi.stubGlobal('fetch', async (url: string) => Response.json(url.endsWith('/_switch?generation=7')
+      ? { phase: 'active', surface: 'chat', chatUrl: `/api/pi-web/${id}/g/7/a/00000000-0000-4000-8000-000000000001/?view=chat` }
+      : {}));
+    try {
+      render(() => <Layout />);
+      const { onVibeEnterChange } = (window as any).__settingsPanelProps;
+      flush(() => onVibeEnterChange(false));
+      // Pi Web uses the desktop binding when a tablet trackpad is primary.
+      const original = { 'composer.send.desktop': 'mod+enter', 'composer.send.mobile': null };
+      let editor!: HTMLElement & { shortcuts: Record<string, string | null> };
+      const frame = loadChatFrame(await screen.findByTitle('Pi Chat'), app => {
+        const shell = app.attachShadow({ mode: 'open' });
+        shell.innerHTML = '<main class="chat-view"><conversation-layout><div slot="composer"></div></conversation-layout></main>';
+        editor = Object.assign(app.ownerDocument.createElement('prompt-editor'), { shortcuts: original });
+        shell.querySelector('[slot="composer"]')!.appendChild(editor);
+      });
+      expect(editor.shortcuts['composer.send.desktop']).toBe('shift+enter');
+      flush(() => onVibeEnterChange(true));
+      expect(editor.shortcuts['composer.send.desktop']).toBe('enter');
+      flush(() => onVibeEnterChange(false));
+      expect(editor.shortcuts['composer.send.desktop']).toBe('shift+enter');
+      fireEvent.click(screen.getByRole('button', { name: 'Dashboard' }));
+      expect(frame).toBeInTheDocument();
+      expect(frame).not.toBeVisible();
+      expect(editor.shortcuts).toEqual(original);
+      fireEvent.click(await screen.findByRole('button', { name: 'Return to session' }));
+      expect(screen.getByTitle('Pi Chat')).toBe(frame);
+      expect(editor.shortcuts['composer.send.desktop']).toBe('shift+enter');
+    } finally { cleanup(); vi.unstubAllGlobals(); }
+  });
+
   it.each(['generation replacement', 'page exit'])('reuses the open Chat frame on Dashboard return and discards it on %s', async invalidation => {
     navigationRendering.realTerminalArea = navigationRendering.realDashboard = true;
     mockPreferences = { defaultPiSurface: 'chat' };
