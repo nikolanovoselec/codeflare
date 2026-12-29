@@ -744,6 +744,29 @@ These compatibility anchors resolve dated changelog references to retired review
 
 ---
 
+### REQ-AGENT-365: Terminal workflow command completion
+
+**Intent:** Let users choose Loop and Validator actions without having to remember or type an argument.
+
+**Applies To:** User
+
+**Acceptance Criteria:**
+
+1. In Terminal, typing `/loop` offers `status`, `pause`, `resume` and `reset` without a space. Filter as the user types, allow selection and dismissal, and keep bare Enter as status. <!-- @impl: preseed/agents/pi/extensions/loop-command.ts::registerLoopCommand --> <!-- @test: host/__tests__/pi-workflow-autocomplete.test.js (REQ-AGENT-111 / REQ-AGENT-341: Terminal offers workflow options before a space) -->
+2. In Terminal, typing `/validator` offers `pause` and `resume` without a space. Filter as the user types, allow selection and dismissal, and keep bare Enter as status. <!-- @impl: preseed/agents/pi/extensions/todo-validator/index.ts::getArgumentCompletions --> <!-- @test: host/__tests__/pi-workflow-autocomplete.test.js (REQ-AGENT-111 / REQ-AGENT-341: Terminal offers workflow options before a space) -->
+
+**Constraints:** Suggestions do not change the existing Loop or Validator handlers, session ownership or startup policy.
+
+**Priority:** P1
+
+**Dependencies:** [REQ-AGENT-111](#req-agent-111-native-todo-loop-workflow-in-pi-sessions), [REQ-AGENT-341](#req-agent-341-optional-todo-validation)
+
+**Verification:** Automated: [Terminal workflow completion](../../host/__tests__/pi-workflow-autocomplete.test.js)
+
+**Status:** Implemented
+
+---
+
 <a id="req-agent-111-native-goal-workflow-in-pi-sessions"></a>
 <a id="req-agent-178-goal-and-plan-session-ownership"></a>
 <a id="req-agent-129-goal-continuation-settings-policy"></a>

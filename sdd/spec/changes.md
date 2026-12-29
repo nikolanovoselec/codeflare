@@ -6,6 +6,10 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 
 ## 2026-12-29
 
+- REQ-AGENT-365 AC1–2: Offer Terminal choices as soon as the user types `/loop` or `/validator`, without changing bare status commands.
+
+- REQ-MEM-050 AC1–2: Opt managed Hermes writes out of credential-pattern rejection while preserving other safety checks and default-on behavior for unconfigured stores.
+
 - REQ-AGENT-364 AC6: Remind Pi to select the owning Todo before work resumes after review, including parallel reads. Validator enforcement is unchanged.
 
 - REQ-AGENT-363, REQ-AGENT-210 AC2: Replace the hidden deployment watcher with a visible background CI agent per standalone run. Recover interrupted monitoring in the owning session and drop the retired watcher from image warmup.

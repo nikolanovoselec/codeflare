@@ -1,17 +1,17 @@
 # Graph Report - codeflare  (2026-12-29)
 
 ## Corpus Check
-- 2757 files · ~8,902,689 words
+- 2759 files · ~8,907,863 words
 - Verdict: corpus is large enough that graph structure adds value.
 - Unclassified: 102 file(s) not represented in the graph (top: .woff2 33, (none) 26, .tgz 24)
 
 ## Summary
-- 35011 nodes · 81856 edges · 1593 communities (1054 shown, 539 thin omitted)
-- Extraction: 97% EXTRACTED · 3% INFERRED · 0% AMBIGUOUS · INFERRED: 2270 edges (avg confidence: 0.87)
+- 35036 nodes · 82057 edges · 1624 communities (1072 shown, 552 thin omitted)
+- Extraction: 97% EXTRACTED · 3% INFERRED · 0% AMBIGUOUS · INFERRED: 2271 edges (avg confidence: 0.87)
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `226ac730`
+- Built from commit: `c067d3eb`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
@@ -21,19 +21,19 @@
 - setup-enterprise-groups.test.ts
 - solid-js
 - remote-curation.ts
-- r2-seed.ts
+- egress-controller.ts
 - SubscribePage.tsx
-- lib/access.ts
+- useTerminal.ts
 - src/index.ts
 - impeccable-4.3.1/scripts/live-browser.js
 - stores/terminal.ts
 - pi/skills/impeccable/scripts/live-browser.js
 - conductor-production.ts
-- ref_vitest
-- OnboardingPage
-- App.tsx
+- src/container/index.ts
+- fetch-helper.ts
+- Layout.tsx
 - impeccable-4.4.0/scripts/live-browser.js
-- conductor-capability.ts
+- conductor-prepared-runtime.test.ts
 - activity.ts
 - flue-native-fixture.ts
 - SettingsPanel.tsx
@@ -42,7 +42,7 @@
 - lib/access.ts
 - stores/storage.ts
 - container-interception.ts
-- dispatcher-diagnostics-wire.ts
+- activity.ts
 - OperatorRegistry
 - EnvironmentIndex.test.tsx
 - stores/setup.ts
@@ -62,7 +62,7 @@
 - setLiveState
 - connectSSE
 - connectSSE
-- memory-vault.ts
+- OperatorActivityButton.tsx
 - OnboardingPage.tsx
 - TerminalArea.tsx
 - conductor-capability.ts
@@ -73,14 +73,14 @@
 - registry.ts
 - native-chat.ts
 - claude/manifest.json
-- dispatcher-owner-rpc.ts
+- execution-context.ts
 - pi/skills/impeccable/scripts/modern-screenshot.umd.js
 - smoke-openvscode-sidebar-image.mjs
 - request-router.ts
 - pi-memory-vault-delivery.test.ts
 - memory-vault-helpers.ts
 - useTerminal.ts
-- web-ui/src/types.ts
+- terminal-workspace.ts
 - initPageChat
 - el
 - initPageChat
@@ -91,16 +91,16 @@
 - dockerfile-dependency-integrity.test.js
 - backend-generation.test.ts
 - Interaction and Focus Model
-- pi-goal-review-control-patch.test.js
+- container/index.test.ts
 - extension.ts
-- operator-review-selector.ts
+- review-helpers.ts
 - web-ui/package.json
 - compact-session-captures.mjs
 - reasoning-discovery.ts
 - FixtureFlueRoot
-- codex-prompt-cache.test.mjs
+- pi/package.json
 - Dashboard
-- OperatorDetail
+- cloudflare-browser-interceptor.ts
 - api/operator-management.ts
 - StorageBrowser.test.tsx
 - Impeccable Frontend Design Skill
@@ -130,17 +130,17 @@
 - upgrade-dispatcher.ts
 - graphify-native.ts
 - npm-tools/package.json
-- StorageBrowser.test.tsx
+- vscode-native-chat.ts
 - terminal-link-provider.ts
 - timekeeper/index.ts
 - Graph-first system orientation
 - @solidjs/testing-library
 - EnvironmentAreaFields.tsx
 - bedrock-anthropic-native-adapter.ts
-- upgrade-dispatcher.ts
+- operator-runtime-capability.ts
 - vault-view.ts
 - operator-source-response.test.tsx
-- solid-js
+- proof.ts
 - review-command.ts
 - Component systems and registries
 - context-mode-runtime.ts
@@ -152,21 +152,20 @@
 - codeflare-vault/scripts/merge-vault-graph.py
 - memory-inject.ts
 - pi/manifest.json
-- EnvironmentIndex.test.tsx
+- EnvironmentIndex.tsx
 - push-sender.ts
 - Operators
 - entrypoint.sh
 - host/package.json
 - pi-post-compaction-recall.test.ts
 - openReviewSessionHuman
-- container-metrics.test.ts
 - container
 - Native Technical Quality Audit
 - initPageChat
 - initPageChat
 - Graphify Skill
 - el
-- kv-keys.ts
+- container/lifecycle.ts
 - operators/consumer-contracts.ts
 - review-helpers.test.ts
 - Cloudflare Agents SDK Skill
@@ -175,7 +174,7 @@
 - herdr-agent-status.ts
 - mountSvelteComponentVariant
 - safe-local-check.mjs
-- lane-triage.mjs
+- pi-validator-native.test.js
 - host/src/types.ts
 - mountSvelteComponentVariant
 - enterprise-routing.test.mjs
@@ -204,7 +203,7 @@
 - bedrock-capability-discovery.test.ts
 - terminal-url-detection.ts
 - WorkspaceStory.astro
-- managed-r2-policy.ts
+- terminal-mobile-input.ts
 - agent-seed-core.mjs
 - browser-ide-ui-state.py
 - notifications.ts
@@ -212,7 +211,7 @@
 - stores/terminal.test.ts
 - vault-prewarm.ts
 - Default mode
-- review-enforcement.test.ts
+- Dashboard.shutdown.test.tsx
 - operator-pi-sdk.ts
 - components.test.ts
 - rclone-bisync-s3.py
@@ -223,15 +222,15 @@
 - User Vault
 - boundary-classifier.cjs
 - terminal-layout.ts
-- active-repo-memory.ts
-- container/index.test.ts
+- guard-helpers.ts
+- Generate Report
 - vault-browser-bundle.test.ts
 - entrypoint-openvscode.test.js
 - scripts
 - browser-run-helpers.ts
 - compiler.mjs
 - webhook-handoff.ts
-- analytics-query.ts
+- ManagementAccessPanel
 - OperatorManagement.tsx
 - push-sender.ts
 - proof.ts
@@ -239,7 +238,7 @@
 - package-extension.ts
 - prepare-sidebar-config.test.mjs
 - prepare-sidebar-config.mjs
-- agent-seed-pi-memory.test.ts
+- memory-vault-helpers.ts
 - onAnnotDown
 - Architecture
 - operator-boundary-claim.test.ts
@@ -254,12 +253,12 @@
 - New visual work
 - package.json
 - Measurements
-- src/lib/constants.ts
+- vault-view.ts
 - createLiveBrowserSessionState
-- SettingsPanel
+- agent-notifications.ts
 - __tests__/container/lifecycle.test.ts
 - Protected-Head Review Pipeline
-- run_post_restore_startup
+- vault-extraction-evidence.mjs
 - AgentEventQueue
 - entrypoint-governed-sync.test.js
 - compilerOptions
@@ -269,13 +268,13 @@
 - compilerOptions
 - openai-sse-tool-name-repair.ts
 - Composable Frontend Components
-- ref_earendil_works_pi_coding_agent
+- index.astro
 - compilerOptions
 - compilerOptions
 - impeccable-4.3.1/reference/adapt.md
 - Common Cognitive Load Violations
-- review-helpers.ts
-- validate-pr-checks-run.test.js
+- ClonePicker
+- AiRoutingFields.tsx
 - createLiveBrowserDomHelpers
 - browser-run-core.test.ts
 - review-tool-guard.ts
@@ -286,8 +285,8 @@
 - r2-seed-managed.test.ts
 - Setup Wizard
 - enterprise-llm.test.ts
-- entrypoint-enforce-ctx-mode-dedup.test.js
-- usage-rate.ts
+- smoke-pi-web-candidate.mjs
+- captureElementToBlob
 - rclone-bookkeeping_test.go
 - session-wire-protocol.test.js
 - final-sync-endpoint.test.js
@@ -316,7 +315,7 @@
 - git-push-review-reminder.test.js
 - Visual philosophy
 - execution-reel.script.test.ts
-- activity.ts
+- operator-runtime-capability.ts
 - actOnAgentTarget
 - Operate surfaces and dashboards
 - Humanize
@@ -327,14 +326,14 @@
 - buildParamsPanel
 - ref_node_url
 - trivy-exception-gate.test.js
-- claude/skills/ci-monitoring/scripts/monitor-ci.mjs
+- workflow-tool-pins.mjs
 - reveal.script.test.ts
 - PiSession
 - impeccable-4.4.0/reference/adapt.md
 - impeccable-4.5.0/reference/adapt.md
 - sync-verification.ts
 - api-throughput.js
-- ctx-command.ts
+- SettingsPanel
 - AiRoutingFields
 - Three-use extraction threshold
 - Turnstile Siteverify
@@ -346,9 +345,9 @@
 - impeccable-4.3.1/reference/critique.md
 - Persona-Based Design Testing
 - operator-pi-http.ts
-- claude/skills/impeccable/reference/bolder.md
+- claude/skills/impeccable/SKILL.md
 - tick
-- Documentation truth checks
+- stores/storage.test.ts
 - container-image-input-hash.test.js
 - Pi memory capture contract
 - pi/skills/impeccable/SKILL.md
@@ -356,13 +355,13 @@
 - Two-tier design detector
 - entrypoint-enforce-ctx-mode-dedup.test.js
 - pi-settings-packages.test.js
-- AiRoutingFields.tsx
+- TargetCapabilityDiscovery.tsx
 - native-pi-profile.ts
 - inline-edit-validation.ts
-- conductor-production-packet.test.ts
+- stores/terminal.test.ts
 - validate-import-triage.mjs
-- conductor-protected-publication.test.ts
-- ValidationError
+- pi-classic-session-binding.test.ts
+- subscription.ts
 - scheduleAcceptCleanup
 - entrypoint-bisync-behavior.test.js
 - entrypoint-hooks-merge.test.js
@@ -370,14 +369,14 @@
 - memory-capture-pipeline.test.js
 - codeflare-memory/scripts/build-memory-graph.py
 - vault-manifest.py
-- claude/skills/ci-monitoring/scripts/monitor-ci.mjs
+- vault-browser-bundle.test.ts
 - Generate Report
 - render-documentation-templates.mjs
 - Turnstile Spin skill
 - codeflare-commands.ts
 - pi/scripts/build-memory-graph.py
 - Generate Report
-- owned-session.ts
+- pi-review-protocol.test.js
 - oauth-scopes.ts
 - Generate Report
 - terminal-workspace.ts
@@ -395,19 +394,19 @@
 - todo-validator/index.ts
 - Web Access Routing
 - onAnnotDown
-- reasoning-discovery.test.ts
+- useTerminal.test.ts
 - type-on-view.script.test.ts
 - lane-classifier.sh
 - What I do for you
 - claimAndActOnAgentTarget
 - claimAndActOnAgentTarget
-- Keyboard Management
+- session-runtime-policy.ts
 - Routing and authorization
 - scripts
 - operator-management-flow.test.tsx
 - collectMetrics
 - live
-- entrypoint-session-capture-compaction.test.js
+- attachSwipeGestures
 - entrypoint-shutdown.test.js
 - remote-curation.test.ts
 - site.ts
@@ -423,12 +422,12 @@
 - push-sender.test.ts
 - agent-seed-release.d.mts
 - web-ui/knip.json
-- bounded-stream.ts
+- src/__tests__/lib/brand-icon.test.ts
 - wrangler/package.json
 - browser-run-helpers.ts
 - entrypoint-enterprise-ca-copilot.test.js
-- Phase 8: Interactive triage (interactive root-owned phase)
-- entrypoint-runtime-behavior.test.js
+- Pi Review Workflow
+- kv-keys.ts
 - entrypoint-tab-autostart.test.js
 - entrypoint-vault-boot.test.js
 - ref_node_assert
@@ -445,8 +444,8 @@
 - Onboarding aha moment
 - Cognitive Load Assessment
 - tls-legacy-probe.py
-- verify
-- Impeccable Asset Producer
+- permissions
+- smoke-pi-web-services.mjs
 - Keyboard Management
 - rate-limit-validation.js
 - agent-notifications-sw.js
@@ -455,7 +454,7 @@
 - Generate Combined Critique Report
 - syncEditBadgeHitProxies
 - Responsive Design
-- registry.ts
+- Generate Combined Critique Report
 - graph-first-nudge.test.js
 - Local execution gate
 - syncEditBadgeHitProxies
@@ -481,21 +480,21 @@
 - Scroll Stability
 - pi/skills/impeccable/scripts/live-browser-ignores.js
 - vault-manifest-fs.ts
-- ref_node_crypto
+- Common Cognitive Load Violations
 - Cloudflare Stack playbook
-- Wire compatibility, replay and stream integrity
+- terminal-url-detection.ts
 - Browser E2E
 - verify-bedrock-pi-prompt-cache.mjs
 - Diff-bounded review scope
-- pi-goal-review-control-patch.test.js
+- pi-web-questionnaire.test.js
 - session-lifecycle-observability.ts
 - operator-sync-http.test.js
 - impeccable-4.3.1/scripts/impeccable
-- Protected Review enrollment, claims and independent evidence
-- entrypoint-browser-run-mcp.test.js
+- web-ui/src/types.ts
+- Terminal & IDE
 - Browser IDE workspace behavior
 - Pi package reference
-- impeccable-4.4.0/SKILL.md
+- SessionStatCard
 - Persona-Based Design Testing
 - impeccable-4.5.0/SKILL.md
 - Persona-Based Design Testing
@@ -507,47 +506,47 @@
 - Frontend Product Truth
 - Acceptance criteria enforcement skill
 - Reasoning and capability profiles
-- pi/agents/code-reviewer.md
+- claude/agents/code-reviewer.md
 - knip.json
 - Webhook capabilities and edge handoff
 - memory-capture.sh
 - lane-evidence.test.js
 - Browser VS Code, native agent workflows, and extensions
 - Browser research and authorized deployed verification
-- dispatcher-raw-capture.test.ts
+- vibe-chat-scroll.test.js
 - Private storage, synchronization, and ephemeral compute
 - Credential interception and secret boundaries
 - Cloudflare MCP Server Portals, Code Mode, and identity
 - Browser IDE bounded persistence
-- saved-transcript-sizes.ts
+- transcript-binding.test.js
 - Cloudflare Gateway, inspection, malware, and DLP
-- Any-device terminals, Herdr, continuity, and notifications
+- web-ui/package.json
 - admin/usage.ts
-- Test-Driven Development
+- hermes-native-session.mjs
 - User authority gate
 - AiRoutingSummary
 - operator-management-flow.test.tsx
 - New work and full redesign
-- agent-seed-core.d.mts
+- jobs
 - sign-release.sh
 - review-action-run.test.ts
 - clone-targets.ts
-- stores/session.test.ts
+- MockWebSocket
 - consult-proxy.test.mjs
 - enableInlineEdit
 - image-size-manifest.test.js
-- dependencies
+- terminal-layout.ts
 - impeccable-4.4.0/scripts/impeccable
 - impeccable-4.5.0/scripts/impeccable
-- astro-build-cache-policy/package.json
+- build-review-packet.mjs
 - Target identity and persistence
 - Operators
-- github-token.ts
+- postToken
 - Behavioral Test Matrix
 - Exact-Head Review Eligibility
 - FeatureGrid.astro
 - vite-plugin-solid
-- Troubleshooting
+- discoverCache
 - SDD Init
 - Terminal ownership and transport
 - landing/tsconfig.json
@@ -564,8 +563,7 @@
 - Atomic memory capture pipeline
 - operator-management-inference.test.tsx
 - Landing font-readiness visibility gate
-- content/workspace.ts
-- DispatcherFacetLifecycle
+- OperatorManagementActivity.tsx
 - skills/impeccable/reference/distill.md
 - skills/impeccable/reference/generate.md
 - skills/impeccable/reference/harden.md
@@ -578,15 +576,15 @@
 - skills/impeccable/scripts/data/font-index-failures.json
 - skills/_licenses/anthropic-skills-Apache-2.0.txt
 - skills/review-scope/scripts/inert-source-delta.mjs
-- container-interception.ts
+- operator-context.ts
 - skills/spec-enforce-truth/references/parse-test-anchors.mjs
 - extensions/00-mcp-adapter-config.ts
 - extensions/memory-inject-helpers.ts
-- extensions/operator-review-selector.ts
-- package-lock.json
+- review-session-human.ts
+- App.test.tsx
 - rules/codeflare-capabilities.md
 - scripts/local-graphify-labels.sh
-- boundary-action-installation.ts
+- packet.ts
 - skills/impeccable/reference/audit.md
 - 0002_runtime_sessions.sql
 - core.d.mts
@@ -601,12 +599,12 @@
 - pi/skills/impeccable/scripts/impeccable
 - skills/impeccable/reference/component-review.md
 - skills/impeccable/reference/generate.md
-- Consult external LLM skill
+- McpPortalState
 - Code review checklist
 - select-container-reuse.sh script
 - Current Cloudflare documentation
 - skills/impeccable/reference/ios.md
-- deploy-requires-tests.test.js
+- comparisons
 - Review evidence waves
 - fix-broken-sourcemaps.js
 - Nielsen's 10 Heuristics
@@ -616,13 +614,13 @@
 - reasoning-profiles.ts
 - skills/impeccable/reference/mode-operate.md
 - skills/impeccable/reference/mode-persuade.md
-- skills/impeccable/reference/mode-read.md
+- current
 - host/knip.json
 - Nielsen's 10 Heuristics
 - skills/impeccable/reference/region-map.md
 - skills/impeccable/reference/typeset.md
-- TerminalArea
-- vault-migration.fuzz.test.ts
+- Header.test.tsx
+- skills/impeccable/scripts/live-browser-session.js
 - skills/vault-operations/SKILL.md
 - impeccable-4.5.0/ORIGIN.md
 - AD85: Optional fail-closed strict Gateway egress
@@ -633,7 +631,7 @@
 - createDispatcherCloudflareFixture
 - gallery
 - managed-settings.d.mts
-- pi/package.json
+- dependencies
 - graphify/scripts/local-graphify-labels.sh
 - auth-probe.sh
 - persist-skill.sh
@@ -652,13 +650,13 @@
 - Canvas skill vendoring
 - Exact-head CI monitor
 - Optional deployment credentials
-- pi/skills/graphify/SKILL.md
+- Pi Vault extraction recovery
 - Agent Notification Delivery
 - createFrameAssembler
-- scramble.ts
-- conductor-production-inference.test.ts
+- BaseLayout.astro
+- kill_pidfile_subtree
 - rclone-s3-fixture.test.js
-- execution-context.ts
+- entrypoint-shutdown.test.js
 - Instructions
 - Memory-capture in-flight sentinel
 - AD82: Visible terminal panes own WebSockets
@@ -677,12 +675,12 @@
 - Terminal
 - codeflare-agent-event
 - prepare-sidebar-config.sh script
-- Browser IDE workspace behavior
-- entrypoint-enterprise-pi-models.test.js
-- pi-memory-shutdown.ts
+- VibeButtonLabels.tsx
+- agents/ci-monitor.md
+- agents/code-reviewer.md
 - agents/doc-updater.md
-- pi-lockstep.test.js
-- pi-web-handoff.test.js
+- agents/memory-capture.md
+- herdr-mouse.ts
 - agents/security-reviewer.md
 - agents/spec-reviewer.md
 - agents/tdd-guide.md
@@ -701,19 +699,19 @@
 - Deployment runbook contract
 - plugins/codeflare-hooks/scripts/block-attributed-commits.sh
 - Exact-head CI monitoring
-- built-output.test.ts
-- Container publication and startup
+- Observability signal contract
+- pi-mcp-adapter-config.test.js
 - Persistent vault notes
 - Pi agent operating discipline
 - Pi context-mode lifecycle owner
 - Pi npm extension supply chain
 - plugins/codeflare-hooks/scripts/block-local-builds.sh
-- Normative appendix: Operator Registry contract
+- Security failure posture
 - Troubleshooting recipe contract
 - plugins/codeflare-hooks/scripts/git-push-review-reminder.sh
-- hermesRetentionR2
+- Runtime Lifecycle
 - Minimal build error fixes
-- sync-verification.ts
+- range
 - Integration deployment graph dead end
 - plugins/codeflare-hooks/scripts/lib/gh-pr-state.sh
 - plugins/codeflare-hooks/scripts/lib/lane-classifier.sh
@@ -724,8 +722,8 @@
 - plugins/codeflare-memory/scripts/assert-iso-ts.sh
 - plugins/codeflare-memory/scripts/build-memory-graph.py
 - plugins/codeflare-memory/scripts/memory-agent-prompt.md
-- Full build/update without provider LLMs
-- rasterize-og.mjs
+- plugins/codeflare-memory/scripts/memory-capture.sh
+- subagent-resume-guard.ts
 - plugins/codeflare-memory/scripts/post-compaction-recall.sh
 - plugins/codeflare-memory/scripts/prefilter-transcript.sh
 - plugins/codeflare-memory/scripts/publish-memory-capture.sh
@@ -737,7 +735,7 @@
 - plugins/context-mode/.claude-plugin/plugin.json
 - plugins/context-mode/README.md
 - plugins/graphify/README.md
-- OperatorRecovery
+- operator-configured-runs.test.tsx
 - plugins/graphify/scripts/graphify-active-repo.sh
 - plugins/graphify/scripts/graphify-clone-prompt.sh
 - plugins/graphify/scripts/graphify-mcp-lazy.py
@@ -750,18 +748,18 @@
 - rules/engineering-constitution.md
 - AnalyticsUsers
 - rules/git-workflow.md
-- operator-approved-packet.test.js
+- rules/memory.md
 - rules/spec-discipline.md
 - rules/tdd-discipline.md
 - rules/vault-note-capture.md
 - skills/agents-sdk/references/callable.md
 - skills/agents-sdk/references/client-sdk.md
 - skills/agents-sdk/references/codemode.md
-- Vault Operations
-- BaseLayout.astro
-- orchestrator.ts
-- Pi Review Workflow
-- verify-existing
+- skills/agents-sdk/references/configuration.md
+- type-on-view.script.test.ts
+- fixture
+- Discovery and verification
+- skills/agents-sdk/references/mcp.md
 - skills/agents-sdk/references/routing.md
 - skills/agents-sdk/references/server-driven-messages.md
 - skills/agents-sdk/references/state-scheduling.md
@@ -774,14 +772,15 @@
 - skills/browser-e2e/SKILL.md
 - skills/canvas-design/references/communication-production.md
 - skills/canvas-design/references/expressive-art.md
-- Discovery and verification
-- ExtensionAPI
+- FixtureFlueRoot
+- Routing and authorization
+- browser-ide-live-vibe.test.js
 - skills/cloudflare-email-service/references/deliverability.md
 - skills/cloudflare-email-service/references/rest-api.md
 - skills/cloudflare-email-service/references/routing.md
 - skills/cloudflare-email-service/references/sending.md
 - skills/cloudflare-email-service/SKILL.md
-- skills/cloudflare/LICENSE
+- browser/index.js
 - skills/cloudflare-one-migrations/SKILL.md
 - skills/cloudflare-one/SKILL.md
 - skills/cloudflare/SKILL.md
@@ -811,16 +810,16 @@
 - skills/graphify/references/update.md
 - skills/graphify/SKILL.md
 - skills/impeccable/reference/adapt.md
-- r2-migration.ts
+- .waitUntil
 - skills/impeccable/reference/android.md
 - skills/impeccable/reference/animate.md
 - skills/impeccable/reference/audit.md
 - apply-npm-security-lock-pins.mjs
 - skills/impeccable/reference/bolder.md
-- nativeWorkerRuntime
-- routes/operator-activities.ts
+- graftVaultKeyRecovery
+- skills/impeccable/reference/colorize.md
 - Operate mode depth (and Read notes)
-- Owned sessions, resources and persistence
+- skills/impeccable/reference/craft.md
 - skills/impeccable/reference/critique.md
 - skills/impeccable/reference/degraded/asset-producer.md
 - skills/impeccable/reference/degraded/documenter.md
@@ -829,25 +828,25 @@
 - createLiveIndex
 - Scope and ownership
 - skills/impeccable/reference/document.md
-- MockResizeObserver
+- hermes-shutdown-service.test.js
 - skills/impeccable/reference/hooks.md
-- Compatibility and Migration
+- pi-todo-loop-default-pause.test.js
 - gemini-thought-signature-adapter.ts
-- optionalDependencies
+- HeroKicker.astro
 - skills/impeccable/reference/live-setup.md
 - skills/impeccable/reference/new-work.md
 - skills/impeccable/reference/onboard.md
 - steps
-- skills/impeccable/reference/optimize.md
-- makeFetch
+- generic-profile-admission.test.ts
+- entrypoint-bisync-behavior.test.js
 - jobs
-- static-client.mjs
+- skills/impeccable/reference/quieter.md
 - skills/impeccable/reference/shape.md
 - generate-tutorial-seed.mjs
-- pi/skills/graphify/references/compatibility.md
+- skills/impeccable/scripts/impeccable.cmd
 - skills/impeccable/scripts/live-browser-dom.js
 - approved-git-pack.test.ts
-- web-ui/package.json
+- entrypoint-enforce-ctx-mode-dedup.test.js
 - skills/impeccable/scripts/live-browser-session.js
 - skills/impeccable/scripts/modern-screenshot.umd.js
 - skills/impeccable/scripts/VERSION
@@ -872,17 +871,18 @@
 - skills/sandbox-stable/SKILL.md
 - skills/sdd-clean/SKILL.md
 - skills/sdd-init/references/render-documentation-templates.mjs
-- BedrockReplayState
+- review-boundary-selector.test.ts
 - skills/sdd-init/references/verify-source-anchors.py
-- skills/sdd-init/SKILL.md
+- probeVaultReady
 - skills/ship/references/workflow-templates.md
 - skills/ship/references/wrangler-templates.md
 - skills/ship/SKILL.md
 - entrypoint-runtime-behavior.test.js
-- claude/skills/impeccable/reference/typeset.md
+- pi-ci-monitor.test.js
 - fuzz
 - skills/spec-driven-development/references/templates/documentation-configuration.md
-- skills/spec-driven-development/references/templates/documentation-decisions-readme.md
+- Wire compatibility, replay and stream integrity
+- managed-reconcile-progress.ts
 - skills/spec-driven-development/references/templates/documentation-observability.md
 - coverage-frontend
 - skills/spec-driven-development/references/templates/documentation-readme.md
@@ -890,6 +890,7 @@
 - skills/spec-driven-development/references/templates/documentation-troubleshooting.md
 - skills/spec-driven-development/references/templates/req-shape-example.md
 - skills/spec-driven-development/references/templates/root-readme.md
+- oauth-scopes.ts
 - skills/spec-driven-development/references/templates/sdd-config.yml
 - skills/spec-driven-development/references/templates/sdd-constraints.md
 - skills/spec-driven-development/references/templates/sdd-glossary.md
@@ -931,7 +932,7 @@
 - extensions/codeflare-commands.ts
 - rules
 - extensions/commands-helpers.ts
-- iOS platform
+- attachMcpOwners
 - extensions/ctx-command.ts
 - extensions/graphify-native.ts
 - extensions/guard-helpers.ts
@@ -941,7 +942,7 @@
 - watchCompactHistory
 - extensions/memory-vault.ts
 - extensions/native-notifications.ts
-- extensions/operator-review-remote.ts
+- attachTerminalDragCopy
 - Options
 - extensions/post-compaction-recall.ts
 - extensions/review-command.ts
@@ -976,12 +977,14 @@
 - skills/graphify/references/build.md
 - skills/graphify/references/labels.md
 - skills/graphify/references/query.md
+- Routine Administration
 - skills/impeccable/reference/adapt.md
 - skills/impeccable/reference/adapt.native.md
 - skills/impeccable/reference/android.md
 - skills/impeccable/reference/animate.md
 - skills/impeccable/reference/audit.native.md
 - skills/impeccable/reference/clarify.md
+- Configuration
 - skills/impeccable/reference/craft-floor.md
 - skills/impeccable/reference/craft.md
 - skills/impeccable/reference/critique.md
@@ -989,21 +992,23 @@
 - skills/impeccable/reference/degraded/documenter.md
 - skills/impeccable/reference/degraded/finish-reviewer.md
 - skills/impeccable/reference/degraded/manual-edit-applier.md
+- Container Image
 - prompts/vault-extract-prompt.md
-- analytics.test.ts
+- analytics.ts
 - skills/impeccable/reference/document.md
 - skills/ci-monitoring/scripts/monitor-ci.mjs
 - skills/graphify/references/maintenance.md
 - skills/impeccable/reference/hooks.md
 - skills/hermes-memory/SKILL.md
 - skills/impeccable/reference/adapt.native.md
-- skills/impeccable/reference/live.md
-- skills/impeccable/reference/live-setup.md
-- skills/impeccable/reference/new-work.md
+- review-history-transport.test.ts
+- iOS platform
+- pi/skills/impeccable/reference/doctor.md
 - bucketMigrating
 - Git Workflow
 - skills/impeccable/reference/overdrive.md
 - skills/impeccable/reference/polish.md
+- Enterprise mode
 - skills/impeccable/reference/routing.md
 - skills/impeccable/reference/shape.md
 - skills/impeccable/reference/visualize.md
@@ -1013,15 +1018,17 @@
 - skills/impeccable/reference/new-work.md
 - skills/impeccable/scripts/impeccable.cmd
 - skills/impeccable/reference/region-map.md
-- skills/impeccable/scripts/live-browser.js
+- entrypoint-enterprise-ca-copilot.test.js
 - skills/impeccable/scripts/modern-screenshot.umd.js
 - skills/impeccable/scripts/VERSION
 - skills/impeccable/SKILL.md
 - skills/librarian/SKILL.md
 - skills/pi-mcp-adapter/SKILL.md
 - skills/pi-web-access/SKILL.md
+- Decision
 - skills/impeccable/scripts/modern-screenshot.umd.js
 - skills/impeccable/scripts/VERSION
+- Android platform
 - skills/rpiv-ask-user-question/SKILL.md
 - skills/rpiv-todo/SKILL.md
 - expected-shards
@@ -1036,15 +1043,17 @@
 - seed-service-user.sh
 - materialize-agent-seed.d.mts
 - Spec Changes
+- GitHub OAuth Connect and Legacy PAT Guidance (User)
 - auth-probe.sh
 - persist-skill.sh
 - widget-create.sh
 - check-bundle-size.mjs
 - Enterprise JIT Provisioning
+- session-manager.test.js
 - skills/pi-codex-fast/SKILL.md
 - development.md
 - image-size-inventory.mjs
-- Required CI
+- landing/src/lib/splash-math.ts
 - SDD traceability
 - Smallest safe change
 - extensions/subagent-resume-guard.ts
@@ -1099,6 +1108,8 @@
 - plugins/codeflare-vault/scripts/vault-monitor-hook.sh
 - plugins/context-mode/.claude-plugin/plugin.json
 - plugins/context-mode/README.md
+- orch.ts
+- Generate Report
 - plugins/graphify/scripts/graphify-active-repo.sh
 - skills/pi-web-access/SKILL.md
 - plugins/graphify/scripts/graphify-mcp-lazy.py
@@ -1117,7 +1128,7 @@
 - diagnostics.md
 - skills/agents-sdk/references/callable.md
 - skills/agents-sdk/references/client-sdk.md
-- SettingsPanel.tsx
+- brand.ts
 - skills/agents-sdk/references/configuration.md
 - skills/agents-sdk/references/durable-execution.md
 - skills/agents-sdk/references/email.md
@@ -1126,7 +1137,7 @@
 - skills/agents-sdk/references/observability.md
 - skills/agents-sdk/references/routing.md
 - skills/agents-sdk/references/server-driven-messages.md
-- BrowserServiceWorkers
+- render-test-summary.mjs
 - skills/agents-sdk/references/streaming-chat.md
 - skills/agents-sdk/references/think.md
 - skills/agents-sdk/references/voice.md
@@ -1150,14 +1161,16 @@
 - skills/cloudflare-one/SKILL.md
 - skills/cloudflare/SKILL.md
 - skills/cloudflare-stack/SKILL.md
+- mobile.test.ts
+- ensureStreamTerminator
 - skills/deploy-credentials/SKILL.md
 - skills/design/references/external-dependencies.md
 - skills/design/SKILL.md
 - skills/desktop-native-design/references/platform-behavior.md
-- Native policy-only recall acceptance
+- activateEventsToggle
 - Vault & Memory
 - skills/doc-enforce-shape/scripts/check-shape.mjs
-- MockWebSocket
+- __tests__/setup.ts
 - skills/durable-objects/references/rules.md
 - skills/durable-objects/references/testing.md
 - skills/durable-objects/references/workers.md
@@ -1188,14 +1201,14 @@
 - skills/impeccable/reference/colorize.md
 - skills/impeccable/reference/component-review.md
 - Verify a Hermes memory change
-- Review Decisions
+- bindWorkflowTooltip
 - skills/impeccable/reference/critique.md
 - skills/impeccable/reference/critique-rubric.md
 - skills/impeccable/reference/degraded/asset-producer.md
 - skills/impeccable/reference/degraded/finish-reviewer.md
 - skills/impeccable/reference/degraded/manual-edit-applier.md
 - skills/impeccable/reference/degraded/motion-reviewer.md
-- /impeccable hooks
+- activateWorkflowButtons
 - skills/impeccable/reference/doctor.md
 - skills/impeccable/reference/document.md
 - skills/impeccable/reference/extract.md
@@ -1209,7 +1222,7 @@
 - skills/impeccable/reference/live-setup.md
 - skills/impeccable/reference/mode-persuade.md
 - Pi Review Scope
-- Bootstrap and Seed Integration (REQ-VAULT-007)
+- Diagnostic Scan
 - skills/impeccable/reference/new-work.md
 - skills/impeccable/reference/onboard.md
 - skills/impeccable/reference/operate.md
@@ -1219,9 +1232,10 @@
 - Containers
 - verifyVibeComposerHint
 - skills/impeccable/reference/routing.md
-- upload.ts
+- metrics.test.js
 - Pi Vault Extraction Contract
-- BrowserPort
+- GithubOAuthProvider
+- vibe-todo-popup.test.js
 - skills/impeccable/scripts/data/font-index.json
 - skills/impeccable/scripts/engine-checksums.txt
 - skills/impeccable/scripts/impeccable
@@ -1254,6 +1268,8 @@
 - skills/sandbox-stable/SKILL.md
 - skills/sdd-clean/SKILL.md
 - skills/sdd-init/references/render-documentation-templates.mjs
+- check-dependencies.mjs
+- Adaptation Strategies
 - skills/sdd-init/SKILL.md
 - steps
 - steps
@@ -1261,11 +1277,13 @@
 - Ship: Project delivery router
 - KV (Key-Value Store)
 - R2 (Object Storage)
-- VaultInjectors
+- pi/skills/graphify/SKILL.md
+- check-vitest-report.mjs
 - publish.md
-- Data Model and Boundaries
-- Capture and Edit Flows
-- Graph Sources and Read-Only Queries (REQ-VAULT-004)
+- enhanceProofViews
+- Graphify in Pi / Codeflare
+- assert-deploy-outcome.mjs
+- GithubTokenEndpointError
 - dumbmice-pi-todo-loop-0.4.2.ORIGIN.md
 - requireReviewedBinding
 - 0010_branding.sql
@@ -1317,8 +1335,10 @@
 - Operators
 - skills/agents-sdk/references/browse-the-web.md
 - extensions/hermes-memory-runtime.ts
+- ExecuteFailCommand
 - Vault manual qualification
 - extensions/memory-inject-helpers.ts
+- ResetCommand
 - skills/git-review-pipeline/SKILL.md
 - extensions/native-notifications.ts
 - extensions/operator-review-remote.ts
@@ -1331,14 +1351,16 @@
 - extensions/review-enforcement.ts
 - extensions/review-helpers.ts
 - extensions/review-scope.ts
+- Identity and Authorization
 - extensions/sdd-helpers.ts
 - skills/browser-run/references/interactive.md
 - skills/browser-run/references/login.md
 - Credential Controls
+- extensions/deployment-monitor/request.mjs
 - extensions/zz-tool-exposure-finalizer.ts
 - skills/browser-run/references/reattach.md
 - skills/cloudflare/guides/logs.md
-- Seed mode
+- extensions/deployment-recovery.ts
 - Architecture Decisions
 - skills/cloudflare/guides/products.md
 - rules/codeflare-capabilities.md
@@ -1346,9 +1368,9 @@
 - with
 - skills/cloudflare/guides/selection.md
 - scripts/local-graphify-labels.sh
-- Admin
+- EnvironmentIndex.test.tsx
 - Codeflare Specification
-- vite.config.ts
+- @dumbmice/pi-todo-loop@0.4.2
 - skills/browser-e2e/SKILL.md
 - skills/cloudflare-one/references/access.md
 - skills/cloudflare-one/references/devices.md
@@ -1427,13 +1449,14 @@
 - skills/graphify/references/extraction-spec.md
 - ContainerStubWithState
 - skills/graphify/references/maintenance.md
+- @gotgenes/pi-subagents@27.0.0
 - skills/review-scope/SKILL.md
 - skills/impeccable/reference/degraded/documenter.md
 - skills/vault-operations/SKILL.md
 - SYSTEM.md
 - skills/impeccable/reference/mode-operate.md
 - steps
-- createFBO
+- @juicesharp/rpiv-advisor@2.16.0
 - skills/impeccable/reference/new-work-world.md
 - createFBO
 - quality
@@ -1506,25 +1529,30 @@
 - extensions/00-smart-compact-config.ts
 - extensions/guard-helpers.ts
 - extensions/memory-inject.ts
+- @juicesharp/rpiv-ask-user-question@2.16.0
 - SplashSimulation
 - extensions/memory-vault.ts
 - logger
 - agents/todo-validator.md
+- @narumitw/pi-plan-mode@0.62.0
 - scripts/safe-graphify-update.sh
 - skills/review/scripts/resolve-project-root.mjs
 - skills/browser-run/SKILL.md
+- pi-evaluate@0.1.5
 - skills/impeccable/reference/critique.md
 - skills/impeccable/reference/mode-persuade.md
 - skills/impeccable/reference/overdrive.md
 - skills/impeccable/reference/typeset.md
+- pi-hermes-memory@0.15.0
 - agents/transcript-trim.md
 - skills/pr-workflow/SKILL.md
 - skills/review/SKILL.md
 - agents/vault-extract.md
-- devDependencies
-- extensions/deployment-watch/index.ts
+- pi/package.json
+- pi-mcp-adapter@7.0.1
+- pi-open-tui@0.4.10
 - extensions/disk-pressure.ts
-- extensions/deployment-watch/watch.ts
+- pi-smart-compact@11.1.0
 - Git Review Pipeline in Pi
 - extensions/graphify-native.ts
 - extensions/loop-command.ts
@@ -1549,6 +1577,7 @@
 - rules/git-workflow.md
 - rules/learned-skills.md
 - skills/browser-run/references/reattach.md
+- pi-web-access@0.49.0
 - skills/browser-run/references/replacement.md
 - skills/execution-graph/SKILL.md
 - skills/graphify/references/compatibility.md
@@ -1576,26 +1605,26 @@
 ## God Nodes (most connected - your core abstractions)
 1. `Env` - 338 edges
 2. `createMockKV()` - 207 edges
-3. `OperatorActivity` - 205 edges
+3. `OperatorActivity` - 197 edges
 4. `solid-js` - 194 edges
 5. `OperatorRegistry` - 164 edges
 6. `Layout()` - 153 edges
-7. `ValidationError` - 150 edges
-8. `AppError` - 140 edges
-9. `container` - 135 edges
-10. `hono` - 132 edges
+7. `container` - 134 edges
+8. `hono` - 132 edges
+9. `Icon()` - 127 edges
+10. `@solidjs/testing-library` - 111 edges
 
 ## Surprising Connections (you probably didn't know these)
 - `2026-06-12` --references--> `registerMessageRenderer()`  [INFERRED]
   sdd/spec/changes-archive-2026-07.md → host/__tests__/pi-smart-compact-repair.test.js
-- `Verification boundaries` --references--> `ownerInference()`  [INFERRED]
-  documentation/lanes/operators.md → host/src/operator-inference.ts
 - `Memory and version migration` --references--> `SessionManager`  [INFERRED]
   preseed/agents/claude/skills/agents-sdk/references/think.md → host/src/session-manager.ts
 - `Browser IDE Repeatedly Disconnects with WebSocket Code 1009` --references--> `createVscodeWebSocketServer()`  [INFERRED]
   documentation/lanes/troubleshooting.md → host/src/vscode-proxy.ts
-- `AD124: Bounded re-delivery replaces the memory-capture hard block` --references--> `extractionDue()`  [INFERRED]
-  documentation/decisions/README.md → preseed/agents/pi/extensions/memory-vault-helpers.ts
+- `AD121: A review boundary is a delivery subcommand, not any Git invocation` --references--> `classifyReviewBoundaryCommand()`  [INFERRED]
+  documentation/decisions/README.md → preseed/agents/pi/extensions/review-helpers.ts
+- `Enrichment pass (Phase 5 — binding for greenfield and Import Mode)` --references--> `query_graph()`  [INFERRED]
+  preseed/agents/claude/skills/sdd-init/references/scaffold.md → scripts/query_graph.py
 
 ## Import Cycles
 - 2-file cycle: `src/operators/activity.ts -> src/operators/dispatcher-owner-inference.ts -> src/operators/activity.ts`
@@ -1605,79 +1634,79 @@
 - 3-file cycle: `src/cloudflare-browser-interceptor.ts -> src/container/container-browser.ts -> src/container/container-interception.ts -> src/cloudflare-browser-interceptor.ts`
 - 5-file cycle: `src/github-interceptor.ts -> src/operators/review-boundary-preparation.ts -> src/operators/orchestrator.ts -> src/operators/activity.ts -> src/operators/operator-runtime-capability.ts -> src/github-interceptor.ts`
 
-## Communities (1593 total, 539 thin omitted)
+## Communities (1624 total, 552 thin omitted)
 
 ### Community 0 - "api/operator-management.ts"
-Cohesion: 0.04
-Nodes (70): dispatcherCapacityFields, pickDispatcherCapacities(), accessSchema, activityDetailSchema, APPLICATION_RECOVERY_BATCH_SIZE, applicationDefinitionSchema, applicationRecoveryPreviewSchema, applicationRecoveryResetInputSchema (+62 more)
+Cohesion: 0.03
+Nodes (82): accessSchema, activityDetailSchema, activityRequest(), applicationDefinitionSchema, applicationRecoveryPreviewSchema, applicationRecoveryResetInputSchema, applicationRecoveryResetSchema, cancelOwnedActivity() (+74 more)
 
 ### Community 1 - "admin-configuration.ts"
 Cohesion: 0.06
-Nodes (53): evaluateFinalSync(), FinalSyncEval, FinalSyncResult, SyncStatusRecord, buildCloneArgs(), GitCloneResolution, parseWorkspaceRepo(), resolveGitClone() (+45 more)
+Nodes (48): evaluateFinalSync(), FinalSyncEval, FinalSyncResult, SyncStatusRecord, buildCloneArgs(), GitCloneResolution, parseWorkspaceRepo(), resolveGitClone() (+40 more)
 
 ### Community 2 - "setup-enterprise-groups.test.ts"
 Cohesion: 0.01
-Nodes (217): 2026-06-14, BucketTotals, encoder, MAX_FOLDER_TOTAL_BYTES, MAX_FOLDER_TOTALS, validFolderTotals(), within(), AdminConfigurationResponseSchema (+209 more)
+Nodes (196): BucketTotals, encoder, MAX_FOLDER_TOTAL_BYTES, MAX_FOLDER_TOTALS, validFolderTotals(), within(), AdminConfigurationResponseSchema, AdminUsageDetailSchema (+188 more)
 
 ### Community 3 - "solid-js"
 Cohesion: 0.01
-Nodes (343): ../dist/metrics.js, ../dist/session.js, ../dist/session-manager.js, substituteGraphEngine(), readPiWebDependencies(), startPiWebPreload(), generatedPath, here (+335 more)
+Nodes (311): fixture, trace, substituteGraphEngine(), sandboxTask(), readPiWebDependencies(), startPiWebPreload(), generatedPath, here (+303 more)
 
 ### Community 4 - "remote-curation.ts"
 Cohesion: 0.03
-Nodes (112): getManagedEnvironmentPatKey(), getManagedEnvironmentStateKey(), deleteR2BucketIfExists(), ActivePointerSchema, assertManagedExtensions(), assertManagedPath(), assertSorted(), bytesFromHex() (+104 more)
+Nodes (120): MANAGED_RELEASE_LIMITS, getManagedEnvironmentPatKey(), getManagedEnvironmentStateKey(), ActivePointerSchema, assertManagedExtensions(), assertManagedPath(), assertSorted(), bytesFromHex() (+112 more)
 
-### Community 5 - "r2-seed.ts"
-Cohesion: 0.05
-Nodes (77): AD49: context-mode delivered as preseed plugin, not runtime install, Pi prompt ownership and budget, managedPathOwner(), HERMES_ADAPTER_KEY, readReleaseByDigest(), sha256Hex(), createR2Client(), getR2Url() (+69 more)
+### Community 5 - "egress-controller.ts"
+Cohesion: 0.02
+Nodes (133): RFC-6598, AD86: Platform-native Cloudflare primitives bypass strict Gateway egress (only direct-internet egress takes cf1:network), Requirement and Source Map, githubOAuthEntrypoint, EgressController, isHermesMarkdown(), logger, managedR2AuditData() (+125 more)
 
 ### Community 6 - "SubscribePage.tsx"
 Cohesion: 0.04
-Nodes (74): createCheckoutSession(), createPortalSession(), createSwitchSession(), getAuthProviders(), getAuthStatus(), getBillingStatus(), getPublicTiers(), getUsage() (+66 more)
+Nodes (72): createCheckoutSession(), createPortalSession(), createSwitchSession(), getAuthProviders(), getAuthStatus(), getBillingStatus(), getPublicTiers(), getUsage() (+64 more)
 
-### Community 7 - "lib/access.ts"
-Cohesion: 0.02
-Nodes (209): AD110: Terminal scrolling is buffer-authoritative on every route; held output ring-drops, AD111: Synchronized-output frames are delivered atomically at the write boundary, FitAddon Management, Claude Fullscreen TUI Does Not Scroll on Mobile, Pi Terminal Flicker or Scrollback Snaps to an Edge, @xterm/xterm, 2026-06-20, 2026-07-11 (+201 more)
+### Community 7 - "useTerminal.ts"
+Cohesion: 0.06
+Nodes (61): FloatingTerminalButtons(), getActiveTerm(), getActiveTerminalTarget(), navigatePage(), openOrCopyUrl(), pasteFromClipboard(), refocusTerminal(), sendKey() (+53 more)
 
 ### Community 8 - "src/index.ts"
-Cohesion: 0.05
-Nodes (33): @solidjs/testing-library, CloudflareProviderChooser(), CloudflareProviderChooserProps, ConfigureStep(), PAGE_COPY, REASONING_OPTIONS, REASONING_PROFILE_OPTIONS, GitHubProviderChooser() (+25 more)
+Cohesion: 0.03
+Nodes (45): @solidjs/testing-library, CloudflareProviderChooser(), CloudflareProviderChooserProps, ConfigureStep(), PAGE_COPY, REASONING_OPTIONS, REASONING_PROFILE_OPTIONS, GitHubProviderChooser() (+37 more)
 
 ### Community 9 - "impeccable-4.3.1/scripts/live-browser.js"
 Cohesion: 0.01
-Nodes (325): Agents Domain Specification, Domain Dependencies, Historical review-contract references, Key Concepts, Model Context Protocol requirements, Out of Scope, REQ-AGENT-001: Support Multiple AI Coding Agents, REQ-AGENT-002: Agent Selection at Session Creation (+317 more)
+Nodes (326): Agents Domain Specification, Domain Dependencies, Historical review-contract references, Key Concepts, Model Context Protocol requirements, Out of Scope, REQ-AGENT-001: Support Multiple AI Coding Agents, REQ-AGENT-002: Agent Selection at Session Creation (+318 more)
 
 ### Community 10 - "stores/terminal.ts"
-Cohesion: 0.02
-Nodes (136): AD105: Streamed output defers while the user reads scrollback; keyboard-open swipes are always terminal input, Batching feedback and disposal (REQ-TERM-008), Failure Index, Terminal Stuck on "Connecting" After a Mobile App-Switch, scrollTop(), 2. Contract — non-negotiables, @xterm/addon-fit, Connection (+128 more)
+Cohesion: 0.04
+Nodes (91): Batching feedback and disposal (REQ-TERM-008), Failure Index, Terminal Stuck on "Connecting" After a Mobile App-Switch, 2. Contract — non-negotiables, Connection, getTerminalWebSocketUrl(), WS_RECONNECT_BASE_MS, WS_RECONNECT_MAX_MS (+83 more)
 
 ### Community 11 - "pi/skills/impeccable/scripts/live-browser.js"
 Cohesion: 0.03
-Nodes (73): Explicit transport, REQ-OPERATOR-101: Operator budget policy, inferenceDiagnostic(), InferenceDiagnosticContext, authenticateInstalledDispatcher(), canonicalSyncKey(), canonicalSyncPrefix(), capabilityVerifier() (+65 more)
+Nodes (69): Schedule activation and publication compatibility, fixture(), REQ-OPERATOR-101: Operator budget policy, operatorAccessSessionCurrent(), inferenceDiagnostic(), InferenceDiagnosticContext, applicationDeliveryKey(), applicationInferenceAttemptAccounting() (+61 more)
 
 ### Community 12 - "conductor-production.ts"
 Cohesion: 0.33
-Nodes (6): Access Session Expiry and Restored Pages, Cloudflare Access Flow, Direct GitHub OAuth Flow, Interactive Authentication, Logout, Session issuance and refresh
+Nodes (6): Cloudflare Access Flow, Direct GitHub OAuth Flow, Human Access claims for the Operator Interface, Interactive Authentication, Logout, Session issuance and refresh
 
-### Community 13 - "ref_vitest"
+### Community 13 - "src/container/index.ts"
 Cohesion: 0.01
-Nodes (359): RFC-5987, Authentication, Cloudflare Integration, When Setup Runs, Authorization middleware, Cloudflare Connect (OAuth), Default response headers, hono (+351 more)
+Nodes (406): RFC-5987, AD66: Security-sensitive rate limiters fail closed on KV outage, Authentication, Cloudflare Integration, When Setup Runs, Authorization middleware, hono, resetAuthConfigCache() (+398 more)
 
-### Community 14 - "OnboardingPage"
-Cohesion: 0.04
-Nodes (51): 2026-06-18, markOnboardingComplete(), cloudflareConnectUrl(), cloudflareFetch(), CloudflareStatus, disconnectCloudflare(), getCloudflareStatus(), selectCloudflareAccount() (+43 more)
+### Community 14 - "fetch-helper.ts"
+Cohesion: 0.02
+Nodes (127): Access Session Expiry and Restored Pages, 2026-06-18, markOnboardingComplete(), cloudflareConnectUrl(), cloudflareFetch(), CloudflareStatus, disconnectCloudflare(), getCloudflareStatus() (+119 more)
 
-### Community 15 - "App.tsx"
-Cohesion: 0.03
-Nodes (75): getOnboardingConfig(), getSetupStatus(), getUser(), AdministrationLayout, AdministrationShell(), AdministrationSubscriptions(), AdministrationUsers(), AdminSubscriptionManagement (+67 more)
+### Community 15 - "Layout.tsx"
+Cohesion: 0.05
+Nodes (58): getOnboardingConfig(), getSetupStatus(), getUser(), AdministrationLayout, AdministrationShell(), AdministrationSubscriptions(), AdministrationUsers(), AdminSubscriptionManagement (+50 more)
 
 ### Community 16 - "impeccable-4.4.0/scripts/live-browser.js"
 Cohesion: 0.02
-Nodes (182): AD83: Vault IndexedDB cannot be persisted across sessions by keying the encryption key to the R2 bucket, Encryption and IDB Lifecycle (REQ-VAULT-008, REQ-VAULT-024, REQ-VAULT-015, REQ-VAULT-021, REQ-VAULT-023), 2026-07-24 — PR #701 round 3 (deps → main, head 8b1bd7c → knip fallout), 2026-07-24 — PR #701 round 4 (deps → main, head 423bc82 → facade-claim + mock cleanup), 2026-07-24 — PR #701 round 5 (deps → main, head 895cbbc → facade-bullet precision), 2026-07-01, getBatchSessionStatus(), killSession() (+174 more)
+Nodes (197): AD83: Vault IndexedDB cannot be persisted across sessions by keying the encryption key to the R2 bucket, Encryption and IDB Lifecycle (REQ-VAULT-008, REQ-VAULT-024, REQ-VAULT-015, REQ-VAULT-021, REQ-VAULT-023), getBatchSessionStatus(), ManagedReleaseProgress, cloneIntoSession(), CloneIntoSessionResult, handleSessionSelect(), runningVaultCard() (+189 more)
 
-### Community 17 - "conductor-capability.ts"
-Cohesion: 0.05
-Nodes (34): attachment, ConductorCapabilityOperations, DIGEST, empty, HEADERS, historyRead, HistoryReadRequest, HistoryReadResult (+26 more)
+### Community 17 - "conductor-prepared-runtime.test.ts"
+Cohesion: 0.03
+Nodes (56): Direct execution, Drive checkpoints, Installation-specific managed inference ([REQ-OPERATOR-007](../../sdd/spec/operators.md#req-operator-007-operator-aware-inference-selection)), Managed Dispatcher host, Replacement cleanup verification, Runtime and Dispatcher host, attachment, ConductorCapabilityOperations (+48 more)
 
 ### Community 18 - "activity.ts"
 Cohesion: 0.29
@@ -1685,7 +1714,7 @@ Nodes (16): credentialKey(), jsonValue(), redact(), add(), assistant(), clean(),
 
 ### Community 19 - "flue-native-fixture.ts"
 Cohesion: 0.02
-Nodes (104): endpoint(), readTourProgress(), step, tour, tourUpdate, tourIds, tourStepLimit, tourStepPattern (+96 more)
+Nodes (120): endpoint(), deleteTourProgress(), patchTourProgress(), readTourProgress(), step, tour, tourUpdate, tourIds (+112 more)
 
 ### Community 20 - "SettingsPanel.tsx"
 Cohesion: 0.03
@@ -1700,8 +1729,8 @@ Cohesion: 0.03
 Nodes (150): absolutizeUrls(), addManualContextText(), applyGlobalBarLabelState(), applyPlaceholderSizingStyles(), beginEditPin(), bindEditBadgeProxy(), bufferToBase64(), buildAnnotationsForCapture() (+142 more)
 
 ### Community 23 - "lib/access.ts"
-Cohesion: 0.01
-Nodes (163): RFC-6762, AD68: Service-token admin bypass must be environment-gated and hostname-restricted, Human Access claims for the Operator Interface, Requirement and Source Map, Onboarding GitHub Sign-in Bounces to the Landing / `/app` Shows "Authentication required", 2026-06-07, 2026-06-09, 2026-06-13 (+155 more)
+Cohesion: 0.02
+Nodes (118): RFC-6762, AD68: Service-token admin bypass must be environment-gated and hostname-restricted, Requirement and Source Map, Default response headers, Onboarding GitHub Sign-in Bounces to the Landing / `/app` Shows "Authentication required", 2026-06-13, app, AppStatusCode (+110 more)
 
 ### Community 24 - "stores/storage.ts"
 Cohesion: 0.03
@@ -1711,13 +1740,13 @@ Nodes (135): addManualContextText(), applyGlobalBarLabelState(), applyPlaceholde
 Cohesion: 0.03
 Nodes (135): addManualContextText(), applyGlobalBarLabelState(), applyPlaceholderSizingStyles(), averageRgb01(), bufferToBase64(), buildCollapsible(), buildColorModels(), buildListHtml() (+127 more)
 
-### Community 26 - "dispatcher-diagnostics-wire.ts"
-Cohesion: 0.02
-Nodes (128): count, flag, producerCodes, ProducerDiagnostic, producerDiagnosticSchema, producerRoles, Cursor, cursorSchema (+120 more)
+### Community 26 - "activity.ts"
+Cohesion: 0.01
+Nodes (267): ActivityAdmissionResult, AdmissionFailure, applicationDeliveryProofSchema, ApplicationExecutionSnapshot, ApprovedPacketRecord, approvedPacketSchema, boundaryBindingSchema, checkStart() (+259 more)
 
 ### Community 27 - "OperatorRegistry"
 Cohesion: 0.04
-Nodes (70): applicationRecoveryPrefix(), bounded(), callApplicationRecovery(), encode(), inspectRecoveryRecord(), legacyRecoveryKey(), object(), previewCursor (+62 more)
+Nodes (71): applicationRecoveryPrefix(), bounded(), encode(), inspectRecoveryRecord(), legacyRecoveryKey(), object(), previewCursor, RECOVERY_CURSOR_MAX_CHARS (+63 more)
 
 ### Community 28 - "EnvironmentIndex.test.tsx"
 Cohesion: 0.03
@@ -1728,32 +1757,32 @@ Cohesion: 0.03
 Nodes (130): addManualContextText(), applyGlobalBarLabelState(), applyParamValue(), applyPlaceholderSizingStyles(), bindEditBadgeProxy(), bufferToBase64(), buildCollapsible(), buildColorModels() (+122 more)
 
 ### Community 30 - "remote-curation.ts"
-Cohesion: 0.01
-Nodes (135): AD100: Pin the upstream rpiv-todo session-isolation fix, AD101: context-mode is foreground-owned in Pi; in-process subagents use native transports, AD102: Pi extraction delivery is root-owned, visible, and transactional, AD103: Pi extraction agents use bounded medium reasoning and one-pass inputs, AD104: Terminal viewport ownership is mode-based; xterm owns manual scrollback trimming, AD106: SDD enforcement policy is one canonical cross-agent contract with per-AC manual verification, AD107: context-mode is opt-in in Pi pending upstream memory safety, AD108: Per-AC test evidence permits multiple resolving anchors (+127 more)
+Cohesion: 0.02
+Nodes (133): AD100: Pin the upstream rpiv-todo session-isolation fix, AD101: context-mode is foreground-owned in Pi; in-process subagents use native transports, AD102: Pi extraction delivery is root-owned, visible, and transactional, AD103: Pi extraction agents use bounded medium reasoning and one-pass inputs, AD104: Terminal viewport ownership is mode-based; xterm owns manual scrollback trimming, AD105: Streamed output defers while the user reads scrollback; keyboard-open swipes are always terminal input, AD106: SDD enforcement policy is one canonical cross-agent contract with per-AC manual verification, AD107: context-mode is opt-in in Pi pending upstream memory safety (+125 more)
 
 ### Community 31 - "hermes-shutdown-merge.ts"
 Cohesion: 0.02
-Nodes (89): ../dist/hermes-shutdown-runtime.js, GatewayDefault, HermesInferenceError, InferenceOptions, Model, openHermesFileAgent(), openShutdownRoute(), failed() (+81 more)
+Nodes (82): ../dist/hermes-shutdown-runtime.js, GatewayDefault, HermesInferenceError, InferenceOptions, Model, openHermesFileAgent(), openShutdownRoute(), failed() (+74 more)
 
 ### Community 32 - "stores/terminal.ts"
 Cohesion: 0.02
-Nodes (61): ../dist/activity-tracker.js, ../dist/agent-events.js, ../dist/final-sync.js, ../dist/request-router.js, ../dist/runtime-paths.js, pack, __dirname, dockerfile (+53 more)
+Nodes (51): ../dist/activity-tracker.js, ../dist/agent-events.js, ../dist/final-sync.js, ../dist/request-router.js, ../dist/runtime-paths.js, ../dist/session.js, pack, agentFiles (+43 more)
 
 ### Community 33 - "App.tsx"
 Cohesion: 0.02
-Nodes (162): canary(), agents, OperatorInstalledDispatcherCapability, ApplicationValue, driveDispatcherRuntime(), bindDurableObjectContext(), archive(), createOperatorGitHubFixture() (+154 more)
+Nodes (149): canary(), agents, OperatorInstalledDispatcherCapability, driveDispatcherRuntime(), bindDurableObjectContext(), pendingRecipient(), within(), url() (+141 more)
 
 ### Community 34 - "site.ts"
 Cohesion: 0.01
-Nodes (278): AD57: 135-second shutdown budget for final bisync, 2026-05-19, 2026-06-04, 2026-06-29, authorize(), BROWSER_REFERENCE_KEY, BrowserHost, BrowserOperation (+270 more)
+Nodes (346): AD11: Suffix-pattern CORS with credentials, AD32: ENCRYPTION_KEY is optional, AD57: 135-second shutdown budget for final bisync, AD59: Zero-UI vault encryption with per-session DO-storage key, Decision Index, Browser IDE, Worker Environment, Requirement and Source Map (+338 more)
 
 ### Community 35 - "resumeSession"
 Cohesion: 0.02
-Nodes (117): bootstrapFormatter, captureRawValue(), nativeByteFields, nativeDomException(), safeStackFormatter(), safeStackFormatting(), snapshot(), typedArrayPrototype (+109 more)
+Nodes (121): captureRawValue(), adaptEventstream(), diagnostic(), emitTerminalError(), flushRaw(), observe(), consumeProspectiveReconciliation(), json() (+113 more)
 
 ### Community 36 - "showToast"
 Cohesion: 0.02
-Nodes (51): fixture, trace, importPiExtension(), modules, moduleUrl(), root, fixture(), originalMessages() (+43 more)
+Nodes (38): importPiExtension(), modules, moduleUrl(), root, assertTrimWindow(), fixture(), jsonl(), lifecycle() (+30 more)
 
 ### Community 37 - "showToast"
 Cohesion: 0.11
@@ -1769,7 +1798,7 @@ Nodes (96): abandonForeignSession(), abandonSupersededGo(), abortSvelteComponent
 
 ### Community 40 - "OperatorActivityDiagnostics.tsx"
 Cohesion: 0.11
-Nodes (39): diagnosticCursorQuery(), diagnosticRead(), exportOperatorActivityDiagnostics(), getOperatorActivityDiagnosticHistory(), getOperatorActivityDiagnosticRecord(), getOperatorActivityDiagnostics(), DiagnosticDetail, DiagnosticErrorMetadata (+31 more)
+Nodes (42): diagnosticCursorQuery(), diagnosticRead(), exportOperatorActivityDiagnostics(), getOperatorActivityDiagnosticHistory(), getOperatorActivityDiagnosticRecord(), getOperatorActivityDiagnostics(), DiagnosticDetail, DiagnosticErrorMetadata (+34 more)
 
 ### Community 41 - "r2-seed.ts"
 Cohesion: 0.08
@@ -1780,36 +1809,36 @@ Cohesion: 0.05
 Nodes (94): abandonForeignSession(), abandonSupersededGo(), abortSvelteComponentInjection(), applyParamDefaults(), applyParamValue(), applyPlaceholderDimensions(), applySavedSessionMeta(), checkpointPayload() (+86 more)
 
 ### Community 43 - "setLiveState"
-Cohesion: 0.06
-Nodes (30): clearPrewarmingVaultStatus(), activeSessionId(), appAuth, bucketMigrationHaltedAt(), bumpSessionStoreVersion(), chooseDashboardMode(), cloudflare, Controller (+22 more)
+Cohesion: 0.04
+Nodes (46): 2026-07-24 — PR #701 round 3 (deps → main, head 8b1bd7c → knip fallout), 2026-07-24 — PR #701 round 4 (deps → main, head 423bc82 → facade-claim + mock cleanup), 2026-07-24 — PR #701 round 5 (deps → main, head 895cbbc → facade-bullet precision), clearPrewarmingVaultStatus(), usageWarning(), DismissedLevel, [dismissedSignal, setDismissedSignal], getDismissedKey() (+38 more)
 
 ### Community 44 - "connectSSE"
 Cohesion: 0.03
-Nodes (67): coverageAction, deploy, fuzz, pentest, prChecks, promotion, release, ROOT (+59 more)
+Nodes (74): HASH_64, here, repoRoot, SHA_40_A, SHA_40_B, coverageAction, deploy, fuzz (+66 more)
 
 ### Community 45 - "connectSSE"
 Cohesion: 0.06
 Nodes (85): abortSvelteComponentInjection(), applyParamDefaults(), applyParamValue(), applyPlaceholderDimensions(), applySavedSessionMeta(), buildParamsPanel(), checkpointPayload(), clampVariantIndex() (+77 more)
 
-### Community 46 - "memory-vault.ts"
-Cohesion: 0.03
-Nodes (90): getSessions(), acknowledgeOperatorActivities(), cancelOperatorActivity(), getOperatorActivity(), listOperatorActivities(), OperatorActivityDetail, OperatorActivitySummary, piAuthFailureTitle() (+82 more)
+### Community 46 - "OperatorActivityButton.tsx"
+Cohesion: 0.06
+Nodes (38): acknowledgeOperatorActivities(), cancelOperatorActivity(), getOperatorActivity(), listOperatorActivities(), OperatorActivityDetail, piLoginRecoveryCopy, nativeSelection(), OperatorActivityButton() (+30 more)
 
 ### Community 47 - "OnboardingPage.tsx"
-Cohesion: 0.04
-Nodes (70): ActiveRound, BlockedDelivery, ClassifiedBoundary, ConsentedLaunch, currentReview(), Dependencies, docsCiDecisionJobs, execFileAsync (+62 more)
+Cohesion: 0.03
+Nodes (88): REQUEST_REVIEW_TRIAGE_EXPOSURE, ReviewTriageExposureRequest, SUBMIT_REVIEW_TRIAGE, localReviewRepository(), parse(), ActiveRound, BlockedDelivery, ClassifiedBoundary (+80 more)
 
 ### Community 48 - "TerminalArea.tsx"
 Cohesion: 0.06
 Nodes (81): applyParamDefaults(), applyPlaceholderDimensions(), applySavedSessionMeta(), clampVariantIndex(), clearHandled(), closedClipPath(), commitAcceptedVariantToDom(), completeParameterGenerationIfReady() (+73 more)
 
 ### Community 49 - "conductor-capability.ts"
-Cohesion: 0.12
-Nodes (29): createSplashSimulation(), applyInputs(), calcDeltaTime(), clickSplat(), drawDisplay(), generateColor(), handleMouseDown(), handleMouseMove() (+21 more)
+Cohesion: 0.13
+Nodes (25): createSplashSimulation(), applyInputs(), calcDeltaTime(), clickSplat(), drawDisplay(), generateColor(), handleMouseDown(), handleMouseMove() (+17 more)
 
 ### Community 50 - "operator-sync-io.ts"
 Cohesion: 0.03
-Nodes (77): 2026-08-13, 2026-08-15, 2026-08-17, 2026-08-18, 2026-08-19, 2026-08-20, 2026-08-21, 2026-08-22 (+69 more)
+Nodes (78): 2026-08-11, 2026-08-13, 2026-08-15, 2026-08-17, 2026-08-18, 2026-08-19, 2026-08-20, 2026-08-21 (+70 more)
 
 ### Community 51 - "capability-helpers.ts"
 Cohesion: 0.16
@@ -1817,7 +1846,7 @@ Nodes (16): createSplashSimulation(), applyInputs(), calcDeltaTime(), drawDispla
 
 ### Community 52 - "approval-bridge.test.ts"
 Cohesion: 0.04
-Nodes (37): Application recovery, ApplicationCoordinationScope, ApplicationExecutionRequest, RuntimeApplicationStateBinding, OperatorBrowserSummary, sealOperatorSecret(), managementProjection(), normalizePolicyJson() (+29 more)
+Nodes (46): Application recovery, callApplicationRecovery(), parseRecoveryCursor(), ApplicationCoordinationScope, sameCoordinationScope(), ApplicationExecutionRequest, RuntimeApplicationStateBinding, OperatorBrowserSummary (+38 more)
 
 ### Community 53 - "suite-gates.test.ts"
 Cohesion: 0.06
@@ -1832,20 +1861,20 @@ Cohesion: 0.06
 Nodes (77): applyParamDefaults(), applyParamValue(), applyPlaceholderDimensions(), applySavedParamValues(), applySavedSessionMeta(), buildParamsPanel(), clampVariantIndex(), clearHandled() (+69 more)
 
 ### Community 56 - "claude/manifest.json"
-Cohesion: 0.09
-Nodes (41): mount(), addNativeTarget(), api, bedrockDynamicRef, catalog, checkedCurrent(), current, describedText() (+33 more)
+Cohesion: 0.08
+Nodes (42): mount(), addNativeTarget(), api, bedrockDynamicRef, catalog, checkedCurrent(), current, describedText() (+34 more)
 
-### Community 57 - "dispatcher-owner-rpc.ts"
+### Community 57 - "execution-context.ts"
 Cohesion: 0.02
-Nodes (91): authorize(), sameApplicationValue(), sdkPublicReasonCode(), ErrorMetadata, FacetPath, Run, captureProgress(), captureResult() (+83 more)
+Nodes (112): getBucketName(), getVersionedBucketName(), trimTrailingHyphens(), base64UrlDecode(), getPublicKeys(), JWKS, JWKSchema, JWKSSchema (+104 more)
 
 ### Community 58 - "pi/skills/impeccable/scripts/modern-screenshot.umd.js"
-Cohesion: 0.07
-Nodes (74): bedrockAnthropicGatewayPath(), BedrockThinkingObservation, selectBedrockAnthropicTransport(), Accounting, addEvidence(), appendReasoningBlock(), applyProfileMapping(), applySemanticMapping() (+66 more)
+Cohesion: 0.06
+Nodes (65): CompatibilityWire, bedrockAnthropicGatewayPath(), BedrockReplayState, BedrockThinkingObservation, Accounting, addEvidence(), appendReasoningBlock(), applyProfileMapping() (+57 more)
 
 ### Community 59 - "smoke-openvscode-sidebar-image.mjs"
-Cohesion: 0.02
-Nodes (89): entry, local, parse, require, containerWorkflow, deploy, ROOT, selectorPath (+81 more)
+Cohesion: 0.03
+Nodes (77): entry, local, parse, require, containerWorkflow, deploy, ROOT, selectorPath (+69 more)
 
 ### Community 60 - "request-router.ts"
 Cohesion: 0.03
@@ -1857,15 +1886,15 @@ Nodes (32): ApprovalBridge, ApprovalBridgeError, ApprovalBridgeErrorCode, Approv
 
 ### Community 62 - "memory-vault-helpers.ts"
 Cohesion: 0.02
-Nodes (85): Domain Dependencies, Key Concepts, Out of Scope, REQ-AGENT-230: Administrator Cloudflare OAuth client configuration, REQ-ENTERPRISE-006: Deploy-Time AIG Secrets and ENTERPRISE_MODE Var, REQ-ENTERPRISE-008: Enterprise Frontend Surface Suppression, REQ-ENTERPRISE-015: Enterprise Setup User-Administration Suppression, REQ-ENTERPRISE-017: AI Gateway Configured in the Setup Wizard (+77 more)
+Nodes (84): Domain Dependencies, Key Concepts, Out of Scope, REQ-AGENT-230: Administrator Cloudflare OAuth client configuration, REQ-ENTERPRISE-006: Deploy-Time AIG Secrets and ENTERPRISE_MODE Var, REQ-ENTERPRISE-008: Enterprise Frontend Surface Suppression, REQ-ENTERPRISE-015: Enterprise Setup User-Administration Suppression, REQ-ENTERPRISE-017: AI Gateway Configured in the Setup Wizard (+76 more)
 
 ### Community 63 - "useTerminal.ts"
 Cohesion: 0.02
 Nodes (84): Domain Dependencies, Key Concepts, Out of Scope, REQ-ENTERPRISE-018: Governed Mode Toggle and Configuration Surface, REQ-ENTERPRISE-019: View-Only Storage (download disable), REQ-ENTERPRISE-020: Governed Mode Re-Encrypt Migration Engine, REQ-ENTERPRISE-030: Managed-resource Storage enforcement, REQ-ENTERPRISE-086: Governed Mode Migration Multipart Safety (+76 more)
 
-### Community 64 - "web-ui/src/types.ts"
-Cohesion: 0.02
-Nodes (174): OnboardingPage, CreateSessionDialog(), CreateSessionDialogProps, SessionAgentChoices(), handleSessionSelect(), recoveryDeleteToken(), DashboardProps, ClonePickerNewSession() (+166 more)
+### Community 64 - "terminal-workspace.ts"
+Cohesion: 0.05
+Nodes (61): recoveryDeleteToken(), SessionContextMenu(), handleDeleteConfirm(), handleKill(), handleRenameSubmit(), handleStop(), resetTransient(), SessionDropdown() (+53 more)
 
 ### Community 65 - "initPageChat"
 Cohesion: 0.08
@@ -1877,7 +1906,7 @@ Nodes (72): abortSvelteComponentInjection(), applyEditing(), beginNewLiveConfigu
 
 ### Community 67 - "initPageChat"
 Cohesion: 0.03
-Nodes (70): Schedule activation and publication compatibility, activateApplicationRuns(), applicationActivationCommand, applicationActivationResponse, cleanup, collection, count, detailSchema (+62 more)
+Nodes (69): applicationActivationCommand, applicationActivationResponse, cleanup, collection, count, detailSchema, effectReceiptsSchema, inferenceSelectionSchema (+61 more)
 
 ### Community 68 - "Exact-head review"
 Cohesion: 0.08
@@ -1893,31 +1922,31 @@ Nodes (69): abandonForeignSession(), abandonSupersededGo(), abortSvelteComponent
 
 ### Community 71 - "initPageChat"
 Cohesion: 0.03
-Nodes (68): AD75: Pi graphify tools replaced by a first-party native extension, scrollHeight(), workspaceMemoryApi(), 2026-02-22, 2026-02-25, 2026-02-26, 2026-02-28, 2026-03-01 (+60 more)
+Nodes (66): AD75: Pi graphify tools replaced by a first-party native extension, scrollHeight(), workspaceMemoryApi(), 2026-02-22, 2026-02-25, 2026-02-26, 2026-02-28, 2026-03-01 (+58 more)
 
 ### Community 72 - "dockerfile-dependency-integrity.test.js"
-Cohesion: 0.01
-Nodes (222): AD11: Suffix-pattern CORS with credentials, AD13: Per-user scoped R2 tokens, Decision Index, Historical Administration Checks, Module-Level Caches, Setup Implementation Boundary, Worker Environment, resetAuthConfigCache() (+214 more)
+Cohesion: 0.03
+Nodes (126): AD30: Worker name from Host header, Error Response Format, Configuration Source Ownership, Historical Administration Checks, Module-Level Caches, Setup Implementation Boundary, Setup configure fails or appears locked, REQ-SETUP-004: Setup is idempotent (+118 more)
 
 ### Community 73 - "backend-generation.test.ts"
-Cohesion: 0.06
-Nodes (19): AD47: PTY keepalive as safety net only, not the idle policy, AGENT_EVENT_FRAMES, AGENT_EVENT_KINDS_BY_FRAME, AGENT_EVENT_LIMITS, AgentEventAction, AgentEventClient, AgentEventDisposition, AgentEventDrainResult (+11 more)
+Cohesion: 0.05
+Nodes (21): AD47: PTY keepalive as safety net only, not the idle policy, AGENT_EVENT_FRAMES, AGENT_EVENT_KINDS_BY_FRAME, AGENT_EVENT_LIMITS, AgentEventAction, AgentEventClient, AgentEventDisposition, AgentEventDrainResult (+13 more)
 
 ### Community 74 - "Interaction and Focus Model"
-Cohesion: 0.05
+Cohesion: 0.06
 Nodes (51): parseSessionEntries(), MemoryVaultPi, activeExecutionPath(), appendEntry(), appendPrompt(), checkRecovery(), run(), start() (+43 more)
 
-### Community 75 - "pi-goal-review-control-patch.test.js"
-Cohesion: 0.11
-Nodes (35): scheduled(), getUsageReportNextKey(), isUsageRate(), claimReportDelivery(), completeReportDelivery(), createDueScheduledDispatch(), createReportDispatch(), dateOnly() (+27 more)
+### Community 75 - "container/index.test.ts"
+Cohesion: 0.02
+Nodes (63): 2026-05-19, ContainerHost, getBucketName(), refreshMcpPortalConfiguration(), setBucketName(), updateEnvVars(), applyBucketName(), applyPrefsOnRestart() (+55 more)
 
 ### Community 76 - "extension.ts"
 Cohesion: 0.04
-Nodes (54): createActivityTracker(), getPrewarmConfig(), buildTabConfigMap(), createServerState(), createWsEventLogger(), getWorkingDirectory(), log(), OPENVSCODE (+46 more)
+Nodes (57): createActivityTracker(), OperatorInferenceOwnerResolver, getPrewarmConfig(), RequestRouterDeps, buildTabConfigMap(), createServerState(), createWsEventLogger(), getWorkingDirectory() (+49 more)
 
-### Community 77 - "operator-review-selector.ts"
-Cohesion: 0.09
-Nodes (46): compoundRestPrCandidate(), findGitRoot(), recallActiveRepo(), rememberActiveRepoFromToolResult(), resolveShellInvocationRepo(), ShellInvocation, shellInvocations(), SessionContext (+38 more)
+### Community 77 - "review-helpers.ts"
+Cohesion: 0.05
+Nodes (111): ACTIVE_REPO_KEY, ActiveRepoMemory, activeRepoMemory, activeRepoMemoryExtension(), bindingMutation(), commandInvocations(), compoundRestPrCandidate(), effectivePath() (+103 more)
 
 ### Community 78 - "web-ui/package.json"
 Cohesion: 0.07
@@ -1925,7 +1954,7 @@ Nodes (30): canonicalPath(), HEADERS, OperatorSyncCoordinator, OperatorSyncHttpC
 
 ### Community 79 - "compact-session-captures.mjs"
 Cohesion: 0.07
-Nodes (88): announceVaultBlock(), blockedRevision(), CACHE_DIR, cadenceWindowKey(), captureInstant(), captureOutputPath(), captureProgress(), cleanupVaultEvidence() (+80 more)
+Nodes (86): TranscriptTrimIdentity, ActiveMemoryRequest, ActiveVaultRequest, announceVaultBlock(), blockedRevision(), CACHE_DIR, cadenceWindowKey(), captureInstant() (+78 more)
 
 ### Community 80 - "reasoning-discovery.ts"
 Cohesion: 0.03
@@ -1935,17 +1964,17 @@ Nodes (66): Browser IDE, Domain Dependencies, Key Concepts, Out of Scope, REQ-ID
 Cohesion: 0.04
 Nodes (74): skills, tools, fixture(), capabilityExtension(), CapabilityParams, ExtensionAPI, activateRegisteredTools(), activationGroup() (+66 more)
 
-### Community 82 - "codex-prompt-cache.test.mjs"
-Cohesion: 0.04
-Nodes (25): bootErrnos, bootSignals, BootTiming, HealthSample, PI_WEB_ATTACHMENT_BODY_LIMIT, PI_WEB_PORT, PiWebServices, HASH_64 (+17 more)
+### Community 82 - "pi/package.json"
+Cohesion: 0.09
+Nodes (12): chunks, codexChunks, developer, installed, installedAI, installedRoot(), lock, model (+4 more)
 
 ### Community 83 - "Dashboard"
 Cohesion: 0.04
-Nodes (61): Dashboard(), bindBrowserBand(), cancelTap(), endTap(), moveTap(), reveal(), withinTap(), directPiLaunch() (+53 more)
+Nodes (41): getDownloadUrl(), Dashboard(), bindBrowserBand(), cancelTap(), endTap(), moveTap(), reveal(), withinTap() (+33 more)
 
-### Community 84 - "OperatorDetail"
-Cohesion: 0.14
-Nodes (35): emptyPolicy(), OperatorDetail(), allowedCapabilities(), allowedProfiles(), application(), assessmentUrl(), automaticConsentEligible(), automaticStatus() (+27 more)
+### Community 84 - "cloudflare-browser-interceptor.ts"
+Cohesion: 0.05
+Nodes (47): AD93: Refresh the non-enterprise Cloudflare OAuth token at the `api.cloudflare.com` boundary, reusing the browser interceptor, 2026-07-04, CloudflareBrowserInterceptor, INTERCEPTED_CF_BROWSER_HOSTS, INTERCEPTED_CF_OAUTH_HOSTS, isBrowserRenderingPath(), jsonError(), logger (+39 more)
 
 ### Community 85 - "api/operator-management.ts"
 Cohesion: 0.07
@@ -1956,12 +1985,12 @@ Cohesion: 0.07
 Nodes (59): applyParamDefaults(), applyParamValue(), applySavedSessionMeta(), buildParamsPanel(), checkpointPayload(), clampVariantIndex(), clearHandled(), closedClipPath() (+51 more)
 
 ### Community 87 - "Impeccable Frontend Design Skill"
-Cohesion: 0.12
-Nodes (8): ACTIVE_REPO_KEY, Context, filesystem, git(), gitIo, producer(), repository(), root()
+Cohesion: 0.07
+Nodes (16): __dirname, hermeticEnv(), HOOK, runHook(), runHookWithHome(), sentinel(), ACTIVE_REPO_KEY, Context (+8 more)
 
 ### Community 88 - "operator-review-remote.ts"
-Cohesion: 0.08
-Nodes (30): getManagementChoices(), listManagedOperators(), registerManagedOperator(), name(), OperatorManagement(), cancelSearch(), changeQuery(), feedback() (+22 more)
+Cohesion: 0.06
+Nodes (47): dispatcherCapacityFields, getManagedOperator(), getManagementChoices(), listManagedOperators(), ManagementAccess, ManagementDetail, saveOperatorCapabilities(), denied() (+39 more)
 
 ### Community 89 - "connectSSE"
 Cohesion: 0.07
@@ -1972,8 +2001,8 @@ Cohesion: 0.07
 Nodes (58): actionLabel(), applyConfigureBarChrome(), bindConfigureCountPillTooltip(), bindConfigureInlineControlHover(), bindConfigureModifierPillHover(), buildConfigureActionControl(), buildConfigureCountControl(), buildConfigureRow() (+50 more)
 
 ### Community 91 - "review-helpers.ts"
-Cohesion: 0.04
-Nodes (35): deactivate(), awaitInput(), boundedList(), boundedTail(), buildNativePiPrompt(), replay(), ContextSections, isString() (+27 more)
+Cohesion: 0.05
+Nodes (34): deactivate(), awaitInput(), boundedList(), boundedTail(), buildNativePiPrompt(), replay(), ContextSections, isString() (+26 more)
 
 ### Community 92 - "Canonical documentation lanes"
 Cohesion: 0.04
@@ -2001,15 +2030,15 @@ Nodes (55): armPageChatForTyping(), attachSteerFocusDebug(), attachSteerFocusGua
 
 ### Community 98 - "verify-pi-prompt.mjs"
 Cohesion: 0.01
-Nodes (487): Enterprise Mode Runtime Configuration, Requirement and Source Map, REQ-ENTERPRISE-012: Setup-Configured Dynamic-Route Catalog and Access-Group List, currentNativeProviders(), loadEnterpriseRouteConfig(), ResolvedNativeTarget, resolveRouteCatalog(), accessSchema (+479 more)
+Nodes (507): REQ-ENTERPRISE-012: Setup-Configured Dynamic-Route Catalog and Access-Group List, applyDefaultDrift(), currentNativeProviders(), NativeProviderState, ResolvedNativeTarget, resolveRouteCatalog(), accessSchema, AdministrationMode (+499 more)
 
 ### Community 99 - "agent-sidebar/package.json"
 Cohesion: 0.07
 Nodes (55): armPageChatForTyping(), attachSteerFocusDebug(), attachSteerFocusGuard(), buildSteerProcessingDots(), buildSteerQueueHint(), clearSteerAwaitTimer(), clearSteerFocusRecoverTimer(), collapsePageChat() (+47 more)
 
 ### Community 100 - "extension-persistence.ts"
-Cohesion: 0.03
-Nodes (78): Direct execution, Drive checkpoints, Installation-specific managed inference ([REQ-OPERATOR-007](../../sdd/spec/operators.md#req-operator-007-operator-aware-inference-selection)), Managed Dispatcher host, Replacement cleanup verification, Runtime and Dispatcher host, filterDispatcherTailEvents(), OperatorDispatcherTail (+70 more)
+Cohesion: 0.02
+Nodes (114): filterDispatcherTailEvents(), OperatorDispatcherCapability, OperatorDispatcherTail, OperatorDriveResult, DispatcherCapacityPolicy, runtimeSchema, FacetPath, Run (+106 more)
 
 ### Community 101 - "interception-policy.ts"
 Cohesion: 0.07
@@ -2032,8 +2061,8 @@ Cohesion: 0.08
 Nodes (54): applyEditing(), buildLocatorForLeaf(), clearStoredManualApplyState(), copyEditContainerContext(), copyEditLeafContext(), discardOrphanedSession(), dismissToast(), documentRefForElement() (+46 more)
 
 ### Community 106 - "OperatorApplicationFields.tsx"
-Cohesion: 0.11
-Nodes (26): DurationField(), object(), OperatorApplicationFields(), change(), update(), definition(), Fields(), entries() (+18 more)
+Cohesion: 0.17
+Nodes (18): DurationField(), object(), OperatorApplicationFields(), change(), update(), definition(), Fields(), entries() (+10 more)
 
 ### Community 107 - "usage-report-scheduler.ts"
 Cohesion: 0.08
@@ -2063,9 +2092,9 @@ Nodes (52): armPageChatForTyping(), attachSteerFocusDebug(), attachSteerFocusGua
 Cohesion: 0.08
 Nodes (52): armPageChatForTyping(), attachSteerFocusDebug(), attachSteerFocusGuard(), buildSteerProcessingDots(), buildSteerQueueHint(), clearSteerAwaitTimer(), clearSteerFocusRecoverTimer(), collapsePageChat() (+44 more)
 
-### Community 114 - "StorageBrowser.test.tsx"
+### Community 114 - "vscode-native-chat.ts"
 Cohesion: 0.04
-Nodes (27): StoragePanel(), StoragePanelProps, [mockBreadcrumbs, setMockBreadcrumbs], mockClosePreview, [mockCurrentPrefix, setMockCurrentPrefix], mockDeleteSelected, { mockExtractFilesFromDrop }, mockFetchStats (+19 more)
+Nodes (26): StoragePanel(), [mockBreadcrumbs, setMockBreadcrumbs], mockClosePreview, [mockCurrentPrefix, setMockCurrentPrefix], mockDeleteSelected, { mockExtractFilesFromDrop }, mockFetchStats, mockLoadMore (+18 more)
 
 ### Community 115 - "terminal-link-provider.ts"
 Cohesion: 0.06
@@ -2077,23 +2106,23 @@ Nodes (30): activate(), CHAT_LOCATION_EDITOR, CHAT_LOCATION_PANEL, createBackend
 
 ### Community 117 - "Graph-first system orientation"
 Cohesion: 0.01
-Nodes (179): 2026-11-07, 2026-11-08, 2026-11-09, 2026-11-11, 2026-11-13, 2026-11-14, 2026-11-15, 2026-11-15: Application runtime traceability and preservation (+171 more)
+Nodes (180): 2026-11-07, 2026-11-08, 2026-11-09, 2026-11-11, 2026-11-13, 2026-11-14, 2026-11-15, 2026-11-15: Application runtime traceability and preservation (+172 more)
 
 ### Community 118 - "@solidjs/testing-library"
 Cohesion: 0.05
-Nodes (38): Adaptation Strategies, Assess Adaptation Challenge, Implement & Verify, Orientation & foldables, Phone → Tablet (iPad / large screens), Platform → platform (iOS ↔ Android), Web → native (porting a website or web app), 1. Accessibility (VoiceOver / TalkBack) (+30 more)
-
-### Community 119 - "EnvironmentAreaFields.tsx"
-Cohesion: 0.05
 Nodes (37): Assess Adaptation Challenge, Implement & Verify, Android platform, Color & theming, Components & motion, Layout & structure, The Android slop test, Touch targets (+29 more)
 
-### Community 120 - "bedrock-anthropic-native-adapter.ts"
-Cohesion: 0.09
-Nodes (30): devDependencies, agents@0.37.0, @cloudflare/vitest-plugin@1.6.1, esbuild@0.28.2, fast-check@^4.11.0, knip@^6.56.2, oxlint@^1.98.0, typebox@1.4.9 (+22 more)
+### Community 119 - "EnvironmentAreaFields.tsx"
+Cohesion: 0.06
+Nodes (32): Assess Adaptation Challenge, Implement & Verify, Recommended Actions, Save the Report, Craft (deprecated alias), Impeccable Documenter, Input Contract, Output Contract (+24 more)
 
-### Community 121 - "upgrade-dispatcher.ts"
+### Community 120 - "bedrock-anthropic-native-adapter.ts"
+Cohesion: 0.06
+Nodes (47): dependencies, @actions/artifact@6.3.1, aws4fetch@^1.0.20, @cloudflare/containers@^0.3.7, @earendil-works/pi-ai@1.10.0, edgepush@0.1.1, hono@^4.13.27, @modelcontextprotocol/sdk@1.32.2 (+39 more)
+
+### Community 121 - "operator-runtime-capability.ts"
 Cohesion: 0.08
-Nodes (39): AUTH_EXEMPT_PATHS, AuthOutcome, checkContainerAuth(), safeTokenCompare(), PiWebProxy, ProxyTarget, createUpgradeDispatcher(), handleUpgrade() (+31 more)
+Nodes (36): AUTH_EXEMPT_PATHS, AuthOutcome, checkContainerAuth(), safeTokenCompare(), PiWebProxy, ProxyTarget, createUpgradeDispatcher(), handleUpgrade() (+28 more)
 
 ### Community 122 - "vault-view.ts"
 Cohesion: 0.04
@@ -2103,9 +2132,9 @@ Nodes (49): rewriteCookie(), 2026-07-16 — incremental PR-sync review (3cc02db.
 Cohesion: 0.03
 Nodes (58): Domain Dependencies, Key Concepts, Out of Scope, REQ-OPS-048: Cleanup-safe service and Browser IDE state, REQ-SESSION-001: Session creation with complete D1 record, REQ-SESSION-002: One container per session (isolation), REQ-SESSION-003: R2 bucket mounted and synced on start, REQ-SESSION-004: Idle containers sleep after configurable timeout (+50 more)
 
-### Community 124 - "solid-js"
-Cohesion: 0.01
-Nodes (215): solid-js, @solidjs/web, cloneIntoSession(), CloneIntoSessionArgs, getGithubOwnedRepoCounts(), getGithubRepos(), githubConnectUrl(), githubFetch() (+207 more)
+### Community 124 - "proof.ts"
+Cohesion: 0.02
+Nodes (197): solid-js, @solidjs/web, getViewUrl(), StorageStatsResponse, CreateSessionDialog(), CreateSessionDialogProps, SessionAgentChoices(), DashboardProps (+189 more)
 
 ### Community 125 - "review-command.ts"
 Cohesion: 0.18
@@ -2128,12 +2157,12 @@ Cohesion: 0.04
 Nodes (49): AIG_GATEWAY_URL, AIG_TOKEN, CF_ACCESS_CLIENT_SECRET, CLOUDFLARE_ACCOUNT_ID, CLOUDFLARE_API_TOKEN, CODING_AGENTS, CONTAINER_SSH_PUBLIC_KEY, DOCKERHUB_USER (+41 more)
 
 ### Community 130 - "review-completion-state.mjs"
-Cohesion: 0.04
-Nodes (88): sentinel(), setInterval(), rememberActiveRepo(), ACTIVE_REPO_FILE, activeRepo(), commandText(), createBooleanOptions, createValueOptions (+80 more)
+Cohesion: 0.05
+Nodes (83): rememberActiveRepo(), ACTIVE_REPO_FILE, activeRepo(), commandText(), createBooleanOptions, createValueOptions, currentHead(), effectivePathForCommand() (+75 more)
 
 ### Community 131 - "BaseLayout.astro"
-Cohesion: 0.06
-Nodes (35): Agent Browser Notifications Never Appear, `/api/*` Returns HTML (SPA Swallow), Auth Error After Successful Access Login, Browser IDE agent leaves a duplicate or orphaned process ([REQ-IDE-008](../../sdd/spec/browser-ide.md#req-ide-008-ide-agent-process-lifecycle)), Browser IDE Repeatedly Disconnects with WebSocket Code 1009, Browser IDE theme, keyboard layout, Explorer state, or open files do not persist ([REQ-IDE-002](../../sdd/spec/browser-ide.md#req-ide-002-session-isolated-ide-not-bucket-stable), [REQ-IDE-016](../../sdd/spec/browser-ide.md#req-ide-016-bounded-ide-state-capture-and-restore-ordering), [REQ-IDE-057](../../sdd/spec/browser-ide.md#req-ide-057-browser-ide-state-capture-at-editor-exit)), Browser IDE URL exposes or accepts a workspace selector ([REQ-IDE-012](../../sdd/spec/browser-ide.md#req-ide-012-fixed-clean-browser-ide-workspace-selection), [REQ-IDE-015](../../sdd/spec/browser-ide.md#req-ide-015-clean-browser-ide-url-and-private-workspace-selection), [REQ-IDE-035](../../sdd/spec/browser-ide.md#req-ide-035-canonical-browser-ide-workspace-projection)), Chrome in CI (+27 more)
+Cohesion: 0.04
+Nodes (50): Pi Chat handoff, Trace Vibe proxy failures, Agent Browser Notifications Never Appear, `/api/*` Returns HTML (SPA Swallow), Auth Error After Successful Access Login, Browser IDE agent leaves a duplicate or orphaned process ([REQ-IDE-008](../../sdd/spec/browser-ide.md#req-ide-008-ide-agent-process-lifecycle)), Browser IDE Repeatedly Disconnects with WebSocket Code 1009, Browser IDE theme, keyboard layout, Explorer state, or open files do not persist ([REQ-IDE-002](../../sdd/spec/browser-ide.md#req-ide-002-session-isolated-ide-not-bucket-stable), [REQ-IDE-016](../../sdd/spec/browser-ide.md#req-ide-016-bounded-ide-state-capture-and-restore-ordering), [REQ-IDE-057](../../sdd/spec/browser-ide.md#req-ide-057-browser-ide-state-capture-at-editor-exit)) (+42 more)
 
 ### Community 132 - "createSplashSimulation"
 Cohesion: 0.10
@@ -2144,20 +2173,20 @@ Cohesion: 0.19
 Nodes (26): adrLedger(), callSites(), changedFiles(), citedBy(), clip(), DECL_SHAPES, declarationIndex(), declaredDependencies() (+18 more)
 
 ### Community 134 - "memory-inject.ts"
-Cohesion: 0.03
-Nodes (69): concurrency, cancel-in-progress, group, name, pins, paths, piLibraries, script (+61 more)
+Cohesion: 0.06
+Nodes (38): pins, paths, __dirname, workflow, agyCandidate, repo, agyCandidate, digest (+30 more)
 
 ### Community 135 - "pi/manifest.json"
 Cohesion: 0.10
 Nodes (44): ADR_INDEX_HEADERS, ADR_SEMANTIC_STOP_WORDS, ADR_STATES, adrField(), adrRenderedText(), adrSemanticTokens(), adrSentenceCount(), adrStateFromStatus() (+36 more)
 
-### Community 136 - "EnvironmentIndex.test.tsx"
-Cohesion: 0.03
-Nodes (96): @solidjs/router, ConfigurationRun, getAdminConfiguration(), getAdminUsage(), getConfigurationRun(), getConfigurationRuns(), ActivityPage, AdministrationOverview (+88 more)
+### Community 136 - "EnvironmentIndex.tsx"
+Cohesion: 0.04
+Nodes (75): @solidjs/router, ConfigurationRun, getAdminConfiguration(), getAdminUsage(), getConfigurationRun(), getConfigurationRuns(), getUsageReportDeliveries(), sendUsageReportTest() (+67 more)
 
 ### Community 137 - "push-sender.ts"
-Cohesion: 0.05
-Nodes (80): AD54: Vault directory must use a non-hidden basename, AD79: Image-baked Pi extension transpile cache, AD90: Governed Mode preseed bake + checksum delta initial sync, bisync_with_r2(), claude_context_mode_is_selected(), cleanup_agent_transcripts(), cleanup_main_transcripts(), cleanup_old_pi_transcripts() (+72 more)
+Cohesion: 0.07
+Nodes (63): AD54: Vault directory must use a non-hidden basename, AD79: Image-baked Pi extension transpile cache, AD90: Governed Mode preseed bake + checksum delta initial sync, bisync_with_r2(), claude_context_mode_is_selected(), cleanup_agent_transcripts(), cleanup_main_transcripts(), cleanup_old_pi_transcripts() (+55 more)
 
 ### Community 138 - "Operators"
 Cohesion: 0.05
@@ -2165,11 +2194,11 @@ Nodes (43): activationEvents, capabilities, untrustedWorkspaces, contributes, ch
 
 ### Community 139 - "entrypoint.sh"
 Cohesion: 0.08
-Nodes (36): filterDocsForMode(), main(), parseGeneratedSeed(), claudeDir, descChars(), __dirname, frontmatter(), generatedSeedPath (+28 more)
+Nodes (35): filterDocsForMode(), main(), parseGeneratedSeed(), claudeDir, descChars(), __dirname, frontmatter(), generatedSeedPath (+27 more)
 
 ### Community 140 - "host/package.json"
 Cohesion: 0.04
-Nodes (49): Domain Dependencies, Key Concepts, Memory, Out of Scope, REQ-MEM-001: Conversation context automatically captured to vault, REQ-MEM-002: Capture triggers every 20 user messages and on resume, REQ-MEM-004: Vault contents synced to R2 across sessions, REQ-MEM-006: Memory available only in Pro (Advanced) mode (+41 more)
+Nodes (50): Domain Dependencies, Key Concepts, Memory, Out of Scope, REQ-MEM-001: Conversation context automatically captured to vault, REQ-MEM-002: Capture triggers every 20 user messages and on resume, REQ-MEM-004: Vault contents synced to R2 across sessions, REQ-MEM-006: Memory available only in Pro (Advanced) mode (+42 more)
 
 ### Community 141 - "pi-post-compaction-recall.test.ts"
 Cohesion: 0.04
@@ -2192,20 +2221,20 @@ Cohesion: 0.08
 Nodes (41): agentHasWorkInFlight(), agentStatusText(), applyLiveBarPreference(), barPaletteForTheme(), brandMarkSvg(), buildDesignHeader(), cursorForInsertAxis(), designPanelCss() (+33 more)
 
 ### Community 147 - "initPageChat"
-Cohesion: 0.05
-Nodes (67): Codeflare agent guide, concurrency, cancel-in-progress, group, env, NODE_COMPILE_CACHE, name, buildHarness() (+59 more)
+Cohesion: 0.04
+Nodes (83): Codeflare agent guide, concurrency, cancel-in-progress, group, name, run-name, concurrency, cancel-in-progress (+75 more)
 
 ### Community 148 - "Graphify Skill"
-Cohesion: 0.15
-Nodes (43): ARCHIVE_FILENAME, ARCHIVE_HEADER, atomicWrite(), beginMarker(), buildSessionArchive(), canonicalJson(), captureDay(), captureTime() (+35 more)
+Cohesion: 0.12
+Nodes (47): prepare(), repoRoot, run(), SCRIPT, ARCHIVE_FILENAME, ARCHIVE_HEADER, atomicWrite(), beginMarker() (+39 more)
 
 ### Community 149 - "el"
-Cohesion: 0.04
-Nodes (40): rgb(), Craft (deprecated alias), Craft floor, Refuse, Verify, Impeccable Documenter, Input Contract, Output Contract (+32 more)
+Cohesion: 0.05
+Nodes (33): Act on the receipt, Assemble and review, Plan and asset review, Plan, capture, serve, Core Rule, Decision Comps, Impeccable Asset Producer, Input Contract (+25 more)
 
-### Community 150 - "kv-keys.ts"
-Cohesion: 0.02
-Nodes (252): AD37: KV as billing read cache -- Signal and Sync (CF-015), AD87: EgressController re-signs own-account R2 (container holds a placeholder key), bridges WebSocket upgrades, and resolves strict via props, Direct activation and tier acceptance, Container Environment, Storage Quota (REQ-STOR-006, REQ-STOR-014), codingAgentProjectionIdentity(), DEFAULT_SELECTION, isCodingAgentProjectionIdentity() (+244 more)
+### Community 150 - "container/lifecycle.ts"
+Cohesion: 0.01
+Nodes (325): AD13: Per-user scoped R2 tokens, AD49: context-mode delivered as preseed plugin, not runtime install, AD87: EgressController re-signs own-account R2 (container holds a placeholder key), bridges WebSocket upgrades, and resolves strict via props, AD89: Governed Mode, deployment-wide R2 SSE-C disable via a KV toggle, with lossless in-place re-encrypt migration, AD91: Governed Mode migration is a verified, gated, chunked state machine (REPLACE copy), not a boolean-marker lazy reconcile, Guided tour progress, Preferences, Container Environment (+317 more)
 
 ### Community 151 - "operators/consumer-contracts.ts"
 Cohesion: 0.05
@@ -2221,11 +2250,11 @@ Nodes (6): assessmentSchema, citation, commit, id, parsePublishableAssessment(),
 
 ### Community 154 - "showToast"
 Cohesion: 0.02
-Nodes (143): 2026-06-24, Layout(), activeChatCompactHeight(), activeChatPanelSize(), activeVibeStartError(), anotherVaultPreparing(), awaitingChatStart(), canSwitchMode() (+135 more)
+Nodes (150): 2026-06-26, disconnectMcpPortal(), getMcpPortalStatuses(), mcpPortalConnectUrl(), McpPortalRecovery, McpPortalStatus, PortalStatusesSchema, PortalStatusSchema (+142 more)
 
 ### Community 155 - "el"
 Cohesion: 0.14
-Nodes (33): Input-prefix caching and accounting, Token accounting, adaptInvoke(), assistantContent(), BedrockAnthropicTransport, BedrockThinkingObserver, bedrockToolId(), boundedString() (+25 more)
+Nodes (35): Input-prefix caching and accounting, Requirement and Source Map, Token accounting, adaptBedrockAnthropicResponse(), adaptInvoke(), assistantContent(), BedrockAnthropicTransport, BedrockThinkingObserver (+27 more)
 
 ### Community 156 - "herdr-agent-status.ts"
 Cohesion: 0.18
@@ -2237,11 +2266,11 @@ Nodes (6): serverTimeFs, serverTimeObject, TestCodeflareCompletedCopyKeepsIndepe
 
 ### Community 158 - "safe-local-check.mjs"
 Cohesion: 0.07
-Nodes (28): digest(), InferenceSession, JsonObject, keys(), Model, OperatorInferenceOwner, allowed(), createOperatorInferenceOwnerResolver() (+20 more)
+Nodes (29): Verification boundaries, digest(), InferenceSession, JsonObject, keys(), Model, OperatorInferenceOwner, allowed() (+21 more)
 
-### Community 159 - "lane-triage.mjs"
-Cohesion: 0.36
-Nodes (9): AUDIT_LINES, bulkOpAudit(), git(), main(), parseArgs(), readConfig(), resolveLayout(), roundCounter() (+1 more)
+### Community 159 - "pi-validator-native.test.js"
+Cohesion: 0.04
+Nodes (51): load(), nativeValidator(), openTranscript(), prepare(), seed, assignment(), check, create (+43 more)
 
 ### Community 160 - "host/src/types.ts"
 Cohesion: 0.05
@@ -2264,16 +2293,16 @@ Cohesion: 0.07
 Nodes (38): applyOriginalAttrsToSvelteAnchor(), averageRgb01(), captureAndEmit(), captureChromeNodes(), captureElementFromRenderedAncestor(), captureElementToBlob(), checkpointPayload(), commitAcceptedSvelteComponentToDom() (+30 more)
 
 ### Community 165 - "mountSvelteComponentVariant"
-Cohesion: 0.14
+Cohesion: 0.13
 Nodes (27): Check Code startup questions, close(), identity(), inlineImageFixture(), json(), listen(), messages(), qualify() (+19 more)
 
 ### Community 166 - "dynamic-route-inventory.ts"
-Cohesion: 0.06
-Nodes (34): AD74: Enterprise LLM transport on the AI Gateway REST API, Caller-owned Cloudflare credentials, Detailed Recovery Notes, Discovery does not confirm a profile, Enterprise AI Routing cannot load routes or inventory, Enterprise Governed Mode: after flipping the R2 SSE-C toggle, R2 sync fails and the vault never becomes ready (some objects 400 on read), Enterprise Mode: agent fails with opaque "Connection error" but `curl https://api.openai.com` from the same container succeeds, Enterprise Mode: agent hits a non-OpenAI provider error (e.g. Pi → AWS Bedrock `UnrecognizedClientException`), uses the wrong model, or **no request reaches the AI Gateway** (empty gateway logs) (+26 more)
+Cohesion: 0.07
+Nodes (27): Caller-owned Cloudflare credentials, Detailed Recovery Notes, Discovery does not confirm a profile, Enterprise AI Routing cannot load routes or inventory, Enterprise Governed Mode: after flipping the R2 SSE-C toggle, R2 sync fails and the vault never becomes ready (some objects 400 on read), Enterprise Mode: agent fails with opaque "Connection error" but `curl https://api.openai.com` from the same container succeeds, Enterprise Mode: agent hits a non-OpenAI provider error (e.g. Pi → AWS Bedrock `UnrecognizedClientException`), uses the wrong model, or **no request reaches the AI Gateway** (empty gateway logs), Enterprise Mode: container traffic goes out directly (not through the Gateway) when you expected it routed (+19 more)
 
 ### Community 167 - "package-resources.ts"
 Cohesion: 0.05
-Nodes (28): Configuration Steps, Error Recovery, Helper Endpoints, KV State Management, NDJSON Stream Contract, Rate Limiting, Request Format, Setup (+20 more)
+Nodes (27): Configuration Steps, Error Recovery, Helper Endpoints, KV State Management, NDJSON Stream Contract, Rate Limiting, Request Format, Setup (+19 more)
 
 ### Community 168 - "operator-boundary-action.mjs"
 Cohesion: 0.12
@@ -2285,15 +2314,15 @@ Nodes (38): abandonForeignSession(), clearStoredManualApplyState(), discardOrpha
 
 ### Community 170 - "local-statusline.ts"
 Cohesion: 0.04
-Nodes (47): Domain Dependencies, Key Concepts, Out of Scope, REQ-VAULT-001: Persistent vault directory survives across sessions, REQ-VAULT-002: Conversation captures land in the vault as markdown, REQ-VAULT-003: User-curated edits use bounded prompt-cadenced ingestion, REQ-VAULT-004: Unified global graph merges vault and active repos, REQ-VAULT-005: Worker proxy exposes the in-container vault editor (+39 more)
+Nodes (49): Domain Dependencies, Key Concepts, Out of Scope, REQ-VAULT-001: Persistent vault directory survives across sessions, REQ-VAULT-002: Conversation captures land in the vault as markdown, REQ-VAULT-003: User-curated edits use bounded prompt-cadenced ingestion, REQ-VAULT-004: Unified global graph merges vault and active repos, REQ-VAULT-005: Worker proxy exposes the in-container vault editor (+41 more)
 
 ### Community 171 - "getBuiltInProfile"
 Cohesion: 0.10
 Nodes (36): agentStatusText(), barPaletteForTheme(), brandMarkSvg(), cursorForInsertAxis(), designPanelCss(), detectPageTheme(), ensureAgentPollTooltip(), fetchAgentPollingStatus() (+28 more)
 
 ### Community 172 - "review-enforcement.test.ts"
-Cohesion: 0.06
-Nodes (20): FIXED_PI_SPAWN_SPEC, PiProcessSpawner, PiSessionOptions, PiSpawnSpec, SIDEBAR_PROCESS_GENERATION_ENV, BackpressuredChild, DelayedSpawnPiChild, DelayedSpawnPiSpawner (+12 more)
+Cohesion: 0.05
+Nodes (21): FIXED_PI_SPAWN_SPEC, PiChildProcess, PiProcessSpawner, PiSessionOptions, PiSpawnSpec, SIDEBAR_PROCESS_GENERATION_ENV, BackpressuredChild, DelayedSpawnPiChild (+13 more)
 
 ### Community 173 - "captureElementToBlob"
 Cohesion: 0.20
@@ -2312,16 +2341,16 @@ Cohesion: 0.08
 Nodes (37): applyOriginalAttrsToSvelteAnchor(), buildSvelteExpressionTextMap(), buildSveltePropValuesFromLiveElement(), buildSveltePropValuesV2(), cloneWithoutElements(), collectTextNodes(), collectVisibleTexts(), commitAcceptedSvelteComponentToDom() (+29 more)
 
 ### Community 177 - "memory-capture-hook.test.js"
-Cohesion: 0.14
-Nodes (3): PiRpcBackend, PiChildProcess, PiSession
+Cohesion: 0.10
+Nodes (12): NativePiInlineEditResult, ActiveTurn, assistantTextDelta(), assistantThinkingDelta(), compareEditPosition(), isRecord(), parseInlineEditResult(), PiRpcBackend (+4 more)
 
 ### Community 178 - "dispatcher-production.test.ts"
 Cohesion: 0.06
 Nodes (33): Apply at system scale, Audit before choosing, Choose a strategy, Contrast and perception, Live-mode signature params, Verify, Visitor mode, Step 1: Parse the request (+25 more)
 
 ### Community 179 - "Pull Request Authoring Reference"
-Cohesion: 0.10
-Nodes (42): fixture, activeHistory(), boundTodoSnapshots(), categories, copyRange(), createWorkerMemoryGroup(), directoryOwned(), encode() (+34 more)
+Cohesion: 0.12
+Nodes (40): activeHistory(), boundTodoSnapshots(), categories, copyRange(), createWorkerMemoryGroup(), directoryOwned(), encode(), executionArguments() (+32 more)
 
 ### Community 180 - "pi/manifest.json"
 Cohesion: 0.05
@@ -2355,9 +2384,9 @@ Nodes (34): agentHasWorkInFlight(), agentStatusText(), barPaletteForTheme(), bra
 Cohesion: 0.06
 Nodes (31): Guide, Props, workflow, Props, actions, Props, metrics, sessions (+23 more)
 
-### Community 188 - "managed-r2-policy.ts"
-Cohesion: 0.07
-Nodes (40): CODING_AGENT_COMMANDS, CODING_AGENT_ROOTS, CODING_AGENTS, hasCodingAgent(), resolveCodingAgents(), main(), NPM_AGENT_PACKAGES, selectedNpmManifest() (+32 more)
+### Community 188 - "terminal-mobile-input.ts"
+Cohesion: 0.09
+Nodes (44): AD110: Terminal scrolling is buffer-authoritative on every route; held output ring-drops, AD111: Synchronized-output frames are delivered atomically at the write boundary, FitAddon Management, Pi Terminal Flicker or Scrollback Snaps to an Edge, 2026-06-20, vibeEnterSends(), disableVirtualKeyboardOverlay(), enableVirtualKeyboardOverlay() (+36 more)
 
 ### Community 189 - "agent-seed-core.mjs"
 Cohesion: 0.18
@@ -2368,28 +2397,28 @@ Cohesion: 0.17
 Nodes (10): adoptClassicResumedSession(), ExtensionAPI, registerClassicSessionBinding(), RuntimeEnvironment, SessionContext, SessionStartEvent, adopt(), harness() (+2 more)
 
 ### Community 191 - "notifications.ts"
-Cohesion: 0.10
-Nodes (12): HermesFileObservation, HermesRetention, Ports, validWriter(), digest(), fixture(), admit(), sync() (+4 more)
+Cohesion: 0.09
+Nodes (14): stopWork(), waitForIdle(), HermesRetention, Ports, validWriter(), digest(), fixture(), admit() (+6 more)
 
 ### Community 192 - "ref_node_timers"
-Cohesion: 0.03
-Nodes (65): controlledValidators(), finish(), start(), create, criterion, done, fixture(), activity() (+57 more)
+Cohesion: 0.04
+Nodes (52): controlledValidators(), finish(), start(), create, criterion, done, fixture(), activity() (+44 more)
 
 ### Community 193 - "stores/terminal.test.ts"
 Cohesion: 0.05
 Nodes (41): Authentication, Authentication configuration lifecycle, Domain Dependencies, Enterprise account admission and administration, Key Concepts, Out of Scope, REQ-AUTH-001: Two authentication modes, REQ-AUTH-002: SaaS mode uses Direct GitHub OAuth (+33 more)
 
 ### Community 194 - "vault-prewarm.ts"
-Cohesion: 0.14
-Nodes (28): active(), bounded(), deny(), DispatcherSdkCredentialResult, DispatcherSdkSettingsUnconfiguredError, DispatcherSdkStorageError, handleDispatcherSdkCredentials(), json() (+20 more)
+Cohesion: 0.10
+Nodes (31): active(), bounded(), deny(), DispatcherSdkCredentialResult, DispatcherSdkSettingsUnconfiguredError, DispatcherSdkStorageError, handleDispatcherSdkCredentials(), json() (+23 more)
 
 ### Community 195 - "Default mode"
-Cohesion: 0.04
-Nodes (46): Account Permissions, Account Permissions, Additional Scopes You May Need, Admin Access Group Configuration, Administration and Setup interface acceptance, Administration display inspection, Branding and Domain, Cloudflare Deployment API Token (+38 more)
+Cohesion: 0.15
+Nodes (13): Account Permissions, Additional Scopes You May Need, Branding and Domain, Cloudflare Deployment API Token, Container Specs, CORS, Custom integration OAuth scopes, Default mode (+5 more)
 
-### Community 196 - "review-enforcement.test.ts"
-Cohesion: 0.10
-Nodes (26): activeRepoKey, activeRepoMemory, append(), appendRoundLaunches(), appendRoundResults(), appendSuccessfulRound(), boundary(), expectAutomaticDeliveryPlan() (+18 more)
+### Community 196 - "Dashboard.shutdown.test.tsx"
+Cohesion: 0.06
+Nodes (32): retryBucketMigration(), createMigrationRetry(), currentMigrationRetry(), currentMigrationRetryError(), handleMigrationRetry(), migrationRetryDisabled(), migrationRetryStatus(), name() (+24 more)
 
 ### Community 197 - "operator-pi-sdk.ts"
 Cohesion: 0.06
@@ -2400,8 +2429,8 @@ Cohesion: 0.10
 Nodes (33): acceptedDomAlreadyClean(), applyOriginalAttrsToSvelteAnchor(), clearHandledWrapperReloadStamp(), commitAcceptedSvelteComponentToDom(), componentModuleCandidates(), deferredRecoverySuperseded(), describeMountFailure(), detectDevServerBase() (+25 more)
 
 ### Community 199 - "rclone-bisync-s3.py"
-Cohesion: 0.08
-Nodes (36): Boundary, branchHasPlan(), branchMarker(), ciTerminal(), createOperatorReviewRemote(), Dependencies, eligibleRejections(), entriesAfterPlan() (+28 more)
+Cohesion: 0.07
+Nodes (37): Boundary, branchHasPlan(), branchMarker(), ciTerminal(), createOperatorReviewRemote(), Dependencies, eligibleRejections(), entriesAfterPlan() (+29 more)
 
 ### Community 200 - "entrypoint-managed-curation.test.js"
 Cohesion: 0.09
@@ -2412,44 +2441,44 @@ Cohesion: 0.18
 Nodes (17): agentDir, children(), cwd, entrypoint, inventoryEnd, inventoryStart, json(), listeners() (+9 more)
 
 ### Community 202 - "inline-edit.ts"
-Cohesion: 0.12
-Nodes (15): attachConfiguredContextMode(), attachContextModeToForeground(), CONTEXT_MODE_DISABLED_PACKAGE, CONTEXT_MODE_ENABLED_PACKAGE, CONTEXT_MODE_OWNER_KEY, CONTEXT_MODE_PACKAGE_ID, ContextModeInitializer, ContextModeLifecycleApi (+7 more)
+Cohesion: 0.08
+Nodes (27): AD140: Pi starts context-mode off and exposes optional tool schemas on demand, attachConfiguredContextMode(), attachContextModeToForeground(), CONTEXT_MODE_DISABLED_PACKAGE, CONTEXT_MODE_ENABLED_PACKAGE, CONTEXT_MODE_OWNER_KEY, CONTEXT_MODE_PACKAGE, CONTEXT_MODE_PACKAGE_ID (+19 more)
 
 ### Community 203 - "Sessions & Runtime"
-Cohesion: 0.04
-Nodes (46): Agent packaged-runtime acceptance, Agent Runtime Interfaces, Agent runtime qualification, Auto-sleep (Configurable sleepAfter), Browser Shims, Bundled image tooling, Claude Code Projection, code-server (Browser IDE) (+38 more)
+Cohesion: 0.10
+Nodes (21): Agent packaged-runtime acceptance, Agent Runtime Interfaces, Agent runtime qualification, Claude Code Projection, Container Environment Variables, Contents, Cutover boundary, Graphify (Knowledge-Graph Context) (REQ-AGENT-023) (+13 more)
 
 ### Community 204 - "User Vault"
 Cohesion: 0.08
 Nodes (31): dependencies, node-pty@^1.1.0, ws@^8.23.4, @xterm/addon-serialize@^0.14.0, @xterm/headless@^6.0.0, description, devDependencies, fast-check@^4.11.0 (+23 more)
 
 ### Community 205 - "boundary-classifier.cjs"
-Cohesion: 0.12
-Nodes (15): 1. Accessibility (A11y), 2. Performance, 3. Theming, 4. Responsive Design, 5. Implementation Integrity (CRITICAL), Audit Health Score, Detailed Findings by Severity, Diagnostic Scan (+7 more)
+Cohesion: 0.06
+Nodes (30): 1. Accessibility (A11y), 2. Performance, 3. Theming, 4. Responsive Design, 5. Implementation Integrity (CRITICAL), Audit Health Score, Detailed Findings by Severity, Diagnostic Scan (+22 more)
 
 ### Community 206 - "terminal-layout.ts"
 Cohesion: 0.06
 Nodes (31): Allowlist (acceptable in REQs), Backlog re-triage, Changelog drift and discipline, Commit-prefix contract (load-bearing for anti-spiral), Conservative JUDGMENT resolution, Deprecated REQs are deleted, Execution contract (binding), Explicit fully-autonomous override (+23 more)
 
-### Community 207 - "active-repo-memory.ts"
-Cohesion: 0.07
-Nodes (47): ACTIVE_REPO_KEY, ActiveRepoMemory, activeRepoMemory, activeRepoMemoryExtension(), bindingMutation(), commandInvocations(), effectivePath(), expandLiteralGitC() (+39 more)
+### Community 207 - "guard-helpers.ts"
+Cohesion: 0.11
+Nodes (19): attributionBlockReason(), BypassFs, canonicalAnalyzerPath(), COMMAND_PREFIXES, CONTROL_WORDS, Heredoc, heredocDeclarations(), invokesSafeLocalCheckWrapper() (+11 more)
 
-### Community 208 - "container/index.test.ts"
-Cohesion: 0.06
-Nodes (30): 1. Accessibility (A11y), 2. Performance, 3. Theming, 4. Responsive Design, 5. Implementation Integrity (CRITICAL), Audit Health Score, Detailed Findings by Severity, Diagnostic Scan (+22 more)
+### Community 208 - "Generate Report"
+Cohesion: 0.12
+Nodes (15): 1. Accessibility (A11y), 2. Performance, 3. Theming, 4. Responsive Design, 5. Implementation Integrity (CRITICAL), Audit Health Score, Detailed Findings by Severity, Diagnostic Scan (+7 more)
 
 ### Community 209 - "vault-browser-bundle.test.ts"
-Cohesion: 0.08
+Cohesion: 0.09
 Nodes (21): MAX_URL_CONTINUATION_ROWS, findLogicalLineStart(), isLikelyUrlContinuation(), linkContains(), linksForBufferLine(), mapStringToBuffer(), registerMultiLineLinkProvider(), linkAt() (+13 more)
 
 ### Community 210 - "entrypoint-openvscode.test.js"
-Cohesion: 0.22
-Nodes (9): Closed protected refusals, Configurable parent capacities, How do inference retries work?, How is the operation budget calculated?, Opaque application continuation, Protected raw runtime logs, Receipt and resolution (approved package code only), Repository-only transport and recovery (+1 more)
+Cohesion: 0.20
+Nodes (10): Closed protected refusals, Configurable parent capacities, Explicit transport, How do inference retries work?, How is the operation budget calculated?, Opaque application continuation, Protected raw runtime logs, Receipt and resolution (approved package code only) (+2 more)
 
 ### Community 211 - "scripts"
 Cohesion: 0.07
-Nodes (30): Append-only pagination ([REQ-STOR-018](../../sdd/spec/storage.md#req-stor-018-file-browser-pagination-is-append-only-and-recoverable)), Bisync empty listing, Committed-regime writer acceptance, Conflict Resolution, Contents, Data Model and Boundaries, Durable seed reconciliation, Encryption-Regime Alias (+22 more)
+Nodes (29): Append-only pagination ([REQ-STOR-018](../../sdd/spec/storage.md#req-stor-018-file-browser-pagination-is-append-only-and-recoverable)), Bisync empty listing, Committed-regime writer acceptance, Conflict Resolution, Contents, Data Model and Boundaries, Durable seed reconciliation, Encryption-Regime Alias (+21 more)
 
 ### Community 212 - "browser-run-helpers.ts"
 Cohesion: 0.06
@@ -2463,9 +2492,9 @@ Nodes (16): absoluteDirectory(), hardlinkTree(), makeImmutable(), OFFICIAL_CLAUD
 Cohesion: 0.06
 Nodes (30): concurrency, cancel-in-progress, group, jobs, zizmor, name, on, pull_request (+22 more)
 
-### Community 215 - "analytics-query.ts"
-Cohesion: 0.12
-Nodes (28): UsageDirection, UsagePeriod, Aggregate, historyStatement(), HistoryWindow, PageOptions, PageRow, readUsageCells() (+20 more)
+### Community 215 - "ManagementAccessPanel"
+Cohesion: 0.11
+Nodes (30): UsageDirection, UsagePeriod, UsageSort, Aggregate, historyStatement(), HistoryWindow, PageOptions, PageRow (+22 more)
 
 ### Community 216 - "OperatorManagement.tsx"
 Cohesion: 0.09
@@ -2473,15 +2502,15 @@ Nodes (24): bound(), applyFixtureGraphite(), connectDevTools(), currentPrivateTa
 
 ### Community 217 - "push-sender.ts"
 Cohesion: 0.06
-Nodes (44): AgentEventDrainResponse, getPushSubKey(), getPushSubPrefix(), AGENT_EVENT_PUSH_BUDGET_MS, AgentEventForPush, AgentEventKind, ALLOWED_PUSH_HOSTS, containsControlCharacter() (+36 more)
+Nodes (44): AgentEventDrainResponse, getPushSubKey(), AGENT_EVENT_PUSH_BUDGET_MS, AgentEventForPush, AgentEventKind, ALLOWED_PUSH_HOSTS, containsControlCharacter(), isAgentEvent() (+36 more)
 
 ### Community 218 - "proof.ts"
 Cohesion: 0.17
 Nodes (9): observeExample(), watchExample(), artifacts, rollOnce(), __rollTest, startRoll(), tick(), startWithoutIntersectionObserver() (+1 more)
 
 ### Community 219 - "update-impeccable-skill.mjs"
-Cohesion: 0.10
-Nodes (20): NativePiInlineEditResult, ActiveTurn, assistantTextDelta(), assistantThinkingDelta(), compareEditPosition(), createTransport(), isRecord(), parseInlineEditResult() (+12 more)
+Cohesion: 0.18
+Nodes (10): createTransport(), isEnvelope(), PiJsonlLimits, PiProtocolError, PiProtocolErrorCode, PiRpcEnvelope, positiveInteger(), StrictPiJsonlTransport (+2 more)
 
 ### Community 220 - "package-extension.ts"
 Cohesion: 0.07
@@ -2495,9 +2524,9 @@ Nodes (54): classicPiState(), createClassicPiSeed(), exactTranscript(), main(), 
 Cohesion: 0.08
 Nodes (23): Jump-TOC, Lane ownership, {PROJECT_NAME} Documentation, Reading order for a new contributor, Related, REQ backlinks, Specification coverage, Synonym glossary (+15 more)
 
-### Community 223 - "agent-seed-pi-memory.test.ts"
-Cohesion: 0.10
-Nodes (24): captureFilename(), captureTimestamp(), compactMessages(), formatCaptureTimestamp(), isFirstMessage(), isRealUserPrompt(), isResumedSession(), isSyntheticPrompt() (+16 more)
+### Community 223 - "memory-vault-helpers.ts"
+Cohesion: 0.05
+Nodes (61): AD60: Pi memory capture reuses the AD58 contract and transcript prefilter, captureFilename(), captureFilenameAt(), captureTimestamp(), capTurn(), citations(), compactMessages(), EXTRACTION_MAX_TURNS (+53 more)
 
 ### Community 224 - "onAnnotDown"
 Cohesion: 0.07
@@ -2520,8 +2549,8 @@ Cohesion: 0.10
 Nodes (25): collectEditableTextRows(), visit(), createLiveBrowserDomHelpers(), activeElementDeep(), cloneWithoutChrome(), copyTextViaSelection(), cssId(), liveUiRoot() (+17 more)
 
 ### Community 229 - "graphify-mcp-lazy.py"
-Cohesion: 0.06
-Nodes (31): API Reference, Auth (SaaS Mode), Billing, Common Response Headers, Configured Dispatcher inference on an ordinary source Host, Contact relay acceptance, Container Lifecycle, Contents (+23 more)
+Cohesion: 0.07
+Nodes (30): API Reference, Auth (SaaS Mode), Billing, Common Response Headers, Configured Dispatcher inference on an ordinary source Host, Contact relay acceptance, Container Lifecycle, Contents (+22 more)
 
 ### Community 230 - "fuzz.yml"
 Cohesion: 0.33
@@ -2555,17 +2584,17 @@ Nodes (10): advertised(), decoder, denied(), encoder, extractPack(), fetchApprov
 Cohesion: 0.22
 Nodes (4): test_recovery_archive_filters(), test_server_modtime_sync(), run(), sync()
 
-### Community 238 - "src/lib/constants.ts"
-Cohesion: 0.02
-Nodes (221): AD32: ENCRYPTION_KEY is optional, AD59: Zero-UI vault encryption with per-session DO-storage key, AD66: Security-sensitive rate limiters fail closed on KV outage, AD69: SilverBullet vault runs its native service worker for persistent, encrypted client indexing, Browser IDE, Vault sync stuck / unhealthy and the browser console spams `t.forEach is not a function` (or `o.map is not a function`) from the SilverBullet service worker, Deterministic preseed mtime stops the 2nd-session 'preparing' loop, Editor and Proxy Contract (REQ-VAULT-005) (+213 more)
+### Community 238 - "vault-view.ts"
+Cohesion: 0.06
+Nodes (53): AD69: SilverBullet vault runs its native service worker for persistent, encrypted client indexing, Editor and Proxy Contract (REQ-VAULT-005), Failure Diagnosis and Recovery, Per-session `<base href>` rewrite (REQ-VAULT-013 AC1), PUT body forwarding contract (REQ-VAULT-009), Report-only CSP diagnostics, 2026-05-16, 2026-05-17 (+45 more)
 
 ### Community 239 - "createLiveBrowserSessionState"
 Cohesion: 0.07
 Nodes (23): atLeast(), browserRunLock, browserRunPackage, containerImageWorkflow, dependabot, dockerfile, herdrProvenance, landingLock (+15 more)
 
-### Community 240 - "SettingsPanel"
-Cohesion: 0.03
-Nodes (69): Guided tour progress, Preferences, Terminal, Fast Start, rclone Sync Modes (REQ-STOR-003), 2026-05-24, deleteAgentNotificationSubscription(), getAgentNotificationVapidPublicKey() (+61 more)
+### Community 240 - "agent-notifications.ts"
+Cohesion: 0.05
+Nodes (38): deleteAgentNotificationSubscription(), getAgentNotificationVapidPublicKey(), saveAgentNotificationSubscription(), handleAgentNotificationsToggle(), AGENT_TITLES, AgentEventDisposition, agentEventDisposition(), AgentNotificationBrowser (+30 more)
 
 ### Community 241 - "__tests__/container/lifecycle.test.ts"
 Cohesion: 0.06
@@ -2575,25 +2604,25 @@ Nodes (28): Read deployed Worker logs, AI & Machine Learning, Compute & Runtime,
 Cohesion: 0.07
 Nodes (35): _attributions(), audit_sources(), _cumulative_evidence(), dedupe_node_link_edges(), direct_stat(), _document_sources(), reserve(), resolve() (+27 more)
 
-### Community 243 - "run_post_restore_startup"
-Cohesion: 0.06
-Nodes (66): ActiveMemoryRequest, ActiveVaultRequest, ActiveExtractionRequest, capTurn(), citations(), EXTRACTION_MAX_TURNS, EXTRACTION_RUNNING_TTL_MS, ExtractionDue (+58 more)
+### Community 243 - "vault-extraction-evidence.mjs"
+Cohesion: 0.12
+Nodes (34): cleanupVaultEvidence(), finiteNumber(), graphifyExtractionIssue(), graphifyRecordIssue(), isGraphifyExtractionChunk(), isVaultExcludedPath(), nonEmptyString(), parseMemoryCaptureRequest() (+26 more)
 
 ### Community 244 - "AgentEventQueue"
 Cohesion: 0.14
 Nodes (11): Environment, Interpreter (extension), Lifecycle (common options), `@next` cheatsheet (not the full API), Processes, Terminals, `@next` examples index, 1. Gate — confirm the package line (+3 more)
 
 ### Community 245 - "entrypoint-governed-sync.test.js"
-Cohesion: 0.07
-Nodes (27): adaptBedrockAnthropicResponse(), DiscoveryInput, bedrockChunkFrame(), bedrockEventFrame(), bedrockToolResponse(), crc32(), readOpenAiToolTurn(), start() (+19 more)
+Cohesion: 0.06
+Nodes (27): selectBedrockAnthropicTransport(), DiscoveryInput, bedrockChunkFrame(), bedrockEventFrame(), bedrockToolResponse(), crc32(), readOpenAiToolTurn(), start() (+19 more)
 
 ### Community 246 - "compilerOptions"
 Cohesion: 0.08
 Nodes (24): ALL_LANES, assistantTool(), BoundaryEvent, BoundarySurfaces, ciNotification(), commit(), git(), LANE_CLASSIFIER (+16 more)
 
 ### Community 247 - "Context-Appropriate Responsive Layout"
-Cohesion: 0.16
-Nodes (20): handoff, readCapability, result, startCapability, boundedJson(), checks(), collectBoundaryResult(), comments() (+12 more)
+Cohesion: 0.11
+Nodes (24): handoff, readCapability, result, startCapability, boundedJson(), checks(), collectBoundaryResult(), comments() (+16 more)
 
 ### Community 248 - "ContactForm.astro"
 Cohesion: 0.20
@@ -2615,41 +2644,41 @@ Nodes (27): clearStoredManualApplyState(), fetchPendingCount(), handleManualEdit
 Cohesion: 0.12
 Nodes (12): agentStatus(), AgentStatusSession, aggregateAgentStatus(), CompletionDelayOptions, createHerdrAgentStatusCallbacks(), HERDR_COMPLETION_DELAY_MS, HerdrAgentStatus, HerdrAgentStatusMonitor (+4 more)
 
-### Community 253 - "ref_earendil_works_pi_coding_agent"
-Cohesion: 0.05
-Nodes (41): fixture(), input, run, fixture(), healthy, register(), deploymentWatch(), arm() (+33 more)
+### Community 253 - "index.astro"
+Cohesion: 0.07
+Nodes (25): cycles, Props, GateRow, Props, Props, Props, Props, DELIVERY (+17 more)
 
 ### Community 254 - "compilerOptions"
 Cohesion: 0.07
 Nodes (26): 0. Check for Specification and Existing Decisions, 1. Current State Analysis, 1. Modularity & Separation of Concerns, 2. Requirements Gathering, 2. Scalability, 3. Design Proposal, 3. Maintainability, 4. Security (+18 more)
 
 ### Community 255 - "compilerOptions"
-Cohesion: 0.07
-Nodes (26): 1. Impatient Power User: "Alex", 1. The Wall of Options, 2. Confused First-Timer: "Jordan", 2. The Memory Bridge, 3. Accessibility-Dependent User: "Sam", 3. The Hidden Navigation, 4. Deliberate Stress Tester: "Riley", 4. The Jargon Barrier (+18 more)
+Cohesion: 0.12
+Nodes (16): 1. The Wall of Options, 2. The Memory Bridge, 3. The Hidden Navigation, 4. The Jargon Barrier, 5. The Visual Noise Floor, 6. The Inconsistent Pattern, 7. The Multi-Task Demand, 8. The Context Switch (+8 more)
 
 ### Community 256 - "impeccable-4.3.1/reference/adapt.md"
 Cohesion: 0.07
 Nodes (26): Always await or waitUntil Promises, Architecture, Be aware of platform limits, Code Patterns, Configuration, Development & Testing, Do not store request-scoped state in global scope, Enable nodejs_compat (+18 more)
 
 ### Community 257 - "Common Cognitive Load Violations"
-Cohesion: 0.12
-Nodes (16): 1. The Wall of Options, 2. The Memory Bridge, 3. The Hidden Navigation, 4. The Jargon Barrier, 5. The Visual Noise Floor, 6. The Inconsistent Pattern, 7. The Multi-Task Demand, 8. The Context Switch (+8 more)
+Cohesion: 0.07
+Nodes (26): 1. Impatient Power User: "Alex", 1. The Wall of Options, 2. Confused First-Timer: "Jordan", 2. The Memory Bridge, 3. Accessibility-Dependent User: "Sam", 3. The Hidden Navigation, 4. Deliberate Stress Tester: "Riley", 4. The Jargon Barrier (+18 more)
 
-### Community 258 - "review-helpers.ts"
-Cohesion: 0.06
-Nodes (50): CurrentReview, ALL_REVIEW_LANES, anchorCitesChanged(), behaviouralPaths(), BoundarySurfaces, ciLaunchProblems(), CiTarget, CiTerminalResult (+42 more)
+### Community 258 - "ClonePicker"
+Cohesion: 0.07
+Nodes (28): ClonePicker(), attempt(), busy(), choices(), handleCloneIntoNewSession(), handleCloneIntoSession(), handleKeyDown(), retrySessionId() (+20 more)
 
-### Community 259 - "validate-pr-checks-run.test.js"
-Cohesion: 0.10
-Nodes (33): discoverReasoningCompatibility(), BUILTIN_PRESENTATION, profileDisplayName(), ProfileIdentity, profileValidationBasis(), CheckCell(), CheckPill(), CheckState (+25 more)
+### Community 259 - "AiRoutingFields.tsx"
+Cohesion: 0.05
+Nodes (64): bedrockAnthropicCandidate(), checkNativeTarget(), discoverNativeCompatibility(), discoverReasoningCompatibility(), getReasoningCatalog(), getReasoningRouteInventory(), AssignmentDraft, GroupDraft (+56 more)
 
 ### Community 260 - "createLiveBrowserDomHelpers"
 Cohesion: 0.12
 Nodes (26): applyPlaceholderDimensions(), beginEditPin(), buildAnnotationsForCapture(), buildPinElement(), buildPlaceholderResizeHandles(), cancelEditingPin(), clampPlaceholderSize(), cursorForPlaceholderEdge() (+18 more)
 
 ### Community 261 - "browser-run-core.test.ts"
-Cohesion: 0.14
-Nodes (15): emptyRenderText(), executeBrowserAction(), gotoOptions(), initialTargetError(), isBlockedIpv4(), MAX_OUTPUT_CHARS, runQuickAction(), TOOL_NAMES (+7 more)
+Cohesion: 0.12
+Nodes (17): emptyRenderText(), executeBrowserAction(), gotoOptions(), initialTargetError(), isBlockedIpv4(), MAX_OUTPUT_CHARS, runQuickAction(), TOOL_NAMES (+9 more)
 
 ### Community 262 - "review-tool-guard.ts"
 Cohesion: 0.12
@@ -2683,13 +2712,13 @@ Nodes (25): Assess Adaptation Challenge, Breakpoints: Content-Driven, Content Ad
 Cohesion: 0.08
 Nodes (25): Action Summary, Ask the User, Assessment A: Design Review, Assessment B: Detector + Browser Evidence, Assessment Orchestration, Deliver the Report, Design Health Score, Design Specificity Verdict (+17 more)
 
-### Community 270 - "entrypoint-enforce-ctx-mode-dedup.test.js"
-Cohesion: 0.05
-Nodes (23): __dirname, entrypoint, extractMergeFilter(), runJqMerge(), apply, job, names, publish (+15 more)
+### Community 270 - "smoke-pi-web-candidate.mjs"
+Cohesion: 0.07
+Nodes (19): entrypoint, expectedOrder, extractFunction(), harness(), repoRoot, runDaily(), receipt, request (+11 more)
 
-### Community 271 - "usage-rate.ts"
+### Community 271 - "captureElementToBlob"
 Cohesion: 0.11
-Nodes (22): convertRate(), currencies, precision, price(), RateUnit, spend(), spendColumns, spendFields() (+14 more)
+Nodes (27): convertRate(), currencies, isUsageRate(), precision, price(), RateUnit, spend(), spendFields() (+19 more)
 
 ### Community 272 - "rclone-bookkeeping_test.go"
 Cohesion: 0.14
@@ -2725,7 +2754,7 @@ Nodes (8): fixture(), quote(), DispatcherPhase, isIsolation(), RecoveryServices,
 
 ### Community 280 - "welcome-extension.ts"
 Cohesion: 0.11
-Nodes (23): open(), replace(), key(), buildWelcomePresentation(), escapeHtml(), activate(), getSessionAgentTerminal(), openWelcome() (+15 more)
+Nodes (18): activateExtensionPersistence(), capture(), runPendingCapture(), scheduleCapture(), resolveOptions(), activate(), getSessionAgentTerminal(), openWelcome() (+10 more)
 
 ### Community 281 - "00-mcp-adapter-config.ts"
 Cohesion: 0.16
@@ -2733,11 +2762,11 @@ Nodes (8): __dirname, files, root, LANDING_LIB, SHARED_SPLASH_FILES, WEB_UI_LIB,
 
 ### Community 282 - "scramble.ts"
 Cohesion: 0.04
-Nodes (63): input, pending, boot(), advisory(), cause(), finding(), readAdvisory(), report() (+55 more)
+Nodes (57): AD84: Retain the vault SW encryption key in memory (neuter the proactive flush) and open a green Vault button directly, input, pending, boot(), advisory(), cause(), finding(), readAdvisory() (+49 more)
 
 ### Community 283 - "extension-persistence.test.ts"
 Cohesion: 0.02
-Nodes (84): BOUNDED_SUITE, killOwnedProcess(), processState(), REPORT_GATE, ROOT, mountClassic(), repo, themeDir (+76 more)
+Nodes (100): BOUNDED_SUITE, killOwnedProcess(), processState(), REPORT_GATE, ROOT, mountClassic(), repo, themeDir (+92 more)
 
 ### Community 284 - "Cloudflare Email Service skill"
 Cohesion: 0.08
@@ -2768,28 +2797,28 @@ Cohesion: 0.13
 Nodes (18): assertDefaults(), assertLayout(), canonicalFiles, config(), entrypoint, exerciseLocalState(), filterResolution(), fixture() (+10 more)
 
 ### Community 291 - "evaluation.test.ts"
-Cohesion: 0.10
-Nodes (18): enhanceHeroSwitcher(), paint(), render(), select(), stop(), syncClock(), tick(), toggle() (+10 more)
+Cohesion: 0.08
+Nodes (19): enhanceHeroSwitcher(), paint(), render(), select(), stop(), syncClock(), tick(), toggle() (+11 more)
 
 ### Community 292 - "session-authority.ts"
-Cohesion: 0.15
-Nodes (13): Component translation rules, Narrative mapping, Scan mode (approach C: auto-extract, then confirm descriptive language), Schema, Step 1: Find the design assets, Step 2: Auto-extract what can be auto-extracted, Step 2b: Stage the frontmatter, Step 3: Ask the user for qualitative language (+5 more)
-
-### Community 293 - "transcript-retention.mjs"
 Cohesion: 0.09
 Nodes (22): Component translation rules, Narrative mapping, Pitfalls, Scan mode (approach C: auto-extract, then confirm descriptive language), Schema, Seed mode, Step 1: Find the design assets, Step 1: Route through new-work's workshop (+14 more)
 
+### Community 293 - "transcript-retention.mjs"
+Cohesion: 0.08
+Nodes (25): rgb(), The frontmatter: token schema, Component translation rules, Narrative mapping, Pitfalls, Scan mode (approach C: auto-extract, then confirm descriptive language), Schema, Seed mode (+17 more)
+
 ### Community 294 - "Specification enforcement orchestrator"
 Cohesion: 0.11
-Nodes (30): buildVaultPrewarmUrl(), createPrewarmId(), DEFAULT_VAULT_PREWARM_TIMEOUT_MS, FOCUS_RECLAIM_POLL_MS, getRestorableFocus(), isVaultPrewarmMessage(), isVaultPrewarmProof(), restoreFocusIfPrewarmCaptured() (+22 more)
+Nodes (29): buildVaultPrewarmUrl(), createPrewarmId(), DEFAULT_VAULT_PREWARM_TIMEOUT_MS, FOCUS_RECLAIM_POLL_MS, getRestorableFocus(), isVaultPrewarmMessage(), isVaultPrewarmProof(), restoreFocusIfPrewarmCaptured() (+21 more)
 
 ### Community 295 - "terminal-protocol.ts"
 Cohesion: 0.08
 Nodes (8): 2026-08-14, deferred(), fixture(), coordinator(), pause(), requestOutbound(), sendOutbound(), lateStop()
 
 ### Community 296 - "OperatorManagement.tsx"
-Cohesion: 0.06
-Nodes (49): Non-authorizing Dispatcher diagnostics, validDispatcherCapacities(), getManagementAccess(), saveManagementAccess(), capabilityHelp, capabilityTitle, catalogInstallation(), category() (+41 more)
+Cohesion: 0.05
+Nodes (78): Non-authorizing Dispatcher diagnostics, activateApplicationRuns(), createInstallation(), promoteInstallation(), capabilityHelp, capabilityTitle, catalogInstallation(), category() (+70 more)
 
 ### Community 297 - "git-push-review-reminder.test.js"
 Cohesion: 0.17
@@ -2803,21 +2832,21 @@ Nodes (10): npmTarReport(), report(), ROOT, VALIDATOR, vulnerability(), isExpire
 Cohesion: 0.14
 Nodes (23): acceptedDomAlreadyClean(), applyOriginalAttrsToSvelteAnchor(), clearHandledWrapperReloadStamp(), commitAcceptedSvelteComponentToDom(), componentModuleCandidates(), deferredRecoverySuperseded(), describeMountFailure(), detectDevServerBase() (+15 more)
 
-### Community 300 - "activity.ts"
-Cohesion: 0.02
-Nodes (180): emitRaw(), RawLogContext, observeOperatorAccessIdentity(), denied(), operatorAccessSessionCurrent(), inferenceDiagnosticWire(), ActivityAdmissionProjection, ActivityAdmissionResult (+172 more)
+### Community 300 - "operator-runtime-capability.ts"
+Cohesion: 0.03
+Nodes (81): bootstrapFormatter, emitRaw(), nativeByteFields, nativeDomException(), RawLogContext, safeStackFormatter(), safeStackFormatting(), snapshot() (+73 more)
 
 ### Community 301 - "actOnAgentTarget"
-Cohesion: 0.16
-Nodes (16): commandResult(), fakeClock(), monitorRunner(), runMonitor(), CHECK_BUCKETS, clean(), cliOptions(), main() (+8 more)
+Cohesion: 0.20
+Nodes (19): monitor(), deploymentDescription(), isDeploymentLaunch(), validDeploymentIdentity(), CHECK_BUCKETS, clean(), cliOptions(), conclusions (+11 more)
 
 ### Community 302 - "Operate surfaces and dashboards"
 Cohesion: 0.13
-Nodes (17): form, initTurnstile(), statusEl, submitBtn, TurnstileApi, turnstileApi(), APP_LINKS, ENDPOINTS (+9 more)
+Nodes (17): form, initTurnstile(), statusEl, submitBtn, TurnstileApi, turnstileApi(), ENDPOINTS, CONTACT_FORM (+9 more)
 
 ### Community 303 - "Humanize"
-Cohesion: 0.08
-Nodes (39): dispatchReview(), helpText(), REVIEW_EXECUTION, ReviewCommandDecision, reviewCommandDecision(), ReviewCommandPi, ReviewDocumentationSurfaceDecision, reviewDocumentationSurfaceDecision() (+31 more)
+Cohesion: 0.09
+Nodes (36): dispatchReview(), helpText(), REVIEW_EXECUTION, ReviewCommandDecision, reviewCommandDecision(), ReviewCommandPi, ReviewDocumentationSurfaceDecision, reviewDocumentationSurfaceDecision() (+28 more)
 
 ### Community 304 - "buildParamsPanel"
 Cohesion: 0.09
@@ -2840,14 +2869,14 @@ Cohesion: 0.09
 Nodes (23): 2026-07-18, 2026-07-19, 2026-07-20, 2026-07-21, 2026-07-22, 2026-07-23, 2026-07-24, 2026-07-25 (+15 more)
 
 ### Community 309 - "ref_node_url"
-Cohesion: 0.04
-Nodes (43): Domain Dependencies, GitHub Integration, Key Concepts, Out of Scope, REQ-GITHUB-001: GitHub token capture and storage, REQ-GITHUB-002: GitHub panel and repository listing, REQ-GITHUB-003: Enterprise egress-injected GitHub credentials, REQ-GITHUB-004: Clone a repository into a session (+35 more)
+Cohesion: 0.05
+Nodes (41): Domain Dependencies, GitHub Integration, Out of Scope, REQ-GITHUB-001: GitHub token capture and storage, REQ-GITHUB-002: GitHub panel and repository listing, REQ-GITHUB-003: Enterprise egress-injected GitHub credentials, REQ-GITHUB-004: Clone a repository into a session, REQ-GITHUB-005: Disconnect and offboarding revocation (+33 more)
 
 ### Community 310 - "trivy-exception-gate.test.js"
 Cohesion: 0.14
 Nodes (17): diagnosticBinding, diagnosticDetail(), diagnosticError(), diagnosticEvent(), diagnosticExport(), diagnosticFamilies, diagnosticHeaders(), diagnosticHistory() (+9 more)
 
-### Community 311 - "claude/skills/ci-monitoring/scripts/monitor-ci.mjs"
+### Community 311 - "workflow-tool-pins.mjs"
 Cohesion: 0.31
 Nodes (9): clean(), cliOptions(), main(), monitorCi(), parseRows(), summary(), TERMINAL_OK, validRun() (+1 more)
 
@@ -2875,13 +2904,13 @@ Nodes (22): applyOriginalAttrsToSvelteAnchor(), commitAcceptedSvelteComponentToD
 Cohesion: 0.13
 Nodes (15): Acceptance procedures, Client configuration and migration, Contents, Delivery and acceptance boundaries, Discover and execute, Failure and recovery, Guarded configuration handoff, Model Context Protocol (+7 more)
 
-### Community 318 - "ctx-command.ts"
-Cohesion: 0.13
-Nodes (13): AD140: Pi starts context-mode off and exposes optional tool schemas on demand, contextModeEnabled(), contextModeCommand(), contextModeStatusText(), ExtensionAPI, ExtensionCommandContext, handleContextModeCommand(), NotifyLevel (+5 more)
+### Community 318 - "SettingsPanel"
+Cohesion: 0.07
+Nodes (28): Terminal, Fast Start, rclone Sync Modes (REQ-STOR-003), Samsung Internet Quirks, 2026-05-24, SettingsPanel(), canChangeSleepAfter(), canUseAdvanced() (+20 more)
 
 ### Community 319 - "AiRoutingFields"
 Cohesion: 0.06
-Nodes (93): Administration configuration and gateway discovery, preservesDisabledNativeTarget(), discoverTargetCapabilities(), apiErrorMessage(), AiRoutingFields(), accountApiBase(), addGroupPolicy(), adoptContract() (+85 more)
+Nodes (95): Administration configuration and gateway discovery, nativeTargetDraftShapeValid(), preservesDisabledNativeTarget(), record(), discoverTargetCapabilities(), apiErrorMessage(), AiRoutingFields(), accountApiBase() (+87 more)
 
 ### Community 320 - "Three-use extraction threshold"
 Cohesion: 0.09
@@ -2904,8 +2933,8 @@ Cohesion: 0.20
 Nodes (9): Antipatterns, Binding invocation rules, enforce_tdd interaction, Inputs, Migration policy, Output, Patterns that produce useful tests, Severity application (+1 more)
 
 ### Community 326 - "shutdown_handler"
-Cohesion: 0.13
-Nodes (36): warnPolicy(), current(), digest(), open(), session(), activate(), admit(), assistantCalls() (+28 more)
+Cohesion: 0.20
+Nodes (22): digest(), failureReason(), session(), activate(), admit(), available(), cancel(), changed() (+14 more)
 
 ### Community 327 - "impeccable-4.3.1/reference/critique.md"
 Cohesion: 0.20
@@ -2916,20 +2945,20 @@ Cohesion: 0.20
 Nodes (8): __dirname, entrypoint, extractWebSearchBlock(), noticeFixture(), releaseBlock, releaseEnd, releaseStart, runBlock()
 
 ### Community 329 - "operator-pi-http.ts"
-Cohesion: 0.09
-Nodes (32): fixture(), proposal, INLINE_EDIT_COMMAND, INLINE_EDIT_TOOL, blockTool(), ActiveInlineEdit, constrainInlineOpenAiPayload(), decodeInlineEditCommandPayload() (+24 more)
+Cohesion: 0.17
+Nodes (19): fixture(), proposal, INLINE_EDIT_COMMAND, INLINE_EDIT_TOOL, ActiveInlineEdit, constrainInlineOpenAiPayload(), decodeInlineEditCommandPayload(), encodeInlineEditCommandPayload() (+11 more)
 
-### Community 330 - "claude/skills/impeccable/reference/bolder.md"
-Cohesion: 0.16
-Nodes (9): Before you finish, Scope is sovereign, The amplification, The skeleton test, Why it reads flat, /impeccable foundations, What "done" means, With an id: fix that one item (+1 more)
+### Community 330 - "claude/skills/impeccable/SKILL.md"
+Cohesion: 0.06
+Nodes (26): Before you finish, Scope is sovereign, The amplification, The skeleton test, Why it reads flat, Craft floor, Refuse, Verify (+18 more)
 
 ### Community 331 - "tick"
 Cohesion: 0.10
 Nodes (20): Animate complex properties, Assess What "Extraordinary" Means Here, For data-heavy interfaces, For functional UI, For performance-critical UI, For visual/marketing surfaces, Implement with Discipline, Interact with the device (+12 more)
 
-### Community 332 - "Documentation truth checks"
+### Community 332 - "stores/storage.test.ts"
 Cohesion: 0.07
-Nodes (20): inferenceArchiveCapability(), InferenceArchiveFactory, categories, flags, InferenceDiagnosticWireContext, InferencePrivateArchiveSink, inferenceResponseObservation(), logger (+12 more)
+Nodes (24): handleDrop(), extractFilesFromDrop(), fileToBase64(), FileWithPath, readAllEntries(), shouldUseMultipart(), splitIntoParts(), traverseDirectory() (+16 more)
 
 ### Community 333 - "container-image-input-hash.test.js"
 Cohesion: 0.07
@@ -2959,33 +2988,29 @@ Nodes (19): main(), applicationMetadata(), buildBundle(), buildManifest(), build
 Cohesion: 0.06
 Nodes (35): Domain Dependencies, Key Concepts, Landing, Out of Scope, REQ-LANDING-001: Public landing content and interaction, REQ-LANDING-002: Demo-request contact pipeline, REQ-LANDING-003: Landing social-share and search metadata, REQ-LANDING-004: First-paint stability and immutable asset caching (+27 more)
 
-### Community 340 - "AiRoutingFields.tsx"
-Cohesion: 0.05
-Nodes (58): CapabilitySummary, bedrockAnthropicCandidate(), discoverNativeCompatibility(), AssignmentDraft, GroupDraft, groupDrafts(), inventoryVersion(), isLevel() (+50 more)
+### Community 340 - "TargetCapabilityDiscovery.tsx"
+Cohesion: 0.16
+Nodes (18): cacheFact(), CapabilityEvidence(), rows(), DiscoveryCheckEvidence(), gatewayHit(), summaries(), EvidenceRow, evidenceRows() (+10 more)
 
 ### Community 341 - "native-pi-profile.ts"
-Cohesion: 0.22
-Nodes (18): allowedEndpoint(), beforeAbort(), createNativePiProfileReader(), boundedAuth(), current(), models(), read(), createOwnerNativePiProfileReader() (+10 more)
+Cohesion: 0.05
+Nodes (59): resolvePersonalPiPermission(), classifyCloudflareCredentials(), isPersonalPiCloudFamily(), isPersonalPiDestination(), PERSONAL_PI_HOST_PATTERNS, PERSONAL_PI_HOSTS, personalPiConfiguredGithubHosts(), QWEN_TOKEN_PLAN_HOSTS (+51 more)
 
 ### Community 342 - "inline-edit-validation.ts"
 Cohesion: 0.10
 Nodes (20): Choose the right scope, Contributing to Codeflare, Development Workflow, Find the source, Fork and branch, Implementation and documentation, Install only what you need, License (+12 more)
 
-### Community 343 - "conductor-production-packet.test.ts"
-Cohesion: 0.12
-Nodes (13): createReviewPublicationGitHubFixture(), ReviewPublicationFault, reviewPublicationFaults, contextDigest, guard, head, human, originalFinding (+5 more)
+### Community 343 - "stores/terminal.test.ts"
+Cohesion: 0.08
+Nodes (18): 2026-07-11, ScrollCorrectionParams, useScrollCorrection(), markUserScrollIntent(), onNavKeyDown(), onPointerMove(), clearScrollIntent(), hasRecentScrollIntent() (+10 more)
 
 ### Community 344 - "validate-import-triage.mjs"
 Cohesion: 0.22
 Nodes (5): HEADERS, options, rateLimitHits, READ_HEADERS, unexpectedErrors
 
-### Community 345 - "conductor-protected-publication.test.ts"
-Cohesion: 0.12
-Nodes (6): finding, Mode, produce(), Published, finding, lanes
-
-### Community 346 - "ValidationError"
-Cohesion: 0.02
-Nodes (134): AD48: OAuth state replaced by HMAC-signed stateless token, Configuration Source Ownership, Additional Security Controls, CfAccessAppsResponseSchema, CfAccessGroupsResponseSchema, CfAccessPoliciesResponseSchema, getAllUsers(), logger (+126 more)
+### Community 346 - "subscription.ts"
+Cohesion: 0.03
+Nodes (120): AD37: KV as billing read cache -- Signal and Sync (CF-015), Direct activation and tier acceptance, Storage Quota (REQ-STOR-006, REQ-STOR-014), Additional Security Controls, CfAccessAppsResponseSchema, CfAccessGroupsResponseSchema, CfAccessPoliciesResponseSchema, getAdminEmails() (+112 more)
 
 ### Community 347 - "scheduleAcceptCleanup"
 Cohesion: 0.10
@@ -3015,9 +3040,9 @@ Nodes (19): 1. Initial Scan, 2. OWASP Top 10 Check, 3. Code Pattern Review, Anal
 Cohesion: 0.10
 Nodes (19): Allowlist (acceptable in documentation/), Doc index integrity, Documentation Enforcement (orchestrator), Domain coverage, index order and durable content (binding), Execution contract (binding), Forbidden content in documentation/, Inputs, No file-level line cap (+11 more)
 
-### Community 354 - "claude/skills/ci-monitoring/scripts/monitor-ci.mjs"
-Cohesion: 0.10
-Nodes (10): REQ-VAULT-020: Vault prewarm focus safety, blur(), BrowserChannel, BrowserRegistration, cookie(), markedScript(), repoRoot, scriptBodyAt() (+2 more)
+### Community 354 - "vault-browser-bundle.test.ts"
+Cohesion: 0.05
+Nodes (20): bootstrapBrowser(), BrowserChannel, BrowserPort, BrowserRegistration, BrowserServiceWorkers, BrowserWorker, cookie(), Element (+12 more)
 
 ### Community 355 - "Generate Report"
 Cohesion: 0.04
@@ -3040,12 +3065,12 @@ Cohesion: 0.10
 Nodes (19): ADR Context anchors, Anchor parsing, Auto-demote suppression during SDD transition, CQ-1 — REQ-test truth-check, CQ-2 — Vendor / external-interface drift, CQ-3 — Content-preservation on shrink, CQ-SOURCE during SDD transition, CQ-SOURCE output (+11 more)
 
 ### Community 360 - "Generate Report"
-Cohesion: 0.11
-Nodes (33): buildAgentSeedRelease(), compareStrings(), isExactManagedExtensionVersion(), isManagedReleaseContextModePath(), MANAGED_EXTENSION_VERSION_PATTERN, MANAGED_RELEASE_CONTENT_TYPES, MANAGED_RELEASE_LIMITS, MANAGED_RELEASE_PATH_PREFIXES (+25 more)
+Cohesion: 0.12
+Nodes (32): buildAgentSeedRelease(), compareStrings(), isExactManagedExtensionVersion(), isManagedReleaseContextModePath(), MANAGED_EXTENSION_VERSION_PATTERN, MANAGED_RELEASE_CONTENT_TYPES, MANAGED_RELEASE_PATH_PREFIXES, MANAGED_RETIRED_PATH_PREFIXES (+24 more)
 
-### Community 361 - "owned-session.ts"
-Cohesion: 0.06
-Nodes (17): OperatorAttachmentProjection, OwnedOperatorSessionRuntime, OwnedOperatorSessionService, OwnedOperatorSessionState, OwnedOperatorSessionStore, ContainerOwnedSessionRuntime, OperatorContainerStub, sameProfile() (+9 more)
+### Community 361 - "pi-review-protocol.test.js"
+Cohesion: 0.07
+Nodes (19): child(), fixture(), put(), repo, seedExcludedHistory(), seedSkillDiscovery(), worker, fixture() (+11 more)
 
 ### Community 362 - "oauth-scopes.ts"
 Cohesion: 0.19
@@ -3096,8 +3121,8 @@ Cohesion: 0.14
 Nodes (32): buildBaseOpenVscodeSettings(), buildManagedSettings(), buildOpenVscodeSettings(), buildPiOpenVscodeSettings(), buildUnsupportedOpenVscodeSettings(), defaultTerminalProfile(), extensionAllowance(), MANAGED_OPENVSCODE_SETTING_KEYS (+24 more)
 
 ### Community 374 - "Cloudflare One skill"
-Cohesion: 0.23
-Nodes (13): createPiWebHandoff(), admit(), observe(), openInitialChat(), permits(), rebindChat(), rebindTerminal(), rememberMode() (+5 more)
+Cohesion: 0.15
+Nodes (15): createPiWebHandoff(), admit(), observe(), openInitialChat(), permits(), rebindChat(), rebindTerminal(), rememberMode() (+7 more)
 
 ### Community 375 - "PR-boundary review lanes"
 Cohesion: 0.16
@@ -3105,7 +3130,7 @@ Nodes (19): buildSvelteExpressionTextMap(), buildSveltePropValuesFromLiveElement
 
 ### Community 376 - "todo-validator/index.ts"
 Cohesion: 0.06
-Nodes (41): Attempt, Checkpoint, failureReason(), Feedback, Gate, gateKey, Guard, Manager (+33 more)
+Nodes (22): Attempt, Checkpoint, Feedback, Gate, gateKey, Guard, Manager, notifyVerdict() (+14 more)
 
 ### Community 377 - "Web Access Routing"
 Cohesion: 0.16
@@ -3115,13 +3140,13 @@ Nodes (19): buildSvelteExpressionTextMap(), buildSveltePropValuesFromLiveElement
 Cohesion: 0.11
 Nodes (15): browseDuration, CONCURRENCY, deleteDuration, downloadDuration, errorRate, filesUploaded, HEADERS, LARGE_CONTENT (+7 more)
 
-### Community 379 - "reasoning-discovery.test.ts"
-Cohesion: 0.33
-Nodes (4): meshGraph, PROFILE, sse(), successfulFetcher()
+### Community 379 - "useTerminal.test.ts"
+Cohesion: 0.06
+Nodes (29): DECTCEM_CURSOR_PARAM, KEYBOARD_REFIT_DEBOUNCE_MS, UseTerminalOptions, active(), agentEventCallbackState, focused(), mockActivateLinkAt, mockAgentEventDisposition (+21 more)
 
 ### Community 380 - "type-on-view.script.test.ts"
 Cohesion: 0.08
-Nodes (25): Application control and generic scheduling, Authenticated discovery transport, Bundle v1, Capture remains a runtime obligation, Configuration and activation, Contents, Discovery v1, Dispatcher inference recovery constraints (+17 more)
+Nodes (24): Application control and generic scheduling, Authenticated discovery transport, Bundle v1, Capture remains a runtime obligation, Configuration and activation, Contents, Discovery v1, Dispatcher inference recovery constraints (+16 more)
 
 ### Community 381 - "lane-classifier.sh"
 Cohesion: 0.11
@@ -3139,9 +3164,9 @@ Nodes (18): actOnAgentTarget(), agentTargetBusyReason(), agentTargetOverlayGone(
 Cohesion: 0.26
 Nodes (18): actOnAgentTarget(), agentTargetBusyReason(), agentTargetOverlayGone(), agentTargetTaken(), claimAgentTarget(), claimAndActOnAgentTarget(), declineAgentTargetBusy(), declineAgentTargetUnresolvable() (+10 more)
 
-### Community 385 - "Keyboard Management"
-Cohesion: 0.12
-Nodes (17): Background prewarm focus safety, `baselineInnerHeight` Immutability, `baselineInnerHeight` / `viewportGrowth` Compensation, Cursor Visibility, Input Architecture, Interaction and Focus Model, Keyboard Management, Multi-pane focus handoff (+9 more)
+### Community 385 - "session-runtime-policy.ts"
+Cohesion: 0.13
+Nodes (15): Background prewarm focus safety, `baselineInnerHeight` Immutability, `baselineInnerHeight` / `viewportGrowth` Compensation, Cursor Visibility, Input Architecture, Interaction and Focus Model, Keyboard Management, Multi-pane focus handoff (+7 more)
 
 ### Community 386 - "Routing and authorization"
 Cohesion: 0.20
@@ -3160,12 +3185,12 @@ Cohesion: 0.11
 Nodes (17): changelog_allows_behavioral_fix_entries, changelog_entry_style, enforce_tdd, forbidden_content_allowlist, http_codes_in_api_reqs, performance_numbers, protocols, user_facing_strings (+9 more)
 
 ### Community 391 - "live"
-Cohesion: 0.10
-Nodes (9): @earendil-works/pi-coding-agent, AgentToolResult, ExtensionCommandContext, ExtensionContext, ExtensionUIDialogOptions, NotifyLevel, ToolDefinition, TurnEndEvent (+1 more)
+Cohesion: 0.07
+Nodes (10): @earendil-works/pi-coding-agent, AgentToolResult, ExtensionAPI, ExtensionCommandContext, ExtensionContext, ExtensionUIDialogOptions, NotifyLevel, ToolDefinition (+2 more)
 
-### Community 392 - "entrypoint-session-capture-compaction.test.js"
-Cohesion: 0.17
-Nodes (12): Both-mode fixed settlement acceptance, Chrome visibility-return focus ordering (REQ-MOB-009), Classic OSC52 isolation and permission (REQ-TERM-032), Herdr image and additional shells (REQ-TERM-005), Herdr reconnect and shutdown (REQ-TERM-006), Mode-specific prewarm adoption (REQ-TERM-035), MultiView selected-row presentation (REQ-TERM-013), Packaged Help and Settings shortcuts (REQ-TERM-037) (+4 more)
+### Community 392 - "attachSwipeGestures"
+Cohesion: 0.11
+Nodes (22): Claude Fullscreen TUI Does Not Scroll on Mobile, 2026-07-16, attachWheelScrolling(), onWheel(), ARROW, attachSwipeGestures(), cancelInertia(), clearTimers() (+14 more)
 
 ### Community 393 - "entrypoint-shutdown.test.js"
 Cohesion: 0.12
@@ -3176,8 +3201,8 @@ Cohesion: 0.11
 Nodes (21): if, name, needs, runs-on, strategy, if, name, needs (+13 more)
 
 ### Community 395 - "site.ts"
-Cohesion: 0.04
-Nodes (69): cycles, Props, Props, Props, Props, GateRow, Props, Props (+61 more)
+Cohesion: 0.06
+Nodes (44): Props, Props, Props, Props, Props, APP_LINKS, AgentRun, BoundaryRow (+36 more)
 
 ### Community 396 - "Engineering Constitution"
 Cohesion: 0.20
@@ -3204,8 +3229,8 @@ Cohesion: 0.12
 Nodes (16): compilerOptions, declaration, declarationMap, esModuleInterop, forceConsistentCasingInFileNames, module, moduleResolution, outDir (+8 more)
 
 ### Community 402 - "InferenceMeshHero.astro"
-Cohesion: 0.10
-Nodes (15): label, Props, MESH_METRICS, INFERENCE_MESH, buildHeroKickerLabel(), getHeroKickerOpacity(), getHeroKickerPosition(), HERO_KICKER_INTERVAL_MS (+7 more)
+Cohesion: 0.13
+Nodes (7): Props, Props, MESH_METRICS, INFERENCE_MESH, latency, mesh, rate
 
 ### Community 403 - "Canonical shape"
 Cohesion: 0.12
@@ -3227,9 +3252,9 @@ Nodes (15): Cloudflare cohort pinning, Cloudflare Stack: Build for Deployment, C
 Cohesion: 0.29
 Nodes (17): actOnAgentTarget(), agentTargetBusyReason(), agentTargetOverlayGone(), agentTargetTaken(), claimAgentTarget(), claimAndActOnAgentTarget(), declineAgentTargetBusy(), declineAgentTargetUnresolvable() (+9 more)
 
-### Community 408 - "bounded-stream.ts"
-Cohesion: 0.07
-Nodes (29): fflate@0.8.4, fflate, BoundedStreamObservation, observeSafely(), readBoundedStream(), StreamLimitExceededError, check(), checkPixels() (+21 more)
+### Community 408 - "src/__tests__/lib/brand-icon.test.ts"
+Cohesion: 0.10
+Nodes (24): fflate@0.8.4, fflate, check(), checkPixels(), crcTable, pngChecksum(), SIGNATURE, validateBrandIcon() (+16 more)
 
 ### Community 409 - "wrangler/package.json"
 Cohesion: 0.04
@@ -3243,13 +3268,13 @@ Nodes (17): AgentToolResult, execute(), ExtensionAPI, BrowserActionOutcome, empt
 Cohesion: 0.29
 Nodes (17): actOnAgentTarget(), agentTargetBusyReason(), agentTargetOverlayGone(), agentTargetTaken(), claimAgentTarget(), claimAndActOnAgentTarget(), declineAgentTargetBusy(), declineAgentTargetUnresolvable() (+9 more)
 
-### Community 412 - "Phase 8: Interactive triage (interactive root-owned phase)"
-Cohesion: 0.10
-Nodes (16): Phase 3: REQ behavioral verification (parallel `subagent` calls - only when --deep), Step 3a - build the REQ batch list (main session), Step 3b - print the dispatch plan, Step 3c - launch deep-reviewer subagents, Step 3d - wait + persist outputs, No-scope help, Batching rules, Optional technical-debt context (+8 more)
+### Community 412 - "Pi Review Workflow"
+Cohesion: 0.07
+Nodes (23): No-scope help, Batching rules, Optional technical-debt context, Phase 10: Update architecture decisions + create tech-debt issues (root session), Phase 11: Enter plan mode (main session), Phase 8: Interactive triage (interactive root-owned phase), Phase 9: Save triage results + append to .review-decisions (root session), Pre-triage summary (+15 more)
 
-### Community 413 - "entrypoint-runtime-behavior.test.js"
+### Community 413 - "kv-keys.ts"
 Cohesion: 0.02
-Nodes (212): Requirement and Source Map, Dispatcher OAuth maintenance and phase-projection boundary, R2 Bucket Cleanup on User Deletion, Glossary, getBucketOwnerStub(), AigConfig, StoredAigToken, normalizeCloudflareAccountIds() (+204 more)
+Nodes (226): AD48: OAuth state replaced by HMAC-signed stateless token, Offboarding Handoff, Cloudflare Connect (OAuth), Enterprise Mode Runtime Configuration, Dispatcher OAuth maintenance and phase-projection boundary, R2 Bucket Cleanup on User Deletion, 2026-06-16, 2026-06-17 (+218 more)
 
 ### Community 414 - "entrypoint-tab-autostart.test.js"
 Cohesion: 0.20
@@ -3315,13 +3340,13 @@ Nodes (16): 1. The Wall of Options, 2. The Memory Bridge, 3. The Hidden Navigati
 Cohesion: 0.16
 Nodes (8): __dirname, ENTRYPOINT, REPO_ROOT, RETENTION_SCRIPT, setMtime(), uuid(), writeClaude(), writePi()
 
-### Community 430 - "verify"
-Cohesion: 0.12
-Nodes (17): permissions, verify, permissions, actions, attestations, checks, contents, id-token (+9 more)
+### Community 430 - "permissions"
+Cohesion: 0.22
+Nodes (10): permissions, permissions, actions, attestations, checks, contents, id-token, packages (+2 more)
 
-### Community 431 - "Impeccable Asset Producer"
+### Community 431 - "smoke-pi-web-services.mjs"
 Cohesion: 0.10
-Nodes (17): Act on the receipt, Assemble and review, Plan and asset review, Plan, capture, serve, Core Rule, Decision Comps, Impeccable Asset Producer, Input Contract (+9 more)
+Nodes (29): agentDir, bundled, bundledMcpManager, checkReady(), children(), closeAndCheckReaping(), connectToDaemon(), cwd (+21 more)
 
 ### Community 432 - "Keyboard Management"
 Cohesion: 0.12
@@ -3355,9 +3380,9 @@ Nodes (17): Browser Run Domain Specification, Domain Dependencies, Key Concepts,
 Cohesion: 0.12
 Nodes (17): REQ-TERM-001: Terminal surface count follows session mode, REQ-TERM-002: WebSocket connection to container PTY, REQ-TERM-003: Automatic WebSocket reconnection on transient failures, REQ-TERM-004: Close code 4503 is authoritative (no retry), REQ-TERM-005: Herdr runtime and configured agent startup, REQ-TERM-006: Herdr owns in-session terminal topology, REQ-TERM-007: Classic topology remains available, REQ-TERM-008: Write batching at 30fps (+9 more)
 
-### Community 440 - "registry.ts"
-Cohesion: 0.02
-Nodes (141): parseRecoveryCursor(), RECOVERY_CURSOR_MAX_CHARS, recoveryEntries, ApplicationStateRequest, BoundaryActionBinding, DispatcherCapacityKey, dispatcherCapacityKeys, dispatcherCapacityPolicySchema (+133 more)
+### Community 440 - "Generate Combined Critique Report"
+Cohesion: 0.01
+Nodes (205): Protected secrets, canManageOperator(), hasOperatorManagementEligibility(), resolveOperatorGrant(), VerifiedHumanAccessClaims, RecoveryFactsRequest, context(), digest() (+197 more)
 
 ### Community 441 - "graph-first-nudge.test.js"
 Cohesion: 0.27
@@ -3376,8 +3401,8 @@ Cohesion: 0.13
 Nodes (15): Contact Relay Data Flow, Dashboard WS Disconnect Flow, Data Flow, Enterprise LLM Routing <!-- @impl: src/llm-interceptor.ts::LlmInterceptor -->, GitHub Clone Data Flow, Managed Environment Data Flow, Metrics Data Flow, Onboarding Access-Request Flow (+7 more)
 
 ### Community 446 - "operator-approved-packet.test.js"
-Cohesion: 0.17
-Nodes (12): Check foreground learning, Counter Storage, Durable Pi facts, First-prompt and post-compaction retrieval, Hermes shutdown storage acceptance, Hook Mechanics, Memory Capture System, Memory hook and short-prompt acceptance (+4 more)
+Cohesion: 0.11
+Nodes (19): 1. Delivered guidance and loading, 2. Recall and data preservation, 3. No automatic full-file context or warning flood, 4. Proactive recall and authority, 5. Lifecycle and persistence, Check foreground learning, Counter Storage, Durable Pi facts (+11 more)
 
 ### Community 447 - "frontend-fuzz.test.ts"
 Cohesion: 0.13
@@ -3436,52 +3461,52 @@ Cohesion: 0.13
 Nodes (14): 1. Accessibility (VoiceOver / TalkBack), 2. Performance, 3. Appearance & Theming, 4. Platform Conformance (CRITICAL), 5. Adaptivity, Audit Health Score, Detailed Findings by Severity, Diagnostic Scan (+6 more)
 
 ### Community 461 - "Native platform behavior"
-Cohesion: 0.13
-Nodes (11): createPiWebServices(), boot(), bootRequest(), launch(), request(), stopProcesses(), until(), isTransientPiWebRequest() (+3 more)
+Cohesion: 0.08
+Nodes (18): bootErrnos, bootSignals, BootTiming, createPiWebServices(), boot(), bootRequest(), launch(), request() (+10 more)
 
 ### Community 462 - "Native Mobile Design"
-Cohesion: 0.13
-Nodes (14): AD: [Title], CF-NNN: [SEVERITY] Finding Title, CF-NNN: [SEVERITY] Finding Title - AD, CF-NNN: [SEVERITY] Finding Title - DEFERRED, CF-NNN: [SEVERITY] Finding Title - IGNORED, CF-NNN: [SEVERITY] Finding Title - TECH DEBT, Deferred (X findings), Fix (X findings) (+6 more)
+Cohesion: 0.09
+Nodes (21): AD: [Title], CF-NNN at path/to/file.ts:123 (Category), CF-NNN: [SEVERITY] Finding Title, CF-NNN: [SEVERITY] Finding Title - AD, CF-NNN: [SEVERITY] Finding Title - DEFERRED, CF-NNN: [SEVERITY] Finding Title - IGNORED, CF-NNN: [SEVERITY] Finding Title - TECH DEBT, Cycle N - YYYY-MM-DD (+13 more)
 
 ### Community 463 - "Scroll Stability"
 Cohesion: 0.13
 Nodes (14): Block-emit at /sdd init time, Cross-reference: spec CQ-SOURCE, Documentation Enforcement — Truth-check passes, Inputs, Output, Pass 10 — Stale code-block detection, Pass 11 — Content-preservation on trim, Pass 12 — Stranger cold-read (+6 more)
 
 ### Community 464 - "pi/skills/impeccable/scripts/live-browser-ignores.js"
-Cohesion: 0.11
-Nodes (19): additions, change(), changeUntil(), discovery, failureStore, files, indexer, integrity (+11 more)
+Cohesion: 0.08
+Nodes (26): additions, change(), changeUntil(), config, consolidationGuidance, directFields, discovery, failureStore (+18 more)
 
 ### Community 465 - "vault-manifest-fs.ts"
-Cohesion: 0.23
-Nodes (16): buildVaultManifest(), parseVaultManifest(), VAULT_MANIFEST_VERSION, VaultManifest, vaultManifestChanges(), changedVaultFilesIn(), collectVaultFileHashes(), commitVaultManifestTo() (+8 more)
+Cohesion: 0.28
+Nodes (14): buildVaultManifest(), parseVaultManifest(), VaultManifest, changedVaultFilesIn(), collectVaultFileHashes(), commitVaultManifestTo(), ManifestPromotion, promoteVaultManifest() (+6 more)
 
-### Community 466 - "ref_node_crypto"
+### Community 466 - "Common Cognitive Load Violations"
 Cohesion: 0.02
-Nodes (81): EMPTY_PI_CREDENTIALS, OperatorPiAuthBinding, OperatorPiAuthDescriptor, parsePiAuthDescriptor(), PI_LOGIN_RECOVERY, piAuthError(), PrivatePiAuth, PROVIDER_ENV (+73 more)
+Nodes (84): EMPTY_PI_CREDENTIALS, OperatorPiAuthBinding, OperatorPiAuthDescriptor, parsePiAuthDescriptor(), PI_LOGIN_RECOVERY, piAuthError(), PrivatePiAuth, PROVIDER_ENV (+76 more)
 
 ### Community 467 - "Cloudflare Stack playbook"
 Cohesion: 0.10
 Nodes (21): overrides, body-parser, brace-expansion, cross-spawn, css-what, domutils, @earendil-works/pi-coding-agent, fast-uri (+13 more)
 
-### Community 468 - "Wire compatibility, replay and stream integrity"
-Cohesion: 0.14
-Nodes (14): REQ-ENTERPRISE-004: Outbound-Interception LLM Routing to Customer AI Gateway, REQ-ENTERPRISE-007: Gateway Route-Pinning, REQ-ENTERPRISE-011: Container Start Interception Ordering, REQ-ENTERPRISE-013: Per-group dynamic routing, REQ-ENTERPRISE-032: Enterprise Pi Route Selection and Runtime Translation, REQ-ENTERPRISE-049: Unified Enterprise Model Authorization, REQ-ENTERPRISE-050: Native Provider Compat Dispatch, REQ-ENTERPRISE-077: Provider-native Bedrock Transport Dispatch (+6 more)
+### Community 468 - "terminal-url-detection.ts"
+Cohesion: 0.13
+Nodes (19): md5(), md5blk(), md5cycle(), rhex(), getBufferActive(), getLastUrlFromBuffer(), getTerminalFn(), isActionableUrl() (+11 more)
 
 ### Community 469 - "Browser E2E"
 Cohesion: 0.10
 Nodes (20): Behavioral verification scope, Capability evidence and authority, Compatibility transport boundaries, Component ownership, Contents, Enterprise PTY TLS acceptance, Exact nested evidence schema, Exact target and exercised-backend authority (+12 more)
 
 ### Community 470 - "verify-bedrock-pi-prompt-cache.mjs"
-Cohesion: 0.09
-Nodes (44): analyticsParams(), AnalyticsQuery, AnalyticsReport, bounds, count, detail, getAnalyticsDetail(), getAnalyticsReport() (+36 more)
+Cohesion: 0.14
+Nodes (32): analyticsParams(), AnalyticsQuery, AnalyticsReport, getAnalyticsDetail(), appliedQuery(), dateFormat, dateLabel(), duration() (+24 more)
 
 ### Community 471 - "Diff-bounded review scope"
 Cohesion: 0.26
 Nodes (14): CLAUDE_FILENAME, compareNewestFirst(), deletePiConflictFiles(), discoverTranscripts(), main(), mtimeRanking(), parseClaudeTimestamp(), parseObject() (+6 more)
 
-### Community 472 - "pi-goal-review-control-patch.test.js"
+### Community 472 - "pi-web-questionnaire.test.js"
 Cohesion: 0.02
-Nodes (55): fixtureEsbuild(), fixtureRequire, clientFragment(), declarations, pipeline, source, createExtensionHarness(), createStallScenario() (+47 more)
+Nodes (54): fixtureEsbuild(), fixtureRequire, clientFragment(), declarations, pipeline, source, condition(), deployWorkflow (+46 more)
 
 ### Community 473 - "session-lifecycle-observability.ts"
 Cohesion: 0.05
@@ -3495,13 +3520,13 @@ Nodes (14): Architectural Invariants, Architecture, Capacity, Caching, and Perfo
 Cohesion: 0.14
 Nodes (14): Concurrency Scaling, Configuration and Workflow Aliases, Execution Runbooks, Files, Immutable load evidence aliases, Load Interpretation Limits, Load Model, Load Testing (+6 more)
 
-### Community 476 - "Protected Review enrollment, claims and independent evidence"
-Cohesion: 0.09
-Nodes (29): displayUserEmail(), InitProgressComponent(), connectingTerminal(), currentStageIndex(), displayStage(), finalLabel(), getStageStatus(), heroIcon() (+21 more)
+### Community 476 - "web-ui/src/types.ts"
+Cohesion: 0.02
+Nodes (97): @xterm/xterm, NativeDraft, FilePreview(), FilePreviewProps, getFileName(), PreviewFile, displayUserEmail(), InitProgressComponent() (+89 more)
 
-### Community 477 - "entrypoint-browser-run-mcp.test.js"
-Cohesion: 0.07
-Nodes (29): Application startup acceptance, Authoring a tour, Backend state and client connectivity, Behavioral Test Matrix, Contents, Dashboard tips acceptance, GitHub and Storage workspace, GitHub links acceptance (+21 more)
+### Community 477 - "Terminal & IDE"
+Cohesion: 0.03
+Nodes (68): Application startup acceptance, Attach Browser IDE to live Pi, Authoring a tour, Backend state and client connectivity, Behavioral Test Matrix, Both-mode fixed settlement acceptance, Bottom-Following Re-Anchor, Bounded IDE continuity (+60 more)
 
 ### Community 478 - "Browser IDE workspace behavior"
 Cohesion: 0.12
@@ -3511,9 +3536,9 @@ Nodes (17): default, description, type, default, description, type, cache-bust, 
 Cohesion: 0.14
 Nodes (14): if, name, needs, secrets, uses, with, container, cache-bust (+6 more)
 
-### Community 480 - "impeccable-4.4.0/SKILL.md"
-Cohesion: 0.17
-Nodes (10): Protected boundary capabilities, reconcileOperatorConsumerInvocation(), validateOperatorSessionOrigin(), base, consumerContractFixtures, runDirectFixture(), runSessionFixture(), runWebhookCallerFixture() (+2 more)
+### Community 480 - "SessionStatCard"
+Cohesion: 0.18
+Nodes (19): SessionStatCard(), canRecoverMemory(), cardStatus(), connected(), dotVariant(), isActionable(), isPulsing(), isSelectionEnabled() (+11 more)
 
 ### Community 481 - "Persona-Based Design Testing"
 Cohesion: 0.14
@@ -3532,8 +3557,8 @@ Cohesion: 0.20
 Nodes (11): git(), invoke(), postTool(), preTool(), ROOT, roots, SCRIPT, sessionStart() (+3 more)
 
 ### Community 485 - "Human identity, policy and protected authority"
-Cohesion: 0.12
-Nodes (16): Audit, Clarify (ask when needed), Code by area, Deploy cutover, Hard rules, Migrate stable → Sandbox SDK 1.0 preview (`@next`), Package and image, Red flags — stop and fix (+8 more)
+Cohesion: 0.10
+Nodes (19): Audit, Clarify (ask when needed), Code by area, Deploy cutover, Hard rules, Migrate stable → Sandbox SDK 1.0 preview (`@next`), Package and image, Red flags — stop and fix (+11 more)
 
 ### Community 486 - "steps"
 Cohesion: 0.09
@@ -3559,13 +3584,13 @@ Nodes (6): Callable Methods, Client Usage, Introspection, Overview, Streaming Re
 Cohesion: 0.14
 Nodes (11): Commit to one desktop direction, Design for desktop work, Desktop Native Design, Start with product and environment, Validate honestly, Adapt the job for smaller screens, Design operational states, Establish the operating job (+3 more)
 
-### Community 492 - "pi/agents/code-reviewer.md"
-Cohesion: 0.22
-Nodes (8): Report, Phase 7: LLM Verification (root session - only when --verify-high is present), 1. Resolve scope before reading, 2. Transition and repository gates, 3. Review changed behavior, 4. Finding threshold, Embedded canonical policy, Evidence
+### Community 492 - "claude/agents/code-reviewer.md"
+Cohesion: 0.12
+Nodes (14): Embedded canonical policy, Operating Mode: Research + Report, Orphaned `@impl` source-anchor check (binding when SDD is bootstrapped), Project context, Report, Report economy (binding), Your lane packet, Phase 7: LLM Verification (root session - only when --verify-high is present) (+6 more)
 
 ### Community 493 - "knip.json"
-Cohesion: 0.13
-Nodes (34): activationHost, activationKey, cleanupRequest(), commitTranscriptTrimCandidate(), createSimpleTrimRequest(), createTranscriptTrimRequest(), decode(), digest() (+26 more)
+Cohesion: 0.12
+Nodes (36): AD124: Bounded re-delivery replaces the memory-capture hard block, activationHost, activationKey, cleanupRequest(), commitTranscriptTrimCandidate(), createSimpleTrimRequest(), createTranscriptTrimRequest(), decode() (+28 more)
 
 ### Community 494 - "Webhook capabilities and edge handoff"
 Cohesion: 0.14
@@ -3587,9 +3612,9 @@ Nodes (14): acceptedDomAlreadyClean(), clearHandledWrapperReloadStamp(), commitA
 Cohesion: 0.14
 Nodes (14): 1. Decide what is already true, 2. Ask what will change the work, 3. Choose the right amount of invention, 4. Commit the world, 5. Record the decision, 6. Build with full commitment, 7. Inspect and finish, Both paths (+6 more)
 
-### Community 499 - "dispatcher-raw-capture.test.ts"
-Cohesion: 0.07
-Nodes (14): OperatorDispatcherCapability, interceptorArchive(), options, ownerCredential, OwnerRawInput, OwnerRawPage, OwnerRawReader, ownerReadAuth() (+6 more)
+### Community 499 - "vibe-chat-scroll.test.js"
+Cohesion: 0.13
+Nodes (11): checkReprojection(), conversation(), boundary(), render(), reveal(), mount(), textRow(), turn() (+3 more)
 
 ### Community 500 - "Private storage, synchronization, and ephemeral compute"
 Cohesion: 0.23
@@ -3607,29 +3632,29 @@ Nodes (14): Owned sessions, inert inputs and explicit persistence, REQ-OPERATOR-
 Cohesion: 0.07
 Nodes (29): REQ-TERM-011: Visible terminal panes own WebSocket connections, REQ-TERM-012: MultiView virtual session workspace, REQ-TERM-013: MultiView selection flow, REQ-TERM-014: Terminal scroll anchoring under scrollback trimming, REQ-TERM-015: Focused Pane Owns URL Detection, REQ-TERM-016: Terminal Pane Reconnect and Resize Authority, REQ-TERM-017: MultiView Pane Focus and Input Routing, REQ-TERM-018: MultiView Reopen and Close (+21 more)
 
-### Community 504 - "saved-transcript-sizes.ts"
-Cohesion: 0.19
-Nodes (18): Binding, herdrRegistration(), piTranscriptId(), record(), resolveTranscriptBinding(), transcriptAgent(), binding(), ref (+10 more)
+### Community 504 - "transcript-binding.test.js"
+Cohesion: 0.21
+Nodes (12): readBinding(), readTranscriptSize(), Binding, herdrRegistration(), piTranscriptId(), record(), resolveTranscriptBinding(), transcriptAgent() (+4 more)
 
-### Community 506 - "Any-device terminals, Herdr, continuity, and notifications"
-Cohesion: 0.12
-Nodes (16): devDependencies, fast-check@^4.11.0, jsdom@^31.3.0, knip@^6.56.2, oxlint@^1.98.0, @solidjs/testing-library@1.0.0-rc.2, @types/node@^26.6.12, typescript@^7.0.2 (+8 more)
+### Community 506 - "web-ui/package.json"
+Cohesion: 0.05
+Nodes (53): on(), @solidjs/vite-plugin, vite, vitest-jest-dom, dependencies, @mdi/js@^7.4.47, solid-js@^2.0.6, @solidjs/router@^2.0.1 (+45 more)
 
 ### Community 507 - "admin/usage.ts"
-Cohesion: 0.06
-Nodes (34): AcknowledgementRow, AdminUsageRow, AdminUsageSeriesPoint, D1UsageRow, logger, mapAdminUsageRow(), PERIOD_KINDS, queryAdminUsageRows() (+26 more)
+Cohesion: 0.02
+Nodes (156): 2026-06-14, scheduled(), AcknowledgementRow, AdminUsageRow, AdminUsageSeriesPoint, D1UsageRow, logger, mapAdminUsageRow() (+148 more)
 
-### Community 508 - "Test-Driven Development"
-Cohesion: 0.06
-Nodes (38): agentDir, assertNoAutomaticFacts(), assertNoSizeWarnings(), cwd, databasePath, deps, errors, facts (+30 more)
+### Community 508 - "hermes-native-session.mjs"
+Cohesion: 0.02
+Nodes (80): now, allowed, denied, agentDir, assertNoAutomaticFacts(), assertNoSizeWarnings(), cwd, databasePath (+72 more)
 
 ### Community 509 - "User authority gate"
 Cohesion: 0.15
 Nodes (13): Application workflow control (integration contract; not a live-availability claim), Browser activity endpoint details, Dispatcher lifecycle diagnostics, Installed Dispatcher connection, Operator Activities, Protected Action boundary claim [REQ-OPERATOR-054](../../sdd/spec/operators.md#req-operator-054-protected-action-claim-and-stop-fence) <!-- @impl: src/routes/operator-webhook.ts::app --> <!-- @impl: src/operators/review-boundary-claim.ts::claimVerifiedBoundaryAction -->, Protected Action discovery [REQ-OPERATOR-215](../../sdd/spec/operators.md#req-operator-215-protected-action-discovery) <!-- @impl: src/routes/operator-webhook.ts::app --> <!-- @impl: src/operators/review-boundary-claim.ts::discoverVerifiedBoundaryAction -->, Protected publication journal [REQ-OPERATOR-055](../../sdd/spec/operators.md#req-operator-055-pr-wide-publication-ordering) <!-- @impl: src/routes/operator-webhook.ts::app --> <!-- @impl: src/operators/review-boundary-claim.ts::operateBoundaryPublication --> (+5 more)
 
 ### Community 510 - "AiRoutingSummary"
-Cohesion: 0.09
-Nodes (54): Private Hermes shutdown Host API, Container Environment (enterprise routing and shared CA trust), ConfigurationPreview, AiRoutingReview(), assignments(), canConfirm(), hasChanges(), AiRoutingSummary() (+46 more)
+Cohesion: 0.08
+Nodes (59): Private Hermes shutdown Host API, Container Environment (enterprise routing and shared CA trust), ConfigurationPreview, AiRoutingReview(), assignments(), canConfirm(), hasChanges(), AiRoutingSummary() (+51 more)
 
 ### Community 511 - "operator-management-flow.test.tsx"
 Cohesion: 0.13
@@ -3639,9 +3664,9 @@ Nodes (11): ManagementChoices, ManagementPolicy, choices, detail(), fixture(), g
 Cohesion: 0.24
 Nodes (11): permissions, permissions, lazygit, permissions, runs-on, steps, timeout-minutes, permissions (+3 more)
 
-### Community 513 - "agent-seed-core.d.mts"
-Cohesion: 0.12
-Nodes (15): concurrency, cancel-in-progress, group, jobs, outcome, name, if, name (+7 more)
+### Community 513 - "jobs"
+Cohesion: 0.14
+Nodes (14): jobs, outcome, verify, if, name, needs, runs-on, timeout-minutes (+6 more)
 
 ### Community 514 - "sign-release.sh"
 Cohesion: 0.15
@@ -3655,9 +3680,9 @@ Nodes (13): default, description, type, concurrency_key, on, merge_group, pull_r
 Cohesion: 0.12
 Nodes (16): ACTIONLINT_ARCHIVE, ACTIONLINT_BINARY, ACTIONLINT_SHA256, ACTIONLINT_VERSION, BASE_SHA, CI_ANALYTICS_SCREENSHOTS, CI_ARCHIVE_DIR, CI_PI_WEB_COMPOSER_SCREENSHOTS (+8 more)
 
-### Community 517 - "stores/session.test.ts"
-Cohesion: 0.02
-Nodes (136): retryBucketMigration(), getPiWebStatus(), options, piWebPrefix(), PiWebStatus, requestPiWebSwitch(), statusSchema, surface (+128 more)
+### Community 517 - "MockWebSocket"
+Cohesion: 0.03
+Nodes (76): getPiWebStatus(), options, piWebPrefix(), PiWebStatus, requestPiWebSwitch(), statusSchema, surface, matchesInterruptedChat() (+68 more)
 
 ### Community 518 - "consult-proxy.test.mjs"
 Cohesion: 0.24
@@ -3671,9 +3696,9 @@ Nodes (5): CLASSIFIER_SRC, git(), HERE, makeRepo(), RUNNER
 Cohesion: 0.17
 Nodes (11): config, fixture(), input, layers, registry(), response(), sha(), digest() (+3 more)
 
-### Community 521 - "dependencies"
-Cohesion: 0.12
-Nodes (17): dependencies, @actions/artifact@6.3.1, aws4fetch@^1.0.20, @cloudflare/containers@^0.3.7, @earendil-works/pi-ai@1.10.0, edgepush@0.1.1, hono@^4.13.27, @modelcontextprotocol/sdk@1.32.2 (+9 more)
+### Community 521 - "terminal-layout.ts"
+Cohesion: 0.17
+Nodes (17): @xterm/addon-fit, @xterm/addon-fit@^0.11.0, CSS_TRANSITION_DELAY_MS, ConnectionsGetter, fitAddons, getConnections(), getLayoutChangeCounter(), getVisibleTerminal() (+9 more)
 
 ### Community 522 - "impeccable-4.4.0/scripts/impeccable"
 Cohesion: 0.14
@@ -3683,9 +3708,9 @@ Nodes (13): Add an MCP Server, Agents 0.31 peer and import migration, Agents 0.3
 Cohesion: 0.15
 Nodes (12): Assessment Template, Cloudflare One Migrations, Exports To Ask For, Gotchas, Mapping Heuristics, Migration Assessment Prompts, Palo Alto / Prisma / NGFW, Source-Specific Traps (+4 more)
 
-### Community 524 - "astro-build-cache-policy/package.json"
-Cohesion: 0.27
-Nodes (10): BOOLEAN_FLAGS, buildReviewPacket(), changedHunks(), EVIDENCE_TIMEOUT_MS, git(), isGenerated(), LANES, nulList() (+2 more)
+### Community 524 - "build-review-packet.mjs"
+Cohesion: 0.10
+Nodes (24): open(), Review process, Phase 3: REQ Behavioral Verification (parallel Task agents — only when --deep), Step 3a — Build the REQ batch list (main agent), Step 3b — Print the dispatch plan, Step 3c — Launch deep-reviewer agents in parallel, Step 3d — Wait + persist outputs, BOOLEAN_FLAGS (+16 more)
 
 ### Community 525 - "Target identity and persistence"
 Cohesion: 0.11
@@ -3695,9 +3720,9 @@ Nodes (19): Action, Binding checker, Canonical lane records, Compatibility, Deci
 Cohesion: 0.12
 Nodes (3): dashboard, Props, vibe
 
-### Community 527 - "github-token.ts"
-Cohesion: 0.03
-Nodes (85): GithubDeployKeys, apiHost(), clearGithubConnection(), ConfiguredGithubProvider, connectGithub(), disconnectGithub(), fetchLogin(), getGithubConnectionStatus() (+77 more)
+### Community 527 - "postToken"
+Cohesion: 0.16
+Nodes (9): apiHost(), fetchLogin(), GitHubAppUserProvider, GithubRevocationError, isOAuthToken(), OAuthAppProvider, postToken(), revokeAtGithub() (+1 more)
 
 ### Community 528 - "Behavioral Test Matrix"
 Cohesion: 0.15
@@ -3715,9 +3740,9 @@ Nodes (10): CONCURRENCY, errorRate, HEADERS, options, rateLimitHits, READ_HEADER
 Cohesion: 0.17
 Nodes (12): Access redirect acceptance, Account dropdown layout acceptance, Account status API acceptance, Admin group mode isolation acceptance, Admin user panel acceptance, Authentication acceptance, Gravatar fallback acceptance, Logout mode acceptance (+4 more)
 
-### Community 532 - "Troubleshooting"
-Cohesion: 0.14
-Nodes (16): Pi Chat handoff, Trace Vibe proxy failures, Browser Run, Contents, Diagnostic Command Reference, GitHub Integration, HTTP 500 After Login, Related Documentation (+8 more)
+### Community 532 - "discoverCache"
+Cohesion: 0.23
+Nodes (18): compatibilityRequest(), digest(), discoverCache(), DiscoveryAttemptError, executeReasoningProbe(), executeToolLifecycle(), fetchWithTimeout(), gatewayObservation() (+10 more)
 
 ### Community 533 - "SDD Init"
 Cohesion: 0.17
@@ -3783,13 +3808,13 @@ Nodes (11): ManualInference, choices, grant, inference, installation, installati
 Cohesion: 0.12
 Nodes (19): Compare Vibe startup and return, focusStockStartupPrompt(), StockChatFrame(), applyChatBranding(), cancel(), compact(), loaded(), bootstrapPending() (+11 more)
 
-### Community 550 - "DispatcherFacetLifecycle"
+### Community 550 - "OperatorManagementActivity.tsx"
 Cohesion: 0.17
-Nodes (3): fixture(), path, DispatcherFacetLifecycle
+Nodes (17): getSessions(), OperatorActivitySummary, piAuthFailureTitle(), getOwnedActivities(), isSourceHost(), message(), nativeReasoningLabel(), nativeSelection() (+9 more)
 
 ### Community 551 - "skills/impeccable/reference/distill.md"
-Cohesion: 0.08
-Nodes (24): Browser terminal link activation, Check accent preferences, Check desktop and mobile layout, Check Private input and bounded history, Check stale frames and native questions, Check terminal and editor fonts, Check the Vibe Advisor picker, Check Vibe composer shortcuts (+16 more)
+Cohesion: 0.12
+Nodes (16): Check accent preferences, Check desktop and mobile layout, Check Private input and bounded history, Check stale frames and native questions, Check terminal and editor fonts, Check the Vibe Advisor picker, Check Vibe composer shortcuts, Choose the starting writer (+8 more)
 
 ### Community 552 - "skills/impeccable/reference/generate.md"
 Cohesion: 0.23
@@ -3835,9 +3860,9 @@ Nodes (12): Direct deployment recovery, Environment Variables, Minimal Worker En
 Cohesion: 0.27
 Nodes (11): BOILERPLATE, entries(), FIELDS, fieldValue(), hasLocator(), main(), normalized(), parseArgs() (+3 more)
 
-### Community 563 - "container-interception.ts"
-Cohesion: 0.02
-Nodes (155): RFC-6598, AD93: Refresh the non-enterprise Cloudflare OAuth token at the `api.cloudflare.com` boundary, reusing the browser interceptor, 2026-07-04, BrowserInterceptorProps, CloudflareBrowserInterceptor, INTERCEPTED_CF_BROWSER_HOSTS, INTERCEPTED_CF_OAUTH_HOSTS, isBrowserRenderingPath() (+147 more)
+### Community 563 - "operator-context.ts"
+Cohesion: 0.03
+Nodes (74): BrowserInterceptorProps, apply(), bindOperatorAuthority(), bounded(), canonicalPrefix(), configureOperatorContext(), OperatorContainerProfile, OperatorContextHost (+66 more)
 
 ### Community 564 - "skills/spec-enforce-truth/references/parse-test-anchors.mjs"
 Cohesion: 0.17
@@ -3851,13 +3876,13 @@ Nodes (11): Accessibility Resilience, Assess Hardening Needs, Edge Cases & Bound
 Cohesion: 0.17
 Nodes (12): Catalog, installation and invocation presentation, REQ-OPERATOR-008: Enterprise operator administration surface, REQ-OPERATOR-049: Operators management interface, REQ-OPERATOR-058: Guided Dispatcher invocation, REQ-OPERATOR-066: Verified release presentation, REQ-OPERATOR-067: Verified catalog identity and search, REQ-OPERATOR-068: Scoped restriction controls, REQ-OPERATOR-070: Installation configuration retention (+4 more)
 
-### Community 567 - "extensions/operator-review-selector.ts"
-Cohesion: 0.67
-Nodes (3): AD130: The projected workspace uses the canonical browser authority, 2026-08-16, Host
+### Community 567 - "review-session-human.ts"
+Cohesion: 0.12
+Nodes (18): AD130: The projected workspace uses the canonical browser authority, 2026-08-16, bindReviewSessionHuman(), claims, envelope, Host, identity, openReviewSessionHuman() (+10 more)
 
-### Community 568 - "package-lock.json"
-Cohesion: 0.22
-Nodes (9): Bottom-Following Re-Anchor, Herdr Viewport Ownership, Keyboard-Open Suppression, Persistent Manual Ownership, Root Cause, Scroll Stability, Scroll Stability Overhaul Context, Viewport DOM Desync (instant yank to top) (+1 more)
+### Community 568 - "App.test.tsx"
+Cohesion: 0.11
+Nodes (11): DiagnosticHistory, activityDetailMock, diagnosticSummaryMock, getOnboardingConfigMock, getPortalsMock, getSetupStatusMock, getUserMock, listActivitiesMock (+3 more)
 
 ### Community 569 - "rules/codeflare-capabilities.md"
 Cohesion: 0.18
@@ -3867,9 +3892,9 @@ Nodes (11): Authentication-gate probe <!-- @impl: .github/workflows/pentest.yml:
 Cohesion: 0.17
 Nodes (12): hashCode(), addKeywords(), compileShader(), createGLProgram(), getSupportedFormat(), getUniforms(), getWebGLContext(), GLFormat (+4 more)
 
-### Community 571 - "boundary-action-installation.ts"
+### Community 571 - "packet.ts"
 Cohesion: 0.25
-Nodes (14): context(), digest(), EnrollmentContext, EnrollmentTarget, gitHub(), httpsOrigin(), onlyWorkflowChanged(), proposeBoundaryWorkflow() (+6 more)
+Nodes (17): Activity, assess(), assignment(), buildPacket(), checkout(), ensure(), excerpt(), focus() (+9 more)
 
 ### Community 572 - "skills/impeccable/reference/audit.md"
 Cohesion: 0.33
@@ -3925,11 +3950,11 @@ Nodes (6): __dirname, entrypoint, runSessionModeSettings(), runSettingsMerge(), 
 
 ### Community 585 - "skills/impeccable/reference/generate.md"
 Cohesion: 0.05
-Nodes (31): python(), readRows(), roots, SCRIPT, seedState(), inImage(), cancelWhileOverlapping(), client() (+23 more)
+Nodes (30): python(), readRows(), roots, SCRIPT, seedState(), cancelWhileOverlapping(), client(), close() (+22 more)
 
-### Community 586 - "Consult external LLM skill"
-Cohesion: 0.28
-Nodes (6): HELPER, recover(), rejectUnchanged(), scripts, snapshot(), visit()
+### Community 586 - "McpPortalState"
+Cohesion: 0.27
+Nodes (5): ciphertextOnly(), McpPortalState, portalName(), sameFence(), stateName()
 
 ### Community 587 - "Code review checklist"
 Cohesion: 0.18
@@ -3947,9 +3972,9 @@ Nodes (10): Codemode (Experimental), How It Works, Install, Limitations, Network
 Cohesion: 0.18
 Nodes (11): Basic Chat Agent, Custom UI Message Stream, Key Properties, React Client, Recovery Policy, Resumable Streaming, Status Values, Streaming Chat with AIChatAgent (+3 more)
 
-### Community 591 - "deploy-requires-tests.test.js"
-Cohesion: 0.14
-Nodes (11): condition(), deployWorkflow, deployYml, GATED_JOBS, jobBlock(), OUTCOME_GATE, ROOT, testWorkflow (+3 more)
+### Community 591 - "comparisons"
+Cohesion: 0.17
+Nodes (11): animateSession(), comparisons(), holdDesktop(), render(), setSplit(), sync(), touchView(), typePrompts() (+3 more)
 
 ### Community 592 - "Review evidence waves"
 Cohesion: 0.20
@@ -3960,8 +3985,8 @@ Cohesion: 0.18
 Nodes (10): Actions and navigation, Audit the language, Errors and permissions, Forms, Help and instructional text, Loading, empty, and success states, Rewrite by function, Set the message hierarchy (+2 more)
 
 ### Community 594 - "Nielsen's 10 Heuristics"
-Cohesion: 0.18
-Nodes (11): 10. Help and Documentation, 1. Visibility of System Status, 2. Match Between System and Real World, 3. User Control and Freedom, 4. Consistency and Standards, 5. Error Prevention, 6. Recognition Rather Than Recall, 7. Flexibility and Efficiency of Use (+3 more)
+Cohesion: 0.09
+Nodes (21): 10. Help and Documentation, 1. Impatient Power User: "Alex", 1. Visibility of System Status, 2. Confused First-Timer: "Jordan", 2. Match Between System and Real World, 3. Accessibility-Dependent User: "Sam", 3. User Control and Freedom, 4. Consistency and Standards (+13 more)
 
 ### Community 595 - "ExecuteFailCommand"
 Cohesion: 0.18
@@ -3976,8 +4001,8 @@ Cohesion: 0.08
 Nodes (14): Codeflare Curation preflight, Choose by task, not file size, Create, Compare routes and outcomes, Audit, standardize or optimize, Prepare managed delivery, Bundle and orchestrate, Choose the next read (+6 more)
 
 ### Community 598 - "reasoning-profiles.ts"
-Cohesion: 0.14
-Nodes (27): branchDirectory(), branchMarkers(), CompletionMarker, completionPath(), CompletionStatus, latestAncestorCompletion(), markerFrom(), normalizedIdentity() (+19 more)
+Cohesion: 0.06
+Nodes (53): branchDirectory(), branchMarkers(), CompletionMarker, completionPath(), CompletionStatus, latestAncestorCompletion(), markerFrom(), normalizedIdentity() (+45 more)
 
 ### Community 599 - "skills/impeccable/reference/mode-operate.md"
 Cohesion: 0.18
@@ -3987,17 +4012,17 @@ Nodes (9): Configuration (wrangler.jsonc), Full Config with Bindings, Generate T
 Cohesion: 0.13
 Nodes (15): Distribution, immutable packages and registry administration, REQ-OPERATOR-002: Enterprise distribution registration, REQ-OPERATOR-010: Bounded operator discovery document, REQ-OPERATOR-013: Enterprise operator administration authorization, REQ-OPERATOR-030: Immutable approved bundle validation, REQ-OPERATOR-032: Secret-safe administration readback, REQ-OPERATOR-034: Authenticated discovery transport, REQ-OPERATOR-035: Approved artifact transport (+7 more)
 
-### Community 601 - "skills/impeccable/reference/mode-read.md"
-Cohesion: 0.13
-Nodes (14): Embedded canonical policy, Operating Mode: Research + Report, Orphaned `@impl` source-anchor check (binding when SDD is bootstrapped), Project context, Report economy (binding), Review process, Your lane packet, Phase 3: REQ Behavioral Verification (parallel Task agents — only when --deep) (+6 more)
+### Community 601 - "current"
+Cohesion: 0.16
+Nodes (15): current(), open(), assistantCalls(), canDelete(), flush(), isPrerequisite(), ownsGoal(), progressionBlock() (+7 more)
 
 ### Community 602 - "host/knip.json"
 Cohesion: 0.18
 Nodes (10): Actions and navigation, Audit the language, Errors and permissions, Forms, Help and instructional text, Loading, empty, and success states, Rewrite by function, Set the message hierarchy (+2 more)
 
 ### Community 603 - "Nielsen's 10 Heuristics"
-Cohesion: 0.09
-Nodes (21): 10. Help and Documentation, 1. Impatient Power User: "Alex", 1. Visibility of System Status, 2. Confused First-Timer: "Jordan", 2. Match Between System and Real World, 3. Accessibility-Dependent User: "Sam", 3. User Control and Freedom, 4. Consistency and Standards (+13 more)
+Cohesion: 0.18
+Nodes (11): 10. Help and Documentation, 1. Visibility of System Status, 2. Match Between System and Real World, 3. User Control and Freedom, 4. Consistency and Standards, 5. Error Prevention, 6. Recognition Rather Than Recall, 7. Flexibility and Efficiency of Use (+3 more)
 
 ### Community 604 - "skills/impeccable/reference/region-map.md"
 Cohesion: 0.18
@@ -4007,13 +4032,13 @@ Nodes (10): 1. Establish the system, 2. Gather the evidence, 3. Triage, 4. Polis
 Cohesion: 0.18
 Nodes (10): Assess Current State, Color Refinement, Composition Refinement, Motion Reduction, Plan Refinement, Refine the Design, Simplification, Verify Quality (+2 more)
 
-### Community 606 - "TerminalArea"
-Cohesion: 0.06
-Nodes (41): TerminalArea(), activeSessionId(), chatStartupOverlay(), chatVisible(), isHerdrSession(), mountNativeTerminal(), nativeConnect(), nativeInteractive() (+33 more)
+### Community 606 - "Header.test.tsx"
+Cohesion: 0.04
+Nodes (43): Header(), bindProfileDiv(), bindProfileSheet(), onKeyDown(), dismissProfileSheet(), focusProfileSheet(), handleClickOutside(), inProfile() (+35 more)
 
-### Community 607 - "vault-migration.fuzz.test.ts"
-Cohesion: 0.15
-Nodes (10): AD60: Pi memory capture reuses the AD58 contract and transcript prefilter, parseSessionMessages(), VAULT_GENERATED_PREFIXES, ASYNC_NUM_RUNS, hex32Arb, NUM_RUNS, regimeArb, regimeStateArb (+2 more)
+### Community 607 - "skills/impeccable/scripts/live-browser-session.js"
+Cohesion: 0.14
+Nodes (14): VAULT_GENERATED_PREFIXES, getVaultBucketToken(), VAULT_BUCKET_TOKEN_PATTERN, invalid(), validateVaultRoute(), VaultRouteResult, ASYNC_NUM_RUNS, hex32Arb (+6 more)
 
 ### Community 608 - "skills/vault-operations/SKILL.md"
 Cohesion: 0.18
@@ -4025,15 +4050,15 @@ Nodes (11): Attention notification compatibility, REQ-TERM-023: Away-only agent 
 
 ### Community 612 - "stores/setup.ts"
 Cohesion: 0.05
-Nodes (70): ManagedEnvironmentSectionProps, SetupPrefillResponseSchema, addAccessGroup(), addAdminAccessGroup(), addAdminUser(), addAllowedUser(), addDynamicRoute(), applyGroupRoutingToAll() (+62 more)
+Nodes (67): addAccessGroup(), addAdminAccessGroup(), addAdminUser(), addAllowedUser(), addDynamicRoute(), applyGroupRoutingToAll(), configure(), detectToken() (+59 more)
 
 ### Community 613 - "web-ui/src/__tests__/lib/brand-icon.test.ts"
 Cohesion: 0.12
 Nodes (19): checkSize(), cleanCanvasPng(), inspectJpeg(), inspectPng(), inspectWebp(), invalid(), normalizeBrandIcon(), tag() (+11 more)
 
 ### Community 614 - "conductor-production.ts"
-Cohesion: 0.03
-Nodes (108): bounded(), canonicalPrefix(), parseHuman(), parseOperatorContainerProfile(), parsePiProfile(), readBoundedResponse(), getValidGithubToken(), DIGEST (+100 more)
+Cohesion: 0.01
+Nodes (287): 2026-06-07, 2026-06-09, applyInterception(), browserRendering, cloudflareOauthApi, CONTAINER_INTERCEPTION_REGISTRY, getNativeOperatorPiSession(), getOrdinarySessionAuthority() (+279 more)
 
 ### Community 615 - "createDispatcherCloudflareFixture"
 Cohesion: 0.21
@@ -4044,12 +4069,12 @@ Cohesion: 0.14
 Nodes (6): demo(), gallery(), change(), links(), swipe(), touch()
 
 ### Community 617 - "managed-settings.d.mts"
-Cohesion: 0.08
-Nodes (18): Pricing, UsageRateProvider(), alex, custom, customUsers, days, december, deleted (+10 more)
+Cohesion: 0.09
+Nodes (15): alex, custom, customUsers, days, december, deleted, missing, mount() (+7 more)
 
-### Community 618 - "pi/package.json"
-Cohesion: 0.07
-Nodes (41): dependencies, @calesennett/pi-codex-fast@0.1.16, context-mode@2.2.23, @dumbmice/pi-todo-loop@0.4.2, @earendil-works/pi-coding-agent@1.10.0, @gotgenes/pi-subagents@27.0.0, @juicesharp/rpiv-advisor@2.16.0, @juicesharp/rpiv-ask-user-question@2.16.0 (+33 more)
+### Community 618 - "dependencies"
+Cohesion: 0.13
+Nodes (15): dependencies, @calesennett/pi-codex-fast@0.1.16, context-mode@2.2.23, @earendil-works/pi-coding-agent@1.10.0, @juicesharp/rpiv-todo@2.16.0, @narumitw/pi-goal@0.58.3, pi-smart-memory@0.1.1, pi-smart-session@0.1.1 (+7 more)
 
 ### Community 619 - "graphify/scripts/local-graphify-labels.sh"
 Cohesion: 0.29
@@ -4123,9 +4148,9 @@ Nodes (10): Design Health Score, Design Specificity Verdict, Generate Combined C
 Cohesion: 0.27
 Nodes (10): bindEditBadgeProxy(), editBadgeProxyTargets(), initEditBadge(), initEditBadgeHitProxies(), positionEditBadge(), proxyMouseEvent(), setImportantStyle(), styleEditBadgeProxy() (+2 more)
 
-### Community 637 - "pi/skills/graphify/SKILL.md"
-Cohesion: 0.18
-Nodes (9): Attempt lifecycle, Blocked delivery, Pi Vault extraction recovery, Recovery before page one, Which Python?, Graph paths, Graphify in Pi / Codeflare, Query workflow (+1 more)
+### Community 637 - "Pi Vault extraction recovery"
+Cohesion: 0.40
+Nodes (5): Attempt lifecycle, Blocked delivery, Pi Vault extraction recovery, Recovery before page one, Which Python?
 
 ### Community 638 - "Agent Notification Delivery"
 Cohesion: 0.23
@@ -4135,21 +4160,21 @@ Nodes (9): authorizeSession(), countWorkloadOwningSessions(), deleteOwnerSession
 Cohesion: 0.21
 Nodes (6): createFrameAssembler(), releaseHeld(), FRAME_MAX_CHARS, FRAME_STALL_TIMEOUT_MS, FrameAssembler, holdableTailLen()
 
-### Community 640 - "scramble.ts"
-Cohesion: 0.08
-Nodes (30): animateWord(), Phase, randomChar(), shuffleSuffix(), TICK_MS, buildWordBoxes(), decodeWord(), initScrambleHover() (+22 more)
+### Community 640 - "BaseLayout.astro"
+Cohesion: 0.09
+Nodes (24): PRODUCT_DESCRIPTION, Props, structuredData, withMotion(), animateWord(), Phase, randomChar(), shuffleSuffix() (+16 more)
 
-### Community 641 - "conductor-production-inference.test.ts"
-Cohesion: 0.17
-Nodes (9): human, InferencePolicy, managedCapability(), managedPolicy, managedRestrictions, nativeCapability(), nativeSelection, piTransport (+1 more)
+### Community 641 - "kill_pidfile_subtree"
+Cohesion: 0.15
+Nodes (17): drain_operator_sync_shutdown(), kill_pidfile_subtree(), kill_subtree(), _openvscode_capture_extensions(), _openvscode_capture_ui_state(), _openvscode_cleanup_current_generation(), _openvscode_generation_members(), _openvscode_should_launch() (+9 more)
 
 ### Community 642 - "rclone-s3-fixture.test.js"
 Cohesion: 0.21
 Nodes (10): artifactOptions, digest(), extract(), fixture(), helper, patch, root, run() (+2 more)
 
-### Community 643 - "execution-context.ts"
-Cohesion: 0.03
-Nodes (71): Identity and restrictive policy, Inference intersection, Pi-native owner profile, Protected execution context, Protected secrets, Shared interception restrictions, VerifiedHumanAccessClaims, createOperatorIntentDigest() (+63 more)
+### Community 643 - "entrypoint-shutdown.test.js"
+Cohesion: 0.16
+Nodes (11): __dirname, dockerfile, entrypoint, extractFunction(), repoRoot, runBaselineTimeout(), runRcloneArgs(), runResyncTimeout() (+3 more)
 
 ### Community 644 - "Instructions"
 Cohesion: 0.20
@@ -4181,7 +4206,7 @@ Nodes (10): Completion gate, Init flow, Step 1: Load current state, Step 2: Expl
 
 ### Community 651 - "AGENTS.md"
 Cohesion: 0.04
-Nodes (54): deps(), __dirname, filterSlice, policyFunctions, source, codex, copyBundle(), fixture() (+46 more)
+Nodes (42): deps(), __dirname, filterSlice, policyFunctions, source, codex, copyBundle(), fixture() (+34 more)
 
 ### Community 652 - "impeccable-4.3.1/ORIGIN.md"
 Cohesion: 0.20
@@ -4219,15 +4244,15 @@ Nodes (8): canSignalTermination(), claimExpiredTermination(), confirmProcessExit
 Cohesion: 0.20
 Nodes (9): rules, eslint/no-unassigned-vars, no-this-alias, no-unassigned-vars, no-unused-vars, no-useless-spread, typescript/no-this-alias, unicorn/no-useless-spread (+1 more)
 
-### Community 662 - "Browser IDE workspace behavior"
-Cohesion: 0.20
-Nodes (10): Attach Browser IDE to live Pi, Bounded IDE continuity, Browser IDE native manual acceptance, Browser IDE workspace behavior, Clean session-scoped proxy, Editor activity transport, Integration acceptance, Managed workspace settings and branding (+2 more)
+### Community 662 - "VibeButtonLabels.tsx"
+Cohesion: 0.17
+Nodes (13): controls, actions, Captions(), Controls, Props, VibeButtonLabels(), dismiss(), reveal() (+5 more)
 
-### Community 663 - "entrypoint-enterprise-pi-models.test.js"
-Cohesion: 0.04
-Nodes (57): prepare.sh script, authorizedRoutes, enterpriseStartup(), extractEnterpriseBlock(), extractPiCleanup(), nativeHandle, nativeLevels, siblingProvider (+49 more)
+### Community 663 - "agents/ci-monitor.md"
+Cohesion: 0.06
+Nodes (36): prepare.sh script, authorizedRoutes, enterpriseStartup(), extractEnterpriseBlock(), extractPiCleanup(), nativeHandle, nativeLevels, siblingProvider (+28 more)
 
-### Community 664 - "pi-memory-shutdown.ts"
+### Community 664 - "agents/code-reviewer.md"
 Cohesion: 0.31
 Nodes (9): identity(), Owner, PiMemoryShutdown, receipt(), sameOwner(), shutdownPiMemoryOwners(), unchangedReceipt(), server (+1 more)
 
@@ -4235,17 +4260,17 @@ Nodes (9): identity(), Owner, PiMemoryShutdown, receipt(), sameOwner(), shutdown
 Cohesion: 0.20
 Nodes (10): Attached monitor artifact acceptance, Bundle-size gate inspection, Docs-only synchronization, Image acceptance record inspection, Pipeline record inspection, PR Checks timing acceptance, PR Exact-Head Monitoring, PR quality record inspection (+2 more)
 
-### Community 666 - "pi-lockstep.test.js"
+### Community 666 - "agents/memory-capture.md"
 Cohesion: 0.22
 Nodes (6): dockerfile, piPackage, runImageWarmFixture(), script, WARMED_NPM_ENTRYPOINTS, writeJson()
 
-### Community 667 - "pi-web-handoff.test.js"
-Cohesion: 0.24
-Nodes (6): binding, fixture(), open(), stopWork(), waitForIdle(), writer()
+### Community 667 - "herdr-mouse.ts"
+Cohesion: 0.27
+Nodes (13): attachHerdrMouseInput(), onContextMenu(), onMouseDown(), onMouseMove(), onMouseUp(), onWheel(), own(), modifierBits() (+5 more)
 
 ### Community 668 - "agents/security-reviewer.md"
-Cohesion: 0.17
-Nodes (19): appliedQuery(), customError(), oldestDay(), periods, startFor(), step(), today(), validPreset() (+11 more)
+Cohesion: 0.18
+Nodes (18): customError(), oldestDay(), periods, startFor(), step(), today(), validPreset(), AnalyticsFilters() (+10 more)
 
 ### Community 669 - "agents/spec-reviewer.md"
 Cohesion: 0.22
@@ -4315,13 +4340,13 @@ Nodes (9): Client, Custom Tools, Lifecycle Hooks, Memory and version migration, 
 Cohesion: 0.22
 Nodes (9): Bounce Handling, Content, Email Deliverability & Best Practices, List Quality, Metrics to Watch, Suppression Lists, Transactional Only, What Cloudflare Handles (+1 more)
 
-### Community 686 - "built-output.test.ts"
-Cohesion: 0.33
-Nodes (6): output, buildLlmsTxt(), buildRobotsTxt(), buildSitemapXml(), CANONICAL_ORIGIN, SITEMAP_PATHS
+### Community 686 - "Observability signal contract"
+Cohesion: 0.29
+Nodes (7): output, documentDom(), buildLlmsTxt(), buildRobotsTxt(), buildSitemapXml(), CANONICAL_ORIGIN, SITEMAP_PATHS
 
-### Community 687 - "Container publication and startup"
-Cohesion: 0.20
-Nodes (10): Container publication and startup, REQ-ENTERPRISE-005: Container-Side Enterprise Routing (CA Trust + Constant Base-URLs), REQ-ENTERPRISE-022: Per-Route Context Windows for Dynamic Routes, REQ-ENTERPRISE-058: Native Model Container Publication, REQ-ENTERPRISE-082: Pi Gateway Model Display, REQ-ENTERPRISE-089: Human native Pi startup, REQ-ENTERPRISE-092: Mode-scoped platform credential delivery, REQ-ENTERPRISE-314: Effective AI Gateway credentials (+2 more)
+### Community 687 - "pi-mcp-adapter-config.test.js"
+Cohesion: 0.22
+Nodes (10): generatedServers(), restoredManagedPair(), startMcp(), fixture(), portals, configurePiMcpPortals(), mergePiMcpPortals(), object() (+2 more)
 
 ### Community 688 - "Persistent vault notes"
 Cohesion: 0.22
@@ -4343,7 +4368,7 @@ Nodes (23): AD52: Graphify MCP available everywhere, discipline advanced-only, A
 Cohesion: 0.29
 Nodes (6): Coverage and durable content, Embedded canonical policy, Lane ownership, Procedure, Review/cleanup separation, Scope
 
-### Community 693 - "Normative appendix: Operator Registry contract"
+### Community 693 - "Security failure posture"
 Cohesion: 0.20
 Nodes (10): Admitted capacity defaults, Dispatcher durable host, Future inference recovery contract, Management API, Normative appendix: Operator Registry contract, Package release files, Parent capability operations, Records (+2 more)
 
@@ -4355,17 +4380,17 @@ Nodes (8): Cadence, Confirm and stop, Phase 1: Discovery interview, Phase 2: Res
 Cohesion: 0.18
 Nodes (11): Architecture graph build, Detect corpus, Explicit graph actions, Explicit repository maintenance only, Full build/update without provider LLMs, Full repo AST-only initial build, Full repo AST-only refresh for an existing graph, Mandatory graph refresh choice (+3 more)
 
-### Community 696 - "hermesRetentionR2"
-Cohesion: 0.40
-Nodes (4): hermesRetentionR2(), lookup(), observe(), read()
+### Community 696 - "Runtime Lifecycle"
+Cohesion: 0.13
+Nodes (15): Auto-sleep (Configurable sleepAfter), code-server (Browser IDE), Managed curation startup boundary, Queued idle Stop evidence, Restricted Operator Lifecycle, Runtime Lifecycle, Session policy and preference record acceptance, Shared input clock acceptance (+7 more)
 
 ### Community 697 - "Minimal build error fixes"
 Cohesion: 0.40
 Nodes (9): dispatchBrainstorm(), dispatchDebug(), dispatchDeploy(), sendUserPrompt(), BRAINSTORM_WORKFLOW, commandInstructions(), DEBUG_WORKFLOW, DEPLOY_WORKFLOW (+1 more)
 
-### Community 698 - "sync-verification.ts"
-Cohesion: 0.27
-Nodes (8): canonicalPath(), digest, identity, manifestSchema, OperatorSyncExpectation, OperatorSyncReader, sha256(), verifyOperatorSync()
+### Community 698 - "range"
+Cohesion: 0.23
+Nodes (9): commitReading(), displacement(), finishFollow(), observeReadingRange(), range, projectReading(), readingLandmark(), resolveLandmark() (+1 more)
 
 ### Community 699 - "Integration deployment graph dead end"
 Cohesion: 0.22
@@ -4407,13 +4432,13 @@ Nodes (8): report, issues, if, name, needs, permissions, runs-on, timeout-minute
 Cohesion: 0.25
 Nodes (8): suite, on, workflow_dispatch, default, description, options, type, inputs
 
-### Community 709 - "Full build/update without provider LLMs"
+### Community 709 - "plugins/codeflare-memory/scripts/memory-capture.sh"
 Cohesion: 0.22
 Nodes (6): Full build/update without provider LLMs, Step 1 — create semantic file list, Step 2 — dispatch Pi semantic subagents for uncached files, Step 3 — merge chunks into Graphify semantic cache and local fragment, Step 4 — local graph rebuild/merge from cached semantic, Optional local main-session community labels
 
-### Community 710 - "rasterize-og.mjs"
-Cohesion: 0.22
-Nodes (7): fontFiles, here, png, pngPath, resvg, svg, svgPath
+### Community 710 - "subagent-resume-guard.ts"
+Cohesion: 0.21
+Nodes (11): GuardPi, registerSubagentResumeGuard(), resumeId(), SubagentRecordLookup, subagentResumeBlockReason(), subagentResumeGuard(), SubagentsServiceLoader, ToolCallEvent (+3 more)
 
 ### Community 711 - "plugins/codeflare-memory/scripts/post-compaction-recall.sh"
 Cohesion: 0.39
@@ -4428,8 +4453,8 @@ Cohesion: 0.25
 Nodes (7): Arguments, Build MCP Server on Cloudflare, Example Usage, Instructions, Quick Reference, Scaffold Steps, Transport Options
 
 ### Community 714 - "operator-boundary-claim.test.ts"
-Cohesion: 0.08
-Nodes (9): app, store(), bindings, claim, env, preparation, publication, capability (+1 more)
+Cohesion: 0.18
+Nodes (5): bindings, claim, env, preparation, publication
 
 ### Community 715 - "plugins/codeflare-vault/.claude-plugin/plugin.json"
 Cohesion: 0.25
@@ -4459,9 +4484,9 @@ Nodes (7): Add only orthogonal specialists, Classify the request, Design router,
 Cohesion: 0.25
 Nodes (8): Choose the interview mode, Commit to one direction, Frontend Design, Implement inside the real system, Inspect, critique, revise, Judge success by purpose, Select the workflow, Start with evidence
 
-### Community 722 - "OperatorRecovery"
-Cohesion: 0.35
-Nodes (9): resetApplicationRecovery(), OperatorRecovery(), busy(), checkResult(), confirm(), current(), eligible(), preview() (+1 more)
+### Community 722 - "operator-configured-runs.test.tsx"
+Cohesion: 0.07
+Nodes (25): APPLICATION_RECOVERY_BATCH_SIZE, ApplicationDefinition, ApplicationRecoveryItem, ApplicationRecoveryResetInput, previewApplicationRecovery(), resetApplicationRecovery(), OperatorRecovery(), busy() (+17 more)
 
 ### Community 723 - "plugins/graphify/scripts/graphify-active-repo.sh"
 Cohesion: 0.25
@@ -4508,10 +4533,10 @@ Cohesion: 0.38
 Nodes (11): AnalyticsUsers(), countName(), Metrics(), order(), recorded(), report(), seconds(), sessions() (+3 more)
 
 ### Community 734 - "rules/git-workflow.md"
-Cohesion: 0.15
-Nodes (15): Architecture Decision Records, {DECISION_ID}: {DECISION_TITLE}, Decision Index, What is NOT an ADR, Decision, optionalFlag(), questionnaireDecisions(), questionnaireTimeoutAuthorization() (+7 more)
+Cohesion: 0.29
+Nodes (8): optionalFlag(), questionnaireDecisions(), questionnaireTimeoutAuthorization(), record(), selection(), text(), decisions(), handlers
 
-### Community 735 - "operator-approved-packet.test.js"
+### Community 735 - "rules/memory.md"
 Cohesion: 0.36
 Nodes (6): binding(), fixture(), git(), run(), script, uploadPack()
 
@@ -4539,23 +4564,23 @@ Nodes (17): PiSurface, PiSwitchRequest, PiSwitchStatus, PiTranscript, PiWebAdmis
 Cohesion: 0.32
 Nodes (6): AGENTS, containsControlCharacter(), parsePushPayload(), PUSH_FIELDS, REASONS, utf8ByteLength()
 
-### Community 742 - "Vault Operations"
+### Community 742 - "skills/agents-sdk/references/configuration.md"
 Cohesion: 0.25
 Nodes (8): Hard rules (NEVER), Layout, Pi extraction and recovery, Reading, Vault Operations, Wikilink convention, Worker proxy boundary, Writing (who writes where)
 
-### Community 743 - "BaseLayout.astro"
-Cohesion: 0.06
-Nodes (12): PRODUCT_DESCRIPTION, Props, structuredData, OrchAgent, enhanceProofViews(), followLink(), render(), lines (+4 more)
+### Community 743 - "type-on-view.script.test.ts"
+Cohesion: 0.18
+Nodes (3): lines, typeIn(), MockIO
 
-### Community 744 - "orchestrator.ts"
-Cohesion: 0.02
-Nodes (108): BoundaryActivityBinding, attachment, digest, id, invocationSchema, OperatorConsumerInvocation, OperatorSessionOrigin, reference (+100 more)
+### Community 744 - "fixture"
+Cohesion: 0.20
+Nodes (4): activationFixture(), fixture(), manifest(), rawFixture()
 
-### Community 745 - "Pi Review Workflow"
-Cohesion: 0.17
-Nodes (12): Context preservation, Hard rules (recap), Phase 1: Parse arguments + create run directory (main session), Phase 2: Parallel subagent dispatch (6 `subagent` calls), Phase 4: Cross-reference (single `code-reviewer` `subagent` call), Phase 5: AD filtering (single `code-reviewer` `subagent` call), Phase 6: Reality Filter (single `code-reviewer` `subagent` call), Pi Review Workflow (+4 more)
+### Community 745 - "Discovery and verification"
+Cohesion: 0.13
+Nodes (15): Discovery and verification, REQ-ENTERPRISE-033: Enterprise Pi Discovery and Multi-Model Evidence, REQ-ENTERPRISE-035: Enterprise Pi Protocol Match Selection, REQ-ENTERPRISE-037: Enterprise Pi Custom Profile Generation, REQ-ENTERPRISE-038: Enterprise Pi Selected-Profile Verification, REQ-ENTERPRISE-040: Enterprise Pi Check Lifecycle, REQ-ENTERPRISE-043: Enterprise Pi Verified Route Activation, REQ-ENTERPRISE-047: Native AI Gateway Provider Discovery and Selection (+7 more)
 
-### Community 746 - "verify-existing"
+### Community 746 - "skills/agents-sdk/references/mcp.md"
 Cohesion: 0.29
 Nodes (7): verify-existing, verified, if, name, outputs, runs-on, timeout-minutes
 
@@ -4607,9 +4632,13 @@ Nodes (7): setup, base_url, environment, name, outputs, runs-on, timeout-minutes
 Cohesion: 0.29
 Nodes (7): storage-operations, environment, if, name, needs, runs-on, timeout-minutes
 
-### Community 761 - "Discovery and verification"
+### Community 761 - "Routing and authorization"
 Cohesion: 0.05
-Nodes (43): Discovery and verification, Input caching, Models & Routing Requirements, Reasoning and capability profiles, REQ-ENTERPRISE-031: Enterprise Pi Capability Profile Administration, REQ-ENTERPRISE-033: Enterprise Pi Discovery and Multi-Model Evidence, REQ-ENTERPRISE-035: Enterprise Pi Protocol Match Selection, REQ-ENTERPRISE-037: Enterprise Pi Custom Profile Generation (+35 more)
+Nodes (41): Container publication and startup, Input caching, Models & Routing Requirements, Reasoning and capability profiles, REQ-ENTERPRISE-004: Outbound-Interception LLM Routing to Customer AI Gateway, REQ-ENTERPRISE-005: Container-Side Enterprise Routing (CA Trust + Constant Base-URLs), REQ-ENTERPRISE-007: Gateway Route-Pinning, REQ-ENTERPRISE-011: Container Start Interception Ordering (+33 more)
+
+### Community 763 - "browser-ide-live-vibe.test.js"
+Cohesion: 0.26
+Nodes (11): open(), replace(), key(), buildWelcomePresentation(), escapeHtml(), IdeAgentKind, livePiScript(), normalizeIdeAgentKind() (+3 more)
 
 ### Community 764 - "skills/cloudflare-email-service/references/deliverability.md"
 Cohesion: 0.19
@@ -4631,9 +4660,9 @@ Nodes (13): clickSplat(), generateColor(), handleMouseDown(), handleMouseMove(),
 Cohesion: 0.29
 Nodes (6): Arguments, Build AI Agent on Cloudflare, Example Usage, Instructions, Key Decision: Agent vs AIChatAgent vs Think, Scaffold Steps
 
-### Community 769 - "skills/cloudflare/LICENSE"
-Cohesion: 0.06
-Nodes (43): fixture(), checkReprojection(), conversation(), boundary(), render(), reveal(), mount(), open() (+35 more)
+### Community 769 - "browser/index.js"
+Cohesion: 0.16
+Nodes (13): activate(), brandComposer(), fixVibeNavigation(), hideEmptySessionTitle(), hideStaleConversationNotice(), markStockControl(), readingRanges, todoIcons (+5 more)
 
 ### Community 770 - "skills/cloudflare-one-migrations/SKILL.md"
 Cohesion: 0.52
@@ -4751,9 +4780,9 @@ Nodes (7): Steps, After a qualifying boundary, Body contract, Mandatory boundary
 Cohesion: 0.14
 Nodes (13): Architecture, Code Patterns, Configuration, FIRST: Establish the Project Contract, Observability, Principles, Reference Documentation, Request & Response Handling (+5 more)
 
-### Community 802 - "r2-migration.ts"
-Cohesion: 0.06
-Nodes (70): AD89: Governed Mode, deployment-wide R2 SSE-C disable via a KV toggle, with lossless in-place re-encrypt migration, AD91: Governed Mode migration is a verified, gated, chunked state machine (REPLACE copy), not a boolean-marker lazy reconcile, Retention and Reports, Lifecycle authority, Anti-Patterns to Flag, 2026-06-28, 2026-06-30, 2026-09-29 (+62 more)
+### Community 802 - ".waitUntil"
+Cohesion: 0.18
+Nodes (10): Retention and Reports, Lifecycle authority, Interpret the handoff, not just the last message <!-- @impl: src/operators/activity.ts::getDispatcherDiagnosticsV2 -->, Persistence and platform limits, Retained Dispatcher causal evidence, Source-owned SDK observations, What survives retirement <!-- @impl: src/operators/dispatcher-diagnostics-store.ts::appendDiagnostic -->, Zero-send permits and Root collection gates (+2 more)
 
 ### Community 804 - "skills/impeccable/reference/animate.md"
 Cohesion: 0.29
@@ -4771,19 +4800,19 @@ Nodes (10): BRACE_EXPANSION_5_1_6, compareVersions(), DOMPURIFY_3_5_1, IP_ADDRES
 Cohesion: 0.22
 Nodes (5): createLifecycleTransitionLogger(), fields(), TransitionContext, TransitionLogger, TransitionReason
 
-### Community 808 - "nativeWorkerRuntime"
-Cohesion: 0.16
-Nodes (3): nativeWorkerRuntime(), intercept(), servedRuntime()
+### Community 808 - "graftVaultKeyRecovery"
+Cohesion: 0.09
+Nodes (13): Vault sync stuck / unhealthy and the browser console spams `t.forEach is not a function` (or `o.map is not a function`) from the SilverBullet service worker, Deterministic preseed mtime stops the 2nd-session 'preparing' loop, Native Service Worker registration, Not-ready sync guard ([REQ-VAULT-025](../../sdd/spec/vault.md#req-vault-025-silverbullet-native-service-worker-runtime-graft) AC2/AC5-AC7, [REQ-VAULT-035](../../sdd/spec/vault.md#req-vault-035-bucket-stable-vault-runtime-preservation) AC2), 2026-06-01, graftVaultKeyRecovery(), VAULT_NATIVE_SERVICE_WORKER_JS, VAULT_NATIVE_SW_SHA256 (+5 more)
 
-### Community 809 - "routes/operator-activities.ts"
-Cohesion: 0.02
-Nodes (106): 2026-11-15: Conductor documentation ownership split, canInvokeOperator(), RetiredEffectReceipts, applicationSchedule(), applicationSetting(), applicationWriteRepositories(), record(), activateApplicationSchedule() (+98 more)
+### Community 809 - "skills/impeccable/reference/colorize.md"
+Cohesion: 0.05
+Nodes (58): RetiredEffectReceipts, applicationSchedule(), applicationSetting(), applicationWriteRepositories(), record(), activateApplicationSchedule(), administrator(), ApplicationScheduleContext (+50 more)
 
 ### Community 810 - "Operate mode depth (and Read notes)"
 Cohesion: 0.22
 Nodes (9): Color, Components, Layout, Motion, Operate mode depth (and Read notes), Product constraints, Product permissions, The product slop test (+1 more)
 
-### Community 811 - "Owned sessions, resources and persistence"
+### Community 811 - "skills/impeccable/reference/craft.md"
 Cohesion: 0.33
 Nodes (6): Component diagnostics evidence review, Explicit scoped persistence and independent verification, Opaque package attachment restore, Ordinary PTY coexistence acceptance, Owned-session and resource acceptance, Owned sessions, resources and persistence
 
@@ -4819,21 +4848,25 @@ Nodes (10): Model Context Protocol Domain Specification, REQ-AGENT-217: Lossless
 Cohesion: 0.17
 Nodes (14): Harness, registerNativeDispatcherCases(), assertCompiledHttpRejection(), assessmentEvidence(), command(), observe(), pinnedArtifact(), positiveControl() (+6 more)
 
+### Community 820 - "hermes-shutdown-service.test.js"
+Cohesion: 0.18
+Nodes (8): createHermesShutdownService(), Gateway, Result, Source, fixture(), route, snapshotId, signal()
+
 ### Community 821 - "skills/impeccable/reference/hooks.md"
 Cohesion: 0.13
 Nodes (15): Dashboard Storage row acceptance, R2 provider SSE-C protection, REQ-STOR-004 startup restore acceptance, REQ-STOR-005 final persistence acceptance, REQ-STOR-006 quota admission acceptance, REQ-STOR-007 upload and preview acceptance, REQ-STOR-008 multipart and shared limit acceptance, REQ-STOR-009 tutorial recreation acceptance (+7 more)
 
-### Community 822 - "Compatibility and Migration"
-Cohesion: 0.67
-Nodes (3): Authentication and configuration alias, Compatibility and Migration, Frontend alias
+### Community 822 - "pi-todo-loop-default-pause.test.js"
+Cohesion: 0.19
+Nodes (8): ciModules, fixture(), legacyTodo(), nativeTodo(), patch, preparedLoop(), repo, transform()
 
 ### Community 823 - "gemini-thought-signature-adapter.ts"
 Cohesion: 0.29
 Nodes (7): adaptLine(), exposeReplayMetadata(), plain(), PlainObject, restoreGeminiThoughtSignatures(), signatureFor(), event
 
-### Community 824 - "optionalDependencies"
-Cohesion: 0.67
-Nodes (3): optionalDependencies, codeflare-smart-memory@npm:pi-smart-compact@10.9.0, codeflare-smart-memory
+### Community 824 - "HeroKicker.astro"
+Cohesion: 0.29
+Nodes (9): label, Props, buildHeroKickerLabel(), getHeroKickerOpacity(), getHeroKickerPosition(), HERO_KICKER_INTERVAL_MS, activateHeroKicker(), measureActiveWord() (+1 more)
 
 ### Community 825 - "skills/impeccable/reference/live-setup.md"
 Cohesion: 0.33
@@ -4851,15 +4884,19 @@ Nodes (6): if, outputs, runs-on, timeout-minutes, collect, artifact_id
 Cohesion: 0.47
 Nodes (6): steps, steps, id, name, run, uses
 
-### Community 829 - "skills/impeccable/reference/optimize.md"
-Cohesion: 0.25
-Nodes (3): vitest-jest-dom, vitest-jest-dom@npm:@testing-library/jest-dom@8.0.0, localStorageMock
+### Community 829 - "generic-profile-admission.test.ts"
+Cohesion: 0.21
+Nodes (8): claims, fixture(), humanAuthority, installedConductor(), installedConductorSelection(), installedDispatcher(), piStorage, PreparedActivity
+
+### Community 830 - "entrypoint-bisync-behavior.test.js"
+Cohesion: 0.21
+Nodes (7): buildHarness(), daemonBody, __dirname, ENTRYPOINT, extractTopLevelFunction(), spawnHarness(), syncCompositionFixture()
 
 ### Community 831 - "jobs"
 Cohesion: 0.10
 Nodes (21): name, permissions, runs-on, timeout-minutes, if, name, needs, runs-on (+13 more)
 
-### Community 832 - "static-client.mjs"
+### Community 832 - "skills/impeccable/reference/quieter.md"
 Cohesion: 0.12
 Nodes (15): dependencies, import-meta-resolve@4.2.0, @jmfederico/pi-web@1.202612.4, name, private, version, assets, document (+7 more)
 
@@ -4871,21 +4908,21 @@ Nodes (13): steps, FAST_CHECK_NUM_RUNS, GH_TOKEN, steps, continue-on-error, env,
 Cohesion: 0.27
 Nodes (9): collectRelativeFilePaths(), __dirname, __filename, generate(), inferContentType(), outputFile, rootDir, toGeneratedModuleSource() (+1 more)
 
-### Community 839 - "pi/skills/graphify/references/compatibility.md"
-Cohesion: 0.15
-Nodes (11): Graphify 0.9.103 compatibility, Graphify 0.9.123 compatibility, Graphify 0.9.124 compatibility, Graphify 0.9.130 compatibility, Graphify 0.9.131 compatibility, Graphify 0.9.132 compatibility, Graphify 0.9.136 compatibility, Graphify 0.9.137 compatibility (+3 more)
+### Community 839 - "skills/impeccable/scripts/impeccable.cmd"
+Cohesion: 0.18
+Nodes (10): Graphify 0.9.103 compatibility, Graphify 0.9.123 compatibility, Graphify 0.9.124 compatibility, Graphify 0.9.130 compatibility, Graphify 0.9.131 compatibility, Graphify 0.9.132 compatibility, Graphify 0.9.136 compatibility, Graphify 0.9.137 compatibility (+2 more)
 
 ### Community 840 - "skills/impeccable/scripts/live-browser-dom.js"
 Cohesion: 0.33
 Nodes (5): exports, name, private, type, version
 
 ### Community 841 - "approved-git-pack.test.ts"
-Cohesion: 0.33
-Nodes (9): encode(), fixture(), flush, git(), importPack(), options(), pkt(), roots (+1 more)
+Cohesion: 0.22
+Nodes (10): root, encode(), fixture(), flush, git(), importPack(), options(), pkt() (+2 more)
 
-### Community 842 - "web-ui/package.json"
-Cohesion: 0.14
-Nodes (13): @mdi/js@^7.4.47, zod@^4.6.7, @vitest/coverage-v8@^5.1.2, @mdi/js, @vitest/coverage-v8, zod, name, overrides (+5 more)
+### Community 842 - "entrypoint-enforce-ctx-mode-dedup.test.js"
+Cohesion: 0.18
+Nodes (4): __dirname, entrypoint, extractMergeFilter(), runJqMerge()
 
 ### Community 844 - "skills/impeccable/scripts/modern-screenshot.umd.js"
 Cohesion: 0.33
@@ -4960,8 +4997,8 @@ Cohesion: 0.33
 Nodes (6): Accessibility and adaptation, Adapt identity without cloning platforms, Commands and input, Desktop platform behavior, Establish the support contract, Windows and lifecycle
 
 ### Community 862 - "skills/sandbox-next/references/examples.md"
-Cohesion: 0.15
-Nodes (13): hashCode(), addKeywords(), compileShader(), createGLProgram(), DoubleFBO, getSupportedFormat(), getUniforms(), getWebGLContext() (+5 more)
+Cohesion: 0.14
+Nodes (16): initFramebuffers(), addKeywords(), compileShader(), createDoubleFBO(), createFBO(), createGLProgram(), getSupportedFormat(), getUniforms() (+8 more)
 
 ### Community 863 - "skills/sandbox-next/SKILL.md"
 Cohesion: 0.33
@@ -4979,17 +5016,17 @@ Nodes (6): Define content and assets, Design the system, Establish product truth
 Cohesion: 0.33
 Nodes (5): Branch protection, Eligibility and consent, Fresh plan and headless transport, Joint triage and Remediation, SDD Review Pipeline
 
-### Community 867 - "BedrockReplayState"
-Cohesion: 0.33
-Nodes (5): CompatibilityWire, BedrockReplayState, ChatCompletionsAttemptInput, CommonRequest, DiscoveryProfile
+### Community 867 - "review-boundary-selector.test.ts"
+Cohesion: 0.20
+Nodes (7): action, ReviewEnrollment, selectReviewEnrollment(), base, fixture(), head, ownerBucket
 
 ### Community 868 - "skills/sdd-init/references/verify-source-anchors.py"
 Cohesion: 0.36
 Nodes (8): __dirname, entrypoint, extractBootRepair(), extractFunction(), runBootRepair(), runRepair(), runSuccessfulBisync(), runtimeEnv()
 
-### Community 869 - "skills/sdd-init/SKILL.md"
+### Community 869 - "probeVaultReady"
 Cohesion: 0.20
-Nodes (10): scripts, build, dev, knip, lint, lint:fix, preview, test (+2 more)
+Nodes (5): 2026-06-24, probeVaultReady(), startVaultReadinessProbe(), VaultReadinessOptions, createTestScheduler()
 
 ### Community 870 - "skills/ship/references/workflow-templates.md"
 Cohesion: 0.33
@@ -5007,9 +5044,9 @@ Nodes (5): Browser e2e (Pi), How to use (interactive direct tools), Notes, Targe
 Cohesion: 0.36
 Nodes (8): __dirname, ENTRYPOINT, EXPECTED_PLAN_MODE_SETTINGS, extractFunction(), runFunction(), runStartupInvocation(), runtimeEnv(), syncCompositionFixture()
 
-### Community 874 - "claude/skills/impeccable/reference/typeset.md"
-Cohesion: 0.22
-Nodes (8): Apply, Line breaks, Live-mode signature params, Optical alignment, Set the system, Two isolated assessments, Verify, Visitor mode
+### Community 874 - "pi-ci-monitor.test.js"
+Cohesion: 0.24
+Nodes (5): commandResult(), fakeClock(), monitorRunner(), runMonitor(), runCommand()
 
 ### Community 875 - "fuzz"
 Cohesion: 0.33
@@ -5019,9 +5056,13 @@ Nodes (6): if, name, needs, runs-on, timeout-minutes, fuzz
 Cohesion: 0.13
 Nodes (10): _build_server(), _call_tool(), load(), _checkout(), _load_active_context(), _middleware(), _query_helper(), _resolve_active() (+2 more)
 
-### Community 877 - "skills/spec-driven-development/references/templates/documentation-decisions-readme.md"
-Cohesion: 0.60
-Nodes (5): activateExtensionPersistence(), capture(), runPendingCapture(), scheduleCapture(), resolveOptions()
+### Community 877 - "Wire compatibility, replay and stream integrity"
+Cohesion: 0.18
+Nodes (11): REQ-ENTERPRISE-059: Native Provider Wire Adaptation, REQ-ENTERPRISE-071: Bedrock Dynamic Route Tool-call Normalization, REQ-ENTERPRISE-073: Provider-native Bedrock Replay Integrity, REQ-ENTERPRISE-076: Provider-native Bedrock Protocol Translation, REQ-ENTERPRISE-079: Provider-native Bedrock Replay Confidentiality, REQ-ENTERPRISE-080: Provider-native Bedrock Stream Completion, REQ-ENTERPRISE-084: Bedrock Dynamic Route Image Compatibility, REQ-ENTERPRISE-085: Provider-native Bedrock Incomplete-tool Recovery (+3 more)
+
+### Community 878 - "managed-reconcile-progress.ts"
+Cohesion: 0.31
+Nodes (9): getManagedReconcileProgressKey(), clearMatchingManagedReconcileProgress(), logger, ManagedReconcileProgress, ManagedReconcileProgressSchema, readManagedReconcileProgress(), writeManagedReconcileProgress(), progress (+1 more)
 
 ### Community 879 - "skills/spec-driven-development/references/templates/documentation-observability.md"
 Cohesion: 0.40
@@ -5032,12 +5073,12 @@ Cohesion: 0.33
 Nodes (6): if, name, needs, runs-on, timeout-minutes, coverage-frontend
 
 ### Community 881 - "skills/spec-driven-development/references/templates/documentation-readme.md"
-Cohesion: 0.03
-Nodes (55): listenForPiWebAttention(), peerPid(), PiWebRuntime, Clone, Installer, Prepare, prepareNativeHandover(), Source (+47 more)
+Cohesion: 0.05
+Nodes (23): listenForPiWebAttention(), peerPid(), PiWebRuntime, Clone, Installer, Prepare, prepareNativeHandover(), Source (+15 more)
 
 ### Community 882 - "skills/spec-driven-development/references/templates/documentation-security.md"
-Cohesion: 0.15
-Nodes (12): readPublishedReview(), admission, base, context, currentHead, finding, fixture(), read() (+4 more)
+Cohesion: 0.18
+Nodes (11): admission, base, context, currentHead, finding, fixture(), read(), head (+3 more)
 
 ### Community 883 - "skills/spec-driven-development/references/templates/documentation-troubleshooting.md"
 Cohesion: 0.33
@@ -5050,6 +5091,10 @@ Nodes (7): stopPropagation(), Mobile viewport, focus and input compatibility, RE
 ### Community 885 - "skills/spec-driven-development/references/templates/root-readme.md"
 Cohesion: 0.15
 Nodes (10): Conservative JUDGMENT auto-resolution (unleashed only), Layout migration (flat → nested), Conditional stages, Execution ownership (binding), Finite execution contract (binding), Parallel execution (binding), Safety nets (all modes), /sdd clean — rescuing a rotted spec (+2 more)
+
+### Community 886 - "oauth-scopes.ts"
+Cohesion: 0.27
+Nodes (9): CF_ADVANCED, CF_MINIMAL, CF_RECOMMENDED, CLOUDFLARE_OAUTH_SCOPES, cloudflareScopeForTier(), GITHUB_OAUTH_SCOPES, githubScopeForTier(), normalizeScopeTier() (+1 more)
 
 ### Community 887 - "skills/spec-driven-development/references/templates/sdd-config.yml"
 Cohesion: 0.29
@@ -5215,9 +5260,9 @@ Nodes (4): rules, no-control-regex, no-unused-vars, $schema
 Cohesion: 0.33
 Nodes (5): GRAPHIFY_MAX_WORKERS, GRAPHIFY_NO_AUTO_REFRESH, GRAPHIFY_NO_TIPS, GRAPHIFY_VIZ_NODE_LIMIT, safe-graphify-update.sh script
 
-### Community 928 - "iOS platform"
-Cohesion: 0.22
-Nodes (9): Color & materials, Components & controls, iOS platform, Layout & structure, Motion, The iOS slop test, Touch targets, Typography (+1 more)
+### Community 928 - "attachMcpOwners"
+Cohesion: 0.33
+Nodes (8): attachMcpOwners(), idFromName(), invoke(), owner(), stub(), createTestApp(), createTestAppWithRole(), setAuthUser()
 
 ### Community 929 - "extensions/ctx-command.ts"
 Cohesion: 0.29
@@ -5255,9 +5300,9 @@ Nodes (4): For --cluster-only, Incremental Updates, Incremental Updates and --cl
 Cohesion: 0.40
 Nodes (4): Consent rules in the browser extension, Fonts in the browser extension, Platform Design Skills, Third-Party Notices
 
-### Community 939 - "extensions/operator-review-remote.ts"
-Cohesion: 0.25
-Nodes (8): Android platform, Color & theming, Components & motion, Layout & structure, The Android slop test, Touch targets, Typography, Verifying the build
+### Community 939 - "attachTerminalDragCopy"
+Cohesion: 0.31
+Nodes (7): attachTerminalDragCopy(), allowed(), cancel(), down(), point(), up(), fixture()
 
 ### Community 941 - "extensions/post-compaction-recall.ts"
 Cohesion: 0.33
@@ -5296,8 +5341,8 @@ Cohesion: 0.40
 Nodes (4): Ask User Question (Pi), How, When NOT to use, When to use
 
 ### Community 953 - "extensions/zz-tool-exposure-finalizer.ts"
-Cohesion: 0.24
-Nodes (12): advectionShaderSource, baseVertexShaderSource, clearShaderSource, copyShaderSource, curlShaderSource, displayShaderSource, divergenceShaderSource, gradientSubtractShaderSource (+4 more)
+Cohesion: 0.20
+Nodes (13): advectionShaderSource, baseVertexShaderSource, clearShaderSource, copyShaderSource, curlShaderSource, displayShaderSource, divergenceShaderSource, gradientSubtractShaderSource (+5 more)
 
 ### Community 954 - "Integration Aliases"
 Cohesion: 0.33
@@ -5308,8 +5353,8 @@ Cohesion: 0.22
 Nodes (9): Human identity, policy and protected authority, REQ-OPERATOR-001: Verified human Access claims, REQ-OPERATOR-003: Principal-bound activity context, REQ-OPERATOR-004: Shared restrictive interception, REQ-OPERATOR-007: Operator-aware inference selection, REQ-OPERATOR-014: Restrictive operator policy, REQ-OPERATOR-019: Automatic human Access JWT stamping, REQ-OPERATOR-028: Access JWT stamping configuration (+1 more)
 
 ### Community 956 - "prompts/vault-extract-prompt.md"
-Cohesion: 0.22
-Nodes (9): Admin authorization, Contents, Identity & Access, Identity and Authorization, Offboarding Handoff, Provisioning State Model, Related Documentation, Service Authentication (+1 more)
+Cohesion: 0.25
+Nodes (8): Authentication and configuration alias, Compatibility and Migration, Contents, Frontend alias, Identity & Access, Provisioning State Model, Related Documentation, Service Authentication
 
 ### Community 957 - "rules/design-routing.md"
 Cohesion: 0.50
@@ -5371,6 +5416,10 @@ Nodes (3): name, paths, paths-ignore
 Cohesion: 0.50
 Nodes (3): name, paths, paths-ignore
 
+### Community 974 - "Routine Administration"
+Cohesion: 0.20
+Nodes (10): Administration and Setup interface acceptance, Administration display inspection, D1 Deployment Credentials, Data governance inspection, Enterprise Capability Administration, Environment Runtime Ownership, Interface acceptance prerequisites, Routine Administration (+2 more)
+
 ### Community 975 - "skills/impeccable/reference/adapt.md"
 Cohesion: 0.50
 Nodes (4): description, required, type, environment
@@ -5395,6 +5444,10 @@ Nodes (3): Answer, Q: Post-upgrade smoke: did graphify 0.8.45 update and query C
 Cohesion: 0.50
 Nodes (3): Answer, Q: Smoke test: where are Pi Graphify native tools and safe update workflow implemented?, Source Nodes
 
+### Community 981 - "Configuration"
+Cohesion: 0.20
+Nodes (10): Configuration, Configuration Sources and Precedence, Contents, Onboarding mode, Onboarding variables and secrets, Related Documentation, Requirement and Source Map, SaaS mode (+2 more)
+
 ### Community 983 - "skills/impeccable/reference/craft.md"
 Cohesion: 0.40
 Nodes (4): runtime_sessions, runtime_sessions_owner_activity, session_cutover, runtime_sessions_shutdown_order
@@ -5415,9 +5468,13 @@ Nodes (3): Cloudflare account context, Cloudflare environment, Session constrain
 Cohesion: 0.50
 Nodes (3): Answer boundary, Codeflare capability router, Routing
 
-### Community 991 - "analytics.test.ts"
-Cohesion: 0.18
-Nodes (9): breakdown, custom, metadata, missing, month, native, owner, series (+1 more)
+### Community 989 - "Container Image"
+Cohesion: 0.20
+Nodes (10): Browser Shims, Bundled image tooling, code-server Browser IDE Binary, Container Image, Installed Tools, Lock-backed NPM Tools, OpenCode Database Pre-Initialization, Pi Extension Jiti Transpile Cache Warm-Up ([AD79](../decisions/README.md#ad79-image-baked-pi-extension-transpile-cache)) (+2 more)
+
+### Community 991 - "analytics.ts"
+Cohesion: 0.10
+Nodes (19): bounds, count, detail, getAnalyticsReport(), metadata, metrics, native, owner (+11 more)
 
 ### Community 992 - "skills/impeccable/reference/document.md"
 Cohesion: 1.00
@@ -5427,17 +5484,17 @@ Nodes (3): need_arg(), validate.sh script, usage()
 Cohesion: 0.18
 Nodes (9): Wrangler 4.153–4.155 compatibility, Wrangler 4.158–4.160 compatibility (upgrade guidance), Wrangler 4.163–4.165 compatibility (upgrade guidance), Wrangler 4.173–4.175 compatibility, Deploy Worker, Deployment, Manage Secrets, Pages (Frontend Deployment) (+1 more)
 
-### Community 998 - "skills/impeccable/reference/live.md"
-Cohesion: 0.29
-Nodes (7): Audit Health Score, Detailed Findings by Severity, Executive Summary, Generate Report, Patterns & Systemic Issues, Platform Conformance Verdict, Positive Findings
+### Community 998 - "review-history-transport.test.ts"
+Cohesion: 0.20
+Nodes (6): authority, currentHead, fixture(), prior, priorHead, stored
 
-### Community 999 - "skills/impeccable/reference/live-setup.md"
-Cohesion: 0.24
-Nodes (4): bootstrapBrowser(), BrowserWorker, flushBrowserTasks(), scriptBodies()
+### Community 999 - "iOS platform"
+Cohesion: 0.22
+Nodes (9): Color & materials, Components & controls, iOS platform, Layout & structure, Motion, The iOS slop test, Touch targets, Typography (+1 more)
 
-### Community 1000 - "skills/impeccable/reference/new-work.md"
-Cohesion: 0.39
-Nodes (7): Bail, git(), inert(), main(), project(), PROOF_TOKEN, REGEX_LEADING_KEYWORDS
+### Community 1000 - "pi/skills/impeccable/reference/doctor.md"
+Cohesion: 0.22
+Nodes (8): Monorepo notes, Opting out of the boot check, Step 1: Run the pass, Step 2: Act by severity, Step 3: Deprecated fields are binding, Step 4: Do not overclaim on truth drift, Step 5: Compact DESIGN.md only with consent, What this owns, and what it does not
 
 ### Community 1001 - "bucketMigrating"
 Cohesion: 0.29
@@ -5455,6 +5512,10 @@ Nodes (3): GRAPHIFY_MAX_WORKERS, GRAPHIFY_VIZ_NODE_LIMIT, build-graphify-archite
 Cohesion: 0.50
 Nodes (3): GRAPHIFY_MAX_WORKERS, GRAPHIFY_VIZ_NODE_LIMIT, build-graphify-ast.sh script
 
+### Community 1005 - "Enterprise mode"
+Cohesion: 0.25
+Nodes (8): AD74: Enterprise LLM transport on the AI Gateway REST API, Admin Access Group Configuration, Enterprise Access Group Configuration, Enterprise mode, Enterprise Mode Secrets (optional), Enterprise mode variables, Governed Mode (R2 SSE-C disable), sanitizeGroupKey()
+
 ### Community 1006 - "skills/impeccable/reference/routing.md"
 Cohesion: 0.50
 Nodes (3): Installation, Internals, Silverbullet PDF
@@ -5464,8 +5525,8 @@ Cohesion: 0.50
 Nodes (3): Adding a top bar toggle icon, Configuration, SilverBullet TreeView plug
 
 ### Community 1010 - "skills/impeccable/scripts/data/font-index-failures.json"
-Cohesion: 0.27
-Nodes (7): execute(), aborted(), stop(), runApprovedPacket(), sandboxTask(), TrustedRunnerOptions, validLimit()
+Cohesion: 0.36
+Nodes (7): ApprovedPacketInput, execute(), aborted(), stop(), runApprovedPacket(), TrustedRunnerOptions, validLimit()
 
 ### Community 1011 - "skills/impeccable/scripts/data/font-index.json"
 Cohesion: 0.50
@@ -5475,9 +5536,9 @@ Nodes (4): runner, default, description, type
 Cohesion: 0.13
 Nodes (4): host, installActiveEditor(), nativeChat, runInlineDiagnosticRequest()
 
-### Community 1015 - "skills/impeccable/scripts/live-browser.js"
-Cohesion: 0.28
-Nodes (6): entrypoint, expectedOrder, extractFunction(), harness(), repoRoot, runDaily()
+### Community 1015 - "entrypoint-enterprise-ca-copilot.test.js"
+Cohesion: 0.32
+Nodes (6): __dirname, entrypoint, extractCaTrustBashrcBlock(), extractCopilotByokBashrcBlock(), runCaTrust(), runCopilotByok()
 
 ### Community 1017 - "skills/impeccable/scripts/VERSION"
 Cohesion: 0.22
@@ -5498,6 +5559,14 @@ Nodes (3): Deployment modes, System at a Glance, Terminal topology ownership
 ### Community 1021 - "skills/pi-web-access/SKILL.md"
 Cohesion: 0.25
 Nodes (8): overrides, cross-spawn, esbuild, glob, minimatch, sharp, undici@<8, ws
+
+### Community 1022 - "Decision"
+Cohesion: 0.25
+Nodes (7): Architecture Decision Records, {DECISION_ID}: {DECISION_TITLE}, Decision Index, What is NOT an ADR, Decision, REQ-AGENT-146: Self-contained ADR decision index summaries, State
+
+### Community 1025 - "Android platform"
+Cohesion: 0.25
+Nodes (8): Android platform, Color & theming, Components & motion, Layout & structure, The Android slop test, Touch targets, Typography, Verifying the build
 
 ### Community 1026 - "skills/rpiv-ask-user-question/SKILL.md"
 Cohesion: 0.67
@@ -5527,6 +5596,10 @@ Nodes (26): description, npm_config_cache, PI_WEB_LANE, description, value, inpu
 Cohesion: 0.20
 Nodes (9): Adding Deploy Step to Existing CI Workflow, CI & Deploy (Cloudflare Workers), Common .gitignore Templates, Generic, GitHub Actions Workflow Templates, Minimal CI (static sites), Node.js, Node.js CI (no tests) (+1 more)
 
+### Community 1040 - "GitHub OAuth Connect and Legacy PAT Guidance (User)"
+Cohesion: 0.29
+Nodes (7): Account Permissions, Cloudflare OAuth Connect (User), GitHub OAuth Connect and Legacy PAT Guidance (User), Graphify Tooling, Notes, Reference, Repository Permissions
+
 ### Community 1044 - "check-bundle-size.mjs"
 Cohesion: 0.25
 Nodes (6): BUDGETS, gzipKiB, matches, pctOfLimit, rawKiB, summary
@@ -5540,16 +5613,20 @@ Cohesion: 0.25
 Nodes (7): Local Development, Local Secrets, Remote Bindings for Local Dev, Start Dev Server, Test Scheduled Events, Testing, Version-Aware Testing with Vitest
 
 ### Community 1049 - "image-size-inventory.mjs"
-Cohesion: 0.38
+Cohesion: 0.50
 Nodes (7): add(), empty(), integer(), inventory(), count(), walk(), roots
 
-### Community 1050 - "Required CI"
-Cohesion: 0.25
-Nodes (4): Element, HtmlElement, Input, Textarea
+### Community 1050 - "landing/src/lib/splash-math.ts"
+Cohesion: 0.33
+Nodes (5): updatePointerMoveData(), correctDeltaX(), correctDeltaY(), getResolution(), hashCode()
 
 ### Community 1101 - "Browser observation acceptance"
 Cohesion: 0.29
 Nodes (7): Browser observation acceptance, Browser semantic observation, Claude Browser Run observation, Cold-discovery acquisition observation, Inline editor result delivery, Pi interactive browser acceptance, Runtime Delivery Pipeline
+
+### Community 1107 - "Generate Report"
+Cohesion: 0.29
+Nodes (7): Audit Health Score, Detailed Findings by Severity, Executive Summary, Generate Report, Patterns & Systemic Issues, Platform Conformance Verdict, Positive Findings
 
 ### Community 1115 - "D1 (SQL Database)"
 Cohesion: 0.29
@@ -5559,17 +5636,33 @@ Nodes (6): Config Binding, D1 (SQL Database), Execute SQL, Export/Backup, Manage
 Cohesion: 0.29
 Nodes (6): Common Issues, Config Logging, Debug Commands, Observability, Tail Logs, Troubleshooting
 
-### Community 1126 - "SettingsPanel.tsx"
-Cohesion: 0.02
-Nodes (130): Appearance, BrandFont, brandFonts, defaultUiScale, monospaceFonts, proportionalFonts, UiScale, uiScales (+122 more)
+### Community 1126 - "brand.ts"
+Cohesion: 0.06
+Nodes (50): Appearance, BrandFont, brandFonts, defaultUiScale, monospaceFonts, proportionalFonts, UiScale, uiScales (+42 more)
 
-### Community 1165 - "Native policy-only recall acceptance"
+### Community 1135 - "render-test-summary.mjs"
 Cohesion: 0.29
-Nodes (7): 1. Delivered guidance and loading, 2. Recall and data preservation, 3. No automatic full-file context or warning flood, 4. Proactive recall and authority, 5. Lifecycle and persistence, Native policy-only recall acceptance, Transcript search under tool output
+Nodes (5): reports, rows, slow, top, walk()
+
+### Community 1159 - "mobile.test.ts"
+Cohesion: 0.33
+Nodes (3): fieldWithBottom(), rect(), stubViewport()
+
+### Community 1160 - "ensureStreamTerminator"
+Cohesion: 0.53
+Nodes (6): Enterprise Mode: agent retries every streamed reply and token usage multiplies (Pi logs `Stream ended without finish_reason`), ensureStreamTerminator(), handle(), inspect(), isDone(), terminator()
+
+### Community 1165 - "activateEventsToggle"
+Cohesion: 0.33
+Nodes (4): fixture(), activateEventsToggle(), historyBackfill(), observeUserRowSpacing()
 
 ### Community 1166 - "Vault & Memory"
-Cohesion: 0.29
-Nodes (7): Attachment handling (REQ-VAULT-011), Attachments and Ingestion, Contents, Persistence and Finalization (REQ-VAULT-006), Related Documentation, Requirement and Source Map, Vault & Memory
+Cohesion: 0.08
+Nodes (26): Attachment handling (REQ-VAULT-011), Attachments and Ingestion, Bootstrap and Seed Integration (REQ-VAULT-007), Capture and Edit Flows, Capture Path (REQ-VAULT-002), CONFIG.md and Library/Std (base_fs), Contents, Daily session capture compaction (REQ-MEM-023, REQ-VAULT-032) (+18 more)
+
+### Community 1168 - "__tests__/setup.ts"
+Cohesion: 0.12
+Nodes (3): localStorageMock, MockResizeObserver, MockWebSocket
 
 ### Community 1173 - "bundle-size"
 Cohesion: 0.33
@@ -5591,13 +5684,9 @@ Nodes (4): CONFIG_PATH, __dirname, extractTreeviewRegexRules(), stripLuaComments
 Cohesion: 0.50
 Nodes (3): Facts, Learned procedures, Verify a Hermes memory change
 
-### Community 1199 - "Review Decisions"
-Cohesion: 0.29
-Nodes (7): CF-NNN at path/to/file.ts:123 (Category), Cycle N - YYYY-MM-DD, Important Notes, Phase 10: Update Architecture Decisions + Create Tech Debt Issues (root session), Phase 11: Enter Plan Mode (main agent), Review Decisions, Step 3: Update the cycle counter
-
-### Community 1206 - "/impeccable hooks"
-Cohesion: 0.33
-Nodes (6): Constraints, Failure modes, Flow, /impeccable hooks, Routing, Triage findings
+### Community 1206 - "activateWorkflowButtons"
+Cohesion: 0.53
+Nodes (6): activateWorkflowButtons(), activate(), appendTodoDraft(), mountTodoPopup(), todoCleanupDraft(), workflowIcon()
 
 ### Community 1210 - "Safe local checks"
 Cohesion: 0.33
@@ -5607,9 +5696,9 @@ Nodes (6): Managed runner, Modes, Safe local checks, Safety envelope, Verificati
 Cohesion: 0.33
 Nodes (5): Build the lane packet once, Finding threshold for reviewers, Pi Review Scope, `scope=all` execution, `scope=diff` execution
 
-### Community 1220 - "Bootstrap and Seed Integration (REQ-VAULT-007)"
+### Community 1220 - "Diagnostic Scan"
 Cohesion: 0.33
-Nodes (6): Bootstrap and Seed Integration (REQ-VAULT-007), CONFIG.md and Library/Std (base_fs), First-session Expectations, SilverBullet plug preinstall (REQ-VAULT-007), STYLES.md and codeflare theming (REQ-VAULT-007), Vault initialization tiers (REQ-VAULT-001 AC3 + REQ-VAULT-010 AC1/AC4/AC5)
+Nodes (6): 1. Accessibility (VoiceOver / TalkBack), 2. Performance, 3. Appearance & Theming, 4. Platform Conformance (CRITICAL), 5. Adaptivity, Diagnostic Scan
 
 ### Community 1227 - "Containers"
 Cohesion: 0.33
@@ -5619,13 +5708,25 @@ Nodes (5): Build and Push Images, Containers, Manage Containers, Manage External
 Cohesion: 0.47
 Nodes (5): verifyVibeComposerHint(), checkHint(), checkNarrowCaret(), hintBounds(), verifyVibeMobileEnter()
 
-### Community 1230 - "upload.ts"
-Cohesion: 0.05
-Nodes (34): delete(), throttle, PROTECTED_PATHS, emptyR2Bucket(), extractTag(), parseDeleteObjectsXml(), parseInitiateMultipartUploadXml(), escapeXml() (+26 more)
+### Community 1230 - "metrics.test.js"
+Cohesion: 0.10
+Nodes (7): ../dist/metrics.js, execFileMock, fsMock, osMock, delete(), throttle, parseTestAnchors()
 
 ### Community 1232 - "Pi Vault Extraction Contract"
 Cohesion: 0.33
 Nodes (5): Automatic recovery, Evidence pages, Execution budget, One Bash call: prepare and commit, Pi Vault Extraction Contract
+
+### Community 1234 - "vibe-todo-popup.test.js"
+Cohesion: 0.50
+Nodes (4): local, open(), task(), tasks
+
+### Community 1267 - "check-dependencies.mjs"
+Cohesion: 0.40
+Nodes (4): ALLOWED_LICENSES, lock, manifest, rejected
+
+### Community 1268 - "Adaptation Strategies"
+Cohesion: 0.40
+Nodes (5): Adaptation Strategies, Orientation & foldables, Phone → Tablet (iPad / large screens), Platform → platform (iOS ↔ Android), Web → native (porting a website or web app)
 
 ### Community 1270 - "steps"
 Cohesion: 0.40
@@ -5651,17 +5752,21 @@ Nodes (4): Config Binding, KV (Key-Value Store), Manage Keys, Manage Namespaces
 Cohesion: 0.40
 Nodes (4): Config Binding, Manage Buckets, Manage Objects, R2 (Object Storage)
 
-### Community 1280 - "Data Model and Boundaries"
+### Community 1278 - "check-vitest-report.mjs"
 Cohesion: 0.40
-Nodes (5): Data Model and Boundaries, Directory Layout, Overview (REQ-VAULT-001), Storage panel special folders (REQ-VAULT-001), Uploads and Temporary folders
+Nodes (3): asserted, empty, status
 
-### Community 1282 - "Capture and Edit Flows"
-Cohesion: 0.50
-Nodes (4): Capture and Edit Flows, Capture Path (REQ-VAULT-002), Daily session capture compaction (REQ-MEM-023, REQ-VAULT-032), User-edit Path (REQ-VAULT-003)
+### Community 1280 - "enhanceProofViews"
+Cohesion: 0.67
+Nodes (3): enhanceProofViews(), followLink(), render()
 
-### Community 1283 - "Graph Sources and Read-Only Queries (REQ-VAULT-004)"
+### Community 1281 - "Graphify in Pi / Codeflare"
 Cohesion: 0.50
-Nodes (4): Diagnose missing Vault sources, Graph Sources and Read-Only Queries (REQ-VAULT-004), Recover a failed extraction, Single-active-repo invariant
+Nodes (4): Graph paths, Graphify in Pi / Codeflare, Query workflow, Route by explicit intent
+
+### Community 1282 - "assert-deploy-outcome.mjs"
+Cohesion: 0.67
+Nodes (3): deployOutcome(), main(), VALID_RESULTS
 
 ### Community 1285 - "requireReviewedBinding"
 Cohesion: 0.29
@@ -5679,13 +5784,13 @@ Nodes (8): Operators, REQ-OPERATOR-006: Capability-authenticated webhook activit
 Cohesion: 0.13
 Nodes (15): Active graph invariant review (REQ-VAULT-004), Archive ownership instruction review (REQ-VAULT-032), Canonical graph and visualization review (REQ-VAULT-016), Capture artifact and publication review (REQ-VAULT-002), Claude extraction failure preservation (REQ-VAULT-003 AC4/AC5), Encrypted local-store fixture (REQ-VAULT-008), Qualify five-page native Pi extraction, Shutdown elapsed observation (REQ-SESSION-025) (+7 more)
 
+### Community 1351 - "Identity and Authorization"
+Cohesion: 0.67
+Nodes (3): Admin authorization, Identity and Authorization, Verified identity
+
 ### Community 1355 - "Credential Controls"
 Cohesion: 0.29
 Nodes (7): Credential Controls, Encryption at rest and missing-key posture, GitHub credentials, Master and user provider credentials, R2 authority separation, Session-bound resolution, Worker-to-container bearer
-
-### Community 1360 - "Seed mode"
-Cohesion: 0.50
-Nodes (4): Seed mode, Step 1: Route through new-work's workshop, Step 2: Write seed DESIGN.md, Step 3: Confirm
 
 ### Community 1361 - "Architecture Decisions"
 Cohesion: 0.67
@@ -5695,17 +5800,13 @@ Nodes (3): Architecture Decisions, How to read this ledger, Related Documentatio
 Cohesion: 0.22
 Nodes (9): with, directory, key-prefix, node-version, path, persist-credentials, ref, save-cache (+1 more)
 
-### Community 1368 - "Admin"
-Cohesion: 0.67
-Nodes (3): Admin, Branding font IDs, Usage queries
+### Community 1368 - "EnvironmentIndex.test.tsx"
+Cohesion: 0.06
+Nodes (21): Admin, Branding font IDs, Usage queries, aiRouting(), api, group, levels, mount() (+13 more)
 
 ### Community 1369 - "Codeflare Specification"
 Cohesion: 0.25
 Nodes (8): Actors, Codeflare Specification, Domains, How This Spec Works, Out of Scope, Principles, Public/private ownership, Support files
-
-### Community 1370 - "vite.config.ts"
-Cohesion: 0.25
-Nodes (7): on(), @solidjs/vite-plugin, vite, @solidjs/vite-plugin@^3.0.1, vite@^8.4.4, WORDMARK, handler()
 
 ### Community 1376 - "Identity and Authorization Controls"
 Cohesion: 0.33
@@ -5739,10 +5840,6 @@ Nodes (7): if, name, outputs, runs-on, timeout-minutes, docs-only, skip
 Cohesion: 0.40
 Nodes (5): uv, permissions, runs-on, steps, timeout-minutes
 
-### Community 1456 - "createFBO"
-Cohesion: 0.43
-Nodes (5): initFramebuffers(), createDoubleFBO(), createFBO(), resizeDoubleFBO(), resizeFBO()
-
 ### Community 1458 - "createFBO"
 Cohesion: 0.43
 Nodes (5): initFramebuffers(), createDoubleFBO(), createFBO(), resizeDoubleFBO(), resizeFBO()
@@ -5750,6 +5847,10 @@ Nodes (5): initFramebuffers(), createDoubleFBO(), createFBO(), resizeDoubleFBO()
 ### Community 1459 - "quality"
 Cohesion: 0.33
 Nodes (6): quality, if, name, needs, runs-on, timeout-minutes
+
+### Community 1463 - "Independent Pi CI Monitoring"
+Cohesion: 0.50
+Nodes (3): Independent Pi CI Monitoring, Pull request checks, Standalone GitHub.com deployments
 
 ### Community 1470 - "install-approved-packet-packages.sh"
 Cohesion: 0.87
@@ -5780,8 +5881,8 @@ Cohesion: 0.35
 Nodes (9): attachTouchEventDebug(), append(), handleEvent(), handleGeometry(), handleResize(), handleViewportResize(), recordViewport(), targetLabel() (+1 more)
 
 ### Community 1523 - "update-impeccable-skill.mjs"
-Cohesion: 0.14
-Nodes (24): copyReviewedFixture(), managedPolicyContracts, policyInputs410, projectReviewed410(), repoRoot, runtimeProbe(), skillRoot, managedImpeccableLauncher() (+16 more)
+Cohesion: 0.05
+Nodes (59): concurrency, cancel-in-progress, group, name, copyReviewedFixture(), managedPolicyContracts, policyInputs410, projectReviewed410() (+51 more)
 
 ### Community 1524 - "local-statusline.ts"
 Cohesion: 0.25
@@ -5799,9 +5900,9 @@ Nodes (6): SplashConfig, FLARE_CONFIG, initFlareFluid(), disableCanvas(), handle
 Cohesion: 0.43
 Nodes (4): closeQuietly(), disconnect(), release(), stopKeepalive()
 
-### Community 1565 - "devDependencies"
-Cohesion: 0.29
-Nodes (7): devDependencies, @earendil-works/pi-agent-core@1.10.0, @earendil-works/pi-ai@1.10.0, @earendil-works/pi-tui@1.10.0, @earendil-works/pi-agent-core, @earendil-works/pi-ai, @earendil-works/pi-tui
+### Community 1565 - "pi/package.json"
+Cohesion: 0.17
+Nodes (14): devDependencies, @earendil-works/pi-agent-core@1.10.0, @earendil-works/pi-ai@1.10.0, @earendil-works/pi-tui@1.10.0, @earendil-works/pi-agent-core, @earendil-works/pi-ai, @earendil-works/pi-tui, name (+6 more)
 
 ### Community 1570 - "Git Review Pipeline in Pi"
 Cohesion: 0.33
@@ -5825,8 +5926,8 @@ Nodes (4): Git Workflow, Hard obligations, Review exposure, Triggers and routes
 
 ## Knowledge Gaps
 - **51 isolated node(s):** `../dist/final-sync.js`, `../dist/request-router.js`, `../dist/runtime-paths.js`, `../dist/metrics.js`, `./real-worker.mjs` (+46 more)
-  These have ≤1 connection - possible missing edges or undocumented components. (Counts symbols only; 15234 node(s) total have ≤1 connection when file, concept and rationale nodes are included.)
-- **539 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
+  These have ≤1 connection - possible missing edges or undocumented components. (Counts symbols only; 15178 node(s) total have ≤1 connection when file, concept and rationale nodes are included.)
+- **552 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
 
 ## Work-memory lessons
 
@@ -5836,17 +5937,17 @@ Nodes (4): Git Workflow, Hard obligations, Review exposure, Triggers and routes
 ## Suggested Questions
 _Questions this graph is uniquely positioned to answer:_
 
-- **Why does `Layout()` connect `showToast` to `SubscribePage.tsx`, `lib/access.ts`, `stores/terminal.ts`, `App.tsx`, `impeccable-4.4.0/scripts/live-browser.js`, `flue-native-fixture.ts`, `setLiveState`, `web-ui/src/types.ts`, `Dashboard`, `StorageBrowser.test.tsx`, `solid-js`, `initPageChat`, `src/lib/constants.ts`, `SettingsPanel`, `Specification enforcement orchestrator`, `stores/session.test.ts`, `Troubleshooting`, `TerminalArea`, `SettingsPanel.tsx`?**
+- **Why does `Layout()` connect `showToast` to `SubscribePage.tsx`, `useTerminal.ts`, `stores/terminal.ts`, `fetch-helper.ts`, `Layout.tsx`, `impeccable-4.4.0/scripts/live-browser.js`, `flue-native-fixture.ts`, `setLiveState`, `terminal-workspace.ts`, `Dashboard`, `vscode-native-chat.ts`, `proof.ts`, `BaseLayout.astro`, `initPageChat`, `terminal-mobile-input.ts`, `Dashboard.shutdown.test.tsx`, `vault-view.ts`, `Specification enforcement orchestrator`, `SettingsPanel`, `web-ui/src/types.ts`, `MockWebSocket`, `Header.test.tsx`, `probeVaultReady`, `brand.ts`?**
   _High betweenness centrality (0.025) - this node is a cross-community bridge._
 - **Are the 7 inferred relationships involving `Env` (e.g. with `Configuration` and `Anti-Patterns to Flag`) actually correct?**
   _`Env` has 7 INFERRED edges - model-reasoned connections that need verification._
 - **What connects `../dist/final-sync.js`, `../dist/request-router.js`, `../dist/runtime-paths.js` to the rest of the system?**
   _51 weakly-connected nodes found - possible documentation gaps or missing edges._
 - **Should `api/operator-management.ts` be split into smaller, more focused modules?**
-  _Cohesion score 0.03855855855855856 - nodes in this community are weakly interconnected._
+  _Cohesion score 0.03342683496961197 - nodes in this community are weakly interconnected._
 - **Why does `clamp()` connect `flue-native-fixture.ts` to `createLiveBrowserDomHelpers`, `Setup Wizard`, `Browser e2e (Pi)`, `Cognitive Load Assessment`, `round-limit.mjs`, `ref_node_fs`, `Onboarding aha moment`, `skills/impeccable/scripts/data/font-index-failures.json`, `extensions/00-mcp-adapter-config.ts`, `pi/scripts/local-graphify-labels.sh`, `Responsive Design`, `Responsive Design`, `Responsive Design`, `Canvas skill vendoring`?**
   _High betweenness centrality (0.023) - this node is a cross-community bridge._
 - **Should `admin-configuration.ts` be split into smaller, more focused modules?**
-  _Cohesion score 0.055944055944055944 - nodes in this community are weakly interconnected._
-- **Why does `Decisions` connect `remote-curation.ts` to `r2-seed.ts`, `lib/access.ts`, `stores/terminal.ts`, `impeccable-4.4.0/scripts/live-browser.js`, `lib/access.ts`, `site.ts`, `initPageChat`, `dockerfile-dependency-integrity.test.js`, `backend-generation.test.ts`, `push-sender.ts`, `kv-keys.ts`, `dynamic-route-inventory.ts`, `src/lib/constants.ts`, `ctx-command.ts`, `ValidationError`, `skills/impeccable/reference/live.md`, `container-interception.ts`, `extensions/operator-review-selector.ts`, `vault-migration.fuzz.test.ts`, `Pi npm extension supply chain`, `r2-migration.ts`, `Architecture Decisions`?**
-  _High betweenness centrality (0.018) - this node is a cross-community bridge._
+  _Cohesion score 0.06428988895382817 - nodes in this community are weakly interconnected._
+- **Why does `Decisions` connect `remote-curation.ts` to `egress-controller.ts`, `src/container/index.ts`, `impeccable-4.4.0/scripts/live-browser.js`, `lib/access.ts`, `site.ts`, `initPageChat`, `dockerfile-dependency-integrity.test.js`, `backend-generation.test.ts`, `cloudflare-browser-interceptor.ts`, `push-sender.ts`, `container/lifecycle.ts`, `terminal-mobile-input.ts`, `inline-edit.ts`, `memory-vault-helpers.ts`, `vault-view.ts`, `scramble.ts`, `subscription.ts`, `kv-keys.ts`, `knip.json`, `skills/impeccable/reference/live.md`, `review-session-human.ts`, `Pi npm extension supply chain`, `Enterprise mode`, `Architecture Decisions`?**
+  _High betweenness centrality (0.019) - this node is a cross-community bridge._
