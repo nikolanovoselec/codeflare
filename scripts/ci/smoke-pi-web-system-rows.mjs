@@ -6964,6 +6964,17 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
           && anchors.length === 1 && anchors[0].textContent === 'Integration'
           && anchors[0].href === ${JSON.stringify(urls[0])} && anchors[0].checkVisibility();
       })()`), Boolean);
+      const angleUrl = 'https://example.org/build_(release';
+      const intact = ` Literal \`](\` [Integration](<${angleUrl}>) and [Enterprise](${urls[1]})`.padStart(200, 'x');
+      legacy.parts[0].resultText = legacy.parts[0].resultText.replace(clipped, intact);
+      await page(`(${chat}).messages = ${JSON.stringify([legacy])}`);
+      await until(`${width}px: literal delimiters preserve both complete links`, () => page(`(() => {
+        const body = (${statuses})[0]?.shadowRoot?.querySelector('.enhanced-content');
+        const anchors = body?.querySelectorAll('a[href]');
+        return body?.querySelector('code')?.textContent === '](' && anchors.length === 2
+          && anchors[0].textContent === 'Integration' && anchors[0].href === ${JSON.stringify(angleUrl)}
+          && anchors[1].textContent === 'Enterprise' && anchors[1].href === ${JSON.stringify(urls[1])};
+      })()`), Boolean);
       assert.equal(workflowImageRequests, 0, `${width}px: rendering workflow messages must not fetch images`);
     }
   }

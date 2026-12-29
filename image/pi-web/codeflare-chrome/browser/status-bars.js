@@ -4,12 +4,23 @@ function loopReason(message) {
   if ([...message].length !== 200) return message;
   let start = -1;
   let depth = 0;
+  let inAngle = false;
   for (let i = 0; i < message.length; i++) {
     if (message[i] === '\\') {
       i++;
+    } else if (!depth && message[i] === '`') {
+      // Only a matching run of backticks closes an inline code span.
+      const rest = message.slice(i);
+      const fence = /^`+/.exec(rest)[0];
+      const close = [...rest.matchAll(/`+/g)].find(run => run.index > 0 && run[0] === fence);
+      i += (close?.index ?? 0) + fence.length - 1;
     } else if (!depth && message.startsWith('](', i)) {
       start = ++i;
       depth = 1;
+      inAngle = /^\s*</u.test(message.slice(start + 1));
+    } else if (inAngle) {
+      // Parentheses inside <...> are URL bytes, not Markdown delimiters.
+      if (message[i] === '>') inAngle = false;
     } else if (depth && message[i] === '(') {
       depth++;
     } else if (depth && message[i] === ')') {

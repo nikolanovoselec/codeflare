@@ -329,6 +329,15 @@ test('REQ-AGENT-343: confirmed long Loop waits preserve both deployment links wi
   assert.ok(legacy.includes(`[Integration](${base}52426894218)`));
   assert.ok(legacy.includes('Enterprise Integration'));
   assert.equal(legacy.split(base).length, 2, 'no partial URL for Chat to auto-link');
+  const deployment = `[Enterprise](${base}52426894177)`;
+  for (const prefix of ['[Integration](<https://example.org/build_(release>)', '`](`', '``literal ` ](``']) {
+    const complete = `${prefix} and ${deployment}`.padStart(200, 'x');
+    assert.ok(render(text.replace(reason, complete)).includes(complete), prefix);
+    const partial = `${prefix} and [Enterprise](<https://example.org/build_)test>`.padStart(200, 'x');
+    const guarded = render(text.replace(reason, partial));
+    assert.ok(guarded.includes(prefix));
+    assert.ok(!guarded.includes('build_)test'));
+  }
   for (const path of ['build_(release)/artif', 'build\\)/artif', 'build\\(test\\)/artif']) {
     const pair = `[Integration](${base}52426894218) and [Enterprise](https://example.org/${path}`;
     const clipped = render(text.replace(reason, pair.padStart(200, 'x')));
