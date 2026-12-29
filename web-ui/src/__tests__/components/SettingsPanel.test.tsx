@@ -192,10 +192,12 @@ describe('SettingsPanel Component / REQ-AGENT-019 (branded settings UI)', () => 
     } finally { rect.mockRestore(); }
   });
 
-  it.each([true, false])('guides Settings through available controls without changing them (phone admin=%s)', async phone => {
+  it.each(['iPhone', 'iPad', 'Desktop'])('guides Settings through available controls without changing them (%s)', async device => {
     sessionStoreState.saasMode = false;
-    mobileState.mobile = phone;
-    const agent = vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue(phone ? 'iPhone' : 'Desktop');
+    const touch = device !== 'Desktop';
+    const admin = device === 'iPhone';
+    mobileState.mobile = touch;
+    const agent = vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue(device);
     const rect = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(() => new DOMRect(30, 60, 120, 40));
     vi.mocked(getTourProgress).mockResolvedValueOnce({ automatic: true, tours: { settings: 'fast-start' } });
     try {
@@ -203,7 +205,7 @@ describe('SettingsPanel Component / REQ-AGENT-019 (branded settings UI)', () => 
       const closed = vi.fn();
       render(() => {
         tours = createGuidedTours(() => 'owner', () => ({ demo: false, pi: true, github: true, vscode: true }));
-        return <><SettingsPanel isOpen onClose={closed} tours={tours} currentUserRole={phone ? 'admin' : 'user'} enterpriseMode />
+        return <><SettingsPanel isOpen onClose={closed} tours={tours} currentUserRole={admin ? 'admin' : 'user'} enterpriseMode />
           <GuidedTourHost surface="settings" tours={tours} /></>;
       });
       const card = () => within(document.querySelector<HTMLElement>('.tour-card')!);
@@ -211,8 +213,8 @@ describe('SettingsPanel Component / REQ-AGENT-019 (branded settings UI)', () => 
       await screen.findByRole('dialog', { name: 'Fast Start' });
       expect(screen.getByTestId('accordion-header-session')).toHaveAttribute('aria-expanded', 'true');
       move('Back'); expect(card().getByRole('heading')).toHaveTextContent('Herdr');
-      move('Back'); expect(card().getByRole('heading')).toHaveTextContent(phone ? 'Enter to send' : 'Default workspace');
-      if (phone) move('Back');
+      move('Back'); expect(card().getByRole('heading')).toHaveTextContent(touch ? 'Enter to send' : 'Default workspace');
+      if (touch) move('Back');
       move('Back'); await screen.findByRole('dialog', { name: 'Button labels' });
       const sections: string[] = [];
       const labels: string[] = [];
@@ -224,10 +226,10 @@ describe('SettingsPanel Component / REQ-AGENT-019 (branded settings UI)', () => 
         if (card().queryByRole('button', { name: 'Finish' })) { move('Finish'); break; }
         move('Next');
       }
-      expect(sections).toEqual(['appearance', 'session', 'deploy', 'mcp', 'tours', ...(phone ? ['admin'] : [])].map(s => `accordion-header-${s}`));
+      expect(sections).toEqual(['appearance', 'session', 'deploy', 'mcp', 'tours', ...(admin ? ['admin'] : [])].map(s => `accordion-header-${s}`));
       expect(labels).toEqual(expect.arrayContaining(['Sync workspace files', 'Auto-sleep', 'Cloudflare', 'MCP portals', 'Automatic tours', 'Replay a tour', 'Reset tour progress']));
-      expect(labels.includes('Enter to send')).toBe(phone);
-      expect(labels.includes('Right-click paste')).toBe(!phone);
+      expect(labels.includes('Enter to send')).toBe(touch);
+      expect(labels.includes('Right-click paste')).toBe(!touch);
       expect(tours.saved('settings')).toBe('completed');
       expect(tours.automatic()).toBe(true);
       expect(sessionStoreState.preferences.workspaceSyncEnabled).toBe(false);
@@ -1260,19 +1262,22 @@ describe('SettingsPanel Component / REQ-AGENT-019 (branded settings UI)', () => 
   it.each([
     ['landscape iPhone', 'iPhone', 844, true],
     ['landscape Android phone', 'Android 15; Mobile', 900, true],
-    ['split-screen iPad', 'iPad; Mobile', 390, false],
-    ['split-screen Android tablet', 'Android 15; Tablet', 390, false],
-  ] as const)('applies the saved Vibe shortcut by device, not viewport: %s', (_, userAgent, width, expected) => {
-    mobileState.mobile = true;
+    ['split-screen iPad', 'iPad; Mobile', 390, true],
+    ['split-screen Android tablet', 'Android 15; Tablet', 390, true],
+    ['landscape iPad with desktop user agent', 'Macintosh; Intel Mac OS X', 1366, true],
+    ['portrait Android tablet', 'Android 15; Tablet', 820, true],
+    ['narrow desktop window', 'Macintosh; Intel Mac OS X', 390, false],
+  ] as const)('applies the saved Vibe shortcut by device, not viewport: %s', (_, userAgent, width, touch) => {
+    mobileState.mobile = touch;
     vi.stubGlobal('innerWidth', width);
     const agent = vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue(userAgent);
     try {
       saveSettings({ vibeEnterSends: true });
-      const [enabled, update] = createSignal(!expected);
+      const [enabled, update] = createSignal(!touch);
       render(() => <SettingsPanel isOpen onClose={() => {}} onVibeEnterChange={update} />);
       fireEvent.click(screen.getByTestId('accordion-header-session'));
-      expect(!!screen.queryByRole('switch', { name: 'Enter key as send' })).toBe(expected);
-      expect(enabled()).toBe(expected);
+      expect(!!screen.queryByRole('switch', { name: 'Enter key as send' })).toBe(touch);
+      expect(enabled()).toBe(touch);
     } finally {
       agent.mockRestore();
       vi.unstubAllGlobals();
@@ -1280,8 +1285,8 @@ describe('SettingsPanel Component / REQ-AGENT-019 (branded settings UI)', () => 
     }
   });
 
-  it('persists the opt-in Enter key as send switch for mobile Vibe Mode', () => {
-    const agent = vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue('iPhone');
+  it.each(['iPhone', 'iPad', 'Android 15; Tablet'])('persists the opt-in Enter key as send switch for Vibe Mode on %s', device => {
+    const agent = vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue(device);
     mobileState.mobile = true;
     const [enabled, update] = createSignal(false);
     try {

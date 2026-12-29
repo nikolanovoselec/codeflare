@@ -8460,6 +8460,8 @@ async function verifyVibeComposerHint(page, send, until) {
     }
     await verifyVibeMobileEnter(page, send);
     await send('Emulation.setDeviceMetricsOverride', { width: 1080, height: 844, deviceScaleFactor: 1, mobile: false });
+    // Landscape tablets keep the touch shortcut even at desktop layout widths.
+    await verifyVibeMobileEnter(page, send);
     await checkAttachmentAccent();
     await page(narrowPane);
     const result = await checkHint('Narrow pane in a wide viewport');

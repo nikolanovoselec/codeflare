@@ -6,6 +6,8 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 
 ## 2026-12-29
 
+- REQ-AGENT-314 AC4/5: Extend the optional Vibe Enter shortcut to touch tablets, including landscape and split view. Enter still starts a new line by default.
+
 - REQ-AGENT-364 AC5: When reopening an older session, Validator no longer assigns ambiguous PR fixes to the last active task. Existing findings still require another check.
 
 - REQ-AGENT-364, REQ-AGENT-347 AC2/4: Bind work at admission, preserve it through prerequisite additions and keep completion separate. Require a fresh task selection when remediation interrupts overlapping work, and ignore late results across a pause without clearing unresolved findings.
