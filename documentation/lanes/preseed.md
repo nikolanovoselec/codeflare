@@ -289,7 +289,7 @@ Default and advanced Pi projections include an on-demand Herdr control skill. It
 
 [Todo Loop](../references/pi-packages.md#todo-loop) runs alongside managed [Goal](../references/pi-packages.md#goal). It reads the existing session-scoped RPIV `todo` list and leaves task updates to `todo`. Use `/loop` for status and controls; `/todoloop` still works. Each new or reopened Pi session starts paused until `/loop resume`. Todo Loop does not reuse Goal’s settings or participate in Goal/Plan ownership ([REQ-AGENT-111](../../sdd/spec/agents.md#req-agent-111-native-todo-loop-workflow-in-pi-sessions)).
 
-In Terminal, type `/loop` or `/validator` without a trailing space. Use the arrow keys to select an action, Tab to insert it, Enter to run it or Escape to dismiss the list. With no selection change, Enter shows status. <!-- @impl: preseed/agents/pi/extensions/loop-command.ts::registerLoopCommand -->
+In [Terminal](../../sdd/spec/agents.md#req-agent-365-terminal-workflow-command-completion), type `/loop` or `/validator` without a trailing space. Use the arrow keys to select an action, Tab to insert it, Enter to run it or Escape to dismiss the list. With no selection change, Enter shows status. <!-- @impl: preseed/agents/pi/extensions/loop-command.ts::registerLoopCommand -->
 
 [Validator](../references/pi-packages.md#todo-validation) checks individual completions in both Pi modes. It starts paused on every session entry, including resume and reload. The Vibe Validator button and terminal commands use the same control: `/validator` shows status, `/validator resume` enables checks and `/validator pause` stops them. Enabling Validator does not enable Loop or Goal, run `/evaluate`, replace review or grant permission.
 

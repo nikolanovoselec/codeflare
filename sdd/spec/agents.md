@@ -502,7 +502,6 @@ These compatibility anchors resolve dated changelog references to retired review
 5. Use one intent verdict. Reopen for a concrete departure from the requested outcome, unrequested scope or unnecessary complexity, not a missing test, speculative edge case or implementation preference. <!-- @impl: preseed/agents/pi/extensions/todo-validator/packet.ts::assess --> <!-- @test: host/__tests__/pi-todo-validator-packet.test.js (REQ-AGENT-341 AC5: only alignment or a specific departure can settle the task) --> <!-- @manual: Run the three drift examples in Task validation acceptance. -->
 6. Stale or duplicate results cannot affect corrected, edited, cleared, deleted or replaced tasks. Branch changes, compaction, reload, cancellation and disable revoke obsolete authority without implying acceptance. <!-- @impl: preseed/agents/pi/extensions/todo-validator/index.ts::restore --> <!-- @impl: preseed/agents/pi/extensions/todo-validator/index.ts::finish --> <!-- @test: host/__tests__/rpiv-todo-completion.test.js (REQ-AGENT-341: ${stale} revokes the previous completion handle) --> <!-- @test: host/__tests__/pi-todo-validator.test.js (REQ-AGENT-341 AC6: revoked ${mode} outcomes cannot resurrect or approve stale work) --> <!-- @test: host/__tests__/pi-todo-validator.test.js (REQ-AGENT-341 AC6: malformed persisted feedback cannot become an approval or a display reason) --> <!-- @test: host/__tests__/pi-todo-validator-decisions.test.js (REQ-AGENT-341 AC6/7: amending the checking Todo revokes delayed acceptance and its final wait) --> <!-- @test: host/__tests__/pi-todo-validator-decisions.test.js (REQ-AGENT-341 AC3/6: editing ${subject} leaves checking sibling ${sibling} alone) --> <!-- @test: host/__tests__/pi-todo-validator-decisions.test.js (REQ-AGENT-341 AC3/6: a checking correction revokes only that attempt and uses current intent) --> <!-- @test: host/__tests__/pi-todo-validator-decisions.test.js (REQ-AGENT-341 AC6/7: a correction to the last checking task cancels its final wait) -->
 7. Acceptance starts no agent turn except to release an owned final wait once. <!-- @impl: preseed/agents/pi/extensions/todo-validator/index.ts::flush --> <!-- @test: host/__tests__/pi-goal-review-control-patch.test.js (REQ-AGENT-341 AC7: Validator releases only a live final Goal wait (${outcome})) --> <!-- @test: host/__tests__/pi-todo-validator.test.js (REQ-AGENT-341 AC7: only the last acceptance releases a live final wait, never an unsolicited wake) --> <!-- @test: host/__tests__/pi-todo-validator.test.js (REQ-AGENT-341 AC7: pausing after a final wait cancels the wake, not the independent verdict) --> <!-- @test: host/__tests__/pi-todo-validator.test.js (REQ-AGENT-341 AC7: replacing an active Goal revokes its ${delayed ? 'deferred' : 'live'} wake) --> <!-- @test: host/__tests__/pi-todo-validator-decisions.test.js (REQ-AGENT-341 AC6/7: amending the checking Todo revokes delayed acceptance and its final wait) --> <!-- @test: host/__tests__/pi-todo-validator-decisions.test.js (REQ-AGENT-341 AC6/7: a correction to the last checking task cancels its final wait) -->
-8. In Terminal, typing `/validator` offers `pause` and `resume` without a space. Filter as the user types, allow selection and dismissal, and keep bare Enter as status. <!-- @impl: preseed/agents/pi/extensions/todo-validator/index.ts::getArgumentCompletions --> <!-- @test: host/__tests__/pi-workflow-autocomplete.test.js (REQ-AGENT-111 / REQ-AGENT-341: Terminal offers workflow options before a space) -->
 
 **Constraints:**
 
@@ -726,7 +725,6 @@ These compatibility anchors resolve dated changelog references to retired review
 6. `/loop` and `/todoloop` report and control the same session loop without prompting the model. If Todo Loop is unavailable, `/loop` says so. Both serving modes register the alias. <!-- @impl: preseed/agents/pi/extensions/loop-command.ts::registerLoopCommand --> <!-- @impl: preseed/agents/pi/manifest.json::extensions/loop-command.ts --> <!-- @test: host/__tests__/pi-todo-loop-default-pause.test.js (REQ-AGENT-111: Pi registers Todo Loop paused for startup, new and resumed sessions) --> <!-- @manual: documentation/lanes/container.md#agent-packaged-runtime-acceptance -->
 
 7. Each new or reopened Pi session starts with Todo Loop paused. Automatic continuation requires explicit `/loop resume` or `/todoloop resume` in that running session. <!-- @impl: scripts/patch-pi-todo-loop-default-pause.mjs::patchTodoLoopDefaultPause --> <!-- @test: host/__tests__/pi-todo-loop-default-pause.test.js (REQ-AGENT-111: Pi registers Todo Loop paused for startup, new and resumed sessions) --> <!-- @manual: documentation/lanes/container.md#agent-packaged-runtime-acceptance -->
-8. In Terminal, typing `/loop` offers `status`, `pause`, `resume` and `reset` without a space. Filter as the user types, allow selection and dismissal, and keep bare Enter as status. <!-- @impl: preseed/agents/pi/extensions/loop-command.ts::registerLoopCommand --> <!-- @test: host/__tests__/pi-workflow-autocomplete.test.js (REQ-AGENT-111 / REQ-AGENT-341: Terminal offers workflow options before a space) -->
 
 **Constraints:**
 
@@ -741,6 +739,29 @@ These compatibility anchors resolve dated changelog references to retired review
 **Dependencies:** [REQ-AGENT-001](#req-agent-001-support-multiple-ai-coding-agents), [REQ-AGENT-081](#req-agent-081-rpiv-todo-session-isolation), [REQ-SESSION-015](session-lifecycle.md#req-session-015-container-port-readiness-gating-with-pre-warm-pre-condition)
 
 **Verification:** Automated: [pi-settings-packages.test.js](../../host/__tests__/pi-settings-packages.test.js), [pi-lockstep.test.js](../../host/__tests__/pi-lockstep.test.js), [Todo Loop default pause](../../host/__tests__/pi-todo-loop-default-pause.test.js); Manual: [Agent packaged-runtime acceptance](../../documentation/lanes/container.md#agent-packaged-runtime-acceptance)
+
+**Status:** Implemented
+
+---
+
+### REQ-AGENT-365: Terminal workflow command completion
+
+**Intent:** Let users choose Loop and Validator actions without having to remember or type an argument.
+
+**Applies To:** User
+
+**Acceptance Criteria:**
+
+1. In Terminal, typing `/loop` offers `status`, `pause`, `resume` and `reset` without a space. Filter as the user types, allow selection and dismissal, and keep bare Enter as status. <!-- @impl: preseed/agents/pi/extensions/loop-command.ts::registerLoopCommand --> <!-- @test: host/__tests__/pi-workflow-autocomplete.test.js (REQ-AGENT-111 / REQ-AGENT-341: Terminal offers workflow options before a space) -->
+2. In Terminal, typing `/validator` offers `pause` and `resume` without a space. Filter as the user types, allow selection and dismissal, and keep bare Enter as status. <!-- @impl: preseed/agents/pi/extensions/todo-validator/index.ts::getArgumentCompletions --> <!-- @test: host/__tests__/pi-workflow-autocomplete.test.js (REQ-AGENT-111 / REQ-AGENT-341: Terminal offers workflow options before a space) -->
+
+**Constraints:** Suggestions do not change the existing Loop or Validator handlers, session ownership or startup policy.
+
+**Priority:** P1
+
+**Dependencies:** [REQ-AGENT-111](#req-agent-111-native-todo-loop-workflow-in-pi-sessions), [REQ-AGENT-341](#req-agent-341-optional-todo-validation)
+
+**Verification:** Automated: [Terminal workflow completion](../../host/__tests__/pi-workflow-autocomplete.test.js)
 
 **Status:** Implemented
 

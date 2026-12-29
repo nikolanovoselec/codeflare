@@ -6,9 +6,9 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 
 ## 2026-12-29
 
-- REQ-AGENT-111 AC8, REQ-AGENT-341 AC8: Offer Terminal choices as soon as the user types `/loop` or `/validator`, without changing bare status commands.
+- REQ-AGENT-365 AC1–2: Offer Terminal choices as soon as the user types `/loop` or `/validator`, without changing bare status commands.
 
-- REQ-MEM-040 AC8–9: Opt managed Hermes writes out of credential-pattern rejection while preserving other safety checks and default-on behavior for unconfigured stores.
+- REQ-MEM-050 AC1–2: Opt managed Hermes writes out of credential-pattern rejection while preserving other safety checks and default-on behavior for unconfigured stores.
 
 - REQ-AGENT-364 AC6: Remind Pi to select the owning Todo before work resumes after review, including parallel reads. Validator enforcement is unchanged.
 
