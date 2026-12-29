@@ -6,6 +6,7 @@ import { assess, buildPacket, focus, intakeProblem, referencedPlans, operationNa
 
 const journal = 'codeflare:todo-validation';
 const native = 'rpiv-todo-state';
+const selection = 'codeflare:todo-selection';
 const completion = '../../npm/node_modules/@juicesharp/rpiv-todo/completion.ts';
 const serviceKey = Symbol.for('codeflare.pi.validatorService');
 const gateKey = Symbol.for('codeflare.pi.validatorGate');
@@ -111,6 +112,8 @@ function session(pi: ExtensionAPI, ctx: ExtensionContext, register: Register | u
   const jobs = new Map<number, Attempt>();
   // Track preflighted mutations until the call settles.
   const mutations = new Map<string, { action: string; completing?: number }>();
+  // Tool results can arrive after another task is selected. Keep no arguments or output.
+  const workCalls = new Map<string, Checkpoint>();
   let lastStarted: number | undefined;
   // The feedback object identifies this particular verdict, even across identical retries.
   const notices = new Map<number, { content: string; verdict?: Feedback }>();
@@ -193,6 +196,7 @@ function session(pi: ExtensionAPI, ctx: ExtensionContext, register: Register | u
   function stop(reopen: boolean) {
     notices.clear();
     mutations.clear();
+    workCalls.clear();
     held = undefined;
     for (const id of jobs.keys()) {
       cancel(id, reopen);
@@ -352,6 +356,25 @@ function session(pi: ExtensionAPI, ctx: ExtensionContext, register: Register | u
     return { dependencies, ...buildPacket(cwd, task, attempt, activity, dependencies, accepted) };
   }
 
+  function workOwner(active: Task[]) {
+    if (active.length < 2) return active[0];
+    // Review can return while the foreground is working on an independent task.
+    // A remediation message is not a selection. Never infer ownership from its text.
+    const branch = manager.getBranch();
+    for (let i = branch.length - 1; i >= 0; i--) {
+      const entry = branch[i];
+      if (entry.type === 'custom_message' && entry.customType === 'pr-boundary-fix-follow-up') return;
+      if (entry.type !== 'custom') continue;
+      const state = snapshot(entry);
+      if (state?.action === 'clear') return;
+      const id = entry.customType === selection ? entry.data :
+        state?.action === 'update' && state.params?.status === 'in_progress' ? state.params.id : undefined;
+      if (typeof id !== 'number') continue;
+      const selected = active.find(task => task.id === id);
+      if (selected) return selected;
+    }
+  }
+
   function taskPolicy(input: Record<string, unknown>, callId: string, nested: boolean) {
     const { action, status, id } = input;
     const { tasks } = current(manager);
@@ -387,6 +410,9 @@ function session(pi: ExtensionAPI, ctx: ExtensionContext, register: Register | u
       return;
     }
     if (typeof id === 'number' && (status === 'in_progress' || status === 'completed' || input.activeForm !== undefined)) {
+      if (status === 'completed' && [...workCalls.values()].some(work => work.id === id)) {
+        return `Todo #${id} has work in flight. Finish it before submitting completion.`;
+      }
       // Codemode dispatches calls individually. A start can arrive before its
       // sibling completion, so enforce the single current Todo at preflight.
       const sibling = nested && task?.status === 'pending'
@@ -558,6 +584,7 @@ function session(pi: ExtensionAPI, ctx: ExtensionContext, register: Register | u
     },
     endCall(callId: string) {
       mutations.delete(callId);
+      workCalls.delete(callId);
     },
     async waitForVerdict(callId: string, signal?: AbortSignal) {
       const job = [...jobs.values()].find(job => job.callId === callId);
@@ -569,6 +596,18 @@ function session(pi: ExtensionAPI, ctx: ExtensionContext, register: Register | u
       finally { signal?.removeEventListener('abort', abort); }
     },
     guard(name: string, callId: string, nested: boolean, input: Record<string, unknown>) {
+      if (enabled && ['read', 'edit', 'write', 'bash', 'ask_user_question'].includes(name)) {
+        const active = current(manager).tasks.filter(t => t.status === 'in_progress');
+        const task = workOwner(active);
+        if (!task && active.length > 1) {
+          return blockTool(ctx, 'Multiple Todos are active. Select the owner with todo update status=in_progress before continuing work.');
+        }
+        if (task && [...mutations.values()].some(m => m.completing === task.id)) {
+          return blockTool(ctx, `Submit Todo #${task.id} completion separately from work.`);
+        }
+        const checkpoint = task && checkpoints.get(task.id);
+        if (checkpoint) workCalls.set(callId, checkpoint);
+      }
       if (enabled && name === 'todo' && typeof input.action === 'string' && !['list', 'get'].includes(input.action)) {
         if (input.action === 'clear' ? mutations.size : [...mutations.values()].some(m => m.action === 'clear')) {
           return blockTool(ctx, 'Codeflare policy requires clearing tasks separately from other changes.');
@@ -587,7 +626,14 @@ function session(pi: ExtensionAPI, ctx: ExtensionContext, register: Register | u
       if (enabled || results.size || (details?.action === 'clear' && !details.error)) changed();
       if (!enabled || !details || details.error || !Array.isArray(details.tasks)) return;
       const { action, params } = details;
-      if (action === 'update' && params?.status === 'in_progress') lastStarted = params.id;
+      if (action === 'update' && params?.status === 'in_progress') {
+        lastStarted = params.id;
+        // RPIV does not persist a no-op update. Keep explicit reselection across compaction.
+        const active = details.tasks.filter(t => t.status === 'in_progress');
+        if (active.length > 1 && active.some(t => t.id === params.id) && workOwner(active)?.id !== params.id) {
+          pi.appendEntry(selection, params.id);
+        }
+      }
       if (action !== 'get' && action !== 'list' && action !== 'update') return;
       // Supplement only the text the caller requested, never the native replay snapshot.
       const lines: string[] = [];
@@ -600,32 +646,20 @@ function session(pi: ExtensionAPI, ctx: ExtensionContext, register: Register | u
       }
       return lines.join('\n');
     },
-    observe(name: string, input: Record<string, unknown>, details: unknown) {
-      if (!enabled) return;
+    observe(callId: string, name: string, input: Record<string, unknown>, details: unknown) {
+      const checkpoint = workCalls.get(callId);
+      if (!enabled || !checkpoint || checkpoints.get(checkpoint.id) !== checkpoint) return;
+      const task = current(manager).tasks.find(t => t.id === checkpoint.id && t.status === 'in_progress');
+      if (!task || checkpoint.revision !== revision(task)) return;
       let item = focus(cwd, name, input, details);
       let action = item ? undefined : operation(name, input, details);
       if (!item && !action) return;
-      const active = current(manager).tasks.filter(t => t.status === 'in_progress');
-      // Compaction clears transient focus. Use native starts on this branch, not
-      // list order, when more than one task is still open for work.
-      if (active.length > 1 && !active.some(t => t.id === lastStarted)) {
-        const latest = manager.getBranch().findLast(entry => {
-          const state = snapshot(entry);
-          return state?.action === 'update' && state.params?.status === 'in_progress'
-            && active.some(t => t.id === state.params?.id);
-        });
-        if (latest) lastStarted = snapshot(latest)?.params?.id;
-      }
-      const task = active.length === 1 ? active[0] : active.find(t => t.id === lastStarted);
-      if (!task) return;
       const plan = typeof input.path === 'string' && referencedPlans(cwd, task)(input.path);
       if (plan) {
         // Guidance never qualifies. A requested document edit is operation-only.
         if (plan === 'guidance' || name === 'read') return;
         if (item) { action = operation(name, input, details); item = undefined; }
       }
-      const checkpoint = checkpoints.get(task.id);
-      if (!checkpoint || checkpoint.revision !== revision(task)) return;
       if (action) {
         if (checkpoint.operations?.includes(action)) return;
         checkpoint.operations = [...(checkpoint.operations ?? []), action];
@@ -700,7 +734,7 @@ export default function todoValidator(pi: ExtensionAPI) {
       if (text && !event.isError) return { content: [...event.content, { type: 'text' as const, text }] };
       return;
     }
-    if (!event.isError) owner?.observe(event.toolName, event.input, event.details);
+    if (!event.isError) owner?.observe(event.toolCallId, event.toolName, event.input, event.details);
   });
   pi.on('agent_settled', event => { if (event.aborted) owner?.interrupt(); else owner?.flush(); });
   pi.on('session_before_compact', () => owner?.interrupt());

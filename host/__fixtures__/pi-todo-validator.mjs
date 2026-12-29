@@ -202,12 +202,19 @@ async function fixture(t, { queued = false, missing = '', child = false, persist
     await call({ command: check }, { nested: true });
   };
   const settle = (i, pass, reason = 'Send clips at 360px') => agents.verdict(i, pass ? 'ALIGNED' : 'DRIFT', reason);
-  async function file(path, text, toolName = 'write', line = 1, isError = false) {
-    if (!isError && text !== undefined) writeFileSync(join(cwd, path), text);
-    await emit('tool_result', { toolName, toolCallId: `file-${++sequence}`, input: { path, offset: line },
-      details: { firstChangedLine: line }, content: [], isError });
+  async function activity({ toolName, toolCallId = `work-${++sequence}`, parentToolCallId, input, ...result }, execute) {
+    const event = { toolName, toolCallId, parentToolCallId, input };
+    assert.deepEqual(await emit('tool_call', event), []);
+    execute?.();
+    await emit('tool_result', { ...event, ...result });
+    await emit('tool_execution_end', { ...event, isError: result.isError, result });
   }
-  return { ...agents, file, manager, ctx, bus, states, messages, toggles, notices, cwd, control, emit, input, call, revise, prepare, settle,
+  async function file(path, text, toolName = 'write', line = 1, isError = false) {
+    await activity({ toolName, input: { path, offset: line }, details: { firstChangedLine: line }, content: [], isError }, () => {
+      if (!isError && text !== undefined) writeFileSync(join(cwd, path), text);
+    });
+  }
+  return { ...agents, activity, file, manager, ctx, bus, states, messages, toggles, notices, cwd, control, emit, input, call, revise, prepare, settle,
     workflow, gate: () => globalThis[gateKey]?.get(manager), list: async () => (await call({ action: 'list' })).tasks };
 }
 

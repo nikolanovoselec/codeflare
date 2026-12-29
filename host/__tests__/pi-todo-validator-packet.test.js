@@ -122,7 +122,7 @@ test('REQ-AGENT-356 AC1: neither claims nor a plan read count as work', async t 
   await h.call({ ...done, status: 'in_progress', activeForm: 'Everything is fixed' });
   await h.call(done);
   assert.equal(h.launches.length, 0);
-  await h.emit('tool_result', { toolName: 'read', input: { path }, isError: false,
+  await h.activity({ toolName: 'read', input: { path }, isError: false,
     content: [{ type: 'text', text: 'UNRELATED_PLAN' }] });
   await h.call(done);
   assert.equal(h.launches.length, 0);
@@ -174,7 +174,7 @@ test('REQ-AGENT-356 AC1: previous reads and distant work in one edited file rema
 test('REQ-AGENT-347 AC3: a one-line read never sends neighbouring prose after replay', async t => {
   const h = await plain(t);
   writeFileSync(join(h.cwd, 'mixed.md'), 'Private before\nRelevant line\nPrivate after');
-  await h.emit('tool_result', { toolName: 'read', input: { path: 'mixed.md', offset: 2, limit: 1 } });
+  await h.activity({ toolName: 'read', input: { path: 'mixed.md', offset: 2, limit: 1 } });
   await h.emit('session_compact');
   await h.call(done);
   assert.match(h.requests[0].prompt, /Relevant line/);
@@ -267,6 +267,95 @@ test('REQ-AGENT-347 AC2: overlapping tasks keep work on the latest selection acr
   await h.settle(1, true);
 });
 
+test('REQ-AGENT-347 AC2: overlapping remediation requires a fresh task selection and keeps sibling work separate', async t => {
+  const h = await plain(t, 'Qualify the graph runtime');
+  const select = id => h.call({ ...done, id, status: 'in_progress' });
+  await h.file('graph.ts', 'graphOnly()');
+  const details = { boundaryToolUseId: 'push-a', head: 'a'.repeat(40) };
+  h.manager.appendCustomMessageEntry('pr-boundary-launch-plan', 'Review', false, details);
+  await h.call({ action: 'create', subject: 'Upgrade the context runtime' });
+  await select(2);
+  await h.file('context.ts', 'contextOnly()');
+  h.manager.appendCustomMessageEntry('pr-boundary-fix-follow-up', 'Remediation', false, details);
+  await h.emit('session_compact');
+  const write = { toolCallId: 'fix', toolName: 'write', input: { path: 'fixture.json' } };
+  const [blocked] = await h.emit('tool_call', write);
+  assert.ok(blocked?.block && /in_progress/.test(blocked.reason), 'do not guess which task owns the fix');
+  await h.emit('tool_execution_end', { ...write, isError: true });
+  await select(1);
+  await h.emit('session_compact');
+  await h.file('fixture.json', 'graphFixture()');
+  await h.call(done);
+  assert.match(h.requests[0].prompt, /graphFixture/);
+  assert.match(h.requests[0].prompt, /graphOnly/);
+  assert.doesNotMatch(h.requests[0].prompt, /contextOnly/);
+  await h.settle(0, true);
+  await h.control('pause');
+  await h.control('resume');
+  await h.emit('session_compact');
+  await h.call({ ...done, id: 2 });
+  assert.match(h.requests[1].prompt, /contextOnly/);
+  assert.doesNotMatch(h.requests[1].prompt, /graphOnly|graphFixture|fixture.json/);
+  await h.settle(1, true);
+});
+
+test('REQ-AGENT-347 AC2: a delayed result stays with the task selected at tool admission', async t => {
+  const h = await plain(t);
+  const call = { toolName: 'edit', toolCallId: 'edit-a', input: { path: 'phone.ts' } };
+  assert.deepEqual(await h.emit('tool_call', call), []);
+  const [denied] = await h.emit('tool_call', { toolCallId: 'early', toolName: 'todo', input: done });
+  assert.match(denied?.reason ?? '', /in flight/i);
+  await h.call({ action: 'create', subject: 'Second task' });
+  await h.call({ ...done, id: 2, status: 'in_progress' });
+  await h.file('other.ts', 'secondOnly()');
+  writeFileSync(join(h.cwd, 'phone.ts'), 'phoneOnly()');
+  await h.emit('tool_result', { ...call, isError: false });
+  await h.emit('tool_execution_end', call);
+  await h.call({ ...done, id: 2 });
+  assert.deepEqual(h.packet(0).work.map(w => w.path), ['other.ts']);
+  await h.settle(0, true);
+  await h.call(done);
+  assert.deepEqual(h.packet(1).work.map(w => w.path), ['phone.ts']);
+  await h.settle(1, true);
+});
+
+test('REQ-AGENT-347 AC2: a completion cannot race a later sibling edit', async t => {
+  const h = await plain(t);
+  const completion = { toolCallId: 'finish', toolName: 'todo', input: done };
+  assert.deepEqual(await h.emit('tool_call', completion), []);
+  const edit = { toolName: 'edit', toolCallId: 'outer/1', parentToolCallId: 'outer', input: { path: 'app.ts' } };
+  const [denied] = await h.emit('tool_call', edit);
+  assert.ok(denied?.block);
+  await h.emit('tool_execution_end', { ...edit, isError: true });
+  await h.emit('tool_execution_end', { ...completion, isError: true });
+  await h.file('app.ts', 'showSend()', 'edit');
+  await h.call(done);
+  assert.match(h.requests[0].prompt, /showSend/);
+  await h.settle(0, true);
+});
+
+test('REQ-AGENT-347 AC4: pause revokes in-flight evidence but not a real rejection', async t => {
+  const h = await plain(t);
+  await h.file('phone.ts', 'wrongLayout()');
+  await h.call(done);
+  await h.settle(0, false);
+  await h.call({ ...done, status: 'in_progress' });
+  const call = { toolName: 'bash', toolCallId: 'late', input: { command: 'git push' } };
+  await h.emit('tool_call', call);
+  await h.control('pause');
+  await h.call(done);
+  await h.control('resume');
+  assert.equal((await h.list())[0].status, 'pending');
+  await h.call({ ...done, status: 'in_progress' });
+  await h.emit('tool_result', { ...call, isError: false });
+  await h.emit('tool_execution_end', call);
+  await h.file('phone.ts', 'correctedLayout()', 'edit');
+  await h.call(done);
+  assert.match(h.requests[1].prompt, /correctedLayout/);
+  assert.doesNotMatch(h.requests[1].prompt, /wrongLayout|git push/);
+  await h.settle(1, true);
+});
+
 test('REQ-AGENT-356 AC1: a shell-only transcript export can finish without a second read or exposing the session', async t => {
   const h = await plain(t, 'Save the current session to Uploads without changing the original.');
   await h.call({ command: 'cp PRIVATE_SOURCE PRIVATE_TARGET' }, { error: true });
@@ -285,7 +374,7 @@ test('REQ-AGENT-356 AC1: a shell-only transcript export can finish without a sec
 test('REQ-AGENT-349 AC1: file operations outside excerpt scope count without forwarding paths or contents', async t => {
   for (const [tool, path] of [['read', '../PRIVATE.jsonl'], ['write', 'PRIVATE.jsonl'], ['edit', '/tmp/PRIVATE.md']]) {
     const h = await plain(t);
-    await h.emit('tool_result', { toolName: tool, input: { path, content: 'PRIVATE_INPUT' },
+    await h.activity({ toolName: tool, input: { path, content: 'PRIVATE_INPUT' },
       content: [{ type: 'text', text: 'PRIVATE_RESULT' }], isError: false });
     await h.emit('session_compact');
     await h.call(done);
@@ -302,12 +391,12 @@ test('REQ-AGENT-347 AC2: a completed interview is work, not permission or raw an
   const input = { questions: [{ question, options: [{ label: 'PRIVATE_CHOICE' }, { label: 'Other choice' }] }] };
   const answer = { kind: 'option', questionIndex: 0, question, answer: 'PRIVATE_CHOICE' };
   const event = { toolName: 'ask_user_question', input, isError: false, details: { cancelled: false, answers: [answer] } };
-  await h.emit('tool_result', { ...event, details: { ...event.details, cancelled: true } });
-  await h.emit('tool_result', { ...event, isError: true });
-  await h.emit('tool_result', { ...event, details: { cancelled: false, answers: [] } });
+  await h.activity({ ...event, details: { ...event.details, cancelled: true } });
+  await h.activity({ ...event, isError: true });
+  await h.activity({ ...event, details: { cancelled: false, answers: [] } });
   await h.call(done);
   assert.equal((await h.list())[0].status, 'in_progress');
-  await h.emit('tool_result', event);
+  await h.activity(event);
   await h.emit('session_compact');
   await h.call(done);
   assert.deepEqual(h.packet(0).operations, ['questionnaire answered']);
@@ -317,7 +406,7 @@ test('REQ-AGENT-347 AC2: a completed interview is work, not permission or raw an
   await h.call({ ...done, id: 2, status: 'in_progress' });
   await h.call({ ...done, id: 2 });
   assert.equal((await h.list())[1].status, 'in_progress');
-  await h.emit('tool_result', { ...event, details: { cancelled: false, automatic: true, answers: [{ ...answer, automatic: true }] } });
+  await h.activity({ ...event, details: { cancelled: false, automatic: true, answers: [{ ...answer, automatic: true }] } });
   await h.call({ ...done, id: 2 });
   assert.deepEqual(h.packet(1).operations, ['questionnaire answered automatically']);
   assert.doesNotMatch(h.requests[1].prompt, /PRIVATE_/);
