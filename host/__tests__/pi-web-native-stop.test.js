@@ -519,8 +519,10 @@ test('REQ-AGENT-343: a refused Loop wait reaches only the current Vibe Notificat
   assert.deepEqual(f.notices, [], 'do not duplicate notifications issued by the workflow itself');
   f.emit('tool_result', event);
   assert.deepEqual(f.notices, [{ message: 'Todo Loop: ' + result, level: 'info' }]);
+  f.emit('tool_result', { ...event, content: [{ type: 'text', text: 'Not waiting. Shorten the reason to 2048 characters or fewer.' }] });
+  assert.equal(f.notices.at(-1).message, 'Todo Loop: No wait started. Shorten the reason to 2048 characters or fewer.');
   await f.resume();
-  assert.equal(f.notices.length, 1);
+  assert.equal(f.notices.length, 2);
   assert.deepEqual(f.appendedEntries, []);
   f.emit('tool_result', { ...event, toolName: 'goal_complete', content: [{ type: 'text', text: 'Waiting for final Todo validation. The Goal stays active; do not poll.' }] });
   assert.deepEqual(f.notices.at(-1), { message: 'Goal: Waiting for final Todo validation.', level: 'info' });

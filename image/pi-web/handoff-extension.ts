@@ -570,6 +570,7 @@ export default function (pi: ExtensionAPI) {
 			if (text === "The todo loop is not running in this session, so there is nothing to block.") return "Todo Loop: " + text;
 			if (text.startsWith("todo_loop_block needs a reason:")) return "Todo Loop: No wait started. A reason is required.";
 			if (text.startsWith("Not waiting. Finish other work first,")) return "Todo Loop: No wait started while other work was running.";
+			if (text === "Not waiting. Shorten the reason to 2048 characters or fewer.") return "Todo Loop: No wait started. Shorten the reason to 2048 characters or fewer.";
 		}
 		if (tool === "goal_complete") {
 			if (text.startsWith("Waiting for final Todo validation.")) return "Goal: Waiting for final Todo validation.";

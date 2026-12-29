@@ -1,3 +1,35 @@
+// Old Loop receipts could end inside a Markdown destination. Count only
+// unescaped delimiters, so parentheses in a URL don't close the link early.
+function loopReason(message) {
+  if ([...message].length !== 200) return message;
+  let start = -1;
+  let depth = 0;
+  let inAngle = false;
+  for (let i = 0; i < message.length; i++) {
+    if (message[i] === '\\') {
+      i++;
+    } else if (!depth && message[i] === '`') {
+      // Only a matching run of backticks closes an inline code span.
+      const rest = message.slice(i);
+      const fence = /^`+/.exec(rest)[0];
+      const close = [...rest.matchAll(/`+/g)].find(run => run.index > 0 && run[0] === fence);
+      i += (close?.index ?? 0) + fence.length - 1;
+    } else if (!depth && message.startsWith('](', i)) {
+      start = ++i;
+      depth = 1;
+      inAngle = /^\s*</u.test(message.slice(start + 1));
+    } else if (inAngle) {
+      // Parentheses inside <...> are URL bytes, not Markdown delimiters.
+      if (message[i] === '>') inAngle = false;
+    } else if (depth && message[i] === '(') {
+      depth++;
+    } else if (depth && message[i] === ')') {
+      depth--;
+    }
+  }
+  return depth ? message.slice(0, start) + ' (link incomplete)' : message;
+}
+
 // These tools can end a turn without another assistant reply. Rejections can
 // have a successful tool status too, so render only the confirmed result.
 export function workflowResultRenderer(html) {
@@ -10,12 +42,14 @@ export function workflowResultRenderer(html) {
       // Returning undefined would expose the underlying tool and its arguments.
       // A silent result must also leave no disclosure or space in the transcript.
       const message = result(entry, pattern);
-      return message?.trim()
-        ? html`<div class="codeflare-workflow-result" role="status">${label ? html`<strong>${label}</strong> · ` : ''}${message}</div>`
-        : html`<span class="codeflare-workflow-silent" hidden></span>`;
+      if (!message?.trim()) return html`<span class="codeflare-workflow-silent" hidden></span>`;
+      // Use Chat's sanitized Markdown without loading images from tool results.
+      const text = label ? `**${label}** · ${message}` : loopReason(message);
+      return html`<formatted-text class="codeflare-workflow-result" role="status"
+        .imagesEnabled=${false} .text=${text}></formatted-text>`;
     },
   });
-  const wait = outcome('', /^The loop is stopped until a person replies or the work you named wakes you; the human sees: (.{1,200})\. Do not look for other work in the meantime\.$/u);
+  const wait = outcome('', /^The loop is stopped until a person replies or the work you named wakes you; the human sees: (.{1,2048})\. Do not look for other work in the meantime\.$/u);
   const completed = outcome('Goal complete', /^Goal complete: (.+)$/s);
   const blocked = outcome('Goal blocked', /^Goal blocked: (.+)$/s);
   return {

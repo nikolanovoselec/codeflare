@@ -25,19 +25,21 @@ test('reads only bounded image dependencies without evaluating code or following
   const { root, put } = fixture(t);
   const marker = join(root, 'executed');
   const trap = `require('node:fs').writeFileSync(${JSON.stringify(marker)}, 'executed');`;
-  for (const path of [`${web}/server/sessiond.js`, `${web}/server/index.js`, `${sdk}/index.js`,
-    `${sdk}/core/agent-session.js`, 'pi-web/node_modules/fastify/lib/request.js']) put(path, trap);
+  for (const path of [`${web}/server/sessiond.js`, `${web}/server/index.js`, `${sdk}/bundle/index.js`,
+    `${sdk}/bundle/chunks/runtime.js`, 'pi-web/node_modules/fastify/lib/request.js']) put(path, trap);
   const profile = put('home/.pi/agent/settings.js', 'private');
-  symlinkSync(profile, join(root, sdk, 'core/link.js'));
+  symlinkSync(profile, join(root, sdk, 'bundle/chunks/link.js'));
   symlinkSync(dirname(profile), join(root, web, 'server/sessions'));
   symlinkSync(dirname(profile), join(root, web, 'shared'));
   put(`${web}/server/plugins/entry.js`, trap);
   put(`${sdk}/extensions/entry.js`, trap);
+  put(`${sdk}/index.js`, trap);
+  put(`${sdk}/core/agent-session.js`, 'unused');
   put(`${web}/server/index.js.map`, trap);
   put(`${web}/pi-packages/workflows/index.js`, trap);
   assert.deepEqual(readPiWebDependencies(root), { files: 5, bytes: trap.length * 5 });
   assert.equal(existsSync(marker), false);
-  put(`${sdk}/core/large.js`, Buffer.alloc(2 ** 20));
+  put(`${sdk}/bundle/chunks/large.js`, Buffer.alloc(5 * 2 ** 20));
   assert.equal(readPiWebDependencies(root).files, 5);
 });
 
@@ -62,7 +64,10 @@ test('Code reads only native CLI bundles during restore, including large chunks'
   const child = startPiWebPreload('terminal', join(root, 'restored'), probe);
   assert.deepEqual(await once(child, 'close'), [0, null]);
   assert.deepEqual(JSON.parse(readFileSync(result, 'utf8')), { files: 3, bytes: 3 * 1024 * 1024 + trap.length * 2 });
-  assert.deepEqual(readPiWebDependencies(root, 'chat'), { files: 1, bytes: 3 });
+  // Chat needs the shared chunks, but never the CLI or RPC launchers.
+  put(`${bundle}/index.js`, trap);
+  put(`${bundle}/rpc-entry.js`, trap);
+  assert.deepEqual(readPiWebDependencies(root, 'chat'), { files: 3, bytes: 3 + 3 * 1024 * 1024 + trap.length });
   assert.equal(existsSync(marker), false);
 });
 
@@ -96,7 +101,7 @@ test('moves cold file reads off the launch path on a disposable cache fixture', 
   const helper = new URL('../src/pi-web-preload.ts', import.meta.url);
   const script = put('reader.mjs', `import { readPiWebDependencies } from ${JSON.stringify(helper.href)};
     readPiWebDependencies(${JSON.stringify(root)});`);
-  const files = Array.from({ length: 16 }, (_, i) => put(`${sdk}/core/${i}.js`, ''));
+  const files = Array.from({ length: 16 }, (_, i) => put(`${sdk}/bundle/chunks/${i}.js`, ''));
   // Direct writes only to fresh disposable files; never evict shared cache pages.
   const fill = () => files.every(file => spawnSync('/usr/bin/dd', ['if=/dev/zero', `of=${file}`, 'oflag=direct',
     'bs=256K', 'count=1', 'status=none']).status === 0);

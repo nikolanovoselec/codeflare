@@ -321,11 +321,11 @@ RUN apt-get -o Acquire::Retries=0 update && apt-get -o Acquire::Retries=0 upgrad
     && dpkg --compare-versions "$(dpkg-query -W -f='${Version}' libheif1)" ge '1.15.1-1+deb12u2' \
     && dpkg --compare-versions "$(dpkg-query -W -f='${Version}' libtiff6)" ge '4.5.0-6+deb12u5' \
     && dpkg --compare-versions "$(dpkg-query -W -f='${Version}' libevent-core-2.1-7)" ge '2.1.12-stable-8+deb12u1' \
-    && dpkg --compare-versions "$(dpkg-query -W -f='${Version}' imagemagick)" ge '8:6.9.11.60+dfsg-1.6+deb12u15' \
-    && dpkg --compare-versions "$(dpkg-query -W -f='${Version}' imagemagick-6-common)" ge '8:6.9.11.60+dfsg-1.6+deb12u15' \
-    && dpkg --compare-versions "$(dpkg-query -W -f='${Version}' imagemagick-6.q16)" ge '8:6.9.11.60+dfsg-1.6+deb12u15' \
-    && dpkg --compare-versions "$(dpkg-query -W -f='${Version}' libmagickcore-6.q16-6)" ge '8:6.9.11.60+dfsg-1.6+deb12u15' \
-    && dpkg --compare-versions "$(dpkg-query -W -f='${Version}' libmagickwand-6.q16-6)" ge '8:6.9.11.60+dfsg-1.6+deb12u15' \
+    && dpkg --compare-versions "$(dpkg-query -W -f='${Version}' imagemagick)" ge '8:6.9.11.60+dfsg-1.6+deb12u17' \
+    && dpkg --compare-versions "$(dpkg-query -W -f='${Version}' imagemagick-6-common)" ge '8:6.9.11.60+dfsg-1.6+deb12u17' \
+    && dpkg --compare-versions "$(dpkg-query -W -f='${Version}' imagemagick-6.q16)" ge '8:6.9.11.60+dfsg-1.6+deb12u17' \
+    && dpkg --compare-versions "$(dpkg-query -W -f='${Version}' libmagickcore-6.q16-6)" ge '8:6.9.11.60+dfsg-1.6+deb12u17' \
+    && dpkg --compare-versions "$(dpkg-query -W -f='${Version}' libmagickwand-6.q16-6)" ge '8:6.9.11.60+dfsg-1.6+deb12u17' \
     && dpkg --compare-versions "$(dpkg-query -W -f='${Version}' libssl3)" ge '3.0.22-1~deb12u2' \
     && dpkg --compare-versions "$(dpkg-query -W -f='${Version}' openssl)" ge '3.0.22-1~deb12u2' \
     && dpkg --compare-versions "$(dpkg-query -W -f='${Version}' libperl5.36)" ge '5.36.0-7+deb12u4' \
@@ -1015,6 +1015,7 @@ RUN --network=none mkdir -p /opt/codeflare/jiti-warm-tmp /home/user/.pi/agent &&
     ask_user_source="/opt/codeflare/pi-agent/npm/node_modules/@juicesharp/rpiv-ask-user-question/index.ts" && \
     todo_source="/opt/codeflare/pi-agent/npm/node_modules/@juicesharp/rpiv-todo/index.ts" && \
     todo_completion_source="${todo_source%/*}/completion.ts" && \
+    watch_dir=/home/user/.pi/agent/extensions/deployment-watch && \
     validator_dir=/home/user/.pi/agent/extensions/todo-validator && \
     web_source="/opt/codeflare/pi-agent/npm/node_modules/pi-web-access/dist/index.js" && \
     smart_memory_source="/opt/codeflare/pi-agent/npm/node_modules/pi-smart-memory/dist/extension.js" && \
@@ -1043,12 +1044,12 @@ RUN --network=none mkdir -p /opt/codeflare/jiti-warm-tmp /home/user/.pi/agent &&
       SESSION_ID="$hermes_session" CODEFLARE_RUNTIME_ROOT="$hermes_run" CODEFLARE_HERMES_PERSISTENCE=new \
       node /opt/codeflare/scripts/verify-pi-lockstep.mjs --warm-jiti-entrypoints \
       "$pi_warm" /opt/codeflare/jiti-warm-tmp/jiti "$@" /home/user/.pi/agent/extensions/*.ts \
-      "$validator_dir/index.ts" /opt/codeflare/pi-web/handoff-extension.ts \
+      "$validator_dir/index.ts" "$watch_dir/index.ts" /opt/codeflare/pi-web/handoff-extension.ts \
       --dependencies /home/user/.pi/agent/extensions/transcript-trim/engine.mjs "$hermes_source" "$todo_completion_source" \
-      "$validator_dir/packet.ts" && \
+      "$validator_dir/packet.ts" "$watch_dir/watch.ts" && \
     mv /opt/codeflare/jiti-warm-tmp/jiti /opt/codeflare/jiti-cache && \
     test -n "$(ls -A /opt/codeflare/jiti-cache)" && \
-    for ext in /home/user/.pi/agent/extensions/*.ts "$validator_dir/index.ts" "$validator_dir/packet.ts" /opt/codeflare/pi-web/handoff-extension.ts; do \
+    for ext in /home/user/.pi/agent/extensions/*.ts "$validator_dir/index.ts" "$validator_dir/packet.ts" "$watch_dir/index.ts" "$watch_dir/watch.ts" /opt/codeflare/pi-web/handoff-extension.ts; do \
         node /opt/codeflare/scripts/verify-pi-lockstep.mjs --verify-jiti-cache "$ext" /opt/codeflare/jiti-cache || exit 1; \
     done && \
     todo_loop_hit="$(node /opt/codeflare/scripts/verify-pi-lockstep.mjs --verify-jiti-cache "$todo_loop_source" /opt/codeflare/jiti-cache)" && \

@@ -20,14 +20,26 @@ async function verifySearch(pkg) {
   const jiti = createRequire(sdk)('jiti').createJiti(import.meta.url, { fsCache: false });
   const store = file => jiti.import(join(pkg, 'src/store', file));
   await verifyStreaming(pkg, store);
+  const { collectMessageParts } = await jiti.import(join(pkg, 'src/handlers/message-parts.ts'));
+  const { formatStoreExcerpt } = await jiti.import(join(pkg, 'src/prompt-context.ts'));
+  const conversation = collectMessageParts([
+    { type: 'message', message: { role: 'user', content: 'Save the new preference' } },
+    { type: 'message', message: { role: 'toolResult', content: [{ type: 'text', text: 'RemovedSearchResult' }] } },
+  ]).join(' ');
+  assert.match(conversation, /Save the new preference/);
+  assert.doesNotMatch(conversation, /RemovedSearchResult/);
+  const excerpt = formatStoreExcerpt(['Oversized entry ' + 'x'.repeat(5000), 'Recent fact']);
+  assert.ok(excerpt.length <= 5000 && excerpt.includes('Recent fact') && !excerpt.includes('Oversized entry'));
   const { DatabaseManager } = await store('db.ts');
   const { reconcileMarkdownMemoryScope, searchMemories } = await store('sqlite-memory-store.ts');
   const { searchSessions } = await store('session-search.ts');
   const manager = new DatabaseManager(pkg);
   try {
     const db = manager.getDb();
-    const fact = 'Observatory uses kelvins';
-    reconcileMarkdownMemoryScope(manager, [fact], 'memory', 'workspace');
+    assert.equal(db.pragma('journal_mode', { simple: true }), 'wal');
+    assert.equal(db.pragma('synchronous', { simple: true }), 1, 'WAL index uses NORMAL');
+    const fact = 'Observatory <!-- created=example --> uses kelvins';
+    reconcileMarkdownMemoryScope(manager, [`${fact} <!-- created=2026-01-01, last=2026-01-02 -->`], 'memory', 'workspace');
     db.exec(`INSERT INTO sessions (id, project, cwd, started_at) VALUES ('active', 'workspace', '/workspace', '2026-01-01');
       INSERT INTO session_files (path, session_id, size, mtime_ms, indexed_at) VALUES ('active.jsonl', 'active', -1, 0, '2026-01-01');
       INSERT INTO messages (id, session_id, role, content, timestamp) VALUES ('sample', 'active', 'user', 'Observatory transcript', '2026-01-01');`);
@@ -86,6 +98,7 @@ async function verifyIntegrityWorker(pkg) {
 
 test('REQ-MEM-046: image admits only the qualified Hermes streaming, child and storage boundaries', async t => {
   for (const boundary of ['pristine', 'identity', 'src/store/session-stream.ts', 'src/store/session-checkpoint.ts',
+    'src/store/session-discovery.ts', 'src/store/entry-ledger.ts', 'src/handlers/consolidation-sweep.ts',
     'src/handlers/pi-child-process.ts', 'src/store/db-integrity-worker.mjs', 'src/store/skill-utils.ts', 'occupied destination']) {
     await t.test(boundary, async t => {
       const pkg = mkdtempSync(join(tmpdir(), 'hermes-package-'));

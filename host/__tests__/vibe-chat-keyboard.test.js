@@ -123,6 +123,24 @@ for (const tablet of [false, true]) test(`REQ-AGENT-287 AC6: keep the typing edg
   keyboard.boundingRect = { top: 0, height: 0 };
   keyboard.dispatchEvent(new Event('geometrychange'));
   visible();
+  // Android Back can keep the editor focused. The final resize can arrive
+  // before the viewport finishes growing, with no subsequent blur or Send.
+  binding.settle(true);
+  viewport.height = 550;
+  viewport.dispatchEvent(new Event('resize'));
+  for (const callback of [...deadlines]) if (deadlines.delete(callback)) callback();
+  assert.equal(inset, 350, 'a stationary open keyboard stays clear');
+  viewport.height = 810;
+  viewport.dispatchEvent(new Event('resize'));
+  assert.equal(inset, 90, 'follow a keyboard that is still retracting');
+  viewport.height = 900;
+  for (const callback of [...deadlines]) if (deadlines.delete(callback)) callback();
+  assert.equal(inset, 0, 'recenter after Back without blur or a final resize');
+  visible();
+  viewport.height = 899.625;
+  viewport.dispatchEvent(new Event('resize'));
+  assert.equal(inset, 0, 'fractional viewport rounding is not an open keyboard');
+  viewport.height = 900;
   // Focus can precede the final keyboard geometry, without a resize event.
   binding.settle(true);
   viewport.height = 410;
