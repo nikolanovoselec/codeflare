@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
+import { isDeepStrictEqual } from 'node:util';
 import { blockTool, executableShellCommands, shellCommandArguments, shellCommandExecutable, warnPolicy } from '../guard-helpers.ts';
 import type { ExtensionAPI, ExtensionContext, SessionEntry } from '@earendil-works/pi-coding-agent';
 import { questionnaireDecisions } from '../questionnaire-timeout-authorization.ts';
@@ -48,6 +49,27 @@ function operation(name: string, input: Record<string, unknown>, details: unknow
   if (bin !== 'git' && bin !== 'gh') return 'shell';
   const action = `${bin} ${shellCommandArguments(commands[0], bin)[0]}`;
   return operationNames.has(action) ? action : 'shell';
+}
+
+function observeLocation(prior: Focus[], item: Focus) {
+  const sameLocation = (loc: Focus) => loc.path === item.path && loc.line === item.line;
+  if (item.kind === 'read' && prior.some(loc => loc.kind !== 'read' && sameLocation(loc))) return prior;
+  const distinct = prior.filter(loc => !sameLocation(loc));
+  const edits = distinct.filter(loc => loc.kind !== 'read');
+  const reads = distinct.filter(loc => loc.kind === 'read');
+  if (item.kind === 'read') reads.unshift(item);
+  else edits.unshift(item);
+  return [...edits, ...reads.slice(0, 3)].slice(0, 24);
+}
+
+// A legacy observation moves one edit or read to the front of its group.
+// Reproduce that change before treating a previously ambiguous item as fresh.
+function replayLocations(owned: Focus[], before: Focus[], after: Focus[]) {
+  if (isDeepStrictEqual(before, after)) return owned;
+  for (const item of [after[0], after.find(loc => loc.kind === 'read')]) {
+    if (item && isDeepStrictEqual(observeLocation(before, item), after)) return observeLocation(owned, item);
+  }
+  return owned;
 }
 
 function snapshot(entry?: SessionEntry): Snapshot | undefined {
@@ -482,7 +504,7 @@ function session(pi: ExtensionAPI, ctx: ExtensionContext, register: Register | u
       const next = !activating && prior ? prior : checkpoint;
       next.revision = checkpoint.revision;
       checkpoints.set(id, next);
-      save({ checkpoint: next });
+      save({ checkpoint: next, attributed: true });
       if (outstanding) feedback({ id, validation: 'unverified' }, randomUUID(), digest(task));
     }
     publish();
@@ -523,13 +545,13 @@ function session(pi: ExtensionAPI, ctx: ExtensionContext, register: Register | u
     // Follow only native task state and selection events, never message contents.
     let state: Snapshot | undefined;
     let awaitingSelection = false;
-    const unowned = new Map<number, Set<string>>();
+    const legacy = new Map<number, Required<Checkpoint>>();
     for (const entry of branch) {
       const next = snapshot(entry);
       if (next) {
         state = next;
         if (next.action === 'clear') {
-          checkpoints.clear(); results.clear(); versions.clear(); unowned.clear();
+          checkpoints.clear(); results.clear(); versions.clear(); legacy.clear();
         }
         if (next.action === 'clear' || (next.action === 'update' && next.params?.status === 'in_progress')) awaitingSelection = false;
       }
@@ -554,29 +576,26 @@ function session(pi: ExtensionAPI, ctx: ExtensionContext, register: Register | u
         }) : [];
         const operations = Array.isArray(data.checkpoint.operations)
           ? [...new Set(data.checkpoint.operations.filter(op => typeof op === 'string' && operationNames.has(op)))] : [];
-        // Checkpoints are cumulative. An unowned observation can recur after
-        // reselection or a prerequisite change. New admissions start from the
-        // filtered state and can legitimately touch the very same location.
-        const checkpoint = { id, revision, locations, operations };
+        // Ambiguous samples can evict owned work from the bounded raw list.
+        // Keep that list only for detecting later changes, never as owned work.
+        const raw = { id, revision, locations, operations };
         const active = awaitingSelection && state ? state.tasks.filter(t => t?.status === 'in_progress') : [];
         const ambiguous = active.length > 1 && active.some(t => t.id === id);
-        const excluded = unowned.get(id);
-        unowned.delete(id);
-        if (!data.attributed && (ambiguous || excluded)) {
+        const before = legacy.get(id);
+        if (data.attributed || (!locations.length && !operations.length) || (!ambiguous && !before)) {
+          legacy.delete(id);
+          checkpoints.set(id, raw);
+        } else {
+          legacy.set(id, raw);
           const prior = checkpoints.get(id);
-          const key = (loc: Focus) => JSON.stringify(loc);
-          const owned = new Set([...(prior?.locations ?? []).map(key), ...(prior?.operations ?? [])]);
-          const omitted = new Set<string>();
-          const keep = (value: string) => {
-            if (ambiguous ? owned.has(value) : !excluded?.has(value)) return true;
-            omitted.add(value);
-            return false;
-          };
-          checkpoint.locations = locations.filter(loc => keep(key(loc)));
-          checkpoint.operations = operations.filter(keep);
-          if (omitted.size) unowned.set(id, omitted);
+          const owned = prior?.locations ?? [];
+          const actions = prior?.operations ?? [];
+          const added = ambiguous || !before ? [] : operations.filter(op => !before.operations.includes(op));
+          checkpoints.set(id, { id, revision,
+            locations: ambiguous || !before ? owned : replayLocations(owned, before.locations, locations),
+            operations: [...new Set([...actions, ...added])],
+          });
         }
-        checkpoints.set(id, checkpoint);
       } else if ('feedback' in data) {
         const row = data.feedback;
         const task = tasks.find(t => t.id === row.id && t.status !== 'deleted');
@@ -707,15 +726,9 @@ function session(pi: ExtensionAPI, ctx: ExtensionContext, register: Register | u
         return;
       }
       if (!item) return;
-      const prior = checkpoint.locations ?? [];
-      const sameLocation = (loc: Focus) => loc.path === item.path && loc.line === item.line;
-      if (item.kind === 'read' && prior.some(loc => loc.kind !== 'read' && sameLocation(loc))) return;
-      const distinct = prior.filter(loc => !sameLocation(loc));
-      const edits = distinct.filter(loc => loc.kind !== 'read');
-      const reads = distinct.filter(loc => loc.kind === 'read');
-      if (item.kind === 'read') reads.unshift(item);
-      else edits.unshift(item);
-      checkpoint.locations = [...edits, ...reads.slice(0, 3)].slice(0, 24);
+      const locations = observeLocation(checkpoint.locations ?? [], item);
+      if (locations === checkpoint.locations) return;
+      checkpoint.locations = locations;
       save({ checkpoint, attributed: true });
     },
     workflow(key: string, state: string) {

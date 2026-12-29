@@ -362,6 +362,49 @@ test('REQ-AGENT-364 AC5: ambiguous activity alone cannot qualify, but a fresh ed
   await h.settle(0, true);
 });
 
+test('REQ-AGENT-364 AC5: legacy promotion after reselection qualifies only the repeated edit', async t => {
+  const h = await plain(t);
+  await h.call({ action: 'create', subject: 'Second task' });
+  await select(h, 2);
+  const prior = savedWork(h, 2);
+  const record = locations => h.manager.appendCustomEntry(journal, { checkpoint: { ...prior, locations } });
+  const a = { kind: 'edit', path: 'a.ts', line: 1 };
+  const b = { kind: 'edit', path: 'b.ts', line: 1 };
+  remediation(h);
+  writeFileSync(join(h.cwd, a.path), 'unownedA()');
+  record([a]);
+  writeFileSync(join(h.cwd, b.path), 'unownedB()');
+  record([b, a]);
+  await select(h, 2);
+  writeFileSync(join(h.cwd, a.path), 'ownedA()');
+  record([a, b]);
+  await h.emit('session_compact');
+  await h.call({ ...done, id: 2 });
+  assert.deepEqual(h.packet(0).work.map(w => w.text), ['ownedA()']);
+  await h.settle(0, true);
+});
+
+test('REQ-AGENT-364 AC5: ambiguous reads cannot evict the only owned read from legacy replay', async t => {
+  const h = await plain(t);
+  await h.call({ action: 'create', subject: 'Second task' });
+  await select(h, 2);
+  await h.file('owned.ts', 'originalRead()', 'read');
+  const prior = savedWork(h, 2);
+  let locations = prior.locations;
+  remediation(h);
+  for (const path of ['a.ts', 'b.ts', 'c.ts']) {
+    writeFileSync(join(h.cwd, path), 'unowned()');
+    locations = [{ kind: 'read', path, line: 1, limit: 1 }, ...locations].slice(0, 3);
+    h.manager.appendCustomEntry(journal, { checkpoint: { ...prior, locations } });
+  }
+  await select(h, 2);
+  h.manager.appendCustomEntry(journal, { checkpoint: { ...prior, locations } });
+  await h.emit('session_compact');
+  await h.call({ ...done, id: 2 });
+  assert.deepEqual(h.packet(0).work.map(w => w.text), ['originalRead()']);
+  await h.settle(0, true);
+});
+
 test('REQ-AGENT-364 AC5: legacy reselection and intent replacement do not inherit old exclusions', async t => {
   const h = await plain(t);
   await h.call({ action: 'create', subject: 'Second task' });
