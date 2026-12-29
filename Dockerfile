@@ -321,11 +321,11 @@ RUN apt-get -o Acquire::Retries=0 update && apt-get -o Acquire::Retries=0 upgrad
     && dpkg --compare-versions "$(dpkg-query -W -f='${Version}' libheif1)" ge '1.15.1-1+deb12u2' \
     && dpkg --compare-versions "$(dpkg-query -W -f='${Version}' libtiff6)" ge '4.5.0-6+deb12u5' \
     && dpkg --compare-versions "$(dpkg-query -W -f='${Version}' libevent-core-2.1-7)" ge '2.1.12-stable-8+deb12u1' \
-    && dpkg --compare-versions "$(dpkg-query -W -f='${Version}' imagemagick)" ge '8:6.9.11.60+dfsg-1.6+deb12u15' \
-    && dpkg --compare-versions "$(dpkg-query -W -f='${Version}' imagemagick-6-common)" ge '8:6.9.11.60+dfsg-1.6+deb12u15' \
-    && dpkg --compare-versions "$(dpkg-query -W -f='${Version}' imagemagick-6.q16)" ge '8:6.9.11.60+dfsg-1.6+deb12u15' \
-    && dpkg --compare-versions "$(dpkg-query -W -f='${Version}' libmagickcore-6.q16-6)" ge '8:6.9.11.60+dfsg-1.6+deb12u15' \
-    && dpkg --compare-versions "$(dpkg-query -W -f='${Version}' libmagickwand-6.q16-6)" ge '8:6.9.11.60+dfsg-1.6+deb12u15' \
+    && dpkg --compare-versions "$(dpkg-query -W -f='${Version}' imagemagick)" ge '8:6.9.11.60+dfsg-1.6+deb12u17' \
+    && dpkg --compare-versions "$(dpkg-query -W -f='${Version}' imagemagick-6-common)" ge '8:6.9.11.60+dfsg-1.6+deb12u17' \
+    && dpkg --compare-versions "$(dpkg-query -W -f='${Version}' imagemagick-6.q16)" ge '8:6.9.11.60+dfsg-1.6+deb12u17' \
+    && dpkg --compare-versions "$(dpkg-query -W -f='${Version}' libmagickcore-6.q16-6)" ge '8:6.9.11.60+dfsg-1.6+deb12u17' \
+    && dpkg --compare-versions "$(dpkg-query -W -f='${Version}' libmagickwand-6.q16-6)" ge '8:6.9.11.60+dfsg-1.6+deb12u17' \
     && dpkg --compare-versions "$(dpkg-query -W -f='${Version}' libssl3)" ge '3.0.22-1~deb12u2' \
     && dpkg --compare-versions "$(dpkg-query -W -f='${Version}' openssl)" ge '3.0.22-1~deb12u2' \
     && dpkg --compare-versions "$(dpkg-query -W -f='${Version}' libperl5.36)" ge '5.36.0-7+deb12u4' \
