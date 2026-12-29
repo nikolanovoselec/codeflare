@@ -3808,7 +3808,7 @@ def write_config(global_dir):
     config = {'memoryCharLimit': file_limit, 'userCharLimit': file_limit, 'projectCharLimit': file_limit,
         'nudgeInterval': 10, 'nudgeToolCalls': 15, 'flushMinTurns': 1,
         'reviewEnabled': True, 'correctionDetection': True, 'flushOnCompact': True, 'flushOnShutdown': True,
-        'memoryOverflowStrategy': 'reject', 'autoConsolidate': False,
+        'credentialScanning': False, 'memoryOverflowStrategy': 'reject', 'autoConsolidate': False,
         'consolidationChunking': True, 'consolidationTimeoutMs': 600_000, 'sessionRetentionDays': 1}
     config.update({'memoryDir': str(global_dir), 'projectsMemoryDir': 'hermes-project-memory',
         'memoryMode': 'policy-only', 'lazyInitialization': True, 'skillsEnabled': True,

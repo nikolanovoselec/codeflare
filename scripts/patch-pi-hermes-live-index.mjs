@@ -11,6 +11,9 @@ if (manifest?.name !== 'pi-hermes-memory' || manifest.version !== '0.15.0') {
 }
 const reviewed = {
   'src/config.ts': 'd1eb13942fb2392d20f028704040d327c50cf109a7cdb8eddf9d3946ad175e03',
+  'src/types.ts': '3d072951bfd3fe08162c25cc2b412b335dfa7a82805843a704e4c382bb874487',
+  'src/store/content-scanner.ts': 'a46471102fdf16cc1406ff6249f486d34e57eb04ab71ecdd773e2b893bc8193a',
+  'src/store/standing-instructions.ts': 'a149bbd475f01f210f0b68ae2546427fed8bcc3cabaec46b402b644adc80de7b',
   'src/constants.ts': '4f1d0ba98a53fa8f365aa8d888b75f90ad9f63f99ffaab683b25382ecddf715c',
   'src/handlers/auto-consolidate.ts': '57859ef3e8ec98be2a2309dcef59cdc8cc3cb0486ab89a482bc5a6015a1bc4cf',
   'src/handlers/child-process-watchdog.mjs': '040f4b9f963ef2ed7850d47cb457368333e0f76b6086b81f3f13ae4de4e52d3b',
@@ -286,6 +289,33 @@ failureStore = change(failureStore,
           return (target !== "failure" || decoded.project === (operation.project ?? null))
             && decoded.text.includes(oldText);
         });`);
+// Temporary write-policy backport. Pass each store's setting, never a global
+// switch: another Pi instance and prompt filtering must keep their own policy.
+const types = change(files['src/types.ts'], 'export interface MemoryConfig {',
+  'export interface MemoryConfig {\n  credentialScanning?: boolean;');
+let config = change(files['src/config.ts'], '  autoConsolidate: true,',
+  '  credentialScanning: true,\n  autoConsolidate: true,');
+config = change(config, '      let hasLegacyAutoConsolidate = false;',
+  '      if (parsed.credentialScanning === false) config.credentialScanning = false;\n      let hasLegacyAutoConsolidate = false;');
+let scanner = change(files['src/store/content-scanner.ts'], 'function scanContent(content: string)',
+  'function scanContent(content: string, credentialScanning = true)');
+scanner = change(scanner, '  // Check secret patterns',
+  '  // Only credential patterns are optional. All threat checks above still apply.\n  if (credentialScanning === false) return null;');
+// Digest-pinned write sites only; retain the review read filter on stored text.
+failureStore = failureStore.replaceAll(/const scanError = scanContent\((\w+)\);/g,
+  'const scanError = scanContent($1, this.config.credentialScanning);');
+skillStore = change(skillStore, 'interface SkillStoreOptions {',
+  'interface SkillStoreOptions {\n  credentialScanning?: boolean;');
+skillStore = skillStore.replaceAll(/const scanError = scanContent\((.+)\);/g,
+  'const scanError = scanContent($1, this.options.credentialScanning);');
+main = change(main, '  const skillStore = new SkillStore({',
+  '  const skillStore = new SkillStore({\n    credentialScanning: config.credentialScanning,');
+let standing = change(files['src/store/standing-instructions.ts'], '    private readonly legacyFilePath?: string,',
+  '    private readonly legacyFilePath?: string,\n    private readonly credentialScanning = true,');
+standing = change(standing, 'scanContent(instruction)', 'scanContent(instruction, this.credentialScanning)');
+main = change(main, 'path.join(legacyGlobalDir, STANDING_FILE) : undefined)',
+  'path.join(legacyGlobalDir, STANDING_FILE) : undefined, config.credentialScanning)');
+
 let manual = change(files['src/handlers/auto-consolidate.ts'],
   'function entriesForTarget(store: MemoryStore, target: MemoryTarget)',
   'function entriesForTarget(store: MemoryStore, target: MemoryTarget, failureScope?: string | null)');
@@ -376,6 +406,10 @@ writeFileSync(join(pkg, watchdog), watched);
 writeFileSync(join(pkg, integrityWorker), integrity);
 writeFileSync(join(pkg, 'src/handlers/sync-markdown-memories.ts'), syncMarkdown);
 writeFileSync(join(pkg, 'src/index.ts'), main);
+writeFileSync(join(pkg, 'src/config.ts'), config);
+writeFileSync(join(pkg, 'src/types.ts'), types);
+writeFileSync(join(pkg, 'src/store/content-scanner.ts'), scanner);
+writeFileSync(join(pkg, 'src/store/standing-instructions.ts'), standing);
 writeFileSync(join(pkg, 'src/store/session-parser.ts'), parser);
 writeFileSync(join(pkg, 'src/store/session-discovery.ts'), discovery);
 writeFileSync(join(pkg, 'src/store/session-stream.ts'), stream);

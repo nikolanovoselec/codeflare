@@ -97,7 +97,8 @@ globalThis.fetch = async (input, init) => {
         return completion(JSON.stringify({ operations: [
           { action: 'remove', target, old_text: oldText.trim() },
           { action: 'remove', target, old_text: retained },
-          { action: 'add', target, category: 'failure', content: retained },
+          { action: 'add', target, category: 'failure', content: retained,
+            ...(global ? { failure_reason: 'Document Bearer ' + 'example-only-'.repeat(2) + 'placeholder' } : {}) },
         ] }));
       }
       return completion(JSON.stringify({ operations: [{ action: 'remove', target, old_text: oldText.trim() }] }));
@@ -626,6 +627,7 @@ async function run() {
     }
     const failures = after.lesson.trim().split('\n§\n');
     assert.equal(failures.length, 2);
+    assert.ok(failures.some(line => line.includes(facts.lesson) && line.includes('Bearer example-only-example-only-placeholder')));
     for (const [fact, project] of [[facts.lesson, null], ['WorkspaceQuartz: check manifests.', 'workspace']]) {
       const entry = failures.find(line => line.includes(fact));
       assert.ok(entry, `retained ${fact}`);

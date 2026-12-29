@@ -191,6 +191,7 @@ function assertDefaults(fx) {
     consolidationChunkChars: undefined, // Leave batch sizing to Hermes.
     lazyInitialization: true,
     skillsEnabled: true,
+    credentialScanning: false,
     standingInstructionsEnabled: false,
     reviewEnabled: true,
     correctionDetection: true,
@@ -662,6 +663,7 @@ describe('Pi Hermes startup (actual entrypoint helper)', () => {
       memoryDir: join(fx.home, 'Vault/Memory/Sessions/foreign123/global'),
       llmModelOverride: 'anthropic/claude-haiku-4-5',
       nudgeInterval: 12,
+      credentialScanning: true,
       reviewEnabled: false,
       correctionDetection: false,
       flushOnCompact: false,
