@@ -150,6 +150,25 @@ skillGuidance = change(skillGuidance, "When creating a skill, scope is required:
 skillGuidance = change(skillGuidance, `- 'global': transferable procedures that can be reused across repositories. Written to ~/.pi/agent/pi-hermes-memory/skills/<slug>/SKILL.md, this extension's own directory, kept separate from skills the user installed themselves. Pi also loads its own ~/.pi/agent/skills/ first, so a name already used there is rejected rather than silently shadowed.
 - 'project': procedures tied to this repo's paths, scripts, architecture, deploy flow, or conventions. Written to ~/.pi/agent/projects-memory/<project>/skills/<slug>/SKILL.md by default, or to <worktreeTop>/.agents/skills/<slug>/SKILL.md when the user sets projectSkillsLocation to "repo" (committable, team-shared; Pi loads .agents/skills natively after the project is trusted, and writes there are refused until it is trusted).`,
   `- 'global' and 'project': both write to ~/.pi/agent/pi-hermes-memory/skills/<slug>/SKILL.md, shared by the same bucket owner's sessions across repositories when policy permits. Pi's governed skills take precedence; a name already used there is rejected. Describe repository applicability in the skill's description.`);
+
+// Temporary backport: https://github.com/chandra447/pi-hermes-memory/pull/390
+// Remove when the pinned release supplies equivalent direct instructions. A
+// paraphrased replace can trip the sibling-fact guard and reject the whole plan.
+// Specialize a copy at image build time; review, flush and correction share the original.
+const schema = skillGuidance.match(/const DIRECT_MEMORY_OPERATIONS_SCHEMA = `([^`]+)`;/);
+if (!schema) throw new Error('Hermes direct operation schema changed');
+let directFields = change(schema[1], 'one operation object per entry', 'one object per operation');
+directFields = change(directFields, '"add" | "replace" | "remove"', '"add" | "remove"');
+directFields = change(directFields, 'required for add/replace', 'required for add');
+directFields = change(directFields, 'required for replace/remove (substring match)',
+  'required for remove (unique verbatim substring from one line of the original entry)');
+const consolidationGuidance = changeUntil(skillGuidance, 'Express a merge as "remove" operations', '`;',
+  `Use only "remove" and "add". To shorten one entry or merge several, emit one "remove" per original entry, then one "add" with the condensed facts. Include each original only once. If you cannot identify a source unambiguously, leave it unchanged.
+
+Every operation MUST use the exact target given to you in the user message; do not touch any other target.
+
+${directFields}`);
+
 // Keep upstream's metadata-preserving rewrite and mutation lock. Check the
 // current Pi name and Hermes's saved name inside that same critical section.
 let skillStore = change(files['src/store/skill-store.ts'], '  piGlobalSkillsDir?: string;',
@@ -366,6 +385,6 @@ writeFileSync(join(pkg, 'src/store/memory-store.ts'), failureStore);
 writeFileSync(join(pkg, 'src/handlers/auto-consolidate.ts'), manual);
 writeFileSync(join(pkg, 'src/store/sqlite-memory-store.ts'), memoryStore);
 writeFileSync(join(pkg, 'src/tools/skill-tool.ts'), skillTool);
-writeFileSync(join(pkg, 'src/constants.ts'), skillGuidance);
+writeFileSync(join(pkg, 'src/constants.ts'), consolidationGuidance);
 writeFileSync(join(pkg, 'src/store/skill-store.ts'), skillStore);
 console.log('Prepared Hermes live transcript index worker and owner-wide skills (0.15.0)');

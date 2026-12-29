@@ -86,6 +86,7 @@ globalThis.fetch = async (input, init) => {
     if (scenario === 'manual') {
       const target = lastUser.match(/target: '(memory|user|failure|project)'/)?.[1];
       assert.ok(target, 'only manual consolidation may request the fixture provider');
+      assert.match(wireText(body), /- action: "add" \| "remove"$/m, 'direct consolidation offers only add and remove');
       assert.equal(body.tools?.length ?? 0, 0);
       const oldText = lastUser.split('\n').find(line => line.startsWith('RedundantQuartz '));
       assert.ok(oldText);

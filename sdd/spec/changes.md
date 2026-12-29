@@ -6,6 +6,8 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 
 ## 2026-12-29
 
+- REQ-MEM-040 AC6: Ask direct Hermes consolidation to remove originals and add condensed facts instead of offering a replacement that can invalidate a whole batch. Keep the existing write safeguards.
+
 - REQ-MEM-040 AC1: Give native Hermes consolidation 600 seconds and align its goals with the 150,000-unit master file limit, including failures. Keep prompt excerpts at 5,000 units.
 
 - REQ-LANDING-019 AC5: Center the comparison on every page opening and history restore, replacing the fully coral phone default. Keep manual changes within the visit.
