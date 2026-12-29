@@ -774,6 +774,10 @@ export default function todoValidator(pi: ExtensionAPI) {
   }
   pi.registerCommand('validator', {
     description: 'Show Validator status or control independent Todo checks (resume, pause)',
+    getArgumentCompletions(prefix) {
+      return ['pause', 'resume'].filter(value => value.startsWith(prefix) && value !== prefix)
+        .map(value => ({ value, label: value }));
+    },
     handler: async (args, ctx) => { if (ctx.sessionManager === owner?.manager) owner.control(args); },
   });
   pi.on('before_agent_start', event => owner?.hint(event.systemPrompt));
