@@ -3803,11 +3803,13 @@ def load(path, checkpoint=False):
     return value
 
 def write_config(global_dir):
-    config = {'memoryCharLimit': 5000, 'userCharLimit': 5000, 'projectCharLimit': 5000,
+    # Match the Host's per-file UTF-16 ceiling, not the background prompt excerpt.
+    file_limit = 150_000
+    config = {'memoryCharLimit': file_limit, 'userCharLimit': file_limit, 'projectCharLimit': file_limit,
         'nudgeInterval': 10, 'nudgeToolCalls': 15, 'flushMinTurns': 1,
         'reviewEnabled': True, 'correctionDetection': True, 'flushOnCompact': True, 'flushOnShutdown': True,
         'memoryOverflowStrategy': 'reject', 'autoConsolidate': False,
-        'consolidationChunking': True, 'sessionRetentionDays': 1}
+        'consolidationChunking': True, 'consolidationTimeoutMs': 600_000, 'sessionRetentionDays': 1}
     config.update({'memoryDir': str(global_dir), 'projectsMemoryDir': 'hermes-project-memory',
         'memoryMode': 'policy-only', 'lazyInitialization': True, 'skillsEnabled': True,
         'standingInstructionsEnabled': False, 'reviewRecentMessages': 20,

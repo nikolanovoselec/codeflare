@@ -184,6 +184,11 @@ function assertDefaults(fx) {
   const defaults = {
     projectsMemoryDir: 'hermes-project-memory',
     memoryMode: 'policy-only',
+    memoryCharLimit: 150_000,
+    userCharLimit: 150_000,
+    projectCharLimit: 150_000,
+    consolidationTimeoutMs: 600_000,
+    consolidationChunkChars: undefined, // Leave batch sizing to Hermes.
     lazyInitialization: true,
     skillsEnabled: true,
     standingInstructionsEnabled: false,
@@ -662,6 +667,10 @@ describe('Pi Hermes startup (actual entrypoint helper)', () => {
       flushOnCompact: false,
       flushOnShutdown: false,
       autoConsolidate: true,
+      memoryCharLimit: 5000,
+      userCharLimit: 5000,
+      projectCharLimit: 5000,
+      consolidationTimeoutMs: 180_000,
       consolidationChunking: false,
       futureUserOption: true,
       userMessageCustomTypes: ['subagent-notification'],
@@ -670,8 +679,7 @@ describe('Pi Hermes startup (actual entrypoint helper)', () => {
     put(join(fx.home, '.pi/agent/settings.json'), settings);
     succeeds(run(fx));
     assert.deepEqual(config(fx), expected);
-    assert.equal(config(fx).consolidationChunking, true);
-    assert.equal(config(fx).autoConsolidate, false);
+    assertDefaults(fx);
     assertLayout(fx);
     assert.equal(readFileSync(join(fx.home, '.pi/agent/settings.json'), 'utf8'), settings);
   });

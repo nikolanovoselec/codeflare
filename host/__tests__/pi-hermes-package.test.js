@@ -30,6 +30,9 @@ async function verifySearch(pkg) {
   assert.doesNotMatch(conversation, /RemovedSearchResult/);
   const excerpt = formatStoreExcerpt(['Oversized entry ' + 'x'.repeat(5000), 'Recent fact']);
   assert.ok(excerpt.length <= 5000 && excerpt.includes('Recent fact') && !excerpt.includes('Oversized entry'));
+  const { MemoryStore } = await store('memory-store.ts');
+  const memory = new MemoryStore({ memoryMode: 'policy-only', memoryCharLimit: 150_000, userCharLimit: 150_000 });
+  for (const target of ['memory', 'user', 'failure']) assert.equal(memory.capacityGoal(target), 150_000, target);
   const { DatabaseManager } = await store('db.ts');
   const { reconcileMarkdownMemoryScope, searchMemories } = await store('sqlite-memory-store.ts');
   const { searchSessions } = await store('session-search.ts');

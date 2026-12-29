@@ -1313,7 +1313,7 @@ Persistence and derived-graph artifact identities are documented in [Vault](../.
 
 **Acceptance Criteria:**
 
-1. Managed startup enables manual consolidation with subprocess chunking and disables automatic overflow consolidation. <!-- @impl: entrypoint.sh::configure_pi_hermes_memory --> <!-- @test: host/__tests__/pi-hermes-startup.test.js (Pi Hermes startup (actual entrypoint helper)) -->
+1. Managed startup enables native manual consolidation with subprocess chunking and disables automatic overflow consolidation. Set a 600-second timeout and a goal of 150,000 UTF-16 units per file, including the shared failure file. <!-- @impl: entrypoint.sh::configure_pi_hermes_memory --> <!-- @impl: scripts/patch-pi-hermes-live-index.mjs::failureStore --> <!-- @test: host/__tests__/pi-hermes-startup.test.js (Pi Hermes startup (actual entrypoint helper)) --> <!-- @test: host/__tests__/pi-hermes-package.test.js (REQ-MEM-046: image admits only the qualified Hermes streaming, child and storage boundaries) -->
 2. After successful memory restore and before foreground loading, startup regenerates Hermes settings for admitted Advanced Pi sessions from managed policy without applying custom Hermes overrides or changing unrelated Pi preferences. <!-- @impl: entrypoint.sh::configure_pi_hermes_memory --> <!-- @impl: entrypoint.sh::complete_managed_curation_startup --> <!-- @test: host/__tests__/pi-hermes-startup.test.js (REQ-MEM-035: AC3 regenerates managed Hermes settings without changing Pi preferences) --> <!-- @test: host/__tests__/pi-hermes-startup.test.js (REQ-MEM-035 AC3 / REQ-MEM-040 AC2: restored facts and regenerated Hermes settings exist at foreground release) -->
 3. `/memory-consolidate` works while automatic maintenance is paused. It can shrink working stores without changing the baseline or shared masters. <!-- @impl: preseed/agents/pi/extensions/hermes-memory-runtime.ts::workspaceMemoryApi --> <!-- @test: host/__tests__/pi-hermes-native.test.js (REQ-MEM-040: manual consolidation shrinks local stores without automatic sweeps or master writes) -->
 4. `/memory-reconcile` reports snapshot-only entries without restoring them to working Markdown or search. <!-- @impl: preseed/agents/pi/extensions/hermes-memory-runtime.ts::workspaceMemoryApi --> <!-- @test: host/__tests__/pi-hermes-native.test.js (REQ-MEM-040: manual consolidation shrinks local stores without automatic sweeps or master writes) -->
@@ -1325,7 +1325,7 @@ Persistence and derived-graph artifact identities are documented in [Vault](../.
 
 **Dependencies:** [REQ-MEM-035](#req-mem-035-durable-pi-facts-with-disposable-local-search)
 
-**Verification:** Automated: [Startup policy](../../host/__tests__/pi-hermes-startup.test.js), [Native consolidation and reconciliation](../../host/__tests__/pi-hermes-native.test.js)
+**Verification:** Automated: [Startup policy](../../host/__tests__/pi-hermes-startup.test.js), [Store limits](../../host/__tests__/pi-hermes-package.test.js), [Native consolidation and reconciliation](../../host/__tests__/pi-hermes-native.test.js)
 
 **Status:** Implemented
 
