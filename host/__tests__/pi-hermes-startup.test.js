@@ -172,6 +172,7 @@ function assertLayout(fx) {
 function exerciseLocalState(fx) {
   const local = join(fx.home, sessionRoot);
   for (const file of ['.pi-hermes-locks.sqlite', 'Projects/.pi-hermes-locks.sqlite',
+    'global/.memory-ledger.jsonl', 'global/.memory-ledger.key', 'Projects/workspace/.memory-ledger.key',
     'global/sessions.db', 'global/sessions.db-wal', 'global/sessions.db-shm', 'global/sessions.db-journal']) {
     put(join(local, file), 'local sentinel');
   }
@@ -316,6 +317,9 @@ describe('Pi Hermes startup (actual entrypoint helper)', () => {
     const original = JSON.parse(readFileSync(join(store, 'baseline.json'), 'utf8'));
     const own = join(store, 'global/MEMORY.md');
     put(own, 'My saved addition.');
+    const ledgers = ['global', 'Projects/workspace'].flatMap(dir => ['.memory-ledger.key', '.memory-ledger.jsonl']
+      .map(file => join(store, dir, file)));
+    for (const path of ledgers) put(path, 'previous generation');
     const digest = data => createHash('sha256').update(data).digest('hex');
     const keys = ['global/USER.md', 'global/MEMORY.md', 'global/failures.md', 'Projects/workspace/MEMORY.md'];
     const receipt = digest(JSON.stringify(keys.map(key => [key, digest(original[key]), digest(readFileSync(join(store, key)))])));
@@ -324,7 +328,9 @@ describe('Pi Hermes startup (actual entrypoint helper)', () => {
     succeeds(run(fx, { ...resume, mergedSnapshot: 'a'.repeat(64) }));
     assert.equal(readFileSync(own, 'utf8'), 'My saved addition.');
     assert.deepEqual(JSON.parse(readFileSync(join(store, 'baseline.json'), 'utf8')), original);
+    for (const path of ledgers) assert.equal(readFileSync(path, 'utf8'), 'previous generation');
     succeeds(run(fx, { ...resume, mergedSnapshot: receipt }));
+    for (const path of ledgers) assert.equal(existsSync(path), false, 'a verified reseed starts without prior ledger state');
     assert.equal(readFileSync(own, 'utf8'), 'Newest merged global/MEMORY.md');
     assert.equal(JSON.parse(readFileSync(join(store, 'baseline.json'), 'utf8'))['global/MEMORY.md'], 'Newest merged global/MEMORY.md');
   });
@@ -773,6 +779,11 @@ describe('Pi Hermes startup (actual entrypoint helper)', () => {
     const saved = restoredMarkdown(fx);
     succeeds(run(fx));
     exerciseLocalState(fx);
+    for (const folder of ['Vault/Memory', 'Vault/Memory/Projects/workspace']) {
+      for (const file of ['.memory-ledger.key', '.memory-ledger.jsonl', '.memory-ledger.1.jsonl', '.memory-ledger.stale']) {
+        put(join(fx.home, folder, file), 'synthetic ledger artifact');
+      }
+    }
     const remote = join(fx.root, 'remote');
     const restored = join(fx.root, 'restored');
     succeeds(transfer(fx, fx.home, remote));
@@ -782,6 +793,7 @@ describe('Pi Hermes startup (actual entrypoint helper)', () => {
       assert.deepEqual(readFileSync(join(remote, rel)), before.bytes, `${rel} must be synchronized`);
     }
     const names = Object.keys(uploaded);
+    assert.deepEqual(names.filter(name => name.includes('.memory-ledger.')), []);
     assert.deepEqual(names.filter(name => /(?:^|\/)\.cache(?:\/|$)|(?:\.db|\.sqlite)(?:-|$)|\.consolidation-locks|hermes-project-memory/.test(name)), [],
       'remote inventory must not contain databases, recovery/coordination state or copied links');
     assert.deepEqual(names.filter(name => canonicalFiles.some(file => name.endsWith(file.split('/').at(-1)))).sort(),

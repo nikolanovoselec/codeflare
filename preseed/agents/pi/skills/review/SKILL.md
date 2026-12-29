@@ -26,7 +26,7 @@ Every `/review` subagent runs with `review_mode=report-only` and returns its com
 - **Graph queries:** only if the user explicitly requested Graphify, use Pi-native `graphify_query`, `graphify_path`, `graphify_explain`. Otherwise treat both graphs as unavailable throughout this workflow. Never check for a graph on disk.
 - **Plan entry:** use `planning` and the active plan-mode contract. Wait for explicit approval before editing source, tests or configuration.
 - **Root-owned phases:** Phase 7 external verification (when available), Phase 8 user triage, and Phase 9-10 persistence/mutations run in the main session. All reviewer phases use report-only subagents and return their reports to the root.
-- **Shell:** in context-mode sessions route shell through `ctx_execute` / `ctx_batch`; otherwise use Bash directly. Both produce identical output. In context-mode v2, `ctx_batch` takes `commands: ["shell command"]` (strings, not labeled objects); inspect the live schema.
+- **Shell:** in context-mode sessions route shell through `ctx_execute` / `ctx_batch`; otherwise use Bash directly. In context-mode v2, `ctx_batch` takes `commands: ["shell command"]` (strings, not labeled objects); inspect the live schema. Check for nonzero exits, signals and commands that never ran before interpreting search results.
 
 ## Context preservation
 

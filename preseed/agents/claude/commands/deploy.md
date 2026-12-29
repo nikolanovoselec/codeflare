@@ -10,20 +10,9 @@ $ARGUMENTS can be:
 
 ## Shell execution (applies to every step)
 
-Every shell snippet in this command runs through one of two transparent paths,
-depending on whether the session has context-mode active:
+When context-mode is active, use `mcp__context-mode__ctx_execute` for shell commands or `mcp__context-mode__ctx_batch` for a batch of command strings. Otherwise use Bash. Follow the same approval and execution rules in both paths.
 
-- **Context-mode session** — `enforce-ctx-mode.sh` denies `gh`, `while`, `until`,
-  `echo`, `head`, `tail`, `awk`, `sed`, `cat` in the native Bash tool and routes
-  them through `mcp__context-mode__ctx_execute(language: "shell", code: "<body>")`
-  (or `ctx_batch_execute` for multi-step batches). The sandbox interior is
-  unrestricted shell; output stays in sandbox FTS5.
-- **Non-context-mode session** — same snippet body via the Bash tool directly.
-  No routing layer, no denial list, same observable result.
-
-The two paths are byte-equivalent in command body and output. When this file
-shows a bare code block, run it via whichever path your session is in. There is
-no separate "context-mode version" of any command.
+Check each command’s result before proceeding. A batch can report an earlier nonzero exit, a signal or commands that never ran. Search results alone do not prove deployment success.
 
 ## Instructions
 

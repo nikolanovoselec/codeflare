@@ -296,6 +296,59 @@ for (const [title, history, open, total = 1] of [
   });
 }
 
+test('REQ-AGENT-302: Loop admits 2048 cleaned code points without cutting the reason', async t => {
+  const { block, resume } = await preparedLoop(t, [nativeTodo('pending')]);
+  await resume();
+  const reason = '🌍'.repeat(2048);
+  const result = await block(`\n${reason}\t`);
+  assert.equal(result.terminate, true);
+  const { workflowResultRenderer } = await import('../../image/pi-web/codeflare-chrome/browser/status-bars.js');
+  const renderer = workflowResultRenderer(String.raw).resolve('todo_loop_block');
+  assert.ok(renderer.render({ entry: { status: 'success', resultText: result.content[0].text } }).includes(reason));
+});
+
+test('REQ-AGENT-343: confirmed long Loop waits preserve both deployment links without linking clipped history', async t => {
+  const { block, resume, notices } = await preparedLoop(t, [nativeTodo('pending')]);
+  const { workflowResultRenderer } = await import('../../image/pi-web/codeflare-chrome/browser/status-bars.js');
+  const renderer = workflowResultRenderer(String.raw).resolve('todo_loop_block');
+  const render = resultText => renderer.render({ entry: { status: 'success', resultText } });
+  const base = 'https://github.com/nikolanovoselec/codeflare/actions/runs/';
+  const reason = `Waiting for inspection: [Integration](${base}52426894218) and [Enterprise Integration](${base}52426894177).`;
+  await resume();
+  notices.length = 0;
+  const oversized = await block('🌍'.repeat(2049));
+  assert.notEqual(oversized.terminate, true);
+  assert.match(oversized.content[0].text, /2048/);
+  assert.equal(notices.length, 0);
+  const confirmation = await block(reason);
+  assert.equal(confirmation.terminate, true);
+  assert.deepEqual(notices, [[`loop: waiting: ${reason}`, 'info']]);
+  const text = confirmation.content[0].text;
+  assert.ok(render(text).includes(reason));
+  const legacy = render(text.replace(reason, reason.slice(0, 200)));
+  assert.ok(legacy.includes(`[Integration](${base}52426894218)`));
+  assert.ok(legacy.includes('Enterprise Integration'));
+  assert.equal(legacy.split(base).length, 2, 'no partial URL for Chat to auto-link');
+  const deployment = `[Enterprise](${base}52426894177)`;
+  for (const prefix of ['[Integration](<https://example.org/build_(release>)', '`](`', '``literal ` ](``']) {
+    const complete = `${prefix} and ${deployment}`.padStart(200, 'x');
+    assert.ok(render(text.replace(reason, complete)).includes(complete), prefix);
+    const partial = `${prefix} and [Enterprise](<https://example.org/build_)test>`.padStart(200, 'x');
+    const guarded = render(text.replace(reason, partial));
+    assert.ok(guarded.includes(prefix));
+    assert.ok(!guarded.includes('build_)test'));
+  }
+  for (const path of ['build_(release)/artif', 'build\\)/artif', 'build\\(test\\)/artif']) {
+    const pair = `[Integration](${base}52426894218) and [Enterprise](https://example.org/${path}`;
+    const clipped = render(text.replace(reason, pair.padStart(200, 'x')));
+    assert.ok(clipped.includes(`[Integration](${base}52426894218)`));
+    assert.ok(clipped.includes('Enterprise'));
+    assert.ok(!clipped.includes('https://example.org/'));
+    const complete = `${pair})`.padStart(200, 'x');
+    assert.ok(render(text.replace(reason, complete)).includes(complete));
+  }
+});
+
 test('REQ-AGENT-302: blocking displays a short Loop notice with the reason', async (t) => {
   const entries = [
     { type: 'message', id: 'request', message: { role: 'user', content: 'Finish the open task.' } },

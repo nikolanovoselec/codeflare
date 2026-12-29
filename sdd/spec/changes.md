@@ -4,7 +4,25 @@ Semantic changes to the specification. Git history captures diffs; this file cap
 
 Earlier history is retained in the [November archive](changes-archive-2026-11.md).
 
+## 2026-12-29
+
+- REQ-AGENT-302, REQ-AGENT-343: Preserve complete deployment links in longer Loop waits and prevent clipped Markdown URLs in older waits from opening the wrong run.
+
+- REQ-MEM-040: Preserve global and workspace failure attribution when manual consolidation merges redundant entries.
+
 ## 2026-12-28
+
+- REQ-AGENT-343: Make Markdown links in confirmed Loop and Goal outcomes clickable in live and replayed Vibe Chat without fetching images.
+
+- REQ-MEM-044: Preserve literal metadata examples, including trailing comments with invalid dates, when comparing saved entries with the startup baseline.
+
+- REQ-MEM-035, REQ-MEM-040, REQ-MEM-046: Qualify Hermes 0.15.0 with local-only ledgers, explicit session consolidation, read-only snapshot reconciliation, session isolation for live and explicit transcript indexing, and bounded shutdown cleanup.
+
+- REQ-AGENT-362: Warm the shared Pi bundle during restore and use its SDK in both managed Vibe processes.
+
+- REQ-AGENT-210: Include the deployment watcher and its imported helper in the image startup cache and fresh replay.
+
+- REQ-AGENT-287: Recenter empty Vibe after keyboard dismissal even when the editor stays focused.
 
 - REQ-GITHUB-010: Switch Dashboard browsers on the first mobile tap without treating a scroll as activation.
 

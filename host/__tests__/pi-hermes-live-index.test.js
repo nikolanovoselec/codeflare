@@ -286,7 +286,7 @@ test('REQ-MEM-046: an interrupted rebuild stays hidden through backfill and reco
   const sdkRequire = createRequire(join(dirname(installed), '@earendil-works/pi-coding-agent/dist/index.js'));
   const jiti = sdkRequire('jiti').createJiti(import.meta.url, { fsCache: false });
   const { searchSessions } = await jiti.import(join(f.pkg, 'src/store/session-search.ts'));
-  const { indexChangedSessions } = await jiti.import(join(f.pkg, 'src/store/session-indexer.ts'));
+  const { indexChangedSessions, indexChangedSessionsAsync } = await jiti.import(join(f.pkg, 'src/store/session-indexer.ts'));
   const manager = { getDb: () => db, withCorruptionRecovery: operation => operation(), userMessageCustomTypes: [], sessionProjectionKey: '[]' };
   const search = term => searchSessions(manager, term).map(row => row.content);
   const createWorker = () => {
@@ -313,6 +313,14 @@ test('REQ-MEM-046: an interrupted rebuild stays hidden through backfill and reco
   const pass = indexChangedSessions(manager, sessions);
   assert.deepEqual(pass.errors, [], 'an incomplete live receipt is a skip, not a failed backfill');
   assert.equal(pass.sessionsSkipped, 1);
+  const asyncPass = await indexChangedSessionsAsync(manager, sessions);
+  assert.equal(asyncPass.sessionsSkipped, 1, 'async history discovery also respects an incomplete live receipt');
+  assert.deepEqual(asyncPass.errors, []);
+  writeFileSync(join(sessions, 'flat.jsonl'), header.replace('fixture', 'outside') + message('outside'));
+  const excluded = await indexChangedSessionsAsync(manager, sessions, { excludeDirs: ['*'] });
+  assert.equal(excluded.sessionsIndexed, 0, 'managed history exclusion covers flat transcripts');
+  assert.deepEqual(excluded.errors, []);
+  assert.deepEqual(search('outside'), []);
   assert.deepEqual(search('removed'), []);
   assert.deepEqual(search('resumed'), []);
   assert.equal((await index(createWorker())).error, undefined);

@@ -129,6 +129,7 @@ async function fixture(t) {
     await child('bash', ['-c', `${prepare}\nconfigure_pi_hermes_memory`], { env: {
       PATH: process.env.PATH, USER_HOME: home, SESSION_MODE: 'advanced', SESSION_ID: sessionId,
       CODEFLARE_RUNTIME_ROOT: runtimeRoot, CODEFLARE_HERMES_PERSISTENCE: persistence, PI_WARM_EXTENSIONS_DIR: warmExtensions,
+      ...(scenario === 'manual' ? { ENTERPRISE_MODE: 'active' } : {}),
     } });
     // Accelerate review and disable shutdown/compact flush in this fixture only.
     const configPath = join(agent, 'hermes-memory-config.json');
@@ -164,6 +165,16 @@ test('REQ-MEM-035: AC1/AC5 real foreground review and correction persist facts w
     assert.equal(warm.recalledCorrection, true, 'a new Pi process recalls automatic capture, not an in-memory store');
   });
 
+function seedExcludedHistory(f) {
+  // Real parseable historical transcript, excluded by the configured backfill policy.
+  put(join(f.agent, 'sessions/unrelated-clone/history.jsonl'), [
+    { type: 'session', version: 3, id: 'unrelated-history', timestamp: new Date().toISOString(), cwd: join(f.home, 'workspace/unrelated-clone') },
+    { type: 'message', id: 'history-message', parentId: null, timestamp: new Date().toISOString(),
+      message: { role: 'user', content: f.facts.excluded, timestamp: Date.now() } },
+  ].map(row => JSON.stringify(row)).join('\n') + '\n');
+  put(join(f.agent, 'sessions/flat-history.jsonl'), readFileSync(join(f.agent, 'sessions/unrelated-clone/history.jsonl')));
+}
+
 test('REQ-MEM-035 AC4: cold startup defers indexing until first search and warm search reuses SQLite without a model request',
   { timeout: 120000 }, async t => {
     const f = await fixture(t);
@@ -172,13 +183,7 @@ test('REQ-MEM-035 AC4: cold startup defers indexing until first search and warm 
     put(join(f.memory, 'Projects/unrelated-clone/MEMORY.md'), f.facts.excluded);
     put(join(f.home, 'workspace/unrelated-clone/MEMORY.md'), f.facts.excluded);
     put(join(f.home, 'workspace/unrelated-clone/.git/HEAD'), 'ref: refs/heads/main\n');
-    // Real parseable historical transcript, excluded by the configured backfill policy.
-    put(join(f.agent, 'sessions/unrelated-clone/history.jsonl'), [
-      { type: 'session', version: 3, id: 'unrelated-history', timestamp: new Date().toISOString(), cwd: join(f.home, 'workspace/unrelated-clone') },
-      { type: 'message', id: 'history-message', parentId: null, timestamp: new Date().toISOString(),
-        message: { role: 'user', content: f.facts.excluded, timestamp: Date.now() } },
-    ].map(row => JSON.stringify(row)).join('\n') + '\n');
-    put(join(f.agent, 'sessions/flat-history.jsonl'), readFileSync(join(f.agent, 'sessions/unrelated-clone/history.jsonl')));
+    seedExcludedHistory(f);
     const before = ['USER.md', 'MEMORY.md', 'failures.md'].map(name => readFileSync(join(f.memory, name)));
     const legacy = join(f.agent, 'workspace/MEMORY.md');
     const legacyFact = 'LegacyWorkspaceImportCanary must not enter this session.';
@@ -247,6 +252,7 @@ test('REQ-MEM-046: the prepared foreground extension publishes transcript search
   { timeout: 120000 }, async t => {
     const f = await fixture(t);
     put(join(f.memory, 'MEMORY.md'), f.facts.global);
+    seedExcludedHistory(f);
     assert.equal((await f.run('live-index')).searchableBeforeShutdown, true);
   });
 
@@ -254,6 +260,7 @@ test('REQ-MEM-046: the prepared Pi Web foreground indexes persisted messages and
   { timeout: 120000 }, async t => {
     const f = await fixture(t);
     put(join(f.memory, 'MEMORY.md'), f.facts.global);
+    seedExcludedHistory(f);
     assert.equal((await f.run('web-live-index')).searchableBeforeShutdown, true);
   });
 
@@ -278,6 +285,25 @@ test('REQ-MEM-035: shared Pi Web process keeps helpers inert and restores foregr
     for (const [path, fact] of [[join(f.memory, 'USER.md'), f.facts.user], [join(f.memory, 'MEMORY.md'), f.facts.global],
       [join(f.memory, 'failures.md'), f.facts.lesson], [join(f.project, 'MEMORY.md'), f.facts.workspace]]) put(path, fact);
     assert.equal((await f.run('web')).matches, 4);
+  });
+
+test('REQ-MEM-040: manual consolidation shrinks local stores without automatic sweeps or master writes',
+  { timeout: 120000 }, async t => {
+    const f = await fixture(t);
+    const masters = [join(f.memory, 'MEMORY.md'), join(f.memory, 'USER.md'), join(f.memory, 'failures.md'), join(f.project, 'MEMORY.md')];
+    const contents = ['global', 'user', 'lesson', 'workspace'].map(key =>
+      `${f.facts[key]}\n§\nRedundantQuartz ${key} ${'duplicate observation '.repeat(10)}`.trim());
+    // Identical redundant text in both scopes must not let one plan remove both copies.
+    const scoped = ' <!-- created=2026-01-01, last=2026-01-01, project64=d29ya3NwYWNl -->';
+    const duplicate = `RedundantQuartz failure ${'duplicate observation '.repeat(10)}`.trim();
+    contents[2] = [f.facts.lesson, duplicate, `WorkspaceQuartz: check manifests.${scoped}`, duplicate + scoped].join('\n§\n');
+    masters.forEach((path, i) => put(path, contents[i]));
+    const result = await f.run('manual');
+    assert.equal(result.compacted, 4);
+    assert.deepEqual(masters.map(path => readFileSync(path, 'utf8')), contents);
+    const baseline = JSON.parse(readFileSync(join(f.memory, 'Sessions/hermesnative/baseline.json'), 'utf8'));
+    assert.deepEqual(['global/MEMORY.md', 'global/USER.md', 'global/failures.md', 'Projects/workspace/MEMORY.md']
+      .map(key => baseline[key]), contents, 'Stop still compares against the original seed');
   });
 
 test('REQ-MEM-036: policy-only stores above 5000 units remain searchable and support explicit add/replace/remove without losing original facts',

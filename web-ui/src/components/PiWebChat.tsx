@@ -854,17 +854,29 @@ export function watchChatViewport(section: HTMLElement, apply: (inner: number, o
     // Intersect edges rather than charging the same obstruction twice.
     const rect = keyboard?.boundingRect;
     const edge = rect && rect.height > 0 ? Math.min(visibleEdge, rect.top) : visibleEdge;
-    const inset = Math.max(0, bottom - edge);
+    // A rounded layout height and fractional visual viewport can differ even
+    // with the keyboard closed. Any positive inset otherwise docks empty Chat.
+    const inset = bottom - edge > 1 ? bottom - edge : 0;
     if (fitTablet && media?.matches) apply(0, inset);
     else apply(inset, 0);
   };
-  keyboard?.addEventListener?.('geometrychange', fitViewport);
+  let refit: number | undefined;
+  let afterKeyboard: ReturnType<typeof setTimeout> | undefined;
+  const scheduleSettledFit = () => {
+    clearTimeout(afterKeyboard);
+    afterKeyboard = setTimeout(fitViewport, 400);
+  };
+  // Android Back can retract the keyboard without blurring the editor. Its
+  // last geometry event can precede the final height, just as on Send.
+  const geometryChanged = () => {
+    fitViewport();
+    scheduleSettledFit();
+  };
+  keyboard?.addEventListener?.('geometrychange', geometryChanged);
   media?.addEventListener?.('change', fitViewport);
   const workspaceResize = workspace && typeof ResizeObserver !== 'undefined' ? new ResizeObserver(fitViewport) : undefined;
   if (workspace) workspaceResize?.observe(workspace);
   // The returned viewport can settle one frame after visibility without a resize.
-  let refit: number | undefined;
-  let afterKeyboard: ReturnType<typeof setTimeout> | undefined;
   const fitOnVisibilityReturn = () => {
     if (refit !== undefined) cancelAnimationFrame(refit);
     if (document.visibilityState !== 'visible') return;
@@ -872,9 +884,9 @@ export function watchChatViewport(section: HTMLElement, apply: (inner: number, o
     refit = requestAnimationFrame(fitViewport);
   };
   const fitOnPageRestore = (event: PageTransitionEvent) => { if (event.persisted) fitOnVisibilityReturn(); };
-  viewport?.addEventListener('resize', fitViewport);
-  viewport?.addEventListener('scroll', fitViewport);
-  window.addEventListener('resize', fitViewport);
+  viewport?.addEventListener('resize', geometryChanged);
+  viewport?.addEventListener('scroll', geometryChanged);
+  window.addEventListener('resize', geometryChanged);
   document.addEventListener('visibilitychange', fitOnVisibilityReturn);
   window.addEventListener('pageshow', fitOnPageRestore);
   return {
@@ -885,8 +897,7 @@ export function watchChatViewport(section: HTMLElement, apply: (inner: number, o
       // a hardware action, queue or immediate refocus may keep the IME open.
       if (refit !== undefined) cancelAnimationFrame(refit);
       refit = requestAnimationFrame(fitViewport);
-      clearTimeout(afterKeyboard);
-      afterKeyboard = setTimeout(fitViewport, 400);
+      scheduleSettledFit();
     },
     select(selected: boolean | undefined) {
       if (selected !== false) disableVirtualKeyboardOverlay();
@@ -897,11 +908,11 @@ export function watchChatViewport(section: HTMLElement, apply: (inner: number, o
       if (refit !== undefined) cancelAnimationFrame(refit);
       clearTimeout(afterKeyboard);
       workspaceResize?.disconnect();
-      keyboard?.removeEventListener?.('geometrychange', fitViewport);
+      keyboard?.removeEventListener?.('geometrychange', geometryChanged);
       media?.removeEventListener?.('change', fitViewport);
-      viewport?.removeEventListener('resize', fitViewport);
-      viewport?.removeEventListener('scroll', fitViewport);
-      window.removeEventListener('resize', fitViewport);
+      viewport?.removeEventListener('resize', geometryChanged);
+      viewport?.removeEventListener('scroll', geometryChanged);
+      window.removeEventListener('resize', geometryChanged);
       document.removeEventListener('visibilitychange', fitOnVisibilityReturn);
       window.removeEventListener('pageshow', fitOnPageRestore);
     },

@@ -73,6 +73,8 @@ async function index({ input, database, sessionId }) {
     let incomplete = false;
     try {
       db.pragma('foreign_keys = ON');
+      // Durability is per connection. Only relax it for the disposable WAL index.
+      if (db.pragma('journal_mode', { simple: true }) === 'wal') db.exec('PRAGMA synchronous = NORMAL');
       // Managed Hermes does not promote custom messages to user input.
       const manager = { getDb: () => db, sessionProjectionKey: '[]' };
       const verifySnapshot = () => {
