@@ -329,6 +329,15 @@ test('REQ-AGENT-343: confirmed long Loop waits preserve both deployment links wi
   assert.ok(legacy.includes(`[Integration](${base}52426894218)`));
   assert.ok(legacy.includes('Enterprise Integration'));
   assert.equal(legacy.split(base).length, 2, 'no partial URL for Chat to auto-link');
+  for (const path of ['build_(release)/artif', 'build\\)/artif', 'build\\(test\\)/artif']) {
+    const pair = `[Integration](${base}52426894218) and [Enterprise](https://example.org/${path}`;
+    const clipped = render(text.replace(reason, pair.padStart(200, 'x')));
+    assert.ok(clipped.includes(`[Integration](${base}52426894218)`));
+    assert.ok(clipped.includes('Enterprise'));
+    assert.ok(!clipped.includes('https://example.org/'));
+    const complete = `${pair})`.padStart(200, 'x');
+    assert.ok(render(text.replace(reason, complete)).includes(complete));
+  }
 });
 
 test('REQ-AGENT-302: blocking displays a short Loop notice with the reason', async (t) => {

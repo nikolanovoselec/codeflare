@@ -6953,6 +6953,17 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
       })()`);
       await clickAt(...point);
       assert.equal(await page(`(${statuses})[0].shadowRoot.querySelector('a[href]').dataset.hit`), urls[0]);
+      const clipped = `[Integration](${urls[0]}) and [Enterprise](https://example.org/build_(release)/artif`.padStart(200, 'x');
+      const legacy = structuredClone(messages[0]);
+      legacy.parts[0].resultText = legacy.parts[0].resultText.replace(`Waiting for deployment verification: ${links}`, clipped);
+      await page(`(${chat}).messages = ${JSON.stringify([legacy])}`);
+      await until(`${width}px: a clipped destination cannot become a second link`, () => page(`(() => {
+        const body = (${statuses})[0]?.shadowRoot?.querySelector('.enhanced-content');
+        const anchors = body?.querySelectorAll('a[href]');
+        return body?.innerText.includes('Enterprise') && body.innerText.includes('link incomplete')
+          && anchors.length === 1 && anchors[0].textContent === 'Integration'
+          && anchors[0].href === ${JSON.stringify(urls[0])} && anchors[0].checkVisibility();
+      })()`), Boolean);
       assert.equal(workflowImageRequests, 0, `${width}px: rendering workflow messages must not fetch images`);
     }
   }
