@@ -9,7 +9,8 @@ const CHECK_BUCKETS = new Set(['pass', 'fail', 'pending', 'skipping', 'cancel'])
 
 export function runCommand(command, args, options = {}) {
   return new Promise((done) => {
-    execFile(command, args, { cwd: options.cwd, encoding: 'utf8', timeout: options.timeout ?? 60_000 }, (error, stdout, stderr) => {
+    execFile(command, args, { cwd: options.cwd, encoding: 'utf8', timeout: options.timeout ?? 60_000,
+      killSignal: options.killSignal ?? 'SIGTERM' }, (error, stdout, stderr) => {
       done({ stdout: stdout ?? '', stderr: stderr ?? '',
         exitCode: typeof error?.code === 'number' ? error.code : error ? 1 : 0 });
     });
@@ -197,6 +198,61 @@ export async function monitorCi({
   return summary('timeout', { ...base, reason: 'deadline_exceeded' });
 }
 
+// Standalone runs never use PR checks or produce evidence for PR triage. The
+// target is a display label only; every read verifies the dispatch identity.
+export function resolveDeploymentRequest({ repo, workflowId, run, branch, head, target = 'run', pr } = {}) {
+  if (pr !== undefined || typeof repo !== 'string' || !/^[\w-]+\/[\w.-]+$/.test(repo) || /\/\.{1,2}$/.test(repo)
+    || !Number.isSafeInteger(workflowId) || workflowId <= 0 || !Number.isSafeInteger(run) || run <= 0
+    || typeof branch !== 'string' || !/^[\w.-][\w./-]{0,254}$/.test(branch)
+    || typeof head !== 'string' || !/^[0-9a-f]{40}$/.test(head)
+    || typeof target !== 'string' || !/^[\w.-]{1,60}$/.test(target)) return null;
+  return {
+    subagent_type: 'ci-monitor', description: `Watch ${target} #${run}`,
+    prompt: JSON.stringify({ repo, workflowId, run, branch, head }),
+    run_in_background: true, inherit_context: false,
+  };
+}
+
+const deploymentEvents = new Set(['workflow_dispatch', 'workflow_run', 'push', 'repository_dispatch', 'schedule', 'release', 'deployment']);
+const conclusions = new Set(['success', 'failure', 'cancelled', 'timed_out', 'skipped', 'neutral', 'stale', 'startup_failure', 'action_required']);
+
+export async function monitorDeployment({ runner = runCommand, clock = Date,
+  sleep = ms => new Promise(resolve => setTimeout(resolve, ms)), ...target } = {}) {
+  if (!resolveDeploymentRequest(target)) return 'DEPLOYMENT_RESULT unconfirmed invalid_request\n';
+  const { repo, workflowId, run, branch, head } = target;
+  const path = `repos/${repo}/actions/runs/${run}`;
+  const result = status => `DEPLOYMENT_RESULT ${status}\nrepo=${repo} workflowId=${workflowId} run=${run} branch=${branch} head=${head} https://github.com/${repo}/actions/runs/${run}\n`;
+  const deadline = clock.now() + 30 * 60_000;
+  const remaining = () => Math.max(0, deadline - clock.now());
+  let failures = 0;
+  while (remaining() > 0) {
+    // Bound even a child whose pipes never close after its command timeout.
+    let timer, row;
+    try {
+      const stalled = new Promise(resolve => { timer = setTimeout(resolve, Math.min(25_000, remaining()), null); });
+      const response = await Promise.race([stalled, runner('gh', ['api', '--hostname', 'github.com', path],
+        { timeout: Math.min(15_000, remaining()), killSignal: 'SIGKILL' })]);
+      if (response === null) return result('unconfirmed read_stalled');
+      if (response.exitCode === 0) row = parseJson(response);
+    } catch { /* Never echo provider output or treat a failed lookup as a verdict. */ }
+    finally { clearTimeout(timer); }
+    if (!remaining()) break;
+    if (Number.isSafeInteger(row?.id)) {
+      if (row.id !== run || row.workflow_id !== workflowId || row.head_branch !== branch || row.head_sha !== head
+        || typeof row.repository?.full_name !== 'string' || row.repository.full_name.toLowerCase() !== repo.toLowerCase()) {
+        return result('unconfirmed identity_mismatch');
+      }
+      if (!deploymentEvents.has(row.event)) return result('unconfirmed unexpected_event');
+      if (row.status === 'completed') return result(conclusions.has(row.conclusion) ? row.conclusion : 'unconfirmed unknown_conclusion');
+    }
+    failures = Number.isSafeInteger(row?.id) && ['queued', 'waiting', 'pending', 'requested', 'in_progress'].includes(row.status)
+      ? 0 : failures + 1;
+    if (failures >= 3) return result('unconfirmed lost_status_access');
+    await sleep(Math.min(30_000, remaining()));
+  }
+  return result('unconfirmed expired');
+}
+
 function cliOptions(args) {
   const options = {};
   for (let index = 0; index < args.length; index += 1) {
@@ -222,7 +278,18 @@ async function main() {
     process.stdout.write(await monitorCi(options));
     return;
   }
-  process.stderr.write('usage: monitor-ci.mjs request|monitor key=value ...\n');
+  if (mode === 'deployment-request' || mode === 'deployment') {
+    for (const key of ['workflowId', 'run']) options[key] = /^\d+$/.test(options[key]) ? Number(options[key]) : NaN;
+    if (mode === 'deployment') {
+      process.stdout.write(await monitorDeployment(options));
+      return;
+    }
+    const request = resolveDeploymentRequest(options);
+    if (request) process.stdout.write(`${JSON.stringify(request)}\n`);
+    else { process.stderr.write('Invalid deployment target\n'); process.exitCode = 2; }
+    return;
+  }
+  process.stderr.write('usage: monitor-ci.mjs request|monitor|deployment-request|deployment key=value ...\n');
   process.exitCode = 2;
 }
 

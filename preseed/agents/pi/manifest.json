@@ -126,13 +126,7 @@
       "advanced"
     ]
   },
-  "extensions/deployment-watch/index.ts": {
-    "modes": [
-      "default",
-      "advanced"
-    ]
-  },
-  "extensions/deployment-watch/watch.ts": {
+  "extensions/deployment-recovery.ts": {
     "modes": [
       "default",
       "advanced"
