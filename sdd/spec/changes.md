@@ -6,6 +6,8 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 
 ## 2026-12-29
 
+- REQ-LANDING-019 AC5: Center the comparison on every page opening and history restore, replacing the fully coral phone default. Keep manual changes within the visit.
+
 - REQ-LANDING-026 AC4: Start both Anatomy drafts empty on every loop and type the full prompts at the gallery pace instead of fitting only their endings into four seconds.
 
 - REQ-AGENT-314 AC4/5: Extend the optional Vibe Enter shortcut to touch tablets, including landscape and split view. Enter still starts a new line by default.

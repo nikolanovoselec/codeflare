@@ -390,7 +390,7 @@ describe('Workspace photography (REQ-LANDING-019)', () => {
     for (const name of sequence) {
       expect(links()[0].getAttribute('aria-label')).toContain(name);
       for (const link of links()) load(link.querySelector('img[aria-hidden]')!);
-      expect(links()[0].closest('figure')!.querySelector('[role=slider]')!.getAttribute('aria-valuenow')).toBe(narrow ? '100' : '50');
+      expect(links()[0].closest('figure')!.querySelector('[role=slider]')!.getAttribute('aria-valuenow')).toBe('50');
       time(cycleMs(name));
     }
     expect(links()[0].getAttribute('aria-label')).toContain(sequence[0]);
@@ -1317,6 +1317,23 @@ function demo(narrow = false, reduced = false) {
 }
 
 describe('Recorded workspace comparisons (REQ-LANDING-019)', () => {
+  it.each([false, true])('centers the split on page load and history restoration with narrow layout %s', narrow => {
+    const g = gallery(narrow);
+    const win = g.doc.defaultView!;
+    const slider = g.links()[0].parentElement!.querySelector<HTMLElement>('[role=slider]')!;
+    expect(slider.getAttribute('aria-valuenow')).toBe('50');
+    g.key(slider, 'End');
+    g.background(true);
+    g.background(false);
+    expect(slider.getAttribute('aria-valuenow')).toBe('100');
+    win.dispatchEvent(Object.assign(new win.Event('pageshow'), { persisted: true }));
+    for (const control of g.doc.querySelectorAll('[role=slider]')) {
+      expect(control.getAttribute('aria-valuenow')).toBe('50');
+    }
+    g.key(slider, 'ArrowLeft');
+    expect(slider.getAttribute('aria-valuenow')).toBe('45');
+  });
+
   it('shares a manual split across modes without timed movement or automatic navigation', () => {
     const g = demo();
     expect(g.value()).toBe(50);
@@ -1350,14 +1367,14 @@ describe('Recorded workspace comparisons (REQ-LANDING-019)', () => {
       }
     };
     swipe(190, -120);
-    expect(g.value()).toBe(70);
+    expect(g.value()).toBe(20);
     g.link.dispatchEvent(new win.MouseEvent('click', { detail: 1, bubbles: true, cancelable: true }));
     expect(g.dialog.open).toBe(false);
     swipe(35, 40);
-    expect(g.value()).toBe(80);
+    expect(g.value()).toBe(30);
     swipe(160, -70, 125);
     swipe(240, -100, 0, 'pointercancel');
-    expect(g.value()).toBe(80);
+    expect(g.value()).toBe(30);
     expect(g.links()[0]).toBe(g.link);
     g.key(g.slider, 'Home');
     g.link.click();
@@ -1380,7 +1397,7 @@ describe('Recorded workspace comparisons (REQ-LANDING-019)', () => {
     expect(g.dialog.open).toBe(true);
     expect(g.value()).toBe(50);
     g.dialog.close();
-    expect(g.value()).toBe(narrow ? 100 : 50);
+    expect(g.value()).toBe(50);
     click(370);
     expect(g.dialog.open).toBe(true);
     expect(g.value()).toBe(50);
@@ -1396,18 +1413,18 @@ describe('Recorded workspace comparisons (REQ-LANDING-019)', () => {
   it('separates touch drag and cancellation from tap, swipe and zoom', () => {
     const g = demo(true);
     g.visible(true);
-    expect(g.value()).toBe(100);
+    expect(g.value()).toBe(50);
     const win = g.doc.defaultView!;
     Object.assign(g.slider, { setPointerCapture: () => {} });
     g.link.getBoundingClientRect = () => new win.DOMRect(0, 0, 400, 285);
     const drag = (type: string, clientX: number) => g.slider.dispatchEvent(new win.PointerEvent(type,
       { bubbles: true, pointerId: 3, pointerType: 'touch', clientX }));
-    drag('pointerdown', 390);
+    drag('pointerdown', 200);
     drag('pointermove', 100);
     expect(g.value()).toBe(25);
     drag('pointercancel', 100);
-    expect(g.value()).toBe(100);
-    drag('pointerdown', 390);
+    expect(g.value()).toBe(50);
+    drag('pointerdown', 200);
     drag('pointermove', 160);
     drag('pointerup', 160);
     g.slider.click();
