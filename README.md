@@ -40,7 +40,7 @@ Codeflare runs engineering work in isolated sessions on your infrastructure. Cod
 
 ## Anatomy of a Codeflare session
 
-[![Anatomy of a session: highlighted controls for navigation, chat, files and task execution](assets/documentation/workspace-anatomy.gif)](https://codeflare.ch/#workspace)
+[![Two Vibe Mode prompts are typed from scratch as labels point out the session switcher, chat, files and task controls.](assets/documentation/workspace-anatomy.gif)](https://codeflare.ch/#workspace)
 
 [Open the interactive tour](https://codeflare.ch/#workspace) to drag the divider, pause playback or enlarge a view.
 

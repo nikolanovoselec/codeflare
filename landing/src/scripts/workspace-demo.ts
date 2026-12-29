@@ -405,14 +405,14 @@ function animateSession(track: HTMLElement, animations: Animation[], duration: n
   }
 }
 
-// Drafts are timed backward from the last keystroke. Replies name their
-// start time. Precompute beats so pause, seek and replay never resample jitter.
-function typingBeats(source: string, cue: number, input: boolean, characterMs: number) {
+// Most drafts count back from Send. The opening Anatomy draft instead starts
+// at zero and holds through the labels. Replies count forward from their cue.
+function typingBeats(source: string, cue: number, input: string | undefined, characterMs: number) {
   const beats: number[] = [];
   let time = 0;
   for (let i = 0; i < source.length; i++) {
     const char = source[i];
-    if (input) {
+    if (input !== undefined) {
       const delay = 72 + (i * 13 + char.charCodeAt(0)) % 19;
       time += delay + (/[.,?]/.test(char) ? 48 : char === ' ' ? 9 : 0);
       beats.push(time);
@@ -422,7 +422,9 @@ function typingBeats(source: string, cue: number, input: boolean, characterMs: n
       beats.push(Math.ceil(time / 68) * 68);
     }
   }
-  return beats.map(beat => cue * 1000 + beat - (input ? time : 0));
+  if (input === 'from-start') return beats;
+  if (input === undefined) return beats.map(beat => cue * 1000 + beat);
+  return beats.map(beat => (cue - readingPauseSeconds) * 1000 + beat - time);
 }
 
 /** Append real characters without replacing the text node under the cursor. */
@@ -443,8 +445,8 @@ function typePrompts(links: HTMLElement[], timeline: Animation, duration: number
   const frames = '⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏';
   const prompts = fields('[data-type]').map(node => {
     const cue = Number(node.dataset.type);
-    const input = node.hasAttribute('data-input');
-    const sent = input ? node.closest('[data-track]')!.querySelector(`[data-submit="${cue}"]`) : null;
+    const input = node.dataset.input;
+    const sent = input !== undefined ? node.closest('[data-track]')!.querySelector(`[data-submit="${cue}"]`) : null;
     // The transcript owns the copy; move it between editor and history at Send.
     const source = sent?.textContent ?? node.textContent ?? '';
     if (sent) sent.textContent = '';
@@ -452,13 +454,11 @@ function typePrompts(links: HTMLElement[], timeline: Animation, duration: number
     const text = node.ownerDocument.createTextNode('');
     node.replaceChildren(text);
     const stream = node.hasAttribute('data-stream') ? node : null;
-    // Anatomy keeps the finished draft visible throughout the label tour.
-    const finish = input ? Number(node.dataset.finish ?? cue - readingPauseSeconds) : cue;
     // Let the other phones keep streaming while the reviewers finish.
     const characterMs = node.hasAttribute('data-through-cut')
       ? Math.max(23, (duration - cue * 1000) / source.length)
       : node.closest('.messages') ? 18 : 23;
-    const beats = typingBeats(source, finish, input, characterMs);
+    const beats = typingBeats(source, cue, input, characterMs);
     return { text, source, sent, stream, submit: cue * 1000, beats };
   });
   let frame = 0;
