@@ -10,7 +10,7 @@ import Icon from './Icon';
 import { loadSettings, saveSettings, defaultSettings } from '../lib/settings';
 import type { GuidedTours } from '../lib/guided-tours/controller';
 import type { Settings } from '../lib/settings';
-import { isTouchDevice } from '../lib/mobile';
+import { isTouchDevice, isVibeTouchTablet } from '../lib/mobile';
 import { sessionStore } from '../stores/session';
 import { dashboardTipsEnabled, tipsBusy } from '../stores/preferences';
 import { recreateGettingStartedDocs, recreateAgentConfigs } from '../api/storage';
@@ -42,7 +42,7 @@ interface SettingsPanelProps {
   mcpReturnOutcome?: import('../lib/mcp-portal-recovery').McpReturnOutcome;
   cloudflareReturn?: CloudflareReturnOutcome;
   splashCursorPreference?: SplashCursorPreference;
-  onVibeEnterChange?: (enabled: boolean) => void;
+  onVibeEnterChange?: (enabled: boolean | undefined) => void;
   currentUserRole?: 'admin' | 'user';
   enterpriseMode?: boolean;
 }
@@ -226,9 +226,9 @@ const SettingsPanel: Component<SettingsPanelProps> = (props) => {
   };
   const samsungAddressBarTop = () => settings().samsungAddressBarTop !== false;
   const clipboardAccess = () => settings().clipboardAccess === true;
-  const vibeEnterSends = () => isTouchDevice() ? settings().vibeEnterSends === true : undefined;
+  const vibeEnterSends = () => isTouchDevice() || isVibeTouchTablet() ? settings().vibeEnterSends === true : undefined;
   createEffect(
-    () => [props.onVibeEnterChange, vibeEnterSends() === true] as const,
+    () => [props.onVibeEnterChange, vibeEnterSends()] as const,
     ([notify, enabled]) => { notify?.(enabled); },
   );
 

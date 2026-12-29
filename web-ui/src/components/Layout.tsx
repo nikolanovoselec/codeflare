@@ -104,7 +104,7 @@ const Layout: Component<LayoutProps> = (props) => {
   };
   const migrationRetry = createMigrationRetry();
   const [isSettingsOpen, setIsSettingsOpen] = createSignal(false);
-  const [vibeEnterSends, setVibeEnterSends] = createSignal(false);
+  const [vibeEnterSends, setVibeEnterSends] = createSignal<boolean | undefined>(undefined);
   const [splashCursorEnabled, setSplashCursorEnabled] = createSignal(loadSplashCursorEnabled());
   const splashCursorPreference = {
     enabled: splashCursorEnabled,
@@ -1933,7 +1933,7 @@ const Layout: Component<LayoutProps> = (props) => {
                   style={{ display: selected() || showOutgoing() ? undefined : 'none', visibility: preloading() ? 'hidden' : undefined }}
                   inert={preloading() || showOutgoing()}>
                   <PiWebChat sessionId={frame.id} generation={frame.generation} status={frameStatus()}
-                    vibeEnterSends={selectedOpen() && vibeEnterSends()}
+                    vibeEnterSends={selectedOpen() ? vibeEnterSends() : undefined}
                     progressInMenu={modeAvailable()} onRetry={selected() ? retryPiConversation() : undefined}
                     conversationAction={conversationAction()}
                     onConversationChange={(action, phase) => {

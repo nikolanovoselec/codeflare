@@ -8243,13 +8243,14 @@ async function applyFixtureGraphite(page) {
 }
 
 // Exercise the pinned editor without submitting a model turn.
-async function verifyVibeMobileEnter(page, send) {
+async function verifyVibeMobileEnter(page, send, coarse = true) {
   const binding = await transform(await readFile(new URL('../../web-ui/src/lib/vibe-enter.ts', import.meta.url), 'utf8'),
     { loader: 'ts', format: 'iife', globalName: 'vibe' });
   try {
-    await send('Emulation.setTouchEmulationEnabled', { enabled: true });
+    await send('Emulation.setTouchEmulationEnabled', { enabled: coarse });
     await page(`(async () => {
       ${binding.code}
+      if (matchMedia('(pointer: coarse)').matches !== ${coarse}) throw Error('Wrong primary pointer for Vibe Enter');
       const shell = document.querySelector('pi-web-app').shadowRoot;
       const composer = shell.querySelector('prompt-editor');
       const content = composer.view.contentDOM;
@@ -8261,10 +8262,12 @@ async function verifyVibeMobileEnter(page, send) {
       let restore;
       try {
         composer.onSend = text => messages.push(text);
+        restore = vibe.bindVibeEnter(shell, false);
         composer.replaceText('draft');
         key('Enter');
         if (messages.length || composer.view.state.doc.lines !== 2) throw Error('Mobile Enter should start a new line by default');
-        restore = vibe.bindVibeEnter(shell);
+        restore();
+        restore = vibe.bindVibeEnter(shell, true);
         composer.replaceText('composing');
         key('Enter', { isComposing: true });
         if (messages.length) throw Error('Composition must not send the draft');
@@ -8279,7 +8282,7 @@ async function verifyVibeMobileEnter(page, send) {
         key('Enter');
         if (messages.length !== 1 || messages[0] !== 'message') throw Error('Mobile Enter must send the draft once');
         restore();
-        restore = undefined;
+        restore = vibe.bindVibeEnter(shell, false);
         composer.replaceText('next');
         key('Enter');
         if (messages.length !== 1 || composer.view.state.doc.lines !== 2) throw Error('Turning off must restore multiline input');
@@ -8460,8 +8463,9 @@ async function verifyVibeComposerHint(page, send, until) {
     }
     await verifyVibeMobileEnter(page, send);
     await send('Emulation.setDeviceMetricsOverride', { width: 1080, height: 844, deviceScaleFactor: 1, mobile: false });
-    // Landscape tablets keep the touch shortcut even at desktop layout widths.
+    // A tablet trackpad selects the fine-pointer binding at the same width.
     await verifyVibeMobileEnter(page, send);
+    await verifyVibeMobileEnter(page, send, false);
     await checkAttachmentAccent();
     await page(narrowPane);
     const result = await checkHint('Narrow pane in a wide viewport');

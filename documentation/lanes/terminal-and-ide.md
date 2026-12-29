@@ -524,7 +524,7 @@ For [Vibe speaker presentation](../../sdd/spec/agents.md#req-agent-321-vibe-tran
 
 On a phone or touch tablet, open **Settings → Session Defaults → Vibe Mode**. **Enter key as send** is off by default, so Enter starts a new line. Turn it on to send from the keyboard. Shift+Enter still adds a line with a physical keyboard. The choice stays in this browser.
 
-On iOS, iPadOS and Android, try the switch with a draft already open. Rotate to landscape and check that the shortcut stays active. On a tablet, repeat in split view. Check that Enter sends once, still selects a highlighted command first, and never sends while confirming composed text. Turn it off and verify multiline input and the Send button. Check that Code Mode and other text fields are unchanged and the switch is absent on desktop, even in a narrow window.
+On iOS, iPadOS and Android, try the switch with a draft already open. Rotate to landscape and check that the shortcut stays active. On a tablet, repeat in split view and with a mouse or trackpad attached. Confirm the switch remains visible and Enter follows the saved choice. Check that Enter sends once, still selects a highlighted command first, and never sends while confirming composed text. Turn it off and verify multiline input and the Send button. Check that Code Mode and other text fields are unchanged and the switch is absent on desktop, even in a narrow window.
 
 For [REQ-AGENT-314](../../sdd/spec/agents.md#req-agent-314-chat-composer-branding), the empty composer displays “What would you like to do? Use / for commands, @ for files and # for models...” and exposes the same accessible hint and the name “Message Codeflare”.
 

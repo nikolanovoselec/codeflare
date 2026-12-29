@@ -196,7 +196,9 @@ describe('SettingsPanel Component / REQ-AGENT-019 (branded settings UI)', () => 
     sessionStoreState.saasMode = false;
     const touch = device !== 'Desktop';
     const admin = device === 'iPhone';
-    mobileState.mobile = touch;
+    // The iPad has a trackpad as its primary pointer, so desktop paste is also available.
+    mobileState.mobile = device === 'iPhone';
+    Object.defineProperty(navigator, 'maxTouchPoints', { configurable: true, value: touch ? 5 : 0 });
     const agent = vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue(device);
     const rect = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(() => new DOMRect(30, 60, 120, 40));
     vi.mocked(getTourProgress).mockResolvedValueOnce({ automatic: true, tours: { settings: 'fast-start' } });
@@ -229,7 +231,7 @@ describe('SettingsPanel Component / REQ-AGENT-019 (branded settings UI)', () => 
       expect(sections).toEqual(['appearance', 'session', 'deploy', 'mcp', 'tours', ...(admin ? ['admin'] : [])].map(s => `accordion-header-${s}`));
       expect(labels).toEqual(expect.arrayContaining(['Sync workspace files', 'Auto-sleep', 'Cloudflare', 'MCP portals', 'Automatic tours', 'Replay a tour', 'Reset tour progress']));
       expect(labels.includes('Enter to send')).toBe(touch);
-      expect(labels.includes('Right-click paste')).toBe(!touch);
+      expect(labels.includes('Right-click paste')).toBe(!mobileState.mobile);
       expect(tours.saved('settings')).toBe('completed');
       expect(tours.automatic()).toBe(true);
       expect(sessionStoreState.preferences.workspaceSyncEnabled).toBe(false);
@@ -238,7 +240,10 @@ describe('SettingsPanel Component / REQ-AGENT-019 (branded settings UI)', () => 
       tours.start('settings');
       await waitFor(() => expect(screen.getByTestId('accordion-header-appearance')).toHaveAttribute('aria-expanded', 'true'));
       expect(await screen.findByRole('button', { name: 'Back' })).toBeDisabled();
-    } finally { mobileState.mobile = false; rect.mockRestore(); agent.mockRestore(); }
+    } finally {
+      Reflect.deleteProperty(navigator, 'maxTouchPoints');
+      mobileState.mobile = false; rect.mockRestore(); agent.mockRestore();
+    }
   });
 
   it.each([false, true])('REQ-AGENT-228 AC4: MCP Settings is available in both Pi modes and all subscription modes (enterprise=%s)', async enterprise => {
@@ -1252,33 +1257,38 @@ describe('SettingsPanel Component / REQ-AGENT-019 (branded settings UI)', () => 
 
   it('hides Enter key as send outside mobile Session Defaults', () => {
     saveSettings({ vibeEnterSends: true });
-    const [enabled, update] = createSignal(true);
+    const [enabled, update] = createSignal<boolean | undefined>(true);
     render(() => <SettingsPanel isOpen onClose={() => {}} onVibeEnterChange={update} />);
     fireEvent.click(screen.getByTestId('accordion-header-session'));
     expect(screen.queryByText('Enter key as send')).not.toBeInTheDocument();
-    expect(enabled()).toBe(false);
+    expect(enabled()).toBeUndefined();
   });
 
   it.each([
-    ['landscape iPhone', 'iPhone', 844, true],
-    ['landscape Android phone', 'Android 15; Mobile', 900, true],
-    ['split-screen iPad', 'iPad; Mobile', 390, true],
-    ['split-screen Android tablet', 'Android 15; Tablet', 390, true],
-    ['landscape iPad with desktop user agent', 'Macintosh; Intel Mac OS X', 1366, true],
-    ['portrait Android tablet', 'Android 15; Tablet', 820, true],
-    ['narrow desktop window', 'Macintosh; Intel Mac OS X', 390, false],
-  ] as const)('applies the saved Vibe shortcut by device, not viewport: %s', (_, userAgent, width, touch) => {
-    mobileState.mobile = touch;
+    ['landscape iPhone', 'iPhone', 844, true, 5, true],
+    ['landscape Android phone', 'Android 15; Mobile', 900, true, 5, true],
+    ['split-screen iPad', 'iPad; Mobile', 390, true, 5, true],
+    ['split-screen Android tablet', 'Android 15; Tablet', 390, true, 5, true],
+    ['landscape iPad with trackpad', 'Macintosh; Intel Mac OS X', 1366, false, 5, true],
+    ['Android tablet with mouse', 'Android 15; Tablet', 820, false, 5, true],
+    ['narrow desktop window', 'Macintosh; Intel Mac OS X', 390, false, 0, false],
+    ['touchscreen laptop', 'Windows NT 10.0', 1366, false, 10, false],
+  ] as const)('applies the saved Vibe shortcut by device, not viewport: %s', (_, userAgent, width, coarse, points, eligible) => {
+    mobileState.mobile = coarse;
     vi.stubGlobal('innerWidth', width);
+    Object.defineProperty(navigator, 'maxTouchPoints', { configurable: true, value: points });
+    const platform = vi.spyOn(navigator, 'platform', 'get').mockReturnValue(userAgent.includes('Macintosh') ? 'MacIntel' : '');
     const agent = vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue(userAgent);
     try {
       saveSettings({ vibeEnterSends: true });
-      const [enabled, update] = createSignal(!touch);
+      const [enabled, update] = createSignal<boolean | undefined>(false);
       render(() => <SettingsPanel isOpen onClose={() => {}} onVibeEnterChange={update} />);
       fireEvent.click(screen.getByTestId('accordion-header-session'));
-      expect(!!screen.queryByRole('switch', { name: 'Enter key as send' })).toBe(touch);
-      expect(enabled()).toBe(touch);
+      expect(!!screen.queryByRole('switch', { name: 'Enter key as send' })).toBe(eligible);
+      expect(enabled()).toBe(eligible ? true : undefined);
     } finally {
+      Reflect.deleteProperty(navigator, 'maxTouchPoints');
+      platform.mockRestore();
       agent.mockRestore();
       vi.unstubAllGlobals();
       mobileState.mobile = false;
@@ -1287,8 +1297,9 @@ describe('SettingsPanel Component / REQ-AGENT-019 (branded settings UI)', () => 
 
   it.each(['iPhone', 'iPad', 'Android 15; Tablet'])('persists the opt-in Enter key as send switch for Vibe Mode on %s', device => {
     const agent = vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue(device);
-    mobileState.mobile = true;
-    const [enabled, update] = createSignal(false);
+    mobileState.mobile = device === 'iPhone';
+    Object.defineProperty(navigator, 'maxTouchPoints', { configurable: true, value: 5 });
+    const [enabled, update] = createSignal<boolean | undefined>(undefined);
     try {
       const open = () => {
         render(() => <SettingsPanel isOpen onClose={() => {}} onVibeEnterChange={update} />);
@@ -1297,6 +1308,7 @@ describe('SettingsPanel Component / REQ-AGENT-019 (branded settings UI)', () => 
         return session.getByRole('switch', { name: 'Enter key as send' });
       };
       const toggle = open();
+      expect(enabled()).toBe(false);
       expect(toggle).toHaveAttribute('aria-checked', 'false');
       expect(toggle).toHaveAccessibleDescription(/Vibe Mode/);
       fireEvent.click(screen.getByText('Enter key as send'));
@@ -1309,7 +1321,10 @@ describe('SettingsPanel Component / REQ-AGENT-019 (branded settings UI)', () => 
       expect(enabled()).toBe(false);
       cleanup();
       expect(open()).toHaveAttribute('aria-checked', 'false');
-    } finally { agent.mockRestore(); mobileState.mobile = false; }
+    } finally {
+      Reflect.deleteProperty(navigator, 'maxTouchPoints');
+      agent.mockRestore(); mobileState.mobile = false;
+    }
   });
 
   describe('Clipboard Access Toggle', () => {

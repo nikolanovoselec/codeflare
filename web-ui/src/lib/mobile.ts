@@ -119,6 +119,14 @@ export function isIOSDevice(): boolean {
     || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 }
 
+// A trackpad can make the primary pointer fine even in tablet split view.
+// Touch points alone would also admit touchscreen laptops.
+export function isVibeTouchTablet(): boolean {
+  if (typeof navigator === 'undefined' || !(navigator.maxTouchPoints > 0)) return false;
+  return (isIOSDevice() && !/iPhone|iPod/.test(navigator.userAgent))
+    || (/Android/i.test(navigator.userAgent) && !/\bMobile\b/i.test(navigator.userAgent));
+}
+
 /**
  * iOS/iPadOS exposes the Notification API only inside an installed Home Screen
  * web app, never in a plain Safari tab. When that is why notifications are
