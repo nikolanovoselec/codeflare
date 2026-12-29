@@ -476,9 +476,11 @@ function session(pi: ExtensionAPI, ctx: ExtensionContext, register: Register | u
       const prior = checkpoints.get(id);
       if (prior?.revision === checkpoint.revision) continue;
       const outstanding = !activating && results.has(id);
-      // Adding prerequisites does not erase work already observed for this task.
       invalidate(id);
-      const next = activating ? checkpoint : { ...prior, ...checkpoint };
+      // While active, only standalone prerequisite additions can change the
+      // revision. Keep the checkpoint held by admitted calls, never across activation.
+      const next = !activating && prior ? prior : checkpoint;
+      next.revision = checkpoint.revision;
       checkpoints.set(id, next);
       save({ checkpoint: next });
       if (outstanding) feedback({ id, validation: 'unverified' }, randomUUID(), digest(task));
@@ -650,7 +652,9 @@ function session(pi: ExtensionAPI, ctx: ExtensionContext, register: Register | u
       const checkpoint = workCalls.get(callId);
       if (!enabled || !checkpoint || checkpoints.get(checkpoint.id) !== checkpoint) return;
       const task = current(manager).tasks.find(t => t.id === checkpoint.id && t.status === 'in_progress');
-      if (!task || checkpoint.revision !== revision(task)) return;
+      if (!task) return;
+      // Native Todo commits an edge before its tool_result reaches Validator.
+      if (checkpoint.revision !== revision(task)) changed();
       let item = focus(cwd, name, input, details);
       let action = item ? undefined : operation(name, input, details);
       if (!item && !action) return;

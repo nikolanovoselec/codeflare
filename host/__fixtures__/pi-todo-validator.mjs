@@ -163,7 +163,7 @@ async function fixture(t, { queued = false, missing = '', child = false, persist
     manager.appendMessage(message);
     await emit('message_end', { message });
   }
-  async function call(args, { nested = false, output = proof, error = false, readText = false, allowBlock = false } = {}) {
+  async function call(args, { nested = false, output = proof, error = false, readText = false, allowBlock = false, beforeResult } = {}) {
     const toolName = args.command ? 'bash' : 'todo';
     const event = { toolName, toolCallId: nested ? `outer/${++sequence}` : `call-${++sequence}`,
       ...(nested && { parentToolCallId: 'outer' }) };
@@ -175,6 +175,7 @@ async function fixture(t, { queued = false, missing = '', child = false, persist
       : await tool.execute(event.toolCallId, structuredClone(args), undefined, undefined, ctx);
     // Controlled tests drive the child after commit. Keep its caller's result
     // separate so tests can also assert when the parent actually resumes.
+    if (beforeResult) await beforeResult();
     const response = emit('tool_result', { ...event, input: args, ...result, isError: error });
     if (!readText && args.status === 'completed' && states.at(-1)?.tasks.some(r => r.id === args.id && r.validation === 'checking')) {
       return { ...result.details, response };

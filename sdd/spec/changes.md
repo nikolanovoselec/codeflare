@@ -6,7 +6,7 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 
 ## 2026-12-29
 
-- REQ-AGENT-347 AC2/4: Bind Validator activity before tool execution. Require explicit task selection when remediation interrupts overlapping work, and discard late results across pause without clearing unresolved findings.
+- REQ-AGENT-364, REQ-AGENT-347 AC2/4: Bind work at admission, preserve it through prerequisite additions and keep completion separate. Require fresh selection when remediation interrupts overlapping work. Ignore late results across pause without clearing unresolved findings.
 
 - REQ-AGENT-302, REQ-AGENT-343: Preserve complete deployment links in longer Loop waits and prevent clipped Markdown URLs in older waits from opening the wrong run.
 
