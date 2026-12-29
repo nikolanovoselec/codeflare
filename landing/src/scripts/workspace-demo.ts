@@ -12,7 +12,8 @@ export function comparisons(strip: HTMLElement, dialog: HTMLDialogElement, toggl
     fade?.cancel();
     clock?.pause();
   }
-  let choice: number | undefined;
+  const initialSplit = 50;
+  let choice = initialSplit;
   let manual = false;
   let clock: Animation | undefined;
   let fade: Animation | undefined;
@@ -43,8 +44,7 @@ export function comparisons(strip: HTMLElement, dialog: HTMLDialogElement, toggl
   }));
 
   function render(stage: HTMLElement) {
-    // Only the inline phone preview defaults to coral. Zoom respects explicit endpoints too.
-    const value = choice ?? (narrow.matches && stage !== enlarged ? 100 : 50);
+    const value = choice;
     const slider = stage.querySelector<HTMLElement>('[role=slider]')!;
     const unit = stage.classList.contains('phones') ? 'cqw' : '%';
     stage.style.setProperty('--divider', `${value}${unit}`);
@@ -66,6 +66,16 @@ export function comparisons(strip: HTMLElement, dialog: HTMLDialogElement, toggl
     slider.setAttribute('aria-valuetext', ide ? `${value}% light, ${100 - value}% dark` : `${value}% coral, ${100 - value}% blue`);
   }
 
+  function setSplit(value: number) {
+    choice = value;
+    stages.forEach(render);
+  }
+
+  // Back/forward cache restores this gallery without running initialization again.
+  doc.defaultView!.addEventListener('pageshow', event => {
+    if (event.persisted) setSplit(initialSplit);
+  });
+
   for (const stage of stages) {
     const links = Array.from(stage.querySelectorAll('a'));
     let opener: HTMLAnchorElement;
@@ -75,11 +85,9 @@ export function comparisons(strip: HTMLElement, dialog: HTMLDialogElement, toggl
     const slider = stage.querySelector<HTMLElement>('[role=slider]')!;
     const figure = stage.closest('figure')!;
     const fallback = figure.querySelector('figcaption a') as HTMLAnchorElement;
-    const value = () => Number(slider.getAttribute('aria-valuenow'));
     const choose = (amount: number) => {
       holdDesktop();
-      choice = Math.min(100, Math.max(0, Math.round(amount)));
-      stages.forEach(item => render(item));
+      setSplit(Math.min(100, Math.max(0, Math.round(amount))));
     };
     render(stage);
     stage.dataset.ready = '';
@@ -99,21 +107,21 @@ export function comparisons(strip: HTMLElement, dialog: HTMLDialogElement, toggl
 
     slider.addEventListener('focus', holdDesktop);
     slider.addEventListener('keydown', event => {
-      const target = { ArrowLeft: value() - 5, ArrowDown: value() - 5, ArrowRight: value() + 5,
-        ArrowUp: value() + 5, Home: 0, End: 100 };
+      const target = { ArrowLeft: choice - 5, ArrowDown: choice - 5, ArrowRight: choice + 5,
+        ArrowUp: choice + 5, Home: 0, End: 100 };
       if (!Object.hasOwn(target, event.key)) return;
       event.preventDefault();
       event.stopPropagation();
       choose(target[event.key as keyof typeof target]);
     });
-    let drag: { id: number; previous?: number; start: number; x: number; y: number; grip: boolean; moved: boolean } | undefined;
+    let drag: { id: number; start: number; x: number; y: number; grip: boolean; moved: boolean } | undefined;
     let suppressClick = false;
     stage.addEventListener('pointerdown', event => {
       if (drag || event.button > 0) return;
       suppressClick = false;
       const grip = slider.contains(event.target as Node);
       if (!grip && (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey || containsSelection(stage))) return;
-      drag = { id: event.pointerId, previous: choice, start: value(),
+      drag = { id: event.pointerId, start: choice,
         x: event.clientX, y: event.clientY, grip, moved: false };
       if (grip) {
         slider.setPointerCapture(event.pointerId);
@@ -147,9 +155,8 @@ export function comparisons(strip: HTMLElement, dialog: HTMLDialogElement, toggl
     });
     const cancel = (event: PointerEvent) => {
       if (!drag || drag.id !== event.pointerId) return;
-      choice = drag.previous;
+      setSplit(drag.start);
       drag = undefined;
-      stages.forEach(item => render(item));
     };
     stage.addEventListener('pointercancel', cancel);
     stage.addEventListener('lostpointercapture', event => {
