@@ -6011,7 +6011,7 @@ None.
 
 **Constraints:**
 
-- Standalone monitoring cannot replace PR review or exact-head CI.
+- Standalone monitoring must not replace PR review, reserve the PR monitor slot, satisfy exact-head CI, or invalidate a concurrent PR round.
 - Reattach only when still authorized; never redispatch to resume monitoring.
 
 **Priority:** P1
