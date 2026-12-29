@@ -10,11 +10,6 @@ interface ExtendedNavigator extends Navigator {
     addEventListener: (type: string, listener: () => void) => void;
     removeEventListener: (type: string, listener: () => void) => void;
   };
-  userAgentData?: {
-    mobile?: boolean;
-    platform: string;
-    brands: Array<{ brand: string; version: string }>;
-  };
   connection?: {
     effectiveType: string;
     downlink: number;
@@ -62,11 +57,6 @@ if (tabletQuery) {
 
 export function isMobile(): boolean {
   return mobile();
-}
-
-// Browser identity, not the current pane width: phones rotate and tablets split.
-export function isPhoneBrowser(): boolean {
-  return nav.userAgentData?.mobile ?? /iPhone|iPod|Android.*\bMobile\b/i.test(nav.userAgent);
 }
 
 export function getTerminalViewportClass(): TerminalViewportClass {
@@ -127,6 +117,14 @@ export function isIOSDevice(): boolean {
   if (typeof navigator === 'undefined') return false;
   return /iPad|iPhone|iPod/.test(navigator.userAgent)
     || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+}
+
+// A trackpad can make the primary pointer fine even in tablet split view.
+// Touch points alone would also admit touchscreen laptops.
+export function isVibeTouchTablet(): boolean {
+  if (typeof navigator === 'undefined' || !(navigator.maxTouchPoints > 0)) return false;
+  return (isIOSDevice() && !/iPhone|iPod/.test(navigator.userAgent))
+    || (/Android/i.test(navigator.userAgent) && !/\bMobile\b/i.test(navigator.userAgent));
 }
 
 /**

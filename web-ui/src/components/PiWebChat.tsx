@@ -247,9 +247,10 @@ function StockChatFrame(props: ConversationFeedback & {
   // laid out, but covered from mount through the existing style check.
   const [styling, setStyling] = createSignal(true);
   const [labelShell, setLabelShell] = createSignal<ShadowRoot | null>(null);
-  createEffect(() => props.vibeEnterSends && !props.workflowBlocked && !props.startupQuestion
-    && !props.conversationAction && !props.showFailure && labelShell(), shell => {
-    if (shell) return bindVibeEnter(shell);
+  // Undefined leaves desktop and parked frames alone; false requests multiline entry.
+  createEffect(() => [props.vibeEnterSends, !props.workflowBlocked && !props.startupQuestion
+    && !props.conversationAction && !props.showFailure && labelShell()] as const, ([enabled, shell]) => {
+    if (shell && enabled !== undefined) return bindVibeEnter(shell, enabled);
   });
   let stopStyling: (() => void) | undefined;
   let brandingObserver: MutationObserver | undefined;
