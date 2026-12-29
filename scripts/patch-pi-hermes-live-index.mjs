@@ -256,6 +256,10 @@ let failureStore = change(files['src/store/memory-store.ts'],
     return this.failureEntries.map(entry => this.decodeEntry(entry))
       .filter(entry => project === undefined || entry.project === project)
       .map(entry => entry.text);`);
+// Hermes has no separate failure limit. Both scopes share one file with the
+// same Host limit as MEMORY.md, so use the default memory limit without doubling it.
+failureStore = change(failureStore,
+  '    if (target === "failure") return this.config.memoryCharLimit * 2; // Failures get more space\n', '');
 failureStore = change(failureStore,
   'const matches = plannedEntries.filter((entry) => this.stripMetadata(entry).includes(oldText));',
   `const matches = plannedEntries.filter(entry => {
