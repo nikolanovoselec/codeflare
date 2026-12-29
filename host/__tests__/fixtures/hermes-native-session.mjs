@@ -89,6 +89,16 @@ globalThis.fetch = async (input, init) => {
       assert.equal(body.tools?.length ?? 0, 0);
       const oldText = lastUser.split('\n').find(line => line.startsWith('RedundantQuartz '));
       assert.ok(oldText);
+      if (target === 'failure') {
+        const global = lastUser.includes(facts.lesson);
+        assert.notEqual(global, lastUser.includes('WorkspaceQuartz'), 'never combine failure scopes in a model request');
+        const retained = global ? facts.lesson : 'WorkspaceQuartz: check manifests.';
+        return completion(JSON.stringify({ operations: [
+          { action: 'remove', target, old_text: oldText.trim() },
+          { action: 'remove', target, old_text: retained },
+          { action: 'add', target, category: 'failure', content: retained },
+        ] }));
+      }
       return completion(JSON.stringify({ operations: [{ action: 'remove', target, old_text: oldText.trim() }] }));
     }
     if (lastUser.includes('--- User Correction to Save ---')) {
@@ -611,7 +621,17 @@ async function run() {
     const after = markdown();
     for (const key of Object.keys(paths)) {
       assert.ok(after[key].length < before[key].length);
-      assert.equal(after[key].trim(), facts[key], `retained ${key} fact`);
+      if (key !== 'lesson') assert.equal(after[key].trim(), facts[key], `retained ${key} fact`);
+    }
+    const failures = after.lesson.trim().split('\n§\n');
+    assert.equal(failures.length, 2);
+    for (const [fact, project] of [[facts.lesson, null], ['WorkspaceQuartz: check manifests.', 'workspace']]) {
+      const entry = failures.find(line => line.includes(fact));
+      assert.ok(entry, `retained ${fact}`);
+      assert.equal(entry.includes('project64=d29ya3NwYWNl'), project !== null);
+      const result = await f.search({ query: fact.split(':')[0], target: 'failure', project });
+      assert.equal(result.details.count, 1, JSON.stringify(result));
+      assert.ok(result.details.output.includes(project ? 'scope=project:workspace' : 'scope=global'));
     }
     for (const dir of [memoryDir, workspaceMemoryDir]) {
       const ledger = readFileSync(join(dir, '.memory-ledger.jsonl'), 'utf8');

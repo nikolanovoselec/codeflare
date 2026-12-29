@@ -4,6 +4,10 @@ Semantic changes to the specification. Git history captures diffs; this file cap
 
 Earlier history is retained in the [November archive](changes-archive-2026-11.md).
 
+## 2026-12-29
+
+- REQ-MEM-040: Preserve global and workspace failure attribution when manual consolidation merges redundant entries.
+
 ## 2026-12-28
 
 - REQ-AGENT-343: Make Markdown links in confirmed Loop and Goal outcomes clickable in live and replayed Vibe Chat without fetching images.

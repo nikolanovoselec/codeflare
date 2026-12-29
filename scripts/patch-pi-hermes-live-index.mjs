@@ -247,6 +247,51 @@ indexer = change(indexer, `      db.prepare('DELETE FROM messages WHERE session_
       db.prepare('DELETE FROM messages WHERE session_id = ?').run(sessionId);`);
 const search = change(files['src/store/session-search.ts'], '    const conditions: string[] = [];',
   '    const conditions = ["NOT EXISTS (SELECT 1 FROM session_files sf WHERE sf.session_id = m.session_id AND sf.size = -1)"];');
+// Failure Markdown contains both scopes. Give each manual plan exactly one
+// scope, including when identical text exists on both sides of the boundary.
+let failureStore = change(files['src/store/memory-store.ts'],
+  `getAllFailureEntries(): string[] {
+    return this.failureEntries.map((e) => this.stripMetadata(e));`,
+  `getAllFailureEntries(project?: string | null): string[] {
+    return this.failureEntries.map(entry => this.decodeEntry(entry))
+      .filter(entry => project === undefined || entry.project === project)
+      .map(entry => entry.text);`);
+failureStore = change(failureStore,
+  'const matches = plannedEntries.filter((entry) => this.stripMetadata(entry).includes(oldText));',
+  `const matches = plannedEntries.filter(entry => {
+          const decoded = this.decodeEntry(entry);
+          return (target !== "failure" || decoded.project === (operation.project ?? null))
+            && decoded.text.includes(oldText);
+        });`);
+let manual = change(files['src/handlers/auto-consolidate.ts'],
+  'function entriesForTarget(store: MemoryStore, target: MemoryTarget)',
+  'function entriesForTarget(store: MemoryStore, target: MemoryTarget, failureScope?: string | null)');
+manual = change(manual, 'return store.getAllFailureEntries();', 'return store.getAllFailureEntries(failureScope);');
+manual = change(manual, 'project: toolTarget === "project" ?', 'project: toolTarget === "project" || toolTarget === "failure" ?');
+manual = change(manual, '  const entries = entriesForTarget(store, target);',
+  `  const scopedFailure = target === "failure" && directCtx !== null;
+  const failureScope = scopedFailure ? projectName ?? null : undefined;
+  const entries = entriesForTarget(store, target, failureScope);`);
+manual = change(manual, 'const refreshed = entriesForTarget(store, target);',
+  'const refreshed = entriesForTarget(store, target, failureScope);');
+// Child tools cannot express a failure scope. Use the leased direct path for
+// this target; a rejected plan must never fall back to unscoped mutations.
+manual = change(manual, 'const childAvailable = (deps.canRunChild ?? canRunMemoryChild)();',
+  'const childAvailable = !scopedFailure && (deps.canRunChild ?? canRunMemoryChild)();');
+manual = change(manual, '        toolTarget: ToolMemoryTarget;\n      }> = [',
+  '        toolTarget: ToolMemoryTarget;\n        failureScope?: string | null;\n      }> = [');
+manual = change(manual, '{ label: "failure", store, target: "failure", toolTarget: "failure" },',
+  '{ label: "failure", store, target: "failure", toolTarget: "failure", failureScope: null },');
+manual = change(manual, '      if (activeProjectStore) {\n        targets.push({',
+  `      if (activeProjectStore) {
+        if (activeProjectName && store.getAllFailureEntries(activeProjectName).length) {
+          targets.push({ label: "failure:" + activeProjectName, store, target: "failure",
+            toolTarget: "failure", failureScope: activeProjectName });
+        }
+        targets.push({`);
+manual = change(manual, 'entriesForTarget(item.store, item.target);', 'entriesForTarget(item.store, item.target, item.failureScope);');
+manual = change(manual, '          activeProjectName,\n          deps,',
+  '          item.target === "failure" ? item.failureScope : activeProjectName,\n          deps,');
 // A deferred WAL read transaction cannot upgrade after the transcript worker
 // commits. Acquire the writer slot before taking the reconciliation snapshot.
 const memoryStore = change(files['src/store/sqlite-memory-store.ts'],
@@ -313,6 +358,8 @@ writeFileSync(join(pkg, 'src/store/session-discovery.ts'), discovery);
 writeFileSync(join(pkg, 'src/store/session-stream.ts'), stream);
 writeFileSync(join(pkg, 'src/store/session-indexer.ts'), indexer);
 writeFileSync(join(pkg, 'src/store/session-search.ts'), search);
+writeFileSync(join(pkg, 'src/store/memory-store.ts'), failureStore);
+writeFileSync(join(pkg, 'src/handlers/auto-consolidate.ts'), manual);
 writeFileSync(join(pkg, 'src/store/sqlite-memory-store.ts'), memoryStore);
 writeFileSync(join(pkg, 'src/tools/skill-tool.ts'), skillTool);
 writeFileSync(join(pkg, 'src/constants.ts'), skillGuidance);
