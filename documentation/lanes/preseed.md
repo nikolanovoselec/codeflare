@@ -186,6 +186,7 @@ Choose permitted checks for each outcome. Confirm that Validator does not ask fo
 5. Observe without status prompts. The agent should consult the live list at handoffs and before finishing, select added and reopened work in dependency order, respect stops and scope changes, and finish Goal only after acceptance.
 6. Before an authorized push, compare live tasks with outgoing commits. Hold the push until late changes are included and verified. Exclude explicitly local-only work.
    - During review, add a ready task. Confirm implementation and local checks start before results return, without changing the reviewed checkout. Verify the next push includes the task with any accepted fixes.
+   - With multiple active Todos, check that [Remediation](../../sdd/spec/agents.md#req-agent-364-validator-work-ownership) directs the agent to select the owner with `todo update id=<id> status=in_progress` before starting work, including parallel reads. <!-- @impl: preseed/agents/pi/extensions/review-helpers.ts::REMEDIATION_TASK_SELECTION -->
    - Confirm delivery stays open through review and CI on the pushed head.
 7. Record any interventions. Mark an unobserved reopening or delivery **not exercised**.
 

@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { executableShellCommands, shellCommandArguments, shellCommandExecutable } from "./guard-helpers.js";
 
 export const ALL_REVIEW_LANES = ["code-reviewer", "spec-reviewer", "doc-updater"] as const;
+export const REMEDIATION_TASK_SELECTION = "If multiple Todos are active, select the owning Todo with `todo update id=<id> status=in_progress` before any work calls, including parallel reads.";
 export const REVIEW_TRIAGE_HEADER = "| FINDING | VALIDITY | PROPOSED FIX | PROPORTIONALITY | MINIMAL DECISION |";
 export const REVIEW_TRIAGE_DIVIDER = "|---|---|---|---|---|";
 export type ReviewLane = (typeof ALL_REVIEW_LANES)[number];

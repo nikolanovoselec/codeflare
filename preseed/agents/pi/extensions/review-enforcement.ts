@@ -40,6 +40,7 @@ import {
   verifiedPrRepositoryHost,
   escapeReviewTriageCell,
   REVIEW_TRIAGE_DIVIDER,
+  REMEDIATION_TASK_SELECTION,
   REVIEW_TRIAGE_HEADER,
   isReviewMergeCommand,
   isReviewTransitionSuspended,
@@ -719,7 +720,9 @@ function fixFollowUp(round: ActiveRound, submission: TriageSubmission) {
       `- Head: \`${round.identity.head}\``,
       `- Scope: ${scopeSummary(round.pr, round.range)}`,
       "- Review completion: saved", "",
-      "Apply only accepted minimal decisions from the preceding triage as review fixes. Check the live task list and user instructions separately.",
+      "Check the live task list and user instructions separately.",
+      REMEDIATION_TASK_SELECTION,
+      "Apply only accepted minimal decisions from the preceding triage as review fixes.",
       accepted.length > 0
         ? `Accepted decision text (JSON): ${JSON.stringify(accepted.map(({ decision }) => decision.text))}`
         : "No fixes were accepted. Still include authorized additions.",

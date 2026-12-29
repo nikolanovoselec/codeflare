@@ -1676,6 +1676,7 @@ describe('Pi marker-or-dialog review ingress', () => {
       const fix = app.sent.find((message) => message.customType === 'pr-boundary-fix-follow-up');
       expect(marker.status).toBe('complete');
       expect(fix).toMatchObject({ display: false, content: expect.stringContaining('Apply only accepted minimal decisions') });
+      expect(fix?.content).toContain('If multiple Todos are active, select the owning Todo with `todo update id=<id> status=in_progress` before any work calls, including parallel reads.');
       expect(fix?.content).toContain('No fixes were accepted. Still include authorized additions');
       expect(fix?.content).toContain('If neither exists, do not edit, commit or push');
       expect(fix?.content).not.toContain('No fixes were accepted. Do not edit');
@@ -1910,7 +1911,7 @@ describe('Pi marker-or-dialog review ingress', () => {
     const fix = app.sent.at(-1)!;
     expect(fix.customType).toBe('pr-boundary-fix-follow-up');
     expect(fix.content).toContain('**Phase:** Remediation');
-    expect(fix.content).toContain('Narrow accepted correction');
+    expect(fix.content).toMatch(/If multiple Todos are active, select the owning Todo with `todo update id=<id> status=in_progress` before any work calls, including parallel reads\.[\s\S]*Narrow accepted correction/);
     expect(fix.content).toContain('Combine authorized additions and accepted fixes in the very next push');
     expect(fix.content).toContain('Do not push fixes first');
     expect(fix.content).toContain('Respect explicit holds and separation');
