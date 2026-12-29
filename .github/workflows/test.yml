@@ -2000,7 +2000,7 @@ jobs:
       needs.changes.outputs.full == 'true' ||
       needs.changes.outputs.host == 'true'
     runs-on: ubuntu-24.04
-    timeout-minutes: 1
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -2015,6 +2015,7 @@ jobs:
       - name: Verify the pinned patch source and completion behavior
         env:
           CI_ARCHIVE_DIR: ${{ runner.temp }}/rclone-source
+        timeout-minutes: 1
         run: python3 scripts/ci/rclone-bookkeeping-source.py
 
   summary:
