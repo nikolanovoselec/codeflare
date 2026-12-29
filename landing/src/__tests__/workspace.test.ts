@@ -692,28 +692,32 @@ describe('Workspace photography (REQ-LANDING-019)', () => {
     }
   });
 
-  it('types on both sides of Anatomy through the label tour and resets with text', () => {
+  it('types both Anatomy prompts from empty on every loop and holds them through the labels', () => {
     const g = gallery();
     g.visible(true);
     g.key(g.links()[0].parentElement!.querySelector<HTMLElement>('[role=slider]')!, 'End');
     const prompts = () => Array.from(g.links()[0].querySelectorAll('[data-track]'), side => side.querySelector('[data-control=Prompt]')!.textContent!.trim());
-    const opening = prompts();
-    expect(opening).toHaveLength(2);
-    expect(opening[0]).not.toEqual(opening[1]);
-    expect(opening.every(text => text.length > 0)).toBe(true);
-    g.time(250);
-    const middle = prompts();
-    g.time(4_750);
-    prompts().forEach((text, i) => {
-      expect(middle[i].length - opening[i].length).toBeGreaterThanOrEqual(2);
-      expect(text.length).toBeGreaterThan(middle[i].length);
-    });
-    expect(prompts()[0]).toContain('A payment request timed out.');
-    expect(prompts()[1]).toContain('VMware P-31');
-    expect(prompts()[1]).toMatch(/read-only\.$/);
-    expect(prompts()[0]).toMatch(/gone through\?$/);
-    g.time(17_000);
-    expect(prompts()).toEqual(opening);
+    const checkOpening = () => {
+      expect(prompts()).toEqual(['', '']);
+      g.time(100);
+      expect(prompts()).toEqual(['A', 'I']);
+    };
+    checkOpening();
+    g.time(900);
+    const firstSecond = prompts();
+    for (const text of firstSecond) {
+      expect(text.length).toBeGreaterThanOrEqual(10);
+      expect(text.length).toBeLessThanOrEqual(14);
+    }
+    g.time(7_000);
+    const complete = prompts();
+    expect(complete[0]).toMatch(/^A payment request timed out\..*gone through\?$/);
+    expect(complete[1]).toMatch(/^Inventory VMware P-31.*read-only\.$/);
+    complete.forEach((text, i) => expect(text.startsWith(firstSecond[i])).toBe(true));
+    g.time(6_160);
+    expect(prompts()).toEqual(complete);
+    g.time(7_840);
+    checkOpening();
   });
 
   it('paces long and short requests alike and continues the IDE reply into the next request', () => {
@@ -985,8 +989,9 @@ describe('Workspace photography (REQ-LANDING-019)', () => {
             g.time(cycleMs(button.textContent!.trim()) - ms);
             return texts;
           };
-          const finish = Number(input.getAttribute('data-finish') ?? at - 1.5) * 1000;
-          const [partial, prior] = seek(finish - 300);
+          // The opening Anatomy draft types during the labels, then waits longer than the usual reading pause.
+          const opening = button.textContent!.trim() === 'Anatomy' && turn === turns[0];
+          const [partial, prior] = seek(opening ? 4_000 : at * 1000 - 1_800);
           expect(prior).toBe('');
           expect(partial!.length).toBeGreaterThan(0);
           const [draft, posted] = seek(at * 1000 + 50);

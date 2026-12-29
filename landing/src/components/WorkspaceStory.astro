@@ -100,7 +100,7 @@ const files = blue
   : ['docs', 'specs', 'src', 'tests', 'README.md', 'checkout.ts', 'retry.test.ts', 'release.md'];
 ---
 <span class:list={['story', { blue, anatomy: scene === 'Anatomy', 'rollout-chat': scene === 'VS Code', 'task-chat': scene === 'Tasks & Graph', mobile: phone }]} aria-hidden="true">
-  {scene === 'Anatomy' && <span class="anatomy-editor" data-control="Prompt"><span data-input data-type="14.2" data-finish="3.35"></span></span>}
+  {scene === 'Anatomy' && <span class="anatomy-editor" data-control="Prompt"><span data-input="from-start" data-type="14.2"></span></span>}
   {scene === 'Anatomy' && <>
     <WorkspaceHeader blue={blue} collapsed />
     <span class="anatomy-footer"><ChatFooter /></span>
