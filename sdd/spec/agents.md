@@ -2924,7 +2924,10 @@ Embedded startup request behavior is covered by [REQ-AGENT-289](#req-agent-289-e
 6. Show Loop wait and terminal Goal notices in Notifications without replaying them on history load. A refused wait reports why it did not start. Ordinary tool Events remain available independently. <!-- @impl: image/pi-web/handoff-extension.ts::workflowNotice --> <!-- @test: host/__tests__/pi-web-native-stop.test.js (REQ-AGENT-343: a refused Loop wait reaches only the current Vibe Notifications, not replayed Chat) --> <!-- @impl: image/pi-web/codeflare-chrome/browser/status-bars.js::workflowResultRenderer --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyLoopWait) -->
 7. In live and replayed Chat, confirmed Loop and Goal outcomes show Markdown links as clickable labels that wrap on phones. Use Chat’s link safety rules and leave raw HTML inert. <!-- @impl: image/pi-web/codeflare-chrome/browser/status-bars.js::workflowResultRenderer --> <!-- @impl: image/pi-web/prepare-client.mjs::patchPiWebUserText --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyWorkflowLinks) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->
 
-**Constraints:** Rendering workflow outcomes must not fetch images. Leave standalone Pi Web and stored transcript data unchanged.
+**Constraints:**
+
+- Rendering workflow outcomes must not fetch images.
+- Leave standalone Pi Web and stored transcript data unchanged.
 
 **Priority:** P2
 
