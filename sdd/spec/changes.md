@@ -6,6 +6,8 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 
 ## 2026-12-30
 
+- REQ-OPERATOR-016/047/085/231: reflect a late confirmed abort in the owner list without a detail read. Keep failed assessments visible after write reconciliation, even with logging off. Stream Pi deltas without resending the growing answer, checking credentials across fragments before releasing them.
+
 - REQ-AGENT-316: on return to Vibe, Tasks & Graphs, Validator, Loop and Goal get fresh state even if the old connection never reported a disconnect. Chat stays open with its unsent draft.
 
 - REQ-AGENT-323: returning to a short Vibe transcript resumes earlier pages after an interrupted read, even at the same viewport size. A settled foreground failure still needs a manual retry.

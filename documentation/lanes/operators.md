@@ -256,6 +256,8 @@ Flue owns its conversations, task recovery and alarms. The existing Activity own
 
 The shared Flue provider calls Activity over private RPC, not through an installed Worker, a user session or an application-facing model endpoint. Pi builds the request from the full transcript. Only the parent handles Gateway credentials, saved Pi authentication and the transport policy. Non-inference steps need no Pi profile. See [the protected operation boundary](#dispatcher-oauth-maintenance-and-phase-projection-boundary).
 
+The private stream carries text, reasoning and tool arguments as deltas. The Activity checks each frame for reflected credentials, including matches split across fragments. The receiver rebuilds Pi’s live partial message; only the original terminal event, committed before delivery, can settle the request. A replay returns that event after an empty start, without rerunning the provider.
+
 The selected Pi adapter must accept a per-request HTTP transport. Unsupported adapters fail before a credential is opened. Neither an application-supplied catalog, `models.json`, a credential command nor a coding-agent extension participates in selection. <!-- @impl: src/operators/dispatcher-sdk-storage.ts::dispatcherNativeModel -->
 
 Dispatcher cannot use an ordinary session for profile discovery, model execution or observation upload. The workspace’s private Review applicability check is separate. <!-- @impl: src/operators/dispatcher-owner-inference.ts::OperatorOwnerInferenceAuthority -->
@@ -524,6 +526,8 @@ Start with **Diagnostics** beside the owned run in Activity history, not **View*
 
 Read **first failure**, its **preceding success**, and the **current fence** separately. For example, a research read may have been returned from the journal, then rejected by Pi’s strict JSON check. A later `model_error` describes settlement, not a second failed read. A missing tool handoff is not a JSON rejection. `journal-read-denied`, `tool-json-invalid`, `model-input-invalid` and `stream-failed` identify different boundaries. Never repeat a paid request or an uncertain write to improve the evidence.
 
+A recovered write and a failed assessment can appear in the same report. **Recovered** applies to the original write only. Inspect the failed assessment even when logging was off or the final row succeeded. Do not send the reconciled write again.
+
 The trigger, authority check, package, application call, Flue dispatch, model and tool work, settlement, collection and cleanup have separate outcomes. **Recorded stages** shows retained step durations. A settings read and parse can both succeed before a final authority check times out. Aggregate elapsed time is not the final check’s duration. An upstream status or request digest is distinct from the caller’s wrapper status. Missing timing stays unknown.
 
 When preparation fails before a reservation, the parent can report `parse` or `capability` and a closed failure class. For a body limit, compare the configured bytes with the consumed lower bound, not a guessed total. A canonical request digest requires complete validation. No reservation means no operation ordinal. If the delivery changes during parsing, the refusal cannot borrow the new assessment’s identity. <!-- @impl: src/operators/activity.ts::dispatcherOperation --> <!-- @test: src/__tests__/operators/dispatcher-production.test.ts (REQ-OPERATOR-063: AC1/6 $name preparse refusal retains only closed parent-owned context) --> <!-- @test: src/__tests__/operators/dispatcher-production.test.ts (a gated preparation cannot attribute its old parse failure to the successor application delivery) -->
@@ -603,7 +607,7 @@ Each event is at most 4,096 encoded bytes. The Activity retains at most 1,536 ro
 
 ### Source-owned SDK observations
 
-Only the platform invokes the stock Flue 3 runtime. A verified receipt is admission, not settlement. A matching public read can confirm an answer, `model_error`, `faulted` or interruption. An abort request alone is not a confirmed abort. No SDK SQL, cursor polling, patched SDK, private transcript, content tracing or reconstructed stack is used. Process-wide `onReport` exposes only a closed kind; it cannot be attributed to an Activity. Child log messages cannot assert a parent failure. <!-- @impl: src/operators/dispatcher-diagnosis.ts::safeBackgroundReport -->
+Only the platform invokes the stock Flue 3 runtime. A verified receipt is admission, not settlement. A matching public read can confirm an answer, `model_error`, `faulted` or interruption. If cancellation precedes the admission receipt, the Activity list shows **stopping** until the original submission confirms the abort. That confirmation updates the list without opening the detail view. It does not prove physical resource deletion. No SDK SQL, cursor polling, patched SDK, private transcript, content tracing or reconstructed stack is used. Process-wide `onReport` exposes only a closed kind; it cannot be attributed to an Activity. Child log messages cannot assert a parent failure. <!-- @impl: src/operators/dispatcher-diagnosis.ts::safeBackgroundReport -->
 
 ### Persistence and platform limits
 

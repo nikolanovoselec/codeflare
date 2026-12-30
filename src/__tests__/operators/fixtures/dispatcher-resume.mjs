@@ -68,7 +68,7 @@ export class ProofActivity extends DurableObject {
       const events = async function* () { yield start; yield { type: 'done', reason: 'toolUse', message }; };
       return modelEventResponse(events(), AbortSignal.timeout(20000), async wire => {
         assert.deepEqual(JSON.parse(wire).message.content, message.content);
-      }, async () => { console.error('DISPATCHER_RECOVERY model.stream.refused'); });
+      }, async () => { console.error('DISPATCHER_RECOVERY model.stream.refused'); }, []);
     };
     if (owner !== activityId) {
       assert.ok(JSON.stringify(messages).includes(`Request for ${owner}`));

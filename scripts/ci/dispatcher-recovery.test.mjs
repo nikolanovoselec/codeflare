@@ -77,7 +77,7 @@ test('REQ-OPERATOR-222: a private Pi stream publishes the terminal event only af
   const entered = Promise.withResolvers();
   const records = async function* () { yield start; yield done; };
   const response = modelEventResponse(records(), new AbortController().signal,
-    wire => { entered.resolve(JSON.parse(wire)); return commit.promise; }, async () => assert.fail('Unexpected refusal'));
+    wire => { entered.resolve(JSON.parse(wire)); return commit.promise; }, async () => assert.fail('Unexpected refusal'), []);
   const result = readModelEvents(response, event => events.push(event));
   assert.deepEqual(await entered.promise, done);
   assert.deepEqual(events, [start]);
@@ -85,6 +85,87 @@ test('REQ-OPERATOR-222: a private Pi stream publishes the terminal event only af
   assert.deepEqual(await result, message);
   assert.deepEqual(events, [start, done]);
 });
+
+test('REQ-OPERATOR-047: private Pi bytes grow linearly and live partials follow interleaved deltas', async t => {
+  const measure = async count => {
+    const text = { type: 'text', text: '' };
+    const reasoning = { type: 'thinking', thinking: '' };
+    const partial = structuredClone(start.partial);
+    const piece = 'é😀'.repeat(12);
+    const records = async function* () {
+      yield { type: 'start', partial };
+      partial.content.push(reasoning);
+      yield { type: 'thinking_start', contentIndex: 0, partial };
+      partial.content.push(text);
+      yield { type: 'text_start', contentIndex: 1, partial };
+      for (let i = 0; i < count; i++) {
+        reasoning.thinking += 'why';
+        yield { type: 'thinking_delta', contentIndex: 0, delta: 'why', partial };
+        text.text += piece;
+        yield { type: 'text_delta', contentIndex: 1, delta: piece, partial };
+      }
+      reasoning.thinkingSignature = 'signed';
+      yield { type: 'thinking_end', contentIndex: 0, content: reasoning.thinking, partial };
+      text.textSignature = 'reference';
+      yield { type: 'text_end', contentIndex: 1, content: text.text, partial };
+      yield { type: 'done', reason: 'stop', message: { ...partial, stopReason: 'stop', usage: { output: count } } };
+    };
+    let committed;
+    const response = modelEventResponse(records(), new AbortController().signal,
+      async wire => { committed = JSON.parse(wire); }, async () => assert.fail('Unexpected refusal'), []);
+    const bytes = await response.arrayBuffer();
+    let deltas = 0;
+    const result = await readModelEvents(new Response(bytes), event => {
+      if (event.type === 'text_delta') {
+        deltas++;
+        assert.equal(event.partial.content[0].thinking, 'why'.repeat(deltas));
+        assert.equal(event.partial.content[1].text, piece.repeat(deltas));
+      }
+      if (event.type === 'text_end') assert.deepEqual(event.partial.content, [reasoning, text]);
+    });
+    assert.equal(deltas, count);
+    assert.deepEqual(result, committed.message);
+    assert.deepEqual(result.content, [reasoning, text]);
+    assert.equal(result.usage.output, count);
+    return bytes.byteLength;
+  };
+  const small = await measure(64);
+  const large = await measure(256);
+  t.diagnostic(`Four times as many deltas: ${small} → ${large} RPC bytes`);
+  assert.ok(large <= small * 4.1);
+});
+
+for (const kind of ['text', 'thinking', 'toolcall']) {
+  test(`REQ-OPERATOR-047: block a credential spanning ${kind} fragments before the last fragment crosses RPC`, async () => {
+    const partial = structuredClone(start.partial);
+    const block = kind === 'toolcall' ? { type: 'toolCall', id: 'tool', name: 'read', arguments: {} } : { type: kind, [kind]: '' };
+    const records = async function* () {
+      yield { type: 'start', partial };
+      partial.content.push(block);
+      yield { type: `${kind}_start`, contentIndex: 0, partial };
+      const fragments = kind === 'toolcall' ? ['{"query":"private-', 'c\\u00', '61n', 'ary"}'] : ['private-', 'pri', 'vate-', 'can', 'ary'];
+      for (const delta of fragments) {
+        if (kind !== 'toolcall') block[kind] += delta;
+        yield { type: `${kind}_delta`, contentIndex: 0, delta, partial };
+      }
+      yield done;
+    };
+    let committed = false;
+    const response = modelEventResponse(records(), new AbortController().signal,
+      async () => { committed = true; }, async () => {}, ['private-canary']);
+    const reader = response.body.getReader();
+    let delivered = '';
+    await assert.rejects(async () => {
+      for (;;) {
+        const row = await reader.read();
+        if (row.done) break;
+        delivered += JSON.parse(new TextDecoder().decode(row.value)).delta ?? '';
+      }
+    }, /Protected generation failed/);
+    assert.equal(delivered, kind === 'toolcall' ? '{"query":"private-c\\u0061n' : 'private-private-can');
+    assert.equal(committed, false);
+  });
+}
 
 for (const fault of ['truncated', 'commit rejected', 'deadline', 'provider error']) {
   test(`REQ-OPERATOR-222: no private Pi settlement on ${fault}`, async () => {
@@ -99,7 +180,7 @@ for (const fault of ['truncated', 'commit rejected', 'deadline', 'provider error
       yield done;
     };
     const response = modelEventResponse(records(), controller.signal,
-      async () => { throw new Error('PRIVATE_storage_error'); }, async cancelled => { failures.push(cancelled); });
+      async () => { throw new Error('PRIVATE_storage_error'); }, async cancelled => { failures.push(cancelled); }, []);
     await assert.rejects(readModelEvents(response, event => events.push(event)), /^Error: Protected generation failed$/);
     assert.deepEqual(events, [start]);
     assert.deepEqual(failures, [fault === 'deadline']);

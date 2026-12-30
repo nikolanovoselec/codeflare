@@ -510,7 +510,9 @@ function mockProfile() {
 }
 
 describe('REQ-OPERATOR-230: recover the original private assessment', () => {
-  it.each([false, true])('links a pre-receipt claim to its recovered GitHub write, not to the next independent assessment', lost => fixture(async f => {
+  it.each(['confirmed', 'recovered', 'model_error', 'faulted'] as const)('links a pre-receipt claim to its recovered GitHub write, not to the next independent assessment', outcome => fixture(async f => {
+    const lost = outcome !== 'confirmed';
+    const failed = outcome === 'model_error' || outcome === 'faulted';
     const { native, environment, registry } = f;
     const { admission, human, selection, artifactDigest, bundle } = await prepareApplication(f, {}, true);
     let activity = f.activity;
@@ -628,7 +630,9 @@ describe('REQ-OPERATOR-230: recover the original private assessment', () => {
       return { id, requestId, submissionId: 1 } as Awaited<ReturnType<typeof assessments.dispatchAssessment>>;
     });
     vi.spyOn(assessments, 'readAssessment').mockImplementation(async (_, { requestId, submissionId }) =>
-      ({ requestId, submissionId, status: 'done' as const, text: '', data: { assessment: { quote: 'ok' } } }));
+      failed && requestId === claims[1]?.deliveryToken
+        ? { requestId, submissionId, status: 'unanswered' as const, reason: outcome, text: '', data: {} }
+        : { requestId, submissionId, status: 'done' as const, text: '', data: { assessment: { quote: 'ok' } } });
     await native.storage.put('admission', admission);
     expect(await activity.beginDrive()).toMatchObject({ ok: true });
     await activity.admitDispatcher(1, bundle, artifactDigest, JSON.parse(f.invocationJson));
@@ -647,7 +651,16 @@ describe('REQ-OPERATOR-230: recover the original private assessment', () => {
     expect(deliveries).toEqual([claims[0].deliveryToken, claims[0].deliveryToken, claims[1].deliveryToken]);
     expect(claims[0].originDelivery).not.toEqual(claims[1].originDelivery);
     expect(await facts(0)).toMatchObject({ status: 'delivery', noExternalWrites: false });
-    expect(await facts(1)).toMatchObject({ status: 'delivery', noExternalWrites: true });
+    expect(await facts(1)).toMatchObject({ status: 'delivery', noExternalWrites: true, outcome: failed ? 'failed' : 'completed' });
+    if (lost) {
+      const cold = new OperatorActivity(native, environment);
+      const snapshot = await cold.getDispatcherDiagnosticsV2(admission.ownerKey, { view: 'summary' });
+      expect(snapshot).toMatchObject({ status: 200, value: { capture: 'disabled', diagnosis: {
+        firstFailure: { boundary: 'effect', code: 'effect-unknown', disposition: 'recovered' },
+        settlement: failed ? outcome : 'answered', unresolvedCount: 0, collection: 'collected',
+        ...(failed ? { state: 'observed-failure', code: 'settlement-failed', nextCheck: 'inspect-failure' }
+          : { state: 'recovered-failure', code: 'effect-unknown' }) } } });
+    }
     expect(await activity.getBrowserDetail()).toMatchObject({ collectionStatus: 'consumed', result: { rows: ['first', 'second'] } });
     expect(research).toEqual(['https://docs.example.test/notes', 'https://docs.example.test/notes']);
     expect(sends).toEqual([published().url]);
@@ -728,7 +741,8 @@ describe('REQ-OPERATOR-230: recover the original private assessment', () => {
       expect(f.unsafe).toEqual([]);
     }));
 
-  it.each(['lost acknowledgement', 'lost read', 'changed input', 'revoked', 'cancelled', 'admission denied', 'lost reads', 'cancel during dispatch'] as const)(
+  it.each(['lost acknowledgement', 'lost read', 'changed input', 'revoked', 'cancelled', 'admission denied', 'lost reads',
+    'cancel during dispatch', 'unconfirmed during dispatch'] as const)(
     'cold continuation after %s never replaces the intent or reuses the child', fault => fixture(async f => {
       const { native, environment, registry } = f;
       const { admission, human, selection, bundle } = await prepareApplication(f, {});
@@ -760,14 +774,14 @@ describe('REQ-OPERATOR-230: recover the original private assessment', () => {
         const { id, requestId, initialData, message } = prepared;
         intents.push(structuredClone({ id, requestId, initialData, message }));
         if (fault === 'admission denied') throw new FlueApiError(403, {});
-        if (fault === 'cancel during dispatch') await f.activity.cancelDrive();
+        if (fault === 'cancel during dispatch' || fault === 'unconfirmed during dispatch') await f.activity.cancelDrive();
         if (intents.length === 1 && (fault === 'lost acknowledgement' || fault === 'changed input')) throw Error('Lost acknowledgement');
         return { id: prepared.id, requestId: prepared.requestId, submissionId: 1 } as Awaited<ReturnType<typeof assessments.dispatchAssessment>>;
       });
       vi.spyOn(assessments, 'readAssessment').mockImplementation(async (_, receipt) => {
         reads.push(receipt);
         if (stops.length) return { requestId: receipt.requestId, submissionId: receipt.submissionId, status: 'unanswered' as const,
-          text: '', data: {}, reason: 'aborted' };
+          text: '', data: {}, reason: fault === 'unconfirmed during dispatch' ? 'interrupted' : 'aborted' };
         if (reads.length < 3 && fault === 'lost reads') throw Error('Observer interrupted');
         if (reads.length === 1 && fault !== 'lost acknowledgement') throw Error('Lost read');
         return { requestId: receipt.requestId, submissionId: receipt.submissionId, status: 'unanswered',
@@ -779,6 +793,13 @@ describe('REQ-OPERATOR-230: recover the original private assessment', () => {
       await f.activity.admitDispatcher(1, bundle, selection.release.bundleDigest, JSON.parse(f.invocationJson));
       expect(deliveries).toMatchObject([{ kind: 'prepare' }]);
       expect(intents).toHaveLength(1);
+      if (fault === 'cancel during dispatch' || fault === 'unconfirmed during dispatch') {
+        // Reading detail can repair the index; inspect the actual owner page first.
+        const page = await registry.listOwnedActivityPage(admission.ownerKey, null);
+        expect(page.items).toMatchObject([{ activityId: f.activityId, executionStatus: 'cancel-requested',
+          cleanupStatus: fault === 'cancel during dispatch' ? 'stopped' : 'stopping' }]);
+        expect(stops).toEqual([reads[0]]);
+      }
       if (fault === 'changed input') {
         const lease = (await native.storage.get<{ assessment: { message: string } }>('dispatcher:lease'))!;
         lease.assessment.message = 'Other release';
@@ -850,6 +871,10 @@ describe('application-only Dispatcher collection', () => {
       expect(detail).toMatchObject({ ...expected, checkpoint });
       expect(detail?.result).toEqual(result);
       const cold = new OperatorActivity(f.native, f.environment);
+      const diagnostics = await cold.getDispatcherDiagnosticsV2(f.state.ownerKey, { view: 'summary' });
+      expect(diagnostics).toMatchObject({ status: 200, value: { capture: 'disabled', diagnosis: {
+        settlement: failedOrdinal === rows.length ? 'model_error' : 'answered',
+        ...(failedOrdinal === null ? { code: 'none' } : { state: 'observed-failure', code: 'settlement-failed', nextCheck: 'inspect-failure' }) } } });
       expect(await cold.getBrowserSummary('f'.repeat(64))).toBeNull();
       expect(await cold.getBrowserDetail()).toEqual(detail);
       expect(await cold.getBrowserDetail({ effectReceipts: true })).toEqual(detail);

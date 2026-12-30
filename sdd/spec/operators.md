@@ -121,7 +121,10 @@ Historical evidence is not current-head or deployment acceptance. The normative 
 **Constraints:**
 
 - Operator policy narrows admitted transport permissions; human-authority revalidation is transport-specific.
-- Dispatcher checks current user or original delegation, package, installation and live step on each operation, resume, retry and redirect. Recheck after renewal, before persisting a rotated GitHub grant and before sending the repository request. Return publisher-match evidence, not the owner profile. Reject reflected credentials and ungranted R2, portal and specialized destinations before forwarding. <!-- @impl: src/lib/github-token.ts::resolveGithubToken --> <!-- @impl: src/operators/activity.ts::dispatcherSourceCurrent --> <!-- @test: src/__tests__/operators/dispatcher-protected-tools.test.ts (revocation during GitHub renewal prevents the pending repository send) --> <!-- @test: src/__tests__/operators/dispatcher-protected-tools.test.ts (REQ-OPERATOR-004/062: Dispatcher caller authority and routing) -->
+- Check the current user or original delegation, package, installation and live step on each Dispatcher operation, resume, retry and redirect.
+- Recheck after renewal, before persisting a rotated GitHub grant and before sending the repository request.
+- Return publisher-match evidence, never the owner profile.
+- Reject reflected credentials and ungranted R2, portal and specialized destinations before forwarding. <!-- @impl: src/lib/github-token.ts::resolveGithubToken --> <!-- @impl: src/operators/activity.ts::dispatcherSourceCurrent --> <!-- @test: src/__tests__/operators/dispatcher-protected-tools.test.ts (revocation during GitHub renewal prevents the pending repository send) --> <!-- @test: src/__tests__/operators/dispatcher-protected-tools.test.ts (REQ-OPERATOR-004/062: Dispatcher caller authority and routing) -->
 - Specialized service credentials never enter child-controlled state.
 
 **Priority:** P0
@@ -143,7 +146,7 @@ Historical evidence is not current-head or deployment acceptance. The normative 
 
 **Acceptance Criteria:**
 
-1. Dispatcher always uses the execution owner’s exact verified Codeflare default for a new run. Managed native targets and dynamic routes both intersect current eligibility and every explicit restriction. Allowing personal Pi is not selecting it. Conductor retains its trusted selection and inheritance rules; provider-default is distinct from Off. <!-- @impl: src/operators/inference-selection.ts::resolveOperatorInference --> <!-- @test: src/__tests__/operators/inference-selection.test.ts (REQ-OPERATOR-007: operator inference intersection) --> <!-- @impl: src/operators/inference-selection.ts::resolveDispatcherDefault --> <!-- @test: src/__tests__/operators/inference-selection.test.ts (REQ-OPERATOR-007: Dispatcher always narrows the configured default) --> <!-- @test: src/__tests__/llm-interceptor.test.ts (REQ-OPERATOR-048: Dispatcher uses real native inference with stable Activity-isolated signed tool replay) -->
+1. New Dispatcher runs use the execution owner’s exact verified Codeflare default: managed native targets and dynamic routes require current eligibility and all explicit restrictions; Pi permission never implies selection. Conductor retains trusted selection and inheritance; provider-default differs from Off. <!-- @impl: src/operators/inference-selection.ts::resolveOperatorInference --> <!-- @test: src/__tests__/operators/inference-selection.test.ts (REQ-OPERATOR-007: operator inference intersection) --> <!-- @impl: src/operators/inference-selection.ts::resolveDispatcherDefault --> <!-- @test: src/__tests__/operators/inference-selection.test.ts (REQ-OPERATOR-007: Dispatcher always narrows the configured default) --> <!-- @test: src/__tests__/llm-interceptor.test.ts (REQ-OPERATOR-048: Dispatcher uses real native inference with stable Activity-isolated signed tool replay) -->
 2. Unsupported or unauthorized source/route/model/reasoning selection fails without substitution or clamping, including unsupported Off; child payload and lane/resource settings cannot override trusted selection. <!-- @test: src/__tests__/operators/generic-profile-admission.test.ts (refuses an explicit conflicting $name without admission, substitution or saved-profile writes) --> <!-- @impl: src/operators/inference-selection.ts::resolveOperatorInference --> <!-- @test: src/__tests__/operators/inference-selection.test.ts (REQ-OPERATOR-007: operator inference intersection) --> <!-- @test: src/__tests__/operators/dispatcher-production-lifecycle.test.ts (REQ-OPERATOR-007: profile discovery refuses %s without fallback or changes to admitted work) --> <!-- @test: src/__tests__/operators/dispatcher-r2-services.test.ts (REQ-OPERATOR-047: private Native generation refuses %s before provider I/O) -->
 3. Supported Direct/Pi paths enforce admitted route/model and trusted attribution. Managed chat completions rewrite reasoning, managed Responses rewrites only the model, and the native factory enforces reasoning separately. <!-- @impl: src/llm-interceptor.ts::LlmInterceptor --> <!-- @impl: src/container/container-interception.ts::llm --> <!-- @impl: src/container/container-interception.ts::getNativeOperatorPiSession --> <!-- @impl: host/src/operator-pi-sdk.ts::createProvisionedOperatorPiFactory --> <!-- @test: src/__tests__/llm-interceptor.test.ts (REQ-OPERATOR-007: enforces parent-trusted route/reasoning over child payload and stamps trusted attribution) --> <!-- @test: host/__tests__/operator-pi-isolated-runner.test.js (REQ-OPERATOR-007/021/047: native root and actual approved children send the admitted Codex model at Low despite High options) -->
 4. Native selection inherits the execution owner’s saved logical provider/model and SDK-supported authentication, subject to existing approvals and personal-provider permission. <!-- @impl: src/operators/dispatcher-sdk-storage.ts::readDispatcherSdkFiles --> <!-- @test: src/__tests__/operators/dispatcher-r2-services.test.ts (REQ-OPERATOR-007/048: saved native configuration completes within the unchanged 30s budget and original deadline under finite authorization latency) --> <!-- @test: src/__tests__/operators/dispatcher-r2-services.test.ts (REQ-OPERATOR-007/047: verified Native generation, rotation and exact replay (%s)) --> <!-- @impl: src/operators/dispatcher-owner-inference.ts::discoverDispatcherOwnerProfile -->
@@ -160,7 +163,8 @@ Historical evidence is not current-head or deployment acceptance. The normative 
 - Existing non-Dispatcher Pi and Conductor behavior is unchanged.
 - For existing non-Dispatcher Pi execution, no application allowlist, built-in-only lookup or provider-family substitution narrows the configured runtime.
 - Source approval neither authorizes another owner/installation nor relaxes Conductor’s restricted factory.
-- A managed default does not open Pi settings or credentials. Profile selection never grants a different route, including when a previously eligible route disappears. <!-- @impl: src/operators/dispatcher-owner-inference.ts::dispatcherSdkOwnerContext --> <!-- @test: src/__tests__/operators/dispatcher-r2-services.test.ts (REQ-OPERATOR-007/047: Dispatcher owner Gateway default) -->
+- Managed defaults never open Pi settings or credentials.
+- Profile selection cannot grant another route even when eligibility lapses. <!-- @impl: src/operators/dispatcher-owner-inference.ts::dispatcherSdkOwnerContext --> <!-- @test: src/__tests__/operators/dispatcher-r2-services.test.ts (REQ-OPERATOR-007/047: Dispatcher owner Gateway default) -->
 - The shared managed provider keeps verified route eligibility and provider-default reasoning distinct from Off; non-inference jobs require no SDK profile. <!-- @impl: src/operators/dispatcher-owner-inference.ts::discoverDispatcherOwnerProfile --> <!-- @test: src/__tests__/operators/dispatcher-production-lifecycle.test.ts (REQ-OPERATOR-007/048: private profile retains the original selection digest without giving it to the application) --> <!-- @test: src/__tests__/operators/dispatcher-r2-services.test.ts (retains owner provider-default null rather than forcing policy Off) -->
 - Child input cannot override trusted routing or attribution. The native SDK factory and managed chat enforce trusted reasoning; managed Responses does not rewrite reasoning.
 - Parent egress retains authority, model, destination, deadline and budget checks, without universal provider-specific reasoning HTTP validation.
@@ -190,7 +194,7 @@ Historical evidence is not current-head or deployment acceptance. The normative 
 
 **Constraints:**
 
-- Route OAuth renewal independently of model generation under the same current authority and egress policy. Never follow token redirects or fall back from an unavailable strict route. <!-- @test: src/__tests__/operators/dispatcher-r2-services.test.ts (REQ-OPERATOR-007: private Pi renewal follows the selected transport without fallback or redirection (%s)) -->
+- Route OAuth renewal separately under current authority and identical egress policy, refusing token redirects and fallback from unavailable strict routes. <!-- @test: src/__tests__/operators/dispatcher-r2-services.test.ts (REQ-OPERATOR-007: private Pi renewal follows the selected transport without fallback or redirection (%s)) -->
 - Dispatcher excludes coding-agent runtime, extensions, `models.json`, commands and App credential mutation; public SDK resolution alone maintains the selected owner OAuth credential ([boundary](../../documentation/lanes/operators.md#dispatcher-oauth-maintenance-and-phase-projection-boundary)).
 - Current owner/selection, execution/generation, original deadline and encryption state fence credential writes/returns; AD91 checks are not migration exclusion and started refresh grants no late authority ([qualification](../../documentation/lanes/operators.md#dispatcher-oauth-maintenance-and-phase-projection-boundary)). <!-- @test: src/__tests__/operators/dispatcher-r2-services.test.ts (%s OAuth resolves within the existing 30s credential budget under authority and R2 latency) --> <!-- @test: src/__tests__/operators/dispatcher-r2-services.test.ts (revocation during OAuth refresh under boundary latency releases no auth or persisted rotation) --> <!-- @test: src/__tests__/operators/dispatcher-r2-services.test.ts (revocation after R2 headers but before body completion releases no credentials) --> <!-- @test: src/__tests__/operators/dispatcher-r2-services.test.ts (concurrent whole-file CAS under boundary latency preserves the winning credential file and releases no auth) --> <!-- @test: src/__tests__/operators/dispatcher-r2-services.test.ts (%s fence during started SDK refresh grants no late write or auth) --> <!-- @test: src/__tests__/operators/dispatcher-r2-services.test.ts (%s changes during SDK refresh fence persistence and return) --> <!-- @test: src/__tests__/operators/dispatcher-r2-services.test.ts (caller cancellation cannot authorize persistence when a started SDK exchange finishes late) -->
 
@@ -342,9 +346,9 @@ Historical evidence is not current-head or deployment acceptance. The normative 
 
 - Version 1 uses the platform's current Worker compatibility date and `nodejs_compat`.
 - Static intent resources may be text modules.
-- Normal-hosted Dispatcher metadata is discriminated from historical dynamic bundles.
-- Deployment metadata declares only the generated main module, SDK Durable Object binding/class and required SQLite migration.
-- Platform deployment owns accounts, connection secrets and protected services; packages supply no authority.
+- [Dispatcher v3](#req-operator-230-application-only-dispatcher-delivery) accepts only the approved source commit, fixed compatibility settings, main module and application modules.
+- The shared platform owns hosting, bindings, classes and migrations; reject these declarations in packages. <!-- @impl: src/operators/distribution.ts::parseDispatcherApplication --> <!-- @test: src/__tests__/operators/distribution.test.ts (rejects Dispatcher bytes with %s even with the correct digest) -->
+- Only the platform controls accounts, connection secrets and protected services; packages supply no authority.
 - Existing byte, module, digest and compatibility bounds remain mandatory.
 - Validation does not execute the operator.
 
@@ -518,8 +522,11 @@ Historical evidence is not current-head or deployment acceptance. The normative 
 **Constraints:**
 
 - Source credentials remain write-only; packages cannot grant capabilities.
-- Dispatcher discovery validates only the newest listed release. Never fall back to history or reacquire superseded artifacts. Retain previously verified pins. Conductor retains its bounded release page. <!-- @impl: src/operators/github-release-management.ts::refreshGithubReleases --> <!-- @test: src/__tests__/operators/github-release-source.test.ts (REQ-OPERATOR-044: a fresh Dispatcher acquires the newest release without importing older artifacts and keeps verified pins) -->
-- Dispatcher admission binds approved application modules, source, compiler and asset digests. Publication, acquisition, approval, enablement and timer activation are separate gates. The platform verifies the shared runtime independently.
+- Dispatcher validates only the newest listed release, retaining verified pins without historical fallback or reacquisition of superseded artifacts.
+- Conductor retains its bounded release page. <!-- @impl: src/operators/github-release-management.ts::refreshGithubReleases --> <!-- @test: src/__tests__/operators/github-release-source.test.ts (REQ-OPERATOR-044: a fresh Dispatcher acquires the newest release without importing older artifacts and keeps verified pins) -->
+- Dispatcher admission binds approved application modules, source, compiler and asset digests.
+- Publication, acquisition, approval, enablement and timer activation remain separate gates.
+- The platform verifies the shared runtime independently.
 - Release assets use the existing exact GitHub CDN allowlist; only authenticated API Actions artifact ZIP endpoints additionally accept the existing Azure blob-account host family (`[a-z0-9]{3,24}.blob.core.windows.net`).
 - At most one uncredentialed HTTPS redirect is allowed; nondefault ports, userinfo, fragments, lookalikes and onward redirects remain denied.
 - Artifact identity, deadline, bounded bytes and release/build digest equality remain mandatory; this clarification authorizes no additional origin.
@@ -682,8 +689,10 @@ Historical evidence is not current-head or deployment acceptance. The normative 
 
 **Constraints:**
 
-- Live retirement is a separate authorized operation. Fence old timers and admissions, reconcile unknown writes and verify the actual parent and installation bindings before removing dedicated infrastructure. A name prefix is not ownership.
-- No purge tool, compatibility adapter or shared namespace reset. Removing a deployment is not proof of settlement or of an absent write.
+- Live retirement requires separate authorization.
+- Before removing dedicated infrastructure, fence old timers and admissions, reconcile unknown writes and verify actual parent and installation bindings, not name prefixes.
+- No purge tool, compatibility adapter or shared namespace reset.
+- Deployment removal proves neither settlement nor absence of writes.
 
 **Priority:** P0
 
@@ -926,17 +935,18 @@ Historical evidence is not current-head or deployment acceptance. The normative 
 
 **Constraints:**
 
-- Account Gateway credentials remain Root-only, including for Flue-owned SDK inference. <!-- @test: src/__tests__/operators/dispatcher-protected-tools.test.ts (never retries a provider error or commits reflected account credentials) --> <!-- @test: src/__tests__/operators/dispatcher-protected-tools.test.ts (keeps Pi transcript, tool declarations and usage, replaying only the original under a current grant) -->
-- Only the parent sees saved authentication, headers, endpoints and provider environment. The shared agent uses a fixed logical model; an application cannot pick a provider, inject headers or obtain the selected profile. <!-- @impl: src/operators/dispatcher-provider.ts::dispatcherProvider --> <!-- @impl: src/operators/dispatcher-model.ts::generateModel -->
-- Stock Pi serializes the full transcript and tools, processes provider responses and reports reasoning, usage and streaming events. <!-- @impl: src/operators/dispatcher-model.ts::generateModel --> <!-- @test: src/__tests__/operators/dispatcher-protected-tools.test.ts (keeps Pi transcript, tool declarations and usage, replaying only the original under a current grant) -->
-- Root transports SDK-prepared HTTP bytes through the original scoped capability while enforcing existing routing. <!-- @test: src/__tests__/operators/dispatcher-r2-services.test.ts (REQ-OPERATOR-007: private Pi pre-send refusal is terminal and uncharged (%s)) --> <!-- @test: src/__tests__/operators/dispatcher-r2-services.test.ts (SDK transport rejects unsafe destination %s before egress) -->
-- Dispatcher uses Flue’s normal supported provider/model surface without Pi extension or virtual-model resolution; Conductor’s existing restricted resolver is unchanged.
-- SDK request authorization retains the original Activity, generation, installation, release, source, inference operation and limits. <!-- @test: src/__tests__/operators/dispatcher-protected-tools.test.ts (REQ-OPERATOR-222: %s cannot buy another generation after an accounted reply) -->
-- Each physical send consumes a claim on the same logical operation. Only the existing Gateway REST 404 may authorize the compatibility leg. <!-- @impl: src/operators/activity.ts::dispatcherModelEgressCurrent --> <!-- @test: src/__tests__/operators/dispatcher-protected-tools.test.ts (permits one managed 404 compatibility leg and replays its terminal result without either send) -->
-- The public fetch hook delegates HTTP without caller fetch/auth/environment overrides.
-- The HTTP hook makes no WebSocket transport claim.
-- No transport fallback is invented.
-- Profile discovery is parent-local. A missing selection, missing credential, verified authentication rejection and unavailable storage are different failures; none permits provider substitution. <!-- @impl: src/operators/dispatcher-owner-inference.ts::discoverDispatcherOwnerProfile --> <!-- @test: src/__tests__/operators/dispatcher-r2-services.test.ts (REQ-OPERATOR-057: missing credentials reach the owner from a real model reservation (logging=%s)) -->
+- Gateway account credentials stay Root-only, including Flue inference. <!-- @test: src/__tests__/operators/dispatcher-protected-tools.test.ts (never retries a provider error or commits reflected account credentials) --> <!-- @test: src/__tests__/operators/dispatcher-protected-tools.test.ts (keeps Pi transcript, tool declarations and usage, replaying only the original under a current grant) -->
+- Only the parent sees saved authentication, headers, endpoints and provider environment.
+- The shared agent’s fixed logical model excludes application provider selection, header injection and profile access. <!-- @impl: src/operators/dispatcher-provider.ts::dispatcherProvider --> <!-- @impl: src/operators/dispatcher-model.ts::generateModel -->
+- Stock Pi serializes full transcripts and tools, processes responses and streams reasoning, content, calls and usage. <!-- @impl: src/operators/dispatcher-model.ts::generateModel --> <!-- @test: src/__tests__/operators/dispatcher-protected-tools.test.ts (keeps Pi transcript, tool declarations and usage, replaying only the original under a current grant) --> <!-- @impl: src/operators/dispatcher-model-stream.ts::readModelEvents --> <!-- @test: scripts/ci/dispatcher-recovery.test.mjs (REQ-OPERATOR-047: private Pi bytes grow linearly and live partials follow interleaved deltas) --> <!-- @test: src/__tests__/operators/dispatcher-protected-tools.test.ts (preserves Pi tool arguments as they arrive and the exact terminal tool call) -->
+- Root routes SDK-prepared HTTP bytes through the original scoped capability. <!-- @test: src/__tests__/operators/dispatcher-r2-services.test.ts (REQ-OPERATOR-007: private Pi pre-send refusal is terminal and uncharged (%s)) --> <!-- @test: src/__tests__/operators/dispatcher-r2-services.test.ts (SDK transport rejects unsafe destination %s before egress) -->
+- Dispatcher uses supported Flue providers and models without Pi extensions or virtual resolution; Conductor’s restricted resolver stays unchanged.
+- SDK authorization binds original Activity, generation, installation, release, source, inference operation and limits. <!-- @test: src/__tests__/operators/dispatcher-protected-tools.test.ts (REQ-OPERATOR-222: %s cannot buy another generation after an accounted reply) -->
+- Each send consumes a claim on that operation; only Gateway REST 404 permits the compatibility leg. <!-- @impl: src/operators/activity.ts::dispatcherModelEgressCurrent --> <!-- @test: src/__tests__/operators/dispatcher-protected-tools.test.ts (permits one managed 404 compatibility leg and replays its terminal result without either send) -->
+- The public HTTP hook excludes caller fetch/auth/environment overrides.
+- The hook provides no WebSocket transport.
+- No transport fallback.
+- Parent-local discovery distinguishes missing selection, absent credentials, verified authentication rejection and unavailable storage without provider substitution. <!-- @impl: src/operators/dispatcher-owner-inference.ts::discoverDispatcherOwnerProfile --> <!-- @test: src/__tests__/operators/dispatcher-r2-services.test.ts (REQ-OPERATOR-057: missing credentials reach the owner from a real model reservation (logging=%s)) -->
 
 **Priority:** P0
 
@@ -1021,17 +1031,21 @@ Historical evidence is not current-head or deployment acceptance. The normative 
 
 1. A fresh private Worker receives only declared data and a scoped binding on each application or tool step. No caller headers, owner projection, direct network, container or ambient binding is available. <!-- @impl: src/operators/dispatcher-child.ts::invokeDispatcherChild --> <!-- @test: src/__tests__/operators/loader-runtime.test.ts (passes only declared data and a fresh scoped binding, never a parent request or sibling authority) -->
 2. One platform-owned stock Flue 3 agent serves a separate named SQLite object per assessment. Only data crosses the boundary; a declared read tool runs in a new pinned child, and another child validates the resulting answer against the evidence. <!-- @impl: src/operators/agents/operator.ts::Operator --> <!-- @test: src/__tests__/operators/fixtures/flue-native-cases.ts (recovers the exact release brief after a lost acknowledgement and SQLite restart without another tool effect) -->
-3. An immutable submission and request ID recover a lost acknowledgement. Reject changed inputs even under the same key; numeric submission IDs are local to the named instance. The original verified instance and exact submission remain readable after restart without repeating effects or inheriting a sibling conversation. <!-- @impl: src/operators/dispatcher-assessment.ts::dispatchAssessment --> <!-- @test: src/__tests__/operators/fixtures/flue-native-cases.ts (recovers the exact release brief after a lost acknowledgement and SQLite restart without another tool effect) -->
+3. Recover lost acknowledgements using the immutable submission and request ID, rejecting changed inputs under the same key. After restart, read the exact submission by instance-local number on the original verified instance without repeating effects or inheriting sibling conversations. <!-- @impl: src/operators/dispatcher-assessment.ts::dispatchAssessment --> <!-- @test: src/__tests__/operators/fixtures/flue-native-cases.ts (recovers the exact release brief after a lost acknowledgement and SQLite restart without another tool effect) -->
 4. Check the original named object, admitted request and receipt before reading or aborting. An interrupted read does not stop work. Cancellation fences the operation and requests durable abort only for that instance. An unanswered submission cannot supply a proposal or prove an effect. <!-- @impl: src/operators/dispatcher-assessment.ts::abortAssessment --> <!-- @test: src/__tests__/operators/fixtures/flue-native-cases.ts (distinguishes an interrupted observation from a revoked and durably aborted assessment) -->
 
 **Notes:** [Private assessment qualification](../../documentation/lanes/operators.md#private-assessment-qualification-req-operator-229) covers the primitive, not installed application delivery or live authorization.
 
 **Constraints:**
 
-- Bind each opaque assessment address to the original run, generation, input, artifact and caller. A stale grant, missing artifact or expired authority cannot select a replacement.
-- Use supported Flue and Agents SDK interfaces and the generated private namespace in the main Worker. Preserve shared Worker exports, unrelated routes and migration history. No public agent route, SDK patch, customer code in trusted scope or fallback to a separate host.
-- The parent operation journal, not a Flue data part or tool memo, owns each original read and its scope. Repeated reads by the same tool remain individually verifiable after a cold restart. Only the proposal belongs in the final data. <!-- @test: src/__tests__/operators/fixtures/flue-native-cases.ts (recovers the exact release brief after a lost acknowledgement and SQLite restart without another tool effect) -->
-- The parent owns model selection, request-local credentials and serialization. A model or tool cannot choose a destination, principal or operation grant by instruction. <!-- @impl: src/operators/activity.ts::streamAssessmentModel --> <!-- @impl: src/operators/activity.ts::readAssessmentTool --> <!-- @test: src/__tests__/operators/application-execution.test.ts (replays the exact original per task, denies a stale scope and diagnoses the first invalid private tool result without logging) -->
+- Bind opaque addresses to the original run, generation, input, artifact and caller without replacement on stale grants, missing artifacts or expired authority.
+- Use supported Flue and Agents SDK interfaces and the main Worker’s generated private namespace.
+- Preserve shared Worker exports, unrelated routes and migration history.
+- No public agent route, SDK patch, customer code in trusted scope or separate host fallback.
+- Final data contains only the proposal.
+- The parent operation journal, not Flue data or tool memos, owns each original read and scope, including individually verifiable repeated reads by one tool after cold restart. <!-- @test: src/__tests__/operators/fixtures/flue-native-cases.ts (recovers the exact release brief after a lost acknowledgement and SQLite restart without another tool effect) -->
+- The parent owns model selection, request-local credentials and serialization.
+- Neither model nor tool instructions can choose destinations, principals or operation grants. <!-- @impl: src/operators/activity.ts::streamAssessmentModel --> <!-- @impl: src/operators/activity.ts::readAssessmentTool --> <!-- @test: src/__tests__/operators/application-execution.test.ts (replays the exact original per task, denies a stale scope and diagnoses the first invalid private tool result without logging) -->
 
 **Priority:** P0
 
@@ -1060,12 +1074,13 @@ Historical evidence is not current-head or deployment acceptance. The normative 
 
 **Constraints:**
 
-- Only declared reads may opt into one nonempty query string. Validate it as untrusted data, retain it in the task binding and grant no additional actions. <!-- @test: src/__tests__/operators/application-workflow.test.ts (only accepts the declared text query shape for parameterized reads) -->
-- After a lost write response the same answered step may request readback on its existing wake. Permit no new writes while unsettled and never collect with an unresolved operation. <!-- @test: src/__tests__/operators/application-execution.test.ts (links a pre-receipt claim to its recovered GitHub write, not to the next independent assessment) -->
+- Only declared reads may accept one nonempty query string, validated as untrusted data and bound to the task without granting additional actions. <!-- @test: src/__tests__/operators/application-workflow.test.ts (only accepts the declared text query shape for parameterized reads) -->
+- After a lost write response, only the same answered step may request readback on its existing wake; unresolved operations block new writes and collection. <!-- @test: src/__tests__/operators/application-execution.test.ts (links a pre-receipt claim to its recovered GitHub write, not to the next independent assessment) -->
 
-- Preserve the original invocation, configuration, selected release, generation, delegation and expiry. A retired installation credential, callback or old timer must never start work, including with unchanged installation metadata. <!-- @test: src/__tests__/operators/application-schedule.test.ts (REQ-OPERATOR-230: a due pre-cutover consent cannot start work even while its owner and installation still match) --> <!-- @test: src/__tests__/operators/dispatcher-protected-tools.test.ts (denies a retired callback even with a current activity, delivery and prior connection credential) -->
-- Enforce each approved limit at its owning boundary. A response allowance above the 1 MiB default is not itself a violation. Identify the affected policy on actual overflow.
-- Application logic owns domain claims, evidence validation and uncertain-write reconciliation. The parent owns immutable receipts and generic atomic coordination.
+- Preserve the original invocation, configuration, selected release, generation, delegation and expiry.
+- Retired installation credentials, callbacks and timers cannot start work even with unchanged installation metadata. <!-- @test: src/__tests__/operators/application-schedule.test.ts (REQ-OPERATOR-230: a due pre-cutover consent cannot start work even while its owner and installation still match) --> <!-- @test: src/__tests__/operators/dispatcher-protected-tools.test.ts (denies a retired callback even with a current activity, delivery and prior connection credential) -->
+- Enforce each approved limit at its owning boundary and identify the policy on actual overflow, not merely an allowance above the 1 MiB response default.
+- The application owns domain claims, evidence validation and uncertain-write reconciliation; the parent owns immutable receipts and generic atomic coordination.
 
 **Priority:** P0
 
@@ -1096,11 +1111,14 @@ Historical evidence is not current-head or deployment acceptance. The normative 
 
 **Constraints:**
 
-- No application receives credentials, an SDK address, a delivery token or a caller-selected execution scope. No container or running session is needed.
-- Preserve the original invocation, configuration, package, grant, checkpoint, operation budget and authority deadline across restarts. A new assessment gets an independent conversation even when its submission number repeats.
-- Persist only the pending proposal and compact delivery facts, not a second conversation or copies of read bodies. Keep original outcomes in the parent operation journal.
-- The application interprets the evidence. Neither a proposal nor a failed row resolves an uncertain write, charge or login failure.
-- Collection, cancellation and physical cleanup are distinct. Conductor and ordinary drive checkpoints retain their own contracts.
+- No application receives credentials, an SDK address, a delivery token or caller-selected execution scope.
+- No container or running session is required.
+- Preserve the original invocation, configuration, package, grant, checkpoint, operation budget and authority deadline across restarts.
+- Each assessment gets an independent conversation even when submission numbers repeat.
+- Persist only the pending proposal and compact delivery facts alongside original parent journal outcomes, never a second conversation or copies of read bodies.
+- The application interprets evidence; neither proposals nor failed rows resolve uncertain writes, charges or login failures.
+- Collection, cancellation and physical cleanup are distinct.
+- Conductor and ordinary drive checkpoints retain their own contracts.
 - Pi follows [REQ-OPERATOR-007](#req-operator-007-operator-aware-inference-selection).
 - Exclude credentials from inputs, model messages, durable SDK records and exported diagnostics.
 
@@ -1214,7 +1232,8 @@ Historical evidence is not current-head or deployment acceptance. The normative 
 **Constraints:**
 
 - No installation callbacks, phase steering, history offsets, replacement messages, authority renewal or recovery from historical jobs.
-- An interrupted observer is not a failed assessment. Uncertainty never authorizes a duplicate effect or model send.
+- Observer interruption does not establish assessment failure.
+- Uncertainty never authorizes duplicate effects or model sends.
 
 **Priority:** P0
 
@@ -1269,7 +1288,7 @@ Historical evidence is not current-head or deployment acceptance. The normative 
 
 **Constraints:**
 
-- No copied history, cursor protocol or receipt-only fallback. The SDK owns conversation recovery.
+- The SDK owns conversation recovery without copied history, cursor protocols or receipt-only fallback.
 - Retain the original deadline, authorization, generation, cancellation and uncertainty fences.
 - Owner and diagnostic reads remain passive under [REQ-OPERATOR-227](#req-operator-227-owned-activity-detail-and-result-reads).
 
@@ -1331,7 +1350,7 @@ Historical evidence is not current-head or deployment acceptance. The normative 
 
 - A send claim indicates possible I/O, not confirmed vendor billing; uncertainty never authorizes repurchase.
 - Existing parent authority and original deadlines remain mandatory; no activation or new principal is implied.
-- The application has no permit, SDK callback or replay endpoint. Only the trusted Flue instance can ask its Activity to generate. <!-- @test: src/__tests__/operators/dispatcher-protected-tools.test.ts (denies the installed SDK callback protocol before opening a profile or sending a request) -->
+- Only the trusted Flue instance can request generation from its Activity; applications receive no permit, SDK callback or replay endpoint. <!-- @test: src/__tests__/operators/dispatcher-protected-tools.test.ts (denies the installed SDK callback protocol before opening a profile or sending a request) -->
 - Use the existing [operation journal](../../documentation/lanes/operators.md#dispatcher-oauth-maintenance-and-phase-projection-boundary); never store credential material or a second wire transcript.
 
 **Priority:** P0
@@ -1367,7 +1386,8 @@ Relocated to [the Dispatcher application specification](https://github.com/nikol
 
 **Constraints:**
 
-- Original authority, deadlines, exact final assessment and unresolved-operation coverage remain mandatory. A crash in flight is never an instruction to retry.
+- Original authority, deadlines, exact final assessment and unresolved-operation coverage remain mandatory.
+- A crash in flight never authorizes retry.
 
 **Priority:** P0
 
@@ -1402,7 +1422,7 @@ Relocated to [the Dispatcher application specification](https://github.com/nikol
 **Constraints:**
 
 - Original parent authority/deadlines remain mandatory; no activation or new principal.
-- Use the exact public receipt. There are no activity-owned Flue observation offsets, report polls or transcript reconstruction.
+- Use the exact public receipt without Activity-owned Flue observation offsets, report polls or transcript reconstruction.
 - Terminal evidence excludes tool/model/assessment content and opaque identifiers; collection authority is unchanged. <!-- @test: src/__tests__/operators/dispatcher-result.test.ts (exposes a closed failure for %s without provider detail or invented progress) -->
 - Schema diagnostics: ≤4 unique closed rule labels plus truncation; no raw validation issues/arbitrary field names.
 - Reservation denials distinguish lease-mismatch/operation-limit using transaction-observed lease and parent-owned Activity/generation. <!-- @impl: src/operators/activity.ts::dispatcherOperation --> <!-- @test: src/__tests__/operators/dispatcher-production.test.ts (REQ-OPERATOR-063: reservation diagnostic wire reports) -->
@@ -1551,15 +1571,18 @@ Relocated to [the Dispatcher application specification](https://github.com/nikol
 **Acceptance Criteria:**
 
 1. One accessible action on an owned run opens its chronological v2 diagnosis. Reopen, page and export without entering any recovery-capable route, renewing authority or mutating state. <!-- @test: web-ui/src/__tests__/components/OperatorActivityButton.test.tsx (opens the selected run in one action and pages, exports and reopens via passive v2 only) --> <!-- @impl: web-ui/src/components/OperatorActivityButton.tsx::OperatorActivityButton --> <!-- @impl: src/operators/activity.ts::getDispatcherDiagnosticsV2 --> <!-- @test: src/__tests__/operators/dispatcher-public-diagnostics.test.ts (passive diagnosis preserves the original operation and owner after reconstruction, logging=%s) -->
-2. Bind trigger, permission, artifact, step, tool, model, protected operation, settlement and cleanup to the run, generation, assessment and attempt. Retain the last success before the first confirmed failure or missing handoff, current blocker, affected writes and next check. Later progress is not proof of recovery. <!-- @test: src/__tests__/operators/dispatcher-diagnostics-read.test.ts (REQ-OPERATOR-081/083/084: passive diagnosis of a new run) --> <!-- @test: src/__tests__/operators/dispatcher-public-diagnostics.test.ts (separates delayed assessment outcomes even when both instances issued submission 1) --> <!-- @impl: src/operators/dispatcher-diagnosis.ts::explainHandoffs --> <!-- @impl: src/operators/dispatcher-diagnosis.ts::piToolHandoff --> <!-- @test: src/__tests__/operators/dispatcher-production-lifecycle.test.ts (REQ-OPERATOR-231: a replayed read and Pi rejection=%s precede the same model_error (logging %s)) --> <!-- @test: src/__tests__/operators/dispatcher-production-lifecycle.test.ts (REQ-OPERATOR-231: preserves %s without inventing a failed row) --> <!-- @test: src/__tests__/operators/dispatcher-production-lifecycle.test.ts (REQ-OPERATOR-231: with logging off, a model_error cannot replace a %s tool handoff) --> <!-- @test: src/__tests__/operators/dispatcher-protected-tools.test.ts (a redirected write stays uncertain without following or replaying it) -->
+2. Bind trigger, permission, artifact, step, tool, model, protected operation, settlement and cleanup to the run, generation, assessment and attempt. Retain the last success before the first confirmed failure or missing handoff, current blocker, affected writes and next check. Later progress is not proof of recovery. <!-- @test: src/__tests__/operators/dispatcher-diagnostics-read.test.ts (REQ-OPERATOR-081/083/084: passive diagnosis of a new run) --> <!-- @test: src/__tests__/operators/dispatcher-public-diagnostics.test.ts (separates delayed assessment outcomes even when both instances issued submission 1) --> <!-- @impl: src/operators/dispatcher-diagnosis.ts::explainHandoffs --> <!-- @impl: src/operators/dispatcher-diagnosis.ts::piToolHandoff --> <!-- @test: src/__tests__/operators/dispatcher-production-lifecycle.test.ts (REQ-OPERATOR-231: a replayed read and Pi rejection=%s precede the same model_error (logging %s)) --> <!-- @test: src/__tests__/operators/dispatcher-production-lifecycle.test.ts (REQ-OPERATOR-231: preserves %s without inventing a failed row) --> <!-- @test: src/__tests__/operators/dispatcher-production-lifecycle.test.ts (REQ-OPERATOR-231: with logging off, a model_error cannot replace a %s tool handoff) --> <!-- @test: src/__tests__/operators/dispatcher-protected-tools.test.ts (a redirected write stays uncertain without following or replaying it) --> <!-- @test: src/__tests__/operators/application-execution.test.ts (links a pre-receipt claim to its recovered GitHub write, not to the next independent assessment) -->
 3. Distinguish wrapper failures, stage timings and observation gaps from exact outcomes. Attribute CPU or memory loss only with matching authoritative service, revision and request or trace evidence. Identify missing or ambiguous links instead of guessing the failing isolate. <!-- @test: src/__tests__/operators/dispatcher-diagnostics-read.test.ts (REQ-OPERATOR-084: resource attribution and November failure patterns) --> <!-- @impl: src/operators/dispatcher-diagnosis.ts::matchPlatformEvidence --> <!-- @impl: src/operators/dispatcher-diagnosis.ts::measuredStep --> <!-- @test: src/__tests__/operators/dispatcher-production-lifecycle.test.ts (REQ-OPERATOR-231: preserves a masked child refusal under the original policy, logging=%s) --> <!-- @test: src/__tests__/operators/dispatcher-diagnostics-read.test.ts (separates a successful settings read and parse from the final guard timeout and aggregate elapsed time) -->
 4. Distinguish functional facts from disabled, dropped, missing, truncated or unavailable metadata and pending, unacknowledged or verified protected capture. A missing archive is not an execution outcome. <!-- @test: src/__tests__/operators/dispatcher-capture.test.ts (rolls back interrupted staging and counts missing observations without replacing later results) --> <!-- @test: src/__tests__/operators/dispatcher-production-lifecycle.test.ts (REQ-OPERATOR-091: missing archive capability cannot replace a managed reply or its original failure) --> <!-- @test: src/__tests__/operators/dispatcher-diagnostics-read.test.ts (keeps a missing handoff and a truncated metadata gap independent of protected delivery) --> <!-- @impl: src/operators/dispatcher-capture.ts::captureCounts --> <!-- @test: src/__tests__/operators/dispatcher-public-diagnostics.test.ts (an unacknowledged archive stays visible after successful capture and a cold owner read) -->
 5. Under growing load, a stalled or failing sink cannot change authorization, decisions, operations, settlement or cancellation. <!-- @test: src/__tests__/operators/dispatcher-protected-tools.test.ts (REQ-OPERATOR-231: logging %s preserves the complete streamed assessment and its cold replay) --> <!-- @test: src/__tests__/operators/dispatcher-protected-tools.test.ts (REQ-OPERATOR-231: logging %s cannot settle or repurchase a partially failed provider stream) --> <!-- @test: src/__tests__/operators/dispatcher-protected-tools.test.ts (REQ-OPERATOR-231: aborts a streaming request and cannot authorize a replacement after a cold wake (logging %s)) --> OFF skips optional suppliers. ON uses one sequential uploader and protected durable staging without a proportional in-memory backlog. Account separately for the largest individual record. <!-- @impl: src/operators/dispatcher-capture.ts::createDispatcherCapture --> <!-- @impl: src/operators/dispatcher-model.ts::generateModel --> <!-- @test: src/__tests__/operators/dispatcher-capture.test.ts (compares ON and OFF through growing bursts, a stalled acknowledgement and same-run recovery) --> <!-- @test: src/__tests__/operators/dispatcher-capture.test.ts (does not open a second upload behind a timed-out recipient or count a late reply) --> <!-- @test: src/__tests__/operators/raw-capture-storage.test.ts (REQ-OPERATOR-090/091/223: logging %s leaves decisions and fenced writes independent of a stalled parent sink) --> <!-- @impl: src/operators/raw-capture-storage.ts::createRawCapture -->
 
 **Constraints:**
 
-- Preserve owner isolation, access controls, essential security facts, existing metadata bounds and secret exclusion. With optional logging off distinguish a journaled read from a subsequent RPC tool JSON rejection and model failure. No raw payloads or private identities in summaries. <!-- @test: src/__tests__/operators/dispatcher-diagnostics-read.test.ts (REQ-OPERATOR-231: distinguishes an RPC tool JSON rejection from a paid model failure with capture off) -->
-- Use synthetic failure sequences, not historical replay. Compare equivalent workloads with logging on and off, including interruption and recovery. Qualification requires the exact reviewed host and application; a successful run alone cannot establish diagnostic coverage.
+- Preserve owner isolation, access controls, essential security facts, metadata bounds and secret exclusion.
+- Summaries exclude raw payloads and private identities.
+- Even without optional logging, distinguish a journaled read from subsequent RPC tool JSON rejection and model failure. <!-- @test: src/__tests__/operators/dispatcher-diagnostics-read.test.ts (REQ-OPERATOR-231: distinguishes an RPC tool JSON rejection from a paid model failure with capture off) -->
+- Compare equivalent synthetic workloads with logging on and off, including interruption and recovery, without historical replay.
+- Qualification requires the exact reviewed host and application; success alone cannot establish diagnostic coverage.
 
 **Priority:** P0
 
@@ -1808,7 +1831,7 @@ Relocated to [the Dispatcher application specification](https://github.com/nikol
 - Inference-attempt observations include admitted attempt limit, attempt index, charged count/ordinal and closed classification, never prompts or raw errors. <!-- @impl: src/lib/inference-diagnostics.ts::inferenceDiagnostic --> <!-- @test: src/__tests__/lib/inference-diagnostics.test.ts (REQ-OPERATOR-078: the attempt diagnostic wire accepts only safe counters and closed outcomes) -->
 - Logging failures preserve response bytes, cached charges, original read errors, cancellation, authority, deadlines and lifecycle outcomes.
 - Response commitment classifies the bounded reader's overflow as `body-limit`; other read failures remain `body-read`, without raw errors or body content.
-- Owner inspection reads metadata, not cached responses. It scans at most 1,024 entries per request, in pages of 32.
+- Owner inspection reads metadata, never cached responses, in pages of 32 up to 1,024 entries per request.
 - No acknowledgement or successful collection alone establishes physical cleanup.
 - Producer/SDK observations follow [REQ-OPERATOR-079](#req-operator-079-bounded-execution-diagnostic-observations); shared logging control follows [REQ-OPERATOR-223](#req-operator-223-operator-wide-logging-control).
 
@@ -1834,7 +1857,7 @@ Relocated to [the Dispatcher application specification](https://github.com/nikol
 
 **Constraints:**
 
-- No SDK observer, phase cursor or replacement telemetry channel. Application policy remains outside the shared runtime.
+- Application policy stays outside the shared runtime, with no SDK observer, phase cursor or replacement telemetry channel.
 
 **Priority:** P0
 
@@ -1858,7 +1881,7 @@ Relocated to [the Dispatcher application specification](https://github.com/nikol
 
 **Constraints:**
 
-- No SDK observer, phase cursor or replacement telemetry channel. Application policy remains outside the shared runtime.
+- Application policy stays outside the shared runtime, with no SDK observer, phase cursor or replacement telemetry channel.
 
 **Priority:** P0
 
@@ -2492,7 +2515,8 @@ Relocated to [the Dispatcher application specification](https://github.com/nikol
 - Numeric controls: mobile/medium/wide-desktop columns 1/2/3. <!-- @impl: web-ui/src/components/OperatorManagement.tsx::OperatorDetail --> <!-- @manual: Verify input/reset alignment and column count at narrow, medium and wide browser viewports. --> <!-- @impl: web-ui/src/components/OperatorManagement.tsx::OperatorManagement --> <!-- @test: web-ui/src/__tests__/operators/operator-source-response-suite.tsx (REQ-OPERATOR-045/049: source default resets update only the selected ceiling or installation draft) -->
 - Operation capacity default/reset:1024; explain journal/headroom without completion guarantees. <!-- @impl: web-ui/src/components/OperatorManagement.tsx::OperatorDetail --> <!-- @test: web-ui/src/__tests__/operators/operator-source-response-suite.tsx (REQ-OPERATOR-045/049: explains and persists operation budget independently then resets to 1024) --> <!-- @test: web-ui/src/__tests__/operators/operator-source-response-suite.tsx (REQ-OPERATOR-049: reset defaults remain subject to a lower inherited source ceiling) -->
 - Submission attempts default/reset:1024; Save preserves inference/operation settings and admission pins. <!-- @impl: web-ui/src/components/OperatorManagement.tsx::OperatorDetail --> <!-- @test: web-ui/src/__tests__/operators/operator-source-response-suite.tsx (REQ-OPERATOR-045/049: submission attempts %i persist independently and reset to 1024) -->
-- Submission acknowledgement recovery is not a paid model retry. Do not present inactive SDK observation, model retry or domain limits. <!-- @impl: web-ui/src/components/OperatorManagement.tsx::OperatorDetail --> <!-- @test: web-ui/src/__tests__/operators/operator-source-response-suite.tsx (REQ-OPERATOR-049: offers submission recovery but no legacy model retry, SDK observer or domain settings) -->
+- Submission acknowledgement recovery is not a paid model retry.
+- Hide inactive SDK observation, model retry and domain limits. <!-- @impl: web-ui/src/components/OperatorManagement.tsx::OperatorDetail --> <!-- @test: web-ui/src/__tests__/operators/operator-source-response-suite.tsx (REQ-OPERATOR-049: offers submission recovery but no legacy model retry, SDK observer or domain settings) -->
 - Concise Activate/Deactivate labels; standard spacing above logging. <!-- @impl: web-ui/src/components/OperatorManagement.tsx::OperatorDetail --> <!-- @manual: Verify the repeat action and logging spacing on narrow and wide viewports after delivery. -->
 - Administration typography for configuration descriptions/support text. <!-- @impl: web-ui/src/components/OperatorManagement.tsx::OperatorDetail -->
 - Next-manual inference reuses installed-version card: white heading, muted model details, right-aligned selected-accent saved-status pill, no em dash. <!-- @impl: web-ui/src/components/OperatorManagement.tsx::OperatorDetail --> <!-- @test: web-ui/src/__tests__/operators/operator-management-inference.test.tsx (labels saved Native provider/model/reasoning as selection, not OAuth success, without a second picker or login) --> <!-- @manual: Verify rendered hierarchy, status contrast, keyboard disclosure and narrow/wide layout after delivery. -->
@@ -2531,7 +2555,7 @@ Relocated to [the Dispatcher application specification](https://github.com/nikol
 
 - The guided launcher cannot widen server-side invocation authority; opening or previewing it never starts work.
 - Dispatcher preparation and child input require no source-session identity, generation or Host metadata.
-- The configured default determines whether Dispatcher uses the owner’s saved Pi settings and login or an eligible Gateway target. The launcher cannot select a session or change the source. <!-- @impl: src/operators/dispatcher-owner-inference.ts::dispatcherSdkOwnerContext --> <!-- @impl: src/operators/dispatcher-sdk-storage.ts::readDispatcherSdkFiles --> <!-- @test: src/__tests__/operators/dispatcher-r2-services.test.ts (pins the saved built-in logical profile with zero Host catalog and no source-session descriptor) --> <!-- @test: src/__tests__/operators/dispatcher-r2-services.test.ts (managed SDK metadata uses platform token limits without caller overrides (route window: %s)) -->
+- The configured default selects the owner’s saved Pi settings and login or an eligible Gateway target; the launcher cannot select a session or change source. <!-- @impl: src/operators/dispatcher-owner-inference.ts::dispatcherSdkOwnerContext --> <!-- @impl: src/operators/dispatcher-sdk-storage.ts::readDispatcherSdkFiles --> <!-- @test: src/__tests__/operators/dispatcher-r2-services.test.ts (pins the saved built-in logical profile with zero Host catalog and no source-session descriptor) --> <!-- @test: src/__tests__/operators/dispatcher-r2-services.test.ts (managed SDK metadata uses platform token limits without caller overrides (route window: %s)) -->
 - Neither Dispatcher mode loads Pi extensions or starts a Pi session.
 - Discovery and inference require no user-session creation, start, restart, warmup, live Pi process or additional persisted conversation.
 - Missing owner, installation, policy, R2 or route authority fails closed without source/credential substitution; an empty user-session catalog is not an authority failure.
@@ -2590,7 +2614,7 @@ Relocated to [the Dispatcher application specification](https://github.com/nikol
 1. Reject the retired Gateway selection on configuration. Explicit operator and installation restrictions are saved independently, under current authority and revision fences. Refusal preserves prior configuration, approvals and enablement. <!-- @impl: src/routes/operator-management.ts::app --> <!-- @impl: src/operators/registry.ts::configureManagementInstallation --> <!-- @test: src/__tests__/operators/operator-access.test.ts (REQ-OPERATOR-075/045/068/070: Dispatcher defaults are not configuration grants) --> <!-- @test: web-ui/src/__tests__/operators/operator-management-inference.test.tsx (saves an explicit Gateway restriction without choosing a model or editing the operator) -->
 2. Show the effective default without an installation route/model picker, reasoning override or separate login. Reading the selection cannot change a grant. <!-- @impl: web-ui/src/components/OperatorManagement.tsx::OperatorDetail --> <!-- @test: web-ui/src/__tests__/operators/operator-management-inference.test.tsx (reports the configured Gateway default without a Dispatcher model form) --> <!-- @test: web-ui/src/__tests__/operators/operator-management-inference.test.tsx (labels saved Native provider/model/reasoning as selection, not OAuth success, without a second picker or login) -->
 3. Advanced retains independent permission and capacity controls, help and resets. Toggling or delayed profile readback cannot change drafts or save them. <!-- @impl: web-ui/src/components/OperatorManagement.tsx::OperatorDetail --> <!-- @test: web-ui/src/__tests__/operators/operator-management-inference.test.tsx (REQ-OPERATOR-075 AC3: a late profile response preserves Advanced drafts) -->
-4. For inference-capable packages check the exact owner default before enabling. A managed native target or dynamic route needs no Pi files. Only a Pi-native default checks the saved supported model, reasoning and selected credential locally. No vendor probe, refresh, model call, running workspace or R2 write. A release not requesting inference skips this check. <!-- @impl: src/routes/operator-management.ts::requireDispatcherSetup --> <!-- @impl: src/operators/inference-selection.ts::resolveDispatcherDefault --> <!-- @impl: src/operators/dispatcher-sdk-storage.ts::readDispatcherSdkFiles --> <!-- @test: src/__tests__/routes/operator-management-inference.test.ts (REQ-OPERATOR-075: enablement checks the invoking owner without inference or a live session) -->
+4. Only releases requesting inference check the exact owner default before enablement, without vendor probes, refresh, model calls, running workspaces or R2 writes. Only Pi-native checks saved supported model, reasoning and selected credential locally; managed native targets and dynamic routes need no Pi files. <!-- @impl: src/routes/operator-management.ts::requireDispatcherSetup --> <!-- @impl: src/operators/inference-selection.ts::resolveDispatcherDefault --> <!-- @impl: src/operators/dispatcher-sdk-storage.ts::readDispatcherSdkFiles --> <!-- @test: src/__tests__/routes/operator-management-inference.test.ts (REQ-OPERATOR-075: enablement checks the invoking owner without inference or a live session) -->
 5. Missing model or login directs the owner to the corresponding session step and sync. Report unavailable verification and blocked defaults separately. Fail closed without fallback, private text, automatic retry or a settings change. <!-- @impl: src/routes/operator-management.ts::requireDispatcherSetup --> <!-- @impl: web-ui/src/components/OperatorManagement.tsx::OperatorDetail --> <!-- @test: src/__tests__/routes/operator-management-inference.test.ts (REQ-OPERATOR-075: enablement checks the invoking owner without inference or a live session) --> <!-- @test: web-ui/src/__tests__/operators/operator-management-inference.test.tsx (reports %s after one Activate without retry or private text) -->
 
 **Constraints:**
@@ -2821,14 +2845,15 @@ Relocated to [the Dispatcher application specification](https://github.com/nikol
 **Acceptance Criteria:**
 
 1. Application report collection does not imply SDK release. A completed report without cleanup evidence retains unknown cleanup. <!-- @impl: src/operators/activity.ts::browserSummary --> <!-- @test: src/__tests__/operators/activity-state.test.ts (REQ-OPERATOR-085: owner detail refreshes the report without inventing release or another admission) -->
-2. An attempted abort without an exact aborted settlement retains stopping status. Cancellation before a drive begins needs no SDK stop. <!-- @impl: src/operators/activity.ts::#stopAssessment --> <!-- @test: src/__tests__/operators/dispatcher-production-lifecycle.test.ts (an abort acknowledgement with %s settlement cannot certify cleanup) --> <!-- @test: src/__tests__/operators/dispatcher-production-lifecycle.test.ts (cancels a never-driven admission idempotently without creating a runtime or scheduling work) -->
+2. An attempted abort without an exact aborted settlement retains stopping status. Cancellation before a drive begins needs no SDK stop. <!-- @impl: src/operators/activity.ts::#stopAssessment --> <!-- @test: src/__tests__/operators/dispatcher-production-lifecycle.test.ts (an abort acknowledgement with %s settlement cannot certify cleanup) --> <!-- @test: src/__tests__/operators/dispatcher-production-lifecycle.test.ts (cancels a never-driven admission idempotently without creating a runtime or scheduling work) --> <!-- @test: src/__tests__/operators/application-execution.test.ts (cold continuation after %s never replaces the intent or reuses the child) -->
 3. The browser accepts released detail only with `sdkCleanupReleased: true`; server-confirmed summaries need no private SDK fields. <!-- @impl: web-ui/src/api/operator-activities.ts::getOperatorActivity --> <!-- @test: web-ui/src/__tests__/api/operator-activities.test.ts (REQ-OPERATOR-085: accepts confirmed SDK release without claiming physical cessation) --> <!-- @test: web-ui/src/__tests__/api/operator-activities.test.ts (REQ-OPERATOR-085: rejects %s SDK release confirmation) --> <!-- @test: web-ui/src/__tests__/api/operator-activities.test.ts (REQ-OPERATOR-085: accepts a server-confirmed released owner summary) -->
 4. Released detail shows **SDK release confirmed** independently of execution and collection, never an unknown or physically stopped cleanup label. <!-- @test: web-ui/src/__tests__/components/OperatorDropdown.test.tsx (AC4: exposes full bounded multiline assessments and safe PR links without treating SDK release as physical cessation) --> <!-- @impl: web-ui/src/components/OperatorActivityButton.tsx::OperatorActivityButton --> <!-- @test: web-ui/src/__tests__/components/OperatorActivityButton.test.tsx (REQ-OPERATOR-085: renders confirmed SDK release without an unknown or stopped cleanup label) --> <!-- @test: web-ui/src/__tests__/components/OperatorActivityButton.test.tsx (REQ-OPERATOR-085: pending cleanup is not rendered as confirmed release) -->
 5. Ordinary owner-detail cleanup refresh preserves newer execution/collection state, result bytes and unread-admission identity. <!-- @impl: src/operators/activity.ts::getBrowserDetail --> <!-- @impl: src/operators/registry.ts::upsertOwnedActivity --> <!-- @test: src/__tests__/operators/activity-state.test.ts (REQ-OPERATOR-085: delayed %s cannot regress concurrent %s) --> <!-- @test: src/__tests__/operators/activity-state.test.ts (REQ-OPERATOR-085: owner detail refreshes the report without inventing release or another admission) -->
 
 **Constraints:**
 
-- Business completion and physical resource deletion are independent. Shared Flue has no per-installation release acknowledgement.
+- Business completion is independent of physical resource deletion.
+- Shared Flue provides no per-installation release acknowledgement.
 - A summary refresh cannot admit work, retry cleanup, extend authority, migrate a journal or consume a result.
 - Enterprise-only owner authorization and safe summary fields remain mandatory.
 
@@ -3222,7 +3247,8 @@ Relocated to [the Dispatcher application specification](https://github.com/nikol
 **Constraints:**
 
 - Data routes are enterprise-only and owner-scoped.
-- Summary repair stays within the original owner scope. Diagnostics and result reads do not contact Flue.
+- Summary repair stays within the original owner scope.
+- Neither diagnostics nor result reads contact Flue.
 
 **Priority:** P0
 
@@ -3702,7 +3728,7 @@ Relocated to [the Dispatcher application specification](https://github.com/nikol
 - Destination authentication remains mandatory.
 - Retired registrations cannot be upgraded or revived by timers.
 - Original owner/pins, receipts and uncertain effects remain immutable.
-- Only application records in the current namespace participate in reads, recovery and compare/exchange. Reject malformed records and ignore retired aliases. <!-- @impl: src/operators/application-state.ts::statePrefix --> <!-- @test: src/__tests__/operators/dispatcher-application-ownership.test.ts (a private application cannot import or update retired admission keys, even after reconstruction) -->
+- Reads, recovery and compare/exchange use only current-namespace application records, rejecting malformed records and ignoring retired aliases. <!-- @impl: src/operators/application-state.ts::statePrefix --> <!-- @test: src/__tests__/operators/dispatcher-application-ownership.test.ts (a private application cannot import or update retired admission keys, even after reconstruction) -->
 - Timer delivery requires explicit [activation](#req-operator-216-explicit-application-schedule-activation); dependency unavailability allows only bounded observation within original expiry.
 - Denial, deactivation or changed pins stop rescheduling.
 - Save fences subsequent callbacks under [REQ-OPERATOR-209](#req-operator-209-installed-schema-and-scheduling-safeguards); explicit timer activation is independent of configured values.
@@ -3927,7 +3953,7 @@ Relocated to [the Dispatcher application specification](https://github.com/nikol
 **Acceptance Criteria:**
 
 1. The trusted parent supplies the Activity, generation and original logging decision for profile acquisition. No caller field can replace owner, tenant, model, authentication or generation authority. <!-- @impl: src/operators/dispatcher-owner-inference.ts::discoverDispatcherOwnerProfile --> <!-- @test: src/__tests__/operators/dispatcher-r2-services.test.ts (REQ-OPERATOR-048/090/091: configuration $category at $boundary retains closed private provenance with logging=$loggingEnabled before the same safe refusal) -->
-2. Use the existing parent archive, not a second application uploader or per-installation Worker. A terminal business outcome is not evidence that upload completed. Staging is synchronous under the original admission and generation. Delivery is sequential and independent of the model stream, tool call and external-operation journal. <!-- @impl: src/operators/dispatcher-capture.ts::createDispatcherCapture --> <!-- @test: src/__tests__/operators/dispatcher-capture.test.ts (compares ON and OFF through growing bursts, a stalled acknowledgement and same-run recovery) --> <!-- @test: src/__tests__/operators/dispatcher-capture.test.ts (%s cannot disclose or replace a retained observation) --> <!-- @impl: src/operators/activity.ts::retainDispatcherInferenceObservation --> <!-- @test: src/__tests__/operators/dispatcher-public-diagnostics.test.ts (an unacknowledged archive stays visible after successful capture and a cold owner read) -->
+2. Stage synchronously under the original admission and generation, then deliver sequentially through the existing parent archive independently of model streaming, tools and the external-operation journal. Business completion proves no upload; no second application uploader or per-installation Worker participates. <!-- @impl: src/operators/dispatcher-capture.ts::createDispatcherCapture --> <!-- @test: src/__tests__/operators/dispatcher-capture.test.ts (compares ON and OFF through growing bursts, a stalled acknowledgement and same-run recovery) --> <!-- @test: src/__tests__/operators/dispatcher-capture.test.ts (%s cannot disclose or replace a retained observation) --> <!-- @impl: src/operators/activity.ts::retainDispatcherInferenceObservation --> <!-- @test: src/__tests__/operators/dispatcher-public-diagnostics.test.ts (an unacknowledged archive stays visible after successful capture and a cold owner read) -->
 3. The Activity reports observed archive delivery separately from optional event retention and does not erase failed acknowledgements after a subsequent verified capture. Count known staging losses separately from unknown coverage. <!-- @test: src/__tests__/operators/dispatcher-capture.test.ts (holds a damaged record while acknowledging subsequent intact observations independently) --> <!-- @test: src/__tests__/operators/dispatcher-capture.test.ts (rolls back interrupted staging and counts missing observations without replacing later results) --> <!-- @impl: src/operators/dispatcher-capture.ts::captureCounts --> <!-- @test: src/__tests__/operators/dispatcher-public-diagnostics.test.ts (an unacknowledged archive stays visible after successful capture and a cold owner read) -->
 4. Only the parent-held owner, Activity, generation and receipt can bind the original logging decision. An application or installation cannot grant capture or renew execution. <!-- @impl: src/operators/activity.ts::retainDispatcherInferenceObservation --> <!-- @test: src/__tests__/operators/dispatcher-public-diagnostics.test.ts (rejects child %s observations without affecting the original activity) --> <!-- @test: src/__tests__/operators/dispatcher-raw-capture.test.ts (REQ-OPERATOR-090/091: interceptor logging denies foreign %s) -->
 5. A logging-only interceptor capability can append private evidence, never grant execution, replay or read access. <!-- @impl: src/operators/activity.ts::OperatorDispatcherCapability --> <!-- @test: src/__tests__/operators/dispatcher-raw-capture.test.ts (REQ-OPERATOR-090/091: logging-only interceptor handle durably retains full private evidence without execution authority) -->
@@ -3941,7 +3967,7 @@ Relocated to [the Dispatcher application specification](https://github.com/nikol
 - Unredacted protected capture, separate console redaction and bounded-wire privacy remain governed by [REQ-OPERATOR-090](#req-operator-090-protected-raw-execution-logs).
 - Trusted transport and persisted logging do not widen read access, tenant access or execution authority.
 - Existing authentication, original outcomes, limits, deadlines, accounting, uncertainty fences and local cancellation remain unchanged.
-- Stream available evidence sequentially. A failed sink never replaces the operation result or authorizes a replacement. <!-- @impl: src/operators/raw-capture-storage.ts::captureRawInteraction --> <!-- @test: src/__tests__/operators/raw-capture-storage.test.ts (OFF never evaluates interaction suppliers and diagnostic failure preserves results and identical throws) -->
+- Stream available evidence sequentially without letting sink failure replace the operation result or authorize a replacement. <!-- @impl: src/operators/raw-capture-storage.ts::captureRawInteraction --> <!-- @test: src/__tests__/operators/raw-capture-storage.test.ts (OFF never evaluates interaction suppliers and diagnostic failure preserves results and identical throws) -->
 - No interactive session, SDK storage/internal modification, new pin or dependency is required.
 
 **Priority:** P0
@@ -3972,7 +3998,7 @@ Relocated to [the Dispatcher application specification](https://github.com/nikol
 
 **Constraints:**
 
-- Original owner, run, deployment, policy and current protected-I/O checks remain mandatory.
+- Archive recovery requires the original Activity, owner, generation, artifact digest, admission and logging policy plus current protected-I/O checks.
 - Diagnostic reconciliation grants no SDK admission, mutation replay, renewal or recovery authority.
 - A successful execution, console log or HTTP status cannot replace authenticated readback.
 - Capture is independent of [installation retirement](#req-operator-107-exact-normal-dispatcher-activation).

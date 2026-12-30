@@ -57,13 +57,16 @@ async function adapter(input: ModelInput, owner: Awaited<ReturnType<typeof curre
 /** Only the terminal Pi message is retained. Pi, not a local SSE parser, decides
  * whether the stream ended with a usable answer. A second transport call is denied. */
 export async function* generateModel(input: ModelInput, context: TranscriptContext, limit: number,
-  owner: Awaited<ReturnType<typeof currentModel>>, claimNative: () => Promise<boolean>): AsyncGenerator<AssistantMessageEvent> {
+  owner: Awaited<ReturnType<typeof currentModel>>, claimNative: () => Promise<boolean>,
+  secrets: (string | undefined)[]): AsyncGenerator<AssistantMessageEvent> {
   const { selection, signal } = input;
   const { provider, model, auth, env } = await measuredStep(input.observeStep, 'credential-read', () => adapter(input, owner)).catch(error => {
     if (error instanceof PiAuthRequiredError) input.onAuthFailure?.(error.authFailure);
     throw error;
   });
-  const secrets = [auth.apiKey, owner.authority.accessJwt, ...Object.values(env ?? {})];
+  // The Activity's frame writer checks the exact outgoing bytes, including
+  // credentials discovered later by the scoped transport.
+  secrets.push(auth.apiKey, owner.authority.accessJwt, ...Object.values(env ?? {}));
   for (const [name, value] of Object.entries(auth.headers ?? {})) {
     if (value && /authorization|token|key|secret/i.test(name)) secrets.push(value, value.replace(/^Bearer\s+/i, ''));
   }
@@ -136,8 +139,6 @@ export async function* generateModel(input: ModelInput, context: TranscriptConte
   for await (const event of events) {
     signal.throwIfAborted();
     if (!accepted || event.type === 'error' || event.type === 'done' && event.reason === 'deferred') throw new Error('Model stream failed');
-    const wire = JSON.stringify(event);
-    if (secrets.some(secret => secret && wire.includes(secret))) throw new Error('Unsafe model response');
     yield event;
     if (event.type === 'done') return;
   }

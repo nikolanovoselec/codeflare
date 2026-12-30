@@ -200,7 +200,7 @@ Operational guidance remains in [Configuration](../../documentation/lanes/config
 
 - TLS verification and strict egress remain enforced.
 - No shared service/admin identity or agent-selected owner.
-- A Dispatcher fetch grant cannot borrow a portal grant, including through a generic read in non-strict mode. An operator remains an operator on every hop. <!-- @test: src/__tests__/operators/dispatcher-protected-tools.test.ts (fetch alone cannot read owner R2, another bucket, a portal or raw GitHub identity (strict=%s)) -->
+- Every hop retains operator scope; Dispatcher fetch grants never confer portal access, even through non-strict generic reads. <!-- @test: src/__tests__/operators/dispatcher-protected-tools.test.ts (fetch alone cannot read owner R2, another bucket, a portal or raw GitHub identity (strict=%s)) -->
 - GitHub upstream requires per-user authentication.
 - Exposed write schemas are not authorization for arbitrary mutations.
 - Hosted upstream/downstream authorization and revocation require separate evidence from synthetic boundary tests.

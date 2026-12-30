@@ -84,7 +84,7 @@ async function recipients(f: DispatcherFixture, { policy, bound }: typeof modes[
 const readThroughParent = (f: DispatcherFixture, url: string, operationId: string, headers: Record<string, string> = {}) =>
   f.capability.fetch(new Request(url, { headers: { 'x-codeflare-operator-operation-id': operationId, ...headers } }));
 
-async function admitModel(f: DispatcherFixture) {
+async function admitModel(f: DispatcherFixture, observe?: (event: AssistantMessageEvent) => void) {
   const id = `${f.activityId}.${'b'.repeat(64)}`;
   const identity = { source: 'managed', provider: 'codeflare-gateway', model: 'approved', api: 'openai-completions', reasoningLevel: null };
   const selection = { ...identity, routeId: identity.model, profileDigest: createHash('sha256').update(JSON.stringify(identity)).digest('hex') };
@@ -98,7 +98,7 @@ async function admitModel(f: DispatcherFixture) {
     const context = normalizeContext({ systemPrompt: 'Use only releases', tools: [{ name: 'read_release', description: 'Read one release',
       parameters: { type: 'object', properties: {} } }], messages: [{ role: 'user', content: prompt, timestamp: 1 }] });
     const events: AssistantMessageEvent[] = [];
-    await readModelEvents(f.activity.streamAssessmentModel(address, context), event => events.push(event), signal);
+    await readModelEvents(f.activity.streamAssessmentModel(address, context), event => { observe?.(event); events.push(event); }, signal);
     return events;
   };
   return { invoke, id };
@@ -365,14 +365,43 @@ describe('REQ-OPERATOR-229: journaled Flue model generation', () => {
     expect(events).toHaveLength(1);
   }, protectedTools));
 
-  it('never retries a provider error or commits reflected account credentials', () => fixture(async f => {
+  it('preserves Pi tool arguments as they arrive and the exact terminal tool call', () => fixture(async f => {
+    const fragments = ['{"query":"one', ' two', '"}'];
+    const requests = await recipients(f, modes[0], () => {
+      const chunks = fragments.map((args, index) => {
+        const call = { index: 0, id: 'call', type: 'function', function: { name: 'read_release', arguments: args } };
+        return `data: ${JSON.stringify({ choices: [{ index: 0, delta: { tool_calls: [call] },
+          finish_reason: index === fragments.length - 1 ? 'tool_calls' : null }] })}\n\n`;
+      });
+      return new Response(`${chunks.join('')}data: [DONE]\n\n`, { headers: { 'content-type': 'text/event-stream' } });
+    });
+    const partials: unknown[] = [];
+    const { invoke } = await admitModel(f, event => {
+      if (event.type === 'toolcall_delta') partials.push(structuredClone(event.partial.content[event.contentIndex]));
+      if (event.type === 'toolcall_end') expect(event.partial.content[event.contentIndex]).toEqual(event.toolCall);
+    });
+    const events = await invoke();
+    const tool = { type: 'toolCall', id: 'call', name: 'read_release' };
+    expect(partials).toMatchObject(['one', 'one two', 'one two'].map(query => ({ ...tool, arguments: { query } })));
+    expect(events.at(-1)).toMatchObject({ type: 'done', message: { stopReason: 'toolUse',
+      content: [{ ...tool, arguments: { query: 'one two' } }] } });
+    expect(requests).toHaveLength(1);
+  }, protectedTools));
+
+  it.each([false, true])('never retries a provider error or commits reflected account credentials', split => fixture(async f => {
     const events = await recipients(f, modes[0], request => {
       const token = request.headers.get('authorization')!.slice(7);
-      return new Response(`data: ${JSON.stringify({ choices: [{ index: 0, delta: { role: 'assistant', content: token }, finish_reason: 'stop' }] })}\n\ndata: [DONE]\n\n`,
-        { headers: { 'content-type': 'text/event-stream' } });
+      const parts = split ? [token.slice(0, 3), token.slice(3, 5), token.slice(5)] : [token];
+      const chunks = parts.map((content, index) => `data: ${JSON.stringify({ choices: [{ index: 0,
+        delta: { role: 'assistant', content }, finish_reason: index === parts.length - 1 ? 'stop' : null }] })}\n\n`);
+      return new Response(`${chunks.join('')}data: [DONE]\n\n`, { headers: { 'content-type': 'text/event-stream' } });
     });
-    const { invoke } = await admitModel(f);
+    let received = '';
+    const { invoke } = await admitModel(f, event => {
+      if (event.type === 'text_delta') received += event.delta;
+    });
     await expect(invoke()).rejects.toThrow();
+    expect(received).not.toContain('parent-only');
     f.activity = f.restart();
     await expect(invoke()).rejects.toThrow();
     expect(events).toHaveLength(1);

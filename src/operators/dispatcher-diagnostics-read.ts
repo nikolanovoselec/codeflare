@@ -23,7 +23,7 @@ export interface DiagnosticReadState {
   lastHandoff?: z.infer<typeof handoff>; collection?: 'collected' | 'unconfirmed'; cleanup?: 'aborted' | 'unconfirmed';
   authFailure?: SafePiAuthFailure; platform?: PlatformEvidence; rawCapture?: z.infer<typeof rawCounts>;
   observation?: { rootDigest: string; submissionDigest: string; status: 'pending' };
-  settlement?: z.infer<typeof settlementSchema>;
+  settlement?: z.infer<typeof settlementSchema>; failedDelivery?: boolean;
   unresolved?: number | null;
   recorderUnavailable?: boolean; functionalFailure?: DispatcherFunctionalFailure;
 }
@@ -155,11 +155,17 @@ export async function readActivityDiagnostics(input: {
       const observedPending = before.observation?.status === 'pending' && before.submissionDigest
         && before.observation.rootDigest === before.rootDigest && before.observation.submissionDigest === before.submissionDigest;
       const settlement = settlementSchema.safeParse(before.settlement ?? (observedPending ? 'pending' : undefined)).data;
+      // A reconciled write closes only that incident. The final receipt or the
+      // collected report's delivery coverage can still prove a failed assessment.
+      const assessmentFailure = !fenced && (recovered || !firstFailure && !failure)
+        && (settlement === 'model_error' || settlement === 'faulted' || before.failedDelivery === true);
+      if (assessmentFailure) failure = undefined; // Do not link the current blocker to an earlier recovered event.
       const raw = before.logging && rawCounts.safeParse(before.rawCapture).data;
       const rawCapture = !raw ? { status: before.logging ? 'unavailable' : 'disabled', verified: null, pending: null,
         unacknowledged: null, missing: null } : { ...raw, status: raw.missing ? 'missing' : raw.unacknowledged ? 'unacknowledged'
           : raw.pending ? 'pending' : raw.verified ? 'verified' : 'unavailable' };
-      const state = unavailable || fenced?.code === 'platform-evidence-required' ? 'evidence-incomplete'
+      const state = assessmentFailure ? 'observed-failure'
+        : unavailable || fenced?.code === 'platform-evidence-required' ? 'evidence-incomplete'
         : recovered ? 'recovered-failure' : fenced || firstFailure || failure || authFailure ? 'observed-failure'
           : incomplete ? 'evidence-incomplete' : 'no-failure-observed';
       // Only a current journal row can establish an open effect. Optional events
@@ -183,7 +189,8 @@ export async function readActivityDiagnostics(input: {
           if (rows.size < 32) break;
         }
       }
-      const nextCheck = authFailure ? 'inspect-provider-login' : settlement === 'pending' && !fenced ? 'inspect-pending-handoff'
+      const nextCheck = authFailure ? 'inspect-provider-login' : assessmentFailure ? 'inspect-failure'
+        : settlement === 'pending' && !fenced ? 'inspect-pending-handoff'
         : platform?.status === 'unavailable' && (missing || fenced?.code === 'platform-evidence-required') ? 'inspect-platform-events'
           : fenced || (essential || failure) && !recovered || before.unresolved ? 'inspect-failure'
             : gapList.includes('sdk-import-incomplete') ? 'inspect-sdk-import'
@@ -198,7 +205,8 @@ export async function readActivityDiagnostics(input: {
           submissionDigest: before.submissionDigest } : { status: 'unavailable', reason: 'unbound' },
         fence: fenced ?? null, diagnosis: { state,
           ...(['queued', 'running', 'waiting', 'completed', 'failed', 'cancel-requested', 'unknown'].includes(before.status ?? '')
-            ? { executionStatus: before.status } : {}), code: fenced?.code ?? failure?.code ?? firstFailure?.code ?? missing?.code ?? 'none',
+            ? { executionStatus: before.status } : {}),
+          code: assessmentFailure ? 'settlement-failed' : fenced?.code ?? failure?.code ?? firstFailure?.code ?? missing?.code ?? 'none',
           firstFailure, lastHandoff, collection: before.collection, cleanup: before.cleanup,
           stages: timeline.stages, unresolvedEffects, unresolvedCount: before.unresolved ?? null,
           ...(platform ? { platform } : {}), ...(settlement ? { settlement } : {}), ...(authFailure ? { authFailure } : {}),
@@ -334,7 +342,8 @@ export async function readActivityDiagnostics(input: {
     if (!after.bindingValid || !sameBinding(after.binding, before.binding)) throw new DiagnosticReadError(409, 'DIAGNOSTICS_BINDING_CHANGED');
     if (options.view === 'summary' && (before.unresolved !== after.unresolved || before.operations !== after.operations
       || before.status !== after.status || before.deliveryDigest !== after.deliveryDigest || before.submissionDigest !== after.submissionDigest || before.rootDigest !== after.rootDigest
-      || before.settlement !== after.settlement || before.collection !== after.collection || before.cleanup !== after.cleanup
+      || before.settlement !== after.settlement || before.failedDelivery !== after.failedDelivery
+      || before.collection !== after.collection || before.cleanup !== after.cleanup
       || JSON.stringify(before.functionalFailure) !== JSON.stringify(after.functionalFailure)
       || JSON.stringify(before.lastHandoff) !== JSON.stringify(after.lastHandoff))) {
       throw new DiagnosticReadError(409, 'DIAGNOSTICS_BINDING_CHANGED');

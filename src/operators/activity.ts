@@ -2490,7 +2490,11 @@ export class OperatorActivity extends Agent {
             await tx.put(DISPATCHER_LEASE, next);
             return next;
           });
-          if (admitted.status !== 'running') { await this.#stopAssessment(admitted); return; }
+          if (admitted.status !== 'running') {
+            // Cancellation already published 'stopping' while the receipt was in flight.
+            if (await this.#stopAssessment(admitted)) await this.publishBrowserSummary();
+            return;
+          }
           this.#recordDiagnostic(generation, 'submission', 'accepted', 'none', undefined, admitted.lastHandoff.correlation);
           lease = admitted;
           continue;
@@ -2742,12 +2746,15 @@ export class OperatorActivity extends Agent {
       const reply = await readAssessment(assessment, receipt, signal);
       if (reply.status !== 'unanswered' || reply.reason !== 'aborted' || reply.requestId !== receipt.requestId
         || reply.submissionId !== receipt.submissionId || reply.text !== '' || Object.keys(reply.data).length) return;
-      await this.ctx.storage.transaction(async tx => {
+      const confirmed = await this.ctx.storage.transaction(async tx => {
         const live = await tx.get<DispatcherLease>(DISPATCHER_LEASE);
-        if (live?.status === 'unknown' && live.generation === lease.generation && sameApplicationValue(live.receipt, receipt)
-          && sameApplicationValue(live.assessment, assessment)) await tx.put(DISPATCHER_LEASE, { ...live, aborted: true });
+        if (live?.status !== 'unknown' || live.generation !== lease.generation || !sameApplicationValue(live.receipt, receipt)
+          || !sameApplicationValue(live.assessment, assessment)) return false;
+        await tx.put(DISPATCHER_LEASE, { ...live, aborted: true });
+        return true;
       });
-      this.#observeSteps(lease.generation, 'fence', assessmentScope(lease))({ name: 'cleanup' }, 'completed');
+      if (confirmed) this.#observeSteps(lease.generation, 'fence', assessmentScope(lease))({ name: 'cleanup' }, 'completed');
+      return confirmed;
     } catch (error) { this.#recordDiagnostic(lease.generation, 'fence', 'unknown', 'cleanup-failed', error, assessmentScope(lease)); }
   }
 
@@ -3171,8 +3178,9 @@ export class OperatorActivity extends Agent {
     this.#modelControllers.add(controller);
     const trace = this.#captureTrace({ activityId: plan.activityId, generation, loggingEnabled: executionLoggingEnabled(plan.receipt),
       operationOrdinal: reservation.ordinal, requestDigest }, plan);
+    const secrets: (string | undefined)[] = [];
     const events = generateModel({ ...input, raw: trace, archive: () => this.#inferenceArchive(trace, plan) },
-      context, limit, owner, async () => !!await this.dispatcherModelEgressCurrent(generation, selection.profileDigest, id, 'native'));
+      context, limit, owner, async () => !!await this.dispatcherModelEgressCurrent(generation, selection.profileDigest, id, 'native'), secrets);
     this.#recordDiagnostic(generation, 'model', 'started', 'none', undefined, correlation);
     const finalize = (body?: string, cancelled = false) => this.ctx.storage.transaction(async tx => {
       const journal = await loadDispatcherJournal(tx, generation);
@@ -3217,7 +3225,7 @@ export class OperatorActivity extends Agent {
       if (authFailure) await this.publishBrowserSummary();
       this.#recordDiagnostic(generation, 'model', 'failed', code, undefined, correlation, 'host', undefined,
         sdkService ? { ...captureError(new Error('Model authentication unavailable')), sdkService } : undefined);
-    });
+    }, secrets);
   }
 
   // A fresh worker may still have outstanding waitUntil work after its answer.
@@ -3908,6 +3916,8 @@ export class OperatorActivity extends Agent {
               ? captureCounts(this.ctx.storage, capturePin(captureGeneration, admission)) : undefined,
             operations: currentJournal?.nextOrdinal ?? null, unresolved: currentJournal?.unresolved ?? null,
             ...(lease ? await this.#assessmentStatus(admission, lease) : {}), lastHandoff: lease?.lastHandoff,
+            // Only completed application accounting derives attention from verified delivery proofs.
+            failedDelivery: lease?.status === 'settled' && lease.application?.completed === true && lease.application.attention === true,
             collection: admission.browserCollectionConsumed && admission.drive?.status === 'completed' ? 'collected' : 'unconfirmed',
             cleanup: lease?.aborted ? 'aborted' : 'unconfirmed',
             authFailure: admission.authFailure, fence: admission.diagnosticFence, functionalFailure: lease?.functionalFailure,
