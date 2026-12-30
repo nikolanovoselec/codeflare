@@ -853,7 +853,7 @@ jobs:
             < wrangler.size-check.toml > wrangler.size-check.json
           npm ls --all @flue/runtime @flue/sdk @flue/vite agents @earendil-works/pi-ai @earendil-works/pi-durable \
             @earendil-works/chord @modelcontextprotocol/client @cloudflare/vite-plugin workerd wrangler
-          node --test scripts/ci/dispatcher-upload.test.mjs
+          node --test scripts/ci/dispatcher-upload.test.mjs scripts/ci/dispatcher-recovery.test.mjs
           node_modules/.bin/vite build --config vite.config.ts
           node scripts/ci/verify-dispatcher-worker.mjs
           node_modules/.bin/wrangler deploy --dry-run --no-bundle --config wrangler.dispatcher.json \
