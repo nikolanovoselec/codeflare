@@ -162,7 +162,15 @@ export async function forwardDispatcherSdkHttp(input: SdkInput & {
     const token = aig.token ?? input.env.AIG_TOKEN;
     if (token) transportCredentials.push(token);
     if (!input.exports?.LlmInterceptor) throw new Error('SDK Gateway transport unavailable');
-    const diagnosticContext = inferenceDiagnosticWire(input.raw, await input.archive?.());
+    let diagnosticContext: ReturnType<typeof inferenceDiagnosticWire>;
+    try { diagnosticContext = inferenceDiagnosticWire(input.raw, input.raw?.loggingEnabled === false ? undefined : await input.archive?.()); }
+    catch {
+      // Do not export the callback or fall back to unprotected logging. The
+      // Activity records the unavailable boundary; authentication is unchanged.
+      try { input.raw?.privateArchive?.('interceptor-archive-unavailable', { operationId: input.operationId }); }
+      catch { /* Optional evidence cannot replace the original transport. */ }
+      diagnosticContext = input.raw && { activityId: input.raw.activityId, generation: input.generation, loggingEnabled: false };
+    }
     const transport = input.exports.LlmInterceptor({ props: { user: authority.human.email, groups: owner.groups,
       sessionId: input.plan.activityId, gatewayUrl: aig.gatewayUrl, gatewayId: aig.gatewayId, token,
       operatorInference: { activityId: input.plan.activityId, operatorId: input.plan.executionContext.operatorId, policy, trusted, dispatcher, diagnosticContext } } });

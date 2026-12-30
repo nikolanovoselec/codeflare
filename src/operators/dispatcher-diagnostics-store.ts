@@ -21,7 +21,6 @@ export const indexSchema = z.strictObject({ version: z.literal(1), ...bindingSch
   && [...index.routineIds, ...index.pinnedEventIds].every(id => Number(id.slice(2)) < index.nextSequence));
 export type DiagnosticIndex = z.infer<typeof indexSchema>;
 const healthSchema = z.strictObject({ version: z.literal(1),
-  rawCapture: z.strictObject({ pending: counter, verified: counter, unacknowledged: counter, missing: counter.nullable() }).optional(),
   gaps: z.array(z.enum(gaps)).max(gaps.length),
   firstFailureId: eventId.optional(), beforeFailureId: eventId.optional(), firstRecoveryId: eventId.optional(),
   firstGapId: eventId.optional(), beforeGapId: eventId.optional(),
@@ -61,7 +60,6 @@ export async function initializeDiagnostics(tx: DiagnosticTx, binding: Diagnosti
         || binding.inputDigest !== index.inputDigest) throw new Error('Diagnostic binding changed');
       if (index.sdkImport === 'pending' || index.sdkImport === 'unavailable') health.gaps = [...new Set([...health.gaps, 'sdk-import-incomplete' as const])];
       Object.assign(index, { generation: binding.generation, epoch: index.epoch + 1, sdkImport: 'host-persisted' });
-      delete health.rawCapture;
       await retainHealth(tx, health);
     }
     await retainIndex(tx, index);
@@ -179,27 +177,12 @@ function sdkCoordinates(c: Correlation, settlement: 'reserved' | 'canonical' | '
     ...(c.sdkProducerEpoch === undefined ? {} : { producerEpoch: c.sdkProducerEpoch }), ...(c.sdkProducerSequence === undefined ? {} : { producerSequence: c.sdkProducerSequence }),
     ...(c.sdkRecordIndex === undefined ? {} : { recordIndex: c.sdkRecordIndex }) };
 }
-/** Count only parent captures actually observed. A missing completion remains pending;
- * neither an incomplete receipt nor a successful metadata export verifies an archive. */
-export async function observeCapture(tx: DiagnosticTx, generation: number, status: 'pending' | 'complete' | 'incomplete') {
-  const index = indexSchema.safeParse(await tx.get(DIAGNOSTIC_INDEX));
-  if (!index.success || index.data.generation !== generation) return;
-  const health = await readHealth(tx);
-  const counts = health.rawCapture ??= { pending: 0, verified: 0, unacknowledged: 0, missing: null };
-  if (status === 'pending') counts.pending++;
-  else {
-    if (!counts.pending) throw new Error('Unbound capture acknowledgement');
-    counts.pending--;
-    if (status === 'complete') counts.verified++; else counts.unacknowledged++;
-  }
-  await retainHealth(tx, health);
-}
 export async function diagnosticPointers(storage: Pick<DurableObjectStorage, 'get'>) {
   const raw = await storage.get(HEALTH_KEY);
   const health = healthSchema.parse(raw);
   const ids = [health.firstFailureId, health.beforeFailureId, health.firstRecoveryId, health.firstGapId, health.beforeGapId,
     health.lastFailureId, health.lastConfirmedId, health.lastRecoveredId].filter((id): id is string => id !== undefined);
-  return { ids, rawCapture: health.rawCapture };
+  return { ids };
 }
 export async function readDiagnosticHealth(storage: Pick<DurableObjectStorage, 'get'>, index: DiagnosticIndex): Promise<Array<typeof gaps[number]>> {
   const raw = await storage.get(HEALTH_KEY);

@@ -1,5 +1,5 @@
 /// <reference types="@cloudflare/vitest-plugin/types" />
-import { type DispatcherFixture, digest, fixture, genericWire, openApplicationStep, start, writableApplication } from './fixtures/dispatcher-production';
+import { type DispatcherFixture, discoverRetained, digest, fixture, genericWire, openApplicationStep, start, writableApplication } from './fixtures/dispatcher-production';
 import { describe, expect, it, vi } from 'vitest';
 import { normalizeContext } from '@earendil-works/pi-ai';
 import { readModelEvents } from '../../operators/dispatcher-model-stream';
@@ -10,7 +10,7 @@ import { setLogLevel } from '../../lib/logger';
 import * as assessments from '../../operators/dispatcher-assessment';
 
 // Exercise the real private authority/transport boundary, substituting only its external recipient.
-async function managedHttp(input: Pick<Parameters<typeof forwardDispatcherSdkHttp>[0], 'generation' | 'plan' | 'env' | 'current'>,
+async function managedHttp(input: Pick<Parameters<typeof forwardDispatcherSdkHttp>[0], 'generation' | 'plan' | 'env' | 'current' | 'raw' | 'archive'>,
   send: (request: Request) => Promise<Response>) {
   const identity = { source: 'managed' as const, provider: 'codeflare-gateway', model: 'approved', api: 'openai-completions', reasoningLevel: 'off' as const };
   const selection = { ...identity, routeId: identity.model, profileDigest: await digest(JSON.stringify(identity)) };
@@ -262,7 +262,8 @@ describe('REQ-OPERATOR-230: private application lifecycle', () => {
       } });
     });
 
-  it.each([true, false])('REQ-OPERATOR-231: a replayed read and Pi rejection=%s precede the same model_error', rejected =>
+  it.each([[true, false], [false, false], [true, true], [false, true]] as const)(
+    'REQ-OPERATOR-231: a replayed read and Pi rejection=%s precede the same model_error (logging %s)', (rejected, loggingEnabled) =>
     fixture(async f => {
       let sends = 0;
       vi.stubGlobal('fetch', async () => {
@@ -294,23 +295,35 @@ describe('REQ-OPERATOR-230: private application lifecycle', () => {
         return { requestId: receipt.requestId, submissionId: receipt.submissionId, status: 'unanswered', reason: 'model_error',
           text: '', data: {} };
       });
+      const began = performance.now();
       await start(f);
+      const executionMs = performance.now() - began;
+      await f.drainBackground();
       const cold = f.restart();
       const firstFailure = { code: rejected ? 'tool-json-invalid' : 'stream-failed',
         previousSuccess: { boundary: rejected ? 'effect' : 'tool', replayed: true, correlation: { taskId: 7, logicalOrdinal: 1,
           submissionDigest: expect.stringMatching(/^[a-f0-9]{64}$/) } } };
       for (let i = 0; i < 2; i++) {
         const result = await cold.getDispatcherDiagnosticsV2(f.proof.ownerKey, { view: 'summary' });
-        expect(result).toMatchObject({ status: 200, value: { capture: 'disabled', diagnosis: { firstFailure,
+        expect(result).toMatchObject({ status: 200, value: { capture: loggingEnabled ? 'enabled' : 'disabled', diagnosis: { firstFailure,
           settlement: 'model_error', code: 'journal-unaccounted', unresolvedCount: 1, collection: 'unconfirmed',
           unresolvedEffects: [{ operationKind: 'host-inference', correlation: { logicalOrdinal: 2, hostAttemptIndex: 1,
             submissionDigest: expect.stringMatching(/^[a-f0-9]{64}$/) } }] } } });
         expect(JSON.stringify(result)).not.toMatch(/PRIVATE_|symbol key|api.github.com/);
       }
+      const snapshot = await cold.getDispatcherDiagnosticsV2(f.proof.ownerKey, { view: 'summary' });
+      if (snapshot.status !== 200) throw Error('Missing settlement evidence');
+      expect(snapshot.value.rawCapture).toMatchObject(loggingEnabled ? { status: 'verified', pending: 0, unacknowledged: 0 }
+        : { status: 'disabled', verified: null });
+      const records = (await discoverRetained(f)).flatMap(archive => archive.records);
+      const responses = records.filter(record => record.stage === 'assessment-tool-response');
+      expect(responses.map(record => record.value)).toEqual(loggingEnabled
+        ? Array.from({ length: 2 }, () => ({ taskId: 7, result: JSON.stringify('PRIVATE_QUOTE') })) : []);
+      console.info('Dispatcher tool replay and settlement', { loggingEnabled, rejected, executionMs, rawCapture: snapshot.value.rawCapture });
       expect(sends).toBe(2);
       expect(f.sent).toHaveLength(1);
       expect(f.childSubmissions).toHaveLength(3);
-    }, { ...options, realInterceptors: true, loggingEnabled: false, applicationPlan: async (body, api) => {
+    }, { ...options, realInterceptors: true, loggingEnabled, applicationPlan: async (body, api) => {
       if (body.kind === 'prepare') return { ...dispatch, tools: [{ name: 'research', description: 'Read one release' }] };
       if (body.kind !== 'tool') throw new Error('Unresolved model send cannot be collected');
       const response = await api.fetch(genericWire('source', { operationId: 'research', url: 'https://api.github.com/repos/acme/updates' }));
@@ -540,6 +553,19 @@ describe('protected raw parent execution evidence', () => {
     expect(f.ownerPortRequests).toEqual([]);
     expect(f.sent).toEqual([]);
   }, { managedProviderDefault: false, repositoryOnly: true, managedInference: true }));
+
+  it('REQ-OPERATOR-091: missing archive capability cannot replace a managed reply or its original failure', () => fixture(async f => {
+    const observations: string[] = [];
+    const input = { ...await inputFor(f), current: async () => true,
+      raw: { activityId: f.activityId, generation: 1, loggingEnabled: true,
+        privateArchive: (stage: string) => { observations.push(stage); } },
+      archive: async () => { throw Error('PRIVATE_ARCHIVE_FAILURE'); } };
+    const original = Error('ORIGINAL_TRANSPORT_FAILURE');
+    const { response } = await managedHttp(input, async () => new Response('ORIGINAL_REPLY'));
+    expect(await response.text()).toBe('ORIGINAL_REPLY');
+    await expect(managedHttp(input, async () => { throw original; })).rejects.toBe(original);
+    expect(observations).toEqual(['interceptor-archive-unavailable', 'interceptor-archive-unavailable']);
+  }, options));
 
   it('REQ-OPERATOR-090/082: throwing raw console cannot change configured-owner response bytes or replace the original transport failure', () =>
     fixture(async f => {

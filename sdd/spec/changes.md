@@ -6,6 +6,8 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 
 ## 2026-12-30
 
+- REQ-OPERATOR-090/091/213/231: move the encrypted Dispatcher staging queue to the Activity. One drain verifies matching owner archive bytes and the locator before deleting staging. Passive summaries read the staged, missing and acknowledgement counts directly; a later verification cannot erase an earlier gap. The journal alone controls execution and retries.
+
 - REQ-OPERATOR-030/044/046/061/107/210/213/220/225/230: admit only application-only Dispatcher v3 packages. Save, enablement and schedule activation are separate. Remove connection setup, installed callbacks, publication, alias recovery and per-install provisioning. Preserve the existing shared migration history, release pins, current-owner checks, protected archive verification and unresolved-effect fences. Live retirement is separate.
 
 - REQ-OPERATOR-007/047/058/075/096/102/209: use the execution owner’s exact Codeflare default, with separate stable-ID grants and verified routing labels. Check setup before enabling without inference or OAuth refresh. Remove the installation picker, approval-expanding save and Host execution/observation fallback. Preserve Conductor and ordinary Pi.

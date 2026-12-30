@@ -81,11 +81,15 @@ describe('REQ-OPERATOR-080/081: parent-owned assessment evidence', () => {
     const failed = await capture();
     expect(failed).toMatchObject({ status: 'unacknowledged', pending: 0, verified: 0, missing: null });
     expect(failed.unacknowledged).toBeGreaterThan(0);
+    f.activity = f.restart();
+    expect(await capture()).toEqual(failed);
+    await f.drainBackground();
+    expect(await capture()).toEqual(failed); // passive reads cannot drive recovery
     expect((await request('second')).status).toBe(200);
     await f.drainBackground();
     const restored = await capture(f.restart());
     expect(restored).toMatchObject({ status: 'unacknowledged', pending: 0, unacknowledged: failed.unacknowledged });
-    expect(restored.verified).toBeGreaterThan(0);
+    expect(restored.verified).toBeGreaterThan(failed.unacknowledged);
     expect(f.sent).toHaveLength(2);
   }, { repositoryOnly: true, loggingEnabled: true }));
 

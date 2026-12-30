@@ -1,9 +1,8 @@
 /// <reference types="@cloudflare/vitest-plugin/types" />
 import { Buffer } from 'node:buffer';
 import { describe, expect, it, vi } from 'vitest';
-import { fixture, start, type DispatcherFixture } from './fixtures/dispatcher-production';
+import { discoverRetained, fixture, start, type DispatcherFixture } from './fixtures/dispatcher-production';
 import { normalCallback } from './fixtures/normal-dispatcher';
-import { createOwnerRawCaptureStorage, readRawCapture, discoverRawCaptures } from '../../operators/raw-capture-storage';
 import { OperatorOwnerInferenceAuthority } from '../../operators/dispatcher-owner-inference';
 import { OperatorDispatcherCapability } from '../../operators/activity';
 import type { InferenceArchiveBinding } from '../../lib/inference-archive-capability';
@@ -77,24 +76,6 @@ const payload = () => ({ stage: 'turn_request', value: {
   errorInfo: { message: 'SYNTHETIC_THROW_SITE', stack: 'Error: SYNTHETIC_THROW_SITE\n at original.ts:9:2',
     cause: { message: 'SYNTHETIC_NESTED_CAUSE' } },
 } });
-async function discoverRetained(f: DispatcherFixture) {
-  const archives: Array<Awaited<ReturnType<typeof readRawCapture>>> = [];
-  await f.mutateEvidence(async native => {
-    const scope = { ownerKey: f.proof.ownerKey, scope: { kind: 'activity' as const, activityId: f.activityId, generation: 1 } };
-    const storage = await createOwnerRawCaptureStorage(f.environment, native, async () => {});
-    let cursor: string | null = null;
-    do {
-      const page = await discoverRawCaptures({ scope, storage, cursor: cursor ?? undefined, authorize: async requested => {
-        if (requested.ownerKey !== f.proof.ownerKey || requested.scope.kind !== 'activity'
-          || requested.scope.activityId !== f.activityId || requested.scope.generation !== 1) throw new Error('Foreign scope');
-      } });
-      expect(page.status).toBe('complete');
-      for (const binding of page.bindings) archives.push(await readRawCapture({ binding, storage }));
-      cursor = page.cursor;
-    } while (cursor);
-  });
-  return archives;
-}
 async function persistedState(f: DispatcherFixture) {
   let state = new Map<string, unknown>();
   await f.mutateEvidence(async storage => { state = structuredClone(await storage.list()); });
@@ -120,6 +101,7 @@ it('REQ-OPERATOR-090/091: logging-only interceptor handle durably retains full p
   const value = { password: 'SYNTHETIC_INTERCEPTOR_SECRET', bytes: '漢🦊'.repeat(40_000),
     error: new Error('SYNTHETIC_INTERCEPTOR_ERROR', { cause: new Error('SYNTHETIC_ORIGINAL_CAUSE') }) };
   await handle.record('interceptor-private-fixture', value);
+  await f.drainBackground();
   const records = (await discoverRetained(f)).flatMap(archive => archive.records);
   expect(records).toContainEqual({ stage: 'interceptor-private-fixture', value: expect.objectContaining({
     password: value.password, bytes: value.bytes, error: expect.objectContaining({ message: value.error.message,
@@ -189,6 +171,7 @@ it('REQ-OPERATOR-090/091: original logging survives terminal expiry without rene
   });
   const before = await persistedState(f);
   await handle.record('expired-interceptor-value', { cause: 'SYNTHETIC_ORIGINAL_ERROR' });
+  await f.drainBackground();
   expect((await discoverRetained(f)).flatMap(archive => archive.records)).toContainEqual({
     stage: 'expired-interceptor-value', value: { cause: 'SYNTHETIC_ORIGINAL_ERROR' } });
   const after = await persistedState(f);
@@ -492,7 +475,7 @@ describe('REQ-OPERATOR-090/091: authenticated private Dispatcher retention', () 
     const before = await persistedState(f);
     const network = f.sent.map(request => request.url);
     await f.mutateEvidence(async storage => {
-      const transaction = vi.spyOn(storage, 'transaction').mockRejectedValue(new Error('SYNTHETIC_RAW_STORAGE_FAILURE'));
+      const transaction = vi.spyOn(storage, 'transactionSync').mockImplementation(() => { throw Error('SYNTHETIC_RAW_STORAGE_FAILURE'); });
       try {
         await expect(handle.record('private-observation', payload())).rejects.toThrow();
       } finally { transaction.mockRestore(); }

@@ -1,5 +1,6 @@
 /// <reference types="@cloudflare/vitest-plugin/types" />
 import { expect, vi } from 'vitest';
+import { createOwnerRawCaptureStorage, readRawCapture, discoverRawCaptures } from '../../../operators/raw-capture-storage';
 import { env, runInDurableObject } from 'cloudflare:test';
 import { Hono } from 'hono';
 import * as access from '../../../lib/access';
@@ -74,7 +75,7 @@ vi.mock('../../../lib/r2-regime-state', async original => {
   };
 });
 /** Verified host routing data; the real interceptor owns routing and cancellation. */
-export function composedLlm(props: Record<string, unknown>, environment: Env, routingKV?: KVNamespace) {
+export function composedLlm(props: Record<string, unknown>, environment: Env, waitUntil: ExecutionContext['waitUntil'], routingKV?: KVNamespace) {
   const gatewayUrl = 'https://gateway.ai.cloudflare.com/v1/0123456789abcdef0123456789abcdef/gw';
   const configuration = verifiedRoutingConfiguration({ schemaVersion: 1, customProfileRevisions: [],
     routeAssignments: { approved: { activeProfile: getBuiltInProfileRef('openai-gpt-chat-tools-off') } },
@@ -82,7 +83,7 @@ export function composedLlm(props: Record<string, unknown>, environment: Env, ro
   }, { gatewayUrl, token: 'parent-only' });
   const kv: Record<string, string> = { 'setup:reasoning_configuration': JSON.stringify(configuration),
     'setup:dynamic_routes': '["approved"]', 'setup:default_route': '{"route":"approved","reasoning":"off"}' };
-  return new LlmInterceptor({ props: { ...props, gatewayUrl } } as unknown as ExecutionContext,
+  return new LlmInterceptor({ waitUntil, props: { ...props, gatewayUrl } } as unknown as ExecutionContext,
     { ...environment, KV: { get: async (key: string, type?: string) => type === 'json' && kv[key]
       ? JSON.parse(kv[key]) : kv[key] ?? routingKV?.get(key) ?? null } } as unknown as Env);
 }
@@ -394,7 +395,7 @@ export async function fixture(test: (f: {
             base: { sha: baseSha }, head: { sha: headSha } });
         } }),
         LlmInterceptor: ({ props }: { props: Record<string, unknown> }) => options.realInterceptors
-          ? composedLlm(props, environment, protectedTools ? environment.KV : undefined)
+          ? composedLlm(props, environment, trackBackground, protectedTools ? environment.KV : undefined)
           : ({ fetch: async (request: Request) => {
           sent.push(request); inferenceAttempts++;
           if (options.inferenceTransport) return await options.inferenceTransport(request, inferenceAttempts);
@@ -596,6 +597,25 @@ export async function openApplicationStep(f: DispatcherFixture, settled = false)
 export async function start(f: Parameters<Parameters<typeof fixture>[0]>[0], lifetimeMs = 25_000) {
   return driveDispatcherRuntime({ activity: f.activity, deadline: Date.now() + lifetimeMs,
     bundle: f.bundle, artifactDigest: f.artifactDigest, invocation: f.input });
+}
+
+export async function discoverRetained(f: DispatcherFixture) {
+  const archives: Array<Awaited<ReturnType<typeof readRawCapture>>> = [];
+  await f.mutateEvidence(async native => {
+    const scope = { ownerKey: f.proof.ownerKey, scope: { kind: 'activity' as const, activityId: f.activityId, generation: 1 } };
+    const storage = await createOwnerRawCaptureStorage(f.environment, native, async () => {});
+    let cursor: string | null = null;
+    do {
+      const page = await discoverRawCaptures({ scope, storage, cursor: cursor ?? undefined, authorize: async requested => {
+        if (requested.ownerKey !== f.proof.ownerKey || requested.scope.kind !== 'activity'
+          || requested.scope.activityId !== f.activityId || requested.scope.generation !== 1) throw new Error('Foreign scope');
+      } });
+      expect(page.status).toBe('complete');
+      for (const binding of page.bindings) archives.push(await readRawCapture({ binding, storage }));
+      cursor = page.cursor;
+    } while (cursor);
+  });
+  return archives;
 }
 
 // REQ-OPERATOR-081 public v2 wire helpers. This uses the real Activity/SQLite and

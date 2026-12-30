@@ -1,3 +1,7 @@
+/// <reference types="@cloudflare/vitest-plugin/types" />
+import { env, runInDurableObject } from 'cloudflare:test';
+import { createDispatcherCapture, captureCounts } from '../../operators/dispatcher-capture';
+import { archiveStagedCapture } from '../../operators/raw-capture-storage';
 import { Buffer } from 'node:buffer';
 import { describe, expect, it } from 'vitest';
 import { emitRaw } from '../../../host/src/operator-raw-logging';
@@ -209,51 +213,86 @@ it('OFF never evaluates interaction suppliers and diagnostic failure preserves r
 });
 
 it.each([false, true])('REQ-OPERATOR-090/091/223: logging %s leaves decisions and fenced writes independent of a stalled parent sink', async enabled => {
-  const f = boundary();
-  let release!: () => void;
-  const gate = new Promise<void>(resolve => { release = resolve; });
-  const outstanding = new Set<Promise<unknown>>();
-  const capture = f.create(binding, { enabled, storage: async () => { await gate; return f.storage; },
-    schedule(work) { outstanding.add(work); void work.finally(() => outstanding.delete(work)); } });
-  const decision = { kind: 'complete', checkpoint: null, result: { summary: CANARY.repeat(8192) } };
-  const effects: string[] = [];
-  const cancelled = new AbortController();
-  const denial = new Error('Grant denied');
-  let authorized = true, evaluated = 0;
-  // Synthetic effect recipient; the decision parser, interaction, queue and archive are real.
-  const apply = () => captureRawInteraction(capture, 'apply', () => { evaluated++; return decision; }, async () => {
-    cancelled.signal.throwIfAborted();
-    if (!authorized) throw denial;
-    const parsed = parseApplicationDecision(decision, 1024 * 1024);
-    effects.push(parsed.kind);
-    return parsed;
-  });
-  try {
-    for (let index = 0; index < 1024; index++) capture.record('tool', () => { evaluated++; return { index, text: CANARY }; });
-    expect(await within(apply(), 'decision while capture storage is stalled')).toEqual(decision);
-    authorized = false;
-    await expect(within(apply(), 'revoked effect while capture storage is stalled')).rejects.toBe(denial);
-    cancelled.abort(new DOMException('Cancelled', 'AbortError'));
-    await expect(within(apply(), 'cancelled effect while capture storage is stalled')).rejects.toBe(cancelled.signal.reason);
+  const namespace = (env as unknown as { OPERATOR_ACTIVITY: DurableObjectNamespace }).OPERATOR_ACTIVITY;
+  await runInDurableObject(namespace.getByName(crypto.randomUUID()), async (_instance, native) => {
+    let release!: () => void;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    const outstanding = new Set<Promise<unknown>>();
+    const records: Array<{ stage: string; value: unknown }> = [];
+    const pin = enabled ? 'a'.repeat(64) : undefined;
+    const buffer = createDispatcherCapture({ storage: native.storage, encryptionKey: () => KEY,
+      schedule(work) { outstanding.add(work); void work.finally(() => outstanding.delete(work)); },
+      async upload(item) {
+        await gate;
+        const f = boundary();
+        const original = { ...binding, captureId: item.captureId };
+        const verified = await archiveStagedCapture(original, f.storage, item.payload);
+        if ([...f.objects.values()].join('').includes(CANARY)) throw Error('Plaintext in archive');
+        records.push(...(await read(f, original)).records);
+        return verified;
+      } });
+    const capture = { record: (stage: string, supply: () => unknown) => buffer.record(pin, stage, supply) };
+    const decision = { kind: 'complete', checkpoint: null, result: { summary: CANARY.repeat(8192) } };
+    const effects: string[] = [];
+    const cancelled = new AbortController();
+    const denial = new Error('Grant denied');
+    let authorized = true, evaluated = 0;
+    // Synthetic effect recipient; the decision parser, interaction, queue and archive are real.
+    const apply = () => captureRawInteraction(capture, 'apply', () => { evaluated++; return decision; }, async () => {
+      cancelled.signal.throwIfAborted();
+      if (!authorized) throw denial;
+      const parsed = parseApplicationDecision(decision, 1024 * 1024);
+      effects.push(parsed.kind);
+      return parsed;
+    });
+    try {
+      for (let index = 0; index < 1024; index++) capture.record('tool', () => { evaluated++; return { index, text: CANARY }; });
+      expect(await within(apply(), 'decision while capture storage is stalled')).toEqual(decision);
+      authorized = false;
+      await expect(within(apply(), 'revoked effect while capture storage is stalled')).rejects.toBe(denial);
+      cancelled.abort(new DOMException('Cancelled', 'AbortError'));
+      await expect(within(apply(), 'cancelled effect while capture storage is stalled')).rejects.toBe(cancelled.signal.reason);
+      expect(effects).toEqual(['complete']);
+      expect(evaluated).toBe(enabled ? 1027 : 0);
+      expect(outstanding.size).toBe(Number(enabled));
+      expect(records).toEqual([]);
+      if (pin) expect(captureCounts(native.storage, pin)).toMatchObject({ pending: 1030, verified: 0 });
+    } finally {
+      release();
+      await Promise.allSettled(outstanding);
+    }
     expect(effects).toEqual(['complete']);
-    expect(evaluated).toBe(enabled ? 1027 : 0);
-    expect(outstanding.size).toBe(Number(enabled));
-    expect(f.objects.size).toBe(0);
-  } finally {
-    release();
-    await Promise.allSettled(outstanding);
-  }
-  const receipt = await capture.finish('cancelled');
-  expect(receipt).toMatchObject({ status: enabled ? 'complete' : 'disabled', termination: 'cancelled', records: enabled ? 1030 : 0 });
-  expect(effects).toEqual(['complete']);
-  if (!enabled) { expect(f.objects.size).toBe(0); return; }
-  const archive = await read(f);
-  expect(archive.status).toBe('complete');
-  expect(archive.records.filter(row => row.stage === 'tool').map(row => row.value)).toEqual(
-    Array.from({ length: 1024 }, (_, index) => ({ index, text: CANARY })));
-  expect(archive.records.filter(row => row.stage === 'apply-response')).toEqual([{ stage: 'apply-response', value: decision }]);
-  expect(archive.records.filter(row => row.stage === 'apply-error')).toHaveLength(2);
-  expect([...f.objects.values()].join('')).not.toContain(CANARY);
+    if (!pin) { expect(records).toEqual([]); return; }
+    expect(captureCounts(native.storage, pin)).toMatchObject({ pending: 0, verified: 1030 });
+    expect(records.filter(row => row.stage === 'tool').map(row => row.value)).toEqual(
+      Array.from({ length: 1024 }, (_, index) => ({ index, text: CANARY })));
+    expect(records.filter(row => row.stage === 'apply-response')).toEqual([{ stage: 'apply-response', value: decision }]);
+    expect(records.filter(row => row.stage === 'apply-error')).toHaveLength(2);
+  });
+});
+
+it.each(['segment', 'receipt', 'locator'] as const)('REQ-OPERATOR-091: a lost %s acknowledgement resumes only identical staged bytes', async fault => {
+  const f = boundary();
+  const value = 'PRIVATE_漢😀'.repeat(16000);
+  const bytes = (text: string) => Buffer.from(JSON.stringify([{ stage: 'provider', value: text }]));
+  const original = bytes(value);
+  let interrupted = false;
+  f.afterCommit(keys => {
+    if (!interrupted && keys.some(key => fault === 'locator' ? key.startsWith('operator-raw-index:') : key.includes(`/${fault}`))) {
+      interrupted = true; throw Error('Synthetic loss after commit');
+    }
+  });
+  await expect(archiveStagedCapture(binding, f.storage, original)).rejects.toThrow();
+  expect(interrupted).toBe(true);
+  const persisted = new Map(f.objects);
+  await expect(archiveStagedCapture(binding, f.storage, bytes('different'))).rejects.toThrow();
+  expect(f.objects).toEqual(persisted);
+  const proof = await archiveStagedCapture(binding, f.storage, original);
+  expect(proof).toEqual({ captureId: binding.captureId, bytes: original.length,
+    digest: Buffer.from(await crypto.subtle.digest('SHA-256', original)).toString('hex') });
+  for (const [key, ciphertext] of persisted) expect(f.objects.get(key)).toBe(ciphertext);
+  expect((await read(f)).records).toEqual([{ stage: 'provider', value }]);
+  expect((await discover(f)).bindings).toEqual([binding]);
 });
 
 it('captures business transaction reads and computed writes without entering its capture sink before commit', async () => {

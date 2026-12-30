@@ -92,7 +92,15 @@ async function openNamespace(context: string, namespace: string, source: RawCapt
   const absent = async (name: string) => {
     if (await present(name)) denied();
   };
-  const put = async (name: string, plaintext: string, additionalData: string) => {
+  const put = async (name: string, plaintext: string, additionalData: string, resume = false) => {
+    // Only the authenticated Activity outbox can resume an interrupted write.
+    // A previous commit may have lost its return. Never replace its ciphertext.
+    if (resume && await present(name)) {
+      const existing = await get(name);
+      if (await decrypt(existing, additionalData) !== plaintext) denied();
+      await guard();
+      return digest(existing);
+    }
     const ciphertext = await encryptForKV(plaintext, key, additionalData);
     await guard();
     // Guard the transaction as one I/O boundary; authorize may itself read parent DO state.
@@ -173,7 +181,7 @@ export async function createOwnerRawCaptureStorage(env: Pick<Env, 'ENCRYPTION_KE
 
 /** Retain the full interaction without changing its result or original thrown value.
  * Suppliers are never evaluated without a capture; flushing uses the existing framed sink. */
-export async function captureRawInteraction<T>(capture: RawCapture | undefined, stage: string,
+export async function captureRawInteraction<T>(capture: Pick<RawCapture, 'record' | 'flush'> | undefined, stage: string,
   request: () => unknown, work: () => Promise<T>, ownerSnapshot?: (value: T) => unknown): Promise<T> {
   if (!capture) return work();
   const record = async (suffix: string, value: () => unknown) => {
@@ -208,9 +216,43 @@ export async function captureRawTransaction<T>(capture: RawCapture | undefined,
   }
 }
 
-/** Snapshots synchronously, persists only on the caller-local scheduled queue. */
-export function createRawCapture(input: { binding: RawCaptureBinding; enabled: boolean;
-  storage: () => Promise<RawCaptureStorage>; schedule: (work: Promise<unknown>) => void }): RawCapture & { flush(): Promise<void> } {
+type CaptureOptions = { binding: RawCaptureBinding; enabled: boolean;
+  storage: () => Promise<RawCaptureStorage>; schedule: (work: Promise<unknown>) => void };
+
+/** Scoped multi-record writer for paced producers (Registry and historical reads). */
+export function createRawCapture(input: CaptureOptions) { return writer(input); }
+
+async function publishLocator(binding: RawCaptureBinding, source: RawCaptureStorage, resume: boolean) {
+  const index = await openIndex(binding, source);
+  const name = await locatorName(binding);
+  await index.put(name, JSON.stringify({ version: 1, binding }), index.aad(name), resume);
+  const recovered = await readLocator(index, binding, name, await index.get(name));
+  if (captureContext(recovered) !== captureContext(binding)) denied();
+  await index.guard();
+}
+
+/** One original, authenticated outbox frame. Reuse the owner archive and its
+ * readback, not a second upload protocol. A sealed archive is never repaired. */
+export async function archiveStagedCapture(binding: RawCaptureBinding, storage: RawCaptureStorage, payload: Uint8Array) {
+  binding = bindingSchema.parse(binding);
+  const sink = await open(binding, storage);
+  if (await sink.present('receipt')) {
+    const { receipt } = await walkArchive(sink, binding, undefined, undefined, payload);
+    if (receipt.records !== 1 || receipt.termination !== 'complete') denied();
+    await publishLocator(binding, storage, true);
+  } else {
+    const index = await openIndex(binding, storage);
+    await index.absent(await locatorName(binding));
+    // The drain already owns the lifetime of this entire write.
+    const capture = writer({ binding, enabled: true, storage: async () => storage, schedule: () => {} }, payload);
+    const receipt = await capture.finish('complete');
+    if (receipt.status !== 'complete' || receipt.captureId !== binding.captureId || receipt.records !== 1) denied();
+  }
+  return { captureId: binding.captureId, bytes: payload.byteLength,
+    digest: Buffer.from(await crypto.subtle.digest('SHA-256', payload)).toString('hex') };
+}
+
+function writer(input: CaptureOptions, staged?: Uint8Array): RawCapture & { flush(): Promise<void> } {
   const enabled = input.enabled === true;
   const resolveStorage = input.storage;
   const schedule = input.schedule;
@@ -240,41 +282,42 @@ export function createRawCapture(input: { binding: RawCaptureBinding; enabled: b
   const writePage = async (sink: Awaited<ReturnType<typeof open>>) => {
     if (!frames.length) return;
     const name = pageName(pages);
-    await sink.put(name, JSON.stringify({ frames }), sink.aad(name));
+    await sink.put(name, JSON.stringify({ frames }), sink.aad(name), !!staged);
     pages++; frames.length = 0; frameBytes = 2;
   };
+  const persist = async () => {
+    const sink = await storage();
+    if (!staged && !pending.length) return;
+    const encoded = staged ?? new TextEncoder().encode(`[${pending.splice(0).join(',')}]`);
+    const record = batches++;
+    bytes += encoded.length;
+    segments += Math.ceil(encoded.length / FRAME);
+    for (let offset = 0, part = 0; offset < encoded.length; offset += FRAME, part++) {
+      if (failed) denied();
+      const chunk = encoded.subarray(offset, offset + FRAME);
+      const frame = { record, part, bytes: chunk.length };
+      const ordinal = written;
+      const checksum = await sink.put(frameName(ordinal, frame), Buffer.from(chunk).toString('base64'), sink.aad(ordinal, frame), !!staged);
+      const descriptor = { ...frame, digest: checksum };
+      const descriptorBytes = Buffer.byteLength(JSON.stringify(descriptor));
+      // Keep small captures in the existing v1 wire. Once it would overflow,
+      // persist only a bounded page at a time, never an accumulating page index.
+      const overhead = Buffer.byteLength(JSON.stringify(pages ? { frames: [] }
+        : { version: 1, receipt: receipt('cancelled', 'complete'), frames: [] })) - 2;
+      if (frames.length && frameBytes + 1 + descriptorBytes + overhead > MANIFEST_BYTES) await writePage(sink);
+      frameBytes += (frames.length ? 1 : 0) + descriptorBytes;
+      frames.push(descriptor); written++;
+    }
+  };
+  if (staged) { records = 1; enqueue(persist); }
   const write: RawCapture['record'] = (stage, lazy) => {
-    if (!enabled || failed) return;
+    if (!enabled || failed || staged) return;
     try {
       if (typeof stage !== 'string') denied();
       // Only inert snapshot data reaches JSON serialization, never application toJSON/getters.
       pending.push(JSON.stringify({ stage, value: captureRawValue(lazy()) }));
       records++;
-      enqueue(async () => {
-        const sink = await storage();
-        if (!pending.length) return;
-        // Coalesce available records without dropping small events or imposing an event budget.
-        const encoded = new TextEncoder().encode(`[${pending.splice(0).join(',')}]`);
-        const record = batches++;
-        bytes += encoded.length;
-        segments += Math.ceil(encoded.length / FRAME);
-        for (let offset = 0, part = 0; offset < encoded.length; offset += FRAME, part++) {
-          if (failed) denied();
-          const chunk = encoded.subarray(offset, offset + FRAME);
-          const frame = { record, part, bytes: chunk.length };
-          const ordinal = written;
-          const checksum = await sink.put(frameName(ordinal, frame), Buffer.from(chunk).toString('base64'), sink.aad(ordinal, frame));
-          const descriptor = { ...frame, digest: checksum };
-          const descriptorBytes = Buffer.byteLength(JSON.stringify(descriptor));
-          // Keep small captures in the existing v1 wire. Once it would overflow,
-          // persist only a bounded page at a time, never an accumulating page index.
-          const overhead = Buffer.byteLength(JSON.stringify(pages ? { frames: [] }
-            : { version: 1, receipt: receipt('cancelled', 'complete'), frames: [] })) - 2;
-          if (frames.length && frameBytes + 1 + descriptorBytes + overhead > MANIFEST_BYTES) await writePage(sink);
-          frameBytes += (frames.length ? 1 : 0) + descriptorBytes;
-          frames.push(descriptor); written++;
-        }
-      });
+      enqueue(persist);
     } catch { failed = true; }
   };
   const flush = async () => {
@@ -313,17 +356,10 @@ export function createRawCapture(input: { binding: RawCaptureBinding; enabled: b
             : { version: 1, receipt: receipt(termination, 'complete'), frames };
           await sink.put('receipt', JSON.stringify(manifest), sink.aad('receipt'));
           // Revalidate all earlier frames as well as the final receipt, not just the last write.
-          const verified = await walkArchive(sink, binding);
+          const verified = await walkArchive(sink, binding, undefined, undefined, staged);
           if (verified.receipt.records !== records || verified.receipt.segments !== segments
             || verified.receipt.bytes !== bytes || verified.receipt.termination !== termination) denied();
-          // One immutable encrypted locator per capture: concurrent finishes cannot lose an append.
-          // Its namespace needs only the known owner/run, never the producer-local random ID.
-          const index = await openIndex(binding, await storageSource());
-          const name = await locatorName(binding);
-          await index.put(name, JSON.stringify({ version: 1, binding }), index.aad(name));
-          const recovered = await readLocator(index, binding, name, await index.get(name));
-          if (captureContext(recovered) !== captureContext(binding)) denied();
-          await sink.guard();
+          await publishLocator(binding, await storageSource(), !!staged);
         });
         await queue;
         return receipt(termination, failed ? 'incomplete' : 'complete');
@@ -352,7 +388,7 @@ async function* archiveFrames(io: Awaited<ReturnType<typeof open>>, manifest: z.
 }
 
 async function walkArchive(io: Awaited<ReturnType<typeof open>>, binding: RawCaptureBinding,
-  onRecord?: (record: { stage: string; value: unknown }) => void | Promise<void>, signal?: AbortSignal) {
+  onRecord?: (record: { stage: string; value: unknown }) => void | Promise<void>, signal?: AbortSignal, staged?: Uint8Array) {
   signal?.throwIfAborted();
   const manifest = manifestSchema.parse(JSON.parse(await io.decrypt(await io.get('receipt'), io.aad('receipt'))));
   const receipt = manifest.receipt;
@@ -375,6 +411,7 @@ async function walkArchive(io: Awaited<ReturnType<typeof open>>, binding: RawCap
     const next = await frames.next();
     if (next.done || next.value.record !== frame.record) {
       const encoded = Buffer.concat(chunks, length);
+      if (staged && (batch !== 0 || !encoded.equals(staged))) denied();
       const decoded = z.array(z.strictObject({ stage: z.string(), value: z.unknown() })).min(1).parse(
         JSON.parse(new TextDecoder('utf-8', { fatal: true, ignoreBOM: false }).decode(encoded)));
       for (const record of decoded) {

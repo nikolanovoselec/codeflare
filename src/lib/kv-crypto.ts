@@ -33,7 +33,7 @@ const V1_PREFIX = 'v1:';
 /**
  * Decode a base64 string strictly, validating format and length.
  */
-function decodeBase64Key(base64: string): Uint8Array {
+export function decodeBase64Key(base64: string): Uint8Array {
   let raw: Uint8Array;
   try {
     raw = new Uint8Array(Buffer.from(base64, 'base64'));

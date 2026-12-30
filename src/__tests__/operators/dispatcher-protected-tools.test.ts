@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 // Register the fixture's Access seams before loading runtime authority consumers.
-import { type DispatcherFixture, fixture, genericWire, modelResponse, sourceRead, writableApplication } from './fixtures/dispatcher-production';
+import { Buffer } from 'node:buffer';
+import { type DispatcherFixture, discoverRetained, fixture, genericWire, modelResponse, sourceRead, writableApplication } from './fixtures/dispatcher-production';
 import { operatorOwnerKey } from '../../operators/browser-activity';
 import { OperatorDispatcherCapability } from '../../operators/activity';
 import { createHash } from 'node:crypto';
@@ -111,15 +112,61 @@ describe('REQ-OPERATOR-229: journaled Flue model generation', () => {
     const requests = await recipients(f, modes[0], () => {
       const chunks = deltas.map((content, index) => ({ choices: [{ index: 0,
         delta: { ...(index === 0 ? { role: 'assistant' } : {}), content }, finish_reason: index === deltas.length - 1 ? 'stop' : null }] }));
-      return new Response(chunks.map(chunk => `data: ${JSON.stringify(chunk)}\n\n`).join('') + 'data: [DONE]\n\n',
-        { headers: { 'content-type': 'text/event-stream' } });
+      let index = 0;
+      return new Response(new ReadableStream<Uint8Array>({ pull(controller) {
+        if (index < chunks.length) controller.enqueue(new TextEncoder().encode(`data: ${JSON.stringify(chunks[index++])}\n\n`));
+        else { controller.enqueue(new TextEncoder().encode('data: [DONE]\n\n')); controller.close(); }
+      } }), { headers: { 'content-type': 'text/event-stream' } });
     });
     const { invoke } = await admitModel(f);
-    const first = await invoke();
+    let release!: () => void;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    let enter!: () => void;
+    const entered = new Promise<void>(resolve => { enter = resolve; });
+    let peak = 0, active = 0;
+    let first!: AssistantMessageEvent[];
+    const began = performance.now();
+    await f.mutateEvidence(async storage => {
+      const get = storage.get.bind(storage);
+      const stall = vi.spyOn(storage, 'get').mockImplementation((async (key: string) => {
+        if (typeof key === 'string' && key.startsWith('operator-raw:v1:') && key.includes('/segment-')) {
+          active++; peak = Math.max(peak, active); enter();
+          try { await gate; } finally { active--; }
+        }
+        return get(key);
+      }) as typeof storage.get);
+      try {
+        first = await within(invoke(), 'Pi stream under stalled archive');
+        if (loggingEnabled) await within(entered, 'encrypted archive write');
+        const summary = await f.activity.getDispatcherDiagnosticsV2(f.proof.ownerKey, { view: 'summary' });
+        expect(summary).toMatchObject({ status: 200, value: { rawCapture: { status: loggingEnabled ? 'pending' : 'disabled' } } });
+        expect(peak).toBe(Number(loggingEnabled));
+      } finally { release(); stall.mockRestore(); }
+    });
+    const elapsedMs = performance.now() - began;
     expect(first.flatMap(event => event.type === 'text_delta' ? [event.delta] : [])).toEqual(deltas);
     expect(first.at(-1)).toMatchObject({ type: 'done', reason: 'stop', message: { content: [{ type: 'text', text: deltas.join('') }] } });
     await f.drainBackground();
     f.activity = f.restart();
+    const summary = await f.activity.getDispatcherDiagnosticsV2(f.proof.ownerKey, { view: 'summary' });
+    if (summary.status !== 200) throw Error('Missing capture summary');
+    expect(summary.value.rawCapture).toMatchObject({ status: loggingEnabled ? 'verified' : 'disabled' });
+    const records = (await discoverRetained(f)).flatMap(archive => archive.records);
+    if (!loggingEnabled) expect(records).toEqual([]);
+    else {
+      const chunks = records.filter(record => record.stage === 'model-response-chunk').map(record =>
+        record.value as { offset: number; chunk: { binary: { data: string } } }).sort((a, b) => a.offset - b.offset);
+      let received = 0;
+      const stream = Buffer.concat(chunks.map(({ offset, chunk }) => {
+        expect(offset).toBe(received);
+        const bytes = Buffer.from(chunk.binary.data, 'base64'); received += bytes.length; return bytes;
+      })).toString('utf8');
+      expect(records.filter(record => record.stage === 'model-response-eof')).toMatchObject([{ value: { bytes: received } }]);
+      expect(stream.split('\n').filter(line => line.startsWith('data: {')).map(line =>
+        JSON.parse(line.slice(6)).choices[0].delta.content)).toEqual(deltas);
+    }
+    console.info('Dispatcher streamed assessment', { loggingEnabled, elapsedMs, peak,
+      bytes: new TextEncoder().encode(deltas.join('')).length, deltas: deltas.length, rawCapture: summary.value.rawCapture });
     expect((await invoke()).at(-1)).toEqual(first.at(-1));
     f.revokeSession();
     await expect(invoke()).rejects.toThrow();

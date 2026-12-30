@@ -67,6 +67,12 @@ export async function* generateModel(input: ModelInput, context: TranscriptConte
   for (const [name, value] of Object.entries(auth.headers ?? {})) {
     if (value && /authorization|token|key|secret/i.test(name)) secrets.push(value, value.replace(/^Bearer\s+/i, ''));
   }
+  // Snapshot bytes only as they cross Pi's existing fetch boundary. Never tee
+  // the response, retain growing AssistantMessage partials or log raw deltas.
+  const observe = (stage: string, supply: () => unknown) => {
+    if (input.raw?.loggingEnabled === false) return;
+    try { input.raw?.privateArchive?.(stage, supply()); } catch { /* Optional evidence. */ }
+  };
   let requested = false;
   let accepted = false;
   const send: typeof fetch = async (target, init) => {
@@ -77,6 +83,7 @@ export async function* generateModel(input: ModelInput, context: TranscriptConte
     if (account) secrets.push(account);
     const transportSignal = AbortSignal.any([signal, raw.signal]);
     const bytes = await readBoundedResponse(new Response(raw.body), limit, 'Pi request', transportSignal);
+    if (selection.source === 'pi-native') observe('model-request', () => ({ operationId: input.operationId, bytes }));
     const request = new Request(raw.url, { method: raw.method, headers: raw.headers, body: bytes, signal: transportSignal, redirect: 'manual' });
     await currentModel(input);
     transportSignal.throwIfAborted();
@@ -110,7 +117,11 @@ export async function* generateModel(input: ModelInput, context: TranscriptConte
       transform(chunk, controller) {
         received += chunk.byteLength;
         if (received > limit) throw new Error('Model response exceeds limit');
+        observe('model-response-chunk', () => ({ operationId: input.operationId, offset: received - chunk.byteLength, chunk }));
         controller.enqueue(chunk);
+      },
+      flush() {
+        observe('model-response-eof', () => ({ operationId: input.operationId, bytes: received }));
       },
     }), { signal: transportSignal }), { status: response.status, headers: response.headers });
   };

@@ -155,7 +155,7 @@ export async function readActivityDiagnostics(input: {
       const observedPending = before.observation?.status === 'pending' && before.submissionDigest
         && before.observation.rootDigest === before.rootDigest && before.observation.submissionDigest === before.submissionDigest;
       const settlement = settlementSchema.safeParse(before.settlement ?? (observedPending ? 'pending' : undefined)).data;
-      const raw = before.logging && rawCounts.safeParse(retained?.rawCapture ?? before.rawCapture).data;
+      const raw = before.logging && rawCounts.safeParse(before.rawCapture).data;
       const rawCapture = !raw ? { status: before.logging ? 'unavailable' : 'disabled', verified: null, pending: null,
         unacknowledged: null, missing: null } : { ...raw, status: raw.missing ? 'missing' : raw.unacknowledged ? 'unacknowledged'
           : raw.pending ? 'pending' : raw.verified ? 'verified' : 'unavailable' };

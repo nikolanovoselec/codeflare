@@ -8,7 +8,8 @@
 import type { InitialData } from '../../scripts/operator-package/dispatcher';
 import { createHash } from 'node:crypto';
 import { WorkerEntrypoint } from 'cloudflare:workers';
-import { createRawCapture, createOwnerRawCaptureStorage, captureRawInteraction, type RawCapture } from './raw-capture-storage';
+import { createDispatcherCapture, captureCounts, type StagedCapture } from './dispatcher-capture';
+import { archiveStagedCapture, createRawCapture, createOwnerRawCaptureStorage, captureRawInteraction, type RawCapture } from './raw-capture-storage';
 import { requireOwnerRawReader, parseOwnerRawReadRequest, readOwnerRawCapturePage, ownerRawReadUnavailable,
   type OwnerRawReadCredential, type OwnerRawReadRequest } from './raw-capture-read';
 import { receiptCorrelation } from './dispatcher-public-diagnostics';
@@ -17,7 +18,7 @@ import { projectDispatcherOperationEvidence } from './dispatcher-runtime-diagnos
 import { discoverDispatcherOwnerProfile, type ConfiguredDispatcherInference } from './dispatcher-owner-inference';
 import { captureError, hashDiagnostic, recordActivityRpcCheckpoint, hostSource,
   type JournalFailure, type Boundary, type ReasonCode, type Correlation, type DiagnosticBinding, type ErrorMetadata, type DiagnosticPreparation } from './dispatcher-diagnostics-wire';
-import { appendDiagnostic, initializeDiagnostics, observeCapture,
+import { appendDiagnostic, initializeDiagnostics,
   type FailureObservation, type FenceReason, type EventObservation, type DiagnosticCapsule } from './dispatcher-diagnostics-store';
 import { readActivityDiagnostics, DiagnosticReadError, type DiagnosticReadOptions, type DiagnosticReadState,
   type OperationRecord } from './dispatcher-diagnostics-read';
@@ -603,6 +604,18 @@ function executionLoggingEnabled(receipt: OperatorAdmissionReceipt | ManagementA
   return !receipt || !isManagementReceipt(receipt) || receipt.selection.operator.policy.loggingEnabled !== false;
 }
 
+/** Local-only identity. Never persist an admission, credential, or Pi view in a pending callback. */
+function capturePin(generation: number, { receipt, executionContext }: Pick<AdmissionState, 'receipt' | 'executionContext'>) {
+  try {
+    if (!receipt || !executionContext || !isManagementReceipt(receipt) || receipt.selection.operator.profile !== 'dispatcher'
+      || !Number.isSafeInteger(generation) || generation < 1) return;
+    const { loggingEnabled } = receipt.selection.operator.policy;
+    if (loggingEnabled !== undefined && loggingEnabled !== true) return;
+    return hashDiagnostic(JSON.stringify([executionContext.activityId, generation, executionContext.owner,
+      executionContext.artifactDigest, receipt]));
+  } catch { return undefined; }
+}
+
 async function sha256(value: string): Promise<string> {
   return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value))))
     .map(byte => byte.toString(16).padStart(2, '0')).join('');
@@ -685,11 +698,14 @@ export class OperatorActivity extends Agent {
     this.#checkedJournalGeneration = generation;
   }
   #diagnosticQueue: Promise<void> = Promise.resolve();
+  readonly #capture: ReturnType<typeof createDispatcherCapture>;
 
   constructor(ctx: DurableObjectState, env: AppEnv) {
     recordActivityRpcCheckpoint(ctx, 'constructor-migration');
     super(ctx, env as unknown as Env);
     this.#appEnv = env as AppEnv & { OPERATOR_REGISTRY: NonNullable<AppEnv['OPERATOR_REGISTRY']> };
+    this.#capture = createDispatcherCapture({ storage: ctx.storage, encryptionKey: () => this.#appEnv.ENCRYPTION_KEY,
+      schedule: work => ctx.waitUntil(work), upload: item => this.#uploadCapture(item) });
     recordActivityRpcCheckpoint(ctx, 'agent-initialized');
   }
 
@@ -2810,70 +2826,50 @@ export class OperatorActivity extends Agent {
     } catch { return ownerRawReadUnavailable(); }
   }
 
-  /** Existing Root emitters retain their full snapshot before any console projection. */
-  #captureTrace<T extends InferenceDiagnosticContext>(context: T): T {
+  #captureTrace(context: InferenceDiagnosticContext, source: Pick<AdmissionState, 'receipt' | 'executionContext'>): InferenceDiagnosticContext {
+    if (context.loggingEnabled === false) return context;
+    const pin = capturePin(context.generation, source);
+    if (!pin) return context;
+    this.#capture.resume(pin);
     return { ...context, privateArchive: (stage: string, value: unknown) => {
-      if (context.loggingEnabled === false) return;
-      const work = this.#retainRawObservation(context, stage, value).catch(() => {
-        try { console.log(JSON.stringify({ module: 'operator-execution', message: 'raw-capture-incomplete',
-          data: { activityId: context.activityId, generation: context.generation, status: 'incomplete' } })); }
-        catch { /* No capture failure can replace execution. */ }
-      });
-      this.ctx.waitUntil(work);
+      if (stage === 'interceptor-archive-unavailable') this.#capture.missing(pin);
+      this.#capture.record(pin, stage, () => value);
     } };
   }
 
-  async #retainRawObservation(context: InferenceDiagnosticContext, stage: string, value: unknown,
-    authorize?: () => Promise<void>, produce?: (writer: Pick<RawCapture, 'record' | 'flush'>) => Promise<void>) {
-    await authorize?.();
-    // Only immutable authorization pins escape this read. Background capture
-    // must not hold the entire admission/checkpoint/result until storage drains.
-    const pins = await (async () => {
+  /** Recheck the original policy and owner for each archive I/O. Only one
+   * staged record can be open; the functional request never awaits delivery. */
+  async #uploadCapture({ pin, captureId, payload, signal }: StagedCapture) {
+    const original = async () => {
+      signal.throwIfAborted();
       const state = await this.ctx.storage.get<AdmissionState>('admission');
-      if (!state?.executionContext || !state.receipt || !isManagementReceipt(state.receipt)
-        || !executionLoggingEnabled(state.receipt) || state.intent.activityId !== context.activityId) return;
-      const owner = structuredClone(state.executionContext.owner);
-      return { owner, ownerKey: await operatorOwnerKey({ ...owner, audiences: [...owner.audiences] }),
-        installationId: state.receipt.selection.installation.id, releaseId: state.receipt.selection.release.id,
-        intentDigest: state.receipt.intentDigest, artifactDigest: state.executionContext.artifactDigest };
-    })();
-    if (!pins) return;
-    const capture = createRawCapture({ enabled: true,
-      binding: { ownerKey: pins.ownerKey, installationId: pins.installationId, releaseId: pins.releaseId, captureId: crypto.randomUUID(),
-        scope: { kind: 'activity', activityId: context.activityId, generation: context.generation } },
-      storage: () => createOwnerRawCaptureStorage(this.#appEnv, this.ctx.storage, async () => {
-        await authorize?.();
-        const current = await this.ctx.storage.get<AdmissionState>('admission');
-        if (!current?.executionContext || !current.receipt || current.intent.activityId !== context.activityId
-          || current.receipt.intentDigest !== pins.intentDigest
-          || current.executionContext.artifactDigest !== pins.artifactDigest
-          || !sameApplicationValue(current.executionContext.owner, pins.owner)) throw new Error('Raw capture unavailable');
-      }), schedule: pending => this.ctx.waitUntil(pending) });
-    const report = (status: 'pending' | 'complete' | 'incomplete') => this.#enqueueDiagnostic(() =>
-      this.ctx.storage.transaction(tx => observeCapture(tx, context.generation, status)));
-    report('pending');
-    capture.record(stage, () => value);
-    value = undefined; // record snapshots synchronously; queued bytes now own persistence.
-    if (produce) capture.defer?.(produce);
-    const receipt = await capture.finish('complete').catch(error => { report('incomplete'); throw error; });
-    report(receipt.status === 'complete' ? 'complete' : 'incomplete');
-    return receipt;
+      if (!state?.drive || !state.receipt || !isManagementReceipt(state.receipt) || !state.executionContext
+        || !state.ownerKey || state.intent.activityId !== state.executionContext.activityId
+        || capturePin(state.drive.generation, state) !== pin) throw Error('Raw capture unavailable');
+      return { ownerKey: state.ownerKey, owner: state.executionContext.owner, installationId: state.receipt.selection.installation.id,
+        releaseId: state.receipt.selection.release.id, scope: { kind: 'activity' as const,
+          activityId: state.intent.activityId, generation: state.drive.generation } };
+    };
+    const { owner, ...binding } = await original();
+    if (binding.ownerKey !== await operatorOwnerKey({ ...owner, audiences: [...owner.audiences] })) throw Error('Raw capture unavailable');
+    const storage = await createOwnerRawCaptureStorage(this.#appEnv, this.ctx.storage, async () => {
+      if ((await original()).ownerKey !== binding.ownerKey) throw Error('Raw capture unavailable');
+      signal.throwIfAborted();
+    });
+    return archiveStagedCapture({ ...binding, captureId }, storage, payload);
   }
 
-  /** Write-only Root binding; original logging identity never grants execution or renewal. */
+  /** Write-only interceptor. RPC completion means durable staging, never final archive verification. */
   async retainDispatcherInferenceObservation(input: InferenceArchiveBinding, stage: string, value: unknown): Promise<void> {
     if (typeof stage !== 'string' || !stage) throw new Error('Raw capture unavailable');
     const binding = z.strictObject({ activityId: syncIdentity, generation: z.number().int().positive().safe(),
       ownerKey: syncDigest, receiptDigest: syncDigest }).parse(input);
-    const authorize = async () => {
-      const state = await this.ctx.storage.get<AdmissionState>('admission');
-      if (!state?.executionContext || !state.receipt || !isManagementReceipt(state.receipt)
-        || state.intent.activityId !== binding.activityId || state.ownerKey !== binding.ownerKey
-        || state.drive?.generation !== binding.generation || !executionLoggingEnabled(state.receipt)
-        || await sha256(JSON.stringify(state.receipt)) !== binding.receiptDigest) throw new Error('Raw capture unavailable');
-    };
-    const receipt = await this.#retainRawObservation(binding, stage, captureRawValue(value), authorize);
-    if (receipt?.status !== 'complete') throw new Error('Raw capture unavailable');
+    const state = await this.ctx.storage.get<AdmissionState>('admission');
+    if (!state?.executionContext || !state.receipt || !isManagementReceipt(state.receipt)
+      || state.intent.activityId !== binding.activityId || state.ownerKey !== binding.ownerKey
+      || state.drive?.generation !== binding.generation || !executionLoggingEnabled(state.receipt)
+      || hashDiagnostic(JSON.stringify(state.receipt)) !== binding.receiptDigest
+      || !this.#capture.record(capturePin(binding.generation, state), stage, () => value)) throw new Error('Raw capture unavailable');
   }
 
   async #scheduleDispatcherRecheck(lease: DispatcherLease): Promise<void> {
@@ -3105,7 +3101,7 @@ export class OperatorActivity extends Agent {
     // reporting success. Lost streams and interrupted sends stay fenced.
     this.#modelControllers.add(controller);
     const trace = this.#captureTrace({ activityId: plan.activityId, generation, loggingEnabled: executionLoggingEnabled(plan.receipt),
-      operationOrdinal: reservation.ordinal, requestDigest });
+      operationOrdinal: reservation.ordinal, requestDigest }, plan);
     const events = generateModel({ ...input, raw: trace, archive: () => this.#inferenceArchive(trace, plan) },
       context, limit, owner, async () => !!await this.dispatcherModelEgressCurrent(generation, selection.profileDigest, id, 'native'));
     this.#recordDiagnostic(generation, 'model', 'started', 'none', undefined, correlation);
@@ -3190,9 +3186,11 @@ export class OperatorActivity extends Agent {
         const valid = await this.ctx.storage.transaction(async tx => this.#operationMatches(await tx.get<AdmissionState>('admission'),
           await tx.get<DispatcherLease>(DISPATCHER_LEASE), generation, { ...step, call }));
         if (!valid) throw new Error('Stale assessment');
-        return plan.receipt.selection;
+        return { selection: plan.receipt.selection, plan };
       };
-      const selection = await current();
+      const { selection, plan } = await current();
+      const trace = this.#captureTrace({ activityId, generation, loggingEnabled: executionLoggingEnabled(plan.receipt) }, plan);
+      trace.privateArchive?.('assessment-tool-request', { taskId, name, args });
       failure = 'artifact-unavailable';
       const bytes = await this.#appEnv.OPERATOR_REGISTRY.getByName('registry').getManagementBundle(artifactDigest);
       if (!bytes || !this.#appEnv.LOADER) throw new Error('Assessment source unavailable');
@@ -3215,6 +3213,7 @@ export class OperatorActivity extends Agent {
       failure = 'authority-denied';
       await current();
       failure = 'tool-json-invalid';
+      trace.privateArchive?.('assessment-tool-response', { taskId, result });
       try {
         z.json().parse(JSON.parse(result));
       } catch {
@@ -3278,7 +3277,7 @@ export class OperatorActivity extends Agent {
     const diagnosticState = await this.ctx.storage.get<AdmissionState>('admission').catch(() => undefined);
     const loggingEnabled = executionLoggingEnabled(diagnosticState?.receipt);
     const trace: InferenceDiagnosticContext | undefined = diagnosticState
-      ? this.#captureTrace({ activityId: diagnosticState.intent.activityId, generation, loggingEnabled }) : undefined;
+      ? this.#captureTrace({ activityId: diagnosticState.intent.activityId, generation, loggingEnabled }, diagnosticState) : undefined;
     const began = performance.now();
     const deliveryToken = step.delivery;
     let action: Parameters<typeof authorizeDispatcherStep>[2] = 'read';
@@ -3826,6 +3825,8 @@ export class OperatorActivity extends Agent {
               && artifactDigest === admission.executionContext?.artifactDigest && inputDigest === admission.receipt?.intentDigest,
             expectedIndex: admission.diagnosticsVersion === 1,
             logging: executionLoggingEnabled(admission.receipt), status: admission.drive?.status,
+            rawCapture: options.view === 'summary' && admission.drive
+              ? captureCounts(this.ctx.storage, capturePin(admission.drive.generation, admission)) : undefined,
             operations: currentJournal?.nextOrdinal ?? null, unresolved: currentJournal?.unresolved ?? null,
             ...(lease ? await this.#assessmentStatus(admission, lease) : {}), lastHandoff: lease?.lastHandoff,
             collection: admission.browserCollectionConsumed && admission.drive?.status === 'completed' ? 'collected' : 'unconfirmed',
@@ -3975,7 +3976,7 @@ export class OperatorActivity extends Agent {
       return { ok: true, detail: { ...this.browserSummary(consumed, lease), checkpoint: consumed.drive?.checkpoint ?? null,
         result: consumed.drive?.result ?? null } };
     });
-    const trace = before?.drive ? this.#captureTrace({ activityId: before.intent.activityId, generation: before.drive.generation, loggingEnabled: executionLoggingEnabled(before.receipt) }) : undefined;
+    const trace = before?.drive ? this.#captureTrace({ activityId: before.intent.activityId, generation: before.drive.generation, loggingEnabled: executionLoggingEnabled(before.receipt) }, before) : undefined;
     inferenceDiagnostic(trace, { stage: 'collection', outcome: outcome.ok ? 'completed' : 'denied' });
     if (outcome.ok) {
       await this.publishBrowserSummary();
