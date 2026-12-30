@@ -395,7 +395,7 @@ A fresh private Worker receives a JSON `POST` to `/step`. This is not a public H
 ```ts
 // Incoming step, shown as alternatives
 { kind: 'prepare', initialData, checkpoint: null }
-{ kind: 'tool', name, args: {}, context }
+{ kind: 'tool', name, args: {} /* or { query: string } */, context }
 { kind: 'settled', initialData, checkpoint, settlement, evidence: [{ operationId, taskId }] }
 
 // A settled step has one of these outcomes
@@ -403,11 +403,13 @@ A fresh private Worker receives a JSON `POST` to `/step`. This is not a public H
 { status: 'failed', reason: 'model_error' | 'faulted' }
 
 // Response from prepare or settled
-{ kind: 'dispatch', checkpoint, message, instructions, tools: [{ name, description }], context }
+{ kind: 'dispatch', checkpoint, message, instructions, tools: [{ name, description, input?: 'query' }], context }
 { kind: 'complete', checkpoint, result }
 ```
 
-`message` and `instructions` are nonblank strings. Tools return JSON, are read-only and cannot choose a model or submit another message. `finish` is reserved. The answer is a proposal, never proof that an external operation happened. Use the evidence references to check the original reads. A definite failure has no proposal and permits no publication. A claim stays held until the consuming decision commits.
+`message` and `instructions` are nonblank strings. Without `input`, a tool takes no arguments. Only `input: 'query'` admits one nonempty string, which the application must validate as untrusted data before I/O. Tools return JSON, are read-only and cannot choose a model or submit another message. `finish` is reserved. The answer is a proposal, never proof that an external operation happened. Use the evidence references to check the original reads. A definite failure has no proposal and permits no publication. A claim stays held until the consuming decision commits.
+
+A private decision may return HTTP 409 for a still-unknown write. Only a single matching unknown mutation on this answered delivery can keep the existing wake for readback. The journal denies new writes until resolution; missing or unrelated operations cannot be repaired this way. The original authority, expiry and capacity are unchanged.
 
 The Activity saves the original intent before dispatch and the confirmed outcome before the next decision. If the acknowledgement is lost, only the identical dispatch is eligible. A read interruption resumes the read, not the dispatch. Missing, foreign, contradictory, interrupted or aborted evidence blocks completion. The Activity collects a schema-valid report once all outcomes and operations are accounted for. A definite failure anywhere sets owner attention. Empty work needs no assessment.
 

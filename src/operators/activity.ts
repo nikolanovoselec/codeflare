@@ -142,8 +142,8 @@ function applicationOperationProof(value: unknown): unknown {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
   const record = value as DispatcherOperationRecord;
   if ('sdkHttp' in record || 'inference' in record || 'native' in record || 'response' in record) return null;
-  const { generation, requestDigest, phase, ordinal, responseDigest, terminalOutcome, step, publisher, modelSend, model } = record;
-  return { generation, requestDigest, phase, ordinal, responseDigest, terminalOutcome, step, publisher, modelSend, model,
+  const { generation, requestDigest, phase, ordinal, responseDigest, terminalOutcome, step, publisher, modelSend, model, consumed } = record;
+  return { generation, requestDigest, phase, ordinal, responseDigest, terminalOutcome, step, publisher, modelSend, model, consumed,
     ...(record.request ? { request: { method: record.request.method, url: record.request.url } } : {}) };
 }
 type OriginalExecutionProof = Pick<ApplicationExecutionAuthority, 'original' | 'ledger'> & {
@@ -233,13 +233,14 @@ function journalValid(journal: DispatcherJournal | undefined, generation: number
 
 /** Each logical operation consumes exactly one ordinal. Recovery and settlement
  * check the same facts, without retaining response bodies or reconstructing SDK retries. */
-function applicationJournalAccounting(entries: Map<string, unknown>, generation: number, activityId: string, delivery: string | undefined, ownerKey: string | undefined):
+function applicationJournalAccounting(entries: Map<string, unknown>, generation: number, activityId: string, delivery: string | undefined, ownerKey: string | undefined, allowReadback = false):
   { ok: true; noExternalWrites: boolean; attention: boolean; evidence: { operationId: string; taskId: number }[] } | { ok: false; reason: string } {
   const fail = (reason: string) => ({ ok: false as const, reason });
   const digest = (value: unknown) => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);
   const journal = entries.get(DISPATCHER_JOURNAL) as DispatcherJournal | undefined;
   if (!journalValid(journal, generation)) return fail('journal-header-malformed');
-  if (journal.unresolved) return fail('journal-unresolved');
+  if (journal.unresolved && (!allowReadback || journal.unresolved !== 1)) return fail('journal-unresolved');
+  let pendingReadback = false;
   const lease = entries.get(DISPATCHER_LEASE) as DispatcherLease | undefined;
   const prefix = `dispatcher:operation:${generation}:`;
   const ordinals = new Set<number>();
@@ -295,7 +296,7 @@ function applicationJournalAccounting(entries: Map<string, unknown>, generation:
     const id = key.slice(prefix.length);
     const operation = raw as DispatcherOperationRecord | null;
     if (!operation || !id || operation.generation !== generation || !digest(operation.requestDigest)) return fail('unknown-operation');
-    if (operation.phase !== 'completed') return fail('journal-operation-unsettled');
+
     const { ordinal, model, step, request, publisher, terminalOutcome } = operation;
     if (ordinal === undefined || !Number.isSafeInteger(ordinal) || ordinal < 0 || ordinal >= journal.count
       || ordinals.has(ordinal)) return fail('journal-ordinal-coverage');
@@ -324,6 +325,16 @@ function applicationJournalAccounting(entries: Map<string, unknown>, generation:
         || request.method !== 'GET' || url.pathname !== '/user')) return fail('unknown-operation');
     }
     const responseKey = `dispatcher:response:${id}`;
+    if (operation.phase !== 'completed') {
+      // Only a positively bound unknown mutation can resume its *own* consuming step.
+      // Never repair a reservation, missing model reply or unrelated delivery here.
+      if (!allowReadback || pendingReadback || operation.phase !== 'unknown' || model || terminalOutcome
+        || !request || request.method === 'GET' || step?.scope !== 'application' || step.delivery !== active
+        || app.settlement?.status !== 'answered' || !sameApplicationValue(operation.consumed, operationScope(lease))
+        || entries.has(responseKey) || operation.responseDigest !== undefined) return fail('journal-operation-unsettled');
+      pendingReadback = true;
+      continue;
+    }
     if (terminalOutcome !== undefined) {
       if (!model || operation.modelSend !== undefined || terminalOutcome !== 'not-sent' || operation.responseDigest !== undefined || entries.has(responseKey)) {
         return fail('journal-terminal-binding');
@@ -341,6 +352,7 @@ function applicationJournalAccounting(entries: Map<string, unknown>, generation:
     }
     allowed.add(responseKey);
   }
+  if (Number(pendingReadback) !== journal.unresolved) return fail('journal-unresolved');
   if (ordinals.size !== journal.count) return fail('journal-ordinal-coverage');
   for (const key of entries.keys()) {
     if (!allowed.has(key)) return fail(key.startsWith('dispatcher:response:') ? 'unbound-response-cache' : 'unsupported-runtime-state');
@@ -407,6 +419,7 @@ async function reserveDispatcherOperation(tx: DispatcherJournalTx, lease: Dispat
     }
     return { kind: 'unknown', ...existing } as const;
   }
+  if (journal.unresolved && entry.request && entry.request.method !== 'GET') return { kind: 'unknown', operationCount } as const;
   if (await tx.get(`dispatcher:response:${id}`) !== undefined) throw new Error('Unbound Dispatcher response');
   if (operationCount >= operationLimit) return { kind: 'denied', reason: 'operation-limit', activityId, lease, operationCount } as const;
   await putDispatcherEntry(tx, journal, id, undefined, { ...entry, generation, phase: 'reserved', ordinal: journal.nextOrdinal });
@@ -2372,7 +2385,9 @@ export class OperatorActivity extends Agent {
         const assessment = lease.assessment;
         if (!assessment) {
           boundary = 'continuation';
-          lease = await this.#applicationDecision(lease, plan, selection, state.record.drive!.checkpoint);
+          const next = await this.#applicationDecision(lease, plan, selection, state.record.drive!.checkpoint);
+          if (!next) return; // A still-unknown write retains the existing wake and original deadline.
+          lease = next;
           if (lease.status === 'settled') {
             this.#observeSteps(generation, 'continuation', assessmentScope(lease))({ name: 'collection' }, 'completed');
             await this.publishBrowserSummary();
@@ -2508,7 +2523,7 @@ export class OperatorActivity extends Agent {
   }
 
   async #applicationDecision(lease: DispatcherLease, plan: OperatorRuntimePlan,
-    selection: ManagementAdmissionReceipt['selection'], checkpoint: unknown): Promise<DispatcherLease> {
+    selection: ManagementAdmissionReceipt['selection'], checkpoint: unknown): Promise<DispatcherLease | undefined> {
     const { generation, artifactDigest, inputDigest, application: app } = lease;
     const { activityId } = plan;
     const { installation, release, operator } = selection;
@@ -2544,7 +2559,7 @@ export class OperatorActivity extends Agent {
     });
     const { granted, evidence } = await this.ctx.storage.transaction(async tx => {
       const { record, live } = await this.#applicationFence(tx, lease);
-      const { evidence } = await this.#accountApplication(tx, live, record);
+      const { evidence } = await this.#accountApplication(tx, live, record, true);
       const granted = { ...live, applicationCall: call, lastHandoff: { boundary: 'delivery' as const, correlation: operationScope(live) } };
       await tx.put(DISPATCHER_LEASE, granted);
       return { granted, evidence };
@@ -2565,6 +2580,10 @@ export class OperatorActivity extends Agent {
     const wire = await measuredStep(observe, 'application-plan', () => this.#boundedDispatcher(lease, async () => {
       const response = await invokeDispatcherChild(loader!, bundle, capability, { kind: app.settlement ? 'settled' : 'prepare',
         initialData, checkpoint, ...(app.settlement ? { settlement: app.settlement, evidence } : {}) });
+      if (response.status === 409) {
+        void response.body?.cancel().catch(() => undefined);
+        return null;
+      }
       if (response.status !== 200 || response.headers.get('content-type')?.split(';')[0].trim() !== 'application/json') {
         void response.body?.cancel().catch(() => undefined);
         throw Object.assign(new Error('Application decision unavailable'), { transportStatus: response.status });
@@ -2572,11 +2591,16 @@ export class OperatorActivity extends Agent {
       return readDispatcherBody(response, AbortSignal.timeout(Math.max(1, lease.expiresAt - Date.now())), capacity.assessmentBytes + 64 * 1024);
     })).catch(refused);
     const revoked = await this.ctx.storage.transaction(async tx => {
-      const { live } = await this.#applicationFence(tx, granted);
+      const { live, record } = await this.#applicationFence(tx, granted);
+      if (wire === null) {
+        if (!(await loadDispatcherJournal(tx, generation)).unresolved) throw new Error('Unbound readback');
+        await this.#accountApplication(tx, live, record, true);
+      }
       const current = { ...live, applicationCall: undefined };
       await tx.put(DISPATCHER_LEASE, current);
       return current;
     });
+    if (wire === null) return undefined;
     const decision = await measuredStep(observe, 'parse', () => parseApplicationDecision(JSON.parse(wire), capacity.assessmentBytes)).catch(refused);
     let configuredSelection = lease.configuredSelection;
     if (decision.kind === 'dispatch') {
@@ -2622,10 +2646,10 @@ export class OperatorActivity extends Agent {
     });
   }
 
-  async #accountApplication(tx: DurableObjectTransaction, lease: DispatcherLease, state: AdmissionState) {
+  async #accountApplication(tx: DurableObjectTransaction, lease: DispatcherLease, state: AdmissionState, allowReadback = false) {
     const { entries } = await this.#applicationExecutionSnapshot(tx);
     const accounting = applicationJournalAccounting(entries, lease.generation, state.intent.activityId,
-      lease.application.delivery.token, state.ownerKey);
+      lease.application.delivery.token, state.ownerKey, allowReadback);
     if (!accounting.ok) {
       const journal = await loadDispatcherJournal(tx, lease.generation);
       throw new DispatcherJournalUnaccounted({ gate: journal.unresolved ? 'unresolved-count' : 'operation-binding',
@@ -3137,14 +3161,17 @@ export class OperatorActivity extends Agent {
 
   /** REQ-OPERATOR-229: this RPC is reachable only from the platform agent. Reopen
    * authority and the pinned modules even on replay; no SDK state goes to the child. */
-  async readAssessmentTool(binding: AssessmentBinding, name: string, args: Record<string, never>, taskId: number,
+  async readAssessmentTool(binding: AssessmentBinding, name: string, args: { query?: string }, taskId: number,
     toolCallId?: string): Promise<string> {
     const { generation, activityId, assessmentId, inputDigest, artifactDigest } = binding;
     const lease = await this.ctx.storage.get<DispatcherLease>(DISPATCHER_LEASE);
+    const declared = (lease?.assessment?.initialData as { tools: { name: string; input?: 'query' }[] } | undefined)
+      ?.tools.find(tool => tool.name === name);
+    const input = declared?.input === 'query' ? z.strictObject({ query: z.string().min(1) }) : z.strictObject({});
     if (!lease?.application || lease.hosting !== 'application' || lease.assessment?.id !== assessmentId
       || generation !== lease.generation || artifactDigest !== lease.artifactDigest || inputDigest !== lease.inputDigest
       || !assessmentId.startsWith(`${activityId}.`)
-      || !(lease.assessment.initialData as { tools: { name: string }[] }).tools.some(tool => tool.name === name) || !z.strictObject({}).safeParse(args).success
+      || !declared || !input.safeParse(args).success
       || !Number.isSafeInteger(taskId) || taskId < 1) throw new Error('Assessment tool denied');
     const step: ScopedDispatcherStep = { scope: 'tool', activityId, generation, inputDigest, artifactDigest,
       delivery: lease.application.delivery.token, assessmentId, taskId,

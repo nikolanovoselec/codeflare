@@ -369,7 +369,8 @@ describe('REQ-OPERATOR-229/231: live assessment tool scope', () => {
     const delivery = { token: 'delivery', ordinal: 1 };
     const lease = { generation: 1, hosting: 'application', status: 'running', expiresAt: deadline, artifactDigest, inputDigest,
       application: { delivery, context: { repository: 'acme/updates' } },
-      assessment: { id: assessmentId, initialData: { tools: [{ name: 'read_release', description: 'Read one release' }] } } };
+      assessment: { id: assessmentId, initialData: { tools: [{ name: 'read_release', description: 'Read one release' },
+        { name: 'search', description: 'Find a release', input: 'query' }] } } };
     await native.storage.put({ admission: { ...admission, drive: { status: 'running', generation: 1, checkpoint: null, result: null } },
       'dispatcher:lease': lease, 'dispatcher:journal': { generation: 1, count: 0, nextOrdinal: 0, unresolved: 0 } });
     const sends: string[] = [];
@@ -379,6 +380,10 @@ describe('REQ-OPERATOR-229/231: live assessment tool scope', () => {
     const loader: OperatorLoaderBinding = { load: code => ({ getEntrypoint: () => ({ fetch: async (request: Request) => {
       expect(code.globalOutbound).toBeNull();
       const step = await request.json();
+      if ((step as { name?: string }).name === 'search') {
+        expect(step).toEqual({ kind: 'tool', name: 'search', args: { query: 'v3' }, context: { repository: 'acme/updates' } });
+        return Response.json({ tag: 'v3' });
+      }
       expect(step).toMatchObject({ kind: 'tool', name: 'read_release', args: {}, context: { repository: 'acme/updates' } });
       expect(JSON.stringify(step)).not.toMatch(/original-assertion|@example|private-instance|delivery|subscription/);
       last = code.env.OPERATOR!;
@@ -404,6 +409,10 @@ describe('REQ-OPERATOR-229/231: live assessment tool scope', () => {
       await expect(activity.readAssessmentTool({ ...binding, ...patch }, 'read_release', {}, 1)).rejects.toThrow();
     }
     await expect(activity.readAssessmentTool(binding, 'other', {}, 1)).rejects.toThrow();
+    await expect(activity.readAssessmentTool(binding, 'read_release', { query: 'v3' }, 4)).rejects.toThrow();
+    await expect(activity.readAssessmentTool(binding, 'search', {}, 4)).rejects.toThrow();
+    await expect(activity.readAssessmentTool(binding, 'search', { query: '' }, 4)).rejects.toThrow();
+    await expect(activity.readAssessmentTool(binding, 'search', { query: 'v3' }, 4)).resolves.toBe('{"tag":"v3"}');
     expect(sends).toEqual([]);
     for (const id of [1, 2, 1]) {
       const result = await activity.readAssessmentTool(binding, 'read_release', {}, id);
@@ -499,7 +508,7 @@ function mockProfile() {
 }
 
 describe('REQ-OPERATOR-230: recover the original private assessment', () => {
-  it('links a pre-receipt claim to its recovered GitHub write, not to the next independent assessment', () => fixture(async f => {
+  it.each([false, true])('links a pre-receipt claim to its recovered GitHub write, not to the next independent assessment', lost => fixture(async f => {
     const { native, environment, registry } = f;
     const { admission, human, selection, artifactDigest, bundle } = await prepareApplication(f, {}, true);
     let activity = f.activity;
@@ -533,6 +542,7 @@ describe('REQ-OPERATOR-230: recover the original private assessment', () => {
       if (kind === 'settled') {
         expect(JSON.stringify(step)).not.toMatch(/release-[12]|submissionId|requestId|original-assertion|@example/);
         expect(step.evidence?.map(item => item.taskId)).toEqual([1, 2]);
+        replayed.length = 0;
         for (const { operationId } of step.evidence!) {
           previousRead = operationId;
           const { generation, requestDigest, responseDigest, url } = await (await receipt({ operationId })).json<{
@@ -542,8 +552,28 @@ describe('REQ-OPERATOR-230: recover the original private assessment', () => {
         }
         expect(replayed).toEqual(['release-1', 'release-2']);
         expect(await facts(0)).toEqual({ status: 'unavailable' });
-        expect((await api.fetch(published())).status).toBe(201);
-        expect((await api.fetch(published())).status).toBe(201);
+        if (lost) {
+          if (!sends.length) {
+            expect((await api.fetch(published())).status).toBe(409);
+            return new Response(null, { status: 409 });
+          }
+          const original = await (await receipt({ operationId: 'publish' })).json<{ phase: string; requestDigest: string }>();
+          expect(original.phase).toBe('unknown');
+          const replacement = published();
+          replacement.headers.set('x-codeflare-operator-operation-id', 'another');
+          expect((await api.fetch(replacement)).ok).toBe(false);
+          const read = await api.fetch(new Request(published().url, { headers: { 'x-codeflare-operator-operation-id': 'readback' } }));
+          expect(await read.json()).toEqual([{ id: 17 }]);
+          const proof = await (await receipt({ operationId: 'readback' })).json<{ requestDigest: string; responseDigest: string }>();
+          const resolved = await api.fetch(new Request('https://operator.internal/v1/dispatcher/resolve', {
+            method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ operationId: 'publish',
+              requestDigest: original.requestDigest, readbacks: [{ operationId: 'readback', requestDigest: proof.requestDigest,
+                responseDigest: proof.responseDigest }] }) }));
+          expect(await resolved.json()).toMatchObject({ resolved: true, operationId: 'publish' });
+        } else {
+          expect((await api.fetch(published())).status).toBe(201);
+          expect((await api.fetch(published())).status).toBe(201);
+        }
         expect(await facts(0)).toEqual({ status: 'unavailable' });
       } else expect((await api.fetch(published())).status).toBe(403);
       const key = `claim:${claims.length}`;
@@ -560,7 +590,12 @@ describe('REQ-OPERATOR-230: recover the original private assessment', () => {
       EgressController: () => ({ fetch: async (request: Request) => {
         research.push(request.url); return new Response(`release-${research.length}`);
       } }),
-      GitHubInterceptor: () => ({ fetch: async (request: Request) => { sends.push(request.url); return Response.json({ id: 17 }, { status: 201 }); } }),
+      GitHubInterceptor: () => ({ fetch: async (request: Request) => {
+        if (request.method === 'GET') return Response.json([{ id: 17 }]);
+        sends.push(request.url);
+        if (lost) throw Error('Lost write acknowledgement');
+        return Response.json({ id: 17 }, { status: 201 });
+      } }),
     } });
     Object.assign(environment, { LOADER: loader, R2_ACCOUNT_ID: 'a'.repeat(32),
       KV: { get: async (key: string) => key === `user:${human.email}` ? JSON.stringify({ role: 'admin' })
@@ -591,6 +626,13 @@ describe('REQ-OPERATOR-230: recover the original private assessment', () => {
     expect(await facts(0)).toEqual({ status: 'unavailable' });
     activity = new OperatorActivity(native, environment);
     await activity.reconcileDispatcherLease({ generation: 1 });
+    if (lost) {
+      expect(await facts(0)).toEqual({ status: 'unavailable' });
+      expect(deliveries).toEqual([claims[0].deliveryToken, claims[0].deliveryToken]);
+      expect(sends).toEqual([published().url]);
+      activity = new OperatorActivity(native, environment);
+      await activity.reconcileDispatcherLease({ generation: 1 });
+    }
     expect(claims).toHaveLength(2);
     expect(deliveries).toEqual([claims[0].deliveryToken, claims[0].deliveryToken, claims[1].deliveryToken]);
     expect(claims[0].originDelivery).not.toEqual(claims[1].originDelivery);

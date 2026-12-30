@@ -1057,6 +1057,9 @@ Historical evidence is not current-head or deployment acceptance. The normative 
 
 **Constraints:**
 
+- Only declared reads may opt into one nonempty query string. Validate it as untrusted data, retain it in the task binding and grant no additional actions. <!-- @test: src/__tests__/operators/application-workflow.test.ts (only accepts the declared text query shape for parameterized reads) -->
+- After a lost write response the same answered step may request readback on its existing wake. Permit no new writes while unsettled and never collect with an unresolved operation. <!-- @test: src/__tests__/operators/application-execution.test.ts (links a pre-receipt claim to its recovered GitHub write, not to the next independent assessment) -->
+
 - Preserve the original invocation, configuration, selected release, generation, delegation and expiry. A retired installation credential, callback or old timer must never start work, including with unchanged installation metadata. <!-- @test: src/__tests__/operators/application-schedule.test.ts (REQ-OPERATOR-230: a due pre-cutover consent cannot start work even while its owner and installation still match) --> <!-- @test: src/__tests__/operators/dispatcher-protected-tools.test.ts (denies a retired callback even with a current activity, delivery and prior connection credential) -->
 - Enforce each approved limit at its owning boundary. A response allowance above the 1 MiB default is not itself a violation. Identify the affected policy on actual overflow.
 - Application logic owns domain claims, evidence validation and uncertain-write reconciliation. The parent owns immutable receipts and generic atomic coordination.

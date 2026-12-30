@@ -31,12 +31,13 @@ const facts = new Map<string, Map<number, unknown>>();
 let holdRead: ((signal?: AbortSignal) => Promise<void>) | undefined;
 vi.mock('../../../operators/dispatcher-agent-services', () => ({
   async runAssessmentTool({ assessmentId: id, ...binding }: ReturnType<typeof grant> & { assessmentId: string },
-    name: string, args: unknown, taskId: number, signal?: AbortSignal) {
+    name: string, args: unknown, taskId: number, _callId: string, signal?: AbortSignal) {
     const scope = authorized.get(id);
     if (!scope || !Number.isSafeInteger(taskId) || scope.generation !== binding.generation || scope.activityId !== binding.activityId
       || scope.inputDigest !== binding.inputDigest || scope.artifactDigest !== binding.artifactDigest) {
       throw new Error('Expired assessment');
     }
+    if (scope.repository === 'acme/b' && JSON.stringify(args) !== '{"query":"stable"}') throw new Error('Missing read query');
     if (holdRead) await holdRead(signal);
     if (authorized.get(id) !== scope) throw new Error('Revoked assessment');
     const response = await child(scope.repository, { kind: 'tool', name, args, repository: scope.repository },
@@ -71,7 +72,9 @@ export function registerNativeDispatcherCases(index: number, transport: typeof f
           const prepare = await child(repository, { kind: 'prepare', repository }, 1, run);
           expect(prepare.status).toBe(200);
           const brief = await prepare.json() as { instructions: string; tools: { name: string; description: string }[] };
-          const initialData = { ...brief, ...binding, model: 'offline-operator/brief' };
+          const query = repository === 'acme/b';
+          const initialData = { ...brief, ...binding, model: 'offline-operator/brief',
+            tools: query ? brief.tools.map(tool => ({ ...tool, input: 'query' })) : brief.tools };
           const payload = prepareAssessment(initialData, `Summarize ${repository}`);
           const { id, requestId } = payload;
           authorized.set(id, { repository, ...binding });
@@ -80,11 +83,11 @@ export function registerNativeDispatcherCases(index: number, transport: typeof f
           faux.setResponses([
             context => {
               conversations.push(JSON.stringify(context.messages));
-              return fauxAssistantMessage(fauxToolCall('read_release', {}), { stopReason: 'toolUse' });
+              return fauxAssistantMessage(fauxToolCall('read_release', query ? { query: 'stable' } : {}), { stopReason: 'toolUse' });
             },
             context => {
               conversations.push(JSON.stringify(context.messages));
-              return fauxAssistantMessage(fauxToolCall('read_release', {}), { stopReason: 'toolUse' });
+              return fauxAssistantMessage(fauxToolCall('read_release', query ? { query: 'stable' } : {}), { stopReason: 'toolUse' });
             },
             context => {
               conversations.push(JSON.stringify(context.messages));

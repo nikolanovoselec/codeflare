@@ -16,7 +16,7 @@ export function hasApplicationWorkflow(manifestJson: string): boolean {
 
 const text = z.string().refine(value => value.trim().length > 0);
 const tools = z.array(z.strictObject({ name: z.string().regex(/^[a-zA-Z0-9_-]+$/).refine(name => name !== 'finish'),
-  description: text })).refine(list => new Set(list.map(tool => tool.name)).size === list.length);
+  description: text, input: z.literal('query').optional() })).refine(list => new Set(list.map(tool => tool.name)).size === list.length);
 const decision = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('dispatch'), checkpoint: z.json(), message: text, instructions: text, tools, context: z.json() }),
   z.strictObject({ kind: z.literal('complete'), checkpoint: z.json(), result: z.json() }),

@@ -19,12 +19,12 @@ export type ApplicationStep<Input = Json, Configuration = Json, Checkpoint = Jso
   | { kind: 'prepare'; initialData: InitialData<Input, Configuration>; checkpoint: null }
   | { kind: 'settled'; initialData: InitialData<Input, Configuration>; checkpoint: Checkpoint;
       settlement: AssessmentOutcome; evidence: { operationId: string; taskId: number }[] }
-  | { kind: 'tool'; name: string; args: Record<string, never>; context: Context };
+  | { kind: 'tool'; name: string; args: { query?: string }; context: Context };
 
 /** Prepare and settled return a decision. A declared read-only tool returns JSON, not a decision. */
 export type ApplicationDecision<Checkpoint = Json, Context = Json, Result = Json> =
   | { kind: 'dispatch'; checkpoint: Checkpoint; message: string; instructions: string;
-      tools: { name: string; description: string }[]; context: Context }
+      tools: { name: string; description: string; input?: 'query' }[]; context: Context }
   | { kind: 'complete'; checkpoint: Checkpoint; result: Result };
 
 /** Optional management callback. It has neither OPERATOR nor network access. */

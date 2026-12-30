@@ -13,11 +13,11 @@ export interface AssessmentBinding {
  * Dispatcher is admitted through this port until the application-only path is enabled. */
 interface AssessmentParent {
   getByName(activityId: string): {
-    readAssessmentTool(binding: AssessmentBinding, name: string, args: Record<string, never>, taskId: number, toolCallId: string): Promise<string>;
+    readAssessmentTool(binding: AssessmentBinding, name: string, args: { query?: string }, taskId: number, toolCallId: string): Promise<string>;
   };
 }
 
-export async function runAssessmentTool(binding: AssessmentBinding, name: string, args: Record<string, never>,
+export async function runAssessmentTool(binding: AssessmentBinding, name: string, args: { query?: string },
   taskId: number, toolCallId: string, signal?: AbortSignal) {
   signal?.throwIfAborted();
   if (getDurableObjectIdentity().name !== binding.assessmentId) throw new Error('Assessment identity mismatch');

@@ -28,6 +28,13 @@ describe('REQ-OPERATOR-230: private application decisions', () => {
   it('accepts a single message and data-only read declarations', () => {
     expect(parseApplicationDecision(dispatch, 4096)).toEqual(dispatch);
   });
+  it('only accepts the declared text query shape for parameterized reads', () => {
+    const tools = [{ ...dispatch.tools[0], input: 'query' }];
+    expect(parseApplicationDecision({ ...dispatch, tools }, 4096)).toMatchObject({ tools });
+    for (const input of ['POST', { schema: {} }, false]) {
+      expect(() => parseApplicationDecision({ ...dispatch, tools: [{ ...tools[0], input }] }, 4096)).toThrow();
+    }
+  });
   it.each([{ message: { kind: 'signal', body: 'steer', type: 'interrupt' } }, { message: '  ' }, { model: 'foreign' },
     { requestId: 'foreign' }, { tools: [...dispatch.tools, ...dispatch.tools] }, { tools: [{ name: 'finish', description: 'overwrite' }] }])(
     'rejects steering, identity and tool substitution (%#)', patch => {

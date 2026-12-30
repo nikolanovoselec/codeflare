@@ -153,7 +153,7 @@ Supported capability names: `session`, `pi`, `storage`, `inference`, `fetch`. De
 }
 ```
 
-Format example, not functioning operator. At most 128 canonical relative JS/text modules, declared JavaScript main and fixed platform-compatible settings. New compatibility setting needs explicit tested platform change. Parent owns capabilities/outbound; undeclared options/environment/bindings/inherited networking reject. Dispatcher selects the approved generated class, not caller exports.
+Format example, not functioning operator. At most 128 canonical relative JS/text modules, declared JavaScript main and fixed platform-compatible settings. New compatibility setting needs explicit tested platform change. Parent owns capabilities/outbound; undeclared options/environment/bindings/inherited networking reject. Dispatcher loads the approved private application entry only.
 
 <a id="registrationadmission-ordering"></a>
 <a id="enterprise-registration-backend"></a>

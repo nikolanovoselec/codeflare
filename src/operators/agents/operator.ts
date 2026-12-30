@@ -14,7 +14,7 @@ const seed = v.strictObject({
   model: text, instructions: text,
   tools: v.pipe(v.array(v.strictObject({
     name: v.pipe(v.string(), v.regex(/^[a-zA-Z0-9_-]+$/), v.check(name => name !== 'finish')),
-    description: text,
+    description: text, input: v.optional(v.literal('query')),
   })), v.check(tools => new Set(tools.map(tool => tool.name)).size === tools.length)),
 });
 
@@ -26,7 +26,7 @@ export function Operator({ id }: AgentProps) {
   const assessment = useDataWriter('assessment');
   for (const read of tools) {
     useTool({
-      name: read.name, description: read.description, input: v.strictObject({}), replay: 'safe',
+      name: read.name, description: read.description, input: read.input === 'query' ? v.strictObject({ query: text }) : v.strictObject({}), replay: 'safe',
       // Even replay goes through the parent. A memo hit must not outlive the grant,
       // and the latest data part for a tool cannot stand in for all its reads.
       async run({ data, context, taskId, toolCallId }) {
