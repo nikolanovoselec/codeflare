@@ -356,8 +356,8 @@ it('REQ-ENTERPRISE-088 AC5: an unbound native request cannot borrow the legacy g
 
 
 it('REQ-OPERATOR-007: native Responses accepts only the admitted provider-specific Astra effort', async () => {
-  const model = 'gpt-6.3-astra';
-  const accepts = (provider: string, reasoningLevel: string, effort: string) => {
+  // This catalog model maps Codex minimal → low, while OpenAI disallows minimal.
+  const accepts = (provider: string, reasoningLevel: string, effort: string, model = 'gpt-6.2-astra') => {
     const url = provider === 'openai-codex' ? 'https://chatgpt.com/backend-api/codex/responses' : 'https://api.openai.com/v1/responses';
     const request = new Request(url, { method: 'POST', body: JSON.stringify({ model, reasoning: { effort } }) });
     return validateNativePiEgress(request, { provider, model, reasoningLevel }, 1024);
@@ -368,6 +368,7 @@ it('REQ-OPERATOR-007: native Responses accepts only the admitted provider-specif
   expect(await accepts('openai-codex', 'off', 'none')).toBe(false);
   expect(await accepts('openai', 'minimal', 'low')).toBe(false);
   expect(await accepts('openai', 'low', 'low')).toBe(true);
+  expect(await accepts('openai-codex', 'minimal', 'low', 'not-an-available-model')).toBe(false);
 });
 
 it('REQ-ENTERPRISE-091 AC1: native Operator wire uses derived owner auth only while its parent generation and owner are current', async () => {

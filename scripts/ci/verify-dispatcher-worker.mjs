@@ -85,7 +85,9 @@ export default {
   },
 };`;
 const workerd = resolve('node_modules/.bin/workerd');
-const args = ['test', 'proof.capnp'];
+// Standalone workerd requires explicit opt-in for the synthetic Worker Loader.
+// Keep the real entry probe on the ordinary runtime and deployment settings.
+const args = ['test', 'proof.capnp', ...(resume ? ['--experimental'] : [])];
 const options = { cwd: directory, stdio: 'inherit' };
 function configure(scenario, phase) {
   const config = `using Workerd = import "/workerd/workerd.capnp";
