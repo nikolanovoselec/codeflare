@@ -7003,11 +7003,11 @@ None.
 
 **Constraints:**
 
-- Apply the routing and handoff checks of [REQ-AGENT-345](#req-agent-345-selective-skill-authoring) to the bundle. Route concrete requests directly to authoring, not the tour; load only the branches needed for the new or existing package and resume from the last verified step.
-- The version-matched local contract covers public types, schemas, actions, errors, minimum grants, tool scope, continuation and write uncertainty. Stop on incompatible versions and treat unsupported hooks as feature requests; never bypass policy.
-- Ship one starter with descriptor, TypeScript entry, instructions, read tool, result validation, tests, package metadata, README and pinned build and release inputs. No author-managed hosting, SDK fork, downloaded guidance or embedded credentials. Use protected credential entry only.
-- Dispatcher execution is container-free. Intervals confer no wall-clock guarantee or authority beyond delegation expiry. Answers, builds, installations and grants do not authorize subsequent actions.
-- Compare eligible managed and fallback bytes, modes, manifests, retirement and output inventories. Verify the 14,000-character Pi prompt budget per mode, payload cost, signed publication and actual adoption separately. A static route walk is not a Pi session or hosted execution.
+- Follow [REQ-AGENT-345](#req-agent-345-selective-skill-authoring). Route concrete work to authoring, not the tour. Load only relevant branches and resume from the last verified step.
+- The versioned local contract covers types, schemas, actions, errors, minimum grants, tool scope, continuation and write uncertainty. Stop on incompatibility. Request unsupported hooks; never bypass policy.
+- Ship one starter: descriptor, TypeScript entry, instructions, read tool, result validation, tests, metadata, README and pinned build/release inputs. No author hosting, SDK forks, downloaded guidance or embedded credentials. Require protected credential entry.
+- Dispatcher needs no container. Intervals guarantee neither wall-clock execution nor renewed authority. Answers, builds, installations and grants never authorize subsequent actions.
+- [Qualify](../../documentation/lanes/preseed.md#dispatcher-authoring-and-tour-acceptance) managed/fallback bytes, modes, manifests, retirements, inventories, payload cost and both 14,000-character Pi prompt limits. Distinguish routing inspection, live sessions, signed publication, adoption and hosted execution.
 
 **Priority:** P1
 

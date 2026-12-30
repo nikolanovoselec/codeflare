@@ -28,7 +28,7 @@ function stream(_model: Model<Api>, context: TranscriptContext, options?: Simple
     const reason = options?.signal?.aborted ? 'aborted' : 'error';
     const error: AssistantMessage = { role: 'assistant', content: [], api: model.api, provider: model.provider, model: model.id,
       timestamp: Date.now(), stopReason: reason, errorMessage: 'Protected model generation unavailable',
-      usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: { ...cost } } };
+      usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: { ...cost, total: 0 } } };
     output.push({ type: 'error', reason, error });
     output.end(error);
   });

@@ -202,6 +202,24 @@ export async function authorizeDispatcherPlan(plan: OperatorRuntimePlan, env: En
     inferencePolicies: policies };
 }
 
+/** Non-sending check shared by live requests, journal hits and retained GET receipts. */
+export async function authorizeDispatcherDestination(env: Env, url: URL, publisher = false) {
+  // Never let a transparent GET acquire a platform credential or a portal grant.
+  // Only canonical repository paths and public publisher lookups use GitHub auth.
+  if (interceptedGithubHosts(env).includes(url.hostname) && !publisher && (url.origin !== dispatcherGithubApiOrigin(env)
+    || !/^\/(?:repos\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+(?:\/|$)|users\/[A-Za-z0-9_-]+(?:%5[Bb]bot%5[Dd])?$)/.test(url.pathname)
+    || /%(?:25|2e|2f|5c)/i.test(url.pathname))) {
+    throw new DispatcherRefusal('policy-denied', 'GitHub resource denied');
+  }
+  const accountId = env.R2_ACCOUNT_ID || await env.KV.get(SETUP_KEYS.ACCOUNT_ID) || undefined;
+  if (url.hostname.endsWith('.') || isDisallowedEgressHost(url.hostname) || url.hostname.endsWith('.internal')
+    || url.hostname.endsWith('.local') || isOwnAccountR2(url, accountId)
+    || (await getConfiguredMcpPortals(env.KV)).some(portal => new URL(portal.url).hostname === url.hostname)) {
+    throw new DispatcherRefusal('policy-denied', 'Dispatcher destination denied');
+  }
+  return accountId;
+}
+
 /** Parent-only composition with the existing credential-injecting interceptors, never direct upstream fetch. */
 export async function createDispatcherOperation(input: {
   plan: OperatorRuntimePlan; env: Env; exports: Record<string, (options: { props: Record<string, unknown> }) => Fetcher>;
@@ -236,13 +254,6 @@ export async function createDispatcherOperation(input: {
     const url = new URL(source.url);
     const method = source.method ?? 'GET';
     const github = interceptedGithubHosts(env).includes(url.hostname);
-    // Never let a transparent GET acquire a platform credential or a portal grant.
-    // Only canonical repository paths and public publisher lookups use GitHub auth.
-    if (github && !publisher && (url.origin !== dispatcherGithubApiOrigin(env)
-      || !/^\/(?:repos\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+(?:\/|$)|users\/[A-Za-z0-9_-]+(?:%5[Bb]bot%5[Dd])?$)/.test(url.pathname)
-      || /%(?:25|2e|2f|5c)/i.test(url.pathname))) {
-      throw new DispatcherRefusal('policy-denied', 'GitHub resource denied');
-    }
     if (method !== 'GET') {
       if (!github || url.origin !== dispatcherGithubApiOrigin(env) || !isManagementReceipt(plan.receipt)) {
         throw new DispatcherRefusal('policy-denied', 'Mutation transport denied');
@@ -255,14 +266,9 @@ export async function createDispatcherOperation(input: {
         throw new DispatcherRefusal('policy-denied', 'Mutation resource denied');
       }
     }
+    const approvedAccount = await authorizeDispatcherDestination(env, url, !!publisher);
     const bucket = github ? await resolveBucketName(env, authority.human.email) : undefined;
-    const route = async () => {
-      const accountId = env.R2_ACCOUNT_ID || await env.KV.get(SETUP_KEYS.ACCOUNT_ID) || undefined;
-      if (url.hostname.endsWith('.') || isDisallowedEgressHost(url.hostname) || url.hostname.endsWith('.internal')
-        || url.hostname.endsWith('.local') || isOwnAccountR2(url, accountId)
-        || (await getConfiguredMcpPortals(env.KV)).some(portal => new URL(portal.url).hostname === url.hostname)) {
-        throw new DispatcherRefusal('policy-denied', 'Dispatcher destination denied');
-      }
+    const route = async (accountId: string | undefined) => {
       const strict = await hasStrictGatewayEgress(env);
       if (!github && !strict) return { fetch: (request: Request) => fetch(request) };
       const entrypoint = github ? input.exports.GitHubInterceptor : input.exports.EgressController;
@@ -273,11 +279,11 @@ export async function createDispatcherOperation(input: {
         : { bucket, accountId, strict } });
     };
     // Preparation also covers journal hits: never replay data for a newly denied destination.
-    await route();
+    await route(approvedAccount);
     const diagnosticContext = input.diagnosticContext ? { ...input.diagnosticContext,
       credentials: [...(input.diagnosticContext.credentials ?? []), authority.accessJwt] } : undefined;
     return async () => {
-      const transport = await route();
+      const transport = await route(await authorizeDispatcherDestination(env, url, !!publisher));
       await sourceCurrent();
       const timeout = AbortSignal.timeout(Math.max(1, Math.min(limits.sourceTimeoutMs, plan.deadline - Date.now())));
       const signal = operation.signal ? AbortSignal.any([timeout, operation.signal]) : timeout;

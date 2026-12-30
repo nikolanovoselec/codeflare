@@ -46,7 +46,7 @@ export function collectedRawValues(output: unknown[][], stage: string): unknown[
 let callerSessionCurrent = true;
 let callerRoute = 'approved';
 let callerReasoning = 'off';
-export let nativeProfileFiles = new Map<string, unknown>();
+let nativeProfileFiles = new Map<string, unknown>();
 vi.mock('../../../lib/access', async original => ({ ...await original<typeof import('../../../lib/access')>(),
   resolveOperatorGroupIdentity: async (human: unknown) => human,
   observeOperatorAccessIdentity: async (human: { groups?: string[] }) => callerSessionCurrent
@@ -75,7 +75,7 @@ vi.mock('../../../lib/r2-regime-state', async original => {
   };
 });
 /** Verified host routing data; the real interceptor owns routing and cancellation. */
-export function composedLlm(props: Record<string, unknown>, environment: Env, waitUntil: ExecutionContext['waitUntil'], routingKV?: KVNamespace) {
+function composedLlm(props: Record<string, unknown>, environment: Env, waitUntil: ExecutionContext['waitUntil'], routingKV?: KVNamespace) {
   const gatewayUrl = 'https://gateway.ai.cloudflare.com/v1/0123456789abcdef0123456789abcdef/gw';
   const configuration = verifiedRoutingConfiguration({ schemaVersion: 1, customProfileRevisions: [],
     routeAssignments: { approved: { activeProfile: getBuiltInProfileRef('openai-gpt-chat-tools-off') } },
@@ -91,8 +91,8 @@ export function composedLlm(props: Record<string, unknown>, environment: Env, wa
 const bundle: DispatcherApplication = { schemaVersion: 3, sourceCommit: 'a'.repeat(40),
   compatibilityDate: '2026-09-10', compatibilityFlags: ['nodejs_compat'], mainModule: 'index.js',
   modules: { 'index.js': { js: 'export default { fetch: () => Response.json({ kind: "complete", checkpoint: null, result: {} }) }' } } };
-export const bytes = new TextEncoder().encode(JSON.stringify(bundle));
-export const invocation = { repository: 'owner/repo', pullRequest: 17 };
+const bytes = new TextEncoder().encode(JSON.stringify(bundle));
+const invocation = { repository: 'owner/repo', pullRequest: 17 };
 export const genericWire = (path: string, body: unknown) => new Request(`https://operator.internal/v1/dispatcher/${path}`, {
   method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body),
 });
@@ -737,16 +737,6 @@ export async function diagnosticTraversal(get: ReturnType<typeof diagnosticsBrow
   if (firstOperation >= 0) expect(records.slice(firstOperation).every(record => record.kind === 'operation')).toBe(true);
   return { pages, records };
 }
-export async function retainedFence(f: DispatcherFixture, code: string, boundary?: string) {
-  f.restart(); await f.drainBackground();
-  const summary = await diagnosticSummary(f);
-  expect(summary.binding).toMatchObject({ generation: 1, artifactDigest: f.artifactDigest });
-  expect(summary.fence).toMatchObject({ generation: expect.any(Number), code, ...(boundary ? { boundary } : {}) });
-  expect(summary.fence!.timestamp).toEqual(expect.any(Number));
-  expect(summary.diagnosis.state).not.toBe('no-failure-observed');
-  return summary;
-}
-
 // Test-side view of the proposed owner wire: no future production schema/type imports.
 type PreparationEvent = DiagnosticRecord & { preparation?: { step: string; failureClass: string; route: string;
   byteLimit?: number; observedBytesLowerBound?: number } };

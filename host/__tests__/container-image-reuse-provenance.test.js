@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { chmodSync, existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, copyFileSync, existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, describe, it } from 'node:test';
@@ -153,12 +153,19 @@ describe('REQ-OPS-042: retained deployment image provenance', () => {
     assert.equal(fresh.config, 'image = "docker.io/account/worker-container:in-0123456789abcdef"\n');
   });
 
-  it('stops deploying a selected retained digest when a retry crosses the exception cutoff', () => {
+  function retryDeployment(verified) {
     const selection = selectReuse(0);
     assert.match(selection.output, /^reused=true\ndigest=sha256:/);
     const cwd = mkdtempSync(join(tmpdir(), 'container-deploy-retry-'));
     fixtures.push(cwd);
     const attempts = join(cwd, 'attempts');
+    // Use the real deploy loop and cutoff, but no build output, Wrangler or remote API.
+    mkdirSync(join(cwd, 'scripts/ci'), { recursive: true });
+    copyFileSync(join(ROOT, 'scripts/ci/validate-trivy-result.mjs'), join(cwd, 'scripts/ci/validate-trivy-result.mjs'));
+    writeFileSync(join(cwd, 'scripts/ci/verify-dispatcher-worker.mjs'), `
+      if (process.argv[2] !== 'deploy') throw Error('Wrong verification mode');
+      console.log('fixture: package ${verified ? 'verified' : 'refused'}');
+      process.exitCode = ${verified ? 0 : 1};`);
     const clock = `import { existsSync } from 'node:fs'; globalThis.Date = class extends Date {
       constructor(...args) { super(...(args.length ? args : [existsSync(process.env.ATTEMPTS)
         ? '2026-12-31T00:00:00Z' : '2026-12-30T23:59:59Z'])); }
@@ -167,12 +174,24 @@ describe('REQ-OPS-042: retained deployment image provenance', () => {
     writeFileSync(join(cwd, 'sleep'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
     const deploy = DEPLOY.jobs.deploy.steps.find((step) => step.name === 'Deploy to Cloudflare');
     const result = spawnSync('bash', ['-c', deploy.run], {
-      cwd: ROOT,
+      cwd,
       encoding: 'utf8',
       env: { ...process.env, PATH: `${cwd}:${process.env.PATH}`, REUSED: 'true', ATTEMPTS: attempts,
         NODE_OPTIONS: `--import=data:text/javascript,${encodeURIComponent(clock)}` },
     });
     assert.equal(result.status, 1, result.stderr);
+    return { result, attempts };
+  }
+
+  it('refuses a retained deployment before any attempt when package verification fails', () => {
+    const { result, attempts } = retryDeployment(false);
+    assert.match(result.stdout, /fixture: package refused/);
+    assert.equal(existsSync(attempts), false);
+  });
+
+  it('stops deploying a selected retained digest when a retry crosses the exception cutoff', () => {
+    const { result, attempts } = retryDeployment(true);
+    assert.match(result.stdout, /fixture: package verified/);
     assert.equal(readFileSync(attempts, 'utf8'), 'attempt\n');
     assert.match(result.stdout, /does not authorize retained-image deployment/);
   });

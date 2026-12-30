@@ -6,7 +6,7 @@ import { bindingSchema, counter, digestSchema, diagnosticBytes, canonicalDiagnos
 import { DIAGNOSTIC_INDEX, indexSchema, eventKey, capsuleKey, capsuleSchema, readDiagnosticHealth, sameBinding,
   diagnosticPointers, type FenceReason } from './dispatcher-diagnostics-store';
 import type { DispatcherOperationDiagnostics } from './dispatcher-runtime-diagnostics';
-import { explainHandoffs, matchPlatformEvidence, recovers, type PlatformEvidence } from './dispatcher-diagnosis';
+import { explainHandoffs, lastDiagnostic, matchPlatformEvidence, recovers, type PlatformEvidence } from './dispatcher-diagnosis';
 import { safePiAuthFailure, type SafePiAuthFailure } from './pi-auth-failure';
 
 const rawCounts = z.strictObject({ verified: counter.nullable(), pending: counter.nullable(),
@@ -127,7 +127,7 @@ export async function readActivityDiagnostics(input: {
       let failure = timeline.failure;
       const progress = timeline.last;
       if (fenced && failure && failure.code !== 'effect-unknown' && progress && progress.sequence > failure.sequence) {
-        failure = records.findLast(row => row.owner === 'host' && row.generation === fenced.generation && row.outcome === 'unknown'
+        failure = lastDiagnostic(records, row => row.owner === 'host' && row.generation === fenced.generation && row.outcome === 'unknown'
           && row.code === fenced.code && row.boundary === fenced.boundary && row.sequence > progress.sequence);
       }
       const first = timeline.firstFailure;

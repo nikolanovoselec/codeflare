@@ -21,7 +21,7 @@ const decision = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('dispatch'), checkpoint: z.json(), message: text, instructions: text, tools, context: z.json() }),
   z.strictObject({ kind: z.literal('complete'), checkpoint: z.json(), result: z.json() }),
 ]);
-export type ApplicationValue = z.infer<ReturnType<typeof z.json>>;
+type ApplicationValue = z.infer<ReturnType<typeof z.json>>;
 /** Original input and configuration live in admission, the checkpoint in drive.
  * Retain a proposal only until the next business decision consumes it. */
 export interface ApplicationWorkflow {

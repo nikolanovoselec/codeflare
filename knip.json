@@ -3,6 +3,7 @@
   "entry": [
     "src/lib/usage-rate.ts",
     "src/cloudflare.config.ts",
+    "src/dispatcher-worker.mjs",
     "src/__tests__/operators/fixtures/dispatcher-resume.mjs",
     "scripts/operator-boundary-action.mjs"
   ],

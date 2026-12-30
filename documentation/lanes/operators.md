@@ -16,6 +16,7 @@
 - [Identity and restrictive policy](#verified-human-context)
 - [Distribution and package formats](#distribution-validation)
 - [Registry management and admission](#registrationadmission-ordering)
+- [Private assessment qualification](#private-assessment-qualification-req-operator-229)
 - [Trusted Dispatcher hosting](#normal-dispatcher-hosting)
 - [Runtime and Dispatcher host](#worker-loader-boundary)
 - [Repository-only transport and recovery](#repository-only-transport-and-recovery)
@@ -155,9 +156,6 @@ Supported capability names: `session`, `pi`, `storage`, `inference`, `fetch`. De
 
 Format example, not functioning operator. At most 128 canonical relative JS/text modules, declared JavaScript main and fixed platform-compatible settings. New compatibility setting needs explicit tested platform change. Parent owns capabilities/outbound; undeclared options/environment/bindings/inherited networking reject. Dispatcher loads the approved private application entry only.
 
-<a id="registrationadmission-ordering"></a>
-<a id="enterprise-registration-backend"></a>
-<a id="historical-gate-1-distribution-and-installed-release-management"></a>
 ### Dispatcher application v3
 
 Use the [type-only application contract](../../scripts/operator-package/dispatcher.ts) and one TypeScript entry exporting a Worker `fetch` handler. Bundle that entry into an ES module; do not bundle Flue, Agents, credentials or bindings. The [private step wire](api-reference.md#application-workflow-control) distinguishes preparation, research, settlement and optional pure recovery. Return data-only tool definitions. Check evidence references before publishing, and preserve the original operation ID and arguments across restarts.
@@ -166,7 +164,17 @@ The shared [CLI](../../scripts/operator-package/cli.mjs) accepts a JSON configur
 
 The compiler emits `operator-manifest.json`, `operator-bundle.json` and `operator-provenance.json`. Acquisition verifies the official artifact and source before promotion. Bundles with deployment metadata, SDK classes, foreign source or missing pins are refused. Save configuration, enable, then separately activate automatic runs. The interval accepts seconds, minutes or hours; turning automatic runs off retains the duration. Re-enable and reactivate after editing it.
 
+<a id="registrationadmission-ordering"></a>
+<a id="enterprise-registration-backend"></a>
+<a id="historical-gate-1-distribution-and-installed-release-management"></a>
 ## Registry management and admission
+
+For a first Dispatcher installation, follow [Connect an approved application](../../preseed/agents/claude/skills/operator-authoring/references/connect.md). Each change requires separate authority.
+
+1. In **Administration → Operators → Register operator**, enter the canonical GitHub repository URL and a repository-read PAT in the protected form. The token needs read access to metadata, contents and Actions, not execution permissions. <!-- @impl: web-ui/src/components/OperatorManagement.tsx::OperatorManagement -->
+2. Choose **Dispatcher**, the minimum capabilities, **Initial manager** and **Initial invoker**. **Register source** binds the repository and its active `.github/workflows/release.yml` on the default branch. It does not approve any release. <!-- @impl: src/operators/github-release-management.ts::resolveSource -->
+3. In **Versions & updates**, choose **Refresh releases**. First acquisition verifies the newest release against its unexpired Actions artifact. Stop on failure; there is no fallback to older releases. <!-- @impl: src/operators/github-release-management.ts::refreshGithubReleases -->
+4. Under **Installed version → Install operator**, choose the verified release. **Install selected version** approves and pins it. Confirm **Installed — not enabled** before configuring permissions and run settings. <!-- @impl: web-ui/src/components/OperatorManagement.tsx::installSelected --> <!-- @impl: src/operators/registry.ts::promoteManagementInstallation -->
 
 ### Application recovery
 
@@ -225,7 +233,13 @@ Candidate CI and deployment packaging verify **Flue 3.0.0-beta.4** in the main W
 
 The [read-only example](../../src/__tests__/operators/fixtures/brief-child.ts) requests a release summary, reads an approved source through `OPERATOR` and checks the quoted evidence on settlement. Each step runs in a fresh child. The parent persists one intent before sending: the unique request ID and original inputs determine the private object name. A numeric submission is local to that object. Never dispatch a follow-up to reconstruct progress. The parent checks the original admission and receipt before reading or cancelling. A cancelled wait is not a cancelled generation, an abort acknowledgement is not settlement and an unanswered reply carries no proposed result.
 
-The [CI probe](../../scripts/ci/verify-dispatcher-worker.mjs) checks the real entry, namespace, WebSockets and routes. The [upload check](../../scripts/ci/dispatcher-upload.mjs) compares each workerd module's bytes and MIME type with Wrangler's dry-run multipart payload before applying the 64 MiB uncompressed platform ceiling and the separate 6,800 KiB gzip regression budget. A separate [synthetic entry](../../src/__tests__/operators/fixtures/dispatcher-resume.mjs) uses the same generated class and a disk-backed parent journal. One process stops after the release read commits but before the reply returns; another reopens the original task and retrieves the recorded evidence. A separate interruption during generation must not purchase a retry. The tests use no external provider. In CI, follow `DISPATCHER_RECOVERY` by scenario and process phase. `journal.recover` confirms a parent lookup and return, not model acceptance (`model.input`). Only `settlement` reports the verified Flue outcome, before any checks on final markers. For example, a `tool.diagnostic` of `non_json_symbol` before `model_error` means the tool reported a strict JSON rejection. Check the RPC boundary: the parent reply carries a non-enumerable disposer, which must not reach Pi’s memo. A started step without an outcome is a gap, not proof it failed. These synthetic events are not production Activity records. Successful qualification is not deployment, live authorization or permission to replace existing installations.
+The [CI probe](../../scripts/ci/verify-dispatcher-worker.mjs) checks the real entry, namespace, WebSockets and routes. The [upload check](../../scripts/ci/dispatcher-upload.mjs) compares each workerd module's bytes and MIME type with Wrangler's dry-run multipart payload before applying the 64 MiB uncompressed platform ceiling and the separate 6,800 KiB gzip regression budget.
+
+A separate [synthetic entry](../../src/__tests__/operators/fixtures/dispatcher-resume.mjs) uses the same generated class and a disk-backed parent journal. One process stops after the release read commits but before the reply returns; another reopens the original task and retrieves the recorded evidence. A separate interruption during generation must not purchase a retry. The tests use no external provider.
+
+In CI, follow `DISPATCHER_RECOVERY` by scenario and process phase. `journal.recover` confirms a parent lookup and return, not model acceptance (`model.input`). Only `settlement` reports the verified Flue outcome, before any checks on final markers. For example, a `tool.diagnostic` of `non_json_symbol` before `model_error` means the tool reported a strict JSON rejection. Check the RPC boundary: the parent reply carries a non-enumerable disposer, which must not reach Pi’s memo. A started step without an outcome is a gap, not proof it failed.
+
+These synthetic events are not production Activity records. Successful qualification is not deployment, live authorization or permission to replace existing installations.
 
 <a id="normal-dispatcher-hosting"></a>
 ## Trusted Dispatcher hosting
@@ -306,13 +320,18 @@ A single recurring Activity check covers outstanding business work, separately f
 <a id="req-operator-051-contract-details"></a>
 ### Enabling inference ([REQ-OPERATOR-075](../../sdd/spec/operators.md#req-operator-075-installation-permission-choices-and-explanation))
 
-1. Review **Your next manual run**. If the package requests inference, activation checks your own default. You need invocation permission as well as management access. This check sends no model request, does not test the vendor login and never refreshes credentials.
+1. Review **Your next manual run**. If inference is required, activation checks your default. You need management and invocation permissions. This check sends no model request, does not test the vendor login and never refreshes credentials.
 
-2. For **AI Gateway**, no Pi setup is needed. If the default is missing or ineligible, ask an administrator to correct routing. Under **Advanced settings**, check the operator and installation restrictions. Omitted inference restrictions permit the eligible managed default only. An explicit empty route list denies every Gateway route. Explicit reasoning levels must be approved; provider default is not Off. Saving a restriction disables new runs until explicitly re-enabled.
+2. For **AI Gateway**, no Pi setup is needed. Ask an administrator to correct a missing or ineligible default. Check operator and installation restrictions under **Advanced settings**.
+   - Omitted restrictions permit only the eligible managed default. An explicit empty route list denies every Gateway route.
+   - Explicit reasoning levels require approval. Provider default is not Off. Saving a restriction disables new runs until you re-enable the installation.
 
-3. For **Pi-native**, approve the source in both policies. In your own Pi session, use `/model` to choose a supported provider and model, and `/login` to sign in to that provider. Wait for successful sync to R2. You can close the session. Refresh the installation and activate it again. Dispatcher checks only the selected login and saved model settings. Gateway reasoning restrictions do not set your Pi reasoning.
+3. For **Pi-native**, approve the source in both policies. In your own Pi session, use `/model` to choose a supported provider and model, then `/login` to sign in to that provider.
+   - Wait for successful sync to R2. You can then close the session. Refresh the installation and activate it again.
+   - Dispatcher checks only the selected login and saved model settings. Gateway reasoning restrictions do not set your Pi reasoning.
 
-4. New manual runs use their invoker’s current default. Automatic runs use the original delegating owner’s current default under the unexpired delegation. A changed or revoked selection cannot silently redirect an assessment already in progress. Inspect that Activity before deciding whether to start new work.
+4. New manual runs use their invoker’s current default. Automatic runs use the original delegating owner’s current default under the unexpired delegation.
+   - A changed or revoked selection cannot silently redirect an assessment already in progress. Inspect that Activity before deciding whether to start new work.
 
 Conductor retains its own installation preferences and reasoning override. Ordinary Pi settings and login are unchanged by Dispatcher setup. <!-- @impl: src/routes/operator-management.ts::requireDispatcherSetup --> <!-- @impl: src/operators/inference-selection.ts::resolveDispatcherDefault -->
 
@@ -796,7 +815,8 @@ The [Conductor reassessment contract](https://github.com/nikolanovoselec/codefla
 
 - A turn consumes one journal slot before any possible provider I/O. The last transport claims it atomically. A proven pre-send failure stays `not-sent` and consumes capacity; it produces no model answer.
 - The only second physical leg is the existing managed Gateway compatibility route after REST 404. It needs a new authority check on the same slot. A cancellation, redirect, access loss or timeout does not authorize another send.
-- Flue’s automatic retries, compaction, deferred generation and nested provider retries are disabled. Reopening the exact same turn can replay a committed terminal event. Another turn requires the preceding committed tool call from that same assessment. Moving a journal entry, losing the receipt or adding assistant messages cannot turn an uncertain generation into permission to send again. Neither replay nor model settlement resolves a repository write. <!-- @impl: src/operators/activity.ts::streamAssessmentModel --> <!-- @impl: src/operators/activity.ts::dispatcherModelEgressCurrent --> <!-- @impl: src/operators/agents/operator.ts::Operator -->
+- Flue’s automatic retries, compaction, deferred generation and nested provider retries are disabled. Reopening the exact same turn can replay a committed terminal event. Another turn requires the preceding committed tool call from that same assessment.
+- Moving a journal entry, losing the receipt or adding assistant messages cannot turn an uncertain generation into permission to send again. Neither replay nor model settlement resolves a repository write. <!-- @impl: src/operators/activity.ts::streamAssessmentModel --> <!-- @impl: src/operators/activity.ts::dispatcherModelEgressCurrent --> <!-- @impl: src/operators/agents/operator.ts::Operator -->
 
 <a id="verification"></a>
 ## Verification boundaries

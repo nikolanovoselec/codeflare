@@ -32,7 +32,7 @@ const sdkAdmissionTypes = ['invalid_request', 'invalid_json', 'unsupported_media
 export const digestSchema = z.string().regex(/^[a-f0-9]{64}$/);
 export const counter = z.number().int().nonnegative().safe();
 /** Public SDK observations are not private SQL coordinates or a contiguous outbox. */
-export const publicSdkMetadataSchema = z.strictObject({
+const publicSdkMetadataSchema = z.strictObject({
   kind: z.enum(['event', 'message', 'tool', 'data', 'settlement', 'history']),
   eventType: z.enum(['submission_queued', 'submission_running', 'submission_recovery', 'submission_settled',
     'turn_start', 'turn_request', 'turn', 'tool_start', 'tool', 'turn_messages']).optional(),
@@ -97,7 +97,7 @@ export const correlationSchema = z.strictObject({ taskId: counter.optional(), to
   deliveryDigest: digestSchema.optional(), requestDigest: digestSchema.optional(), responseDigest: digestSchema.optional(),
   rootDigest: digestSchema.optional(), streamIncarnationDigest: digestSchema.optional(), sdkBatchSequence: counter.optional(),
   sdkProducerEpoch: counter.optional(), sdkProducerSequence: counter.optional(), sdkRecordIndex: counter.optional() });
-export const diagnosticStep = z.strictObject({ name: z.enum(['credential-read', 'policy-check', 'network', 'parse',
+const diagnosticStep = z.strictObject({ name: z.enum(['credential-read', 'policy-check', 'network', 'parse',
   'settings-read', 'settings-parse', 'settings-final-guard', 'grant-check', 'application-plan', 'journal-lookup',
   'model-input', 'tool-json', 'trigger', 'package', 'collection', 'cleanup']),
   durationMs: counter.optional(), elapsedMs: counter.optional(), reason: z.enum(['local-timeout', 'denied', 'unavailable']).optional(),

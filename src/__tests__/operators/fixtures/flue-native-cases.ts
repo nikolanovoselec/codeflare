@@ -13,7 +13,7 @@ import { abortAssessment, dispatchAssessment, prepareAssessment, readAssessment 
 
 // The only workerd component here is the private application. The stock Flue
 // runtime and its SQLite files are local to the test process and the named assessment.
-let fetchBrief: (init: RequestInit) => Promise<Response>;
+let fetchBrief: (init: { method: 'POST'; headers: Record<string, string>; body: string }) => Promise<Response>;
 async function child(repository: string, input: unknown, generation = 1, owner = 'one') {
   return fetchBrief({ method: 'POST', headers: { authorization: `synthetic-parent-only:${owner}`,
     'cf-access-jwt-assertion': `synthetic-assertion:${owner}` }, body: JSON.stringify({ repository, generation, input }) });

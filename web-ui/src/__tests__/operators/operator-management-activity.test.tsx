@@ -1011,7 +1011,7 @@ describe('REQ-OPERATOR-081: AC6 retained Dispatcher diagnostics in Activity deta
     const panel = await openDiagnostics(false);
     expect(panel.getByText('Execution in this snapshot: running')).toBeVisible();
     expect(panel.getByText('Evidence is incomplete; the run outcome is unconfirmed.')).toBeVisible();
-    expect(panel.getByText('Next: Inspect independently correlated platform events and evidence.')).toBeVisible();
+    expect(panel.getByText('Next: Ask an authorized operator to match the service, revision and request or trace in platform events.')).toBeVisible();
     expect(panel.queryByText(/out of memory|OOM|child failed|Current state:/i)).not.toBeInTheDocument();
     expect(screen.getByText(/Original result for activity-1/)).toBeVisible();
     expect(screen.getAllByText(/Execution: failed · Cleanup: stopped/)[0]).toBeVisible();
@@ -1245,7 +1245,8 @@ describe('REQ-OPERATOR-081: AC6 retained Dispatcher diagnostics in Activity deta
     const panel = await openDiagnostics();
     expect(await panel.findByText('Some runtime records have not been imported into this metadata view. This does not establish whether their original runtime logs are available.')).not.toBeVisible();
     fireEvent.click(panel.getByText('Summary technical details', { selector: 'summary' }));
-    expect(await panel.findByText(/SDK.*import.*(?:pending|incomplete)|(?:pending|incomplete).*SDK.*import/i)).toBeVisible();
+    expect(panel.getByText('SDK evidence: pending')).toBeVisible();
+    expect(panel.getByText(/Some runtime records have not been imported/)).toBeVisible();
     expect(panel.getByText(/(?:local|child).*captur.*(?:not|does not|unavailable).*host.persisted.*cause|host.persist.*(?:not|unconfirmed|unavailable).*cause/i)).toBeInTheDocument();
     expect(panel.getByText(/last confirmed.*e-1/i)).toBeInTheDocument();
     expect(panel.getByText('Next: Inspect the execution fence and reconcile uncertain effects before considering another run. Do not replay uncertain work.')).toBeVisible();
@@ -1269,7 +1270,7 @@ describe('REQ-OPERATOR-081: AC6 retained Dispatcher diagnostics in Activity deta
     await selectDiagnosticActivity();
     const panel = await openDiagnostics();
     expect(await panel.findByText(/platform.*evidence.*(?:required|missing)|(?:required|missing).*platform.*evidence/i)).toBeInTheDocument();
-    expect(panel.getByText(/(?:inspect|check|view).*platform.*(?:events|evidence)/i)).toBeInTheDocument();
+    expect(panel.getByText('Next: Ask an authorized operator to match the service, revision and request or trace in platform events.')).toBeVisible();
     expect(panel.queryByText(/SyntaxError|TypeError|canonical.*append.*failed/i)).not.toBeInTheDocument();
     expect(panel.queryByText(/v24.*(?:cause|identified|resolved)/i)).not.toBeInTheDocument();
     expect(state.mutations).toEqual([]);

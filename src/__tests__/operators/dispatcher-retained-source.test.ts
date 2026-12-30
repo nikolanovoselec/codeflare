@@ -70,6 +70,27 @@ describe('REQ-OPERATOR-097: cached-only source receipt wire', () => {
     expect(await f.activity.collectBrowserResult()).toEqual({ ok: false, reason: 'not-ready' });
   }, { repositoryOnly: true, operationLimit: 1 }));
 
+  it.each(['portal', 'unavailable'])('denies retained GET bytes under changed %s destination policy without another send', policy => fixture(async f => {
+    await start(f);
+    expect((await f.capability.fetch(source())).status).toBe(200);
+    const metadata = () => f.capability.fetch(genericWire('receipt', { operationId }));
+    const receipt = await (await metadata()).json() as Receipt;
+    const effects = [...f.sent];
+    const get = f.environment.KV.get.bind(f.environment.KV);
+    Object.assign(f.environment.KV, { get: async (key: string) => {
+      if (key !== 'setup:mcp_portals') return get(key);
+      if (policy === 'unavailable') throw new Error('Policy unavailable');
+      return JSON.stringify([{ name: 'research', url: 'https://api.github.com/mcp' }]);
+    } });
+    const denied = await f.capability.fetch(request(receipt));
+    expect(denied.status).toBe(403);
+    expect(await denied.json()).toEqual({ code: 'OPERATOR_CAPABILITY_DENIED',
+      reason: policy === 'portal' ? 'policy-denied' : 'authority-unverified',
+      disposition: policy === 'portal' ? 'operation-local' : 'authority-denied' });
+    expect(await (await metadata()).json()).toEqual(receipt);
+    expect(f.sent).toEqual(effects);
+  }, { repositoryOnly: true, operationLimit: 1 }));
+
   it.each(['generation', 'requestDigest', 'responseDigest', 'url'] as const)(
     'refuses a mismatched %s without issuing another source operation', field => fixture(async f => {
       await start(f);

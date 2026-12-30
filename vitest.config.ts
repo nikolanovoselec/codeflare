@@ -26,6 +26,9 @@ export const CLOUDFLARE_TEST_OPTIONS = {
       modulesRules: [{ type: 'ESModule' as const, include: ['**/src/lib/*.worker-seed.mjs'], fallthrough: true }],
     }),
     compatibilityFlags: [
+      // Pi MCP re-exports its unused stdio transport. Match the deployed
+      // Worker's April compatibility date: imports resolve, spawning is unsupported.
+      'enable_nodejs_child_process_module',
       'enable_nodejs_tty_module',
       'enable_nodejs_fs_module',
       'enable_nodejs_http_modules',

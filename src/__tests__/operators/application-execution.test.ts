@@ -517,6 +517,7 @@ describe('REQ-OPERATOR-230: recover the original private assessment', () => {
     const deliveries: string[] = [];
     const research: string[] = [];
     const replayed: string[] = [];
+    let denyResearch = false;
     let previousRead: string | undefined;
     const facts = (index: number) => activity.readApplicationExecutionFacts({ ...f.authority,
       ledger: { ok: true, receipt: admission.receipt }, original: { ...f.authority.original, generation: 1,
@@ -547,7 +548,13 @@ describe('REQ-OPERATOR-230: recover the original private assessment', () => {
           previousRead = operationId;
           const { generation, requestDigest, responseDigest, url } = await (await receipt({ operationId })).json<{
             generation: number; requestDigest: string; responseDigest: string; url: string }>();
-          const source = await receipt({ operationId, sourceResponse: { generation, requestDigest, responseDigest, url } });
+          const read = () => receipt({ operationId, sourceResponse: { generation, requestDigest, responseDigest, url } });
+          denyResearch = true;
+          const denied = await read();
+          expect(denied.status).toBe(403);
+          expect(await denied.json()).toMatchObject({ reason: 'policy-denied' });
+          denyResearch = false;
+          const source = await read();
           replayed.push((await source.json<{ sourceResponse: { body: string } }>()).sourceResponse.body);
         }
         expect(replayed).toEqual(['release-1', 'release-2']);
@@ -597,8 +604,9 @@ describe('REQ-OPERATOR-230: recover the original private assessment', () => {
         return Response.json({ id: 17 }, { status: 201 });
       } }),
     } });
-    Object.assign(environment, { LOADER: loader, R2_ACCOUNT_ID: 'a'.repeat(32),
+    Object.assign(environment, { LOADER: loader, ENTERPRISE_MODE: 'active', R2_ACCOUNT_ID: 'a'.repeat(32),
       KV: { get: async (key: string) => key === `user:${human.email}` ? JSON.stringify({ role: 'admin' })
+        : denyResearch && key === 'setup:mcp_portals' ? JSON.stringify([{ name: 'research', url: 'https://docs.example.test/mcp' }])
         : key === 'setup:strict_egress' ? 'active' : null },
       OPERATOR_ACTIVITY: { ...environment.OPERATOR_ACTIVITY, getByName: () => activity },
       CONTAINER: { idFromName: (name: string) => name, get: () => ({ claimBucketOwner: async () => 'owned' }) },
@@ -643,6 +651,80 @@ describe('REQ-OPERATOR-230: recover the original private assessment', () => {
     expect(sends).toEqual([published().url]);
     expect(f.unsafe).toEqual([]);
   }));
+
+  it.each(['intact', 'changed reply', 'changed digest', 'orphan', 'unknown key'])(
+    'bounds cumulative history bytes and checks the final journal with %s evidence', fault => fixture(async f => {
+      const { native, environment, registry, activity } = f;
+      const { admission, human, selection, artifactDigest, bundle } = await prepareApplication(f, {});
+      const payload = 'a'.repeat(64 * 1024);
+      const sends: string[] = [];
+      let historyBytes = 0;
+      const charge = (key: string, value: unknown) => {
+        if (key.startsWith('dispatcher:response:') || key === 'dispatcher:diagnostics:optional') {
+          historyBytes += JSON.stringify(value ?? null).length;
+        }
+      };
+      const transaction = native.storage.transaction.bind(native.storage);
+      vi.spyOn(native.storage, 'transaction').mockImplementation((async (work: (tx: DurableObjectTransaction) => Promise<unknown>) =>
+        transaction(tx => work(new Proxy(tx, { get(target, property) {
+          const member = Reflect.get(target, property, target);
+          if (property === 'get' || property === 'list') return async (arg: unknown) => {
+            const value = await member.call(target, arg);
+            if (value instanceof Map) for (const [key, row] of value) charge(key, row);
+            else if (typeof arg === 'string') charge(arg, value);
+            return value;
+          };
+          return typeof member === 'function' ? member.bind(target) : member;
+        } })))) as typeof native.storage.transaction);
+      const loader: OperatorLoaderBinding = { load: code => ({ getEntrypoint: () => ({ fetch: async (request: Request) => {
+        const { checkpoint } = await request.json<{ checkpoint: number | null }>();
+        const index = checkpoint ?? 0;
+        if (!index) await native.storage.put('dispatcher:diagnostics:optional', payload.repeat(4));
+        if (index === 1 && fault === 'changed digest') {
+          const key = 'dispatcher:operation:1:read-0';
+          const original = await native.storage.get<Record<string, unknown>>(key);
+          await native.storage.put(key, { ...original, responseDigest: hash('other') });
+          return Response.json({ kind: 'dispatch', instructions: 'Another read', tools: [], message: 'Next', checkpoint: 2, context: null });
+        }
+        if (index === 4) {
+          if (fault === 'changed reply') await native.storage.put('dispatcher:response:read-0', { status: 200, contentType: 'application/json', body: '{}' });
+          if (fault === 'orphan') await native.storage.put('dispatcher:response:extra', { status: 200, contentType: 'application/json', body: '{}' });
+          if (fault === 'unknown key') await native.storage.put('dispatcher:diagnostics;other', true);
+          return Response.json({ kind: 'complete', result: { rows: ['done'] }, checkpoint: null });
+        }
+        const response = await code.env.OPERATOR!.fetch(new Request(`https://docs.example.test/${index}`, {
+          headers: { 'x-codeflare-operator-operation-id': `read-${index}` } }));
+        expect(await response.text()).toBe(payload);
+        return Response.json({ kind: 'dispatch', instructions: 'Read one release', tools: [], message: `Release ${index}`,
+          checkpoint: index + 1, context: null });
+      } }) as unknown as Fetcher }) };
+      Object.defineProperty(native, 'exports', { configurable: true, value: {
+        OperatorDispatcherCapability: ({ props }: { props: unknown }) => new OperatorDispatcherCapability({ props } as ExecutionContext,
+          environment as unknown as ConstructorParameters<typeof OperatorDispatcherCapability>[1]),
+        EgressController: () => ({ fetch: async (request: Request) => { sends.push(request.url); return new Response(payload); } }),
+      } });
+      Object.assign(environment, { LOADER: loader, ENTERPRISE_MODE: 'active', R2_ACCOUNT_ID: 'a'.repeat(32),
+        KV: { get: async (key: string) => key === `user:${human.email}` ? JSON.stringify({ role: 'admin' })
+          : key === 'setup:strict_egress' ? 'active' : null },
+        OPERATOR_ACTIVITY: { ...environment.OPERATOR_ACTIVITY, getByName: () => activity },
+        OPERATOR_REGISTRY: { getByName: () => ({ getOwnedActivity: registry.getOwnedActivity,
+          upsertOwnedActivity: registry.upsertOwnedActivity, resolveManagementExecution: async () => ({ ok: true, value: structuredClone(selection) }),
+          getManagementBundle: async () => new TextEncoder().encode(JSON.stringify(bundle)) }) } });
+      mockProfile();
+      vi.spyOn(assessments, 'dispatchAssessment').mockImplementation(async ({ id, requestId }) =>
+        ({ id, requestId, submissionId: 1 } as Awaited<ReturnType<typeof assessments.dispatchAssessment>>));
+      vi.spyOn(assessments, 'readAssessment').mockImplementation(async (_, { requestId, submissionId }) =>
+        ({ requestId, submissionId, status: 'done' as const, text: '', data: { assessment: { quote: 'ok' } } }));
+      await native.storage.put('admission', admission);
+      expect(await activity.beginDrive()).toMatchObject({ ok: true });
+      await activity.admitDispatcher(1, bundle, artifactDigest, JSON.parse(f.invocationJson));
+      expect(sends).toEqual((fault === 'changed digest' ? [0] : [0, 1, 2, 3]).map(index => `https://docs.example.test/${index}`));
+      // One initial verification per reply and a complete final audit, plus envelope overhead.
+      expect(historyBytes).toBeLessThan(9 * payload.length);
+      expect(await activity.getBrowserDetail()).toMatchObject(fault === 'intact'
+        ? { collectionStatus: 'consumed', result: { rows: ['done'] } } : { collectionStatus: 'unavailable', result: null });
+      expect(f.unsafe).toEqual([]);
+    }));
 
   it.each(['lost acknowledgement', 'lost read', 'changed input', 'revoked', 'cancelled', 'admission denied', 'lost reads', 'cancel during dispatch'] as const)(
     'cold continuation after %s never replaces the intent or reuses the child', fault => fixture(async f => {

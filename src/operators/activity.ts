@@ -40,7 +40,7 @@ import { submissionAttemptLimit } from './dispatcher-submission-limits';
 import { inferenceRequestBytes } from './dispatcher-inference-limits';
 import { dispatcherCapacities } from './dispatcher-capacity-limits';
 import { DEFAULT_DISPATCHER_OPERATION_LIMIT, dispatcherOperationLimit } from './dispatcher-operation-limits';
-import { DispatcherAuthorityUnavailable, authorizeDispatcherPlan, createDispatcherOperation, parseDispatcherOperation,
+import { DispatcherAuthorityUnavailable, authorizeDispatcherDestination, authorizeDispatcherPlan, createDispatcherOperation, parseDispatcherOperation,
   readDispatcherBody, dispatcherGithubApiOrigin, dispatcherWireRules, parseRetainedDispatcherSource,
   type DispatcherBodyOverflowObservation } from './operator-runtime-capability';
 import { z } from 'zod';
@@ -157,6 +157,37 @@ interface ApplicationExecutionSnapshot {
   entries: Map<string, unknown>;
   captureFingerprint?: string;
 }
+// Scoped to one uninterrupted continuation. Only compact operation and response
+// proofs survive between its transactions; no bodies, grants or cross-wake trust.
+type VerifiedReplies = { previous?: Map<string, unknown> };
+function responseProof(value: unknown) {
+  const response = value as DispatcherOperationRecord['response'];
+  return typeof response?.body === 'string' ? { status: response.status,
+    contentType: response.contentType, sha256: hashDiagnostic(response.body) } : null;
+}
+
+/** A ':' prefix ends immediately before ';'. Exclude only the recorder namespace
+ * from execution. Cold and final audits enumerate even orphan response keys.
+ * Historical capture keeps the original unfiltered, one-value-at-a-time order. */
+async function* executionPages(tx: Pick<DurableObjectTransaction, 'list'>, active: boolean, reuse: boolean) {
+  const ranges: { start?: string; end?: string }[] = !active ? [{}] : [
+    { end: 'dispatcher:diagnostics:' },
+    { start: 'dispatcher:diagnostics;', end: 'dispatcher:response:' },
+    { start: reuse ? 'dispatcher:response;' : 'dispatcher:response:' },
+  ];
+  for (const { start, end } of ranges) {
+    let startAfter: string | undefined;
+    // Only batch compact metadata. A single response may use the full payload allowance.
+    const limit = active && end ? 32 : 1;
+    for (;;) {
+      const page = await tx.list({ prefix: 'dispatcher:', limit, noCache: true, end, ...(startAfter ? { startAfter } : { start }) });
+      if (!page.size) break;
+      yield page;
+      for (const key of page.keys()) startAfter = key;
+    }
+  }
+}
+
 type ScopedDispatcherStep = DispatcherStep & { call?: string; toolCallDigest?: string };
 // The lifetime of one child invocation is not the logical identity of a retried Pi task.
 function sameOperationStep(left?: ScopedDispatcherStep, right?: ScopedDispatcherStep) {
@@ -1284,7 +1315,7 @@ export class OperatorActivity extends Agent {
   }
 
   async #applicationExecutionSnapshot(tx: Pick<DurableObjectTransaction, 'get' | 'list'>,
-    capture?: RawCapture, fingerprint = false): Promise<ApplicationExecutionSnapshot> {
+    capture?: RawCapture, fingerprint = false, active?: VerifiedReplies): Promise<ApplicationExecutionSnapshot> {
     let hash = fingerprint ? createHash('sha256') : undefined;
     const observe = async (stage: string, value: unknown) => {
       try { hash?.update(JSON.stringify(captureRawValue({ stage, value }))); }
@@ -1300,31 +1331,38 @@ export class OperatorActivity extends Agent {
       const ownedSession = await tx.get<unknown>('ownedSession');
       await observe('application-execution-local', { ownedSession });
       const entries = new Map<string, unknown>();
-      let startAfter: string | undefined;
-      for (;;) {
-        // KV listing includes complete values. A count-bounded page can still
-        // retain hundreds of MiB, so pull one value at a time without a total cutoff.
-        const page = await tx.list({ prefix: 'dispatcher:', limit: 1, noCache: true, ...(startAfter ? { startAfter } : {}) });
+      const previous = active?.previous;
+      const operationPrefix = `dispatcher:operation:${state?.drive?.generation}:`;
+      for await (const page of executionPages(tx, !!active, !!previous)) {
         for (const [key, value] of page) {
-          await observe('application-execution-runtime', [[key, value]]);
-          startAfter = key;
+          if (capture || fingerprint) await observe('application-execution-runtime', [[key, value]]);
           // Diagnostics are not execution/effect evidence and may arrive after a fence.
           if (key.startsWith('dispatcher:diagnostics:')) continue;
-          if (key.startsWith('dispatcher:operation:')) entries.set(key, applicationOperationProof(value));
-          else if (key === DISPATCHER_LEASE || key === DISPATCHER_PROFILE_LEASE || key === DISPATCHER_JOURNAL
+          if (key.startsWith('dispatcher:operation:')) {
+            const proof = applicationOperationProof(value);
+            entries.set(key, proof);
+            if (previous && key.startsWith(operationPrefix)) {
+              const responseKey = `dispatcher:response:${key.slice(operationPrefix.length)}`;
+              // The journal and all operation bindings are read afresh in this
+              // transaction. Only an unchanged completed slot can reuse its digest.
+              if (previous.has(responseKey) && sameApplicationValue(previous.get(key), proof)) {
+                entries.set(responseKey, previous.get(responseKey));
+              } else {
+                const reply = await tx.get(responseKey, { noCache: true });
+                if (reply !== undefined) entries.set(responseKey, responseProof(reply));
+              }
+            }
+          } else if (key === DISPATCHER_LEASE || key === DISPATCHER_PROFILE_LEASE || key === DISPATCHER_JOURNAL
             || key === `dispatcher:result:${state?.drive?.generation}`) entries.set(key, value);
           else if (key.startsWith(APPLICATION_DELIVERY_PREFIX)) {
             const proof = applicationDeliveryProofSchema.safeParse(value);
             entries.set(key, proof.success ? proof.data : null);
           } else if (key.startsWith('dispatcher:response:')) {
-            const response = value as DispatcherOperationRecord['response'];
-            entries.set(key, typeof response?.body === 'string' ? { status: response.status,
-              contentType: response.contentType, sha256: hashDiagnostic(response.body) } : null);
+            entries.set(key, responseProof(value));
           } else if (/^dispatcher:result:[1-9][0-9]*$/.test(key)) {
             entries.set(key, true);
           } else entries.set('unexpected-runtime-state', true); // One presence bit fences work; payloads and their keys add no proof.
         }
-        if (page.size === 0) break;
       }
       return { state, retirement, ownedSession, entries,
         ...(hash ? { captureFingerprint: hash.digest('hex') } : {}) };
@@ -2373,13 +2411,15 @@ export class OperatorActivity extends Agent {
   }
 
   async #advanceApplication(expected?: number) {
-    let lease = await this.ctx.storage.get<DispatcherLease>(DISPATCHER_LEASE);
-    if (!lease || lease.hosting !== 'application' || lease.status !== 'running'
-      || expected !== undefined && expected !== lease.generation) {
+    const initial = await this.ctx.storage.get<DispatcherLease>(DISPATCHER_LEASE);
+    if (!initial || initial.hosting !== 'application' || initial.status !== 'running'
+      || expected !== undefined && expected !== initial.generation) {
       if (expected !== undefined) await this.#retireDispatcherWakes(expected);
       return;
     }
-    const { generation } = lease;
+    const replies: VerifiedReplies = {};
+    let lease: DispatcherLease = initial;
+    const { generation } = initial;
     let boundary: Boundary = 'admission';
     let observed: FencedSettlement | undefined;
     try {
@@ -2388,7 +2428,7 @@ export class OperatorActivity extends Agent {
       let resuming = !!lease.configuredSelection;
       for (;;) {
         boundary = 'admission';
-        const originalGrant = lease;
+        const originalGrant: DispatcherLease = lease;
         const { plan, selection, state } = await measuredStep(this.#observeSteps(generation, boundary, operationScope(lease)),
           'grant-check', () => this.#currentApplication(originalGrant));
         // Reopening an existing delivery never selects a replacement provider.
@@ -2401,7 +2441,7 @@ export class OperatorActivity extends Agent {
         const assessment = lease.assessment;
         if (!assessment) {
           boundary = 'continuation';
-          const next = await this.#applicationDecision(lease, plan, selection, state.record.drive!.checkpoint);
+          const next = await this.#applicationDecision(lease, plan, selection, state.record.drive!.checkpoint, replies);
           if (!next) return; // A still-unknown write retains the existing wake and original deadline.
           lease = next;
           if (lease.status === 'settled') {
@@ -2414,7 +2454,7 @@ export class OperatorActivity extends Agent {
         verifyAssessmentIntent(assessment);
         if (!lease.configuredSelection || app.settlement || assessment.requestId !== app.delivery.token || lease.applicationCall || !Number.isSafeInteger(assessment.attempts)
           || assessment.attempts < 0 || assessment.binding !== assessmentBinding(assessment.id, app)) throw new Error('Invalid assessment');
-        const correlation = { ...assessmentScope(lease), deliveryDigest: hashDiagnostic(app.delivery.token),
+        const correlation: Correlation & { deliveryDigest: string } = { ...assessmentScope(lease), deliveryDigest: hashDiagnostic(app.delivery.token),
           hostAttemptIndex: lease.receipt ? assessment.attempts - 1 : assessment.attempts };
         const wait = () => AbortSignal.timeout(Math.max(1, Math.min(capacity.driveTimeoutMs, plan.deadline - Date.now())));
         if (!lease.receipt) {
@@ -2422,7 +2462,7 @@ export class OperatorActivity extends Agent {
           if (assessment.attempts >= submissionAttemptLimit(selection.operator.policy)) throw new Error('Submission capacity exhausted');
           const reserved: DispatcherLease = { ...lease, assessment: { ...assessment, attempts: assessment.attempts + 1 } };
           await this.ctx.storage.transaction(async tx => {
-            const { live } = await this.#applicationFence(tx, lease!);
+            const { live } = await this.#applicationFence(tx, originalGrant);
             await tx.put(DISPATCHER_LEASE, { ...live, assessment: reserved.assessment });
           });
           let receipt: AssessmentReceipt;
@@ -2479,7 +2519,7 @@ export class OperatorActivity extends Agent {
         const original = lease;
         lease = await this.ctx.storage.transaction(async tx => {
           const { live, record } = await this.#applicationFence(tx, original);
-          await this.#accountApplication(tx, live, record);
+          await this.#accountApplication(tx, live, record, replies);
           const key = applicationDeliveryKey(generation, correlation.deliveryDigest);
           if (await tx.get(key) !== undefined) throw new Error('Repeated delivery');
           const proof = applicationDeliveryProofSchema.parse({ version: 1, activityId: plan.activityId, ownerKey: record.ownerKey,
@@ -2539,7 +2579,7 @@ export class OperatorActivity extends Agent {
   }
 
   async #applicationDecision(lease: DispatcherLease, plan: OperatorRuntimePlan,
-    selection: ManagementAdmissionReceipt['selection'], checkpoint: unknown): Promise<DispatcherLease | undefined> {
+    selection: ManagementAdmissionReceipt['selection'], checkpoint: unknown, replies: VerifiedReplies): Promise<DispatcherLease | undefined> {
     const { generation, artifactDigest, inputDigest, application: app } = lease;
     const { activityId } = plan;
     const { installation, release, operator } = selection;
@@ -2575,7 +2615,7 @@ export class OperatorActivity extends Agent {
     });
     const { granted, evidence } = await this.ctx.storage.transaction(async tx => {
       const { record, live } = await this.#applicationFence(tx, lease);
-      const { evidence } = await this.#accountApplication(tx, live, record, true);
+      const { evidence } = await this.#accountApplication(tx, live, record, replies, true);
       const granted = { ...live, applicationCall: call, lastHandoff: { boundary: 'delivery' as const, correlation: operationScope(live) } };
       await tx.put(DISPATCHER_LEASE, granted);
       return { granted, evidence };
@@ -2610,7 +2650,7 @@ export class OperatorActivity extends Agent {
       const { live, record } = await this.#applicationFence(tx, granted);
       if (wire === null) {
         if (!(await loadDispatcherJournal(tx, generation)).unresolved) throw new Error('Unbound readback');
-        await this.#accountApplication(tx, live, record, true);
+        await this.#accountApplication(tx, live, record, replies, true);
       }
       const current = { ...live, applicationCall: undefined };
       await tx.put(DISPATCHER_LEASE, current);
@@ -2632,7 +2672,7 @@ export class OperatorActivity extends Agent {
     });
     return this.ctx.storage.transaction(async tx => {
       const { live, record } = await this.#applicationFence(tx, revoked);
-      const accounting = await this.#accountApplication(tx, live, record);
+      const accounting = await this.#accountApplication(tx, live, record, decision.kind === 'complete' ? {} : replies);
       if (app.settlement && live.receipt && !accounting.noExternalWrites) {
         // A mutation belongs to the settlement being consumed, not the next
         // assessment. Close its write evidence together with the decision.
@@ -2662,8 +2702,9 @@ export class OperatorActivity extends Agent {
     });
   }
 
-  async #accountApplication(tx: DurableObjectTransaction, lease: DispatcherLease, state: AdmissionState, allowReadback = false) {
-    const { entries } = await this.#applicationExecutionSnapshot(tx);
+  async #accountApplication(tx: DurableObjectTransaction, lease: DispatcherLease, state: AdmissionState,
+    replies: VerifiedReplies, allowReadback = false) {
+    const { entries } = await this.#applicationExecutionSnapshot(tx, undefined, false, replies);
     const accounting = applicationJournalAccounting(entries, lease.generation, state.intent.activityId,
       lease.application.delivery.token, state.ownerKey, allowReadback);
     if (!accounting.ok) {
@@ -2671,6 +2712,8 @@ export class OperatorActivity extends Agent {
       throw new DispatcherJournalUnaccounted({ gate: journal.unresolved ? 'unresolved-count' : 'operation-binding',
         unresolved: journal.unresolved, inspectedUnresolved: journal.unresolved, phase: 'single', phaseIndex: null });
     }
+    entries.delete(DISPATCHER_LEASE);
+    replies.previous = entries;
     return accounting;
   }
 
@@ -3396,7 +3439,7 @@ export class OperatorActivity extends Agent {
               ...(original.responseDigest ? { responseDigest: original.responseDigest } : {}),
               ...(sourceResponse === undefined ? {} : { sourceResponse }) });
             return sourceResponse === undefined ? response : {
-              response, expiresAt: Math.min(live.expiresAt, record.intent.deadline),
+              response, url: original.request.url, expiresAt: Math.min(live.expiresAt, record.intent.deadline),
             };
           }
           if (original.requestDigest !== value.requestDigest) return dispatcherRefusal('operation-conflict', 409, 'OPERATOR_OPERATION_CONFLICT');
@@ -3430,6 +3473,9 @@ export class OperatorActivity extends Agent {
           }
           return Response.json(resolved);
         });
+        // Recheck the proven original destination outside the storage transaction.
+        // Metadata and resolution acknowledgements do not release source bytes.
+        if (!(receiptResult instanceof Response)) await authorizeDispatcherDestination(this.#appEnv, new URL(receiptResult.url));
         // Retained bytes can outlive the deadline while storage or digest verification awaits.
         if (!await current()) return denied();
         if (receiptResult instanceof Response) return receiptResult;

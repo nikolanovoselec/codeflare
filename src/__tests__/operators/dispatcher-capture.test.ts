@@ -11,7 +11,7 @@ const ack = ({ captureId, payload }: StagedCapture) => ({ captureId, bytes: payl
 const connections: CaptureSqlite[] = [];
 function database() { const db = captureSqlite(); connections.push(db); return db; }
 function stored(db: CaptureSqlite) {
-  return db.values().filter((v): v is Uint8Array => v instanceof Uint8Array).map(value => Buffer.from(value));
+  return db.values().flatMap(value => value instanceof Uint8Array ? [Buffer.from(value)] : []);
 }
 function session(db: CaptureSqlite, upload: (item: StagedCapture) => Promise<unknown>, encryptionKey = key) {
   const pending = new Set<Promise<void>>();

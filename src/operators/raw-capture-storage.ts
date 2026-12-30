@@ -145,25 +145,6 @@ async function readLocator(index: Awaited<ReturnType<typeof openIndex>>, scope: 
   return binding;
 }
 
-/** Presence is not completion. Both namespaces must be provably absent before a new writer;
- * an orphaned archive/locator or unavailable read must remain held, never become a fresh capture. */
-export async function rawCapturePresence(input: { binding: RawCaptureBinding; storage: RawCaptureStorage }):
-Promise<'absent' | 'present' | 'incomplete'> {
-  try {
-    const binding = bindingSchema.parse(input.binding);
-    const archive = await open(binding, input.storage);
-    const index = await openIndex(binding, input.storage);
-    const name = await locatorName(binding);
-    const indexed = await index.present(name);
-    const archived = await archive.present();
-    if (!indexed && !archived) return 'absent';
-    if (!indexed || !archived) return 'incomplete';
-    await readLocator(index, binding, name, await index.get(name));
-    await archive.guard();
-    return 'present';
-  } catch { return 'incomplete'; }
-}
-
 /** Caller owns this namespace's existing DO lifecycle, including deleteAll. */
 export async function createOwnerRawCaptureStorage(env: Pick<Env, 'ENCRYPTION_KEY'>,
   storage: RawCaptureStorage['storage'],

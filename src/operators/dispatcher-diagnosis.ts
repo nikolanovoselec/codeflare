@@ -47,21 +47,27 @@ export const failedHandoff = (event: DiagnosticEvent) => event.evidence === 'obs
 export const missingHandoff = (event: DiagnosticEvent) => event.evidence === 'unavailable'
   || event.code === 'platform-evidence-required' || event.outcome === 'unknown' && (event.code === 'continuation-not-ready' || event.code === 'submission-failed');
 
+export function lastDiagnostic(records: DiagnosticEvent[], matches: (event: DiagnosticEvent) => boolean) {
+  for (let index = records.length - 1; index >= 0; index--) {
+    if (matches(records[index])) return records[index];
+  }
+}
+
 /** Ordered, validated recorder metadata. The caller includes the pinned first incident
  * and its predecessor. Neither stream events nor reports certify settlement. */
 export function explainHandoffs(records: DiagnosticEvent[]) {
   const first = records.find(failedHandoff);
   const missing = records.find(missingHandoff);
-  const before = (event?: DiagnosticEvent) => records.findLast(row => (!event || row.sequence < event.sequence) && confirmedHandoff(row));
+  const before = (event?: DiagnosticEvent) => lastDiagnostic(records, row => (!event || row.sequence < event.sequence) && confirmedHandoff(row));
   const previous = before(first);
   const beforeGap = before(missing);
   const gap = missing && { id: missing.id, boundary: missing.boundary, correlation: missing.correlation,
     ...(beforeGap ? { previousSuccess: { id: beforeGap.id, boundary: beforeGap.boundary, correlation: beforeGap.correlation } } : {}) };
   const confirmed = before(!first || missing && missing.sequence < first.sequence ? missing : first);
-  const last = records.findLast(confirmedHandoff);
+  const last = lastDiagnostic(records, confirmedHandoff);
   const failures = records.filter(failedHandoff);
   // An outer catch describes the wrapper, not a second originating failure.
-  const failure = failures.findLast(event => event.origin !== 'catching' || event.code !== 'settlement-failed') ?? failures.at(-1);
+  const failure = lastDiagnostic(failures, event => event.origin !== 'catching' || event.code !== 'settlement-failed') ?? failures.at(-1);
   const recovered = first && records.some(event => recovers(first, event));
   const disposition = recovered ? 'recovered' : !first || !last || last.sequence <= first.sequence ? 'unresolved'
     : first.generation === last.generation && sameAssessment(first.correlation, last.correlation)
