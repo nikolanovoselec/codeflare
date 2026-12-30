@@ -135,6 +135,31 @@ test('REQ-OPERATOR-047: private Pi bytes grow linearly and live partials follow 
   assert.ok(large <= small * 4.1);
 });
 
+test('REQ-OPERATOR-047: a queued tool start never sends arguments ahead of their deltas', async () => {
+  const identity = { type: 'toolCall', id: 'call', name: 'read_release', namespace: 'research', thoughtSignature: 'signed' };
+  const toolCall = { ...identity, arguments: { query: 'one two' } };
+  // The provider finished before RPC pulled the first event. All queued events
+  // reference the same live partial, including the complete tool arguments.
+  const partial = { ...message, content: [toolCall], stopReason: 'toolUse' };
+  const expected = structuredClone(partial);
+  const fragments = ['{"query":"one', ' two', '"}'];
+  async function* queued() {
+    yield { type: 'start', partial };
+    yield { type: 'toolcall_start', contentIndex: 0, partial };
+    for (const delta of fragments) yield { type: 'toolcall_delta', contentIndex: 0, partial, delta };
+    yield { type: 'toolcall_end', contentIndex: 0, partial, toolCall };
+    yield { type: 'done', reason: 'toolUse', message: partial };
+  }
+  const response = modelEventResponse(queued(), new AbortController().signal,
+    async () => {}, async () => assert.fail('Unexpected refusal'), []);
+  const frames = (await response.text()).trim().split('\n').map(line => JSON.parse(line));
+  assert.deepEqual(frames[0].partial.content, []);
+  assert.deepEqual(frames[1].block, { ...identity, arguments: {} });
+  assert.deepEqual(frames.slice(2, -2).map(frame => frame.delta), fragments);
+  assert.deepEqual(frames.at(-2).toolCall, expected.content[0]);
+  assert.deepEqual(frames.at(-1).message, expected);
+});
+
 for (const kind of ['text', 'thinking', 'toolcall']) {
   test(`REQ-OPERATOR-047: block a credential spanning ${kind} fragments before the last fragment crosses RPC`, async () => {
     const partial = structuredClone(start.partial);

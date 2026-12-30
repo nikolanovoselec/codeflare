@@ -377,14 +377,17 @@ describe('REQ-OPERATOR-229: journaled Flue model generation', () => {
     });
     const partials: unknown[] = [];
     const { invoke } = await admitModel(f, event => {
-      if (event.type === 'toolcall_delta') partials.push(structuredClone(event.partial.content[event.contentIndex]));
+      if (event.type === 'toolcall_start' || event.type === 'toolcall_delta' || event.type === 'toolcall_end') {
+        partials.push(structuredClone(event.partial.content[event.contentIndex]));
+      }
       if (event.type === 'toolcall_end') expect(event.partial.content[event.contentIndex]).toEqual(event.toolCall);
     });
     const events = await invoke();
     const tool = { type: 'toolCall', id: 'call', name: 'read_release' };
-    expect(partials).toMatchObject(['one', 'one two', 'one two'].map(query => ({ ...tool, arguments: { query } })));
-    expect(events.at(-1)).toMatchObject({ type: 'done', message: { stopReason: 'toolUse',
-      content: [{ ...tool, arguments: { query: 'one two' } }] } });
+    const complete = { ...tool, arguments: { query: 'one two' } };
+    expect(partials).toEqual([{ ...tool, arguments: {} }, { ...tool, arguments: { query: 'one' } },
+      complete, complete, complete]);
+    expect(events.at(-1)).toMatchObject({ type: 'done', message: { stopReason: 'toolUse', content: [complete] } });
     expect(requests).toHaveLength(1);
   }, protectedTools));
 

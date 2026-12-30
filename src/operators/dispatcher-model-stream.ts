@@ -11,7 +11,8 @@ function modelFrame(event: Exclude<AssistantMessageEvent, { type: 'error' }>) {
   switch (frame.type) {
     case 'toolcall_start':
       if (block?.type !== 'toolCall') throw Error('Missing tool call');
-      return { ...frame, block };
+      return { ...frame, block: { type: 'toolCall' as const, id: block.id, name: block.name,
+        namespace: block.namespace, thoughtSignature: block.thoughtSignature, arguments: {} } };
     case 'thinking_start':
       return { ...frame, block: block?.type === 'thinking' && block.redacted ? block : undefined };
     case 'thinking_end':

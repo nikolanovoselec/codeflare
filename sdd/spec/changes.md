@@ -6,7 +6,9 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 
 ## 2026-12-30
 
-- REQ-OPERATOR-016/047/085/231: reflect a late confirmed abort in the owner list without a detail read. Keep failed assessments visible after write reconciliation, even with logging off. Stream Pi deltas without resending the growing answer, checking credentials across fragments before releasing them.
+- REQ-OPERATOR-016/085/231: the Activity list shows a confirmed abort without requiring the owner to open the run. Failed assessments remain visible after a write is reconciled, even with logging off.
+
+- REQ-OPERATOR-047: Pi streams new content without resending the growing answer or showing tool arguments before they arrive. Credential checks span fragments.
 
 - REQ-AGENT-316: on return to Vibe, Tasks & Graphs, Validator, Loop and Goal get fresh state even if the old connection never reported a disconnect. Chat stays open with its unsent draft.
 

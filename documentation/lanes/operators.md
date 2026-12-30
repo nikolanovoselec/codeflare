@@ -256,7 +256,7 @@ Flue owns its conversations, task recovery and alarms. The existing Activity own
 
 The shared Flue provider calls Activity over private RPC, not through an installed Worker, a user session or an application-facing model endpoint. Pi builds the request from the full transcript. Only the parent handles Gateway credentials, saved Pi authentication and the transport policy. Non-inference steps need no Pi profile. See [the protected operation boundary](#dispatcher-oauth-maintenance-and-phase-projection-boundary).
 
-The private stream carries text, reasoning and tool arguments as deltas. The Activity checks each frame for reflected credentials, including matches split across fragments. The receiver rebuilds Pi’s live partial message; only the original terminal event, committed before delivery, can settle the request. A replay returns that event after an empty start, without rerunning the provider.
+The private stream carries text, reasoning and tool arguments as deltas. The Activity checks each frame for reflected credentials, including matches split across fragments. The receiver rebuilds Pi’s live partial message; only the original terminal event, committed before delivery, can settle the request. A [replay](../../sdd/spec/operators.md#req-operator-222-dispatcher-model-permit-delivery-fencing) returns that event after an empty start, without rerunning the provider. <!-- @impl: src/operators/dispatcher-model-stream.ts::frameWriter --> <!-- @impl: src/operators/dispatcher-model-stream.ts::readModelEvents -->
 
 The selected Pi adapter must accept a per-request HTTP transport. Unsupported adapters fail before a credential is opened. Neither an application-supplied catalog, `models.json`, a credential command nor a coding-agent extension participates in selection. <!-- @impl: src/operators/dispatcher-sdk-storage.ts::dispatcherNativeModel -->
 
@@ -526,7 +526,7 @@ Start with **Diagnostics** beside the owned run in Activity history, not **View*
 
 Read **first failure**, its **preceding success**, and the **current fence** separately. For example, a research read may have been returned from the journal, then rejected by Pi’s strict JSON check. A later `model_error` describes settlement, not a second failed read. A missing tool handoff is not a JSON rejection. `journal-read-denied`, `tool-json-invalid`, `model-input-invalid` and `stream-failed` identify different boundaries. Never repeat a paid request or an uncertain write to improve the evidence.
 
-A recovered write and a failed assessment can appear in the same report. **Recovered** applies to the original write only. Inspect the failed assessment even when logging was off or the final row succeeded. Do not send the reconciled write again.
+A recovered write and a failed assessment can appear in the same report. **Recovered** applies to the original write only. Inspect the failed assessment even when logging was off or the final row succeeded. Do not send the reconciled write again. <!-- @impl: src/operators/dispatcher-diagnostics-read.ts::readActivityDiagnostics -->
 
 The trigger, authority check, package, application call, Flue dispatch, model and tool work, settlement, collection and cleanup have separate outcomes. **Recorded stages** shows retained step durations. A settings read and parse can both succeed before a final authority check times out. Aggregate elapsed time is not the final check’s duration. An upstream status or request digest is distinct from the caller’s wrapper status. Missing timing stays unknown.
 
