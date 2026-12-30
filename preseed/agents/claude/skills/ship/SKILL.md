@@ -6,10 +6,11 @@ version: 3.0.0
 
 # Ship: Project delivery router
 
-Start before the first question, task list, design or code. For a new website or app, read [the brief](references/brief.md) now, even for discovery only. Ship owns the brief, routing, progress and delivery; specialists own their work and hand back to Ship. Read only the skills needed. Use known installed paths or, in Pi, discover a skill via `capability` and follow its `Next:` instruction. Use plain language, native tools and approved checks. CI owns builds and suites where local execution is blocked.
+Start before the first question, task list, design or code. For a new project, including a Codeflare operator, read [the brief](references/brief.md) now, even for discovery only. Ship owns the brief, routing, progress and delivery; specialists own their work and hand back to Ship. Read only the skills needed. Use known installed paths or, in Pi, discover a skill via `capability` and follow its `Next:` instruction. Use plain language, native tools and approved checks. CI owns builds and suites where local execution is blocked.
 
 | User asks for | Start here |
 |---|---|
+| Codeflare operator or Dispatcher | For new work read the brief first. Use [operator authoring](../operator-authoring/SKILL.md) for the job and its connection gates, not the website phases. Reuse this delivery workflow for authorized repository publication. |
 | New project: “I want to make a website” or “Build me an app” | Start with Phase 1. Resolve delivery before building. |
 | Extend and release: “Add this feature and ship it” | Inspect the repo and affected behavior. Resolve only the change and any missing release decisions. Keep the existing stack, design and release setup; use the build checks, then the requested delivery phases. |
 | Publish, push or deploy existing work | Inspect repo and release state. Start at the first unfinished prerequisite; reuse existing checks, branch rules and approved destinations. Don't restart design or build unless needed for delivery. Deploy-only does not authorize repo creation. |

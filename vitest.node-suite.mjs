@@ -13,6 +13,8 @@ export const NODE_SUITE_FILES = [
   'src/__tests__/operators/loader-flue.test.ts',
   'src/__tests__/operators/loader-flue-1.test.ts',
   'src/__tests__/operators/loader-flue-2.test.ts',
+  // Materialize the shipped application in an empty directory for offline acquisition.
+  'src/__tests__/operators/operator-authoring.test.ts',
   // Synchronous Dispatcher staging against real, reopenable SQLite.
   'src/__tests__/operators/dispatcher-capture.test.ts',
   // Phase-1 regression fence for canonical local-review packet bytes.

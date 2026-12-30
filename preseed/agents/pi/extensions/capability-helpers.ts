@@ -293,13 +293,21 @@ export function searchCapabilities(input: {
   // Exact names won above. A shared word alone should not route deployment
   // to credentials or repository graph queries to the Todo execution graph.
   const taskGraph = terms.some(term => term === "task" || term === "tasks");
+  // A Dispatcher is distinct from a Kubernetes controller or an existing
+  // Review invocation. Generic verbs like “create” do not select an operator.
+  const dispatcher = terms.some(term => term === "dispatcher" || term === "dispatchers");
+  const operator = terms.some(term => term === "operator" || term === "operators")
+    && !terms.some(term => term === "kubernetes" || term === "k8s")
+    && !(terms.includes("review") && (terms.includes("run") || terms.includes("existing")));
   const skillTerms = new Map([
+    ["operator-authoring", "operator authoring dispatcher"],
     ["deploy-credentials", "credentials"],
     ["execution-graph", taskGraph ? "execution graph" : "execution"],
     // Distinctive mode terms that do not fit in the compact skill description.
     ["safe-local-checks", "safe-local-checks oxlint eslint biome prettier yaml json typebox consistency preseed"],
   ]);
-  const prepared = candidates.map((candidate) => ({
+  const prepared = candidates.filter(candidate => candidate.kind !== "skill"
+    || candidate.name !== "operator-authoring" || dispatcher || operator).map((candidate) => ({
     candidate,
     name: tokens(candidate.kind === "skill" ? skillTerms.get(candidate.name) ?? candidate.name : candidate.name),
     summary: tokens(purpose(candidate.description)),

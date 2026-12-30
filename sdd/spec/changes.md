@@ -6,6 +6,8 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 
 ## 2026-12-30
 
+- REQ-AGENT-095/189/190/207/295/366: deliver one portable Dispatcher authoring route and a copyable, read-only release brief. Separate the Operators tutorial from concrete work, delegate the operator brief before website questions, and exercise an independent adaptation and immutable acquisition without live writes.
+
 - REQ-OPERATOR-090/091/213/231: move the encrypted Dispatcher staging queue to the Activity. One drain verifies matching owner archive bytes and the locator before deleting staging. Passive summaries read the staged, missing and acknowledgement counts directly; a later verification cannot erase an earlier gap. The journal alone controls execution and retries.
 
 - REQ-OPERATOR-030/044/046/061/107/210/213/220/225/230: admit only application-only Dispatcher v3 packages. Save, enablement and schedule activation are separate. Remove connection setup, installed callbacks, publication, alias recovery and per-install provisioning. Preserve the existing shared migration history, release pins, current-owner checks, protected archive verification and unresolved-effect fences. Live retirement is separate.
