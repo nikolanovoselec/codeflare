@@ -309,6 +309,15 @@ describe('request router seam (server.ts decomposition)', () => {
     assert.equal(inventory.body.observedAt, undefined);
   });
 
+  it('REQ-OPERATOR-047: an authenticated workspace cannot run Dispatcher inference or profile discovery', async () => {
+    for (const path of ['/operator-inference', '/operator-inference/profile']) {
+      const response = await postJson(port, path, { activityId: 'old-activity', generation: 1 },
+        { authorization: 'Bearer seam-test-token', 'x-codeflare-operator-logging': 'on' });
+      assert.equal(response.status, 404);
+      assert.equal(response.body.error, 'Not found');
+    }
+  });
+
   it('falls through to 404 for unknown paths (with a valid bearer token)', async () => {
     const { status, body } = await getJson(port, '/no-such-route', { authorization: 'Bearer seam-test-token' });
     assert.equal(status, 404);

@@ -6,7 +6,20 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 
 ## 2026-12-30
 
+- REQ-OPERATOR-030/044/046/061/107/210/213/220/225/230: admit only application-only Dispatcher v3 packages. Save, enablement and schedule activation are separate. Remove connection setup, installed callbacks, publication, alias recovery and per-install provisioning. Preserve the existing shared migration history, release pins, current-owner checks, protected archive verification and unresolved-effect fences. Live retirement is separate.
+
+- REQ-OPERATOR-007/047/058/075/096/102/209: use the execution owner’s exact Codeflare default, with separate stable-ID grants and verified routing labels. Check setup before enabling without inference or OAuth refresh. Remove the installation picker, approval-expanding save and Host execution/observation fallback. Preserve Conductor and ordinary Pi.
+
+- REQ-OPERATOR-063/076–084/095/108/223/231: explain the original run from Activity transitions, verified Flue receipts and the operation journal. Retire installed producer, seal and readiness observers, private facet SQL and offsets. Keep a first failure and its predecessor with logging off. Separate settlement, unresolved effects, collection, platform evidence and protected archive acknowledgements.
+
+- REQ-OPERATOR-048/062/092/104/106: one Activity continuation owns business decisions. Reattach to the exact Flue 3 assessment; a lost acknowledgement and an interrupted read have distinct recovery rules. Cancellation fences before withdrawal.
+- REQ-OPERATOR-098/211/227/230: commit one validated report after complete accounting, including failed-final and no-work cases. Attribute a consumer’s writes to the original claim. Owner GETs cannot resume work. Remove retired intent4 receipt reconstruction (041); 085 no longer infers release from successful completion.
+
 - REQ-OPERATOR-229 supersedes trusted per-installation hosting for new Dispatchers. Customer code runs only in fresh private Workers; Codeflare owns stock Flue 3 and binds each assessment to one named object, request and local submission. REQ-OPERATOR-004, REQ-ENTERPRISE-016 and REQ-AGENT-229 retain attributed routing and denial boundaries.
+- REQ-OPERATOR-230 specifies application-only acquisition, explicit repeat scheduling and immutable reporting even on final assessment failure. Old callbacks and timers cannot restart work. REQ-OPERATOR-231 requires one-action passive diagnosis even with capture off, including tool transport failures after a successful read.
+- REQ-OPERATOR-047/094/100/102/218/222: bind each generation to the original delivery and profile in the Activity journal. Distinguish zero-send failures from uncertain sends, return terminal Pi events rather than vendor bytes, and reject installed credential callbacks. Only the owner’s metadata object can rotate credentials under current egress policy.
+- REQ-OPERATOR-004/007/229: the parent authorizes and records external operations once, keeps credentials out of application code and enforces the same egress policy during token renewal and model calls. Multiple reads remain separately verifiable after recovery.
+- REQ-AGENT-189/207/366 add guided operator authoring, a portable release-brief starter and Operators discovery.
 
 ## 2026-12-29
 

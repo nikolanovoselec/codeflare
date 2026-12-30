@@ -447,7 +447,7 @@ async function resolveStrictEgress(
   };
 }
 
-/** Fixed parent authority lookup for configured services in an ordinary owner Host. */
+/** Ordinary-session Review applicability only; no Dispatcher inference. */
 const ownerInferenceAuthority: InterceptorSpec = {
   mode: 'enterprise',
   resolve(host) {
@@ -456,7 +456,7 @@ const ownerInferenceAuthority: InterceptorSpec = {
     return { entrypoint: 'OperatorOwnerInferenceAuthority',
       props: { bucket: host._bucketName, sessionId: host._sessionId, email: host._userEmail },
       hosts: ['operator.internal'], mandatory: true,
-      wiredLog: 'Owner inference authority transport wired', failLog: 'Owner inference authority unavailable' };
+      wiredLog: 'Review applicability transport wired', failLog: 'Review applicability unavailable' };
   },
 };
 

@@ -5,6 +5,8 @@ import type { Env } from '../../types';
 import { OperatorRegistry } from '../../operators/registry';
 import { createMockKV } from '../helpers/mock-kv';
 import { createOperatorGitHubFixture } from '../helpers/operator-github-fixture';
+import { compileOperatorPackage } from '../../../scripts/operator-package/compiler.mjs';
+import { invalidBriefPackages, publisherFiles, releaseBriefGitHub, releaseBriefPackage } from './fixtures/release-brief';
 
 vi.mock('../../middleware/auth', async importOriginal => ({
   ...await importOriginal<typeof import('../../middleware/auth')>(),
@@ -15,7 +17,9 @@ vi.mock('../../lib/access', async importOriginal => ({
   ...await importOriginal<typeof import('../../lib/access')>(),
   authenticateRequest: async () => ({ user: { email: 'manager@example.test', role: 'admin', authenticated: true }, bucketName: 'manager' }),
   requireOperatorHumanContext: async () => ({ human: { subject: 'manager', email: 'manager@example.test', issuer: 'https://access.example.test',
-    audiences: ['audience'], issuedAt: 1, expiresAt: 2_000_000_000 }, accessJwt: 'test-access-jwt' }),
+    audiences: ['audience'], issuedAt: 1, expiresAt: 2_000_000_000 }, accessJwt: 'test-access-jwt', routingGroups: [] }),
+  loadEnterpriseRouteConfig: async () => ({ routeCatalog: ['approved'], defaultRoute: 'approved', defaultReasoning: 'off',
+    routeReasoningLevels: { approved: ['off'] }, piDefaultSource: 'managed' }),
 }));
 
 import worker from '../../index';
@@ -26,7 +30,8 @@ const policy = { capabilities: [], resourceProfileId: null };
 const registration = { repositoryUrl: 'https://github.com/acme/review-operator', githubPat: 'acquisition-only-pat', profile: 'conductor', realm: 'internal',
   managers: { users: ['manager@example.test'], groups: [] }, invokers: { users: ['manager@example.test'], groups: [] }, policy };
 
-async function withManagementApi(test: (request: (path: string, method?: string, body?: unknown) => Promise<Response>) => Promise<void>) {
+type ManagementRequest = (path: string, method?: string, body?: unknown) => Promise<Response>;
+async function withManagementApi(test: (request: ManagementRequest, registry: OperatorRegistry, storage: DurableObjectStorage) => Promise<void>) {
   const namespace = (env as unknown as { OPERATOR_REGISTRY: DurableObjectNamespace }).OPERATOR_REGISTRY;
   await runInDurableObject(namespace.get(namespace.newUniqueId()), async (_instance, ctx) => {
     const registry = new OperatorRegistry(ctx, { ENCRYPTION_KEY: btoa('k'.repeat(32)) });
@@ -34,9 +39,99 @@ async function withManagementApi(test: (request: (path: string, method?: string,
       `https://enterprise.example.test/api/operator-management${path}`, { method, headers: { 'content-type': 'application/json', 'x-requested-with': 'XMLHttpRequest', 'cf-access-authenticated-user-email': 'manager@example.test' }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) }),
     { KV: createMockKV(), ENCRYPTION_KEY: btoa('k'.repeat(32)), ENTERPRISE_MODE: 'active', OPERATOR_REGISTRY: { getByName: () => registry } } as unknown as Env,
     { waitUntil: vi.fn(), passThroughOnException: vi.fn() } as unknown as ExecutionContext);
-    await test(request);
+    await test(request, registry, ctx.storage);
   });
 }
+
+describe('application-only Dispatcher releases', () => {
+  const briefPolicy = { ...policy, capabilities: ['fetch', 'inference'] };
+  async function discover(request: ManagementRequest, files: ReadonlyMap<string, Uint8Array>, profile = 'dispatcher') {
+    const github = await releaseBriefGitHub(files);
+    vi.stubGlobal('fetch', github.fetcher);
+    expect((await request('/access', 'POST', { revision: 0, managers: registration.managers,
+      ceiling: { capabilities: briefPolicy.capabilities, resourceProfileIds: [] } })).status).toBe(200);
+    const registered = await request('/operators', 'POST', { ...registration, repositoryUrl: github.repositoryUrl,
+      profile, policy: briefPolicy });
+    expect(registered.status).toBe(201);
+    const { operatorId, revision } = await registered.json() as { operatorId: string; revision: number };
+    const path = `/operators/${operatorId}`;
+    const refreshed = await request(`${path}/releases/refresh`, 'POST', { revision });
+    const detail = await request(path);
+    expect(detail.status).toBe(200);
+    const state = await detail.json() as { operator: { revision: number }; releases: { id: string; bundleDigest: string; manifestDigest: string }[]; installations: unknown[] };
+    return { github, path, refreshed, state };
+  }
+
+  it('REQ-OPERATOR-044: acquires the exact compiled release brief from the immutable release and Actions archive', () =>
+    withManagementApi(async (request, registry) => {
+      const input = releaseBriefPackage();
+      const compiled = await compileOperatorPackage(input);
+      const { refreshed, state, github } = await discover(request, compiled.files);
+      expect(refreshed.status).toBe(200);
+      expect(state).toMatchObject({ installations: [], releases: [{ approved: false, application: input.manifest.application,
+        sourceCommit: input.bundle.sourceCommit, manifestDigest: compiled.manifestDigest, bundleDigest: compiled.bundleDigest,
+        requestedCapabilities: input.manifest.requiredCapabilities, provenance: { compilerCommit: input.provenance.compilerCommit,
+          artifactDigest: github.artifactDigest, runId: input.provenance.workflow.runId } }] });
+      expect(await registry.getManagementBundle(compiled.bundleDigest)).toEqual(compiled.files.get('operator-bundle.json'));
+    }));
+
+  it.each(invalidBriefPackages)('REQ-OPERATOR-030/044: refuses release-brief acquisition with $fault', ({ input }) =>
+    withManagementApi(async request => {
+      const { refreshed, state } = await discover(request, publisherFiles(input), input.manifest.profile);
+      // Package validation errors and GitHub identity mismatches have different public error classes.
+      expect([400, 503]).toContain(refreshed.status);
+      expect(await refreshed.text()).not.toContain(registration.githubPat);
+      expect(state).toMatchObject({ releases: [], installations: [] });
+    }));
+
+  it('REQ-OPERATOR-045/046/225: pins the release brief disabled and enables without an installation Worker or timer', () =>
+    withManagementApi(async (request, registry, storage) => {
+      const input = releaseBriefPackage();
+      const { github, path, refreshed, state } = await discover(request, publisherFiles(input));
+      expect(refreshed.status).toBe(200);
+      const { id: releaseId, bundleDigest } = state.releases[0];
+      const configuration = { repository: 'acme/widget', automatic: true, every: 900 };
+      const created = await request(`${path}/installations`, 'POST', { name: 'Release brief', revision: state.operator.revision,
+        policy: { ...policy, capabilities: ['fetch'] }, configuration });
+      expect(created.status).toBe(201);
+      const initial = await created.json() as { id: string; revision: number };
+      expect(initial).toMatchObject({ enabled: false, releaseId: null });
+      const install = `/installations/${initial.id}`;
+      // A package declaration cannot grant the missing inference permission.
+      expect((await request(`${install}/promote`, 'POST', { revision: initial.revision, releaseId })).status).toBe(400);
+      const saved = await request(`${install}/configure`, 'POST', { revision: initial.revision, policy: briefPolicy, configuration });
+      expect(saved.status).toBe(200);
+      const configured = await saved.json() as { revision: number };
+      expect(configured).toMatchObject({ enabled: false, releaseId: null, configuration });
+      expect(await storage.getAlarm()).toBeNull();
+      const promoted = await request(`${install}/promote`, 'POST', { revision: configured.revision, releaseId });
+      expect(promoted.status).toBe(200);
+      const pinned = await promoted.json() as { revision: number };
+      expect(pinned).toMatchObject({ enabled: false, releaseId, configuration });
+      expect(await registry.resolveManagementExecution(initial.id)).toMatchObject({ ok: false, reason: 'disabled' });
+      // A manager with all the old connection fields cannot reattach an installed Worker.
+      const legacy = await request(`${install}/dispatcher-connection`, 'POST', { revision: pinned.revision, releaseId,
+        connectionSecret: 'PRIVATE_retired_connection', workerName: 'installed-dispatcher',
+        workerVersionId: '11111111-2222-4333-8444-555555555555', sourceCommit: input.bundle.sourceCommit,
+        compilerCommit: input.provenance.compilerCommit, manifestDigest: state.releases[0].manifestDigest, bundleDigest });
+      expect(legacy.status).toBe(404);
+      expect(await legacy.text()).not.toContain('PRIVATE_retired_connection');
+      const enable = () => request(`${install}/enable`, 'POST', { revision: pinned.revision, enabled: true });
+      const substituted = new TextEncoder().encode(JSON.stringify({ ...input.bundle, sourceCommit: 'b'.repeat(40) }));
+      const transport = vi.spyOn(registry, 'getManagementBundle').mockResolvedValue(substituted);
+      try {
+        expect((await enable()).status).toBe(409);
+        expect(await registry.resolveManagementExecution(initial.id)).toMatchObject({ ok: false, reason: 'disabled' });
+      } finally { transport.mockRestore(); }
+      expect((await enable()).status).toBe(200);
+      const active = await registry.resolveManagementExecution(initial.id);
+      expect(active).toMatchObject({ ok: true, value: { installation: { id: initial.id, enabled: true, releaseId },
+        release: { approved: true, bundleDigest } } });
+      expect(active).not.toHaveProperty('value.installation.dispatcherConnection');
+      expect(await storage.getAlarm()).toBeNull();
+      expect(github.requests.every(item => item.origin === 'https://api.github.com')).toBe(true);
+    }));
+});
 
 describe('REQ-OPERATOR-044: GitHub immutable package acquisition', () => {
   it('stores a canonical repository identity without returning its acquisition-only PAT, then discovers a matching immutable release without enabling it', async () => withManagementApi(async request => {
@@ -212,7 +307,7 @@ describe('REQ-OPERATOR-044: GitHub immutable package acquisition', () => {
     expect(after.releases).toEqual([]);
   }));
 
-  it('REQ-OPERATOR-048: acquires only the strict generated Dispatcher artifact and binds its source to provenance', async () => withManagementApi(async request => {
+  it('REQ-OPERATOR-048: acquires only the strict Dispatcher application and binds its source to provenance', async () => withManagementApi(async request => {
     const fixture = await createOperatorGitHubFixture({ profile: 'dispatcher' });
     vi.stubGlobal('fetch', fixture.fetcher);
     expect((await request('/access', 'POST', { revision: 0, managers: registration.managers,
@@ -249,7 +344,7 @@ describe('REQ-OPERATOR-044: GitHub immutable package acquisition', () => {
     })] : []);
   }));
 
-  it('REQ-OPERATOR-048: rejects a generated Dispatcher artifact whose embedded source differs from provenance', async () => withManagementApi(async request => {
+  it('REQ-OPERATOR-048: rejects a Dispatcher application whose embedded source differs from provenance', async () => withManagementApi(async request => {
     const fixture = await createOperatorGitHubFixture({ profile: 'dispatcher', dispatcherSourceMismatch: true });
     vi.stubGlobal('fetch', fixture.fetcher);
     expect((await request('/access', 'POST', { revision: 0, managers: registration.managers,
@@ -257,7 +352,7 @@ describe('REQ-OPERATOR-044: GitHub immutable package acquisition', () => {
     const registered = await request('/operators', 'POST', { ...registration, profile: 'dispatcher' });
     const operator = await registered.json() as { operatorId: string; revision: number };
     const refreshed = await request(`/operators/${operator.operatorId}/releases/refresh`, 'POST', { revision: operator.revision });
-    expect(refreshed.status).toBe(503);
+    expect(refreshed.status).toBe(400);
     const detail = await request(`/operators/${operator.operatorId}`);
     await expect(detail.json()).resolves.toMatchObject({ releases: [] });
   }));

@@ -90,3 +90,35 @@ export function resolveOperatorInference(input: { eligible: EligibleInference; p
   }
   return { routeId: candidateRoute, reasoningLevel: candidateReasoning };
 }
+
+
+/** REQ-OPERATOR-007/075: Dispatcher has one trusted selection, never an
+ * installation preference. The caller loads the exact verified group default.
+ * Omitted restrictions permit managed only; an explicit empty list denies. */
+export function resolveDispatcherDefault(routes: {
+  piDefaultSource?: 'managed' | 'pi-native'; allowPersonalPiProviders?: boolean;
+  routeCatalog: string[]; defaultRoute: string; defaultReasoning: string;
+  routeReasoningLevels: Record<string, readonly string[]>;
+}, policies: readonly { capabilities: string[]; inference?: OperatorPolicy['inference'] }[]) {
+  const source = routes.piDefaultSource ?? 'managed';
+  if (source === 'pi-native' && !routes.allowPersonalPiProviders || policies.some(policy =>
+    !policy.capabilities.includes('inference') || !(policy.inference?.allowedSources ?? ['managed']).includes(source))) {
+    throw new OperatorInferenceSelectionError('SOURCE_NOT_ELIGIBLE', 'Dispatcher inference source is not eligible');
+  }
+  if (source === 'pi-native') return { source } as const;
+  const { defaultRoute: routeId, defaultReasoning } = routes;
+  if (!routeId) throw new OperatorInferenceSelectionError('ROUTE_SELECTION_REQUIRED', 'Gateway default required');
+  if (!routes.routeCatalog.includes(routeId)) {
+    throw new OperatorInferenceSelectionError('ROUTE_NOT_ELIGIBLE', 'Gateway default route is not eligible');
+  }
+  const managed = { routeId, reasoningLevel: defaultReasoning || null };
+  const levels = routes.routeReasoningLevels[routeId];
+  if (managed.reasoningLevel !== null && levels && !levels.includes(managed.reasoningLevel)) {
+    throw new OperatorInferenceSelectionError('REASONING_NOT_ELIGIBLE', 'Gateway default reasoning is not supported');
+  }
+  const eligible = { routeIds: routes.routeCatalog, defaultRouteId: routeId, defaultReasoningLevel: defaultReasoning };
+  for (const { inference } of policies) {
+    if (inference) resolveOperatorInference({ policy: { inference }, trusted: managed, eligible });
+  }
+  return { source, managed } as const;
+}

@@ -17,11 +17,9 @@ import { parseJsonBody } from '../lib/request-helpers';
 import { bindOperatorRuntimeCapability, prepareOperatorActivity, runOperatorActivity } from '../operators/orchestrator';
 
 const identifier = z.string().regex(/^[A-Za-z0-9_-]{1,128}$/);
-const ownerSourceBody = z.strictObject({ sessionId: z.string().regex(/^[a-z0-9]{8,24}$/),
-  sessionGeneration: z.number().int().positive().safe() }).optional();
 const preparationBody = z.union([
   z.strictObject({ operatorId: identifier, invocation: z.json() }),
-  z.strictObject({ installationId: identifier, invocation: z.json(), sourceSession: ownerSourceBody }),
+  z.strictObject({ installationId: identifier, invocation: z.json() }),
 ]);
 type HumanAuthority = Awaited<ReturnType<typeof requireOperatorHumanContext>>;
 type ActivityRouteEnv = { Bindings: Env; Variables: { ownerKey: string; operatorHuman: HumanAuthority;
@@ -37,8 +35,6 @@ const rawReadQuery = z.discriminatedUnion('kind', [
     generation: z.string().regex(/^[1-9][0-9]*$/).transform(Number).pipe(z.number().int().positive().safe()),
     ...rawReadSelectors }),
 ]);
-const publicationBody = z.strictObject({ sessionId: identifier,
-  sessionGeneration: z.number().int().positive().max(Number.MAX_SAFE_INTEGER) });
 const applicationActivationBody = z.strictObject({ installationId: identifier, revision: z.number().int().positive().safe() });
 type BrowserDetail = OperatorBrowserSummary & { checkpoint: unknown; result: unknown; effectReceipts?: RetiredEffectReceipts };
 type BrowserCollection = { ok: true; detail: BrowserDetail } | { ok: false; reason: 'not-ready' | 'not-admitted' };
@@ -196,9 +192,7 @@ app.get('/installations/:installationId/preview', async c => {
   const selected = await c.get('registry').resolveManagementExecution(id);
   if (!selected.ok || !canInvokeOperator(c.get('operatorHuman').human, selected.value.operator)) return c.notFound();
   const preview = guidedPreview(selected.value);
-  return preview ? c.json({ ...preview,
-    requiresSourceHost: false,
-  }) : c.notFound();
+  return preview ? c.json(preview) : c.notFound();
 });
 app.post('/', async c => {
   const body = await parseJsonBody(c, preparationBody);
@@ -368,21 +362,6 @@ async function handleContinue(c: Context<ActivityRouteEnv>) {
   return c.json({ ok: true, phase: 'queued' }, 202);
 }
 app.post('/:activityId/continue', handleContinue);
-/** Explicit parent-side command; result reads and Dispatcher children cannot reach this path. */
-app.post('/:activityId/publish', async c => {
-  const activityId = c.req.param('activityId');
-  if (!ID.test(activityId) || !await owned(c.get('registry'), c.get('ownerKey'), activityId)) return c.notFound();
-  const current = await authenticateRequest(c.req.raw, c.env);
-  const human = c.get('operatorHuman');
-  if (current.user.role !== 'admin' || current.user.email.toLowerCase() !== human.human.email.toLowerCase()) {
-    throw new AppError('FORBIDDEN', 403, 'Administrator access required');
-  }
-  const command = await parseJsonBody(c, publicationBody);
-  const outcome = await c.env.OPERATOR_ACTIVITY!.getByName(activityId).publishRenovateAssessment({
-    ...command, bucket: current.bucketName, operationId: crypto.randomUUID(),
-  }, { ...human, platformAdmin: true });
-  return c.json(outcome, outcome.ok ? 200 : 409);
-});
 app.post('/:activityId/cancel', async c => {
   const activityId = c.req.param('activityId');
   if (!await owned(c.get('registry'), c.get('ownerKey'), activityId)) return c.notFound();

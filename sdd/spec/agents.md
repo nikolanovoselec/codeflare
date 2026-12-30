@@ -6896,7 +6896,7 @@ None.
 
 1. The expert tutorial presents a guided first-person catalog connecting end-to-end engineering ownership, proof, specialist coordination, browser workspaces, persistence boundaries, design, and configured Enterprise controls. <!-- @impl: preseed/agents/claude/skills/codeflare-capabilities/SKILL.md::Routing --> <!-- @manual: Ask a fresh Standard and Advanced session what Codeflare can do and review response order and substance. -->
 2. The overview preserves availability truth through hard boundaries, operator configuration, explicit permissions, and unproven-capability limits without product-tier or session-mode labels. <!-- @impl: preseed/agents/claude/skills/codeflare-capabilities/SKILL.md::Routing --> <!-- @manual: Compare configured, unconfigured, and permission-gated capability answers. -->
-3. The expert tour ends with a stable numbered list for SDD, PR-boundary reviews, curation, durable data and ephemeral compute, terminals, Browser IDE, Zero Trust, interceptors, Cloudflare Gateway, MCP portals, Cloudflare AI Gateway, Browser Run, agentic primitives, and design systems as independent deep dives. <!-- @impl: preseed/agents/claude/skills/codeflare-capabilities/SKILL.md::Routing --> <!-- @manual: Review the 1 through 14 mapping and request each subsystem independently. -->
+3. The expert tour ends with a numbered menu. It retains 1–14 for SDD, PR-boundary reviews, curation, durable data and ephemeral compute, terminals, Browser IDE, Zero Trust, interceptors, Cloudflare Gateway, MCP portals, Cloudflare AI Gateway, Browser Run, agentic primitives and design systems, then offers “15. Operators”. <!-- @impl: preseed/agents/claude/skills/codeflare-capabilities/SKILL.md::Routing --> <!-- @test: host/__tests__/agent-seed-core.test.js (preserves the first fourteen tour destinations and appends Operators) --> <!-- @manual: Compare the delivered menu and each destination in both modes. Check that 15 is accepted and 16 prompts for a choice from 1 through 15. -->
 4. The initial track question loads neither tutorial; each selected track loads only its own page. <!-- @impl: preseed/agents/claude/skills/codeflare-capabilities/SKILL.md::Routing --> <!-- @manual: Inspect loaded files for one broad capability question. -->
 5. Broad capability or onboarding questions, including “What can you do?”, ask for Beginner or Expert unless the user explicitly selected a track. Beginner gets Vibe coding from idea through intent, plan, build, and delivery. <!-- @impl: preseed/agents/claude/skills/codeflare-capabilities/SKILL.md::Routing --> <!-- @impl: preseed/agents/claude/skills/codeflare-capabilities/references/vibe-coding.md::Vibe coding: from idea to delivery --> <!-- @manual: Ask for a broad tour with and without an explicit track in fresh sessions. -->
 6. Capability questions scoped to a repository, file, component, failure, or task remain contextual instead of opening the generic tour. <!-- @impl: preseed/agents/pi/rules/codeflare-capabilities.md::Capability route --> <!-- @impl: preseed/agents/claude/skills/codeflare-capabilities/SKILL.md::Codeflare capability router --> <!-- @manual: Compare broad and repository-scoped capability questions in Pi. -->
@@ -6920,7 +6920,7 @@ None.
 
 **Verification:** Manual: [Managed workflow and policy inspection](../../documentation/lanes/preseed.md#managed-workflow-and-policy-inspection)
 
-**Status:** Implemented
+**Status:** Planned
 
 ---
 
@@ -6937,6 +6937,7 @@ None.
 3. A deep dive gives a concrete example the user or operator can try. <!-- @impl: preseed/agents/claude/skills/codeflare-capabilities/SKILL.md::Answer boundary --> <!-- @manual: Review each applicable user- or administrator-operated example. -->
 4. User-facing tutorials use Codeflare to advance the user's work and omit Codeflare's own source paths, requirement IDs, implementation anchors, and maintainer navigation. <!-- @impl: preseed/agents/claude/skills/codeflare-capabilities/SKILL.md::Answer boundary --> <!-- @manual: Review every deep-dive reference for internal repository navigation. -->
 5. Getting Started directs a newly opened session to the broad capability tour before offering focused deep dives or a bounded project objective. <!-- @impl: preseed/tutorials/Getting Started.md::First session --> <!-- @manual: Open the seeded Getting Started tutorial and follow its first-session sequence. -->
+6. The Operators page teaches how to request an operator, where it runs and which setup and permissions it needs. Its practical example is not an instruction to act. <!-- @manual: In both Pi modes follow the tour with 15, Operators and 2,15. Compare reads and full replies: Operators alone for the first two, boundary reviews then Operators for the last, with no authoring or execution. Contrast a separate concrete request. -->
 
 **Constraints:**
 
@@ -6952,7 +6953,7 @@ None.
 
 **Verification:** Manual: [Managed workflow and policy inspection](../../documentation/lanes/preseed.md#managed-workflow-and-policy-inspection)
 
-**Status:** Implemented
+**Status:** Planned
 
 ---
 
@@ -6981,6 +6982,40 @@ None.
 **Verification:** Automated: [agent-seed-core.test.js](../../host/__tests__/agent-seed-core.test.js); Manual: [Seed projection inspection](../../documentation/lanes/preseed.md#seed-projection-inspection)
 
 **Status:** Implemented
+
+---
+
+### REQ-AGENT-366: Guided Dispatcher authoring
+
+**Intent:** A user can request, adapt, qualify and connect a Dispatcher from a clean workspace using installed guidance alone.
+
+**Applies To:** User
+
+**Acceptance Criteria:**
+
+1. Both modes deliver one portable `operator-authoring` entry with private brief, contract, release-brief template, verification, connection and diagnosis material to every skill-capable runtime. <!-- @impl: scripts/agent-seed-core.mjs::compileAgentSeed --> <!-- @test: host/__tests__/agent-seed-core.test.js (projects one operator router and its private branches in both modes) -->
+2. In both Pi modes the exact skill query and natural creation, update, connection and diagnosis requests recommend reading that entry first, without activating a tool. <!-- @impl: preseed/agents/pi/extensions/capability.ts::capabilityExtension --> <!-- @impl: preseed/agents/pi/extensions/capability-helpers.ts::searchCapabilities --> <!-- @test: host/__tests__/agent-seed-core.test.js (REQ-AGENT-095: routes the selected Pi inventory without exposing explicit-only workflows) --> <!-- @test: src/__tests__/lib/pi-capabilities.test.ts (returns the installed operator skill as a read, not a tool activation) -->
+3. Unrelated websites, Kubernetes operators and existing Review requests do not select operator authoring. Execution requiring shell access, a checkout or native builds stops at the separate Conductor boundary. <!-- @test: host/__tests__/agent-seed-core.test.js (REQ-AGENT-095: routes the selected Pi inventory without exposing explicit-only workflows) --> <!-- @manual: Trace these requests and an explanation-only question in fresh sessions. Require no Dispatcher package, container grant or action on the explanation. -->
+4. New operator projects retain Ship entry and brief, handing off before website questions. One native questionnaire resolves only missing outcome, trigger, input, configuration, data, effect, result, failure and approval decisions. <!-- @manual: Supply the repository and interval in advance. Observe discovery and actual reads of the returned entry and relevant branches in each Pi mode. Check for no repeated, domain, hosting or provider questions. Cancel and verify no build; repeat with a local-only request and verify no remote changes. -->
+5. The copyable starter summarizes the latest stable repository release with read-only access and supports a user-selected interval such as 24 hours. Its application and a different supported adaptation qualify without host changes. <!-- @test: src/__tests__/operators/application-configuration.test.ts (reads the shipped release brief as a read-only interval Dispatcher) --> <!-- @manual: In a workspace without host or Dispatcher source or private notes, materialize the projected starter and adapt it. Verify success, no work, denial, interruption, replay and invalid results, then compile and acquire both offline or in approved CI. Do not publish a test operator. -->
+6. Guided connection separates authorized repository delivery, exact-source CI and immutable release, registration and verification of the official workflow and three assets, acquisition, disabled installation, minimum grants and roles, enablement, manual run and collection, and separate schedule activation. <!-- @manual: Walk each transition without live writes. Withhold permission, change revisions and interrupt publication. Require the missing role and next action, fresh target evidence and reconciliation before any repeat. -->
+7. Diagnosis starts with an owned run ID and distinguishes denial, expired authority, observation gaps and uncertain writes without waking, resetting or retrying the run. <!-- @manual: Compare the advice for denied and uncertain runs with passive owner diagnostics and verify no execution changes. -->
+
+**Constraints:**
+
+- Apply the routing and handoff checks of [REQ-AGENT-345](#req-agent-345-selective-skill-authoring) to the bundle. Route concrete requests directly to authoring, not the tour; load only the branches needed for the new or existing package and resume from the last verified step.
+- The version-matched local contract covers public types, schemas, actions, errors, minimum grants, tool scope, continuation and write uncertainty. Stop on incompatible versions and treat unsupported hooks as feature requests; never bypass policy.
+- Ship one starter with descriptor, TypeScript entry, instructions, read tool, result validation, tests, package metadata, README and pinned build and release inputs. No author-managed hosting, SDK fork, downloaded guidance or embedded credentials. Use protected credential entry only.
+- Dispatcher execution is container-free. Intervals confer no wall-clock guarantee or authority beyond delegation expiry. Answers, builds, installations and grants do not authorize subsequent actions.
+- Compare eligible managed and fallback bytes, modes, manifests, retirement and output inventories. Verify the 14,000-character Pi prompt budget per mode, payload cost, signed publication and actual adoption separately. A static route walk is not a Pi session or hosted execution.
+
+**Priority:** P1
+
+**Dependencies:** [REQ-AGENT-095](#req-agent-095-compact-pi-skill-catalog), [REQ-AGENT-096](#req-agent-096-on-demand-pi-tool-activation), [REQ-AGENT-190](#req-agent-190-portable-capability-discovery-delivery), [REQ-AGENT-295](#req-agent-295-guided-first-project-delivery), [REQ-OPERATOR-043](operators.md#req-operator-043-catalog-and-installations), [REQ-OPERATOR-044](operators.md#req-operator-044-github-immutable-package-acquisition), [REQ-OPERATOR-045](operators.md#req-operator-045-delegated-management-and-invocation), [REQ-OPERATOR-046](operators.md#req-operator-046-explicit-release-promotion), [REQ-OPERATOR-220](operators.md#req-operator-220-deterministic-operator-package-compilation)
+
+**Verification:** Automated: [agent-seed-core.test.js](../../host/__tests__/agent-seed-core.test.js), [pi-capabilities.test.ts](../../src/__tests__/lib/pi-capabilities.test.ts), [application-configuration.test.ts](../../src/__tests__/operators/application-configuration.test.ts); Manual: [Managed workflow and policy inspection](../../documentation/lanes/preseed.md#managed-workflow-and-policy-inspection), [Skill authoring routes](../../documentation/lanes/preseed.md#skill-authoring-routes), [Seed projection inspection](../../documentation/lanes/preseed.md#seed-projection-inspection)
+
+**Status:** Planned
 
 ---
 

@@ -3,30 +3,18 @@ import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import { mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { relative, resolve } from 'node:path';
+import { deploymentConfig, directory } from './dispatcher-package.mjs';
+import { createHash } from 'node:crypto';
 import { verifyUpload } from './dispatcher-upload.mjs';
 
 assert.equal(process.env.GITHUB_ACTIONS, 'true', 'Dispatcher build proof is CI-only');
 
 const json = path => JSON.parse(readFileSync(path, 'utf8'));
-const base = json('wrangler.size-check.json');
+const base = json('wrangler.worker-input.json');
 const resume = process.argv[2] === 'resume';
-const directory = 'src/.cloudflare/output/v1/workers/default';
 const built = json(`${directory}/worker.config.json`);
 const { mainModule } = built.manifest;
-assert.equal(base.main, 'src/index.ts');
-assert.match(mainModule, /^[\w.-]+\.m?js$/);
-assert.equal(built.name, base.name);
-assert.equal(built.compatibilityDate, '2026-04-01');
-assert.deepEqual(built.compatibilityFlags, [
-  ...base.compatibility_flags, 'no_websocket_standard_binary_type', 'no_websocket_close_reason_byte_limit',
-]);
-assert.ok(built.compatibilityFlags.includes('nodejs_compat'));
-assert.equal(built.exports.FlueOperatorAgent.type, 'durable-object');
-assert.equal(built.exports.FlueOperatorAgent.storage, 'sqlite');
-assert.ok(!built.exports.FlueOperatorAgent.state || built.exports.FlueOperatorAgent.state === 'created');
-assert.deepEqual(base.migrations.map(m => m.tag), ['v1', 'v2', 'v3', 'v4']);
-assert.ok(base.worker_loaders.some(loader => loader.binding === 'LOADER'));
-assert.equal(base.assets.run_worker_first, true);
+const candidate = deploymentConfig(base, built);
 
 // Run the emitted modules with the candidate compatibility settings, no listener,
 // no credentials and no outbound network. The probe is outside the upload tree.
@@ -38,6 +26,8 @@ const modules = readdirSync(`${directory}/bundle`, { recursive: true, withFileTy
     return path;
   });
 assert.ok(modules.includes(mainModule), 'Missing Cloudflare Build Output entry');
+const moduleHashes = () => Object.fromEntries(modules.sort().map(path => [path,
+  createHash('sha256').update(readFileSync(`${directory}/bundle/${path}`)).digest('hex')]));
 const probe = `
 import assert from 'node:assert/strict';
 import { DurableObject, exports as namespaces } from 'cloudflare:workers';
@@ -47,8 +37,8 @@ export default {
   async test(_controller, _env, ctx) {
     assert.deepEqual(Object.keys(worker).sort(), [
       'default', 'withSecurityHeaders', 'redirectWithHeaders', 'container', 'timekeeper', 'ContainerProxy',
-      'OperatorRegistry', 'OperatorActivity', 'OperatorDispatcherCapability', 'OperatorInstalledDispatcherCapability',
-      'OperatorDispatcherTail', 'OperatorRuntimeCapability', 'OperatorOwnerInferenceAuthority',
+      'OperatorRegistry', 'OperatorActivity', 'OperatorDispatcherCapability',
+      'OperatorRuntimeCapability', 'OperatorOwnerInferenceAuthority',
       'LlmInterceptor', 'GitHubInterceptor', 'EgressController', 'CloudflareBrowserInterceptor',
       'McpPortalInterceptor', 'FlueOperatorAgent',
     ].sort());
@@ -80,6 +70,13 @@ export default {
     const denied = await request('/api/agents/Operator/proof');
     assert.equal(denied.status, 404);
     await denied.body?.cancel();
+    for (const action of ['dispatch', 'read', 'abort', 'plan', 'recovery']) {
+      const retired = await worker.default.fetch(new Request('https://proof.invalid/control/' + action, {
+        method: 'POST', body: '{}' }), { KV: { get: async () => 'true' },
+        ASSETS: { fetch: async () => new Response(null, { status: 405 }) } }, ctx);
+      assert.ok([403, 404, 405].includes(retired.status), 'Unexpected control endpoint: ' + action);
+      await retired.body?.cancel();
+    }
     const asset = await request('/agents/Operator/proof');
     assert.equal(await asset.text(), 'static asset');
   },
@@ -139,7 +136,13 @@ async function interruptAt(scenario) {
   assert.ok(checkpoint && signal === 'SIGKILL', `Missing ${scenario} interruption`);
 }
 
-if (process.argv[2] === 'upload') {
+if (process.argv[2] === 'upload' || process.argv[2] === 'deploy') {
+  assert.deepEqual(json('wrangler.dispatcher.json'), candidate);
+  assert.deepEqual(moduleHashes(), json('wrangler.worker-hashes.json'), 'Qualified Worker modules changed');
+}
+if (process.argv[2] === 'deploy') {
+  assert.equal(candidate.name, process.env.WORKER_NAME);
+} else if (process.argv[2] === 'upload') {
   const files = new Map(modules.map(path => [path, readFileSync(`${directory}/bundle/${path}`)]));
   const bytes = await verifyUpload(readFileSync(process.argv[3]), mainModule, files);
   console.log(`Verified ${files.size} matching upload modules, ${bytes} bytes uncompressed`);
@@ -166,16 +169,7 @@ if (process.argv[2] === 'upload') {
   mkdirSync(`${directory}/namespace`);
   configure('namespace', 'probe');
   execFileSync(workerd, args, options);
-  // Only deployable modules reach the dry run. Wrangler owns the existing
-  // assets, routes and migration history. No env binding for the new class.
-  const candidate = {
-    ...base,
-    main: `${directory}/bundle/${mainModule}`,
-    compatibility_date: built.compatibilityDate,
-    compatibility_flags: built.compatibilityFlags,
-    migrations: [...base.migrations, { tag: 'v5', new_sqlite_classes: ['FlueOperatorAgent'] }],
-    rules: [{ type: 'ESModule', globs: ['**/*.js', '**/*.mjs'], fallthrough: true }],
-  };
+  writeFileSync('wrangler.worker-hashes.json', JSON.stringify(moduleHashes()), { flag: 'wx' });
   writeFileSync('wrangler.dispatcher.json', JSON.stringify(candidate));
   console.log(`Verified ${candidate.main} (${modules.length} modules), main exports, routing and private SQLite namespace`);
 }

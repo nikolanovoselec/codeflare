@@ -1,5 +1,4 @@
 /** Deterministic GitHub REST/release/Actions wire fixtures; no acquisition implementation is mocked. */
-import { normalDispatcherBundle } from '../operators/fixtures/normal-dispatcher';
 const encoder = new TextEncoder();
 const sourceCommit = 'a'.repeat(40);
 const repositoryId = 417;
@@ -60,7 +59,6 @@ export async function createOperatorGitHubFixture(options: {
     | 'productionresultssa22.blob.core.windows.net' | 'productionresultssa66.blob.core.windows.net'
     | 'productionresultssa2.blob.core.windows.net.attacker.example';
   profile?: 'conductor' | 'dispatcher'; dispatcherSourceMismatch?: boolean; requiredCapabilities?: string[];
-  normalDispatcher?: boolean;
   omitCompilerCommit?: boolean; provenanceWorkflowRef?: string;
   bundlePaddingBytes?: number; releaseCount?: number;
 } = {}) {
@@ -71,11 +69,10 @@ export async function createOperatorGitHubFixture(options: {
   const repositoryOwner = options.repositoryOwner ?? 'acme';
   const repository = { id: repositoryId, full_name: `${repositoryOwner}/${repositoryName}`,
     html_url: `https://github.com/${repositoryOwner}/${repositoryName}`, default_branch: 'main' };
-  const bundle = encoder.encode(JSON.stringify(options.normalDispatcher ? normalDispatcherBundle() : options.profile === 'dispatcher' ? {
-    schemaVersion: 1, sourceCommit: options.dispatcherSourceMismatch ? 'b'.repeat(40) : sourceCommit,
-    versions: { runtime: '2.1.0', vitePlugin: '2.1.0', agents: '0.20.1' },
-    className: 'FlueDispatcherAgent', compatibilityDate: '2026-09-10', compatibilityFlags: ['nodejs_compat'],
-    mainModule: 'index.js', modules: { 'index.js': { js: 'export class FlueDispatcherAgent {}' } },
+  const bundle = encoder.encode(JSON.stringify(options.profile === 'dispatcher' ? {
+    schemaVersion: 3, sourceCommit: options.dispatcherSourceMismatch ? 'b'.repeat(40) : sourceCommit,
+    compatibilityDate: '2026-09-10', compatibilityFlags: ['nodejs_compat'], mainModule: 'index.js',
+    modules: { 'index.js': { js: 'export default { fetch() { throw new Error("Do not execute during acquisition") } }' } },
   } : { schemaVersion: 1, interfaceVersion: 1,
     compatibilityDate: '2026-02-05', compatibilityFlags: ['nodejs_compat'], mainModule: 'index.js',
     modules: { 'index.js': { js: 'export default { fetch() { return new Response("fixture") } }' },
@@ -86,6 +83,7 @@ export async function createOperatorGitHubFixture(options: {
   const manifest = encoder.encode(JSON.stringify({ schemaVersion: 1, interfaceVersion: 1,
     id: options.packageId ?? repositoryName, name: 'Review operator', description: 'Review fixture', coreVersion: '1', intentVersion: options.intentVersion ?? '1',
     profile: options.profile ?? 'conductor', inputSchema: options.inputSchema ?? { type: 'object' },
+    ...(options.profile === 'dispatcher' && { application: { controlVersion: 1 }, outputSchema: { type: 'object' } }),
     requiredCapabilities: options.requiredCapabilities ?? [],
     artifact: { path: '/operator-bundle.json', sha256: bundleDigest } }));
   const manifestDigest = await sha256(manifest);

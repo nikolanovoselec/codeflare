@@ -46,6 +46,25 @@ export interface OperatorExecutionContext {
 }
 
 export type OperatorExecutionProjection = Omit<OperatorExecutionContext, 'protectedAccessCiphertext'>;
+
+/** A capability is bound to one delivery, and for research, one stable Pi task.
+ * These are trusted loopback props, never values taken from an HTTP request. */
+export type DispatcherStep = {
+  activityId: string; generation: number; artifactDigest: string; inputDigest: string; delivery: string;
+} & ({ scope: 'application' } | { scope: 'tool'; assessmentId: string; taskId: number; toolDigest?: string });
+
+/** REQ-OPERATOR-230. This only narrows authority; current human and resource grants are still required. */
+export function authorizeDispatcherStep(bound: DispatcherStep, active: DispatcherStep | null,
+  action: 'read' | 'write' | 'state' | 'resolve' | 'inference'): boolean {
+  if (!active || bound.activityId !== active.activityId || bound.generation !== active.generation
+    || bound.artifactDigest !== active.artifactDigest || bound.inputDigest !== active.inputDigest
+    || !bound.delivery || bound.delivery !== active.delivery || bound.scope !== active.scope) return false;
+  if (bound.scope === 'tool' && active.scope === 'tool') {
+    return action === 'read' && bound.assessmentId === active.assessmentId && bound.taskId === active.taskId
+      && bound.toolDigest === active.toolDigest;
+  }
+  return bound.scope === 'application' && (action === 'read' || action === 'write' || action === 'state' || action === 'resolve');
+}
 type ProtectedPayload = z.infer<typeof protectedPayloadSchema>;
 
 function parseCurrentPayload(input: unknown): ProtectedPayload {

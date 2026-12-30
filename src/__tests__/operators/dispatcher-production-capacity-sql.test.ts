@@ -1,6 +1,6 @@
 /// <reference types="@cloudflare/vitest-plugin/types" />
 import { describe, expect, it } from 'vitest';
-import { fixture, start, genericWire, sourceRead, collectedRawValues, withCollectedLargeLogs } from './fixtures/dispatcher-production';
+import { fixture, openApplicationStep as start, genericWire, sourceRead, collectedRawValues, withCollectedLargeLogs } from './fixtures/dispatcher-production';
 
 describe('REQ-OPERATOR-103: full-capacity Dispatcher operation accounting', () => {
   it('REQ-OPERATOR-047: SQL-backed default capacity completes 1024 distinct maximum-length source URLs and reuses cached slots after reload', () => withCollectedLargeLogs(true, output => fixture(async f => {

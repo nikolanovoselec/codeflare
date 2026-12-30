@@ -7,7 +7,7 @@ import { activityRpcReceiverDigest, recordActivityRpcCheckpoint } from '../../op
 import { setLogLevel } from '../../lib/logger';
 
 const stages = ['constructor-migration', 'agent-initialized', 'plan-entered', 'admission-read-completed'] as const;
-const message = 'Prospective Renovate receiver checkpoint';
+const message = 'Operator Activity receiver checkpoint';
 const privateContent = 'PRIVATE_RECEIVER_BODY owner@example.test Bearer private-token';
 const namespace = (env as unknown as {
   OPERATOR_ACTIVITY: DurableObjectNamespace<OperatorActivity>;

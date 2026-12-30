@@ -1,5 +1,5 @@
 import { WorkerEntrypoint } from 'cloudflare:workers';
-import type { OperatorBundle } from '../../../operators/distribution';
+import type { DispatcherApplication } from '../../../operators/distribution';
 
 /** The only upstream in this fixture is a synthetic release. Scope comes from loopback props. */
 export class FixtureBriefSource extends WorkerEntrypoint {
@@ -40,7 +40,7 @@ async function releaseBrief(step: BriefStep, sourceReader: Fetcher) {
 
 // Package code runs exclusively inside the Loader. Inspect the actual child-visible surface,
 // not the parent loader configuration. No Customer/OperatorActivity or Flue facet here.
-export const briefBundle: OperatorBundle = { schemaVersion: 1, interfaceVersion: 1, compatibilityDate: '2026-02-05',
+export const briefBundle: DispatcherApplication = { schemaVersion: 3, sourceCommit: 'a'.repeat(40), compatibilityDate: '2026-09-10',
   compatibilityFlags: ['nodejs_compat'], mainModule: 'brief.js', modules: { 'brief.js': { js: `
     const brief = ${releaseBrief.toString()};
     let used = false;

@@ -1,42 +1,24 @@
 /// <reference types="@cloudflare/vitest-plugin/types" />
-import { type DiagnosticPage, type DiagnosticRecord, type DispatcherFixture, denyDiagnosticWrites, diagnosticJson, diagnosticSummary, diagnosticTraversal, diagnosticsBrowser, digest, encodeSdkHeader, runtimeEnvelope, fixture, genericWire, invalidPreparationRefusal, nativeProfileFiles, preparationFailures, remoteMutations, seedDiagnosticSnapshot, start } from './fixtures/dispatcher-production';
+import { type DispatcherFixture, digest, fixture, genericWire, openApplicationStep, start, writableApplication } from './fixtures/dispatcher-production';
 import { describe, expect, it, vi } from 'vitest';
-import { Agent } from 'agents';
-import { consumeProspectiveReconciliation } from '../../operators/prospective-reconciliation';
+import { normalizeContext } from '@earendil-works/pi-ai';
+import { readModelEvents } from '../../operators/dispatcher-model-stream';
 import { OperatorActivity } from '../../operators/activity';
-import { captureError, type DiagnosticEvent } from '../../operators/dispatcher-diagnostics-wire';
-import { appendDiagnostic } from '../../operators/dispatcher-diagnostics-store';
+import { discoverDispatcherOwnerProfile } from '../../operators/dispatcher-owner-inference';
+import { forwardDispatcherSdkHttp } from '../../operators/dispatcher-sdk-services';
 import { setLogLevel } from '../../lib/logger';
-import type { OperatorBrowserSummary } from '../../operators/browser-activity';
-import { dispatcherPhaseContext, type DispatcherPhaseState } from '../../operators/dispatcher-phases';
-import { within } from '../helpers/pending-recipient';
-import { OperatorOwnerInferenceAuthority, discoverDispatcherOwnerProfile, forwardDispatcherOwnerInference } from '../../operators/dispatcher-owner-inference';
-import { connectionSecret, normalCallback, normalDeployment } from './fixtures/normal-dispatcher';
-import * as fixtureAig from '../../lib/aig-config';
-import { SETUP_KEYS } from '../../lib/kv-keys';
+import * as assessments from '../../operators/dispatcher-assessment';
 
-// Acquire the original binding in the Runner, never by loader I/O in a DO callback.
-const actualAig = await vi.importActual<typeof import('../../lib/aig-config')>('../../lib/aig-config');
-
-const writableApplication = { repositoryOnly: true, applicationWorkflow: true, normalHosting: true,
-  applicationConfiguration: { repository: 'another/service' }, applicationWriteRepositoriesPath: '/repository' };
-const applicationToken = (f: DispatcherFixture) => (f.normalTransport!.requests.filter(request => request.path === '/control/plan')
-  .at(-1)!.body.delivery as { token: string }).token;
-const applicationCallback = (f: DispatcherFixture, path: string, body: unknown, token = applicationToken(f)) =>
-  f.installationCapability.fetch(normalCallback(f.activityId, path, body, { 'x-codeflare-dispatcher-delivery': token }));
-const applicationContext = async (f: DispatcherFixture) => {
-  const token = applicationToken(f);
-  const response = await applicationCallback(f, 'context', { deliveryToken: token }, token);
-  expect(response.status).toBe(200);
-  return await response.json() as { context: unknown; delivery: { token: string; ordinal: number };
-    receipt: { submissionId: string; uid: string; acceptedAt: string } };
-};
-const storedRuntime = async (f: DispatcherFixture) => {
-  let values!: Map<string, unknown>;
-  await f.mutateEvidence(async storage => { values = structuredClone(await storage.list()); });
-  return values;
-};
-
+// Exercise the real private authority/transport boundary, substituting only its external recipient.
+async function managedHttp(input: Pick<Parameters<typeof forwardDispatcherSdkHttp>[0], 'generation' | 'plan' | 'env' | 'current'>,
+  send: (request: Request) => Promise<Response>) {
+  const identity = { source: 'managed' as const, provider: 'codeflare-gateway', model: 'approved', api: 'openai-completions', reasoningLevel: 'off' as const };
+  const selection = { ...identity, routeId: identity.model, profileDigest: await digest(JSON.stringify(identity)) };
+  return forwardDispatcherSdkHttp({ ...input, plan: { ...input.plan, configuredSelection: selection }, selection,
+    operationId: `model-${'a'.repeat(64)}`, ownerScope: { email: 'owner@example.test', bucket: 'owner-bucket' },
+    request: new Request('https://api.openai.com/v1/chat/completions', { method: 'POST', body: JSON.stringify({ model: 'approved' }) }),
+    exports: { LlmInterceptor: () => ({ fetch: send }) as unknown as Fetcher } });
+}
 
 describe('fixture background promise ownership', () => {
   it('owns rejection immediately and drain preserves the identical failure', () => fixture(async f => {
@@ -94,81 +76,6 @@ describe('fixture background promise ownership', () => {
   });
 });
 
-describe('retained retirement and preparation fences', () => {
-  it.each([true, false])('REQ-OPERATOR-104 AC2: retained cancel-requested work preserves known release=%s without respawn', released => fixture(async f => {
-    // Historical retained snapshot only: never admit or contact its retired job.
-    await f.mutateEvidence(async storage => {
-      const state = (await storage.get<{ receipt: { intentDigest: string }; intent: { deadline: number } }>('admission'))!;
-      await storage.put('admission', { ...state, drive: {
-        generation: 2, status: 'cancel-requested', checkpoint: null, result: null } });
-      await storage.put('dispatcher:lease', { generation: 1, artifactDigest: f.artifactDigest,
-        inputDigest: state.receipt.intentDigest, expiresAt: state.intent.deadline,
-        status: 'unknown', submissionId: 'historical-job',
-        serial: { version: 1, scope: 'submission', authorityDigest: await digest(JSON.stringify(state.receipt)),
-          uid: 'historical-incarnation', results: [], previous: [], current: { phase: { kind: 'discovery' },
-            deliveryToken: 'historical-delivery', idempotencyKey: 'historical-key',
-            receipt: { uid: 'historical-incarnation', submissionId: 'historical-job', offset: 'historical-offset' } } },
-        sdkReleased: released });
-    });
-    const retirementFailure = new Error('Retirement unavailable');
-    const cleanup = vi.spyOn(Agent.prototype as unknown as { _cf_cleanupFacetPrefix: () => Promise<void> },
-      '_cf_cleanupFacetPrefix').mockRejectedValue(retirementFailure);
-    try {
-      const cold = f.restart(); await f.drainBackground();
-      if (released) expect((await cold.cancelDrive()).ok).toBe(true);
-      else {
-        await expect(cold.cancelDrive()).rejects.toThrow('Retirement unavailable');
-        // Ordinary cold entry also schedules retirement. Own and assert that
-        // original failure separately; it is not permission to respawn the job.
-        await expect(f.drainBackground()).rejects.toBe(retirementFailure);
-      }
-      expect(await cold.getBrowserDetail()).toMatchObject({ executionStatus: 'cancel-requested',
-        sdkCleanupReleased: released, result: null, collectionStatus: 'unavailable' });
-      expect(await cold.beginDrive()).toEqual({ ok: false, reason: 'drive-settled' });
-      expect(await cold.collectBrowserResult()).toEqual({ ok: false, reason: 'not-ready' });
-      expect(f.ownedChildReadbacks()).toEqual([]);
-      expect(f.sent).toEqual([]); expect(f.childSubmissions).toEqual([]);
-    } finally {
-      cleanup.mockRestore();
-      // Avoid retrying this deliberately failed historical retirement during fixture teardown.
-      await f.mutateEvidence(async storage => {
-        const lease = (await storage.get<Record<string, unknown>>('dispatcher:lease'))!;
-        await storage.put('dispatcher:lease', { ...lease, sdkReleased: true });
-      });
-    }
-  }, { repositoryOnly: true, facetContract: true }));
-
-  it('REQ-OPERATOR-104 AC3: pending preparation cannot recreate runtime after cancel', () => fixture(async f => {
-    f.afterBundleRead(async () => { await f.activity.cancelDrive(); });
-    await start(f); await f.drainBackground();
-    const cold = f.restart(); await f.drainBackground();
-    expect(await cold.getBrowserDetail()).toMatchObject({ executionStatus: 'cancel-requested', result: null });
-    expect(await cold.beginDrive()).toEqual({ ok: false, reason: 'drive-settled' });
-    expect(f.ownedChildReadbacks()).toEqual([]);
-    expect(f.childSubmissions).toEqual([]); expect(f.sent).toEqual([]);
-    expect(await cold.collectBrowserResult()).toEqual({ ok: false, reason: 'not-ready' });
-  }, { repositoryOnly: true, facetContract: true }));
-
-  it('REQ-OPERATOR-106 AC1: historical unkeyed admitting uncertainty stays fenced without SDK lookup', () => fixture(async f => {
-    await f.mutateEvidence(async storage => {
-      const state = (await storage.get<{ receipt: { intentDigest: string }; intent: { deadline: number } }>('admission'))!;
-      await storage.put('admission', { ...state,
-        drive: { generation: 1, status: 'running', checkpoint: null, result: null } });
-      await storage.put('dispatcher:lease', { generation: 1, artifactDigest: f.artifactDigest,
-        inputDigest: state.receipt.intentDigest, expiresAt: state.intent.deadline, status: 'admitting', submissionId: null });
-      await storage.put('dispatcher:journal', { generation: 1, count: 0, nextOrdinal: 0, unresolved: 0 });
-    });
-    const cold = f.restart(); await f.drainBackground();
-    await cold.getAdmission(); await f.drainBackground();
-    await cold.reconcileDispatcherLease();
-    expect(await cold.getBrowserDetail()).toMatchObject({ executionStatus: 'unknown', result: null });
-    expect((await cold.beginDrive()).ok).toBe(false);
-    expect(await cold.collectBrowserResult()).toEqual({ ok: false, reason: 'not-ready' });
-    expect(f.ownedChildReadbacks()).toEqual([]);
-    expect(f.childSubmissions).toEqual([]); expect(f.sent).toEqual([]);
-  }, { repositoryOnly: true, facetContract: true }));
-});
-
 describe('REQ-OPERATOR-052: admitted package-resource persistence', () => {
   it('retains exact admitted resource bytes across Activity reconstruction and refuses another artifact', () => fixture(async f => {
     const content = 'admitted package resource\n';
@@ -190,10 +97,314 @@ describe('REQ-OPERATOR-052: admitted package-resource persistence', () => {
   }, { repositoryOnly: true }));
 });
 
+describe('REQ-OPERATOR-230: private application lifecycle', () => {
+  const configuration = { repository: 'acme/updates', automatic: false };
+  const input = { repository: 'other/project', cursor: 'batch-1' };
+  const url = 'https://api.github.com/repos/acme/updates/issues/17/comments';
+  const write = () => genericWire('source', { operationId: 'published', method: 'POST', url, body: '{"body":"Review"}' });
+  const dispatch = { kind: 'dispatch', instructions: 'Assess this release', message: 'Find the changes', tools: [],
+    checkpoint: { row: 1 }, context: { tag: 'release' } };
+  const options = { ...writableApplication, applicationConfiguration: configuration, applicationInput: input,
+    sourceResponseBytes: 131072, managedProviderDefault: true };
+
+  it('cancels a never-driven admission idempotently without creating a runtime or scheduling work', () => fixture(async f => {
+    const first = await f.activity.cancelDrive();
+    expect(first).toMatchObject({ ok: true, state: { status: 'cancel-requested', generation: 1 } });
+    const cold = f.restart();
+    expect(await cold.cancelDrive()).toEqual(first);
+    expect(await cold.getBrowserDetail()).toMatchObject({ cleanupStatus: 'stopped', result: null });
+    expect(await cold.beginDrive()).toMatchObject({ ok: false });
+    expect(await cold.listSchedules()).toEqual([]);
+    expect(f.childSubmissions).toEqual([]);
+    expect(f.sent).toEqual([]);
+  }, options));
+
+  it.each(['missing', 'wrong submission', 'other reason'] as const)(
+    'an abort acknowledgement with %s settlement cannot certify cleanup', fault => fixture(async f => {
+      let withdrawn = false;
+      vi.spyOn(assessments, 'dispatchAssessment').mockImplementation(async ({ id, requestId }) =>
+        ({ id, requestId, submissionId: 1 }) as Awaited<ReturnType<typeof assessments.dispatchAssessment>>);
+      vi.spyOn(assessments, 'abortAssessment').mockImplementation(async () => { withdrawn = true; });
+      vi.spyOn(assessments, 'readAssessment').mockImplementation(async (_, receipt) => {
+        if (!withdrawn || fault === 'missing') throw Error('Read interrupted');
+        return { requestId: receipt.requestId, submissionId: (fault === 'wrong submission' ? 2 : 1) as typeof receipt.submissionId,
+          status: 'unanswered', reason: fault === 'other reason' ? 'faulted' : 'aborted', text: '', data: {} };
+      });
+      expect(await start(f)).toMatchObject({ ok: true, state: { status: 'running' } });
+      await f.activity.cancelDrive();
+      expect(withdrawn).toBe(true);
+      const cold = f.restart();
+      await cold.reconcileDispatcherLease({ generation: 1 });
+      expect(await cold.getBrowserDetail()).toMatchObject({ cleanupStatus: 'stopping', result: null, collectionStatus: 'unavailable' });
+      expect(f.childSubmissions).toHaveLength(1);
+      expect(f.sent).toEqual([]);
+    }, { ...options, applicationPlan: () => dispatch }));
+
+  it.each([false, true])('REQ-OPERATOR-007: a changed default fences a cold pending assessment (delegated=%s)', delegated =>
+    fixture(async f => {
+      vi.spyOn(assessments, 'dispatchAssessment').mockImplementation(async ({ id, requestId }) =>
+        ({ id, requestId, submissionId: 1 }) as Awaited<ReturnType<typeof assessments.dispatchAssessment>>);
+      vi.spyOn(assessments, 'readAssessment').mockImplementation(async () => { throw new Error('Pending observation'); });
+      await start(f);
+      const pinned = { source: 'managed', routeId: 'approved', reasoningLevel: null };
+      expect(await f.activity.getBrowserDetail()).toMatchObject({ executionStatus: 'running', inferenceSelection: pinned });
+      f.changeInferenceAuthority('route');
+      const cold = f.restart();
+      await cold.reconcileDispatcherLease({ generation: 1 });
+      expect(await cold.getBrowserDetail()).toMatchObject({ executionStatus: 'unknown', inferenceSelection: pinned });
+      expect(await cold.collectBrowserResult()).toEqual({ ok: false, reason: 'not-ready' });
+      expect(f.sent).toEqual([]);
+      expect(f.childSubmissions).toHaveLength(1);
+    }, { ...options, delegated, applicationPlan: () => dispatch }));
+
+  it.each([false, true])('preserves the original grant and retires the previous step across a lost read (delegated=%s)', async delegated => {
+    const received: Record<string, unknown>[] = [];
+    const bindings: Fetcher[] = [];
+    const statuses: number[] = [];
+    const requests: string[] = [];
+    const observations: unknown[] = [];
+    const result = { report: 'Review posted' };
+    await fixture(async f => {
+      vi.spyOn(assessments, 'dispatchAssessment').mockImplementation(async ({ id, requestId }) => {
+        requests.push(requestId);
+        return { id, requestId, submissionId: 1 } as Awaited<ReturnType<typeof assessments.dispatchAssessment>>;
+      });
+      vi.spyOn(assessments, 'readAssessment').mockImplementation(async (_, receipt) => {
+        observations.push(receipt);
+        if (observations.length === 1) throw Error('Read interrupted');
+        return { requestId: receipt.requestId, submissionId: receipt.submissionId, status: 'done' as const,
+          text: '', data: { assessment: { proposal: 'Review' } } };
+      });
+      expect(await start(f)).toMatchObject({ ok: true, state: { generation: 1, status: 'running' } });
+      expect(received).toHaveLength(1);
+      expect(received[0]).toMatchObject({ kind: 'prepare', checkpoint: null, initialData: { configuration, input,
+        activityId: f.activityId, generation: 1, settings: { sourceResponseBytes: 131072, githubApiOrigin: 'https://api.github.com' } } });
+      expect(f.sent).toEqual([]);
+      if (delegated) f.revokeSession();
+      const restored = f.restart();
+      expect(await restored.getBrowserDetail()).toMatchObject({ progress: 'Delivery 1', executionStatus: 'running', result: null });
+      expect(await restored.collectBrowserResult()).toEqual({ ok: false, reason: 'not-ready' });
+      await restored.reconcileDispatcherLease({ generation: 2 });
+      const passive = await restored.getDispatcherDiagnosticsV2(f.proof.ownerKey, { view: 'summary' });
+      expect(passive).toMatchObject({ status: 200, value: { sdkBinding: { status: 'available' }, diagnosis: {
+        settlement: 'pending', nextCheck: 'inspect-pending-handoff', firstFailure: null } } });
+      expect(observations).toHaveLength(1);
+      await restored.reconcileDispatcherLease({ generation: 1 });
+      expect(received).toHaveLength(2);
+      expect(received[1]).toMatchObject({ kind: 'settled', checkpoint: dispatch.checkpoint, initialData: received[0].initialData,
+        settlement: { status: 'answered', assessment: { proposal: 'Review' } }, evidence: [] });
+      expect(JSON.stringify(received)).not.toMatch(/owner@example|private\.jwt|provider|submissionId|requestId|deliveryToken|OPERATOR_ADMITTED_TARGET/);
+      expect(observations).toEqual([observations[0], observations[0]]);
+      expect(requests).toHaveLength(1);
+      expect(statuses).toEqual([403, 403, 200, 200]);
+      for (const binding of bindings) expect((await binding.fetch(write())).status).toBe(403);
+      expect(await restored.collectBrowserResult()).toMatchObject({ ok: true, detail: { result } });
+      const cold = f.restart();
+      await cold.reconcileDispatcherLease({ generation: 1 });
+      expect(await cold.collectBrowserResult()).toMatchObject({ ok: true, detail: { result } });
+      const final = await cold.getDispatcherDiagnosticsV2(f.proof.ownerKey, { view: 'summary' });
+      expect(final).toMatchObject({ status: 200, value: { diagnosis: { settlement: 'answered', executionStatus: 'completed' } } });
+      expect(JSON.stringify([passive, final])).not.toContain(requests[0]);
+      expect(observations).toHaveLength(2);
+      expect(received).toHaveLength(2);
+      expect(f.sent.map(req => [req.method, req.url])).toEqual([['POST', url]]);
+      expect((await cold.listSchedules()).filter(row => row.callback === 'reconcileDispatcherLease')).toEqual([]);
+    }, { ...options, delegated, applicationPlan: async (body, api) => {
+      received.push(body); bindings.push(api);
+      if (body.kind === 'prepare') {
+        statuses.push((await api.fetch(write())).status);
+        return dispatch;
+      }
+      statuses.push((await bindings[0].fetch(write())).status, (await api.fetch(write())).status, (await api.fetch(write())).status);
+      return { kind: 'complete', checkpoint: null, result };
+    } });
+  });
+
+  it.each(['denied', 'invalid-json', 'gap'] as const)(
+    'REQ-OPERATOR-231: with logging off, a model_error cannot replace a %s tool handoff', async fault => {
+      let calls = 0;
+      await fixture(async f => {
+        vi.spyOn(assessments, 'dispatchAssessment').mockImplementation(async ({ id, requestId }) =>
+          ({ id, requestId, submissionId: 1 }) as Awaited<ReturnType<typeof assessments.dispatchAssessment>>);
+        vi.spyOn(assessments, 'readAssessment').mockImplementation(async (intent, receipt) => {
+          const { activityId, artifactDigest } = f;
+          const { inputDigest } = intent.initialData as { inputDigest: string };
+          const read = () => f.activity.readAssessmentTool({ activityId, artifactDigest, inputDigest, generation: 1,
+            assessmentId: receipt.id }, 'research', {}, 7);
+          expect(await read()).toBe('"PRIVATE_QUOTE"');
+          if (fault === 'denied') await f.mutateEvidence(async storage => {
+            for (const key of (await storage.list({ prefix: 'dispatcher:response:' })).keys()) await storage.delete(key);
+          });
+          if (fault !== 'gap') await expect(read()).rejects.toThrow();
+          return { requestId: receipt.requestId, submissionId: receipt.submissionId, status: 'unanswered', reason: 'model_error',
+            text: '', data: {} };
+        });
+        await start(f);
+        const cold = f.restart();
+        const snapshot = await cold.getDispatcherDiagnosticsV2(f.proof.ownerKey, { view: 'summary' });
+        expect(snapshot).toMatchObject({ status: 200, value: { capture: 'disabled', diagnosis: {
+          settlement: 'model_error', firstFailure: fault === 'gap' ? { boundary: 'settlement', reason: 'model_error' } : {
+            code: fault === 'denied' ? 'journal-read-denied' : 'tool-json-invalid', correlation: { taskId: 7 },
+            previousSuccess: { boundary: 'effect', correlation: { logicalOrdinal: 0, taskId: 7 },
+              ...(fault === 'invalid-json' ? { replayed: true } : {}) } },
+          ...(fault === 'gap' ? { missingHandoff: { boundary: 'tool', correlation: { taskId: 7 } } } : {}) } } });
+        expect(JSON.stringify(snapshot)).not.toMatch(/PRIVATE_|api.github.com/);
+        expect(f.sent).toHaveLength(1);
+        expect(calls).toBe(fault === 'gap' ? 1 : 2);
+      }, { ...options, loggingEnabled: false, applicationPlan: async (body, api) => {
+        if (body.kind === 'prepare') return { ...dispatch, tools: [{ name: 'research', description: 'Read one release' }] };
+        if (body.kind !== 'tool') return { kind: 'complete', result: { rows: [] }, checkpoint: null };
+        calls++;
+        const reply = await api.fetch(genericWire('source', { operationId: 'PRIVATE_READ', url: 'https://api.github.com/repos/acme/updates' }));
+        if (reply.status !== 200) throw new Error('PRIVATE_READ_DENIED');
+        if (fault === 'invalid-json' && calls === 2) return new Response('PRIVATE_BAD_JSON');
+        return 'PRIVATE_QUOTE';
+      } });
+    });
+
+  it.each([true, false])('REQ-OPERATOR-231: a replayed read and Pi rejection=%s precede the same model_error', rejected =>
+    fixture(async f => {
+      let sends = 0;
+      vi.stubGlobal('fetch', async () => {
+        sends++;
+        if (sends > 1) return new Response('PRIVATE_UPSTREAM_REFUSAL', { status: 503 });
+        const call = { index: 0, id: 'PRIVATE_CALL', type: 'function', function: { name: 'research', arguments: '{}' } };
+        const delta = { role: 'assistant', tool_calls: [call] };
+        return new Response(`data: ${JSON.stringify({ choices: [{ index: 0, delta, finish_reason: 'tool_calls' }] })}\n\ndata: [DONE]\n\n`,
+          { headers: { 'content-type': 'text/event-stream' } });
+      });
+      vi.spyOn(assessments, 'dispatchAssessment').mockImplementation(async ({ id, requestId }) =>
+        ({ id, requestId, submissionId: 1 }) as Awaited<ReturnType<typeof assessments.dispatchAssessment>>);
+      vi.spyOn(assessments, 'readAssessment').mockImplementation(async (intent, receipt) => {
+        const prompt = { role: 'user' as const, content: dispatch.message, timestamp: 1 };
+        const model = { systemPrompt: dispatch.instructions, tools: [{ name: 'research', description: 'Read one release',
+          parameters: { type: 'object' as const, properties: {} } }] };
+        const first = await readModelEvents(f.activity.streamAssessmentModel(receipt.id,
+          normalizeContext({ ...model, messages: [prompt] })), () => undefined);
+        if (first.stopReason !== 'toolUse') throw new Error('Expected tool call');
+        const { inputDigest } = intent.initialData as { inputDigest: string };
+        const binding = { generation: 1, inputDigest, activityId: f.activityId, artifactDigest: f.artifactDigest, assessmentId: receipt.id };
+        const read = () => f.activity.readAssessmentTool(binding, 'research', {}, 7, 'PRIVATE_CALL');
+        await read();
+        const quote = await read();
+        const text = rejected ? '<harness>\n[error] Value contains a symbol key and is not strict JSON\n</harness>' : quote;
+        const continuation = normalizeContext({ ...model, messages: [prompt, first, { role: 'toolResult', toolCallId: 'PRIVATE_CALL',
+          toolName: 'research', content: [{ type: 'text', text }], isError: rejected, timestamp: 2 }] });
+        await expect(readModelEvents(f.activity.streamAssessmentModel(receipt.id, continuation), () => undefined)).rejects.toThrow();
+        return { requestId: receipt.requestId, submissionId: receipt.submissionId, status: 'unanswered', reason: 'model_error',
+          text: '', data: {} };
+      });
+      await start(f);
+      const cold = f.restart();
+      const firstFailure = { code: rejected ? 'tool-json-invalid' : 'stream-failed',
+        previousSuccess: { boundary: rejected ? 'effect' : 'tool', replayed: true, correlation: { taskId: 7, logicalOrdinal: 1,
+          submissionDigest: expect.stringMatching(/^[a-f0-9]{64}$/) } } };
+      for (let i = 0; i < 2; i++) {
+        const result = await cold.getDispatcherDiagnosticsV2(f.proof.ownerKey, { view: 'summary' });
+        expect(result).toMatchObject({ status: 200, value: { capture: 'disabled', diagnosis: { firstFailure,
+          settlement: 'model_error', code: 'journal-unaccounted', unresolvedCount: 1, collection: 'unconfirmed',
+          unresolvedEffects: [{ operationKind: 'host-inference', correlation: { logicalOrdinal: 2, hostAttemptIndex: 1,
+            submissionDigest: expect.stringMatching(/^[a-f0-9]{64}$/) } }] } } });
+        expect(JSON.stringify(result)).not.toMatch(/PRIVATE_|symbol key|api.github.com/);
+      }
+      expect(sends).toBe(2);
+      expect(f.sent).toHaveLength(1);
+      expect(f.childSubmissions).toHaveLength(3);
+    }, { ...options, realInterceptors: true, loggingEnabled: false, applicationPlan: async (body, api) => {
+      if (body.kind === 'prepare') return { ...dispatch, tools: [{ name: 'research', description: 'Read one release' }] };
+      if (body.kind !== 'tool') throw new Error('Unresolved model send cannot be collected');
+      const response = await api.fetch(genericWire('source', { operationId: 'research', url: 'https://api.github.com/repos/acme/updates' }));
+      if (!response.ok) throw new Error('Unexpected read denial');
+      return 'PRIVATE_QUOTE';
+    } }));
+
+  it.each(['interrupted', 'reset'] as const)('REQ-OPERATOR-231: preserves %s without inventing a failed row', reason => fixture(async f => {
+    vi.spyOn(assessments, 'dispatchAssessment').mockImplementation(async ({ id, requestId }) =>
+      ({ id, requestId, submissionId: 1 }) as Awaited<ReturnType<typeof assessments.dispatchAssessment>>);
+    vi.spyOn(assessments, 'readAssessment').mockImplementation(async (_, receipt) => ({ requestId: receipt.requestId,
+      submissionId: receipt.submissionId, status: 'unanswered', reason, text: '', data: {} }));
+    await start(f);
+    const cold = f.restart();
+    expect(await cold.getDispatcherDiagnosticsV2(f.proof.ownerKey, { view: 'summary' })).toMatchObject({ status: 200,
+      value: { capture: 'disabled', diagnosis: { settlement: reason, collection: 'unconfirmed', executionStatus: 'unknown' } } });
+    expect(await cold.collectBrowserResult()).toEqual({ ok: false, reason: 'not-ready' });
+    expect(f.childSubmissions).toHaveLength(1);
+    expect(f.sent).toEqual([]);
+  }, { ...options, loggingEnabled: false, applicationPlan: () => dispatch }));
+
+  it.each([false, true])('REQ-OPERATOR-231: preserves a masked child refusal under the original policy, logging=%s', loggingEnabled =>
+    fixture(async f => {
+      await start(f);
+      await f.drainBackground();
+      const cold = f.restart();
+      const metadata = await cold.getDispatcherDiagnosticsV2(f.proof.ownerKey, { view: 'summary' });
+      expect(metadata).toMatchObject({ status: 200, value: { diagnosis: { executionStatus: 'unknown',
+        firstFailure: { boundary: 'continuation', code: 'continuation-not-ready', transportStatus: 409,
+          step: { name: 'application-plan' }, previousSuccess: { boundary: 'delivery' } }, collection: 'unconfirmed' } } });
+      expect(JSON.stringify(metadata)).not.toMatch(/PRIVATE_|model_error|operation-conflict/);
+      expect(f.childSubmissions).toHaveLength(1);
+      expect(f.sent).toEqual([]);
+    }, { ...options, loggingEnabled, applicationPlan: () => new Response('PRIVATE_REFUSAL', { status: 409 }) }));
+
+  it('retains the exact failed settlement separately when the journal prevents collection with logging off', () => fixture(async f => {
+    vi.spyOn(assessments, 'dispatchAssessment').mockImplementation(async ({ id, requestId }) =>
+      ({ id, requestId, submissionId: 1 }) as Awaited<ReturnType<typeof assessments.dispatchAssessment>>);
+    vi.spyOn(assessments, 'readAssessment').mockImplementation(async (_, receipt) => {
+      await f.mutateEvidence(async storage => {
+        await storage.put({ 'dispatcher:journal': { generation: 1, count: 1, nextOrdinal: 1, unresolved: 1 },
+          'dispatcher:operation:1:PRIVATE_READ': { generation: 1, phase: 'unknown', ordinal: 0, requestDigest: 'a'.repeat(64),
+            request: { method: 'GET', url: 'https://PRIVATE_URL' } } });
+      });
+      return { requestId: receipt.requestId, submissionId: receipt.submissionId, status: 'unanswered', reason: 'model_error',
+        text: '', data: {} };
+    });
+    await start(f);
+    const cold = f.restart();
+    const summary = await cold.getDispatcherDiagnosticsV2(f.proof.ownerKey, { view: 'summary' });
+    expect(summary).toMatchObject({ status: 200, value: { capture: 'disabled', diagnosis: {
+      settlement: 'model_error', code: 'journal-unaccounted', collection: 'unconfirmed', unresolvedCount: 1 } } });
+    expect(JSON.stringify(summary)).not.toContain('PRIVATE_');
+    expect(await cold.collectBrowserResult()).toEqual({ ok: false, reason: 'not-ready' });
+    expect(f.sent).toEqual([]);
+  }, { ...options, loggingEnabled: false, applicationPlan: () => dispatch }));
+
+  it.each(['cancel', 'session', 'grant', 'revision', 'release', 'expiry'] as const)(
+    'blocks the next private child after %s while fetching the pinned artifact', fault => fixture(async f => {
+      f.afterBundleRead(async () => {
+        if (fault === 'cancel') await f.activity.cancelDrive();
+        if (fault === 'session') f.revokeSession();
+        if (fault === 'grant') f.revokeGrant();
+        if (fault === 'revision') f.changeInferenceAuthority('installation');
+        if (fault === 'release') f.changeInferenceAuthority('digest');
+        if (fault === 'expiry') f.expire();
+      });
+      await start(f);
+      const cold = f.restart();
+      await cold.reconcileDispatcherLease({ generation: 1 });
+      expect(await cold.collectBrowserResult()).toEqual({ ok: false, reason: 'not-ready' });
+      expect(f.childSubmissions).toEqual([]);
+      expect(f.sent).toEqual([]);
+    }, options));
+
+  it.each([true, false])('collects an empty report once even when the optional logger fails (logging=%s)', loggingEnabled => fixture(async f => {
+    for (const method of ['log', 'warn', 'error'] as const) vi.spyOn(console, method).mockImplementation(() => { throw Error('Logger unavailable'); });
+    await start(f);
+    const first = await f.activity.collectBrowserResult();
+    expect(first).toMatchObject({ ok: true, detail: { result: { rows: [] }, attention: false } });
+    const cold = f.restart();
+    await cold.reconcileDispatcherLease({ generation: 1 });
+    expect(await cold.collectBrowserResult()).toEqual(first);
+    expect(f.childSubmissions).toHaveLength(1);
+    expect(f.sent).toEqual([]);
+    expect(f.ownerPortRequests).toEqual([]);
+  }, { ...options, loggingEnabled, applicationPlan: () => ({ kind: 'complete', result: { rows: [] }, checkpoint: null }) }));
+});
+
 describe('REQ-OPERATOR-063: comprehensive pipeline diagnostic contract', () => {
   const marker = 'PRIVATE_PIPELINE_CONTENT';
-  const input = { messages: [{ role: 'user', content: marker }] };
-  const wire = (operationId = 'PRIVATE_PIPELINE_OPERATION') => genericWire('inference', { operationId, input });
+  const wire = (operationId = 'PRIVATE_PIPELINE_OPERATION') => genericWire('source', {
+    operationId, url: 'https://api.github.com/repos/another/service',
+  });
   const capture = async (run: (events: Array<Record<string, unknown>>) => Promise<void>, broken = false) => {
     const events: Array<Record<string, unknown>> = [];
     const spies = ['log', 'warn', 'error'].map(method => vi.spyOn(console, method as 'log').mockImplementation(value => {
@@ -214,50 +425,12 @@ describe('REQ-OPERATOR-063: comprehensive pipeline diagnostic contract', () => {
     }
   };
 
-  it.each([
-    ['native-error', 'data: {"error":{"code":"NATIVE_BEDROCK_STREAM_ERROR","message":"PRIVATE_PIPELINE_RESPONSE"}}\n\ndata: [DONE]\n\n', 'native-error', 'none'],
-    ['incomplete', 'data: {"choices":[{"delta":{"content":"PRIVATE_PIPELINE_RESPONSE"},"finish_reason":null}]}\n\ndata: [DONE]\n\n', 'none', 'none'],
-    ['complete', 'data: {"choices":[{"delta":{"content":"PRIVATE_PIPELINE_RESPONSE"},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n', 'none', 'stop'],
-  ])('correlates fresh and reconstructed cached %s inference without changing bytes or charging resend', (_name, body, streamError, stopReason) => fixture(async f => {
-    await start(f);
-    await capture(async events => {
-      const first = await f.capability.fetch(wire());
-      expect(first.status).toBe(200);
-      expect(await first.text()).toBe(body);
-      f.restart();
-      const cached = await f.capability.fetch(wire());
-      expect(cached.status).toBe(200);
-      expect(await cached.text()).toBe(body);
-      const source = await f.capability.fetch(genericWire('source', { operationId: 'diagnostic-capacity-observation', url: 'https://api.github.com/repos/another/service' }));
-      expect(source.status).toBe(200);
-      const receipt = await f.capability.fetch(genericWire('receipt', { operationId: 'diagnostic-capacity-observation' }));
-      expect(await receipt.json()).toMatchObject({ operationCount: 2, operationLimit: 1024 });
-      const journal = events.filter(value => value.stage === 'journal' && value.resource === 'inference');
-      expect(journal).toEqual(expect.arrayContaining([
-        expect.objectContaining({ activityId: f.activityId, generation: 1, outcome: 'reserved', operationCount: 1, operationLimit: 1024, requestDigest: expect.stringMatching(/^[a-f0-9]{64}$/) }),
-        expect.objectContaining({ activityId: f.activityId, generation: 1, outcome: 'cached', operationCount: 1, operationLimit: 1024 }),
-      ]));
-      const reserved = journal.find(value => value.outcome === 'reserved')!;
-      const replayed = journal.find(value => value.outcome === 'cached')!;
-      expect(replayed.operationOrdinal).toBe(reserved.operationOrdinal);
-      expect(replayed.requestDigest).toBe(reserved.requestDigest);
-      const responses = events.filter(value => value.stage === 'response-commit' || (value.stage === 'journal' && value.outcome === 'cached'));
-      expect(responses).toEqual(expect.arrayContaining([expect.objectContaining({ streamError, stopReason,
-        responseBytes: new TextEncoder().encode(body).byteLength, responseDigest: expect.stringMatching(/^[a-f0-9]{64}$/) })]));
-      expect(events).toEqual(expect.arrayContaining([
-        expect.objectContaining({ stage: 'operation-prepared', activityId: f.activityId, generation: 1 }),
-        expect.objectContaining({ stage: 'upstream', outcome: 'completed', status: 200 }),
-      ]));
-      privateWire(events);
-    });
-  }, { repositoryOnly: true, inferenceBody: body }));
-
   it('correlates payload conflict without altering original cache or authority', () => fixture(async f => {
-    await start(f);
+    await openApplicationStep(f);
     await capture(async events => {
       const first = await f.capability.fetch(wire());
       const original = await first.text();
-      const conflict = await f.capability.fetch(genericWire('inference', { operationId: 'PRIVATE_PIPELINE_OPERATION', input: { messages: [{ role: 'user', content: `${marker}_changed` }] } }));
+      const conflict = await f.capability.fetch(genericWire('source', { operationId: 'PRIVATE_PIPELINE_OPERATION', url: `https://api.github.com/repos/another/${marker}` }));
       expect(conflict.status).toBe(409);
       expect(await conflict.json()).toMatchObject({ code: 'OPERATOR_OPERATION_CONFLICT' });
       expect(await (await f.capability.fetch(wire())).text()).toBe(original);
@@ -266,38 +439,8 @@ describe('REQ-OPERATOR-063: comprehensive pipeline diagnostic contract', () => {
     });
   }));
 
-  it('reports upstream uncertainty and leaves failed inference fenced without model success', () => fixture(async f => {
-    await start(f);
-    f.loseResponse();
-    await capture(async events => {
-      const response = await f.capability.fetch(wire());
-      expect(response.status).toBe(409);
-      expect(await response.json()).toMatchObject({ code: 'OPERATOR_OPERATION_UNKNOWN' });
-      const detail = await f.activity.getBrowserDetail();
-      expect(detail).toMatchObject({ executionStatus: 'unknown', collectionStatus: 'unavailable' });
-      expect(detail!.result).toBeNull();
-      expect(events).toContainEqual(expect.objectContaining({ stage: 'upstream', outcome: 'failed', status: 502 }));
-      expect(events).toContainEqual(expect.objectContaining({ stage: 'response-commit', outcome: 'unknown', activityId: f.activityId, generation: 1 }));
-      privateWire(events);
-    });
-  }));
-
-  it('REQ-OPERATOR-078: classifies inference output overflow without private content, collection or replay', () => fixture(async f => {
-    await start(f);
-    await capture(async events => {
-      const response = await f.capability.fetch(wire());
-      expect(response.status).toBe(409);
-      expect(await response.json()).toMatchObject({ code: 'OPERATOR_OPERATION_UNKNOWN' });
-      expect(await f.activity.getBrowserDetail()).toMatchObject({ executionStatus: 'unknown', collectionStatus: 'unavailable', result: null });
-      expect(await f.activity.collectBrowserResult()).toEqual({ ok: false, reason: 'not-ready' });
-      expect(events).toContainEqual(expect.objectContaining({ stage: 'response-commit', outcome: 'unknown', resource: 'inference',
-        failureClass: 'body-limit', activityId: f.activityId, generation: 1, operationOrdinal: 0 }));
-      privateWire(events);
-    });
-  }, { repositoryOnly: true, inferenceBody: marker + 'x'.repeat(1048576) }));
-
   it.each(['budget', 'authority'] as const)('traces %s denial without protected I/O or lifecycle repair', name => fixture(async f => {
-    await start(f);
+    await openApplicationStep(f);
     if (name === 'budget') expect((await f.capability.fetch(wire('consume-only-slot'))).status).toBe(200);
     else f.revoke();
     const before = await f.activity.getBrowserDetail();
@@ -314,7 +457,7 @@ describe('REQ-OPERATOR-063: comprehensive pipeline diagnostic contract', () => {
   }, { operationLimit: 1 }));
 
   it('logging outage preserves exact cache bytes and original capacity', () => fixture(async f => {
-    await start(f);
+    await openApplicationStep(f);
     await capture(async () => {
       const first = await f.capability.fetch(wire());
       expect(first.status).toBe(200);
@@ -326,3888 +469,86 @@ describe('REQ-OPERATOR-063: comprehensive pipeline diagnostic contract', () => {
   }));
 });
 
-describe('REQ-OPERATOR-063: complete lifecycle diagnostic contract', () => {
-  const capture = async (run: (events: Array<Record<string, unknown>>) => Promise<void>, broken = false) => {
-    const events: Array<Record<string, unknown>> = [];
-    const spies = ['log', 'warn', 'error'].map(method => vi.spyOn(console, method as 'log').mockImplementation(value => {
-      if (broken) throw new Error('PRIVATE_LIFECYCLE_LOGGER');
-      try { const entry = JSON.parse(String(value)); if (entry.module === 'operator-inference') events.push(entry.data); } catch { /* Closed structured wire only. */ }
-    }));
-    setLogLevel('info');
-    try { await run(events); } finally { setLogLevel('silent'); spies.forEach(spy => spy.mockRestore()); }
-  };
-  it('correlates admission SDK settlement assessment collection and honest cleanup state', () => fixture(async f => capture(async events => {
-    await start(f);
-    const assessment = { readOnly: true, observedHead: 'b'.repeat(40) };
-    f.messages([{ submissionId: 'submission-1', parts: [{ type: 'data-assessment', data: assessment }] }]);
-    f.settle(); await f.activity.reconcileDispatcherLease();
-    const collected = await f.activity.collectBrowserResult();
-    expect(collected).toMatchObject({ ok: true, detail: { executionStatus: 'completed', sdkCleanupReleased: true, result: assessment } });
-    for (const stage of ['drive', 'settlement', 'assessment', 'sdk-release', 'collection', 'cleanup']) {
-      expect(events).toContainEqual(expect.objectContaining({ stage, activityId: f.activityId, generation: 1 }));
-    }
-    expect(events).toContainEqual(expect.objectContaining({ stage: 'sdk-release', outcome: 'completed' }));
-    expect(events).toContainEqual(expect.objectContaining({ stage: 'collection', outcome: 'completed' }));
-    expect(events).toContainEqual(expect.objectContaining({ stage: 'cleanup', sdkReleased: true, physicalCleanup: 'unknown' }));
-    expect(JSON.stringify(events)).not.toMatch(/submission-1|observedHead|private\.jwt|parent-only|owner@example\.test/);
-  })));
-  it('logs failed SDK settlement and collection refusal without pretending cleanup or success', () => fixture(async f => capture(async events => {
-    await start(f);
-    f.settle('submission-1', 'failed', { type: 'operation_failed', meta: {
-      operation: 'direct(submission-1)', reason: 'Stream ended without finish_reason (retryable_interruption)' } });
-    await f.activity.reconcileDispatcherLease();
-    expect(await f.activity.collectBrowserResult()).toEqual({ ok: false, reason: 'not-ready' });
-    expect((await f.activity.getBrowserDetail())!.executionStatus).toBe('unknown');
-    expect(events).toContainEqual(expect.objectContaining({ stage: 'settlement', outcome: 'failed', failureClass: 'model-completion' }));
-    expect(events).toContainEqual(expect.objectContaining({ stage: 'collection', outcome: 'denied' }));
-    expect(events).not.toContainEqual(expect.objectContaining({ stage: 'collection', outcome: 'completed' }));
-    expect(JSON.stringify(events)).not.toContain('submission-1');
-  })));
-  it('classifies cleanup failure then cleanup-only recovery without losing the immutable result', () => fixture(async f => {
-    const sdk = Agent.prototype as unknown as { _cf_cleanupFacetPrefix: (...args: unknown[]) => Promise<void> };
-    const original = sdk._cf_cleanupFacetPrefix;
-    let fail = true;
-    const fault = vi.spyOn(sdk, '_cf_cleanupFacetPrefix').mockImplementation(function (this: Agent, ...args: unknown[]) {
-      if (fail) throw new Error('PRIVATE_CLEANUP_FAILURE');
-      return original.apply(this, args);
-    });
-    try { await capture(async events => {
-      await start(f);
-      const assessment = { readOnly: true, observedHead: 'b'.repeat(40) };
-      f.messages([{ submissionId: 'submission-1', parts: [{ type: 'data-assessment', data: assessment }] }]);
-      f.settle(); await f.activity.reconcileDispatcherLease();
-      expect(await f.activity.collectBrowserResult()).toMatchObject({ ok: true, detail: { sdkCleanupReleased: false, result: assessment } });
-      expect(events).toContainEqual(expect.objectContaining({ stage: 'sdk-release', outcome: 'failed', failureClass: 'sdk-cleanup' }));
-      fail = false;
-      expect(await f.activity.collectBrowserResult()).toMatchObject({ ok: true, detail: { sdkCleanupReleased: true, result: assessment } });
-      expect(events).toContainEqual(expect.objectContaining({ stage: 'sdk-release', outcome: 'completed' }));
-      expect(JSON.stringify(events)).not.toMatch(/PRIVATE_CLEANUP_FAILURE|submission-1/);
-    }); } finally { fail = false; fault.mockRestore(); }
-  }));
-  it('all diagnostic sinks unavailable still permits validated collection and actual SDK release', () => fixture(async f => capture(async () => {
-    await start(f);
-    const assessment = { readOnly: true, observedHead: 'b'.repeat(40) };
-    f.messages([{ submissionId: 'submission-1', parts: [{ type: 'data-assessment', data: assessment }] }]);
-    f.settle(); await f.activity.reconcileDispatcherLease();
-    expect(await f.activity.collectBrowserResult()).toMatchObject({ ok: true, detail: { sdkCleanupReleased: true, result: assessment } });
-  }, true)));
-});
-
-describe('REQ-OPERATOR-085: evidence-qualified Dispatcher cleanup projections', () => {
-  it('REQ-OPERATOR-085: confirmed SDK release is visible across owner projections and reconstruction', () => fixture(async f => {
-    await start(f);
-    const assessment = { readOnly: true, observedHead: 'b'.repeat(40) };
-    f.messages([{ submissionId: 'submission-1', parts: [{ type: 'data-assessment', data: assessment }] }]);
-    f.settle(); await f.activity.reconcileDispatcherLease();
-    const collected = await f.activity.collectBrowserResult();
-    expect(collected).toMatchObject({ ok: true, detail: { executionStatus: 'completed',
-      collectionStatus: 'consumed', cleanupStatus: 'released', sdkCleanupReleased: true, result: assessment } });
-    if (!collected.ok) throw new Error('Fixture result was not collected');
-    const resultBytes = JSON.stringify(collected.detail.result);
-    const submissions = [...f.childSubmissions];
-    const outbound = [...f.sent];
-    const alarm = await f.nextAlarm();
-    const get = diagnosticsBrowser(f);
-    expect(await f.activity.getBrowserSummary(f.proof.ownerKey)).toMatchObject({ activityId: f.activityId,
-      executionStatus: 'completed', collectionStatus: 'consumed', cleanupStatus: 'released' });
-    const response = await get('');
-    expect(response.status).toBe(200);
-    expect(await response.json()).toMatchObject({ cleanupStatus: 'released', sdkCleanupReleased: true,
-      executionStatus: 'completed', collectionStatus: 'consumed', result: assessment });
-
-    const cold = f.restart(); await f.drainBackground();
-    const detail = await cold.getBrowserDetail();
-    expect(detail).toMatchObject({ activityId: f.activityId, executionStatus: 'completed',
-      cleanupStatus: 'released', sdkCleanupReleased: true, collectionStatus: 'consumed', result: assessment });
-    expect(JSON.stringify(detail!.result)).toBe(resultBytes);
-    expect(await cold.getBrowserSummary(f.proof.ownerKey)).toMatchObject({ cleanupStatus: 'released',
-      executionStatus: 'completed', collectionStatus: 'consumed' });
-    const recollected = await cold.collectBrowserResult();
-    expect(recollected).toMatchObject({ ok: true, detail: { cleanupStatus: 'released', sdkCleanupReleased: true,
-      executionStatus: 'completed', collectionStatus: 'consumed', result: assessment } });
-    if (!recollected.ok) throw new Error('Retained result was not readable');
-    expect(JSON.stringify(recollected.detail.result)).toBe(resultBytes);
-    // Current-generation matching has no lease-status prerequisite. Exercise retained metadata only,
-    // after genuine settlement/collection, without acquiring a child or changing its authority.
-    for (const status of ['admitting', 'running', 'unknown', 'settled'] as const) {
-      await f.mutateEvidence(async storage => {
-        const lease = await storage.get<Record<string, unknown>>('dispatcher:lease');
-        if (!lease) throw new Error('Fixture lease missing');
-        await storage.put('dispatcher:lease', { ...lease, status });
-      });
-      expect(await cold.getBrowserDetail()).toMatchObject({ cleanupStatus: 'released', sdkCleanupReleased: true,
-        executionStatus: 'completed', collectionStatus: 'consumed', result: assessment });
-      expect(await cold.getBrowserSummary(f.proof.ownerKey)).toMatchObject({ cleanupStatus: 'released',
-        executionStatus: 'completed', collectionStatus: 'consumed' });
-    }
-    expect(await cold.beginDrive()).toEqual({ ok: false, reason: 'drive-settled' });
-    expect(f.childSubmissions).toEqual(submissions);
-    expect(f.sent).toEqual(outbound);
-    expect(await f.nextAlarm()).toBe(alarm);
-  }));
-
-  it('REQ-OPERATOR-085: unconfirmed cleanup preserves the immutable result without reporting release', () => fixture(async f => {
-    const sdk = Agent.prototype as unknown as { _cf_cleanupFacetPrefix: (...args: unknown[]) => Promise<void> };
-    const fault = vi.spyOn(sdk, '_cf_cleanupFacetPrefix').mockImplementation(async () => {
-      throw new Error('Controlled SDK cleanup unavailable');
-    });
-    try {
-      await start(f);
-      const assessment = { readOnly: true, observedHead: 'b'.repeat(40) };
-      f.messages([{ submissionId: 'submission-1', parts: [{ type: 'data-assessment', data: assessment }] }]);
-      f.settle(); await f.activity.reconcileDispatcherLease();
-      const collected = await f.activity.collectBrowserResult();
-      expect(collected).toMatchObject({ ok: true, detail: { executionStatus: 'completed',
-        collectionStatus: 'consumed', cleanupStatus: 'pending', sdkCleanupReleased: false, result: assessment } });
-      if (!collected.ok) throw new Error('Cleanup failure lost the result');
-      const resultBytes = JSON.stringify(collected.detail.result);
-      await f.drainBackground();
-      const submissions = [...f.childSubmissions];
-      const outbound = [...f.sent];
-      const alarm = await f.nextAlarm();
-      // This owner is already warm: cleanup can now succeed, so an added retry would change public evidence.
-      // Existing cold-entry retirement is deliberately not suppressed or constrained by this case.
-      fault.mockRestore();
-      const response = await diagnosticsBrowser(f)('');
-      expect(response.status).toBe(200);
-      const detail = await response.json() as { result: unknown };
-      expect(detail).toMatchObject({ executionStatus: 'completed', collectionStatus: 'consumed',
-        cleanupStatus: 'pending', sdkCleanupReleased: false, result: assessment });
-      expect(JSON.stringify(detail.result)).toBe(resultBytes);
-      await f.drainBackground();
-      expect(await f.activity.getBrowserDetail()).toMatchObject({ executionStatus: 'completed',
-        collectionStatus: 'consumed', cleanupStatus: 'pending', sdkCleanupReleased: false, result: assessment });
-      expect(await f.activity.getBrowserSummary(f.proof.ownerKey)).toMatchObject({ cleanupStatus: 'pending',
-        executionStatus: 'completed', collectionStatus: 'consumed' });
-      expect(await f.activity.beginDrive()).toEqual({ ok: false, reason: 'drive-settled' });
-      expect(f.childSubmissions).toEqual(submissions);
-      expect(f.sent).toEqual(outbound);
-      expect(await f.nextAlarm()).toBe(alarm);
-    } finally { fault.mockRestore(); }
-  }));
-
-  it.each(['generation', 'inputDigest', 'artifactDigest'] as const)(
-    'REQ-OPERATOR-085: mismatched %s cannot confirm SDK release', field => fixture(async f => {
-      await start(f);
-      const assessment = { readOnly: true, observedHead: 'b'.repeat(40) };
-      f.messages([{ submissionId: 'submission-1', parts: [{ type: 'data-assessment', data: assessment }] }]);
-      f.settle(); await f.activity.reconcileDispatcherLease();
-      const collected = await f.activity.collectBrowserResult();
-      expect(collected).toMatchObject({ ok: true, detail: { sdkCleanupReleased: true, result: assessment } });
-      if (!collected.ok) throw new Error('Fixture result was not collected');
-      const resultBytes = JSON.stringify(collected.detail.result);
-      // Historical positive-release metadata with one wrong authority coordinate, not a fabricated DTO.
-      await f.mutateEvidence(async storage => {
-        const lease = await storage.get<{ generation: number } & Record<string, unknown>>('dispatcher:lease');
-        if (!lease) throw new Error('Fixture lease missing');
-        await storage.put('dispatcher:lease', { ...lease,
-          [field]: field === 'generation' ? lease.generation + 1 : 'e'.repeat(64), sdkReleased: true });
-      });
-      const cold = f.restart(); await f.drainBackground();
-      const detail = await cold.getBrowserDetail();
-      expect(detail).toMatchObject({ executionStatus: 'completed', collectionStatus: 'consumed',
-        cleanupStatus: 'pending', sdkCleanupReleased: false, result: assessment });
-      expect(JSON.stringify(detail!.result)).toBe(resultBytes);
-      expect(await cold.getBrowserSummary(f.proof.ownerKey)).toMatchObject({ cleanupStatus: 'pending',
-        executionStatus: 'completed', collectionStatus: 'consumed' });
-      expect(await cold.collectBrowserResult()).toMatchObject({ ok: true, detail: { cleanupStatus: 'pending',
-        sdkCleanupReleased: false, result: assessment, collectionStatus: 'consumed' } });
-      expect(await cold.beginDrive()).toEqual({ ok: false, reason: 'drive-settled' });
-    }));
-
-  it('REQ-OPERATOR-085: exact fenced SDK release remains known without restarting cancelled work', () => fixture(async f => {
-    await start(f);
-    // Retained cancellation bookkeeping, not a newly executed serial workload.
-    await f.mutateEvidence(async storage => {
-      const admission = (await storage.get<{ drive: { generation: number; status: string } }>('admission'))!;
-      const lease = (await storage.get<Record<string, unknown>>('dispatcher:lease'))!;
-      await storage.put('admission', { ...admission, drive: {
-        ...admission.drive, generation: admission.drive.generation + 1, status: 'cancel-requested',
-      } });
-      await storage.put('dispatcher:lease', { ...lease, status: 'unknown', sdkReleased: true });
-    });
-    const submissions = [...f.childSubmissions];
-    const outbound = [...f.sent];
-    const alarm = await f.nextAlarm();
-    const cold = f.restart(); await f.drainBackground();
-    expect(await cold.getBrowserSummary(f.proof.ownerKey)).toMatchObject({ activityId: f.activityId,
-      executionStatus: 'cancel-requested', cleanupStatus: 'released', collectionStatus: 'unavailable' });
-    expect(await cold.getBrowserDetail()).toMatchObject({ executionStatus: 'cancel-requested',
-      cleanupStatus: 'released', sdkCleanupReleased: true, collectionStatus: 'unavailable', result: null });
-    const response = await diagnosticsBrowser(f)('');
-    expect(response.status).toBe(200);
-    expect(await response.json()).toMatchObject({ executionStatus: 'cancel-requested', cleanupStatus: 'released',
-      sdkCleanupReleased: true, collectionStatus: 'unavailable', result: null });
-    expect(await cold.collectBrowserResult()).toEqual({ ok: false, reason: 'not-ready' });
-    expect(await cold.beginDrive()).toEqual({ ok: false, reason: 'drive-settled' });
-    // Original generation authority stays fenced even though its exact SDK release is known.
-    expect(await cold.commitDrive(1, { schemaVersion: 1, status: 'completed', checkpoint: null,
-      result: { readOnly: true } })).toEqual({ ok: false, reason: 'stale-drive' });
-    expect((await f.capability.fetch(genericWire('source', { operationId: 'no-authority-from-release',
-      url: 'https://api.github.com/repos/another/service' }))).status).toBe(403);
-    expect(await cold.getBrowserDetail()).toMatchObject({ executionStatus: 'cancel-requested', cleanupStatus: 'released',
-      sdkCleanupReleased: true, collectionStatus: 'unavailable', result: null });
-    // An exact predecessor is allowed, not an arbitrary positive release from a different fenced scope.
-    await f.mutateEvidence(async storage => {
-      const lease = await storage.get<{ generation: number } & Record<string, unknown>>('dispatcher:lease');
-      if (!lease) throw new Error('Fixture lease missing');
-      try {
-        for (const field of ['generation', 'inputDigest', 'artifactDigest'] as const) {
-          await storage.put('dispatcher:lease', { ...lease,
-            [field]: field === 'generation' ? lease.generation + 2 : 'e'.repeat(64) });
-          expect(await cold.getBrowserDetail()).toMatchObject({ executionStatus: 'cancel-requested',
-            cleanupStatus: 'stopping', sdkCleanupReleased: false, collectionStatus: 'unavailable', result: null });
-          expect(await cold.getBrowserSummary(f.proof.ownerKey)).toMatchObject({ executionStatus: 'cancel-requested',
-            cleanupStatus: 'stopping', collectionStatus: 'unavailable' });
-        }
-      } finally { await storage.put('dispatcher:lease', lease); }
-    });
-    expect(await cold.getBrowserDetail()).toMatchObject({ executionStatus: 'cancel-requested', cleanupStatus: 'released',
-      sdkCleanupReleased: true, collectionStatus: 'unavailable', result: null });
-    expect(f.childSubmissions).toEqual(submissions);
-    expect(f.sent).toEqual(outbound);
-    expect(await f.nextAlarm()).toBe(alarm);
-  }, { repositoryOnly: true }));
-});
-
-
-it('REQ-OPERATOR-063: owner inspection diagnoses an existing cached native error without replay or lifecycle mutation', () => fixture(async f => {
-  await start(f);
-  const original = await f.capability.fetch(genericWire('inference', { operationId: 'PRIVATE_HISTORICAL_OPERATION',
-    input: { messages: [{ role: 'user', content: 'PRIVATE_HISTORICAL_PROMPT' }] } }));
-  expect(await original.text()).toContain('NATIVE_BEDROCK_STREAM_ERROR');
-  f.restart();
-  const before = await f.activity.getBrowserDetail();
-  const issued = f.sent.map(request => ({ method: request.method, url: request.url }));
-  const events: Array<Record<string, unknown>> = [];
-  const spy = vi.spyOn(console, 'log').mockImplementation(value => {
-    try { const entry = JSON.parse(String(value)); if (entry.module === 'operator-inference') events.push(entry.data); } catch { /* Structured inspection wire. */ }
-  });
-  setLogLevel('info');
-  try {
-    const after = await f.activity.getBrowserDetail();
-    expect(after).toEqual(before);
-    expect(f.sent.map(request => ({ method: request.method, url: request.url }))).toEqual(issued);
-    expect(events).toContainEqual(expect.objectContaining({ stage: 'journal-inspection', outcome: 'observed',
-      activityId: f.activityId, generation: 1, streamError: 'native-error', stopReason: 'none',
-      requestDigest: expect.stringMatching(/^[a-f0-9]{64}$/), responseDigest: expect.stringMatching(/^[a-f0-9]{64}$/) }));
-    expect(JSON.stringify(events)).not.toMatch(/PRIVATE_HISTORICAL|private\.jwt|parent-only|https:\/\//);
-  } finally { spy.mockRestore(); setLogLevel('silent'); }
-}, { inferenceBody: 'data: {"error":{"code":"NATIVE_BEDROCK_STREAM_ERROR","message":"PRIVATE_HISTORICAL_RESPONSE"}}\n\ndata: [DONE]\n\n' }));
-
-describe('REQ-OPERATOR-063: stored SDK failure inspection', () => {
-  const captureInspection = async (run: () => Promise<void>) => {
-    const events: Array<Record<string, unknown>> = [];
-    const output: string[] = [];
-    const spies = (['log', 'warn', 'error'] as const).map(sink => vi.spyOn(console, sink).mockImplementation((...values: unknown[]) => {
-      for (const value of values) {
-        let text: string;
-        try { text = typeof value === 'string' ? value : JSON.stringify(value) ?? String(value); }
-        catch { text = String(value); }
-        output.push(text);
-        try {
-          const entry = JSON.parse(text);
-          if (entry.module === 'operator-inference') events.push(entry.data);
-        } catch { /* Preserve non-JSON output for privacy and logging-OFF assertions. */ }
-      }
-    }));
-    setLogLevel('info');
-    try { await run(); return { events, output }; }
-    finally { for (const spy of spies) spy.mockRestore(); setLogLevel('silent'); }
-  };
-  it.each([
-    ['submission_retry_exhausted', 'submission_retry_exhausted'],
-    ['PRIVATE_SDK_FAILURE_TYPE', 'other'],
-  ])('owner read classifies retained %s without exposing content or restarting work', (type, expected) => fixture(async f => {
-    await start(f);
-    const source = await f.capability.fetch(genericWire('source', { operationId: 'stored-failure-read',
-      url: 'https://api.github.com/repos/another/service/pulls/17' }));
-    expect(source.status).toBe(200);
-    f.settle('submission-1', 'failed', { type, message: 'PRIVATE_SDK_MESSAGE',
-      meta: { reason: 'PRIVATE_SDK_REASON', operation: 'PRIVATE_SDK_OPERATION' } });
-    await f.activity.reconcileDispatcherLease();
-    const before = await f.activity.getBrowserDetail();
-    const outbound = f.sent.map(request => ({ method: request.method, url: request.url }));
-    const childSubmissions = f.childSubmissions.map(request => ({ method: request.method, url: request.url }));
-    const restarted = f.restart();
-    const { events, output } = await captureInspection(async () => {
-      expect(await restarted.getBrowserDetail()).toEqual(before);
-      expect(await restarted.collectBrowserResult()).toEqual({ ok: false, reason: 'not-ready' });
-    });
-    expect(before).toMatchObject({ executionStatus: 'unknown', collectionStatus: 'unavailable', result: null });
-    expect(events).toContainEqual(expect.objectContaining({ stage: 'journal-inspection', boundary: 'projection',
-      outcome: 'failed', activityId: f.activityId, generation: 1, sdkErrorType: expected }));
-    expect(output.join('\n')).not.toMatch(/PRIVATE_SDK|private\.jwt|parent-only|submission-1/);
-    expect(f.sent.map(request => ({ method: request.method, url: request.url }))).toEqual(outbound);
-    expect(f.childSubmissions.map(request => ({ method: request.method, url: request.url }))).toEqual(childSubmissions);
-  }, { repositoryOnly: true }));
-  it('foreign failed settlement cannot create an owner failure classification', () => fixture(async f => {
-    await start(f);
-    f.settle('foreign-submission', 'failed', { type: 'submission_retry_exhausted' });
-    await f.activity.reconcileDispatcherLease();
-    const { events } = await captureInspection(async () => {
-      expect(await f.activity.getBrowserDetail()).toMatchObject({ executionStatus: 'running', result: null });
-    });
-    expect(events.filter(event => event.sdkErrorType !== undefined)).toEqual([]);
-  }));
-  it('REQ-OPERATOR-079: logging OFF suppresses retained SDK failure inspection without changing owner state', () => fixture(async f => {
-    await start(f);
-    f.settle('submission-1', 'failed', { type: 'submission_retry_exhausted' });
-    await f.activity.reconcileDispatcherLease();
-    const { output } = await captureInspection(async () => {
-      expect(await f.activity.getBrowserDetail()).toMatchObject({ executionStatus: 'unknown', result: null,
-        collectionStatus: 'unavailable' });
-    });
-    expect(output).toEqual([]);
-  }, { loggingEnabled: false }));
-});
-
-
-describe('application-owned configuration and generic repository mutation scope', () => {
-  const configuration = { repository: 'acme/updates' };
-  const root = 'https://api.github.com/repos/acme/updates';
-  const options = { ...writableApplication, applicationConfiguration: configuration,
-    applicationInput: { repository: configuration.repository } };
-  const comment = (operationId: string) => ({ operationId, method: 'POST', url: `${root}/issues/17/comments`,
-    body: JSON.stringify({ body: 'Exact application judgment' }) });
-  it('retains opaque configuration and exact mutation bytes across reconstruction, without Root target selection', () => fixture(async f => {
-    await start(f);
-    const initial = f.normalTransport!.requests.find(request => request.path === '/control/plan')!.body.initialData;
-    expect(initial).toMatchObject({ configuration });
-    expect(initial).not.toHaveProperty('admittedTarget');
-    const operation = comment('configured-comment');
-    const response = await applicationCallback(f, 'source', operation);
-    expect(response.status).toBe(200); const bytes = await response.text();
-    f.restart(); await f.drainBackground();
-    expect(await (await applicationCallback(f, 'source', operation)).text()).toBe(bytes);
-    expect(remoteMutations(f).map(request => request.url)).toEqual([operation.url]);
-    expect((await applicationCallback(f, 'source', { ...comment('foreign-repository'),
-      url: 'https://api.github.com/repos/other/repo/issues/17/comments' })).status).toBe(403);
-    expect(remoteMutations(f).map(request => request.url)).toEqual([operation.url]);
-  }, options));
-  it('never replays an unknown configured-repository mutation after reconstruction', () => fixture(async f => {
-    await start(f); f.loseResponse(); const operation = comment('configured-unknown');
-    const response = await applicationCallback(f, 'source', operation);
-    expect(response.status).toBe(409); expect(await response.json()).toMatchObject({ code: 'OPERATOR_OPERATION_UNKNOWN' });
-    f.restoreTransport(); f.restart(); await f.drainBackground();
-    expect((await applicationCallback(f, 'source', operation)).status).toBe(409);
-    expect(remoteMutations(f).map(request => request.url)).toEqual([operation.url]);
-  }, options));
-  it.each(['installation', 'release'] as const)('changed %s authority cannot borrow the original repository grant', changed => fixture(async f => {
-    await start(f);
-    if (changed === 'installation') f.changeInferenceAuthority('installation'); else f.changeConnection({ releaseId: 'replacement' });
-    const outbound = [...f.sent];
-    expect((await applicationCallback(f, 'source', comment('stale-configuration'))).status).toBe(403);
-    expect(f.sent).toEqual(outbound);
-  }, options));
-});
-
-// SDK phase/admission policy is covered in codeflare-operator-dispatcher/test/renovate/
-// ownership-plan.test.ts and legacy-admission-parity.test.ts. Root exercises only
-// generic transport and archived read-only serial evidence here.
-describe('generic Dispatcher runtime and retained legacy evidence', () => {
-  const frozen = [17, 18].map((pullRequest, index) => ({ pullRequest, headSha: String(index + 1).repeat(40) }));
-  const rows = frozen.map(target => ({ ...target, decision: 'DO_NOT_MERGE', comment: 'Archived judgment', outcome: 'NOT_MERGED' }));
-  const finalResult = (f: DispatcherFixture) => ({ ...(f.input as { repository: string }), results: rows });
-  const wire = (path: string, body: unknown, token?: string) => new Request(`https://operator.internal/v1/dispatcher/${path}`, {
-    method: 'POST', headers: { 'content-type': 'application/json', ...(token ? { 'x-codeflare-dispatcher-delivery': token } : {}) }, body: JSON.stringify(body),
-  });
-  const coldOwner = async (f: DispatcherFixture): Promise<DispatcherFixture> => {
-    const activity = f.restart(); await f.drainBackground(); await activity.getAdmission(); await f.drainBackground();
-    return { ...f, activity };
-  };
-  const deadlineSchedule = async (f: DispatcherFixture) => {
-    const row = (await f.activity.listSchedules()).find(row => row.callback === 'reconcileDispatcherLease' && row.type === 'scheduled');
-    expect(row?.type).toBe('scheduled'); return row!;
-  };
-  const deny = async (response: Response) => {
-    expect(response.status).toBe(403); expect(await response.json()).toMatchObject({ code: 'OPERATOR_CAPABILITY_DENIED' });
-  };
-  const protectedRequests = (token: string) => [
-    wire('source', { operationId: 'cold-fenced-comment', method: 'POST', url: 'https://api.github.com/repos/another/service/issues/17/comments', body: '{"body":"must not publish"}' }, token),
-    wire('inference', { operationId: 'cold-fenced-model', input: { messages: [{ role: 'user', content: 'must not infer' }] } }, token),
-  ];
-  const receipt = async (f: DispatcherFixture, operationId: string, token?: string) => {
-    const response = await f.capability.fetch(wire('receipt', { operationId }, token));
-    expect(response.status).toBe(200);
-    return await response.json() as { phase: string; requestDigest: string; responseDigest?: string; method: string; url: string; operationCount: number };
-  };
-  const nativeProviderUrl = 'https://chatgpt.com/backend-api/codex/responses';
-  const nativeBody = JSON.stringify({ model: 'gpt-6.1-sol', input: [], reasoning: { effort: 'low' }, stream: true });
-
-  it.each(['oauth', 'api_key'] as const)(
-    'REQ-OPERATOR-007/047/048: saved OpenAI %s selection uses matching auth, never the separate Codex login', kind => fixture(async f => {
-      const token = kind === 'oauth' ? 'synthetic-openai-account-access' : 'synthetic-openai-api-key';
-      const savedSettings = { defaultProvider: 'openai', defaultModel: 'gpt-6.1-sol', defaultThinkingLevel: 'low' };
-      nativeProfileFiles.set('/owner-bucket/.pi/agent/settings.json', savedSettings);
-      nativeProfileFiles.set('/owner-bucket/.pi/agent/auth.json', {
-        openai: kind === 'oauth'
-          ? { type: 'oauth', access: token, refresh: 'synthetic-openai-refresh', expires: Date.now() + 120_000 }
-          : { type: 'api_key', key: token },
-        'openai-codex': { type: 'oauth', access: 'synthetic-legacy-codex-access', refresh: 'synthetic-legacy-refresh',
-          accountId: 'synthetic-legacy-account', expires: Date.now() + 120_000 },
-      });
-      const savedProfile = structuredClone(nativeProfileFiles);
-      await start(f);
-      const loader = await f.loaderEnv();
-      const selected = JSON.parse(loader.OPERATOR_INFERENCE_SELECTION as string);
-      expect(selected).toMatchObject({ source: 'pi-native', provider: 'openai', model: savedSettings.defaultModel,
-        api: 'openai-responses', reasoningLevel: 'low' });
-      const binding = await f.capability.fetch(genericWire('native-binding', { profileDigest: selected.profileDigest }));
-      expect(binding.status).toBe(200);
-      const bound = await binding.json() as { selection: unknown; auth: { apiKey: string; headers?: Record<string, string | null> } };
-      expect(bound.selection).toEqual(selected);
-      expect(bound.auth.apiKey).toBe(token);
-      const admitted = await f.capability.fetch(genericWire('native-admission', {
-        operationId: 'selected-openai-auth', profileDigest: selected.profileDigest }));
-      expect(admitted.status).toBe(200);
-      const { handle } = await admitted.json() as { handle: string };
-      const headers = new Headers({ 'content-type': 'application/json', authorization: `Bearer ${bound.auth.apiKey}`,
-        'x-codeflare-native-inference': handle });
-      for (const [name, value] of Object.entries(bound.auth.headers ?? {})) {
-        if (value !== null) headers.set(name, value);
-      }
-      const response = await f.capability.fetch(new Request('https://api.openai.com/v1/responses', {
-        method: 'POST', headers, body: nativeBody }));
-      expect(response.status).toBe(201);
-      expect(await response.text()).toBe('selected OpenAI response');
-      expect((await f.capability.fetch(genericWire('native-result', { handle, outcome: 'completed' }))).status).toBe(200);
-      const sent = f.sent.filter(request => request.url === 'https://api.openai.com/v1/responses');
-      expect(sent).toHaveLength(1);
-      expect(sent[0].headers.get('authorization')).toBe(`Bearer ${token}`);
-      expect(sent[0].headers.has('chatgpt-account-id')).toBe(false);
-      expect(await sent[0].clone().json()).toMatchObject({ model: savedSettings.defaultModel, reasoning: { effort: 'low' } });
-      expect(nativeProfileFiles).toEqual(savedProfile);
-      let durable = '';
-      await f.mutateEvidence(async storage => { durable = JSON.stringify([...await storage.list()]); });
-      // OPERATOR is an opaque RPC binding; the test double exposes its private env.
-      const descriptor = { ...loader };
-      delete descriptor.OPERATOR;
-      expect(JSON.stringify(descriptor) + durable).not.toMatch(
-        /synthetic-openai-account-access|synthetic-openai-api-key|synthetic-openai-refresh|synthetic-legacy-codex-access|synthetic-legacy-refresh|synthetic-scoped/);
-    }, { repositoryOnly: true, recovery: true, intent4: false, facetContract: true, nativeInference: true,
-      sourceTransport: async request => request.url === 'https://api.openai.com/v1/responses'
-        ? new Response('selected OpenAI response', { status: 201 }) : Response.json({ ok: true }) }));
-
-  it.each(['revoked', 'cancelled'] as const)(
-    'REQ-OPERATOR-047/048: ordinary native transport needs no phase token and retains %s authority fences after cold replay', fence => fixture(async f => {
-      await start(f);
-      const selected = JSON.parse((await f.loaderEnv()).OPERATOR_INFERENCE_SELECTION as string);
-      const bindingRequest = () => genericWire('native-binding', { profileDigest: selected.profileDigest });
-      const binding = await f.capability.fetch(bindingRequest());
-      expect(binding.status).toBe(200);
-      const bound = await binding.json() as { auth: { apiKey: string }; selection: unknown };
-      expect(bound.selection).toEqual(selected);
-      const admission = { operationId: 'ordinary-native', profileDigest: selected.profileDigest };
-      const admitted = await f.capability.fetch(genericWire('native-admission', admission));
-      expect(admitted.status).toBe(200);
-      const { handle } = await admitted.json() as { handle: string };
-      const request = () => new Request(nativeProviderUrl, { method: 'POST', headers: {
-        'content-type': 'application/json', authorization: `Bearer ${bound.auth.apiKey}`,
-        'chatgpt-account-id': 'synthetic-account', 'x-codeflare-native-inference': handle }, body: nativeBody });
-      const result = () => genericWire('native-result', { handle, outcome: 'completed' });
-      // SDK setup or admission alone is never a committed transport receipt.
-      expect((await f.capability.fetch(result())).status).toBe(403);
-      expect(f.sent.filter(request => request.url === nativeProviderUrl)).toHaveLength(0);
-      const response = await f.capability.fetch(request());
-      expect(response.status).toBe(201);
-      expect(response.headers.get('x-request-id')).toBe('ordinary-native-response');
-      expect(await response.text()).toBe('exact ordinary native bytes');
-      expect((await f.capability.fetch(result())).status).toBe(200);
-      const cold = await coldOwner(f);
-      const retained = await cold.capability.fetch(genericWire('native-admission', admission));
-      expect(retained.status).toBe(200);
-      expect(await retained.json()).toEqual({ handle });
-      const replay = await cold.capability.fetch(request());
-      expect(replay.status).toBe(201);
-      expect(replay.headers.get('x-request-id')).toBe('ordinary-native-response');
-      expect(await replay.text()).toBe('exact ordinary native bytes');
-      expect((await cold.capability.fetch(result())).status).toBe(200);
-      for (const protectedRequest of [bindingRequest(), genericWire('native-admission', admission), request(), result()]) {
-        expect((await cold.staleCapability.fetch(protectedRequest)).status).toBe(403);
-      }
-      if (fence === 'revoked') cold.revoke();
-      else expect(await cold.activity.cancelDrive()).toMatchObject({ ok: true });
-      for (const protectedRequest of [bindingRequest(), genericWire('native-admission', admission), request(), result()]) {
-        expect((await cold.capability.fetch(protectedRequest)).status).toBe(403);
-      }
-      expect(await cold.activity.collectBrowserResult()).toEqual({ ok: false, reason: 'not-ready' });
-      const sent = f.sent.filter(request => request.url === nativeProviderUrl);
-      expect(sent).toHaveLength(1);
-      expect(sent[0].headers.get('x-codeflare-dispatcher-delivery')).toBeNull();
-      expect(sent[0].headers.get('x-codeflare-native-inference')).toBeNull();
-      expect(await sent[0].clone().text()).toBe(nativeBody);
-    }, { repositoryOnly: true, recovery: true, intent4: false, facetContract: true, nativeInference: true,
-      sourceTransport: async request => request.url !== nativeProviderUrl ? Response.json({ ok: true })
-        : new Response('exact ordinary native bytes', { status: 201, headers: { 'x-request-id': 'ordinary-native-response' } }) }));
-
-  it('REQ-OPERATOR-047/048: native zstd inspection denies malformed bodies and forwards original compressed bytes', () => fixture(async f => {
-    // Public Node codec only: CI must expose the same API used by the Parent inspector.
-    // Missing Workerd codec support is a real CI blocker, not a skipped qualification.
-    const { zstdCompressSync } = await import('node:zlib');
-    const compressed = new Uint8Array(zstdCompressSync(new TextEncoder().encode(nativeBody)));
-    await start(f);
-    const selected = JSON.parse((await f.loaderEnv()).OPERATOR_INFERENCE_SELECTION as string);
-    const binding = await f.capability.fetch(genericWire('native-binding', { profileDigest: selected.profileDigest }));
-    expect(binding.status).toBe(200);
-    const bound = await binding.json() as { auth: { apiKey: string } };
-    const admitted = await f.capability.fetch(genericWire('native-admission', {
-      operationId: 'native-compressed', profileDigest: selected.profileDigest }));
-    expect(admitted.status).toBe(200);
-    const { handle } = await admitted.json() as { handle: string };
-    const request = (body: Uint8Array) => new Request(nativeProviderUrl, { method: 'POST', headers: {
-      'content-type': 'application/json', 'content-encoding': 'zstd', authorization: `Bearer ${bound.auth.apiKey}`,
-      'chatgpt-account-id': 'synthetic-account', 'x-codeflare-native-inference': handle }, body });
-    // Invalid compressed input cannot claim or complete the admitted transport.
-    expect((await f.capability.fetch(request(new TextEncoder().encode('not a zstd frame')))).status).toBe(403);
-    expect((await f.capability.fetch(genericWire('native-result', { handle, outcome: 'completed' }))).status).toBe(403);
-    expect(f.sent.filter(request => request.url === nativeProviderUrl)).toHaveLength(0);
-    const response = await f.capability.fetch(request(compressed));
-    expect(response.status).toBe(200);
-    expect(await response.text()).toBe('compressed native response');
-    const sent = f.sent.filter(request => request.url === nativeProviderUrl);
-    expect(sent).toHaveLength(1);
-    expect(sent[0].headers.get('content-encoding')).toBe('zstd');
-    expect(new Uint8Array(await sent[0].clone().arrayBuffer())).toEqual(compressed);
-    expect((await f.capability.fetch(genericWire('native-result', { handle, outcome: 'completed' }))).status).toBe(200);
-  }, { repositoryOnly: true, recovery: true, intent4: false, facetContract: true, nativeInference: true,
-    sourceTransport: async request => request.url !== nativeProviderUrl ? Response.json({ ok: true })
-      : new Response('compressed native response') }));
-
-  it.each(['partial', 'unknown'] as const)(
-    'REQ-OPERATOR-047/048: %s native transport cannot replay or settle after cold reconstruction', failure => fixture(async f => {
-      await start(f);
-      const selected = JSON.parse((await f.loaderEnv()).OPERATOR_INFERENCE_SELECTION as string);
-      const binding = await f.capability.fetch(genericWire('native-binding', { profileDigest: selected.profileDigest }));
-      expect(binding.status).toBe(200);
-      const bound = await binding.json() as { auth: { apiKey: string } };
-      const admission = { operationId: 'native-uncertain', profileDigest: selected.profileDigest };
-      const admitted = await f.capability.fetch(genericWire('native-admission', admission));
-      expect(admitted.status).toBe(200);
-      const { handle } = await admitted.json() as { handle: string };
-      const request = () => new Request(nativeProviderUrl, { method: 'POST', headers: {
-        'content-type': 'application/json', authorization: `Bearer ${bound.auth.apiKey}`,
-        'chatgpt-account-id': 'synthetic-account', 'x-codeflare-native-inference': handle }, body: nativeBody });
-      const response = await f.capability.fetch(request());
-      expect(response.status).toBe(409);
-      expect(await response.json()).toMatchObject({ code: 'OPERATOR_OPERATION_UNKNOWN' });
-      const cold = await coldOwner(f);
-      expect((await cold.capability.fetch(genericWire('native-admission', admission))).status).toBe(409);
-      expect((await cold.capability.fetch(request())).status).toBe(409);
-      for (const outcome of ['completed', 'failed']) {
-        expect((await cold.capability.fetch(genericWire('native-result', { handle, outcome }))).status).toBe(403);
-      }
-      // A new operation label cannot evade the retained canonical wire/attempt fence.
-      const fresh = await cold.capability.fetch(genericWire('native-admission', { ...admission, operationId: 'native-uncertain-fresh' }));
-      expect(fresh.status).toBe(200);
-      const freshHandle = (await fresh.json() as { handle: string }).handle;
-      const freshRequest = request(); freshRequest.headers.set('x-codeflare-native-inference', freshHandle);
-      expect((await cold.capability.fetch(freshRequest)).status).toBe(409);
-      expect(await cold.activity.collectBrowserResult()).toEqual({ ok: false, reason: 'not-ready' });
-      expect(await cold.activity.commitDrive(1, { schemaVersion: 1, status: 'completed', checkpoint: null,
-        result: { repository: 'another/service', results: [] } })).toMatchObject({ ok: false });
-      expect(await cold.activity.collectBrowserResult()).toEqual({ ok: false, reason: 'not-ready' });
-      // A globally uncertain drive is stricter than an operation-local unknown:
-      // after reconstruction neither old nor fresh native work regains authority.
-      expect(await cold.activity.interruptDrive(1)).toMatchObject({ ok: true });
-      const fenced = await coldOwner(cold);
-      for (const protectedRequest of [genericWire('native-binding', { profileDigest: selected.profileDigest }),
-        genericWire('native-admission', admission), genericWire('native-admission', {
-          ...admission, operationId: 'native-after-global-uncertainty' }), request(),
-        genericWire('native-result', { handle, outcome: 'failed' })]) {
-        expect((await fenced.capability.fetch(protectedRequest)).status).toBe(403);
-      }
-      expect(await fenced.activity.collectBrowserResult()).toEqual({ ok: false, reason: 'not-ready' });
-      expect(f.sent.filter(request => request.url === nativeProviderUrl)).toHaveLength(1);
-    }, { repositoryOnly: true, recovery: true, intent4: false, facetContract: true, nativeInference: true,
-      sourceTransport: async request => {
-        if (request.url !== nativeProviderUrl) return Response.json({ ok: true });
-        if (failure === 'unknown') throw new Error('Synthetic provider lost response');
-        return new Response(new ReadableStream<Uint8Array>({ start(controller) {
-          controller.enqueue(new TextEncoder().encode('partial native bytes'));
-        }, pull(controller) { controller.error(new Error('Synthetic provider truncated response')); } }),
-        { headers: { 'content-type': 'text/event-stream' } });
-      } }));
-
-  it.each(['binding', 'send'] as const)(
-    'REQ-OPERATOR-047: expired cached native %s stops with logging OFF and survives cold reconstruction despite updated saved auth', boundary => fixture(async f => {
-      await start(f, 20_000);
-      const selected = JSON.parse((await f.loaderEnv()).OPERATOR_INFERENCE_SELECTION as string);
-      // Saved-profile fixture input: only auth expiry changes, not the admitted selection or lease.
-      nativeProfileFiles.set('/owner-bucket/.pi/agent/auth.json', { 'openai-codex': { type: 'oauth',
-        access: 'synthetic-native-access', refresh: 'synthetic-native-refresh', accountId: 'synthetic-account', expires: Date.now() + 1_000 } });
-      const bindingRequest = () => genericWire('native-binding', { profileDigest: selected.profileDigest });
-      const binding = await f.capability.fetch(bindingRequest());
-      expect(binding.status).toBe(200);
-      const bound = await binding.json() as { auth: { apiKey: string }; expiresAt: number };
-      const admitted = await f.capability.fetch(genericWire('native-admission', {
-        operationId: 'native-expiring', profileDigest: selected.profileDigest }));
-      expect(admitted.status).toBe(200);
-      const { handle } = await admitted.json() as { handle: string };
-      const request = () => new Request(nativeProviderUrl, { method: 'POST', headers: {
-        'content-type': 'application/json', authorization: `Bearer ${bound.auth.apiKey}`,
-        'chatgpt-account-id': 'synthetic-account', 'x-codeflare-native-inference': handle }, body: nativeBody });
-      f.advanceClock(2_000);
-      expect(bound.expiresAt).toBeLessThanOrEqual(Date.now());
-      nativeProfileFiles.set('/owner-bucket/.pi/agent/auth.json', { 'openai-codex': { type: 'oauth',
-        access: 'synthetic-replacement-access', refresh: 'synthetic-replacement-refresh', accountId: 'synthetic-account', expires: Date.now() + 120_000 } });
-      const expired = await f.capability.fetch(boundary === 'binding' ? bindingRequest() : request());
-      expect(expired.status).toBe(403);
-      const authFailure = { code: 'PI_LOGIN_REQUIRED', provider: 'openai-codex', reason: 'expired' };
-      expect(await expired.json()).toEqual({ authFailure });
-      expect(await f.activity.getBrowserDetail()).toMatchObject({ authFailure });
-      const cold = await coldOwner(f);
-      for (const protectedRequest of [bindingRequest(), request(), genericWire('native-admission', {
-        operationId: 'native-after-expiry', profileDigest: selected.profileDigest })]) {
-        const stopped = await cold.capability.fetch(protectedRequest);
-        expect(stopped.status).toBe(403);
-        expect(await stopped.json()).toEqual({ authFailure });
-      }
-      expect((await cold.capability.fetch(genericWire('native-result', { handle, outcome: 'failed' }))).status).toBe(403);
-      expect(await cold.activity.getBrowserDetail()).toMatchObject({ authFailure });
-      expect(await cold.activity.collectBrowserResult()).toEqual({ ok: false, reason: 'not-ready' });
-      expect(f.sent.filter(request => request.url === nativeProviderUrl)).toHaveLength(0);
-    }, { repositoryOnly: true, recovery: true, intent4: false, facetContract: true, nativeInference: true, loggingEnabled: false,
-      sourceTransport: async () => Response.json({ ok: true }) }));
-
-  it('REQ-OPERATOR-007/048: generic Dispatcher bootstrap denies saved High despite approved legacy installation Low', () => fixture(async f => {
-    nativeProfileFiles.set('/owner-bucket/.pi/agent/settings.json', {
-      defaultProvider: 'openai-codex', defaultModel: 'gpt-6.1-sol', defaultThinkingLevel: 'high' });
-    const saved = structuredClone(nativeProfileFiles);
-    expect(await start(f)).toMatchObject({ ok: true, state: { status: 'unknown' } });
-    expect(f.childSubmissions).toEqual([]);
-    expect((await f.activity.getRuntimePlan())?.inferenceSelection).toBeUndefined();
-    expect(nativeProfileFiles).toEqual(saved);
-  }, { repositoryOnly: true, recovery: true, intent4: false, facetContract: true, nativeInference: true }));
-
-  it('REQ-OPERATOR-007/047: unsupported native recovery protocol refuses without managed substitution', () => fixture(async f => {
-    expect(await start(f)).toMatchObject({ ok: true, state: { status: 'unknown' } });
-    expect(f.childSubmissions).toEqual([]);
-    expect(f.sent.filter(request => new URL(request.url).hostname === 'gateway.ai.cloudflare.com'
-      || new URL(request.url).hostname === 'chatgpt.com')).toEqual([]);
-  }, { repositoryOnly: true, recovery: false, intent4: false, facetContract: true, nativeInference: true }));
-
-  it('REQ-OPERATOR-047/048: native response commits before delivery, replays after reconstruction, and rejects stale or late outcomes', async () => {
-    const providerUrl = 'https://chatgpt.com/backend-api/codex/responses';
-    const raw = new TextEncoder().encode('event: response.completed\r\ndata: {"type":"response.completed","response":{"id":"native-one","status":"completed","output_text":"✓"}}\r\n\r\n');
-    let holdNativeResponse = false;
-    let release!: () => void;
-    const complete = new Promise<void>(resolve => { release = resolve; });
-    let entered!: () => void;
-    const sending = new Promise<void>(resolve => { entered = resolve; });
-    await fixture(async f => {
-      try {
-        await start(f);
-        const stamp = await f.activity.getRuntimePlan();
-        const loaded = await f.loaderEnv();
-        expect(typeof loaded.OPERATOR_INFERENCE_SELECTION).toBe('string');
-        const selected = JSON.parse(loaded.OPERATOR_INFERENCE_SELECTION as string);
-        const binding = await f.capability.fetch(genericWire('native-binding', { profileDigest: selected.profileDigest }));
-        expect(binding.status).toBe(200);
-        const bound = await binding.json() as { selection: Record<string, unknown>; auth: { apiKey: string }; expiresAt: number | null };
-        expect(bound.selection).toMatchObject({ source: 'pi-native', provider: 'openai-codex', model: 'gpt-6.1-sol',
-          api: 'openai-codex-responses', reasoningLevel: 'low', profileDigest: selected.profileDigest });
-        expect(JSON.parse(loaded.OPERATOR_INFERENCE_SELECTION as string)).toEqual(bound.selection);
-        expect(bound.auth.apiKey).toBe('synthetic-native-access');
-        expect(bound.expiresAt).toEqual(expect.any(Number));
-        // Inspect every declared metadata value, not the opaque RPC implementation.
-        const descriptor = { ...loaded };
-        delete descriptor.OPERATOR;
-        expect(JSON.stringify(descriptor)).not.toMatch(/synthetic-native-access|synthetic-native-refresh|synthetic-scoped/);
-        const anchor = await f.capability.fetch(genericWire('source', { operationId: 'native-budget-anchor',
-          url: 'https://api.github.com/repos/another/service' }));
-        expect(anchor.status).toBe(200);
-        const budget = () => receipt(f, 'native-budget-anchor');
-        expect(await budget()).toMatchObject({ operationCount: 1 });
-        const admission = { operationId: 'native-logical-operation', profileDigest: selected.profileDigest };
-        const admitted = await f.capability.fetch(genericWire('native-admission', admission));
-        expect(admitted.status).toBe(200);
-        const { handle } = await admitted.json() as { handle: string };
-        expect(handle).toEqual(expect.any(String));
-        expect(handle.length).toBeGreaterThan(0);
-        expect(f.sent.filter(request => request.url === providerUrl)).toHaveLength(0); // Admission is not a physical send.
-        const body = JSON.stringify({ model: 'gpt-6.1-sol', instructions: 'Approved synthetic operator',
-          input: [{ role: 'user', content: [{ type: 'input_text', text: 'Inspect approved input' }] }],
-          reasoning: { effort: 'low' }, stream: true, store: false });
-        const request = (transportHandle = handle, content = body) => new Request(providerUrl, { method: 'POST',
-          headers: { 'content-type': 'application/json', authorization: `Bearer ${bound.auth.apiKey}`,
-            'chatgpt-account-id': 'synthetic-account', 'x-codeflare-native-inference': transportHandle }, body: content });
-        expect((await f.capability.fetch(request('invalid-native-handle'))).status).toBe(403);
-        expect(f.sent.filter(request => request.url === providerUrl)).toHaveLength(0);
-        holdNativeResponse = true;
-        let delivered = false;
-        const first = f.capability.fetch(request()).then(response => { delivered = true; return response; });
-        await Promise.race([sending, first.then(() => { throw new Error('Native response escaped before transport commitment'); })]);
-        const duplicate = f.capability.fetch(request());
-        expect((await f.capability.fetch(request(handle, body.replace('Inspect approved input', 'Changed input')))).status).toBe(409);
-        expect(await budget()).toMatchObject({ operationCount: 2 });
-        expect(delivered).toBe(false); // Incomplete transport bytes cannot escape the durable commit.
-        release();
-        for (const response of await Promise.all([first, duplicate])) {
-          expect(response.status).toBe(201);
-          expect(response.headers.get('content-type')).toBe('text/event-stream; charset=utf-8');
-          expect(response.headers.get('x-request-id')).toBe('native-request-one');
-          expect(response.headers.get('set-cookie')).toBeNull();
-          expect(new Uint8Array(await response.arrayBuffer())).toEqual(raw);
-        }
-        const sent = f.sent.filter(request => request.url === providerUrl);
-        expect(sent).toHaveLength(1);
-        expect(sent[0].headers.get('x-codeflare-native-inference')).toBeNull();
-        expect(sent[0].headers.get('authorization')).toBe('Bearer synthetic-native-access');
-        expect(sent[0].headers.get('chatgpt-account-id')).toBe('synthetic-account');
-        expect(await sent[0].clone().text()).toBe(body);
-        expect((await f.capability.fetch(genericWire('native-result', { handle, outcome: 'completed' }))).status).toBe(200);
-        expect(await f.activity.getRuntimePlan()).toEqual(stamp); // A native outcome is not an SDK submission settlement.
-        expect(await f.activity.collectBrowserResult()).toEqual({ ok: false, reason: 'not-ready' });
-        const cold = await coldOwner(f);
-        const reAdmitted = await cold.capability.fetch(genericWire('native-admission', admission));
-        expect(reAdmitted.status).toBe(200);
-        const retained = await reAdmitted.json() as { handle: string };
-        const replay = await cold.capability.fetch(request(retained.handle));
-        expect(replay.status).toBe(201);
-        expect(replay.headers.get('content-type')).toBe('text/event-stream; charset=utf-8');
-        expect(replay.headers.get('x-request-id')).toBe('native-request-one');
-        expect(replay.headers.get('set-cookie')).toBeNull();
-        expect(new Uint8Array(await replay.arrayBuffer())).toEqual(raw);
-        expect(await receipt(cold, 'native-budget-anchor')).toMatchObject({ operationCount: 2 });
-        const freshOperation = await cold.capability.fetch(genericWire('native-admission', {
-          ...admission, operationId: 'native-fresh-label-same-wire' }));
-        expect(freshOperation.status).toBe(200);
-        const freshHandle = (await freshOperation.json() as { handle: string }).handle;
-        const conflict = await cold.capability.fetch(request(freshHandle));
-        expect(conflict.status).toBe(409);
-        expect(await conflict.json()).toMatchObject({ code: 'OPERATOR_OPERATION_CONFLICT' });
-        expect((await cold.capability.fetch(genericWire('native-result', { handle: freshHandle, outcome: 'completed' }))).status).toBe(403);
-        expect(f.sent.filter(request => request.url === providerUrl)).toHaveLength(1);
-        for (const stale of [genericWire('native-binding', { profileDigest: selected.profileDigest }),
-          genericWire('native-admission', admission), request(retained.handle)]) {
-          expect((await cold.staleCapability.fetch(stale)).status).toBe(403);
-        }
-        expect(JSON.stringify(await cold.activity.getRuntimePlan())).not.toMatch(/synthetic-native-access|synthetic-native-refresh|synthetic-scoped/);
-        expect(await cold.activity.cancelDrive()).toMatchObject({ ok: true });
-        const fenced = await cold.activity.getBrowserDetail();
-        expect((await cold.capability.fetch(genericWire('native-result', { handle: retained.handle, outcome: 'completed' }))).status).toBe(403);
-        expect(await cold.activity.getBrowserDetail()).toEqual(fenced);
-        expect(await cold.activity.collectBrowserResult()).toEqual({ ok: false, reason: 'not-ready' });
-        expect(f.sent.filter(request => request.url === providerUrl)).toHaveLength(1);
-      } finally { release(); }
-    }, { repositoryOnly: true, recovery: true, intent4: false, facetContract: true, nativeInference: true,
-      sourceTransport: async request => request.url !== providerUrl ? Response.json({ ok: true })
-        : new Response(holdNativeResponse ? new ReadableStream<Uint8Array>({ start(controller) {
-        controller.enqueue(raw.slice(0, 23)); entered();
-        void complete.then(() => { controller.enqueue(raw.slice(23)); controller.close(); });
-      } }) : raw, { status: 201, headers: { 'content-type': 'text/event-stream; charset=utf-8',
-        'x-request-id': 'native-request-one', 'set-cookie': 'synthetic-private-cookie' } }) });
-  });
-
-  it.each([401, 403])('REQ-OPERATOR-047: native auth rejection crosses real egress and persists safe recovery with logging OFF (HTTP %s)', async status => {
-    const providerUrl = 'https://chatgpt.com/backend-api/codex/responses';
-    await fixture(async f => {
-      await start(f);
-      const loaded = await f.loaderEnv();
-      expect(typeof loaded.OPERATOR_INFERENCE_SELECTION).toBe('string');
-      const selected = JSON.parse(loaded.OPERATOR_INFERENCE_SELECTION as string);
-      const binding = await f.capability.fetch(genericWire('native-binding', { profileDigest: selected.profileDigest }));
-      expect(binding.status).toBe(200);
-      const bound = await binding.json() as { auth: { apiKey: string } };
-      const admitted = await f.capability.fetch(genericWire('native-admission', {
-        operationId: 'native-auth-rejection', profileDigest: selected.profileDigest }));
-      expect(admitted.status).toBe(200);
-      const { handle } = await admitted.json() as { handle: string };
-      const response = await f.capability.fetch(new Request(providerUrl, { method: 'POST',
-        headers: { 'content-type': 'application/json', authorization: `Bearer ${bound.auth.apiKey}`,
-          'chatgpt-account-id': 'synthetic-account', 'x-codeflare-native-inference': handle },
-        body: JSON.stringify({ model: 'gpt-6.1-sol', input: [], reasoning: { effort: 'low' }, stream: true }) }));
-      expect(response.status).toBe(status);
-      const value = await response.json();
-      const authFailure = { code: 'PI_LOGIN_REQUIRED', reason: 'rejected', provider: 'openai-codex' };
-      expect(value).toMatchObject({ authFailure });
-      expect(JSON.stringify(value)).not.toMatch(/synthetic-native-access|synthetic-native-refresh|private-upstream-detail/);
-      expect(await f.activity.getBrowserDetail()).toMatchObject({ authFailure });
-      expect((await f.capability.fetch(genericWire('native-binding', {
-        profileDigest: selected.profileDigest }))).status).toBe(403);
-      expect(JSON.stringify(await f.activity.getRuntimePlan())).not.toMatch(/synthetic-native-access|synthetic-native-refresh/);
-      expect(f.sent.filter(request => request.url === providerUrl)).toHaveLength(1);
-      nativeProfileFiles.set('/owner-bucket/.pi/agent/auth.json', { 'openai-codex': { type: 'oauth',
-        access: 'synthetic-replacement-access', refresh: 'synthetic-replacement-refresh',
-        accountId: 'synthetic-account', expires: Date.now() + 120_000 } });
-      const cold = await coldOwner(f);
-      const stopped = await cold.capability.fetch(genericWire('native-binding', { profileDigest: selected.profileDigest }));
-      expect(stopped.status).toBe(403);
-      expect(await stopped.json()).toEqual({ authFailure });
-      expect((await cold.capability.fetch(genericWire('native-admission', {
-        operationId: 'native-after-auth-rejection', profileDigest: selected.profileDigest }))).status).toBe(403);
-      expect(await cold.activity.getBrowserDetail()).toMatchObject({ authFailure });
-      expect(await cold.activity.collectBrowserResult()).toEqual({ ok: false, reason: 'not-ready' });
-      expect(f.sent.filter(request => request.url === providerUrl)).toHaveLength(1);
-    }, { repositoryOnly: true, recovery: true, intent4: false, facetContract: true, nativeInference: true, loggingEnabled: false,
-      sourceTransport: async request => request.url !== providerUrl ? Response.json({ ok: true })
-        : Response.json({ error: { code: 'invalid_api_key', message: 'private-upstream-detail synthetic-native-access' } }, { status }) });
-  });
-
-  it.each([1, 2])('generic delivery %i recovers its exact lost ACK without replacing input, UID, key or expiry', ordinal => fixture(async f => {
-    if (ordinal === 1) f.normalTransport!.loseAcknowledgement();
-    await start(f);
-    if (ordinal === 2) {
-      const first = await applicationContext(f);
-      f.normalTransport!.loseAcknowledgement();
-      f.normalTransport!.settleSubmission(first.receipt.submissionId, 'completed');
-      await f.activity.reconcileDispatcherLease();
-    }
-    const dispatch = () => f.normalTransport!.requests.filter(request => request.path === '/control/dispatch');
-    const original = structuredClone(dispatch().at(-1)!);
-    const admissions = structuredClone([...f.normalTransport!.admissions.values()]);
-    const deadline = (await f.activity.getRuntimePlan())!.deadline;
-    const cold = await coldOwner(f); await cold.activity.reconcileDispatcherLease();
-    expect(dispatch().filter(request => request.body.idempotencyKey === original.body.idempotencyKey).length).toBeGreaterThan(1);
-    for (const replay of dispatch().filter(request => request.body.idempotencyKey === original.body.idempotencyKey)) expect(replay).toEqual(original);
-    expect([...f.normalTransport!.admissions.values()]).toEqual(admissions);
-    const current = await applicationContext(cold);
-    expect(current.receipt).toMatchObject(admissions[ordinal - 1].receipt);
-    expect(current.delivery.ordinal).toBe(ordinal);
-    expect((await cold.activity.getRuntimePlan())!.deadline).toBe(deadline);
-    expect(await cold.activity.beginDrive()).toEqual({ ok: false, reason: 'drive-active' });
-    expect(await cold.activity.collectBrowserResult()).toEqual({ ok: false, reason: 'not-ready' });
-    expect(f.sent).toEqual([]);
-  }, { ...writableApplication, applicationPlan: request => request.checkpoint === null
-    ? { kind: 'dispatch', checkpoint: 'first', message: { kind: 'user', body: 'First opaque work' }, context: {} }
-    : request.checkpoint === 'first'
-      ? { kind: 'dispatch', checkpoint: 'second', message: { kind: 'user', body: 'Second opaque work' }, context: {} }
-      : { kind: 'complete', checkpoint: 'done', result: { completed: true } } }));
-
-  it.each([true, false])('REQ-OPERATOR-081 AC2: refused normal dispatch retains validated SDK header only with logging=%s', loggingEnabled => fixture(async f => {
-    const report = await runtimeEnvelope(f);
-    // Pre-admission evidence has no SDK receipt/root yet; never invent those coordinates.
-    report.sdk = { attemptId: 'PRIVATE_REFUSED_ATTEMPT' };
-    f.admissionFault(() => Response.json({ error: 'PRIVATE_REFUSED_DISPATCH' }, { status: 400,
-      headers: { 'x-codeflare-sdk-diagnostics': encodeSdkHeader({ version: 1, records: [report],
-        outbox: { through: 1, dropped: 0, status: 'available' } }) } }));
-    await start(f); await f.activity.reconcileDispatcherLease(); await f.drainBackground();
-    expect(f.normalTransport!.admissions.size).toBe(0);
-    expect(await f.activity.getBrowserDetail()).toMatchObject({ executionStatus: 'unknown', result: null });
-    const { records } = await diagnosticTraversal(diagnosticsBrowser(f));
-    const imported = records.filter(record => record.owner === 'sdk');
-    if (loggingEnabled) expect(imported).toEqual(expect.arrayContaining([expect.objectContaining({
-      boundary: 'model', code: report.code, outcome: 'failed',
-      correlation: expect.objectContaining({ sdkAttemptDigest: await digest('PRIVATE_REFUSED_ATTEMPT') }),
-    })]));
-    else expect(imported).toEqual([]);
-    expect(JSON.stringify(records)).not.toMatch(/PRIVATE_REFUSED|private\.jwt/);
-    expect(await f.activity.collectBrowserResult()).toEqual({ ok: false, reason: 'not-ready' });
-    expect(f.sent).toEqual([]);
-  }, { ...writableApplication, sdkDiagnostics: true, loggingEnabled }));
-
-  it.each([500, 503])('pre-admission HTTP%i preserves the saved application wire through cold recovery', status => fixture(async f => {
-    f.admissionFault(() => Response.json({ error: 'PRIVATE_ADMISSION_RESPONSE' }, { status }));
-    await start(f);
-    const original = structuredClone(f.normalTransport!.requests.find(request => request.path === '/control/dispatch')!);
-    expect(f.normalTransport!.admissions.size).toBe(0);
-    const deadline = (await f.activity.getRuntimePlan())!.deadline;
-    f.admissionFault(undefined);
-    const cold = await coldOwner(f); await cold.activity.reconcileDispatcherLease();
-    const admissions = [...f.normalTransport!.admissions.values()];
-    expect(admissions).toHaveLength(1); expect(JSON.parse(admissions[0].wire)).toEqual(original.body);
-    expect((await applicationContext(cold)).receipt).toEqual(admissions[0].receipt);
-    expect((await cold.activity.getRuntimePlan())!.deadline).toBe(deadline);
-    expect(f.sent).toEqual([]);
-  }, writableApplication));
-
-  it.each([400, 401, 403, 404])('definitive admission HTTP%i fences without adopting a new SDK incarnation', status => fixture(async f => {
-    f.admissionFault(() => Response.json({ error: { type: 'agent_instance_not_found', detail: 'PRIVATE_ADMISSION_BODY' } }, { status }));
-    await start(f);
-    await f.activity.reconcileDispatcherLease();
-    expect(await f.activity.getBrowserDetail()).toMatchObject({ executionStatus: 'unknown', result: null });
-    const requests = structuredClone(f.normalTransport!.requests);
-    f.admissionFault(undefined); const cold = await coldOwner(f); await cold.activity.reconcileDispatcherLease();
-    expect(f.normalTransport!.admissions.size).toBe(0);
-    expect(f.normalTransport!.requests).toEqual(requests);
-    expect(await cold.activity.collectBrowserResult()).toEqual({ ok: false, reason: 'not-ready' });
-    expect(f.sent).toEqual([]);
-  }, { ...writableApplication, loggingEnabled: false }));
-
-  it.each(['pending', 'unavailable'] as const)('repeated %s normal observations never renew the original deadline or replace work', mode => fixture(async f => {
-    await start(f); const original = await applicationContext(f);
-    const admissions = structuredClone([...f.normalTransport!.admissions.values()]);
-    const deadline = await deadlineSchedule(f);
-    const cold = await coldOwner(f);
-    for (let index = 0; index < 3; index++) {
-      if (mode === 'unavailable') f.normalTransport!.failNextRead(503);
-      await cold.activity.reconcileDispatcherLease();
-      expect(await applicationContext(cold)).toEqual(original);
-      expect([...f.normalTransport!.admissions.values()]).toEqual(admissions);
-      expect((await deadlineSchedule(cold)).time).toBe(deadline.time);
-      expect(await cold.activity.collectBrowserResult()).toEqual({ ok: false, reason: 'not-ready' });
-    }
-    f.normalTransport!.settleSubmission(original.receipt.submissionId, 'completed');
-    await cold.activity.reconcileDispatcherLease();
-    expect(await cold.activity.collectBrowserResult()).toMatchObject({ ok: true, detail: { result: { completed: true } } });
-  }, writableApplication));
-
-  it.each(['expired', 'exact-deadline', 'expiry-during-authorization', 'installation-revoked', 'invoker-removed',
-    'session-revoked', 'cancelled', 'cancel-during-authorization', 'inputDigest', 'artifactDigest', 'release'] as const)(
-    'generic cold recovery cannot cross the %s fence or commit a late result', boundary => fixture(async f => {
-      f.normalTransport!.loseAcknowledgement(); await start(f);
-      const admissions = structuredClone([...f.normalTransport!.admissions.values()]);
-      const token = applicationToken(f); const deadline = (await f.activity.getRuntimePlan())!.deadline;
-      if (boundary === 'expired') f.expire();
-      else if (boundary === 'exact-deadline') f.setClock(deadline);
-      else if (boundary === 'expiry-during-authorization') f.afterRegistryResolve(async () => { f.expire(); });
-      else if (boundary === 'installation-revoked') f.revoke();
-      else if (boundary === 'invoker-removed') f.revokeGrant();
-      else if (boundary === 'session-revoked') f.revokeSession();
-      else if (boundary === 'cancelled') await f.activity.cancelDrive();
-      else if (boundary === 'cancel-during-authorization') f.afterRegistryResolve(async () => { await f.activity.cancelDrive(); });
-      else if (boundary === 'release') f.changeConnection({ releaseId: 'replacement' });
-      else await f.changeRetiredPin(boundary);
-      const cold = await coldOwner(f); await cold.activity.reconcileDispatcherLease();
-      await deny(await applicationCallback(cold, 'source', { operationId: 'late-source', url: 'https://api.github.com/repos/another/service' }, token));
-      f.normalTransport!.settle('completed'); await cold.activity.reconcileDispatcherLease();
-      expect((await cold.activity.commitDrive(1, { schemaVersion: 1, status: 'completed', checkpoint: null, result: { tooLate: true } })).ok).toBe(false);
-      expect(await cold.activity.collectBrowserResult()).toEqual({ ok: false, reason: 'not-ready' });
-      expect([...f.normalTransport!.admissions.values()]).toEqual(admissions);
-      expect((await cold.activity.getBrowserDetail())!.result).toBeNull(); expect(f.sent).toEqual([]);
-    }, writableApplication));
-
-  it('cancellation during an outstanding ACK retains the original abort receipt without reopening work', () => fixture(async f => {
-    const ack = f.normalTransport!.delayAcknowledgement(); const starting = start(f);
-    try {
-      await within(ack.entered, 'normal acceptance');
-      const original = structuredClone([...f.normalTransport!.admissions.values()]);
-      const token = applicationToken(f);
-      expect(await f.activity.cancelDrive()).toMatchObject({ ok: true, state: { generation: 2, status: 'cancel-requested' } });
-      ack.release(); await starting;
-      const cold = await coldOwner(f); await cold.activity.reconcileDispatcherLease();
-      await deny(await applicationCallback(cold, 'source', { operationId: 'after-cancel', url: 'https://api.github.com/repos/another/service' }, token));
-      expect([...f.normalTransport!.admissions.values()]).toEqual(original);
-      expect(await cold.activity.getBrowserDetail()).toMatchObject({ executionStatus: 'cancel-requested', result: null });
-      expect(await cold.activity.collectBrowserResult()).toEqual({ ok: false, reason: 'not-ready' });
-      expect((await cold.activity.commitDrive(1, { schemaVersion: 1, status: 'completed', checkpoint: null, result: {} })).ok).toBe(false);
-      expect(f.sent).toEqual([]);
-    } finally { ack.release(); await starting; }
-  }, writableApplication));
-
-  it.each([false, true])('a lost write response remains unknown even if application evidence claims deferred=%s', deferred => fixture(async f => {
-    await start(f); const current = await applicationContext(f);
-    const operation = { operationId: 'unknown-application-write', method: 'POST',
-      url: 'https://api.github.com/repos/another/service/issues/17/comments', body: '{"body":"Original intended comment"}' };
-    f.loseResponse();
-    const unknown = await applicationCallback(f, 'source', operation);
-    expect(unknown.status).toBe(409); expect(await unknown.json()).toMatchObject({ code: 'OPERATOR_OPERATION_UNKNOWN' });
-    f.restoreTransport(); const cold = await coldOwner(f);
-    expect((await applicationCallback(cold, 'source', operation)).status).toBe(409);
-    expect(await (await applicationCallback(cold, 'receipt', { operationId: operation.operationId })).json()).toMatchObject({ phase: 'unknown', operationCount: 1 });
-    f.normalTransport!.settleSubmission(current.receipt.submissionId, 'failed', [
-      { name: 'assessment', data: { outcome: deferred ? 'DEFERRED' : 'NOT_MERGED' } },
-    ]);
-    await cold.activity.reconcileDispatcherLease();
-    expect(await cold.activity.getBrowserDetail()).toMatchObject({ executionStatus: 'unknown', result: null });
-    expect(await cold.activity.collectBrowserResult()).toEqual({ ok: false, reason: 'not-ready' });
-    expect(f.normalTransport!.admissions.size).toBe(1);
-    expect(remoteMutations(f)).toHaveLength(1);
-    expect(await f.readRemoteComments()).toEqual([{ id: 91, body: 'Original intended comment', user: { id: 42 } }]);
-  }, writableApplication));
-
-  it('an in-flight model failure cannot authorize a successor or publish a late result after cancellation', async () => {
-    let entered!: () => void; let release!: () => void;
-    const sending = new Promise<void>(resolve => { entered = resolve; });
-    const held = new Promise<void>(resolve => { release = resolve; });
-    await fixture(async f => {
-      await start(f);
-      const admissions = structuredClone([...f.normalTransport!.admissions.values()]);
-      const pending = applicationCallback(f, 'inference', { operationId: 'late-model',
-        context: { messages: [{ role: 'user', content: 'Original model input' }] }, options: {} });
-      try {
-        await within(sending, 'configured model entered'); await f.activity.cancelDrive();
-        release(); const denied = await pending;
-        expect(denied.status).toBe(409); expect(await denied.json()).toMatchObject({ code: 'OPERATOR_OPERATION_UNKNOWN' });
-        expect(await f.activity.getBrowserDetail()).toMatchObject({ executionStatus: 'cancel-requested', result: null });
-        expect(await f.activity.collectBrowserResult()).toEqual({ ok: false, reason: 'not-ready' });
-        expect([...f.normalTransport!.admissions.values()]).toEqual(admissions);
-      } finally { release(); await pending; }
-    }, { ...writableApplication, ownerTransport: async request => {
-      if (new URL(request.url).pathname !== '/operator-inference') return undefined;
-      entered(); await held; throw new Error('Original configured inference failed');
-    } });
-  });
-
-  it('a configured model failure is operation-local, cannot resend, and leaves independent source capacity', () => fixture(async f => {
-    await start(f); const current = await applicationContext(f);
-    const model = { operationId: 'failed-configured-model', context: { messages: [{ role: 'user', content: 'Original work' }] }, options: {} };
-    const failed = await applicationCallback(f, 'inference', model);
-    expect(failed.status).toBe(409); expect(await failed.json()).toMatchObject({ code: 'OPERATOR_OPERATION_UNKNOWN' });
-    const attempts = f.ownerPortRequests.filter(request => new URL(request.url).pathname === '/operator-inference');
-    expect(attempts).toHaveLength(1);
-    expect((await applicationCallback(f, 'inference', model)).status).toBe(409);
-    expect(f.ownerPortRequests.filter(request => new URL(request.url).pathname === '/operator-inference')).toEqual(attempts);
-    expect(await applicationContext(f)).toEqual(current);
-    expect((await applicationCallback(f, 'source', { operationId: 'after-model-failure', url: 'https://api.github.com/repos/another/service' })).status).toBe(200);
-    expect(await (await applicationCallback(f, 'receipt', { operationId: 'after-model-failure' })).json()).toMatchObject({ operationCount: 2 });
-    expect(await f.activity.getBrowserDetail()).toMatchObject({ executionStatus: 'running', result: null });
-  }, { ...writableApplication, ownerTransport: async request => new URL(request.url).pathname === '/operator-inference'
-    ? Response.json({ error: 'PRIVATE_MODEL_FAILURE' }, { status: 503 }) : undefined }));
-
-  it('failed normal abort preserves the fence and retries only the original abort, never dispatch', () => fixture(async f => {
-    await start(f); const original = await applicationContext(f);
-    const admissions = structuredClone([...f.normalTransport!.admissions.values()]);
-    const outgoing = globalThis.fetch; const aborts: unknown[] = []; let unavailable = true;
-    vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
-      const request = new Request(input, init);
-      if (new URL(request.url).pathname === '/control/abort') {
-        aborts.push(await request.clone().json());
-        if (unavailable) throw Error('PRIVATE_ABORT_UNAVAILABLE');
-      }
-      return outgoing(request);
-    });
-    try {
-      await expect(f.activity.cancelDrive()).rejects.toThrow();
-      expect(await f.activity.getBrowserDetail()).toMatchObject({ executionStatus: 'cancel-requested', result: null });
-      await deny(await applicationCallback(f, 'source', { operationId: 'during-abort', url: 'https://api.github.com/repos/another/service' }));
-      unavailable = false; const cold = await coldOwner(f);
-      expect(await cold.activity.cancelDrive()).toMatchObject({ ok: true });
-      expect(aborts).toHaveLength(2); expect(aborts[1]).toEqual(aborts[0]);
-      expect(aborts[0]).toMatchObject({ receipt: original.receipt });
-      expect([...f.normalTransport!.admissions.values()]).toEqual(admissions);
-      expect(await cold.activity.collectBrowserResult()).toEqual({ ok: false, reason: 'not-ready' });
-      expect((await cold.activity.getBrowserDetail())!).not.toHaveProperty('sdkCleanupReleased');
-    } finally { unavailable = false; vi.stubGlobal('fetch', outgoing); }
-  }, writableApplication));
-
-  it.each([false, true])('application preparation attributes only its actual admitted delivery (valid input=%s)', valid => fixture(async f => {
-    await start(f); const original = await applicationContext(f);
-    const body = { operationId: 'current-preparation', method: 'POST', body: '{"body":"PRIVATE_PROMPT"}',
-      url: valid ? 'https://api.github.com/repos/foreign/repo/issues/17/comments' : false };
-    const response = await applicationCallback(f, 'source', body);
-    expect(response.status).toBe(403);
-    expect(await response.json()).toMatchObject({ reason: valid ? 'policy-denied' : 'request-invalid' });
-    const failure = (await preparationFailures(f)).at(-1)!;
-    expect(failure).toMatchObject({ generation: 1, preparation: { route: 'source', step: valid ? 'capability' : 'parse',
-      failureClass: valid ? 'authority-denied' : 'invalid-wire' } });
-    expect(failure.correlation).toEqual({ deliveryDigest: await digest(original.delivery.token),
-      submissionDigest: await digest(original.receipt.submissionId),
-      ...(valid ? { requestDigest: await digest(JSON.stringify({ path: '/v1/dispatcher/source', body })) } : {}) });
-    expect(JSON.stringify(failure)).not.toMatch(/PRIVATE_PROMPT|current-preparation|private\.jwt/);
-    expect(await applicationContext(f)).toEqual(original);
-    expect(await f.activity.collectBrowserResult()).toEqual({ ok: false, reason: 'not-ready' });
-  }, { ...writableApplication, capabilities: ['fetch'] }));
-
-  it.each(['missing', 'spoofed', 'stale'] as const)('a %s delivery cannot borrow current source authority or attribution', tokenKind => fixture(async f => {
-    await start(f); const original = await applicationContext(f);
-    if (tokenKind === 'stale') {
-      f.normalTransport!.settleSubmission(original.receipt.submissionId, 'completed');
-      await f.activity.reconcileDispatcherLease();
-    }
-    const current = await applicationContext(f);
-    const body = { operationId: 'wrong-delivery', url: 'https://api.github.com/repos/another/service' };
-    const request = normalCallback(f.activityId, 'source', body, tokenKind === 'missing' ? {}
-      : { 'x-codeflare-dispatcher-delivery': tokenKind === 'stale' ? original.delivery.token : 'forged-delivery' });
-    await deny(await f.installationCapability.fetch(request));
-    const failure = (await preparationFailures(f)).at(-1)!;
-    expect(failure).toMatchObject({ generation: 1, code: 'authority-denied', correlation: {} });
-    expect(await applicationContext(f)).toEqual(current);
-    expect((await applicationCallback(f, 'source', { ...body, operationId: 'current-delivery' })).status).toBe(200);
-    expect(f.normalTransport!.admissions.size).toBe(tokenKind === 'stale' ? 2 : 1);
-  }, { ...writableApplication, applicationPlan: request => request.checkpoint === 'second'
-    ? { kind: 'complete', checkpoint: 'done', result: {} }
-    : { kind: 'dispatch', checkpoint: request.checkpoint === null ? 'first' : 'second',
-      context: {}, message: { kind: 'user', body: 'Opaque next work' } } }));
-
-  it('a gated preparation cannot attribute its old parse failure to the successor application delivery', () => fixture(async f => {
-    await start(f); const original = await applicationContext(f);
-    let entered!: () => void; let release!: () => void;
-    const reading = new Promise<void>(resolve => { entered = resolve; }); const held = new Promise<void>(resolve => { release = resolve; });
-    const body = new ReadableStream<Uint8Array>({ async pull(controller) {
-      entered(); await held; controller.enqueue(new TextEncoder().encode('{"operationId":"old-preparation","url":false}')); controller.close();
-    } }, { highWaterMark: 0 });
-    const pending = f.installationCapability.fetch(new Request(normalCallback(f.activityId, 'source', {},
-      { 'x-codeflare-dispatcher-delivery': original.delivery.token }), { method: 'POST', body }));
-    try {
-      await within(reading, 'original authorized body read');
-      f.normalTransport!.settleSubmission(original.receipt.submissionId, 'completed'); await f.activity.reconcileDispatcherLease();
-      const successor = await applicationContext(f); expect(successor.receipt.submissionId).not.toBe(original.receipt.submissionId);
-      release(); await invalidPreparationRefusal(await within(pending, 'old parse failure'));
-      const failure = (await preparationFailures(f)).at(-1)!;
-      expect(failure).toMatchObject({ code: 'tool-failed', correlation: {}, preparation: { step: 'parse' } });
-      expect(await applicationContext(f)).toEqual(successor);
-      expect(await f.activity.getBrowserDetail()).toMatchObject({ executionStatus: 'running', result: null });
-    } finally { release(); await pending; }
-  }, { ...writableApplication, applicationPlan: request => request.checkpoint === 'second'
-    ? { kind: 'complete', checkpoint: 'done', result: {} }
-    : { kind: 'dispatch', checkpoint: request.checkpoint === null ? 'first' : 'second',
-      context: {}, message: { kind: 'user', body: 'Opaque next work' } } }));
-
-  it.each(['completed', 'failed'] as const)(
-    'a retired-controller %s reply preserves its receipt but cannot admit a successor or mint an assessment', outcome => fixture(async f => {
-      await start(f);
-      const original = structuredClone([...f.normalTransport!.admissions.values()]);
-      const deadline = (await f.activity.getRuntimePlan())!.deadline;
-      const oldProgress = { version: 1, scope: 'submission', generation: 1,
-        submissionId: original[0].receipt.submissionId, phase: { kind: 'discovery' },
-        next: { kind: 'target', index: 0, target: frozen[0] }, targets: frozen };
-      f.normalTransport!.failNextRead(503);
-      await f.activity.reconcileDispatcherLease();
-      expect(await f.activity.getBrowserDetail()).toMatchObject({ executionStatus: 'running', result: null });
-      expect([...f.normalTransport!.admissions.values()]).toEqual(original);
-      f.normalTransport!.settle(outcome, [{ name: 'dispatcher-progress', data: oldProgress }]);
-      await f.activity.reconcileDispatcherLease();
-      expect(await f.activity.getBrowserDetail()).toMatchObject({ executionStatus: 'unknown', result: null,
-        collectionStatus: 'unavailable' });
-      expect(await f.activity.collectBrowserResult()).toEqual({ ok: false, reason: 'not-ready' });
-      const activity = f.restart(); await f.drainBackground(); await activity.reconcileDispatcherLease();
-      expect(await activity.getBrowserDetail()).toMatchObject({ executionStatus: 'unknown', result: null });
-      expect([...f.normalTransport!.admissions.values()]).toEqual(original);
-      expect((await activity.getRuntimePlan())!.deadline).toBe(deadline);
-      await f.mutateEvidence(async storage => {
-        expect(await storage.get('dispatcher:lease')).toMatchObject({ wire: JSON.parse(original[0].wire), receipt: original[0].receipt });
-        expect(await storage.get('dispatcher:result:1')).toBeUndefined();
-      });
-      expect(f.sent).toEqual([]);
-    }, { repositoryOnly: true, normalHosting: true, intent4: true, loggingEnabled: false }));
-
-  // Domain retry eligibility is owned by Dispatcher/test/renovate/legacy-admission-parity.test.ts.
-  // Root's supported proof/retire APIs are exercised locally in application-execution.test.ts
-  // (including 5a4c2eaf/266843f1), with its independent authoritative ledger fixture.
-  it.each(['pending', 'completed', 'unknown'] as const)(
-    'retired retry/publication RPCs refuse without changing the original %s execution', status => fixture(async f => {
-      await start(f);
-      if (status === 'completed') {
-        f.normalTransport!.settle('completed', [{ name: 'opaque-result', data: { deferred: true } }]);
-        await f.activity.reconcileDispatcherLease();
-        expect(await f.activity.collectBrowserResult()).toMatchObject({ ok: true, detail: { result: { completed: true } } });
-      } else if (status === 'unknown') await f.activity.interruptDrive(1);
-      await f.drainBackground();
-      let before!: Map<string, unknown>;
-      await f.mutateEvidence(async storage => { before = structuredClone(await storage.list()); });
-      const requests = structuredClone(f.normalTransport!.requests);
-      const effects = [...f.sent];
-      const coordinates = { repositoryId: f.proof.repositoryId, pullRequest: f.proof.pullRequest, head: f.proof.head };
-      for (const original of [f.proof, null, { ...f.proof, activityId: 'foreign-receiver' }]) {
-        const refusal = await consumeProspectiveReconciliation(
-          await f.activity.readProspectiveRenovateRetryProof(coordinates, original), value => value);
-        expect(refusal).toEqual({ value: { ok: true, proof: null }, evidenceComplete: true });
-      }
-      expect(await consumeProspectiveReconciliation(await f.activity.retireProspectiveRenovatePreparation(f.proof,
-        { original: f.proof, ledger: { ok: false, error: new Error('No domain ledger authority') } }), value => value))
-        .toEqual({ value: { retired: false, summary: null }, evidenceComplete: true });
-      expect(await f.activity.publishRenovateAssessment({ bucket: 'owner-bucket', sessionId: 'originalsession',
-        sessionGeneration: 3, operationId: 'retired-publisher' }, {
-        human: { subject: 'owner', email: 'owner@example.test', issuer: 'https://access.example.test',
-          audiences: ['audience'], issuedAt: Math.floor(Date.now() / 1000), expiresAt: Math.floor(Date.now() / 1000) + 300 },
-        accessJwt: 'private.jwt', platformAdmin: false,
-      })).toEqual({ ok: false, reason: 'application-owned' });
-      await f.mutateEvidence(async storage => { expect(await storage.list()).toEqual(before); });
-      expect(f.normalTransport!.requests).toEqual(requests);
-      expect(f.sent).toEqual(effects);
-      f.restart(); await f.drainBackground();
-      let restored!: Map<string, unknown>;
-      await f.mutateEvidence(async storage => { restored = structuredClone(await storage.list()); });
-      expect(await consumeProspectiveReconciliation(await f.activity.readProspectiveRenovateRetryProof(coordinates, f.proof), value => value))
-        .toEqual({ value: { ok: true, proof: null }, evidenceComplete: true });
-      await f.mutateEvidence(async storage => { expect(await storage.list()).toEqual(restored); });
-      expect(f.sent).toEqual(effects);
-    }, { repositoryOnly: true, normalHosting: true, applicationWorkflow: true }));
-
-  // PR/head mutation policy is application-owned (Dispatcher's admission/phase suites).
-  it('retired phase-context cannot grant or revoke current application delivery authority', () => fixture(async f => {
-    await start(f);
-    const planned = f.normalTransport!.requests.find(request => request.path === '/control/plan')!;
-    const token = (planned.body.delivery as { token: string }).token;
-    const headers = { 'x-codeflare-dispatcher-delivery': token };
-    const admissions = structuredClone([...f.normalTransport!.admissions.values()]);
-    const old = await f.installationCapability.fetch(normalCallback(f.activityId, 'phase-context', { deliveryToken: token }, headers));
-    expect(old.status).toBe(403);
-    expect(await old.json()).toMatchObject({ code: 'OPERATOR_CAPABILITY_DENIED' });
-    const current = await f.installationCapability.fetch(normalCallback(f.activityId, 'context', { deliveryToken: token }, headers));
-    expect(current.status).toBe(200);
-    expect(await current.json()).toMatchObject({ delivery: { token }, receipt: admissions[0].receipt });
-    const source = { operationId: 'current-after-retired-context', url: 'https://api.github.com/repos/another/service' };
-    expect((await f.installationCapability.fetch(normalCallback(f.activityId, 'source', source))).status).toBe(403);
-    expect(f.sent).toEqual([]);
-    expect((await f.installationCapability.fetch(normalCallback(f.activityId, 'source', source, headers))).status).toBe(200);
-    expect([...f.normalTransport!.admissions.values()]).toEqual(admissions);
-  }, { repositoryOnly: true, normalHosting: true, applicationWorkflow: true }));
-
-  it('a small application result uses its admitted byte allowance without the retired 48 KiB package floor', () => fixture(async f => {
-    await start(f);
-    expect(await f.activity.getBrowserDetail()).toMatchObject({ executionStatus: 'running', result: null });
-    f.normalTransport!.settle('completed');
-    await f.activity.reconcileDispatcherLease();
-    expect(await f.activity.collectBrowserResult()).toMatchObject({ ok: true, detail: { result: { completed: true } } });
-    expect(f.sent).toEqual([]);
-  }, { repositoryOnly: true, normalHosting: true, applicationWorkflow: true, capacityPolicy: { assessmentBytes: 48 * 1024 - 1 } }));
-
-  describe('REQ-OPERATOR-041: archived serial effect response wire', () => {
-    const options = { repositoryOnly: true, intent4: true, recovery: true };
-    const sourceUrl = 'https://api.github.com/repos/another/service/issues/17/comments';
-    type Stored = Record<string, unknown>;
-    type Receipts = { version: number; generation?: number; inputDigest?: string; artifactDigest?: string;
-      admissionDigest?: string; scan: string; pageStatus: string; journalCount: number | null;
-      inspectedEntries: number; unresolvedJournalEntries: number | null; unclassifiedEntries: number;
-      nextAfterOrdinal: number | null; items: Array<Record<string, unknown>> };
-    const browser = (f: DispatcherFixture) => {
-      const get = diagnosticsBrowser(f);
-      return (suffix = '/result', email = 'owner@example.test', method = 'GET') => get(suffix, email, method);
-    };
-    // Archived wire construction only. No start(), SDK call, planner or phase
-    // transition is used to manufacture this historical evidence.
-    const setup = async (f: DispatcherFixture, count = 1) => {
-      let serial!: DispatcherPhaseState;
-      let authority!: Parameters<typeof dispatcherPhaseContext>[1];
-      await f.mutateEvidence(async storage => {
-        const state = (await storage.get<{ receipt: { intentDigest: string }; intent: { deadline: number }; [key: string]: unknown }>('admission'))!;
-        const authorityDigest = await digest(JSON.stringify(state.receipt));
-        serial = { version: 1, scope: 'submission', authorityDigest, uid: 'fixture-incarnation', targets: structuredClone(frozen), results: [],
-          previous: [{ submissionId: 'archived-discovery', phase: { kind: 'discovery' }, outcome: 'completed' }],
-          current: { phase: { kind: 'target', index: 0, target: frozen[0] }, deliveryToken: 'archived-token',
-            idempotencyKey: 'archived-key', receipt: { submissionId: 'archived-target', uid: 'fixture-incarnation', offset: 'archived-cursor' } } };
-        authority = { scope: serial.scope, authorityDigest, generation: 1, deadline: new Date(state.intent.deadline).toISOString(),
-          releaseDigest: f.artifactDigest, repositoryJson: JSON.stringify(f.input), assessmentBytes: 48 * 1024 };
-        await storage.put('admission', { ...state, drive: { generation: 2, status: 'cancel-requested', checkpoint: null, result: null },
-          diagnosticFence: { generation: 1, timestamp: Date.now(), boundary: 'fence', code: 'cancelled', uncertain: false },
-          updatedAt: Date.now(), diagnosticsVersion: 1, diagnosticBinding: { generation: 1, artifactDigest: f.artifactDigest, inputDigest: state.receipt.intentDigest } });
-        await storage.put('dispatcher:lease', { generation: 1, artifactDigest: f.artifactDigest, inputDigest: state.receipt.intentDigest,
-          expiresAt: Math.floor(state.intent.deadline / 1000) * 1000, status: 'unknown', submissionId: 'archived-target',
-          serial, sdkReleased: true, rootDigest: await digest('fixture-incarnation') });
-        await storage.put('dispatcher:journal', { generation: 1, count: 0, nextOrdinal: 0, unresolved: 0 });
-      });
-      await seedDiagnosticSnapshot(f);
-      for (let index = 0; index < count; index++) await archiveOperation(f, `PRIVATE_OPERATION_${index}`, index);
-      expect(f.childSubmissions).toEqual([]); expect(f.sent).toEqual([]);
-      return dispatcherPhaseContext(serial, authority, 'archived-token');
-    };
-    const archiveOperation = async (f: DispatcherFixture, id: string, ordinal: number, method: 'GET' | 'POST' | 'PUT' = 'POST',
-      phase: 'completed' | 'unknown' | 'reserved' = 'completed') => {
-      const url = method === 'PUT' ? sourceUrl.replace('/issues/17/comments', '/pulls/17/merge') : sourceUrl;
-      const body = method === 'PUT' ? { merged: true, sha: 'b'.repeat(40) }
-        : method === 'POST' ? { id: 91 + ordinal, body: `PRIVATE_HTTP_BODY_${ordinal}` } : [];
-      const response = { status: 200, contentType: 'application/json', body: JSON.stringify({ url,
-        status: method === 'POST' ? 201 : 200, headers: {}, body: JSON.stringify(body) }) };
-      await f.mutateEvidence(async storage => {
-        await storage.put(`dispatcher:operation:1:${id}`, { generation: 1, ordinal, phase,
-          requestDigest: await digest(JSON.stringify({ path: '/v1/dispatcher/source', body: { operationId: id, method, url } })),
-          request: { method, url }, phaseBinding: { submissionId: 'archived-target', deliveryToken: 'archived-token',
-            resource: 'source', phase: { kind: 'target', index: 0, target: frozen[0] } },
-          ...(phase === 'completed' ? { responseDigest: await digest(response.body) } : {}) });
-        if (phase === 'completed') await storage.put(`dispatcher:response:${id}`, response);
-        const records = [...await storage.list<{ phase: string; ordinal: number }>({ prefix: 'dispatcher:operation:1:' })].map(([, value]) => value);
-        await storage.put('dispatcher:journal', { generation: 1, count: records.length,
-          nextOrdinal: Math.max(...records.map(row => row.ordinal)) + 1, unresolved: records.filter(row => row.phase !== 'completed').length });
-      });
-    };
-    const read = async (get: ReturnType<typeof browser>, after?: number) => {
-      const response = await get(`/result${after === undefined ? '' : `?receiptAfter=${after}`}`);
-      expect(response.status).toBe(200);
-      const body = await response.json() as { effectReceipts?: Receipts; executionStatus: string; result: unknown };
-      expect(body.effectReceipts).toBeDefined(); return body;
-    };
-    const patch = async (f: DispatcherFixture, key: string, change: (value: Stored) => Stored) => f.mutateEvidence(async storage => {
-      const value = await storage.get<Stored>(key); if (!value) throw Error('Archived record missing'); await storage.put(key, change(value));
-    });
-    const faultWrite = async (f: DispatcherFixture, change: (record: Stored, storage: DurableObjectStorage, key: string) => Promise<Stored>, method = 'POST') =>
-      f.mutateEvidence(async storage => {
-        const found = [...await storage.list<Stored>({ prefix: 'dispatcher:operation:1:' })].find(([, value]) => (value.request as Stored)?.method === method);
-        if (!found) throw Error('Archived effect missing'); await storage.put(found[0], await change(found[1], storage, found[0]));
-      });
-    const unavailable = (body: Awaited<ReturnType<typeof read>>) => {
-      expect(body.effectReceipts).toMatchObject({ scan: 'unavailable', pageStatus: 'unavailable', items: [], journalCount: null, inspectedEntries: 0, nextAfterOrdinal: null });
-      expect(body.effectReceipts).not.toHaveProperty('generation'); expect(body.effectReceipts).not.toHaveProperty('inputDigest');
-    };
-
-    it.each(['discovery', 'target', 'final', 'unacknowledged'] as const)(
-      'retired %s snapshot refuses execution without reopening the SDK or repairing stored evidence', kind => fixture(async f => {
-        await setup(f, 0);
-        await patch(f, 'dispatcher:lease', value => {
-          const serial = structuredClone(value.serial) as DispatcherPhaseState;
-          if (kind === 'discovery') {
-            delete serial.targets; serial.previous = []; serial.current.phase = { kind: 'discovery' };
-          } else if (kind === 'final') {
-            serial.previous.push({ submissionId: 'archived-first-target', phase: { kind: 'target', index: 0, target: frozen[0] }, outcome: 'failed' },
-              { submissionId: 'archived-second-target', phase: { kind: 'target', index: 1, target: frozen[1] }, outcome: 'failed' });
-            serial.current.phase = { kind: 'final' };
-          } else if (kind === 'unacknowledged') delete serial.current.receipt;
-          return { ...value, serial, ...(kind === 'unacknowledged' ? { submissionId: null } : {}) };
-        });
-        const registry = f.environment.OPERATOR_REGISTRY!.getByName('registry');
-        vi.spyOn(registry, 'getManagementBundle').mockRejectedValue(new Error('Archived job must not be reopened'));
-        const before = await storedRuntime(f); f.restart(); await f.drainBackground();
-        await f.activity.getBrowserDetail(); await f.activity.getBrowserSummary(f.proof.ownerKey);
-        await f.activity.getDispatcherDiagnostics(f.proof.ownerKey); await f.activity.reconcileDispatcherLease();
-        expect(await f.activity.beginDrive()).toEqual({ ok: false, reason: 'drive-settled' });
-        expect(await f.activity.commitDrive(1, { schemaVersion: 1, status: 'completed', checkpoint: null, result: {} }))
-          .toEqual({ ok: false, reason: 'stale-drive' });
-        await deny(await f.capability.fetch(wire('phase-context', { deliveryToken: 'archived-token' }, 'archived-token')));
-        expect(await storedRuntime(f)).toEqual(before);
-        expect(f.childSubmissions).toEqual([]); expect(f.sent).toEqual([]);
-      }, options));
-
-    it('archived comment and merge receipts retain exact identities across cold HTTP reads without contacting the job', () => fixture(async f => {
-      await setup(f); await archiveOperation(f, 'archived-merge', 1, 'PUT');
-      const before = await storedRuntime(f); const first = await read(browser(f));
-      expect(first.effectReceipts!.items).toMatchObject([
-        { binding: 'verified', effect: 'comment', target: { repository: 'another/service', ...frozen[0] },
-          observedResponse: { kind: 'comment', status: 201, commentId: 91, responseBodyDigest: await digest('PRIVATE_HTTP_BODY_0') } },
-        { binding: 'verified', effect: 'merge', observedResponse: { kind: 'merge', status: 200, merged: true, mergeSha: 'b'.repeat(40) } },
-      ]);
-      expect(JSON.stringify(first.effectReceipts)).not.toMatch(/PRIVATE_|archived-token|archived-target|api\.github\.com/);
-      f.restart(); await f.drainBackground(); expect(await read(browser(f))).toEqual(first);
-      expect(await storedRuntime(f)).toEqual(before);
-      await f.activity.reconcileDispatcherLease(); expect(await storedRuntime(f)).toEqual(before);
-      expect(await f.activity.beginDrive()).toEqual({ ok: false, reason: 'drive-settled' });
-      expect(await f.activity.collectBrowserResult()).toEqual({ ok: false, reason: 'not-ready' });
-      expect(f.childSubmissions).toEqual([]); expect(f.sent).toEqual([]);
-    }, options));
-
-    it.each(['inputDigest', 'artifactDigest', 'executionArtifact', 'authorityDigest', 'intentVersion',
-      'journalGeneration', 'leaseGeneration', 'leaseStatus', 'serialMissing', 'duplicateSubmission'] as const)(
-      'REQ-OPERATOR-041: AC5 mismatched original selection is unavailable: %s', fault => fixture(async f => {
-        await setup(f);
-        if (fault === 'journalGeneration') await patch(f, 'dispatcher:journal', value => ({ ...value, generation: 99 }));
-        else if (fault === 'executionArtifact') await patch(f, 'admission', value => ({ ...value,
-          executionContext: { ...(value.executionContext as Stored), artifactDigest: 'e'.repeat(64) } }));
-        else if (fault === 'intentVersion') await patch(f, 'admission', value => {
-          const receipt = value.receipt as Stored; const selection = receipt.selection as Stored;
-          return { ...value, receipt: { ...receipt, selection: { ...selection,
-            release: { ...(selection.release as Stored), intentVersion: '3' } } } };
-        });
-        else await patch(f, 'dispatcher:lease', value => {
-          if (fault === 'inputDigest' || fault === 'artifactDigest') return { ...value, [fault]: 'e'.repeat(64) };
-          if (fault === 'leaseGeneration') return { ...value, generation: 99 };
-          if (fault === 'leaseStatus') return { ...value, status: 'running' };
-          if (fault === 'serialMissing') return { ...value, serial: undefined };
-          const serial = value.serial as Stored;
-          if (fault === 'authorityDigest') return { ...value, serial: { ...serial, authorityDigest: 'e'.repeat(64) } };
-          return { ...value, serial: { ...serial, previous: [...serial.previous as unknown[], serial.current] } };
-        });
-        const body = await read(browser(f)); unavailable(body);
-        expect(body.executionStatus).toBe('cancel-requested'); expect(body.result).toBeNull();
-      }, options));
-
-    it.each(['missingCache', 'changedBody', 'missingDigest', 'wrongDigest', 'foreignUrl', 'malformed',
-      'overflow', 'upstreamError', 'invalidId', 'resolutionOnly', 'foreignSubmission', 'foreignTarget',
-      'missingBinding', 'foreignResource', 'encodedUrl'] as const)(
-      'REQ-OPERATOR-041: AC5 invalid stored response or association stays unresolved: %s', fault => fixture(async f => {
-        await setup(f);
-        await faultWrite(f, async (record, storage, key) => {
-          const responseKey = `dispatcher:response:${key.slice('dispatcher:operation:1:'.length)}`;
-          if (fault === 'missingCache') { await storage.delete(responseKey); return record; }
-          if (fault === 'missingDigest') return { ...record, responseDigest: undefined };
-          if (fault === 'wrongDigest') return { ...record, responseDigest: 'e'.repeat(64) };
-          if (fault === 'missingBinding') return { ...record, phaseBinding: undefined };
-          if (fault === 'foreignResource') return { ...record, phaseBinding: { ...(record.phaseBinding as Stored), resource: 'inference' } };
-          if (fault === 'encodedUrl') return { ...record, request: { ...(record.request as Stored),
-            url: sourceUrl.replace('/17/', '/%31%37/') } };
-          if (fault === 'foreignSubmission' || fault === 'foreignTarget') {
-            const binding = record.phaseBinding as Stored;
-            return { ...record, phaseBinding: { ...binding, ...(fault === 'foreignSubmission'
-              ? { submissionId: 'PRIVATE_FOREIGN_SUBMISSION' } : { phase: { kind: 'target', index: 1, target: frozen[1] } }) } };
-          }
-          const response = await storage.get<{ status: number; contentType: string; body: string }>(responseKey);
-          let body = response!.body;
-          if (fault === 'changedBody') body += 'PRIVATE_ERROR';
-          else if (fault === 'malformed') body = 'PRIVATE_ERROR';
-          else if (fault === 'overflow') body = 'x'.repeat(2 * 1024 * 1024);
-          else if (fault === 'resolutionOnly') body = JSON.stringify({ resolved: true, operationId: 'PRIVATE_OPERATION' });
-          else { const envelope = JSON.parse(body) as { url: string; status: number; body: string };
-            if (fault === 'foreignUrl') envelope.url = 'https://api.github.com/repos/foreign/repo/issues/17/comments';
-            if (fault === 'upstreamError') { envelope.status = 403; envelope.body = 'PRIVATE_ERROR'; }
-            if (fault === 'invalidId') envelope.body = JSON.stringify({ id: Number.MAX_SAFE_INTEGER + 1, body: 'PRIVATE_HTTP_BODY' });
-            body = JSON.stringify(envelope);
-          }
-          await storage.put(responseKey, { ...response, body });
-          return fault === 'changedBody' ? record : { ...record, responseDigest: await digest(body) };
-        });
-        const body = await read(browser(f));
-        expect(body.effectReceipts!.items).toMatchObject([{ binding: 'unresolved' }]);
-        expect(body.effectReceipts!.items[0]).not.toHaveProperty('observedResponse');
-        expect(JSON.stringify(body.effectReceipts)).not.toContain('PRIVATE_ERROR');
-        expect(await f.activity.collectBrowserResult()).toEqual({ ok: false, reason: 'not-ready' });
-      }, options));
-
-    it('REQ-OPERATOR-041: AC5 original installation ceiling rejects an otherwise valid cached receipt', () => fixture(async f => {
-      await setup(f);
-      await faultWrite(f, async (record, storage, key) => {
-        const responseKey = `dispatcher:response:${key.slice('dispatcher:operation:1:'.length)}`;
-        const response = await storage.get<{ status: number; contentType: string; body: string }>(responseKey);
-        // JSON whitespace keeps the original success identity intact while violating only the retained installation ceiling.
-        const body = response!.body + ' '.repeat(65536);
-        await storage.put(responseKey, { ...response, body });
-        return { ...record, responseDigest: await digest(body) };
-      });
-      const body = await read(browser(f));
-      expect(body.effectReceipts!.items).toMatchObject([{ binding: 'unresolved' }]);
-      expect(body.effectReceipts!.items[0]).not.toHaveProperty('observedResponse');
-    }, { ...options, sourceResponseBytes: 131072, installationSourceResponseBytes: 65536 }));
-
-    describe('REQ-OPERATOR-081: retained owner v2 HTTP evidence', () => {
-      const v2 = '/diagnostics/v2';
-      const populateReads = async (f: DispatcherFixture, count = 40) => {
-        const stamp = await setup(f, 0);
-        const ids = Array.from({ length: count }, (_, index) => `PRIVATE_HISTORY_${index}`);
-        for (let index = 0; index < ids.length; index++) await archiveOperation(f, ids[index], index, 'GET');
-        return { stamp, ids, digests: await Promise.all([...ids].sort().map(id => digest(id))) };
-      };
-      const originalBinding = async (f: DispatcherFixture) => {
-        const oldWire = await f.activity.getDispatcherDiagnostics(f.proof.ownerKey);
-        return { generation: 1, artifactDigest: f.artifactDigest, inputDigest: oldWire!.parent.lease!.inputDigest };
-      };
-      const page = async (get: ReturnType<typeof diagnosticsBrowser>, suffix = '/history') =>
-        diagnosticJson<DiagnosticPage>(await get(v2 + suffix));
-      const errorStatus = async (response: Response, status: number) => {
-        expect(response.status).toBe(status);
-        expect(response.headers.get('cache-control')).toBe('no-store');
-        expect(await response.text()).not.toMatch(/PRIVATE_|private\.jwt|parent-only/);
-      };
-
-      it('REQ-OPERATOR-081: AC1/4/5 summary retains original binding and nonserial receipt root after retirement', () => fixture(async f => {
-        await start(f); const binding = await originalBinding(f);
-        const before = await f.activity.getBrowserDetail();
-        const summary = await diagnosticSummary(f);
-        expect(summary).toMatchObject({ version: 2, activityId: f.activityId, consistency: 'stable-binding',
-          binding, capture: 'enabled', sdkBinding: { status: 'available',
-            rootDigest: await digest('fixture-incarnation'), submissionDigest: await digest('submission-1') },
-          retention: { routineLimit: 1536, failureLimit: 64, terminalLimit: 64 } });
-        expect(Number.isSafeInteger(summary.capturedAt)).toBe(true);
-        expect(Object.keys(summary.provenance).sort()).toEqual(['hostRevision', 'patchSetDigest', 'sdkBaseAgents', 'sdkBaseRuntime']);
-        for (const value of Object.values(summary.provenance)) expect(value === null || typeof value === 'string').toBe(true);
-        expect(summary.sdkBinding.attemptDigest ?? null).toBeNull();
-        expect(await f.activity.getBrowserDetail()).toEqual(before);
-        await f.activity.cancelDrive(); f.restart(); await f.drainBackground();
-        const retired = await diagnosticSummary(f);
-        expect(retired.binding).toEqual(binding);
-        expect(retired.sdkBinding).toMatchObject(summary.sdkBinding);
-        expect(retired.fence).toMatchObject({ code: 'cancelled' });
-        expect((await f.capability.fetch(genericWire('source', { operationId: 'no-renewal', url: sourceUrl }))).status).toBe(403);
-        expect(await f.activity.collectBrowserResult()).toEqual({ ok: false, reason: 'not-ready' });
-      }, { repositoryOnly: true, recovery: true }));
-
-      it('REQ-OPERATOR-081: AC4/5 complete history traverses retained operation digests in storage order across small pages', () => fixture(async f => {
-        const { digests } = await populateReads(f, 70); const binding = await originalBinding(f); f.restart(); await f.drainBackground();
-        const { pages, records } = await diagnosticTraversal(diagnosticsBrowser(f));
-        expect(pages.length).toBeGreaterThan(2);
-        const operations = records.filter(record => record.kind === 'operation');
-        expect(operations.map(record => record.id)).toEqual(digests.map(value => `o-1-${value}`));
-        expect(operations.every(record => record.generation === 1)).toBe(true);
-        expect(operations.every(record => record.sequence === undefined)).toBe(true);
-        expect(pages.every(page => JSON.stringify(page.binding) === JSON.stringify(binding))).toBe(true);
-        expect(pages.at(-1)).toMatchObject({ nextCursor: null, pageStatus: 'complete', retainedStatus: 'complete' });
-      }, options));
-
-      it('REQ-OPERATOR-081: AC4/5 metadata traversal exceeds a per-request legacy scan without migrating the aggregate', () => fixture(async f => {
-        await start(f);
-        // Metadata-only legacy fixture: no new native 1023–1025 workloads or external effects.
-        const entries = Array.from({ length: 1100 }, (_, index) => ({
-          body: { operationId: `PRIVATE_LEGACY_${index}`, url: 'https://api.github.com/repos/another/service' },
-          phase: 'completed' as const, ordinal: index + 11,
-          response: { url: 'https://api.github.com/repos/another/service', status: 200, headers: {}, body: 'PRIVATE_BODY' },
-        }));
-        await f.seedLegacyJournal(entries); await f.activity.cancelDrive(); await f.drainBackground();
-        await f.mutateEvidence(async storage => {
-          // Forbidden write/body access fails observably; this is fault injection, not a call-count assertion.
-          vi.spyOn(storage, 'put').mockImplementation(async () => { throw new Error('PRIVATE_GET_MIGRATION'); });
-          const read = storage.get.bind(storage);
-          vi.spyOn(storage, 'get').mockImplementation((async (key: string | string[]) => {
-            if ((Array.isArray(key) ? key : [key]).some(value => value.startsWith('dispatcher:response:')))
-              throw new Error('PRIVATE_BODY_READ');
-            return read(key as string);
-          }) as typeof storage.get);
-        });
-        const get = diagnosticsBrowser(f); let firstCursor: string | null = null;
-        try {
-          const first = await diagnosticJson<DiagnosticPage>(await get('/diagnostics/v2/history'));
-          expect(first.records.length).toBeGreaterThan(0);
-          // The empty keyed journal is not the immutable legacy map's ordinal watermark.
-          expect(first.highWater.operations).toBe(0);
-          firstCursor = first.nextCursor;
-          const { pages, records } = await diagnosticTraversal(get, '/diagnostics/v2/history', first);
-          const expected = await Promise.all([...entries].sort((a, b) => a.body.operationId.localeCompare(b.body.operationId))
-            .map(entry => digest(entry.body.operationId)));
-          expect(new Set(records.filter(record => record.kind === 'operation').map(record => record.id)))
-            .toEqual(new Set(expected.map(value => `o-1-${value}`)));
-          expect(pages.length).toBeGreaterThan(34);
-          expect(pages.at(-1)?.pageStatus).toBe('complete');
-          expect(await f.readRemoteComments()).toEqual([]);
-        } finally { vi.restoreAllMocks(); }
-        expect(firstCursor).toEqual(expect.any(String));
-        // Replace the aggregate with sparse keyed metadata from the same population.
-        // The retained ordinal is not its cardinality/charged count, and an old legacy
-        // cursor cannot silently cross this segment change under the same Activity binding.
-        const retained = entries.at(-1)!;
-        await f.mutateEvidence(async storage => {
-          const legacy = await storage.get<Record<string, unknown>>('dispatcher:operations');
-          await storage.put(`dispatcher:operation:1:${retained.body.operationId}`, legacy![retained.body.operationId]);
-          await storage.put('dispatcher:journal', { generation: 1, count: 1, nextOrdinal: retained.ordinal + 1, unresolved: 0 });
-          await storage.delete('dispatcher:operations');
-        });
-        const freshGet = diagnosticsBrowser(f);
-        await errorStatus(await freshGet(`/diagnostics/v2/history?cursor=${encodeURIComponent(firstCursor!)}`), 409);
-        const fresh = await diagnosticTraversal(freshGet);
-        expect(fresh.pages[0].highWater.operations).toBe(retained.ordinal + 1);
-        expect(fresh.records.filter(record => record.kind === 'operation')).toMatchObject([
-          { id: `o-1-${await digest(retained.body.operationId)}`, ordinal: retained.ordinal },
-        ]);
-      }, { repositoryOnly: true, operationLimit: 2048 }));
-
-      it('REQ-OPERATOR-081: AC2/4/5 detail returns retained failure capsule without private error or cache reads', () => fixture(async f => {
-        await start(f); const binding = await originalBinding(f);
-        f.settle('submission-1', 'failed', { type: 'operation_failed', meta: {
-          operation: 'prompt', reason: 'PRIVATE_THROWN_REASON 🙂'.repeat(1000) } });
-        await f.activity.reconcileDispatcherLease(); f.restart(); await f.drainBackground();
-        const get = diagnosticsBrowser(f); const history = await diagnosticTraversal(get);
-        const failed = history.records.find(record => record.kind === 'event' && record.outcome === 'failed'
-          && record.code === 'settlement-failed');
-        expect(failed).toMatchObject({ generation: 1, boundary: 'settlement', evidence: 'observed' });
-        expect(failed!.capsuleId).toMatch(/^f-[0-9]+$/);
-        const detail = await diagnosticJson<{ binding: unknown; record: DiagnosticRecord; capsule: Record<string, unknown> }>(
-          await get(`${v2}/records/${failed!.id}`));
-        expect(detail.binding).toEqual(binding);
-        expect(detail.record).toEqual(failed);
-        expect(detail.capsule).toMatchObject({ binding });
-        expect(new TextEncoder().encode(JSON.stringify(detail.record)).byteLength).toBeLessThanOrEqual(4096);
-        expect(new TextEncoder().encode(JSON.stringify(detail.capsule)).byteLength).toBeLessThanOrEqual(8192);
-        expect(await f.activity.collectBrowserResult()).toEqual({ ok: false, reason: 'not-ready' });
-        await errorStatus(await get(`${v2}/records/o-1-${'0'.repeat(64)}`), 404);
-      }, { repositoryOnly: true, recovery: true }));
-
-      it('REQ-OPERATOR-081: AC4/5 export parts exhaust the same retained metadata with stable snapshot and public digests', () => fixture(async f => {
-        await populateReads(f); const get = diagnosticsBrowser(f);
-        const history = await diagnosticTraversal(get);
-        const first = await page(get, '/export');
-        f.advanceClock(60_000);
-        const repeated = await page(get, '/export');
-        expect(repeated.capturedAt).not.toBe(first.capturedAt);
-        expect(first.snapshotDigest).toMatch(/^[a-f0-9]{64}$/);
-        expect(first.partDigest).toMatch(/^[a-f0-9]{64}$/);
-        expect(repeated.snapshotDigest).toBe(first.snapshotDigest);
-        expect(repeated.partDigest).toBe(first.partDigest);
-        const exported = await diagnosticTraversal(get, `${v2}/export`, first);
-        expect(exported.records).toEqual(history.records);
-        for (const part of exported.pages) {
-          expect(part.snapshotDigest).toBe(first.snapshotDigest);
-          expect(part.partDigest).toMatch(/^[a-f0-9]{64}$/);
-        }
-        expect(new Set(exported.pages.map(part => part.partDigest)).size).toBe(exported.pages.length);
-        expect(exported.pages.at(-1)).toMatchObject({ nextCursor: null, retainedStatus: 'complete' });
-      }, options));
-
-      it('REQ-OPERATOR-081: AC5 sealed history cursor survives reconstruction and fencing but fixes high-water', () => fixture(async f => {
-        const { digests } = await populateReads(f); const get = diagnosticsBrowser(f);
-        const first = await page(get); expect(first.nextCursor).toEqual(expect.any(String));
-        await archiveOperation(f, 'PRIVATE_AFTER_SNAPSHOT', digests.length, 'GET'); f.restart(); await f.drainBackground();
-        const resumed = await diagnosticTraversal(get, `${v2}/history`, first);
-        expect(resumed.records.filter(record => record.kind === 'operation').map(record => record.id))
-          .toEqual(digests.map(value => `o-1-${value}`));
-        expect(resumed.records.map(record => record.id)).not.toContain(`o-1-${await digest('PRIVATE_AFTER_SNAPSHOT')}`);
-        const fresh = await diagnosticTraversal(get);
-        expect(fresh.records.map(record => record.id)).toContain(`o-1-${await digest('PRIVATE_AFTER_SNAPSHOT')}`);
-      }, options));
-
-      it.each(['tamper', 'foreign-activity', 'foreign-owner', 'duplicate', 'overlong', 'noncanonical'] as const)(
-        'REQ-OPERATOR-081: AC5 sealed cursor rejects %s without releasing private evidence', fault => fixture(async f => {
-          await populateReads(f); const get = diagnosticsBrowser(f); const first = await page(get);
-          expect(first.nextCursor).toEqual(expect.any(String)); const cursor = first.nextCursor!;
-          let suffix = `${v2}/history?cursor=${cursor}`;
-          if (fault === 'tamper') suffix = `${v2}/history?cursor=${cursor[0] === 'A' ? 'B' : 'A'}${cursor.slice(1)}`;
-          if (fault === 'duplicate') suffix += `&cursor=${cursor}`;
-          if (fault === 'overlong') suffix = `${v2}/history?cursor=${'A'.repeat(4097)}`;
-          if (fault === 'noncanonical') suffix = `${v2}/history?cursor=${cursor}%3D`;
-          if (fault === 'foreign-activity') {
-            // Valid exact-owner index for another Activity, backed by a separate existing SQLite fixture.
-            await fixture(async other => {
-              await setup(other, 0);
-              await errorStatus(await diagnosticsBrowser(other)(suffix), 400);
-            }, options);
-          } else await errorStatus(await get(suffix, fault === 'foreign-owner' ? 'foreign@example.test' : 'owner@example.test'),
-            fault === 'foreign-owner' ? 404 : 400);
-        }, options));
-
-      it.each(['inputDigest', 'artifactDigest'] as const)(
-        'REQ-OPERATOR-081: AC5 cursor cannot cross changed original %s', field => fixture(async f => {
-          await populateReads(f); const get = diagnosticsBrowser(f); const first = await page(get);
-          expect(first.nextCursor).toEqual(expect.any(String));
-          await f.changeRetiredPin(field);
-          await errorStatus(await get(`${v2}/history?cursor=${first.nextCursor}`), 409);
-        }, options));
-
-      it('REQ-OPERATOR-081: AC5 durable owner changed during reads discards evidence even after initial index approval', () => fixture(async f => {
-        await populateReads(f); await f.mutateEvidence(async storage => {
-          const list = storage.list.bind(storage); let changed = false;
-          vi.spyOn(storage, 'list').mockImplementation(async input => {
-            const records = await list(input);
-            if (!changed && input?.prefix?.startsWith('dispatcher:operation:')) {
-              changed = true; const admission = await storage.get<Stored>('admission');
-              await storage.put('admission', { ...admission, ownerKey: 'e'.repeat(64) });
-            }
-            return records;
-          });
-        });
-        try { await errorStatus(await diagnosticsBrowser(f)(`${v2}/history`), 404); }
-        finally { vi.restoreAllMocks(); }
-      }, options));
-
-      it.each(['/diagnostics/v2', '/diagnostics/v2/history', '/diagnostics/v2/records/e-1', '/diagnostics/v2/export'])(
-        'REQ-OPERATOR-081: AC5 real owner boundary enforces authenticated session and selector precedence at %s', path => fixture(async f => {
-          await populateReads(f); const get = diagnosticsBrowser(f);
-          await errorStatus(await get(`${path}?body=true`), 400);
-          await errorStatus(await get(`${path}?body=true`, 'foreign@example.test'), 404);
-          await errorStatus(await get(`${path}?body=true`, 'owner@example.test', 'GET', 'absent-activity'), 404);
-          await errorStatus(await get(path, ''), 401);
-          f.revokeSession();
-          await errorStatus(await get(path), 403);
-          expect(await f.readRemoteComments()).toEqual([]);
-        }, options));
-
-      it('REQ-OPERATOR-081: AC5 binding changed during storage read discards the entire response', () => fixture(async f => {
-        await populateReads(f); await f.mutateEvidence(async storage => {
-          const list = storage.list.bind(storage); let changed = false;
-          vi.spyOn(storage, 'list').mockImplementation(async input => {
-            const values = await list(input);
-            if (!changed && input?.prefix?.startsWith('dispatcher:operation:')) {
-              changed = true; const lease = await storage.get<Stored>('dispatcher:lease');
-              await storage.put('dispatcher:lease', { ...lease, inputDigest: 'e'.repeat(64) });
-            }
-            return values;
-          });
-        });
-        await errorStatus(await diagnosticsBrowser(f)(`${v2}/history`), 409);
-      }, options));
-
-      it.each([undefined, '', 'invalid-key'])(
-        'REQ-OPERATOR-081: AC5 cursor sealing fails closed without an existing valid encryption key (%s)', key => fixture(async f => {
-          await populateReads(f); const originalKey = f.environment.ENCRYPTION_KEY;
-          try {
-            f.environment.ENCRYPTION_KEY = key as string;
-            await errorStatus(await diagnosticsBrowser(f)(`${v2}/history`), 503);
-          } finally { f.environment.ENCRYPTION_KEY = originalKey; }
-        }, options));
-
-      it('REQ-OPERATOR-081: AC4/5 storage read failure is unavailable rather than empty complete history', () => fixture(async f => {
-        await populateReads(f); await f.mutateEvidence(async storage => {
-          vi.spyOn(storage, 'list').mockImplementation(async () => { throw new Error('PRIVATE_STORAGE_ERROR'); });
-        });
-        try { await errorStatus(await diagnosticsBrowser(f)(`${v2}/history`), 503); }
-        finally { vi.restoreAllMocks(); }
-      }, options));
-
-      it('REQ-OPERATOR-081: AC3/5 passive v2 reads cannot reopen retired facets, consume results or replay uncertainty', () => fixture(async f => {
-        const stamp = await setup(f, 0);
-        await archiveOperation(f, 'PRIVATE_UNCERTAIN_V2', 0, 'POST', 'unknown');
-        const before = await storedRuntime(f);
-        f.restart(); await f.drainBackground();
-        await f.mutateEvidence(async storage => {
-          const read = storage.get.bind(storage);
-          vi.spyOn(storage, 'get').mockImplementation((async (key: string | string[]) => {
-            if ((Array.isArray(key) ? key : [key]).some(value => value.startsWith('dispatcher:response:')))
-              throw new Error('PRIVATE_BODY_READ');
-            return read(key as string);
-          }) as typeof storage.get);
-        });
-        const get = diagnosticsBrowser(f); await diagnosticJson(await get());
-        const history = await diagnosticTraversal(get); await diagnosticTraversal(get, `${v2}/export`);
-        for (const record of history.records) await diagnosticJson(await get(`${v2}/records/${record.id}`));
-        expect(await storedRuntime(f)).toEqual(before);
-        expect(f.childSubmissions).toEqual([]); expect(f.sent).toEqual([]);
-        await deny(await f.capability.fetch(wire('source', { operationId: 'PRIVATE_UNCERTAIN_V2', method: 'POST',
-          url: sourceUrl, body: '{"body":"must not replay"}' }, stamp.deliveryToken)));
-        expect((await get('/continue', 'owner@example.test', 'POST')).status).toBe(409);
-      }, options));
-
-      it('REQ-OPERATOR-081: AC2/4/5 routine eviction preserves pinned originating failure and invalidates old epoch cursor', () => fixture(async f => {
-        await start(f, 250_000); await diagnosticSummary(f);
-        const inference = genericWire('inference', { operationId: 'PRIVATE_OVERFLOW_MODEL',
-          input: { messages: [{ role: 'user', content: 'PRIVATE_MODEL_INPUT' }] } });
-        const response = await f.capability.fetch(inference);
-        expect(response.status).toBe(200);
-        expect(await response.text()).toBe('data: {"choices":[{"delta":{"content":"ok"},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n');
-        for (let index = 0; index < 40; index++) expect((await f.capability.fetch(genericWire('source', {
-          operationId: `PRIVATE_BEFORE_RETENTION_${index}`, url: sourceUrl,
-        }))).status).toBe(200);
-        await f.drainBackground();
-        const get = diagnosticsBrowser(f); const first = await page(get);
-        expect(first.nextCursor).toEqual(expect.any(String));
-        const initial = await diagnosticTraversal(get);
-        const failure = initial.records.find(record => record.kind === 'event' && record.code === 'provider-failed');
-        expect(failure).toMatchObject({ generation: 1, boundary: 'model', evidence: 'observed' });
-        expect(failure!.capsuleId).toMatch(/^f-[0-9]+$/);
-        // Exercise the owning retention writer, not 1600 unrelated HTTP/raw-archive uploads.
-        // The real inference and source calls above establish the pinned failure and cursor.
-        const template = initial.records.find((record): record is DiagnosticEvent => record.kind === 'event'
-          && record.owner === 'host' && record.outcome === 'completed' && !record.capsuleId);
-        if (!template) throw new Error('Missing originating routine evidence');
-        const { kind: _kind, id: _id, sequence: _sequence, generation: _generation, capsuleId: _capsule, ...routine } = template;
-        const binding = (await diagnosticSummary(f)).binding;
-        await f.mutateEvidence(async storage => {
-          for (let index = 0; index < 1600; index++) await storage.transaction(tx => appendDiagnostic(tx, binding,
-            { ...routine, timestamp: Date.now() }));
-        });
-        await f.drainBackground();
-        const after = await diagnosticSummary(f);
-        expect(after.retention.evictedRoutine).toBeGreaterThan(0);
-        expect(after.retention.epoch).not.toBe(first.retention.epoch);
-        expect(after.health.status).toBe('loss');
-        const retained = await diagnosticTraversal(get);
-        expect(retained.pages.at(-1)?.retainedStatus).toBe('loss');
-        expect(retained.records).toContainEqual(failure);
-        expect(retained.records.filter(record => record.kind === 'event').length).toBeLessThanOrEqual(1536 + 128);
-        const detail = await diagnosticJson<{ record: DiagnosticRecord; capsule: Record<string, unknown> }>(
-          await get(`${v2}/records/${failure!.id}`));
-        expect(detail.record).toEqual(failure);
-        expect(detail.capsule).toMatchObject({ binding: after.binding });
-        await errorStatus(await get(`${v2}/history?cursor=${first.nextCursor}`), 409);
-        expect(['recovered-failure', 'evidence-incomplete']).toContain(after.diagnosis.state);
-      }, { repositoryOnly: true, recovery: true, inferenceAttemptLimit: 2, operationLimit: 2000,
-        capacityPolicy: { inferenceRetryBaseMs: 1, inferenceRetryMaxMs: 1 },
-        inferenceTransport: async (_request, attempt) => {
-          if (attempt === 1) throw new Error('PRIVATE_ORIGINATING_PROVIDER_FAILURE');
-          return new Response('data: {"choices":[{"delta":{"content":"ok"},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n',
-            { headers: { 'content-type': 'text/event-stream' } });
-        } }));
-
-      it('REQ-OPERATOR-081: AC1/2/4 independent recovered failures exhaust capsules without merging attempts or changing output', () => fixture(async f => {
-        await start(f, 250_000); await diagnosticSummary(f);
-        for (let index = 0; index < 65; index++) {
-          const response = await f.capability.fetch(genericWire('inference', { operationId: `PRIVATE_FAILURE_${index}`,
-            input: { messages: [{ role: 'user', content: 'PRIVATE_PROMPT' }] } }));
-          expect(response.status).toBe(200);
-          expect(await response.text()).toBe('data: {"choices":[{"delta":{"content":"ok"},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n');
-        }
-        await f.drainBackground(); f.restart(); await f.drainBackground();
-        const summary = await diagnosticSummary(f);
-        expect(summary.retention.droppedFailure).toBeGreaterThan(0);
-        expect(summary.retention.droppedTerminal).toBe(0);
-        expect(summary.health.status).toBe('loss');
-        expect(['recovered-failure', 'evidence-incomplete']).toContain(summary.diagnosis.state);
-        const history = await diagnosticTraversal(diagnosticsBrowser(f));
-        const failures = history.records.filter(record => record.kind === 'event' && record.code === 'provider-failed'
-          && record.correlation?.hostAttemptIndex === 1);
-        expect(new Set(failures.map(record => record.correlation?.logicalOrdinal)).size).toBe(65);
-        const pinned = failures.filter(record => record.capsuleId !== undefined);
-        expect(pinned.length).toBeLessThanOrEqual(64);
-        expect(pinned.length).toBeGreaterThan(0);
-        expect(pinned[0].id).toBe(failures[0].id);
-        expect(failures.at(-1)?.capsuleId).toBeUndefined();
-        expect(history.pages.at(-1)?.retainedStatus).toBe('loss');
-        expect(await f.activity.getBrowserDetail()).toMatchObject({ executionStatus: 'running', result: null });
-        // Controlled retained snapshots isolate causality: another operation's later
-        // completion or recovery cannot settle this independent originating failure.
-        const failed = { ...failures.at(-1)!, id: 'e-9000', sequence: 9000 };
-        delete failed.capsuleId;
-        const unrelated = history.records.find(record => record.kind === 'event' && record.outcome === 'completed'
-          && ['model', 'inference-response', 'canonical-commit', 'tool', 'effect'].includes(record.boundary ?? '')
-          && record.correlation?.logicalOrdinal !== undefined
-          && record.correlation.logicalOrdinal !== failed.correlation?.logicalOrdinal)!;
-        expect(unrelated).toBeDefined();
-        await seedDiagnosticSnapshot(f, [failed, { ...unrelated, id: 'e-9001', sequence: 9001 }]);
-        expect((await diagnosticSummary(f)).diagnosis).toMatchObject({ state: 'observed-failure', failedId: failed.id, continuedId: 'e-9001' });
-        // Controlled recovery metadata must keep its event/source boundary consistent.
-        const unrelatedRecovery = { ...unrelated, id: 'e-9001', sequence: 9001, boundary: 'recovery', outcome: 'recovered',
-          source: { ...(unrelated.source as Record<string, unknown>), boundary: 'recovery' } };
-        await seedDiagnosticSnapshot(f, [failed, unrelatedRecovery]);
-        expect((await diagnosticSummary(f)).diagnosis).toMatchObject({ state: 'observed-failure', failedId: failed.id });
-        const correlatedFailure = { ...failed, correlation: { ...failed.correlation, sdkAttemptDigest: 'a'.repeat(64) } };
-        const conflictingRecovery = { ...unrelatedRecovery,
-          correlation: { ...correlatedFailure.correlation, sdkAttemptDigest: 'b'.repeat(64) } };
-        await seedDiagnosticSnapshot(f, [correlatedFailure, conflictingRecovery]);
-        expect((await diagnosticSummary(f)).diagnosis.state).toBe('observed-failure');
-        const matchingRecovery = { ...conflictingRecovery, correlation: { ...correlatedFailure.correlation, hostAttemptIndex: 2 } };
-        await seedDiagnosticSnapshot(f, [correlatedFailure, matchingRecovery,
-          { ...unrelatedRecovery, id: 'e-9002', sequence: 9002 }]);
-        expect((await diagnosticSummary(f)).diagnosis.state).toBe('recovered-failure');
-      }, { repositoryOnly: true, recovery: true, inferenceAttemptLimit: 2, operationLimit: 256,
-        capacityPolicy: { inferenceRetryBaseMs: 1, inferenceRetryMaxMs: 1 },
-        inferenceTransport: async (_request, attempt) => {
-          // Same error fingerprint in genuinely different logical/charged attempts.
-          if (attempt % 2 === 1) throw new Error('PRIVATE_SAME_ERROR_DIFFERENT_ATTEMPT');
-          return new Response('data: {"choices":[{"delta":{"content":"ok"},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n',
-            { headers: { 'content-type': 'text/event-stream' } });
-        } }));
-
-      it('REQ-OPERATOR-081: AC3 essential logging-OFF cancellation reason is readable before SDK cleanup completes', () => fixture(async f => {
-        await start(f); const sdk = Agent.prototype as unknown as { _cf_cleanupFacetPrefix: (...args: unknown[]) => Promise<void> };
-        const cleanup = sdk._cf_cleanupFacetPrefix;
-        let entered!: () => void; let release!: () => void;
-        const observing = new Promise<void>(resolve => { entered = resolve; });
-        const held = new Promise<void>(resolve => { release = resolve; });
-        vi.spyOn(sdk, '_cf_cleanupFacetPrefix').mockImplementation(async function (this: Agent, ...args: unknown[]) {
-          entered(); await held; return cleanup.apply(this, args);
-        });
-        const cancellation = f.activity.cancelDrive();
-        try {
-          await observing;
-          expect(await f.activity.getBrowserDetail()).toMatchObject({ executionStatus: 'cancel-requested', result: null });
-          const summary = await diagnosticSummary(f);
-          expect(summary).toMatchObject({ capture: 'disabled', binding: { generation: 1, artifactDigest: f.artifactDigest },
-            fence: { code: 'cancelled', boundary: 'fence' } });
-          expect((await f.capability.fetch(genericWire('source', { operationId: 'no-write-during-cleanup', url: sourceUrl }))).status).toBe(403);
-        } finally { release(); await cancellation; }
-        expect(await f.activity.getBrowserDetail()).toMatchObject({ executionStatus: 'cancel-requested', sdkCleanupReleased: true });
-      }, { repositoryOnly: true, loggingEnabled: false }));
-
-      it('REQ-OPERATOR-081: AC5 a stalled metadata read shares one ten-second observation bound', () => fixture(async f => {
-        await populateReads(f); let release!: () => void;
-        const held = new Promise<void>(resolve => { release = resolve; });
-        await f.mutateEvidence(async storage => {
-          const list = storage.list.bind(storage);
-          vi.spyOn(storage, 'list').mockImplementation(async input => { await held; return list(input); });
-        });
-        const started = Date.now();
-        try {
-          await errorStatus(await diagnosticsBrowser(f)(`${v2}/history`), 503);
-          expect(Date.now() - started).toBeLessThanOrEqual(10_500);
-        } finally { release(); vi.restoreAllMocks(); }
-      }, options), 15_000);
-
-      it('REQ-OPERATOR-081: AC4/7 uncaptured historical unknown state stays incomplete with platform-required capability', () => fixture(async f => {
-        await start(f);
-        // Represent an already-retained pre-capture fence. This is NOT a claim
-        // that a JavaScript catch observed a platform hard kill or its cause.
-        await f.mutateEvidence(async storage => {
-          const admission = await storage.get<Stored>('admission');
-          const lease = await storage.get<Stored>('dispatcher:lease');
-          await storage.put('admission', { ...admission, drive: { ...(admission!.drive as Stored),
-            generation: 2, status: 'unknown' } });
-          await storage.put('dispatcher:lease', { ...lease, status: 'unknown', sdkReleased: true });
-        });
-        f.restart(); await f.drainBackground();
-        const summary = await diagnosticSummary(f);
-        expect(summary.diagnosis).toMatchObject({ state: 'evidence-incomplete', failedId: null });
-        expect(summary.diagnosis.nextCheck).not.toBe('none');
-        expect(summary.capabilities).toEqual(expect.arrayContaining([
-          expect.objectContaining({ boundary: 'platform', availability: 'platform-required' }),
-        ]));
-        expect((await f.capability.fetch(genericWire('source', { operationId: 'platform-no-replay', url: sourceUrl }))).status).toBe(403);
-        expect(await f.activity.collectBrowserResult()).toEqual({ ok: false, reason: 'not-ready' });
-      }, { repositoryOnly: true, loggingEnabled: false }));
-
-      it('REQ-OPERATOR-081: AC4/5 generic automatic collection preserves retained diagnostics', () => fixture(async f => {
-        await start(f);
-        expect((await applicationCallback(f, 'source', { operationId: 'before-collection', url: sourceUrl })).status).toBe(200);
-        f.normalTransport!.settle('completed'); await f.activity.reconcileDispatcherLease();
-        const get = diagnosticsBrowser(f); const before = await f.activity.getBrowserDetail();
-        const v1 = await f.activity.getDispatcherDiagnostics(f.proof.ownerKey);
-        const summary = await diagnosticSummary(f);
-        expect(summary.binding).toMatchObject({ generation: 1, artifactDigest: f.artifactDigest });
-        const history = await diagnosticTraversal(get);
-        expect(history.records).toEqual(expect.arrayContaining([expect.objectContaining({ kind: 'event', boundary: 'settlement' })]));
-        await diagnosticTraversal(get, `${v2}/export`);
-        expect(await f.activity.getBrowserDetail()).toEqual(before);
-        const after = await f.activity.getDispatcherDiagnostics(f.proof.ownerKey);
-        const { capturedAt: _a, ...oldWire } = v1!; const { capturedAt: _b, ...newWire } = after!;
-        expect(newWire).toEqual(oldWire);
-        expect(await f.activity.collectBrowserResult()).toMatchObject({ ok: true, detail: { result: { completed: true } } });
-      }, writableApplication));
-
-    });
-
-
-    it.each(['unknown', 'reserved'] as const)('archived %s write cannot adopt even an intact cached success', phase => fixture(async f => {
-      await setup(f);
-      await faultWrite(f, async record => ({ ...record, phase }));
-      await patch(f, 'dispatcher:journal', record => ({ ...record, unresolved: 1 }));
-      const before = await storedRuntime(f); const body = await read(browser(f));
-      expect(body.effectReceipts!.items).toMatchObject([{ journalPhase: phase, binding: 'unresolved' }]);
-      expect(body.effectReceipts!.items[0]).not.toHaveProperty('observedResponse');
-      expect(await storedRuntime(f)).toEqual(before);
-    }, options));
-
-    it('eight-item archived pages are exhaustive and preserve an unknown effect at its original ordinal', () => fixture(async f => {
-      await setup(f, 9); await faultWrite(f, async record => ({ ...record, phase: 'unknown' }));
-      await patch(f, 'dispatcher:journal', record => ({ ...record, unresolved: 1 }));
-      const before = await storedRuntime(f); const get = browser(f); const first = (await read(get)).effectReceipts!;
-      expect(first.items).toHaveLength(8); expect(first.pageStatus).toBe('more');
-      const second = (await read(get, first.nextAfterOrdinal!)).effectReceipts!;
-      const items = [...first.items, ...second.items];
-      expect(items.map(item => item.ordinal)).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8]);
-      expect(second.pageStatus).toBe('complete'); expect(second.nextAfterOrdinal).toBeNull();
-      expect(items.filter(item => item.journalPhase === 'unknown')).toMatchObject([{ ordinal: 0, binding: 'unresolved' }]);
-      expect(items[0]).not.toHaveProperty('observedResponse');
-      expect(items.slice(1).map(item => (item.observedResponse as { commentId: number }).commentId)).toEqual([92, 93, 94, 95, 96, 97, 98, 99]);
-      const diagnostic = await f.activity.getDispatcherDiagnostics(f.proof.ownerKey);
-      expect(diagnostic).toMatchObject({ sdk: { status: 'unavailable', reason: 'retired' }, parent: { operations: {
-        status: 'available', scan: 'complete', inspectedEntries: 9, omittedEntries: true,
-        records: Array.from({ length: 8 }, (_, index) => ({ ordinal: 8 - index })) } } });
-      expect(await storedRuntime(f)).toEqual(before);
-    }, options));
-
-    it.each(['', '-1', '-0', '1.5', '9007199254740992', 'bad', '%20', '999', '0&receiptAfter=1'])(
-      'invalid archived receipt cursor %s is refused after ownership checking', cursor => fixture(async f => {
-        await setup(f); const get = browser(f);
-        expect((await get(`/result?receiptAfter=${cursor}`)).status).toBe(400);
-        expect((await get(`/result?receiptAfter=${cursor}`, 'foreign@example.test')).status).toBe(404);
-      }, options));
-
-    it.each(['count', 'duplicateOrdinal', 'missingOrdinal', 'unclassified', 'listFailure'] as const)(
-      'damaged archived enumeration %s cannot fabricate complete empty history', fault => fixture(async f => {
-        await setup(f, 2);
-        if (fault === 'count') await patch(f, 'dispatcher:journal', value => ({ ...value, count: 99 }));
-        else if (fault === 'listFailure') await f.mutateEvidence(async storage => {
-          const list = storage.list.bind(storage); vi.spyOn(storage, 'list').mockImplementation(async input => {
-            if (input?.prefix?.startsWith('dispatcher:operation:')) throw Error('PRIVATE_STORAGE_ERROR'); return list(input);
-          });
-        });
-        else await faultWrite(f, async (record, storage, key) => {
-          const other = [...await storage.list<Stored>({ prefix: 'dispatcher:operation:1:' })].find(([id]) => id !== key)!;
-          return { ...record, ...(fault === 'duplicateOrdinal' ? { ordinal: other[1].ordinal }
-            : fault === 'missingOrdinal' ? { ordinal: undefined } : { request: undefined, inference: undefined }) };
-        });
-        const body = await read(browser(f)); expect(body.executionStatus).toBe('cancel-requested');
-        if (fault === 'unclassified') expect(body.effectReceipts!.unclassifiedEntries).toBeGreaterThan(0);
-        else expect(body.effectReceipts!.scan).not.toBe('complete');
-        expect(JSON.stringify(body)).not.toContain('PRIVATE_STORAGE_ERROR');
-      }, options));
-
-    it('selection changes during archived storage reads discard the whole receipt page', () => fixture(async f => {
-      await setup(f); await f.mutateEvidence(async storage => {
-        const list = storage.list.bind(storage); let changed = false;
-        vi.spyOn(storage, 'list').mockImplementation(async input => {
-          const entries = await list(input);
-          if (!changed && input?.prefix?.startsWith('dispatcher:operation:')) {
-            changed = true; const lease = await storage.get<Stored>('dispatcher:lease');
-            await storage.put('dispatcher:lease', { ...lease, inputDigest: 'e'.repeat(64) });
-          } return entries;
-        });
-      }); unavailable(await read(browser(f)));
-    }, options));
-
-    it('archived receipt reads preserve owner, selector, expiry and late-commit boundaries', () => fixture(async f => {
-      const stamp = await setup(f); const get = browser(f);
-      expect((await get()).status).toBe(200); expect((await get('/result', 'foreign@example.test')).status).toBe(404);
-      expect((await get('/result', '')).status).toBe(401);
-      expect(await (await get('')).json()).not.toHaveProperty('effectReceipts');
-      expect((await get('/result', 'owner@example.test', 'POST')).status).toBe(409);
-      expect((await get('/continue', 'owner@example.test', 'POST')).status).toBe(409);
-      expect(await f.activity.commitDrive(1, { schemaVersion: 1, status: 'completed', checkpoint: null, result: finalResult(f) }))
-        .toEqual({ ok: false, reason: 'stale-drive' });
-      f.expire(); expect((await get()).status).toBe(200);
-      for (const request of [...protectedRequests(stamp.deliveryToken), wire('receipt', { operationId: 'PRIVATE_OPERATION_0' }, stamp.deliveryToken),
-        wire('resolve', { operationId: 'PRIVATE_OPERATION_0', readbacks: [] }, stamp.deliveryToken)]) await deny(await f.capability.fetch(request));
-      expect(f.childSubmissions).toEqual([]); expect(f.sent).toEqual([]);
-    }, options));
-
-    it('completed archived result reads preserve exact stored result and collection state without reopening a job', () => fixture(async f => {
-      await setup(f); const result = finalResult(f);
-      await patch(f, 'admission', state => ({ ...state, browserCollectionConsumed: true,
-        drive: { generation: 1, status: 'completed', checkpoint: null, result } }));
-      await patch(f, 'dispatcher:lease', lease => {
-        const serial = structuredClone(lease.serial) as DispatcherPhaseState;
-        serial.previous.push({ submissionId: 'archived-first-target', phase: { kind: 'target', index: 0, target: frozen[0] }, outcome: 'completed' },
-          { submissionId: 'archived-second-target', phase: { kind: 'target', index: 1, target: frozen[1] }, outcome: 'completed' });
-        serial.current.phase = { kind: 'final' }; serial.results = rows as DispatcherPhaseState['results'];
-        return { ...lease, serial, status: 'settled', settledSubmissionId: 'archived-target' };
-      });
-      await f.mutateEvidence(async storage => { await storage.put('dispatcher:result:1', result); });
-      const before = await storedRuntime(f); const get = browser(f);
-      for (let index = 0; index < 2; index++) expect(await (await get()).json()).toMatchObject({ executionStatus: 'completed', collectionStatus: 'consumed', result });
-      f.restart(); await f.drainBackground(); expect(await (await get()).json()).toMatchObject({ result, collectionStatus: 'consumed' });
-      expect(await storedRuntime(f)).toEqual(before); expect(f.childSubmissions).toEqual([]); expect(f.sent).toEqual([]);
-    }, options));
-
-    it.each(['notMerged', 'invalidSha', 'wrongStatus'] as const)('archived merge cache cannot counterfeit success: %s', fault => fixture(async f => {
-      await setup(f, 0); await archiveOperation(f, 'merge-fault', 0, 'PUT');
-      await faultWrite(f, async (record, storage, key) => {
-        const responseKey = `dispatcher:response:${key.slice('dispatcher:operation:1:'.length)}`;
-        const response = (await storage.get<{ status: number; contentType: string; body: string }>(responseKey))!;
-        const envelope = JSON.parse(response.body); const body = JSON.parse(envelope.body);
-        if (fault === 'notMerged') body.merged = false;
-        if (fault === 'invalidSha') body.sha = 'not-a-sha';
-        if (fault === 'wrongStatus') envelope.status = 201;
-        envelope.body = JSON.stringify(body); const bytes = JSON.stringify(envelope);
-        await storage.put(responseKey, { ...response, body: bytes }); return { ...record, responseDigest: await digest(bytes) };
-      }, 'PUT');
-      const body = await read(browser(f)); expect(body.effectReceipts!.items).toMatchObject([{ binding: 'unresolved' }]);
-      expect(body.effectReceipts!.items[0]).not.toHaveProperty('observedResponse');
-    }, options));
-  });
-});
-describe('REQ-OPERATOR-088: normal-host inference preparation', () => {
-  const byteLimit = 4096;
-  const options = { normalHosting: true, repositoryOnly: true, inferenceRequestBytes: byteLimit };
-
-  it.each([true, false])('retains originating overflow evidence only when logging=%s, without changing execution', loggingEnabled => fixture(async f => {
-    await start(f);
-    const receipt = async () => {
-      const response = await f.installationCapability.fetch(normalCallback(f.activityId, 'receipt', { operationId: 'overflow-budget' }));
-      expect(response.status).toBe(200);
-      return response.json();
-    };
-    const budget = await f.installationCapability.fetch(normalCallback(f.activityId, 'source', {
-      operationId: 'overflow-budget', url: 'https://api.github.com/repos/another/service',
-    }));
-    expect(budget.status).toBe(200);
-    await budget.text();
-    const encoded = new TextEncoder().encode(JSON.stringify({ operationId: 'normal-body-limit',
-      context: { messages: [{ role: 'user', content: 'PRIVATE_NORMAL_OVERFLOW_é' }] }, options: {} }));
-    const exact = new Uint8Array(byteLimit);
-    exact.set(encoded); exact.fill(32, encoded.byteLength);
-    const request = (body: Uint8Array<ArrayBuffer> | ReadableStream<Uint8Array>) => new Request(
-      normalCallback(f.activityId, 'inference', {}), { method: 'POST', body });
-    const accepted = await f.installationCapability.fetch(request(exact));
-    expect(accepted.status).toBe(200);
-    const originalResponse = await accepted.text();
-    const originalReceipt = await receipt();
-    expect(originalReceipt).toMatchObject({ phase: 'completed', operationCount: 2 });
-    const originalRequests = structuredClone(f.ownerPortRequests);
-    const originalAdmissions = structuredClone([...f.normalTransport!.admissions.values()]);
-    const deadline = (await f.activity.getRuntimePlan())!.deadline;
-
-    for (const crossing of [1, 3]) {
-      let cancelled = false;
-      let finish!: () => void;
-      const stream = new ReadableStream<Uint8Array>({ start(controller) {
-        controller.enqueue(exact);
-        controller.enqueue(new TextEncoder().encode(crossing === 1 ? ' ' : ' é'));
-        finish = () => { try { controller.close(); } catch { /* The bounded reader already cancelled. */ } };
-      }, cancel() { cancelled = true; } });
-      const rejected = f.installationCapability.fetch(request(stream));
-      try { await invalidPreparationRefusal(await within(rejected, 'normal inference overflow before EOF')); }
-      finally { finish(); await within(rejected, 'normal inference overflow cleanup').catch(() => undefined); }
-      expect(cancelled).toBe(true);
-      const failures = await preparationFailures(f);
-      if (loggingEnabled) {
-        expect(failures.at(-1)).toMatchObject({ owner: 'host', boundary: 'tool', code: 'tool-failed', origin: 'originating',
-          preparation: { step: 'parse', route: 'inference', failureClass: 'body-limit', byteLimit,
-            observedBytesLowerBound: byteLimit + crossing },
-          error: { transportStatus: 403, transportReason: 'request-invalid', transportDisposition: 'operation-local' } });
-        expect(failures.at(-1)?.correlation).toEqual({});
-        expect(JSON.stringify(failures)).not.toMatch(/PRIVATE_NORMAL_OVERFLOW|normal-body-limit|fixture-installation-secret|Dispatcher body exceeds limit/);
-      } else expect(failures).toEqual([]);
-      expect(await receipt()).toEqual(originalReceipt);
-      expect(f.ownerPortRequests).toEqual(originalRequests);
-      expect([...f.normalTransport!.admissions.values()]).toEqual(originalAdmissions);
-    }
-
-    const restarted = f.restart(); await f.drainBackground();
-    const retained = await preparationFailures(f);
-    const retainedOverflows = retained.filter(record => record.preparation?.failureClass === 'body-limit');
-    if (loggingEnabled) expect(retainedOverflows.at(-1)?.preparation).toMatchObject({ byteLimit, observedBytesLowerBound: byteLimit + 3 });
-    else expect(retainedOverflows).toEqual([]);
-    expect((await restarted.getRuntimePlan())!.deadline).toBe(deadline);
-    expect(await restarted.getBrowserDetail()).toMatchObject({ executionStatus: 'running', result: null });
-    expect(await restarted.collectBrowserResult()).toEqual({ ok: false, reason: 'not-ready' });
-    const replay = await f.installationCapability.fetch(request(exact));
-    expect(replay.status).toBe(200); expect(await replay.text()).toBe(originalResponse);
-    expect(await receipt()).toEqual(originalReceipt);
-    expect(f.ownerPortRequests).toEqual(originalRequests);
-  }, { ...options, loggingEnabled }));
-
-  it.each(['recorder unavailable', 'warning unavailable'])('preserves refusal and reader cancellation when %s', mode => fixture(async f => {
-    await start(f);
-    const original = await f.activity.getBrowserDetail();
-    const deadline = (await f.activity.getRuntimePlan())!.deadline;
-    const admissions = structuredClone([...f.normalTransport!.admissions.values()]);
-    const ownerRequests = structuredClone(f.ownerPortRequests);
-    const journal = (await f.activity.getDispatcherDiagnostics(f.proof.ownerKey))?.parent.journal;
-    if (mode === 'recorder unavailable') await denyDiagnosticWrites(f);
-    const warning = mode === 'warning unavailable'
-      ? vi.spyOn(console, 'warn').mockImplementation(() => { throw new Error('PRIVATE_WARNING_OUTAGE'); }) : undefined;
-    setLogLevel('warn');
-    let cancelled = false;
-    let finish!: () => void;
-    const stream = new ReadableStream<Uint8Array>({ start(controller) {
-      controller.enqueue(new Uint8Array(byteLimit + 1));
-      finish = () => { try { controller.close(); } catch { /* The bounded reader already cancelled. */ } };
-    }, cancel() { cancelled = true; } });
-    const rejected = f.installationCapability.fetch(new Request(normalCallback(f.activityId, 'inference', {}), { method: 'POST', body: stream }));
-    try { await invalidPreparationRefusal(await within(rejected, 'normal inference diagnostic outage')); }
-    finally { finish(); await within(rejected, 'normal inference outage cleanup').catch(() => undefined); warning?.mockRestore(); setLogLevel('silent'); }
-    expect(cancelled).toBe(true);
-    expect(await f.activity.getBrowserDetail()).toMatchObject({ activityId: original!.activityId, executionStatus: 'running', result: null });
-    expect((await f.activity.getRuntimePlan())!.deadline).toBe(deadline);
-    expect([...f.normalTransport!.admissions.values()]).toEqual(admissions);
-    expect(f.ownerPortRequests).toEqual(ownerRequests);
-    expect((await f.activity.getDispatcherDiagnostics(f.proof.ownerKey))?.parent.journal).toEqual(journal);
-    expect(await f.activity.collectBrowserResult()).toEqual({ ok: false, reason: 'not-ready' });
-  }, options));
-});
-
-/** Parent HTTP/Activity contracts only; generated Flue lifecycle is qualified in Dispatcher CI. */
-// REQ-OPERATOR-102, REQ-OPERATOR-104, REQ-OPERATOR-106: Extracted profile, retirement and recovery boundaries.
-describe('normal installed Dispatcher control', () => {
-  const options = { normalHosting: true, repositoryOnly: true };
-  const source = { operationId: 'normal-read', url: 'https://api.github.com/repos/another/service' };
-  const result = { repository: 'another/service', results: [] };
-  const control = (f: DispatcherFixture, path: string) => f.normalTransport!.requests.filter(request => request.path === `/control/${path}`);
-  const callback = (f: DispatcherFixture, path: string, body: unknown, headers?: Record<string, string>) =>
-    f.installationCapability.fetch(normalCallback(f.activityId, path, body, headers));
-  const cold = async (f: DispatcherFixture) => {
-    const activity = f.restart(); await f.drainBackground(); await activity.getAdmission(); await f.drainBackground(); return activity;
-  };
-  const stable = (value: Awaited<ReturnType<OperatorActivity['collectBrowserResult']>>) => {
-    if (!value.ok) return value;
-    const { updatedAt: _observationTimestamp, ...detail } = value.detail;
-    return { ok: true, detail };
-  };
-
-  it.each([false, true])('REQ-OPERATOR-048/049/041: new normal success automatically collects the identical original result across reconstruction without replay (persisted settlement=%s)', persistedSettlement => fixture(async f => {
-    expect(await start(f)).toMatchObject({ ok: true });
-    const admissions = structuredClone([...f.normalTransport!.admissions.values()]);
-    const effects = [...f.sent];
-    const deadline = (await f.activity.getRuntimePlan())!.deadline;
-    // Exercise both ordinary reconstruction and a crash after immutable settlement
-    // storage but before the completion transaction. Neither may resubmit the work.
-    if (persistedSettlement) await f.mutateEvidence(async storage => {
-      const lease = (await storage.get<Record<string, unknown>>('dispatcher:lease'))!;
-      await storage.put('dispatcher:result:1', result);
-      await storage.put('dispatcher:lease', { ...lease, settledSubmissionId: lease.submissionId });
-    });
-    const activity = f.restart(); await f.drainBackground();
-    f.normalTransport!.settle('completed', [{ name: 'assessment', data: result }]);
-    await activity.reconcileDispatcherLease();
-    const detail = await activity.getBrowserDetail();
-    expect(detail).toMatchObject({ executionStatus: 'completed', collectionStatus: 'consumed', attention: false, result });
-    expect(JSON.stringify(detail!.result)).toBe(JSON.stringify(result));
-    expect(await activity.getBrowserSummary(f.proof.ownerKey)).toMatchObject({
-      executionStatus: 'completed', collectionStatus: 'consumed', attention: false });
-    const response = await diagnosticsBrowser(f)('/result');
-    expect(response.status).toBe(200);
-    expect(await response.json()).toMatchObject({ collectionStatus: 'consumed', attention: false, result });
-
-    const retained = f.restart(); await f.drainBackground();
-    await retained.reconcileDispatcherLease();
-    expect(await retained.getBrowserDetail()).toMatchObject({ executionStatus: 'completed',
-      collectionStatus: 'consumed', attention: false, result, updatedAt: detail!.updatedAt });
-    expect(await retained.collectBrowserResult()).toMatchObject({ ok: true, detail: {
-      executionStatus: 'completed', collectionStatus: 'consumed', attention: false, result } });
-    expect(await retained.beginDrive()).toEqual({ ok: false, reason: 'drive-settled' });
-    expect((await retained.getRuntimePlan())!.deadline).toBe(deadline);
-    expect([...f.normalTransport!.admissions.values()]).toEqual(admissions);
-    expect(f.sent).toEqual(effects);
-  }, options));
-
-  it.each(['capability-admission', 'retained-marker'] as const)('REQ-OPERATOR-041/048: unowned management success retains explicit collection semantics (%s)', binding => fixture(async f => {
-    // Reuse the fixture's real management receipt and normal-host lifecycle, but
-    // remove its owner-index binding. The retained-marker case also exercises
-    // loss of that binding after an owner-visible admission was stamped.
-    await f.mutateEvidence(async storage => {
-      const record = (await storage.get<Record<string, unknown>>('admission'))!;
-      delete record.ownerKey;
-      if (binding === 'capability-admission') {
-        delete record.dispatcherAutomaticCollectionVersion;
-        record.phase = 'prepared';
-        record.receipt = null;
-        record.intent = { ...record.intent as object, startVerifier: await digest('s'.repeat(43)) };
-      }
-      await storage.put('admission', record);
-    });
-    let readCapability: string | undefined;
-    if (binding === 'capability-admission') {
-      const admitted = await f.activity.startWebhook('s'.repeat(43));
-      expect(admitted).toMatchObject({ ok: true, phase: 'queued', readCapability: expect.any(String) });
-      if (!admitted.ok) throw new Error('Fixture capability admission refused');
-      readCapability = admitted.readCapability;
-    }
-    expect(await start(f)).toMatchObject({ ok: true });
-    f.normalTransport!.settle('completed', [{ name: 'assessment', data: result }]);
-    await f.activity.reconcileDispatcherLease();
-    expect(await f.activity.getBrowserDetail()).toMatchObject({ executionStatus: 'completed',
-      collectionStatus: 'ready', attention: true, result });
-    expect(await f.activity.getBrowserSummary(f.proof.ownerKey)).toBeNull();
-    const admissions = structuredClone([...f.normalTransport!.admissions.values()]);
-    const activity = f.restart(); await f.drainBackground();
-    await activity.reconcileDispatcherLease();
-    if (readCapability) expect(await activity.getWebhookStatus(readCapability)).toMatchObject({
-      ok: true, terminal: true, status: 'completed', result });
-    expect(await activity.getBrowserDetail()).toMatchObject({ executionStatus: 'completed',
-      collectionStatus: 'ready', attention: true, result });
-    expect(await activity.collectBrowserResult()).toMatchObject({ ok: true, detail: {
-      collectionStatus: 'consumed', attention: false, result } });
-    expect([...f.normalTransport!.admissions.values()]).toEqual(admissions);
-    expect(f.sent).toEqual([]);
-  }, options));
-
-  it('REQ-OPERATOR-041/048: owner reads and reconstruction leave historical normal successes uncollected until explicit collection', () => fixture(async f => {
-    await start(f);
-    // Retained admissions predate automatic collection; do not migrate their policy.
-    await f.mutateEvidence(async storage => {
-      const record = (await storage.get<Record<string, unknown>>('admission'))!;
-      delete record.dispatcherAutomaticCollectionVersion;
-      await storage.put('admission', record);
-    });
-    f.normalTransport!.settle('completed', [{ name: 'assessment', data: result }]);
-    await f.activity.reconcileDispatcherLease();
-    const detail = await f.activity.getBrowserDetail();
-    expect(detail).toMatchObject({ executionStatus: 'completed', collectionStatus: 'ready', attention: true, result });
-    const admissions = structuredClone([...f.normalTransport!.admissions.values()]);
-    const activity = f.restart(); await f.drainBackground();
-    const get = diagnosticsBrowser(f);
-    for (const path of ['', '/result']) {
-      const response = await get(path);
-      expect(response.status).toBe(200);
-      expect(await response.json()).toMatchObject({ executionStatus: 'completed', collectionStatus: 'ready', attention: true, result });
-    }
-    expect(await activity.getBrowserSummary(f.proof.ownerKey)).toMatchObject({ collectionStatus: 'ready', attention: true });
-    expect(await activity.getBrowserDetail()).toEqual(detail);
-    expect(await activity.collectBrowserResult()).toMatchObject({ ok: true, detail: {
-      collectionStatus: 'consumed', attention: false, result } });
-    expect([...f.normalTransport!.admissions.values()]).toEqual(admissions);
-    expect(f.sent).toEqual([]);
-  }, options));
-
-  it('REQ-OPERATOR-048: AC1/6 trusted installation starts through public keyed control without a per-Activity Loader', () => fixture(async f => {
-    const started = await start(f);
-    expect(started).toMatchObject({ ok: true, state: { generation: 1, status: 'running' } });
-    const sent = control(f, 'dispatch');
-    expect(sent).toHaveLength(1);
-    expect(sent[0]).toMatchObject({ authorization: `Bearer ${connectionSecret}`, body: {
-      id: `${f.activityId}-g1`, installationId: 'installation', activityId: f.activityId, generation: 1,
-      releaseId: 'release', connectionRevision: 1, workerVersionId: normalDeployment.workerVersionId,
-      idempotencyKey: expect.any(String), message: expect.anything(), initialData: expect.anything(),
-    } });
-    expect(sent[0].body.uid).toBeUndefined();
-    expect(JSON.stringify(sent[0].body.initialData)).toContain('another/service');
-    expect(JSON.stringify(sent[0].body)).not.toMatch(/fixture-installation-secret|private\.jwt|parent-only|synthetic-native-access|connectionSecretCiphertext/);
-    const accepted = [...f.normalTransport!.admissions.values()][0].receipt;
-    await f.mutateEvidence(async storage => {
-      expect(await storage.get('dispatcher:lease')).toMatchObject({ hosting: 'normal', receipt: accepted });
-    });
-    const permitted = await callback(f, 'source', source);
-    expect(permitted.status).toBe(200);
-    expect(await permitted.json()).toMatchObject({ status: 200, url: source.url });
-  }, options));
-
-  it('REQ-OPERATOR-007/048: normal managed lifecycle retains verified routes without personal/native approvals', () => fixture(async f => {
-    expect(await start(f)).toMatchObject({ ok: true });
-    expect(await f.activity.getBrowserDetail()).toMatchObject({ inferenceSelection: {
-      source: 'managed', routeId: 'approved', reasoningLevel: 'off' } });
-    expect((await callback(f, 'source', source)).status).toBe(200);
-  }, options));
-
-  it('REQ-OPERATOR-007: normal managed policy preserves provider-default instead of inheriting Off or caller reasoning', () => fixture(async f => {
-    expect(await start(f)).toMatchObject({ ok: true });
-    expect(await f.activity.getBrowserDetail()).toMatchObject({ inferenceSelection: {
-      source: 'managed', routeId: 'approved', reasoningLevel: null } });
-    const response = await callback(f, 'inference', { operationId: 'managed-default',
-      context: { messages: [{ role: 'user', content: 'Use the admitted SDK default' }] }, options: { reasoning: 'high' } });
-    expect(response.status).toBe(200);
-    const value = await response.json() as { result: { content: Array<{ text: string }> } };
-    expect(JSON.parse(value.result.content[0].text).options).toEqual({});
-  }, { ...options, managedProviderDefault: true }));
-
-  it('REQ-OPERATOR-048: non-inference normal work requires no owner SDK profile or inference approval', () => fixture(async f => {
-    expect(await start(f)).toMatchObject({ ok: true });
-    expect(control(f, 'dispatch')[0].body.initialData).not.toHaveProperty('selection');
-    expect((await callback(f, 'source', source)).status).toBe(200);
-    expect((await callback(f, 'inference', { operationId: 'not-granted', context: { messages: [{ role: 'user', content: 'Denied' }] },
-      options: {} })).status).toBe(403);
-  }, { ...options, capabilities: ['fetch'] }));
-
-  it('REQ-OPERATOR-007: AC2/3 configured owner callback preserves normalized tools metadata and SDK results without replay', () => fixture(async f => {
-    expect(await start(f)).toMatchObject({ ok: true });
-    const context = { systemPrompt: 'Preserve normalized context', messages: [{ role: 'user', content: 'Configured owner' }],
-      tools: [{ name: 'read_owned', description: 'Finite input', parameters: { type: 'object', properties: {} } }],
-      metadata: { trace: 'opaque-user-metadata' } };
-    const input = { operationId: 'normal-configured-sdk', context, options: { reasoning: 'low', maxTokens: 128 } };
-    const response = await callback(f, 'inference', input);
-    expect(response.status).toBe(200);
-    const result = await response.json() as { result: { content: Array<{ type: string; text: string }> } };
-    expect(result).toMatchObject({ result: { role: 'assistant', provider: 'configured-provider', model: 'saved-model' } });
-    expect(JSON.parse(result.result.content[0].text)).toEqual({ context, options: input.options, ordinal: 1 });
-    expect((await callback(f, 'inference', input)).status).toBe(200);
-    expect(await (await callback(f, 'inference', input)).json()).toEqual(result);
-    const receipt = await callback(f, 'receipt', { operationId: input.operationId });
-    expect(receipt.status).toBe(403);
-    expect(await receipt.json()).toMatchObject({ code: 'OPERATOR_CAPABILITY_DENIED', reason: 'receipt-unavailable' });
-    expect((await callback(f, 'inference', { ...input, context: { ...context, systemPrompt: 'Changed' } })).status).toBe(409);
-  }, { ...options, nativeInference: true }));
-
-  it('REQ-OPERATOR-003/047: production parent context is bound to the live owner source and cannot be borrowed by a foreign container', () => fixture(async f => {
-    expect(await start(f)).toMatchObject({ ok: true });
-    const lookup = () => new Request('https://operator.internal/v1/dispatcher/owner-context', { method: 'POST',
-      headers: { 'content-type': 'application/json' }, body: JSON.stringify({ activityId: f.activityId, generation: 1 }) });
-    const authority = (bucket: string) => new OperatorOwnerInferenceAuthority({ props: {
-      bucket, sessionId: 'ownerhost123', email: 'owner@example.test' } } as unknown as ExecutionContext, f.environment);
-    const response = await authority('owner-bucket').fetch(lookup());
-    expect(response.status).toBe(200);
-    expect(await response.json()).toMatchObject({ sessionId: 'ownerhost123', sessionGeneration: 3,
-      selection: { provider: 'configured-provider', model: 'saved-model' } });
-    expect((await authority('foreign-bucket').fetch(lookup())).status).toBe(403);
-    f.revokeSession();
-    expect((await authority('owner-bucket').fetch(lookup())).status).toBe(403);
-  }, { ...options, nativeInference: true }));
-
-  it('REQ-OPERATOR-007/047: closed owner SDK missing-auth evidence survives without diagnostics and cannot enable fallback', () => fixture(async f => {
-    expect(await start(f)).toMatchObject({ ok: true }); f.refuseNormalHostAuth();
-    const input = { operationId: 'missing-owner-auth', context: { messages: [{ role: 'user', content: 'No credential guessing' }] },
-      options: { reasoning: 'low', maxTokens: 128 } };
-    expect((await callback(f, 'inference', input)).status).not.toBe(200);
-    expect(await f.activity.getBrowserDetail()).toMatchObject({ authFailure: {
-      code: 'PI_LOGIN_REQUIRED', reason: 'missing', provider: 'configured-provider' } });
-    expect((await callback(f, 'inference', { ...input, operationId: 'not-a-login-retry' })).status).toBe(403);
-    expect(await f.activity.collectBrowserResult()).toEqual({ ok: false, reason: 'not-ready' });
-  }, { ...options, nativeInference: true, loggingEnabled: false }));
-
-  it('REQ-OPERATOR-048: receiver authorization retains original fenced abort after live connection rotation but cannot fence or start work', () => fixture(async f => {
-    expect(await start(f)).toMatchObject({ ok: true });
-    const wire = control(f, 'dispatch')[0].body;
-    const receipt = [...f.normalTransport!.admissions.values()][0].receipt;
-    const { id, installationId, activityId, generation, releaseId, connectionRevision, workerVersionId } = wire;
-    const original = { id, installationId, activityId, generation, releaseId, connectionRevision, workerVersionId, receipt };
-    expect((await callback(f, 'abort-authority', original)).status).toBe(403);
-    expect(await f.activity.cancelDrive()).toMatchObject({ ok: true, state: { status: 'cancel-requested' } });
-    f.changeConnection({ connectionRevision: 2, workerVersionId: 'new-version', connectionSecretCiphertext: 'v1:unverified-rotation' });
-    const authorized = await callback(f, 'abort-authority', original);
-    expect(authorized.status).toBe(200); expect(await authorized.json()).toEqual({ id, uid: receipt.uid });
-    expect((await callback(f, 'abort-authority', { ...original, id: 'foreign-job' })).status).toBe(403);
-    expect((await callback(f, 'source', source)).status).toBe(403);
-    expect(await f.activity.collectBrowserResult()).toEqual({ ok: false, reason: 'not-ready' });
-  }, options));
-
-  // Fixed external plan responses exercise Root transport/authority only. They
-  // contain no Renovate transitions, target selection or result validation.
-  // Live domain policy belongs to Dispatcher/test/renovate/ownership-plan.test.ts,
-  // legacy-admission-parity.test.ts and test/core/phase-configured-inference.test.ts.
-  const applicationContexts = [{ work: 'first' }, { work: 'second' }, { work: 'third' }];
-  const applicationOptions = { ...options, applicationWorkflow: true,
-    applicationPlan: (request: Record<string, unknown>) => {
-      const ordinal = (request.delivery as { ordinal: number }).ordinal;
-      const context = applicationContexts[ordinal - 1];
-      return context
-        ? { kind: 'dispatch', checkpoint: context, context, message: { kind: 'user', body: `Opaque work ${ordinal}` } }
-        : { kind: 'complete', checkpoint: { done: true }, result };
-    } };
-  type ApplicationContext = { context: { work: string }; delivery: { token: string; ordinal: number };
-    receipt: { submissionId: string; uid: string; acceptedAt: string } };
-  const deliveryToken = (f: DispatcherFixture) => (control(f, 'plan').at(-1)!.body.delivery as { token: string }).token;
-  const installedContext = (f: DispatcherFixture, token: string, headers: Record<string, string> = {}) =>
-    callback(f, 'context', { deliveryToken: token }, { 'x-codeflare-dispatcher-delivery': token, ...headers });
-  const applicationContext = async (f: DispatcherFixture): Promise<ApplicationContext> => {
-    const response = await installedContext(f, deliveryToken(f));
-    expect(response.status).toBe(200);
-    return response.json();
-  };
-  const settleDelivery = async (f: DispatcherFixture) => {
-    const current = await applicationContext(f);
-    f.normalTransport!.settleSubmission(current.receipt.submissionId, 'completed', [
-      { name: 'opaque-evidence', data: { observed: current.context.work } },
-    ]);
-    await f.activity.reconcileDispatcherLease();
-    return current;
-  };
-  const unusedPermit = async (f: DispatcherFixture, operationId: string, associated = true) => {
-    const response = await callback(f, 'model-admission', { operationId,
-      ...(associated ? { deliveryToken: deliveryToken(f) } : {}),
-      context: { messages: [{ role: 'user', content: 'Original model input' }] }, options: { maxTokens: 16 } });
-    expect(response.status).toBe(200);
-    return await response.json() as { permitId: string; expiresAt: number; deliveryToken: string };
-  };
-  const modelSend = (f: DispatcherFixture, operationId: string, permitId: string) => callback(f, 'model-fetch', {
-    operationId, permitId, request: { url: 'https://api.openai.com/v1/chat/completions', method: 'POST', headers: [], bodyBase64: btoa('{}') },
-  });
-
-  it('REQ-OPERATOR-007/047: application inference is Activity-scoped while protected tools require the original delivery', () => fixture(async f => {
-    expect(await start(f)).toMatchObject({ ok: true, state: { status: 'running', generation: 1 } });
-    const response = await callback(f, 'inference', { operationId: 'application-owner-model',
-      context: { messages: [{ role: 'user', content: 'Assess original work' }] }, options: { reasoning: 'low', maxTokens: 128 } });
-    expect(response.status).toBe(200);
-    expect(await response.json()).toMatchObject({ result: { role: 'assistant', provider: 'configured-provider' } });
-    expect((await callback(f, 'source', source)).status).toBe(403);
-    expect((await callback(f, 'source', source, { 'x-codeflare-dispatcher-delivery': deliveryToken(f) })).status).toBe(200);
-  }, { ...applicationOptions, nativeInference: true }));
-
-  it('REQ-OPERATOR-057/048: progress and timestamps reflect admitted deliveries, not domain phases or pending polls', () => fixture(async f => {
-    expect(await start(f)).toMatchObject({ ok: true });
-    const originalDeadline = (await f.activity.getRuntimePlan())!.deadline;
-    const first = await f.activity.getBrowserDetail();
-    expect(first).toMatchObject({ executionStatus: 'running', progress: 'Delivery 1', collectionStatus: 'unavailable' });
-    f.advanceClock(1_000);
-    await f.activity.reconcileDispatcherLease();
-    expect((await f.activity.getBrowserDetail())!.updatedAt).toBe(first!.updatedAt);
-    await settleDelivery(f);
-    const second = await f.activity.getBrowserDetail();
-    expect(second).toMatchObject({ executionStatus: 'running', progress: 'Delivery 2', collectionStatus: 'unavailable' });
-    expect(second!.updatedAt).toBeGreaterThan(first!.updatedAt);
-    const admissions = structuredClone([...f.normalTransport!.admissions.values()]);
-    f.advanceClock(2_000);
-    await f.activity.reconcileDispatcherLease();
-    expect((await f.activity.getBrowserDetail())!.updatedAt).toBe(second!.updatedAt);
-    const activity = await cold(f);
-    expect(await activity.getBrowserDetail()).toMatchObject({ progress: 'Delivery 2', updatedAt: second!.updatedAt });
-    expect((await activity.getRuntimePlan())!.deadline).toBe(originalDeadline);
-    expect(await activity.dispatcherGenerationCurrent(1)).toBe(true);
-    expect([...f.normalTransport!.admissions.values()]).toEqual(admissions);
-    expect(await activity.collectBrowserResult()).toEqual({ ok: false, reason: 'not-ready' });
-    expect(f.sent).toEqual([]);
-  }, applicationOptions));
-
-  it.each([false, true])('REQ-OPERATOR-048/062: opaque empty application result collects immutably with original logging=%s', loggingEnabled => fixture(async f => {
-    expect(await start(f)).toMatchObject({ ok: true });
-    const admissions = structuredClone([...f.normalTransport!.admissions.values()]);
-    const permit = await unusedPermit(f, 'unused-before-empty-result');
-    await settleDelivery(f);
-    expect(await f.activity.getBrowserDetail()).toMatchObject({ executionStatus: 'completed',
-      collectionStatus: 'consumed', result });
-    const activity = await cold(f);
-    expect(await activity.collectBrowserResult()).toMatchObject({ ok: true, detail: { result } });
-    expect((await modelSend(f, 'unused-before-empty-result', permit.permitId)).status).toBe(403);
-    expect([...f.normalTransport!.admissions.values()]).toEqual(admissions);
-    expect((await diagnosticSummary(f)).capture).toBe(loggingEnabled ? 'enabled' : 'disabled');
-    expect(f.sent).toEqual([]);
-  }, { ...applicationOptions, loggingEnabled, applicationPlan: request => request.checkpoint === null
-    ? { kind: 'dispatch', checkpoint: { pending: true }, context: applicationContexts[0], message: { kind: 'user', body: 'Opaque work' } }
-    : { kind: 'complete', checkpoint: { done: true }, result } }));
-
-  it('REQ-OPERATOR-048/062/083: unused delivery-bound permits retire not-sent without inventing model responses', () => fixture(async f => {
-    expect(await start(f)).toMatchObject({ ok: true });
-    const deadline = (await f.activity.getRuntimePlan())!.deadline;
-    const first = await unusedPermit(f, 'unused-first');
-    await settleDelivery(f);
-    expect((await modelSend(f, 'unused-first', first.permitId)).status).toBe(409);
-    await unusedPermit(f, 'unused-second'); await settleDelivery(f);
-    const last = await unusedPermit(f, 'unused-third');
-    expect(last.expiresAt).toBe(first.expiresAt);
-    await settleDelivery(f);
-    const activity = await cold(f);
-    expect(await activity.collectBrowserResult()).toMatchObject({ ok: true, detail: { result } });
-    expect((await modelSend(f, 'unused-third', last.permitId)).status).toBe(403);
-    const { records } = await diagnosticTraversal(diagnosticsBrowser(f));
-    const operations = records.filter(row => row.kind === 'operation');
-    expect(operations).toHaveLength(3);
-    for (const row of operations) expect(row).toMatchObject({ status: 'completed', operationKind: 'sdk-model-http',
-      sdkHttp: { state: 'not-sent', attempts: 0 }, terminalOutcome: 'not-sent', responseDigest: null });
-    const parent = (await activity.getDispatcherDiagnostics(f.proof.ownerKey))!.parent;
-    expect(parent.journal).toMatchObject({ count: 3, nextOrdinal: 3, unresolved: 0 });
-    expect(parent.lease!.expiresAt).toBe(Math.floor(deadline / 1000) * 1000);
-    expect(f.sent).toEqual([]);
-  }, { ...applicationOptions, loggingEnabled: true }));
-
-  it('REQ-OPERATOR-062: model admission before original ACK refuses without waiting or issuing send authority', () => fixture(async f => {
-    const acknowledgement = f.normalTransport!.delayAcknowledgement();
-    const starting = start(f);
-    try {
-      await within(acknowledgement.entered, 'SDK accepted before original ACK');
-      const response = await within(callback(f, 'model-admission', { operationId: 'pre-ack-model', deliveryToken: deliveryToken(f),
-        context: { messages: [{ role: 'user', content: 'Original input' }] }, options: { maxTokens: 16 } }), 'pre-ACK model refusal');
-      expect(response.status).toBe(403);
-      expect(await response.json()).not.toHaveProperty('permitId');
-      acknowledgement.release();
-      expect(await within(starting, 'original ACK finishes')).toMatchObject({ ok: true });
-      await unusedPermit(f, 'post-ack-model');
-      expect(f.normalTransport!.admissions.size).toBe(1); expect(f.sent).toEqual([]);
-    } finally { acknowledgement.release(); await starting; }
-  }, applicationOptions));
-
-  it.each(['sending', 'unknown', 'no-declared-delivery', 'missing-binding', 'foreign-submission', 'foreign-delivery', 'unproved-response'] as const)(
-    'REQ-OPERATOR-048/081: %s permit cannot authorize another application delivery or final collection', fault => fixture(async f => {
-      await start(f);
-      const permit = await unusedPermit(f, 'unresolved-original', fault !== 'no-declared-delivery');
-      const original = await applicationContext(f);
-      const admissions = structuredClone([...f.normalTransport!.admissions.values()]);
-      await f.mutateEvidence(async storage => {
-        const [key, entry] = [...await storage.list<Record<string, unknown>>({ prefix: 'dispatcher:operation:1:' })][0];
-        const sdkHttp = entry.sdkHttp as Record<string, unknown>;
-        const binding = entry.deliveryBinding as Record<string, unknown>;
-        await storage.put(key, { ...entry,
-          ...(fault === 'sending' || fault === 'unknown' ? { phase: fault === 'unknown' ? 'unknown' : 'reserved', sdkHttp: { ...sdkHttp, phase: fault, attempts: 1 } } : {}),
-          ...(fault === 'missing-binding' ? { deliveryBinding: undefined } : {}),
-          ...(fault === 'foreign-submission' ? { deliveryBinding: { ...binding, submissionId: 'foreign-original' } } : {}),
-          ...(fault === 'foreign-delivery' ? { deliveryBinding: { ...binding, deliveryToken: 'foreign-token' } } : {}),
-          ...(fault === 'unproved-response' ? { responseDigest: 'f'.repeat(64) } : {}) });
-      });
-      await settleDelivery(f);
-      expect(await f.activity.collectBrowserResult()).toEqual({ ok: false, reason: 'not-ready' });
-      expect(await f.activity.getBrowserDetail()).toMatchObject({ executionStatus: 'unknown', result: null });
-      await cold(f);
-      expect([...f.normalTransport!.admissions.values()]).toEqual(admissions);
-      const get = diagnosticsBrowser(f);
-      const { records } = await diagnosticTraversal(get);
-      const operationDigest = await digest('unresolved-original');
-      const operation = records.find(row => row.kind === 'operation' && row.operationDigest === operationDigest)!;
-      expect(operation).toMatchObject({ id: `o-1-${operationDigest}`, ordinal: 0,
-        status: fault === 'unknown' ? 'unknown' : 'reserved', operationKind: 'sdk-model-http',
-        sdkHttp: { state: fault === 'sending' || fault === 'unknown' ? fault : 'ready',
-          attempts: fault === 'sending' || fault === 'unknown' ? 1 : 0 },
-        terminalOutcome: null, association: 'unassociated', binding: null });
-      const parent = (await f.activity.getDispatcherDiagnostics(f.proof.ownerKey))!.parent;
-      expect(parent.journal).toMatchObject({ generation: 1, count: 1, nextOrdinal: 1, unresolved: 1 });
-      // The legacy parent DTO has no v2 sdkHttp projection. Correlate the same
-      // retained operation through its actual seven-field wire contract.
-      expect(parent.operations.records).toEqual([{
-        operationDigest, ordinal: 0, status: operation.status, requestDigest: operation.requestDigest,
-        responseDigest: fault === 'unproved-response' ? 'f'.repeat(64) : null,
-        binding: null, hostInference: null,
-      }]);
-      const failure = records.find(row => row.kind === 'event' && row.code === 'journal-unaccounted'
-        && row.origin === 'originating');
-      expect(failure).toMatchObject({ owner: 'host', boundary: 'settlement', outcome: 'failed',
-        error: { publicCode: 'journal-unaccounted', journal: { gate: 'unresolved-count', operationDigest, unresolved: 1,
-          inspectedUnresolved: 1, phase: 'single', phaseIndex: null } } });
-      expect(failure!.correlation).toEqual({ submissionDigest: await digest(original.receipt.submissionId),
-        rootDigest: await digest(original.receipt.uid), deliveryDigest: await digest(original.delivery.token) });
-      expect(failure!.capsuleId).toEqual(expect.any(String));
-      const operationDetail = await diagnosticJson<{ record: DiagnosticRecord }>(await get(`/diagnostics/v2/records/${operation.id}`));
-      expect(operationDetail.record).toEqual(operation);
-      const failureDetail = await diagnosticJson<{ record: DiagnosticRecord }>(await get(`/diagnostics/v2/records/${failure!.id}`));
-      expect(failureDetail.record).toEqual(failure);
-      const exported = await diagnosticTraversal(get, '/diagnostics/v2/export');
-      expect(exported.records).toEqual(records);
-      expect(exported.records.find(row => row.id === operation.id)).toEqual(operation);
-      expect(exported.records.find(row => row.id === failure!.id)).toEqual(failure);
-      expect((await modelSend(f, 'unresolved-original', permit.permitId)).status).toBe(403);
-      expect(f.sent).toEqual([]);
-    }, { ...applicationOptions, loggingEnabled: true }));
-
-  it('REQ-OPERATOR-048/062: model permits retain original delivery on replay and reject successor reuse', () => fixture(async f => {
-    await start(f); const token = deliveryToken(f);
-    for (const path of ['pi/config', 'gateway']) {
-      const response = await callback(f, path, { operation: 'read' });
-      expect(response.status).toBe(200); expect(await response.json()).toMatchObject({ source: 'managed', deliveryToken: token });
-    }
-    const body = { operationId: 'original-canonical-operation', deliveryToken: token,
-      context: { messages: [{ role: 'user', content: 'Only original work' }] }, options: { maxTokens: 16 } };
-    const first = await callback(f, 'model-admission', body);
-    expect(first.status).toBe(200);
-    const permit = await first.json() as { permitId: string; expiresAt: number; deliveryToken: string };
-    expect(permit).toEqual({ permitId: expect.any(String), expiresAt: expect.any(Number), deliveryToken: token });
-    expect(await (await callback(f, 'model-admission', body)).json()).toEqual(permit);
-    expect((await callback(f, 'model-admission', { ...body, context: { messages: [{ role: 'user', content: 'Changed bytes' }] } })).status).toBe(409);
-    const changedOptions = await callback(f, 'model-admission', { ...body, options: { maxTokens: 32 } });
-    expect(changedOptions.status).toBe(409);
-    const originalReplay = await callback(f, 'model-admission', body);
-    expect(originalReplay.status).toBe(200);
-    expect(await originalReplay.json()).toEqual(permit);
-    expect((await callback(f, 'model-admission', { ...body, operationId: 'foreign', deliveryToken: 'unadmitted' })).status).toBe(403);
-    await settleDelivery(f);
-    const nextToken = deliveryToken(f); expect(nextToken).not.toBe(token);
-    expect((await callback(f, 'model-admission', body)).status).toBe(403);
-    expect((await callback(f, 'model-admission', { ...body, deliveryToken: nextToken })).status).toBe(409);
-    const next = await callback(f, 'model-admission', { ...body, operationId: 'next-original', deliveryToken: nextToken });
-    expect(next.status).toBe(200); expect(await next.json()).toMatchObject({ deliveryToken: nextToken });
-    expect((await modelSend(f, body.operationId, permit.permitId)).status).toBe(409);
-    expect(f.sent).toEqual([]);
-  }, applicationOptions));
-
-  it.each([false, true])('REQ-OPERATOR-048/062: delivery change during post-claim authorization prevents physical model send (native: %s)', native => fixture(async f => {
-    await start(f);
-    expect((await f.activity.getRuntimePlan())?.configuredSelection?.source).toBe(native ? 'pi-native' : 'managed');
-    const token = deliveryToken(f);
-    const permit = await unusedPermit(f, 'post-claim-delivery-race');
-    let entered = false; let released = false;
-    const pause = async () => { if (entered) return; entered = true; while (!released) await new Promise<void>(resolve => setTimeout(resolve, 1)); };
-    const cleanups: Array<() => void> = [];
-    const vendorSends: Request[] = [];
-    const originalFetch = globalThis.fetch;
-    vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
-      const request = new Request(input, init);
-      if (new URL(request.url).hostname !== 'api.openai.com') return originalFetch(request);
-      vendorSends.push(request.clone()); return new Response('data: [DONE]\n\n');
-    });
-    if (native) {
-      f.environment.ENTERPRISE_MODE = 'active';
-      const get = f.environment.KV.get.bind(f.environment.KV);
-      const spy = vi.spyOn(f.environment.KV, 'get').mockImplementation((async (key: string, ...args: unknown[]) => {
-        if (key === SETUP_KEYS.STRICT_EGRESS) await pause();
-        return (get as (...args: unknown[]) => Promise<unknown>)(key, ...args);
-      }) as typeof f.environment.KV.get);
-      cleanups.push(() => spy.mockRestore());
-    } else {
-      const get = fixtureAig.getAigConfig;
-      for (const module of new Set([fixtureAig, actualAig])) {
-        const spy = vi.spyOn(module, 'getAigConfig').mockImplementation(async environment => { await pause(); return get(environment); });
-        cleanups.push(() => spy.mockRestore());
-      }
-    }
-    let pending: Promise<Response> | undefined;
-    try {
-      pending = modelSend(f, 'post-claim-delivery-race', permit.permitId);
-      await vi.waitFor(() => expect(entered).toBe(true));
-      expect((await modelSend(f, 'post-claim-delivery-race', permit.permitId)).status).toBe(409);
-      // A sending permit is unresolved: unlike the retired controller, Root
-      // must fence here, not advance a domain phase past a physical send.
-      await settleDelivery(f);
-      expect(deliveryToken(f)).toBe(token);
-      expect(await f.activity.getBrowserDetail()).toMatchObject({ executionStatus: 'unknown', result: null });
-      released = true;
-      const response = await pending;
-      expect([403, 409, 503]).toContain(response.status);
-      expect(response.headers.get('x-codeflare-sdk-model-response')).toBeNull();
-      expect(vendorSends).toEqual([]); expect(f.sent).toEqual([]);
-      const { records } = await diagnosticTraversal(diagnosticsBrowser(f));
-      expect(records.find(row => row.kind === 'operation')).toMatchObject({ status: 'unknown',
-        operationKind: 'sdk-model-http', sdkHttp: { state: 'unknown', attempts: 1 }, terminalOutcome: null });
-    } finally {
-      released = true;
-      if (pending) await Promise.allSettled([pending]);
-      cleanups.reverse().forEach(cleanup => cleanup());
-    }
-  }, { ...applicationOptions, nativeInference: native, loggingEnabled: true }));
-
-  it('REQ-OPERATOR-048/062: ordinary configuration and permits omit application delivery tokens', () => fixture(async f => {
-    expect(await start(f)).toMatchObject({ ok: true });
-    for (const path of ['pi/config', 'gateway']) {
-      const response = await callback(f, path, { operation: 'read' });
-      expect(response.status).toBe(200); expect(await response.json()).not.toHaveProperty('deliveryToken');
-    }
-    const body = { operationId: 'ordinary-model-permit', context: { messages: [{ role: 'user', content: 'Ordinary input' }] }, options: { maxTokens: 16 } };
-    const first = await callback(f, 'model-admission', body); expect(first.status).toBe(200);
-    const permit = await first.json(); expect(permit).toEqual({ permitId: expect.any(String), expiresAt: expect.any(Number) });
-    expect(await (await callback(f, 'model-admission', body)).json()).toEqual(permit);
-    expect((await callback(f, 'model-admission', { ...body, deliveryToken: 'fabricated' })).status).toBe(403);
-  }, options));
-
-  it('REQ-OPERATOR-048: application context joins only the original pending ACK and preserves opaque successor context', () => fixture(async f => {
-    const acknowledgement = f.normalTransport!.delayAcknowledgement();
-    const starting = start(f); let pending: Promise<Response> | undefined;
-    try {
-      await within(acknowledgement.entered, 'original external acceptance');
-      const token = deliveryToken(f); const original = [...f.normalTransport!.admissions.values()][0];
-      expect((await installedContext(f, 'foreign-delivery')).status).toBe(403);
-      pending = installedContext(f, token); acknowledgement.release();
-      expect(await within(starting, 'original ACK')).toMatchObject({ ok: true });
-      const response = await within(pending, 'original application context');
-      expect(response.status).toBe(200); expect(response.headers.get('cache-control')).toBe('no-store');
-      expect(await response.json()).toEqual({ context: applicationContexts[0], delivery: { token, ordinal: 1 }, receipt: original.receipt });
-      expect([...f.normalTransport!.admissions.values()]).toEqual([original]);
-      await settleDelivery(f);
-      const next = await applicationContext(f);
-      expect(next).toEqual({ context: applicationContexts[1], delivery: { token: expect.any(String), ordinal: 2 },
-        receipt: [...f.normalTransport!.admissions.values()][1].receipt });
-      expect(next.delivery.token).not.toBe(token); expect(next.receipt.submissionId).not.toBe(original.receipt.submissionId);
-      expect(next.receipt.uid).toBe(original.receipt.uid);
-      expect((await installedContext(f, token)).status).toBe(403);
-      expect((await callback(f, 'source', source, { 'x-codeflare-dispatcher-delivery': token })).status).toBe(403);
-      expect(f.sent).toEqual([]); expect(f.ownerPortRequests).toEqual([]);
-    } finally { acknowledgement.release(); await starting; if (pending) await pending; }
-  }, applicationOptions));
-
-  it('REQ-OPERATOR-048: application context joins the original ACK across authorization without replacing the receipt', () => fixture(async f => {
-    const acknowledgement = f.normalTransport!.delayAcknowledgement(); const starting = start(f);
-    let pending: Promise<Response> | undefined;
-    try {
-      await within(acknowledgement.entered, 'external acceptance before authorization handoff');
-      const token = deliveryToken(f); const receipt = [...f.normalTransport!.admissions.values()][0].receipt;
-      const bindOriginal = async () => {
-        f.afterRegistryResolve(async () => {}); acknowledgement.release(); await within(starting, 'original ACK during callback');
-      };
-      f.afterRegistryResolve(bindOriginal);
-      const bytes = new TextEncoder().encode(JSON.stringify({ deliveryToken: token }));
-      const body = new ReadableStream<Uint8Array>({ async pull(controller) {
-        try { await bindOriginal(); controller.enqueue(bytes); controller.close(); } catch (error) { controller.error(error); }
-      } }, { highWaterMark: 0 });
-      pending = f.installationCapability.fetch(new Request(normalCallback(f.activityId, 'context', { deliveryToken: token },
-        { 'x-codeflare-dispatcher-delivery': token }), { method: 'POST', body }));
-      const response = await within(pending, 'context across original ACK');
-      expect(response.status).toBe(200);
-      expect(await response.json()).toEqual({ context: applicationContexts[0], delivery: { token, ordinal: 1 }, receipt });
-      expect(await applicationContext(f)).toEqual({ context: applicationContexts[0], delivery: { token, ordinal: 1 }, receipt });
-      expect(f.normalTransport!.admissions.size).toBe(1); expect(f.sent).toEqual([]); expect(f.ownerPortRequests).toEqual([]);
-    } finally { acknowledgement.release(); await starting; if (pending) await pending; }
-  }, applicationOptions));
-
-  it.each(['cancel', 'expiry', 'revocation', 'rotated-deployment'] as const)(
-    'REQ-OPERATOR-003/047/048: context retains %s denial after joining the original ACK', fault => fixture(async f => {
-      const acknowledgement = f.normalTransport!.delayAcknowledgement(); const starting = start(f);
-      let pending: Promise<Response> | undefined;
-      try {
-        await within(acknowledgement.entered, 'external acceptance before context');
-        const token = deliveryToken(f); const admissions = structuredClone([...f.normalTransport!.admissions.values()]);
-        const bytes = new TextEncoder().encode(JSON.stringify({ deliveryToken: token }));
-        const body = new ReadableStream<Uint8Array>({ async pull(controller) {
-          try {
-            acknowledgement.release(); await within(starting, 'original ACK before revocation');
-            if (fault === 'cancel') await f.activity.cancelDrive();
-            else if (fault === 'expiry') f.expire();
-            else if (fault === 'revocation') f.revoke();
-            else f.changeConnection({ workerVersionId: 'replacement-worker' });
-            controller.enqueue(bytes); controller.close();
-          } catch (error) { controller.error(error); }
-        } }, { highWaterMark: 0 });
-        pending = f.installationCapability.fetch(new Request(normalCallback(f.activityId, 'context', { deliveryToken: token },
-          { 'x-codeflare-dispatcher-delivery': token }), { method: 'POST', body }));
-        const response = await within(pending, 'context after original ACK and revocation');
-        expect(response.status).toBe(403);
-        expect(await response.json()).toMatchObject({ code: 'OPERATOR_CAPABILITY_DENIED' });
-        expect([...f.normalTransport!.admissions.values()]).toEqual(admissions);
-        expect(f.sent).toEqual([]); expect(f.ownerPortRequests).toEqual([]);
-        expect(await f.activity.collectBrowserResult()).toEqual({ ok: false, reason: 'not-ready' });
-      } finally { acknowledgement.release(); await starting; if (pending) await pending; }
-    }, applicationOptions));
-
-  it.each(['cancel', 'expiry', 'revocation', 'foreign-deployment', 'rotated-deployment', 'foreign-token', 'mismatched-token'] as const)(
-    'REQ-OPERATOR-003/047/048: installed application context retains %s denial without effects', fault => fixture(async f => {
-      await start(f); const token = deliveryToken(f); const admissions = structuredClone([...f.normalTransport!.admissions.values()]);
-      if (fault === 'cancel') await f.activity.cancelDrive();
-      else if (fault === 'expiry') f.expire();
-      else if (fault === 'revocation') f.revoke();
-      else if (fault === 'rotated-deployment') f.changeConnection({ workerVersionId: 'replacement-worker' });
-      const headers: Record<string, string> = fault === 'foreign-deployment' ? { 'x-codeflare-operator-worker-version': 'foreign-worker' }
-        : fault === 'rotated-deployment' ? { 'x-codeflare-operator-worker-version': 'replacement-worker' }
-        : fault === 'mismatched-token' ? { 'x-codeflare-dispatcher-delivery': 'foreign-delivery' } : {};
-      const denied = await installedContext(f, fault === 'foreign-token' ? 'foreign-delivery' : token, headers);
-      expect(denied.status).toBe(403); expect(await denied.json()).toMatchObject({ code: 'OPERATOR_CAPABILITY_DENIED' });
-      expect((await callback(f, 'source', source, { 'x-codeflare-dispatcher-delivery': 'foreign-delivery' })).status).toBe(403);
-      expect([...f.normalTransport!.admissions.values()]).toEqual(admissions);
-      expect(f.sent).toEqual([]); expect(f.ownerPortRequests).toEqual([]);
-      expect(await f.activity.collectBrowserResult()).toEqual({ ok: false, reason: 'not-ready' });
-    }, applicationOptions));
-
-  it('REQ-OPERATOR-048: AC2 lost admission acknowledgement cold-reconciles the exact original wire and full SDK receipt', () => fixture(async f => {
-    f.normalTransport!.loseAcknowledgement();
-    await start(f);
-    const original = control(f, 'dispatch')[0];
-    expect(original).toMatchObject({ body: { id: `${f.activityId}-g1`, idempotencyKey: expect.any(String) } });
-    const retained = [...f.normalTransport!.admissions.values()][0].receipt;
-    const activity = await cold(f);
-    await activity.reconcileDispatcherLease();
-    const retries = control(f, 'dispatch');
-    expect(retries.length).toBeGreaterThanOrEqual(2);
-    expect(retries.every(request => JSON.stringify(request) === JSON.stringify(original))).toBe(true);
-    // External admission count is the no-replacement-work contract, not an internal call count.
-    expect(f.normalTransport!.admissions.size).toBe(1);
-    await f.mutateEvidence(async storage => {
-      expect(await storage.get('dispatcher:lease')).toMatchObject({ hosting: 'normal', receipt: retained });
-    });
-    expect(await activity.collectBrowserResult()).toEqual({ ok: false, reason: 'not-ready' });
-    expect((await callback(f, 'source', source)).status).toBe(200);
-  }, options));
-
-  it('REQ-OPERATOR-048: AC3 pending public read preserves receipt and original authority without replacement admission or abort', () => fixture(async f => {
-    await start(f);
-    const accepted = [...f.normalTransport!.admissions.values()][0].receipt;
-    let before: unknown;
-    await f.mutateEvidence(async storage => { before = (await storage.get<{ expiresAt: number }>('dispatcher:lease'))?.expiresAt; });
-    for (let wake = 0; wake < 2; wake++) await f.activity.reconcileDispatcherLease();
-    expect(control(f, 'read').length).toBeGreaterThan(0);
-    for (const read of control(f, 'read')) expect(read.body).toMatchObject({ id: `${f.activityId}-g1`, receipt: accepted });
-    expect(control(f, 'abort')).toEqual([]);
-    expect(f.normalTransport!.admissions.size).toBe(1);
-    await f.mutateEvidence(async storage => {
-      expect(await storage.get('dispatcher:lease')).toMatchObject({ receipt: accepted, expiresAt: before });
-    });
-    expect(await f.activity.collectBrowserResult()).toEqual({ ok: false, reason: 'not-ready' });
-  }, options));
-
-  it('REQ-OPERATOR-048/041/080/083: cursor checkpoints survive passive cold reads and resume only original settlement', () => fixture(async f => {
-    f.normalTransport!.enableCursorObservation();
-    expect(await start(f)).toMatchObject({ ok: true });
-    const accepted = [...f.normalTransport!.admissions.values()][0].receipt;
-    const deadline = (await f.activity.getRuntimePlan())!.deadline;
-    const before = await f.activity.getBrowserDetail();
-    await f.activity.reconcileDispatcherLease();
-    await f.mutateEvidence(async storage => {
-      expect(await storage.get('dispatcher:lease')).toMatchObject({ receipt: accepted, observation: {
-        version: 1, id: `${f.activityId}-g1`, activityId: f.activityId, generation: 1,
-        installationId: 'installation', releaseId: 'release', connectionRevision: 1,
-        workerVersionId: normalDeployment.workerVersionId, uid: accepted.uid,
-        submissionId: accepted.submissionId, offset: '100_0',
-      } });
-    });
-    f.normalTransport!.failNextRead(503);
-    await f.activity.reconcileDispatcherLease();
-    await f.mutateEvidence(async storage => {
-      expect(await storage.get('dispatcher:lease')).toMatchObject({ receipt: accepted, observation: { offset: '100_0' } });
-    });
-    expect((await f.activity.getBrowserDetail())!.updatedAt).toBe(before!.updatedAt);
-    expect((await f.activity.getRuntimePlan())!.deadline).toBe(deadline);
-    const requests = f.normalTransport!.requests.length;
-    const activity = f.restart();
-    await activity.getDispatcherDiagnostics(f.proof.ownerKey);
-    await activity.getBrowserDetail();
-    await f.drainBackground();
-    expect(f.normalTransport!.requests).toHaveLength(requests);
-    f.normalTransport!.settle('completed', [{ name: 'assessment', data: result }]);
-    await activity.reconcileDispatcherLease();
-    expect(control(f, 'read').at(-1)!.body).toMatchObject({ receipt: accepted, observation: {
-      offset: '100_0', uid: accepted.uid, submissionId: accepted.submissionId,
-    } });
-    expect(await activity.collectBrowserResult()).toMatchObject({ ok: true, detail: { executionStatus: 'completed', result } });
-    expect(f.normalTransport!.admissions.size).toBe(1);
-    expect(control(f, 'abort')).toEqual([]);
-    expect(f.sent).toEqual([]);
-    expect(f.ownerPortRequests).toEqual([]);
-  }, options));
-
-  it.each([
-    { uid: 'foreign' }, { submissionId: 'foreign' }, { id: 'foreign' }, { activityId: 'foreign' },
-    { generation: 9 }, { installationId: 'foreign' }, { releaseId: 'foreign' },
-    { connectionRevision: 9 }, { workerVersionId: 'foreign' }, { offset: 'https://foreign.test' },
-    { streamUrl: 'https://foreign.test' },
-  ])('REQ-OPERATOR-048: foreign cursor continuation %j cannot advance or publish original work', changed => fixture(async f => {
-    f.normalTransport!.enableCursorObservation();
-    expect(await start(f)).toMatchObject({ ok: true });
-    f.normalTransport!.changeObservation(changed);
-    await f.activity.reconcileDispatcherLease();
-    expect(await f.activity.getBrowserDetail()).toMatchObject({ executionStatus: 'unknown', result: null });
-    expect(await f.activity.dispatcherGenerationCurrent(1)).toBe(false);
-    expect(await f.activity.collectBrowserResult()).toEqual({ ok: false, reason: 'not-ready' });
-    expect(f.normalTransport!.admissions.size).toBe(1);
-    expect(f.sent).toEqual([]);
-  }, options));
-
-  it('REQ-OPERATOR-048: old published Workers remain receipt-only without a guessed cursor fallback', () => fixture(async f => {
-    expect(await start(f)).toMatchObject({ ok: true });
-    await f.activity.reconcileDispatcherLease();
-    expect(control(f, 'read').length).toBeGreaterThan(0);
-    for (const request of control(f, 'read')) expect(request.body.observation).toBeUndefined();
-    f.normalTransport!.settle('completed', [{ name: 'assessment', data: result }]);
-    await f.activity.reconcileDispatcherLease();
-    expect(await f.activity.collectBrowserResult()).toMatchObject({ ok: true, detail: { result } });
-    expect(f.normalTransport!.admissions.size).toBe(1);
-  }, options));
-
-  it.each([500, 502, 503])('REQ-OPERATOR-048: transient read HTTP%i retains original receipt and authority until exact settlement', status => fixture(async f => {
-    expect(await start(f)).toMatchObject({ ok: true, state: { status: 'running', generation: 1 } });
-    const admitted = [...f.normalTransport!.admissions.values()];
-    const originalDeadline = (await f.activity.getRuntimePlan())!.deadline;
-    f.normalTransport!.failNextRead(status);
-    await f.activity.reconcileDispatcherLease();
-    expect(await f.activity.dispatcherGenerationCurrent(1)).toBe(true);
-    expect((await f.activity.getBrowserDetail())?.executionStatus).toBe('running');
-    expect((await f.activity.getRuntimePlan())!.deadline).toBe(originalDeadline);
-    expect(await f.activity.collectBrowserResult()).toEqual({ ok: false, reason: 'not-ready' });
-    f.normalTransport!.settle('completed', [{ name: 'assessment', data: result }]);
-    const activity = await cold(f);
-    await activity.reconcileDispatcherLease();
-    expect(await activity.collectBrowserResult()).toMatchObject({ ok: true, detail: { executionStatus: 'completed', result } });
-    expect((await activity.getBrowserDetail())?.executionStatus).toBe('completed');
-    expect([...f.normalTransport!.admissions.values()]).toEqual(admitted);
-    for (const read of control(f, 'read')) expect(read.body).toMatchObject({ id: `${f.activityId}-g1`, receipt: admitted[0].receipt });
-    expect(control(f, 'abort')).toEqual([]);
-  }, options));
-
-  it('REQ-OPERATOR-048: AC4 exact completed SDK assessment collects immutably across cold reads without new execution', () => fixture(async f => {
-    await start(f);
-    f.normalTransport!.settle('completed', [{ name: 'assessment', data: result }]);
-    await f.activity.reconcileDispatcherLease();
-    const collected = await f.activity.collectBrowserResult();
-    expect(collected).toMatchObject({ ok: true, detail: { executionStatus: 'completed', result } });
-    const admissions = [...f.normalTransport!.admissions.values()];
-    const activity = await cold(f);
-    f.normalTransport!.settle('completed', [{ name: 'assessment', data: { ...result, results: [{ forged: true }] } }]);
-    await activity.reconcileDispatcherLease();
-    expect(stable(await activity.collectBrowserResult())).toEqual(stable(collected));
-    expect([...f.normalTransport!.admissions.values()]).toEqual(admissions);
-  }, { ...options, loggingEnabled: false }));
-
-  it.each(['uid', 'submissionId'] as const)(
-    'REQ-OPERATOR-048: AC4 foreign completed reply %s cannot authorize collection', field => fixture(async f => {
-      await start(f); f.normalTransport!.settle('completed', [{ name: 'assessment', data: result }]);
-      f.normalTransport!.changeReply({ [field]: 'foreign-submission-or-incarnation' });
-      await f.activity.reconcileDispatcherLease();
-      expect(await f.activity.collectBrowserResult()).toEqual({ ok: false, reason: 'not-ready' });
-      expect((await f.activity.getBrowserDetail())?.result).toBeNull();
-      expect(f.normalTransport!.admissions.size).toBe(1);
-    }, options));
-
-  it.each(['failed', 'aborted', 'missing-assessment', 'duplicate-assessment'] as const)(
-    'REQ-OPERATOR-048: AC4 normal %s settlement is not a completed validated result', outcome => fixture(async f => {
-      await start(f);
-      const assessment = { name: 'assessment', data: result };
-      f.normalTransport!.settle(outcome === 'failed' || outcome === 'aborted' ? outcome : 'completed',
-        outcome === 'duplicate-assessment' ? [assessment, assessment] : []);
-      await f.activity.reconcileDispatcherLease();
-      expect(await f.activity.collectBrowserResult()).toEqual({ ok: false, reason: 'not-ready' });
-      expect((await f.activity.getBrowserDetail())?.result).toBeNull();
-      expect(f.normalTransport!.admissions.size).toBe(1);
-    }, options));
-
-  it.each([
-    { outcome: 'failed', loggingEnabled: true }, { outcome: 'failed', loggingEnabled: false },
-    { outcome: 'aborted', loggingEnabled: true }, { outcome: 'aborted', loggingEnabled: false },
-  ] as const)('REQ-OPERATOR-048/057/092: matching $outcome persists uncertainty before post-receipt registry/storage loss, logging=$loggingEnabled',
-    ({ outcome, loggingEnabled }) => fixture(async f => {
-      await start(f);
-      const admissions = structuredClone([...f.normalTransport!.admissions.values()]);
-      let original!: Record<string, unknown>;
-      await f.mutateEvidence(async storage => { original = (await storage.get<Record<string, unknown>>('dispatcher:lease'))!; });
-      // An unassociated mutation is evidence of uncertainty, not a deferred result.
-      const operation = { generation: 1, ordinal: 210, phase: 'reserved', requestDigest: 'a'.repeat(64),
-        request: { method: 'POST', url: 'https://api.github.com/repos/another/service/issues/17/comments' } };
-      const journal = { generation: 1, count: 19, nextOrdinal: 211, unresolved: 1 };
-      // Preserve already-observed seven merge / eleven comment receipts, alongside
-      // the original unassociated reserved ordinal. These are retained wire data,
-      // not a claim that the fixture executed the incident's real repository writes.
-      const retained = new Map<string, unknown>();
-      for (let index = 0; index < 18; index++) {
-        const merge = index < 7;
-        const id = `retained-effect-${index}`;
-        const body = JSON.stringify({ status: merge ? 200 : 201,
-          body: JSON.stringify(merge ? { merged: true, sha: 'b'.repeat(40) } : { id: index + 1 }) });
-        retained.set(`dispatcher:response:${id}`, { status: 200, contentType: 'application/json', body });
-        retained.set(`dispatcher:operation:1:${id}`, { generation: 1, ordinal: index, phase: 'completed',
-          requestDigest: 'c'.repeat(64), responseDigest: await digest(body),
-          request: { method: merge ? 'PUT' : 'POST', url: `https://api.github.com/repos/another/service/${merge ? 'pulls/17/merge' : 'issues/17/comments'}` } });
-      }
-      await f.mutateEvidence(async storage => {
-        for (const [key, value] of retained) await storage.put(key, value);
-        await storage.put('dispatcher:operation:1:unassociated-effect', operation);
-        await storage.put('dispatcher:journal', journal);
-      });
-      // Publication is a remote boundary; its failure cannot erase durable execution truth.
-      const registry = f.environment.OPERATOR_REGISTRY!.getByName('registry');
-      vi.spyOn(registry, 'upsertOwnedActivity').mockRejectedValue(new Error('Connection closed: this Durable Object instance is no longer active'));
-      f.normalTransport!.settle(outcome);
-      // Model instance loss at the next external registry round trip ONLY after
-      // the authenticated terminal reply exists. If that round trip precedes the
-      // fence, the old instance can no longer transact to preserve its observation.
-      // This is a storage-I/O fault, not execution of an SDK/native reset workload.
-      let restoreTransactions = () => {};
-      f.normalTransport!.afterNextRead(() => {
-        f.afterRegistryResolve(async () => {
-          const inactive = new Error('Connection closed: this Durable Object instance is no longer active');
-          await f.mutateEvidence(async storage => {
-            const unavailable = vi.spyOn(storage, 'transaction').mockRejectedValue(inactive);
-            restoreTransactions = () => unavailable.mockRestore();
-          });
-          throw inactive;
-        });
-      });
-      try {
-        // An inactive caller may reject. The contract is the durable owner state
-        // visible after storage becomes available again, not the caller's error.
-        await f.activity.reconcileDispatcherLease().catch(() => undefined);
-      } finally {
-        restoreTransactions();
-        // The fixed path need not contact the registry again. Do not carry the
-        // still-armed one-shot external fault into subsequent recovery/readback.
-        f.afterRegistryResolve(async () => {});
-      }
-      expect(await f.activity.getBrowserDetail()).toMatchObject({ executionStatus: 'unknown', attention: true,
-        cleanupStatus: 'pending', collectionStatus: 'unavailable', result: null });
-      expect(await f.activity.collectBrowserResult()).toEqual({ ok: false, reason: 'not-ready' });
-      await f.mutateEvidence(async storage => {
-        expect(await storage.get('admission')).toMatchObject({ drive: { generation: 2, status: 'unknown' },
-          diagnosticFence: { generation: 1, boundary: 'settlement', code: 'settlement-failed', uncertain: true } });
-        // Original admission identity and authority survive the uncertainty fence;
-        // unrelated lease bookkeeping is deliberately not an asserted snapshot.
-        expect(await storage.get('dispatcher:lease')).toMatchObject({ hosting: 'normal', status: 'unknown',
-          generation: original.generation, submissionId: original.submissionId,
-          wire: original.wire, receipt: original.receipt, expiresAt: original.expiresAt,
-          inputDigest: original.inputDigest, artifactDigest: original.artifactDigest });
-        expect(await storage.get('dispatcher:operation:1:unassociated-effect')).toEqual(operation);
-        expect(await storage.get('dispatcher:journal')).toEqual(journal);
-        for (const [key, value] of retained) expect(await storage.get(key)).toEqual(value);
-        expect(await storage.get('dispatcher:result:1')).toBeUndefined();
-      });
-      const activity = f.restart();
-      await activity.getBrowserDetail(); await activity.getDispatcherDiagnostics(f.proof.ownerKey); await f.drainBackground();
-      expect(await activity.getBrowserDetail()).toMatchObject({ executionStatus: 'unknown', result: null });
-      expect((await callback(f, 'source', { ...source, operationId: 'no-write-replay', method: 'POST', body: '{}' })).status).toBe(403);
-      await activity.reconcileDispatcherLease();
-      expect([...f.normalTransport!.admissions.values()]).toEqual(admissions);
-      for (const read of control(f, 'read')) expect(read.body.receipt).toEqual(admissions[0].receipt);
-      expect(control(f, 'abort')).toEqual([]);
-      expect(f.sent).toEqual([]);
-    }, { ...options, loggingEnabled }));
-
-  it('REQ-OPERATOR-041/048/092: passive cold reads do not observe or reconcile a failed normal child', () => fixture(async f => {
-    await start(f);
-    const admissions = structuredClone([...f.normalTransport!.admissions.values()]);
-    f.normalTransport!.settle('failed');
-    const requests = structuredClone(f.normalTransport!.requests);
-    const activity = f.restart();
-    await activity.getBrowserDetail(); await activity.getDispatcherDiagnostics(f.proof.ownerKey); await f.drainBackground();
-    expect(await activity.getBrowserDetail()).toMatchObject({ executionStatus: 'running', result: null });
-    expect(f.normalTransport!.requests).toEqual(requests);
-    await activity.reconcileDispatcherLease();
-    expect(await activity.getBrowserDetail()).toMatchObject({ executionStatus: 'unknown', result: null });
-    expect([...f.normalTransport!.admissions.values()]).toEqual(admissions);
-  }, { ...options }));
-
-  it.each(['failed', 'aborted'] as const)(
-    'REQ-OPERATOR-048/057: historical non-application %s receipt closes authority without assessment or successor even with an empty journal', outcome => fixture(async f => {
-      await start(f);
-      const admissions = structuredClone([...f.normalTransport!.admissions.values()]);
-      f.normalTransport!.settle(outcome);
-      await f.activity.reconcileDispatcherLease();
-      expect(await f.activity.getBrowserDetail()).toMatchObject({ executionStatus: 'unknown', result: null,
-        cleanupStatus: 'pending', collectionStatus: 'unavailable', attention: true });
-      expect(await f.activity.collectBrowserResult()).toEqual({ ok: false, reason: 'not-ready' });
-      expect([...f.normalTransport!.admissions.values()]).toEqual(admissions);
-      expect((await callback(f, 'context', { deliveryToken: 'retired-delivery' }, { 'x-codeflare-dispatcher-delivery': 'retired-delivery' })).status).toBe(403);
-      expect(f.sent).toEqual([]);
-    }, { ...options, loggingEnabled: false }));
-
-  it.each(['uid', 'submissionId', 'acceptedAt'] as const)(
-    'REQ-OPERATOR-048/092: foreign failed receipt %s fences the original read without replacement work', field => fixture(async f => {
-      await start(f);
-      const admissions = structuredClone([...f.normalTransport!.admissions.values()]);
-      f.normalTransport!.settle('failed');
-      f.normalTransport!.changeReceipt({ [field]: field === 'acceptedAt' ? '2026-10-28T00:00:00.000Z' : 'foreign' });
-      await f.activity.reconcileDispatcherLease();
-      expect(await f.activity.getBrowserDetail()).toMatchObject({ executionStatus: 'unknown', result: null,
-        collectionStatus: 'unavailable', attention: true });
-      expect((await callback(f, 'source', source)).status).toBe(403);
-      expect([...f.normalTransport!.admissions.values()]).toEqual(admissions);
-      expect(await f.activity.collectBrowserResult()).toEqual({ ok: false, reason: 'not-ready' });
-    }, options));
-
-  it.each(['wire', 'receipt', 'generation', 'hosting'] as const)(
-    'REQ-OPERATOR-048: superseded %s cannot apply an old failed observation to current work', changed => fixture(async f => {
-      await start(f);
-      const admissions = structuredClone([...f.normalTransport!.admissions.values()]);
-      f.normalTransport!.settle('failed');
-      f.normalTransport!.afterNextRead(() => f.mutateEvidence(async storage => {
-        const lease = (await storage.get<Record<string, unknown>>('dispatcher:lease'))!;
-        const patch = changed === 'wire' ? { wire: { ...lease.wire as object, idempotencyKey: 'new-phase-key' } }
-          : changed === 'receipt' ? { receipt: { ...lease.receipt as object, submissionId: 'new-phase-receipt' }, submissionId: 'new-phase-receipt' }
-          : changed === 'hosting' ? { hosting: undefined } : { generation: 2 };
-        await storage.put('dispatcher:lease', { ...lease, ...patch });
-        if (changed === 'generation') {
-          const record = (await storage.get<{ drive: Record<string, unknown> }>('admission'))!;
-          await storage.put('admission', { ...record, drive: { ...record.drive, generation: 2 } });
-        }
-      }));
-      await f.activity.reconcileDispatcherLease();
-      expect(await f.activity.getBrowserDetail()).toMatchObject({ executionStatus: 'running', result: null });
-      await f.mutateEvidence(async storage => {
-        expect(await storage.get('admission')).not.toHaveProperty('diagnosticFence');
-        expect(await storage.get('dispatcher:lease')).toMatchObject({ status: 'running' });
-      });
-      expect([...f.normalTransport!.admissions.values()]).toEqual(admissions);
-      expect(await f.activity.collectBrowserResult()).toEqual({ ok: false, reason: 'not-ready' });
-    }, { ...options }));
-
-  it('REQ-OPERATOR-016: AC6 normal abort is intent only and retains SDK state without claiming settlement or collection', () => fixture(async f => {
-    await start(f);
-    const accepted = [...f.normalTransport!.admissions.values()][0].receipt;
-    expect(await f.activity.cancelDrive()).toMatchObject({ ok: true });
-    expect(control(f, 'abort')).toContainEqual(expect.objectContaining({ body: expect.objectContaining({
-      id: `${f.activityId}-g1`, receipt: accepted,
-    }) }));
-    expect(await f.activity.collectBrowserResult()).toEqual({ ok: false, reason: 'not-ready' });
-    expect((await callback(f, 'source', source)).status).toBe(403);
-    expect(f.normalTransport!.admissions.size).toBe(1);
-    expect([...f.normalTransport!.admissions.values()][0].receipt).toEqual(accepted);
-  }, options));
-
-  it.each([
-    ['installation', { 'x-codeflare-operator-installation': 'another-installation' }],
-    ['activity', { 'x-codeflare-operator-activity': 'another-activity' }],
-    ['generation', { 'x-codeflare-operator-generation': '2' }],
-    ['release', { 'x-codeflare-operator-release': 'another-release' }],
-    ['connection revision', { 'x-codeflare-operator-connection-revision': '2' }],
-    ['credential', { authorization: 'Bearer wrong-installation-secret' }],
-  ] as const)('REQ-OPERATOR-047: AC2/3 connection refuses foreign %s without protected effects', async (_name, headers) => fixture(async f => {
-    await start(f);
-    const denied = await callback(f, 'source', source, headers);
-    expect(denied.status).toBe(403);
-    expect(await denied.text()).not.toMatch(/inline-secret|owner@example|private\.jwt|fixture-installation-secret/);
-    expect(f.sent).toEqual([]);
-    const permitted = await callback(f, 'source', source);
-    expect(permitted.status).toBe(200);
-    expect(await permitted.json()).toMatchObject({ url: source.url, status: 200 });
-  }, options));
-
-  it.each(['cancel', 'expiry', 'revocation'] as const)(
-    'REQ-OPERATOR-048: AC5 normal %s denies current installation callbacks and prevents late result collection', fault => fixture(async f => {
-      await start(f);
-      if (fault === 'cancel') await f.activity.cancelDrive();
-      else if (fault === 'expiry') f.expire();
-      else f.revoke();
-      expect((await callback(f, 'source', source)).status).toBe(403);
-      expect(f.sent).toEqual([]);
-      f.normalTransport!.settle('completed', [{ name: 'assessment', data: result }]);
-      await f.activity.reconcileDispatcherLease();
-      expect(await f.activity.collectBrowserResult()).toEqual({ ok: false, reason: 'not-ready' });
-      expect(f.normalTransport!.admissions.size).toBe(1);
-    }, options));
-
-  it('REQ-OPERATOR-047: AC4/5 normal callbacks retain exact replay conflicts and the original one-operation budget across cold wake', () => fixture(async f => {
-    await start(f);
-    const first = await callback(f, 'source', source);
-    expect(first.status).toBe(200);
-    const committed = await first.text();
-    const effects = f.sent.map(request => ({ url: request.url, method: request.method }));
-    await cold(f);
-    const replay = await callback(f, 'source', source);
-    expect(replay.status).toBe(200); expect(await replay.text()).toBe(committed);
-    expect((await callback(f, 'source', { ...source, url: `${source.url}/pulls/17` })).status).toBe(409);
-    expect((await callback(f, 'source', { ...source, operationId: 'new-over-budget' })).status).toBe(403);
-    expect(f.sent.map(request => ({ url: request.url, method: request.method }))).toEqual(effects);
-    const receipt = await callback(f, 'receipt', { operationId: source.operationId });
-    expect(receipt.status).toBe(200);
-    expect(await receipt.json()).toMatchObject({ phase: 'completed', operationCount: 1, operationLimit: 1 });
-  }, { ...options, operationLimit: 1 }));
-
-  it('REQ-OPERATOR-047: AC4/5 uncertain normal mutation remains original and cannot resend or collect after cold wake', () => fixture(async f => {
-    await start(f);
-    const mutation = { operationId: 'normal-unknown-comment', method: 'POST', url: `${source.url}/issues/17/comments`, body: '{"body":"original judgment"}' };
-    f.loseResponse();
-    expect((await applicationCallback(f, 'source', mutation)).status).toBe(409);
-    f.restoreTransport(); await cold(f);
-    const replay = await applicationCallback(f, 'source', mutation);
-    expect(replay.status).toBe(409);
-    expect(await replay.json()).toMatchObject({ code: 'OPERATOR_OPERATION_UNKNOWN' });
-    expect(await f.readRemoteComments()).toEqual([{ id: 91, body: 'original judgment', user: { id: 42 } }]);
-    expect(f.sent.filter(request => request.method === 'POST').map(request => request.url)).toEqual([mutation.url]);
-    f.normalTransport!.settle('completed', [{ name: 'assessment', data: result }]);
-    await f.activity.reconcileDispatcherLease();
-    expect(await f.activity.collectBrowserResult()).toEqual({ ok: false, reason: 'not-ready' });
-  }, writableApplication));
-
-  it('REQ-OPERATOR-003: AC2 normal authenticated operation cannot substitute the server-derived owner', () => fixture(async f => {
-    await start(f);
-    expect((await callback(f, 'source', { ...source, owner: 'another-owner', bucket: 'another-bucket' })).status).toBe(403);
-    expect(f.sent).toEqual([]);
-    const permitted = await callback(f, 'source', source);
-    expect(permitted.status).toBe(200);
-    expect(await permitted.json()).toMatchObject({ url: source.url, status: 200 });
-  }, options));
-
-  it.each(['bundleDigest', 'sourceCommit', 'compilerCommit', 'releaseId'] as const)(
-    'REQ-OPERATOR-044: deployment identity constraint rejects substituted %s before any job admission', field => fixture(async f => {
-      f.changeConnection({ [field]: field.endsWith('Commit') ? 'b'.repeat(40) : field.endsWith('Digest') ? 'b'.repeat(64) : 'other-release' });
-      const started = await start(f);
-      expect(started).toMatchObject({ ok: true, state: { status: 'unknown', generation: 2 } });
-      expect(f.normalTransport!.admissions.size).toBe(0);
-      expect(f.sent).toEqual([]);
-      expect(await f.activity.collectBrowserResult()).toEqual({ ok: false, reason: 'not-ready' });
-    }, options));
-});
-/** Approved raw-log batch: real parent authorization/SQLite, synthetic external owner port only. */
-// REQ-OPERATOR-102: Native Dispatcher profile authority.
 describe('protected raw parent execution evidence', () => {
-  const options = { normalHosting: true, repositoryOnly: true };
-  const captureRaw = () => {
-    const records: Array<{ module: string; message: string; data: Record<string, unknown> }> = [];
-    for (const method of ['log', 'warn', 'error'] as const) vi.spyOn(console, method).mockImplementation((line: unknown) => {
-      if (typeof line !== 'string') return;
-      try { const record = JSON.parse(line); if (record.module === 'operator-execution') records.push(record); }
-      catch { /* Other SDK/platform console records are not this intentional JSON wire. */ }
-    });
-    return records;
-  };
-  const rawText = (records: Array<{ data: Record<string, unknown> }>) => JSON.stringify(records.map(record => record.data));
+  const options = { managedProviderDefault: false, repositoryOnly: true, managedInference: true };
   const inputFor = async (f: DispatcherFixture) => ({ generation: 1, plan: (await f.activity.getRuntimePlan())!,
     env: f.environment, current: () => f.activity.operatorGenerationCurrent(1), waitUntil: f.waitUntil });
 
-  it.each([true, false])('REQ-OPERATOR-090: AC1/3/4 original admitted logging=%s controls full request and SDK response despite mutable current setting', loggingEnabled => fixture(async f => {
-    expect(await start(f)).toMatchObject({ ok: true });
-    f.setCurrentLogging(!loggingEnabled);
-    const records = captureRaw(); setLogLevel('silent');
-    const context = { systemPrompt: 'FULL_RAW_SYSTEM_é🦊', messages: [{ role: 'user', content: 'FULL_RAW_REQUEST_é🦊' }],
-      tools: [{ name: 'domain_tool', parameters: { type: 'object', properties: { input: { type: 'string' } } } }] };
-    const response = await f.installationCapability.fetch(normalCallback(f.activityId, 'inference', {
-      operationId: 'original-logging-decision', context, options: { reasoning: 'high', temperature: 0.25 } }));
-    expect(response.status).toBe(200);
-    const value = await response.json() as { events: unknown[]; result: { content: Array<{ text: string }> } };
-    expect(JSON.parse(value.result.content[0].text)).toEqual({ context, options: { temperature: 0.25, reasoning: 'off' }, ordinal: 1 });
-    const own = records.filter(record => record.data.activityId === f.activityId);
-    if (loggingEnabled) {
-      expect(rawText(own)).toContain('FULL_RAW_SYSTEM_é🦊');
-      expect(rawText(own)).toContain('FULL_RAW_REQUEST_é🦊');
-      expect(rawText(own)).toContain('domain_tool');
-      expect(rawText(own)).toContain('assistant');
-      expect(own.every(record => record.data.generation === 1)).toBe(true);
-    } else expect(own).toEqual([]);
-    expect(await f.activity.collectBrowserResult()).toEqual({ ok: false, reason: 'not-ready' });
-    expect(f.normalTransport!.networkRequests.filter(request => new URL(request.url).hostname === 'api.cloudflare.com')).toEqual([]);
-    setLogLevel('silent');
-  }, { ...options, loggingEnabled }));
-
-  it.each([true, false])('REQ-OPERATOR-090: AC1/4 admission and protected tool input/output logging=%s preserve full raw content and the original single remote effect', loggingEnabled => fixture(async f => {
-    const records = captureRaw();
-    expect(await start(f)).toMatchObject({ ok: true });
-    const text = 'COMPLETE_TOOL_IO_é🦊'.repeat(601) + 'FINAL_TOOL_IO_BYTE';
-    const operation = { operationId: 'raw-source-tool', method: 'POST', url: 'https://api.github.com/repos/another/service/issues/17/comments',
-      body: JSON.stringify({ body: text }) };
-    const response = await applicationCallback(f, 'source', operation);
-    expect(response.status).toBe(200);
-    const envelope = await response.json() as { status: number; body: string };
-    expect(envelope.status).toBe(201);
-    expect(JSON.parse(envelope.body)).toMatchObject({ id: 91, body: text });
-    expect(await f.readRemoteComments()).toEqual([{ id: 91, body: text, user: { id: 42 } }]);
-    const originalBody = envelope.body;
-    const replay = await applicationCallback(f, 'source', operation);
-    expect(replay.status).toBe(200); expect((await replay.json() as { body: string }).body).toBe(originalBody);
-    expect(await f.readRemoteComments()).toEqual([{ id: 91, body: text, user: { id: 42 } }]);
-    if (loggingEnabled) {
-      const raw = rawText(records);
-      expect(raw).toContain(text); expect(raw).toContain('another/service');
-      expect(raw).toContain('raw-source-tool');
-      expect(raw).toContain('initialData');
-      expect(raw).not.toMatch(/private\.jwt|parent-only|fixture-installation-secret-not-a-provider-credential/);
-    } else expect(records).toEqual([]);
-    const history = await diagnosticTraversal(diagnosticsBrowser(f));
-    expect(JSON.stringify(history)).not.toMatch(/COMPLETE_TOOL_IO_|FINAL_TOOL_IO_BYTE/);
-    expect(f.normalTransport!.networkRequests.filter(request => new URL(request.url).hostname === 'api.cloudflare.com')).toEqual([]);
-  }, { ...writableApplication, loggingEnabled, sourceResponseBytes: 65536, installationSourceResponseBytes: 65536 }));
-
-  it.each(['profile', 'inference'] as const)('REQ-OPERATOR-003/007/047: trusted %s uses public profile HTTP or legacy inference RPC with parent-owned correlation', operation => fixture(async f => {
-    expect(await start(f)).toMatchObject({ ok: true });
+  it('REQ-OPERATOR-003/007/047: the trusted model transport never opens a running Host session', () => fixture(async f => {
     const input = await inputFor(f);
-    if (operation === 'profile') {
-      expect(await discoverDispatcherOwnerProfile(input)).toMatchObject({ source: 'managed', model: 'approved' });
-      expect(f.normalTransport!.requests).toEqual(expect.arrayContaining([expect.objectContaining({
-        path: '/control/profile', authorization: `Bearer ${connectionSecret}`, body: {
-          id: `${f.activityId}-g1`, installationId: 'installation',
-          activityId: f.activityId, generation: 1, releaseId: 'release',
-          connectionRevision: 1, workerVersionId: normalDeployment.workerVersionId,
-        },
-      })]));
-      expect(f.ownerPortRequests.filter(request => new URL(request.url).pathname === '/operator-inference/profile')).toEqual([]);
-      return;
-    } else {
-      const selected = await discoverDispatcherOwnerProfile(input);
-      const response = await forwardDispatcherOwnerInference({ ...input, selection: selected, operation: { operationId: 'trusted-rpc-context',
-        context: { messages: [{ role: 'user', content: 'ORIGINAL_RPC_PAYLOAD' }] }, options: {}, requestDigest: 'a'.repeat(64) } });
-      expect(response.status).toBe(200);
-      expect(await response.json()).toMatchObject({ result: { role: 'assistant', model: 'approved' } });
-    }
-    const sent = f.ownerPortRequests.filter(request => new URL(request.url).pathname === '/operator-inference');
-    expect(sent.length).toBeGreaterThan(0);
-    for (const request of sent) {
-      expect(request.loggingContext).toEqual({ activityId: f.activityId, generation: 1, loggingEnabled: true });
-      expect(request.body).toMatchObject({ activityId: f.activityId, generation: 1, sessionGeneration: 3 });
-      expect(request.body).not.toHaveProperty('loggingEnabled');
-    }
-  }, options));
-
-  it.each(['revoked', 'deadline', 'declared-over', 'chunked-over'] as const)(
-    'REQ-OPERATOR-007: profile discovery refuses %s without fallback or changes to admitted work', async fault => {
-      let inspect = false;
-      let entered!: () => void, release!: () => void;
-      const pending = new Promise<void>(resolve => { entered = resolve; });
-      const held = new Promise<void>(resolve => { release = resolve; });
-      await fixture(async f => {
-        expect(await start(f)).toMatchObject({ ok: true });
-        const input = await inputFor(f);
-        const before = await f.activity.getBrowserDetail();
-        const receipt = structuredClone(input.plan.receipt);
-        const admissions = structuredClone([...f.normalTransport!.admissions]);
-        const ownerRequests = structuredClone(f.ownerPortRequests);
-        inspect = true;
-        const work = discoverDispatcherOwnerProfile({ ...input,
-          ...(fault === 'deadline' ? { plan: { ...input.plan, deadline: Date.now() + 50 } } : {}) });
-        const rejected = expect(work).rejects.toBeDefined();
-        await pending;
-        if (fault === 'revoked') { f.revokeSession(); release(); }
-        await rejected;
-        expect(await f.activity.getBrowserDetail()).toMatchObject({ executionStatus: before!.executionStatus,
-          result: before!.result });
-        expect((await f.activity.getRuntimePlan())!.receipt).toEqual(receipt);
-        expect([...f.normalTransport!.admissions]).toEqual(admissions);
-        expect(f.ownerPortRequests).toEqual(ownerRequests);
-      }, { ...options, normalProfileTransport: async request => {
-        if (!inspect || new URL(request.url).pathname !== '/control/profile') return undefined;
-        entered();
-        if (fault === 'revoked') { await held; return undefined; }
-        if (fault === 'declared-over') return new Response('PRIVATE_PROFILE_OVERFLOW', {
-          headers: { 'content-length': String(1024 * 1024 + 1) } });
-        return new Response(new ReadableStream<Uint8Array>({ start(controller) {
-          if (fault === 'chunked-over') {
-            controller.enqueue(new Uint8Array(512 * 1024));
-            controller.enqueue(new Uint8Array(512 * 1024 + 1));
-            controller.close();
-          }
-        } }));
-      } });
+    const calls: string[] = [];
+    const { response } = await managedHttp({ ...input, current: async () => true }, async request => {
+      calls.push(request.url);
+      return new Response('original model response');
     });
-
-  it.each([true, false])('REQ-OPERATOR-090: AC1/4 full upstream non-OK body and status are captured before the same generic refusal with logging=%s', loggingEnabled => {
-    const body = 'ORIGINAL_UPSTREAM_BODY_é🦊'.repeat(503) + 'LAST_UPSTREAM_BYTE';
-    return fixture(async f => {
-      expect(await start(f)).toMatchObject({ ok: true });
-      const records = captureRaw(); setLogLevel('silent');
-      const response = await f.installationCapability.fetch(normalCallback(f.activityId, 'inference', {
-        operationId: 'non-ok-raw', context: { messages: [{ role: 'user', content: 'Observe failure' }] }, options: {} }));
-      expect(response.status).toBe(409);
-      expect(await response.json()).toEqual({ code: 'OPERATOR_OPERATION_UNKNOWN', reason: 'operation-failed', disposition: 'operation-local' });
-      const text = rawText(records);
-      if (loggingEnabled) { expect(text).toContain(body); expect(text).toMatch(/"status":503/); }
-      else expect(records).toEqual([]);
-      expect(await f.activity.collectBrowserResult()).toEqual({ ok: false, reason: 'not-ready' });
-      expect(await f.readRemoteComments()).toEqual([]);
-    }, { ...options, loggingEnabled, ownerTransport: async request => new URL(request.url).pathname === '/operator-inference'
-      ? new Response(body, { status: 503 }) : undefined });
-  });
-
-  it.each([
-    { failure: 'forward', loggingEnabled: true }, { failure: 'forward', loggingEnabled: false },
-    { failure: 'body-read', loggingEnabled: true }, { failure: 'body-read', loggingEnabled: false },
-  ] as const)('REQ-OPERATOR-078/082: original $failure Error identity survives logging=$loggingEnabled with full admitted cause/stack capture', ({ failure, loggingEnabled }) => {
-    const cause = new Error('ORIGINAL_OWNER_CAUSE_é🦊'); cause.stack = 'Error: ORIGINAL_OWNER_CAUSE_é🦊\n at exactCause (owner.ts:31:7)';
-    const original = new Error('ORIGINAL_OWNER_FAILURE', { cause }); original.stack = 'Error: ORIGINAL_OWNER_FAILURE\n at exactForward (rpc.ts:92:4)';
-    let broken = false;
-    return fixture(async f => {
-      expect(await start(f)).toMatchObject({ ok: true });
-      const input = await inputFor(f); const selection = await discoverDispatcherOwnerProfile(input);
-      const records = captureRaw(); broken = true;
-      const work = () => forwardDispatcherOwnerInference({ ...input, selection, operation: { operationId: 'original-error-identity',
-        context: { messages: [{ role: 'user', content: 'Original request' }] }, options: {}, requestDigest: 'a'.repeat(64) } });
-      await expect(work()).rejects.toBe(original);
-      const text = rawText(records);
-      if (loggingEnabled) for (const retained of [original.message, cause.message, 'exactForward (rpc.ts:92:4)', 'exactCause (owner.ts:31:7)'])
-        expect(text).toContain(retained);
-      else expect(records).toEqual([]);
-      expect(await f.activity.getBrowserDetail()).toMatchObject({ executionStatus: 'running', result: null });
-    }, { ...options, loggingEnabled, ownerTransport: async request => {
-      if (!broken || new URL(request.url).pathname !== '/operator-inference') return undefined;
-      if (failure === 'forward') throw original;
-      return new Response(new ReadableStream<Uint8Array>({ start(controller) { controller.error(original); } }));
-    } });
-  });
-
-  it.each([true, false])('REQ-OPERATOR-090/081: authenticated installed callback failure logging=%s preserves cause and closed refusal evidence across reconstruction', loggingEnabled => fixture(async f => {
-    expect(await start(f)).toMatchObject({ ok: true });
-    const deliveryToken = 'PRIVATE_CALLBACK_DELIVERY_TOKEN';
-    const cause = new TypeError(`PRIVATE_CALLBACK_CAUSE Bearer ${connectionSecret} ${deliveryToken}`);
-    cause.stack = `TypeError: ${cause.message}\n at originalCallbackCause (registry.ts:31:7)`;
-    const original = new Error('PRIVATE_CALLBACK_ORIGINAL', { cause });
-    original.stack = 'Error: PRIVATE_CALLBACK_ORIGINAL\n at originalCallbackAuthority (registry.ts:92:4)';
-    const fingerprint = { ...captureError(original), transportStatus: 403, transportReason: 'execution-inactive',
-      transportDisposition: 'authority-denied' };
-    const records = captureRaw();
-    const admissions = [...f.normalTransport!.admissions.values()];
-    f.afterRegistryResolve(async () => { throw original; });
-    const response = await f.installationCapability.fetch(normalCallback(f.activityId, 'source', {
-      operationId: 'installed-callback-authorization-failure', url: 'https://api.github.com/repos/another/service',
-    }, { 'x-codeflare-dispatcher-delivery': deliveryToken }));
-    expect(response.status).toBe(403);
-    expect(await response.json()).toEqual({ code: 'OPERATOR_CAPABILITY_DENIED', reason: 'execution-inactive', disposition: 'authority-denied' });
-    expect(f.sent).toEqual([]);
+    expect(await response.text()).toBe('original model response');
+    expect(calls).toEqual(['https://api.openai.com/v1/chat/completions']);
     expect(f.ownerPortRequests).toEqual([]);
-    await f.drainBackground();
-    const failures = records.filter(record => record.message === 'dispatcher-callback-failure');
-    if (loggingEnabled) {
-      expect(failures).not.toEqual([]);
-      const raw = rawText(failures);
-      for (const value of [original.message, 'PRIVATE_CALLBACK_CAUSE', 'originalCallbackAuthority (registry.ts:92:4)', 'originalCallbackCause (registry.ts:31:7)'])
-        expect(raw).toContain(value);
-      expect(raw).not.toContain(connectionSecret);
-      expect(raw).not.toContain(deliveryToken);
-    } else expect(records).toEqual([]);
-
-    const reconstructed = f.restart(); await f.drainBackground();
-    const get = diagnosticsBrowser(f);
-    const history = await diagnosticTraversal(get);
-    const retained = history.records.filter(record => record.boundary === 'delivery' && record.outcome === 'failed' && record.code === 'authority-denied');
-    const exported = await diagnosticTraversal(get, '/diagnostics/v2/export');
-    if (loggingEnabled) {
-      expect(retained).toHaveLength(1);
-      expect(retained[0]).toMatchObject({ generation: 1, owner: 'host', error: fingerprint });
-      const detail = await diagnosticJson<{ record: DiagnosticRecord; capsule: Record<string, unknown> }>(await get(`/diagnostics/v2/records/${retained[0].id}`));
-      expect(detail.record).toEqual(retained[0]);
-      expect(detail.capsule).toMatchObject({ error: fingerprint });
-      expect(exported.records.find(record => record.id === retained[0].id)).toEqual(retained[0]);
-      expect(JSON.stringify({ history, detail, exported })).not.toMatch(/PRIVATE_CALLBACK_|fixture-installation-secret/);
-    } else {
-      expect((await diagnosticSummary(f)).capture).toBe('disabled');
-      expect(retained).toEqual([]);
-      expect(exported.records.filter(record => record.outcome === 'failed')).toEqual([]);
-    }
-    expect(await reconstructed.getBrowserDetail()).toMatchObject({ executionStatus: 'running', result: null });
-    expect(await reconstructed.collectBrowserResult()).toEqual({ ok: false, reason: 'not-ready' });
-    expect([...f.normalTransport!.admissions.values()]).toEqual(admissions);
-    expect(f.sent).toEqual([]);
-    expect(f.ownerPortRequests).toEqual([]);
-  }, { ...options, loggingEnabled }));
-
-  it('REQ-OPERATOR-090/081: unavailable callback evidence sinks cannot replace the authenticated refusal or authorize effects', () => fixture(async f => {
-    expect(await start(f)).toMatchObject({ ok: true });
-    const admissions = [...f.normalTransport!.admissions.values()];
-    await denyDiagnosticWrites(f);
-    vi.spyOn(console, 'log').mockImplementation(() => { throw new Error('PRIVATE_CALLBACK_LOG_SINK_UNAVAILABLE'); });
-    f.afterRegistryResolve(async () => { throw new Error('PRIVATE_CALLBACK_AUTHORITY_FAILURE', { cause: new TypeError('PRIVATE_CALLBACK_CAUSE') }); });
-    const response = await within(f.installationCapability.fetch(normalCallback(f.activityId, 'source', {
-      operationId: 'unavailable-callback-evidence', url: 'https://api.github.com/repos/another/service',
-    })), 'refusal despite unavailable optional capture');
-    expect(response.status).toBe(403);
-    expect(await response.json()).toEqual({ code: 'OPERATOR_CAPABILITY_DENIED', reason: 'execution-inactive', disposition: 'authority-denied' });
-    await f.drainBackground();
-    expect(f.sent).toEqual([]);
-    expect(f.ownerPortRequests).toEqual([]);
-    expect([...f.normalTransport!.admissions.values()]).toEqual(admissions);
-    expect(await f.activity.getBrowserDetail()).toMatchObject({ executionStatus: 'running', result: null });
-    expect(await f.activity.collectBrowserResult()).toEqual({ ok: false, reason: 'not-ready' });
-  }, options));
-
-  it.each([true, false])('REQ-OPERATOR-090/081/083: pre-lease original failure logging=%s retains readable ordered history/detail/export without invented submission', loggingEnabled => fixture(async f => {
-    const cause = new TypeError('PRIVATE_PRELEASE_CAUSE');
-    const original = new Error('PRIVATE_PRELEASE_ORIGINAL', { cause });
-    const fingerprint = captureError(original);
-    const records = captureRaw();
-    f.afterBundleRead(async () => { throw original; });
-    await start(f); await f.drainBackground();
-    const reconstructed = f.restart(); await f.drainBackground();
-    const before = await reconstructed.getBrowserDetail();
-    expect(before).toMatchObject({ executionStatus: 'unknown', result: null, sdkCleanupReleased: false });
-    const legacy = await reconstructed.getDispatcherDiagnostics(f.proof.ownerKey);
-    expect(legacy?.parent.lease).toBeNull();
-    expect(f.normalTransport!.admissions.size).toBe(0);
     expect(f.childSubmissions).toEqual([]);
-    const summary = await diagnosticSummary(f);
-    expect(summary.binding).toMatchObject({ generation: 1, artifactDigest: f.artifactDigest });
-    expect(summary.fence).toMatchObject({ generation: 1, code: 'artifact-mismatch' });
-    const get = diagnosticsBrowser(f);
-    const history = await diagnosticTraversal(get);
-    if (loggingEnabled) {
-      const failures = history.records.filter(record => record.outcome === 'failed' && record.code === 'artifact-mismatch');
-      expect(failures).toHaveLength(1);
-      expect(failures[0]).toMatchObject({ generation: 1, owner: 'host', boundary: 'artifact', error: fingerprint });
-      const terminal = history.records.find(record => record.outcome === 'unknown' && record.code === 'artifact-mismatch');
-      expect(terminal).toMatchObject({ generation: 1 });
-      expect(failures[0].sequence!).toBeLessThan(terminal!.sequence!);
-      const detail = await diagnosticJson<{ record: DiagnosticRecord; capsule: Record<string, unknown> }>(await get(`/diagnostics/v2/records/${failures[0].id}`));
-      expect(detail.record).toEqual(failures[0]);
-      expect(detail.capsule).toMatchObject({ eventId: failures[0].id, error: fingerprint, sdk: null });
-      const exported = await diagnosticTraversal(get, '/diagnostics/v2/export');
-      expect(exported.records.find(record => record.id === failures[0].id)).toEqual(failures[0]);
-      expect(rawText(records)).toContain(original.message);
-      expect(rawText(records)).toContain(cause.message);
-      expect(JSON.stringify({ history, detail, exported })).not.toMatch(/PRIVATE_PRELEASE_/);
-    } else {
-      expect(summary.capture).toBe('disabled');
-      expect(history.records.filter(record => record.outcome === 'failed')).toEqual([]);
-      expect(records).toEqual([]);
-    }
-    expect((await get('/diagnostics/v2/history', 'foreign@example.test')).status).toBe(404);
-    expect(await reconstructed.getBrowserDetail()).toEqual(before);
-    expect((await reconstructed.getDispatcherDiagnostics(f.proof.ownerKey))?.parent).toEqual(legacy?.parent);
-    expect(await reconstructed.collectBrowserResult()).toEqual({ ok: false, reason: 'not-ready' });
-    expect(f.normalTransport!.admissions.size).toBe(0);
-  }, { ...options, loggingEnabled }));
-
-  it('REQ-OPERATOR-081/082/083: optional pre-lease recorder initialization failure cannot roll back the fence or disguise unreadable history', () => fixture(async f => {
-    await denyDiagnosticWrites(f);
-    f.afterBundleRead(async () => { throw new Error('PRIVATE_ORIGINAL_PRELEASE_WRITE_OUTAGE'); });
-    await start(f); await f.drainBackground();
-    vi.restoreAllMocks(); f.restart(); await f.drainBackground();
-    expect(await f.activity.getBrowserDetail()).toMatchObject({ executionStatus: 'unknown', result: null });
-    const summary = await diagnosticSummary(f);
-    expect(summary.fence).toMatchObject({ generation: 1, code: 'artifact-mismatch' });
-    expect(summary.health.gaps).toContain('recorder-unavailable');
-    const get = diagnosticsBrowser(f);
-    for (const path of ['/diagnostics/v2/history', '/diagnostics/v2/export', '/diagnostics/v2/records/e-1']) {
-      const response = await get(path); expect(response.status).toBe(503);
-      expect(await response.json()).toMatchObject({ code: 'DIAGNOSTICS_UNAVAILABLE' });
-    }
-    expect((await f.capability.fetch(genericWire('source', { operationId: 'no-prelease-replay', url: 'https://api.github.com/repos/another/service' }))).status).toBe(403);
-    expect(f.normalTransport!.admissions.size).toBe(0);
-    expect((await f.activity.getDispatcherDiagnostics(f.proof.ownerKey))?.parent.lease).toBeNull();
-    expect(await f.activity.collectBrowserResult()).toEqual({ ok: false, reason: 'not-ready' });
   }, options));
-});
-/** Frozen passive policy wire: bodyless installation-authenticated POST.
- * The parent proves the original lease/deployment/receipt from its retained state.
- * The response grants no execution authority and does not reconstruct history.
- */
-describe('original installed Dispatcher logging-policy read', () => {
-  const options = { normalHosting: true, repositoryOnly: true };
-  const proof = (f: DispatcherFixture) => {
-    const wire = f.normalTransport!.requests.find(request => request.path === '/control/dispatch')!.body;
-    const { id, installationId, activityId, generation, releaseId, connectionRevision, workerVersionId } = wire;
-    return { id, installationId, activityId, generation, releaseId, connectionRevision, workerVersionId,
-      receipt: [...f.normalTransport!.admissions.values()][0].receipt };
-  };
-  const read = (f: DispatcherFixture, body: unknown = undefined, headers?: Record<string, string>) =>
-    f.installationCapability.fetch(normalCallback(f.activityId, 'logging-policy', body, headers));
-  const expected = (f: DispatcherFixture, loggingEnabled: boolean) => ({ schemaVersion: 1, loggingEnabled, activityId: f.activityId, generation: 1,
-    deployment: { installationId: 'installation', releaseId: 'release', connectionRevision: 1, workerVersionId: normalDeployment.workerVersionId } });
-  const persistentState = async (f: DispatcherFixture) => {
-    let snapshot: Map<string, unknown> = new Map();
-    await f.mutateEvidence(async storage => { snapshot = structuredClone(await storage.list()); });
-    return snapshot;
-  };
 
-  it.each([true, false])('REQ-OPERATOR-091: AC4 passive policy returns immutable original logging=%s and no credentials or work authority', loggingEnabled => fixture(async f => {
-    expect(await start(f)).toMatchObject({ ok: true }); await f.drainBackground();
-    f.setCurrentLogging(!loggingEnabled);
-    const state = await persistentState(f), calls = structuredClone(f.normalTransport!.networkRequests), profiles = structuredClone(f.ownerPortRequests);
-    const response = await read(f);
-    expect(response.status).toBe(200); expect(response.headers.get('cache-control')).toBe('no-store');
-    expect(await response.json()).toEqual(expected(f, loggingEnabled));
-    expect(await persistentState(f)).toEqual(state);
-    expect(f.normalTransport!.networkRequests).toEqual(calls);
-    expect(f.ownerPortRequests).toEqual(profiles);
-    expect(await f.activity.collectBrowserResult()).toEqual({ ok: false, reason: 'not-ready' });
-  }, { ...options, loggingEnabled }));
-
-  it.each(['cancelled', 'completed', 'disabled-and-rotated', 'expired'] as const)(
-    'REQ-OPERATOR-003/047/091: exact original %s policy remains readable but grants no execution or current authority', terminal => fixture(async f => {
-      expect(await start(f)).toMatchObject({ ok: true });
-      if (terminal === 'completed') {
-        f.normalTransport!.settle('completed', [{ name: 'assessment', data: { repository: 'another/service', results: [] } }]);
-        await f.activity.reconcileDispatcherLease();
-        expect(await f.activity.collectBrowserResult()).toMatchObject({ ok: true, detail: { executionStatus: 'completed' } });
-      } else await f.activity.cancelDrive();
-      if (terminal === 'disabled-and-rotated') {
-        f.revoke(); f.changeConnection({ connectionRevision: 2, workerVersionId: 'new-version', connectionSecretCiphertext: 'v1:rotated-connection' });
-      }
-      if (terminal === 'expired') { f.expire(); f.revokeSession(); }
-      f.restart(); await f.drainBackground();
-      const state = await persistentState(f), calls = structuredClone(f.normalTransport!.networkRequests), profiles = structuredClone(f.ownerPortRequests);
-      const response = await read(f);
-      expect(response.status).toBe(200); expect(await response.json()).toEqual(expected(f, true));
-      expect(await persistentState(f)).toEqual(state); expect(f.normalTransport!.networkRequests).toEqual(calls); expect(f.ownerPortRequests).toEqual(profiles);
-      const forbidden = await f.installationCapability.fetch(normalCallback(f.activityId, 'source', { operationId: 'policy-is-not-work',
-        url: 'https://api.github.com/repos/another/service' }));
-      expect(forbidden.status).toBe(403); expect(await f.readRemoteComments()).toEqual([]);
+  it.each(['revoked', 'deadline', 'changed route', 'changed digest', 'cancelled'] as const)(
+    'REQ-OPERATOR-007: profile discovery refuses %s without fallback or changes to admitted work', fault => fixture(async f => {
+      const input = { ...await inputFor(f), current: async () => true };
+      const before = structuredClone(input.plan.receipt);
+      const { selection } = await discoverDispatcherOwnerProfile(input);
+      const controller = new AbortController();
+      if (fault === 'revoked') f.revokeSession();
+      if (fault === 'cancelled') controller.abort();
+      if (fault === 'changed route') f.changeInferenceAuthority('route');
+      if (fault === 'deadline') input.plan.deadline = Date.now();
+      await expect(discoverDispatcherOwnerProfile({ ...input, signal: controller.signal }, fault === 'changed digest'
+        ? { ...selection, profileDigest: 'a'.repeat(64) } : selection)).rejects.toThrow();
+      expect(input.plan.receipt).toEqual(before);
+      expect(f.childSubmissions).toEqual([]);
+      expect(f.ownerPortRequests).toEqual([]);
+      expect(f.sent).toEqual([]);
     }, options));
 
-  it.each([
-    { name: 'empty JSON', patch: null },
-    { name: 'foreign Activity', patch: { activityId: 'foreign-activity' } },
-    { name: 'fresh generation', patch: { generation: 2 } },
-    { name: 'foreign job', patch: { id: 'foreign-job' } },
-    { name: 'foreign receipt', patch: { receipt: { submissionId: 'foreign-submission', uid: 'foreign-instance', acceptedAt: '2026-10-28T00:00:00.000Z' } } },
-    { name: 'foreign deployment', patch: { workerVersionId: 'foreign-version' } },
-    { name: 'caller logging override', patch: { loggingEnabled: true } },
-  ])('REQ-OPERATOR-003/047/091: supplied $name body is refused rather than used as passive policy authority', ({ patch }) => fixture(async f => {
-    await start(f); await f.drainBackground();
-    const state = await persistentState(f), calls = structuredClone(f.normalTransport!.networkRequests), profiles = structuredClone(f.ownerPortRequests);
-    const denied = await read(f, patch === null ? {} : { ...proof(f), ...patch });
-    expect(denied.status).toBe(403); expect(await denied.text()).not.toMatch(/fixture-installation-secret|private\.jwt|parent-only/);
-    expect(await persistentState(f)).toEqual(state); expect(f.normalTransport!.networkRequests).toEqual(calls); expect(f.ownerPortRequests).toEqual(profiles);
-    const control = await read(f); expect(control.status).toBe(200); expect(await control.json()).toEqual(expected(f, false));
-  }, { ...options, loggingEnabled: false }));
-
-  const credentialCases: Array<{ name: string; headers: Record<string, string> }> = [
-    { name: 'missing credential', headers: { authorization: '' } },
-    { name: 'foreign credential', headers: { authorization: 'Bearer foreign-secret' } },
-    { name: 'ambiguous generation', headers: { 'x-codeflare-operator-generation': '1, 1' } },
-    { name: 'foreign Activity', headers: { 'x-codeflare-operator-activity': 'foreign-activity' } },
-    { name: 'foreign installation', headers: { 'x-codeflare-operator-installation': 'foreign-installation' } },
-    { name: 'foreign release', headers: { 'x-codeflare-operator-release': 'foreign-release' } },
-    { name: 'fresh connection', headers: { 'x-codeflare-operator-connection-revision': '2' } },
-    { name: 'foreign Worker version', headers: { 'x-codeflare-operator-worker-version': 'foreign-version' } },
-  ];
-  it.each(credentialCases)('REQ-OPERATOR-003/047/091: $name fails installation authentication before policy disclosure', ({ headers }) => fixture(async f => {
-    await start(f); await f.drainBackground();
-    const response = await read(f, undefined, headers);
-    expect(response.status).toBe(403);
-    const text = await response.text(); expect(text).not.toMatch(/loggingEnabled|fixture-installation-secret|private\.jwt|parent-only/);
-    expect((await read(f)).status).toBe(200);
-  }, options));
-
-  it.each(['GET', 'query', 'hash', 'foreign origin', 'unretained requested generation'] as const)(
-    'REQ-OPERATOR-003/047/091: %s cannot turn passive logging policy into alternate authority', variant => fixture(async f => {
-      await start(f); await f.drainBackground();
-      const request = normalCallback(f.activityId, 'logging-policy', undefined,
-        variant === 'unretained requested generation' ? { 'x-codeflare-operator-generation': '2' } : undefined);
-      const url = new URL(request.url);
-      if (variant === 'query') url.search = '?loggingEnabled=true';
-      if (variant === 'hash') url.hash = '#loggingEnabled=true';
-      if (variant === 'foreign origin') url.hostname = 'foreign.example.test';
-      const method = variant === 'GET' ? 'GET' : 'POST';
-      const state = await persistentState(f), network = structuredClone(f.normalTransport!.networkRequests);
-      const response = await f.installationCapability.fetch(new Request(url, { method, headers: request.headers }));
-      expect(response.status).toBe(403); expect(await response.text()).not.toContain('loggingEnabled');
-      expect(await persistentState(f)).toEqual(state); expect(f.normalTransport!.networkRequests).toEqual(network);
-      expect((await read(f)).status).toBe(200);
-    }, options));
-
-  it('REQ-OPERATOR-091: original admitting lease policy is readable before an uncertain admission acknowledgement without observation or redispatch', () => fixture(async f => {
-    f.normalTransport!.loseAcknowledgement(); await start(f); await f.drainBackground();
-    await f.mutateEvidence(async storage => { expect(await storage.get('dispatcher:lease')).toMatchObject({ generation: 1, status: 'admitting' }); });
-    const state = await persistentState(f), network = structuredClone(f.normalTransport!.networkRequests);
-    const response = await read(f);
-    expect(response.status).toBe(200); expect(await response.json()).toEqual(expected(f, true));
-    expect(await persistentState(f)).toEqual(state); expect(f.normalTransport!.networkRequests).toEqual(network);
-    expect(f.normalTransport!.admissions.size).toBe(1);
-    expect(await f.activity.collectBrowserResult()).toEqual({ ok: false, reason: 'not-ready' });
-  }, options));
-
-  it.each(['overwritten generation', 'foreign deployment', 'mismatched receipt', 'missing accepted receipt'] as const)(
-    'REQ-OPERATOR-003/047/091: retained %s denies policy instead of reconstructing authority from historical connection metadata', fault => fixture(async f => {
-      await start(f); await f.drainBackground();
-      await f.mutateEvidence(async storage => {
-        const lease = (await storage.get<Record<string, unknown>>('dispatcher:lease'))!;
-        if (fault === 'overwritten generation') await storage.put('dispatcher:lease', { ...lease, generation: 2 });
-        else if (fault === 'foreign deployment') await storage.put('dispatcher:lease', { ...lease,
-          deployment: { ...(lease.deployment as Record<string, unknown>), workerVersionId: 'foreign-version' } });
-        else if (fault === 'mismatched receipt') await storage.put('dispatcher:lease', { ...lease,
-          receipt: { ...(lease.receipt as Record<string, unknown>), submissionId: 'foreign-submission' } });
-        else { const { receipt: _receipt, ...unproven } = lease; await storage.put('dispatcher:lease', unproven); }
+  it.each(['forward', 'body-read', 'status'] as const)(
+    'REQ-OPERATOR-078/082: transport preserves the original %s failure without sending via a Host', fault => fixture(async f => {
+      const original = new Error('ORIGINAL_OWNER_FAILURE', { cause: new Error('ORIGINAL_OWNER_CAUSE') });
+      const input = { ...await inputFor(f), current: async () => true };
+      const work = managedHttp(input, async () => {
+        if (fault === 'forward') throw original;
+        if (fault === 'status') return new Response('ORIGINAL_UPSTREAM_BODY_é🦊', { status: 503 });
+        return new Response(new ReadableStream<Uint8Array>({ start(controller) { controller.error(original); } }));
       });
-      const state = await persistentState(f), network = structuredClone(f.normalTransport!.networkRequests), profiles = structuredClone(f.ownerPortRequests);
-      const response = await read(f);
-      expect(response.status).toBe(403); expect(await response.text()).not.toContain('loggingEnabled');
-      expect(await persistentState(f)).toEqual(state); expect(f.normalTransport!.networkRequests).toEqual(network); expect(f.ownerPortRequests).toEqual(profiles);
-    }, options));
-
-  it('REQ-OPERATOR-003/047/091: unleased Activity cannot supply an original logging-policy binding', () => fixture(async f => {
-    const response = await read(f);
-    expect(response.status).toBe(403);
-    expect(await response.text()).not.toContain('loggingEnabled');
-    expect(f.normalTransport!.admissions.size).toBe(0);
-    expect(f.ownerPortRequests).toEqual([]);
-  }, options));
-});
-
-// Admission profile failures are earlier than any normal SDK dispatch/lease.
-// These synthetic failures do not identify the originating cause of 51978c9f.
-describe('configured-owner pre-lease failure evidence', () => {
-  it.each([
-    { status: 502, body: 'Configured owner inference unavailable', code: 'provider-failed', boundary: 'model' },
-    { status: 503, body: 'Configured model service unavailable', code: 'provider-failed', boundary: 'model' },
-    { status: 200, body: 'Malformed successful profile', code: 'response-unusable', boundary: 'model' },
-    { status: 200, body: '{"selection":{}}', code: 'response-unusable', boundary: 'model' },
-    { status: 401, body: 'Unauthorized', code: 'authority-denied', boundary: 'admission' },
-    { status: 403, body: 'Forbidden', code: 'authority-denied', boundary: 'admission' },
-  ] as const)('REQ-OPERATOR-007/047/048: profile HTTP $status ($body) fences before SDK admission as $code', ({ status, body, code, boundary }) => fixture(async f => {
-    await start(f); await f.drainBackground(); f.restart(); await f.drainBackground();
-    expect(await f.activity.getBrowserDetail()).toMatchObject({ executionStatus: 'unknown', result: null });
-    expect((await f.activity.getDispatcherDiagnostics(f.proof.ownerKey))?.parent.lease).toBeNull();
-    expect(f.normalTransport!.admissions.size).toBe(0);
-    expect(f.childSubmissions).toEqual([]); expect(f.sent).toEqual([]);
-    expect(await f.readRemoteComments()).toEqual([]);
-    expect((await diagnosticSummary(f)).fence).toMatchObject({ generation: 1, boundary, code });
-    const history = await diagnosticTraversal(diagnosticsBrowser(f));
-    expect(history.records).toContainEqual(expect.objectContaining({ boundary, outcome: 'failed', code,
-      ...(status >= 400 ? { error: expect.objectContaining({ transportStatus: status }) } : {}) }));
-    expect(history.records.some(record => (record.error as { kind?: string } | undefined)?.kind === 'SyntaxError')).toBe(false);
-    expect(JSON.stringify(history)).not.toContain(body);
-    expect(await f.activity.collectBrowserResult()).toEqual({ ok: false, reason: 'not-ready' });
-  }, { normalHosting: true, repositoryOnly: true, normalProfileTransport: async () => new Response(body, { status }) }));
-
-  it.each([401, 403])('REQ-OPERATOR-047: structured Pi login profile refusal HTTP %s retains its closed native recovery contract', status => {
-    let refuse = false;
-    return fixture(async f => {
-      expect(await start(f)).toMatchObject({ ok: true });
-      const plan = (await f.activity.getRuntimePlan())!;
-      const before = structuredClone(plan.configuredSelection);
-      refuse = true;
-      await expect(discoverDispatcherOwnerProfile({ generation: 1, plan, env: f.environment,
-        current: () => f.activity.operatorGenerationCurrent(1), waitUntil: f.waitUntil })).rejects.toMatchObject({
-        authFailure: { code: 'PI_LOGIN_REQUIRED', provider: 'configured-provider', reason: 'missing' },
-        transportStatus: status,
-      });
-      expect((await f.activity.getRuntimePlan())!.configuredSelection).toEqual(before);
-      expect(await f.readRemoteComments()).toEqual([]);
-    }, { normalHosting: true, repositoryOnly: true, nativeInference: true,
-      normalProfileTransport: async () => refuse ? Response.json({ authFailure: {
-        code: 'PI_LOGIN_REQUIRED', provider: 'configured-provider', reason: 'missing' } }, { status }) : undefined });
-  });
-
-  it('REQ-OPERATOR-007/048: successful JSON profile admission retains selection digest and deployment pins across reconstruction', () => fixture(async f => {
-    expect(await start(f)).toMatchObject({ ok: true });
-    const selected = { source: 'managed', provider: 'codeflare-gateway', model: 'approved', api: 'openai-completions', reasoningLevel: 'off' };
-    const expected = { ...selected, routeId: 'approved', profileDigest: await digest(JSON.stringify(selected)) };
-    expect((await f.activity.getRuntimePlan())!.configuredSelection).toEqual(expected);
-    const dispatched = [...f.normalTransport!.admissions.values()];
-    expect(dispatched).toHaveLength(1);
-    expect(JSON.parse(dispatched[0].wire)).toMatchObject({ installationId: 'installation', releaseId: 'release',
-      generation: 1, workerVersionId: normalDeployment.workerVersionId, connectionRevision: 1,
-      initialData: { selection: expected } });
-    f.restart(); await f.drainBackground();
-    expect((await f.activity.getRuntimePlan())!.configuredSelection).toEqual(expected);
-    expect([...f.normalTransport!.admissions.values()]).toEqual(dispatched);
-  }, { normalHosting: true, repositoryOnly: true }));
-
-  it.each([
-    { failure: 'status', loggingEnabled: true }, { failure: 'status', loggingEnabled: false },
-    { failure: 'forward', loggingEnabled: true }, { failure: 'forward', loggingEnabled: false },
-    { failure: 'body-read', loggingEnabled: true }, { failure: 'body-read', loggingEnabled: false },
-  ] as const)('REQ-OPERATOR-007/090/081/082/083: profile $failure with logging=$loggingEnabled retains original evidence and closed failure classification', ({ failure, loggingEnabled }) => {
-    const cause = new Error('PRIVATE_PROFILE_ORIGIN'); cause.stack = 'Error: PRIVATE_PROFILE_ORIGIN\n at profileOrigin (configured.ts:3:1)';
-    const original = new TypeError('PRIVATE_PROFILE_FORWARD_FAILURE', { cause });
-    original.stack = 'TypeError: PRIVATE_PROFILE_FORWARD_FAILURE\n at profileForward (configured.ts:11:4)';
-    const body = 'PROFILE_UPSTREAM_é🦊'.repeat(601) + 'FINAL_PROFILE_BYTE';
-    return fixture(async f => {
-      const records: Array<{ data: Record<string, unknown> }> = [];
-      for (const method of ['log', 'warn', 'error'] as const) vi.spyOn(console, method).mockImplementation((line: unknown) => {
-        if (typeof line !== 'string') return;
-        try { const record = JSON.parse(line); if (record.module === 'operator-execution') records.push(record); } catch { /* Not our wire. */ }
-      });
-      await start(f); await f.drainBackground(); f.restart(); await f.drainBackground();
-      expect(await f.activity.getBrowserDetail()).toMatchObject({ executionStatus: 'unknown', result: null, sdkCleanupReleased: false });
-      expect((await f.activity.getDispatcherDiagnostics(f.proof.ownerKey))?.parent.lease).toBeNull();
-      expect(f.normalTransport!.admissions.size).toBe(0); expect(f.childSubmissions).toEqual([]);
-      const summary = await diagnosticSummary(f);
-      expect(summary.fence).toMatchObject({ generation: 1, code: failure === 'status' ? 'provider-failed' : 'authority-denied' });
-      if (loggingEnabled) {
-        const raw = JSON.stringify(records);
-        if (failure === 'status') {
-          expect(raw).toContain(body); expect(raw).toMatch(/"status":502/);
-        }
+      if (fault === 'forward') await expect(work).rejects.toBe(original);
+      else {
+        const { response } = await work;
+        if (fault === 'body-read') await expect(response.text()).rejects.toBe(original);
         else {
-          for (const retained of [original.message, cause.message, 'profileOrigin (configured.ts:3:1)', 'profileForward (configured.ts:11:4)'])
-            expect(raw).toContain(retained);
+          expect(response.status).toBe(503);
+          expect(await response.text()).toBe('ORIGINAL_UPSTREAM_BODY_é🦊');
         }
-        const history = await diagnosticTraversal(diagnosticsBrowser(f));
-        const failures = history.records.filter(record => record.outcome === 'failed'
-          && record.code === (failure === 'status' ? 'provider-failed' : 'authority-denied'));
-        expect(failures).toHaveLength(1);
-        if (failure !== 'status') expect(failures[0]).toMatchObject({ error: captureError(original) });
-        expect(JSON.stringify(history)).not.toMatch(/PRIVATE_PROFILE_|PROFILE_UPSTREAM_/);
-      } else { expect(records).toEqual([]); expect(summary.capture).toBe('disabled'); }
+      }
+      expect(f.ownerPortRequests).toEqual([]);
       expect(await f.activity.collectBrowserResult()).toEqual({ ok: false, reason: 'not-ready' });
-    }, { normalHosting: true, repositoryOnly: true, loggingEnabled, normalProfileTransport: async request => {
-      if (new URL(request.url).pathname !== '/control/profile') return undefined;
-      if (failure === 'status') return new Response(body, { status: 502 });
-      if (failure === 'forward') throw original;
-      return new Response(new ReadableStream<Uint8Array>({ start(controller) { controller.error(original); } }));
-    } });
-  });
+    }, options));
 
-  it('REQ-OPERATOR-090/082: throwing raw console cannot change configured-owner response bytes or replace the original transport failure', () => {
-    const original = new Error('ORIGINAL_TRANSPORT_FAILURE_WITH_CONSOLE_DOWN'); let broken = false;
-    return fixture(async f => {
-      expect(await start(f)).toMatchObject({ ok: true });
-      const plan = (await f.activity.getRuntimePlan())!;
-      const input = { generation: 1, plan, env: f.environment, current: () => f.activity.operatorGenerationCurrent(1), waitUntil: f.waitUntil };
-      const selection = await discoverDispatcherOwnerProfile(input);
-      for (const method of ['log', 'warn', 'error'] as const) vi.spyOn(console, method).mockImplementation(() => { throw new Error('OPTIONAL_CONSOLE_DOWN'); });
-      const context = { messages: [{ role: 'user', content: 'FULL_ORIGINAL_RESPONSE_é🦊' }] };
-      const operation = { operationId: 'console-independent', context, options: {}, requestDigest: 'b'.repeat(64) };
-      const response = await forwardDispatcherOwnerInference({ ...input, selection, operation });
-      expect(response.status).toBe(200);
-      const result = await response.json() as { events: unknown[]; result: { content: Array<{ text: string }> } };
-      expect(JSON.parse(result.result.content[0].text)).toEqual({ context, options: { reasoning: 'off' }, ordinal: 1 });
-      expect(result.events).toEqual([{ type: 'done', reason: 'stop', message: result.result }]);
-      broken = true;
-      await expect(forwardDispatcherOwnerInference({ ...input, selection, operation: { ...operation, operationId: 'console-independent-failure' } })).rejects.toBe(original);
-      expect(await f.activity.getBrowserDetail()).toMatchObject({ executionStatus: 'running', result: null });
-    }, { normalHosting: true, repositoryOnly: true, ownerTransport: async request => {
-      if (broken && new URL(request.url).pathname === '/operator-inference') throw original;
-      return undefined;
-    } });
-  });
-});
-
-// IG0162 uses the established Activity fixture mock environment, not route-only service mocks.
-describe('REQ-OPERATOR-041/069/078: IG0162 actual-owner ordinary cold HTTP entry', () => {
-  async function ownerIndex(f: DispatcherFixture) {
-    // The reusable fixture's default registry calls the owner BEFORE checking its
-    // index. Replace only that dependency with an exact-owner retained index seam;
-    // otherwise even a foreign 404 could consume the cold recovery opportunity.
-    let retained = (await f.activity.getBrowserSummary(f.proof.ownerKey))!;
-    expect(retained.activityId).toBe(f.activityId);
-    const registry = f.environment.OPERATOR_REGISTRY!.getByName('registry') as unknown as {
-      getOwnedActivity(owner: string, id: string): Promise<OperatorBrowserSummary | null>;
-      upsertOwnedActivity(owner: string, projection: OperatorBrowserSummary): Promise<void>;
-    };
-    vi.spyOn(registry, 'getOwnedActivity').mockImplementation(async (owner, id) =>
-      owner === f.proof.ownerKey && id === f.activityId ? structuredClone(retained) : null);
-    vi.spyOn(registry, 'upsertOwnedActivity').mockImplementation(async (owner, projection) => {
-      if (owner === f.proof.ownerKey && projection.activityId === f.activityId) retained = structuredClone(projection);
-    });
-    return () => retained;
-  }
-
-  async function protectedState(f: DispatcherFixture) {
-    let saved: unknown;
-    await f.mutateEvidence(async storage => {
-      saved = { journal: await storage.get('dispatcher:journal'),
-        legacy: await storage.get('dispatcher:operations'),
-        operations: [...await storage.list({ prefix: 'dispatcher:operation:' })],
-        responses: [...await storage.list({ prefix: 'dispatcher:response:' })] };
-    });
-    return saved;
-  }
-
-  it.each(['', '/result'])('REQ-OPERATOR-041/069/078: cold GET %s adopts only the already-admitted normal job after a lost acknowledgement', suffix => fixture(async f => {
-    f.normalTransport!.loseAcknowledgement();
-    await start(f);
-    await f.drainBackground();
-    const index = await ownerIndex(f);
-    const get = diagnosticsBrowser(f);
-    const dispatch = () => f.normalTransport!.requests.filter(request => request.path === '/control/dispatch');
-    const original = structuredClone(dispatch()[0]);
-    expect(original.body).toMatchObject({ activityId: f.activityId, generation: 1 });
-    const accepted = structuredClone([...f.normalTransport!.admissions.values()]);
-    expect(accepted).toHaveLength(1);
-    let expiresAt: unknown;
-    await f.mutateEvidence(async storage => {
-      const lease = await storage.get<{ status: string; expiresAt: number }>('dispatcher:lease');
-      expect(lease?.status).toBe('admitting'); expiresAt = lease?.expiresAt;
-    });
-    const protectedBefore = await protectedState(f);
-    const sourceBefore = [...f.sent];
-    const modelBefore = structuredClone(f.ownerPortRequests);
-    f.restart(); await f.drainBackground();
-    const controlsBefore = structuredClone(f.normalTransport!.requests);
-    const denied = await get(suffix, 'foreign@example.test');
-    expect(denied.status).toBe(404);
-    await f.drainBackground();
-    expect(f.normalTransport!.requests).toEqual(controlsBefore);
-    expect(await protectedState(f)).toEqual(protectedBefore);
-
-    expect((await get(suffix)).status).toBe(200);
-    await f.drainBackground();
-    const response = await get(suffix);
-    expect(response.status).toBe(200);
-    expect(await response.json()).toMatchObject({ activityId: f.activityId,
-      executionStatus: 'running', collectionStatus: 'unavailable', result: null });
-    expect(dispatch().length).toBeGreaterThan(1);
-    for (const request of dispatch()) expect(request).toEqual(original);
-    expect([...f.normalTransport!.admissions.values()]).toEqual(accepted);
-    expect(f.normalTransport!.requests.slice(controlsBefore.length).every(request =>
-      request.path === '/control/dispatch' || request.path === '/control/read')).toBe(true);
-    await f.mutateEvidence(async storage => {
-      expect(await storage.get('dispatcher:lease')).toMatchObject({ generation: 1,
-        status: 'running', expiresAt, submissionId: accepted[0].receipt.submissionId });
-    });
-    // REQ069 metadata/index repair and REQ078 inspection are not extra execution authority.
-    expect(index()).toMatchObject({ activityId: f.activityId, executionStatus: 'running' });
-    expect(await protectedState(f)).toEqual(protectedBefore);
-    expect(f.sent).toEqual(sourceBefore);
-    expect(f.ownerPortRequests).toEqual(modelBefore);
+  it('REQ-OPERATOR-007/048: private profile retains the original selection digest without giving it to the application', () => fixture(async f => {
+    const plan = (await f.activity.getRuntimePlan())!;
+    const input = { generation: 1, plan, env: f.environment, current: async () => true };
+    const { selection } = await discoverDispatcherOwnerProfile(input);
+    const selected = { source: 'managed', provider: 'codeflare-gateway', model: 'approved', api: 'openai-completions', reasoningLevel: 'off' };
+    expect(selection).toEqual({ ...selected, routeId: 'approved', profileDigest: await digest(JSON.stringify(selected)) });
+    f.activity = f.restart();
+    const cold = (await f.activity.getRuntimePlan())!;
+    expect((await discoverDispatcherOwnerProfile({ ...input, plan: cold }, selection)).selection).toEqual(selection);
     expect(f.childSubmissions).toEqual([]);
-  }, { repositoryOnly: true, recovery: true, normalHosting: true }));
-
-  it('REQ-OPERATOR-041/069/078: a stale admitting generation cannot recover a successor or admit another job', () => fixture(async f => {
-    f.normalTransport!.loseAcknowledgement(); await start(f); await f.drainBackground();
-    await ownerIndex(f);
-    await f.mutateEvidence(async storage => {
-      const state = (await storage.get<{ drive: { generation: number; status: string } }>('admission'))!;
-      await storage.put('admission', { ...state, drive: { ...state.drive, generation: 2, status: 'unknown' } });
-    });
-    const controls = structuredClone(f.normalTransport!.requests);
-    const admissions = structuredClone([...f.normalTransport!.admissions.values()]);
-    const protectedBefore = await protectedState(f);
-    f.restart(); await f.drainBackground();
-    const get = diagnosticsBrowser(f);
-    expect((await get('')).status).toBe(200); await f.drainBackground();
-    expect(await (await get('/result')).json()).toMatchObject({ executionStatus: 'unknown',
-      collectionStatus: 'unavailable', result: null });
-    expect(f.normalTransport!.requests).toEqual(controls);
-    expect([...f.normalTransport!.admissions.values()]).toEqual(admissions);
-    expect(await protectedState(f)).toEqual(protectedBefore);
-    expect(f.sent).toEqual([]); expect(f.ownerPortRequests).toEqual([]);
-  }, { repositoryOnly: true, recovery: true, normalHosting: true }));
-
-  it('REQ-OPERATOR-041/069/078: cold result GET preserves normal abort intent and the original uncertain protected write', () => fixture(async f => {
-    await start(f); await f.drainBackground();
-    const index = await ownerIndex(f);
-    const uncertainWrite = { operationId: 'retained-uncertain-write',
-      url: 'https://api.github.com/repos/another/service/issues/17/comments', method: 'POST',
-      body: '{"body":"PRIVATE_UNCERTAIN_WRITE"}' };
-    f.loseResponse();
-    const uncertain = await applicationCallback(f, 'source', uncertainWrite);
-    expect(uncertain.status).toBe(409);
-    expect(await uncertain.json()).toMatchObject({ code: 'OPERATOR_OPERATION_UNKNOWN' });
-    f.restoreTransport();
-    const comments = await f.readRemoteComments();
-    expect(comments).toEqual([expect.objectContaining({ body: 'PRIVATE_UNCERTAIN_WRITE' })]);
-    expect(await f.activity.cancelDrive()).toMatchObject({ ok: true });
-    const aborts = structuredClone(f.normalTransport!.requests.filter(request => request.path === '/control/abort'));
-    expect(aborts).toHaveLength(1);
-    await f.drainBackground();
-    const protectedBefore = await protectedState(f);
-    const sent = [...f.sent]; const submissions = [...f.childSubmissions];
-    let drive: unknown;
-    await f.mutateEvidence(async storage => {
-      drive = (await storage.get<{ drive: unknown }>('admission'))!.drive;
-      expect(await storage.get('dispatcher:lease')).toMatchObject({ generation: 1, status: 'unknown' });
-    });
-    f.restart(); await f.drainBackground();
-    const get = diagnosticsBrowser(f);
-    expect((await get('/result', 'foreign@example.test')).status).toBe(404);
-    await f.drainBackground();
-    await f.mutateEvidence(async storage => {
-      expect((await storage.get<{ sdkReleased?: boolean }>('dispatcher:lease'))?.sdkReleased).not.toBe(true);
-    });
-    expect((await get('/result')).status).toBe(200); await f.drainBackground();
-    const response = await get('/result');
-    expect(response.status).toBe(200);
-    const body = await response.json();
-    expect(body).toMatchObject({ executionStatus: 'cancel-requested', collectionStatus: 'unavailable',
-      result: null });
-    expect(body).not.toHaveProperty('sdkCleanupReleased');
-    expect(JSON.stringify(body)).not.toContain('PRIVATE_UNCERTAIN_WRITE');
-    expect(index()).toMatchObject({ executionStatus: 'cancel-requested' });
-    await f.mutateEvidence(async storage => {
-      expect((await storage.get<{ drive: unknown }>('admission'))!.drive).toEqual(drive);
-      expect(await storage.get('dispatcher:lease')).toMatchObject({ generation: 1, status: 'unknown' });
-    });
-    expect(await protectedState(f)).toEqual(protectedBefore);
-    expect((await applicationCallback(f, 'source', uncertainWrite)).status).toBe(403);
-    expect((await applicationCallback(f, 'source', { operationId: 'new-write-after-cold-get',
-      url: 'https://api.github.com/repos/another/service/issues/17/comments', method: 'POST', body: '{"body":"forbidden"}' })).status).toBe(403);
-    expect(f.sent).toEqual(sent); expect(f.childSubmissions).toEqual(submissions);
     expect(f.ownerPortRequests).toEqual([]);
-    expect(await protectedState(f)).toEqual(protectedBefore);
-    expect(f.normalTransport!.requests.filter(request => request.path === '/control/abort')).toEqual(aborts);
-    expect(await f.readRemoteComments()).toEqual(comments);
-  }, { ...writableApplication, recovery: true }));
+    expect(f.sent).toEqual([]);
+  }, { managedProviderDefault: false, repositoryOnly: true, managedInference: true }));
+
+  it('REQ-OPERATOR-090/082: throwing raw console cannot change configured-owner response bytes or replace the original transport failure', () =>
+    fixture(async f => {
+      const original = new Error('ORIGINAL_TRANSPORT_FAILURE_WITH_CONSOLE_DOWN');
+      const input = { generation: 1, plan: (await f.activity.getRuntimePlan())!, env: f.environment, current: async () => true };
+      for (const method of ['log', 'warn', 'error'] as const) vi.spyOn(console, method).mockImplementation(() => { throw new Error('OPTIONAL_CONSOLE_DOWN'); });
+      const { response } = await managedHttp(input, async () => new Response('FULL_ORIGINAL_RESPONSE_é🦊'));
+      expect(await response.text()).toBe('FULL_ORIGINAL_RESPONSE_é🦊');
+      await expect(managedHttp(input, async () => { throw original; })).rejects.toBe(original);
+      expect(f.ownerPortRequests).toEqual([]);
+    }, { managedProviderDefault: false, repositoryOnly: true, managedInference: true }));
 });

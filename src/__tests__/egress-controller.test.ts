@@ -57,7 +57,7 @@ function makeController(
     strict?: boolean;
     hermesUpload?: { sessionId: string; generation: number };
     operatorPolicy?: OperatorPolicy;
-    operatorDispatcherNative?: { activityId: string; generation: number; profileDigest: string };
+    operatorDispatcherNative?: { activityId: string; generation: number; profileDigest: string; operationId: string };
     operatorNative?: PersonalPiProps['operatorNative'];
     personalPi?: PersonalPiProps['personalPi'];
     operatorSync?: { activityId: string; outputPrefix: string; manifestPrefix: string };
@@ -205,7 +205,7 @@ describe('REQ-AGENT-229: strict catch-all portal credential dispatch', () => {
         ...(kind === 'r2' ? { accountId: 'acc' } : {}),
         ...(kind === 'jwt' ? { jwtStamping: { mode: 'list' as const, destinations: ['portal.example'] } } : {}),
         ...(kind === 'native-dispatcher' ? { operatorDispatcherNative: {
-          activityId: 'activity', generation: 1, profileDigest: 'a'.repeat(64),
+          activityId: 'activity', generation: 1, profileDigest: 'a'.repeat(64), operationId: `model-${'a'.repeat(64)}`,
         } } : {}) });
         expect((await controller.fetch(request(url))).status).toBe(
           ['no-gateway', 'not-strict'].includes(kind) ? 503
@@ -267,7 +267,7 @@ describe('REQ-AGENT-229: strict catch-all portal credential dispatch', () => {
 });
 
 describe('REQ-OPERATOR-007/047: Activity-bound Dispatcher native egress', () => {
-  const scope = { activityId: 'native-activity', generation: 4, profileDigest: 'a'.repeat(64) };
+  const scope = { activityId: 'native-activity', operationId: `model-${'c'.repeat(64)}`, generation: 4, profileDigest: 'a'.repeat(64) };
   const selection = { source: 'pi-native', provider: 'openai-codex', model: 'gpt-6.1-sol',
     api: 'openai-codex-responses', reasoningLevel: 'low', profileDigest: scope.profileDigest };
   const url = 'https://chatgpt.com/backend-api/codex/responses';
@@ -276,7 +276,7 @@ describe('REQ-OPERATOR-007/047: Activity-bound Dispatcher native egress', () => 
     const privateError = JSON.stringify({ error: { code: 'invalid_api_key', message: 'private-provider-detail' } });
     let forwarded: Request | undefined;
     const { controller } = makeController({
-      OPERATOR_ACTIVITY: { getByName: () => ({ dispatcherNativeEgressCurrent: async () => selection }) } as never,
+      OPERATOR_ACTIVITY: { getByName: () => ({ dispatcherModelEgressCurrent: async () => selection }) } as never,
       EGRESS: { fetch: async (request: Request) => { destinations.push(request.url); forwarded = request;
         return new Response(privateError, { status: 401 }); } } as unknown as Fetcher,
     }, { operatorDispatcherNative: scope });
@@ -301,7 +301,7 @@ describe('REQ-OPERATOR-007/047: Activity-bound Dispatcher native egress', () => 
       });
       try {
         const { controller } = makeController({
-          OPERATOR_ACTIVITY: { getByName: () => ({ dispatcherNativeEgressCurrent: async () => denied === 'revoked'
+          OPERATOR_ACTIVITY: { getByName: () => ({ dispatcherModelEgressCurrent: async () => denied === 'revoked'
             ? null : { ...selection, profileDigest: denied === 'foreign-profile' ? 'b'.repeat(64) : scope.profileDigest } }) } as never,
           EGRESS: denied === 'missing-gateway' ? undefined : { fetch: async (request: Request) => {
             destinations.push(request.url); return new Response('unexpected send'); } } as unknown as Fetcher,
@@ -317,7 +317,7 @@ describe('REQ-OPERATOR-007/047: Activity-bound Dispatcher native egress', () => 
     let active = true;
     let cancelled = false;
     const { controller } = makeController({
-      OPERATOR_ACTIVITY: { getByName: () => ({ dispatcherNativeEgressCurrent: async () => active ? selection : null }) } as never,
+      OPERATOR_ACTIVITY: { getByName: () => ({ dispatcherModelEgressCurrent: async () => active ? selection : null }) } as never,
       EGRESS: { fetch: async () => { active = false;
         return new Response(new ReadableStream({ cancel() { cancelled = true; } })); } } as unknown as Fetcher,
     }, { operatorDispatcherNative: scope });

@@ -44,9 +44,10 @@ const OperatorActivityButton: Component<Props> = props => {
     () => setLoadedAt(Date.now()),
   );
   const [selected, setSelected] = createSignal<string | null>(null);
+  const [directDiagnostics, setDirectDiagnostics] = createSignal<string | null>(null);
   const [diagnostics, setDiagnostics] = createSignal(false);
   const { data: detail, loading: detailLoading, failed: detailFailed, refetch: refetchDetail } = createRequest(selected, getOperatorActivity);
-  const select = (id: string | null) => { setDiagnostics(false); setActionMessage(''); setSelected(id); };
+  const select = (id: string | null) => { setDirectDiagnostics(null); setDiagnostics(false); setActionMessage(''); setSelected(id); };
   const nextPage = () => {
     const next = activities()?.nextCursor;
     if (!next) return;
@@ -149,8 +150,8 @@ const OperatorActivityButton: Component<Props> = props => {
       <Portal><Show when={open()}>
         <div class="operator-activity-backdrop" aria-hidden="true" />
         <section ref={panel} class={['operator-activity-panel operator-activity-panel--portal operator-dropdown', {
-          'operator-activity-panel--active': segment() === 'Installed' || working() > 0 || (activities()?.items.length ?? 0) > 1 || !!selected(),
-          'operator-activity-panel--compact': segment() === 'Runs' && working() === 0 && (activities()?.items.length ?? 0) <= 1 && !selected(),
+          'operator-activity-panel--active': segment() === 'Installed' || working() > 0 || (activities()?.items.length ?? 0) > 1 || !!selected() || !!directDiagnostics(),
+          'operator-activity-panel--compact': segment() === 'Runs' && working() === 0 && (activities()?.items.length ?? 0) <= 1 && !selected() && !directDiagnostics(),
           'operator-activity-panel--empty': !activitiesLoading() && !loadError() && !activities()?.items.length,
         }]} style={viewportWidth() > 640 ? { top: `${position().top}px`, right: `${position().right}px` } : undefined}
           tabindex="-1" role="dialog" aria-label="Operator activity" aria-modal="false">
@@ -165,7 +166,7 @@ const OperatorActivityButton: Component<Props> = props => {
               } }}>{name}</button>}</For>
           </div>
           <div id="operator-runs-panel" role="tabpanel" aria-labelledby="operator-runs-tab" hidden={segment() !== 'Runs'} class="operator-dropdown-view">
-            <Show when={selected()} fallback={<>
+            <Show when={selected() || directDiagnostics()} fallback={<>
               <div class="operator-run-filters"><label class="operator-run-search"><Icon path={mdiMagnify} size={18} aria-hidden="true" /><input type="search" aria-label="Find a run" placeholder="Find a run…" value={search()} onInput={event => setSearch(event.currentTarget.value)} /></label>
                 <div class="operator-dropdown-heading"><h3>Recent runs</h3><select aria-label="Filter runs by operator" value={operator()} onChange={event => setOperator(event.currentTarget.value)}><option value="">ALL OPERATORS</option><For each={operators()}>{entry => <option value={entry[0]}>{entry[1].toUpperCase()}</option>}</For></select></div>
                 <small class="operator-dropdown-muted">Search and filter apply to the current page.</small></div>
@@ -179,7 +180,11 @@ const OperatorActivityButton: Component<Props> = props => {
                       <small>Updated {formatOperatorTimestamp(updatedDate(item.updatedAt))}<Show when={stale(item.updatedAt) && workingStates.has(item.executionStatus)}> · Last observation may be stale</Show></small>
                       <Show when={item.resultSummary} fallback={<small>Outcome details unavailable</small>}>{counts => <div class="operator-run-outcomes"><span>{counts().merged} merged</span><span>{counts().notMerged} not merged</span><Show when={counts().deferred}><span>{counts().deferred} deferred</span></Show><Show when={counts().unknown}><span>{counts().unknown} unknown</span></Show></div>}</Show>
                       <Show when={item.progress}><p>{item.progress}</p></Show><Show when={item.attention && !item.authFailure}><span class="operator-activity-attention">Needs attention</span></Show>
-                      <nav><button type="button" aria-label={`View ${item.activityId}`} onClick={() => select(item.activityId)}>View details</button><Show when={item.sessionId}>{id => <a href={`/app?session=${encodeURIComponent(id())}`}>Open session</a>}</Show>
+                      <nav><button type="button" aria-label={`View ${item.activityId}`} onClick={() => select(item.activityId)}>View details</button>
+                        <button type="button" aria-label={`Diagnostics for ${item.activityId}`} onClick={() => {
+                          setActionMessage(''); setDirectDiagnostics(item.activityId);
+                          queueMicrotask(() => panel?.querySelector<HTMLButtonElement>('.operator-back-action')?.focus());
+                        }}>Diagnostics</button><Show when={item.sessionId}>{id => <a href={`/app?session=${encodeURIComponent(id())}`}>Open session</a>}</Show>
                         <Show when={workingStates.has(item.executionStatus) && item.executionStatus !== 'unknown'
                           && !(item.executionStatus === 'cancel-requested' && ['stopped', 'released'].includes(item.cleanupStatus))}><button type="button" disabled={cancelling() === item.activityId} aria-label={`Cancel ${item.activityId}`} onClick={() => void cancel(item.activityId)}>Cancel</button></Show></nav>
                     </article>}</For>
@@ -190,7 +195,11 @@ const OperatorActivityButton: Component<Props> = props => {
               </Show>
             </>}>
               <div class="operator-dropdown-body"><button type="button" class="operator-back-action" onClick={() => select(null)}><Icon path={mdiChevronLeft} size={18} aria-hidden="true" />Back to activities</button>
-                <Show when={!detailLoading()} fallback={<p>Loading activity detail…</p>}><Show when={!detailFailed() && detail()} fallback={<div role="alert">Activity detail unavailable<button type="button" onClick={() => void refetchDetail()}>Retry detail</button></div>}>
+                <Show when={directDiagnostics()}>{id => <div class="operator-activity-detail">
+                  <p>Activity ID: <span class="operator-full-id">{id()}</span></p>
+                  <OperatorActivityDiagnostics activityId={id()} openOnMount />
+                </div>}</Show>
+                <Show when={selected()}><Show when={!detailLoading()} fallback={<p>Loading activity detail…</p>}><Show when={!detailFailed() && detail()} fallback={<div role="alert">Activity detail unavailable<button type="button" onClick={() => void refetchDetail()}>Retry detail</button></div>}>
                   {value => <div class="operator-activity-detail"><h3>{value().operatorName || value().operatorId}</h3><Show when={value().context}><p>{value().context}</p></Show>
                     <Show when={value().version}><p>Version: {value().version}</p></Show><p>Execution: {value().executionStatus}</p>
                     <Show when={nativeSelection(value().inferenceSelection)}>{selection => <p>Inference: Pi built-in providers · {selection().provider} / {selection().model} · {reasoningLabel(selection().reasoningLevel)}<Show when={selection().reasoningLevel !== null}> ({selection().reasoningSource === 'installation' ? 'installation override' : selection().reasoningSource === 'default' ? 'Medium default' : selection().reasoningSource ? 'inherited Pi default' : 'reasoning origin unavailable'})</Show></p>}</Show>
@@ -202,7 +211,7 @@ const OperatorActivityButton: Component<Props> = props => {
                       <small>Updated {formatOperatorTimestamp(updatedDate(value().updatedAt))}<Show when={stale(value().updatedAt) && workingStates.has(value().executionStatus)}> · Last observation may be stale</Show></small></div>
                     <button type="button" aria-expanded={diagnostics() ? 'true' : 'false'} onClick={() => setDiagnostics(value => !value)}>{diagnostics() ? 'Hide diagnostics' : 'View diagnostics'}</button><Show when={diagnostics()}><OperatorActivityDiagnostics activityId={value().activityId} openOnMount /></Show>
                   </div>}
-                </Show></Show>
+                </Show></Show></Show>
               </div>
             </Show>
           </div>

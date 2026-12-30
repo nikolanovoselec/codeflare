@@ -2,6 +2,7 @@ node_modules/
 .wrangler/
 dist/
 worker-configuration.d.ts
+src/operators/dispatcher-oauth.generated.mjs
 *.backup
 users/
 web-ui/node_modules/

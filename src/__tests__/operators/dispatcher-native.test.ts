@@ -1,8 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { Env } from '../../types';
-import type { DispatcherBundle } from '../../operators/distribution';
+import type { DispatcherApplication } from '../../operators/distribution';
 import { OperatorRuntimeCapability } from '../../operators/operator-runtime-capability';
-import { loadOperatorDispatcherClass } from '../../operators/loader';
+import { invokeDispatcherChild } from '../../operators/dispatcher-child';
 
 const activityId = 'dispatcher-activity';
 const generation = 4;
@@ -62,14 +62,6 @@ describe('REQ-OPERATOR-048: Dispatcher mocked capability contract', () => {
   });
 });
 
-const bundle: DispatcherBundle = {
-  schemaVersion: 1, sourceCommit: 'a'.repeat(40),
-  versions: { runtime: '2.1.0', vitePlugin: '2.1.0', agents: '0.20.1' },
-  className: 'FlueDispatcherAgent', compatibilityDate: '2026-09-10',
-  compatibilityFlags: ['nodejs_compat'], mainModule: 'index.js',
-  modules: { 'index.js': { js: 'export class FlueDispatcherAgent {}' } },
-};
-
 describe('REQ-OPERATOR-018: retired Gate 1 execution', () => {
   it('denies an old prepared fixture receipt without constructing a session', async () => {
     const activity = { getRuntimePlan: async () => ({ activityId: 'old-gate1',
@@ -83,39 +75,20 @@ describe('REQ-OPERATOR-018: retired Gate 1 execution', () => {
   });
 });
 
-describe('REQ-OPERATOR-048: production Dispatcher Loader host', () => {
-  it('loads the approved generated class with only a generation-bound capability and denied direct outbound', () => {
-    const generatedClass = class {};
-    let codeFactory: (() => Promise<unknown>) | undefined;
-    const getDurableObjectClass = vi.fn(() => generatedClass);
-    const loader = { get: vi.fn((_key: string, factory: () => Promise<unknown>) => {
-      codeFactory = factory;
-      return { getDurableObjectClass };
-    }) };
-    const capability = { fetch: vi.fn() } as unknown as Fetcher;
-    const tail = { tail: async (_events: unknown) => {} };
-
-    const digest = 'b'.repeat(64);
-    const loaded = loadOperatorDispatcherClass(loader, bundle, digest, 'activity-1', 3, capability, tail);
-
-    expect(loaded).toBe(generatedClass);
-    expect(loader.get).toHaveBeenCalledWith(`dispatcher:activity-1:${digest}:3`, expect.any(Function));
-    expect(getDurableObjectClass).toHaveBeenCalledWith('FlueDispatcherAgent');
-    return expect(codeFactory!()).resolves.toEqual({
-      compatibilityDate: '2026-09-10', compatibilityFlags: ['nodejs_compat'],
-      mainModule: 'index.js', modules: bundle.modules, env: { OPERATOR: capability, OPERATOR_SUBMISSION_ATTEMPT_LIMIT: '1024' }, globalOutbound: null,
-      tails: [tail],
-    });
-  });
-
-  it('rejects invalid activity identities and generations before asking Loader for a class', () => {
-    const loader = { get: vi.fn() };
-    const capability = {} as Fetcher;
-    const tail = { tail: async (_events: unknown) => {} };
-
-    expect(() => loadOperatorDispatcherClass(loader, bundle, 'b'.repeat(64), '../other', 1, capability, tail)).toThrow();
-    expect(() => loadOperatorDispatcherClass(loader, bundle, 'b'.repeat(64), 'activity-1', 0, capability, tail)).toThrow();
-    expect(() => loadOperatorDispatcherClass(loader, bundle, 'not-a-digest', 'activity-1', 1, capability, tail)).toThrow();
-    expect(loader.get).not.toHaveBeenCalled();
+describe('REQ-OPERATOR-048: private Dispatcher Loader', () => {
+  it('gives each step one fresh scoped capability and denies direct outbound', async () => {
+    const bundle: DispatcherApplication = { schemaVersion: 3, sourceCommit: 'a'.repeat(40),
+      compatibilityDate: '2026-09-10', compatibilityFlags: ['nodejs_compat'], mainModule: 'app.js',
+      modules: { 'app.js': { js: 'export default {}' } } };
+    const received: unknown[] = [];
+    const loader = { load: (code: unknown) => ({ getEntrypoint: () => ({ fetch: async (request: Request) => {
+      received.push({ code, body: await request.json(), authorization: request.headers.get('authorization') });
+      return Response.json({});
+    } } as unknown as Fetcher) }) };
+    const grants = [{ fetch: vi.fn() }, { fetch: vi.fn() }];
+    for (const [step, grant] of grants.entries()) await invokeDispatcherChild(loader, bundle, grant as unknown as Fetcher, { step });
+    expect(received).toEqual(grants.map((grant, step) => ({ body: { step }, authorization: null,
+      code: { mainModule: bundle.mainModule, modules: bundle.modules, compatibilityDate: bundle.compatibilityDate,
+        compatibilityFlags: bundle.compatibilityFlags, env: { OPERATOR: grant }, globalOutbound: null } })));
   });
 });

@@ -159,8 +159,8 @@ function extractAccessJwt(request: Request): string | null {
  * Never serialize this result into public projections or child bindings.
  */
 export async function requireOperatorHumanContext(
-  request: Request, env: Env, authenticatedEmail: string,
-): Promise<{ human: VerifiedHumanAccessClaims; accessJwt: string }> {
+  request: Request, env: Env, authenticatedEmail: string, includeRoutingGroups = false,
+): Promise<{ human: VerifiedHumanAccessClaims; accessJwt: string; routingGroups?: string[] }> {
   if (!isEnterpriseMode(env)) throw new ForbiddenError();
   const accessJwt = extractAccessJwt(request);
   if (!accessJwt) {
@@ -185,9 +185,13 @@ export async function requireOperatorHumanContext(
       stage = 'principal'; reason = 'expired';
       continue;
     }
-    const groups = await currentOperatorIdentity(human, accessJwt);
-    if (groups === null) throw new ForbiddenError('Human Access authentication required');
-    return { human: { ...human, groups }, accessJwt };
+    // Routing labels and stable IDs must come from the same observation. Only
+    // stable IDs enter the human's grants, never a display name or email label.
+    const configured = includeRoutingGroups ? parseAccessGroups(await env.KV.get(SETUP_KEYS.ENTERPRISE_ACCESS_GROUP)) : undefined;
+    const observed = await observeOperatorAccessIdentity(human, accessJwt, configured);
+    if (observed.status !== 'current') throw new ForbiddenError('Human Access authentication required');
+    return { human: { ...human, groups: observed.groups }, accessJwt,
+      ...(includeRoutingGroups && { routingGroups: observed.routingGroups }) };
   }
   operatorHumanDenied(stage, reason);
   throw new ForbiddenError('Human Access authentication required');

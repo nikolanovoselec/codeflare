@@ -15,36 +15,35 @@ const withStorage = async (run: (storage: DurableObjectStorage) => Promise<void>
 afterEach(async () => { vi.restoreAllMocks(); await reset(); });
 
 describe('recovery inventory preserves ownership and state-version contracts', () => {
-  it.each(['owned', 'owner', 'source', 'legacy-drift', 'malformed'] as const)('%s overlay is classified without foreign bytes', name => withStorage(async storage => {
+  it.each(['owned', 'owner', 'source', 'malformed'] as const)('%s overlay is classified without foreign bytes', name => withStorage(async storage => {
     const prefix = await applicationRecoveryPrefix(sourceId);
     const record: StateRecord = { ...origin, schemaVersion: 1, key,
       ...(name === 'owner' ? { ownerKey: 'c'.repeat(64) } : {}),
       ...(name === 'source' ? { sourceId: '98' } : {}),
-      legacy: { storageKey: alias, version: null }, value: { secret: 'ORIGINAL_PRIVATE' } };
-    if (name === 'legacy-drift') record.legacy!.version = 'd'.repeat(64);
+      value: { secret: 'ORIGINAL_PRIVATE' } };
     await storage.put(`${prefix}${await recoveryDigest(key)}`, name === 'malformed' ? { value: 'FOREIGN_PRIVATE' } : record);
-    const result = await inspectRecoveryRecord(storage, key, sourceId, ownerKey, async () => null);
+    const result = await inspectRecoveryRecord(storage, key, sourceId, ownerKey);
     expect(result.record.reason).toBe({ owned: 'proof-required', owner: 'record-owner-mismatch', source: 'source-mismatch',
-      'legacy-drift': 'legacy-version-drift', malformed: 'malformed' }[name]);
+      malformed: 'malformed' }[name]);
     if (name !== 'owned') {
       expect(result.record.value).toBeUndefined();
-      expect(result.original).toBeUndefined();
+      expect(result.raw).toBeUndefined();
       expect(JSON.stringify(result)).not.toContain('PRIVATE');
     } else {
       const live = { ...origin, activityId: 'live', deadline: Date.now() + 60_000 };
       const store = new ApplicationStateStore(storage, live, { authorize: async () => true,
-        validateSnapshot: () => true, resolveLegacy: () => ({ storageKey: alias, validate: () => 'owned' }) });
+        validateSnapshot: () => true });
       expect(await store.read([key])).toEqual([{ key, status: 'value', value: record.value, version: result.record.version }]);
     }
   }));
 
-  it('paginates more than 64 modern and legacy records without duplicates or silent truncation', () => withStorage(async storage => {
+  it('paginates more than 64 application records without duplicates or silent truncation', () => withStorage(async storage => {
     const prefix = await applicationRecoveryPrefix(sourceId);
     for (let index = 1; index <= 70; index++) {
       const itemKey = `renovate:head:44:${index}:${'b'.repeat(40)}`;
       await storage.put(`renovate-admission:44:${index}:${'b'.repeat(40)}`, { ownerKey, activityId: `old-${index}` });
-      if (index <= 65) await storage.put(`${prefix}${await recoveryDigest(itemKey)}`, {
-        ...origin, schemaVersion: 1, key: itemKey, legacy: null, value: { index },
+      await storage.put(`${prefix}${await recoveryDigest(itemKey)}`, {
+        ...origin, schemaVersion: 1, key: itemKey, value: { index },
       });
     }
     await storage.put(`${prefix}audit:test`, { requestId: 'audit' });
@@ -62,16 +61,17 @@ describe('recovery inventory preserves ownership and state-version contracts', (
 
   it('refuses oversized stored payloads instead of manufacturing a version', () => withStorage(async storage => {
     const prefix = await applicationRecoveryPrefix(sourceId);
-    await storage.put(`${prefix}${await recoveryDigest(key)}`, { ...origin, schemaVersion: 1, key, legacy: null, value: 'x'.repeat(65536) });
-    await expect(inspectRecoveryRecord(storage, key, sourceId, ownerKey, async () => null)).rejects.toThrow('exceeds limit');
+    await storage.put(`${prefix}${await recoveryDigest(key)}`, { ...origin, schemaVersion: 1, key, value: 'x'.repeat(65536) });
+    await expect(inspectRecoveryRecord(storage, key, sourceId, ownerKey)).rejects.toThrow('exceeds limit');
   }));
 
-  it.each(['owner-mismatch', 'source-mismatch', 'malformed'])('returns opaque %s for legacy records', reason => withStorage(async storage => {
+  it('never offers legacy-only records for recovery or accepts an old cursor', () => withStorage(async storage => {
     await storage.put(alias, { ownerKey, activityId: 'old', installationId: 'installed', repositoryId: 44,
       pullRequest: 1, head: 'b'.repeat(40), private: 'PRIVATE_FOREIGN' });
-    const item = await inspectRecoveryRecord(storage, key, sourceId, ownerKey, async () => reason);
-    expect(item.record.reason).toBe(reason);
-    expect(item.record.value).toBeUndefined();
+    expect(await recoveryInventoryPage(storage, sourceId)).toEqual({ keys: [], nextCursor: null });
+    await expect(recoveryInventoryPage(storage, sourceId, JSON.stringify(['l', alias]))).rejects.toThrow('Invalid recovery cursor');
+    const item = await inspectRecoveryRecord(storage, key, sourceId, ownerKey);
+    expect(item.record.status).toBe('unavailable');
     expect(JSON.stringify(item)).not.toContain('PRIVATE_FOREIGN');
   }));
 });

@@ -1,6 +1,6 @@
 /// <reference types="@cloudflare/vitest-plugin/types" />
 import { describe, expect, it, vi } from 'vitest';
-import { digest, fixture, genericWire, start, applicationWire, writableApplication } from './fixtures/dispatcher-production';
+import { digest, fixture, genericWire, openApplicationStep as start, writableApplication } from './fixtures/dispatcher-production';
 
 const url = 'https://api.github.com/repos/another/service';
 const operationId = 'retained-evidence';
@@ -14,7 +14,7 @@ const request = (receipt: Receipt, patch: Record<string, unknown> = {}) => gener
 describe('REQ-OPERATOR-097: cached-only source receipt wire', () => {
   it.each([
     { name: 'uppercase host and dot segments', originalUrl: 'https://API.GITHUB.COM/repos/another/../another/service', sourceUrlChars: 200 },
-    { name: 'implicit root slash', originalUrl: 'https://api.github.com', sourceUrlChars: 200 },
+    { name: 'implicit root slash', originalUrl: 'https://docs.example.test', sourceUrlChars: 200 },
     { name: 'above-default admitted URL', originalUrl: `${url}?q=${'x'.repeat(17000)}`, sourceUrlChars: 20000 },
     { name: 'canonical encoding expands beyond raw input capacity', originalUrl: `${url}?q=${'é'.repeat(8)}`, sourceUrlChars: 80 },
   ])('recovers $name without changing the original URL proof or envelope digest', ({ originalUrl, sourceUrlChars }) => fixture(async f => {
@@ -57,7 +57,7 @@ describe('REQ-OPERATOR-097: cached-only source receipt wire', () => {
     const receipt = await receiptResponse.json() as Receipt;
     expect(receipt).toMatchObject({ operationCount: 1, operationLimit: 1, phase: 'completed', method: 'GET' });
     const effects = [...f.sent];
-    f.changeTarget({ title: 'Upstream changed after the original evidence read' });
+    f.throwTransport();
     f.restart();
     const recovered = await f.capability.fetch(request(receipt));
     expect(recovered.status).toBe(200);
@@ -155,21 +155,20 @@ describe('REQ-OPERATOR-097: cached-only source receipt wire', () => {
     }, { repositoryOnly: true }));
 
   it('cannot release or replay an uncertain mutation as retained GET evidence', () => fixture(async f => {
-    await start(f);
+    await start(f, true);
     f.loseResponse();
-    const mutation = await f.capability.fetch(applicationWire(f, 'source', { operationId, method: 'POST',
+    const mutation = await f.capability.fetch(genericWire('source', { operationId, method: 'POST',
       url: `${url}/issues/17/comments`, body: '{"body":"Original uncertain effect"}' }));
     expect(mutation.status).toBe(409);
     f.restoreTransport();
-    const receipt = await (await f.capability.fetch(applicationWire(f, 'receipt', { operationId }))).json() as Receipt;
+    const receipt = await (await f.capability.fetch(genericWire('receipt', { operationId }))).json() as Receipt;
     expect(receipt).toMatchObject({ method: 'POST', phase: 'unknown' });
     const effects = [...f.sent];
     const evidenceRequest = request({ ...receipt, responseDigest: 'f'.repeat(64) }, { url: `${url}/issues/17/comments` });
-    evidenceRequest.headers.set('x-codeflare-dispatcher-delivery', applicationWire(f, 'receipt', {}).headers.get('x-codeflare-dispatcher-delivery')!);
     const denied = await f.capability.fetch(evidenceRequest);
     expect(denied.status).toBe(403);
     expect(f.sent).toEqual(effects);
-    expect(await (await f.capability.fetch(applicationWire(f, 'receipt', { operationId }))).json()).toEqual(receipt);
+    expect(await (await f.capability.fetch(genericWire('receipt', { operationId }))).json()).toEqual(receipt);
     expect(await f.activity.collectBrowserResult()).toEqual({ ok: false, reason: 'not-ready' });
   }, writableApplication));
 });

@@ -9,20 +9,18 @@ import { SETUP_KEYS } from '../lib/kv-keys';
 import { operatorCapabilityChoices } from '../operators/distribution';
 import { inferencePolicySchema } from '../operators/policy';
 import { recoveryEntries, parseRecoveryCursor, RECOVERY_CURSOR_MAX_CHARS } from '../operators/application-recovery';
-import { OperatorInferenceSelectionError, resolveOperatorInference } from '../operators/inference-selection';
+import { OperatorInferenceSelectionError, resolveDispatcherDefault } from '../operators/inference-selection';
 import { DispatcherSdkSettingsUnconfiguredError, readDispatcherSdkFiles } from '../operators/dispatcher-sdk-storage';
-import { cleanupDispatcherDeployments, provisionDispatcherDeployment, verifyDispatcherDeployment, type DispatcherDeploymentVerification } from '../operators/dispatcher-deployment';
 import { MAX_SOURCE_RESPONSE_BYTES, sourceResponseBytes } from '../operators/dispatcher-source-limits';
 import { MAX_INFERENCE_REQUEST_BYTES } from '../operators/dispatcher-inference-limits';
 import { pickDispatcherCapacities } from '../operators/dispatcher-capacity-limits';
-import { submissionAttemptLimit } from '../operators/dispatcher-submission-limits';
 import { dispatcherCapacityShape } from '../operators/dispatcher-capacity-schema';
 import { isEnterpriseMode } from '../lib/subscription';
 import { AppError, ValidationError } from '../lib/error-types';
 import { parseJsonBody } from '../lib/request-helpers';
 import { createLogger } from '../lib/logger';
 import type { OperatorRegistry, ManagementOperatorProjection, ManagementPolicy, ManagementAuthority, ManagementControls,
-  ManagementInstallation, ManagementRelease } from '../operators/registry';
+  ManagementExecutionSelection, ManagementInstallation, ManagementRelease } from '../operators/registry';
 import { registerGithubOperator, refreshGithubReleases, updateGithubOperatorSource } from '../operators/github-release-management';
 import { proposeBoundaryWorkflow, verifyBoundaryWorkflow } from '../operators/boundary-action-installation';
 
@@ -53,23 +51,14 @@ const recoveryResetBody = z.strictObject({ revision, requestId: z.string().uuid(
   scopeCursor: z.string().min(1).max(RECOVERY_CURSOR_MAX_CHARS).optional() });
 const sourceBody = z.strictObject({ repositoryUrl, githubPat, revision });
 const promoteBody = z.strictObject({ releaseId: z.string().regex(ID), revision });
-const dispatcherConnectionBody = z.strictObject({ revision, connectionSecret: githubPat.max(4096),
-  workerName: z.string().regex(/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/),
-  workerVersionId: z.string().uuid(), releaseId: z.string().regex(ID),
-  sourceCommit: z.string().regex(/^[a-f0-9]{40}$/), compilerCommit: z.string().regex(/^[a-f0-9]{40}$/),
-  manifestDigest: z.string().regex(/^[a-f0-9]{64}$/), bundleDigest: z.string().regex(/^[a-f0-9]{64}$/) });
 const enableBody = z.strictObject({ revision, enabled: z.boolean() });
 const grantsBody = z.strictObject({ managers: grant, invokers: grant, revision });
 const capabilitiesBody = z.strictObject({ ...dispatcherCapacityShape, revision, capabilities: policy.shape.capabilities, sourceResponseBytes: policy.shape.sourceResponseBytes,
   inference: policy.shape.inference,
   inferenceRequestBytes: z.number().int().positive().max(MAX_INFERENCE_REQUEST_BYTES).optional(),
   operationLimit: z.number().int().positive().safe().optional(), loggingEnabled: z.boolean().optional(),
-  inferenceAttemptLimit: z.number().int().positive().safe().optional(),
   submissionAttemptLimit: z.number().int().positive().safe().optional() });
-const gatewaySelection = z.strictObject({ operatorRevision: revision,
-  routeId: z.string().min(1).max(128).refine(value => value.trim() === value).nullable(),
-  reasoningLevel: z.enum(['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max']).nullable() });
-const configureBody = z.strictObject({ policy, configuration, revision, piReasoningOverride, gatewaySelection: gatewaySelection.optional() });
+const configureBody = z.strictObject({ policy, configuration, revision, piReasoningOverride });
 const boundaryEnrollmentBody = z.strictObject({
   repositoryUrl: z.string().min(1).max(2048),
   protectedRef: z.enum(['refs/heads/main', 'refs/heads/develop', 'refs/heads/master']),
@@ -147,7 +136,8 @@ async function managementContext(c: Context<RouteEnv>, fresh = false): Promise<H
   // issuer-bound management grants. Legacy display-name admin groups do not
   // confer authority on this surface.
   const user = fresh ? (await authenticateRequest(c.req.raw, c.env)).user : c.get('user');
-  const context = await requireOperatorHumanContext(c.req.raw, c.env, user.email);
+  const context = await requireOperatorHumanContext(c.req.raw, c.env, user.email,
+    c.req.path.endsWith('/options') || c.req.path.endsWith('/enable'));
   const platformAdmin = user.role === 'admin';
   const controls = await c.get('registry').getManagementControls();
   if (!platformAdmin && !hasOperatorManagementEligibility(context.human, controls.managers)) denied();
@@ -207,29 +197,36 @@ type ManualInference = {
   reason?: 'invocation-denied' | 'installation-unavailable' | 'installation-disabled' | 'policy-denied';
   provider?: string; model?: string; routeId?: string; reasoningLevel?: string | null;
 };
-/** Selection preview only: no admission, credential read, SDK auth or inference. */
+/** GET previews only saved settings. Enable checks the selected credential's
+ * shape without authentication, OAuth renewal, a running Host or model I/O. */
 async function manualInference(c: Context<RouteEnv>, routes: Awaited<ReturnType<typeof loadEnterpriseRouteConfig>>,
-  installationId?: string): Promise<ManualInference> {
+  target?: string | ManagementExecutionSelection): Promise<ManualInference> {
   const initial = c.get('operatorHuman');
-  // Same source decision as normal Dispatcher SDK configuration, not account defaults.
-  const source = routes.piDefaultSource === 'pi-native' && routes.allowPersonalPiProviders === true ? 'pi-native' : 'managed';
+  const source = routes.piDefaultSource ?? 'managed';
   const registry = c.get('registry');
-  const installation = installationId ? result(await registry.getManagementInstallation(installationId)) : undefined;
-  const operator = installation ? await managed(c, installation.operatorId) : undefined;
-  if (operator && !canInvokeOperator(initial.human, operator)) return { source, status: 'blocked', reason: 'invocation-denied' };
-  const configured = installation ? await registry.resolveManagementConfiguration(installation.id) : undefined;
-  if (configured && (!configured.ok || configured.value.operator.profile !== 'dispatcher')) {
-    return { source, status: 'blocked', reason: 'installation-unavailable' };
+  const enabling = typeof target === 'object';
+  let selection: ManagementExecutionSelection | undefined;
+  if (typeof target === 'string') {
+    const installation = result(await registry.getManagementInstallation(target));
+    const operator = await managed(c, installation.operatorId);
+    if (!canInvokeOperator(initial.human, operator)) return { source, status: 'blocked', reason: 'invocation-denied' };
+    const configured = await registry.resolveManagementConfiguration(installation.id);
+    if (!configured.ok || configured.value.operator.profile !== 'dispatcher') {
+      return { source, status: 'blocked', reason: 'installation-unavailable' };
+    }
+    selection = configured.value;
+  } else selection = target;
+  if (selection && (!scopedManager(initial, selection.operator) || !canInvokeOperator(initial.human, selection.operator))) {
+    return { source, status: 'blocked', reason: 'invocation-denied' };
   }
-  const selection = configured?.ok ? configured.value : undefined;
   const routeSnapshot = JSON.stringify(routes);
   const current = async () => {
     const fresh = await managementContext(c, true);
     if (fresh.human.subject !== initial.human.subject || fresh.human.email !== initial.human.email
       || fresh.human.issuer !== initial.human.issuer || fresh.controls.revision !== initial.controls.revision
-      || fresh.human.expiresAt * 1000 <= Date.now() || c.req.raw.signal.aborted) return false;
-    const configuredGroups = parseAccessGroups(await c.env.KV.get(SETUP_KEYS.ENTERPRISE_ACCESS_GROUP));
-    const latestRoutes = await loadEnterpriseRouteConfig(c.env, configuredGroups.filter(group => fresh.human.groups?.includes(group)));
+      || Math.min(initial.human.expiresAt, fresh.human.expiresAt) * 1000 <= Date.now() || c.req.raw.signal.aborted) return false;
+    if (JSON.stringify(fresh.routingGroups) !== JSON.stringify(initial.routingGroups)) return false;
+    const latestRoutes = await dispatcherRoutes(c, fresh);
     if (JSON.stringify(latestRoutes) !== routeSnapshot) return false;
     if (selection) {
       const latest = await registry.resolveManagementConfiguration(selection.installation.id);
@@ -241,45 +238,54 @@ async function manualInference(c: Context<RouteEnv>, routes: Awaited<ReturnType<
     }
     return true;
   };
-  let value: ManualInference = { source, status: selection ? 'selected' : 'profile' };
   try {
-    if (source === 'pi-native') {
+    const { managed } = resolveDispatcherDefault(routes, selection ? [selection.operator.policy, selection.installation.policy] : []);
+    let value: ManualInference = { source, status: selection ? 'selected' : 'profile' };
+    if (managed) {
+      value = { ...value, provider: 'codeflare-gateway', model: managed.routeId, ...managed };
+    } else {
       const files = await readDispatcherSdkFiles({ env: c.env, bucket: c.get('bucketName'),
         email: initial.human.email.trim().toLowerCase(), deadline: Math.min(initial.human.expiresAt * 1000, Date.now() + 15_000),
-        signal: c.req.raw.signal, current });
-      value = { ...value, provider: files.settings.defaultProvider, model: files.settings.defaultModel,
-        reasoningLevel: files.reasoningOverride ?? null };
-    } else if (selection) {
-      const inference = selection.installation.policy.inference;
-      if (!inference?.defaultRouteId) return { source, status: 'unconfigured' };
-      const selected = resolveOperatorInference({ policy: { inference }, trusted: {
-        routeId: inference.defaultRouteId, reasoningLevel: inference.defaultReasoningLevel },
-        eligible: { routeIds: routes.routeCatalog, defaultRouteId: '', defaultReasoningLevel: '' } });
-      const supported = routes.routeReasoningLevels[selected.routeId];
-      if (selected.reasoningLevel !== null && supported && !supported.includes(selected.reasoningLevel as typeof supported[number])) {
-        return { source, status: 'blocked', reason: 'policy-denied' };
-      }
-      value = { ...value, provider: 'codeflare-gateway', model: selected.routeId, ...selected };
-    }
-    if (selection) {
-      for (const policy of [selection.operator.policy, selection.installation.policy]) {
-        const inference = policy.inference;
-        if (!policy.capabilities.includes('inference') || source === 'pi-native' && !inference?.allowedSources?.includes('pi-native')) {
-          return { ...value, status: 'blocked', reason: 'policy-denied' };
-        }
-        if (source === 'managed' && inference) resolveOperatorInference({ policy: { inference }, trusted: {
-          routeId: value.routeId, reasoningLevel: value.reasoningLevel },
-          eligible: { routeIds: routes.routeCatalog, defaultRouteId: '', defaultReasoningLevel: '' } });
-      }
-      if (!selection.installation.enabled) value = { ...value, status: 'blocked', reason: 'installation-disabled' };
+        signal: c.req.raw.signal, current, checkLogin: enabling });
+      const { defaultProvider: provider, defaultModel: model } = files.settings;
+      const reasoningLevel = files.reasoningOverride ?? null;
+      value = { ...value, provider, model, reasoningLevel };
     }
     if (!await current()) return { source, status: 'unavailable' };
+    if (selection && !enabling && !selection.installation.enabled) {
+      return { ...value, status: 'blocked', reason: 'installation-disabled' };
+    }
     return value;
   } catch (error) {
-    if (error instanceof DispatcherSdkSettingsUnconfiguredError) return { source, status: 'unconfigured' };
-    return error instanceof OperatorInferenceSelectionError
-      ? { source, status: 'blocked', reason: 'policy-denied' } : { source, status: 'unavailable' };
+    if (error instanceof DispatcherSdkSettingsUnconfiguredError) {
+      if (enabling && error.missing === 'login') throw new AppError('PI_LOGIN_REQUIRED', 409,
+        'Open a Pi session and sign in to your selected provider with /login. Wait for sync, then activate again.');
+      return { source, status: 'unconfigured' };
+    }
+    if (error instanceof OperatorInferenceSelectionError) return error.code === 'ROUTE_SELECTION_REQUIRED'
+      ? { source, status: 'unconfigured' } : { source, status: 'blocked', reason: 'policy-denied' };
+    return { source, status: 'unavailable' };
   }
+}
+
+function dispatcherRoutes(c: Context<RouteEnv>, context: HumanContext) {
+  if (!context.routingGroups) throw new AppError('DISPATCHER_SETUP_UNAVAILABLE', 503, 'Routing membership could not be verified.');
+  return loadEnterpriseRouteConfig(c.env, context.routingGroups, true);
+}
+
+async function requireDispatcherSetup(c: Context<RouteEnv>, selection: ManagementExecutionSelection) {
+  if (!selection.release.requestedCapabilities.includes('inference')) return;
+  const routes = await dispatcherRoutes(c, c.get('operatorHuman'));
+  const result = await manualInference(c, routes, selection);
+  if (result.status === 'selected') return;
+  if (result.status === 'unconfigured') {
+    if (result.source === 'pi-native') throw new AppError('PI_MODEL_REQUIRED', 409,
+      'Open a Pi session and choose a supported provider, model and reasoning level with /model. Wait for sync, then activate again.');
+    throw new AppError('DISPATCHER_DEFAULT_REQUIRED', 409, 'Ask your administrator to configure an eligible AI Gateway default.');
+  }
+  if (result.status === 'blocked') throw new AppError('DISPATCHER_INFERENCE_DENIED', 409,
+    'Check invocation permission, source restrictions and support for your configured default.');
+  throw new AppError('DISPATCHER_SETUP_UNAVAILABLE', 503, 'Inference setup could not be verified.');
 }
 
 app.get('/options', async c => {
@@ -297,8 +303,7 @@ app.get('/options', async c => {
   // human's verified Access membership are safe to use in an issuer-bound ACL.
   const verifiedGroups = new Set(context.human.groups ?? []);
   // Reuse this request's current verified human membership, in configured user-group order.
-  const routes = await loadEnterpriseRouteConfig(c.env,
-    parseAccessGroups(userGroups).filter(group => verifiedGroups.has(group)));
+  const routes = await dispatcherRoutes(c, context);
   const managedRoutes = routes.routeCatalog.map(id => ({ id, label: routes.modelDisplayNames[id] || id,
     reasoningLevels: routes.routeReasoningLevels[id] ?? [] }));
   // Keep the public projection compatible with the bounded browser contract.
@@ -418,13 +423,12 @@ app.post('/operators/:operatorId/capabilities', async c => {
   const input = await parseJsonBody(c, capabilitiesBody);
   if (input.inferenceRequestBytes !== undefined && operator.profile !== 'dispatcher') throw new ValidationError('Inference request bytes require a Dispatcher operator');
   if (input.operationLimit !== undefined && operator.profile !== 'dispatcher') throw new ValidationError('Operation limits require a Dispatcher operator');
-  if (input.inferenceAttemptLimit !== undefined && operator.profile !== 'dispatcher') throw new ValidationError('Inference attempt limits require a Dispatcher operator');
   if (input.submissionAttemptLimit !== undefined && operator.profile !== 'dispatcher') throw new ValidationError('Submission attempt limits require a Dispatcher operator');
   const capacityPolicy = pickDispatcherCapacities(input);
   if (Object.keys(capacityPolicy).length > 0 && operator.profile !== 'dispatcher') throw new ValidationError('Capacity limits require a Dispatcher operator');
   withinCeiling(c.get('operatorHuman'), { ...operator.policy, capabilities: input.capabilities,
     ...(input.sourceResponseBytes === undefined ? {} : { sourceResponseBytes: input.sourceResponseBytes }) });
-  const updated = result(await c.get('registry').setManagementCapabilities(operator.id, input.capabilities, authority(c, operator, input.revision), input.sourceResponseBytes, input.inferenceRequestBytes, input.operationLimit, input.loggingEnabled, input.inferenceAttemptLimit, input.submissionAttemptLimit, capacityPolicy, input.inference));
+  const updated = result(await c.get('registry').setManagementCapabilities(operator.id, input.capabilities, authority(c, operator, input.revision), input.sourceResponseBytes, input.inferenceRequestBytes, input.operationLimit, input.loggingEnabled, input.submissionAttemptLimit, capacityPolicy, input.inference));
   logger.info('Operator capabilities changed', { actor: c.get('operatorHuman').human.email, operatorId: operator.id, revision: updated.revision });
   return c.json(updated);
 });
@@ -480,111 +484,20 @@ app.post('/installations/:installationId/promote', async c => {
   return c.json(presentInstallation(promoted));
 });
 
-app.post('/installations/:installationId/dispatcher-connection', async c => {
-  const input = await parseJsonBody(c, dispatcherConnectionBody);
-  const { installation, operator } = await managedInstallation(c);
-  const configured = result(await c.get('registry').configureManagementDispatcherConnection(installation.id, input, authority(c, operator)));
-  return c.json(presentInstallation(configured));
-});
-
 app.post('/installations/:installationId/enable', async c => {
   const input = await parseJsonBody(c, enableBody);
   const { installation, operator } = await managedInstallation(c);
   if (input.enabled) withinCeiling(c.get('operatorHuman'), installation.policy);
-  let verification: DispatcherDeploymentVerification | undefined;
-  let cleanup: ((active: ManagementInstallation) => Promise<void>) | undefined;
-  let expectedRevision = input.revision;
+  const registry = c.get('registry');
   if (input.enabled && operator.profile === 'dispatcher') {
-    const registry = c.get('registry');
-    const conflict = (): never => { throw new AppError('CONFLICT', 409, 'Dispatcher activation state changed or unavailable'); };
     const selection = result(await registry.resolveManagementConfiguration(installation.id));
-    if (selection.installation.revision !== expectedRevision || selection.operator.revision !== operator.revision) conflict();
-    const bytes = await registry.getManagementBundle(selection.release.bundleDigest);
-    if (!bytes) throw new AppError('CONFLICT', 409, 'Dispatcher artifact unavailable');
-    const digest = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', Uint8Array.from(bytes))))
-      .map(byte => byte.toString(16).padStart(2, '0')).join('');
-    if (digest !== selection.release.bundleDigest) return conflict();
-    // Match the Registry's historical approval boundary only after integrity has been established.
-    let schema: unknown;
-    try { schema = JSON.parse(new TextDecoder().decode(bytes)); } catch { /* opaque historical approval */ }
-    if (schema && typeof schema === 'object' && 'schemaVersion' in schema && schema.schemaVersion === 2) {
-      const compilerCommit = selection.release.provenance.compilerCommit;
-      if (typeof compilerCommit !== 'string' || !/^[0-9a-f]{40}$/.test(compilerCommit)) return conflict();
-      const pin = { releaseId: selection.release.id, sourceCommit: selection.release.sourceCommit,
-        compilerCommit, manifestDigest: selection.release.manifestDigest, bundleDigest: selection.release.bundleDigest };
-      const originalExpiry = c.get('operatorHuman').human.expiresAt * 1000;
-      const controlsRevision = c.get('operatorHuman').controls.revision;
-      const refreshHuman = acquisitionContext(c).reauthorize;
-      const reauthorize = async () => {
-        const human = await refreshHuman();
-        if (Date.now() >= originalExpiry || Date.now() >= human.expiresAt * 1000) denied();
-        const freshOperator = await managed(c, operator.id);
-        const fresh = result(await registry.resolveManagementConfiguration(installation.id));
-        if (freshOperator.revision !== operator.revision || fresh.operator.revision !== operator.revision
-          || fresh.controlsRevision !== controlsRevision || fresh.installation.revision !== expectedRevision
-          || fresh.release.id !== pin.releaseId || fresh.release.sourceCommit !== pin.sourceCommit
-          || fresh.release.provenance.compilerCommit !== pin.compilerCommit
-          || fresh.release.manifestDigest !== pin.manifestDigest || fresh.release.bundleDigest !== pin.bundleDigest) conflict();
-        withinCeiling(c.get('operatorHuman'), fresh.installation.policy);
-        if (!fresh.release.requestedCapabilities.every(capability => fresh.installation.policy.capabilities.includes(capability)
-          && c.get('operatorHuman').controls.ceiling.capabilities.includes(capability))) conflict();
-      };
-      await reauthorize();
-      const connection = selection.installation.dispatcherConnection;
-      if (connection?.releaseId === pin.releaseId) {
-        if (connection.sourceCommit !== pin.sourceCommit || connection.compilerCommit !== pin.compilerCommit
-          || connection.manifestDigest !== pin.manifestDigest || connection.bundleDigest !== pin.bundleDigest) conflict();
-        try { verification = await verifyDispatcherDeployment(c.env, connection, bytes, submissionAttemptLimit(operator.policy), reauthorize); }
-        catch { throw new AppError('CONFLICT', 409, 'Dispatcher deployment verification failed'); }
-      } else {
-        // Independent verification precedes Registry selection; losing/uncertain candidates never replace old SDK storage.
-        let candidate: Awaited<ReturnType<typeof provisionDispatcherDeployment>>;
-        try {
-          candidate = await provisionDispatcherDeployment(c.env, { ...pin, installationId: installation.id,
-            connectionRevision: (connection?.connectionRevision ?? 0) + 1 }, bytes, submissionAttemptLimit(operator.policy), reauthorize);
-        } catch { throw new AppError('CONFLICT', 409, 'Dispatcher deployment could not be established'); }
-        await reauthorize();
-        const configured = result(await registry.configureManagementDispatcherConnection(installation.id, {
-          ...pin, revision: expectedRevision, connectionSecret: candidate.connectionSecret,
-          workerName: candidate.connection.workerName, workerVersionId: candidate.connection.workerVersionId,
-        }, authority(c, operator)));
-        expectedRevision = configured.revision;
-        verification = candidate.verification;
-      }
-      await reauthorize();
-      cleanup = async active => {
-        if (!active.dispatcherConnection) throw new Error('Selected Dispatcher unavailable');
-        await cleanupDispatcherDeployments(c.env, active.dispatcherConnection, reauthorize, async workerName => {
-          let after: string | undefined;
-          do {
-            await reauthorize();
-            const page = await registry.listManagementDispatcherAdmissions(installation.id, workerName, after);
-            for (const original of page.items) {
-              await reauthorize();
-              if (!c.env.OPERATOR_ACTIVITY
-                || !await c.env.OPERATOR_ACTIVITY.getByName(original.activityId)
-                  .retireDispatcherDeployment(original.activityId, original.connection)) {
-                throw new Error('Original Dispatcher admission could not be fenced');
-              }
-              await reauthorize();
-            }
-            after = page.next ?? undefined;
-          } while (after !== undefined);
-        });
-        await reauthorize();
-      };
+    if (selection.installation.revision !== input.revision || selection.operator.revision !== operator.revision
+      || selection.controlsRevision !== c.get('operatorHuman').controls.revision) {
+      throw new AppError('CONFLICT', 409, 'Dispatcher activation state changed or unavailable');
     }
+    await requireDispatcherSetup(c, selection);
   }
-  const enabled = result(await c.get('registry').setManagementInstallationEnabled(installation.id, input.enabled, expectedRevision, authority(c, operator), verification));
-  expectedRevision = enabled.revision;
-  if (cleanup) {
-    try { await cleanup(enabled); }
-    catch (error) {
-      if (error instanceof AppError) throw error;
-      logger.warn('Obsolete Dispatcher deployment cleanup incomplete', { installationId: installation.id });
-      throw new AppError('CONFLICT', 409, 'Dispatcher activated; obsolete deployment cleanup incomplete. Re-read the installation and retry Enable.');
-    }
-  }
+  const enabled = result(await registry.setManagementInstallationEnabled(installation.id, input.enabled, input.revision, authority(c, operator)));
   return c.json(presentInstallation(enabled));
 });
 
@@ -593,27 +506,10 @@ app.post('/installations/:installationId/configure', async c => {
   const { installation, operator } = await managedInstallation(c);
   withinCeiling(c.get('operatorHuman'), input.policy);
   if (operator.profile === 'dispatcher' && input.piReasoningOverride !== undefined) throw new ValidationError('Dispatcher reasoning inherits the owner profile');
-  if (input.gatewaySelection) {
-    if (operator.profile !== 'dispatcher') throw new ValidationError('Gateway approval requires a Dispatcher operator');
-    const reauthorize = acquisitionContext(c, operator).reauthorize;
-    await reauthorize();
-    const human = c.get('operatorHuman').human;
-    const groups = [...(human.groups ?? [])].sort();
-    const configuredGroups = parseAccessGroups(await c.env.KV.get(SETUP_KEYS.ENTERPRISE_ACCESS_GROUP));
-    const catalog = await loadEnterpriseRouteConfig(c.env, configuredGroups.filter(group => groups.includes(group)));
-    const { routeId, reasoningLevel } = input.gatewaySelection;
-    if ((routeId !== null && !catalog.routeCatalog.includes(routeId))
-      || (reasoningLevel !== null && (routeId === null || !(catalog.routeReasoningLevels[routeId] ?? []).includes(reasoningLevel)))) {
-      throw new ValidationError('Gateway selection is unavailable');
-    }
-    const current = await reauthorize();
-    if (JSON.stringify([...(current.groups ?? [])].sort()) !== JSON.stringify(groups)) denied();
-  }
   const configured = result(await c.get('registry').configureManagementInstallation(installation.id, {
     policy: input.policy, configurationJson: JSON.stringify(input.configuration), revision: input.revision,
     ...(input.piReasoningOverride !== undefined && { piReasoningOverride: input.piReasoningOverride }),
-    ...(input.gatewaySelection && { gatewaySelection: input.gatewaySelection }),
-  }, authority(c, operator, input.gatewaySelection?.operatorRevision ?? operator.revision)));
+  }, authority(c, operator)));
   return c.json(presentInstallation(configured));
 });
 

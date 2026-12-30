@@ -841,6 +841,7 @@ Security requirements for authentication enforcement, credential isolation, encr
 - [Hermes uploads](memory.md#req-mem-042-retain-ten-recent-session-memory-stores) use their own write fence regardless of strict mode. <!-- @impl: src/container/container-interception.ts::wireContainerInterception --> <!-- @test: src/__tests__/container/session-stop.test.ts (REQ-MEM-042 AC6: a fresh Advanced launch writes through its configured R2 transport (strict %s)) -->
 - Per-host LLM/GitHub precede the transparent catch-all; SDK denied/allowed-host precedence stays unchanged.
 - Customer Gateway policies remain authoritative and unmodified.
+- Private Dispatcher children have no direct outbound in either mode. The authorized parent uses the same destination selector, host-specific credentials and exemptions as ordinary Codeflare traffic, including on retry or refresh. Exemption never confers resource permission. <!-- @test: src/__tests__/operators/dispatcher-protected-tools.test.ts (REQ-OPERATOR-004/062: Dispatcher caller authority and routing) -->
 - Own R2 and eligible own-account APIs bypass `EGRESS`; Browser namespace descendants require Gateway or refuse, but bare namespace roots are not excluded by the selector ([AD86](../../documentation/decisions/README.md#ad86-platform-native-cloudflare-primitives-bypass-strict-gateway-egress-only-direct-internet-egress-takes-cf1network)). <!-- @impl: src/lib/controller-egress.ts::isAccountScopedDestination -->
 - Browser namespace exclusion grants no administrator authority.
 - Unknown/other accounts use Gateway.
@@ -856,7 +857,7 @@ Security requirements for authentication enforcement, credential isolation, encr
 
 **Verification:** Automated: [controller-egress.test.ts](../../src/__tests__/lib/controller-egress.test.ts), [enterprise-llm.test.ts](../../src/__tests__/container/enterprise-llm.test.ts), [github-interceptor.test.ts](../../src/__tests__/github-interceptor.test.ts)
 
-**Status:** Implemented
+**Status:** Planned
 
 ---
 

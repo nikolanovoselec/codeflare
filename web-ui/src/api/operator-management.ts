@@ -25,7 +25,7 @@ const inferencePolicySchema = z.strictObject({
 
 // Use this package's Zod instance; shared metadata stays independent of backend dependencies.
 const dispatcherCapacityShape = Object.fromEntries(dispatcherCapacityKeys.map(key => [key,
-  (key === 'checkRunPageSize' ? z.number().int().positive().max(100) : z.number().int().positive().safe()).optional(),
+  z.number().int().positive().safe().optional(),
 ])) as { [K in DispatcherCapacityKey]: z.ZodOptional<z.ZodNumber> };
 const id = z.string().regex(/^[A-Za-z0-9_-]{1,128}$/);
 const revision = z.number().int().positive();
@@ -35,7 +35,6 @@ export const grantSchema = z.object({ users: z.array(z.string()).max(128),
 export const DEFAULT_DISPATCHER_OPERATION_LIMIT = 1024;
 export const MAX_DISPATCHER_OPERATION_LIMIT = Number.MAX_SAFE_INTEGER;
 export const DEFAULT_INFERENCE_REQUEST_BYTES = 1_048_576;
-export const DEFAULT_INFERENCE_ATTEMPT_LIMIT = 4;
 export const DEFAULT_SUBMISSION_ATTEMPT_LIMIT = 1024;
 export const MAX_INFERENCE_REQUEST_BYTES = Number.MAX_SAFE_INTEGER;
 export const DEFAULT_SOURCE_RESPONSE_BYTES = 1_048_576;
@@ -52,7 +51,6 @@ const summarySchema = z.object({ id, name: z.string().optional(), description: z
 const operatorSchema = summarySchema.extend({ revision, repositoryId: z.number().int().positive(),
   repositoryUrl: z.string(), managers: grantSchema, invokers: grantSchema,
   policy: policySchema.extend({ ...dispatcherCapacityShape, inferenceRequestBytes: z.number().int().positive().max(MAX_INFERENCE_REQUEST_BYTES).optional(),
-    inferenceAttemptLimit: z.number().int().positive().safe().optional(),
     submissionAttemptLimit: z.number().int().positive().safe().optional(),
     operationLimit: z.number().int().positive().max(MAX_DISPATCHER_OPERATION_LIMIT).optional(), loggingEnabled: z.boolean().optional() }),
   source: z.object({ kind: z.literal('github-release'), repositoryUrl: z.string(), repositoryId: z.number().int().positive(),
@@ -126,8 +124,7 @@ export const saveManagementAccess = (input: ManagementAccess) => request('/acces
 export const getManagedOperator = (operatorId: string) => request(`/operators/${segment(operatorId)}`, detailSchema);
 export const replaceOperatorSource = (operatorId: string, input: { revision: number; repositoryUrl: string; githubPat: string }) =>
   request(`/operators/${segment(operatorId)}/source`, operatorSchema, input);
-export interface GatewaySelection { operatorRevision: number; routeId: string | null; reasoningLevel: PiReasoningLevel | null }
-export const configureInstallation = (installationId: string, input: { revision: number; policy: ManagementPolicy; configuration: unknown; piReasoningOverride?: PiReasoningLevel; gatewaySelection?: GatewaySelection }) =>
+export const configureInstallation = (installationId: string, input: { revision: number; policy: ManagementPolicy; configuration: unknown; piReasoningOverride?: PiReasoningLevel }) =>
   request(`/installations/${segment(installationId)}/configure`, installationSchema, input);
 export const APPLICATION_RECOVERY_BATCH_SIZE = 64;
 const recoveryEntrySchema = z.strictObject({ key: z.string().min(1).max(1024), version: digest });
@@ -166,7 +163,7 @@ export const enableInstallation = (installationId: string, enabled: boolean, rev
   request(`/installations/${segment(installationId)}/enable`, installationSchema, { enabled, revision });
 export const saveOperatorGrants = (operatorId: string, input: { managers: ManagementGrant; invokers: ManagementGrant; revision: number }) =>
   request(`/operators/${segment(operatorId)}/grants`, operatorSchema, input);
-export const saveOperatorCapabilities = (operatorId: string, input: DispatcherCapacityPolicy & { capabilities: string[]; revision: number; inference?: ManagementPolicy['inference']; sourceResponseBytes?: number; inferenceRequestBytes?: number; operationLimit?: number; loggingEnabled?: boolean; inferenceAttemptLimit?: number; submissionAttemptLimit?: number }) =>
+export const saveOperatorCapabilities = (operatorId: string, input: DispatcherCapacityPolicy & { capabilities: string[]; revision: number; inference?: ManagementPolicy['inference']; sourceResponseBytes?: number; inferenceRequestBytes?: number; operationLimit?: number; loggingEnabled?: boolean; submissionAttemptLimit?: number }) =>
   request(`/operators/${segment(operatorId)}/capabilities`, operatorSchema, input);
 
 // Directed execution stays under the existing owner-scoped activity API.
@@ -189,12 +186,12 @@ export const listOperatorInstallations = (cursor: string | null = null) => activ
   `/installations${cursor ? `?cursor=${segment(cursor)}` : ''}`,
   z.strictObject({ items: z.array(installedOperatorSchema).max(5), cursor: id.nullable() }));
 export const getInstallationActivityPreview = (installationId: string) => activityRequest(`/installations/${segment(installationId)}/preview`,
-  z.object({ name: z.string(), description: z.string().optional(), version: z.string(), guidedAssessment: z.boolean(), requiresSourceHost: z.boolean(),
+  z.object({ name: z.string(), description: z.string().optional(), version: z.string(), guidedAssessment: z.boolean(),
     guidedMode: z.enum(['repository', 'legacy-pull-request']).nullable(), configuredRepository: z.string().max(201).optional(),
     inputSchema: z.record(z.string(), z.json()).optional(), application: applicationDefinitionSchema.nullable().optional() }));
-export const prepareInstallationActivity = (installationId: string, invocation: unknown, sourceSession?: { sessionId: string; sessionGeneration: number }) => activityRequest('',
+export const prepareInstallationActivity = (installationId: string, invocation: unknown) => activityRequest('',
   z.object({ activityId: id, startCapability: z.string().min(43).max(128), startExpiresAt: z.number() }),
-  { installationId, invocation, ...(sourceSession ? { sourceSession } : {}) });
+  { installationId, invocation });
 export const startInstallationActivity = (activityId: string, capability: string) =>
   activityRequest(`/${segment(activityId)}/start`, z.object({ ok: z.literal(true) }), { capability });
 const activityDetailSchema = operatorActivitySummarySchema.strip().extend({ checkpoint: z.unknown(), result: z.unknown(),

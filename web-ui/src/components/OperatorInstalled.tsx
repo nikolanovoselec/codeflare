@@ -7,7 +7,6 @@ import OperatorApplicationFields from './OperatorApplicationFields';
 import OperatorRecovery from './OperatorRecovery';
 import OperatorActivityPages from './OperatorActivityPages';
 import { ApiError } from '../api/fetch-helper';
-import { sessionStore } from '../stores/session';
 import { configureInstallation, getInstallationActivityPreview, getManagedOperator, getOwnedActivity,
   listOperatorInstallations, prepareInstallationActivity, startInstallationActivity, type InstalledOperator } from '../api/operator-management';
 
@@ -158,11 +157,7 @@ const ManualRun: Component<Props & { item: InstalledOperator; back: () => void }
     if (attempted() || pending() || !valid() || !inputForm?.reportValidity()) return;
     setAttempted(true); setPending(true); props.locked(true); setMessage('');
     try {
-      const value = preview()!;
-      const source = value.requiresSourceHost ? sessionStore.getActiveSession() : undefined;
-      const prepared = source?.generation && source.status === 'running'
-        ? await prepareInstallationActivity(props.item.id, invocation(), { sessionId: source.id, sessionGeneration: source.generation })
-        : await prepareInstallationActivity(props.item.id, invocation());
+      const prepared = await prepareInstallationActivity(props.item.id, invocation());
       setPreparedId(prepared.activityId);
       try {
         await startInstallationActivity(prepared.activityId, prepared.startCapability);

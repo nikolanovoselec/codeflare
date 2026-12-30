@@ -97,7 +97,6 @@ describe('host test inventory', () => {
       // Node v26.8.2 runner.js: index % shard.total === shard.index - 1.
       const owner = name === 'container-image-input-hash.test.js' ? 4
         : name === 'entrypoint-shutdown.test.js' ? 1
-        : name === 'operator-inference.test.js' ? 5
         : name === 'enforce-review-spawn.test.js' ? 4
         : name === 'hermes-merge-storage.test.js' ? 2
         : ['herdr-launcher.test.js', 'entrypoint-openvscode.test.js'].includes(name) ? 5

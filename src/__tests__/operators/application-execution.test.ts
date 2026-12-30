@@ -1,17 +1,22 @@
 /// <reference types="@cloudflare/vitest-plugin/types" />
+import { FlueApiError } from '@flue/runtime';
 import { createHash } from 'node:crypto';
 import { Buffer } from 'node:buffer';
 import { decryptFromKV, getOrImportKey } from '../../lib/kv-crypto';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { env, reset, runInDurableObject } from 'cloudflare:test';
-import { OperatorActivity, createOperatorIntentDigest } from '../../operators/activity';
+import { OperatorActivity, OperatorDispatcherCapability, createOperatorIntentDigest } from '../../operators/activity';
 import { OperatorRegistry, type ManagementAdmissionReceipt, type ManagementExecutionSelection } from '../../operators/registry';
 import { createOperatorExecutionContext } from '../../operators/execution-context';
 import { operatorOwnerKey } from '../../operators/browser-activity';
-import { createDispatcherPhaseState } from '../../operators/dispatcher-phases';
-import type { ApplicationExecutionAuthority } from '../../operators/application-workflow';
-import { connectionSecret, normalCallback, normalDeployment, normalDispatcherBundle } from './fixtures/normal-dispatcher';
-import { sealOperatorSecret } from '../../operators/protected-secrets';
+import type { ApplicationExecutionAuthority, RuntimeApplicationStateBinding } from '../../operators/application-workflow';
+import { parseOperatorManifest } from '../../operators/distribution';
+import type { OperatorLoaderBinding } from '../../operators/loader';
+import * as assessments from '../../operators/dispatcher-assessment';
+import * as profiles from '../../operators/dispatcher-owner-inference';
+import { runOperatorActivity } from '../../operators/orchestrator';
+import { releaseBriefPackage } from './fixtures/release-brief';
+import { parseDispatcherApplication } from '../../operators/distribution';
 import type { Env } from '../../types';
 import { captureRawValue } from '../../../host/src/operator-raw-logging';
 import { createOwnerRawCaptureStorage, discoverRawCaptures, readRawCapture } from '../../operators/raw-capture-storage';
@@ -20,7 +25,7 @@ const hash = (value: unknown) => createHash('sha256').update(JSON.stringify(valu
 afterEach(async () => { vi.restoreAllMocks(); await reset(); });
 
 /** Persisted-state component fixture, not an SDK workload. Reuses the original
- * normal deployment, sealed owner context and immutable Registry ledger setup.
+ * application, sealed owner context and immutable Registry ledger setup.
  * No activation, discovery, coordinator retry RPC, SDK or container is run. */
 async function fixture(run: (f: Awaited<ReturnType<typeof seed>>) => Promise<void>) {
   const registryNamespace = (env as unknown as { OPERATOR_REGISTRY: DurableObjectNamespace }).OPERATOR_REGISTRY;
@@ -59,16 +64,17 @@ async function seed(native: DurableObjectState, namespace: DurableObjectNamespac
   // Agents 0.33 starts capability migrations lazily on the first async RPC.
   // Settle that real startup before seeding evidence or taking no-write baselines.
   await activity.lifecycle.start();
-  const bundle = normalDispatcherBundle(), bundleDigest = hash(bundle);
+  const { bundle, manifest } = releaseBriefPackage();
+  const bundleDigest = hash(bundle);
   const policy = { capabilities: ['fetch'], resourceProfileId: null };
   const selection = { controlsRevision: 1,
     installation: { id: 'dispatcher-install', operatorId: 'dispatcher', enabled: true, revision: 1,
       releaseId: 'release', configurationJson: '{}', policy },
     operator: { id: 'dispatcher', operatorId: 'dispatcher', profile: 'dispatcher', revision: 1,
       repositoryId: 23, policy, invokers: { users: [human.email], groups: [] } },
-    release: { id: 'release', operatorId: 'dispatcher', bundleDigest, sourceCommit: bundle.sourceCommit,
-      manifestDigest: 'd'.repeat(64), intentVersion: '4', provenance: { compilerCommit: normalDeployment.compilerCommit } },
-    manifestJson: JSON.stringify({ id: 'renovate-dispatcher', profile: 'dispatcher', intentVersion: '4' }),
+    release: { id: 'release', operatorId: 'dispatcher', applicationVersion: 3, bundleDigest, sourceCommit: bundle.sourceCommit,
+      manifestDigest: hash(manifest), intentVersion: manifest.intentVersion, provenance: { compilerCommit: 'c'.repeat(40) } },
+    manifestJson: JSON.stringify({ ...manifest, id: 'dispatcher' }),
   } as unknown as ManagementExecutionSelection;
   const context = await createOperatorExecutionContext({ activityId, operatorId: 'dispatcher', artifactDigest: bundleDigest,
     policyDigest: hash(policy), human, accessJwt: 'z-jwt' }, environment);
@@ -92,7 +98,7 @@ async function seed(native: DurableObjectState, namespace: DurableObjectNamespac
       installationRevision: 2, operatorRevision: 1, controlsRevision: 1,
       intentDigest: 'f'.repeat(64), deliveryToken: 'current-delivery' },
     original: { activityId, installationId: intent.installationId, operatorId: 'dispatcher', sourceRepositoryId: 23,
-      ownerKey, owner: context.owner, invocationJson, binding: 'legacy', pins: { operatorRevision: 1,
+      ownerKey, owner: context.owner, invocationJson, pins: { operatorRevision: 1,
         installationRevision: 1, controlsRevision: 1, releaseId: 'release', bundleDigest } },
     ledger: { ok: true, receipt: await registry.getManagementAdmission(activityId) } };
   const state = { intent, phase: 'queued', receipt, executionContext: context, invocationJson, ownerKey,
@@ -100,14 +106,10 @@ async function seed(native: DurableObjectState, namespace: DurableObjectNamespac
     drive: { generation: 2, status: 'unknown', checkpoint: null, result: null },
     diagnosticsVersion: 1, diagnosticBinding: { generation: 1, artifactDigest: bundleDigest, inputDigest: intent.intentDigest },
     diagnosticFence: { generation: 1, timestamp: now, boundary: 'fence', code: 'runtime-failure', uncertain: true }, updatedAt: now };
-  const deployment = { ...normalDeployment, installationId: intent.installationId, releaseId: 'release',
-    connectionRevision: 1, bundleDigest, manifestDigest: selection.release.manifestDigest };
-  const profile = { generation: 1, hosting: 'normal', status: 'admitting', submissionId: null,
-    artifactDigest: bundleDigest, inputDigest: intent.intentDigest, expiresAt: Math.floor(intent.deadline / 1000) * 1000,
-    connectionSecretCiphertext: await sealOperatorSecret(connectionSecret, environment,
-      { purpose: 'connection', recordId: 'dispatcher-install' }), deployment,
-    serial: createDispatcherPhaseState('submission', hash(receipt), { deliveryToken: 'original-token', idempotencyKey: 'original-key' }) };
-  await native.storage.put({ admission: state, 'prospective-admission': activityId });
+  const profile = { generation: 1, hosting: 'application', status: 'running',
+    artifactDigest: bundleDigest, inputDigest: intent.intentDigest, expiresAt: intent.deadline,
+    application: { version: 1, context: null, delivery: { token: 'original-token', ordinal: 1 }, checkpointDigest: hash(null) } };
+  await native.storage.put('admission', state);
   return { activity, native, registry, setLedger, activityId, authority, state, profile, receipt,
     capability, context, invocationJson, unsafe, environment, bundle };
 }
@@ -118,12 +120,8 @@ const preLeaseCases = ['pre-lease-fenced', 'pre-lease-missing-binding', 'pre-lea
   'pre-lease-fence-generation', 'pre-lease-later-generation', 'pre-lease-artifact-mismatch', 'pre-lease-input-mismatch',
   'pre-lease-checkpoint', 'pre-lease-result', 'pre-lease-collected', 'pre-lease-runtime-lease', 'pre-lease-profile-lease',
   'pre-lease-runtime-effect', 'pre-lease-publication', 'pre-lease-ledger-unavailable', 'pre-lease-read-unavailable',
-  'pre-lease-foreign-owner', 'pre-lease-delayed-admission', 'pre-lease-bootstrap-valid', 'pre-lease-bootstrap-legacy',
-  'pre-lease-bootstrap-delayed', 'pre-lease-bootstrap-generation', 'pre-lease-bootstrap-deployment',
-  'pre-lease-bootstrap-no-deployment', 'pre-lease-bootstrap-status', 'pre-lease-bootstrap-wire',
-  'pre-lease-bootstrap-receipt', 'pre-lease-bootstrap-serial', 'pre-lease-bootstrap-extra', 'pre-lease-bootstrap-effect'] as const;
-const replaceable = new Set<string>(['pre-lease-fenced', 'pre-lease-delayed-admission',
-  'pre-lease-bootstrap-valid', 'pre-lease-bootstrap-legacy', 'pre-lease-bootstrap-delayed']);
+  'pre-lease-foreign-owner',  'pre-lease-delayed-admission', 'pre-lease-bootstrap-legacy'] as const;
+const replaceable = new Set<string>(['pre-lease-fenced', 'pre-lease-delayed-admission']);
 
 async function assertLocal(f: Fixture, eligible: boolean, preserveAdmission = true) {
   const before = structuredClone(await f.native.storage.list());
@@ -140,7 +138,7 @@ async function assertLocal(f: Fixture, eligible: boolean, preserveAdmission = tr
     expect(await f.activity.retireApplicationExecution(request)).toEqual({ status: 'retired', activityId: f.activityId,
       proofVersion: facts.proofVersion });
     const retired = structuredClone(await f.native.storage.list());
-    expect(retired.get('prospective-retirement')).toBe(f.activityId);
+    expect(retired.get('application:retirement')).toBe(f.activityId);
     for (const [key, value] of before) if (key !== 'admission' || preserveAdmission) expect(retired.get(key)).toEqual(value);
     // An acknowledged retry cannot rewrite the first retirement or its history.
     expect(await f.activity.retireApplicationExecution(request)).toMatchObject({ status: 'retired', activityId: f.activityId });
@@ -177,28 +175,11 @@ describe('generic local execution facts: original first-generation pre-lease pro
     if (name === 'pre-lease-collected') state.browserCollectionConsumed = true;
     if (name === 'pre-lease-foreign-owner') f.authority.original.ownerKey = 'f'.repeat(64);
     if (name === 'pre-lease-ledger-unavailable') f.authority.ledger = { ok: false };
-    if (name.startsWith('pre-lease-bootstrap-')) {
-      const profile = structuredClone(f.profile) as Record<string, any>;
-      if (name === 'pre-lease-bootstrap-legacy') {
-        delete profile.serial;
-        state.receipt.selection.release.intentVersion = '3';
-        state.receipt.selection.manifestJson = JSON.stringify({ id: 'renovate-dispatcher', profile: 'dispatcher', intentVersion: '3' });
-        await f.setLedger(state.receipt);
-        f.authority.ledger = { ok: true, receipt: await f.registry.getManagementAdmission(f.activityId) };
-      }
-      if (name === 'pre-lease-bootstrap-generation') profile.generation = 2;
-      if (name === 'pre-lease-bootstrap-deployment') profile.deployment.manifestDigest = 'f'.repeat(64);
-      if (name === 'pre-lease-bootstrap-no-deployment') delete profile.deployment;
-      if (name === 'pre-lease-bootstrap-status') profile.status = 'unknown';
-      if (name === 'pre-lease-bootstrap-wire') profile.wire = { id: 'historical-wire' };
-      if (name === 'pre-lease-bootstrap-receipt') profile.receipt = { submissionId: 'historical-submission' };
-      if (name === 'pre-lease-bootstrap-serial') profile.serial.current.phase = { kind: 'final' };
-      if (name === 'pre-lease-bootstrap-extra') profile.unclassifiedState = true;
-      await f.native.storage.put('dispatcher:profile-lease', profile);
-    }
+    if (name === 'pre-lease-bootstrap-legacy') await f.native.storage.put('dispatcher:profile-lease', {
+      generation: 1, hosting: 'normal', status: 'admitting', artifactDigest: f.profile.artifactDigest });
     if (name === 'pre-lease-profile-lease') await f.native.storage.put('dispatcher:profile-lease', { generation: 1, status: 'unknown' });
     if (name === 'pre-lease-runtime-lease') await f.native.storage.put('dispatcher:lease', { generation: 1, status: 'unknown' });
-    if (name === 'pre-lease-runtime-effect' || name === 'pre-lease-bootstrap-effect')
+    if (name === 'pre-lease-runtime-effect')
       await f.native.storage.put('dispatcher:operation:orphan', { generation: 1, phase: 'unknown' });
     if (name === 'pre-lease-publication') await f.native.storage.put('renovate:publication', { effects: { comment: { phase: 'unknown' } } });
     await f.native.storage.put('admission', state);
@@ -216,8 +197,7 @@ describe('generic local execution facts: original first-generation pre-lease pro
 });
 
 describe('generic execution binding and atomic retirement', () => {
-  it.each(['absent', 'prepared', 'queued', 'generation-zero-cancelled', 'legacy-full-absent', 'legacy-full-prepared',
-    'legacy-full-queued', 'session-pinned'] as const)('%s retires without opening an old execution', name => fixture(async f => {
+  it.each(['absent', 'prepared', 'queued', 'generation-zero-cancelled', 'session-pinned'] as const)('%s retires without opening an old execution', name => fixture(async f => {
     const state = structuredClone(f.state) as Record<string, any>;
     delete state.drive; delete state.diagnosticBinding; delete state.diagnosticFence; delete state.diagnosticsVersion;
     if (name.includes('absent') || name.includes('prepared')) {
@@ -225,7 +205,6 @@ describe('generic execution binding and atomic retirement', () => {
       f.authority.ledger = { ok: true, receipt: await f.registry.getManagementAdmission(f.activityId) };
       state.phase = 'prepared'; state.receipt = null;
     }
-    if (name.startsWith('legacy-full-')) f.authority.original.pins = null;
     if (name === 'session-pinned') state.ownerSource = { bucket: 'owner-bucket', sessionId: 'zsession01', sessionGeneration: 4 };
     if (name === 'generation-zero-cancelled') {
       state.drive = { generation: 1, status: 'cancel-requested', checkpoint: null, result: null };
@@ -236,7 +215,7 @@ describe('generic execution binding and atomic retirement', () => {
     await assertLocal(f, true, name.includes('absent') || name === 'generation-zero-cancelled');
     if (name.includes('prepared')) expect(await f.native.storage.get('admission')).toMatchObject({
       phase: 'cancelled', receipt: null, intent: { startVerifier: '' }, privateEvidence: f.state.privateEvidence });
-    if (name === 'queued' || name === 'legacy-full-queued' || name === 'session-pinned')
+    if (name === 'queued' || name === 'session-pinned')
       expect(await f.native.storage.get('admission')).toMatchObject({ phase: 'queued',
         drive: { generation: 1, status: 'cancel-requested', checkpoint: null, result: null },
         diagnosticFence: { generation: 0, uncertain: false }, privateEvidence: f.state.privateEvidence });
@@ -255,39 +234,26 @@ describe('generic execution binding and atomic retirement', () => {
     await assertLocal(f, true);
   }));
 
-  it('ordinary application binding uses the same local fence without a legacy prospective link', () => fixture(async f => {
-    f.authority.original.binding = 'activity';
-    await f.native.storage.delete('prospective-admission');
-    await assertLocal(f, true);
-  }));
-
-  it.each(['pre-lease-delayed-admission', 'pre-lease-bootstrap-delayed'] as const)(
-    '%s cannot revive an original generation through a delayed admission or authenticated bootstrap callback', name => fixture(async f => {
-      if (name === 'pre-lease-bootstrap-delayed') await f.native.storage.put('dispatcher:profile-lease', f.profile);
-      const facts = await f.activity.readApplicationExecutionFacts(f.authority);
-      if (facts.status !== 'never-started') throw Error('Missing local proof');
-      expect(await f.activity.retireApplicationExecution({ ...f.authority, proofVersion: facts.proofVersion }))
-        .toMatchObject({ status: 'retired' });
-      // Permit original local read services, never SDK/Host/network execution.
-      f.environment.OPERATOR_REGISTRY = { getByName: () => ({
-        getManagementBundle: async () => new TextEncoder().encode(JSON.stringify(f.bundle)),
-        resolveManagementExecution: async () => ({ ok: true, value: f.receipt.selection }),
-        getManagementDispatcherConnection: async () => ({ ...f.profile.deployment,
-          connectionSecretCiphertext: f.profile.connectionSecretCiphertext }),
-      }) } as never;
+  it.each(['prospective-admission', 'prospective-retirement', 'renovate:publication'])(
+    'retired %s cannot authorize proof or drive, even for the same ID', key => fixture(async f => {
+      await f.native.storage.put(key, f.activityId);
+      await assertLocal(f, false);
       expect(await f.activity.beginDrive()).toEqual({ ok: false, reason: 'drive-settled' });
-      expect(await f.activity.admitDispatcher(1, f.bundle, f.receipt.selection.release.bundleDigest,
-        JSON.parse(f.invocationJson))).toMatchObject({ ok: false });
-      for (const [path, body] of [
-        ['pi/config', { operation: 'read' }],
-        ['model-admission', { operationId: 'late-model', context: { messages: [{ role: 'user', content: 'Late request' }] }, options: {} }],
-      ] as const) expect((await f.activity.dispatcherInstalledCallback(1, normalCallback(f.activityId, path, body,
-        { 'x-codeflare-operator-installation': 'dispatcher-install' }))).status).toBe(403);
-      expect(await f.native.storage.get('admission')).toEqual(f.state);
-      expect(await f.native.storage.get('dispatcher:profile-lease')).toEqual(name === 'pre-lease-bootstrap-delayed' ? f.profile : undefined);
-      expect(await f.native.storage.get('dispatcher:lease')).toBeUndefined();
-      expect(f.unsafe).toEqual([]);
     }));
+
+  it('a delayed admission cannot revive a retired generation', () => fixture(async f => {
+    const facts = await f.activity.readApplicationExecutionFacts(f.authority);
+    if (facts.status !== 'never-started') throw Error('Missing local proof');
+    expect(await f.activity.retireApplicationExecution({ ...f.authority, proofVersion: facts.proofVersion }))
+      .toMatchObject({ status: 'retired' });
+    const bundle = await parseDispatcherApplication(new TextEncoder().encode(JSON.stringify(f.bundle)),
+      f.profile.artifactDigest, f.bundle.sourceCommit);
+    expect(await f.activity.beginDrive()).toEqual({ ok: false, reason: 'drive-settled' });
+    expect(await f.activity.admitDispatcher(1, bundle, f.profile.artifactDigest, JSON.parse(f.invocationJson))).toMatchObject({ ok: false });
+    expect(await f.native.storage.get('admission')).toEqual(f.state);
+    expect(await f.native.storage.get('dispatcher:lease')).toBeUndefined();
+    expect(f.unsafe).toEqual([]);
+  }));
 
   it.each(['absent-global-receipt', 'legacy-full-missing-local', 'admitting', 'unknown', 'active-original', 'foreign-owner', 'foreign-subject', 'foreign-issuer',
     'foreign-audiences', 'foreign-installation', 'foreign-operator', 'foreign-source', 'foreign-activity',
@@ -296,7 +262,7 @@ describe('generic execution binding and atomic retirement', () => {
     'orphan-effect', 'orphan-publication', 'orphan-lease', 'owned-session', 'expired', 'short-human-lifetime'] as const)(
     '%s cannot certify retirement or alter retained evidence', name => fixture(async f => {
       const state = structuredClone(f.state) as Record<string, any>;
-      if (name.startsWith('legacy-full-')) f.authority.original.pins = null;
+      if (name.startsWith('legacy-full-')) Object.assign(f.authority.original, { pins: null });
       if (name === 'absent-global-receipt' || name === 'legacy-full-missing-local') await f.native.storage.delete('admission');
       if (name === 'admitting') { state.phase = 'admitting'; state.receipt = null; delete state.drive; f.authority.ledger = { ok: true, receipt: null }; }
       if (name === 'unknown') delete state.diagnosticFence;
@@ -310,8 +276,8 @@ describe('generic execution binding and atomic retirement', () => {
       if (name === 'foreign-source') f.authority.current.sourceRepositoryId++;
       if (name === 'foreign-activity') f.authority.original.activityId = 'foreign';
       if (name === 'foreign-binding') await f.native.storage.put('prospective-admission', 'foreign');
-      if (name === 'foreign-retirement') await f.native.storage.put('prospective-retirement', 'foreign');
-      if (name === 'mismatched-pins') f.authority.original.pins!.releaseId = 'foreign';
+      if (name === 'foreign-retirement') await f.native.storage.put('application:retirement', 'foreign');
+      if (name === 'mismatched-pins') f.authority.original.pins.releaseId = 'foreign';
       if (name === 'mismatched-intent') state.intent.intentDigest = 'a'.repeat(64);
       if (name === 'mismatched-input') state.invocationJson = '{}';
       if (name === 'ledger-unavailable') f.authority.ledger = { ok: false };
@@ -357,17 +323,477 @@ describe('generic execution binding and atomic retirement', () => {
     }));
 });
 
+// Application-only Dispatcher: resume at the durable handoff to the child, not
+// through the generated Worker, historical phase controller or a simulated SDK.
+const digestText = (text: string) => createHash('sha256').update(text).digest('hex');
+async function prepareApplication(f: Fixture, decision: unknown, writable = false) {
+  const { activityId, environment, native } = f;
+  const brief = releaseBriefPackage();
+  const bundle = { ...brief.bundle, modules: { [brief.bundle.mainModule]: {
+    js: `export default { fetch: () => Response.json(${JSON.stringify(decision)}) }` } } };
+  const artifactDigest = hash(bundle);
+  const manifest = { ...brief.manifest, id: 'dispatcher',
+    application: { ...brief.manifest.application, ...(writable ? { githubWriteRepositoriesPath: '/repository' } : {}) },
+    outputSchema: { type: 'object', required: ['rows'],
+    properties: { rows: { type: 'array', items: { type: 'string' } } } },
+    artifact: { path: '/operator-bundle.json', sha256: artifactDigest } };
+  const receipt = structuredClone(f.receipt);
+  const { selection, intentDigest: inputDigest, deadline } = receipt;
+  const configuration = { repository: 'acme/updates' };
+  selection.operator.repositoryUrl = 'https://github.com/acme/dispatcher';
+  selection.manifestJson = JSON.stringify(parseOperatorManifest(JSON.stringify(manifest), selection.operator.repositoryUrl));
+  selection.installation.configurationJson = JSON.stringify(configuration);
+  selection.installation.policy = { capabilities: manifest.requiredCapabilities, resourceProfileId: null };
+  selection.operator.policy = { ...selection.installation.policy, loggingEnabled: false };
+  selection.release = { ...selection.release, bundleDigest: artifactDigest, sourceCommit: bundle.sourceCommit,
+    intentVersion: manifest.intentVersion, manifestDigest: hash(manifest), requestedCapabilities: manifest.requiredCapabilities };
+  const human = { ...f.authority.current.human, groups: [] };
+  const executionContext = await createOperatorExecutionContext({ activityId, operatorId: 'dispatcher', artifactDigest,
+    policyDigest: hash(selection.installation.policy), human, accessJwt: 'original-assertion',
+    delegation: { version: 1, routingGroups: [] } }, environment);
+  await f.setLedger(receipt);
+  const admission = { intent: { ...f.state.intent, startVerifier: '' }, phase: 'queued', receipt, executionContext,
+    ownerKey: f.state.ownerKey, invocationJson: f.invocationJson };
+  Object.defineProperty(native, 'exports', { configurable: true, value: { OperatorDispatcherCapability: () => ({}) } });
+
+  return { admission, human, selection, artifactDigest, inputDigest, deadline,
+    bundle: await parseDispatcherApplication(new TextEncoder().encode(JSON.stringify(bundle)), artifactDigest, bundle.sourceCommit) };
+}
+
+describe('REQ-OPERATOR-229/231: live assessment tool scope', () => {
+  it('replays the exact original per task, denies a stale scope and diagnoses the first invalid private tool result without logging', () => fixture(async f => {
+    const { native, environment, activityId, activity } = f;
+    const { admission, human, selection, artifactDigest, inputDigest, deadline, bundle } = await prepareApplication(f, {});
+    const assessmentId = `${activityId}.${'f'.repeat(64)}`;
+    const binding = { generation: 1, activityId, assessmentId, artifactDigest, inputDigest };
+    const delivery = { token: 'delivery', ordinal: 1 };
+    const lease = { generation: 1, hosting: 'application', status: 'running', expiresAt: deadline, artifactDigest, inputDigest,
+      application: { delivery, context: { repository: 'acme/updates' } },
+      assessment: { id: assessmentId, initialData: { tools: [{ name: 'read_release', description: 'Read one release' }] } } };
+    await native.storage.put({ admission: { ...admission, drive: { status: 'running', generation: 1, checkpoint: null, result: null } },
+      'dispatcher:lease': lease, 'dispatcher:journal': { generation: 1, count: 0, nextOrdinal: 0, unresolved: 0 } });
+    const sends: string[] = [];
+    let last: Fetcher | undefined;
+    let malformed = false;
+    const source = () => new Request('https://docs.example.test/notes', { headers: { 'x-codeflare-operator-operation-id': 'notes' } });
+    const loader: OperatorLoaderBinding = { load: code => ({ getEntrypoint: () => ({ fetch: async (request: Request) => {
+      expect(code.globalOutbound).toBeNull();
+      const step = await request.json();
+      expect(step).toMatchObject({ kind: 'tool', name: 'read_release', args: {}, context: { repository: 'acme/updates' } });
+      expect(JSON.stringify(step)).not.toMatch(/original-assertion|@example|private-instance|delivery|subscription/);
+      last = code.env.OPERATOR!;
+      expect((await last.fetch(new Request('https://operator.internal/v1/dispatcher/inference', { method: 'POST' }))).status).toBe(403);
+      const evidence = await last.fetch(source());
+      if (!evidence.ok) return evidence;
+      const quote = await evidence.text();
+      return malformed ? new Response('{"PRIVATE_invalid"') : Response.json({ quote });
+    } }) as unknown as Fetcher }) };
+    Object.defineProperty(native, 'exports', { configurable: true, value: {
+      OperatorDispatcherCapability: ({ props }: { props: unknown }) => new OperatorDispatcherCapability({ props } as ExecutionContext,
+        environment as unknown as ConstructorParameters<typeof OperatorDispatcherCapability>[1]),
+      EgressController: () => ({ fetch: async (request: Request) => { sends.push(request.url); return new Response(`v${sends.length}`); } }),
+    } });
+    Object.assign(environment, { LOADER: loader, ENTERPRISE_MODE: 'active', R2_ACCOUNT_ID: 'a'.repeat(32),
+      KV: { get: async (key: string) => key === `user:${human.email}` ? JSON.stringify({ role: 'admin' })
+        : key === 'setup:strict_egress' ? 'active' : null },
+      OPERATOR_ACTIVITY: { getByName: () => activity },
+      CONTAINER: { idFromName: (name: string) => name, get: () => ({ claimBucketOwner: async () => 'owned' }) },
+      OPERATOR_REGISTRY: { getByName: () => ({ resolveManagementExecution: async () => ({ ok: true, value: selection }),
+        getManagementBundle: async () => new TextEncoder().encode(JSON.stringify(bundle)) }) } });
+    for (const patch of [{ activityId: 'other' }, { assessmentId: 'other' }, { generation: 2 }, { inputDigest: 'a'.repeat(64) }]) {
+      await expect(activity.readAssessmentTool({ ...binding, ...patch }, 'read_release', {}, 1)).rejects.toThrow();
+    }
+    await expect(activity.readAssessmentTool(binding, 'other', {}, 1)).rejects.toThrow();
+    expect(sends).toEqual([]);
+    for (const id of [1, 2, 1]) {
+      const result = await activity.readAssessmentTool(binding, 'read_release', {}, id);
+      expect(JSON.parse(result)).toEqual({ quote: `v${id}` });
+      expect((await last!.fetch(source())).status).toBe(403);
+    }
+    malformed = true;
+    await expect(activity.readAssessmentTool(binding, 'read_release', {}, 3)).rejects.toThrow('Invalid tool JSON');
+    const summary = await activity.getDispatcherDiagnosticsV2(admission.ownerKey, { view: 'summary' });
+    expect(summary).toMatchObject({ status: 200, value: { capture: 'disabled', diagnosis: { firstFailure: {
+      code: 'tool-json-invalid', boundary: 'tool', correlation: { taskId: 3 }, previousSuccess: { boundary: 'effect' } } } } });
+    expect(JSON.stringify(summary)).not.toMatch(/PRIVATE_|@example|original-assertion/);
+    expect(sends).toEqual([source().url, source().url, source().url]);
+    expect(f.unsafe).toEqual([]);
+  }));
+});
+
+async function applicationReport(f: Fixture, rows: string[], failedOrdinal: number | null, fault?: string) {
+  const { activityId, environment, native, registry } = f;
+  const result = { rows };
+  const checkpoint = { cursor: 'finished' };
+  const decision = { kind: 'complete', checkpoint, result: fault === 'invalid result' ? { rows: 1 } : result };
+  const { admission, human, selection, artifactDigest, inputDigest, deadline, bundle } = await prepareApplication(f, decision);
+  // Static application response. The parent must decide whether it can be
+  // collected; no inference provider, agent namespace or network is available.
+  const received: unknown[] = [];
+  let authorized = true;
+  const loader: OperatorLoaderBinding = { load: () => ({ getEntrypoint: () => ({ fetch: async (request: Request) => {
+    received.push(await request.json());
+    if (fault === 'revoked during completion') authorized = false;
+    return Response.json(decision);
+  } }) as unknown as Fetcher }) };
+  Object.assign(environment, { LOADER: loader,
+    KV: { get: async (key: string) => authorized && key === `user:${human.email}` ? JSON.stringify({ role: 'admin' }) : null },
+    OPERATOR_ACTIVITY: { getByName: () => f.activity, idFromName: environment.OPERATOR_ACTIVITY!.idFromName },
+    OPERATOR_REGISTRY: { getByName: () => ({ getOwnedActivity: registry.getOwnedActivity,
+      upsertOwnedActivity: registry.upsertOwnedActivity, getManagementAdmission: registry.getManagementAdmission,
+      resolveManagementExecution: async () => ({ ok: true, value: structuredClone(selection) }),
+      getManagementBundle: async () => new TextEncoder().encode(JSON.stringify(bundle)) }) } });
+  if (!rows.length) {
+    await native.storage.put('admission', admission);
+    await runOperatorActivity(activityId, environment, () => ({ fetch: async () => {
+      f.unsafe.push('unexpected protected operation'); return new Response(null, { status: 403 });
+    } }) as unknown as Fetcher);
+    return { result, checkpoint, received };
+  }
+
+  const proofs = rows.map((_, index) => {
+    const ordinal = index + 1;
+    return { version: 1, activityId, ownerKey: admission.ownerKey, generation: 1, artifactDigest, inputDigest,
+      receipt: { submissionId: 1, id: `${activityId}.${digestText(`private-instance-${ordinal}`)}`, requestId: `token-${ordinal}` },
+      delivery: { digest: digestText(`token-${ordinal}`), ordinal }, terminalAt: Date.now(),
+      outcome: ordinal === failedOrdinal ? 'failed' : 'completed', ...(ordinal === failedOrdinal ? { reason: 'model_error' } : {}), noExternalWrites: true };
+  });
+  const last = proofs.at(-1)!;
+  const settlement = last.outcome === 'failed' ? { status: 'failed', reason: 'model_error' }
+    : { status: 'answered', assessment: { text: 'Original answer' } };
+  const previous = { cursor: 'awaiting report' };
+  const delivery = { token: 'finish-token', ordinal: rows.length + 1 };
+  const lease = { hosting: 'application', generation: 1, status: 'running', artifactDigest, inputDigest, expiresAt: deadline,
+    receipt: { ...last.receipt }, application: { version: 1, delivery, context: null, checkpointDigest: hash(previous),
+      settlement: fault === 'missing settlement' ? undefined : settlement, settlementDigest: hash(settlement) } };
+  if (fault === 'foreign receipt') lease.receipt.id = 'other-instance';
+  if (fault === 'foreign request') lease.receipt.requestId = 'token-1';
+  if (fault === 'aborted') settlement.reason = 'aborted';
+  if (fault === 'pending') settlement.status = 'queued';
+  if (fault === 'changed checkpoint') previous.cursor = 'changed';
+  if (fault === 'stale package') lease.artifactDigest = 'b'.repeat(64);
+  if (fault === 'expired') lease.expiresAt = Date.now() - 1;
+  if (fault === 'duplicate instance') proofs[1].receipt.id = proofs[0].receipt.id;
+  if (fault === 'contradictory outcome') last.outcome = 'completed';
+  if (fault === 'foreign generation') proofs[0].generation++;
+  if (fault === 'duplicate delivery') proofs[1].delivery = proofs[0].delivery;
+  if (fault === 'missing proof') proofs.shift();
+  if (fault === 'unmatched write proof') proofs[0].noExternalWrites = false;
+  const write = fault === 'unknown write';
+  const count = write || fault === 'missing operation' ? 1 : 0;
+  await native.storage.put({ admission: { ...admission, drive: { status: 'running', generation: 1, checkpoint: previous, result: null } },
+    'dispatcher:lease': lease, 'dispatcher:journal': { generation: 1, count, nextOrdinal: count, unresolved: write ? 1 : 0 },
+    ...(write ? { 'dispatcher:operation:1:publish': { generation: 1, ordinal: 0, phase: 'unknown', requestDigest: hash('write'),
+      request: { method: 'POST', url: 'https://api.github.com/repos/acme/updates/issues/1/comments' } } } : {}),
+    ...Object.fromEntries(proofs.map(proof => [`dispatcher:application-delivery:1:${proof.delivery.digest}`, proof])) });
+  await new OperatorActivity(native, environment).reconcileDispatcherLease({ generation: 1 });
+  const original = { ...f.authority.original,
+    pins: { ...f.authority.original.pins, bundleDigest: artifactDigest } };
+  return { result, checkpoint, received, settlement, original };
+}
+
+function mockProfile() {
+  vi.spyOn(profiles, 'discoverDispatcherOwnerProfile').mockResolvedValue({ selection: { source: 'managed',
+    provider: 'codeflare-gateway', model: 'approved', routeId: 'approved', api: 'openai-completions',
+    reasoningLevel: null, profileDigest: 'a'.repeat(64) } } as Awaited<ReturnType<typeof profiles.discoverDispatcherOwnerProfile>>);
+}
+
+describe('REQ-OPERATOR-230: recover the original private assessment', () => {
+  it('links a pre-receipt claim to its recovered GitHub write, not to the next independent assessment', () => fixture(async f => {
+    const { native, environment, registry } = f;
+    const { admission, human, selection, artifactDigest, bundle } = await prepareApplication(f, {}, true);
+    let activity = f.activity;
+    const claims: RuntimeApplicationStateBinding[] = [];
+    const sends: string[] = [];
+    const deliveries: string[] = [];
+    const research: string[] = [];
+    const replayed: string[] = [];
+    let previousRead: string | undefined;
+    const facts = (index: number) => activity.readApplicationExecutionFacts({ ...f.authority,
+      ledger: { ok: true, receipt: admission.receipt }, original: { ...f.authority.original, generation: 1,
+        pins: { ...f.authority.original.pins, bundleDigest: artifactDigest }, delivery: claims[index].originDelivery } });
+    const published = () => new Request('https://api.github.com/repos/acme/updates/issues/1/comments', { method: 'POST',
+      headers: { 'x-codeflare-operator-operation-id': 'publish' }, body: JSON.stringify({ body: 'Review' }) });
+    const loader: OperatorLoaderBinding = { load: code => ({ getEntrypoint: () => ({ fetch: async (request: Request) => {
+      const step = await request.json<{ kind: string; checkpoint: number | null; evidence?: { operationId: string; taskId: number }[] }>();
+      const { kind, checkpoint } = step;
+      const api = code.env.OPERATOR!;
+      const receipt = (body: unknown) => api.fetch(new Request('https://operator.internal/v1/dispatcher/receipt', {
+        method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }));
+      if (kind === 'tool') {
+        const source = await api.fetch(new Request('https://docs.example.test/notes', {
+          headers: { 'x-codeflare-operator-operation-id': 'read' } }));
+        return Response.json({ quote: await source.text() });
+      }
+      if (checkpoint === 2) {
+        expect(step.evidence).toEqual([]);
+        expect((await receipt({ operationId: previousRead })).status).toBe(403);
+        return Response.json({ kind: 'complete', result: { rows: ['first', 'second'] }, checkpoint: null });
+      }
+      if (kind === 'settled') {
+        expect(JSON.stringify(step)).not.toMatch(/release-[12]|submissionId|requestId|original-assertion|@example/);
+        expect(step.evidence?.map(item => item.taskId)).toEqual([1, 2]);
+        for (const { operationId } of step.evidence!) {
+          previousRead = operationId;
+          const { generation, requestDigest, responseDigest, url } = await (await receipt({ operationId })).json<{
+            generation: number; requestDigest: string; responseDigest: string; url: string }>();
+          const source = await receipt({ operationId, sourceResponse: { generation, requestDigest, responseDigest, url } });
+          replayed.push((await source.json<{ sourceResponse: { body: string } }>()).sourceResponse.body);
+        }
+        expect(replayed).toEqual(['release-1', 'release-2']);
+        expect(await facts(0)).toEqual({ status: 'unavailable' });
+        expect((await api.fetch(published())).status).toBe(201);
+        expect((await api.fetch(published())).status).toBe(201);
+        expect(await facts(0)).toEqual({ status: 'unavailable' });
+      } else expect((await api.fetch(published())).status).toBe(403);
+      const key = `claim:${claims.length}`;
+      const saved = await api.fetch(new Request('https://operator.internal/v1/dispatcher/state', { method: 'POST',
+        headers: { 'content-type': 'application/json' }, body: JSON.stringify({ operation: 'compare-exchange',
+          expected: [{ key, version: null }], writes: [{ key, value: 'claimed' }] }) }));
+      expect(await saved.json()).toEqual({ status: 'committed' });
+      return Response.json({ kind: 'dispatch', instructions: 'Research one release', tools: [{ name: 'read_release', description: 'Read one release' }], message: key,
+        checkpoint: claims.length, context: null });
+    } }) as unknown as Fetcher }) };
+    Object.defineProperty(native, 'exports', { configurable: true, value: {
+      OperatorDispatcherCapability: ({ props }: { props: unknown }) => new OperatorDispatcherCapability({ props } as ExecutionContext,
+        environment as unknown as ConstructorParameters<typeof OperatorDispatcherCapability>[1]),
+      EgressController: () => ({ fetch: async (request: Request) => {
+        research.push(request.url); return new Response(`release-${research.length}`);
+      } }),
+      GitHubInterceptor: () => ({ fetch: async (request: Request) => { sends.push(request.url); return Response.json({ id: 17 }, { status: 201 }); } }),
+    } });
+    Object.assign(environment, { LOADER: loader, R2_ACCOUNT_ID: 'a'.repeat(32),
+      KV: { get: async (key: string) => key === `user:${human.email}` ? JSON.stringify({ role: 'admin' })
+        : key === 'setup:strict_egress' ? 'active' : null },
+      OPERATOR_ACTIVITY: { ...environment.OPERATOR_ACTIVITY, getByName: () => activity },
+      CONTAINER: { idFromName: (name: string) => name, get: () => ({ claimBucketOwner: async () => 'owned' }) },
+      OPERATOR_REGISTRY: { getByName: () => ({ getOwnedActivity: registry.getOwnedActivity,
+        upsertOwnedActivity: registry.upsertOwnedActivity, getManagementAdmission: registry.getManagementAdmission,
+        applyApplicationState: async (binding: RuntimeApplicationStateBinding) => { claims.push(binding); return { status: 'committed' }; },
+        resolveManagementExecution: async () => ({ ok: true, value: structuredClone(selection) }),
+        getManagementBundle: async () => new TextEncoder().encode(JSON.stringify(bundle)) }) } });
+    mockProfile();
+    vi.spyOn(assessments, 'dispatchAssessment').mockImplementation(async ({ id, requestId }) => {
+      deliveries.push(requestId);
+      if (deliveries.length === 1) {
+        for (const task of [1, 2]) await activity.readAssessmentTool({ activityId: f.activityId, generation: 1,
+          inputDigest: admission.receipt.intentDigest, artifactDigest, assessmentId: id }, 'read_release', {}, task);
+        throw Error('Lost acknowledgement');
+      }
+      return { id, requestId, submissionId: 1 } as Awaited<ReturnType<typeof assessments.dispatchAssessment>>;
+    });
+    vi.spyOn(assessments, 'readAssessment').mockImplementation(async (_, { requestId, submissionId }) =>
+      ({ requestId, submissionId, status: 'done' as const, text: '', data: { assessment: { quote: 'ok' } } }));
+    await native.storage.put('admission', admission);
+    expect(await activity.beginDrive()).toMatchObject({ ok: true });
+    await activity.admitDispatcher(1, bundle, artifactDigest, JSON.parse(f.invocationJson));
+    expect(claims).toHaveLength(1);
+    expect(await facts(0)).toEqual({ status: 'unavailable' });
+    activity = new OperatorActivity(native, environment);
+    await activity.reconcileDispatcherLease({ generation: 1 });
+    expect(claims).toHaveLength(2);
+    expect(deliveries).toEqual([claims[0].deliveryToken, claims[0].deliveryToken, claims[1].deliveryToken]);
+    expect(claims[0].originDelivery).not.toEqual(claims[1].originDelivery);
+    expect(await facts(0)).toMatchObject({ status: 'delivery', noExternalWrites: false });
+    expect(await facts(1)).toMatchObject({ status: 'delivery', noExternalWrites: true });
+    expect(await activity.getBrowserDetail()).toMatchObject({ collectionStatus: 'consumed', result: { rows: ['first', 'second'] } });
+    expect(research).toEqual(['https://docs.example.test/notes', 'https://docs.example.test/notes']);
+    expect(sends).toEqual([published().url]);
+    expect(f.unsafe).toEqual([]);
+  }));
+
+  it.each(['lost acknowledgement', 'lost read', 'changed input', 'revoked', 'cancelled', 'admission denied', 'lost reads', 'cancel during dispatch'] as const)(
+    'cold continuation after %s never replaces the intent or reuses the child', fault => fixture(async f => {
+      const { native, environment, registry } = f;
+      const { admission, human, selection, bundle } = await prepareApplication(f, {});
+      const deliveries: unknown[] = [];
+      const intents: unknown[] = [];
+      const reads: unknown[] = [];
+      const stops: unknown[] = [];
+      let allowed = true;
+      const loader: OperatorLoaderBinding = { load: () => {
+        let used = false;
+        return { getEntrypoint: () => ({ fetch: async (request: Request) => {
+          if (used) throw new Error('Reused child');
+          used = true;
+          const step = await request.json<{ kind: string }>();
+          deliveries.push(step);
+          return Response.json(step.kind === 'prepare'
+            ? { kind: 'dispatch', instructions: 'Research one release', tools: [], message: 'Find release', checkpoint: { row: 1 }, context: null }
+            : { kind: 'complete', checkpoint: null, result: { rows: ['A unavailable'] } });
+        } }) as unknown as Fetcher };
+      } };
+      Object.assign(environment, { LOADER: loader,
+        KV: { get: async (key: string) => allowed && key === `user:${human.email}` ? JSON.stringify({ role: 'admin' }) : null },
+        OPERATOR_REGISTRY: { getByName: () => ({ getOwnedActivity: registry.getOwnedActivity,
+          upsertOwnedActivity: registry.upsertOwnedActivity, getManagementAdmission: registry.getManagementAdmission,
+          resolveManagementExecution: async () => ({ ok: true, value: structuredClone(selection) }),
+          getManagementBundle: async () => new TextEncoder().encode(JSON.stringify(bundle)) }) } });
+      mockProfile();
+      vi.spyOn(assessments, 'dispatchAssessment').mockImplementation(async prepared => {
+        const { id, requestId, initialData, message } = prepared;
+        intents.push(structuredClone({ id, requestId, initialData, message }));
+        if (fault === 'admission denied') throw new FlueApiError(403, {});
+        if (fault === 'cancel during dispatch') await f.activity.cancelDrive();
+        if (intents.length === 1 && (fault === 'lost acknowledgement' || fault === 'changed input')) throw Error('Lost acknowledgement');
+        return { id: prepared.id, requestId: prepared.requestId, submissionId: 1 } as Awaited<ReturnType<typeof assessments.dispatchAssessment>>;
+      });
+      vi.spyOn(assessments, 'readAssessment').mockImplementation(async (_, receipt) => {
+        reads.push(receipt);
+        if (stops.length) return { requestId: receipt.requestId, submissionId: receipt.submissionId, status: 'unanswered' as const,
+          text: '', data: {}, reason: 'aborted' };
+        if (reads.length < 3 && fault === 'lost reads') throw Error('Observer interrupted');
+        if (reads.length === 1 && fault !== 'lost acknowledgement') throw Error('Lost read');
+        return { requestId: receipt.requestId, submissionId: receipt.submissionId, status: 'unanswered',
+          text: '', data: {}, reason: 'faulted', detail: 'PRIVATE' };
+      });
+      vi.spyOn(assessments, 'abortAssessment').mockImplementation(async (_, receipt) => { stops.push(receipt); });
+      await native.storage.put('admission', admission);
+      expect(await f.activity.beginDrive()).toMatchObject({ ok: true });
+      await f.activity.admitDispatcher(1, bundle, selection.release.bundleDigest, JSON.parse(f.invocationJson));
+      expect(deliveries).toMatchObject([{ kind: 'prepare' }]);
+      expect(intents).toHaveLength(1);
+      if (fault === 'changed input') {
+        const lease = (await native.storage.get<{ assessment: { message: string } }>('dispatcher:lease'))!;
+        lease.assessment.message = 'Other release';
+        await native.storage.put('dispatcher:lease', lease);
+      }
+      if (fault === 'lost acknowledgement' || fault === 'lost read') {
+        const passive = new OperatorActivity(native, environment);
+        const before = structuredClone({ intents, reads, deliveries });
+        expect(await passive.getBrowserDetail()).toMatchObject({ executionStatus: 'running', result: null });
+        expect(await passive.collectBrowserResult()).toEqual({ ok: false, reason: 'not-ready' });
+        expect({ intents, reads, deliveries }).toEqual(before);
+      }
+      if (fault === 'revoked') allowed = false;
+      if (fault === 'cancelled') await f.activity.cancelDrive();
+      const cold = new OperatorActivity(native, environment);
+      if (fault === 'lost reads') {
+        vi.useFakeTimers({ toFake: ['Date'] });
+        try {
+          for (const count of [2, 3]) {
+            vi.setSystemTime(Date.now() + 6000);
+            await cold.alarm();
+            expect(reads).toHaveLength(count);
+          }
+        } finally { vi.useRealTimers(); }
+      } else await cold.reconcileDispatcherLease({ generation: 1 });
+      const detail = await cold.getBrowserDetail();
+      if (fault === 'lost acknowledgement' || fault === 'lost read' || fault === 'lost reads') {
+        expect(intents).toEqual(fault === 'lost acknowledgement' ? [intents[0], intents[0]] : [intents[0]]);
+        expect(reads).toEqual(Array(fault === 'lost reads' ? 3 : fault === 'lost read' ? 2 : 1).fill(reads[0]));
+        expect((await cold.listSchedules()).filter(row => row.callback === 'reconcileDispatcherLease')).toEqual([]);
+        expect(deliveries).toMatchObject([{ kind: 'prepare' }, { kind: 'settled', checkpoint: { row: 1 },
+          settlement: { status: 'failed', reason: 'faulted' } }]);
+        expect(detail).toMatchObject({ attention: true, collectionStatus: 'consumed', result: { rows: ['A unavailable'] } });
+      } else {
+        expect(intents).toHaveLength(1);
+        expect(deliveries).toHaveLength(1);
+        expect(detail).toMatchObject({ collectionStatus: 'unavailable', result: null });
+        if (fault === 'cancelled' || fault === 'cancel during dispatch') {
+          expect(stops).toEqual([reads[0]]);
+          expect(await native.storage.get('dispatcher:lease')).toMatchObject({ status: 'unknown', aborted: true });
+        }
+      }
+      expect(JSON.stringify(deliveries)).not.toMatch(/PRIVATE|requestId|submissionId|original-assertion|@example|codeflare-gateway/);
+      expect(f.unsafe).toEqual([]);
+    }));
+});
+
+describe('application-only Dispatcher collection', () => {
+  it.each([
+    { position: 'first', failedOrdinal: 1, rows: ['A unavailable', 'B', 'C'] },
+    { position: 'middle', failedOrdinal: 2, rows: ['B', 'A unavailable', 'C'] },
+    { position: 'last', failedOrdinal: 3, rows: ['B', 'C', 'A unavailable'] },
+    { position: 'only', failedOrdinal: 1, rows: ['A unavailable'] },
+    // Identical opaque result to 'last': a successful assessment can also report unavailable evidence.
+    { position: 'none', failedOrdinal: null, rows: ['B', 'C', 'A unavailable'] },
+  ])('REQ-OPERATOR-048/098: collects the full immutable report with owner attention for exact failures (position=$position)',
+    ({ failedOrdinal, rows }) => fixture(async f => {
+      const { result, checkpoint, received, settlement, original } = await applicationReport(f, rows, failedOrdinal);
+      expect(received).toMatchObject([{ checkpoint: { cursor: 'awaiting report' }, settlement }]);
+      expect(JSON.stringify(received)).not.toMatch(/private-instance|private-request|submissionId|finish-token|original-assertion|@example/);
+      const expected = { executionStatus: 'completed', collectionStatus: 'consumed', attention: failedOrdinal !== null };
+      const summary = await f.registry.getOwnedActivity(f.state.ownerKey, f.activityId);
+      expect(summary).toMatchObject(expected);
+      expect(summary).not.toHaveProperty('resultSummary');
+      expect(summary).not.toHaveProperty('result');
+      expect(JSON.stringify(summary)).not.toMatch(/private-instance|unavailable|Original answer|finish-token/);
+      const delivered = structuredClone(received);
+      const detail = await f.activity.getBrowserDetail();
+      expect(detail).toMatchObject({ ...expected, checkpoint });
+      expect(detail?.result).toEqual(result);
+      const cold = new OperatorActivity(f.native, f.environment);
+      expect(await cold.getBrowserSummary('f'.repeat(64))).toBeNull();
+      expect(await cold.getBrowserDetail()).toEqual(detail);
+      expect(await cold.getBrowserDetail({ effectReceipts: true })).toEqual(detail);
+      if (failedOrdinal !== null) {
+        const delivery = { deliveryDigest: digestText(`token-${failedOrdinal}`) };
+        expect(await cold.readApplicationExecutionFacts({ ...f.authority, original: { ...original!, delivery },
+          ledger: { ok: true, receipt: await f.registry.getManagementAdmission(f.activityId) } }))
+          .toMatchObject({ status: 'delivery', settled: true, outcome: 'failed' });
+      }
+      expect(received).toEqual(delivered);
+      expect(f.unsafe).toEqual([]);
+    }));
+
+  it('REQ-OPERATOR-048/098: collects an empty initial decision without a model or a final submission', () => fixture(async f => {
+    const { result, received } = await applicationReport(f, [], null);
+    expect(received).toMatchObject([{ initialData: { activityId: f.activityId } }]);
+    expect(received[0]).not.toHaveProperty('settlement');
+    expect(await f.activity.getBrowserDetail()).toMatchObject({ executionStatus: 'completed',
+      collectionStatus: 'consumed', attention: false, result });
+    expect(f.unsafe).toEqual([]);
+  }));
+
+  it.each([65537, 1048576, 1048577])('checks the actual %i-byte UTF-8 report independently of transport limits', bytes => fixture(async f => {
+    const example = { rows: ['🧪'] };
+    const rows = ['🧪' + 'x'.repeat(bytes - new TextEncoder().encode(JSON.stringify(example)).byteLength)];
+    const { result } = await applicationReport(f, rows, null);
+    const cold = new OperatorActivity(f.native, f.environment);
+    if (bytes <= 1048576) {
+      expect((await cold.getBrowserDetail())?.result).toEqual(result);
+      expect(await cold.collectBrowserResult()).toMatchObject({ ok: true, detail: { result } });
+    } else {
+      expect(await cold.collectBrowserResult()).toEqual({ ok: false, reason: 'not-ready' });
+      expect(await cold.getBrowserDetail()).toMatchObject({ executionStatus: 'unknown', result: null });
+    }
+    expect(f.unsafe).toEqual([]);
+  }));
+
+  it('refuses another drive or a generic child commit during an admitted assessment', () => fixture(async f => {
+    const { admission } = await prepareApplication(f, {});
+    await f.native.storage.put('admission', admission);
+    const drive = await f.activity.beginDrive();
+    expect(drive).toMatchObject({ ok: true, state: { status: 'running', generation: 1 } });
+    expect(await f.activity.beginDrive()).toEqual({ ok: false, reason: 'drive-active' });
+    expect(await f.activity.commitDrive(1, { schemaVersion: 1, status: 'waiting', checkpoint: null }))
+      .toEqual({ ok: false, reason: 'invalid-update' });
+    expect(await f.activity.collectBrowserResult()).toEqual({ ok: false, reason: 'not-ready' });
+  }));
+
+  it.each(['missing proof', 'duplicate delivery', 'duplicate instance', 'foreign generation', 'foreign receipt', 'foreign request',
+    'missing settlement', 'pending', 'aborted', 'changed checkpoint', 'contradictory outcome', 'missing operation', 'unknown write',
+    'revoked during completion', 'expired', 'stale package', 'invalid result', 'unmatched write proof'])(
+    'REQ-OPERATOR-048/098: refuses final collection on %s despite a complete application report', fault => fixture(async f => {
+      const { received } = await applicationReport(f, ['B', 'C', 'A unavailable'], 3, fault);
+      if (fault === 'revoked during completion' || fault === 'invalid result') expect(received).toHaveLength(1);
+      expect(await f.activity.getBrowserDetail()).toMatchObject({ collectionStatus: 'unavailable', result: null });
+      expect(await f.activity.collectBrowserResult()).toEqual({ ok: false, reason: 'not-ready' });
+      expect(f.unsafe).toEqual([]);
+    }));
+});
+
 async function terminal(f: Fixture) {
   const result = { application: 'independent', value: ['opaque', 42] };
   const checkpoint = { cursor: 'original' };
   const state = { ...f.state, browserCollectionConsumed: true,
     drive: { generation: 1, status: 'completed', result, checkpoint }, diagnosticFence: undefined };
   delete state.diagnosticFence;
-  const lease = { ...f.profile, status: 'settled', submissionId: 'original-submission', settledSubmissionId: 'original-submission',
-    terminalAt: Date.now() - 1, receipt: { submissionId: 'original-submission', uid: 'original-uid', acceptedAt: new Date().toISOString() },
-    wire: { id: `${f.activityId}-g1`, activityId: f.activityId, generation: 1, installationId: 'dispatcher-install',
-      releaseId: 'release', workerVersionId: normalDeployment.workerVersionId, connectionRevision: 1 } };
-  await f.native.storage.put({ admission: state, 'dispatcher:lease': lease, 'dispatcher:result:1': result,
+  const lease = { ...f.profile, status: 'settled', terminalAt: Date.now() - 1,
+    application: { ...f.profile.application, completed: true, attention: false,
+      checkpointDigest: hash(checkpoint), resultDigest: hash(result) } };
+  await f.native.storage.put({ admission: state, 'dispatcher:lease': lease,
     'dispatcher:journal': { generation: 1, count: 0, nextOrdinal: 0, unresolved: 0 } });
   return { state, lease, result, checkpoint };
 }
@@ -412,7 +838,7 @@ describe('generic completed facts are original SDK settlement, not application p
     const before = structuredClone(await f.native.storage.list());
     expect(await f.activity.readApplicationExecutionFacts(f.authority)).toEqual({ status: 'value', activityId: f.activityId,
       generation: 1, releaseDigest: f.receipt.selection.release.bundleDigest, inputDigest: f.receipt.intentDigest,
-      terminalAt: saved.lease.terminalAt, collected: true, settled: true, sdkSubmissionId: 'original-submission',
+      terminalAt: saved.lease.terminalAt, collected: true, settled: true,
       unknownEffects: false, result: saved.result, checkpoint: saved.checkpoint });
     expect(await f.activity.retireApplicationExecution({ ...f.authority, proofVersion: 'a'.repeat(64) }))
       .toEqual({ status: 'unavailable' });
@@ -421,27 +847,13 @@ describe('generic completed facts are original SDK settlement, not application p
   }));
 
   it.each(['managed', 'native'] as const)(
-    'REQ-OPERATOR-211 AC4: completed %s inference retries retain readable original execution facts', kind => fixture(async f => {
-      const saved = await terminal(f);
+    'REQ-OPERATOR-211 AC4: retired %s retry journals cannot certify a new settlement', kind => fixture(async f => {
+      await terminal(f);
       await seedCompletedRetry(f, kind);
       const before = await f.native.storage.list();
-      expect(await f.activity.readApplicationExecutionFacts(f.authority)).toMatchObject({
-        status: 'value', activityId: f.activityId, settled: true, collected: true,
-        result: saved.result, checkpoint: saved.checkpoint, unknownEffects: false,
-      });
+      expect(await f.activity.readApplicationExecutionFacts(f.authority)).toEqual({ status: 'unavailable' });
       expect(await f.native.storage.list()).toEqual(before);
-    }));
-
-  it.each(['managed', 'native'] as const)(
-    'REQ-OPERATOR-211 AC4: completed %s retry facts still permit a retained unresolved read', kind => fixture(async f => {
-      const saved = await terminal(f);
-      await seedCompletedRetry(f, kind);
-      await f.native.storage.put({
-        'dispatcher:operation:1:read': { generation: 1, ordinal: 2, phase: 'unknown', requestDigest: hash('read'),
-          request: { method: 'GET', url: 'https://api.github.com/repos/acme/updates' } },
-        'dispatcher:journal': { generation: 1, count: 3, nextOrdinal: 3, unresolved: 1 },
-      });
-      expect(await f.activity.readApplicationExecutionFacts(f.authority)).toMatchObject({ status: 'value', result: saved.result });
+      expect(f.unsafe).toEqual([]);
     }));
 
   it.each(['managed', 'native'].flatMap(kind =>
@@ -476,14 +888,14 @@ describe('generic completed facts are original SDK settlement, not application p
       const state = saved.state as Record<string, any>, lease = saved.lease as Record<string, any>;
       if (name === 'uncollected') state.browserCollectionConsumed = false;
       if (name === 'unsettled') lease.status = 'unknown';
-      if (name === 'wrong-submission') lease.settledSubmissionId = 'other';
+      if (name === 'wrong-submission') lease.receipt = { submissionId: 1, id: 'other', requestId: 'foreign' };
       if (name === 'foreign-generation') lease.generation = 2;
       if (name === 'foreign-release') lease.artifactDigest = 'a'.repeat(64);
       if (name === 'foreign-input') lease.inputDigest = 'a'.repeat(64);
       if (name === 'future-terminal') lease.terminalAt = Date.now() + 60_000;
-      if (name === 'wrong-wire') lease.wire.activityId = 'foreign';
-      if (name === 'missing-result') await f.native.storage.delete('dispatcher:result:1');
-      if (name === 'changed-result') await f.native.storage.put('dispatcher:result:1', { forged: true });
+      if (name === 'wrong-wire') lease.application.checkpointDigest = hash('foreign');
+      if (name === 'missing-result') await f.native.storage.put('admission', { ...state, drive: { ...state.drive, result: null } });
+      if (name === 'changed-result') await f.native.storage.put('admission', { ...state, drive: { ...state.drive, result: { forged: true } } });
       if (name === 'unknown-write' || name === 'unknown-kind' || name === 'foreign-operation-generation') {
         await f.native.storage.put(`dispatcher:operation:${name === 'foreign-operation-generation' ? 2 : 1}:original`, {
           generation: name === 'foreign-operation-generation' ? 2 : 1, requestDigest: 'a'.repeat(64), phase: 'unknown', ordinal: 0,
@@ -502,38 +914,78 @@ describe('generic completed facts are original SDK settlement, not application p
 describe('authorized recovery facts preserve original owner history', () => {
   const request = (f: Fixture) => ({ human: f.authority.current.human, deadline: f.authority.current.deadline,
     original: f.authority.original, ledger: f.authority.ledger });
+  it.each(['completed', 'unsent', 'uncertain', 'wrong profile', 'wrong turn', 'foreign assessment', 'missing body',
+    'corrupt body', 'duplicate ordinal', 'wrong tool', 'mixed layout', 'unsent with reply', 'foreign delivery',
+    'unbound tool', 'wrong artifact', 'foreign owner', 'write in tool', 'changed status', 'unsent after claim', 'missing claim', 'wrong transport'] as const)(
+    'REQ-OPERATOR-229: checks original model and tool evidence before releasing a fenced activity (%s)', fault => fixture(async f => {
+      const assessmentId = `${f.activityId}.${'f'.repeat(64)}`;
+      const profileDigest = hash('owner profile');
+      const delivery = 'delivery-1';
+      const id = `model-${hash([assessmentId, 0])}`;
+      const body = JSON.stringify({ type: 'done', reason: 'stop', message: { role: 'assistant', content: [] } });
+      const source = JSON.stringify({ url: 'https://docs.example.test/notes', status: 200, headers: {}, body: 'original' });
+      const { artifactDigest, inputDigest, expiresAt } = f.profile;
+      const unsent = fault.startsWith('unsent');
+      const lease = { generation: 1, hosting: 'application', status: 'unknown', artifactDigest, inputDigest, expiresAt,
+        assessment: { id: assessmentId, tools: [] }, configuredSelection: { source: 'managed', profileDigest },
+        application: { ...f.profile.application, delivery: { token: delivery, ordinal: 1 } } };
+      await f.native.storage.put({ 'dispatcher:lease': lease,
+        'dispatcher:journal': { generation: 1, count: 2, nextOrdinal: 2, unresolved: fault === 'uncertain' ? 1 : 0 },
+        [`dispatcher:operation:1:${id}`]: { generation: 1, ordinal: 0, requestDigest: hash('request'),
+          phase: fault === 'uncertain' ? 'unknown' : 'completed',
+          model: { assessmentId: fault === 'foreign assessment' ? `${f.activityId}.${'b'.repeat(64)}` : assessmentId,
+            delivery: fault === 'foreign delivery' ? 'other' : delivery,
+            profileDigest: fault === 'wrong profile' ? hash('other') : profileDigest, turn: fault === 'wrong turn' ? 1 : 0 },
+          ...(unsent ? { terminalOutcome: 'not-sent' } : { responseDigest: digestText(body) }),
+          ...(fault === 'unsent after claim' || !unsent && fault !== 'missing claim' ? { modelSend: fault === 'wrong transport' ? 'native' : 'rest' } : {}) },
+        ...(['missing body', 'unsent', 'unsent after claim'].includes(fault) ? {} : { [`dispatcher:response:${id}`]: {
+          status: fault === 'changed status' ? 403 : 200, contentType: 'application/json', body: fault === 'corrupt body' ? '{}' : body } }),
+        'dispatcher:operation:1:notes': { generation: 1, ordinal: fault === 'duplicate ordinal' ? 0 : 1,
+          requestDigest: hash('notes'), phase: 'completed', responseDigest: digestText(source),
+          step: { scope: 'tool', activityId: fault === 'foreign owner' ? 'other' : f.activityId, generation: 1,
+            artifactDigest: fault === 'wrong artifact' ? hash('other') : artifactDigest, inputDigest, delivery,
+            assessmentId: fault === 'unbound tool' ? `${f.activityId}.${'e'.repeat(64)}` : assessmentId, taskId: fault === 'wrong tool' ? 0 : 1, toolDigest: hash(['notes', {}]) },
+          request: { method: fault === 'write in tool' ? 'POST' : 'GET', url: 'https://docs.example.test/notes' } },
+        'dispatcher:response:notes': { status: 200, contentType: 'application/json', body: source },
+        ...(fault === 'mixed layout' ? { 'dispatcher:operations': {} } : {}),
+      });
+      const before = await f.native.storage.list();
+      const facts = await f.activity.readRecoveryFacts(request(f));
+      expect(facts.resettable).toBe(fault === 'completed' || fault === 'unsent');
+      expect(await f.native.storage.list()).toEqual(before);
+      expect(f.unsafe).toEqual([]);
+    }));
+
   it.each(['zero', 'get-model', 'unbound-sdk-http', 'earlier-delivery-model', 'response-cache', 'orphan-response-cache', 'retained-result',
     'settlement-cache', 'orphan-settlement-cache', 'missing-settlement-chunk',
     'missing-journal', 'invalid-aggregate', 'invalid-lease', 'lease-generation', 'lease-artifact', 'lease-input',
     'missing-fence', 'incomplete', 'write', 'unknown-kind', 'different-requester',
     'foreign-generation', 'ordinal-gap', 'count-mismatch', 'active', 'publication', 'session'] as const)(
     'classifies %s without SDK receipt, mutation or new execution', name => fixture(async f => {
-      const settlement = new TextEncoder().encode(JSON.stringify({ status: 'failed', data: {},
-        receipt: { submissionId: 'original-submission', uid: 'original-root', acceptedAt: new Date().toISOString() } }));
-      const lease = { ...f.profile, status: 'unknown',
-        submissionId: name === 'earlier-delivery-model' ? 'later-submission' : 'original-submission',
-        ...(['settlement-cache', 'missing-settlement-chunk'].includes(name) ? { application: {
-          version: 1, initialData: {}, checkpoint: null, context: null, planned: true,
-          delivery: { token: 'original-delivery', ordinal: 1 }, idempotencyKey: 'original-key',
-          pending: { delivery: { token: 'next-delivery', ordinal: 2 }, idempotencyKey: 'next-key',
-            confirmed: { delivery: { token: 'original-delivery', ordinal: 1 }, settlementRef: {
-              bytes: settlement.byteLength, sha256: createHash('sha256').update(settlement).digest('hex'),
-            } } },
-        } } : {}),
-      };
+      const settlement = new TextEncoder().encode('retired');
+      const lease = { ...f.profile, status: 'unknown', application: { ...f.profile.application,
+        delivery: { token: 'original-delivery', ordinal: 1 },
+        ...(name === 'missing-settlement-chunk' ? { version: 0 } : {}) } };
       const state = structuredClone(f.state) as Record<string, any>;
       const authority = request(f);
+      const step = { scope: 'application', activityId: f.activityId, generation: 1, artifactDigest: f.profile.artifactDigest,
+        inputDigest: f.profile.inputDigest, delivery: 'original-delivery' };
+      const assessmentId = `${f.activityId}.${hash('original')}`;
+      const profileDigest = hash('selected');
+      const modelId = `model-${hash([assessmentId, 0])}`;
+      const sourceBody = JSON.stringify({ url: 'https://api.github.com/repos/acme/updates', status: 200, headers: {}, body: 'original' });
+      const modelBody = JSON.stringify({ type: 'done', reason: 'stop', message: { role: 'assistant', content: [] } });
       const operations = name === 'zero' ? [] : [
-        { generation: 1, ordinal: 0, phase: 'completed', requestDigest: 'a'.repeat(64),
+        { generation: 1, ordinal: 0, phase: 'completed', requestDigest: 'a'.repeat(64), step, responseDigest: digestText(sourceBody),
           request: { method: 'GET', url: 'https://api.github.com/repos/acme/updates' } },
-        { generation: 1, ordinal: 1, phase: 'completed', requestDigest: 'b'.repeat(64),
-          deliveryBinding: { resource: 'inference', submissionId: 'original-submission' },
-          sdkHttp: { permitId: 'original-permit', attempts: 1 } },
+        { generation: 1, ordinal: 1, phase: 'completed', requestDigest: 'b'.repeat(64), responseDigest: digestText(modelBody), modelSend: 'rest',
+          model: { assessmentId, profileDigest, turn: 0, delivery: name === 'earlier-delivery-model' ? 'earlier' : step.delivery } },
       ] as Array<Record<string, any>>;
+      Object.assign(lease, { hosting: 'application', assessment: { id: assessmentId, tools: [] }, configuredSelection: { source: 'managed', profileDigest },
+        application: lease.application });
       if (name === 'unbound-sdk-http') {
-        delete operations[1].deliveryBinding;
-        operations[1].responseDigest = createHash('sha256').update('completed-model-response').digest('hex');
-        operations[1].sdkHttp = { ...operations[1].sdkHttp, phase: 'completed', responseKey: 'dispatcher:response:1:op-1' };
+        delete operations[1].model;
+        operations[1].sdkHttp = { permitId: 'original-permit', attempts: 1, phase: 'completed', responseKey: `dispatcher:response:${modelId}` };
       }
       if (name === 'incomplete') operations[0].phase = 'unknown';
       if (name === 'write') operations[0].request.method = 'POST';
@@ -551,11 +1003,10 @@ describe('authorized recovery facts preserve original owner history', () => {
         ...(name === 'missing-journal' ? {} : { 'dispatcher:journal': {
           generation: 1, count: operations.length + (name === 'count-mismatch' ? 1 : 0),
           nextOrdinal: operations.length, unresolved: 0 } }),
-        ...Object.fromEntries(operations.map((value, index) => [`dispatcher:operation:1:op-${index}`, value])),
-        ...(name === 'response-cache' ? { 'dispatcher:response:op-0': { body: 'retained source bytes' },
-          'dispatcher:response:1:op-1': { body: 'retained model bytes' } } : {}),
+        ...Object.fromEntries(operations.map((value, index) => [`dispatcher:operation:1:${index ? modelId : 'op-0'}`, value])),
+        ...(operations.length ? { 'dispatcher:response:op-0': { status: 200, contentType: 'application/json', body: sourceBody },
+          [`dispatcher:response:${modelId}`]: { status: 200, contentType: 'application/json', body: modelBody } } : {}),
         ...(name === 'orphan-response-cache' ? { 'dispatcher:response:unaccounted': { body: 'unbound bytes' } } : {}),
-        ...(name === 'unbound-sdk-http' ? { 'dispatcher:response:1:op-1': { body: 'completed-model-response' } } : {}),
         ...(name === 'retained-result' ? { 'dispatcher:result:1': { original: 'retained result' } } : {}),
         ...(['settlement-cache', 'orphan-settlement-cache'].includes(name)
           ? { 'dispatcher:application-settlement:1:0': settlement } : {}),
@@ -566,7 +1017,7 @@ describe('authorized recovery facts preserve original owner history', () => {
       const alarm = await f.native.storage.getAlarm();
       const result = await f.activity.readRecoveryFacts(authority);
       if (name === 'unbound-sdk-http') expect(result).toEqual({ resettable: false, reason: 'unknown-operation' });
-      expect(result.resettable).toBe(['zero', 'get-model', 'earlier-delivery-model', 'response-cache', 'retained-result', 'settlement-cache', 'different-requester'].includes(name));
+      expect(result.resettable).toBe(['zero', 'get-model', 'response-cache', 'different-requester'].includes(name));
       if (result.resettable) expect(result).toMatchObject({ reason: 'fenced-no-write', proofDigest: expect.stringMatching(/^[a-f0-9]{64}$/),
         origin: { terminalAt: state.diagnosticFence.timestamp } });
       if (name === 'different-requester') {
@@ -591,18 +1042,26 @@ describe('authorized recovery facts preserve original owner history', () => {
     };
     await f.setLedger(state.receipt);
     const authority = { ...request(f), ledger: { ok: true as const, receipt: state.receipt } };
-    const { serial: _serial, ...profile } = f.profile;
+    const profile = f.profile;
     const entries: Record<string, unknown> = {};
+    const assessmentId = `${f.activityId}.${hash('discovery')}`;
+    const profileDigest = hash('profile');
+    const delivery = 'discovery';
     for (let ordinal = 0; ordinal < 42; ordinal++) {
-      const id = `operation-${ordinal}`;
+      const turn = ordinal - 40;
+      const id = turn < 0 ? `operation-${ordinal}` : `model-${hash([assessmentId, turn])}`;
+      const url = `https://api.github.com/repos/acme/updates/pulls/${ordinal + 1}`;
+      const body = JSON.stringify(turn < 0 ? { url, status: 200, headers: {}, body: `original-response-${ordinal}` }
+        : { type: 'done', reason: 'stop', message: { role: 'assistant', content: [] } });
       entries[`dispatcher:operation:1:${id}`] = { generation: 1, ordinal, phase: 'completed', requestDigest: hash(id),
-        ...(ordinal < 40 ? { request: { method: 'GET', url: `https://api.github.com/repos/acme/updates/pulls/${ordinal + 1}` } }
-          : { deliveryBinding: { resource: 'inference', submissionId: 'earlier-discovery' },
-            sdkHttp: { permitId: `permit-${ordinal}`, attempts: 1 } }) };
-      entries[`dispatcher:response:${ordinal < 40 ? '' : '1:'}${id}`] = { retained: `original-response-${ordinal}` };
+        responseDigest: digestText(body), ...(turn < 0 ? { request: { method: 'GET', url },
+          step: { scope: 'application', activityId: f.activityId, generation: 1, artifactDigest: profile.artifactDigest,
+            inputDigest: profile.inputDigest, delivery } } : { modelSend: 'rest', model: { assessmentId, delivery, profileDigest, turn } }) };
+      entries[`dispatcher:response:${id}`] = { status: 200, contentType: 'application/json', body };
     }
     await f.native.storage.put({ admission: state, ...entries,
-      'dispatcher:lease': { ...profile, status: 'unknown', submissionId: 'final-submission' },
+      'dispatcher:lease': { ...profile, hosting: 'application', status: 'unknown', assessment: { id: assessmentId, tools: [] },
+        configuredSelection: { source: 'managed', profileDigest }, application: { ...f.profile.application, delivery: { token: delivery, ordinal: 1 } } },
       'dispatcher:journal': { generation: 1, count: 42, nextOrdinal: 42, unresolved: 0 } });
     const before = await f.native.storage.list();
     expect(await f.activity.readRecoveryFacts(authority)).toMatchObject({ resettable: true, reason: 'fenced-no-write',
@@ -653,7 +1112,7 @@ describe('generic historical execution private capture', () => {
       expect(records).toContainEqual({ stage: 'application-execution-ledger', value: captureRawValue(f.authority.ledger) });
       expect(records).toContainEqual({ stage: 'application-execution-runtime', value: [['dispatcher:operation:orphan', raw]] });
       expect(records).toContainEqual({ stage: 'application-execution-original', value: captureRawValue({
-        state, bound: f.activityId, retirement: undefined,
+        state, retirement: undefined,
       }) });
     } else expect(records).toEqual([]);
     expect(new Map([...await f.native.storage.list()].filter(([key]) => !key.startsWith('operator-raw')))).toEqual(before);
@@ -699,7 +1158,7 @@ it('historical ON runtime read failure retains its error but cannot certify snap
   const records = await storedHistoryFrames(f);
   expect(records).toContainEqual({ stage: 'application-execution-error', value: captureRawValue(original) });
   expect(await f.native.storage.get('admission')).toEqual(before);
-  expect(await f.native.storage.get('prospective-retirement')).toBeUndefined();
+  expect(await f.native.storage.get('application:retirement')).toBeUndefined();
   expect(f.unsafe).toEqual([]);
 }));
 
@@ -803,7 +1262,7 @@ it.each(['lease', 'effect', 'diagnostic'] as const)('a concurrent %s invalidates
   expect((await readRawCapture({ storage, binding: historyCaptureBinding(f) })).status).toBe('incomplete');
   expect(await f.native.storage.get(key)).toEqual(evidence);
   expect(await f.native.storage.get('admission')).toEqual(f.state);
-  expect(await f.native.storage.get('prospective-retirement')).toBeUndefined();
+  expect(await f.native.storage.get('application:retirement')).toBeUndefined();
   expect(f.unsafe).toEqual([]);
 }));
 
@@ -857,22 +1316,19 @@ it('retains complete supported large responses without exceeding the source live
 /** REQ-OPERATOR-048: the retained Root delivery proof, not the application row,
  * establishes settlement and exclusion of its original SDK submission. */
 async function settledDelivery(f: Fixture) {
-  const submissionId = 'settled-target-submission';
-  const deliveryDigest = createHash('sha256').update('settled-target-token').digest('hex');
-  const origin = { submissionId, uid: 'original-sdk-uid', deliveryDigest };
+  const requestId = 'settled-target-token';
+  const origin = { deliveryDigest: digestText(requestId) };
   const proof = { version: 1, activityId: f.activityId, ownerKey: f.state.ownerKey,
     generation: 1, artifactDigest: f.context.artifactDigest, inputDigest: f.receipt.intentDigest,
-    receipt: { submissionId, uid: origin.uid, acceptedAt: new Date(Date.now() - 2000).toISOString() },
-    delivery: { digest: deliveryDigest, ordinal: 2 }, terminalAt: Date.now() - 1,
-    outcome: 'failed', noExternalWrites: true };
-  const key = `dispatcher:application-delivery:1:${createHash('sha256').update(submissionId).digest('hex')}`;
+    receipt: { submissionId: 1, id: `${f.activityId}.${hash('private-instance')}`, requestId },
+    delivery: { digest: origin.deliveryDigest, ordinal: 2 }, terminalAt: Date.now() - 1,
+    outcome: 'failed', reason: 'faulted', noExternalWrites: true };
+  const key = `dispatcher:application-delivery:1:${origin.deliveryDigest}`;
   const state = { ...structuredClone(f.state), browserCollectionConsumed: false,
     drive: { generation: 1, status: 'running', checkpoint: { later: 'unfinished' }, result: null } };
-  const { serial: _serial, ...profile } = f.profile;
-  const lease = { ...profile, status: 'running', submissionId: 'later-target-submission',
-    receipt: { submissionId: 'later-target-submission', uid: origin.uid, acceptedAt: new Date().toISOString() },
-    application: { version: 1, initialData: {}, checkpoint: {}, context: {}, planned: true,
-      delivery: { token: 'later-target-token', ordinal: 3 }, idempotencyKey: 'later-key' } };
+  const lease = { ...f.profile, application: { ...f.profile.application,
+    delivery: { token: 'later-target-token', ordinal: 3 }, checkpointDigest: hash(state.drive.checkpoint) },
+    assessment: { id: `${f.activityId}.${hash('later')}` } };
   await f.native.storage.put({ admission: state, 'dispatcher:lease': lease, [key]: proof });
   return { key, proof, state, lease,
     authority: { ...f.authority, original: { ...f.authority.original, delivery: origin } } };
@@ -898,10 +1354,10 @@ describe('Root-owned individual delivery facts', () => {
     expect(f.unsafe).toEqual([]);
   }));
 
-  it.each(['missing-proof', 'unfenced', 'wrong-uid'] as const)('management delivery recovery holds %s without falling back to another origin', fault => fixture(async f => {
+  it.each(['missing-proof', 'unfenced', 'wrong-delivery'] as const)('management delivery recovery holds %s without falling back to another origin', fault => fixture(async f => {
     const saved = await settledDelivery(f);
     if (fault === 'missing-proof') await f.native.storage.delete(saved.key);
-    if (fault === 'wrong-uid') saved.authority.original.delivery.uid = 'different-uid';
+    if (fault === 'wrong-delivery') saved.authority.original.delivery.deliveryDigest = hash('other');
     if (fault === 'unfenced') await f.native.storage.put('dispatcher:lease', { ...saved.lease,
       application: { ...saved.lease.application, delivery: { token: 'settled-target-token', ordinal: 2 } } });
     const before = await f.native.storage.list();
@@ -911,15 +1367,14 @@ describe('Root-owned individual delivery facts', () => {
     expect(f.unsafe).toEqual([]);
   }));
 
-  it.each(['running', 'failed', 'unknown', 'pending-plan'] as const)(
-    'REQ-OPERATOR-048: a settled target remains provable while its unrelated run is %s and uncollected', later => fixture(async f => {
+  it.each(['running', 'failed', 'unknown', 'pending-consumer'] as const)(
+    'REQ-OPERATOR-048: holds a pending consumer and isolates unrelated work (%s)', later => fixture(async f => {
       const saved = await settledDelivery(f);
       const state = saved.state as Record<string, any>, lease = saved.lease as Record<string, any>;
-      if (later === 'pending-plan') {
-        lease.submissionId = saved.proof.receipt.submissionId; lease.receipt = saved.proof.receipt;
-        lease.application.delivery = { token: 'settled-target-token', ordinal: 2 };
-        lease.application.pending = { delivery: { token: 'later-target-token', ordinal: 3 }, idempotencyKey: 'next-key',
-          confirmed: { delivery: lease.application.delivery, settlement: { receipt: lease.receipt, status: 'failed', data: {} } } };
+      if (later === 'pending-consumer') {
+        delete lease.assessment;
+        lease.receipt = saved.proof.receipt;
+        lease.application.settlement = { status: 'failed', reason: 'faulted' };
       } else state.drive.status = later;
       await f.native.storage.put({ admission: state, 'dispatcher:lease': lease,
         'dispatcher:journal': { generation: 1, count: 1, nextOrdinal: 1, unresolved: 1 },
@@ -927,9 +1382,10 @@ describe('Root-owned individual delivery facts', () => {
           deliveryBinding: { resource: 'fetch', submissionId: 'later-target-submission', deliveryToken: 'later-target-token' },
           request: { method: 'POST', url: 'https://api.github.com/repos/acme/updates/issues/2/comments' } } });
       const before = await f.native.storage.list();
-      expect(await f.activity.readApplicationExecutionFacts(saved.authority)).toMatchObject({ status: 'delivery',
+      expect(await f.activity.readApplicationExecutionFacts(saved.authority)).toMatchObject(later === 'pending-consumer'
+        ? { status: 'unavailable' } : { status: 'delivery',
         activityId: f.activityId, generation: 1, releaseDigest: f.context.artifactDigest,
-        inputDigest: f.receipt.intentDigest, sdkSubmissionId: saved.proof.receipt.submissionId,
+        inputDigest: f.receipt.intentDigest,
         terminalAt: saved.proof.terminalAt, settled: true, fenced: true, outcome: 'failed', noExternalWrites: true });
       expect(await f.native.storage.list()).toEqual(before);
       expect(await f.registry.getManagementAdmission(f.activityId)).toEqual(f.receipt);
@@ -945,7 +1401,7 @@ describe('Root-owned individual delivery facts', () => {
   }));
 
   it.each(['missing', 'foreign-owner', 'foreign-generation', 'foreign-artifact', 'foreign-input',
-    'foreign-submission', 'foreign-uid', 'foreign-token', 'future-terminal', 'unfenced', 'missing-ledger'] as const)(
+    'foreign-submission', 'foreign-request', 'foreign-token', 'future-terminal', 'unfenced', 'missing-ledger'] as const)(
     'REQ-OPERATOR-048: %s delivery evidence cannot authorize a retry or disclose another result', name => fixture(async f => {
       const saved = await settledDelivery(f), proof = saved.proof as Record<string, any>;
       if (name === 'foreign-owner') proof.ownerKey = 'e'.repeat(64);
@@ -953,7 +1409,7 @@ describe('Root-owned individual delivery facts', () => {
       if (name === 'foreign-artifact') proof.artifactDigest = 'e'.repeat(64);
       if (name === 'foreign-input') proof.inputDigest = 'e'.repeat(64);
       if (name === 'foreign-submission') proof.receipt.submissionId = 'another-submission';
-      if (name === 'foreign-uid') proof.receipt.uid = 'another-incarnation';
+      if (name === 'foreign-request') proof.receipt.requestId = 'another-incarnation';
       if (name === 'foreign-token') proof.delivery.digest = 'e'.repeat(64);
       if (name === 'future-terminal') proof.terminalAt = Date.now() + 60_000;
       if (name === 'unfenced') await f.native.storage.put('dispatcher:lease', { ...saved.lease,
@@ -983,7 +1439,7 @@ describe('owner-neutral original proof and owner-private reads', () => {
     expect(result).toEqual(noExternalWrites ? { status: 'safe', outcome: 'failed',
       terminalAt: saved.proof.terminalAt, fenced: true, noExternalWrites: true }
       : { status: 'held', reason: expect.any(String) });
-    expect(JSON.stringify(result)).not.toContain(saved.proof.receipt.submissionId);
+    expect(JSON.stringify(result)).not.toContain(saved.proof.receipt.id);
     expect(JSON.stringify(result)).not.toContain(saved.proof.ownerKey);
     expect(await f.activity.readApplicationExecutionFacts(authority)).toEqual({ status: 'unavailable' });
     expect(await f.native.storage.list()).toEqual(before);
@@ -1091,7 +1547,7 @@ describe('owner-neutral original proof and owner-private reads', () => {
 
 describe('source-proven historical recovery formats', () => {
   it.each(['empty', 'read', 'write', 'unresolved', 'missing-ordinal', 'mixed-records'] as const)(
-    'REQ-OPERATOR-210 AC3: %s legacy aggregate is decoded read-only without inventing a modern journal', name => fixture(async f => {
+    'REQ-OPERATOR-210 AC3: %s legacy aggregate cannot authorize recovery or migration', name => fixture(async f => {
       const operations = name === 'empty' ? {} : { original: { generation: 1, ordinal: 0,
         phase: name === 'unresolved' ? 'unknown' : 'completed', requestDigest: 'a'.repeat(64),
         request: { method: name === 'write' ? 'POST' : 'GET', url: 'https://api.github.com/repos/acme/updates' } } };
@@ -1103,14 +1559,13 @@ describe('source-proven historical recovery formats', () => {
       const before = await f.native.storage.list();
       const result = await f.activity.readRecoveryFacts({ human: f.authority.current.human,
         deadline: f.authority.current.deadline, original: f.authority.original, ledger: f.authority.ledger });
-      expect(result.resettable).toBe(name === 'empty' || name === 'read');
-      if (result.resettable) expect(result).toMatchObject({ reason: 'fenced-no-write', origin: { generation: 1 } });
+      expect(result.resettable).toBe(false);
       expect(await f.native.storage.list()).toEqual(before);
       expect(f.unsafe).toEqual([]);
     }));
 
   it.each(['complete', 'missing-attempt', 'duplicate-charge', 'foreign-generation', 'orphan-response'] as const)(
-    'REQ-OPERATOR-210 AC3: %s charged model attempts require complete original ordinal and cache accounting', name => fixture(async f => {
+    'REQ-OPERATOR-210 AC3: %s retired attempt chains do not authorize another model purchase', name => fixture(async f => {
       const firstBody = JSON.stringify({ error: { type: 'server_error' } });
       const finalBody = JSON.stringify({ choices: [{ finish_reason: 'stop' }] });
       const firstKey = 'dispatcher:inference-attempt:1:model:1';
@@ -1137,15 +1592,14 @@ describe('source-proven historical recovery formats', () => {
       const before = await f.native.storage.list();
       const result = await f.activity.readRecoveryFacts({ human: f.authority.current.human,
         deadline: f.authority.current.deadline, original: f.authority.original, ledger: f.authority.ledger });
-      expect(result.resettable).toBe(name === 'complete');
+      expect(result.resettable).toBe(false);
       expect(await f.native.storage.list()).toEqual(before);
       expect(f.unsafe).toEqual([]);
     }));
 
-  it.each([true, false])('REQ-OPERATOR-210 AC3: legacy missing admission requires a committed non-start retirement, retired=%s', retired => fixture(async f => {
+  it.each([true, false])('REQ-OPERATOR-210 AC3: missing admission requires a committed non-start retirement, retired=%s', retired => fixture(async f => {
     await f.native.storage.delete('admission');
     await f.setLedger();
-    f.authority.original.pins = null;
     f.authority.ledger = { ok: true, receipt: null };
     if (retired) {
       const original = await f.activity.readApplicationExecutionFacts(f.authority);

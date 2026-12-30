@@ -1,9 +1,9 @@
-// Build-only inputs for the private Dispatcher qualification. Deployment remains on
-// Wrangler. The second build has synthetic bindings and never reaches the uploader.
-if (process.env.GITHUB_ACTIONS !== 'true') throw new Error('Dispatcher proof is CI-only');
+// Wrangler supplies deployment bindings. Only the test workflow selects the
+// interruption fixture, after validating the real upload.
+if (process.env.GITHUB_ACTIONS !== 'true') throw new Error('Worker packaging is CI-only');
 export default {
   worker: {
-    name: 'codeflare',
+    name: process.env.WORKER_NAME ?? 'codeflare',
     entrypoint: process.env.DISPATCHER_RESUME_TEST === '1'
       ? './__tests__/operators/fixtures/dispatcher-resume.mjs' : './dispatcher-worker.mjs',
     compatibilityDate: '2026-04-01',

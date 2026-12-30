@@ -788,8 +788,8 @@ function dispatcherSourcePreparation(f: ReturnType<typeof fixture>, host = f.hos
       },
     } } as unknown as NonNullable<Env['OPERATOR_ACTIVITY']>;
   const sourceSession = { sessionId: owner.sessionId, sessionGeneration: 1 };
-  const prepare = () => prepareOperatorActivity({ installationId: 'source-install',
-    invocation: { repository: 'owner/repo', pullRequest: 17 }, sourceSession },
+  const prepare = (withSession = false) => prepareOperatorActivity({ installationId: 'source-install',
+    invocation: { repository: 'owner/repo', pullRequest: 17 }, ...(withSession ? { sourceSession } : {}) },
   { human: f.human, accessJwt: 'synthetic-sealed-assertion' }, f.env);
   return { prepare, prepared, sourceSession };
 }
@@ -841,7 +841,7 @@ it.each([0, -1, 1.5, Number.MAX_SAFE_INTEGER + 1])(
     const f = fixture();
     const source = dispatcherSourcePreparation(f);
     source.sourceSession.sessionGeneration = generation;
-    await expect(source.prepare()).rejects.toMatchObject({ statusCode: 400 });
+    await expect(source.prepare(true)).rejects.toMatchObject({ statusCode: 400 });
     expect(source.prepared).toEqual([]);
   });
 
@@ -849,6 +849,7 @@ it('REQ-OPERATOR-058/047: AC1 caller source generation cannot bind or broaden in
   const f = fixture();
   const source = dispatcherSourcePreparation(f);
   source.sourceSession.sessionGeneration = 2;
+  await expect(source.prepare(true)).rejects.toMatchObject({ statusCode: 400 });
   expect(await getPersonalPiSession(f.host, { bucket: owner.bucket, sessionId: owner.sessionId, email: owner.user }, true))
     .toEqual({ generation: 1, groups: ['Engineering'] });
   const result = await source.prepare();

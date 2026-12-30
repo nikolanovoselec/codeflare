@@ -6,7 +6,9 @@ import * as aig from '../../lib/aig-config';
 import type { OperatorPolicy } from '../../operators/policy';
 import type { VerifiedHumanAccessClaims } from '../../lib/jwt';
 import { createOperatorExecutionContext } from '../../operators/execution-context';
-import { DispatcherAuthorityUnavailable, authorizeDispatcherPlan, createDispatcherOperation, parseDispatcherOperation, prepareDispatcherNative } from '../../operators/operator-runtime-capability';
+import { DispatcherAuthorityUnavailable, authorizeDispatcherPlan, createDispatcherOperation, parseDispatcherOperation } from '../../operators/operator-runtime-capability';
+import { dispatcherSdkOwnerContext } from '../../operators/dispatcher-owner-inference';
+import { forwardDispatcherSdkHttp } from '../../operators/dispatcher-sdk-services';
 import type { OperatorRuntimePlan } from '../../operators/activity';
 import type { Env } from '../../types';
 
@@ -26,7 +28,7 @@ afterEach(() => {
 
 async function fixture(identityResponse: IdentityResponse, groupGrant = false, grantIssuer = issuer,
   options: { sourceResponseBytes?: number; sourceBody?: string;
-    inferencePolicies?: { operator?: OperatorPolicy['inference']; installation?: OperatorPolicy['inference'] } } = {}) {
+    routing?: string; inferencePolicies?: { operator?: OperatorPolicy['inference']; installation?: OperatorPolicy['inference'] } } = {}) {
   const now = Math.floor(Date.now() / 1000);
   const human: VerifiedHumanAccessClaims = { subject, email, issuer, audiences: ['operator-audience'],
     issuedAt: now - 1, expiresAt: now + 300, groups: [stableGroup.id] };
@@ -50,13 +52,14 @@ async function fixture(identityResponse: IdentityResponse, groupGrant = false, g
     operator: { id: 'operator', operatorId: 'operator', repositoryId: 417, profile: 'dispatcher', revision: 1,
       policy: { ...policy, inference: options.inferencePolicies?.operator }, invokers: {
       users: groupGrant ? [] : [email], groups: groupGrant ? [{ ...stableGroup, issuer: grantIssuer }] : [],
-    } }, release: { id: 'release', operatorId: 'operator', bundleDigest: 'a'.repeat(64) },
+    } }, release: { id: 'release', operatorId: 'operator', applicationVersion: 3, bundleDigest: 'a'.repeat(64), requestedCapabilities: policy.capabilities },
     manifestJson: JSON.stringify({ schemaVersion: 1, interfaceVersion: 1, id: 'operator',
-      name: 'Source identity fixture', description: 'Current Access identity contract',
+      application: { controlVersion: 1 }, outputSchema: { type: 'object' }, name: 'Source identity fixture', description: 'Current Access identity contract',
       coreVersion: '1', intentVersion: '1', profile: 'dispatcher', inputSchema: { type: 'object' },
       requiredCapabilities: policy.capabilities, artifact: { path: '/operator-bundle.json', sha256: 'a'.repeat(64) } }) };
   const environment = {
     ENCRYPTION_KEY: Buffer.alloc(32, 7).toString('base64'),
+    KV: { get: async () => options.routing ?? null },
     OPERATOR_REGISTRY: { getByName: () => ({ resolveManagementExecution: async () => ({ ok: true, value: selection }) }) },
     CONTAINER: { idFromName: (name: string) => name,
       get: () => ({ claimBucketOwner: async () => 'owned' }) },
@@ -88,25 +91,30 @@ async function fixture(identityResponse: IdentityResponse, groupGrant = false, g
     return true;
   } });
   const prepareNative = async (afterConfigRead: () => void) => {
-    vi.spyOn(access, 'resolveSessionAccessGroup').mockResolvedValue([]);
+    vi.spyOn(access, 'resolveBucketName').mockResolvedValue('owner-bucket');
     vi.spyOn(access, 'loadEnterpriseRouteConfig').mockImplementation(async () => {
       afterConfigRead();
       return { routeCatalog: [], defaultRoute: '', defaultReasoning: '', routeContextWindows: {},
         routeReasoningLevels: {}, modelDisplayNames: {}, piDefaultSource: 'pi-native', allowPersonalPiProviders: true };
     });
-    return prepareDispatcherNative({ plan, env: environment, current: async () => true });
+    return dispatcherSdkOwnerContext({ plan, generation: 1, env: environment, current: async () => true });
   };
   const prepareInference = async () => {
-    vi.spyOn(access, 'resolveSessionAccessGroup').mockResolvedValue([]);
-    vi.spyOn(access, 'loadEnterpriseRouteConfig').mockResolvedValue({ routeCatalog: ['approved', 'other-route'],
-      defaultRoute: 'approved', defaultReasoning: 'off', routeContextWindows: {}, routeReasoningLevels: {}, modelDisplayNames: {} });
+    vi.spyOn(access, 'resolveBucketName').mockResolvedValue('owner-bucket');
+    vi.spyOn(access, 'loadEnterpriseRouteConfig').mockImplementation(async (_env, groups) => ({
+      routeCatalog: ['approved', 'other-route'], defaultRoute: !options.routing || groups?.[0] === 'Engineering' ? 'approved' : 'other-route',
+      defaultReasoning: 'off', routeContextWindows: {}, routeReasoningLevels: {}, modelDisplayNames: {} }));
     vi.spyOn(aig, 'getAigConfig').mockResolvedValue({ gatewayUrl: 'https://gateway.example.test',
       gatewayId: undefined, token: 'synthetic-parent-only' });
-    const inferenceOperation = await parseDispatcherOperation(new Request('https://operator.internal/v1/dispatcher/inference', {
-      method: 'POST', headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ operationId: 'managed-inference', input: { messages: [{ role: 'user', content: 'approved input' }] } }),
-    }));
-    return createDispatcherOperation({ plan, env: environment, operation: inferenceOperation, exports, current: async () => true });
+    const profile = { source: 'managed' as const, provider: 'codeflare-gateway', routeId: 'approved', model: 'approved',
+      api: 'openai-completions', reasoningLevel: 'off' as const, profileDigest: 'a'.repeat(64) };
+    const input = { plan: { ...plan, configuredSelection: profile }, env: environment, generation: 1, current: async () => true };
+    const ownerScope = await dispatcherSdkOwnerContext(input, profile);
+    return async () => (await forwardDispatcherSdkHttp({ ...input, ownerScope, selection: profile, exports,
+      operationId: `model-${'b'.repeat(64)}`, request: new Request('https://api.openai.com/v1/chat/completions', {
+        method: 'POST', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ model: profile.model, messages: [{ role: 'user', content: 'approved input' }] }),
+      }) })).response;
   };
   return { human, prepare, prepareNative, prepareInference, sourceRequests, inferenceRequests,
     afterSourceCurrent: (action: () => void) => { afterSourceCurrent = action; },
@@ -236,7 +244,7 @@ describe('REQ-OPERATOR-045/047: current Access identity gates Dispatcher GET sou
     ['503', () => new Response(null, { status: 503 })],
     ['timeout', () => { throw new DOMException('Timed out', 'TimeoutError'); }],
   ])('REQ-OPERATOR-045/047: %s withholds source and model work as unavailable, not revocation', async (_name, identity) => {
-    const f = await fixture(identity);
+    const f = await fixture(identity, false, issuer, { inferencePolicies: {} });
     await expect(f.authorize()).rejects.toBeInstanceOf(DispatcherAuthorityUnavailable);
     await expect(f.prepare()).rejects.toBeInstanceOf(DispatcherAuthorityUnavailable);
     await expect(f.prepareInference()).rejects.toBeInstanceOf(DispatcherAuthorityUnavailable);
@@ -251,7 +259,10 @@ describe('REQ-OPERATOR-045/047: current Access identity gates Dispatcher GET sou
       ['timeout', () => { throw new DOMException('Timed out', 'TimeoutError'); }],
       ['revoked', () => new Response(null, { status: 401 })],
     ])(`REQ-OPERATOR-047: %s after ${boundary} withholds work without misclassifying unavailable evidence as expiry`, async (fault, identity) => {
-      const f = await fixture(() => Response.json(documentedIdentity));
+      const native: OperatorPolicy['inference'] = { allowedSources: ['pi-native'], routeIds: [], defaultRouteId: null,
+        reasoningLevels: [], defaultReasoningLevel: null, inheritUserDefaults: false };
+      const f = await fixture(() => Response.json(documentedIdentity), false, issuer,
+        { inferencePolicies: { installation: native, operator: native } });
       const changeIdentity = () => f.replaceIdentity(identity);
       let attempt: Promise<unknown>;
       if (boundary === 'source-local-check') {
@@ -358,7 +369,7 @@ describe('REQ-OPERATOR-007/047: managed Dispatcher installed inference intersect
   for (const role of ['operator', 'installation'] as const) {
     it.each(restrictions)(`${role} %s refuses preparation without a substituted upstream request`, async (_name, restriction) => {
       const f = await fixture(() => Response.json(documentedIdentity), false, issuer,
-        { inferencePolicies: { [role]: restriction } });
+        { inferencePolicies: { operator: approved, installation: approved, [role]: restriction } });
       await expect(f.prepareInference()).rejects.toThrow();
       expect(f.inferenceRequests).toEqual([]);
     });
@@ -373,9 +384,22 @@ describe('REQ-OPERATOR-007/047: managed Dispatcher installed inference intersect
     });
   }
 
-  it.each([false, true])('retains the exact human selection for allowed managed policies; legacy omission=%s', async legacy => {
+  it('uses verified routing labels for the default but not as stable-ID invocation grants', async () => {
+    const labels = () => Response.json({ ...documentedIdentity, groups: ['Engineering'] });
+    const options = { routing: 'Engineering,Finance', inferencePolicies: { operator: approved, installation: approved } };
+    const f = await fixture(labels, false, issuer, options);
+    expect((await (await f.prepareInference())()).status).toBe(200);
+    f.replaceIdentity(() => Response.json(documentedIdentity));
+    await expect(f.prepareInference()).rejects.toThrow();
+    expect(f.inferenceRequests).toHaveLength(1);
+    const denied = await fixture(labels, true, issuer, options);
+    await expect(denied.prepareInference()).rejects.toThrow();
+    expect(denied.inferenceRequests).toEqual([]);
+  });
+
+  it.each([false, true])('retains the exact human selection for allowed managed policies; operator omission=%s', async legacy => {
     const f = await fixture(() => Response.json(documentedIdentity), false, issuer,
-      { inferencePolicies: legacy ? {} : { operator: approved, installation: approved } });
+      { inferencePolicies: { ...(legacy ? {} : { operator: approved }), installation: approved } });
     const response = await (await f.prepareInference())();
     expect(response.status).toBe(200);
     expect(f.inferenceRequests).toEqual([{ body: expect.objectContaining({ model: 'approved' }),

@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { AppError, ValidationError } from '../lib/error-types';
 import type { VerifiedHumanAccessClaims } from '../lib/jwt';
 import { openOperatorSecret } from './protected-secrets';
-import { parseDispatcherBundle, parseOperatorBundle, parseOperatorManifest } from './distribution';
+import { parseDispatcherApplication, parseOperatorBundle, parseOperatorManifest, validateDispatcherManifest } from './distribution';
 import type {
   ManagementGrant, ManagementOperatorProfile, ManagementOperatorRealm, ManagementPolicy,
   ManagementRelease, ManagementReleaseCandidate, OperatorRegistry,
@@ -253,12 +253,12 @@ async function acquireRelease(value: unknown, source: { id: string; repositoryId
   const manifestJson = new TextDecoder('utf-8', { fatal: true, ignoreBOM: false }).decode(manifestBytes);
   const manifest = parseOperatorManifest(manifestJson, 'https://github.com/');
   if (manifest.profile !== source.profile || manifest.interfaceVersion !== 1 || manifest.artifact.sha256 !== bundleDigest) throw new Error('GitHub manifest mismatch');
-  const dispatcherBundle = source.profile === 'dispatcher'
-    ? await parseDispatcherBundle(bundleBytes, bundleDigest) : null;
-  if (!dispatcherBundle) await parseOperatorBundle(bundleBytes, bundleDigest);
   const provenance = provenanceSchema.parse(JSON.parse(new TextDecoder('utf-8', { fatal: true, ignoreBOM: false }).decode(files.get('operator-provenance.json')!)));
-  if (!provenance.compilerCommit && !allowLegacyProvenance) throw new Error('Compiler provenance is required');
-  if (dispatcherBundle && dispatcherBundle.sourceCommit !== provenance.sourceCommit) throw new Error('Dispatcher source mismatch');
+  if (!provenance.compilerCommit && (!allowLegacyProvenance || source.profile === 'dispatcher')) throw new Error('Compiler provenance is required');
+  if (source.profile === 'dispatcher') {
+    validateDispatcherManifest(manifest);
+    await parseDispatcherApplication(bundleBytes, bundleDigest, provenance.sourceCommit);
+  } else await parseOperatorBundle(bundleBytes, bundleDigest);
   const approvedBranchRef = source.approvedWorkflow.ref.slice(`${workflowPath}@`.length);
   if (provenance.repositoryId !== source.repositoryId || provenance.manifestDigest !== manifestDigest || provenance.bundleDigest !== bundleDigest
     || provenance.workflow.id !== source.approvedWorkflow.id
@@ -284,6 +284,7 @@ async function acquireRelease(value: unknown, source: { id: string; repositoryId
     id: `${source.id}-${source.sourceRevision}-${remote.id}`, operatorId: source.id, githubReleaseId: remote.id, repositoryId: source.repositoryId,
     sourceRevision: source.sourceRevision, sourceCommit: provenance.sourceCommit, manifestDigest, bundleDigest, interfaceVersion: 1,
     coreVersion: manifest.coreVersion, intentVersion: manifest.intentVersion,
+    ...(source.profile === 'dispatcher' && { applicationVersion: 3 as const }),
     requestedCapabilities: [...manifest.requiredCapabilities], approved: false,
     tagName: remote.tag_name, publishedAt: remote.published_at,
     assets: FILES.map(name => { const asset = remote.assets.find(candidate => candidate.name === name)!; return { id: asset.id, name, digest: digests.get(name)! }; }),

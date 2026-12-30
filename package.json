@@ -19,7 +19,7 @@
     "test:worker": "vitest run",
     "test:node": "vitest run --config vitest.node.config.ts",
     "test:watch": "vitest",
-    "postinstall": "node scripts/fix-broken-sourcemaps.js",
+    "postinstall": "node scripts/fix-broken-sourcemaps.js && node scripts/bundle-dispatcher-oauth.mjs",
     "lint": "oxlint src/ stress/ --deny-warnings",
     "lint:fix": "oxlint src/ stress/ --fix",
     "knip": "knip"

@@ -43,7 +43,8 @@ const applicationSchema: z.ZodType<OperatorApplicationDefinition> = z.strictObje
   controlVersion: z.literal(1),
   configurationSchema: z.record(z.string(), z.json()).optional(),
   githubWriteRepositoriesPath: configurationPointer.optional(),
-  schedule: z.strictObject({ enabledPath: configurationPointer, intervalSecondsPath: configurationPointer }).optional(),
+  schedule: z.strictObject({ enabledPath: configurationPointer, intervalSecondsPath: configurationPointer })
+    .refine(fields => fields.enabledPath !== fields.intervalSecondsPath).optional(),
   recovery: z.strictObject({ label: z.string().min(1).max(80).refine(value => !!value.trim() && !/[\u0000-\u001f\u007f]/u.test(value)),
     description: z.string().min(1).max(512).refine(value => !!value.trim() && !/[\u0000-\u001f\u007f]/u.test(value)),
     prefix: z.string().min(2).max(128).regex(/^[A-Za-z0-9][A-Za-z0-9:_-]*:$/) }).optional(),
@@ -94,31 +95,13 @@ const bundleSchema = z.strictObject({
 }).refine(bundle => Object.prototype.hasOwnProperty.call(bundle.modules, bundle.mainModule)
   && 'js' in bundle.modules[bundle.mainModule]);
 
-/** Approved generated modules; normal deployment metadata grants no resource authority. */
-const dispatcherBundleSchema = z.strictObject({
-  schemaVersion: z.union([z.literal(1), z.literal(2)]),
-  hosting: z.strictObject({
-    kind: z.literal('normal'),
-    binding: z.literal('FLUE_DISPATCHER_AGENT'),
-    className: z.literal('FlueDispatcherAgent'),
-    migrationTag: z.literal('v1'),
-  }).optional(),
-  sourceCommit: z.string().regex(/^[0-9a-f]{40}$/),
-  versions: z.union([
-    z.strictObject({ runtime: z.literal('2.1.0'), vitePlugin: z.literal('2.1.0'), agents: z.literal('0.20.1') }),
-    z.strictObject({ runtime: z.literal('2.2.2'), vitePlugin: z.literal('2.2.2'), agents: z.literal('0.20.1') }),
-    z.strictObject({ runtime: z.literal('2.3.0'), vitePlugin: z.literal('2.3.0'), agents: z.literal('0.20.1') }),
-    z.strictObject({ runtime: z.literal('2.3.0'), vitePlugin: z.literal('2.3.0'), agents: z.literal('0.30.1') }),
-    z.strictObject({ runtime: z.literal('2.3.0'), vitePlugin: z.literal('2.3.0'), agents: z.literal('0.33.0') }),
-  ]),
-  className: z.literal('FlueDispatcherAgent'),
-  compatibilityDate: z.literal('2026-09-10'),
-  compatibilityFlags: z.tuple([z.literal('nodejs_compat')]),
-  mainModule: relativePath,
-  modules: modulesSchema,
-}).refine(bundle => (bundle.schemaVersion === 2) === (bundle.hosting !== undefined)
-  && Object.prototype.hasOwnProperty.call(bundle.modules, bundle.mainModule)
-  && 'js' in bundle.modules[bundle.mainModule]);
+/** A signed application contains only modules; no class, runtime, hosting or outbound settings. */
+const dispatcherApplicationSchema = z.strictObject({
+  schemaVersion: z.literal(3), sourceCommit: z.string().regex(/^[0-9a-f]{40}$/),
+  compatibilityDate: z.literal('2026-09-10'), compatibilityFlags: z.tuple([z.literal('nodejs_compat')]),
+  mainModule: relativePath, modules: modulesSchema,
+}).refine(bundle => Object.hasOwn(bundle.modules, bundle.mainModule) && 'js' in bundle.modules[bundle.mainModule]);
+export type DispatcherApplication = z.infer<typeof dispatcherApplicationSchema>;
 
 /** Validated discovery data; artifact URL is derived, never supplied as authority. */
 export type OperatorManifest = z.infer<typeof manifestSchema> & {
@@ -127,9 +110,6 @@ export type OperatorManifest = z.infer<typeof manifestSchema> & {
 
 /** Approved code/static data only; binding and outbound configuration are parent-owned. */
 export type OperatorBundle = z.infer<typeof bundleSchema>;
-/** Generated Dispatcher class metadata is fixed by the pinned profile build. */
-export type DispatcherBundle = z.infer<typeof dispatcherBundleSchema>;
-
 /** Parse external JSON without exposing its contents or parser diagnostics in errors. */
 function parseJson<T>(json: string, schema: z.ZodType<T>, message: string): T {
   try {
@@ -220,16 +200,37 @@ async function approvedBundleJson(bytes: Uint8Array, digest: string): Promise<st
   }
 }
 
-export async function parseOperatorBundle(bytes: Uint8Array, digest: string): Promise<OperatorBundle> {
-  return parseJson(await approvedBundleJson(bytes, digest), bundleSchema, 'Invalid or incompatible operator artifact');
+/** Validate the application contract before approval. Only Dispatcher packages use
+ * this interface. The standard bundle and its optional legacy metadata are separate. */
+export function validateDispatcherManifest(manifest: OperatorManifest) {
+  if (manifest.profile !== 'dispatcher' || !manifest.application || !manifest.outputSchema
+    || manifest.artifact.path !== '/operator-bundle.json'
+    || manifest.requiredCapabilities.some(value => value !== 'fetch' && value !== 'inference')) {
+    throw new ValidationError('Incompatible Dispatcher manifest');
+  }
+  for (const schema of [manifest.inputSchema, manifest.outputSchema, manifest.application.configurationSchema]) {
+    if (!schema) continue;
+    if (schema.type !== undefined && (typeof schema.type !== 'string'
+      || !['object', 'array', 'string', 'integer', 'number', 'null', 'boolean'].includes(schema.type))) {
+      throw new ValidationError('Invalid Dispatcher schema type');
+    }
+    try { z.fromJSONSchema(schema); }
+    catch { throw new ValidationError('Invalid Dispatcher schema'); }
+  }
 }
 
-/**
- * REQ-OPERATOR-048: Validate the exact generated Flue class contract without
- * evaluating it. Child compatibility is intentionally independent of the
- * unchanged parent Worker and legacy default-entrypoint bundle contract.
- */
-export async function parseDispatcherBundle(bytes: Uint8Array, digest: string): Promise<DispatcherBundle> {
-  return parseJson(await approvedBundleJson(bytes, digest), dispatcherBundleSchema,
-    'Invalid or incompatible Dispatcher artifact');
+/** Validate without replacing the original JSON with a parsed or defaulted projection. */
+export function validateDispatcherData(schema: Record<string, unknown>, value: unknown, kind: 'input' | 'configuration' | 'result') {
+  try { z.fromJSONSchema(schema).parse(value); }
+  catch { throw new ValidationError(`Invalid Dispatcher ${kind}`); }
+}
+
+export async function parseDispatcherApplication(bytes: Uint8Array, digest: string, commit: string): Promise<DispatcherApplication> {
+  const application = parseJson(await approvedBundleJson(bytes, digest), dispatcherApplicationSchema, 'Invalid Dispatcher application');
+  if (application.sourceCommit !== commit) throw new ValidationError('Dispatcher source mismatch');
+  return application;
+}
+
+export async function parseOperatorBundle(bytes: Uint8Array, digest: string): Promise<OperatorBundle> {
+  return parseJson(await approvedBundleJson(bytes, digest), bundleSchema, 'Invalid or incompatible operator artifact');
 }

@@ -32,6 +32,102 @@ const active = { activityId: 'activity-1', operatorId: 'reviewer', executionStat
   cleanupStatus: 'pending' as const, collectionStatus: 'unavailable' as const,
   attention: false, sessionId: 'session-1', source: 'Repository dispatch', updatedAt: new Date().toISOString() };
 
+describe('REQ-OPERATOR-083/084/108: direct run diagnostics', () => {
+  it('opens the selected run in one action and pages, exports and reopens via passive v2 only', async () => {
+    const run = { ...active, activityId: 'chosen-run', operatorId: 'dispatcher', sessionId: null };
+    listMock.mockResolvedValue({ items: [active, run] });
+    // Ordinary detail can resume cold work. Model that consequence even if the UI
+    // discards the response, and keep the real v2 client and schema validation.
+    const effects: string[] = [];
+    detailMock.mockImplementation(async id => { effects.push(`resume ${id}`); return null; });
+    cancelMock.mockImplementation(async id => { effects.push(`cancel ${id}`); });
+    const base = `/api/operator-activities/${run.activityId}/diagnostics/v2`;
+    const common = { version: 2, activityId: run.activityId, capturedAt: 1000, consistency: 'stable-binding',
+      binding: { generation: 1, artifactDigest: 'a'.repeat(64), inputDigest: 'b'.repeat(64) },
+      highWater: { events: 3, operations: 0 }, health: { status: 'available', sdkImport: 'host-persisted', gaps: [] },
+      retention: { epoch: 0, firstSequence: 1, lastSequence: 3, routineLimit: 1536, failureLimit: 64, terminalLimit: 64,
+        evictedRoutine: 0, droppedFailure: 0, droppedTerminal: 0, oversized: 0, rejected: 0 } };
+    const correlation = { logicalOrdinal: 3, hostAttemptIndex: 1, submissionDigest: 'c'.repeat(64),
+      rootDigest: 'd'.repeat(64), deliveryDigest: 'e'.repeat(64) };
+    const events = [['delivery', 'accepted', 'none'], ['tool', 'failed', 'tool-json-invalid'], ['effect', 'unknown', 'effect-unknown']]
+      .map(([boundary, outcome, code], i) => ({ kind: 'event', id: `e-${i + 1}`, sequence: i + 1, generation: 1,
+        timestamp: i + 1, boundary, outcome, code, correlation, owner: 'host', evidence: 'observed', origin: 'state-transition',
+        source: { package: 'codeflare', boundary, baseVersion: null, patchSetDigest: null, status: 'unavailable', frames: [] } }));
+    const summary = { ...common, capture: 'enabled', capabilities: [],
+      rawCapture: { status: 'unacknowledged', verified: 2, pending: 0, missing: null, unacknowledged: 1 },
+      provenance: { hostRevision: null, sdkBaseRuntime: '3.0.0-beta.4', sdkBaseAgents: null, patchSetDigest: null },
+      sdkBinding: { status: 'available', rootDigest: correlation.rootDigest, submissionDigest: correlation.submissionDigest },
+      fence: { generation: 1, timestamp: 4, boundary: 'settlement', code: 'settlement-failed', uncertain: true },
+      diagnosis: { state: 'observed-failure', executionStatus: 'unknown', code: 'settlement-failed',
+        settlement: 'model_error', lastConfirmedId: 'e-1', failedId: 'e-3', nextCheck: 'inspect-failure', unresolvedEffects: [{ id: 'e-3', correlation }],
+        firstFailure: { id: 'e-2', generation: 1, boundary: 'tool', code: 'tool-json-invalid', correlation: { ...correlation, taskId: 7 },
+          previousSuccess: { id: 'e-1', boundary: 'delivery' }, disposition: 'continued' },
+        platform: { status: 'matched', eventId: 'e-2', actor: 'OperatorActivity', outcome: 'exceededMemory' } } };
+    const page = { ...common, records: events, sourceOrder: 'diagnostic-sequence-then-operation-storage-key',
+      retainedStatus: 'complete', pageStatus: 'complete', nextCursor: null };
+    let access: 'idle' | 'allowed' | 'denied' = 'idle';
+    const responses = new Map<string, unknown>([
+      [base, summary], [`${base}/history`, { ...page, records: events.slice(0, 2), nextCursor: 'next', pageStatus: 'more' }],
+      [`${base}/history?cursor=next`, { ...page, records: events.slice(2) }],
+      [`${base}/export`, { ...page, snapshotDigest: '1'.repeat(64), partDigest: '2'.repeat(64) }],
+    ]);
+    const downloads: string[] = [];
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
+      downloads.push(this.download);
+    });
+    vi.stubGlobal('URL', class extends URL {
+      static createObjectURL() { return 'blob:diagnostics'; }
+      static revokeObjectURL() {}
+    });
+    vi.stubGlobal('fetch', async (input: string, init?: RequestInit) => {
+      const url = new URL(input, window.location.origin);
+      const path = url.pathname + url.search;
+      if (access === 'idle' || !responses.has(path) || init?.method !== 'GET' || init.cache !== 'no-store'
+        || init.credentials !== 'same-origin' || init.body !== undefined) effects.push(`unexpected request ${path}`);
+      if (access !== 'allowed') return Response.json({ error: 'PRIVATE_ACCESS_DENIED' }, { status: 404 });
+      return Response.json(responses.get(path), { headers: { 'cache-control': 'no-store' } });
+    });
+    const action = async () => {
+      const view = await screen.findByRole('button', { name: `View ${run.activityId}` });
+      const button = within(view.closest('article')!).getByRole('button', { name: /diagnostic/i });
+      button.focus();
+      expect(button).toHaveFocus();
+      expect(button.tabIndex).toBeGreaterThanOrEqual(0);
+      await fireEvent.click(button);
+      return within(await screen.findByRole('region', { name: /activity diagnostics/i }));
+    };
+    try {
+      render(() => <OperatorActivityButton enabled />);
+      await fireEvent.click(screen.getByRole('button', { name: /operator activity/i }));
+      await screen.findByRole('button', { name: `View ${run.activityId}` });
+      access = 'allowed';
+      const panel = await action();
+      // All of this must be understandable without expanding the technical timeline.
+      expect(await panel.findByText(/OperatorActivity/)).toBeVisible();
+      const visibleFact = (pattern: RegExp) => panel.getAllByText(pattern).find(node => !node.closest('details:not([open])'))!;
+      for (const fact of [/memory/i, /delivery/i, /Pi task 7/i, /JSON handoff/i, /settlement/i, /unacknowledged/i, /uncertain|unresolved/i, /do not replay/i]) {
+        expect(visibleFact(fact)).toBeVisible();
+      }
+      expect(await panel.findByText(/view record e-1/i)).not.toBeVisible();
+      await fireEvent.click(panel.getByText(/timeline technical details and retained records/i));
+      await fireEvent.click(await panel.findByRole('button', { name: /next history page/i }));
+      expect(await panel.findByRole('button', { name: /view record e-3/i })).toBeVisible();
+      await fireEvent.click(panel.getByRole('button', { name: /export metadata/i }));
+      expect(await panel.findByRole('link', { name: /save metadata/i })).toBeVisible();
+      expect(downloads).toEqual(['chosen-run-diagnostics.json']);
+      await fireEvent.click(screen.getByRole('button', { name: /back to activities/i }));
+      access = 'denied';
+      const denied = await action();
+      expect(await denied.findByRole('alert')).toHaveTextContent(/access|permission|not available/i);
+      expect(denied.queryByText(/OperatorActivity|PRIVATE_ACCESS_DENIED/)).toBeNull();
+      expect(denied.queryByRole('link', { name: /save metadata/i })).toBeNull();
+      expect(effects).toEqual([]);
+    } finally {
+      cleanup(); click.mockRestore(); vi.unstubAllGlobals(); cancelMock.mockReset();
+    }
+  });
+});
+
 describe('REQ-OPERATOR-086: regional run timestamps', () => {
   it.each([
     { locale: 'de-CH', timeZone: 'Europe/Zurich', instant: '2026-11-10T13:05:06.000Z' },

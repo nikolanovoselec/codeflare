@@ -1,6 +1,8 @@
 import { Buffer } from 'node:buffer';
 import { describe, expect, it } from 'vitest';
 import { emitRaw } from '../../../host/src/operator-raw-logging';
+import { within } from '../helpers/pending-recipient';
+import { parseApplicationDecision } from '../../operators/application-workflow';
 import { encryptForKV, decryptFromKV, getOrImportKey } from '../../lib/kv-crypto';
 import { createOwnerRawCaptureStorage, createRawCapture, readRawCapture, verifyRawCapture, discoverRawCaptures, exportRawCapture, captureRawInteraction, captureRawTransaction,
   type RawCaptureBinding, type RawCaptureScope, type RawCaptureStorage, type RawCapture, type RawCaptureReceipt } from '../../operators/raw-capture-storage';
@@ -204,6 +206,54 @@ it('OFF never evaluates interaction suppliers and diagnostic failure preserves r
   expect(await captureRawInteraction(failed, 'success', () => result, async () => result)).toBe(result);
   await expect(captureRawInteraction(failed, 'failure', () => result, async () => { throw original; })).rejects.toBe(original);
   expect((await failed.finish('failed')).status).toBe('incomplete');
+});
+
+it.each([false, true])('REQ-OPERATOR-090/091/223: logging %s leaves decisions and fenced writes independent of a stalled parent sink', async enabled => {
+  const f = boundary();
+  let release!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  const outstanding = new Set<Promise<unknown>>();
+  const capture = f.create(binding, { enabled, storage: async () => { await gate; return f.storage; },
+    schedule(work) { outstanding.add(work); void work.finally(() => outstanding.delete(work)); } });
+  const decision = { kind: 'complete', checkpoint: null, result: { summary: CANARY.repeat(8192) } };
+  const effects: string[] = [];
+  const cancelled = new AbortController();
+  const denial = new Error('Grant denied');
+  let authorized = true, evaluated = 0;
+  // Synthetic effect recipient; the decision parser, interaction, queue and archive are real.
+  const apply = () => captureRawInteraction(capture, 'apply', () => { evaluated++; return decision; }, async () => {
+    cancelled.signal.throwIfAborted();
+    if (!authorized) throw denial;
+    const parsed = parseApplicationDecision(decision, 1024 * 1024);
+    effects.push(parsed.kind);
+    return parsed;
+  });
+  try {
+    for (let index = 0; index < 1024; index++) capture.record('tool', () => { evaluated++; return { index, text: CANARY }; });
+    expect(await within(apply(), 'decision while capture storage is stalled')).toEqual(decision);
+    authorized = false;
+    await expect(within(apply(), 'revoked effect while capture storage is stalled')).rejects.toBe(denial);
+    cancelled.abort(new DOMException('Cancelled', 'AbortError'));
+    await expect(within(apply(), 'cancelled effect while capture storage is stalled')).rejects.toBe(cancelled.signal.reason);
+    expect(effects).toEqual(['complete']);
+    expect(evaluated).toBe(enabled ? 1027 : 0);
+    expect(outstanding.size).toBe(Number(enabled));
+    expect(f.objects.size).toBe(0);
+  } finally {
+    release();
+    await Promise.allSettled(outstanding);
+  }
+  const receipt = await capture.finish('cancelled');
+  expect(receipt).toMatchObject({ status: enabled ? 'complete' : 'disabled', termination: 'cancelled', records: enabled ? 1030 : 0 });
+  expect(effects).toEqual(['complete']);
+  if (!enabled) { expect(f.objects.size).toBe(0); return; }
+  const archive = await read(f);
+  expect(archive.status).toBe('complete');
+  expect(archive.records.filter(row => row.stage === 'tool').map(row => row.value)).toEqual(
+    Array.from({ length: 1024 }, (_, index) => ({ index, text: CANARY })));
+  expect(archive.records.filter(row => row.stage === 'apply-response')).toEqual([{ stage: 'apply-response', value: decision }]);
+  expect(archive.records.filter(row => row.stage === 'apply-error')).toHaveLength(2);
+  expect([...f.objects.values()].join('')).not.toContain(CANARY);
 });
 
 it('captures business transaction reads and computed writes without entering its capture sink before commit', async () => {

@@ -32,7 +32,7 @@ export function projectError(error: unknown) {
       .update(Buffer.from(message.slice(0, 8192), 'utf8').subarray(0, 8192)).digest('hex'),
     messageTruncated: message !== null && (message.length > 8192 || Buffer.byteLength(message, 'utf8') > 8192),
     allowedOriginFrames: [...(stack?.slice(0, 16384).matchAll(
-      /(?:src\/operators\/(?:activity|dispatcher-scheduler)\.ts|node_modules\/agents\/(?:src\/(?:[A-Za-z0-9_-]+\/)*[A-Za-z0-9_-]+\.ts|dist\/[A-Za-z0-9_-]+\.js)|node_modules\/\.vite\/deps\/agents(?:_lifecycle)?\.js):\d+:\d+/g,
+      /(?:src\/operators\/activity\.ts|node_modules\/agents\/(?:src\/(?:[A-Za-z0-9_-]+\/)*[A-Za-z0-9_-]+\.ts|dist\/[A-Za-z0-9_-]+\.js)|node_modules\/\.vite\/deps\/agents(?:_lifecycle)?\.js):\d+:\d+/g,
     ) ?? [])].slice(0, 8).map(match => match[0]),
   };
 }

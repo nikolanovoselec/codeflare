@@ -2,18 +2,24 @@ import { z } from 'zod';
 import { createHash } from 'node:crypto';
 import { Buffer } from 'node:buffer';
 import { createLogger } from '../lib/logger';
-import type { DispatcherBundle } from './distribution';
-import { producerCodes } from './dispatcher-diagnostic-wire';
 import { dispatcherRefusalReasons, dispatcherRefusalDispositions, transportDiagnosticShape } from './dispatcher-refusal';
+
+// Closed v2 display codes only. No private producer endpoint accepts these as facts.
+const producerCodes = ['none', 'unknown', 'schema-validation', 'target-admission', 'persisted-target',
+  'repository-scope', 'immutable-ref', 'discovery-incomplete', 'source-incomplete', 'source-http', 'source-redirect',
+  'source-transport', 'source-format', 'source-secret', 'source-provenance', 'decision-missing', 'decision-conflict',
+  'already-sealed', 'not-sealed', 'citation-provenance', 'upgrade-evidence', 'decisions-incomplete', 'receipt-unavailable',
+  'capacity', 'result-size', 'merge-decision', 'comment-receipt', 'results-incomplete', 'effect-unknown',
+  'effect-denied', 'provider-token-bound', 'provider-fetch', 'provider-http', 'runtime-shape'] as const;
 
 export const boundaries = ['artifact', 'admission', 'construction', 'submission', 'scheduling', 'delivery', 'model',
   'inference-response', 'canonical-commit', 'tool', 'effect', 'recovery', 'settlement', 'continuation', 'fence',
   'release', 'platform', 'recorder'] as const;
-const reasonCodes = ['none', 'unclassified', 'artifact-unavailable', 'artifact-mismatch', 'admission-denied',
+export const reasonCodes = ['none', 'unclassified', 'artifact-unavailable', 'artifact-mismatch', 'admission-denied',
   'authority-expired', 'authority-denied', 'stale-drive', 'startup-failed', 'submission-failed', 'sse-json-invalid',
   'provider-failed', 'stream-failed', 'response-unusable', 'canonical-append-failed', 'tool-failed', 'effect-unknown',
   'settlement-failed', 'journal-unaccounted', 'continuation-not-ready', 'cancelled', 'deadline-expired', 'cleanup-failed',
-  'capacity-exhausted', 'recorder-unavailable', 'platform-evidence-required'] as const;
+  'capacity-exhausted', 'recorder-unavailable', 'platform-evidence-required', 'tool-json-invalid', 'model-input-invalid', 'journal-read-denied', 'profile-unavailable'] as const;
 export const gaps = ['legacy-uncaptured', 'sdk-import-incomplete', 'platform-evidence-required', 'routine-evicted',
   'failure-overflow', 'terminal-overflow', 'oversized-record', 'invalid-record', 'error-truncated',
   'recorder-unavailable', 'source-unverified', 'logging-disabled'] as const;
@@ -85,25 +91,27 @@ export const errorSchema = z.strictObject({ ...causeSchema.shape,
   publicCode: z.enum([...producerCodes, 'journal-unaccounted']).nullable(), causes: z.array(causeSchema).max(3), loss: z.array(z.enum(errorLoss)).max(6),
   fingerprintScope: z.enum(['full', 'bounded', 'unavailable']), ...transportDiagnosticShape,
   admissionType: z.enum(sdkAdmissionTypes).optional(), sdkService: sdkServiceFailureSchema.optional(), journal: journalFailureSchema.optional() });
-export const correlationSchema = z.strictObject({ logicalOrdinal: counter.optional(), hostAttemptIndex: counter.optional(),
+export const correlationSchema = z.strictObject({ taskId: counter.optional(), toolCallDigest: digestSchema.optional(),
+  logicalOrdinal: counter.optional(), hostAttemptIndex: counter.optional(),
   chargedOrdinal: counter.optional(), sdkAttemptDigest: digestSchema.optional(), submissionDigest: digestSchema.optional(),
   deliveryDigest: digestSchema.optional(), requestDigest: digestSchema.optional(), responseDigest: digestSchema.optional(),
   rootDigest: digestSchema.optional(), streamIncarnationDigest: digestSchema.optional(), sdkBatchSequence: counter.optional(),
   sdkProducerEpoch: counter.optional(), sdkProducerSequence: counter.optional(), sdkRecordIndex: counter.optional() });
-const recordTypes = ['assistant_message_started', 'assistant_tool_call', 'assistant_message_completed', 'tool_outcome',
-  'tool_results_committed', 'agent_start_run', 'agent_finish_cycle', 'message_data_write', 'submission_settled',
-  'tool_step_settled', 'signal', 'state_write'] as const;
-const privateId = z.string().min(1).max(512);
-export const runtimeSchema = z.strictObject({ version: z.literal(1), captureId: digestSchema, sequence: counter.min(1), timestamp: counter,
-  boundary: z.enum(boundaries), outcome: z.enum(['started', 'accepted', 'applied', 'committed', 'completed', 'failed', 'recovered', 'unknown', 'released', 'suppressed']),
-  code: z.enum(reasonCodes), origin: z.enum(['originating', 'catching', 'state-transition']), source: sourceSchema,
-  error: errorSchema.optional(), sdk: z.strictObject({ rootUid: privateId.optional(), submissionId: privateId.optional(),
-    attemptId: privateId.optional(), streamIncarnation: privateId.optional(), batchSequence: counter.optional(),
-    producerEpoch: counter.optional(), producerSequence: counter.optional(), recordIndex: counter.optional(),
-    recordType: z.enum(recordTypes).optional(), inputApplied: z.boolean().optional(),
-    settlement: z.enum(['reserved', 'canonical', 'finalized', 'unknown']).optional() }).optional(),
-  local: z.strictObject({ through: counter, dropped: counter, status: z.enum(['captured', 'loss', 'unavailable']) })
-}).refine(record => record.boundary === record.source.boundary && record.local.through >= record.sequence && !record.error?.sdkService && !record.error?.journal && record.error?.publicCode !== 'journal-unaccounted' && record.code !== 'journal-unaccounted');
+export const diagnosticStep = z.strictObject({ name: z.enum(['credential-read', 'policy-check', 'network', 'parse',
+  'settings-read', 'settings-parse', 'settings-final-guard', 'grant-check', 'application-plan', 'journal-lookup',
+  'model-input', 'tool-json', 'trigger', 'package', 'collection', 'cleanup']),
+  durationMs: counter.optional(), elapsedMs: counter.optional(), reason: z.enum(['local-timeout', 'denied', 'unavailable']).optional(),
+  boundary: z.enum(['before-r2', 'response-body']).optional(), status: z.number().int().min(100).max(599).optional(),
+  upstreamDigest: digestSchema.optional() });
+export type DiagnosticStep = z.infer<typeof diagnosticStep>;
+/** Essential, parent-only failure. Neither child data nor an optional SDK report may supply it. */
+export const handoff = z.strictObject({ boundary: z.enum(boundaries), correlation: correlationSchema, replayed: z.boolean().optional() });
+export const dispatcherFunctionalFailure = z.strictObject({ generation: counter, ...handoff.shape,
+  code: z.enum(reasonCodes), step: diagnosticStep.optional(),
+  previousSuccess: handoff.optional(), disposition: z.literal('recovered').optional(), sdkService: sdkServiceFailureSchema.optional(),
+  reason: z.enum(['model_error', 'faulted']).optional(), transportStatus: z.number().int().min(300).max(599).optional(),
+});
+export type DispatcherFunctionalFailure = z.infer<typeof dispatcherFunctionalFailure>;
 const preparationSchema = z.strictObject({ step: z.enum(['parse', 'capability']),
   failureClass: z.enum(['body-limit', 'invalid-json', 'invalid-wire', 'request-denied', 'authority-denied']),
   route: z.enum(['inference', 'source', 'github-read', 'github-comment', 'github-merge', 'receipt', 'resolve', 'unknown']),
@@ -118,9 +126,10 @@ export const eventSchema = z.strictObject({ kind: z.literal('event'), id: z.stri
   boundary: z.enum(boundaries), outcome: z.enum(['started', 'accepted', 'applied', 'committed', 'completed', 'failed', 'recovered', 'unknown', 'released', 'suppressed']),
   code: z.enum(reasonCodes), evidence: z.enum(['observed', 'unavailable']), origin: z.enum(['originating', 'catching', 'state-transition']),
   correlation: correlationSchema, source: sourceSchema, error: errorSchema.optional(), preparation: preparationSchema.optional(),
-  publicSdk: publicSdkMetadataSchema.optional(),
+  publicSdk: publicSdkMetadataSchema.optional(), step: diagnosticStep.optional(),
   capsuleId: z.string().regex(/^(f-[1-9][0-9]*|t-[0-9]+)$/).optional()
 }).refine(record => record.id === `e-${record.sequence}` && record.boundary === record.source.boundary
+  && (!record.step || record.owner === 'host')
   && (!record.publicSdk || record.owner === 'sdk' && record.source.package === '@flue/runtime'
     && record.source.patchSetDigest === null && record.source.status === 'partial' && record.source.frames.length === 0
     && record.correlation.sdkAttemptDigest === undefined && record.correlation.sdkBatchSequence === undefined
@@ -133,7 +142,6 @@ export const eventSchema = z.strictObject({ kind: z.literal('event'), id: z.stri
   && (!record.preparation || record.owner === 'host' && record.outcome === 'failed'
     && (record.preparation.step === 'parse' ? record.boundary === 'tool' && record.code === 'tool-failed'
       : record.boundary === 'admission' && (record.code === 'authority-denied' || record.code === 'platform-evidence-required'))));
-export type RuntimeEnvelope = z.infer<typeof runtimeSchema>;
 export type DiagnosticEvent = z.infer<typeof eventSchema>;
 export type DiagnosticBinding = z.infer<typeof bindingSchema>;
 export type ErrorMetadata = z.infer<typeof errorSchema>;
@@ -156,7 +164,7 @@ export function recordActivityRpcCheckpoint(ctx: DurableObjectState, checkpoint:
     if (!seen) { seen = new Set(); receiverCheckpoints.set(ctx, seen); }
     if (seen.has(checkpoint)) return;
     seen.add(checkpoint);
-    createLogger('operator-activity').info('Prospective Renovate receiver checkpoint', {
+    createLogger('operator-activity').info('Operator Activity receiver checkpoint', {
       checkpoint, receiverDigest: activityRpcReceiverDigest(ctx.id),
     });
   } catch { /* Diagnostics cannot replace constructor, storage or RPC outcomes. */ }
@@ -172,17 +180,6 @@ export function decodeOpaque(value: string, limit: number): string {
   if (bytes.toString('base64url') !== value) throw new Error('Invalid encoding');
   return new TextDecoder('utf-8', { fatal: true, ignoreBOM: false }).decode(bytes);
 }
-const headerSchema = z.strictObject({ version: z.literal(1), records: z.array(runtimeSchema).max(64),
-  outbox: z.strictObject({ through: counter, dropped: counter, status: z.enum(['available', 'loss', 'unavailable']) }) });
-export function readSdkDiagnosticHeader(response: Response): z.infer<typeof headerSchema> | null {
-  try {
-    const value = JSON.parse(decodeOpaque(response.headers.get('x-codeflare-sdk-diagnostics') ?? '', 16384));
-    const parsed = headerSchema.parse(value);
-    if (parsed.records.some(record => diagnosticBytes(record) > 8192)) return null;
-    return parsed;
-  } catch { return null; }
-}
-
 /** Snapshot only own data descriptors. Never call arbitrary toString, message/stack/cause getters. */
 function captureDiagnosticErrorInternal(original: unknown): ErrorMetadata {
   const loss = new Set<typeof errorLoss[number]>();
@@ -259,37 +256,5 @@ export function captureError(original: unknown): ErrorMetadata {
     loss: ['unsafe-error-access', 'uninspectable-throw'], fingerprintScope: 'unavailable' }; }
 }
 
-const mappedSource = z.strictObject({ repository: sourceFrameSchema.shape.repository, commit: sourceFrameSchema.shape.commit,
-  path: sourceFrameSchema.shape.path, sha256: digestSchema });
-const provenanceSchema = z.strictObject({ schemaVersion: z.literal(1), kind: z.literal('codeflare-sdk-diagnostics'),
-  capabilities: z.array(z.enum(['origin-error-v1', 'strict-sse-v1', 'sdk-attempt-v1', 'canonical-commit-v1',
-    'settlement-finalization-v1', 'cleanup-error-v1', 'local-outbox-v1'])).max(7),
-  basePackages: z.array(z.strictObject({ name: z.enum(['@flue/runtime', 'agents']), version: z.string().max(128),
-    integrity: z.string().max(256), tarballSha256: digestSchema })).max(2),
-  targets: z.array(z.strictObject({ package: z.enum(['@flue/runtime', 'agents']), version: z.string().max(128),
-    path: z.string().max(512), originalSha256: digestSchema, transformedSha256: digestSchema })).max(64),
-  sources: z.array(mappedSource).max(128), patches: z.array(z.strictObject({ path: z.string().max(512), sha256: digestSchema })).max(32),
-  applicatorSha256: digestSchema, patchSetDigest: digestSchema });
-export type SdkProvenance = z.infer<typeof provenanceSchema>;
-export function readSdkProvenance(bundle: DispatcherBundle): SdkProvenance | null {
-  try {
-    const module = bundle.modules['codeflare/sdk-diagnostics-provenance.json'];
-    if (!module || !('text' in module) || Buffer.byteLength(module.text) > 65536) return null;
-    const parsed = provenanceSchema.parse(JSON.parse(module.text));
-    const { patchSetDigest, ...manifest } = parsed;
-    if (hashDiagnostic(canonicalDiagnostic(manifest)) !== patchSetDigest
-      || !parsed.basePackages.some(pkg => pkg.name === '@flue/runtime' && pkg.version === bundle.versions.runtime)
-      || !parsed.basePackages.some(pkg => pkg.name === 'agents' && pkg.version === bundle.versions.agents)) return null;
-    return parsed;
-  } catch { return null; }
-}
-export function sourceMatches(source: DiagnosticSource, provenance: SdkProvenance): boolean {
-  if (source.patchSetDigest !== provenance.patchSetDigest) return false;
-  if (source.package === '@flue/runtime' || source.package === 'agents') {
-    if (!provenance.basePackages.some(pkg => pkg.name === source.package && pkg.version === source.baseVersion)) return false;
-  } else if (source.baseVersion !== null || source.package === 'cloudflare') return false;
-  return source.frames.every(frame => provenance.sources.some(mapping => mapping.repository === frame.repository
-    && mapping.commit === frame.commit && mapping.path === frame.path));
-}
 export const hostSource = (boundary: Boundary): DiagnosticSource => ({ package: 'codeflare', boundary,
   baseVersion: null, patchSetDigest: null, status: 'unavailable', frames: [] });

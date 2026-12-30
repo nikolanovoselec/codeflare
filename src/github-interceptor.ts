@@ -31,6 +31,7 @@ import { forwardPersonalPi, type PersonalPiProps } from './lib/personal-pi-forwa
 import type { Env } from './types';
 import { isEnterpriseMode } from './lib/subscription';
 import { getValidGithubToken } from './lib/github-token';
+import { hasStrictGatewayEgress } from './lib/controller-egress';
 import { decideOperatorGithub } from './operators/interception-policy';
 import type { OperatorPolicy } from './operators/policy';
 import { prepareJwtStampedRequest, type JwtStampingAuthority, type JwtStampingPolicy } from './operators/jwt-stamping';
@@ -133,6 +134,7 @@ interface GithubInterceptorProps extends PersonalPiProps {
   strict?: boolean;
   /** Parent-bound narrowing profile. Absence preserves ordinary human behavior. */
   operatorPolicy?: OperatorPolicy;
+  dispatcher?: { activityId: string; generation: number; operationId: string; responseBytes: number };
   jwtStamping?: JwtStampingPolicy;
   jwtAuthority?: JwtStampingAuthority;
   /** Parent-bound ordinary Enterprise session reference, never human credentials. */
@@ -213,14 +215,26 @@ export class GitHubInterceptor extends WorkerEntrypoint<Env> {
     if (strict && !this.env.EGRESS) {
       return jsonError(503, 'EGRESS_UNAVAILABLE', 'Strict gateway egress unavailable');
     }
-    const send = strict ? this.env.EGRESS!.fetch.bind(this.env.EGRESS) : fetch;
+    const upstreamFetch = strict ? this.env.EGRESS!.fetch.bind(this.env.EGRESS) : fetch;
+    const dispatcher = props.dispatcher;
+    const authorize = async () => {
+      if (!dispatcher || request.signal.aborted || await hasStrictGatewayEgress(this.env) !== strict
+        || !await this.env.OPERATOR_ACTIVITY?.getByName(dispatcher.activityId)
+          .dispatcherSourceCurrent(dispatcher.generation, dispatcher.operationId, request.method, request.url, bucket)
+        || request.signal.aborted) throw new Error('Dispatcher authority changed');
+    };
+    const send = !dispatcher ? upstreamFetch : async (outbound: Request) => {
+      await authorize();
+      outbound.signal.throwIfAborted();
+      return upstreamFetch(outbound);
+    };
 
     let token: string | null;
     try {
-      token = await getValidGithubToken(this.env, bucket);
+      token = await getValidGithubToken(this.env, bucket, dispatcher ? { send, authorize } : undefined);
     } catch (err) {
       console.error('GitHubInterceptor: token lookup failed', {
-        error: err instanceof Error ? err.message : String(err),
+        error: dispatcher ? 'Dispatcher credential unavailable' : err instanceof Error ? err.message : String(err),
       });
       return jsonError(502, 'GITHUB_TOKEN_LOOKUP_FAILED', 'GitHub credential lookup failed');
     }
@@ -328,9 +342,28 @@ export class GitHubInterceptor extends WorkerEntrypoint<Env> {
     } catch (err) {
       observedPush?.abort();
       console.error('GitHubInterceptor: upstream fetch failed', {
-        error: err instanceof Error ? err.message : String(err),
+        error: dispatcher ? 'Dispatcher upstream unavailable' : err instanceof Error ? err.message : String(err),
       });
       return jsonError(502, 'GITHUB_FETCH_FAILED', 'Failed to reach GitHub');
+    }
+
+    if (dispatcher) {
+      // Only this boundary knows the injected token. Do not let a reflected
+      // credential reach the journal, raw capture, headers or application.
+      if (!upstream.ok) {
+        void upstream.body?.cancel().catch(() => undefined);
+        return new Response(null, { status: upstream.status });
+      }
+      const allowed = new Headers();
+      for (const name of ['content-type', 'etag', 'last-modified', 'date', 'link']) {
+        const value = upstream.headers.get(name);
+        if (value !== null && !value.includes(token)) allowed.set(name, value);
+      }
+      const bytes = await readBoundedResponse(upstream, dispatcher.responseBytes, 'GitHub response', request.signal);
+      if (new TextDecoder('utf-8', { fatal: true }).decode(bytes).includes(token)) {
+        return jsonError(502, 'GITHUB_RESPONSE_DENIED', 'Unsafe GitHub response');
+      }
+      return new Response(bytes.length ? bytes : null, { status: upstream.status, headers: allowed });
     }
 
     // A bounded session-bound Pi evidence submission rides only a successful

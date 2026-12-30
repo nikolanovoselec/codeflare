@@ -26,7 +26,7 @@ beforeEach(() => {
   serve = () => json({ items: [summary] });
   sessionRead = () => json({ sessions: [] });
   preview = { name: 'Synthetic Application', version: 'v0.1.2', description: 'Synthetic package invocation.',
-    application: { controlVersion: 1 }, inputSchema, guidedAssessment: false, guidedMode: null, requiresSourceHost: false };
+    application: { controlVersion: 1 }, inputSchema, guidedAssessment: false, guidedMode: null };
   previewWire = () => preview;
   vi.stubGlobal('fetch', (url: string, init?: RequestInit) => {
     const target = new URL(url, window.location.origin);
@@ -179,7 +179,7 @@ describe('REQ-OPERATOR-049: human-owned invocation and activity', () => {
   });
   it('REQ-OPERATOR-058: AC7 requires a compatible application release for an unsupported installed package', async () => {
     window.history.replaceState({}, '', '/operators?invoke=installation-1');
-    preview = { name: 'Another Dispatcher', version: 'v2', guidedAssessment: false, guidedMode: null, requiresSourceHost: false };
+    preview = { name: 'Another Dispatcher', version: 'v2', guidedAssessment: false, guidedMode: null };
     render(() => <OperatorManagement />);
     expect(await screen.findByText(/does not expose the application control contract.*compatible release.*Another Dispatcher/)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Start run' })).not.toBeInTheDocument();
@@ -328,7 +328,6 @@ describe('REQ-OPERATOR-049: human-owned invocation and activity', () => {
 function sessionIndependentLaunchFixture() {
   window.history.replaceState({}, '', '/operators?invoke=installation-1&repository=attacker%2Foverride&pullRequest=42&sourceSession=ownersession1&sessionId=ownersession1&sessionGeneration=3&principal=attacker');
   preview.guidedMode = 'repository';
-  preview.requiresSourceHost = false;
   preview.configuredRepository = 'acme/configured';
   preview.inputSchema = { type: 'object', properties: {} };
   const writes: Array<{ path: string; body: unknown }> = [];
@@ -357,6 +356,7 @@ describe('REQ-OPERATOR-058: session-independent application preparation', () => 
     'REQ-OPERATOR-058: AC1/3/6 empty catalog permits explicit %s input with no source or principal in preparation', async mode => {
       const writes = sessionIndependentLaunchFixture();
       preview.guidedMode = null;
+      previewWire = () => ({ ...preview, requiresSourceHost: true }); // A stale preview cannot revive the Host path.
       if (mode === 'declared-fields') preview.inputSchema = inputSchema;
       sessionRead = () => json({ sessions: [] });
       render(() => <OperatorManagement />);
