@@ -4,12 +4,15 @@
  * authorization logic. The adjacent Wrangler file is isolated from deployment configuration.
  */
 import { WorkerEntrypoint } from 'cloudflare:workers';
+import { briefBundle } from './brief-child';
+export { FixtureBriefSource } from './brief-child';
 import { bundledDispatcherOAuth } from './dispatcher-bundled-oauth';
 import { ownerRpcFixture, type FixtureOwnerRpc } from './dispatcher-owner-rpc';
 export { FixtureOwnerRpc } from './dispatcher-owner-rpc';
 import { flueFixture, type FixtureTailInbox } from './flue-native-fixture';
 export { FixtureFlueRoot, FixtureFlueTransport, FixtureTailProbe, FixtureTailInbox } from './flue-native-fixture';
 import { loadOperatorWorker, type OperatorLoaderBinding } from '../../../operators/loader';
+import { invokeDispatcherChild } from '../../../operators/dispatcher-child';
 import { parseOperatorBundle, type OperatorBundle } from '../../../operators/distribution';
 import { driveOperatorRuntime } from '../../../operators/runtime';
 import type { DispatcherCapacityPolicy } from '../../../operators/dispatcher-capacity-limits';
@@ -197,6 +200,11 @@ export default {
       const url = new URL(request.url);
       // Ordinary Wrangler-packaged public SDK auth only; no Flue/Activity execution.
       if (url.pathname === '/dispatcher-bundled-oauth') return await bundledDispatcherOAuth();
+      if (url.pathname === '/brief' && request.method === 'POST') {
+        const { principal, generation, input } = await request.json<{ principal: string; generation: number; input: unknown }>();
+        const capability = entrypoints.FixtureBriefSource({ props: { principal, generation } });
+        return invokeDispatcherChild(env.LOADER, briefBundle, capability, input);
+      }
       // This route exercises owner/send RPC only; it never enters Flue/Activity.
       if (url.pathname === '/dispatcher-owner-rpc') return ownerRpcFixture(request, env);
       if (url.pathname === '/dispatcher-composed') {

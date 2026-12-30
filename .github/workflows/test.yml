@@ -841,6 +841,25 @@ jobs:
       - name: Check against the budget
         run: node scripts/ci/check-bundle-size.mjs /tmp/wrangler-dry-run.log
 
+      - name: Qualify the shared Flue main Worker candidate (no deployment)
+        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/feature/dispatcher-shared-flue'
+        env:
+          NO_COLOR: '1'
+          WRANGLER_SEND_METRICS: 'false'
+        run: |
+          set -euo pipefail
+          # Preserve the exact size-check input, including Worker-first assets and migrations.
+          python3 -c 'import json,sys,tomllib; json.dump(tomllib.load(sys.stdin.buffer),sys.stdout)' \
+            < wrangler.size-check.toml > wrangler.size-check.json
+          node_modules/.bin/vite build --config vite.config.ts
+          node scripts/ci/verify-dispatcher-worker.mjs
+          node_modules/.bin/wrangler deploy --dry-run --no-bundle --config wrangler.dispatcher.json \
+            --outdir /tmp/dispatcher-worker-bundle 2>&1 | tee /tmp/dispatcher-wrangler-dry-run.log
+          node scripts/ci/check-bundle-size.mjs /tmp/dispatcher-wrangler-dry-run.log
+          # Test-only entry, after the upload check. No fixture in the deployable candidate.
+          DISPATCHER_RESUME_TEST=1 node_modules/.bin/vite build --config vite.config.ts
+          node scripts/ci/verify-dispatcher-worker.mjs resume
+
       # Use the bundle job’s headroom instead of waiting for the Node suite.
       - name: Prepare locked Pi Web artifacts for Chromium
         if: (needs.changes.outputs.full == 'true' || (needs.changes.outputs.backend == 'true' && needs.changes.outputs.pi == 'true'))

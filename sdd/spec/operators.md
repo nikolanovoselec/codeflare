@@ -1015,6 +1015,35 @@ Historical evidence is not current-head or deployment acceptance. The normative 
 
 ---
 
+### REQ-OPERATOR-229: Private shared Flue assessments
+
+**Intent:** An application can request an isolated assessment without receiving the identity, credentials or runtime of its owner.
+
+**Applies To:** User
+
+**Acceptance Criteria:**
+
+1. A fresh private Worker receives only declared data and a scoped binding on each application or tool step. No caller headers, owner projection, direct network, container or ambient binding is available. <!-- @impl: src/operators/dispatcher-child.ts::invokeDispatcherChild --> <!-- @test: src/__tests__/operators/loader-runtime.test.ts (passes only declared data and a fresh scoped binding, never a parent request or sibling authority) -->
+2. One platform-owned stock Flue 3 agent serves a separate named SQLite object per assessment. Only data crosses the boundary; a declared read tool runs in a new pinned child, and another child validates the resulting answer against the evidence. <!-- @impl: src/operators/agents/operator.ts::Operator --> <!-- @test: src/__tests__/operators/loader-runtime.test.ts (recovers the exact release brief after a lost acknowledgement and SQLite restart without another tool effect) -->
+3. An immutable submission and request ID recover a lost acknowledgement. Reject changed inputs even under the same key; numeric submission IDs are local to the named instance. The original verified instance and exact submission remain readable after restart without repeating effects or inheriting a sibling conversation. <!-- @impl: src/operators/dispatcher-assessment.ts::dispatchAssessment --> <!-- @test: src/__tests__/operators/loader-runtime.test.ts (recovers the exact release brief after a lost acknowledgement and SQLite restart without another tool effect) -->
+4. Check the original named object, admitted request and receipt before reading or aborting. An interrupted read does not stop work. Cancellation fences the operation and requests durable abort only for that instance. An unanswered submission cannot supply a proposal or prove an effect. <!-- @impl: src/operators/dispatcher-assessment.ts::abortAssessment --> <!-- @test: src/__tests__/operators/loader-runtime.test.ts (distinguishes an interrupted observation from a revoked and durably aborted assessment) -->
+
+**Constraints:**
+
+- Bind each opaque assessment address to the original run, generation, input, artifact and caller. A stale grant, missing artifact or expired authority cannot select a replacement.
+- Use supported Flue and Agents SDK interfaces and the generated private namespace in the main Worker. Preserve all prior Worker exports, routes and migration history. No public agent route, SDK patch, customer code in trusted scope or fallback to a separate host.
+- The parent owns model selection, request-local credentials and serialization. A model or tool cannot choose a destination, principal or operation grant by instruction.
+
+**Priority:** P0
+
+**Dependencies:** [REQ-OPERATOR-003](#req-operator-003-principal-bound-activity-context), [REQ-OPERATOR-015](#req-operator-015-isolated-approved-worker-loading)
+
+**Verification:** Automated: [public client and fresh children](../../src/__tests__/operators/loader-runtime.test.ts), [generated Worker](../../scripts/ci/verify-dispatcher-worker.mjs), [pending-read and generation interruption](../../src/__tests__/operators/fixtures/dispatcher-resume.mjs). No live owner credentials or installation changes in the proof.
+
+**Status:** Planned
+
+---
+
 <a id="req-operator-048-dispatcher-execution"></a>
 ### REQ-OPERATOR-048: Dispatcher execution
 

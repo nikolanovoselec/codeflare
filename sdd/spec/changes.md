@@ -4,6 +4,10 @@ Semantic changes to the specification. Git history captures diffs; this file cap
 
 Earlier history is retained in the [November archive](changes-archive-2026-11.md).
 
+## 2026-12-30
+
+- REQ-OPERATOR-229 supersedes trusted per-installation hosting for new Dispatchers. Customer code runs only in fresh private Workers; Codeflare owns stock Flue 3 and binds each assessment to one named object, request and local submission. REQ-OPERATOR-004, REQ-ENTERPRISE-016 and REQ-AGENT-229 retain attributed routing and denial boundaries.
+
 ## 2026-12-29
 
 - REQ-AGENT-365 AC1–2: Offer Terminal choices as soon as the user types `/loop` or `/validator`, without changing bare status commands.

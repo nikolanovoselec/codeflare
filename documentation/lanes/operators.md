@@ -209,6 +209,14 @@ Preserve [verification boundaries](#verification-boundaries), including hosted e
 
 Activity persists private prepare intent/start SHA-256 verifier/deadlines before Registry reconciliation; raw token is never stored and prepared is not queued. `start` validates capability before I/O, persists pending intent, requests same Activity receipt, and on lost response keeps pending/unconsumed. After matching receipt/fresh expiry one local transaction erases verifier and queues once. <!-- @impl: src/operators/activity.ts::start --> Queued is not started/completed; unknown mutations remain fenced. Future-eligible inference has the separately charged recovery policy below; unknown Activities are never restarted.
 
+## Private assessment qualification (REQ-OPERATOR-229)
+
+The feature-branch build tests **Flue 3.0.0-beta.4** in the main Worker. It does not change installed Dispatcher routing. The published plugin selects Agents 0.35.x, not the version on upstream main. Resolve 0.35.1 with the same Pi 1.8.0 family as the runtime and SDK. The workspace agent is a separate installation. The Worker has no public Flue routes, direct child network or new environment binding for the generated class. A build-only Cloudflare configuration contributes the `FlueOperatorAgent` SQLite export. The Wrangler dry run preserves existing bindings and migrations and adds only that class in v5. Do not deploy the qualification fixtures.
+
+The [read-only example](../../src/__tests__/operators/fixtures/brief-child.ts) requests a release summary, reads an approved source through `OPERATOR` and checks the quoted evidence on settlement. Each step runs in a fresh child. The parent persists one intent before sending: the unique request ID and original inputs determine the private object name. A numeric submission is local to that object. Never dispatch a follow-up to reconstruct progress. The parent checks the original admission and receipt before reading or cancelling. A cancelled wait is not a cancelled generation, an abort acknowledgement is not settlement and an unanswered reply carries no proposed result.
+
+The [CI probe](../../scripts/ci/verify-dispatcher-worker.mjs) checks the real entry, namespace, WebSockets and routes. A separate [synthetic entry](../../src/__tests__/operators/fixtures/dispatcher-resume.mjs) uses the same generated class and a disk-backed parent journal. One process stops after the release read commits but before the reply returns; another reopens the original task and retrieves the recorded evidence. A separate interruption during generation must not purchase a retry. The tests use no external provider. Successful qualification is not deployment, live authorization or permission to replace existing installations.
+
 <a id="normal-dispatcher-hosting"></a>
 ## Trusted Dispatcher hosting
 

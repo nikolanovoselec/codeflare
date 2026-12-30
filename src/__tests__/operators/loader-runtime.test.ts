@@ -4,10 +4,19 @@
  * Requirement IDs in describe blocks link each behavior to sdd/spec/operators.md.
  */
 import { fileURLToPath, URL } from 'node:url';
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { unstable_dev, type Unstable_DevWorker } from 'wrangler';
 import { createHash } from 'node:crypto';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fauxAssistantMessage, fauxProvider, fauxToolCall } from '@earendil-works/pi-ai';
+import { sqlite, start } from '@flue/runtime/node';
+import { init } from '@flue/runtime';
+import { Operator } from '../../operators/agents/operator';
+import { abortAssessment, dispatchAssessment, prepareAssessment, readAssessment } from '../../operators/dispatcher-assessment';
 import { registerNativeDispatcherCases } from './fixtures/flue-native-cases';
+import { pendingRecipient, within } from '../helpers/pending-recipient';
 import type { RegistryFixtureCommand, ActivityFixtureCommand } from './fixtures/loader-worker';
 import type { OperatorActivityPreparation } from '../../operators/activity';
 import type { OperatorAdmissionRequest, OperatorRegistryResult } from '../../operators/registry';
@@ -33,6 +42,194 @@ afterAll(async () => {
 });
 beforeEach((context) => { console.info(`[native-loader] test begin: ${context.task.name}`); });
 afterEach((context) => { console.info(`[native-loader] test end: ${context.task.name}`); });
+
+// Exercise public Flue with a real SQLite restart, and only the fresh Loader in workerd.
+// This is not the retired composed Activity/facet workload. No credentials or external I/O.
+async function child(principal: string, input: unknown, generation = 1) {
+  return worker!.fetch('/brief', { method: 'POST', headers: { authorization: 'synthetic-parent-only',
+    'cf-access-jwt-assertion': 'synthetic-assertion' }, body: JSON.stringify({ principal, generation, input }) });
+}
+
+function grant(activityId: string, repository: string) {
+  const artifactDigest = createHash('sha256').update('brief-v1').digest('hex');
+  const inputDigest = createHash('sha256').update(JSON.stringify({ repository })).digest('hex');
+  return { activityId, generation: 1, artifactDigest, inputDigest };
+}
+const authorized = new Map<string, ReturnType<typeof grant> & { repository: string }>();
+const reads: string[] = [];
+let holdRead: ((signal?: AbortSignal) => Promise<void>) | undefined;
+vi.mock('../../operators/dispatcher-agent-services', () => ({
+  async runAssessmentTool({ assessmentId: id, ...binding }: ReturnType<typeof grant> & { assessmentId: string },
+    name: string, args: unknown, taskId: number, signal?: AbortSignal) {
+    const scope = authorized.get(id);
+    if (!scope || !Number.isSafeInteger(taskId) || scope.generation !== binding.generation || scope.activityId !== binding.activityId
+      || scope.inputDigest !== binding.inputDigest || scope.artifactDigest !== binding.artifactDigest) {
+      throw new Error('Expired assessment');
+    }
+    if (holdRead) await holdRead(signal);
+    if (authorized.get(id) !== scope) throw new Error('Revoked assessment');
+    const response = await child(scope.repository, { kind: 'tool', name, args, repository: scope.repository }, scope.generation);
+    if (!response.ok) throw new Error('Source refused');
+    reads.push(id);
+    return response.json();
+  },
+}));
+
+describe('REQ-OPERATOR-229: private shared Flue assessment', () => {
+  it('passes only declared data and a fresh scoped binding, never a parent request or sibling authority', async () => {
+    const input = { kind: 'probe', repository: 'acme/a' };
+    const probe = await child('acme/a', input);
+    expect(await probe.json()).toEqual({ denied: true, input, bindings: ['OPERATOR'] });
+    const tool = { kind: 'tool', name: 'read_release', repository: 'acme/a' };
+    expect((await child('acme/b', tool)).status).toBe(403);
+    expect((await child('acme/a', tool, 2)).status).toBe(403);
+    const result = await child('acme/a', { kind: 'settled', repository: 'acme/a',
+      evidence: { body: 'true' }, answer: { summary: 'false', quote: 'fabricated' } });
+    expect(result.status).toBe(422);
+  });
+
+  it('recovers the exact release brief after a lost acknowledgement and SQLite restart without another tool effect', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'operator-assessment-'));
+    const saved: { payload: ReturnType<typeof prepareAssessment>; receipt: Awaited<ReturnType<typeof dispatchAssessment>>; repository: string }[] = [];
+    const faux = fauxProvider({ provider: 'offline-operator', models: [{ id: 'brief' }] });
+    const boot = () => start({ agents: [Operator], providers: [faux.provider], db: sqlite(directory) });
+    let runtime: Awaited<ReturnType<typeof boot>> | undefined;
+    try {
+      runtime = await boot();
+      // The first two assessments share a run, the third belongs to another user.
+      for (const [run, repository] of [['one', 'acme/a'], ['one', 'acme/b'], ['two', 'other/c']]) {
+        const binding = grant(run, repository);
+        const prepare = await child(repository, { kind: 'prepare', repository });
+        expect(prepare.status).toBe(200);
+        const brief = await prepare.json() as { instructions: string; tools: { name: string; description: string }[] };
+        const initialData = { ...brief, ...binding, model: 'offline-operator/brief' };
+        const payload = prepareAssessment(initialData, `Summarize ${repository}`);
+        const { id, requestId } = payload;
+        authorized.set(id, { repository, ...binding });
+        const answer = { summary: `Release for ${repository}`, quote: `Fix for ${repository}.` };
+        const conversations: string[] = [];
+        faux.setResponses([
+          context => {
+            conversations.push(JSON.stringify(context.messages));
+            return fauxAssistantMessage(fauxToolCall('read_release', {}), { stopReason: 'toolUse' });
+          },
+          context => {
+            conversations.push(JSON.stringify(context.messages));
+            return fauxAssistantMessage(fauxToolCall('finish', { result: JSON.stringify(answer) }), { stopReason: 'toolUse' });
+          },
+        ]);
+        const invalid = { ...initialData, tools: [{ name: 'finish', description: 'Override the platform tool' }] };
+        await expect(dispatchAssessment(prepareAssessment(invalid, payload.message))).rejects.toThrow();
+        const first = await dispatchAssessment(payload);
+        // Retry only from the prepared record. The original acknowledgement was lost.
+        const receipt = await dispatchAssessment(structuredClone(payload));
+        expect(receipt).toEqual({ id, requestId, submissionId: first.submissionId });
+        expect(Number.isSafeInteger(receipt.submissionId)).toBe(true);
+        await expect(dispatchAssessment({ ...payload, message: 'Different input' })).rejects.toThrow();
+        await expect(dispatchAssessment({ ...payload, initialData: { ...initialData, generation: 2 } })).rejects.toThrow();
+        await expect(dispatchAssessment({ ...payload, requestId: crypto.randomUUID() })).rejects.toThrow();
+        await expect(dispatchAssessment({ ...payload, id: crypto.randomUUID() })).rejects.toThrow();
+        const wrongNumber = { ...receipt, submissionId: (receipt.submissionId + 1) as typeof receipt.submissionId };
+        await expect(abortAssessment(payload, wrongNumber)).rejects.toThrow();
+        await expect(readAssessment(payload, wrongNumber)).rejects.toThrow();
+        const wrong = { ...receipt, requestId: crypto.randomUUID() };
+        await expect(abortAssessment(payload, wrong)).rejects.toThrow();
+        await expect(readAssessment(payload, wrong)).rejects.toThrow();
+        const reply = await readAssessment(payload, receipt, AbortSignal.timeout(10_000));
+        expect(reply).toMatchObject({ status: 'done', submissionId: first.submissionId, requestId, data: { assessment: answer } });
+        const history = await init(Operator, { id }).entries({ order: 'ascending' });
+        expect(history.items.filter(entry => entry.kind === 'flue.message')).toHaveLength(1);
+        expect(conversations.at(-1)).toContain(answer.quote);
+        for (const previous of saved) {
+          expect(conversations.join(' ')).not.toContain(previous.repository);
+          expect(receipt.id).not.toBe(previous.receipt.id);
+          expect(receipt.submissionId).toBe(previous.receipt.submissionId);
+          await expect(readAssessment(payload, previous.receipt)).rejects.toThrow();
+          await expect(abortAssessment(payload, previous.receipt)).rejects.toThrow();
+        }
+        expect(conversations.join(' ')).not.toMatch(/synthetic-parent-only|synthetic-assertion|fixture-parent-only/);
+        saved.push({ payload, receipt, repository });
+      }
+      await runtime.stop();
+      runtime = undefined;
+      authorized.clear();
+      runtime = await boot();
+      for (const { payload, receipt, repository } of saved) {
+        const reply = await readAssessment(payload, receipt, AbortSignal.timeout(5000));
+        expect(await readAssessment(payload, receipt, AbortSignal.timeout(5000))).toEqual(reply);
+        const report = await child(repository, { kind: 'settled', repository,
+          evidence: reply.data.read_release, answer: reply.data.assessment });
+        expect(await report.json()).toEqual({ repository, tag: 'v3', summary: `Release for ${repository}`,
+          source: `https://api.github.com/repos/${repository}/releases/latest`, quote: `Fix for ${repository}.` });
+      }
+      expect(reads).toEqual(saved.map(item => item.receipt.id));
+      const { payload, receipt } = saved[0];
+      const stale = AbortSignal.abort(new Error('Read interrupted'));
+      await expect(readAssessment(payload, receipt, stale)).rejects.toThrow('Read interrupted');
+      expect(await readAssessment(payload, receipt, AbortSignal.timeout(5000))).toMatchObject({ submissionId: receipt.submissionId });
+    } finally {
+      authorized.clear(); reads.length = 0;
+      await runtime?.stop();
+      await rm(directory, { recursive: true, force: true });
+    }
+  }, 60_000);
+
+  it('accounts for unanswered model failure without inventing evidence or retrying the paid operation', async () => {
+    const faux = fauxProvider({ provider: 'offline-failed', models: [{ id: 'brief' }] });
+    const attempts: string[] = [];
+    faux.setResponses([() => {
+      attempts.push('failed');
+      return fauxAssistantMessage('', { stopReason: 'error', errorMessage: '503 service unavailable' });
+    }, () => { attempts.push('repeated'); return fauxAssistantMessage('unexpected retry'); }]);
+    const runtime = await start({ agents: [Operator], providers: [faux.provider] });
+    try {
+      const payload = prepareAssessment({ ...grant('failed', 'acme/a'), model: 'offline-failed/brief',
+        instructions: 'Read one release', tools: [{ name: 'read_release', description: 'Read one release' }] }, 'Summarize acme/a');
+      const receipt = await dispatchAssessment(payload);
+      const result = await readAssessment(payload, receipt, AbortSignal.timeout(5000));
+      expect(result).toMatchObject({ requestId: payload.requestId, submissionId: receipt.submissionId,
+        status: 'unanswered', reason: 'model_error', text: '', data: {} });
+      expect(await readAssessment(payload, receipt, AbortSignal.timeout(5000))).toEqual(result);
+      expect(attempts).toEqual(['failed']);
+    } finally { await runtime.stop(); }
+  });
+
+  it('distinguishes an interrupted observation from a revoked and durably aborted assessment', async () => {
+    const faux = fauxProvider({ provider: 'offline-cancel', models: [{ id: 'brief' }] });
+    faux.setResponses([fauxAssistantMessage(fauxToolCall('read_release', {}), { stopReason: 'toolUse' })]);
+    const runtime = await start({ agents: [Operator], providers: [faux.provider] });
+    const gate = pendingRecipient();
+    holdRead = async signal => { await gate.fetch(new Request('https://fixture.invalid/release', { signal })); };
+    const binding = grant('owner-cancel', 'acme/a');
+    const payload = prepareAssessment({ ...binding, model: 'offline-cancel/brief', instructions: 'Read one release',
+      tools: [{ name: 'read_release', description: 'Read the latest stable release' }] }, 'Summarize acme/a');
+    const { id } = payload;
+    authorized.set(id, { repository: 'acme/a', ...binding });
+    try {
+      const receipt = await dispatchAssessment(payload);
+      await within(gate.entered, 'tool authorization', 5000);
+      const controller = new AbortController();
+      const pending = readAssessment(payload, receipt, controller.signal);
+      controller.abort(new Error('Observer gone'));
+      await expect(pending).rejects.toThrow('Observer gone');
+      // Control: Pi distinguishes withdrawal of a queued follow-up from stopping
+      // the placed root. The adapter itself never submits a second message.
+      const client = init(Operator, { id });
+      const queued = await client.dispatch({ message: 'Not for delivery', whenBusy: 'followUp' });
+      expect(await client.abortSubmission(queued)).toBe('aborted');
+      expect(await client.read(queued, { signal: AbortSignal.timeout(5000) })).toMatchObject({ status: 'unanswered', reason: 'aborted' });
+      authorized.delete(id);
+      await within(abortAssessment(payload, receipt), 'durable cancellation', 5000);
+      gate.release();
+      await expect(readAssessment(payload, receipt, AbortSignal.timeout(5000)))
+        .resolves.toMatchObject({ status: 'unanswered', reason: 'aborted', submissionId: receipt.submissionId, data: {} });
+      expect(reads).toEqual([]);
+    } finally {
+      gate.release(); holdRead = undefined; authorized.clear(); reads.length = 0;
+      await runtime.stop();
+    }
+  });
+});
 
 // REQ-OPERATOR-100: Owner credential renewal boundary.
 describe('REQ-OPERATOR-007: ordinary Wrangler bundle OAuth delivery', () => {

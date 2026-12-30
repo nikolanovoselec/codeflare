@@ -2,6 +2,8 @@
   "$schema": "https://unpkg.com/knip@5/schema.json",
   "entry": [
     "src/lib/usage-rate.ts",
+    "src/cloudflare.config.ts",
+    "src/__tests__/operators/fixtures/dispatcher-resume.mjs",
     "scripts/operator-boundary-action.mjs"
   ],
   "project": [
