@@ -344,9 +344,11 @@ export async function refreshGithubReleases(context: GitHubContext, operatorId: 
     // Resolve numeric identity on every acquisition; repository-name reuse never switches trust.
     const repository = repositorySchema.parse(await githubJson(`/repositories/${source.repositoryId}`, pat, deadline));
     if (repository.id !== source.repositoryId || repository.html_url.toLowerCase() !== source.repositoryUrl) throw new Error('GitHub repository identity changed');
-    // One bounded page; never silently walk unbounded release history. Retained
-    // releases already in the registry remain available without GitHub I/O.
-    const remote = z.array(z.unknown()).max(10).parse(await githubJson(`/repositories/${source.repositoryId}/releases?per_page=10`, pat, deadline));
+    // A fresh Dispatcher must not import superseded Worker releases or require their expired
+    // build artifacts. Validate the first release in full, never fall back to an older one.
+    const pageSize = source.profile === 'dispatcher' ? 1 : 10;
+    const remote = z.array(z.unknown()).max(pageSize).parse(await githubJson(
+      `/repositories/${source.repositoryId}/releases?per_page=${pageSize}`, pat, deadline));
     const retained = new Map((await context.registry.getManagementReleases(operatorId)).map(release => [release.id, release]));
     const unchanged = new Map<number, ManagementRelease>();
     const candidates: ManagementReleaseCandidate[] = [];
@@ -363,7 +365,8 @@ export async function refreshGithubReleases(context: GitHubContext, operatorId: 
           return !!asset && !!old && asset.id === old.id && asset.digest === `sha256:${old.digest}`
             && asset.size <= (name === 'operator-bundle.json' ? MAX_BUNDLE_BYTES : 64 * 1024);
         });
-        if (prior.operatorId !== source.id || prior.repositoryId !== source.repositoryId
+        if (source.profile === 'dispatcher' && (prior.applicationVersion !== 3 || !prior.provenance.compilerCommit)
+          || prior.operatorId !== source.id || prior.repositoryId !== source.repositoryId
           || prior.sourceRevision !== source.sourceRevision || prior.githubReleaseId !== release.id
           || prior.provenance.workflowId !== source.approvedWorkflow.id
           || prior.provenance.workflowRef !== source.approvedWorkflow.ref

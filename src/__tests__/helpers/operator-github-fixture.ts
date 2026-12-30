@@ -124,7 +124,7 @@ export async function createOperatorGitHubFixture(options: {
     if (path === `/repositories/${repositoryId}/releases`) return Response.json(Array.from({ length: publishedReleases }, (_, index) => ({
       id: 81 + index, draft: false, immutable: options.fault !== 'mutable-release',
       published_at: '2026-09-21T12:00:00Z', tag_name: `v${index + 1}`, assets: releaseAssets(index),
-    })).reverse());
+    })).reverse().slice(0, Number(url.searchParams.get('per_page') ?? 30)));
     const asset = files.find(file => /^\/repositories\/417\/releases\/assets\/\d+$/.test(path)
       && (Number(path.split('/').at(-1)) - file.id) % 10 === 0
       && (Number(path.split('/').at(-1)) - file.id) / 10 < publishedReleases);

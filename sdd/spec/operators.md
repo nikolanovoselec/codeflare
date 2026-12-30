@@ -161,7 +161,7 @@ Historical evidence is not current-head or deployment acceptance. The normative 
 - For existing non-Dispatcher Pi execution, no application allowlist, built-in-only lookup or provider-family substitution narrows the configured runtime.
 - Source approval neither authorizes another owner/installation nor relaxes Conductor’s restricted factory.
 - A managed default does not open Pi settings or credentials. Profile selection never grants a different route, including when a previously eligible route disappears. <!-- @impl: src/operators/dispatcher-owner-inference.ts::dispatcherSdkOwnerContext --> <!-- @test: src/__tests__/operators/dispatcher-r2-services.test.ts (REQ-OPERATOR-007/047: Dispatcher owner Gateway default) -->
-- Managed normal hosting keeps verified route eligibility and provider-default reasoning distinct from Off; non-inference jobs require no SDK profile. <!-- @impl: src/operators/dispatcher-owner-inference.ts::discoverDispatcherOwnerProfile --> <!-- @test: src/__tests__/operators/dispatcher-production-lifecycle.test.ts (REQ-OPERATOR-007/048: private profile retains the original selection digest without giving it to the application) --> <!-- @test: src/__tests__/operators/dispatcher-r2-services.test.ts (retains owner provider-default null rather than forcing policy Off) -->
+- The shared managed provider keeps verified route eligibility and provider-default reasoning distinct from Off; non-inference jobs require no SDK profile. <!-- @impl: src/operators/dispatcher-owner-inference.ts::discoverDispatcherOwnerProfile --> <!-- @test: src/__tests__/operators/dispatcher-production-lifecycle.test.ts (REQ-OPERATOR-007/048: private profile retains the original selection digest without giving it to the application) --> <!-- @test: src/__tests__/operators/dispatcher-r2-services.test.ts (retains owner provider-default null rather than forcing policy Off) -->
 - Child input cannot override trusted routing or attribution. The native SDK factory and managed chat enforce trusted reasoning; managed Responses does not rewrite reasoning.
 - Parent egress retains authority, model, destination, deadline and budget checks, without universal provider-specific reasoning HTTP validation.
 
@@ -518,10 +518,8 @@ Historical evidence is not current-head or deployment acceptance. The normative 
 **Constraints:**
 
 - Source credentials remain write-only; packages cannot grant capabilities.
-- Normal deployment binds exact acquired modules, Worker version, source, compiler, SDK inputs and asset digests to the installed release before admission.
-- Publication, acquisition, connection configuration, enablement and active deployment verification remain separate gates.
-- Historical dynamic bundles are never relabelled as normal deployments.
-
+- Dispatcher discovery validates only the newest listed release. Never fall back to history or reacquire superseded artifacts. Retain previously verified pins. Conductor retains its bounded release page. <!-- @impl: src/operators/github-release-management.ts::refreshGithubReleases --> <!-- @test: src/__tests__/operators/github-release-source.test.ts (REQ-OPERATOR-044: a fresh Dispatcher acquires the newest release without importing older artifacts and keeps verified pins) -->
+- Dispatcher admission binds approved application modules, source, compiler and asset digests. Publication, acquisition, approval, enablement and timer activation are separate gates. The platform verifies the shared runtime independently.
 - Release assets use the existing exact GitHub CDN allowlist; only authenticated API Actions artifact ZIP endpoints additionally accept the existing Azure blob-account host family (`[a-z0-9]{3,24}.blob.core.windows.net`).
 - At most one uncredentialed HTTPS redirect is allowed; nondefault ports, userinfo, fragments, lookalikes and onward redirects remain denied.
 - Artifact identity, deadline, bounded bytes and release/build digest equality remain mandatory; this clarification authorizes no additional origin.
@@ -4142,16 +4140,14 @@ There must be 1 through the original admitted `resolutionReadbackLimit` unique r
 <a id="package-release-files"></a>
 ### Package release files
 
-Each immutable GitHub release supplies exactly `operator-manifest.json`, `operator-bundle.json` and `operator-provenance.json`. Manifest extends existing v1 metadata with profile, declared input/output schemas and requested capability names. Parent verifies repository identity, approved workflow/ref, source commit and asset/bundle digests before approval. Package requests never grant capability. Compiler deterministically emits existing approved schemas, exact resource digests/sizes and matching discovery manifest; it rejects unsafe paths and package-supplied policy, bindings, credentials, environment or outbound authority. The compiler/package ABI and exact compiler pin remain unchanged.
+Each immutable GitHub release supplies exactly `operator-manifest.json`, `operator-bundle.json` and `operator-provenance.json`. Manifest extends existing v1 metadata with profile, declared input/output schemas and requested capability names. Parent verifies repository identity, approved workflow/ref, source commit and asset/bundle digests before approval. Package requests never grant capability. Compiler deterministically emits existing approved schemas, exact resource digests/sizes and matching discovery manifest; it rejects unsafe paths and package-supplied policy, bindings, credentials, environment or outbound authority. The release pins the exact compiler. Dispatcher requires application bundle v3; Conductor retains its existing schema.
 
 <a id="dispatcher-durable-host"></a>
 ### Dispatcher durable host
 
-REQ-OPERATOR-047/048 extend the existing admission/lifecycle owners, not a second runtime. Approved new Dispatcher packages use their normal generated Flue Worker/DO and public SDK admission/read/abort. Root owns the original Activity lease, current grants, operation journal, exact receipt observation, cancellation and collection; the application owns domain state, phases and outcomes. Historical private-facet artifacts remain evidence for their original source only, never the new normal-host contract.
+REQ-OPERATOR-047/048 extend the existing Activity. The platform owns the shared Flue 3 definition, original lease and expiry, grants, journal, exact receipt checks, cancellation and collection. The package supplies private application decisions, read-only tools, business state and validation. Each assessment has its own identity and conversation.
 
-One lease retains original generation, input/configuration/release, deployment, dispatch keys and expiry. Async admission and pending observations cannot manufacture waiting, renew authority or create replacement work. Matching completed or failed SDK proof precedes the next opaque application decision; failed evidence follows the [exact settlement wire](../../documentation/lanes/api-reference.md#application-workflow-control). After SDK work, final collection requires the designated successful final receipt; initial no-work completion follows REQ-OPERATOR-048 AC4. Both retain declared schema/byte bounds and generic journal fences. The application validates domain disposition coverage.
-
-Cancellation fences before public SDK abort. Unknown mutations never replay, and old SDK records/identities are not rewritten or reopened. Shared installation hosting is not per-run sandboxing or physical destruction. The normal-runtime and ownership-extraction candidates still require exact-source checks and separately authorized hosted acceptance; no retired workload or historical facet result establishes it.
+Only a confirmed answer or an exact failed outcome can advance a pending assessment. Neither a read timeout nor an unresolved operation permits a replacement. Preserve the [original checkpoint and settlement](../../documentation/lanes/api-reference.md#application-workflow-control). An empty run or an accounted report after a failed assessment needs no final model turn. Cancellation fences precede abort. A fenced Activity is not proof of physical cessation.
 
 <a id="task127-actionable-bounded-diagnostics-amendment"></a>
 

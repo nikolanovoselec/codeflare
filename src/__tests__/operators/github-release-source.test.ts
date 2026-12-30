@@ -307,6 +307,29 @@ describe('REQ-OPERATOR-044: GitHub immutable package acquisition', () => {
     expect(after.releases).toEqual([]);
   }));
 
+  it('REQ-OPERATOR-044: a fresh Dispatcher acquires the newest release without importing older artifacts and keeps verified pins', () => withManagementApi(async request => {
+    const fixture = await createOperatorGitHubFixture({ profile: 'dispatcher', releaseCount: 3 });
+    // The superseded releases are not candidates and do not have usable artifacts.
+    fixture.changeRetainedAsset('operator-bundle.json');
+    vi.stubGlobal('fetch', fixture.fetcher);
+    expect((await request('/access', 'POST', { revision: 0, managers: registration.managers,
+      ceiling: { capabilities: [], resourceProfileIds: [] } })).status).toBe(200);
+    const registered = await request('/operators', 'POST', { ...registration, profile: 'dispatcher' });
+    expect(registered.status).toBe(201);
+    const operator = await registered.json() as { operatorId: string; revision: number };
+    const base = `/operators/${operator.operatorId}`;
+    const refresh = (revision: number) => request(`${base}/releases/refresh`, 'POST', { revision });
+    expect((await refresh(operator.revision)).status).toBe(200);
+    const before = await (await request(base)).json() as { operator: { revision: number }; releases: unknown[] };
+    expect(before.releases).toMatchObject([{ githubReleaseId: 83, approved: false }]);
+    fixture.setReleaseCount(4);
+    expect((await refresh(before.operator.revision)).status).toBe(200);
+    const after = await (await request(base)).json() as { releases: unknown[] };
+    expect(after.releases).toHaveLength(2);
+    expect(after.releases).toEqual(expect.arrayContaining([...before.releases, expect.objectContaining({ githubReleaseId: 84, approved: false })]));
+    expect(fixture.requests.some(item => item.path.endsWith('/assets/92'))).toBe(false);
+  }));
+
   it('REQ-OPERATOR-048: acquires only the strict Dispatcher application and binds its source to provenance', async () => withManagementApi(async request => {
     const fixture = await createOperatorGitHubFixture({ profile: 'dispatcher' });
     vi.stubGlobal('fetch', fixture.fetcher);
