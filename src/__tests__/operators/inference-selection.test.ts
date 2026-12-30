@@ -1,7 +1,7 @@
 /// <reference types="@cloudflare/vitest-plugin/types" />
 /** REQ-OPERATOR-007: selection narrows current verified user eligibility; it never grants routes. */
 import { describe, expect, it } from 'vitest';
-import { resolveOperatorInference } from '../../operators/inference-selection';
+import { resolveDispatcherDefault, resolveOperatorInference } from '../../operators/inference-selection';
 import type { OperatorPolicy } from '../../operators/policy';
 
 const policy: OperatorPolicy = { schemaVersion: 1, networkHosts: [], github: { repositories: [], methods: [] },
@@ -80,5 +80,27 @@ describe('REQ-OPERATOR-007: parent-prepared native inference narrowing', () => {
   it('rejects native reasoning outside the installed restriction without selecting a managed fallback', () => {
     expect(() => resolveOperatorInference({ eligible: nativeEligible, policy: nativePolicy,
       trusted: { ...native, reasoningLevel: 'medium' } })).toThrow();
+  });
+});
+
+
+describe('REQ-OPERATOR-007: Dispatcher always narrows the configured default', () => {
+  const routes = { routeCatalog: ['development', 'production'], defaultRoute: 'development', defaultReasoning: 'medium',
+    routeReasoningLevels: { development: ['medium'] as const }, allowPersonalPiProviders: true };
+  const grant = { capabilities: ['inference'] };
+  it('uses the verified managed default without a saved installation choice, even with Pi allowed', () => {
+    expect(resolveDispatcherDefault(routes, [grant])).toEqual({ source: 'managed',
+      managed: { routeId: 'development', reasoningLevel: 'medium' } });
+    expect(() => resolveDispatcherDefault(routes, [{ ...grant, inference: policy.inference }])).toThrow(/route/i);
+    expect(() => resolveDispatcherDefault({ ...routes, defaultRoute: '' }, [grant])).toThrow(/default/i);
+    expect(() => resolveDispatcherDefault({ ...routes, defaultReasoning: 'off' }, [grant])).toThrow(/reasoning/i);
+  });
+  it('requires both native permission and every source grant without substituting a managed route', () => {
+    const native = { ...routes, piDefaultSource: 'pi-native' as const };
+    const approved = { ...grant, inference: { ...policy.inference, allowedSources: ['pi-native' as const] } };
+    expect(resolveDispatcherDefault(native, [approved])).toEqual({ source: 'pi-native' });
+    expect(() => resolveDispatcherDefault(native, [approved, grant])).toThrow(/source/i);
+    expect(() => resolveDispatcherDefault({ ...native, allowPersonalPiProviders: false }, [approved])).toThrow(/source/i);
+    expect(() => resolveDispatcherDefault(routes, [{ capabilities: [] }])).toThrow(/inference/i);
   });
 });

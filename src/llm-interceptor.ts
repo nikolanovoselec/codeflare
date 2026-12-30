@@ -151,7 +151,8 @@ interface InterceptorProps extends PersonalPiProps {
   jwtAuthority?: JwtStampingAuthority;
   /** Parent-owned selection; child payload cannot widen or replace it. */
   operatorInference?: { activityId: string; operatorId: string; policy: OperatorPolicy;
-    trusted: { routeId: string; reasoningLevel: string | null }; diagnosticContext?: InferenceDiagnosticWireContext };
+    trusted: { routeId: string; reasoningLevel: string | null }; diagnosticContext?: InferenceDiagnosticWireContext;
+    dispatcher?: PersonalPiProps['operatorDispatcherNative'] };
 }
 
 /**
@@ -681,7 +682,17 @@ export class LlmInterceptor extends WorkerEntrypoint<Env> {
     // to one surfaces the masked "Model execution failed", also 404). A 404 is a
     // complete error body — not a stream — so the replay never double-bills or
     // truncates a partial response. Genuine non-404 errors are returned as-is.
-    const sendTo = (target: string, h: Headers, body: BodyInit | null | undefined = outboundBody): Promise<Response> => {
+    const sendTo = async (target: string, h: Headers, body: BodyInit | null | undefined = outboundBody, fallback = false): Promise<Response> => {
+      const grant = props?.operatorInference;
+      if (grant?.dispatcher) {
+        const { activityId, generation, profileDigest, operationId } = grant.dispatcher;
+        const live = activityId === grant.activityId ? await this.env.OPERATOR_ACTIVITY?.getByName(activityId)
+          .dispatcherModelEgressCurrent(generation, profileDigest, operationId, fallback ? 'fallback' : target === restUrl ? 'rest' : 'compat') : null;
+        if (request.signal.aborted || live?.source !== 'managed' || live.profileDigest !== profileDigest
+          || live.routeId !== grant.trusted.routeId || live.reasoningLevel !== grant.trusted.reasoningLevel) {
+          return new Response(null, { status: 403 });
+        }
+      }
       let forward = new Request(target, {
         method: request.method,
         headers: h,
@@ -709,7 +720,8 @@ export class LlmInterceptor extends WorkerEntrypoint<Env> {
         // Compat reaches non-OpenAI providers (e.g. google-ai-studio) that reject
         // OpenAI-only fields (store, prompt_cache_key) with a 400; strip them on
         // THIS leg only, so the REST/OpenAI leg above keeps prompt caching intact.
-        upstream = await sendTo(compatUrl, compatHeaders, stripOpenAiOnlyFields(outboundBody));
+        void upstream.body?.cancel().catch(() => undefined);
+        upstream = await sendTo(compatUrl, compatHeaders, stripOpenAiOnlyFields(outboundBody), true);
       }
     } catch (err) {
       inferenceDiagnostic(diagnosticContext, { stage: 'gateway-fetch', outcome: 'failed', failureClass: 'gateway-fetch', elapsedMs: performance.now() - fetchBegan }, () => err);

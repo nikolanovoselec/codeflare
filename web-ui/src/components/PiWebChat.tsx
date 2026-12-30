@@ -967,9 +967,7 @@ export default function PiWebChat(props: PiWebChatProps) {
   let chatSection: HTMLElement | undefined;
   let todoIntent: ((frame: HTMLIFrameElement, doc: Document, type: 'todo-open' | 'todo-close', requestId: string, allowReconnect?: boolean) => void) | undefined;
   let recoverAttention: (() => void) | undefined;
-  createEffect(() => props.recoveryEnabled, (enabled, previous) => {
-    if (enabled && !previous) recoverAttention?.();
-  }, { defer: true });
+  createEffect(() => props.recoveryEnabled, () => recoverAttention?.(), { defer: true });
   createEffect(attentionSource, source => {
     if (!source) return;
     const url = new URL('_attention', source);
@@ -1028,18 +1026,24 @@ export default function PiWebChat(props: PiWebChatProps) {
           }
           // Retire the dead read and its connection's state. The popup may
           // observe the current branch anew once a fresh snapshot arrives.
-          const stale = socket;
-          socket = undefined;
-          revokeTodo(true);
-          setWorkflowSnapshot(undefined);
-          stale?.close();
-          attempts = 0;
-          connect();
+          reconnect(true);
         }, todoReplyTimeoutMs);
       }
       if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ type, requestId }));
     };
     let attempts = 0;
+    const reconnect = (retryingTodo = false) => {
+      clearTimeout(retry);
+      clearTimeout(startup);
+      const stale = socket;
+      socket = undefined; // Fence messages and even synchronous close delivery before retiring the transport.
+      validationAvailable = false;
+      revokeTodo(retryingTodo);
+      setWorkflowSnapshot(undefined);
+      stale?.close();
+      attempts = 0;
+      connect();
+    };
     const active = () => document.visibilityState === 'visible' && document.hasFocus() && !!chatSection
       && !chatSection.closest('[inert]') && chatSection.getClientRects().length > 0
       && getComputedStyle(chatSection).visibility === 'visible';
@@ -1056,7 +1060,7 @@ export default function PiWebChat(props: PiWebChatProps) {
       validationAvailable = false;
       const cancelled = new Set<string>();
       const send = (payload: object) => {
-        if (!disposed && client.readyState === WebSocket.OPEN) client.send(JSON.stringify(payload));
+        if (!disposed && client === socket && client.readyState === WebSocket.OPEN) client.send(JSON.stringify(payload));
       };
       const disposition = (eventId: string) => send({ type: 'agent-event-disposition', eventId,
         disposition: active() ? 'suppress' : 'display-request' });
@@ -1121,16 +1125,23 @@ export default function PiWebChat(props: PiWebChatProps) {
         }
       };
     };
+    // A mobile browser can preserve OPEN across suspension without delivering
+    // close. After the first flags there is no idle timer, and the Host sends
+    // only changes. Renew once on return, not on every visible notification.
+    const foregroundChat = () => document.visibilityState === 'visible' && props.recoveryEnabled !== false;
+    let suspended = !foregroundChat();
+    const suspend = () => { suspended = true; };
     const recover = () => {
-      attempts = 0;
-      if (socket && socket.readyState !== WebSocket.CLOSED) return;
-      clearTimeout(retry);
-      connect();
+      if (!foregroundChat()) return suspend();
+      if (!suspended && socket && socket.readyState !== WebSocket.CLOSED && socket.readyState !== WebSocket.CLOSING) return;
+      suspended = false;
+      reconnect();
     };
-    const recoverWhenVisible = () => { if (document.visibilityState === 'visible') recover(); };
+    window.addEventListener('pagehide', suspend);
+    window.addEventListener('pageshow', recover);
     window.addEventListener('online', recover);
-    document.addEventListener('visibilitychange', recoverWhenVisible);
-    recoverAttention = recoverWhenVisible;
+    document.addEventListener('visibilitychange', recover);
+    recoverAttention = recover;
     connect();
     return () => {
       disposed = true;
@@ -1140,8 +1151,10 @@ export default function PiWebChat(props: PiWebChatProps) {
       setWorkflowSnapshot(undefined);
       clearTimeout(retry);
       clearTimeout(startup);
+      window.removeEventListener('pagehide', suspend);
+      window.removeEventListener('pageshow', recover);
       window.removeEventListener('online', recover);
-      document.removeEventListener('visibilitychange', recoverWhenVisible);
+      document.removeEventListener('visibilitychange', recover);
       socket?.close();
     };
   });

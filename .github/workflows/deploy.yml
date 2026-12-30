@@ -587,6 +587,9 @@ jobs:
           # Finite headroom for full Operator capture and live authorization RPCs.
           printf '\n[limits]\nsubrequests = 100000\n' >> wrangler.toml
 
+      - name: Package and verify the shared Worker with the resolved deployment bindings
+        run: bash scripts/ci/package-dispatcher-worker.sh wrangler.toml
+
       - name: Validate notification deployment configuration
         env:
           VAPID_SUBJECT: ${{ secrets.VAPID_SUBJECT }}
@@ -623,7 +626,8 @@ jobs:
             args+=(--var "CODING_AGENTS:${VAR_CODING_AGENTS}")
             [ -n "$VAR_VAPID_SUBJECT" ] && args+=(--var "VAPID_SUBJECT:${VAR_VAPID_SUBJECT}")
             [ -n "$VAR_OAUTH_CLIENT_ID" ] && args+=(--var "OAUTH_CLIENT_ID:${VAR_OAUTH_CLIENT_ID}")
-            npx wrangler deploy --name "${WORKER_NAME}" "${args[@]}"
+            node scripts/ci/verify-dispatcher-worker.mjs deploy || exit 1
+            npx wrangler deploy --no-bundle --config wrangler.dispatcher.json --name "${WORKER_NAME}" "${args[@]}"
           }
           # Retry transient CF control-plane failures (e.g. 500 on container-app
           # image swap): 30 attempts, 30s apart, so a transient error never wastes

@@ -5,8 +5,8 @@
  */
 import { describe, expect, it } from 'vitest';
 import { ValidationError } from '../../lib/error-types';
-import { parseOperatorManifest, parsePinnedOperatorManifest, parseOperatorBundle, parseDispatcherBundle } from '../../operators/distribution';
-import { normalDispatcherBundle, normalHosting } from './fixtures/normal-dispatcher';
+import { parseOperatorManifest, parsePinnedOperatorManifest, parseOperatorBundle, parseDispatcherApplication } from '../../operators/distribution';
+import { normalDispatcherBundle } from './fixtures/normal-dispatcher';
 
 const ENDPOINT = 'https://operator.example.test/discovery';
 const manifest = () => ({
@@ -166,59 +166,25 @@ describe('REQ-OPERATOR-010/035: pinned normalized manifest boundary', () => {
 });
 
 describe('REQ-OPERATOR-048: production Dispatcher bundle boundary', () => {
-  const dispatcherBundle = () => ({
-    schemaVersion: 1,
-    sourceCommit: 'a'.repeat(40),
-    versions: { runtime: '2.1.0', vitePlugin: '2.1.0', agents: '0.20.1' },
-    className: 'FlueDispatcherAgent',
-    compatibilityDate: '2026-09-10',
-    compatibilityFlags: ['nodejs_compat'],
-    mainModule: 'index.js',
-    modules: { 'index.js': { js: 'export class FlueDispatcherAgent {}' } },
+  const generated = normalDispatcherBundle();
+  const application = { schemaVersion: 3, sourceCommit: generated.sourceCommit,
+    compatibilityDate: generated.compatibilityDate, compatibilityFlags: generated.compatibilityFlags,
+    mainModule: 'entry.js', modules: { 'entry.js': { js: 'throw new Error("must not run at acquisition")' } } };
+  it('binds exact bytes to the original source without evaluating the entry', async () => {
+    const bytes = encode(application);
+    expect(await parseDispatcherApplication(bytes, await digest(bytes), application.sourceCommit)).toEqual(application);
+    await expect(parseDispatcherApplication(bytes, await digest(bytes), 'b'.repeat(40))).rejects.toThrow(ValidationError);
+    await expect(parseDispatcherApplication(encode({ ...application, modules: {} }), await digest(bytes), application.sourceCommit)).rejects.toThrow(ValidationError);
   });
-
   it.each([
-    ['2.1.0', '0.20.1'], ['2.2.2', '0.20.1'], ['2.3.0', '0.20.1'], ['2.3.0', '0.30.1'], ['2.3.0', '0.33.0'],
-  ])('REQ-OPERATOR-048: accepts exact approved bytes for SDK %s / Agents %s', async (version, agents) => {
-    const input = { ...dispatcherBundle(), versions: { runtime: version, vitePlugin: version, agents } };
-    const bytes = encode(input);
-
-    expect(await parseDispatcherBundle(bytes, await digest(bytes))).toEqual(input);
-    const changed = encode({ ...input, sourceCommit: 'b'.repeat(40) });
-    await expect(parseDispatcherBundle(changed, await digest(bytes))).rejects.toThrow(ValidationError);
-  });
-
-  it.each([
-    ['Agents 0.33 on legacy runtime', { versions: { runtime: '2.1.0', vitePlugin: '2.1.0', agents: '0.33.0' } }],
-    ['Agents 0.33 on intermediate runtime', { versions: { runtime: '2.2.2', vitePlugin: '2.2.2', agents: '0.33.0' } }],
-    ['Agents 0.33 mixed plugin', { versions: { runtime: '2.3.0', vitePlugin: '2.2.2', agents: '0.33.0' } }],
-    ['Agents 0.33 unknown runtime', { versions: { runtime: '2.3.1', vitePlugin: '2.3.1', agents: '0.33.0' } }],
-    ['unknown Agents 0.33 patch', { versions: { runtime: '2.3.0', vitePlugin: '2.3.0', agents: '0.33.1' } }],
-    ['Agents 0.33 tuple authority', { versions: { runtime: '2.3.0', vitePlugin: '2.3.0', agents: '0.33.0', authority: true } }],
-    ['Agents 0.33 outbound authority', { versions: { runtime: '2.3.0', vitePlugin: '2.3.0', agents: '0.33.0' }, globalOutbound: true }],
-    ['class export', { className: 'OtherAgent' }],
-    ['Agents version', { versions: { runtime: '2.1.0', vitePlugin: '2.1.0', agents: '0.24.0' } }],
-    ['Flue runtime', { versions: { runtime: '2.2.0', vitePlugin: '2.1.0', agents: '0.20.1' } }],
-    ['mixed new runtime', { versions: { runtime: '2.2.2', vitePlugin: '2.1.0', agents: '0.20.1' } }],
-    ['mixed new plugin', { versions: { runtime: '2.1.0', vitePlugin: '2.2.2', agents: '0.20.1' } }],
-    ['new tuple Agents version', { versions: { runtime: '2.2.2', vitePlugin: '2.2.2', agents: '0.24.0' } }],
-    ['native-line mixed plugin', { versions: { runtime: '2.3.0', vitePlugin: '2.2.2', agents: '0.20.1' } }],
-    ['native-line tuple authority', { versions: { runtime: '2.3.0', vitePlugin: '2.3.0', agents: '0.20.1', authority: true } }],
-    ['unknown tuple', { versions: { runtime: '2.2.3', vitePlugin: '2.2.3', agents: '0.20.1' } }],
-    ['tuple-supplied authority', { versions: { runtime: '2.2.2', vitePlugin: '2.2.2', agents: '0.20.1', authority: true } }],
-    ['new Agents on legacy runtime', { versions: { runtime: '2.1.0', vitePlugin: '2.1.0', agents: '0.30.1' } }],
-    ['new Agents on intermediate runtime', { versions: { runtime: '2.2.2', vitePlugin: '2.2.2', agents: '0.30.1' } }],
-    ['new Agents mixed plugin', { versions: { runtime: '2.3.0', vitePlugin: '2.2.2', agents: '0.30.1' } }],
-    ['unknown Agents patch', { versions: { runtime: '2.3.0', vitePlugin: '2.3.0', agents: '0.30.2' } }],
-    ['new Agents unknown runtime', { versions: { runtime: '2.3.1', vitePlugin: '2.3.1', agents: '0.30.1' } }],
-    ['new tuple authority', { versions: { runtime: '2.3.0', vitePlugin: '2.3.0', agents: '0.30.1', authority: true } }],
-    ['new tuple outbound authority', { versions: { runtime: '2.3.0', vitePlugin: '2.3.0', agents: '0.30.1' }, globalOutbound: true }],
-    ['child compatibility date', { compatibilityDate: '2026-02-05' }],
-    ['outbound authority', { globalOutbound: true }],
-  ])('REQ-OPERATOR-048: rejects Dispatcher bytes with changed %s', async (_label, patch) => {
-    const input = { ...dispatcherBundle(), ...patch };
-    const bytes = encode(input);
-    await expect(parseDispatcherBundle(bytes, await digest(bytes))).rejects.toThrow(ValidationError);
+    ['facet', { schemaVersion: 1 }], ['dedicated deployment', generated], ['mixed hosting', { hosting: generated.hosting }],
+    ['injected credentials', { env: { KEY: 'private' } }], ['class export', { className: generated.className }],
+    ['SDK', { versions: generated.versions }], ['compatibility', { compatibilityDate: '2026-02-05' }],
+    ['outbound', { globalOutbound: true }], ['noncanonical entry', { mainModule: '../entry.js' }],
+    ['text entry', { modules: { 'entry.js': { text: 'not executable' } } }],
+  ] as const)('rejects Dispatcher bytes with %s even with the correct digest', async (_label, patch) => {
+    const bytes = encode({ ...application, ...patch });
+    await expect(parseDispatcherApplication(bytes, await digest(bytes), application.sourceCommit)).rejects.toThrow(ValidationError);
   });
 });
 
@@ -289,49 +255,5 @@ describe('REQ-OPERATOR-030: approved bundle boundary', () => {
       .rejects.toThrow(ValidationError);
     const bytes = encode(bundle());
     await expect(parseOperatorBundle(bytes, 'not-a-digest')).rejects.toThrow(ValidationError);
-  });
-});
-
-describe('normal installed Dispatcher artifact contract', () => {
-  it.each(['0.30.1', '0.33.0'])('REQ-OPERATOR-048: AC1/7 normal generated deployment metadata preserves exact acquired modules without execution / Agents %s', async agents => {
-    const normal = normalDispatcherBundle();
-    const input = { ...normal, versions: { ...normal.versions, agents } };
-    const received = encode(input);
-    const parsed = await parseDispatcherBundle(received, await digest(received));
-    expect(parsed).toEqual(input);
-    expect(parsed).toMatchObject({ schemaVersion: 2, hosting: normalHosting,
-      modules: { 'resources/intent.txt': { text: 'Trusted installed application\néxact resource bytes\n' } } });
-    const legacy = { ...input, schemaVersion: 1 } as Record<string, unknown>;
-    delete legacy.hosting;
-    const historical = encode(legacy);
-    expect(await parseDispatcherBundle(historical, await digest(historical))).toEqual(legacy);
-    await expect(parseDispatcherBundle(received, await digest(historical))).rejects.toThrow(ValidationError);
-  });
-
-  it.each([
-    ['account', { ...normalHosting, accountId: 'package-owned-account' }],
-    ['binding authority', { ...normalHosting, services: { HOST: 'other-owner' } }],
-    ['connection credential', { ...normalHosting, connectionSecret: 'package-secret' }],
-    ['arbitrary class', { ...normalHosting, className: 'OtherAgent' }],
-    ['invalid binding', { ...normalHosting, binding: 'OTHER_OWNER' }],
-    ['migration replacement', { ...normalHosting, migrationTag: 'drop-existing-data' }],
-  ])('REQ-OPERATOR-030: AC4/5 normal deployment rejects package-supplied %s', async (_name, hosting) => {
-    for (const agents of ['0.30.1', '0.33.0']) {
-      const normal = normalDispatcherBundle();
-      const received = encode({ ...normal, versions: { ...normal.versions, agents }, hosting });
-      await expect(parseDispatcherBundle(received, await digest(received))).rejects.toThrow(ValidationError);
-    }
-  });
-
-  it.each([
-    ['source', { sourceCommit: 'not-a-commit' }],
-    ['tuple', { versions: { runtime: '2.3.0', vitePlugin: '2.2.2', agents: '0.30.1' } }],
-    ['module path', { mainModule: '../escape.js' }],
-    ['module type', { modules: { 'index.js': { text: 'not executable' } } }],
-    ['undiscriminated deployment', { schemaVersion: 1 }],
-    ['missing deployment', { hosting: undefined }],
-  ])('REQ-OPERATOR-030: AC4/5 normal deployment refuses invalid %s before execution', async (_name, patch) => {
-    const received = encode({ ...normalDispatcherBundle(), ...patch });
-    await expect(parseDispatcherBundle(received, await digest(received))).rejects.toThrow(ValidationError);
   });
 });

@@ -14,7 +14,7 @@ let operator: ManagementDetail['operator'];
 let installation: ManagementDetail['installations'][number];
 let access: ManagementAccess;
 let rejectSave: boolean;
-let saved: DispatcherCapacityPolicy & { revision: number; policy?: ManagementDetail['operator']['policy']; configuration?: unknown; capabilities?: string[]; sourceResponseBytes?: number; inferenceRequestBytes?: number; inferenceMessageLimit?: number; operationLimit?: number; inferenceAttemptLimit?: number; submissionAttemptLimit?: number; loggingEnabled?: boolean; ceiling?: ManagementAccess['ceiling']; managers?: ManagementAccess['managers'] };
+let saved: DispatcherCapacityPolicy & { revision: number; policy?: ManagementDetail['operator']['policy']; configuration?: unknown; capabilities?: string[]; sourceResponseBytes?: number; inferenceRequestBytes?: number; inferenceMessageLimit?: number; operationLimit?: number; submissionAttemptLimit?: number; loggingEnabled?: boolean; ceiling?: ManagementAccess['ceiling']; managers?: ManagementAccess['managers'] };
 let holdSave: Promise<void> | undefined;
 export function registerOperatorSourceResponseTests(partition: 'controls' | 'validation') {
 beforeEach(() => {
@@ -39,7 +39,6 @@ beforeEach(() => {
           ...(saved.loggingEnabled === undefined ? {} : { loggingEnabled: saved.loggingEnabled }),
           ...(saved.sourceResponseBytes === undefined ? {} : { sourceResponseBytes: saved.sourceResponseBytes }),
           ...(saved.operationLimit === undefined ? {} : { operationLimit: saved.operationLimit }),
-          ...(saved.inferenceAttemptLimit === undefined ? {} : { inferenceAttemptLimit: saved.inferenceAttemptLimit }),
           ...pickDispatcherCapacities(saved),
           ...(saved.submissionAttemptLimit === undefined ? {} : { submissionAttemptLimit: saved.submissionAttemptLimit }),
           ...(saved.inferenceRequestBytes === undefined ? {} : { inferenceRequestBytes: saved.inferenceRequestBytes }) } };
@@ -71,12 +70,8 @@ async function open() {
 const approvedDefaults: Record<DispatcherCapacityKey, number> = {
   inferenceMessageLimit: 256, inferenceToolLimit: 128, inferenceTokenLimit: 32768, inferenceDefaultTokens: 8192,
   dispatcherRequestBytes: 1048576, sourceRequestChars: 262144, sourceUrlChars: 16384,
-  commentChars: 16384, targetCommentChars: 8192, resolutionReadbackLimit: 128, assessmentBytes: 1048576,
-  updatePageBytes: 33554432, projectedRecordBytes: 4194304, completionObservationLimit: 256, toolObservationLimit: 8192,
-  preflightBytes: 4096, preflightObservationLimit: 256, readinessBytes: 4096, readinessObservationLimit: 256,
-  sourceTimeoutMs: 30000, releaseReadTimeoutMs: 30000, guideReadTimeoutMs: 60000, composeReadTimeoutMs: 60000,
-  checkRunPageLimit: 100, checkRunPageSize: 10, guideBytes: 262144, driveTimeoutMs: 120000, driveResponseBytes: 1048576,
-  inferenceRetryBaseMs: 2000, inferenceRetryMaxMs: 8000,
+  resolutionReadbackLimit: 128, assessmentBytes: 1048576, sourceTimeoutMs: 30000,
+  driveTimeoutMs: 120000, driveResponseBytes: 1048576,
 };
 const capacityCases = dispatcherCapacityKeys.map(key => ({ key, ...dispatcherCapacityFields[key], default: approvedDefaults[key] }));
 
@@ -101,7 +96,6 @@ describe('Dispatcher operator-owned capacities', () => {
     const reopened = screen.getByRole('spinbutton', { name: field.label });
     expect(reopened).toHaveValue(limit);
     expect(screen.getByRole('spinbutton', { name: 'Inference limit (bytes)' })).toHaveValue(1048576);
-    expect(screen.getByRole('spinbutton', { name: 'Max inference attempts' })).toHaveValue(4);
     expect(screen.getByRole('spinbutton', { name: 'Submission attempt limit' })).toHaveValue(1024);
     expect(screen.getByRole('spinbutton', { name: 'Operation limit per run' })).toHaveValue(1024);
     fireEvent.click(screen.getByRole('button', { name: `Reset ${field.label} to default` }));
@@ -148,13 +142,11 @@ describe('Dispatcher operator-owned capacities', () => {
     expect(saved).toEqual({ revision: 1, capabilities: ['fetch'], loggingEnabled: true });
   });
 
-  if (partition === 'validation') it.each(capacityCases.flatMap(field => [1, field.key === 'checkRunPageSize' ? 100 : Number.MAX_SAFE_INTEGER].map(limit => ({ ...field, limit }))))(
+  if (partition === 'validation') it.each(capacityCases.flatMap(field => [1, Number.MAX_SAFE_INTEGER].map(limit => ({ ...field, limit }))))(
     'REQ-OPERATOR-045/049: $label accepts valid boundary $limit with compatible companion capacities', async field => {
       const companions: DispatcherCapacityPolicy = {};
       if (field.key === 'inferenceTokenLimit') companions.inferenceDefaultTokens = 1;
       if (field.key === 'inferenceDefaultTokens') companions.inferenceTokenLimit = Number.MAX_SAFE_INTEGER;
-      if (field.key === 'inferenceRetryBaseMs') companions.inferenceRetryMaxMs = Number.MAX_SAFE_INTEGER;
-      if (field.key === 'inferenceRetryMaxMs') companions.inferenceRetryBaseMs = 1;
       Object.assign(operator.policy, companions);
       await open();
       fireEvent.input(screen.getByRole('spinbutton', { name: field.label }), { target: { value: String(field.limit) } });
@@ -167,9 +159,6 @@ describe('Dispatcher operator-owned capacities', () => {
   if (partition === 'validation') it.each([
     { key: 'inferenceDefaultTokens', value: 32769, companion: 'inferenceTokenLimit', boundary: 32768 },
     { key: 'inferenceTokenLimit', value: 8191, companion: 'inferenceDefaultTokens', boundary: 8192 },
-    { key: 'inferenceRetryBaseMs', value: 8001, companion: 'inferenceRetryMaxMs', boundary: 8000 },
-    { key: 'inferenceRetryMaxMs', value: 1999, companion: 'inferenceRetryBaseMs', boundary: 2000 },
-    { key: 'checkRunPageSize', value: 101, companion: null, boundary: 100 },
   ] satisfies { key: DispatcherCapacityKey; value: number; companion: DispatcherCapacityKey | null; boundary: number }[])(
     'REQ-OPERATOR-045/049: $key rejects cross-limit value $value and accepts equality $boundary', async constraint => {
       await open();
@@ -275,7 +264,6 @@ if (partition === 'controls') describe('Dispatcher source response allowance', (
     cleanup(); await open();
     expect(screen.getByRole('spinbutton', { name: 'Max inference messages' })).toHaveValue(limit);
     expect(screen.getByRole('spinbutton', { name: 'Inference limit (bytes)' })).toHaveValue(1048576);
-    expect(screen.getByRole('spinbutton', { name: 'Max inference attempts' })).toHaveValue(4);
     expect(screen.getByRole('spinbutton', { name: 'Submission attempt limit' })).toHaveValue(1024);
     expect(screen.getByRole('spinbutton', { name: 'Operation limit per run' })).toHaveValue(1024);
     fireEvent.click(screen.getByRole('button', { name: 'Reset Max inference messages to default' }));
@@ -304,33 +292,12 @@ if (partition === 'controls') describe('Dispatcher source response allowance', (
     expect(screen.queryByRole('spinbutton', { name: 'Max inference messages' })).not.toBeInTheDocument();
   });
 
-  it.each([1, 7, Number.MAX_SAFE_INTEGER])('REQ-OPERATOR-045/049: max inference attempts %i persist independently and reset to four', async limit => {
+  it('REQ-OPERATOR-049: offers submission recovery but no legacy model retry, SDK observer or domain settings', async () => {
     await open();
-    const field = screen.getByRole('spinbutton', { name: 'Max inference attempts' });
-    expect(field).toHaveValue(4);
-    expect(field).toHaveAccessibleDescription(/including the initial request.*1 to disable retries.*operation budget.*model cost.*writes are never retried/i);
-    fireEvent.input(field, { target: { value: String(limit) } });
-    fireEvent.click(screen.getByRole('button', { name: 'Save operator capabilities' }));
-    await waitFor(() => expect(operator.policy.inferenceAttemptLimit).toBe(limit));
-    expect(saved).toEqual({ revision: 1, capabilities: ['fetch'], loggingEnabled: true, sourceResponseBytes: 131072, inferenceAttemptLimit: limit });
-    expect(installation).toMatchObject({ enabled: false, releaseId: release.id, policy: explicitInstallationPolicy });
-    cleanup(); await open();
-    expect(screen.getByRole('spinbutton', { name: 'Max inference attempts' })).toHaveValue(limit);
-    expect(screen.getByRole('spinbutton', { name: 'Operation limit per run' })).toHaveValue(1024);
-    expect(screen.getByRole('spinbutton', { name: 'Inference limit (bytes)' })).toHaveValue(1048576);
-    fireEvent.click(screen.getByRole('button', { name: 'Reset Max inference attempts to default' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Save operator capabilities' }));
-    await waitFor(() => expect(operator.policy.inferenceAttemptLimit).toBe(4));
-  });
-
-  it.each(['', '0', '-1', '1.5', '9007199254740992'])('REQ-OPERATOR-045/049: invalid inference attempt limit %s prevents mutation', async value => {
-    await open();
-    const before = structuredClone(operator);
-    fireEvent.input(screen.getByRole('spinbutton', { name: 'Max inference attempts' }), { target: { value } });
-    const save = screen.getByRole('button', { name: 'Save operator capabilities' });
-    expect(save).toBeDisabled();
-    fireEvent.submit(save.closest('form')!);
-    expect(operator).toEqual(before);
+    expect(screen.getByRole('spinbutton', { name: 'Submission attempt limit' })).toHaveValue(1024);
+    for (const name of ['Max inference attempts', 'Max check-run pages', 'Max completion observations', 'Inference retry base delay (ms)']) {
+      expect(screen.queryByRole('spinbutton', { name })).not.toBeInTheDocument();
+    }
   });
 
   it('REQ-OPERATOR-049: Conductor does not offer an inference attempt setting', async () => {

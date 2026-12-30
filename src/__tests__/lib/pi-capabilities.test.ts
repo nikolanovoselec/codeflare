@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { AGENTS_SEEDED_CONFIGS } from '../../lib/agent-seed.generated';
 import capabilityExtension from '../../../preseed/agents/pi/extensions/capability';
 import toolExposureFinalizer from '../../../preseed/agents/pi/extensions/zz-tool-exposure-finalizer';
 import { attachConfiguredContextMode, CONTEXT_MODE_PACKAGE } from '../../../preseed/agents/pi/extensions/context-mode-runtime';
@@ -317,6 +318,38 @@ describe('REQ-AGENT-095/096: event-backed skill discovery and policy boundaries'
     await expect(fixture.capability.execute('invalid', { name: 'skill:subagent' }))
       .rejects.toBeInstanceOf(Error);
     expect(fixture.pi.getActiveTools()).toEqual(active);
+  });
+
+  it('returns the installed operator skill as a read, not a tool activation', async () => {
+    for (const mode of ['default', 'advanced'] as const) {
+      const fixture = discoveryFixture();
+      const seed = new Map(AGENTS_SEEDED_CONFIGS.filter(doc => doc.modes.includes(mode)).map(doc => [doc.key, doc.content]));
+      writeFileSync(fixture.policyPath, seed.get('.pi/agent/capability-skill-policy.json')!);
+      const loaded = ['operator-authoring', 'ship', 'codeflare-capabilities', 'pr-workflow'].flatMap(name => {
+        const content = seed.get(`.pi/agent/skills/${name}/SKILL.md`);
+        if (!content) return [];
+        const metadata = content.split('\n---\n', 1)[0];
+        const raw = metadata.match(/^description: (.+)$/m)![1];
+        const skill = fixture.skill(name, {
+          description: raw.startsWith('"') ? JSON.parse(raw) : raw,
+          disableModelInvocation: /^disable-model-invocation: true$/m.test(metadata),
+        });
+        writeFileSync(skill.filePath, content);
+        return skill;
+      });
+      await fixture.observe(loaded);
+      const active = fixture.pi.getActiveTools();
+      const path = join(fixture.agentDir, 'skills/operator-authoring/SKILL.md');
+      for (const query of ['skill:operator-authoring', 'Create a Dispatcher that summarizes the latest stable release of this repository every 24 hours']) {
+        const [match] = await fixture.search(query);
+        expect(match, `${mode}: ${query}`).toMatchObject({
+          kind: 'skill', name: 'operator-authoring', filePath: path, nextAction: { action: 'read-skill', path },
+        });
+        expect(readFileSync(match.filePath!, 'utf8')).toBe(seed.get('.pi/agent/skills/operator-authoring/SKILL.md'));
+      }
+      await expect(fixture.capability.execute('activate', { name: 'operator-authoring' })).rejects.toThrow('Unknown tool: operator-authoring');
+      expect(fixture.pi.getActiveTools()).toEqual(active);
+    }
   });
 
   it('grants only originally eligible hidden seeds and refreshes policy at each event', async () => {

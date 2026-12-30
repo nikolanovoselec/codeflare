@@ -70,7 +70,7 @@ You can replace the compute, return from another device, change an approved mode
 
 ## Explore the system
 
-Reply with a number to open that part of the system.
+Reply with a number, a name or comma-separated numbers to explore in that order.
 
 1. Spec-Driven Development and Test-Driven Development
 2. PR reviews, CI, release, and production evidence
@@ -86,3 +86,4 @@ Reply with a number to open that part of the system.
 12. Browser research and authorized deployed verification
 13. Vault, SilverBullet, memory, Graphify, Plan, Goal, Todo Loop, and subagents
 14. Design systems for web, mobile, desktop, and physical assets
+15. Operators

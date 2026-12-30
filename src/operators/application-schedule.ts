@@ -1,4 +1,4 @@
-/** Registry-owned timer delivery. Application policy and execution stay in the normal SDK path. */
+/** Registry-owned timer delivery. Manual and timer work share the same private application entry. */
 import type { Env } from '../types';
 import { canInvokeOperator } from '../lib/access';
 import { applicationSchedule } from './application-configuration';
@@ -49,7 +49,8 @@ function pins(selection: ManagementExecutionSelection): Pins {
     operatorRevision: selection.operator.revision, releaseId: selection.release.id, bundleDigest: selection.release.bundleDigest };
 }
 function settings(selection: ManagementExecutionSelection) {
-  if (!selection.installation.enabled || !selection.release.approved
+  if (selection.operator.profile !== 'dispatcher' || selection.release.applicationVersion !== 3
+    || !selection.installation.enabled || !selection.release.approved
     || selection.installation.releaseId !== selection.release.id) return null;
   try {
     // These are the Registry's already-approved manifest bytes, not a browser descriptor.
@@ -60,7 +61,8 @@ function settings(selection: ManagementExecutionSelection) {
   } catch { return null; }
 }
 async function selectionDigest(selection: ManagementExecutionSelection): Promise<string> {
-  return digest([pins(selection), selection.installation.id, selection.operator.operatorId,
+  // Old installation-Worker consents did not authorize this execution mechanism.
+  return digest(['dispatcher-application-v3', pins(selection), selection.installation.id, selection.operator.operatorId,
     selection.operator.source, selection.installation.approvedSourceRevision, selection.release.repositoryId,
     selection.release.sourceRevision, selection.release.sourceCommit, selection.release.manifestDigest,
     selection.installation.configurationJson, selection.installation.policy, selection.manifestJson]);

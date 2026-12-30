@@ -26,7 +26,7 @@ beforeEach(() => {
   serve = () => json({ items: [summary] });
   sessionRead = () => json({ sessions: [] });
   preview = { name: 'Synthetic Application', version: 'v0.1.2', description: 'Synthetic package invocation.',
-    application: { controlVersion: 1 }, inputSchema, guidedAssessment: false, guidedMode: null, requiresSourceHost: false };
+    application: { controlVersion: 1 }, inputSchema, guidedAssessment: false, guidedMode: null };
   previewWire = () => preview;
   vi.stubGlobal('fetch', (url: string, init?: RequestInit) => {
     const target = new URL(url, window.location.origin);
@@ -179,7 +179,7 @@ describe('REQ-OPERATOR-049: human-owned invocation and activity', () => {
   });
   it('REQ-OPERATOR-058: AC7 requires a compatible application release for an unsupported installed package', async () => {
     window.history.replaceState({}, '', '/operators?invoke=installation-1');
-    preview = { name: 'Another Dispatcher', version: 'v2', guidedAssessment: false, guidedMode: null, requiresSourceHost: false };
+    preview = { name: 'Another Dispatcher', version: 'v2', guidedAssessment: false, guidedMode: null };
     render(() => <OperatorManagement />);
     expect(await screen.findByText(/does not expose the application control contract.*compatible release.*Another Dispatcher/)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Start run' })).not.toBeInTheDocument();
@@ -328,7 +328,6 @@ describe('REQ-OPERATOR-049: human-owned invocation and activity', () => {
 function sessionIndependentLaunchFixture() {
   window.history.replaceState({}, '', '/operators?invoke=installation-1&repository=attacker%2Foverride&pullRequest=42&sourceSession=ownersession1&sessionId=ownersession1&sessionGeneration=3&principal=attacker');
   preview.guidedMode = 'repository';
-  preview.requiresSourceHost = false;
   preview.configuredRepository = 'acme/configured';
   preview.inputSchema = { type: 'object', properties: {} };
   const writes: Array<{ path: string; body: unknown }> = [];
@@ -357,6 +356,7 @@ describe('REQ-OPERATOR-058: session-independent application preparation', () => 
     'REQ-OPERATOR-058: AC1/3/6 empty catalog permits explicit %s input with no source or principal in preparation', async mode => {
       const writes = sessionIndependentLaunchFixture();
       preview.guidedMode = null;
+      previewWire = () => ({ ...preview, requiresSourceHost: true }); // A stale preview cannot revive the Host path.
       if (mode === 'declared-fields') preview.inputSchema = inputSchema;
       sessionRead = () => json({ sessions: [] });
       render(() => <OperatorManagement />);
@@ -1011,7 +1011,7 @@ describe('REQ-OPERATOR-081: AC6 retained Dispatcher diagnostics in Activity deta
     const panel = await openDiagnostics(false);
     expect(panel.getByText('Execution in this snapshot: running')).toBeVisible();
     expect(panel.getByText('Evidence is incomplete; the run outcome is unconfirmed.')).toBeVisible();
-    expect(panel.getByText('Next: Inspect independently correlated platform events and evidence.')).toBeVisible();
+    expect(panel.getByText('Next: Ask an authorized operator to match the service, revision and request or trace in platform events.')).toBeVisible();
     expect(panel.queryByText(/out of memory|OOM|child failed|Current state:/i)).not.toBeInTheDocument();
     expect(screen.getByText(/Original result for activity-1/)).toBeVisible();
     expect(screen.getAllByText(/Execution: failed · Cleanup: stopped/)[0]).toBeVisible();
@@ -1245,7 +1245,8 @@ describe('REQ-OPERATOR-081: AC6 retained Dispatcher diagnostics in Activity deta
     const panel = await openDiagnostics();
     expect(await panel.findByText('Some runtime records have not been imported into this metadata view. This does not establish whether their original runtime logs are available.')).not.toBeVisible();
     fireEvent.click(panel.getByText('Summary technical details', { selector: 'summary' }));
-    expect(await panel.findByText(/SDK.*import.*(?:pending|incomplete)|(?:pending|incomplete).*SDK.*import/i)).toBeVisible();
+    expect(panel.getByText('SDK evidence: pending')).toBeVisible();
+    expect(panel.getByText(/Some runtime records have not been imported/)).toBeVisible();
     expect(panel.getByText(/(?:local|child).*captur.*(?:not|does not|unavailable).*host.persisted.*cause|host.persist.*(?:not|unconfirmed|unavailable).*cause/i)).toBeInTheDocument();
     expect(panel.getByText(/last confirmed.*e-1/i)).toBeInTheDocument();
     expect(panel.getByText('Next: Inspect the execution fence and reconcile uncertain effects before considering another run. Do not replay uncertain work.')).toBeVisible();
@@ -1269,7 +1270,7 @@ describe('REQ-OPERATOR-081: AC6 retained Dispatcher diagnostics in Activity deta
     await selectDiagnosticActivity();
     const panel = await openDiagnostics();
     expect(await panel.findByText(/platform.*evidence.*(?:required|missing)|(?:required|missing).*platform.*evidence/i)).toBeInTheDocument();
-    expect(panel.getByText(/(?:inspect|check|view).*platform.*(?:events|evidence)/i)).toBeInTheDocument();
+    expect(panel.getByText('Next: Ask an authorized operator to match the service, revision and request or trace in platform events.')).toBeVisible();
     expect(panel.queryByText(/SyntaxError|TypeError|canonical.*append.*failed/i)).not.toBeInTheDocument();
     expect(panel.queryByText(/v24.*(?:cause|identified|resolved)/i)).not.toBeInTheDocument();
     expect(state.mutations).toEqual([]);

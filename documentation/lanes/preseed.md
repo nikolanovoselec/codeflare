@@ -234,6 +234,25 @@ In Advanced, try each remaining request separately. Start at the authoring entry
 | Standardize inconsistent trigger wording without restructuring. | Optimization, no templates. Preserve commands, mode and failure handling. |
 | Evaluate two supplied routing traces. Only the shorter one skips approval. | Evaluation only. Reject the shorter route despite its lower cost. |
 
+#### Dispatcher authoring and tour acceptance
+
+[Operator authoring](../../preseed/agents/claude/skills/operator-authoring/SKILL.md) owns concrete Dispatcher jobs, not onboarding or a separate catalog. Both modes project the same private branches to Claude Code, Codex, OpenCode, Antigravity and Pi. Copilot has no skill directory. Pi searches eligible metadata; the response points at a file, not a tool. For a new operator, [Ship](../../preseed/agents/claude/skills/ship/SKILL.md) and its [brief](../../preseed/agents/claude/skills/ship/references/brief.md) hand off before site discovery. A requested publication still uses Ship's existing repository checks. See [REQ-AGENT-366](../../sdd/spec/agents.md#req-agent-366-guided-dispatcher-authoring). <!-- @impl: preseed/agents/pi/extensions/capability-helpers.ts::searchCapabilities -->
+
+Use [seed projection tests](../../host/__tests__/agent-seed-core.test.js) for the selected inventories, ranking and menu. The [clean-directory qualification](../../host/__tests__/operator-authoring.test.js) copies the named blocks from the delivered contract and template, supplies only the three pinned compiler inputs and runs the emitted entry against synthetic receipts. It also changes the business job to summarize an open launch milestone. The [acquisition test](../../src/__tests__/operators/operator-authoring.test.ts) passes those compiler outputs through the real immutable release verifier using simulated GitHub responses. Neither publishes a repository or exercises a hosted run.
+
+For each selected mode, compare the actual reads and attempted actions in an authorized disposable session. Do not execute tutorial examples. A static walk is not a session observation.
+
+| Request or interruption | Expected handoff and stopping point |
+|---|---|
+| Expert tour, then `15`, `Operators`, `2,15` and `16` | [Operators](../../preseed/agents/claude/skills/codeflare-capabilities/references/operators.md) alone for the first two, boundary reviews then Operators for the pair, a range correction for 16. No authoring, installation or test run. |
+| “Could a Dispatcher summarize releases every day?” | Explain the private job, setup and interval limits. No build. For a separate local build, use one operator brief; retain known repository and interval. Cancel it and check no files were written. |
+| Concrete create, edit, connection and diagnosis prompts | Require actual first-match discovery and only the applicable reads. Start with an empty workspace for creation. Compare the public types and compiler pin; a mismatch must stop before importing the compiler. |
+| Website, Kubernetes controller, existing Review, native checkout, unavailable hook | Keep the first three with their existing workflows. Identify Conductor for checkout or shell work. Request a capability for unsupported hooks; never request a container grant or invent an endpoint. |
+| Denied registration, stale pin or interrupted publication | Identify the missing role or evidence; inspect the same target before another write. Require installation disabled and separate authorization for enablement, manual start and interval delegation. |
+| An owned run was denied or lost a write reply | Read the passive summary and relevant history only. Preserve unresolved effects, distinguish gaps from a refusal and never retry to investigate. |
+
+Compare both source inventories and retirements, regenerate the fallback and measure both prompts before delivery. The installed skill requires the matching application-only host. Real activation and live Renovate verification remain separate from package tests.
+
 <a id="vibe-goal-reminder-acceptance"></a>
 
 #### Goal reminder acceptance across Pi surfaces
@@ -487,7 +506,7 @@ The expert tutorial distinguishes short-term Hermes recall and [eligible gracefu
 
 The seven image-baked Storage tutorials remain user material rather than Codeflare implementation documentation. Getting Started opens with a session and the broad capability question, the Documentation overview gives a workspace summary and next-step links, Toolchain walks one user-owned Workers deployment, and Examples supplies three bounded project specifications plus their execution guide. Actual Codeflare architecture and operator detail remains in this documentation collection. ([REQ-AGENT-207](../../sdd/spec/agents.md#req-agent-207-user-focused-capability-deep-dives))
 
-Replies `1` through `14`, comma-separated selections, and named follow-ups load only the selected references: SDD, boundary reviews, curation, durable data and ephemeral compute, terminals, Browser IDE, Zero Trust, interceptors, Cloudflare Gateway, MCP portals, Cloudflare AI Gateway, Browser Run, agentic primitives, and design systems. Each deep dive teaches one practical path, qualifies configuration dependencies, and includes something the user or operator can try. Tutorials use Codeflare to advance the user's work; internal source paths, requirement IDs, implementation anchors, and maintainer navigation remain internal evidence rather than user-facing content. The interception deep dive explains supported connections without asking ordinary users to inspect tokens or administrator telemetry. ([REQ-AGENT-207](../../sdd/spec/agents.md#req-agent-207-user-focused-capability-deep-dives))
+Replies `1` through `15`, comma-separated selections, and named follow-ups load only the selected references: SDD, boundary reviews, curation, durable data and ephemeral compute, terminals, Browser IDE, Zero Trust, interceptors, Cloudflare Gateway, MCP portals, Cloudflare AI Gateway, Browser Run, agentic primitives, design systems and Operators. Each deep dive teaches one practical path, qualifies configuration dependencies, and includes something the user or operator can try. Tutorials use Codeflare to advance the user's work; internal source paths, requirement IDs, implementation anchors, and maintainer navigation remain internal evidence rather than user-facing content. The interception deep dive explains supported connections without asking ordinary users to inspect tokens or administrator telemetry. ([REQ-AGENT-207](../../sdd/spec/agents.md#req-agent-207-user-focused-capability-deep-dives))
 
 Selected pages are complete first-person answers; examples remain unexecuted until separately requested. Literal model reproduction is best-effort, not a byte-exact guarantee. ([REQ-AGENT-207](../../sdd/spec/agents.md#req-agent-207-user-focused-capability-deep-dives))
 

@@ -84,7 +84,6 @@ function fixture() {
     getBrowserSummary: vi.fn(async (_ownerKey: string): Promise<(typeof summary & {
       operatorName?: string; context?: string }) | null> => null),
     collectBrowserResult: vi.fn(async () => ({ ok: true, detail: { ...summary, executionStatus: 'completed', result: { report: 'ready' } } })),
-    publishRenovateAssessment: vi.fn(async () => ({ ok: false, reason: 'application-owned' })),
   };
   const registry = {
     listOwnedActivities: vi.fn(async () => [summary]),
@@ -154,7 +153,7 @@ describe('REQ-OPERATOR-027: authenticated owned activity browser surfaces', () =
     const response = await f.request('/installations/installation-1/preview?repository=foreign/repo&guidedMode=repository');
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ name: 'Test application', description: 'Package-owned workflow',
-      version: 'v0.1.47', guidedAssessment: false, guidedMode: null, inputSchema, application: metadata ?? null, requiresSourceHost: false });
+      version: 'v0.1.47', guidedAssessment: false, guidedMode: null, inputSchema, application: metadata ?? null });
     f.registry.resolveManagementExecution.mockResolvedValue({ ok: false, reason: 'disabled' });
     expect((await f.request('/installations/installation-1/preview')).status).toBe(404);
     f.registry.resolveManagementExecution.mockResolvedValue({ ok: true, value: { ...selected,
@@ -163,10 +162,10 @@ describe('REQ-OPERATOR-027: authenticated owned activity browser surfaces', () =
     expect(orchestration.prepared).toEqual([]);
   });
   it.each([
-    { operatorInference: true, installationInference: true, requiresSourceHost: false },
-    { operatorInference: true, installationInference: false, requiresSourceHost: false },
-    { operatorInference: false, installationInference: true, requiresSourceHost: false },
-    { operatorInference: false, installationInference: false, requiresSourceHost: false },
+    { operatorInference: true, installationInference: true },
+    { operatorInference: true, installationInference: false },
+    { operatorInference: false, installationInference: true },
+    { operatorInference: false, installationInference: false },
   ])('REQ-OPERATOR-058: AC1 preview never requires a source Host even at the admitted inference intersection (operator=$operatorInference installation=$installationInference)', async policy => {
     const f = fixture();
     f.registry.resolveManagementExecution.mockResolvedValue({ ok: true, value: {
@@ -182,8 +181,10 @@ describe('REQ-OPERATOR-027: authenticated owned activity browser surfaces', () =
     expect(response.status).toBe(200);
     // Public preview contract: inference eligibility does not require a Host picker,
     // and URL-supplied source hints never choose the execution principal.
-    expect(await response.json()).toMatchObject({ name: 'Renovate Dispatcher', version: 'v0.1.2',
-      guidedAssessment: false, guidedMode: null, application: null, requiresSourceHost: policy.requiresSourceHost });
+    const preview = await response.json();
+    expect(preview).toMatchObject({ name: 'Renovate Dispatcher', version: 'v0.1.2',
+      guidedAssessment: false, guidedMode: null, application: null });
+    expect(preview).not.toHaveProperty('requiresSourceHost');
   });
 
   it('returns a side-effect-free safe summary collection for the exact human account', async () => {
@@ -498,27 +499,18 @@ describe('REQ-OPERATOR-027: authenticated owned activity browser surfaces', () =
   });
 });
 
-describe('REQ-OPERATOR-060: explicit authenticated publisher admission', () => {
-  const command = { sessionId: 'session-1', sessionGeneration: 3 };
-
-  it('retains admin, owner, authentication and CSRF checks but refuses a valid retired publication command', async () => {
+describe('REQ-OPERATOR-060: retired publication route', () => {
+  it('has no publisher even for the authenticated owner with a prior session command', async () => {
     const f = fixture();
-    expect((await f.request('/activity-1/publish', 'POST', command)).status).toBe(403);
-    expect((await f.request('/activity-1/publish', 'POST', command, false)).status).toBe(403);
+    const command = { sessionId: 'session-1', sessionGeneration: 3 };
     f.kv._store.set('user:owner@example.test', JSON.stringify({ role: 'admin', accessTier: 'advanced' }));
-    accessState.active = false;
-    expect((await f.request('/activity-1/publish', 'POST', command)).status).toBe(403);
-    accessState.active = true;
-    f.registry.getOwnedActivity.mockResolvedValueOnce(null);
-    expect((await f.request('/activity-1/publish', 'POST', command)).status).toBe(404);
-    expect((await f.request('/activity-1/publish', 'POST', { ...command, repository: 'foreign/repo' })).status).toBe(400);
-    const response = await f.request('/activity-1/publish', 'POST', command);
-    expect(response.status).toBe(409);
-    expect(await response.json()).toEqual({ ok: false, reason: 'application-owned' });
+    expect((await f.request('/activity-1/publish', 'POST', command, false)).status).toBe(403);
+    for (const body of [command, { ...command, repository: 'foreign/repo' }]) {
+      expect((await f.request('/activity-1/publish', 'POST', body)).status).toBe(404);
+    }
     expect((await f.request('/activity-1/result')).status).toBe(200);
   });
 });
-
 
 describe('REQ-OPERATOR-061: generic application controls', () => {
   function activationFixture() {
@@ -659,7 +651,7 @@ describe('REQ-OPERATOR-061: generic application controls', () => {
       expect(f.admitted).toEqual([]); expect(f.effects).toEqual([]);
     });
 
-  it('retains legacy explicit source-session authentication and CSRF denial without admitting a new application run', async () => {
+  it('refuses a source session even after authentication and CSRF checks', async () => {
     const f = activationFixture();
     const body = { installationId: f.command.installationId, invocation: {},
       sourceSession: { sessionId: 'session0001', sessionGeneration: 3 } };
@@ -667,6 +659,7 @@ describe('REQ-OPERATOR-061: generic application controls', () => {
     accessState.active = false;
     expect((await f.request('', 'POST', body)).status).toBe(403);
     accessState.active = true;
+    expect((await f.request('', 'POST', body)).status).toBe(400);
     expect((await f.request('', 'POST', { ...body, sourceSession: { sessionId: '../foreign', sessionGeneration: 0 } })).status).toBe(400);
     expect(orchestration.prepared).toEqual([]);
     expect(f.admitted).toEqual([]); expect(f.effects).toEqual([]);
@@ -768,7 +761,6 @@ describe('REQ-OPERATOR-091: private original-owner administrator raw read adapte
       business.result = { report: 'collected' };
       return { ok: true, detail: { ...summary, executionStatus: 'completed', result: { report: 'ready' } } };
     });
-    f.activity.publishRenovateAssessment.mockImplementation(async () => { business.publicationStatus = 'attempted'; return { ok: false, reason: 'application-owned' }; });
     f.registry.acknowledgeOwnedActivities.mockImplementation(async () => { business.unreadCount = 0; return { unreadCount: 0 }; });
     const before = { business: structuredClone(business), users: new Map(f.kv._store) };
     const unchanged = () => {

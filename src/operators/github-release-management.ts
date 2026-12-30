@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { AppError, ValidationError } from '../lib/error-types';
 import type { VerifiedHumanAccessClaims } from '../lib/jwt';
 import { openOperatorSecret } from './protected-secrets';
-import { parseDispatcherBundle, parseOperatorBundle, parseOperatorManifest } from './distribution';
+import { parseDispatcherApplication, parseOperatorBundle, parseOperatorManifest, validateDispatcherManifest } from './distribution';
 import type {
   ManagementGrant, ManagementOperatorProfile, ManagementOperatorRealm, ManagementPolicy,
   ManagementRelease, ManagementReleaseCandidate, OperatorRegistry,
@@ -253,12 +253,12 @@ async function acquireRelease(value: unknown, source: { id: string; repositoryId
   const manifestJson = new TextDecoder('utf-8', { fatal: true, ignoreBOM: false }).decode(manifestBytes);
   const manifest = parseOperatorManifest(manifestJson, 'https://github.com/');
   if (manifest.profile !== source.profile || manifest.interfaceVersion !== 1 || manifest.artifact.sha256 !== bundleDigest) throw new Error('GitHub manifest mismatch');
-  const dispatcherBundle = source.profile === 'dispatcher'
-    ? await parseDispatcherBundle(bundleBytes, bundleDigest) : null;
-  if (!dispatcherBundle) await parseOperatorBundle(bundleBytes, bundleDigest);
   const provenance = provenanceSchema.parse(JSON.parse(new TextDecoder('utf-8', { fatal: true, ignoreBOM: false }).decode(files.get('operator-provenance.json')!)));
-  if (!provenance.compilerCommit && !allowLegacyProvenance) throw new Error('Compiler provenance is required');
-  if (dispatcherBundle && dispatcherBundle.sourceCommit !== provenance.sourceCommit) throw new Error('Dispatcher source mismatch');
+  if (!provenance.compilerCommit && (!allowLegacyProvenance || source.profile === 'dispatcher')) throw new Error('Compiler provenance is required');
+  if (source.profile === 'dispatcher') {
+    validateDispatcherManifest(manifest);
+    await parseDispatcherApplication(bundleBytes, bundleDigest, provenance.sourceCommit);
+  } else await parseOperatorBundle(bundleBytes, bundleDigest);
   const approvedBranchRef = source.approvedWorkflow.ref.slice(`${workflowPath}@`.length);
   if (provenance.repositoryId !== source.repositoryId || provenance.manifestDigest !== manifestDigest || provenance.bundleDigest !== bundleDigest
     || provenance.workflow.id !== source.approvedWorkflow.id
@@ -284,6 +284,7 @@ async function acquireRelease(value: unknown, source: { id: string; repositoryId
     id: `${source.id}-${source.sourceRevision}-${remote.id}`, operatorId: source.id, githubReleaseId: remote.id, repositoryId: source.repositoryId,
     sourceRevision: source.sourceRevision, sourceCommit: provenance.sourceCommit, manifestDigest, bundleDigest, interfaceVersion: 1,
     coreVersion: manifest.coreVersion, intentVersion: manifest.intentVersion,
+    ...(source.profile === 'dispatcher' && { applicationVersion: 3 as const }),
     requestedCapabilities: [...manifest.requiredCapabilities], approved: false,
     tagName: remote.tag_name, publishedAt: remote.published_at,
     assets: FILES.map(name => { const asset = remote.assets.find(candidate => candidate.name === name)!; return { id: asset.id, name, digest: digests.get(name)! }; }),
@@ -343,9 +344,11 @@ export async function refreshGithubReleases(context: GitHubContext, operatorId: 
     // Resolve numeric identity on every acquisition; repository-name reuse never switches trust.
     const repository = repositorySchema.parse(await githubJson(`/repositories/${source.repositoryId}`, pat, deadline));
     if (repository.id !== source.repositoryId || repository.html_url.toLowerCase() !== source.repositoryUrl) throw new Error('GitHub repository identity changed');
-    // One bounded page; never silently walk unbounded release history. Retained
-    // releases already in the registry remain available without GitHub I/O.
-    const remote = z.array(z.unknown()).max(10).parse(await githubJson(`/repositories/${source.repositoryId}/releases?per_page=10`, pat, deadline));
+    // A fresh Dispatcher must not import superseded Worker releases or require their expired
+    // build artifacts. Validate the first release in full, never fall back to an older one.
+    const pageSize = source.profile === 'dispatcher' ? 1 : 10;
+    const remote = z.array(z.unknown()).max(pageSize).parse(await githubJson(
+      `/repositories/${source.repositoryId}/releases?per_page=${pageSize}`, pat, deadline));
     const retained = new Map((await context.registry.getManagementReleases(operatorId)).map(release => [release.id, release]));
     const unchanged = new Map<number, ManagementRelease>();
     const candidates: ManagementReleaseCandidate[] = [];
@@ -362,7 +365,8 @@ export async function refreshGithubReleases(context: GitHubContext, operatorId: 
           return !!asset && !!old && asset.id === old.id && asset.digest === `sha256:${old.digest}`
             && asset.size <= (name === 'operator-bundle.json' ? MAX_BUNDLE_BYTES : 64 * 1024);
         });
-        if (prior.operatorId !== source.id || prior.repositoryId !== source.repositoryId
+        if (source.profile === 'dispatcher' && (prior.applicationVersion !== 3 || !prior.provenance.compilerCommit)
+          || prior.operatorId !== source.id || prior.repositoryId !== source.repositoryId
           || prior.sourceRevision !== source.sourceRevision || prior.githubReleaseId !== release.id
           || prior.provenance.workflowId !== source.approvedWorkflow.id
           || prior.provenance.workflowRef !== source.approvedWorkflow.ref

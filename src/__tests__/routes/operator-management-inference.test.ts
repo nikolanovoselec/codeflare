@@ -5,8 +5,8 @@ import { AppError } from '../../lib/error-types';
 import routes from '../../routes/operator-management';
 import { createMockKV } from '../helpers/mock-kv';
 
-const state = vi.hoisted(() => ({ email: 'invoker@example.test', current: true, owned: true,
-  regime: 'ready', revokeOnRead: false, settings: {} as Record<string, unknown> | null,
+const state = vi.hoisted(() => ({ email: 'invoker@example.test', current: true, owned: true, routing: [] as string[],
+  regime: 'ready', revokeOnRead: false, auth: null as Record<string, unknown> | null, settings: {} as Record<string, unknown> | null,
   reads: [] as Array<{ url: string; method: string }>,
   routes: { piDefaultSource: 'pi-native', allowPersonalPiProviders: true, routeCatalog: ['installed-route', 'account-default'],
     defaultRoute: 'account-default', defaultReasoning: 'high', routeContextWindows: {},
@@ -21,9 +21,10 @@ vi.mock('../../lib/access', async original => ({
   requireOperatorHumanContext: async () => {
     if (!state.current) throw new AppError('FORBIDDEN', 403, 'Expired');
     return { human: { subject: state.email, email: state.email, issuer: 'https://access.example.test', audiences: ['aud'],
-      groups: [], issuedAt: 1, expiresAt: Math.floor(Date.now() / 1000) + 300 }, accessJwt: 'PRIVATE_JWT' };
+      groups: [], issuedAt: 1, expiresAt: Math.floor(Date.now() / 1000) + 300 }, accessJwt: 'PRIVATE_JWT', routingGroups: state.routing };
   },
-  loadEnterpriseRouteConfig: async () => structuredClone(state.routes),
+  loadEnterpriseRouteConfig: async (_env: Env, groups: string[]) => ({ ...structuredClone(state.routes),
+    ...(state.routing.length && groups[0] !== 'Engineering' ? { defaultRoute: '' } : {}) }),
 }));
 vi.mock('../../lib/r2-regime-state', () => ({ getRegimeState: async () => ({ status: state.regime, regime: 'plain', generation: 1 }) }));
 vi.mock('../../lib/r2-client', async original => ({
@@ -31,25 +32,32 @@ vi.mock('../../lib/r2-client', async original => ({
   createR2Client: () => ({ fetch: async (request: Request) => {
     state.reads.push({ url: request.url, method: request.method });
     if (state.revokeOnRead) state.current = false;
-    return state.settings === null ? new Response(null, { status: 404 }) : Response.json(state.settings);
+    const file = request.url.endsWith('/auth.json') ? state.auth : state.settings;
+    return file === null ? new Response(null, { status: 404 }) : Response.json(file);
   } }),
 }));
 
 function fixture() {
-  const inference = { allowedSources: ['managed', 'pi-native'], routeIds: ['installed-route'], defaultRouteId: 'installed-route' as string | null,
+  const inference = { allowedSources: ['managed', 'pi-native'], routeIds: ['installed-route', 'account-default'], defaultRouteId: 'installed-route' as string | null,
     reasoningLevels: ['off', 'low', 'high'], defaultReasoningLevel: 'low' as string | null, inheritUserDefaults: false };
   const policy = { capabilities: ['inference'], resourceProfileId: null, inference };
   const operator = { id: 'operator-1', profile: 'dispatcher', revision: 3,
     managers: { users: ['creator@example.test'], groups: [] }, invokers: { users: [state.email], groups: [] }, policy };
   const installation = { id: 'installation-1', operatorId: operator.id, revision: 7, enabled: true,
-    policy: structuredClone(policy), piReasoningOverride: 'high' };
+    policy: structuredClone(policy), piReasoningOverride: 'high', configurationJson: '{}' };
   const controls = { revision: 1, managers: { users: [], groups: [] }, ceiling: { capabilities: ['inference'], resourceProfileIds: [] } };
+  const bytes = new TextEncoder().encode(JSON.stringify({ schemaVersion: 3 }));
+  const release = { id: 'release-1', requestedCapabilities: ['inference'], bundleDigest: 'a'.repeat(64) };
   const registry = {
+    getManagementBundle: async () => bytes,
+    setManagementInstallationEnabled: async (_id: string, enabled: boolean) => {
+      installation.enabled = enabled; return { ok: true, value: installation };
+    },
     getManagementControls: async () => controls,
     getManagementInstallation: async (id: string) => id === installation.id ? { ok: true, value: installation } : { ok: false, reason: 'not-found' },
     getManagementOperator: async () => ({ ok: true, value: operator }),
     resolveManagementConfiguration: async () => ({ ok: true, value: { operator, installation, controlsRevision: 1,
-      release: { id: 'release-1', bundleDigest: 'a'.repeat(64) } } }),
+      release } }),
   };
   const env = { ENTERPRISE_MODE: 'active', KV: createMockKV(), R2_ENDPOINT: 'https://r2.example.test',
     OPERATOR_REGISTRY: { getByName: () => registry }, CONTAINER: { idFromName: (name: string) => name,
@@ -60,7 +68,15 @@ function fixture() {
   app.onError((error, c) => error instanceof AppError ? c.json(error.toJSON(), error.statusCode as never) : c.json({ error: 'Internal error' }, 500));
   app.route('/api/operator-management', routes);
   const request = (query = '?installationId=installation-1') => app.request(`https://enterprise.example.test/api/operator-management/options${query}`, {}, env);
-  return { request, installation, operator, env, app, registry };
+  const enable = async () => {
+    release.bundleDigest = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)))
+      .map(value => value.toString(16).padStart(2, '0')).join('');
+    return app.request(`https://enterprise.example.test/api/operator-management/installations/${installation.id}/enable`, {
+      method: 'POST', headers: { 'content-type': 'application/json', 'x-requested-with': 'XMLHttpRequest' },
+      body: JSON.stringify({ enabled: true, revision: installation.revision }),
+    }, env);
+  };
+  return { request, installation, operator, env, app, registry, release, enable };
 }
 async function readOptions(response: Response) {
   const value: unknown = await response.json();
@@ -75,7 +91,8 @@ beforeEach(() => {
   state.routes.piDefaultSource = 'pi-native'; state.routes.allowPersonalPiProviders = true;
   state.settings = { defaultProvider: 'owner-provider', defaultModel: 'owner-model', defaultThinkingLevel: 'high',
     modelThinkingLevels: { 'owner-provider/owner-model': 'off' }, unrelated: 'PRIVATE_SETTINGS' };
-  state.reads = [];
+  state.routes.defaultRoute = 'account-default'; state.routes.defaultReasoning = 'high';
+  state.auth = null; state.reads = []; state.routing = [];
 });
 
 describe('management release metadata over the RPC boundary', () => {
@@ -118,22 +135,30 @@ describe('REQ-OPERATOR-096 AC1/2/3/6: current caller next-manual-run inference o
   it('returns caller-owned profile metadata without claiming installation eligibility when context is absent', async () => {
     expect((await readOptions(await fixture().request(''))).inference).toMatchObject({ status: 'profile', source: 'pi-native', model: 'owner-model' });
   });
-  it('uses the installation managed pair, not the account default, without reading R2', async () => {
+  it('previews the owner default with personal Pi permitted, without reading R2 or using installation defaults', async () => {
     state.routes.piDefaultSource = 'managed'; const f = fixture();
     expect((await readOptions(await f.request())).inference).toEqual({ source: 'managed', status: 'selected',
-      provider: 'codeflare-gateway', model: 'installed-route', routeId: 'installed-route', reasoningLevel: 'low' });
-    expect(state.reads).toEqual([]);
-    f.installation.policy.inference.defaultRouteId = null;
+      provider: 'codeflare-gateway', model: 'account-default', routeId: 'account-default', reasoningLevel: 'high' });
+    state.routes.defaultRoute = '';
     expect((await readOptions(await f.request())).inference).toEqual({ source: 'managed', status: 'unconfigured' });
+    expect(state.reads).toEqual([]);
+  });
+  it('uses a verified routing label for preview and enablement without offering a label-only ACL grant', async () => {
+    const f = fixture(); state.routes.piDefaultSource = 'managed'; state.routing = ['Engineering'];
+    expect(await readOptions(await f.request())).toMatchObject({ groups: [],
+      inference: { source: 'managed', status: 'selected', routeId: 'account-default' } });
+    f.installation.enabled = false;
+    expect((await f.enable()).status).toBe(200);
+    expect(state.reads).toEqual([]);
   });
   it.each([null, 'off'])('keeps managed provider-default and Off distinct: %s', async reasoningLevel => {
     state.routes.piDefaultSource = 'managed'; const f = fixture();
-    f.installation.policy.inference.defaultReasoningLevel = reasoningLevel;
+    state.routes.defaultRoute = 'installed-route'; state.routes.defaultReasoning = reasoningLevel ?? '';
     expect((await readOptions(await f.request())).inference).toMatchObject({ status: 'selected', source: 'managed', reasoningLevel });
   });
-  it('does not substitute the account default for an installation route outside its approvals', async () => {
+  it('does not substitute a permitted installation route when the owner default is blocked', async () => {
     state.routes.piDefaultSource = 'managed'; const f = fixture();
-    f.installation.policy.inference.defaultRouteId = 'account-default';
+    f.installation.policy.inference.routeIds = ['installed-route'];
     expect((await readOptions(await f.request())).inference).toEqual({ source: 'managed', status: 'blocked', reason: 'policy-denied' });
     expect(state.reads).toEqual([]);
   });
@@ -184,5 +209,64 @@ describe('REQ-OPERATOR-096 AC1/2/3/6: current caller next-manual-run inference o
   it('keeps expired authority and non-Enterprise access denied', async () => {
     const f = fixture(); state.current = false; expect((await f.request()).status).toBe(403);
     state.current = true; f.env.ENTERPRISE_MODE = undefined; expect((await f.request()).status).toBe(404);
+  });
+});
+
+
+describe('REQ-OPERATOR-075: enablement checks the invoking owner without inference or a live session', () => {
+  const saved = { defaultProvider: 'openai', defaultModel: 'gpt-5.4', defaultThinkingLevel: 'low' };
+  const login = { type: 'oauth', access: 'PRIVATE_ACCESS', refresh: 'PRIVATE_REFRESH', expires: Date.now() + 120000 };
+  it.each(['account-default', 'cf-native-17c8d70b-9429-4ad3-aaab-7e8382951b45'])(
+    'enables the configured Gateway default %s even with Pi allowed and no saved login', async route => {
+      const f = fixture(); f.installation.enabled = false;
+      state.routes.piDefaultSource = 'managed'; state.routes.defaultRoute = route;
+      state.routes.routeCatalog.push(route);
+      try {
+        for (const scope of [f.operator, f.installation]) scope.policy.inference.routeIds.push(route);
+        expect((await f.enable()).status).toBe(200);
+        expect(f.installation.enabled).toBe(true);
+        expect(state.reads).toEqual([]);
+      } finally { state.routes.routeCatalog.pop(); }
+    });
+  it.each([false, true])('checks only the selected Pi login and settings by GET with the session closed (refresh due=%s)', async due => {
+    const f = fixture(); f.installation.enabled = false;
+    state.settings = saved; state.auth = { openai: { ...login, expires: due ? 1 : login.expires } };
+    const response = await f.enable();
+    expect(response.status).toBe(200);
+    expect(f.installation.enabled).toBe(true);
+    expect(await response.text()).not.toMatch(/PRIVATE_|auth.json|settings.json/);
+    expect(new Set(state.reads.map(read => `${read.method} ${new URL(read.url).pathname}`))).toEqual(new Set([
+      'GET /invoker-bucket/.pi/agent/settings.json', 'GET /invoker-bucket/.pi/agent/auth.json']));
+  });
+  it.each([
+    { kind: 'model', code: 'PI_MODEL_REQUIRED' }, { kind: 'unsupported model', code: 'PI_MODEL_REQUIRED' },
+    { kind: 'login', code: 'PI_LOGIN_REQUIRED' },
+    { kind: 'wrong provider', code: 'PI_LOGIN_REQUIRED' }, { kind: 'invalid login', code: 'PI_LOGIN_REQUIRED' },
+    { kind: 'missing permission', code: 'DISPATCHER_INFERENCE_DENIED' },
+    { kind: 'missing route', code: 'DISPATCHER_DEFAULT_REQUIRED' },
+    { kind: 'revocation', code: 'DISPATCHER_SETUP_UNAVAILABLE' },
+  ])('does not enable or fall back on $kind', async ({ kind, code }) => {
+    const f = fixture(); f.installation.enabled = false;
+    state.settings = kind === 'model' ? { defaultProvider: 'openai' } : saved;
+    if (kind === 'unsupported model') state.settings = { ...saved, defaultModel: 'absent-built-in' };
+    if (kind === 'wrong provider') state.auth = { other: login };
+    if (kind === 'invalid login') state.auth = { openai: { ...login, refresh: '' } };
+    if (kind === 'missing permission') state.routes.allowPersonalPiProviders = false;
+    if (kind === 'missing route') { state.routes.piDefaultSource = 'managed'; state.routes.defaultRoute = ''; }
+    if (kind === 'revocation') state.revokeOnRead = true;
+    const response = await f.enable();
+    expect(response.status).toBe(kind === 'revocation' ? 503 : 409);
+    const result = await response.json() as { code: string; error: string };
+    expect(result.code).toBe(code);
+    if (code.startsWith('PI_')) expect(result.error).toMatch(/session/i);
+    expect(JSON.stringify(result)).not.toMatch(/PRIVATE_|auth.json|settings.json/);
+    expect(f.installation.enabled).toBe(false);
+    if (kind === 'missing permission' || kind === 'missing route') expect(state.reads).toEqual([]);
+    if (code === 'PI_MODEL_REQUIRED') expect(state.reads.every(read => read.url.endsWith('/settings.json'))).toBe(true);
+  });
+  it('does not demand inference setup for a package that declares no inference', async () => {
+    const f = fixture(); f.installation.enabled = false; f.release.requestedCapabilities = [];
+    expect((await f.enable()).status).toBe(200);
+    expect(state.reads).toEqual([]);
   });
 });

@@ -1,7 +1,7 @@
 import type { Container } from '@cloudflare/containers';
 import type { OperatorRegistry } from './operators/registry';
 import type { OperatorActivity } from './operators/activity';
-import type { OperatorDispatcherLoaderBinding, OperatorLoaderBinding } from './operators/loader';
+import type { OperatorLoaderBinding } from './operators/loader';
 import { z } from 'zod';
 import type { PiDefaultSource } from './lib/personal-pi-policy';
 
@@ -148,7 +148,7 @@ interface EnterpriseEnv {
   /** Exact maintained Codeflare reusable workflow commit, unavailable until published. */
   OPERATOR_REVIEW_EXECUTABLE_SHA?: string;
   /** Fresh private Worker constructor; children receive only explicit bindings. */
-  LOADER?: OperatorLoaderBinding & OperatorDispatcherLoaderBinding;
+  LOADER?: OperatorLoaderBinding;
   // Enterprise mode: when 'active', codeflare is deployed inside a customer's
   // own Cloudflare account. All users resolve to unlimited tier + advanced mode,
   // the agent set is restricted to the enterprise allowlist, and LLM traffic is

@@ -3,7 +3,6 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 const encoder = new TextEncoder();
-const SHA256 = /^[0-9a-f]{64}$/;
 const COMMIT = /^[0-9a-f]{40}$/;
 const ID = /^[A-Za-z0-9_-]{1,128}$/;
 const PATH_CHARS = /^[A-Za-z0-9_@./~-]+$/;
@@ -72,24 +71,10 @@ async function normalizeResources(resources, modules) {
 
 async function buildBundle(raw) {
   const bundle = { ...object(raw, 'bundle') };
-  const dispatcher = Object.hasOwn(bundle, 'sourceCommit') || Object.hasOwn(bundle, 'className') || Object.hasOwn(bundle, 'versions');
-  if (dispatcher) {
-    exactKeys(bundle, ['schemaVersion', 'hosting', 'sourceCommit', 'versions', 'className', 'compatibilityDate', 'compatibilityFlags', 'mainModule', 'modules'], 'Dispatcher bundle');
-    if (![1, 2].includes(bundle.schemaVersion)
-      || (bundle.schemaVersion === 2) !== Object.hasOwn(bundle, 'hosting')
-      || !COMMIT.test(bundle.sourceCommit || '') || bundle.className !== 'FlueDispatcherAgent'
-      || bundle.compatibilityDate !== '2026-09-10' || JSON.stringify(bundle.compatibilityFlags) !== '["nodejs_compat"]') fail('Dispatcher bundle metadata is incompatible');
-    if (bundle.schemaVersion === 2) {
-      const hosting = object(bundle.hosting, 'bundle.hosting');
-      exactKeys(hosting, ['kind', 'binding', 'className', 'migrationTag'], 'bundle.hosting');
-      if (hosting.kind !== 'normal' || hosting.binding !== 'FLUE_DISPATCHER_AGENT'
-        || hosting.className !== bundle.className || hosting.migrationTag !== 'v1') fail('Dispatcher hosting is incompatible');
-    }
-    const versions = object(bundle.versions, 'bundle.versions');
-    exactKeys(versions, ['runtime', 'vitePlugin', 'agents'], 'bundle.versions');
-    if (!['2.1.0', '2.2.2', '2.3.0'].includes(versions.runtime) || versions.vitePlugin !== versions.runtime
-      || (versions.agents !== '0.20.1'
-        && !(versions.runtime === '2.3.0' && ['0.30.1', '0.33.0'].includes(versions.agents)))) fail('Dispatcher versions are incompatible');
+  if (bundle.schemaVersion === 3) {
+    exactKeys(bundle, ['schemaVersion', 'sourceCommit', 'compatibilityDate', 'compatibilityFlags', 'mainModule', 'modules'], 'Dispatcher application');
+    if (typeof bundle.sourceCommit !== 'string' || !COMMIT.test(bundle.sourceCommit)
+      || bundle.compatibilityDate !== '2026-09-10' || JSON.stringify(bundle.compatibilityFlags) !== '["nodejs_compat"]') fail('Dispatcher application metadata is incompatible');
     validateModules(bundle.modules, bundle.mainModule);
     return { bundle, dispatcher: true };
   }
@@ -116,6 +101,7 @@ function applicationMetadata(value) {
   if (application.schedule !== undefined) {
     const schedule = object(application.schedule, 'application schedule');
     exactKeys(schedule, ['enabledPath', 'intervalSecondsPath'], 'application schedule');
+    if (schedule.enabledPath === schedule.intervalSecondsPath) fail('application schedule fields must be distinct');
     for (const name of ['enabledPath', 'intervalSecondsPath']) {
       const path = schedule[name];
       if (!validPointer(path)) {
@@ -142,13 +128,23 @@ function buildManifest(raw, bundleDigest, dispatcher) {
   string(manifest.name, 'manifest.name', 1, 256); string(manifest.description, 'manifest.description', 0, 4096);
   string(manifest.coreVersion, 'manifest.coreVersion', 1, 128); string(manifest.intentVersion, 'manifest.intentVersion', 1, 128);
   if (manifest.name.trim() !== manifest.name || !['conductor', 'dispatcher', undefined].includes(manifest.profile)) fail('manifest metadata is invalid');
-  if (dispatcher && manifest.profile !== 'dispatcher') fail('Dispatcher bundle requires the dispatcher profile');
+  if (dispatcher !== (manifest.profile === 'dispatcher')) fail('bundle does not match registered profile');
   object(manifest.inputSchema, 'manifest.inputSchema');
   if (manifest.outputSchema !== undefined) object(manifest.outputSchema, 'manifest.outputSchema');
   if (manifest.application !== undefined) applicationMetadata(manifest.application);
   if (!Array.isArray(manifest.requiredCapabilities) || manifest.requiredCapabilities.length > 5
     || new Set(manifest.requiredCapabilities).size !== manifest.requiredCapabilities.length
     || manifest.requiredCapabilities.some(value => !CAPABILITIES.has(value))) fail('manifest capabilities are invalid');
+  if (dispatcher) {
+    if (!manifest.application || !manifest.outputSchema || manifest.requiredCapabilities.some(value => !['fetch', 'inference'].includes(value))) {
+      fail('Dispatcher requires an application, output schema and only private application capabilities');
+    }
+    for (const schema of [manifest.inputSchema, manifest.outputSchema, manifest.application.configurationSchema]) {
+      if (schema?.type !== undefined && !['object', 'array', 'string', 'integer', 'number', 'null', 'boolean'].includes(schema.type)) {
+        fail('unsupported application schema type');
+      }
+    }
+  }
   return manifest;
 }
 
@@ -156,8 +152,8 @@ function buildProvenance(raw, manifestDigest, bundleDigest, sourceCommit) {
   if (raw === undefined) return undefined;
   const provenance = { ...object(raw, 'provenance'), manifestDigest, bundleDigest };
   exactKeys(provenance, ['repositoryId', 'sourceCommit', 'compilerCommit', 'manifestDigest', 'bundleDigest', 'workflow'], 'provenance');
-  if (!Number.isSafeInteger(provenance.repositoryId) || provenance.repositoryId <= 0 || !COMMIT.test(provenance.sourceCommit || '')
-    || !COMMIT.test(provenance.compilerCommit || '')
+  if (!Number.isSafeInteger(provenance.repositoryId) || provenance.repositoryId <= 0 || typeof provenance.sourceCommit !== 'string' || !COMMIT.test(provenance.sourceCommit)
+    || typeof provenance.compilerCommit !== 'string' || !COMMIT.test(provenance.compilerCommit)
     || provenance.sourceCommit !== sourceCommit && sourceCommit !== undefined) fail('provenance source is invalid');
   const workflow = object(provenance.workflow, 'provenance.workflow');
   exactKeys(workflow, ['id', 'ref', 'runId', 'runAttempt'], 'provenance.workflow');
@@ -176,6 +172,7 @@ export async function compileOperatorPackage(input) {
   const manifestBytes = jsonBytes(manifest);
   if (manifestBytes.byteLength > 64 * 1024) fail('manifest exceeds the size limit');
   const provenance = buildProvenance(config.provenance, sha(manifestBytes), sha(bundleBytes), dispatcher ? bundle.sourceCommit : undefined);
+  if (dispatcher && !provenance) fail('Dispatcher provenance is required');
   const files = new Map([['operator-manifest.json', manifestBytes], ['operator-bundle.json', bundleBytes]]);
   if (provenance) files.set('operator-provenance.json', jsonBytes(provenance));
   return { files, manifest, bundle, provenance, manifestDigest: sha(manifestBytes), bundleDigest: sha(bundleBytes) };

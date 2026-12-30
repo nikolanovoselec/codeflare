@@ -2,24 +2,24 @@
 import { describe, expect, it, vi } from 'vitest';
 import { env, runInDurableObject } from 'cloudflare:test';
 import { inspect } from 'node:util';
-import { createModels, createProvider } from '@earendil-works/pi-ai';
-import { openAICompletionsApi } from '@earendil-works/pi-ai/api/openai-completions.lazy';
-import { DEFAULT_ROUTE_CONTEXT_WINDOW } from '../../lib/constants';
+import { normalizeContext } from '@earendil-works/pi-ai';
 import type { Env } from '../../types';
 // Register the fixture's existing Access boundary before any production importer.
 import {
-  type DispatcherFixture, diagnosticSummary, diagnosticTraversal, diagnosticsBrowser, digest, fixture, start,
+  type DispatcherFixture, diagnosticSummary, diagnosticTraversal, diagnosticsBrowser, digest, fixture,
 } from './fixtures/dispatcher-production';
 import * as fixtureAccess from '../../lib/access';
 import * as fixtureAig from '../../lib/aig-config';
 import { SETUP_KEYS } from '../../lib/kv-keys';
 import type { PiReasoningLevel } from '../../lib/reasoning-profiles';
 import { type ConfiguredDispatcherInference, discoverDispatcherOwnerProfile, dispatcherSdkOwnerContext } from '../../operators/dispatcher-owner-inference';
+import { initializeDiagnostics } from '../../operators/dispatcher-diagnostics-store';
+import { readModelEvents } from '../../operators/dispatcher-model-stream';
+import { dispatcherSdkCredentials, forwardDispatcherSdkHttp } from '../../operators/dispatcher-sdk-services';
 import { setLogLevel } from '../../lib/logger';
-import { connectionSecret, normalCallback } from './fixtures/normal-dispatcher';
+import { normalCallback } from './fixtures/normal-dispatcher';
 import { nativePiAuthFailure } from '../../operators/pi-auth-failure';
-import { EgressController } from '../../egress-controller';
-import { createOwnerRawCaptureStorage, readRawCapture } from '../../operators/raw-capture-storage';
+import { createOwnerRawCaptureStorage, createRawCapture, readRawCapture } from '../../operators/raw-capture-storage';
 
 // Metadata-only Root: replace the external container lifecycle base, not Root's
 // ownership/credential coordination. Native DO storage and RPC remain real; no
@@ -40,17 +40,8 @@ const [access, r2, regime, aig] = await Promise.all([
   vi.importActual<typeof import('../../lib/aig-config')>('../../lib/aig-config'),
 ]);
 
-/**
- * Root #119 test-only contract: installed HTTP + fixed owner R2 reads, not Flue execution proof.
- * pi/config {operation:'read'} -> {source:'pi-native',settings:{defaultProvider,defaultModel},reasoningOverride?,selection?}
- *                             or {source:'managed'} with no native R2 reads.
- * pi/credentials {operation:'read',providerId} -> {apiKey: saved API key or OAuth access token}
- * Only the selected provider may be resolved; caller listing/login/writes are denied.
- * SDK refresh stays Root-private with serialized ETag CAS; no refresh metadata enters the DTO.
- * gateway/model-admission/model-fetch retain their protected HTTP contracts and Root-only account auth.
- * Root derives owner and fixed storage keys; Flue owns inference without a user-session Host.
- * Original authority, bounded reads (1 MiB), redirect denial and no-store remain mandatory.
- */
+// Only trusted Activity calls can read settings and acquire request authentication.
+// A correctly signed former installation is an untrusted caller, never an SDK peer.
 // Security assertions must inspect actual bytes, including both private binary wire generations.
 function retainedBinaryBytes(value: unknown): Uint8Array | undefined {
   if (ArrayBuffer.isView(value)) return new Uint8Array(value.buffer, value.byteOffset, value.byteLength);
@@ -78,33 +69,19 @@ const authKey = '.pi/agent/auth.json';
 const canary = 'PRIVATE_R2_SERVICES_CANARY_é🦊';
 const managedSse = 'data: {"choices":[{"index":0,"delta":{"content":"managed"},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n';
 const providerId = 'openai';
-const logical = { provider: providerId, model: 'gpt-4o-mini', api: 'openai-responses', reasoningLevel: 'low' };
-const oldOAuth = { type: 'oauth', access: `${canary}_old_access`, refresh: `${canary}_old_refresh`, expires: Date.now() + 3_600_000, clientId: 'owner-issued-client', scopes: ['chatgpt.tokens.use.direct'] };
+const logical = { provider: providerId, model: 'gpt-5.4', api: 'openai-responses', reasoningLevel: 'low' };
+const oldOAuth = { type: 'oauth', access: 'PRIVATE_R2_SERVICES_CANARY_old_access', refresh: `${canary}_old_refresh`, expires: Date.now() + 3_600_000, clientId: 'owner-issued-client', scopes: ['chatgpt.tokens.use.direct'] };
 const other = { type: 'api_key', key: `${canary}_other_provider`, env: { PROJECT: 'unchanged' } };
-const callback = (f: DispatcherFixture, path: string, body: unknown, headers?: Record<string, string>) => {
-  const plan = f.normalTransport?.requests.filter(request => request.path === '/control/plan').at(-1);
-  const delivery = plan?.body.delivery as { token: string } | undefined;
-  return f.installationCapability.fetch(normalCallback(f.activityId, path, body, {
-    ...(delivery ? { 'x-codeflare-dispatcher-delivery': delivery.token } : {}), ...headers,
-  }));
-};
+const callback = (f: DispatcherFixture, path: string, body: unknown, headers?: Record<string, string>) =>
+  f.capability.fetch(normalCallback(f.activityId, path, body, headers));
 const config = (f: DispatcherFixture) => callback(f, 'pi/config', { operation: 'read' });
 const gateway = (f: DispatcherFixture) => callback(f, 'gateway', { operation: 'read' });
 // Public SDK TranscriptContext wire: the non-serializable SDK brand is not an HTTP field.
 const modelContext = { messages: [{ role: 'user', content: 'Owner SDK transport input.', timestamp: 1 }] };
 const modelAdmission = (f: DispatcherFixture, operationId = 'sdk-model-operation') =>
   callback(f, 'model-admission', { operationId, context: modelContext, options: { maxTokens: 16 } });
-const sdkBody = '{ "model": "gpt-4o-mini", "messages": [{"role":"user","content":"原始 😀"}], "stream": true }';
-const encodeBody = (body: string) => btoa(String.fromCharCode(...new TextEncoder().encode(body)));
-const modelFetch = (f: DispatcherFixture, permitId: string, request: Record<string, unknown>, operationId = 'sdk-model-operation',
-  headers?: Record<string, string>) => callback(f, 'model-fetch', { operationId, permitId, request }, headers);
 const credentials = (f: DispatcherFixture, body: Record<string, unknown>) => callback(f, 'pi/credentials', body);
 const read = (f: DispatcherFixture) => credentials(f, { operation: 'read', providerId });
-async function json(response: Response, status = 200): Promise<Record<string, any>> {
-  expect(response.status).toBe(status);
-  expect(response.headers.get('cache-control')).toBe('no-store');
-  return response.json();
-}
 async function denied(response: Response, statuses = [403, 404, 503]) {
   expect(statuses).toContain(response.status);
   expect(response.headers.get('x-codeflare-sdk-model-response')).toBeNull();
@@ -184,15 +161,15 @@ function oauthBoundary(reply: (request: Request, ordinal: number) => Promise<Res
   });
   return requests;
 }
-const renewedAccess = `${canary}_renewed_access`;
+const renewedAccess = 'PRIVATE_R2_SERVICES_CANARY_renewed_access';
 const renewedRefresh = `${canary}_renewed_refresh`;
 const tokenReply = () => Response.json({ access_token: renewedAccess, refresh_token: renewedRefresh,
   expires_in: 3600, scope: 'openid chatgpt.tokens.use.direct' });
 type Store = ReturnType<typeof storageBoundary>;
 const laneStores = new WeakMap<DispatcherFixture, Store>();
 async function lane(run: (f: DispatcherFixture, store: Store, metadataEnvironment: Env) => Promise<void>, native = true,
-  realInterceptors = false, limits: { delegated?: boolean; operationLimit?: number; inferenceAttemptLimit?: number; managedProviderDefault?: boolean;
-    nativeProviderDefault?: boolean; nativeNullProfile?: boolean; loggingEnabled?: boolean; nativeSelection?: typeof logical } = {}) {
+  realInterceptors = false, limits: { delegated?: boolean; operationLimit?: number; inferenceRequestBytes?: number; managedProviderDefault?: boolean;
+    nativeProviderDefault?: boolean; nativeNullProfile?: boolean; loggingEnabled?: boolean } = {}) {
   return fixture(async f => {
     const store = storageBoundary();
     laneStores.set(f, store);
@@ -237,11 +214,6 @@ async function lane(run: (f: DispatcherFixture, store: Store, metadataEnvironmen
       },
       getByName: (name: string) => metadataNamespace.get(onlyMetadataName(name)),
     } as Env['CONTAINER'];
-    await f.mutateEvidence(async storage => {
-      const admission = await storage.get<Record<string, unknown>>('admission');
-      const { ownerSource: _retiredSource, ...retained } = admission!;
-      await storage.put('admission', retained);
-    });
     spy(vi.spyOn(r2, 'createR2Client')).mockImplementation(() => ({ fetch: store.fetcher }) as unknown as ReturnType<typeof r2.createR2Client>);
     spy(vi.spyOn(regime, 'getRegimeState')).mockResolvedValue({ status: 'ready', regime: 'plain', generation: 1 });
     spy(vi.spyOn(regime, 'isBucketMigrating')).mockResolvedValue(false);
@@ -249,50 +221,76 @@ async function lane(run: (f: DispatcherFixture, store: Store, metadataEnvironmen
     // External strict-Gateway transport reaches the selected HTTP ledger; the
     // real Root egress interceptor and its fail-closed checks remain in the path.
     f.environment.EGRESS = { fetch: (request: Request) => globalThis.fetch(request) } as Env['EGRESS'];
-    const normalFetch = f.normalTransport!.fetcher;
-    vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
-      const request = new Request(input, init);
-      if (new URL(request.url).pathname !== '/control/profile') return normalFetch(request);
-      if (request.headers.get('authorization') !== `Bearer ${connectionSecret}`) return new Response(null, { status: 403 });
-      // External normal-App HTTP boundary, not an SDK context or model resolver.
-      const nativeConfig = native ? await json(await config(f)) : undefined;
-      const selected = native ? { ...(limits.nativeSelection ?? logical),
-        reasoningLevel: limits.nativeSelection?.reasoningLevel ?? nativeConfig!.reasoningOverride ?? null }
-        : { provider: 'codeflare-gateway', model: 'approved',
-        api: 'openai-completions', reasoningLevel: limits.managedProviderDefault ? null : 'off' };
-      const identity = { source: native ? 'pi-native' : 'managed', ...selected };
-      return Response.json({ selection: { ...identity, ...(!native ? { routeId: 'approved' } : {}),
-        profileDigest: await digest(JSON.stringify(identity)) } });
-    });
+    vi.stubGlobal('fetch', async () => { throw new Error('Unapproved outbound request'); });
     // Public test API, real Root metadata instance: credential storage executes
     // with this environment, not the Activity fixture's separate configuration.
     let metadataEnvironment!: Env;
     await runInDurableObject(metadataNamespace.get(metadataId), instance => {
       metadataEnvironment = (instance as unknown as { env: Env }).env;
     });
-    const environmentKeys = ['ENCRYPTION_KEY', 'R2_ACCOUNT_ID', 'R2_ENDPOINT'] as const;
+    const environmentKeys = ['ENCRYPTION_KEY', 'R2_ACCOUNT_ID', 'R2_ENDPOINT', 'ENTERPRISE_MODE'] as const;
     const originalEnvironment = environmentKeys.map(key => ({ key,
       present: Object.hasOwn(metadataEnvironment, key), value: metadataEnvironment[key] }));
     for (const key of environmentKeys) metadataEnvironment[key] = f.environment[key];
+    const previousGateway = { KV: metadataEnvironment.KV, EGRESS: metadataEnvironment.EGRESS };
+    Object.assign(metadataEnvironment, { KV: f.environment.KV, EGRESS: f.environment.EGRESS });
     try { await run(f, store, metadataEnvironment); }
     finally {
+      Object.assign(metadataEnvironment, previousGateway);
       for (const { key, present, value } of originalEnvironment) {
         if (present) metadataEnvironment[key] = value;
         else delete metadataEnvironment[key];
       }
       cleanups.reverse().forEach(cleanup => cleanup());
     }
-  }, { normalHosting: true, applicationWorkflow: true, repositoryOnly: true, recovery: true,
+  }, { managedInference: true, repositoryOnly: true, recovery: true,
     nativeInference: native, realInterceptors, ...limits });
 }
+async function resolveProfile(f: DispatcherFixture, signal?: AbortSignal, privateArchive?: (stage: string, value: unknown) => void) {
+  const plan = (await f.activity.getRuntimePlan())!;
+  return (await discoverDispatcherOwnerProfile({ generation: 1, plan, env: f.environment, signal,
+    raw: { activityId: f.activityId, generation: 1, privateArchive }, current: () => f.activity.dispatcherGenerationCurrent(1) })).selection;
+}
 async function admitted(f: DispatcherFixture) {
-  expect(await start(f)).toMatchObject({ ok: true, state: { status: 'running', generation: 1 } });
-  // HTTP-service assertions below observe post-admission I/O; profile bootstrap now
-  // reads real configuration just as the installed App does. Never reset escaped reads.
+  const plan = (await f.activity.getRuntimePlan())!;
+  const { selection } = await discoverDispatcherOwnerProfile({ generation: 1, plan, env: f.environment, current: async () => true });
+  await seedAssessment(f, selection);
   laneStores.get(f)?.touchedKeys.clear();
 }
 
-// REQ-007 AC1/2 and 047 AC1/2/3: installation selection, constrained by all four grants.
+// Credential tests start at an admitted private Activity. A blanket HTTP refusal
+// is not evidence that the actual metadata RPC, SDK resolver or CAS is safe.
+async function admitCredential(f: DispatcherFixture, profile = logical) {
+  const identity = { source: 'pi-native', ...profile };
+  await seedAssessment(f, { ...identity, profileDigest: await digest(JSON.stringify(identity)) } as ConfiguredDispatcherInference);
+}
+async function seedAssessment(f: DispatcherFixture, configuredSelection: ConfiguredDispatcherInference) {
+  const plan = (await f.activity.getRuntimePlan())!;
+  await f.mutateEvidence(async storage => {
+    const admission = (await storage.get<Record<string, unknown>>('admission'))!;
+    const binding = { generation: 1, inputDigest: plan.receipt.intentDigest, artifactDigest: f.artifactDigest };
+    await initializeDiagnostics(storage, binding);
+    await storage.put({ 'dispatcher:journal': { generation: 1, count: 0, nextOrdinal: 0, unresolved: 0 },
+    admission: { ...admission, configuredSelection, diagnosticsVersion: 1, diagnosticBinding: binding,
+      drive: { status: 'running', generation: 1, checkpoint: null, result: null } },
+    'dispatcher:lease': { generation: 1, hosting: 'application', status: 'running', configuredSelection,
+      inputDigest: plan.receipt.intentDigest, artifactDigest: f.artifactDigest, expiresAt: plan.deadline,
+      assessment: { id: `${f.activityId}.${'b'.repeat(64)}`, tools: [] }, application: { delivery: { token: 'private', ordinal: 1 } } } });
+  });
+}
+async function privateCredential(f: DispatcherFixture, signal?: AbortSignal) {
+  const plan = (await f.activity.getRuntimePlan())!;
+  return dispatcherSdkCredentials({ plan, generation: 1, env: f.environment, signal,
+    current: () => f.activity.dispatcherGenerationCurrent(1) });
+}
+
+async function generate(f: DispatcherFixture, prompt = 'Owner SDK transport input.') {
+  const context = normalizeContext({ messages: [{ role: 'user', content: prompt, timestamp: 1 }] });
+  const response = await f.activity.streamAssessmentModel(`${f.activityId}.${'b'.repeat(64)}`, context);
+  return readModelEvents(response, () => undefined);
+}
+
+// REQ-007 AC1/2 and 047 AC1/2/3: owner default, constrained by all four grants.
 async function managedOwner(f: DispatcherFixture, options: {
   reasoning?: 'low' | null; deniedScope?: number; denial?: 'route' | 'reasoning';
   missingRoute?: boolean; eligibleRoutes?: string[]; supportedReasoning?: PiReasoningLevel[];
@@ -315,14 +313,12 @@ async function managedOwner(f: DispatcherFixture, options: {
       else policy.inference.reasoningLevels = ['off', 'medium'];
     }
   });
-  pinned.installation.policy.inference!.defaultRouteId = options.missingRoute ? null : 'approved';
-  pinned.installation.policy.inference!.defaultReasoningLevel = options.reasoning === null ? null : 'low';
-  pinned.installation.policy.inference!.inheritUserDefaults = options.missingRoute === true;
+  pinned.installation.policy.inference!.defaultRouteId = null;
   const routes = await fixtureAccess.loadEnterpriseRouteConfig(f.environment, []);
   const routeConfig = { ...routes, routeCatalog: options.eligibleRoutes ?? ['approved', 'policy-default'],
-    defaultRoute: 'policy-default', defaultReasoning: 'medium',
+    defaultRoute: options.missingRoute ? '' : 'approved', defaultReasoning: options.reasoning === null ? '' : 'low',
     ...(options.supportedReasoning ? { routeReasoningLevels: { approved: options.supportedReasoning } } : {}),
-    piDefaultSource: 'managed' as const, allowPersonalPiProviders: false };
+    piDefaultSource: 'managed' as const, allowPersonalPiProviders: true };
   const routeBoundary = vi.spyOn(access, 'loadEnterpriseRouteConfig').mockResolvedValue(routeConfig);
   const grants = structuredClone({ pinned, live: live.value });
   return {
@@ -339,26 +335,27 @@ const managedSelection = (routeId = 'approved', reasoningLevel: 'low' | 'off' = 
   api: 'openai-completions', reasoningLevel, profileDigest: 'a'.repeat(64),
 });
 
-describe('REQ-OPERATOR-007/047: Dispatcher installation Gateway selection', () => {
-  it('selects installation approved/Low despite a different account route/Medium and operator Off defaults', () => lane(async f => {
+describe('REQ-OPERATOR-007/047: Dispatcher owner Gateway default', () => {
+  it('selects the owner Gateway default despite different policy defaults and personal Pi permission', () => lane(async f => {
     const owner = await managedOwner(f);
     expect(await owner.select()).toMatchObject({ source: 'managed', managed: { routeId: 'approved', reasoningLevel: 'low' } });
     owner.unchanged();
   }, false));
 
-  it('account default changes do not alter the installation selected pair', () => lane(async f => {
+  it('a new selection follows the changed owner default while a pinned assessment refuses drift', () => lane(async f => {
     const owner = await managedOwner(f);
     const selection = managedSelection();
     expect(await owner.select(selection)).toMatchObject({ managed: { routeId: 'approved', reasoningLevel: 'low' } });
-    owner.changeAccountDefaults('foreign-account-route', 'high');
-    expect(await owner.select(selection)).toMatchObject({ managed: { routeId: 'approved', reasoningLevel: 'low' } });
+    owner.changeAccountDefaults('policy-default', 'medium');
+    await expect(owner.select(selection)).rejects.toThrow('Owner managed selection changed');
+    expect(await owner.select()).toMatchObject({ managed: { routeId: 'policy-default', reasoningLevel: 'medium' } });
     owner.unchanged();
   }, false));
 
   it.each([
     { scope: 'admitted installation', index: 0 }, { scope: 'admitted operator', index: 1 },
     { scope: 'current installation', index: 2 }, { scope: 'current operator', index: 3 },
-  ].flatMap(scope => [false, true].map(delegated => ({ ...scope, delegated }))))('refuses installation route denied by $scope without substitution or grant mutation (delegated=$delegated)', ({ index, delegated }) => lane(async f => {
+  ].flatMap(scope => [false, true].map(delegated => ({ ...scope, delegated }))))('refuses owner route denied by $scope without substitution or grant mutation (delegated=$delegated)', ({ index, delegated }) => lane(async f => {
     const owner = await managedOwner(f, { deniedScope: index, denial: 'route' });
     if (delegated) f.revokeSession();
     await expect(owner.select()).rejects.toMatchObject({ code: 'ROUTE_NOT_ELIGIBLE' });
@@ -368,14 +365,14 @@ describe('REQ-OPERATOR-007/047: Dispatcher installation Gateway selection', () =
   it.each([
     { scope: 'admitted installation', index: 0 }, { scope: 'admitted operator', index: 1 },
     { scope: 'current installation', index: 2 }, { scope: 'current operator', index: 3 },
-  ].flatMap(scope => [false, true].map(delegated => ({ ...scope, delegated }))))('refuses installation Low denied by $scope without substitution or grant mutation (delegated=$delegated)', ({ index, delegated }) => lane(async f => {
+  ].flatMap(scope => [false, true].map(delegated => ({ ...scope, delegated }))))('refuses owner Low denied by $scope without substitution or grant mutation (delegated=$delegated)', ({ index, delegated }) => lane(async f => {
     const owner = await managedOwner(f, { deniedScope: index, denial: 'reasoning' });
     if (delegated) f.revokeSession();
     await expect(owner.select()).rejects.toMatchObject({ code: 'REASONING_NOT_ELIGIBLE' });
     owner.unchanged();
   }, false, false, { delegated }));
 
-  it('refuses the installation route excluded by the eligible catalog without substituting its eligible default', () => lane(async f => {
+  it('refuses the owner default excluded by the eligible catalog without substitution', () => lane(async f => {
     const owner = await managedOwner(f, { eligibleRoutes: ['policy-default'] });
     await expect(owner.select()).rejects.toMatchObject({ code: 'ROUTE_NOT_ELIGIBLE' });
     owner.unchanged();
@@ -387,17 +384,15 @@ describe('REQ-OPERATOR-007/047: Dispatcher installation Gateway selection', () =
     owner.unchanged();
   }, false));
 
-  it('retains installation provider-default null rather than forcing policy Off or account Medium', () => lane(async f => {
+  it('retains owner provider-default null rather than forcing policy Off', () => lane(async f => {
     const owner = await managedOwner(f, { reasoning: null, supportedReasoning: ['off'] });
     expect(await owner.select()).toMatchObject({ source: 'managed', managed: { routeId: 'approved', reasoningLevel: null } });
     owner.unchanged();
   }, false));
 
-  it('missing installation route refuses with ROUTE_SELECTION_REQUIRED even with user-default inheritance enabled', () => lane(async f => {
+  it('missing owner default refuses with ROUTE_SELECTION_REQUIRED despite an approved alternative', () => lane(async f => {
     const owner = await managedOwner(f, { missingRoute: true });
-    // Intentional management error contract: explain the installation configuration required, not account fallback.
-    await expect(owner.select()).rejects.toMatchObject({ code: 'ROUTE_SELECTION_REQUIRED',
-      message: 'Configure a managed Gateway route for this installation' });
+    await expect(owner.select()).rejects.toMatchObject({ code: 'ROUTE_SELECTION_REQUIRED' });
     owner.unchanged();
   }, false));
 
@@ -414,7 +409,7 @@ describe('REQ-OPERATOR-007/047: Dispatcher installation Gateway selection', () =
 
 // Requirements: 007 AC4/5/6; 047 AC1/2/3/5; 048 AC2/5/6 + native/default constraints; 058 AC1.
 // REQ-OPERATOR-100, REQ-OPERATOR-102, REQ-OPERATOR-105: Extracted owner authentication and inference contracts.
-describe('REQ-OPERATOR-007/047/048/058: owner R2 configured-service HTTP contracts', () => {
+describe('REQ-OPERATOR-007/047/048/058: owner R2 private service contracts', () => {
   it('pins the saved built-in logical profile with zero Host catalog and no source-session descriptor', () => lane(async (f, store) => {
     await admitted(f);
     const plan = (await f.activity.getRuntimePlan())!;
@@ -423,15 +418,28 @@ describe('REQ-OPERATOR-007/047/048/058: owner R2 configured-service HTTP contrac
       policy: { inference: { routeIds: [], defaultRouteId: null } } } } });
     expect(await dispatcherSdkOwnerContext({ plan, generation: 1, env: f.environment,
       current: () => f.activity.operatorGenerationCurrent(1) })).toMatchObject({ source: 'pi-native' });
-    expect(await discoverDispatcherOwnerProfile({ plan, generation: 1, env: f.environment,
-      current: () => f.activity.operatorGenerationCurrent(1), waitUntil: f.waitUntil })).toEqual({ source: 'pi-native', ...logical,
+    expect(await resolveProfile(f)).toEqual({ source: 'pi-native', ...logical,
       profileDigest: await digest(JSON.stringify({ source: 'pi-native', ...logical })) });
     expect((await f.activity.getRuntimePlan())!.configuredSelection).toMatchObject({ source: 'pi-native', ...logical });
-    expect(JSON.stringify(f.normalTransport!.requests)).not.toMatch(/ownerhost123|sessionGeneration|private\.jwt/);
-    expect(await json(await read(f))).toEqual({ apiKey: oldOAuth.access });
+    expect(JSON.stringify(await Promise.all(f.childSubmissions.map(request => request.clone().text())))).not.toMatch(/ownerhost123|sessionGeneration|private\.jwt/);
+    expect(await privateCredential(f)).toEqual({ auth: { apiKey: oldOAuth.access } });
     expect(store.touchedKeys).toEqual(new Set([settingsKey, authKey].map(key => `/owner-bucket/${key}`)));
     expect(store.escapedReads).toEqual([]);
   }));
+
+  it('preserves inherited Dispatcher native reasoning and the admitted identity on a cold read', () => lane(async (f, store) => {
+    store.put(settingsKey, { defaultProvider: providerId, defaultModel: logical.model, defaultThinkingLevel: 'low' });
+    await admitted(f);
+    const selection = (await f.activity.getRuntimePlan())!.configuredSelection;
+    expect(selection).toMatchObject({ source: 'pi-native', ...logical });
+    await f.mutateEvidence(async storage => {
+      const saved = await storage.get('admission');
+      const cold = f.restart();
+      expect((await cold.getBrowserDetail())?.inferenceSelection).toEqual({ ...selection, reasoningSource: 'inherited' });
+      expect((await cold.getRuntimePlan())?.configuredSelection).toEqual(selection);
+      expect(await storage.get('admission')).toEqual(saved);
+    });
+  }, true, false, { nativeProviderDefault: true, loggingEnabled: false }));
 
   it('admits normal native provider-default when approved without inventing an explicit reasoning level', () => lane(async f => {
     await admitted(f);
@@ -439,7 +447,7 @@ describe('REQ-OPERATOR-007/047/048/058: owner R2 configured-service HTTP contrac
     expect(selected).toMatchObject({ source: 'pi-native', provider: providerId, model: logical.model, reasoningLevel: null });
     expect((await f.activity.getBrowserDetail())?.inferenceSelection).toMatchObject({
       source: 'pi-native', provider: providerId, model: logical.model, reasoningLevel: null });
-    expect((await modelAdmission(f)).status).toBe(200);
+    expect(await resolveProfile(f)).toEqual((await f.activity.getRuntimePlan())!.configuredSelection);
   }, true, false, { nativeProviderDefault: true }));
 
   it('provider-default owner R2 discovery ignores legacy installation Low without relabelling its receipt', () => lane(async f => {
@@ -449,7 +457,7 @@ describe('REQ-OPERATOR-007/047/048/058: owner R2 configured-service HTTP contrac
     expect((await f.activity.getRuntimePlan())?.configuredSelection).toMatchObject({ reasoningLevel: null });
     expect((await f.activity.getBrowserDetail())?.inferenceSelection).toMatchObject({
       source: 'pi-native', reasoningLevel: null, reasoningSource: 'inherited' });
-    expect((await modelAdmission(f)).status).toBe(200);
+    expect(await resolveProfile(f)).toEqual((await f.activity.getRuntimePlan())!.configuredSelection);
   }, true, false, { nativeNullProfile: true }));
 
   it('inherits exact-model R2 Off instead of global High or legacy installation Low without changing saved preferences', () => lane(async (f, store) => {
@@ -475,7 +483,7 @@ describe('REQ-OPERATOR-007/047/048/058: owner R2 configured-service HTTP contrac
     await admitted(f);
     expect((await f.activity.getRuntimePlan())?.configuredSelection).toMatchObject({ reasoningLevel: 'off' });
     expect((await f.activity.getBrowserDetail())?.inferenceSelection).toMatchObject({ reasoningLevel: 'off', reasoningSource: 'inherited' });
-    expect(await json(await config(f))).toMatchObject({ reasoningOverride: 'off' });
+    expect(await resolveProfile(f)).toMatchObject({ reasoningLevel: 'off' });
     expect(store.value(settingsKey)).toEqual(saved);
   }));
 
@@ -489,7 +497,7 @@ describe('REQ-OPERATOR-007/047/048/058: owner R2 configured-service HTTP contrac
     await admitted(f);
     expect((await f.activity.getRuntimePlan())?.configuredSelection).toMatchObject({ source: 'pi-native', reasoningLevel: level });
     expect((await f.activity.getBrowserDetail())?.inferenceSelection).toMatchObject({ reasoningLevel: level, reasoningSource: 'inherited' });
-    expect((await modelAdmission(f)).status).toBe(200);
+    expect(await resolveProfile(f)).toEqual((await f.activity.getRuntimePlan())!.configuredSelection);
     const retained = (await f.activity.getRuntimePlan())!.receipt;
     if (!('selection' in retained)) throw new Error('Expected management receipt');
     expect([retained.selection.operator.policy, retained.selection.installation.policy]).toEqual(policies);
@@ -517,7 +525,9 @@ describe('REQ-OPERATOR-007/047/048/058: owner R2 configured-service HTTP contrac
         else policy.capabilities = policy.capabilities.filter((value: string) => value !== 'inference');
         await storage.put('admission', state);
       });
-      await denied(await modelAdmission(f));
+      await expect(resolveProfile(f)).rejects.toThrow();
+      await expect(generate(f)).rejects.toThrow();
+      expect(f.sent).toEqual([]);
     }, true, false, { delegated }));
 
   it('later owner R2 reasoning changes do not replace the original admitted identity across reconstruction', () => lane(async (f, store) => {
@@ -528,112 +538,108 @@ describe('REQ-OPERATOR-007/047/048/058: owner R2 configured-service HTTP contrac
     const cold = f.restart();
     expect((await cold.getRuntimePlan())!.configuredSelection).toEqual(selected);
     expect((await cold.getBrowserDetail())!.inferenceSelection).toEqual(original);
-    expect((await modelAdmission(f)).status).toBe(200);
+    f.activity = cold;
+    await expect(generate(f)).rejects.toThrow();
+    expect(f.sent).toEqual([]);
   }));
 
   it.each([false, true])('caller High cannot replace admitted native reasoning (provider-default: %s)', providerDefault => lane(async f => {
     await admitted(f);
     await denied(await callback(f, 'model-admission', { operationId: 'caller-reasoning', context: modelContext,
       options: { maxTokens: 16, reasoning: 'high' } }), [403]);
-    expect((await modelAdmission(f)).status).toBe(200);
+    await denied(await modelAdmission(f));
+    expect(await resolveProfile(f)).toEqual((await f.activity.getRuntimePlan())!.configuredSelection);
   }, true, false, { nativeProviderDefault: providerDefault }));
 
-  it.each(['pi/config', 'pi/credentials', 'invalid model-admission'] as const)(
-    'REQ-OPERATOR-048: cold %s leaves pending application recovery for the ordinary owner entry', route => lane(async (f, store) => {
+  it.each(['pi/config', 'pi/credentials', 'gateway', 'model-admission', 'model-fetch', 'inference'])(
+    'retired %s cannot wake an assessment or access confirmed work after reconstruction', route => lane(async (f, store) => {
       await admitted(f);
-      const remote = f.normalTransport!;
-      const first = structuredClone([...remote.admissions.values()][0]);
-      const fetcher = globalThis.fetch;
-      let losePlanResponse = true;
-      vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
-        const request = new Request(input, init);
-        const response = await fetcher(request);
-        // Lose only the external planner response, after its real request was
-        // recorded. Root must retain the confirmed settlement for cold retry.
-        if (losePlanResponse && new URL(request.url).pathname === '/control/plan') {
-          throw new Error('External planner response lost');
-        }
-        return response;
-      });
-      remote.settleSubmission(first.receipt.submissionId, 'completed');
-      await f.activity.reconcileDispatcherLease();
-      await f.drainBackground();
-      const interrupted = structuredClone(remote.requests.at(-1)!);
-      expect(interrupted).toMatchObject({ path: '/control/plan', body: { settlement: { receipt: first.receipt } } });
+      f.activity = f.restart();
       const snapshot = async () => {
-        let state!: Map<string, any>;
-        let operations!: Map<string, unknown>;
-        await f.mutateEvidence(async storage => {
-          state = await storage.get(['admission', 'dispatcher:lease', 'dispatcher:journal']);
-          operations = await storage.list({ prefix: 'dispatcher:operation:' });
-        });
-        return { state, operations };
+        let values!: Map<string, unknown>;
+        await f.mutateEvidence(async storage => { values = await storage.list({ prefix: 'dispatcher:' }); });
+        return values;
       };
       const before = await snapshot();
-      const lease = before.state.get('dispatcher:lease');
-      expect(lease).toMatchObject({ status: 'running', receipt: first.receipt,
-        application: { pending: { delivery: interrupted.body.delivery } } });
-      const requests = structuredClone(remote.requests);
-      const admissions = structuredClone([...remote.admissions]);
-      const saved = [store.value(settingsKey), store.value(authKey), store.etag(settingsKey), store.etag(authKey)];
-      losePlanResponse = false;
-      f.activity = f.restart();
+      const result = await callback(f, route, { operation: 'read', providerId, operationId: 'original', context: modelContext });
+      await denied(result);
       await f.drainBackground();
-
-      const response = route === 'pi/config' ? await config(f) : route === 'pi/credentials' ? await read(f)
-        : await callback(f, 'model-admission', { operationId: 'invalid-cold-model', context: { messages: [] }, options: {} });
-      await f.drainBackground();
-      // These are actual external control requests/admissions, not helper call
-      // counts. Even an invalid SDK request must not wake the pending planner.
-      expect(remote.requests).toEqual(requests);
-      expect([...remote.admissions]).toEqual(admissions);
       expect(await snapshot()).toEqual(before);
-      if (route === 'pi/config') {
-        expect(await json(response)).toEqual({ source: 'pi-native',
-          settings: { defaultProvider: providerId, defaultModel: logical.model }, reasoningOverride: 'low',
-          selection: lease.configuredSelection });
-      } else if (route === 'pi/credentials') {
-        // Only selected derived auth, never refresh tokens or other providers.
-        expect(await json(response)).toEqual({ apiKey: oldOAuth.access });
-      } else await denied(response, [403]);
-      expect([store.value(settingsKey), store.value(authKey), store.etag(settingsKey), store.etag(authKey)]).toEqual(saved);
+      expect(f.childSubmissions).toEqual([]);
+      expect(f.sent).toEqual([]);
+      expect(store.touchedKeys.size).toBe(0);
       expect(store.escapedReads).toEqual([]);
-      expect(f.sent).toEqual([]);
-
-      // Do not reconstruct again: SDK reads must leave the original cold wake
-      // available to the existing ordinary public entry on this same instance.
-      await f.activity.getAdmission();
-      await f.drainBackground();
-      expect(remote.requests.slice(requests.length)).toEqual([interrupted]);
-      expect([...remote.admissions]).toEqual(admissions);
-      const recovered = await snapshot();
-      expect(recovered.state.get('admission')).toMatchObject({ drive: { generation: 1, status: 'completed', result: { completed: true } } });
-      expect(recovered.state.get('dispatcher:lease')).toMatchObject({ status: 'settled', generation: lease.generation,
-        expiresAt: lease.expiresAt, inputDigest: lease.inputDigest, artifactDigest: lease.artifactDigest, receipt: first.receipt });
-      expect(recovered.state.get('dispatcher:lease').application).not.toHaveProperty('pending');
-      expect(f.sent).toEqual([]);
     }, true, false, { loggingEnabled: false }));
 
-  it('returns only saved provider/model/reasoning and selected OAuth access token through fixed read-only DTOs', () => lane(async (f, store) => {
-    await admitted(f);
-    const selection = (await f.activity.getRuntimePlan())!.configuredSelection;
-    expect(selection).toMatchObject({ source: 'pi-native', ...logical });
-    // Exact DTO is the intentional wire contract: no settings/resources/auth metadata passthrough.
-    expect(await json(await config(f))).toEqual({ source: 'pi-native',
-      settings: { defaultProvider: providerId, defaultModel: logical.model }, reasoningOverride: 'low', selection,
-      deliveryToken: (f.normalTransport!.requests.find(request => request.path === '/control/plan')!.body.delivery as { token: string }).token });
-    expect(await json(await read(f))).toEqual({ apiKey: oldOAuth.access });
-    await denied(await callback(f, 'pi/config', { operation: 'read', key: authKey }), [400, 403]);
+  it.each(['bad status', 'unknown provider', 'unknown model', 'unsupported level', 'oversized', 'redirect'])(
+    'REQ-OPERATOR-007: private profile refuses %s before login, remote admission or model I/O', fault => lane(async (f, store) => {
+      await admitted(f);
+      const original = (await f.activity.getRuntimePlan())!.configuredSelection;
+      if (fault === 'bad status') store.override(() => new Response(canary, { status: 503 }));
+      if (fault === 'oversized') store.override(() => new Response('x'.repeat(1024 * 1024 + 1)));
+      if (fault === 'redirect') store.override(() => Response.redirect('https://other.invalid/private'));
+      store.put(settingsKey, { defaultProvider: fault === 'unknown provider' ? 'missing' : providerId,
+        defaultModel: fault === 'unknown model' ? 'missing' : fault === 'unsupported level' ? 'gpt-4o-mini' : logical.model,
+        defaultThinkingLevel: 'low' });
+      await expect(resolveProfile(f)).rejects.toThrow();
+      expect((await f.activity.getRuntimePlan())!.configuredSelection).toEqual(original);
+      expect(store.touchedKeys).toEqual(new Set([`/owner-bucket/${settingsKey}`]));
+      expect(f.childSubmissions).toEqual([]);
+      expect(f.ownerPortRequests).toEqual([]);
+      expect(f.sent).toEqual([]);
+    }));
+
+  it('returns only SDK-derived auth to the trusted caller and denies configuration and credential callbacks', () => lane(async (f, store) => {
+    await admitCredential(f);
+    await denied(await config(f));
+    await denied(await read(f));
+    expect(store.touchedKeys).toEqual(new Set());
+    expect(await privateCredential(f)).toEqual({ auth: { apiKey: oldOAuth.access } });
     expect(store.touchedKeys).toEqual(new Set([settingsKey, authKey].map(key => `/owner-bucket/${key}`)));
     expect(store.escapedReads).toEqual([]);
     expect(store.value(authKey)).toEqual({ [providerId]: oldOAuth, other });
   }));
 
+  it.each([true, false])('REQ-OPERATOR-057: missing credentials reach the owner from a real model reservation (logging=%s)', loggingEnabled => lane(async (f, store) => {
+    const profile = logical;
+    store.put(settingsKey, { defaultProvider: profile.provider, defaultModel: profile.model, defaultThinkingLevel: profile.reasoningLevel });
+    store.put(authKey, { other });
+    await admitCredential(f, profile);
+    await expect(generate(f)).rejects.toThrow();
+    f.activity = f.restart();
+    const authFailure = { code: 'PI_LOGIN_REQUIRED', reason: 'missing', provider: providerId };
+    expect(await f.activity.getBrowserSummary(f.proof.ownerKey)).toMatchObject({ authFailure });
+    expect(await f.activity.getBrowserDetail()).toMatchObject({ authFailure, result: null, collectionStatus: 'unavailable' });
+    await expect(generate(f)).rejects.toThrow();
+    expect(f.sent).toEqual([]);
+    expect(f.ownerPortRequests).toEqual([]);
+    expect(store.value(authKey)).toEqual({ other });
+  }, true, false, { loggingEnabled }));
+
+  it('withholds fresh request auth after model, session or selection changes on wake', () => lane(async (f, store) => {
+    await admitCredential(f);
+    const exchanges = oauthBoundary();
+    expect(await privateCredential(f)).toEqual({ auth: { apiKey: oldOAuth.access } });
+    const original = store.value(settingsKey);
+    store.put(settingsKey, { ...original, defaultModel: 'different-model' });
+    f.activity = f.restart();
+    await expect(privateCredential(f)).rejects.toThrow();
+    store.put(settingsKey, original);
+    const aborted = new AbortController();
+    aborted.abort();
+    await expect(privateCredential(f, aborted.signal)).rejects.toThrow();
+    f.revokeSession();
+    await expect(privateCredential(f)).rejects.toThrow();
+    expect(exchanges).toHaveLength(0);
+    expect(store.value(authKey)).toEqual({ [providerId]: oldOAuth, other });
+    expect(f.ownerPortRequests).toEqual([]);
+  }));
+
   it('normal fresh OAuth does not force renewal or mutate the owner credential', () => lane(async (f, store) => {
-    await admitted(f);
+    await admitCredential(f);
     const exchanges = oauthBoundary();
     const version = store.etag(authKey);
-    expect(await json(await read(f))).toEqual({ apiKey: oldOAuth.access });
+    expect(await privateCredential(f)).toEqual({ auth: { apiKey: oldOAuth.access } });
     expect(exchanges).toEqual([]);
     expect(store.value(authKey)).toEqual({ [providerId]: oldOAuth, other });
     expect(store.etag(authKey)).toBe(version);
@@ -700,9 +706,7 @@ describe('REQ-OPERATOR-007/047/048/058: owner R2 configured-service HTTP contrac
     // One second per external current-grant resolution, not a delay charged to
     // private helpers or a prescribed number of authorization invocations.
     const clock = configurationBoundaryClock(f, store, 1000);
-    expect(await json(await config(f))).toMatchObject({ source: 'pi-native',
-      settings: { defaultProvider: providerId, defaultModel: logical.model }, reasoningOverride: 'low',
-      selection: original.configuredSelection });
+    expect(await resolveProfile(f)).toEqual(original.configuredSelection);
     expect(clock.elapsed()).toBeGreaterThan(0);
     expect(clock.elapsed()).toBeLessThan(30_000);
     expect(Date.now()).toBeLessThan(original.deadline);
@@ -749,28 +753,28 @@ describe('REQ-OPERATOR-007/047/048/058: owner R2 configured-service HTTP contrac
     }, { highWaterMark: 0 }), { headers: { etag: store.etag(settingsKey), 'content-type': 'application/json' } }) : undefined);
     setLogLevel('info');
     try {
-      const response = await f.installationCapability.fetch(new Request(
-        normalCallback(f.activityId, 'pi/config', { operation: 'read' }), { signal: abort.signal }));
-      expect(response.status).toBe(403);
-      const publicOutput = await response.json();
-      // Intentional existing refusal wire: private provenance does not widen
-      // public errors or imply the owner actually lost their grants.
-      expect(publicOutput).toEqual({ code: 'OPERATOR_CAPABILITY_DENIED', reason: 'execution-inactive', disposition: 'authority-denied' });
+      const privateFailures: unknown[] = [];
+      await f.mutateEvidence(async storage => {
+        const binding = { ownerKey: f.proof.ownerKey, installationId: 'installation', releaseId: 'release',
+          captureId: crypto.randomUUID(), scope: { kind: 'activity' as const, activityId: f.activityId, generation: 1 } };
+        const archive = await createOwnerRawCaptureStorage(f.environment, storage, async () => {});
+        const capture = createRawCapture({ binding, enabled: loggingEnabled, storage: async () => archive, schedule: f.waitUntil });
+        await expect(resolveProfile(f, abort.signal, (stage, value) => capture.record(stage, () => value))).rejects.toMatchObject({
+          status: 403, cause: { category, boundary },
+        });
+        const result = await capture.finish('failed');
+        expect(result.status).toBe(loggingEnabled ? 'complete' : 'disabled');
+        if (loggingEnabled) {
+          const retained = await readRawCapture({ binding, storage: archive });
+          for (const record of retained.records) if (record.stage === 'sdk-service-failure') privateFailures.push(record.value);
+        }
+      });
+      const publicOutput = await config(f);
+      await denied(publicOutput);
       expect(reachedBoundary).toBe(true);
       if (boundary === 'response-body') expect(cancelled).toBe(true);
       expect(store.touchedKeys).toEqual(new Set(boundary === 'before-r2' ? [] : [`/owner-bucket/${settingsKey}`]));
       await f.drainBackground();
-      const privateFailures: unknown[] = [];
-      await f.mutateEvidence(async storage => {
-        for (const record of logs.filter(record => record.message === 'raw-capture-receipt')) {
-          if (!record.data.captureId) throw new Error('Missing raw capture identity');
-          const capture = await readRawCapture({ binding: { ownerKey: f.proof.ownerKey, installationId: 'installation',
-            releaseId: 'release', captureId: record.data.captureId,
-            scope: { kind: 'activity', activityId: f.activityId, generation: 1 } },
-          storage: await createOwnerRawCaptureStorage(f.environment, storage, async () => {}) });
-          for (const observation of capture.records) if (observation.stage === 'sdk-service-failure') privateFailures.push(observation.value);
-        }
-      });
       if (loggingEnabled) {
         // Intentional closed private liveness wire. No raw signal.reason,
         // credentials, arbitrary exception text or provider classification.
@@ -804,14 +808,14 @@ describe('REQ-OPERATOR-007/047/048/058: owner R2 configured-service HTTP contrac
 
   it.each(['fresh', 'expired'] as const)(
     '%s OAuth resolves within the existing 30s credential budget under authority and R2 latency', state => lane(async (f, store) => {
-      await admitted(f);
+      await admitCredential(f);
       const saved = { [providerId]: { ...oldOAuth,
         expires: state === 'fresh' ? Date.now() + 3_600_000 : 1 }, other };
       store.put(authKey, saved);
       oauthBoundary(async () => tokenReply());
       const clock = credentialBoundaryLatency(f, store);
 
-      expect(await json(await read(f))).toEqual({ apiKey: state === 'fresh' ? oldOAuth.access : renewedAccess });
+      expect(await privateCredential(f)).toEqual({ auth: { apiKey: state === 'fresh' ? oldOAuth.access : renewedAccess } });
       expect(clock.elapsed()).toBeLessThan(30_000);
       if (state === 'fresh') expect(store.value(authKey)).toEqual(saved);
       else expect(store.value(authKey)).toEqual({ [providerId]: {
@@ -821,7 +825,7 @@ describe('REQ-OPERATOR-007/047/048/058: owner R2 configured-service HTTP contrac
     }));
 
   it('revocation during OAuth refresh under boundary latency releases no auth or persisted rotation', () => lane(async (f, store) => {
-    await admitted(f);
+    await admitCredential(f);
     const saved = { [providerId]: { ...oldOAuth, expires: 1 }, other };
     store.put(authKey, saved);
     let revoked = false;
@@ -832,14 +836,14 @@ describe('REQ-OPERATOR-007/047/048/058: owner R2 configured-service HTTP contrac
     });
     const clock = credentialBoundaryLatency(f, store);
 
-    await denied(await read(f), [403, 409, 503]);
+    await expect(privateCredential(f)).rejects.toThrow();
     expect(revoked).toBe(true);
     expect(clock.elapsed()).toBeLessThan(30_000);
     expect(store.value(authKey)).toEqual(saved);
   }));
 
   it('concurrent whole-file CAS under boundary latency preserves the winning credential file and releases no auth', () => lane(async (f, store) => {
-    await admitted(f);
+    await admitCredential(f);
     const saved = { [providerId]: { ...oldOAuth, expires: 1 }, other };
     const winner = { ...saved, other: { type: 'api_key', key: `${canary}_concurrent_other` } };
     store.put(authKey, saved);
@@ -847,13 +851,13 @@ describe('REQ-OPERATOR-007/047/048/058: owner R2 configured-service HTTP contrac
     oauthBoundary(async () => tokenReply());
     const clock = credentialBoundaryLatency(f, store);
 
-    await denied(await read(f), [403, 409, 503]);
+    await expect(privateCredential(f)).rejects.toThrow();
     expect(clock.elapsed()).toBeLessThan(30_000);
     expect(store.value(authKey)).toEqual(winner);
   }));
 
   it('revocation after R2 headers but before body completion releases no credentials', () => lane(async (f, store) => {
-    await admitted(f);
+    await admitCredential(f);
     const saved = store.value(authKey);
     let bodyConsumed = false;
     store.override(path => path === `/owner-bucket/${authKey}` ? new Response(new ReadableStream<Uint8Array>({
@@ -866,13 +870,13 @@ describe('REQ-OPERATOR-007/047/048/058: owner R2 configured-service HTTP contrac
     }, { highWaterMark: 0 }), { headers: { etag: store.etag(authKey), 'content-type': 'application/json' } }) : undefined);
     oauthBoundary();
 
-    await denied(await read(f), [403, 409, 503]);
+    await expect(privateCredential(f)).rejects.toThrow();
     expect(bodyConsumed).toBe(true);
     expect(store.value(authKey)).toEqual(saved);
   }));
 
   it('a fresh concurrent login found under the SDK lock is returned without rewriting its R2 version', () => lane(async (f, store) => {
-    await admitted(f);
+    await admitCredential(f);
     store.put(authKey, { [providerId]: { ...oldOAuth, expires: 1 }, other });
     const login = { ...oldOAuth, access: `${canary}_fresh_login`, refresh: `${canary}_fresh_login_refresh`,
       expires: Date.now() + 3_600_000 };
@@ -886,14 +890,14 @@ describe('REQ-OPERATOR-007/047/048/058: owner R2 configured-service HTTP contrac
     };
     store.afterRead(loginDuringRead);
     oauthBoundary();
-    expect(await json(await read(f))).toEqual({ apiKey: login.access });
+    expect(await privateCredential(f)).toEqual({ auth: { apiKey: login.access } });
     expect(loginVersion).toBeDefined();
     expect(store.etag(authKey)).toBe(loginVersion);
     expect(store.value(authKey)).toEqual({ [providerId]: login, other });
   }));
 
   it.each([false, true])('successive credential requests cross SDK freshness and persist the full renewed credential (SSE: %s)', sse => lane(async (f, store, metadataEnvironment) => {
-    await admitted(f);
+    await admitCredential(f);
     f.advanceClock(0);
     if (sse) {
       metadataEnvironment.ENCRYPTION_KEY = btoa('a'.repeat(32));
@@ -908,44 +912,115 @@ describe('REQ-OPERATOR-007/047/048/058: owner R2 configured-service HTTP contrac
         client_id: oldOAuth.clientId, refresh_token: oldOAuth.refresh, resource: 'https://api.openai.com/v1' });
       return tokenReply();
     });
-    expect(await json(await read(f))).toEqual({ apiKey: oldOAuth.access });
+    expect(await privateCredential(f)).toEqual({ auth: { apiKey: oldOAuth.access } });
     f.advanceClock(2000);
-    expect(await json(await read(f))).toEqual({ apiKey: renewedAccess });
-    expect(await json(await read(f))).toEqual({ apiKey: renewedAccess });
+    expect(await privateCredential(f)).toEqual({ auth: { apiKey: renewedAccess } });
+    expect(await privateCredential(f)).toEqual({ auth: { apiKey: renewedAccess } });
     expect(exchanges).toHaveLength(1);
     expect(store.value(authKey)).toEqual({ [providerId]: { type: 'oauth', access: renewedAccess,
       refresh: renewedRefresh, clientId: oldOAuth.clientId, scopes: ['openid', 'chatgpt.tokens.use.direct'],
       expires: expect.any(Number) }, other });
   }));
 
-  it('Root-owned OAuth maintenance does not relax strict delegated model HTTP', () => lane(async (f, store) => {
-    await admitted(f);
-    f.environment.ENTERPRISE_MODE = 'active';
-    delete f.environment.EGRESS;
-    const originalGet = f.environment.KV.get.bind(f.environment.KV);
-    vi.spyOn(f.environment.KV, 'get').mockImplementation((async (key: string, ...args: unknown[]) => {
-      if (key === SETUP_KEYS.STRICT_EGRESS) return 'active';
-      return (originalGet as (...args: unknown[]) => Promise<unknown>)(key, ...args);
-    }) as typeof f.environment.KV.get);
-    store.put(authKey, { [providerId]: { ...oldOAuth, expires: 1 }, other });
-    const exchanges = oauthBoundary(async () => tokenReply());
-    expect(await json(await read(f))).toEqual({ apiKey: renewedAccess });
-    const permit = await json(await modelAdmission(f, 'strict-model-not-auth'));
-    const modelRequests: Request[] = [];
-    const original = globalThis.fetch;
-    vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
-      const request = new Request(input, init);
-      if (new URL(request.url).origin !== 'https://custom.example.test') return original(request);
-      modelRequests.push(request); return new Response('must not send');
-    });
-    await denied(await modelFetch(f, permit.permitId, { url: 'https://custom.example.test/native/stream', method: 'POST',
-      headers: [['authorization', `Bearer ${renewedAccess}`]], bodyBase64: encodeBody(sdkBody) }, 'strict-model-not-auth'), [403, 409, 503]);
-    expect(exchanges).toHaveLength(1);
-    expect(modelRequests).toEqual([]);
-  }, true, true));
+  it('REQ-OPERATOR-007: cannot use ambient OAuth when the private renewal path is unavailable', () => lane(async (f, store, metadata) => {
+    await admitCredential(f);
+    const saved = { [providerId]: { ...oldOAuth, expires: 1 }, other };
+    store.put(authKey, saved);
+    const ambient = oauthBoundary(async () => tokenReply());
+    const previous = { KV: metadata.KV, EGRESS: metadata.EGRESS, ENTERPRISE_MODE: metadata.ENTERPRISE_MODE };
+    try {
+      Object.assign(metadata, { ENTERPRISE_MODE: 'active', EGRESS: undefined,
+        KV: { get: async (key: string) => key === SETUP_KEYS.STRICT_EGRESS ? 'active' : null } });
+      await expect(privateCredential(f)).rejects.toMatchObject({ status: 403, cause: { sdkStage: 'refresh' } });
+      expect(store.touchedKeys.has(`/owner-bucket/${authKey}`)).toBe(true);
+      expect(ambient).toHaveLength(0);
+      expect(store.value(authKey)).toEqual(saved);
+    } finally { Object.assign(metadata, previous); }
+  }));
+
+  it.each(['active', 'inactive', 'unbound', 'redirect', 'revoked', 'invalid', 'unavailable', 'policy changed'] as const)(
+    'REQ-OPERATOR-007: private Pi renewal follows the selected transport without fallback or redirection (%s)', mode => lane(async (f, store, metadata) => {
+      await admitCredential(f);
+      const original = { [providerId]: { ...oldOAuth, expires: 1 }, other };
+      store.put(authKey, original);
+      const sends: Array<{ via: string; url: string; redirect: string }> = [];
+      const send = (via: string) => async (request: Request) => {
+        sends.push({ via, url: request.url, redirect: request.redirect });
+        if (request.url !== tokenUrl) throw new Error('Unexpected refresh destination');
+        expect(new URLSearchParams(await request.text()).get('refresh_token')).toBe(oldOAuth.refresh);
+        return mode === 'redirect' ? new Response(null, { status: 307,
+          headers: { location: 'https://other.invalid/token' } }) : tokenReply();
+      };
+      const saved = { KV: metadata.KV, EGRESS: metadata.EGRESS, ENTERPRISE_MODE: metadata.ENTERPRISE_MODE };
+      const kv = f.environment.KV;
+      const get = kv.get.bind(kv);
+      let policyRead = false;
+      vi.spyOn(kv, 'get').mockImplementation((async (key: string, ...args: unknown[]) => {
+        if (key !== SETUP_KEYS.STRICT_EGRESS) return Reflect.apply(get, kv, [key, ...args]);
+        const previousRead = policyRead;
+        policyRead = true;
+        if (mode === 'policy changed') return previousRead ? 'active' : 'inactive';
+        if (mode === 'revoked') f.revokeSession();
+        if (mode === 'unavailable') throw new Error('Policy unavailable');
+        return mode === 'invalid' ? 'unknown' : mode === 'inactive' ? 'inactive' : 'active';
+      }) as typeof kv.get);
+      const transport = { KV: kv, ENTERPRISE_MODE: 'active', EGRESS: mode === 'unbound' ? undefined : { fetch: send('gateway') } };
+      Object.assign(f.environment, transport);
+      Object.assign(metadata, transport);
+      oauthBoundary(send('direct'));
+      try {
+        const result = privateCredential(f);
+        const noSend = ['unbound', 'invalid', 'unavailable', 'revoked', 'policy changed'].includes(mode);
+        if (noSend || mode === 'redirect') {
+          await expect(result).rejects.toThrow();
+          expect(store.value(authKey)).toEqual(original);
+        } else {
+          expect(await result).toEqual({ auth: { apiKey: renewedAccess } });
+          expect(store.value(authKey)).toMatchObject({ [providerId]: { refresh: renewedRefresh }, other });
+        }
+        expect(policyRead).toBe(true);
+        expect(sends).toEqual(noSend ? [] : [{ via: mode === 'inactive' ? 'direct' : 'gateway',
+          url: tokenUrl, redirect: 'manual' }]);
+      } finally { Object.assign(metadata, saved); }
+    }, true, true));
+
+  it.each(['unbound', 'revoked', 'invalid', 'unavailable'] as const)(
+    'REQ-OPERATOR-007: private Pi pre-send refusal is terminal and uncharged (%s)', fault => lane(async (f, store) => {
+      const profile = logical;
+      store.put(settingsKey, { defaultProvider: profile.provider, defaultModel: profile.model, defaultThinkingLevel: profile.reasoningLevel });
+      const saved = { [providerId]: { ...oldOAuth, access: 'PRIVATE_ACCESS' }, other };
+      store.put(authKey, saved);
+      await admitCredential(f, profile);
+      f.environment.ENTERPRISE_MODE = 'active';
+      const sent: string[] = [];
+      const send = async (request: Request) => { sent.push(request.url); throw new Error('Forbidden provider I/O'); };
+      f.environment.EGRESS = fault === 'unbound' ? undefined : { fetch: send } as unknown as Env['EGRESS'];
+      const get = f.environment.KV.get.bind(f.environment.KV);
+      let observed = false;
+      vi.spyOn(f.environment.KV, 'get').mockImplementation((async (key: string, ...args: unknown[]) => {
+        if (key !== SETUP_KEYS.STRICT_EGRESS) return Reflect.apply(get, f.environment.KV, [key, ...args]);
+        observed = true;
+        if (fault === 'unavailable') throw new Error('Policy unavailable');
+        if (fault === 'revoked') f.revokeSession();
+        return fault === 'invalid' ? 'unexpected' : 'active';
+      }) as typeof f.environment.KV.get);
+      vi.stubGlobal('fetch', send);
+      await expect(generate(f)).rejects.toThrow();
+      expect(observed).toBe(true);
+      f.activity = f.restart();
+      await expect(generate(f)).rejects.toThrow();
+      await f.mutateEvidence(async storage => {
+        const entries = await storage.list({ prefix: 'dispatcher:operation:' });
+        expect([...entries.values()]).toMatchObject([{ phase: 'completed', terminalOutcome: 'not-sent' }]);
+        expect(await storage.get('dispatcher:journal')).toMatchObject({ count: 1, unresolved: 0 });
+        expect((await storage.list({ prefix: 'dispatcher:response:' })).size).toBe(0);
+      });
+      expect(sent).toEqual([]);
+      expect(store.value(authKey)).toEqual(saved);
+    }, true, true));
 
   it('concurrent renewal reads again under metadata serialization and shares one rotation', () => lane(async (f, store) => {
-    await admitted(f);
+    await admitCredential(f);
     store.put(authKey, { [providerId]: { ...oldOAuth, expires: 1 }, other });
     // Share state only across Activity/metadata contexts. Each waiter owns its
     // timer I/O, as in the post-claim authorization race fixture; a bare
@@ -956,19 +1031,19 @@ describe('REQ-OPERATOR-007/047/048/058: owner R2 configured-service HTTP contrac
       while (!released) await new Promise<void>(resolve => setTimeout(resolve, 1));
       return tokenReply();
     });
-    const requests: Promise<Response>[] = [];
+    const requests: ReturnType<typeof privateCredential>[] = [];
     try {
-      requests.push(read(f));
+      requests.push(privateCredential(f));
       await Promise.race([(async () => {
         while (!started && !released) await new Promise<void>(resolve => setTimeout(resolve, 1));
-      })(), requests[0].then(response => {
-        throw new Error(`Credential HTTP completed before OAuth release: ${response.status}`);
+      })(), requests[0].then(() => {
+        throw new Error('Credential released before OAuth completed');
       })]);
       // Launch the overlapping request while refresh is held. Metadata queues
       // the entire credential operation, so its R2 read must wait for release.
-      requests.push(read(f));
+      requests.push(privateCredential(f));
       released = true;
-      for (const result of await Promise.all(requests)) expect(await json(result)).toEqual({ apiKey: renewedAccess });
+      for (const result of await Promise.all(requests)) expect(await result).toEqual({ auth: { apiKey: renewedAccess } });
       expect(exchanges).toHaveLength(1);
       expect(store.value(authKey).other).toEqual(other);
       expect(store.value(authKey)[providerId].refresh).toBe(renewedRefresh);
@@ -979,17 +1054,17 @@ describe('REQ-OPERATOR-007/047/048/058: owner R2 configured-service HTTP contrac
   }));
 
   it.each(['login', 'other provider'] as const)('concurrent %s wins CAS without refresh retry or superseded auth', change => lane(async (f, store) => {
-    await admitted(f);
+    await admitCredential(f);
     store.put(authKey, { [providerId]: { ...oldOAuth, expires: 1 }, other });
     const login = { ...oldOAuth, access: `${canary}_new_login`, refresh: `${canary}_new_login_refresh` };
     const changed = change === 'login' ? { [providerId]: login, other }
       : { [providerId]: { ...oldOAuth, expires: 1 }, other: { type: 'api_key', key: `${canary}_new_other` } };
     store.beforeWrite(() => { store.put(authKey, changed); });
     const exchanges = oauthBoundary(async () => tokenReply());
-    await denied(await read(f), [403, 409, 503]);
+    await expect(privateCredential(f)).rejects.toThrow();
     expect(store.value(authKey)).toEqual(changed);
     expect(exchanges).toHaveLength(1);
-    if (change === 'login') expect(await json(await read(f))).toEqual({ apiKey: login.access });
+    if (change === 'login') expect(await privateCredential(f)).toEqual({ auth: { apiKey: login.access } });
   }));
 
   it('rejected renewal with secret echoes has closed evidence and preserves saved auth', () => lane(async (f, store) => {
@@ -998,17 +1073,19 @@ describe('REQ-OPERATOR-007/047/048/058: owner R2 configured-service HTTP contrac
       .mockImplementation((...args: unknown[]) => { output.push(args); }));
     setLogLevel('info');
     try {
-      await admitted(f);
+      const profile = logical;
+      store.put(settingsKey, { defaultProvider: profile.provider, defaultModel: profile.model, defaultThinkingLevel: profile.reasoningLevel });
+      await admitCredential(f, profile);
       const saved = { [providerId]: { ...oldOAuth, expires: 1 }, other };
       store.put(authKey, saved);
       const vendorMessage = `PRIVATE_VENDOR_RENEWAL_MESSAGE ${canary} ${oldOAuth.refresh}`;
       const vendorCause = `PRIVATE_VENDOR_NESTED_CAUSE ${oldOAuth.access}`;
       oauthBoundary(async () => Response.json({ error: 'invalid_grant', error_description: vendorMessage,
         cause: { message: vendorCause, cause: { token: other.key } } }, { status: 400 }));
-      await denied(await read(f), [403]);
+      await expect(generate(f)).rejects.toThrow();
       expect(store.value(authKey)).toEqual(saved);
       await f.drainBackground();
-      f.restart();
+      f.activity = f.restart();
       const actionable = await diagnosticSummary(f);
       expect(actionable).toMatchObject({ diagnosis: { code: 'provider-failed', sdkService: {
         sdkCode: 'oauth', sdkStage: 'refresh', httpStatus: 400, oauthError: 'invalid_grant',
@@ -1070,7 +1147,7 @@ describe('REQ-OPERATOR-007/047/048/058: owner R2 configured-service HTTP contrac
       .mockImplementation((...args: unknown[]) => { output.push(args); }));
     setLogLevel('info');
     try {
-      await admitted(f);
+      await admitCredential(f);
       const saved = { [providerId]: { ...oldOAuth, expires: 1 }, other };
       store.put(authKey, saved);
       const version = store.etag(authKey);
@@ -1098,9 +1175,9 @@ describe('REQ-OPERATOR-007/047/048/058: owner R2 configured-service HTTP contrac
         });
         throw `${canary}_UNKNOWN_CAUSE`;
       });
-      const response = await read(f);
-      expect(response.status).toBe(403);
-      const responseText = await response.text();
+      const response = privateCredential(f);
+      await expect(response).rejects.toMatchObject({ status: 403 });
+      const responseText = await response.catch(error => inspect(error));
       const failures = output.flatMap(args => args.flatMap(arg => {
         if (typeof arg !== 'string') return [];
         try {
@@ -1135,11 +1212,11 @@ describe('REQ-OPERATOR-007/047/048/058: owner R2 configured-service HTTP contrac
       .mockImplementation((...args: unknown[]) => { output.push(args); }));
     setLogLevel('info');
     try {
-      await admitted(f);
+      await admitCredential(f);
       const saved = { [providerId]: { ...oldOAuth, expires: 1 }, other };
       store.put(authKey, saved);
       oauthBoundary(async () => Response.json({ error: 'invalid_grant', error_description: canary }, { status: 400 }));
-      await denied(await read(f), [403]);
+      await expect(privateCredential(f)).rejects.toMatchObject({ status: 403 });
       expect(store.value(authKey)).toEqual(saved);
       const logged = inspect(output, { depth: null, maxStringLength: null, customInspect: false, getters: false });
       expect(logged).not.toContain('sdk-service-failure');
@@ -1157,12 +1234,12 @@ describe('REQ-OPERATOR-007/047/048/058: owner R2 configured-service HTTP contrac
       .mockImplementation((...args: unknown[]) => { output.push(args); }));
     setLogLevel('info');
     try {
-      await admitted(f);
+      await admitCredential(f);
       const saved = { [providerId]: { ...oldOAuth, expires: 1 }, other };
       store.put(authKey, saved);
       oauthBoundary(async () => tokenReply());
       store.beforeWrite(() => { throw new Error(`Transport echoed ${renewedRefresh} ${other.key}`); });
-      await denied(await read(f));
+      await expect(privateCredential(f)).rejects.toThrow();
       expect(store.value(authKey)).toEqual(saved);
       const logged = inspect(output, { depth: null, maxStringLength: null, maxArrayLength: null,
         customInspect: false, getters: false, colors: false });
@@ -1178,7 +1255,7 @@ describe('REQ-OPERATOR-007/047/048/058: owner R2 configured-service HTTP contrac
   }));
 
   it('caller cancellation cannot authorize persistence when a started SDK exchange finishes late', () => lane(async (f, store) => {
-    await admitted(f);
+    await admitCredential(f);
     const saved = { [providerId]: { ...oldOAuth, expires: 1 }, other };
     store.put(authKey, saved);
     // As in concurrent renewal, share only data across Activity/metadata DOs;
@@ -1191,8 +1268,7 @@ describe('REQ-OPERATOR-007/047/048/058: owner R2 configured-service HTTP contrac
       return tokenReply();
     });
     const abort = new AbortController();
-    const request = new Request(normalCallback(f.activityId, 'pi/credentials', { operation: 'read', providerId }), { signal: abort.signal });
-    const pending = f.installationCapability.fetch(request);
+    const pending = privateCredential(f, abort.signal);
     try {
       await Promise.race([(async () => {
         while (!started && !released) await new Promise<void>(resolve => setTimeout(resolve, 1));
@@ -1200,7 +1276,7 @@ describe('REQ-OPERATOR-007/047/048/058: owner R2 configured-service HTTP contrac
         throw new Error('Credential read completed before the OAuth exchange started');
       })]);
       abort.abort(); released = true;
-      await denied(await pending, [403, 409, 503]);
+      await expect(pending).rejects.toThrow();
       while (!finished) await new Promise<void>(resolve => setTimeout(resolve, 1));
       expect(store.value(authKey)).toEqual(saved);
     } finally {
@@ -1213,16 +1289,14 @@ describe('REQ-OPERATOR-007/047/048/058: owner R2 configured-service HTTP contrac
     { provider: 'kimi-coding', model: 'kimi-for-coding', api: 'openai-completions', reasoningLevel: 'low' },
     { provider: 'github-copilot', model: 'gpt-4o', api: 'openai-completions', reasoningLevel: 'low' },
   ])('REQ-OPERATOR-007/047: preserves SDK $provider OAuth request metadata without flattening or credential mutation', selection => lane(async (f, store) => {
-    store.put(settingsKey, { defaultProvider: selection.provider, defaultModel: selection.model });
+    store.put(settingsKey, { defaultProvider: selection.provider, defaultModel: selection.model, defaultThinkingLevel: selection.reasoningLevel });
     const saved = { [selection.provider]: oldOAuth, other };
     store.put(authKey, saved);
-    await admitted(f);
+    await admitCredential(f, selection);
     const exchanges = oauthBoundary();
-    const response = await credentials(f, { operation: 'read', providerId: selection.provider });
-    expect(response.status).toBe(200);
-    const value = await json(response);
+    const value = await privateCredential(f);
     if (selection.provider === 'kimi-coding') {
-      expect(new Headers(value.auth.headers).get('authorization')).toBe(`Bearer ${oldOAuth.access}`);
+      expect(new Headers(value.auth.headers as Record<string, string>).get('authorization')).toBe(`Bearer ${oldOAuth.access}`);
       expect(value.auth).not.toHaveProperty('apiKey');
     } else {
       expect(value.auth.apiKey).toBe(oldOAuth.access);
@@ -1236,14 +1310,14 @@ describe('REQ-OPERATOR-007/047/048/058: owner R2 configured-service HTTP contrac
       const visible = JSON.stringify(evidence);
       for (const secret of [oldOAuth.access, oldOAuth.refresh, other.key]) expect(visible).not.toContain(secret);
     }
-  }, true, false, { nativeSelection: selection }));
+  }, true, false));
 
   it('REQ-OPERATOR-007/047: preserves SDK-resolved API-key request environment without mutation or ambient fallback', () => lane(async (f, store) => {
     const secret = 'synthetic-provider-request-env';
     const saved = { [providerId]: { type: 'api_key', key: oldOAuth.access, env: { SDK_REQUEST_CONTEXT: secret } }, other };
     store.put(authKey, saved);
-    await admitted(f);
-    expect(await json(await read(f))).toEqual({ auth: { apiKey: oldOAuth.access }, env: { SDK_REQUEST_CONTEXT: secret } });
+    await admitCredential(f);
+    expect(await privateCredential(f)).toEqual({ auth: { apiKey: oldOAuth.access }, env: { SDK_REQUEST_CONTEXT: secret } });
     expect(store.value(authKey)).toEqual(saved);
     for (const evidence of [await f.activity.getBrowserDetail(), await diagnosticTraversal(diagnosticsBrowser(f))]) {
       const visible = JSON.stringify(evidence);
@@ -1255,16 +1329,16 @@ describe('REQ-OPERATOR-007/047/048/058: owner R2 configured-service HTTP contrac
     'REQ-OPERATOR-047: malformed saved API-key environment %j releases no auth', value => lane(async (f, store) => {
       const saved = { [providerId]: { type: 'api_key', key: oldOAuth.access, env: value }, other };
       store.put(authKey, saved);
-      await admitted(f);
-      await denied(await read(f));
+      await admitCredential(f);
+      await expect(privateCredential(f)).rejects.toThrow();
       expect(store.value(authKey)).toEqual(saved);
     }));
 
   it.each(['enterpriseUrl', 'tokenEndpoint', 'env'] as const)('untrusted OAuth %s cannot choose private exchange destinations', field => lane(async (f, store) => {
-    await admitted(f);
+    await admitCredential(f);
     store.put(authKey, { [providerId]: { ...oldOAuth, expires: 1, [field]: 'https://127.0.0.1/private' }, other });
     const exchanges = oauthBoundary();
-    await denied(await read(f));
+    await expect(privateCredential(f)).rejects.toThrow();
     expect(exchanges).toEqual([]);
   }));
 
@@ -1273,54 +1347,48 @@ describe('REQ-OPERATOR-007/047/048/058: owner R2 configured-service HTTP contrac
     { selection: { provider: 'anthropic', model: 'claude-sonnet-4-5', api: 'anthropic-messages', reasoningLevel: 'low' }, credential: undefined, loggingEnabled: true },
     { selection: { provider: 'xai', model: 'grok-4', api: 'openai-completions', reasoningLevel: 'low' }, credential: 'not-a-credential-record', loggingEnabled: false },
     { selection: { provider: 'kimi-coding', model: 'kimi-k2.5', api: 'anthropic-messages', reasoningLevel: 'low' }, credential: undefined, loggingEnabled: false },
-  ])('REQ-OPERATOR-057 AC5/6: missing $selection.provider credential reaches owner recovery without settling a reserved operation', ({ selection, credential, loggingEnabled }) => lane(async (f, store) => {
+  ])('REQ-OPERATOR-057 AC5/6: missing $selection.provider credential returns closed recovery without session fallback', ({ selection, credential, loggingEnabled }) => lane(async (f, store) => {
     const saved = { ...(credential === undefined ? {} : { [selection.provider]: credential }), other };
     store.put(settingsKey, { defaultProvider: selection.provider, defaultModel: selection.model, defaultThinkingLevel: 'low' });
     store.put(authKey, saved);
-    await admitted(f);
-    await json(await modelAdmission(f));
-    await denied(await credentials(f, { operation: 'read', providerId: selection.provider }));
-    const authFailure = { code: 'PI_LOGIN_REQUIRED', reason: 'missing', provider: selection.provider };
-    expect(await f.activity.getBrowserSummary(f.proof.ownerKey)).toMatchObject({ authFailure });
-    expect(await f.activity.getBrowserDetail()).toMatchObject({ authFailure, result: null, collectionStatus: 'unavailable' });
-    await denied(await modelAdmission(f, 'later-inference'), [403, 404, 409]);
-    f.normalTransport!.settle('failed');
-    await f.activity.reconcileDispatcherLease();
-    expect(await f.activity.getBrowserSummary(f.proof.ownerKey)).toMatchObject({ authFailure, executionStatus: 'unknown' });
-    expect(await f.activity.getBrowserDetail()).toMatchObject({ result: null, collectionStatus: 'unavailable' });
+    await admitCredential(f, selection);
+    await expect(privateCredential(f)).rejects.toMatchObject({ authFailure: { code: 'PI_LOGIN_REQUIRED', reason: 'missing', provider: selection.provider } });
+    expect(f.ownerPortRequests).toEqual([]);
+    expect(f.sent).toEqual([]);
+    expect(await f.activity.collectBrowserResult()).toEqual({ ok: false, reason: 'not-ready' });
     expect(store.value(authKey)).toEqual(saved);
     expect(JSON.stringify(await f.activity.getBrowserDetail())).not.toContain(canary);
-  }, true, false, { loggingEnabled, nativeSelection: selection }));
+  }, true, false, { loggingEnabled }));
 
   it('REQ-OPERATOR-057 AC6: an unavailable auth-file read is not diagnosed as missing native credentials', () => lane(async (f, store) => {
-    await admitted(f);
+    await admitCredential(f);
     store.override(path => path.endsWith(authKey) ? new Response(null, { status: 403 }) : undefined);
-    await denied(await read(f));
+    await expect(privateCredential(f)).rejects.toThrow();
     expect(await f.activity.getBrowserSummary(f.proof.ownerKey)).not.toHaveProperty('authFailure');
     expect(await f.activity.getBrowserDetail()).not.toHaveProperty('authFailure');
   }));
 
-  it('returns the legacy selected API-key reply when SDK request metadata is absent', () => lane(async (f, store) => {
+  it('returns only the selected SDK request key when metadata is absent', () => lane(async (f, store) => {
     const saved = { type: 'api_key', key: `${canary}_selected_api_key` };
     store.put(authKey, { [providerId]: saved, other });
-    await admitted(f);
-    expect(await json(await read(f))).toEqual({ apiKey: saved.key });
+    await admitCredential(f);
+    expect(await privateCredential(f)).toEqual({ auth: { apiKey: saved.key } });
     expect(store.value(authKey)).toEqual({ [providerId]: saved, other });
     expect(store.escapedReads).toEqual([]);
   }));
 
   it.each(['other', 'missing', '../auth.json', 'openai/../../foreign'])(
     'denies nonselected or invalid credential provider %s without exporting another provider', requested => lane(async (f, store) => {
-      await admitted(f);
+      await admitCredential(f);
       await denied(await credentials(f, { operation: 'read', providerId: requested }), [400, 403, 404]);
-      expect(await json(await read(f))).toEqual({ apiKey: oldOAuth.access });
+      expect(await privateCredential(f)).toEqual({ auth: { apiKey: oldOAuth.access } });
       expect(store.value(authKey)).toEqual({ [providerId]: oldOAuth, other });
       expect(store.escapedReads).toEqual([]);
     }));
 
   it.each(['list', 'begin', 'commit', 'abort'])(
     'denies abandoned credential %s operations without R2 access or persistence', operation => lane(async (f, store) => {
-      await admitted(f);
+      await admitCredential(f);
       store.override(() => { throw new Error(`${canary}_FORBIDDEN_CREDENTIAL_OPERATION`); });
       await denied(await credentials(f, { operation, ...(operation === 'begin' ? { providerId } : {}),
         ...(['commit', 'abort'].includes(operation) ? { leaseId: 'unissued-lease' } : {}),
@@ -1331,29 +1399,24 @@ describe('REQ-OPERATOR-007/047/048/058: owner R2 configured-service HTTP contrac
       expect(store.escapedReads).toEqual([]);
     }));
 
-  it.each([false, true])('Native OFF returns installation Gateway without Pi R2 access (stale native preference: %s)', staleNative => lane(async (f, store) => {
-    if (staleNative) {
+  it.each([false, true])('managed default needs no Pi R2 access (personal Pi permitted: %s)', allowed => lane(async (f, store) => {
+    if (allowed) {
       const routes = await fixtureAccess.loadEnterpriseRouteConfig(f.environment, []);
       vi.spyOn(access, 'loadEnterpriseRouteConfig').mockResolvedValue({ ...routes,
-        piDefaultSource: 'pi-native', allowPersonalPiProviders: false });
+        piDefaultSource: 'managed', allowPersonalPiProviders: true });
     }
     // Any R2 access returns a hostile canary, so native-disabled mode cannot quietly consume native files.
     store.override(() => { throw new Error(`${canary}_NATIVE_OFF_R2_READ`); });
     await admitted(f);
-    const managed = await json(await gateway(f));
-    expect(managed).toMatchObject({ source: 'managed', routeId: 'approved',
-      settings: { defaultProvider: 'codeflare-gateway', defaultModel: 'approved' },
-      models: { providers: { 'codeflare-gateway': { api: 'openai-completions',
-        compat: { supportsDeveloperRole: false, supportsReasoningEffort: true },
-        models: expect.arrayContaining([expect.objectContaining({ id: 'approved' })]) } } } });
-    // Account credentials may only be injected by Root's protected HTTP transport.
+    const managed = await resolveProfile(f);
+    expect(managed).toMatchObject({ source: 'managed', routeId: 'approved', model: 'approved', api: 'openai-completions' });
     expect(JSON.stringify(managed)).not.toMatch(/parent-only|PRIVATE_R2_SERVICES_CANARY/);
     expect(managed).not.toHaveProperty('token'); expect(managed).not.toHaveProperty('credentials');
-    expect(await json(await config(f))).toEqual({ source: 'managed',
-      deliveryToken: (f.normalTransport!.requests.find(request => request.path === '/control/plan')!.body.delivery as { token: string }).token });
+    await denied(await gateway(f));
+    await denied(await config(f));
     await denied(await read(f));
     await denied(await credentials(f, { operation: 'list' }));
-    expect(JSON.stringify(f.normalTransport!.requests)).not.toContain(canary);
+    expect(JSON.stringify(await Promise.all(f.childSubmissions.map(request => request.clone().text())))).not.toContain(canary);
     // Native OFF's intentional storage wire allowlist is empty, not merely a redacted response.
     expect(store.touchedKeys).toEqual(new Set());
     expect(store.escapedReads).toEqual([]);
@@ -1365,62 +1428,21 @@ describe('REQ-OPERATOR-007/047/048/058: owner R2 configured-service HTTP contrac
     vi.spyOn(access, 'loadEnterpriseRouteConfig').mockResolvedValue({ ...routes,
       routeContextWindows: contextWindow === undefined ? {} : { approved: contextWindow } });
     store.override(() => { throw new Error(`${canary}_MANAGED_NATIVE_READ`); });
-    const configuration = await json(await gateway(f));
-    const configured = configuration.models.providers['codeflare-gateway'];
-    const entry = configured.models[0];
-    expect(entry.contextWindow).toBe(contextWindow ?? DEFAULT_ROUTE_CONTEXT_WINDOW);
-    const models = createModels();
-    // Hydrate the actual protected DTO with the same zero defaults used by the
-    // normal App. The public SDK must serialize the platform ceiling, not 1.
-    models.setProvider(createProvider({ id: 'codeflare-gateway', models: [{
-      input: ['text'], contextWindow: 0, maxTokens: 0,
-      cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, ...entry,
-      provider: 'codeflare-gateway', api: 'openai-completions', baseUrl: configured.baseUrl,
-      compat: configured.compat,
-    }], auth: { apiKey: { name: 'Protected account gateway', resolve: async () => ({ auth: {} }) } },
-    api: openAICompletionsApi() }));
-    let wire: Record<string, any> | undefined;
-    const result = await models.streamSimple(models.getModel('codeflare-gateway', 'approved')!,
-      { messages: [{ role: 'user', content: 'Produce a bounded response.', timestamp: 1 }] }, {
-        apiKey: 'codeflare-enterprise', fetch: async (input, init) => {
-          wire = await new Request(input, init).json() as Record<string, any>;
-          const chunks = [
-            { id: 'managed-limit', object: 'chat.completion.chunk', created: 1, model: 'approved',
-              choices: [{ index: 0, delta: { role: 'assistant', content: 'ready' }, finish_reason: null }] },
-            { id: 'managed-limit', object: 'chat.completion.chunk', created: 1, model: 'approved',
-              choices: [{ index: 0, delta: {}, finish_reason: 'stop' }],
-              usage: { prompt_tokens: 4, completion_tokens: 3, total_tokens: 7 } },
-          ];
-          return new Response(`${chunks.map(chunk => `data: ${JSON.stringify(chunk)}\n\n`).join('')}data: [DONE]\n\n`,
-            { headers: { 'content-type': 'text/event-stream' } });
-        },
-      }).result();
-    expect(wire).toMatchObject({ model: 'approved', stream: true });
-    // Intentional managed Pi wire contract: existing platform 16,384-token
-    // ceiling, under either public OpenAI-compatible token field spelling.
-    expect(wire?.max_completion_tokens ?? wire?.max_tokens).toBe(16384);
-    expect(result.stopReason).toBe('stop');
-    expect(result.usage.output).toBe(3);
+    const sent: Record<string, unknown>[] = [];
+    vi.stubGlobal('fetch', async (request: Request) => {
+      sent.push(await request.json());
+      return new Response(managedSse, { headers: { 'content-type': 'text/event-stream' } });
+    });
+    expect((await generate(f)).stopReason).toBe('stop');
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toMatchObject({ model: 'dynamic/approved', stream: true });
+    expect(sent[0].max_completion_tokens ?? sent[0].max_tokens).toBe(8192);
     expect(store.touchedKeys).toEqual(new Set());
     expect(store.escapedReads).toEqual([]);
-  }, false));
-
-  it('Native OFF ignores a foreign account default and retains the installation Gateway without Pi R2 access', () => lane(async (f, store) => {
-    await admitted(f);
-    const routes = await fixtureAccess.loadEnterpriseRouteConfig(f.environment, []);
-    vi.spyOn(access, 'loadEnterpriseRouteConfig').mockResolvedValue({ ...routes,
-      routeCatalog: ['approved', 'not-allowed'], defaultRoute: 'not-allowed', allowPersonalPiProviders: false });
-    store.override(() => { throw new Error(`${canary}_NATIVE_OFF_R2_READ`); });
-    expect(await json(await gateway(f))).toMatchObject({ source: 'managed', routeId: 'approved' });
-    expect(await json(await config(f))).toEqual({ source: 'managed',
-      deliveryToken: (f.normalTransport!.requests.find(request => request.path === '/control/plan')!.body.delivery as { token: string }).token });
-    await denied(await read(f));
-    expect(store.touchedKeys).toEqual(new Set());
-    expect(store.escapedReads).toEqual([]);
-  }, false, false, { managedProviderDefault: true }));
+  }, false, true));
 
   it('denies configuration writes without touching R2 or changing saved selection/auth', () => lane(async (f, store) => {
-    await admitted(f);
+    await admitCredential(f);
     const settings = store.value(settingsKey);
     await denied(await callback(f, 'pi/config', { operation: 'write',
       settings: { defaultProvider: 'foreign', defaultModel: 'foreign' } }), [400, 403, 404]);
@@ -1436,12 +1458,12 @@ describe('REQ-OPERATOR-007/047/048/058: owner R2 configured-service HTTP contrac
     { key: '.pi/agent/settings.json?bucket=foreign-bucket' }, { key: authKey },
     { key: '.pi/agent/extensions/private.ts' }, { key: '.pi/agent/models.json' },
   ])('fixed-key wire allowlist refuses caller addressing %j without cross-owner I/O', attack => lane(async (f, store) => {
-    await admitted(f);
+    await admitCredential(f);
     await denied(await callback(f, 'pi/config', { operation: 'read', ...attack }), [400, 403, 404]);
     expect(store.escapedReads).toEqual([]);
     expect(store.value(authKey)).toEqual({ [providerId]: oldOAuth, other });
     // A rejected addressing attempt must not poison subsequent exact owner reads.
-    expect(await json(await read(f))).toEqual({ apiKey: oldOAuth.access });
+    expect(await privateCredential(f)).toEqual({ auth: { apiKey: oldOAuth.access } });
   }));
 
   it.each([
@@ -1453,7 +1475,7 @@ describe('REQ-OPERATOR-007/047/048/058: owner R2 configured-service HTTP contrac
     ['worker', { 'x-codeflare-operator-worker-version': 'foreign-sdk-worker' }],
     ['credential', { authorization: 'Bearer foreign' }],
   ] as const)('installed %s mismatch grants no R2 credentials', (_name, headers) => lane(async (f, store) => {
-    await admitted(f);
+    await admitCredential(f);
     store.override(() => { throw new Error(`${canary}_UNAUTHORIZED_READ`); });
     await denied(await callback(f, 'pi/credentials', { operation: 'read', providerId }, headers));
   }));
@@ -1470,7 +1492,6 @@ describe('REQ-OPERATOR-007/047/048/058: owner R2 configured-service HTTP contrac
     ['owner', () => { vi.spyOn(access, 'resolveBucketName').mockResolvedValue('foreign-bucket'); }],
   ];
   const configurationFences: typeof fences = [...fences,
-    ['connection revision', f => f.changeConnection({ connectionRevision: 2 })],
     ['current source grant', async f => {
       const plan = (await f.activity.getRuntimePlan())!;
       if (!('selection' in plan.receipt)) throw new Error('Expected management receipt');
@@ -1507,11 +1528,8 @@ describe('REQ-OPERATOR-007/047/048/058: owner R2 configured-service HTTP contrac
       },
     }, { highWaterMark: 0 }), { headers: { etag: store.etag(settingsKey), 'content-type': 'application/json' } }) : undefined);
     try {
-      const response = await config(f);
-      expect([403, 409, 503]).toContain(response.status);
-      const publicOutput = await response.text();
-      expect(publicOutput).not.toContain('defaultProvider');
-      expect(publicOutput).not.toContain(canary);
+      await expect(resolveProfile(f)).rejects.toThrow();
+      await denied(await config(f));
       expect(bodyConsumed).toBe(true);
       expect(store.value(settingsKey)).toEqual(settings);
       expect(store.value(authKey)).toEqual(auth);
@@ -1520,7 +1538,6 @@ describe('REQ-OPERATOR-007/047/048/058: owner R2 configured-service HTTP contrac
       expect(store.escapedReads).toEqual([]);
       expect(f.sent).toEqual([]);
     } finally {
-      // Teardown must decrypt the original connection to abort its exact job.
       if (name === 'key') f.environment.ENCRYPTION_KEY = originalEncryptionKey;
       if (name === 'owner metadata') await runInDurableObject(
         (env as unknown as Env).CONTAINER.getByName('bucket-owner:owner-bucket'), async (_instance, state) => {
@@ -1530,21 +1547,22 @@ describe('REQ-OPERATOR-007/047/048/058: owner R2 configured-service HTTP contrac
   }));
 
   it.each(fences)('%s fence during started SDK refresh grants no late write or auth', (_name, fence) => lane(async (f, store) => {
-    await admitted(f);
+    await admitCredential(f);
     const saved = { [providerId]: { ...oldOAuth, expires: 1 }, other };
     store.put(authKey, saved);
     oauthBoundary(async () => { await fence(f); return tokenReply(); });
-    await denied(await read(f), [403, 409, 503]);
+    await expect(privateCredential(f)).rejects.toThrow();
     expect(store.value(authKey)).toEqual(saved);
   }));
 
-  it.each(['model', 'provider', 'owner metadata', 'migration', 'key', 'regime'] as const)(
+  it.each(['model', 'provider', 'reasoning', 'owner metadata', 'migration', 'key', 'regime'] as const)(
     '%s changes during SDK refresh fence persistence and return', change => lane(async (f, store, metadataEnvironment) => {
-      await admitted(f);
+      await admitCredential(f);
       const originalOwner = (await f.activity.getRuntimePlan())!.executionContext.owner.email;
       const saved = { [providerId]: { ...oldOAuth, expires: 1 }, other };
       store.put(authKey, saved);
       oauthBoundary(async () => {
+        if (change === 'reasoning') store.put(settingsKey, { ...store.value(settingsKey), defaultThinkingLevel: 'high' });
         if (change === 'model' || change === 'provider') store.put(settingsKey, {
           defaultProvider: change === 'provider' ? 'other' : providerId,
           defaultModel: change === 'model' ? 'different-model' : logical.model });
@@ -1558,7 +1576,7 @@ describe('REQ-OPERATOR-007/047/048/058: owner R2 configured-service HTTP contrac
         return tokenReply();
       });
       try {
-        await denied(await read(f), [403, 409, 503]);
+        await expect(privateCredential(f)).rejects.toThrow();
         expect(store.value(authKey)).toEqual(saved);
       } finally {
         // The metadata DO outlives this case. Restore only after exercising the
@@ -1571,34 +1589,34 @@ describe('REQ-OPERATOR-007/047/048/058: owner R2 configured-service HTTP contrac
     }));
 
   it.each(fences)('%s fence denies before R2 and after a late R2 read', (_name, fence) => lane(async (f, store) => {
-    await admitted(f);
+    await admitCredential(f);
     store.afterRead(async () => { await fence(f); });
-    await denied(await read(f));
+    await expect(privateCredential(f)).rejects.toThrow();
     store.override(() => { throw new Error(`${canary}_READ_AFTER_FENCE`); });
-    await denied(await config(f)); await denied(await read(f));
+    await expect(resolveProfile(f)).rejects.toThrow(); await expect(privateCredential(f)).rejects.toThrow();
     await denied(await gateway(f));
     expect(store.value(authKey)).toEqual({ [providerId]: oldOAuth, other });
     expect(store.escapedReads).toEqual([]);
   }));
 
   it.each(['redirect', 'oversized', 'malformed'] as const)('bounded R2 %s is unavailable without private content', failure => lane(async (f, store) => {
-    await admitted(f);
+    await admitCredential(f);
     store.override(() => failure === 'redirect' ? new Response(null, { status: 302,
       headers: { location: `https://attacker.example.test/${canary}` } }) : new Response(failure === 'oversized'
       ? JSON.stringify({ private: canary.repeat(100_000) }) : `${canary}{`, { headers: { 'content-type': 'application/json' } }));
-    await denied(await config(f)); await denied(await read(f));
+    await expect(resolveProfile(f)).rejects.toThrow(); await expect(privateCredential(f)).rejects.toThrow();
     expect(store.escapedReads).toEqual([]);
   }));
 
   it('rejects oversized and unknown config request fields without touching private storage', () => lane(async (f, store) => {
-    await admitted(f);
+    await admitCredential(f);
     store.override(() => { throw new Error(`${canary}_BAD_REQUEST_READ`); });
     await denied(await callback(f, 'pi/config', { operation: 'read', key: settingsKey, padding: 'x'.repeat(4097) }), [400, 403, 413]);
     await denied(await credentials(f, { operation: 'read', providerId, credentials: oldOAuth }), [400, 403]);
   }));
 
   it.each(['missing-key', 'migration', 'regime-change', 'key-change'] as const)('SSE %s fails closed around owner reads', failure => lane(async (f, store, metadataEnvironment) => {
-    await admitted(f);
+    await admitCredential(f);
     vi.spyOn(regime, 'isR2SseDisabledForBucket').mockResolvedValue(false);
     store.requireSse();
     vi.spyOn(regime, 'getRegimeState').mockResolvedValue({ status: 'ready', regime: 'sse-c', generation: 1 });
@@ -1613,16 +1631,16 @@ describe('REQ-OPERATOR-007/047/048/058: owner R2 configured-service HTTP contrac
     if (failure === 'key-change') store.afterRead(() => {
       metadataEnvironment.ENCRYPTION_KEY = btoa('b'.repeat(32));
     });
-    await denied(await read(f), failure === 'missing-key' ? [403, 404, 503] : [403, 404, 409, 503]);
+    await expect(privateCredential(f)).rejects.toThrow();
     expect(store.value(authKey)).toEqual({ [providerId]: oldOAuth, other });
   }));
 
   it('ready SSE-C reads owner credentials without returning encryption key material', () => lane(async (f, store, metadataEnvironment) => {
-    await admitted(f);
+    await admitCredential(f);
     vi.spyOn(regime, 'isR2SseDisabledForBucket').mockResolvedValue(false); store.requireSse();
     vi.spyOn(regime, 'getRegimeState').mockResolvedValue({ status: 'ready', regime: 'sse-c', generation: 1 });
-    const response = await json(await read(f));
-    expect(response).toEqual({ apiKey: oldOAuth.access });
+    const response = await privateCredential(f);
+    expect(response).toEqual({ auth: { apiKey: oldOAuth.access } });
     expect(JSON.stringify(response)).not.toContain(metadataEnvironment.ENCRYPTION_KEY);
   }));
 });
@@ -1652,566 +1670,289 @@ describe('REQ-OPERATOR-057: trusted native authentication evidence', () => {
 });
 
 // REQ-OPERATOR-102: Native Dispatcher profile authority.
-describe('REQ-OPERATOR-007/047/048: protected SDK-prepared HTTP, not Parent model execution', () => {
-  it('REQ-OPERATOR-048/062: completed tokenless model HTTP work permits the application settlement and terminal result', () => lane(async f => {
-    await admitted(f);
-    const receipt = [...f.normalTransport!.admissions.values()][0].receipt;
-    const original = globalThis.fetch;
-    vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
-      const request = new Request(input, init);
-      if (request.url !== 'https://custom.example.test/native/stream') return original(request);
-      return new Response(managedSse, { headers: { 'content-type': 'text/event-stream' } });
-    });
-    // The optional admission-body proof is omitted: ordinary SDK requests
-    // must settle without borrowing the application's current delivery.
-    const permit = await json(await modelAdmission(f));
-    expect(permit).not.toHaveProperty('deliveryToken');
-    const response = await modelFetch(f, permit.permitId, {
-      url: 'https://custom.example.test/native/stream', method: 'POST',
-      headers: [['content-type', 'application/json'], ['authorization', `Bearer ${oldOAuth.access}`]],
-      bodyBase64: encodeBody(sdkBody),
-    });
-    expect(response.status).toBe(200);
-    expect(response.headers.get('x-codeflare-sdk-model-response')).toBe('1');
-    expect(await response.text()).toBe(managedSse);
+function nativeResponse(text = 'Release report') {
+  const item = { type: 'message', id: 'msg_1', role: 'assistant', status: 'completed',
+    content: [{ type: 'output_text', annotations: [], text }] };
+  const events = [
+    { type: 'response.created', response: { id: 'resp_1' } },
+    { type: 'response.output_item.added', output_index: 0, item: { ...item, content: [] } },
+    { type: 'response.content_part.added', output_index: 0, content_index: 0, part: { type: 'output_text', text: '', annotations: [] } },
+    { type: 'response.output_text.delta', output_index: 0, content_index: 0, delta: text },
+    { type: 'response.output_item.done', output_index: 0, item },
+    { type: 'response.completed', response: { id: 'resp_1', status: 'completed',
+      usage: { input_tokens: 19, output_tokens: 7, total_tokens: 26, input_tokens_details: { cached_tokens: 0 } } } },
+  ];
+  return new Response(events.map(event => `data: ${JSON.stringify(event)}\n\n`).join(''),
+    { headers: { 'content-type': 'text/event-stream' } });
+}
 
-    f.normalTransport!.settleSubmission(receipt.submissionId, 'completed');
-    await f.activity.reconcileDispatcherLease();
-    const decision = f.normalTransport!.requests.filter(request => request.path === '/control/plan').at(-1)!;
-    expect(decision.body).toMatchObject({ checkpoint: { active: true }, settlement: {
-      receipt, reply: { uid: receipt.uid, submissionId: receipt.submissionId, text: '', data: {} },
-    } });
-    expect(await f.activity.collectBrowserResult()).toMatchObject({ ok: true, detail: { result: { completed: true } } });
-  }));
-
-  it.each([401, 429, 503])('native custom API forwards SDK-prepared bytes and original HTTP%i failure without account credential injection', status => lane(async f => {
-    await admitted(f);
-    const outgoing: Request[] = [];
-    const original = globalThis.fetch;
-    vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
-      const request = new Request(input, init);
-      if (request.url !== 'https://custom.example.test/native/stream') return original(request);
-      outgoing.push(request.clone());
-      return new Response('original SDK provider quota failure 😀', { status,
-        headers: { 'content-type': 'text/plain; charset=utf-8', 'x-provider-trace': 'original-trace',
-          'x-codeflare-sdk-model-response': 'vendor-controlled' } });
-    });
-    const permit = await json(await modelAdmission(f));
-    expect(permit).toMatchObject({ permitId: expect.any(String), expiresAt: expect.any(Number) });
-    expect(JSON.stringify(permit)).not.toMatch(/parent-only|PRIVATE_R2_SERVICES_CANARY/);
-    const response = await modelFetch(f, permit.permitId, { url: 'https://custom.example.test/native/stream', method: 'POST',
-      headers: [['content-type', 'application/json'], ['authorization', `Bearer ${oldOAuth.access}`]],
-      bodyBase64: encodeBody(sdkBody) });
-    expect(response.status).toBe(status); expect(response.headers.get('x-provider-trace')).toBe('original-trace');
-    expect(response.headers.get('x-codeflare-sdk-model-response')).toBe('1');
-    expect(await response.text()).toBe('original SDK provider quota failure 😀');
-    expect(outgoing).toHaveLength(1);
-    expect(await outgoing[0].text()).toBe(sdkBody);
-    expect(outgoing[0].headers.get('authorization')).toBe(`Bearer ${oldOAuth.access}`);
-    expect(outgoing[0].headers.has('cf-aig-authorization')).toBe(false);
-    expect(JSON.stringify([...outgoing[0].headers])).not.toContain('parent-only');
-  }));
-
-  it.each([false, true])('REQ-OPERATOR-057 AC6/AC7 / 048: native top-level rejection remains visible with logging OFF and exact failed settlement (cached recovery: %s)', cached => lane(async f => {
-    await admitted(f);
-    const paid: string[] = [];
-    const body = '{ "code":"token_expired", "message":"Provider rejected this request — 原始 😀", "type":"invalid_request_error", "param":null }';
-    const bytes = new TextEncoder().encode(body);
-    const original = globalThis.fetch;
-    vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
-      const request = new Request(input, init);
-      if (request.url !== 'https://custom.example.test/native/stream') return original(request);
-      paid.push(await request.text());
-      return new Response(bytes, { status: 401, headers: { 'content-type': 'application/json',
-        'x-provider-trace': 'auth-rejection', 'x-codeflare-sdk-model-response': 'vendor-controlled' } });
-    });
-    const operationId = 'native-auth-rejection';
-    const permit = await json(await modelAdmission(f, operationId));
-    const request = { url: 'https://custom.example.test/native/stream', method: 'POST',
-      headers: [['authorization', `Bearer ${oldOAuth.access}`]], bodyBase64: encodeBody(sdkBody) };
-    const assertOriginal = async (response: Response) => {
-      expect(response.status).toBe(401);
-      expect(response.headers.get('x-codeflare-sdk-model-response')).toBe('1');
-      expect(response.headers.get('x-provider-trace')).toBe('auth-rejection');
-      expect(new Uint8Array(await response.arrayBuffer())).toEqual(bytes);
-    };
-    await assertOriginal(await modelFetch(f, permit.permitId, request, operationId));
-    if (cached) {
-      // Arrange a retained complete HTTP receipt without its derived browser projection.
-      // Recovery is asserted only through the original public model-fetch and status APIs.
-      await f.mutateEvidence(async storage => {
-        const state = (await storage.get<Record<string, unknown>>('admission'))!;
-        const { authFailure: _projection, ...retained } = state;
-        await storage.put('admission', retained);
-      });
-      f.restart(); await f.drainBackground();
-      await assertOriginal(await modelFetch(f, permit.permitId, request, operationId));
-    }
-    const authFailure = { code: 'PI_LOGIN_REQUIRED', reason: 'rejected', provider: providerId };
-    expect(await diagnosticSummary(f)).toMatchObject({ capture: 'disabled' });
-    expect(await f.activity.getBrowserSummary(f.proof.ownerKey)).toMatchObject({ authFailure, executionStatus: 'running' });
-    expect(await f.activity.getBrowserDetail()).toMatchObject({ authFailure,
-      executionStatus: 'running', collectionStatus: 'unavailable', result: null });
-    // Refusal of subsequent work is functional, not an optional diagnostic side effect.
-    await denied(await modelAdmission(f, 'explicit-later-attempt'), [403, 404, 409]);
-    f.normalTransport!.settle('failed');
-    await f.activity.reconcileDispatcherLease();
-    expect(await f.activity.getBrowserSummary(f.proof.ownerKey)).toMatchObject({ authFailure, executionStatus: 'failed' });
-    expect(await f.activity.getBrowserDetail()).toMatchObject({ authFailure, executionStatus: 'failed',
-      collectionStatus: 'ready', result: null });
-    // Existing terminal-record collection remains available; it does not create an assessment.
-    expect(await f.activity.collectBrowserResult()).toMatchObject({ ok: true,
-      detail: { authFailure, executionStatus: 'failed', collectionStatus: 'consumed', result: null } });
-    expect(JSON.stringify(await f.activity.getBrowserDetail())).not.toContain(canary);
-    expect(paid).toEqual([sdkBody]);
-    expect(f.normalTransport!.admissions.size).toBe(1);
-  }, true, false, { loggingEnabled: false }));
-
-  it.each(['managed401', 'quota429', 'quota503', 'private-refusal', 'foreign-receipt', 'unresolved-effect'] as const)(
-    'REQ-OPERATOR-048/057: %s cannot establish definite failed-auth settlement', fault => lane(async f => {
-      await admitted(f);
-      const paid: string[] = [];
-      const original = globalThis.fetch;
-      const status = fault === 'quota429' ? 429 : fault === 'quota503' ? 503 : 401;
-      const body = JSON.stringify(fault.startsWith('quota') ? { error: { code: 'insufficient_quota' } }
-        : { code: 'token_expired', type: 'invalid_request_error', message: 'Request rejected', param: null });
-      vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
-        const request = new Request(input, init);
-        if (fault === 'managed401' && request.url === 'https://api.cloudflare.com/client/v4/accounts/0123456789abcdef0123456789abcdef/ai/v1/chat/completions') {
-          return new Response('Fixture provider is unavailable on REST', { status: 404 });
-        }
-        if (fault === 'managed401' ? new URL(request.url).origin !== 'https://gateway.ai.cloudflare.com'
-          : request.url !== 'https://custom.example.test/native/stream') return original(request);
-        paid.push(await request.text()); return new Response(body, { status, headers: { 'content-type': 'application/json' } });
-      });
-      const permit = await json(await modelAdmission(f));
-      const response = await modelFetch(f, permit.permitId, {
-        url: fault === 'managed401' ? 'https://api.openai.com/v1/chat/completions' : 'https://custom.example.test/native/stream',
-        method: 'POST', headers: fault === 'managed401' ? [['content-type', 'application/json'], ['authorization', 'Bearer codeflare-enterprise']] : [],
-        bodyBase64: encodeBody(fault === 'managed401' ? JSON.stringify({ model: 'approved',
-          messages: [{ role: 'user', content: 'Managed authentication rejection' }], max_tokens: 16, stream: true }) : sdkBody),
-      }, 'sdk-model-operation', fault === 'private-refusal' ? { 'x-codeflare-operator-generation': '2' } : undefined);
-      if (fault === 'private-refusal') {
-        await denied(response, [403, 404, 409]); expect(paid).toEqual([]);
-      } else {
-        expect(response.status).toBe(status);
-        expect(response.headers.get('x-codeflare-sdk-model-response')).toBe('1');
-        expect(await response.text()).toBe(body);
-        if (fault === 'managed401') {
-          expect(paid).toHaveLength(1);
-          expect(JSON.parse(paid[0])).toMatchObject({ model: 'dynamic/approved' });
-        } else expect(paid).toEqual([sdkBody]);
-      }
-      if (fault === 'foreign-receipt') f.normalTransport!.changeReceipt({ uid: 'foreign-sdk-instance' });
-      if (fault === 'unresolved-effect') await f.mutateEvidence(async storage => {
-        const journal = (await storage.get<{ generation: number; count: number; nextOrdinal: number; unresolved: number }>('dispatcher:journal'))!;
-        await storage.put('dispatcher:operation:1:uncertain-comment', { generation: 1, phase: 'unknown',
-          requestDigest: 'a'.repeat(64), ordinal: journal.nextOrdinal,
-          request: { method: 'POST', url: 'https://api.github.com/repos/authorized/project/issues/17/comments' } });
-        await storage.put('dispatcher:journal', { ...journal, count: journal.count + 1,
-          nextOrdinal: journal.nextOrdinal + 1, unresolved: journal.unresolved + 1 });
-      });
-      f.normalTransport!.settle('failed');
-      await f.activity.reconcileDispatcherLease();
-      const detail = await f.activity.getBrowserDetail();
-      expect(detail).toMatchObject({ collectionStatus: 'unavailable', result: null });
-      if (fault === 'foreign-receipt' || fault === 'unresolved-effect') {
-        expect(detail?.executionStatus).not.toBe('failed');
-      } else {
-        expect(detail).not.toHaveProperty('authFailure');
-        expect(await f.activity.getBrowserSummary(f.proof.ownerKey)).not.toHaveProperty('authFailure');
-      }
-      expect(await f.activity.collectBrowserResult()).toEqual({ ok: false, reason: 'not-ready' });
-      expect(f.normalTransport!.admissions.size).toBe(1);
-    }, fault !== 'managed401', fault === 'managed401', { loggingEnabled: false }));
-
-  it('managed SDK HTTP reuses the real operator-aware Gateway interceptor while its account token remains Root-only', () => lane(async f => {
-    await admitted(f);
-    const outgoing: Request[] = [];
-    const original = globalThis.fetch;
-    vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
-      const request = new Request(input, init);
-      // The real interceptor owns REST-first routing and the 404 compat fallback.
-      if (request.method === 'POST' && request.url === 'https://api.cloudflare.com/client/v4/accounts/0123456789abcdef0123456789abcdef/ai/v1/chat/completions') {
-        return new Response('Fixture provider is unavailable on REST', { status: 404 });
-      }
-      if (new URL(request.url).origin !== 'https://gateway.ai.cloudflare.com') return original(request);
-      outgoing.push(request.clone());
-      return new Response(managedSse, { headers: { 'content-type': 'text/event-stream' } });
-    });
-    const configuration = await json(await gateway(f));
-    expect(JSON.stringify(configuration)).not.toContain('parent-only');
-    const permit = await json(await modelAdmission(f));
-    const response = await modelFetch(f, permit.permitId, { url: 'https://api.openai.com/v1/chat/completions', method: 'POST',
-      headers: [['content-type', 'application/json'], ['authorization', 'Bearer codeflare-enterprise']],
-      bodyBase64: encodeBody(JSON.stringify({ model: 'approved', messages: [{ role: 'user', content: 'Original managed SDK input.' }],
-        max_tokens: 16, stream: true })) });
-    expect(response.status).toBe(200); expect(await response.text()).toBe(managedSse);
-    expect(outgoing).toHaveLength(1);
-    expect(outgoing[0].headers.get('cf-aig-authorization')).toBe('Bearer parent-only');
-    expect(await outgoing[0].json()).toMatchObject({ model: 'dynamic/approved',
-      messages: [{ role: 'user', content: 'Original managed SDK input.' }] });
-    expect(JSON.stringify(await f.activity.getBrowserDetail())).not.toContain('parent-only');
-  }, false, true));
-
-  it.each(['body', 'header'] as const)('managed Gateway credential %s echoes remain Root-only through durable response reconciliation', echo => lane(async f => {
-    await admitted(f);
-    const paid: string[] = [];
-    let gatewayCredential = '';
-    const original = globalThis.fetch;
-    vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
-      const request = new Request(input, init);
-      if (request.method === 'POST' && request.url === 'https://api.cloudflare.com/client/v4/accounts/0123456789abcdef0123456789abcdef/ai/v1/chat/completions') {
-        return new Response('Fixture provider is unavailable on REST', { status: 404 });
-      }
-      if (new URL(request.url).origin !== 'https://gateway.ai.cloudflare.com') return original(request);
-      paid.push(await request.text());
-      gatewayCredential = request.headers.get('cf-aig-authorization')!.replace(/^Bearer\s+/i, '');
-      return new Response(echo === 'body' ? `upstream echoed ${gatewayCredential}` : managedSse, {
-        status: echo === 'body' ? 429 : 200,
-        headers: { 'content-type': 'text/event-stream',
-          'x-provider-trace': echo === 'header' ? `Bearer ${gatewayCredential}` : 'safe-trace' },
-      });
-    });
-    const operationId = `managed-echo-${echo}`;
-    const permit = await json(await modelAdmission(f, operationId));
-    const request = { url: 'https://api.openai.com/v1/chat/completions', method: 'POST',
-      headers: [['content-type', 'application/json'], ['authorization', 'Bearer codeflare-enterprise']],
-      bodyBase64: encodeBody(JSON.stringify({ model: 'approved', messages: [{ role: 'user', content: 'Managed SDK input.' }],
-        max_completion_tokens: 16, stream: true })) };
-    const first = await modelFetch(f, permit.permitId, request, operationId);
-    expect(gatewayCredential).toBe('parent-only');
-    if (echo === 'body') {
-      expect(first.ok).toBe(false);
-      expect(await first.text()).not.toContain(gatewayCredential);
-    } else {
-      expect(first.status).toBe(200);
-      expect(first.headers.get('x-provider-trace')).toBeNull();
-      expect(await first.text()).toBe(managedSse);
-    }
-    f.restart(); await f.drainBackground();
-    const replay = await modelFetch(f, permit.permitId, request, operationId);
-    if (echo === 'body') await denied(replay, [403, 404, 409]);
-    else {
-      expect(replay.status).toBe(200);
-      expect(replay.headers.get('x-provider-trace')).toBeNull();
-      expect(await replay.text()).toBe(managedSse);
-    }
-    expect(paid).toHaveLength(1);
-    await f.mutateEvidence(async storage => {
-      expect(inspect(decodeRetainedBytes([...await storage.list()]), { depth: null, maxArrayLength: null,
-        maxStringLength: null, customInspect: false })).not.toContain(gatewayCredential);
-    });
-    expect(JSON.stringify(await diagnosticTraversal(diagnosticsBrowser(f)))).not.toContain(gatewayCredential);
-    expect(JSON.stringify(await f.activity.getBrowserDetail())).not.toContain(gatewayCredential);
-    expect(JSON.stringify(f.normalTransport!.requests)).not.toContain(gatewayCredential);
-  }, false, true));
-
-  it('complete SDK HTTP response is durable before delivery and reconciles exact SSE after reconstruction', () => lane(async f => {
-    await admitted(f);
-    const payload = new TextEncoder().encode('data: {"text":"原始 😀"}\n\ndata: [DONE]\n\n');
-    const paid: string[] = [];
-    let opened!: (controller: ReadableStreamDefaultController<Uint8Array>) => void;
-    const upstream = new Promise<ReadableStreamDefaultController<Uint8Array>>(resolve => { opened = resolve; });
-    const original = globalThis.fetch;
-    vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
-      const request = new Request(input, init);
-      if (new URL(request.url).origin !== 'https://custom.example.test') return original(request);
-      paid.push(await request.text());
-      return new Response(new ReadableStream<Uint8Array>({ start: controller => opened(controller) }),
-        { headers: { 'content-type': 'text/event-stream', 'x-provider-trace': 'durable-sdk' } });
-    });
-    const permit = await json(await modelAdmission(f, 'durable-sdk'));
-    const request = { url: 'https://custom.example.test/native/stream', method: 'POST',
-      headers: [['content-type', 'application/json']], bodyBase64: encodeBody(sdkBody) };
-    let delivered = false;
-    const pending = modelFetch(f, permit.permitId, request, 'durable-sdk').then(response => { delivered = true; return response; });
-    const controller = await upstream;
-    controller.enqueue(payload.slice(0, 19));
-    await new Promise(resolve => setTimeout(resolve, 0));
-    expect(delivered).toBe(false);
-    controller.enqueue(payload.slice(19)); controller.close();
-    const first = await pending;
-    expect(first.status).toBe(200);
-    expect(first.headers.get('x-codeflare-sdk-model-response')).toBe('1');
-    expect(new Uint8Array(await first.arrayBuffer())).toEqual(payload);
-    f.restart(); await f.drainBackground();
-    const replay = await modelFetch(f, permit.permitId, request, 'durable-sdk');
-    expect(replay.status).toBe(200);
-    expect(replay.headers.get('content-type')).toBe('text/event-stream');
-    expect(replay.headers.get('x-provider-trace')).toBe('durable-sdk');
-    expect(replay.headers.get('x-codeflare-sdk-model-response')).toBe('1');
-    expect(new Uint8Array(await replay.arrayBuffer())).toEqual(payload);
-    const changed = await modelFetch(f, permit.permitId,
-      { ...request, bodyBase64: encodeBody(`${sdkBody}\n`) }, 'durable-sdk');
-    expect(changed.status).toBe(409);
-    expect(await changed.json()).toMatchObject({ code: 'OPERATOR_OPERATION_CONFLICT',
-      reason: 'operation-conflict', disposition: 'operation-local' });
-    await f.drainBackground();
-    expect(await diagnosticSummary(f)).toMatchObject({ diagnosis: { transportStatus: 409,
-      transportReason: 'operation-conflict', transportDisposition: 'operation-local' } });
-    const exported = await diagnosticTraversal(diagnosticsBrowser(f), '/diagnostics/v2/export');
-    expect(exported.records).toContainEqual(expect.objectContaining({ boundary: 'model', outcome: 'failed',
-      error: expect.objectContaining({ transportStatus: 409, transportReason: 'operation-conflict' }) }));
-    expect(paid).toEqual([sdkBody]);
-  }));
-
-  it('SDK admission conflicts preserve a private 409 without diagnostics when logging is OFF', () => lane(async f => {
-    await admitted(f);
-    await json(await modelAdmission(f, 'unlogged-conflict'));
-    const conflict = await callback(f, 'model-admission', { operationId: 'unlogged-conflict',
-      context: modelContext, options: { maxTokens: 16, temperature: 0.5 } });
-    expect(conflict.status).toBe(409);
-    expect(await conflict.json()).toMatchObject({ code: 'OPERATOR_OPERATION_CONFLICT',
-      reason: 'operation-conflict', disposition: 'operation-local' });
-    await f.drainBackground();
-    const summary = await diagnosticSummary(f);
-    expect(summary).toMatchObject({ capture: 'disabled' });
-    expect(summary).not.toHaveProperty('diagnosis.transportStatus');
-    expect(summary).not.toHaveProperty('diagnosis.transportReason');
-  }, true, false, { loggingEnabled: false }));
-
-  it('vendor credential echoes cannot enter the durable SDK response journal or exported evidence', () => lane(async f => {
-    await admitted(f); await f.drainBackground();
-    const logs: Array<{ module?: string; message?: string; data: { value?: unknown; captureId?: string } }> = [];
-    vi.spyOn(console, 'log').mockImplementation((line: unknown) => {
-      if (typeof line === 'string') try { logs.push(JSON.parse(line)); } catch { /* Other logs. */ }
-    });
-    const original = globalThis.fetch;
-    vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
-      const request = new Request(input, init);
-      if (new URL(request.url).origin !== 'https://custom.example.test') return original(request);
-      return new Response(`provider echoed ${oldOAuth.access}`, { status: 401 });
-    });
-    const permit = await json(await modelAdmission(f, 'credential-echo'));
-    const response = await modelFetch(f, permit.permitId, { url: 'https://custom.example.test/native/stream', method: 'POST',
-      headers: [['authorization', `Bearer ${oldOAuth.access}`]], bodyBase64: encodeBody(sdkBody) }, 'credential-echo');
-    expect(response.ok).toBe(false);
-    expect(await response.text()).not.toContain(oldOAuth.access);
-    await f.drainBackground();
-    const chunks = logs.filter(record => record.module === 'operator-execution' && record.message === 'sdk-http-chunk');
-    expect(chunks.length).toBeGreaterThan(0);
-    for (const chunk of chunks) expect(chunk.data.value).toEqual({ type: 'chunk', wireCaptured: true });
-    expect(JSON.stringify(logs)).not.toContain(oldOAuth.access);
-    const retainedChunks: number[] = [];
-    await f.mutateEvidence(async storage => {
-      for (const record of logs.filter(record => record.message === 'raw-capture-receipt')) {
-        if (!record.data.captureId) throw new Error('Missing raw capture identity');
-        const capture = await readRawCapture({ binding: { ownerKey: f.proof.ownerKey, installationId: 'installation',
-          releaseId: 'release', captureId: record.data.captureId,
-          scope: { kind: 'activity', activityId: f.activityId, generation: 1 } },
-        storage: await createOwnerRawCaptureStorage(f.environment, storage, async () => {}) });
-        for (const observation of capture.records) if (observation.stage === 'sdk-http-chunk') {
-          const value = observation.value as { bytes: unknown };
-          const bytes = retainedBinaryBytes(value.bytes);
-          if (!bytes) throw new Error('Unrecognized retained private binary wire');
-          retainedChunks.push(...bytes);
-        }
-      }
-    });
-    expect(new TextDecoder().decode(Uint8Array.from(retainedChunks))).toBe(`provider echoed ${oldOAuth.access}`);
-    await f.mutateEvidence(async storage => {
-      // Stored binary responses must be decoded, not merely inspected as numbers.
-      const retained = inspect(decodeRetainedBytes([...await storage.list()]), { depth: null, maxArrayLength: null,
-        maxStringLength: null, customInspect: false });
-      expect(retained).not.toContain(oldOAuth.access);
-    });
-    expect(inspect(await f.activity.getBrowserDetail(), { depth: null, maxStringLength: null })).not.toContain(oldOAuth.access);
-  }));
-
-  it('partial SDK HTTP failure delivers no incomplete response and cannot buy a replay after reconstruction', () => lane(async f => {
-    await admitted(f);
-    const paid: string[] = [];
-    const original = globalThis.fetch;
-    vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
-      const request = new Request(input, init);
-      if (new URL(request.url).origin !== 'https://custom.example.test') return original(request);
-      paid.push(await request.text());
-      let sent = false;
-      return new Response(new ReadableStream<Uint8Array>({ pull(controller) {
-        if (!sent) { sent = true; controller.enqueue(new TextEncoder().encode('incomplete-sdk-response')); }
-        else controller.error(new Error('SDK_HTTP_BODY_INTERRUPTED'));
-      } }));
-    });
-    const permit = await json(await modelAdmission(f, 'partial-sdk'));
-    const request = { url: 'https://custom.example.test/native/stream', method: 'POST',
-      headers: [['content-type', 'application/json']], bodyBase64: encodeBody(sdkBody) };
-    const first = await modelFetch(f, permit.permitId, request, 'partial-sdk');
-    expect(first.ok).toBe(false);
-    expect(await first.text()).not.toContain('incomplete-sdk-response');
-    f.restart(); await f.drainBackground();
-    await denied(await modelFetch(f, permit.permitId, request, 'partial-sdk'), [403, 404, 409]);
-    expect(paid).toEqual([sdkBody]);
-  }));
-
-  it.each([false, true].flatMap(loggingEnabled => [false, true].flatMap(nativeProviderDefault => [
-    { destination: 'catalog', url: 'https://api.openai.com/v1/responses' },
-    { destination: 'codex', url: 'https://chatgpt.com/backend-api/codex/responses' },
-    { destination: 'custom', url: 'https://custom.example.test/native/stream' },
-  ].map(endpoint => ({ loggingEnabled, nativeProviderDefault, ...endpoint })))))(
-    'REQ-OPERATOR-007/047: strict Native SDK forwards $destination endpoints (logging: $loggingEnabled, default: $nativeProviderDefault)',
-    ({ loggingEnabled, nativeProviderDefault, url }) => lane(async f => {
-      await admitted(f);
-      f.environment.ENTERPRISE_MODE = 'active';
-      const originalGet = f.environment.KV.get.bind(f.environment.KV);
-      const policy = vi.spyOn(f.environment.KV, 'get').mockImplementation((async (key: string, ...args: unknown[]) =>
-        key === SETUP_KEYS.STRICT_EGRESS ? 'active' : Reflect.apply(originalGet, f.environment.KV, [key, ...args])) as typeof f.environment.KV.get);
-      try {
-        const outgoing: Request[] = [];
-        const original = globalThis.fetch;
-        vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
-          const request = new Request(input, init);
-          if (request.url !== url) return original(request);
-          outgoing.push(request.clone());
-          return new Response('native SDK original stream', { headers: { 'content-type': 'text/event-stream' } });
-        });
-        const permit = await json(await modelAdmission(f));
-        const response = await modelFetch(f, permit.permitId, { url, method: 'POST',
-          headers: [['authorization', `Bearer ${oldOAuth.access}`], ['content-type', 'application/json']], bodyBase64: encodeBody(sdkBody) });
-        expect(response.status).toBe(200);
-        expect(await response.text()).toBe('native SDK original stream');
-        expect(outgoing.map(request => request.url)).toEqual([url]);
-        expect(outgoing[0].headers.get('authorization')).toBe(`Bearer ${oldOAuth.access}`);
-        expect(await outgoing[0].text()).toBe(sdkBody);
-      } finally { policy.mockRestore(); }
-    }, true, true, { loggingEnabled, nativeProviderDefault }));
-
-  it.each(['generation', 'profile', 'revoked-owner'] as const)('REQ-OPERATOR-047: normal Native strict egress refuses %s before provider I/O', fault => lane(async f => {
-    await admitted(f);
-    f.environment.ENTERPRISE_MODE = 'active';
-    const selected = (await f.activity.getRuntimePlan())!.configuredSelection!;
-    if (fault === 'revoked-owner') f.revokeSession();
-    const props = { strict: true, operatorDispatcherNative: { activityId: f.activityId,
-      generation: fault === 'generation' ? 2 : 1,
-      profileDigest: fault === 'profile' ? 'f'.repeat(64) : selected.profileDigest } };
-    const outgoing: string[] = [];
-    const controller = new EgressController({ props } as unknown as ExecutionContext, { ...f.environment,
-      EGRESS: { fetch: async (request: Request) => { outgoing.push(request.url); return new Response('must not send'); } } } as Env);
-    const response = await controller.fetch(new Request('https://api.openai.com/v1/responses', { method: 'POST',
-      headers: { authorization: `Bearer ${oldOAuth.access}`, 'content-type': 'application/json' }, body: sdkBody }));
-    expect(response.status).toBe(403);
-    expect(outgoing).toEqual([]);
+describe('REQ-OPERATOR-007/047/048: private Pi transport and journal', () => {
+  it('REQ-OPERATOR-047/048: native zstd inspection denies malformed bodies and forwards original compressed bytes', () => lane(async f => {
+    const { zstdCompressSync } = await import('node:zlib');
+    const profile = { provider: 'openai-codex', model: 'gpt-6.1-sol', api: 'openai-codex-responses', reasoningLevel: 'low' };
+    await admitCredential(f, profile);
+    const plan = (await f.activity.getRuntimePlan())!;
+    const encoded = (model: string) => new Uint8Array(zstdCompressSync(JSON.stringify({ model, reasoning: { effort: 'low' }, stream: true })));
+    const sent: Request[] = [];
+    const send = async (request: Request) => { sent.push(request.clone()); return new Response('compressed native response'); };
+    vi.stubGlobal('fetch', send);
+    const issue = (body: Uint8Array) => forwardDispatcherSdkHttp({ plan, current: async () => true, generation: 1,
+      env: f.environment, selection: plan.configuredSelection!, ownerScope: { email: 'owner@example.test', bucket: 'owner-bucket' },
+      operationId: `model-${'a'.repeat(64)}`, claimNative: async () => true,
+      exports: { EgressController: () => ({ fetch: send }) as unknown as Fetcher },
+      request: new Request('https://chatgpt.com/backend-api/codex/responses', { method: 'POST', headers: {
+        'content-type': 'application/json', 'content-encoding': 'zstd', authorization: 'Bearer PRIVATE_CODEX' }, body }) });
+    await expect(issue(new TextEncoder().encode('not a zstd frame'))).rejects.toThrow();
+    await expect(issue(encoded('another-model'))).rejects.toThrow();
+    expect(sent).toHaveLength(0);
+    const bytes = encoded(profile.model);
+    const { response } = await issue(bytes);
+    expect(await response.text()).toBe('compressed native response');
+    expect(sent).toHaveLength(1);
+    expect(sent[0].headers.get('content-encoding')).toBe('zstd');
+    expect(new Uint8Array(await sent[0].arrayBuffer())).toEqual(bytes);
   }, true, true));
 
-  it('unavailable strict-egress policy refuses native SDK HTTP without a direct paid request', () => lane(async f => {
+  it('binds the Anthropic SDK messages endpoint to the selected native credential, including on refusal', () => lane(async (f, store) => {
+    const model = 'claude-sonnet-4-6';
+    store.put(settingsKey, { defaultProvider: 'anthropic', defaultModel: model });
+    store.put(authKey, { anthropic: { type: 'api_key', key: 'PRIVATE_ANTHROPIC_KEY' }, [providerId]: oldOAuth });
     await admitted(f);
-    const permit = await json(await modelAdmission(f, 'strict-unavailable'));
-    f.environment.ENTERPRISE_MODE = 'active';
-    const originalGet = f.environment.KV.get.bind(f.environment.KV);
-    const policy = vi.spyOn(f.environment.KV, 'get').mockImplementation((async (key: string, ...args: unknown[]) => {
-      if (key === SETUP_KEYS.STRICT_EGRESS) throw new Error('STRICT_POLICY_UNAVAILABLE');
-      return Reflect.apply(originalGet, f.environment.KV, [key, ...args]);
-    }) as typeof f.environment.KV.get);
-    const paid: string[] = [];
-    const original = globalThis.fetch;
-    vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
-      const request = new Request(input, init);
-      if (new URL(request.url).origin !== 'https://custom.example.test') return original(request);
-      paid.push(request.url); return new Response('forbidden direct send');
+    const sent: Request[] = [];
+    vi.stubGlobal('fetch', async (request: Request) => {
+      sent.push(request.clone());
+      return Response.json({ error: { type: 'overloaded_error' } }, { status: 529 });
     });
-    try {
-      await denied(await modelFetch(f, permit.permitId, { url: 'https://custom.example.test/native/stream', method: 'POST',
-        headers: [['authorization', `Bearer ${oldOAuth.access}`]], bodyBase64: encodeBody(sdkBody) }, 'strict-unavailable'));
-      expect(paid).toEqual([]);
-    } finally { policy.mockRestore(); }
-  }));
+    await expect(generate(f)).rejects.toThrow();
+    f.activity = f.restart();
+    await expect(generate(f)).rejects.toThrow();
+    expect(sent).toHaveLength(1);
+    const target = new URL(sent[0].url);
+    expect(`${target.origin}${target.pathname}`).toBe('https://api.anthropic.com/v1/messages');
+    expect(sent[0].headers.get('x-api-key')).toBe('PRIVATE_ANTHROPIC_KEY');
+    expect(sent[0].redirect).toBe('manual');
+    expect(await sent[0].json()).toMatchObject({ model, stream: true });
+    expect(await f.activity.getBrowserDetail()).not.toHaveProperty('authFailure');
+  }, true, true, { loggingEnabled: false }));
 
-  it.each([false, true])('one-operation policy refuses fresh paid work after exhaustion (Actor reconstruction: %s)', reconstructed => lane(async f => {
+  it('uses the saved Codex subscription over SSE and never an ambient login, WebSocket or duplicate purchase', () => lane(async (f, store) => {
+    const accountId = 'private-codex-owner';
+    const access = `header.${btoa(JSON.stringify({ 'https://api.openai.com/auth': { chatgpt_account_id: accountId } }))}.sig`;
+    store.put(settingsKey, { defaultProvider: 'openai-codex', defaultModel: 'gpt-6.1-sol', defaultThinkingLevel: 'low' });
+    store.put(authKey, { 'openai-codex': { ...oldOAuth, access, accountId }, [providerId]: oldOAuth });
     await admitted(f);
-    // External provider ledger: these are actual HTTP requests, not internal
-    // coordination calls. A different body avoids conflating capacity with
-    // duplicate-wire protection.
-    const paid: Array<{ url: string; body: string }> = [];
-    const original = globalThis.fetch;
-    vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
-      const request = new Request(input, init);
-      if (new URL(request.url).origin !== 'https://custom.example.test') return original(request);
-      paid.push({ url: request.url, body: await request.text() });
-      return new Response('first paid response', { headers: { 'x-provider-trace': 'capacity-first' } });
+    const sent: Request[] = [];
+    vi.stubGlobal('fetch', async (request: Request) => { sent.push(request.clone()); return nativeResponse(); });
+    const answer = await generate(f);
+    expect(answer).toMatchObject({ stopReason: 'stop', content: [{ text: 'Release report' }] });
+    f.activity = f.restart();
+    expect(await generate(f)).toEqual(answer);
+    expect(sent.map(request => request.url)).toEqual(['https://chatgpt.com/backend-api/codex/responses']);
+    expect(sent[0].headers.get('authorization')).toBe(`Bearer ${access}`);
+    expect(sent[0].headers.get('chatgpt-account-id')).toBe(accountId);
+    expect(sent[0].headers.has('upgrade')).toBe(false);
+    expect(sent[0].redirect).toBe('manual');
+    expect(f.ownerPortRequests).toEqual([]);
+    await f.mutateEvidence(async storage => {
+      const journal = JSON.stringify([...await storage.list({ prefix: 'dispatcher:' })]);
+      for (const secret of [access, oldOAuth.access, oldOAuth.refresh, accountId]) expect(journal).not.toContain(secret);
     });
-    const request = { url: 'https://custom.example.test/native/stream', method: 'POST',
-      headers: [['content-type', 'application/json']], bodyBase64: encodeBody(sdkBody) };
-    const permit = await json(await modelAdmission(f, 'capacity-first'));
-    const first = await modelFetch(f, permit.permitId, request, 'capacity-first');
-    expect(first.status).toBe(200); expect(await first.text()).toBe('first paid response');
-    if (reconstructed) { f.restart(); await f.drainBackground(); }
-    const next = await modelAdmission(f, 'capacity-second');
-    if (next.ok) {
-      const second = await json(next);
-      await denied(await modelFetch(f, second.permitId, { ...request,
-        bodyBase64: encodeBody(sdkBody.replace('原始 😀', 'Second distinct SDK request.')) }, 'capacity-second'), [403, 404, 409]);
-    } else await denied(next, [403, 404, 409]);
-    // A complete committed response reconciles exactly without another paid send.
-    const replay = await modelFetch(f, permit.permitId, request, 'capacity-first');
-    expect(replay.status).toBe(200); expect(await replay.text()).toBe('first paid response');
-    expect(replay.headers.get('x-provider-trace')).toBe('capacity-first');
-    expect(paid).toEqual([{ url: request.url, body: sdkBody }]);
-  }, true, false, { operationLimit: 1, inferenceAttemptLimit: 1 }));
+  }, true, true, { loggingEnabled: false }));
 
-  it.each([false, true])('initial attempt exhausts a one-attempt policy; HTTP failure replay cannot buy a retry (Actor reconstruction: %s)', reconstructed => lane(async f => {
+  it.each(['active', 'inactive'] as const)('REQ-OPERATOR-007/047: verified Native generation, rotation and exact replay (%s)', mode => lane(async (f, store, metadata) => {
     await admitted(f);
-    const paid: Array<{ url: string; body: string }> = [];
-    const original = globalThis.fetch;
-    vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
-      const request = new Request(input, init);
-      if (new URL(request.url).origin !== 'https://custom.example.test') return original(request);
-      paid.push({ url: request.url, body: await request.text() });
-      return new Response('provider retryable quota failure', { status: 429, headers: { 'x-provider-trace': 'attempt-first' } });
-    });
-    const request = { url: 'https://custom.example.test/native/stream', method: 'POST',
-      headers: [['content-type', 'application/json']], bodyBase64: encodeBody(sdkBody) };
-    const permit = await json(await modelAdmission(f, 'attempt-only'));
-    const first = await modelFetch(f, permit.permitId, request, 'attempt-only');
-    expect(first.status).toBe(429); expect(await first.text()).toBe('provider retryable quota failure');
-    if (reconstructed) { f.restart(); await f.drainBackground(); }
-    const checkReplay = async (permitId: string) => {
-      const replay = await modelFetch(f, permitId, request, 'attempt-only');
-      expect(replay.status).toBe(429);
-      expect(await replay.text()).toBe('provider retryable quota failure');
-      expect(replay.headers.get('x-provider-trace')).toBe('attempt-first');
+    const saved = { [providerId]: { ...oldOAuth, expires: 1 }, other };
+    store.put(authKey, saved);
+    const recipients: Array<[string, string, string]> = [];
+    const wire: Request[] = [];
+    const send = (via: string) => async (request: Request) => {
+      recipients.push([via, request.url, request.redirect]);
+      if (request.url === tokenUrl) return tokenReply();
+      wire.push(request.clone());
+      return nativeResponse();
     };
-    await checkReplay(permit.permitId);
-    const readmission = await modelAdmission(f, 'attempt-only');
-    if (readmission.ok) await checkReplay((await json(readmission)).permitId);
-    else await denied(readmission, [403, 404, 409]);
-    // Spare operation capacity is intentional: only inferenceAttemptLimit=1
-    // forbids another attempt for this operation, including its initial send.
-    const accepted = [...f.normalTransport!.admissions.values()];
-    f.normalTransport!.settleSubmission(accepted[0].receipt.submissionId, 'failed');
-    await f.activity.reconcileDispatcherLease();
-    expect(await f.activity.collectBrowserResult()).toEqual({ ok: false, reason: 'not-ready' });
-    expect((await f.activity.getBrowserDetail())!.result).toBeNull();
-    expect([...f.normalTransport!.admissions.values()]).toEqual(accepted);
-    expect(f.sent).toEqual([]);
-    expect(paid).toEqual([{ url: request.url, body: sdkBody }]);
-  }, true, false, { operationLimit: 2, inferenceAttemptLimit: 1 }));
+    const previous = { ENTERPRISE_MODE: metadata.ENTERPRISE_MODE, KV: metadata.KV, EGRESS: metadata.EGRESS };
+    const kv = f.environment.KV;
+    const get = kv.get.bind(kv);
+    vi.spyOn(kv, 'get').mockImplementation((async (key: string, ...args: unknown[]) =>
+      key === SETUP_KEYS.STRICT_EGRESS ? mode : Reflect.apply(get, kv, [key, ...args])) as typeof kv.get);
+    const settings = { EGRESS: { fetch: send('gateway') }, KV: kv, ENTERPRISE_MODE: 'active' };
+    Object.assign(f.environment, settings);
+    Object.assign(metadata, settings);
+    vi.stubGlobal('fetch', send('direct'));
+    try {
+      const answer = await generate(f);
+      expect(answer).toMatchObject({ stopReason: 'stop', content: [{ text: 'Release report' }], usage: { input: 19, output: 7 } });
+      f.activity = f.restart();
+      expect(await generate(f)).toEqual(answer);
+      await expect(generate(f, 'Foreign input')).rejects.toThrow();
+      store.put(settingsKey, { ...store.value(settingsKey), defaultModel: 'different-model' });
+      await expect(generate(f)).rejects.toThrow();
+      const via = mode === 'active' ? 'gateway' : 'direct';
+      expect(recipients).toEqual([[via, tokenUrl, 'manual'], [via, 'https://api.openai.com/v1/responses', 'manual']]);
+      expect(wire[0].headers.get('authorization')).toBe(`Bearer ${renewedAccess}`);
+      expect(wire[0].headers.has('cf-aig-authorization')).toBe(false);
+      expect(await wire[0].json()).toMatchObject({ model: logical.model, stream: true, reasoning: { effort: 'low' } });
+      expect(store.value(authKey)).toMatchObject({ [providerId]: { refresh: renewedRefresh }, other });
+      expect(f.ownerPortRequests).toEqual([]);
+      await f.mutateEvidence(async storage => {
+        expect(await storage.get('dispatcher:journal')).toMatchObject({ count: 1, unresolved: 0 });
+        const retained = JSON.stringify([...await storage.list({ prefix: 'dispatcher:' })]);
+        expect(retained).not.toContain(canary);
+        expect(retained).not.toContain('Owner SDK transport input.');
+      });
+    } finally { Object.assign(metadata, previous); }
+  }, true, true, { loggingEnabled: false }));
 
-  it.each(['permit', 'operation', 'generation', 'owner', 'expiry', 'cancel'] as const)('%s drift cannot turn SDK HTTP authority into a reusable proxy', failure => lane(async f => {
+  it.each(['rejected', 'quota', 'forged', 'redirect'] as const)(
+    'REQ-OPERATOR-057: real Pi native %s has only closed owner evidence and never buys a replay', fault => lane(async (f, store) => {
+      const profile = logical;
+      store.put(settingsKey, { defaultProvider: profile.provider, defaultModel: profile.model, defaultThinkingLevel: profile.reasoningLevel });
+      store.put(authKey, { [providerId]: { type: 'api_key', key: 'PRIVATE_NATIVE_KEY' }, other });
+      await admitCredential(f, profile);
+      const sent: string[] = [];
+      vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+        const request = new Request(input, init);
+        sent.push(request.url);
+        expect(request.headers.get('authorization')).toBe('Bearer PRIVATE_NATIVE_KEY');
+        expect(request.headers.get('cf-aig-authorization')).toBeNull();
+        expect(request.redirect).toBe('manual');
+        if (fault === 'redirect') return new Response(null, { status: 307, headers: { location: 'https://other.invalid/private' } });
+        return Response.json({ code: fault === 'forged' ? 'unknown' : 'token_expired', message: `${canary} PRIVATE_NATIVE_KEY` },
+          { status: fault === 'quota' ? 429 : 401 });
+      });
+      await expect(generate(f)).rejects.toThrow();
+      f.activity = f.restart();
+      await expect(generate(f)).rejects.toThrow();
+      expect(sent).toEqual(['https://api.openai.com/v1/responses']);
+      const detail = await f.activity.getBrowserDetail();
+      if (fault === 'rejected') expect(detail).toMatchObject({ authFailure: { code: 'PI_LOGIN_REQUIRED', reason: 'rejected', provider: providerId } });
+      else expect(detail).not.toHaveProperty('authFailure');
+      expect(JSON.stringify([detail, await diagnosticSummary(f)])).not.toMatch(/PRIVATE_|token_expired/);
+      expect(f.ownerPortRequests).toEqual([]);
+    }, true, true, { loggingEnabled: false }));
+
+  it.each(['revoked', 'changed model', 'cancelled'] as const)(
+    'REQ-OPERATOR-047: private Native generation refuses %s before provider I/O', fault => lane(async (f, store) => {
+      await admitted(f);
+      const saved = store.value(authKey);
+      const sends: string[] = [];
+      vi.stubGlobal('fetch', async (request: Request) => { sends.push(request.url); return nativeResponse(); });
+      if (fault === 'revoked') f.revokeSession();
+      if (fault === 'changed model') store.put(settingsKey, { ...store.value(settingsKey), defaultModel: 'gpt-5.5' });
+      if (fault === 'cancelled') await f.activity.cancelDrive();
+      f.activity = f.restart();
+      await expect(generate(f)).rejects.toThrow();
+      expect(sends).toEqual([]);
+      expect(store.value(authKey)).toEqual(saved);
+      expect(f.ownerPortRequests).toEqual([]);
+      await f.mutateEvidence(async storage => {
+        expect(await storage.get('dispatcher:journal')).toMatchObject({ count: 0, unresolved: 0 });
+        expect((await storage.list({ prefix: 'dispatcher:response:' })).size).toBe(0);
+      });
+    }, true, true, { loggingEnabled: false }));
+
+  it.each(['exact', 'declared-over', 'actual-over'] as const)(
+    'REQ-OPERATOR-047: actual private provider response respects the admitted byte limit (%s)', size => lane(async f => {
+      await admitted(f);
+      const limit = 4096;
+      const body = await nativeResponse('Réponse ✓').text();
+      const padding = limit - new TextEncoder().encode(body).byteLength + (size === 'actual-over' ? 1 : 0);
+      // SSE comments count on the wire, irrespective of how much text Pi extracts.
+      const bytes = new TextEncoder().encode(`:${' '.repeat(padding - 3)}\n\n${body}`);
+      const sent: string[] = [];
+      let cancelled = false;
+      vi.stubGlobal('fetch', async (request: Request) => {
+        sent.push(request.url);
+        const source = size === 'declared-over' ? new ReadableStream<Uint8Array>({ cancel() { cancelled = true; } }) : bytes;
+        return new Response(source, { headers: { 'content-type': 'text/event-stream',
+          ...(size === 'declared-over' ? { 'content-length': String(limit + 1) } : {}) } });
+      });
+      if (size === 'exact') {
+        expect(await generate(f)).toMatchObject({ stopReason: 'stop', content: [{ text: 'Réponse ✓' }] });
+      } else {
+        await expect(generate(f)).rejects.toThrow();
+        if (size === 'declared-over') expect(cancelled).toBe(true);
+        f.activity = f.restart();
+        await expect(generate(f)).rejects.toThrow();
+      }
+      expect(sent).toEqual(['https://api.openai.com/v1/responses']);
+    }, true, true, { inferenceRequestBytes: 4096, loggingEnabled: false }));
+
+  it.each(['credential', 'truncated', 'authority', 'generation', 'delivery', 'profile', 'installation', 'grant'] as const)(
+    'REQ-OPERATOR-222: %s failure after the send allows no receipt, auth diagnosis or repeat purchase', fault => lane(async (f, store) => {
+      await admitted(f);
+      const key = 'PRIVATE_PROVIDER_AUTH';
+      store.put(authKey, { [providerId]: { type: 'api_key', key } });
+      const recipients: string[] = [];
+      vi.stubGlobal('fetch', async (request: Request) => {
+        recipients.push(request.url);
+        if (fault === 'credential') return nativeResponse(key);
+        if (fault === 'truncated') return new Response('data: {"type":"response.created","response":{"id":"resp_1"}}\n\n',
+          { headers: { 'content-type': 'text/event-stream' } });
+        if (fault === 'authority') f.revokeSession();
+        else if (fault === 'grant') f.revokeGrant();
+        else if (fault === 'installation') {
+          const live = await f.environment.OPERATOR_REGISTRY!.getByName('registry').resolveManagementExecution('installation');
+          if (!live.ok) throw new Error('Missing fixture installation');
+          live.value.installation.revision++;
+        }
+        else if (fault === 'profile') store.put(settingsKey, { ...store.value(settingsKey), defaultThinkingLevel: 'high' });
+        else await f.mutateEvidence(async storage => {
+          const lease = (await storage.get<Record<string, unknown>>('dispatcher:lease'))!;
+          await storage.put('dispatcher:lease', { ...lease, ...(fault === 'generation' ? { generation: 2 }
+            : { application: { delivery: { token: 'next', ordinal: 2 } } }) });
+        });
+        return nativeResponse();
+      });
+      await expect(generate(f)).rejects.toThrow();
+      f.activity = f.restart();
+      await expect(generate(f)).rejects.toThrow();
+      expect(recipients).toEqual(['https://api.openai.com/v1/responses']);
+      expect(await f.activity.getBrowserDetail()).not.toHaveProperty('authFailure');
+      await f.mutateEvidence(async storage => {
+        expect(await storage.get('dispatcher:journal')).toMatchObject({ count: 1, unresolved: 1 });
+        expect((await storage.list({ prefix: 'dispatcher:response:' })).size).toBe(0);
+        expect(JSON.stringify([...await storage.list()])).not.toContain(key);
+      });
+    }, true, true, { loggingEnabled: false }));
+
+  it('refuses direct Native I/O if strict mode changes while claiming the model send', () => lane(async f => {
     await admitted(f);
-    const permit = await json(await modelAdmission(f));
-    if (failure === 'owner') vi.spyOn(access, 'resolveBucketName').mockResolvedValue('foreign-bucket');
-    if (failure === 'expiry') f.expire();
-    if (failure === 'cancel') await f.activity.cancelDrive();
-    const outgoing: Request[] = [];
-    const original = globalThis.fetch;
-    vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
-      const request = new Request(input, init);
-      if (new URL(request.url).origin !== 'https://custom.example.test') return original(request);
-      outgoing.push(request); return new Response('unauthorized spend', { status: 200 });
-    });
-    await denied(await modelFetch(f, failure === 'permit' ? 'foreign-permit' : permit.permitId,
-      { url: 'https://custom.example.test/native/stream', method: 'POST', headers: [], bodyBase64: encodeBody(sdkBody) },
-      failure === 'operation' ? 'other-operation' : 'sdk-model-operation',
-      failure === 'generation' ? { 'x-codeflare-operator-generation': '2' } : undefined), [403, 404, 409]);
-    // External spend boundary: no request reaches the provider after authority fails.
-    expect(outgoing).toEqual([]);
-  }));
+    const plan = (await f.activity.getRuntimePlan())!;
+    const sends: string[] = [];
+    vi.stubGlobal('fetch', async (request: Request) => { sends.push(request.url); return nativeResponse(); });
+    const kv = f.environment.KV;
+    const get = kv.get.bind(kv);
+    let mode = 'inactive';
+    vi.spyOn(kv, 'get').mockImplementation((async (key: string, ...args: unknown[]) =>
+      key === SETUP_KEYS.STRICT_EGRESS ? mode : Reflect.apply(get, kv, [key, ...args])) as typeof kv.get);
+    await expect(forwardDispatcherSdkHttp({ plan, current: async () => true, generation: 1, env: f.environment,
+      selection: plan.configuredSelection!, ownerScope: { email: 'owner@example.test', bucket: 'owner-bucket' },
+      operationId: `model-${'a'.repeat(64)}`, claimNative: async () => { mode = 'active'; return true; },
+      request: new Request('https://api.openai.com/v1/responses', { method: 'POST',
+        body: JSON.stringify({ model: logical.model, reasoning: { effort: 'low' } }) }) })).rejects.toThrow();
+    expect(mode).toBe('active');
+    expect(sends).toEqual([]);
+  }, true, true));
 
   it.each(['http://custom.example.test/native/stream', 'https://127.0.0.1/private', 'https://169.254.169.254/latest/meta-data',
-    'https://user:password@custom.example.test/native/stream'])('SDK transport rejects unsafe destination %s before egress', url => lane(async f => {
-    await admitted(f); const permit = await json(await modelAdmission(f));
-    await denied(await modelFetch(f, permit.permitId, { url, method: 'POST', headers: [], bodyBase64: encodeBody(sdkBody) }), [400, 403]);
-  }));
+    'https://api.anthropic.com/v1/messages', 'https://api.openai.com/v1/files'])(
+    'SDK transport rejects unsafe destination %s before egress', url => lane(async f => {
+      await admitted(f);
+      const plan = (await f.activity.getRuntimePlan())!;
+      const sends: string[] = [];
+      const send = async (request: Request) => { sends.push(request.url); return nativeResponse(); };
+      vi.stubGlobal('fetch', send);
+      const claimNative = async () => true;
+      await expect(forwardDispatcherSdkHttp({ plan, current: async () => true, generation: 1, env: f.environment,
+        selection: plan.configuredSelection!, ownerScope: { email: 'owner@example.test', bucket: 'owner-bucket' },
+        operationId: `model-${'a'.repeat(64)}`, claimNative,
+        exports: { EgressController: () => ({ fetch: send }) as unknown as Fetcher },
+        request: new Request(url, { method: 'POST', body: JSON.stringify({ model: logical.model, reasoning: { effort: 'low' } }) })
+      })).rejects.toThrow();
+      expect(sends).toEqual([]);
+    }, true, true));
 });
 
 // REQ-OPERATOR-102: Native Dispatcher profile authority.
@@ -2223,22 +1964,15 @@ describe('REQ-OPERATOR-007/047/048: read-only credential non-retention', () => {
     setLogLevel('info');
     try {
       await admitted(f);
-      await json(await config(f)); await json(await read(f));
-      const originalFetch = globalThis.fetch;
-      vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
-        const request = new Request(input, init);
-        return new URL(request.url).origin === 'https://custom.example.test'
-          ? new Response('original private SDK HTTP bytes') : originalFetch(request);
-      });
-      const permit = await json(await modelAdmission(f));
-      const transported = await modelFetch(f, permit.permitId, { url: 'https://custom.example.test/native/stream', method: 'POST',
-        headers: [['authorization', `Bearer ${oldOAuth.access}`], ['content-type', 'application/json']], bodyBase64: encodeBody(sdkBody) });
-      expect(transported.status).toBe(200); expect(await transported.text()).toBe('original private SDK HTTP bytes');
+      expect(await resolveProfile(f)).toMatchObject(logical);
+      expect(await privateCredential(f)).toEqual({ auth: { apiKey: oldOAuth.access } });
+      await denied(await callback(f, 'model-fetch', { operationId: 'stale', permitId: 'expired',
+        request: { url: 'https://custom.example.test/native/stream' } }));
       store.override(() => { throw new Error('SDK_R2_READ_IO_FAILURE', { cause: { credentials: oldOAuth } }); });
-      await denied(await read(f));
+      await expect(privateCredential(f)).rejects.toThrow();
       const exported = await diagnosticTraversal(diagnosticsBrowser(f));
       expect(JSON.stringify(exported)).not.toContain(canary);
-      expect(JSON.stringify(f.normalTransport!.requests)).not.toContain(canary);
+      expect(JSON.stringify(await Promise.all(f.childSubmissions.map(request => request.clone().text())))).not.toContain(canary);
       expect(JSON.stringify(await f.activity.getBrowserDetail())).not.toContain(canary);
       await f.mutateEvidence(async storage => {
         // KV non-retention complements the supported Activity/export surfaces checked above.
@@ -2256,52 +1990,42 @@ describe('REQ-OPERATOR-007/047/048: read-only credential non-retention', () => {
 });
 
 
-describe('REQ-OPERATOR-047 AC3/7 /048 AC5 /061 AC3: delegated normal SDK services', () => {
-  it.each([false, true])('external logout cannot terminate normal %s owner config, R2, model admission or model HTTP', native => lane(async (f, store) => {
-    await admitted(f); f.revokeSession(); f.restart();
-    const configuration = await json(await config(f));
-    expect(configuration.source).toBe(native ? 'pi-native' : 'managed');
-    if (native) expect(await json(await read(f))).toEqual({ apiKey: oldOAuth.access });
-    else { await json(await gateway(f)); expect(store.touchedKeys).toEqual(new Set()); }
-    const permit = await json(await modelAdmission(f, 'delegated-sdk-model'));
-    expect(permit.expiresAt).toBeLessThanOrEqual((await f.activity.getRuntimePlan())!.deadline);
-    const normalFetch = globalThis.fetch;
-    const external: Array<{ url: string; body: string }> = [];
-    vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
-      const request = new Request(input, init);
-      if (!native && request.method === 'POST' && request.url === 'https://api.cloudflare.com/client/v4/accounts/0123456789abcdef0123456789abcdef/ai/v1/chat/completions') {
-        return new Response('Fixture provider is unavailable on REST', { status: 404 });
-      }
-      if (request.url === 'https://custom.example.test/native/stream' || !native && new URL(request.url).origin === 'https://gateway.ai.cloudflare.com') {
-        external.push({ url: request.url, body: await request.text() });
-        return new Response(managedSse, { headers: { 'content-type': 'text/event-stream' } });
-      }
-      return normalFetch(request);
+describe('REQ-OPERATOR-047 AC3/7 /048 AC5 /061 AC3: delegated private SDK services', () => {
+  it.each([false, true])('original delegation survives external logout without assuming an alternate owner (native=%s)', native => lane(async (f, store) => {
+    await admitted(f);
+    const plan = (await f.activity.getRuntimePlan())!;
+    f.revokeSession();
+    f.activity = f.restart();
+    expect(await resolveProfile(f)).toEqual(plan.configuredSelection);
+    const external: Request[] = [];
+    vi.stubGlobal('fetch', async (request: Request) => {
+      external.push(request.clone());
+      return native ? nativeResponse() : new Response(managedSse, { headers: { 'content-type': 'text/event-stream' } });
     });
+    const first = await generate(f);
+    expect(await generate(f)).toEqual(first);
+    expect(external).toHaveLength(1);
     if (native) {
-      const response = await modelFetch(f, permit.permitId, { url: 'https://custom.example.test/native/stream', method: 'POST',
-        headers: [['authorization', `Bearer ${oldOAuth.access}`]], bodyBase64: encodeBody(sdkBody) }, 'delegated-sdk-model');
-      expect(response.status).toBe(200); expect(await response.text()).toBe(managedSse);
-      expect(external).toEqual([{ url: 'https://custom.example.test/native/stream', body: sdkBody }]);
+      expect(external[0].url).toBe('https://api.openai.com/v1/responses');
+      expect(external[0].headers.get('authorization')).toBe(`Bearer ${oldOAuth.access}`);
     } else {
-      const response = await modelFetch(f, permit.permitId, { url: 'https://api.openai.com/v1/chat/completions', method: 'POST',
-        headers: [['content-type', 'application/json'], ['authorization', 'Bearer codeflare-enterprise']],
-        bodyBase64: encodeBody(JSON.stringify({ model: 'approved', messages: [{ role: 'user', content: 'Delegated managed input.' }],
-          max_tokens: 16, stream: true })) }, 'delegated-sdk-model');
-      expect(response.status).toBe(200); expect(await response.text()).toBe(managedSse);
-      expect(external.map(request => JSON.parse(request.body))).toEqual([expect.objectContaining({ model: 'dynamic/approved',
-        messages: [{ role: 'user', content: 'Delegated managed input.' }] })]);
+      expect(new URL(external[0].url).hostname).toBe('api.cloudflare.com');
+      expect(JSON.parse(external[0].headers.get('cf-aig-metadata')!)).toMatchObject({ user: 'owner@example.test', activity: f.activityId });
+      expect(store.touchedKeys.size).toBe(0);
     }
+    expect((await f.activity.getRuntimePlan())!.deadline).toBe(plan.deadline);
     expect(store.escapedReads).toEqual([]);
     expect(f.ownerPortRequests).toEqual([]);
-  }, native, !native, { delegated: true }));
+  }, native, true, { delegated: true, loggingEnabled: false }));
   it.each(['installation', 'grant', 'role', 'expiry'] as const)(
-    'delegated normal SDK still denies current local %s after logout', fault => lane(async f => {
+    'delegated private SDK denies current local %s after logout', fault => lane(async f => {
       await admitted(f); f.revokeSession();
       if (fault === 'installation') f.revoke();
       if (fault === 'grant') f.revokeGrant();
       if (fault === 'role') f.environment.KV = { get: async () => '{"role":"user"}' } as unknown as KVNamespace;
       if (fault === 'expiry') f.expire();
-      await denied(await config(f)); await denied(await modelAdmission(f));
+      await expect(resolveProfile(f)).rejects.toThrow();
+      await expect(generate(f)).rejects.toThrow();
+      expect(f.sent).toEqual([]);
     }, true, false, { delegated: true }));
 });

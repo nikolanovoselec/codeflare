@@ -4,6 +4,33 @@ Semantic changes to the specification. Git history captures diffs; this file cap
 
 Earlier history is retained in the [November archive](changes-archive-2026-11.md).
 
+## 2026-12-30
+
+- REQ-AGENT-316: on return to Vibe, Tasks & Graphs, Validator, Loop and Goal get fresh state even if the old connection never reported a disconnect. Chat stays open with its unsent draft.
+
+- REQ-AGENT-323: returning to a short Vibe transcript resumes earlier pages after an interrupted read, even at the same viewport size. A settled foreground failure still needs a manual retry.
+
+- REQ-OPERATOR-097/102: retained GET evidence requires current destination restrictions and a fresh owner or delegated administrator check after the lookup. Only a Pi-native default requires a saved built-in model; managed defaults still use the configured Gateway route.
+
+- REQ-AGENT-095/189/190/207/295/366: deliver one portable Dispatcher authoring route and a copyable, read-only release brief. Separate the Operators tutorial from concrete work, delegate the operator brief before website questions, and exercise an independent adaptation and immutable acquisition without live writes.
+
+- REQ-OPERATOR-090/091/213/231: move the encrypted Dispatcher staging queue to the Activity. One drain verifies matching owner archive bytes and the locator before deleting staging. Passive summaries read the staged, missing and acknowledgement counts directly; a later verification cannot erase an earlier gap. The journal alone controls execution and retries.
+
+- REQ-OPERATOR-030/044/046/061/107/210/213/220/225/230: admit only application-only Dispatcher v3 packages. Save, enablement and schedule activation are separate. Remove connection setup, installed callbacks, publication, alias recovery and per-install provisioning. Preserve the existing shared migration history, release pins, current-owner checks, protected archive verification and unresolved-effect fences. Live retirement is separate.
+
+- REQ-OPERATOR-007/047/058/075/096/102/209: use the execution owner’s exact Codeflare default, with separate stable-ID grants and verified routing labels. Check setup before enabling without inference or OAuth refresh. Remove the installation picker, approval-expanding save and Host execution/observation fallback. Preserve Conductor and ordinary Pi.
+
+- REQ-OPERATOR-063/076–084/095/108/223/231: explain the original run from Activity transitions, verified Flue receipts and the operation journal. Retire installed producer, seal and readiness observers, private facet SQL and offsets. Keep a first failure and its predecessor with logging off. Separate settlement, unresolved effects, collection, platform evidence and protected archive acknowledgements.
+
+- REQ-OPERATOR-048/062/092/104/106: one Activity continuation owns business decisions. Reattach to the exact Flue 3 assessment; a lost acknowledgement and an interrupted read have distinct recovery rules. Cancellation fences before withdrawal.
+- REQ-OPERATOR-098/211/227/230: commit one validated report after complete accounting, including failed-final and no-work cases. Attribute a consumer’s writes to the original claim. Owner GETs cannot resume work. Remove retired intent4 receipt reconstruction (041); 085 no longer infers release from successful completion.
+
+- REQ-OPERATOR-229 supersedes trusted per-installation hosting for new Dispatchers. Customer code runs only in fresh private Workers; Codeflare owns stock Flue 3 and binds each assessment to one named object, request and local submission. REQ-OPERATOR-004, REQ-ENTERPRISE-016 and REQ-AGENT-229 retain attributed routing and denial boundaries.
+- REQ-OPERATOR-230 specifies application-only acquisition, explicit repeat scheduling and immutable reporting even on final assessment failure. Old callbacks and timers cannot restart work. REQ-OPERATOR-231 requires one-action passive diagnosis even with capture off, including tool transport failures after a successful read.
+- REQ-OPERATOR-047/094/100/102/218/222: bind each generation to the original delivery and profile in the Activity journal. Distinguish zero-send failures from uncertain sends, return terminal Pi events rather than vendor bytes, and reject installed credential callbacks. Only the owner’s metadata object can rotate credentials under current egress policy.
+- REQ-OPERATOR-004/007/229: the parent authorizes and records external operations once, keeps credentials out of application code and enforces the same egress policy during token renewal and model calls. Multiple reads remain separately verifiable after recovery.
+- REQ-AGENT-189/207/366 add guided operator authoring, a portable release-brief starter and Operators discovery.
+
 ## 2026-12-29
 
 - REQ-AGENT-365 AC1–2: Offer Terminal choices as soon as the user types `/loop` or `/validator`, without changing bare status commands.

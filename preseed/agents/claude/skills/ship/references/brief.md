@@ -1,5 +1,7 @@
 ## Phase 1: Agree on the brief
 
+For a Codeflare operator or Dispatcher, use [operator authoring](../../operator-authoring/SKILL.md) and its single business brief instead of the website questions below. Reuse known answers. Do not ask for hosting, domain or model choices.
+
 Guide the conversation. Start with a map, not a task dump: “First we’ll pin down what people should see and do, then where the site should live. I’ll turn those choices into tasks.” Match the user's words and skip what is settled.
 
 ### Find the actual subject

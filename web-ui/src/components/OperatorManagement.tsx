@@ -23,8 +23,6 @@ const inferenceBytes = (value?: number) => value ?? api.DEFAULT_INFERENCE_REQUES
 const validInferenceBytes = (value?: number) => Number.isSafeInteger(inferenceBytes(value)) && inferenceBytes(value) >= 1;
 const operationLimit = (value?: number) => value ?? api.DEFAULT_DISPATCHER_OPERATION_LIMIT;
 const validOperationLimit = (value?: number) => Number.isSafeInteger(operationLimit(value)) && operationLimit(value) >= 1;
-const inferenceAttemptLimit = (value?: number) => value ?? api.DEFAULT_INFERENCE_ATTEMPT_LIMIT;
-const validInferenceAttemptLimit = (value?: number) => Number.isSafeInteger(inferenceAttemptLimit(value)) && inferenceAttemptLimit(value) >= 1;
 const submissionAttemptLimit = (value?: number) => value ?? api.DEFAULT_SUBMISSION_ATTEMPT_LIMIT;
 const validSubmissionAttemptLimit = (value?: number) => Number.isSafeInteger(submissionAttemptLimit(value)) && submissionAttemptLimit(value) >= 1;
 const DefaultReset: Component<{ label: string; onReset: () => void }> = props =>
@@ -73,6 +71,15 @@ const ReleaseChoices: Component<{ label: string; releases: api.ManagementRelease
 const denied = (error: unknown) => error instanceof ApiError && [401, 403, 404].includes(error.status);
 function failure(error: unknown, mutation = false): string {
   if (denied(error)) return 'Access denied. Sign in with an authorized account or ask your administrator for access.';
+  if (mutation && error instanceof ApiError) {
+    switch (error.code) {
+      case 'PI_MODEL_REQUIRED': return 'Open a Pi session and choose a supported provider and model with /model. Check your reasoning level. Wait for sync, then refresh and activate again.';
+      case 'PI_LOGIN_REQUIRED': return 'Open a Pi session and sign in to the selected provider with /login. Wait for sync, then refresh and activate again.';
+      case 'DISPATCHER_DEFAULT_REQUIRED': return 'Ask your administrator to configure an eligible AI Gateway default. Then refresh and activate again.';
+      case 'DISPATCHER_INFERENCE_DENIED': return 'Check your invocation permission, inference restrictions and support for the configured default before activating.';
+      case 'DISPATCHER_SETUP_UNAVAILABLE': return 'Inference setup could not be verified. Refresh before activating again.';
+    }
+  }
   if (error instanceof ApiError && error.status === 409) return 'This revision is stale. Refresh current state and review it before trying again.';
   if (mutation) return error instanceof ApiError && error.status === 400
     ? 'Invalid source, package or configuration. Check the fields and refresh before trying again.'
@@ -328,7 +335,7 @@ const OperatorManagement: Component<OperatorManagementProps> = (props) => {
               <Show when={choices()?.unresolvedGroups.length}><p class="admin-status-text" role="status">Unverified configured groups cannot be assigned: {choices()!.unresolvedGroups.join(', ')}. Saved assignments remain until removed.</p></Show>
               <GrantFields title="Initial manager" value={registrationManagers()} choices={choices()} onChange={setRegistrationManagers} />
               <GrantFields title="Initial invoker" value={registrationInvokers()} choices={choices()} onChange={setRegistrationInvokers} />
-              <PolicyFields title="Operator" profile={profile()} value={registrationPolicy()} sourceResponseMax={sourceBytes(choices()?.ceiling.sourceResponseBytes)} capabilities={choices()?.ceiling.capabilities ?? []} profiles={profile() === 'dispatcher' ? [] : choices()?.ceiling.resourceProfileIds ?? []} onChange={setRegistrationPolicy} />
+              <PolicyFields title="Operator" profile={profile()} routes={choices()?.managedRoutes} value={registrationPolicy()} sourceResponseMax={sourceBytes(choices()?.ceiling.sourceResponseBytes)} capabilities={choices()?.ceiling.capabilities ?? []} profiles={profile() === 'dispatcher' ? [] : choices()?.ceiling.resourceProfileIds ?? []} onChange={setRegistrationPolicy} />
               <p class="admin-help-text">Select initial capabilities and scope within Environment limits. Operator capabilities can be edited later; changing them disables enabled installations until explicitly re-enabled.</p>
               <div class="operator-actions"><button class="admin-primary-button" type="submit" disabled={!canRegister()}>Register source</button></div>
               </fieldset>
@@ -387,7 +394,7 @@ const GrantFields: Component<{ title: string; value: api.ManagementGrant; choice
       <span>{group.id} · not listed in this session, retained until removed</span></label>}</For></div></div></div>
   </fieldset>;
 };
-const InferencePolicyFields: Component<{ title: string; value: api.ManagementPolicy['inference']; ceiling?: api.ManagementPolicy; sourcesOnly?: boolean;
+const InferencePolicyFields: Component<{ title: string; value: api.ManagementPolicy['inference']; ceiling?: api.ManagementPolicy; dispatcher?: boolean;
   routes?: api.ManagementChoices['managedRoutes']; onChange: (value: NonNullable<api.ManagementPolicy['inference']>) => void }> = props => {
   const current = (): NonNullable<api.ManagementPolicy['inference']> => props.value ?? {
     allowedSources: ['managed'], routeIds: [], defaultRouteId: null, reasoningLevels: [], defaultReasoningLevel: null, inheritUserDefaults: false,
@@ -403,11 +410,11 @@ const InferencePolicyFields: Component<{ title: string; value: api.ManagementPol
           ? [...sources(), source] : sources().filter(value => value !== source) })} />
         <span>{source === 'pi-native' ? 'Approve Pi-native owner profile' : 'Allow managed inference'}</span></label>
     }</For></div>
-    <Show when={!props.sourcesOnly && sources().includes('managed')}><div class="admin-form-field"><span>Allowed Gateway routes</span>
-      <small class="admin-help-text">Approve routes explicitly before choosing an installation default. Approval alone does not select a model or enable runs.</small>
+    <Show when={sources().includes('managed')}><div class="admin-form-field"><span>Allowed Gateway routes</span>
+      <small class="admin-help-text">{props.dispatcher ? 'Without custom restrictions, managed inference uses the owner’s eligible default. With restrictions, an empty route list denies all Gateway routes. Approval never selects a model.' : 'Approve routes explicitly before choosing an installation default. Approval alone does not select a model or enable runs.'}</small>
       <div class="admin-checkbox-list"><For each={props.routes ?? []}>{route => <label class="admin-toggle-field">
         <input type="checkbox" aria-label={`${props.title} allow Gateway route ${route.label}`} checked={current().routeIds.includes(route.id)}
-          disabled={!!props.ceiling && !props.ceiling.inference?.routeIds.includes(route.id) && !current().routeIds.includes(route.id)}
+          disabled={!!props.ceiling && (!props.dispatcher || !!props.ceiling.inference) && !props.ceiling.inference?.routeIds.includes(route.id) && !current().routeIds.includes(route.id)}
           onChange={event => props.onChange({ ...current(), routeIds: event.currentTarget.checked
             ? [...current().routeIds, route.id] : current().routeIds.filter(id => id !== route.id),
             defaultRouteId: !event.currentTarget.checked && current().defaultRouteId === route.id ? null : current().defaultRouteId })} />
@@ -419,8 +426,8 @@ const InferencePolicyFields: Component<{ title: string; value: api.ManagementPol
           <span>{id} · unavailable, retained</span></label>
       }</For></div>
     </div></Show>
-    <Show when={!props.sourcesOnly && props.value}><div class="admin-form-field"><span>Allowed reasoning levels</span>
-      <small class="admin-help-text">Choose explicitly; an empty list permits no native reasoning level. Provider/model support is checked before execution. Existing managed routes, defaults and inheritance are retained.</small>
+    <Show when={props.value && (!props.dispatcher || sources().includes('managed'))}><div class="admin-form-field"><span>Allowed reasoning levels</span>
+      <small class="admin-help-text">{props.dispatcher ? 'These restrictions apply only to explicit AI Gateway reasoning levels. Provider default is distinct from Off. Native Pi uses your synced reasoning.' : 'Choose explicitly; an empty list permits no native reasoning level. Provider/model support is checked before execution. Existing managed routes, defaults and inheritance are retained.'}</small>
       <div class="admin-checkbox-list"><For each={api.piReasoningLevels}>{level => <label class="admin-toggle-field">
         <input type="checkbox" aria-label={`${props.title} allow ${level} reasoning`} checked={current().reasoningLevels.includes(level)}
           disabled={!!props.ceiling?.inference && !props.ceiling.inference.reasoningLevels.includes(level) && !current().reasoningLevels.includes(level)}
@@ -433,7 +440,7 @@ const InferencePolicyFields: Component<{ title: string; value: api.ManagementPol
   </fieldset>;
 };
 const PolicyFields: Component<{ title: string; profile: 'conductor' | 'dispatcher'; value: api.ManagementPolicy; capabilities: string[]; profiles: string[]; sourceResponseMax: number;
-  inferenceCeiling?: api.ManagementPolicy; routes?: api.ManagementChoices['managedRoutes']; inferenceSourcesOnly?: boolean; onChange: (value: api.ManagementPolicy) => void }> = props => <fieldset class="operator-fields"><legend>{props.title === 'Operator' ? 'Operator actions and scope' : 'Installation restrictions'}</legend>
+  inferenceCeiling?: api.ManagementPolicy; routes?: api.ManagementChoices['managedRoutes']; onChange: (value: api.ManagementPolicy) => void }> = props => <fieldset class="operator-fields"><legend>{props.title === 'Operator' ? 'Operator actions and scope' : 'Installation restrictions'}</legend>
   <div class="admin-form-grid"><div class="admin-form-field"><span>Allowed actions</span><div class="admin-checkbox-list"><For each={props.capabilities}>{capability =>
     <label class="admin-toggle-field"><input type="checkbox" checked={props.value.capabilities.includes(capability)} onChange={event => props.onChange({ ...props.value,
       capabilities: event.currentTarget.checked ? [...props.value.capabilities, capability] : props.value.capabilities.filter(value => value !== capability) })} />
@@ -458,7 +465,7 @@ const PolicyFields: Component<{ title: string; profile: 'conductor' | 'dispatche
       </select><small class="admin-help-text">The <a href="/admin/environment/access">Environment allowlist</a> permits scope IDs; this installation narrows access to the selected ID. Runtime constructs the restricted session. Adding an ID does not provision a profile.</small>
       <Show when={!props.profiles.length}><small class="admin-help-text">No scope ID is eligible under current Environment and operator limits. A saved unavailable value is retained unless explicitly changed.</small></Show></label>
     </Show></div>
-  <InferencePolicyFields title={props.title} value={props.value.inference} ceiling={props.inferenceCeiling} routes={props.routes} sourcesOnly={props.inferenceSourcesOnly}
+  <InferencePolicyFields title={props.title} value={props.value.inference} ceiling={props.inferenceCeiling} routes={props.routes} dispatcher={props.profile === 'dispatcher'}
     onChange={inference => props.onChange({ ...props.value, inference })} />
 </fieldset>;
 
@@ -488,20 +495,17 @@ const OperatorDetail: Component<{ detail: api.ManagementDetail; choices?: api.Ma
   let inferenceActive = true;
   onCleanup(() => { inferenceActive = false; });
   const [managedSelectionEdited, setManagedSelectionEdited] = createSignal(false);
-  const [gatewayPolicy, setGatewayPolicy] = createSignal(emptyPolicy());
   const [operatorCapabilities, setOperatorCapabilities] = createSignal<string[]>([]);
   const [operatorInference, setOperatorInference] = createSignal<api.ManagementPolicy['inference']>();
   const [operatorSourceResponseBytes, setOperatorSourceResponseBytes] = createSignal<number>();
   const [operatorInferenceRequestBytes, setOperatorInferenceRequestBytes] = createSignal<number>();
   const [operatorOperationLimit, setOperatorOperationLimit] = createSignal<number>();
-  const [operatorInferenceAttemptLimit, setOperatorInferenceAttemptLimit] = createSignal<number>();
   const [operatorSubmissionAttemptLimit, setOperatorSubmissionAttemptLimit] = createSignal<number>();
   const [operatorCapacities, setOperatorCapacities] = createSignal<api.DispatcherCapacityPolicy>({});
   const [operatorLoggingEnabled, setOperatorLoggingEnabled] = createSignal(true);
   const [piReasoningOverride, setPiReasoningOverride] = createSignal<api.PiReasoningLevel | undefined>();
   const inferenceFieldId = createUniqueId();
   const operationFieldId = createUniqueId();
-  const inferenceAttemptFieldId = createUniqueId();
   const submissionAttemptFieldId = createUniqueId();
   const [sourceUrl, setSourceUrl] = createSignal('');
   const [sourcePat, setSourcePat] = createSignal('');
@@ -513,7 +517,6 @@ const OperatorDetail: Component<{ detail: api.ManagementDetail; choices?: api.Ma
     setOperatorSourceResponseBytes(detail.operator.policy.sourceResponseBytes);
     setOperatorInferenceRequestBytes(detail.operator.policy.inferenceRequestBytes);
     setOperatorOperationLimit(detail.operator.policy.operationLimit);
-    setOperatorInferenceAttemptLimit(detail.operator.policy.inferenceAttemptLimit);
     setOperatorSubmissionAttemptLimit(detail.operator.policy.submissionAttemptLimit);
     setOperatorCapacities(api.pickDispatcherCapacities(detail.operator.policy));
     setOperatorLoggingEnabled(detail.operator.policy.loggingEnabled ?? true);
@@ -545,7 +548,7 @@ const OperatorDetail: Component<{ detail: api.ManagementDetail; choices?: api.Ma
     const value = manualInference();
     if (!value || value.status === 'unavailable') return 'Selection unavailable: no fallback assumed.';
     if (value.status === 'unconfigured') return value.source === 'pi-native'
-      ? 'Not configured: save a provider and model in your R2 Pi profile.' : 'Not configured: choose a Gateway route for this installation.';
+      ? 'Not configured: use /model in a Pi session, then wait for sync.' : 'Not configured: ask an administrator to set an eligible AI Gateway default.';
     if (value.status === 'profile') return 'Saved profile only: next-run eligibility is not established.';
     if (value.status === 'blocked' && value.reason === 'policy-denied' && value.source === 'pi-native') {
       const policies = [operator().policy, installation()?.policy];
@@ -615,36 +618,21 @@ const OperatorDetail: Component<{ detail: api.ManagementDetail; choices?: api.Ma
   const installationSourceMax = () => Math.min(sourceBytes(operator().policy.sourceResponseBytes), environmentSourceMax());
   const validOperatorSource = () => operator().profile !== 'dispatcher'
     || (validSourceBytes(operatorSourceResponseBytes(), environmentSourceMax()) && validInferenceBytes(operatorInferenceRequestBytes())
-      && validOperationLimit(operatorOperationLimit()) && validInferenceAttemptLimit(operatorInferenceAttemptLimit())
+      && validOperationLimit(operatorOperationLimit())
       && validSubmissionAttemptLimit(operatorSubmissionAttemptLimit()) && api.validDispatcherCapacities(operatorCapacities()));
-  const managedPolicy = () => operator().profile === 'dispatcher' ? gatewayPolicy() : policy();
-  const managedRoutes = () => (props.choices?.managedRoutes ?? []).filter(route => operator().profile === 'dispatcher'
-    || (managedPolicy().inference?.routeIds.includes(route.id) && operator().policy.inference?.routeIds.includes(route.id)));
-  const managedRoute = () => managedRoutes().find(route => route.id === managedPolicy().inference?.defaultRouteId);
-  const managedLevels = () => (managedRoute()?.reasoningLevels ?? []).filter(level => operator().profile === 'dispatcher'
-    || (managedPolicy().inference?.reasoningLevels.includes(level) && operator().policy.inference?.reasoningLevels.includes(level)));
-  const validManagedSelection = () => (!managedPolicy().inference?.defaultRouteId || !!managedRoute())
-    && (managedPolicy().inference?.defaultReasoningLevel == null || managedLevels().includes(managedPolicy().inference!.defaultReasoningLevel!));
+  // Conductor keeps its own installation preferences. Dispatcher only shows restrictions.
+  const managedRoutes = () => (props.choices?.managedRoutes ?? []).filter(route =>
+    policy().inference?.routeIds.includes(route.id) && operator().policy.inference?.routeIds.includes(route.id));
+  const managedRoute = () => managedRoutes().find(route => route.id === policy().inference?.defaultRouteId);
+  const managedLevels = () => (managedRoute()?.reasoningLevels ?? []).filter(level =>
+    policy().inference?.reasoningLevels.includes(level) && operator().policy.inference?.reasoningLevels.includes(level));
+  const validManagedSelection = () => (!policy().inference?.defaultRouteId || !!managedRoute())
+    && (policy().inference?.defaultReasoningLevel == null || managedLevels().includes(policy().inference!.defaultReasoningLevel!));
   const changeManagedSelection = (selection: { defaultRouteId?: string | null; defaultReasoningLevel?: api.PiReasoningLevel | null }) => {
-    const current = managedPolicy();
-    const inference = current.inference ?? { allowedSources: ['managed'] as Array<'managed' | 'pi-native'>,
-      routeIds: [], defaultRouteId: null, reasoningLevels: [], defaultReasoningLevel: null, inheritUserDefaults: false };
+    const current = policy();
+    if (!current.inference || operator().profile !== 'conductor') return;
     setManagedSelectionEdited(true);
-    const next = { ...current, inference: { ...inference, ...selection, inheritUserDefaults: false } };
-    if (operator().profile === 'dispatcher') setGatewayPolicy(next);
-    else setPolicy(next);
-  };
-  const gatewaySavePolicy = (): api.ManagementPolicy => {
-    const saved = installation()?.policy ?? emptyPolicy();
-    const selected = gatewayPolicy().inference;
-    if (!selected) return saved;
-    const previous = saved.inference;
-    return { ...saved, inference: { ...selected,
-      allowedSources: [...new Set([...(previous?.allowedSources ?? ['managed'] as const), ...(selected.defaultRouteId ? ['managed'] as const : [])])],
-      routeIds: [...new Set([...(previous?.routeIds ?? []), ...(selected.defaultRouteId ? [selected.defaultRouteId] : [])])],
-      reasoningLevels: [...new Set([...(previous?.reasoningLevels ?? []), ...(selected.defaultReasoningLevel == null ? [] : [selected.defaultReasoningLevel])])],
-      inheritUserDefaults: false,
-    } };
+    setPolicy({ ...current, inference: { ...current.inference, ...selection, inheritUserDefaults: false } });
   };
   const validInstallationSource = () => operator().profile === 'dispatcher'
     ? validSourceBytes(policy().sourceResponseBytes, installationSourceMax())
@@ -654,7 +642,6 @@ const OperatorDetail: Component<{ detail: api.ManagementDetail; choices?: api.Ma
     ? [operator().policy.resourceProfileId!] : [];
   createEffect(installation, item => {
     setPolicy(item?.policy ?? emptyPolicy());
-    setGatewayPolicy(item?.policy ?? emptyPolicy());
     setManagedSelectionEdited(false);
     setPiReasoningOverride(item?.piReasoningOverride);
   });
@@ -753,7 +740,7 @@ const OperatorDetail: Component<{ detail: api.ManagementDetail; choices?: api.Ma
   <button class="admin-secondary-button" type="submit" disabled={!props.choices || !validRunSettings()}>Save run settings</button>
 </fieldset>{props.feedback('run-settings')}</form></Show>
 
-      <Show when={operator().profile === 'dispatcher' && installation()}>{item => <>
+      <Show when={operator().profile === 'dispatcher' && installation()}>
       <section class="operator-inference-status" aria-label="Your next manual run">
         <h3 class="type-label">Your next manual run</h3>
         <div class="admin-connection-status" data-state={manualInference()?.status === 'selected' ? 'passed' : 'unclear'}>
@@ -762,7 +749,7 @@ const OperatorDetail: Component<{ detail: api.ManagementDetail; choices?: api.Ma
             <div class="operator-inference-heading">
               <strong>{inferenceStatus()}</strong>
               <Show when={manualInference()?.status === 'selected'}>
-                <span class="operator-selection-pill">{nativeInference() ? 'Saved in your R2 profile' : 'Saved for this installation'}</span>
+                <span class="operator-selection-pill">{nativeInference() ? 'Saved in your R2 profile' : 'Codeflare default'}</span>
               </Show>
             </div>
             <Show when={manualInference()?.provider && manualInference()?.model}>
@@ -771,47 +758,10 @@ const OperatorDetail: Component<{ detail: api.ManagementDetail; choices?: api.Ma
           </div>
         </div>
         <p class="admin-help-text">For you as the invoking execution owner, not the operator creator or another account. Saved settings only; this is not proof of OAuth, credentials or a successful model request. Execution rechecks authority and SDK model support.</p>
-        <Show when={nativeInference()}><p class="admin-help-text">Native uses your saved R2 provider, model and reasoning. Gateway settings below are not used for your next manual run and are not an automatic fallback.</p></Show>
-      </section>
-      <details class="admin-route-details" open={!nativeInference()}>
-        <summary>{nativeInference() ? 'Gateway settings — inactive, not used for your run' : 'Gateway model settings'}</summary>
-      <form aria-label="Gateway model settings" onSubmit={event => {
-        event.preventDefault();
-        if (!canChoose() || !managedSelectionEdited() || !validManagedSelection() || !operator().policy.capabilities.includes('inference')) return;
-        void props.perform(() => api.configureInstallation(item().id, {
-          revision: item().revision, policy: gatewaySavePolicy(), configuration: item().configuration ?? {},
-          gatewaySelection: { operatorRevision: operator().revision, routeId: gatewayPolicy().inference?.defaultRouteId ?? null,
-            reasoningLevel: gatewayPolicy().inference?.defaultReasoningLevel ?? null },
-        }), 'Gateway settings saved. New runs are disabled; enable them separately when ready.', 'gateway-settings');
-      }}><fieldset disabled={props.locked || nativeInference()}><legend>Gateway model</legend>
-          <div class="admin-form-grid">
-            <label class="admin-form-field"><span>Gateway route</span>
-              <select aria-label={`${item().name} Managed Gateway route`} value={gatewayPolicy().inference?.defaultRouteId ?? ''}
-                ref={syncSelection(() => gatewayPolicy().inference?.defaultRouteId ?? '', managedRoutes)}
-                disabled={!canChoose() || !operator().policy.capabilities.includes('inference')} onChange={event => changeManagedSelection({ defaultRouteId: event.currentTarget.value || null })}>
-                <option value="" selected={!gatewayPolicy().inference?.defaultRouteId}>Not configured</option><For each={managedRoutes()}>{route => <option value={route.id} selected={gatewayPolicy().inference?.defaultRouteId === route.id}>{route.label}</option>}</For>
-                <Show when={gatewayPolicy().inference?.defaultRouteId && !managedRoute()}>
-                  <option value={gatewayPolicy().inference?.defaultRouteId ?? ''} selected disabled>{gatewayPolicy().inference?.defaultRouteId} · unavailable, retained</option>
-                </Show>
-              </select>
-              <small class="admin-help-text">Choose a verified Gateway route for this installation, independent of account defaults. Saving explicitly approves the selection; execution still checks the invoking owner's authority.</small>
-            </label>
-            <label class="admin-form-field"><span>Gateway reasoning</span>
-              <select aria-label={`${item().name} Managed reasoning`} value={gatewayPolicy().inference?.defaultReasoningLevel ?? ''}
-                ref={syncSelection(() => gatewayPolicy().inference?.defaultReasoningLevel ?? '', managedLevels)}
-                disabled={!canChoose() || !operator().policy.capabilities.includes('inference')} onChange={event => changeManagedSelection({ defaultReasoningLevel: event.currentTarget.value ? event.currentTarget.value as api.PiReasoningLevel : null })}>
-                <option value="" selected={gatewayPolicy().inference?.defaultReasoningLevel == null}>Provider default</option><For each={managedLevels()}>{level => <option value={level} selected={gatewayPolicy().inference?.defaultReasoningLevel === level}>{level.charAt(0).toUpperCase() + level.slice(1)}</option>}</For>
-                <Show when={gatewayPolicy().inference?.defaultReasoningLevel != null && !managedLevels().includes(gatewayPolicy().inference!.defaultReasoningLevel!)}>
-                  <option value={gatewayPolicy().inference?.defaultReasoningLevel ?? ''} selected disabled>{gatewayPolicy().inference?.defaultReasoningLevel} · unavailable, retained</option>
-                </Show>
-              </select>
-              <small class="admin-help-text">Provider default is distinct from Off. Changing routes never substitutes reasoning. Native Pi uses the provider, model and reasoning saved by the execution owner in R2; these Gateway settings do not override it.</small>
-            </label>
-          </div>
-          <Show when={!validManagedSelection()}><p class="admin-status-text" role="status">The saved Gateway route or reasoning is unavailable in the current verified catalog. Retained without substitution; {managedSelectionEdited() ? 'choose a compatible reasoning level and route, or clear them, before saving.' : 'unchanged choices can be retained when saving unrelated fields.'}</p></Show>
-        <p class="admin-help-text">Save stores the selected Gateway route and reasoning. Gateway configuration does not restrict Native Pi reasoning, which comes from R2. Existing unrelated configuration is retained. Saving disables new runs and never starts a run.</p>
-        <button class="admin-secondary-button" type="submit" disabled={!canChoose() || !managedSelectionEdited() || !validManagedSelection() || !operator().policy.capabilities.includes('inference')}>Save model settings</button>
-      </fieldset>{props.feedback('gateway-settings')}</form></details></>}</Show>
+        <Show when={nativeInference()} fallback={<p class="admin-help-text">Each new run uses your Codeflare default. Operator and installation restrictions can block it, but cannot select a different model.</p>}>
+          <p class="admin-help-text">Native Pi uses your synced provider, model, reasoning and login. Set these in a Pi session with /model and /login. The session can then close. AI Gateway is not an automatic fallback.</p>
+        </Show>
+      </section></Show>
       <details class="admin-route-details"><summary>Advanced settings</summary>
       <section class="admin-profile-editor" aria-label="Runtime permissions">
         <h3 class="type-label">Runtime permissions</h3>
@@ -821,7 +771,6 @@ const OperatorDetail: Component<{ detail: api.ManagementDetail; choices?: api.Ma
           ...(operator().profile === 'dispatcher' && operatorSourceResponseBytes() !== undefined ? { sourceResponseBytes: operatorSourceResponseBytes() } : {}),
           ...(operator().profile === 'dispatcher' && operatorInferenceRequestBytes() !== undefined ? { inferenceRequestBytes: operatorInferenceRequestBytes() } : {}),
           ...(operator().profile === 'dispatcher' && operatorOperationLimit() !== undefined ? { operationLimit: operatorOperationLimit() } : {}),
-          ...(operator().profile === 'dispatcher' && operatorInferenceAttemptLimit() !== undefined ? { inferenceAttemptLimit: operatorInferenceAttemptLimit() } : {}),
           ...(operator().profile === 'dispatcher' && operatorSubmissionAttemptLimit() !== undefined ? { submissionAttemptLimit: operatorSubmissionAttemptLimit() } : {}),
           ...(operator().profile === 'dispatcher' ? api.pickDispatcherCapacities(operatorCapacities()) : {}),
         }), 'Operator capabilities saved. A change disables installed runs until you explicitly re-enable them.', 'operator-capabilities'); }}><fieldset disabled={props.locked}>
@@ -850,13 +799,6 @@ const OperatorDetail: Component<{ detail: api.ManagementDetail; choices?: api.Ma
               <DefaultReset label="Operation limit per run" onReset={() => setOperatorOperationLimit(api.DEFAULT_DISPATCHER_OPERATION_LIMIT)} /></div>
               <small class="admin-help-text" id={operationFieldId + '-help'}>Maximum charged operations per run, shared by discovery, research, inference attempts and repository effects. Cached responses and receipt checks add no charge. Default: 1,024. Exhaustion blocks new work; authority and deadlines still apply.</small>
             </div>
-            <div class="admin-form-field"><label for={inferenceAttemptFieldId}>Max inference attempts</label><div class="operator-value-input">
-              <input id={inferenceAttemptFieldId} aria-describedby={inferenceAttemptFieldId + '-help'} type="number" required min="1" step="1" max={Number.MAX_SAFE_INTEGER}
-                value={Number.isFinite(inferenceAttemptLimit(operatorInferenceAttemptLimit())) ? inferenceAttemptLimit(operatorInferenceAttemptLimit()) : ''}
-                onInput={event => setOperatorInferenceAttemptLimit(event.currentTarget.valueAsNumber)} />
-              <DefaultReset label="Max inference attempts" onReset={() => setOperatorInferenceAttemptLimit(api.DEFAULT_INFERENCE_ATTEMPT_LIMIT)} /></div>
-              <small class="admin-help-text" id={inferenceAttemptFieldId + '-help'}>Maximum attempts for one inference, including the initial request. Default: 4; use 1 to disable retries. Each attempt consumes the run's operation budget and may incur model cost. Repository writes are never retried.</small>
-            </div>
             <div class="admin-form-field"><label for={submissionAttemptFieldId}>Submission attempt limit</label><div class="operator-value-input">
               <input id={submissionAttemptFieldId} aria-describedby={submissionAttemptFieldId + '-help'} type="number" required min="1" step="1" max={Number.MAX_SAFE_INTEGER}
                 value={Number.isFinite(submissionAttemptLimit(operatorSubmissionAttemptLimit())) ? submissionAttemptLimit(operatorSubmissionAttemptLimit()) : ''}
@@ -870,7 +812,7 @@ const OperatorDetail: Component<{ detail: api.ManagementDetail; choices?: api.Ma
               const value = () => operatorCapacities()[key] ?? field.default;
               return <div class="admin-form-field"><label for={id}>{field.label}</label><div class="operator-value-input">
                 <input id={id} aria-describedby={id + '-help'} type="number" required min="1" step="1"
-                  max={key === 'checkRunPageSize' ? 100 : Number.MAX_SAFE_INTEGER}
+                  max={Number.MAX_SAFE_INTEGER}
                   value={Number.isFinite(value()) ? value() : ''}
                   onInput={event => setOperatorCapacities(values => ({ ...values, [key]: event.currentTarget.valueAsNumber }))} />
                 <DefaultReset label={field.label} onReset={() => setOperatorCapacities(values => ({ ...values, [key]: field.default }))} /></div>
@@ -878,7 +820,7 @@ const OperatorDetail: Component<{ detail: api.ManagementDetail; choices?: api.Ma
               </div>;
             }}</For></div>
           </Show>
-          <InferencePolicyFields title="Operator" value={operatorInference()} routes={props.choices?.managedRoutes} sourcesOnly={operator().profile === 'dispatcher'} onChange={setOperatorInference} />
+          <InferencePolicyFields title="Operator" value={operatorInference()} routes={props.choices?.managedRoutes} dispatcher={operator().profile === 'dispatcher'} onChange={setOperatorInference} />
           <label class="admin-toggle-field operator-logging-toggle"><input type="checkbox" checked={operatorLoggingEnabled()} onChange={event => setOperatorLoggingEnabled(event.currentTarget.checked)} /><span class="admin-form-field"><strong>Enable logging</strong><small class="admin-help-text">Operator execution diagnostics only. Privacy and security audits remain unchanged.</small></span></label>
           <button class="admin-secondary-button" type="submit" disabled={!props.choices || !validOperatorSource() || operatorCapabilities().some(value => !props.choices?.ceiling.capabilities.includes(value))}>Save operator capabilities</button>
         </fieldset>{props.feedback('operator-capabilities')}</form>
@@ -886,7 +828,7 @@ const OperatorDetail: Component<{ detail: api.ManagementDetail; choices?: api.Ma
           revision: item().revision, policy: policy(), configuration: item().configuration ?? {},
           ...(operator().profile === 'conductor' && piReasoningOverride() !== undefined ? { piReasoningOverride: piReasoningOverride() } : {}),
         }), 'Restrictions saved. Enable new runs separately when ready.', 'installed-restrictions'); }}><fieldset disabled={props.locked}>
-          <PolicyFields title={item().name} profile={operator().profile} value={policy()} sourceResponseMax={installationSourceMax()} capabilities={allowedCapabilities()} profiles={allowedProfiles()} inferenceCeiling={operator().policy} routes={props.choices?.managedRoutes} inferenceSourcesOnly={operator().profile === 'dispatcher'} onChange={setPolicy} />
+          <PolicyFields title={item().name} profile={operator().profile} value={policy()} sourceResponseMax={installationSourceMax()} capabilities={allowedCapabilities()} profiles={allowedProfiles()} inferenceCeiling={operator().policy} routes={props.choices?.managedRoutes} onChange={setPolicy} />
           <Show when={operator().profile === 'conductor'}>
           <div class="admin-form-grid">
             <label class="admin-form-field"><span>Managed Gateway route</span>

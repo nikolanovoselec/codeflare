@@ -109,7 +109,7 @@ describe('REQ-OPERATOR-086 AC5/6: current-human installed operator projection', 
     expect(preview.status).toBe(200);
     expect(await preview.json()).toEqual({ name: manifest.name, description: manifest.description,
       version: f.release.tagName, guidedAssessment: false, guidedMode: null,
-      inputSchema: schema, application, requiresSourceHost: false });
+      inputSchema: schema, application });
     const listed = await f.request();
     expect(listed.status).toBe(200);
     expect(await listed.json()).toMatchObject({ items: [{ id: f.installed.id, revision: f.installed.revision,

@@ -5,58 +5,53 @@
  * are separate transactions. Generation fences reject stale work but do not prove compute cleanup.
  * See sdd/spec/operators.md and documentation/lanes/operators.md for acceptance boundaries.
  */
-import { Buffer } from 'node:buffer';
-import { prospectiveReconciliationStream, type ProspectiveReconciliationAuthority } from './prospective-reconciliation';
+import type { InitialData } from '../../scripts/operator-package/dispatcher';
 import { createHash } from 'node:crypto';
 import { WorkerEntrypoint } from 'cloudflare:workers';
-import { createRawCapture, createOwnerRawCaptureStorage, rawCapturePresence, verifyRawCapture, captureRawInteraction, type RawCaptureBinding, type RawCapture } from './raw-capture-storage';
+import { createDispatcherCapture, captureCounts, type StagedCapture } from './dispatcher-capture';
+import { archiveStagedCapture, createRawCapture, createOwnerRawCaptureStorage, captureRawInteraction, type RawCapture } from './raw-capture-storage';
 import { requireOwnerRawReader, parseOwnerRawReadRequest, readOwnerRawCapturePage, ownerRawReadUnavailable,
   type OwnerRawReadCredential, type OwnerRawReadRequest } from './raw-capture-read';
+import { receiptCorrelation } from './dispatcher-public-diagnostics';
+import { measuredStep, piToolHandoff, toolCallDigest, type StepObserver } from './dispatcher-diagnosis';
 import { projectDispatcherOperationEvidence } from './dispatcher-runtime-diagnostics';
-import { publicSdkReportSchema, projectPublicSdkRecords, readPublicSdkDiagnostics } from './dispatcher-public-diagnostics';
-import { readBoundedResponse } from '../lib/bounded-stream';
-import { readDispatcherSdkConfiguration, dispatcherSdkCredentials, forwardDispatcherSdkHttp } from './dispatcher-sdk-services';
-import { dispatcherSdkOwnerContext } from './dispatcher-owner-inference';
-import { openOperatorSecret } from './protected-secrets';
-import { discoverDispatcherOwnerProfile, forwardDispatcherOwnerInference, type ConfiguredDispatcherInference } from './dispatcher-owner-inference';
-import { captureError, hashDiagnostic, recordActivityRpcCheckpoint, hostSource, readSdkProvenance, readSdkDiagnosticHeader, runtimeSchema, sourceMatches,
-  type JournalFailure, type SdkProvenance, type Boundary, type ReasonCode, type Correlation, type RuntimeEnvelope, type DiagnosticBinding, type ErrorMetadata, type DiagnosticPreparation, type SdkServiceFailure } from './dispatcher-diagnostics-wire';
-import { appendDiagnostic, initializeDiagnostics, diagnosticLoss, observeOutbox,
+import { discoverDispatcherOwnerProfile, type ConfiguredDispatcherInference } from './dispatcher-owner-inference';
+import { captureError, hashDiagnostic, recordActivityRpcCheckpoint, hostSource,
+  type JournalFailure, type Boundary, type ReasonCode, type Correlation, type DiagnosticBinding, type ErrorMetadata, type DiagnosticPreparation } from './dispatcher-diagnostics-wire';
+import { appendDiagnostic, initializeDiagnostics,
   type FailureObservation, type FenceReason, type EventObservation, type DiagnosticCapsule } from './dispatcher-diagnostics-store';
 import { readActivityDiagnostics, DiagnosticReadError, type DiagnosticReadOptions, type DiagnosticReadState,
   type OperationRecord } from './dispatcher-diagnostics-read';
-import { DispatcherFacetLifecycle } from './dispatcher-facet-lifecycle';
-import { Agent, type RetryOptions, type Schedule, type ScheduleCriteria } from 'agents';
-import { DISPATCHER_SCHEDULE_CALLBACK, childScheduleRow, dispatcherScheduleEnvelope,
-  dispatcherSchedulePath, migrateDispatcherSchedules, parseDispatcherSchedule, projectChildSchedule,
-  takeDispatcherFibers, finishDispatcherFiberHandoff } from './dispatcher-scheduler';
+import { Agent } from 'agents';
+import { abortAssessment, assessmentRefused, dispatchAssessment, prepareAssessment, readAssessment, verifyAssessmentIntent,
+  type AssessmentReceipt, type PreparedAssessment } from './dispatcher-assessment';
+import { assessmentOutcome, validDelivery, verifiedDeliveries } from './dispatcher-result';
 import type { Env as AppEnv } from '../types';
-import { getContainerId, getPersonalPiSession } from '../lib/container-helpers';
-import { parseDispatcherBundle, type DispatcherBundle } from './distribution';
-import { loadOperatorDispatcherClass } from './loader';
+import { parseDispatcherApplication, parsePinnedOperatorManifest, validateDispatcherData, type DispatcherApplication } from './distribution';
+import { invokeDispatcherChild } from './dispatcher-child';
+import type { AssessmentBinding } from './dispatcher-agent-services';
+import type { TranscriptContext } from '@earendil-works/pi-ai';
+import { currentModel, generateModel, modelTranscript, type ModelInput } from './dispatcher-model';
+import { modelEventResponse } from './dispatcher-model-stream';
+import type { DispatcherFunctionalFailure, SdkServiceFailure } from './dispatcher-diagnostics-wire';
 import { DEFAULT_SOURCE_RESPONSE_BYTES, sourceResponseBytes } from './dispatcher-source-limits';
-import { producerDiagnosticSchema, sdkPublicReasonCode, type ProducerDiagnostic } from './dispatcher-diagnostic-wire';
 import { DispatcherRefusal, dispatcherRefusal, dispatcherRefusalBody, type DispatcherRefusalReason } from './dispatcher-refusal';
 import { submissionAttemptLimit } from './dispatcher-submission-limits';
-import { inferenceRequestBytes, inferenceAttemptLimit } from './dispatcher-inference-limits';
+import { inferenceRequestBytes } from './dispatcher-inference-limits';
 import { dispatcherCapacities } from './dispatcher-capacity-limits';
-import { classifyDispatcherInference, inferenceAttemptKey, inferenceRetryDelay,
-  type DispatcherInferenceAttempt, type DispatcherInferenceChain, type DispatcherInferenceResponse } from './dispatcher-inference-recovery';
 import { DEFAULT_DISPATCHER_OPERATION_LIMIT, dispatcherOperationLimit } from './dispatcher-operation-limits';
-import { DispatcherAuthorityUnavailable, authorizeDispatcherPlan, createDispatcherOperation, parseDispatcherOperation,
-  readDispatcherBody, dispatcherGithubApiOrigin, dispatcherWireRules, prepareDispatcherNative, parseRetainedDispatcherSource,
-  type DispatcherInferenceCountObservation, type DispatcherBodyOverflowObservation } from './operator-runtime-capability';
+import { DispatcherAuthorityUnavailable, authorizeDispatcherDestination, authorizeDispatcherPlan, createDispatcherOperation, parseDispatcherOperation,
+  readDispatcherBody, dispatcherGithubApiOrigin, dispatcherWireRules, parseRetainedDispatcherSource,
+  type DispatcherBodyOverflowObservation } from './operator-runtime-capability';
 import { z } from 'zod';
-import { readDispatcherUpdates, type DispatcherResultProjection } from './dispatcher-result';
-import { hasApplicationWorkflow, parseApplicationDecision, sameApplicationValue as sameDispatcherPhaseValue,
-  type ApplicationWorkflow, type ApplicationValue, type ApplicationSettlement, type RuntimeApplicationStateBinding,
+import { hasApplicationWorkflow, parseApplicationDecision, sameApplicationValue,
+  type ApplicationWorkflow, type RuntimeApplicationStateBinding,
   type ApplicationCoordinationAuthority, type ApplicationCoordinationFacts, type ApplicationExecutionAuthority, type ApplicationExecutionRequest, type ApplicationExecutionFacts, type ApplicationExecutionRetirement } from './application-workflow';
 import type { ApplicationStateRequest } from './application-state';
-import { readDispatcherSdkDiagnostics, sdkUnavailable, operationsUnavailable, type DispatcherActivityDiagnostics,
-  type DispatcherOperationDiagnostics, type DispatcherSqlFacet } from './dispatcher-runtime-diagnostics';
-import { createDispatcherPhaseState, dispatcherPhaseContext, type DispatcherPhaseState, type DispatcherPhaseAuthority } from './dispatcher-phases';
+import { sdkUnavailable, operationsUnavailable, type DispatcherActivityDiagnostics,
+  type DispatcherOperationDiagnostics } from './dispatcher-runtime-diagnostics';
 import type { OperatorAdmissionRequest, OperatorAdmissionReceipt,
-  ManagementAdmissionReceipt, DispatcherConnectionMetadata, ProspectiveAdmission, ProspectiveObservationCapture } from './registry';
+  ManagementAdmissionReceipt } from './registry';
 import type { VerifiedHumanAccessClaims } from '../lib/jwt';
 import { AppError } from '../lib/error-types';
 import { createLogger } from '../lib/logger';
@@ -65,17 +60,14 @@ import { inferenceArchiveCapability, type InferenceArchiveBinding, type Inferenc
 import { emitRaw, captureRawValue } from '../../host/src/operator-raw-logging';
 import { canInvokeOperator, operatorAccessSessionCurrent, requireOperatorHumanContext, resolveOperatorGroupIdentity, resolveBucketName } from '../lib/access';
 import { openOperatorExecutionAccess, projectOperatorExecution, reauthenticateOperatorExecution,
-  type OperatorExecutionContext, type OperatorExecutionProjection } from './execution-context';
+  authorizeDispatcherStep, type DispatcherStep, type OperatorExecutionContext, type OperatorExecutionProjection } from './execution-context';
 import { operatorOwnerKey, parseOperatorResultSummary, type OperatorBrowserSummary } from './browser-activity';
 import { parseOperatorContainerProfile } from '../container/operator-context';
 import type { OwnedOperatorSessionState } from './owned-session';
 import { parseOperatorPackageResourceProjection, type OperatorPackageResourceProjection } from './package-resources';
 import { parseOperatorAttachmentProjection, projectOperatorAttachments } from './attachments';
 import { parseNativeOperatorInference, type NativeOperatorInference } from './inference-selection';
-import type { NativePiBinding } from './native-pi-profile';
-import { nativePiAuthFailure, safePiAuthFailure, PiAuthRequiredError, type SafePiAuthFailure } from './pi-auth-failure';
-import { inspectNativeRequest, commitNativeResponse, nativeResponse, nativeDigest,
-  type DispatcherNativeResponse, type DispatcherNativeOperation } from './dispatcher-native';
+import { safePiAuthFailure, type SafePiAuthFailure } from './pi-auth-failure';
 
 /** Parent-authorized admission intent; raw capabilities/credentials are not stored. */
 export type OperatorActivityPreparation = (OperatorAdmissionRequest | {
@@ -107,194 +99,132 @@ export type OperatorDriveResult = { ok: true; state: OperatorDriveState } | {
   reason: 'not-admitted' | 'authority-expired' | 'drive-active' | 'drive-settled' | 'stale-drive' | 'invalid-update';
 };
 
-type DispatcherFacetPath = readonly Readonly<{ className: string; name: string }>[];
-type DispatcherFacet = Fetcher & {
-  _cf_initAsFacet(name: string, parentPath: Array<{ className: string; name: string }>, identityName: string): Promise<void>;
-  _cf_dispatchScheduledCallback(ownerPath: DispatcherFacetPath, row: unknown): Promise<boolean>;
-  _cf_checkRunFibersForFacet(ownerPath: DispatcherFacetPath): Promise<number>;
-};
-type DispatcherConnection = Pick<DispatcherFacet, 'fetch' | '_cf_dispatchScheduledCallback' | '_cf_checkRunFibersForFacet'>;
-/** Registry-only deployment connection. Never populated from a job or callback body. */
-const normalDispatcherConnectionSchema = z.object({
-  installationId: z.string().regex(/^[A-Za-z0-9_-]{1,128}$/), releaseId: z.string().min(1).max(128),
-  connectionRevision: z.number().int().positive().safe(), workerName: z.string().min(1).max(128),
-  workerVersionId: z.string().min(1).max(128), sourceCommit: z.string().regex(/^[a-f0-9]{40}$/),
-  compilerCommit: z.string().regex(/^[a-f0-9]{40}$/), manifestDigest: z.string().regex(/^[a-f0-9]{64}$/),
-  bundleDigest: z.string().regex(/^[a-f0-9]{64}$/), connectionSecretCiphertext: z.string().startsWith('v1:'),
-  controlOrigin: z.string().refine(value => {
-    try { const url = new URL(value); return url.protocol === 'https:' && !url.username && !url.password
-      && !url.port && url.origin === value && url.hostname.includes('.'); } catch { return false; }
-  }),
-});
-const dispatcherDeploymentMetadataSchema = normalDispatcherConnectionSchema.omit({ connectionSecretCiphertext: true, controlOrigin: true }).strict();
-const DISPATCHER_DEPLOYMENT_RETIREMENT = 'dispatcher-deployment-retirement';
-type NormalDispatcherConnection = z.infer<typeof normalDispatcherConnectionSchema>;
-type NormalDispatcherDeployment = Omit<NormalDispatcherConnection, 'connectionSecretCiphertext'>;
-const normalDispatcherReceiptSchema = z.strictObject({ submissionId: z.string().min(1).max(128),
-  uid: z.string().min(1).max(512), acceptedAt: z.string().max(128).refine(value => Number.isFinite(Date.parse(value))),
-  deduplicated: z.literal(true).optional() });
-type NormalDispatcherReceipt = z.infer<typeof normalDispatcherReceiptSchema>;
-const normalObservationSchema = z.strictObject({ version: z.literal(1),
-  id: z.string().min(1).max(256), activityId: z.string().min(1).max(128), generation: z.number().int().positive().safe(),
-  installationId: z.string().min(1).max(128), releaseId: z.string().min(1).max(128),
-  connectionRevision: z.number().int().positive().safe(), workerVersionId: z.string().min(1).max(128),
-  uid: z.string().min(1).max(512), submissionId: z.string().min(1).max(128),
-  offset: z.string().max(128).regex(/^(?:-1|\d+_\d+)$/) });
-type NormalObservation = z.infer<typeof normalObservationSchema>;
-interface NormalDispatcherWire {
-  id: string; installationId: string; activityId: string; generation: number;
-  releaseId: string; connectionRevision: number; workerVersionId: string;
-  idempotencyKey: string; message: unknown; initialData?: unknown; uid?: string;
-}
-class NormalDispatcherObservationUnavailable extends Error {}
-
-type InstalledDispatcherEnv = Pick<AppEnv, 'OPERATOR_REGISTRY' | 'ENCRYPTION_KEY'>;
-
-export async function installedDispatcherConnection(env: InstalledDispatcherEnv, installationId: string): Promise<NormalDispatcherConnection> {
-  if (!env.OPERATOR_REGISTRY) throw new Error('Dispatcher installation unavailable');
-  // Narrow internal RPC seam until Registry's generated stub type includes its getter.
-  const registry: { getManagementDispatcherConnection(id: string): Promise<unknown> } =
-    env.OPERATOR_REGISTRY.getByName('registry');
-  const connection = normalDispatcherConnectionSchema.parse(await registry.getManagementDispatcherConnection(installationId));
-  if (connection.installationId !== installationId) throw new Error('Dispatcher installation mismatch');
-  return connection;
-}
-
-/** Authenticate before input-dependent Activity lookup; identifiers alone never grant authority. */
-async function authenticateInstalledDispatcher(env: InstalledDispatcherEnv, request: Request) {
-  const url = new URL(request.url);
-  if (url.origin !== 'https://operator.internal' || url.search || url.hash || !(request.method === 'POST'
-      || request.method === 'GET' && url.pathname === '/v1/dispatcher/context')
-    || !url.pathname.startsWith('/v1/dispatcher/')) throw new Error('Dispatcher callback denied');
-  const installationId = request.headers.get('x-codeflare-operator-installation') ?? '';
-  const activityId = request.headers.get('x-codeflare-operator-activity') ?? '';
-  const generationText = request.headers.get('x-codeflare-operator-generation') ?? '';
-  if (![installationId, activityId].every(value => /^[A-Za-z0-9_-]{1,128}$/.test(value))
-    || !/^[1-9][0-9]{0,15}$/.test(generationText) || !Number.isSafeInteger(Number(generationText))) {
-    throw new Error('Dispatcher callback denied');
-  }
-  const revisionText = request.headers.get('x-codeflare-operator-connection-revision') ?? '';
-  if (!/^[1-9][0-9]{0,15}$/.test(revisionText) || !Number.isSafeInteger(Number(revisionText))) throw new Error('Dispatcher callback denied');
-  const connection = ['/v1/dispatcher/abort-authority', '/v1/dispatcher/logging-policy'].includes(url.pathname)
-    ? normalDispatcherConnectionSchema.parse(await env.OPERATOR_REGISTRY!.getByName('registry')
-      .getManagementDispatcherAbortConnection(installationId, Number(revisionText)))
-    : await installedDispatcherConnection(env, installationId);
-  if (connection.installationId !== installationId) throw new Error('Dispatcher callback denied');
-  if (request.headers.get('x-codeflare-operator-worker-version') !== connection.workerVersionId
-    || request.headers.get('x-codeflare-operator-release') !== connection.releaseId
-    || request.headers.get('x-codeflare-operator-connection-revision') !== String(connection.connectionRevision)) {
-    throw new Error('Dispatcher callback denied');
-  }
-  const supplied = request.headers.get('authorization') ?? '';
-  if (supplied.length > 8192) throw new Error('Dispatcher callback denied');
-  const secret = await openOperatorSecret(connection.connectionSecretCiphertext, env,
-    { purpose: 'connection', recordId: installationId });
-  const encode = new TextEncoder();
-  const [actual, expected] = await Promise.all([
-    crypto.subtle.digest('SHA-256', encode.encode(supplied)),
-    crypto.subtle.digest('SHA-256', encode.encode(`Bearer ${secret}`)),
-  ]);
-  if (!crypto.subtle.timingSafeEqual(actual, expected)) throw new Error('Dispatcher callback denied');
-  return { activityId, generation: Number(generationText), connection };
-}
-
+// Only needed if a verified SDK read cannot be consumed (for example a lost
+// external response). This is not a delivery proof and can never authorize work.
+type FencedSettlement = { submissionDigest: string; outcome: 'answered' | 'model_error' | 'faulted' | 'interrupted' | 'reset' };
 interface DispatcherLease {
   generation: number; artifactDigest: string; inputDigest: string; expiresAt: number;
-  /** Future normal admissions only. Original wire precedes I/O; receipt is actual SDK acknowledgement. */
-  hosting?: 'normal'; deployment?: NormalDispatcherDeployment; wire?: NormalDispatcherWire;
-  /** Original installation envelope, parent-only; rotation cannot redirect or prevent original abort. */
-  connectionSecretCiphertext?: string;
-  receipt?: NormalDispatcherReceipt; abortIntentRecorded?: boolean;
-  /** Advertised by the original admission; not inferred for older Workers. */
-  observation?: NormalObservation;
-  submissionId: string | null; settledSubmissionId?: string; sdkReleased?: boolean;
-  rootDigest?: string;
-  sdkProvenance?: SdkProvenance;
-  /** Original stock SDK version for public capture; absent on historical leases. */
-  publicSdkVersion?: string;
-  projection?: DispatcherResultProjection;
-  /** Future intent4 admission only; never inferred from a historical lease. */
-  serial?: DispatcherPhaseState;
-  /** Opaque application decisions on the existing normal control/receipt transport. */
-  application?: ApplicationWorkflow & { completed?: true; pending?: {
-    delivery: ApplicationWorkflow['delivery']; idempotencyKey: string;
-    /** One validated SDK settlement, bound to the delivery being advanced. Consumed with the decision. */
-    confirmed?: { delivery: ApplicationWorkflow['delivery']; settlement: ApplicationSettlement }
-      | { delivery: ApplicationWorkflow['delivery']; settlementRef: { bytes: number; sha256: string } };
-  } };
+  hosting: 'application'; status: 'running' | 'settled' | 'unknown';
+  application: ApplicationWorkflow;
+  assessment?: PreparedAssessment & { attempts: number; binding: string };
+  applicationCall?: string;
+  receipt?: AssessmentReceipt;
   terminalAt?: number;
-  inferenceRecovery?: { version: 1; attemptLimit: number };
-  inferenceSelection?: NativeOperatorInference;
+  aborted?: true;
+  fencedSettlement?: FencedSettlement;
   configuredSelection?: ConfiguredDispatcherInference;
-  inferenceSource?: 'managed' | 'pi-native';
-  status: 'admitting' | 'running' | 'settled' | 'unknown';
+  functionalFailure?: DispatcherFunctionalFailure;
+  lastHandoff?: NonNullable<DispatcherFunctionalFailure['previousSuccess']>;
 }
+function assessmentScope(lease: DispatcherLease): Correlation {
+  const { assessment, receipt } = lease;
+  const deliveryDigest = hashDiagnostic(lease.application.delivery.token);
+  if (receipt && assessment?.id === receipt.id && assessment.requestId === receipt.requestId
+    && receipt.requestId === lease.application.delivery.token && Number.isSafeInteger(receipt.submissionId) && receipt.submissionId > 0) {
+    return receiptCorrelation(receipt, { id: assessment.id, requestId: assessment.requestId, submissionId: receipt.submissionId });
+  }
+  return { deliveryDigest, ...(assessment?.id ? { rootDigest: hashDiagnostic(assessment.id) } : {}) };
+}
+const assessmentBinding = (id: string, app: ApplicationWorkflow) =>
+  hashDiagnostic(JSON.stringify([id, app.delivery, app.checkpointDigest, app.context]));
+// Application operations consume the previous assessment while the next delivery
+// token scopes the child. Never pair that token with the previous submission.
+function operationScope(lease: DispatcherLease): Correlation {
+  const { receipt } = lease;
+  if (lease.application.settlement && receipt && deliveryReceiptSchema.safeParse(receipt).success) {
+    return receiptCorrelation(receipt, receipt);
+  }
+  return assessmentScope(lease);
+}
+const deliveryReceiptSchema = z.strictObject({ id: z.string().regex(/^[A-Za-z0-9_-]{1,128}\.[a-f0-9]{64}$/),
+  requestId: z.string().min(1).max(128), submissionId: z.number().int().positive().safe() });
 /** Recovery retains only journal proof, never historical request/response bodies. */
 function applicationOperationProof(value: unknown): unknown {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
   const record = value as DispatcherOperationRecord;
-  return { generation: record.generation, requestDigest: record.requestDigest, phase: record.phase,
-    ordinal: record.ordinal, responseDigest: record.responseDigest, terminalOutcome: record.terminalOutcome,
-    ...(record.request ? { request: { method: record.request.method, url: record.request.url } } : {}),
-    ...(record.deliveryBinding ? { deliveryBinding: { resource: record.deliveryBinding.resource,
-      submissionId: record.deliveryBinding.submissionId, deliveryToken: record.deliveryBinding.deliveryToken } } : {}),
-    ...(record.phaseBinding ? { phaseBinding: { resource: record.phaseBinding.resource,
-      submissionId: record.phaseBinding.submissionId, deliveryToken: record.phaseBinding.deliveryToken } } : {}),
-    ...(record.inference ? { inference: { version: record.inference.version, attempt: record.inference.attempt } } : {}),
-    ...(record.native ? { native: { handle: record.native.handle, profileDigest: record.native.profileDigest,
-      attempt: record.native.attempt, phase: record.native.phase, outcome: record.native.outcome,
-      wireDigest: record.native.wireDigest, deliveryToken: record.native.deliveryToken } } : {}),
-    ...(record.sdkHttp ? { sdkHttp: { permitId: record.sdkHttp.permitId, attempts: record.sdkHttp.attempts,
-      phase: record.sdkHttp.phase, responseKey: record.sdkHttp.responseKey } } : {}) };
+  if ('sdkHttp' in record || 'inference' in record || 'native' in record || 'response' in record) return null;
+  const { generation, requestDigest, phase, ordinal, responseDigest, terminalOutcome, step, publisher, modelSend, model, consumed } = record;
+  return { generation, requestDigest, phase, ordinal, responseDigest, terminalOutcome, step, publisher, modelSend, model, consumed,
+    ...(record.request ? { request: { method: record.request.method, url: record.request.url } } : {}) };
 }
 type OriginalExecutionProof = Pick<ApplicationExecutionAuthority, 'original' | 'ledger'> & {
   current: Pick<ApplicationExecutionAuthority['current'], 'deadline'>;
 };
 interface ApplicationExecutionSnapshot {
   state: AdmissionState | undefined;
-  bound: string | undefined;
   retirement: string | undefined;
-  publication: unknown;
   ownedSession: unknown;
   entries: Map<string, unknown>;
   captureFingerprint?: string;
 }
+// Scoped to one uninterrupted continuation. Only compact operation and response
+// proofs survive between its transactions; no bodies, grants or cross-wake trust.
+type VerifiedReplies = { previous?: Map<string, unknown> };
+function responseProof(value: unknown) {
+  const response = value as DispatcherOperationRecord['response'];
+  return typeof response?.body === 'string' ? { status: response.status,
+    contentType: response.contentType, sha256: hashDiagnostic(response.body) } : null;
+}
+
+/** A ':' prefix ends immediately before ';'. Exclude only the recorder namespace
+ * from execution. Cold and final audits enumerate even orphan response keys.
+ * Historical capture keeps the original unfiltered, one-value-at-a-time order. */
+async function* executionPages(tx: Pick<DurableObjectTransaction, 'list'>, active: boolean, reuse: boolean) {
+  const ranges: { start?: string; end?: string }[] = !active ? [{}] : [
+    { end: 'dispatcher:diagnostics:' },
+    { start: 'dispatcher:diagnostics;', end: 'dispatcher:response:' },
+    { start: reuse ? 'dispatcher:response;' : 'dispatcher:response:' },
+  ];
+  for (const { start, end } of ranges) {
+    let startAfter: string | undefined;
+    // Only batch compact metadata. A single response may use the full payload allowance.
+    const limit = active && end ? 32 : 1;
+    for (;;) {
+      const page = await tx.list({ prefix: 'dispatcher:', limit, noCache: true, end, ...(startAfter ? { startAfter } : { start }) });
+      if (!page.size) break;
+      yield page;
+      for (const key of page.keys()) startAfter = key;
+    }
+  }
+}
+
+type ScopedDispatcherStep = DispatcherStep & { call?: string; toolCallDigest?: string };
+// The lifetime of one child invocation is not the logical identity of a retried Pi task.
+function sameOperationStep(left?: ScopedDispatcherStep, right?: ScopedDispatcherStep) {
+  return !left || !right ? left === right : authorizeDispatcherStep(left, right, 'read');
+}
 interface DispatcherOperationRecord {
   generation: number; requestDigest: string; phase: 'reserved' | 'completed' | 'unknown';
   request?: { method: 'GET' | 'POST' | 'PUT'; url: string };
-  phaseBinding?: { submissionId: string; deliveryToken: string;
-    phase: DispatcherPhaseState['current']['phase']; resource: string };
-  deliveryBinding?: { submissionId: string; deliveryToken: string; resource: string };
+  step?: ScopedDispatcherStep;
+  publisher?: true;
+  consumed?: Pick<Correlation, 'deliveryDigest' | 'rootDigest' | 'submissionDigest'>;
+  model?: { assessmentId: string; delivery: string; profileDigest: string; turn: number };
+  /** Claimed atomically by the final transport immediately before external I/O. */
+  modelSend?: 'native' | 'rest' | 'compat' | 'fallback';
   /** Proven zero-send retirement, not a vendor response or receipt. */
   terminalOutcome?: 'not-sent';
   responseDigest?: string;
   ordinal?: number;
   resolution?: { readbacks: Array<{ operationId: string; requestDigest: string; responseDigest: string }> };
   response?: { status: number; contentType: string; body: string };
-  inference?: DispatcherInferenceChain;
-  native?: DispatcherNativeOperation;
-  sdkHttp?: { permitId: string; expiresAt: number; deliveryToken?: string; selection: ConfiguredDispatcherInference;
-    ownerScope: { bucket: string; email: string };
-    phase: 'ready' | 'sending' | 'completed' | 'unknown' | 'not-sent'; requestDigest?: string; responseKey?: string; attempts: number };
 }
 class DispatcherJournalUnaccounted extends Error {
-  constructor(readonly detail: JournalFailure) { super('Normal Dispatcher unresolved journal'); }
+  constructor(readonly detail: JournalFailure) { super('Unaccounted Dispatcher operation'); }
 }
 const DISPATCHER_PROFILE_LEASE = 'dispatcher:profile-lease';
 const DISPATCHER_LEASE = 'dispatcher:lease';
 const DISPATCHER_OPERATIONS = 'dispatcher:operations';
 const DISPATCHER_JOURNAL = 'dispatcher:journal';
 const APPLICATION_DELIVERY_PREFIX = 'dispatcher:application-delivery:';
-const applicationDeliveryKey = (generation: number, submissionId: string) =>
-  `${APPLICATION_DELIVERY_PREFIX}${generation}:${createHash('sha256').update(submissionId).digest('hex')}`;
+const applicationDeliveryKey = (generation: number, digest: string) => `${APPLICATION_DELIVERY_PREFIX}${generation}:${digest}`;
 const applicationDeliveryProofSchema = z.strictObject({ version: z.literal(1), activityId: z.string().min(1).max(128),
   ownerKey: z.string().regex(/^[a-f0-9]{64}$/), generation: z.number().int().positive().safe(),
   artifactDigest: z.string().regex(/^[a-f0-9]{64}$/), inputDigest: z.string().regex(/^[a-f0-9]{64}$/),
-  receipt: normalDispatcherReceiptSchema,
+  receipt: deliveryReceiptSchema,
   delivery: z.strictObject({ digest: z.string().regex(/^[a-f0-9]{64}$/), ordinal: z.number().int().positive().safe() }),
-  terminalAt: z.number().int().positive().safe(), outcome: z.enum(['completed', 'failed']), noExternalWrites: z.boolean() });
-const APPLICATION_SETTLEMENT_PREFIX = 'dispatcher:application-settlement:';
-const APPLICATION_SETTLEMENT_CHUNK_BYTES = 1024 * 1024;
+  terminalAt: z.number().int().positive().safe(), outcome: z.enum(['completed', 'failed']),
+  reason: z.enum(['model_error', 'faulted']).optional(), noExternalWrites: z.boolean() });
 interface DispatcherJournal { generation: number; count: number; nextOrdinal: number; unresolved: number }
 interface RetiredEffectItem {
   ordinal: number; operationDigest: string; requestDigest?: string; responseDigest?: string;
@@ -311,254 +241,231 @@ export interface RetiredEffectReceipts {
   journalCount: number | null; inspectedEntries: number; unresolvedJournalEntries: number | null;
   unclassifiedEntries: number; nextAfterOrdinal: number | null; items: RetiredEffectItem[];
 }
-type DispatcherJournalTx = Pick<DurableObjectTransaction, 'get' | 'put' | 'delete'>;
+type DispatcherJournalTx = Pick<DurableObjectTransaction, 'get' | 'put'>;
 const dispatcherEntryKey = (journal: DispatcherJournal, operationId: string) =>
   `dispatcher:operation:${journal.generation}:${operationId}`;
 
-/** Read-only accounting shared by settlement proof and explicit recovery. Ordinals
- * count charged attempts, not just logical operations. No cache body is retained. */
-function applicationInferenceAttemptAccounting(entries: Map<string, unknown>, generation: number,
-  id: string, operation: DispatcherOperationRecord, count: number,
-  charge: (ordinal: unknown) => boolean, allowed?: Set<string>): string | null {
-  const digest = (value: unknown) => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);
-  const integer = (value: unknown): value is number => Number.isSafeInteger(value) && (value as number) >= 0;
-  const object = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value);
-  const attempts = operation.inference?.attempt ?? operation.native?.attempt;
-  if (!integer(attempts) || attempts < 1 || attempts > count) return 'journal-attempt-count';
-  for (let index = 1; index <= attempts; index++) {
-    const key = inferenceAttemptKey(generation, id, index);
-    const attempt = entries.get(key);
-    if (!object(attempt) || attempt.index !== index || !integer(attempt.notBefore) || !charge(attempt.ordinal)) return 'journal-attempt-coverage';
-    allowed?.add(key);
-    if (operation.inference && index === 1 && attempt.ordinal !== operation.ordinal
-      || operation.native && index === attempts && attempt.ordinal !== operation.ordinal) return 'journal-attempt-binding';
-    const last = index === attempts;
-    // The original managed writer can retain a charged transport failure
-    // without a cache. Its explicit successor still has to cover the charge.
-    if (operation.inference && !last && attempt.phase === 'unknown' && attempt.classification === 'transport'
-      && attempt.successor === index + 1 && attempt.responseKey === undefined && attempt.responseDigest === undefined) continue;
-    if (attempt.phase !== 'completed' || !digest(attempt.responseDigest) || typeof attempt.responseKey !== 'string') return 'journal-attempt-unsettled';
-    if (operation.inference) {
-      if (last ? !['usable', 'final-error'].includes(String(attempt.classification)) || attempt.successor !== undefined
-        : attempt.classification !== 'retryable' || attempt.successor !== index + 1) return 'journal-attempt-chain';
-      if (attempt.responseKey !== (last ? `dispatcher:response:${id}` : `${key}:response`)) return 'unbound-attempt-cache';
-    } else {
-      const handle = attempt.responseKey.slice('dispatcher:native-response:'.length);
-      if (attempt.responseKey !== `dispatcher:native-response:${handle}` || !handle) return 'unbound-native-cache';
-      const handleKey = `dispatcher:native-handle:${handle}`, reference = entries.get(handleKey);
-      if (!object(reference) || reference.generation !== generation || reference.operationId !== id
-        || reference.deliveryToken !== (operation.deliveryBinding ?? operation.phaseBinding)?.deliveryToken) return 'unbound-native-handle';
-      allowed?.add(handleKey);
-      const native = operation.native!;
-      if (!digest(native.wireDigest) || native.phase !== 'committed' || !['completed', 'failed'].includes(native.outcome ?? '')
-        || last && native.handle !== handle || (last ? attempt.classification !== (native.outcome === 'completed' ? 'usable' : 'retryable')
-          : attempt.classification !== 'retryable')) return 'journal-native-attempt-binding';
-      const wireKey = `dispatcher:native-wire:${generation}:${reference.deliveryToken}:${native.wireDigest}`;
-      if (entries.get(wireKey) !== id) return 'unbound-native-wire';
-      allowed?.add(wireKey);
-    }
-    const cached = entries.get(attempt.responseKey);
-    if (!object(cached) || cached.sha256 !== attempt.responseDigest) return 'unbound-attempt-cache';
-    allowed?.add(attempt.responseKey);
-    if (last && operation.responseDigest !== attempt.responseDigest) return 'journal-attempt-response-binding';
-  }
-  return null;
+const modelSlotId = (assessmentId: string, turn: number) => `model-${hashDiagnostic(JSON.stringify([assessmentId, turn]))}`;
+function sentModel(entry: DispatcherOperationRecord, selection: ConfiguredDispatcherInference | undefined): boolean {
+  if (!entry.model || !selection || entry.model.profileDigest !== selection.profileDigest) return false;
+  return selection.source === 'pi-native' ? entry.modelSend === 'native'
+    : selection.source === 'managed' && (entry.modelSend === 'rest' || entry.modelSend === 'compat' || entry.modelSend === 'fallback');
+}
+function validResponse(entry: DispatcherOperationRecord, value: DispatcherOperationRecord['response']):
+  value is NonNullable<DispatcherOperationRecord['response']> {
+  return entry.phase === 'completed' && entry.terminalOutcome === undefined && value?.contentType === 'application/json'
+    && (value.status === 200 || !entry.model && value.status === 422)
+    && typeof value.body === 'string' && entry.responseDigest === hashDiagnostic(value.body);
+}
+function journalValid(journal: DispatcherJournal | undefined, generation: number): journal is DispatcherJournal {
+  return !!journal && journal.generation === generation && Number.isSafeInteger(journal.count) && journal.count >= 0
+    && journal.nextOrdinal === journal.count && Number.isSafeInteger(journal.unresolved)
+    && journal.unresolved >= 0 && journal.unresolved <= journal.count;
 }
 
-function applicationJournalAccounting(entries: Map<string, unknown>, generation: number,
-  delivery?: { submissionId: string; token: string }):
-  { ok: true; noExternalWrites: boolean } | { ok: false; reason: string } {
+/** Each logical operation consumes exactly one ordinal. Recovery and settlement
+ * check the same facts, without retaining response bodies or reconstructing SDK retries. */
+function applicationJournalAccounting(entries: Map<string, unknown>, generation: number, activityId: string, delivery: string | undefined, ownerKey: string | undefined, allowReadback = false):
+  { ok: true; noExternalWrites: boolean; attention: boolean; evidence: { operationId: string; taskId: number }[] } | { ok: false; reason: string } {
   const fail = (reason: string) => ({ ok: false as const, reason });
   const digest = (value: unknown) => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);
-  const integer = (value: unknown): value is number => Number.isSafeInteger(value) && (value as number) >= 0;
-  const object = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value);
-  const aggregate = entries.get(DISPATCHER_OPERATIONS);
-  const records = [...entries].filter(([key]) => key.startsWith('dispatcher:operation:'));
+  const journal = entries.get(DISPATCHER_JOURNAL) as DispatcherJournal | undefined;
+  if (!journalValid(journal, generation)) return fail('journal-header-malformed');
+  if (journal.unresolved && (!allowReadback || journal.unresolved !== 1)) return fail('journal-unresolved');
+  let pendingReadback = false;
+  const lease = entries.get(DISPATCHER_LEASE) as DispatcherLease | undefined;
   const prefix = `dispatcher:operation:${generation}:`;
-  if (entries.has(DISPATCHER_OPERATIONS) && !object(aggregate)) return fail('journal-aggregate-malformed');
-  if (entries.has(DISPATCHER_OPERATIONS) && (records.length || entries.has(DISPATCHER_JOURNAL))) return fail('journal-mixed-layout');
-  if (records.some(([key]) => !key.startsWith(prefix))) return fail('journal-operation-generation');
-  const operations = object(aggregate) ? Object.entries(aggregate) : records.map(([key, value]) => [key.slice(prefix.length), value] as const);
-  const journal = entries.get(DISPATCHER_JOURNAL);
-  if (journal === undefined && !object(aggregate)) return fail('journal-missing');
-  if (journal !== undefined && (!object(journal) || journal.generation !== generation
-    || !integer(journal.count) || !integer(journal.nextOrdinal) || !integer(journal.unresolved))) return fail('journal-header-malformed');
-  if (object(journal) && journal.unresolved !== 0) return fail('journal-unresolved');
-  const count = object(journal) ? journal.count as number : operations.length;
-  if (object(journal) && journal.nextOrdinal !== count) return fail('journal-count-ordinal-mismatch');
-  const ordinals = new Set<number>(), allowed = new Set<string>([
-    DISPATCHER_LEASE, DISPATCHER_PROFILE_LEASE, DISPATCHER_JOURNAL, DISPATCHER_OPERATIONS, `dispatcher:result:${generation}`,
-  ]);
-  let noExternalWrites = true, hasInference = false;
-  const charge = (ordinal: unknown) => {
-    if (!integer(ordinal) || ordinal >= count || ordinals.has(ordinal)) return false;
-    ordinals.add(ordinal); return true;
-  };
-  for (const [id, value] of operations) {
-    if (!id || !object(value) || value.generation !== generation || !digest(value.requestDigest)) return fail('journal-operation-malformed');
-    const operation = value as unknown as DispatcherOperationRecord;
-    if (operation.phase !== 'completed') return fail('journal-operation-unsettled');
-    allowed.add(`${prefix}${id}`);
-    if (!operation.inference && !operation.native) {
-      allowed.add(`dispatcher:response:${id}`); allowed.add(`dispatcher:response:${generation}:${id}`);
+  const ordinals = new Set<number>();
+  const allowed = new Set<string>([DISPATCHER_LEASE, DISPATCHER_JOURNAL]);
+  if (!ownerKey || lease?.hosting !== 'application' || lease.generation !== generation || !lease.application) return fail('lease-binding-mismatch');
+  const app = lease.application;
+  if (app.version !== 1 || !app.delivery?.token || !Number.isSafeInteger(app.delivery.ordinal) || app.delivery.ordinal < 1) {
+    return fail('delivery-proof-malformed');
+  }
+  const proofs: z.infer<typeof applicationDeliveryProofSchema>[] = [];
+  const writes = new Set<string>();
+  for (const [key, value] of entries) {
+    if (key.startsWith(prefix)) {
+      const entry = value as DispatcherOperationRecord | null;
+      if (entry?.request && entry.request.method !== 'GET' && typeof entry.step?.delivery === 'string') {
+        writes.add(hashDiagnostic(entry.step.delivery));
+      }
     }
-    if (operation.request) {
-      let url: URL;
-      try { url = new URL(operation.request.url); } catch { return fail('unknown-operation'); }
-      if (url.protocol !== 'https:' || !['GET', 'POST', 'PUT'].includes(operation.request.method)
-        || operation.inference || operation.native || operation.sdkHttp) return fail('unknown-operation');
-      if (operation.request.method !== 'GET') {
-        const binding = operation.deliveryBinding;
-        if (!delivery || !binding || binding.resource !== 'fetch'
-          || typeof binding.submissionId !== 'string' || !binding.submissionId
-          || typeof binding.deliveryToken !== 'string' || !binding.deliveryToken
-          || binding.submissionId === delivery.submissionId || binding.deliveryToken === delivery.token) noExternalWrites = false;
+    if (!key.startsWith(APPLICATION_DELIVERY_PREFIX)) continue;
+    const parsed = applicationDeliveryProofSchema.safeParse(value);
+    if (!parsed.success || key !== applicationDeliveryKey(generation, parsed.data.delivery.digest)) return fail('delivery-proof-malformed');
+    proofs.push(parsed.data);
+    allowed.add(key);
+  }
+  const count = app.delivery.ordinal - 1;
+  let coverage: ReturnType<typeof verifiedDeliveries>;
+  try { coverage = verifiedDeliveries({ activityId, generation, ownerKey, inputDigest: lease.inputDigest,
+    artifactDigest: lease.artifactDigest }, count, proofs, { steps: writes,
+    current: hashDiagnostic(app.delivery.token), pending: !!app.settlement }); }
+  catch { return fail('delivery-proof-malformed'); }
+  const active = app.delivery.token;
+  if (coverage.assessments.has(hashDiagnostic(active))) return fail('delivery-proof-malformed');
+  const assessmentFor = (token: string) => token === active ? lease.assessment?.id : coverage.assessments.get(hashDiagnostic(token));
+  const last = proofs.find(proof => proof.delivery.ordinal === count);
+  if (lease.assessment) {
+    if (app.settlement || app.settlementDigest || app.completed || proofs.some(proof => proof.receipt.id === lease.assessment!.id
+      || proof.receipt.requestId === lease.assessment!.requestId)) return fail('delivery-proof-malformed');
+  } else {
+    if (!sameApplicationValue(lease.receipt, last?.receipt)) return fail('delivery-proof-malformed');
+    if (last && !app.completed) {
+      const outcome = app.settlement;
+      if (!outcome || app.settlementDigest !== hashDiagnostic(JSON.stringify(outcome))
+        || (last.outcome === 'failed' ? outcome.status !== 'failed' || outcome.reason !== last.reason
+          : outcome.status !== 'answered' || !outcome.assessment || Array.isArray(outcome.assessment)
+            || typeof outcome.assessment !== 'object')) return fail('delivery-proof-malformed');
+    } else if (app.settlement || app.settlementDigest) return fail('delivery-proof-malformed');
+  }
+  const noExternalWrites = delivery ? !writes.has(hashDiagnostic(delivery)) : !writes.size;
+  const evidence: { operationId: string; taskId: number; ordinal: number }[] = [];
+  for (const [key, raw] of entries) {
+    if (!key.startsWith('dispatcher:operation:')) continue;
+    if (!key.startsWith(prefix)) return fail('journal-operation-generation');
+    const id = key.slice(prefix.length);
+    const operation = raw as DispatcherOperationRecord | null;
+    if (!operation || !id || operation.generation !== generation || !digest(operation.requestDigest)) return fail('unknown-operation');
+
+    const { ordinal, model, step, request, publisher, terminalOutcome } = operation;
+    if (ordinal === undefined || !Number.isSafeInteger(ordinal) || ordinal < 0 || ordinal >= journal.count
+      || ordinals.has(ordinal)) return fail('journal-ordinal-coverage');
+    ordinals.add(ordinal);
+    allowed.add(key);
+    if (model) {
+      if (request || step || publisher !== undefined || !Number.isSafeInteger(model.turn) || model.turn < 0
+        || typeof model.assessmentId !== 'string' || !model.assessmentId.startsWith(`${activityId}.`)
+        || !digest(model.assessmentId.slice(activityId.length + 1)) || model.assessmentId !== assessmentFor(model.delivery)
+        || !model.delivery || !digest(model.profileDigest)
+        || model.profileDigest !== lease.configuredSelection?.profileDigest || id !== modelSlotId(model.assessmentId, model.turn)) {
+        return fail('journal-model-binding');
       }
     } else {
-      hasInference = true;
-      const binding = operation.deliveryBinding ?? operation.phaseBinding;
-      const sdk = operation.sdkHttp;
-      const responseKey = `dispatcher:response:${generation}:${id}`;
-      const response = entries.get(responseKey);
-      // Ordinary settlement accepts a proven completed SDK HTTP exchange without
-      // optional association. Historical recovery still requires its old binding.
-      const completedUnboundSdk = !!delivery && !binding && !operation.inference && !operation.native
-        && sdk?.phase === 'completed' && sdk.attempts === 1 && typeof sdk.permitId === 'string' && !!sdk.permitId
-        && sdk.responseKey === responseKey && digest(operation.responseDigest)
-        && object(response) && response.sha256 === operation.responseDigest;
-      if (!completedUnboundSdk && (!binding || binding.resource !== 'inference'
-        || typeof binding.submissionId !== 'string' || !binding.submissionId
-        || !(operation.inference?.version === 1 && integer(operation.inference.attempt) && operation.inference.attempt >= 1
-          || operation.native && typeof operation.native.handle === 'string' && digest(operation.native.profileDigest)
-          || sdk && typeof sdk.permitId === 'string' && integer(sdk.attempts) && sdk.attempts <= 1))) return fail('unknown-operation');
+      if (operation.modelSend !== undefined || !request || !step || step.generation !== generation || step.activityId !== activityId
+        || step.artifactDigest !== lease.artifactDigest || step.inputDigest !== lease.inputDigest
+        || !step.delivery || step.delivery !== active && !assessmentFor(step.delivery)
+        || !['GET', 'POST', 'PUT'].includes(request.method)) return fail('unknown-operation');
+      let url: URL;
+      try { url = new URL(request.url); } catch { return fail('unknown-operation'); }
+      if (url.protocol !== 'https:' || url.username || url.password || url.hash) return fail('unknown-operation');
+      if (step.scope === 'tool') {
+        if (request.method !== 'GET' || publisher !== undefined || !Number.isSafeInteger(step.taskId) || step.taskId < 1
+          || !digest(step.toolDigest) || !step.assessmentId || step.assessmentId !== assessmentFor(step.delivery)) return fail('journal-tool-binding');
+      } else if (step.scope !== 'application' || publisher !== undefined && (publisher !== true
+        || request.method !== 'GET' || url.pathname !== '/user')) return fail('unknown-operation');
     }
-    if (!operation.inference && !operation.native) {
-      if (!charge(operation.ordinal)) return fail('journal-ordinal-coverage');
+    const responseKey = `dispatcher:response:${id}`;
+    if (operation.phase !== 'completed') {
+      // Only a positively bound unknown mutation can resume its *own* consuming step.
+      // Never repair a reservation, missing model reply or unrelated delivery here.
+      if (!allowReadback || pendingReadback || operation.phase !== 'unknown' || model || terminalOutcome
+        || !request || request.method === 'GET' || step?.scope !== 'application' || step.delivery !== active
+        || app.settlement?.status !== 'answered' || !sameApplicationValue(operation.consumed, operationScope(lease))
+        || entries.has(responseKey) || operation.responseDigest !== undefined) return fail('journal-operation-unsettled');
+      pendingReadback = true;
       continue;
     }
-    if (operation.inference && operation.native || operation.sdkHttp) return fail('journal-model-layout');
-    const attemptFailure = applicationInferenceAttemptAccounting(entries, generation, id, operation, count, charge, allowed);
-    if (attemptFailure) return fail(attemptFailure);
-  }
-  if (ordinals.size !== count) return fail('journal-ordinal-coverage');
-  const ownerKey = `dispatcher:inference-owner:${generation}`;
-  if (entries.has(ownerKey)) {
-    if (!hasInference || !integer(entries.get(ownerKey)) || (entries.get(ownerKey) as number) < 1) return fail('journal-inference-owner-malformed');
-    allowed.add(ownerKey);
-  }
-  for (const [key, value] of entries) {
-    if (allowed.has(key) || key.startsWith(APPLICATION_SETTLEMENT_PREFIX)) continue;
-    if (key.startsWith(APPLICATION_DELIVERY_PREFIX)) {
-      const proof = applicationDeliveryProofSchema.safeParse(value);
-      if (!proof.success || proof.data.generation !== generation
-        || key !== applicationDeliveryKey(generation, proof.data.receipt.submissionId)) return fail('delivery-proof-malformed');
+    if (terminalOutcome !== undefined) {
+      if (!model || operation.modelSend !== undefined || terminalOutcome !== 'not-sent' || operation.responseDigest !== undefined || entries.has(responseKey)) {
+        return fail('journal-terminal-binding');
+      }
       continue;
     }
-    if (key.startsWith('dispatcher:response:')) return fail('unbound-response-cache');
-    if (key.startsWith('dispatcher:inference-attempt:')) return fail('unbound-attempt-metadata');
-    if (key.startsWith('dispatcher:native-')) return fail('unbound-native-metadata');
-    return fail('unsupported-runtime-state');
+    const response = entries.get(responseKey) as { sha256?: string; status?: number; contentType?: string } | undefined;
+    if (model && !sentModel(operation, lease?.configuredSelection) || !digest(operation.responseDigest) || !response || response.sha256 !== operation.responseDigest
+      || response.contentType !== 'application/json' || response.status !== 200 && (model || response.status !== 422)) {
+      return fail('unbound-response-cache');
+    }
+    if (step?.scope === 'tool' && step.assessmentId === lease.receipt?.id
+      && app.settlement?.status === 'answered' && response.status === 200) {
+      evidence.push({ operationId: id, taskId: step.taskId, ordinal });
+    }
+    allowed.add(responseKey);
   }
-  return { ok: true, noExternalWrites };
+  if (Number(pendingReadback) !== journal.unresolved) return fail('journal-unresolved');
+  if (ordinals.size !== journal.count) return fail('journal-ordinal-coverage');
+  for (const key of entries.keys()) {
+    if (!allowed.has(key)) return fail(key.startsWith('dispatcher:response:') ? 'unbound-response-cache' : 'unsupported-runtime-state');
+  }
+  // Journal keys sort by digest. Restore original read order, not transport
+  // completion order, and expose neither stored bodies nor SDK coordinates.
+  return { ok: true, noExternalWrites, attention: coverage.attention,
+    evidence: evidence.sort((a, b) => a.ordinal - b.ordinal).map(({ operationId, taskId }) => ({ operationId, taskId })) };
 }
 
-/** Migrate the bounded legacy aggregate atomically; never discard uncertain entries. */
+/** Only admission can initialize the journal. Missing, stale or mixed evidence
+ * must never be treated as an empty budget, including after an isolate restart. */
 async function loadDispatcherJournal(tx: DispatcherJournalTx, generation: number): Promise<DispatcherJournal> {
   const current = await tx.get<DispatcherJournal>(DISPATCHER_JOURNAL);
-  if (current && current.generation !== generation) throw new Error('Stale Dispatcher journal');
-  const legacy = await tx.get<Record<string, DispatcherOperationRecord>>(DISPATCHER_OPERATIONS);
-  if (legacy !== undefined) {
-    const entries = Object.entries(legacy);
-    if (entries.length && current?.count) throw new Error('Conflicting Dispatcher journals');
-    const journal = entries.length || !current
-      ? { generation, count: entries.length, nextOrdinal: entries.reduce((next, [, entry]) =>
-        Math.max(next, entry.ordinal === undefined ? 0 : entry.ordinal + 1), entries.length),
-      unresolved: entries.filter(([, entry]) => entry.phase !== 'completed').length }
-      : current;
-    for (const [id, entry] of entries) await tx.put(dispatcherEntryKey(journal, id), entry);
-    await tx.put(DISPATCHER_JOURNAL, journal);
-    await tx.delete(DISPATCHER_OPERATIONS);
-    return journal;
+  if (!journalValid(current, generation) || await tx.get(DISPATCHER_OPERATIONS) !== undefined) {
+    throw new Error('Dispatcher journal unavailable');
   }
-  if (current) return current;
-  const journal = { generation, count: 0, nextOrdinal: 0, unresolved: 0 };
-  await tx.put(DISPATCHER_JOURNAL, journal);
-  return journal;
+  return current;
 }
 
 /** Entry, capacity and unresolved-state changes belong to the caller's fenced transaction. */
 async function putDispatcherEntry(tx: DispatcherJournalTx, journal: DispatcherJournal, id: string,
-  prior: DispatcherOperationRecord | undefined, next: DispatcherOperationRecord, additionalReservations = 0): Promise<void> {
+  prior: DispatcherOperationRecord | undefined, next: DispatcherOperationRecord): Promise<void> {
   await tx.put(dispatcherEntryKey(journal, id), next);
   await tx.put(DISPATCHER_JOURNAL, { ...journal,
-    count: journal.count + (prior ? 0 : 1) + additionalReservations,
-    nextOrdinal: prior ? journal.nextOrdinal + additionalReservations : Math.max(journal.nextOrdinal, (next.ordinal ?? journal.nextOrdinal) + 1),
+    count: journal.count + (prior ? 0 : 1), nextOrdinal: journal.nextOrdinal + (prior ? 0 : 1),
     unresolved: journal.unresolved + (next.phase === 'completed' ? 0 : 1) - (prior && prior.phase !== 'completed' ? 1 : 0),
   });
 }
-// Historical publication records remain a never-started retirement fence.
-const RENOVATE_PUBLICATION = 'renovate:publication';
-type RenovateEffect = 'comment' | 'approval' | 'merge';
-const dispatcherLog = createLogger('dispatcher-settlement');
-const dispatcherTailLog = createLogger('dispatcher-inference-tail');
-const dispatcherReportLog = createLogger('dispatcher-inference-report');
-type DispatcherDiagnostic = { stage: 'fetch-rejected' } | { stage: 'http-rejected'; status: number } | ProducerDiagnostic;
-
-async function readDispatcherDiagnostic(request: Request): Promise<DispatcherDiagnostic | null> {
-  if (request.method !== 'POST' || request.headers.get('content-type') !== 'application/json' || !request.body) return null;
-  const sizeHeader = request.headers.get('content-length');
-  if (sizeHeader && (!/^\d{1,4}$/.test(sizeHeader) || Number(sizeHeader) > 2048)) return null;
-  const reader = request.body.getReader();
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  try {
-    const read = async (): Promise<Uint8Array> => {
-      const parts: Uint8Array[] = [];
-      let size = 0;
-      for (;;) {
-        const chunk = await reader.read();
-        if (chunk.done) break;
-        size += chunk.value.byteLength;
-        if (size > 2048) throw new Error('Diagnostic body limit');
-        parts.push(chunk.value);
+/** One atomic claim for all externally visible work. A second caller cannot
+ * convert a reservation to an unknown, retry it, or release a corrupt reply. */
+async function reserveDispatcherOperation(tx: DispatcherJournalTx, lease: DispatcherLease, activityId: string,
+  id: string, operationLimit: number, entry: Omit<DispatcherOperationRecord, 'generation' | 'phase' | 'ordinal'>) {
+  const { generation } = lease;
+  const journal = await loadDispatcherJournal(tx, generation);
+  const prior = await tx.get<DispatcherOperationRecord>(dispatcherEntryKey(journal, id));
+  const operationCount = journal.count;
+  if (prior) {
+    const existing = { ordinal: prior.ordinal, operationCount };
+    if (prior.generation !== generation || prior.ordinal === undefined || !Number.isSafeInteger(prior.ordinal)
+      || prior.ordinal < 0 || prior.ordinal >= operationCount || prior.requestDigest !== entry.requestDigest
+      || !sameApplicationValue(prior.request ?? null, entry.request ?? null) || !sameOperationStep(prior.step, entry.step)
+      || !sameApplicationValue(prior.model ?? null, entry.model ?? null) || prior.publisher !== entry.publisher
+      || !sameApplicationValue(prior.consumed, entry.consumed)) {
+      return { kind: 'conflict', ...existing } as const;
+    }
+    if (prior.phase === 'reserved') return { kind: 'pending', ...existing } as const;
+    if (prior.phase === 'completed') {
+      const response = await tx.get<NonNullable<DispatcherOperationRecord['response']>>(`dispatcher:response:${id}`);
+      if (prior.model && prior.modelSend === undefined && prior.terminalOutcome === 'not-sent' && prior.responseDigest === undefined && response === undefined) {
+        return { kind: 'conflict', ...existing } as const;
       }
-      const body = new Uint8Array(size);
-      let offset = 0;
-      for (const part of parts) { body.set(part, offset); offset += part.byteLength; }
-      return body;
-    };
-    const bytes = await Promise.race([read(), new Promise<never>((_, reject) => {
-      timer = setTimeout(() => reject(new Error('Diagnostic read deadline')), 250);
-    })]);
-    const value: unknown = JSON.parse(new TextDecoder('utf-8', { fatal: true, ignoreBOM: false }).decode(bytes));
-    if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
-    const data = value as Record<string, unknown>;
-    if (data.stage === 'producer') {
-      const parsed = producerDiagnosticSchema.safeParse(data);
-      return parsed.success ? parsed.data : null;
+      if ((prior.model ? sentModel(prior, lease.configuredSelection) : prior.modelSend === undefined)
+        && validResponse(prior, response)) {
+        if (prior.step?.scope === 'tool' && response.status === 200) {
+          const correlation = { ...assessmentScope(lease), taskId: prior.step.taskId, toolCallDigest: prior.step.toolCallDigest,
+            requestDigest: prior.requestDigest,
+            logicalOrdinal: prior.ordinal, responseDigest: prior.responseDigest };
+          await tx.put(DISPATCHER_LEASE, { ...lease, lastHandoff: { boundary: 'effect', correlation, replayed: true } });
+        }
+        return { kind: 'completed', response, responseDigest: prior.responseDigest, ...existing } as const;
+      }
+      await putDispatcherEntry(tx, journal, id, prior, { ...prior, phase: 'unknown' });
     }
-    if (bytes.length > 256) return null;
-    if (Object.keys(data).length === 1 && data.stage === 'fetch-rejected') return { stage: 'fetch-rejected' };
-    if (Object.keys(data).length === 2 && data.stage === 'http-rejected' && typeof data.status === 'number'
-      && Number.isInteger(data.status) && data.status >= 300 && data.status <= 599) {
-      return { stage: 'http-rejected', status: data.status };
-    }
-    return null;
-  } catch { return null; }
-  finally {
-    clearTimeout(timer);
-    void reader.cancel().catch(() => {});
-    try { reader.releaseLock(); } catch { /* an expired read can still be pending */ }
+    return { kind: 'unknown', ...existing } as const;
   }
+  if (journal.unresolved && entry.request && entry.request.method !== 'GET') return { kind: 'unknown', operationCount } as const;
+  if (await tx.get(`dispatcher:response:${id}`) !== undefined) throw new Error('Unbound Dispatcher response');
+  if (operationCount >= operationLimit) return { kind: 'denied', reason: 'operation-limit', activityId, lease, operationCount } as const;
+  await putDispatcherEntry(tx, journal, id, undefined, { ...entry, generation, phase: 'reserved', ordinal: journal.nextOrdinal });
+  return { kind: 'reserved', lease, ordinal: journal.nextOrdinal, operationCount: operationCount + 1 } as const;
 }
 
-const DISPATCHER_SDK_METHODS = [
-  '_cf_scheduleForFacet', '_cf_scheduleEveryForFacet', '_cf_getScheduleForFacet',
-  '_cf_listSchedulesForFacet', '_cf_cancelScheduleForFacet', '_cf_acquireFacetKeepAlive',
-  '_cf_releaseFacetKeepAlive', '_cf_registerFacetRun', '_cf_unregisterFacetRun',
-  '_cf_broadcastToSubAgent', '_cf_subAgentConnectionMetas',
-] as const;
-type DispatcherSdkMethod = typeof DISPATCHER_SDK_METHODS[number];
-
+const APPLICATION_RETIREMENT = 'application:retirement';
+// Presence alone fences mixed state. Never decode retired authority or assume an old write failed.
+async function applicationFenced(storage: Pick<DurableObjectStorage, 'get'>): Promise<boolean> {
+  return await storage.get('prospective-admission') !== undefined
+    || await storage.get('prospective-retirement') !== undefined
+    || await storage.get('renovate:publication') !== undefined;
+}
+const dispatcherLog = createLogger('dispatcher-settlement');
 interface ApprovedPacketRecord {
   preparationId: string; lane: string;
   attachment: { name: string; mediaType: string; size: number; sha256: string; locator: string };
@@ -594,19 +501,12 @@ export type WebhookContinueResult = { ok: true; phase: 'queued' }
   | Extract<WebhookReadResult, { ok: false }>
   | { ok: false; reason: 'stale-publication' | 'stale-generation' | 'already-started' };
 
-interface DispatcherOwnerSource {
-  bucket: string; sessionId: string; sessionGeneration: number;
-}
-
 export interface OperatorRuntimePlan {
   activityId: string;
-  /** Parent-validated manual source only; prospective sources come from the original Registry proof. */
-  ownerSource?: DispatcherOwnerSource;
   deadline: number;
   invocationJson: string;
   receipt: OperatorAdmissionReceipt | ManagementAdmissionReceipt;
   executionContext: OperatorExecutionContext;
-  prospectiveAdmissionId?: string;
   inferenceSelection?: NativeOperatorInference;
   configuredSelection?: ConfiguredDispatcherInference;
   authFailure?: SafePiAuthFailure;
@@ -653,13 +553,9 @@ interface AdmissionState {
   phase: ActivityAdmissionProjection['phase'];
   receipt: OperatorAdmissionReceipt | ManagementAdmissionReceipt | null;
   executionContext?: OperatorExecutionContext;
-  ownerSource?: DispatcherOwnerSource;
   invocationJson?: string;
-  inferenceRecoveryVersion?: 1;
   inferenceSelection?: NativeOperatorInference;
   configuredSelection?: ConfiguredDispatcherInference;
-  /** Admission-time provenance only; absent on historical Activities, never backfilled. */
-  dispatcherNativeReasoningInherited?: true;
   authFailure?: SafePiAuthFailure;
   diagnosticsVersion?: 1;
   diagnosticBinding?: DiagnosticBinding;
@@ -672,8 +568,6 @@ interface AdmissionState {
   webhook?: { readVerifier: string; expiresAt: number; consumed: boolean; continuedGeneration?: number };
   ownerKey?: string;
   browserCollectionConsumed?: boolean;
-  /** New owner-authorized admissions only; never backfilled by reads or recovery. */
-  dispatcherAutomaticCollectionVersion?: 1;
   updatedAt?: number;
 }
 
@@ -741,6 +635,18 @@ function executionLoggingEnabled(receipt: OperatorAdmissionReceipt | ManagementA
   return !receipt || !isManagementReceipt(receipt) || receipt.selection.operator.policy.loggingEnabled !== false;
 }
 
+/** Local-only identity. Never persist an admission, credential, or Pi view in a pending callback. */
+function capturePin(generation: number, { receipt, executionContext }: Pick<AdmissionState, 'receipt' | 'executionContext'>) {
+  try {
+    if (!receipt || !executionContext || !isManagementReceipt(receipt) || receipt.selection.operator.profile !== 'dispatcher'
+      || !Number.isSafeInteger(generation) || generation < 1) return;
+    const { loggingEnabled } = receipt.selection.operator.policy;
+    if (loggingEnabled !== undefined && loggingEnabled !== true) return;
+    return hashDiagnostic(JSON.stringify([executionContext.activityId, generation, executionContext.owner,
+      executionContext.artifactDigest, receipt]));
+  } catch { return undefined; }
+}
+
 async function sha256(value: string): Promise<string> {
   return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value))))
     .map(byte => byte.toString(16).padStart(2, '0')).join('');
@@ -786,63 +692,52 @@ function checkStart(state: AdmissionState, verifier: string): AdmissionFailure |
  */
 export class OperatorActivity extends Agent {
   #appEnv: AppEnv & { OPERATOR_REGISTRY: NonNullable<AppEnv['OPERATOR_REGISTRY']> };
-  #dispatcher?: { generation: number; facet: Promise<DispatcherConnection> };
-  #diagnosticReportGeneration?: number;
-  #diagnosticReports = 0;
-  #producerReports = 0;
-  #producerFailureReports = 0;
   #reconciling?: Promise<void>;
-  #dispatcherTerminalWake = false;
-  #nativeBindings = new Map<number, NativePiBinding>();
-  #sdkHttpControllers = new Set<AbortController>();
-  #nativeFlights = new Map<string, { digest: string; controller: AbortController; result: Promise<DispatcherNativeResponse> }>();
-  #inferenceOwner?: { generation: number; epoch: Promise<number> };
-  #inferenceFlights = new Map<string, { digest: string; controller: AbortController; result: Promise<DispatcherInferenceResponse> }>();
-  #phaseAdmissions = new Map<string, Promise<void>>();
-  #rawCaptureWriters = new Map<string, Promise<void>>();
-  #coldDispatcherLease?: DispatcherLease;
+  #modelControllers = new Set<AbortController>();
+  #checkedJournalGeneration?: number;
+
+  /** A missing keyed operation on a cold wake must not look like a new request.
+   * Check the index once per generation/isolate, without loading response bodies.
+   * This is not an authorization cache: each reservation still checks its live scope. */
+  async #checkJournalAfterWake(generation: number) {
+    if (this.#checkedJournalGeneration === generation) return;
+    await this.ctx.storage.transaction(async tx => {
+      const journal = await loadDispatcherJournal(tx, generation);
+      const prefix = 'dispatcher:operation:';
+      const ordinals = new Set<number>();
+      let unresolved = 0;
+      let startAfter: string | undefined;
+      for (;;) {
+        const page = await tx.list<DispatcherOperationRecord>({ prefix, startAfter, limit: 64 });
+        for (const [key, record] of page) {
+          const ordinal = record?.ordinal;
+          if (!key.startsWith(`${prefix}${generation}:`) || record?.generation !== generation || ordinal === undefined
+            || !Number.isSafeInteger(ordinal) || ordinal < 0 || ordinal >= journal.count || ordinals.has(ordinal)
+            || !['completed', 'reserved', 'unknown'].includes(record.phase)) throw new Error('Damaged Dispatcher operation');
+          if (record.model && (record.request || record.step || !Number.isSafeInteger(record.model.turn) || record.model.turn < 0
+            || key !== dispatcherEntryKey(journal, modelSlotId(record.model.assessmentId, record.model.turn)))) {
+            throw new Error('Misplaced Dispatcher generation');
+          }
+          ordinals.add(ordinal);
+          if (record.phase !== 'completed') unresolved++;
+          startAfter = key;
+        }
+        if (page.size < 64) break;
+      }
+      if (ordinals.size !== journal.count || unresolved !== journal.unresolved) throw new Error('Incomplete Dispatcher journal');
+    });
+    this.#checkedJournalGeneration = generation;
+  }
   #diagnosticQueue: Promise<void> = Promise.resolve();
-  readonly #facetLifecycle = new DispatcherFacetLifecycle(this);
-  #dispatcherScheduleQueue: Promise<void> = Promise.resolve();
+  readonly #capture: ReturnType<typeof createDispatcherCapture>;
 
   constructor(ctx: DurableObjectState, env: AppEnv) {
     recordActivityRpcCheckpoint(ctx, 'constructor-migration');
-    const originalBinding = () => {
-      const record = ctx.storage.kv.get<AdmissionState>('admission');
-      const lease = ctx.storage.kv.get<DispatcherLease>(DISPATCHER_LEASE);
-      if (!record?.receipt || !lease || record.drive?.generation !== lease.generation
-        || lease.inputDigest !== record.receipt.intentDigest
-        || lease.artifactDigest !== record.executionContext?.artifactDigest) {
-        throw new Error('Legacy schedule generation ownership is unproven');
-      }
-      return { activityId: record.intent.activityId, generation: lease.generation,
-        inputDigest: lease.inputDigest, artifactDigest: lease.artifactDigest };
-    };
-    migrateDispatcherSchedules(ctx.storage, originalBinding);
-    const fibers = takeDispatcherFibers(ctx.storage, () => {
-      const lease = ctx.storage.kv.get<DispatcherLease>(DISPATCHER_LEASE);
-      if (!lease || lease.hosting === 'normal' || lease.sdkReleased
-        || (lease.status !== 'running' && lease.status !== 'admitting')) return;
-      return originalBinding();
-    });
     super(ctx, env as unknown as Env);
     this.#appEnv = env as AppEnv & { OPERATOR_REGISTRY: NonNullable<AppEnv['OPERATOR_REGISTRY']> };
-    // A diagnostics-only cold wake must not enter admission recovery or cleanup.
-    ctx.blockConcurrencyWhile(async () => {
-      const lease = await ctx.storage.get<DispatcherLease>(DISPATCHER_LEASE);
-      this.#coldDispatcherLease = lease;
-      if (fibers) {
-        const record = ctx.storage.kv.get<AdmissionState>('admission');
-        if (lease && lease.hosting !== 'normal' && !lease.sdkReleased && record?.intent.activityId === fibers.activityId
-          && lease.inputDigest === fibers.inputDigest && lease.artifactDigest === fibers.artifactDigest
-          && this.#leaseMatches(record, lease, fibers.generation)) {
-          const path = dispatcherSchedulePath(fibers.activityId);
-          for (const id of fibers.runIds) await this.#facetLifecycle.register(fibers.generation, path, id);
-        }
-        finishDispatcherFiberHandoff(ctx.storage);
-      }
-      recordActivityRpcCheckpoint(ctx, 'agent-initialized');
-    });
+    this.#capture = createDispatcherCapture({ storage: ctx.storage, encryptionKey: () => this.#appEnv.ENCRYPTION_KEY,
+      schedule: work => ctx.waitUntil(work), upload: item => this.#uploadCapture(item) });
+    recordActivityRpcCheckpoint(ctx, 'agent-initialized');
   }
 
   /** Optional recorder work is isolated from every execution outcome and authorization. */
@@ -861,18 +756,35 @@ export class OperatorActivity extends Agent {
     this.ctx.waitUntil(next);
   }
 
+  #observeSteps(generation: number, boundary: Boundary, correlation: Correlation): StepObserver {
+    return (step, outcome) => this.#recordDiagnostic(generation, boundary, outcome,
+      outcome === 'completed' ? 'none' : step.name.startsWith('settings-') ? 'profile-unavailable'
+        : boundary === 'artifact' ? 'artifact-unavailable' : boundary === 'admission' ? 'authority-denied' : boundary === 'continuation'
+        ? 'continuation-not-ready' : boundary === 'tool' ? 'tool-failed' : 'provider-failed',
+      undefined, { ...correlation }, 'host', undefined, undefined, undefined, 'originating', undefined, step);
+  }
+
+  /** A closed refusal survives disabled optional logging. Never relabel a newer delivery. */
+  async #assessmentFailure(lease: DispatcherLease, failure: DispatcherFunctionalFailure) {
+    await this.ctx.storage.transaction(async tx => {
+      const live = await tx.get<DispatcherLease>(DISPATCHER_LEASE);
+      if (!live || live.functionalFailure || live.status !== 'running' || live.generation !== lease.generation || live.generation !== failure.generation
+        || live.assessment?.id !== lease.assessment?.id || live.application.delivery.token !== lease.application.delivery.token) return;
+      await tx.put(DISPATCHER_LEASE, { ...live, functionalFailure: { previousSuccess: live.lastHandoff, ...failure } });
+    }).catch(() => undefined); // A recorder failure must not mask the refusal.
+  }
+
   #recordDiagnostic(generation: number, boundary: Boundary, outcome: EventObservation['outcome'], code: ReasonCode = 'none',
     error?: unknown, correlation: Correlation = {}, owner: EventObservation['owner'] = 'host', terminalGeneration?: number,
     capturedError?: ErrorMetadata, affectedOperations?: DiagnosticCapsule['affectedOperations'],
     capturedErrorOrigin: EventObservation['origin'] = 'catching', preparation?: DiagnosticPreparation,
-    currentAuthority?: () => Promise<boolean>): void {
+    step?: EventObservation['step']): void {
     // Capture the original value now, before any transformation/await. It never enters the queued closure.
     const metadata = capturedError ?? (error === undefined ? undefined : captureError(error));
     const observation: EventObservation = { timestamp: Date.now(), boundary, outcome, code, owner,
-      evidence: 'observed', origin: metadata ? capturedErrorOrigin : 'state-transition', source: hostSource(boundary),
-      correlation, ...(metadata ? { error: metadata } : {}), ...(preparation ? { preparation } : {}) };
+      evidence: 'observed', origin: metadata || step ? capturedErrorOrigin : 'state-transition', source: hostSource(boundary),
+      correlation, ...(step ? { step } : {}), ...(metadata ? { error: metadata } : {}), ...(preparation ? { preparation } : {}) };
     this.#enqueueDiagnostic(async () => {
-      if (currentAuthority && !await currentAuthority()) return;
       await this.ctx.storage.transaction(async tx => {
         const state = await tx.get<AdmissionState>('admission');
         const lease = await tx.get<DispatcherLease>(DISPATCHER_LEASE);
@@ -890,7 +802,7 @@ export class OperatorActivity extends Agent {
             if (entry.generation !== generation || entry.phase === 'completed' || affected.length >= 8) continue;
             affected.push({ operationDigest: hashDiagnostic(key.slice(prefix.length)),
               effect: entry.request?.method === 'GET' ? 'read' : entry.request ? 'write'
-                : entry.inference || entry.native ? 'none' : ['comment', 'merge'].includes(entry.phaseBinding?.resource ?? '') ? 'write' : 'unknown',
+                : entry.model ? 'none' : 'unknown',
               status: 'unknown' });
           }
           const journal = await tx.get<DispatcherJournal>(DISPATCHER_JOURNAL);
@@ -901,12 +813,11 @@ export class OperatorActivity extends Agent {
         // Preparation can finish after phase advancement. Compare only captured digests;
         // never borrow the successor's coordinates or retain a raw delivery token.
         let retained = observation;
-        if (preparation && (lease?.application || lease?.serial || correlation.deliveryDigest || correlation.submissionDigest)) {
-          const token = lease?.application?.delivery.token ?? lease?.serial?.current.deliveryToken;
-          if (!this.#leaseMatches(state, lease, generation) || !token || !lease?.submissionId
-            || lease.status !== 'running'
-            || hashDiagnostic(token) !== correlation.deliveryDigest
-            || hashDiagnostic(lease.submissionId) !== correlation.submissionDigest) {
+        if (preparation && (lease?.application || correlation.deliveryDigest || correlation.submissionDigest)) {
+          const scope = lease && operationScope(lease);
+          if (!this.#leaseMatches(state, lease, generation) || !scope || !lease || lease.status !== 'running'
+            || scope.deliveryDigest !== correlation.deliveryDigest || scope.rootDigest !== correlation.rootDigest
+            || scope.submissionDigest !== correlation.submissionDigest) {
             retained = { ...observation, correlation: {} };
           }
         }
@@ -916,35 +827,10 @@ export class OperatorActivity extends Agent {
     });
   }
 
-  /** Original cold recovery, once on an ordinary entry; never awaited by a child callback. */
-  #resumeDispatcherOnEntry(reconciliationStarting = false, expectedGeneration?: number): void {
-    const lease = this.#coldDispatcherLease;
-    this.#coldDispatcherLease = undefined;
-    if (lease?.status === 'admitting'
-      || lease?.hosting === 'normal' && lease.status === 'running' && lease.application?.pending !== undefined) {
-      if (!lease.serial && lease.hosting !== 'normal') this.ctx.waitUntil(this.interruptDrive(lease.generation));
-      else if (!reconciliationStarting || expectedGeneration !== undefined && expectedGeneration !== lease.generation) {
-        this.ctx.waitUntil(this.reconcileDispatcherLease({ generation: lease.generation }));
-      }
-    } else if (lease && lease.hosting !== 'normal' && lease.status !== 'running' && !lease.sdkReleased) {
-      this.ctx.waitUntil(this.#releaseDispatcherSdk());
-    }
-  }
-
-  // Lifecycle startup also runs for diagnostics-only wakes in Agents 0.28.
-  // Recovery stays on ordinary owner entry/alarm, not unconditional onStart.
-
-  override async alarm(): Promise<void> {
-    this.#resumeDispatcherOnEntry();
-    await super.alarm();
-    await this.reconcileDispatcherLease();
-  }
-
-  /** Shared preparation stores authority and any validated prospective reservation atomically. */
+  /** Store only parent-authorized input and the optional validated boundary. */
   async prepareAuthorized(intent: OperatorActivityPreparation,
     executionContext: OperatorExecutionContext, invocationJson = 'null',
-    boundary?: BoundaryActivityBinding, prospectiveAdmissionId?: string): Promise<ActivityAdmissionResult> {
-    this.#resumeDispatcherOnEntry();
+    boundary?: BoundaryActivityBinding): Promise<ActivityAdmissionResult> {
     if (boundary && !boundaryBindingSchema.safeParse(boundary).success) {
       return { ok: false, reason: 'admission-denied' };
     }
@@ -960,64 +846,19 @@ export class OperatorActivity extends Agent {
     if (!Number.isFinite(intent.deadline) || intent.deadline > executionContext.expiresAt * 1000
       || intent.deadline <= Date.now()) return { ok: false, reason: 'authority-expired' };
     const ownerKey = await operatorOwnerKey(executionContext.owner);
-    let proofBoundary: 'activity-proof-rpc' | 'activity-bind-storage' = 'activity-proof-rpc';
-    const trace = (outcome: 'started' | 'completed' | 'failed', result?: boolean, error?: unknown) => {
-      if (prospectiveAdmissionId === undefined) return;
-      try {
-        createLogger('operator-activity').info('Prospective Renovate admission boundary', {
-          boundary: proofBoundary, outcome,
-          admissionDigest: hashDiagnostic(JSON.stringify(['prospective-renovate-admission:v1', prospectiveAdmissionId])),
-          ...(outcome === 'completed' ? proofBoundary === 'activity-proof-rpc' ? { proofPresent: result } : { accepted: result } : {}),
-          ...(outcome === 'failed' ? { error: captureError(error) } : {}),
-        });
-      } catch { /* Diagnostics cannot change preparation or its original errors. */ }
-    };
-    if (prospectiveAdmissionId !== undefined) {
-      if (prospectiveAdmissionId !== intent.activityId || !/^[A-Za-z0-9_-]{1,128}$/.test(prospectiveAdmissionId)
-        || !this.#appEnv.OPERATOR_ACTIVITY
-        || this.#appEnv.OPERATOR_ACTIVITY.idFromName(prospectiveAdmissionId).toString() !== this.ctx.id.toString()) {
+    return this.ctx.storage.transaction<ActivityAdmissionResult>(async tx => {
+      if (await tx.get(APPLICATION_RETIREMENT) !== undefined || await applicationFenced(tx)) {
         return { ok: false, reason: 'admission-denied' };
       }
-      trace('started');
-      try {
-        const proof = await this.#appEnv.OPERATOR_REGISTRY.getByName('registry')
-          .readProspectiveRenovateAdmission(prospectiveAdmissionId);
-        trace('completed', !!proof);
-        if (!proof || proof.activityId !== prospectiveAdmissionId) return { ok: false, reason: 'admission-denied' };
-      } catch (error) {
-        trace('failed', undefined, error);
-        throw error;
-      }
-      proofBoundary = 'activity-bind-storage';
-      trace('started');
-    }
-    try {
-      const result = await this.ctx.storage.transaction<ActivityAdmissionResult>(async tx => {
-        if (await tx.get('prospective-retirement') || await tx.get(DISPATCHER_DEPLOYMENT_RETIREMENT)) {
-          return { ok: false, reason: 'admission-denied' };
-        }
-        if (await tx.get('admission')) return { ok: false, reason: 'already-prepared' };
-        if (prospectiveAdmissionId !== undefined) {
-          const previous = await tx.get<string>('prospective-admission');
-          if (previous && previous !== prospectiveAdmissionId) return { ok: false, reason: 'admission-denied' };
-          await tx.put('prospective-admission', prospectiveAdmissionId);
-        }
-        await tx.put<AdmissionState>('admission', { intent, phase: 'prepared', receipt: null, executionContext,
-          invocationJson, ownerKey, inferenceRecoveryVersion: 1,
-          ...(boundary ? { boundary: structuredClone(boundary) } : {}), updatedAt: Date.now() });
-        return { ok: true, phase: 'prepared' };
-      });
-      trace('completed', result.ok);
-      return result;
-    } catch (error) {
-      trace('failed', undefined, error);
-      throw error;
-    }
+      if (await tx.get('admission')) return { ok: false, reason: 'already-prepared' };
+      await tx.put<AdmissionState>('admission', { intent, phase: 'prepared', receipt: null, executionContext,
+        invocationJson, ownerKey, ...(boundary ? { boundary: structuredClone(boundary) } : {}), updatedAt: Date.now() });
+      return { ok: true, phase: 'prepared' };
+    });
   }
 
   /** Parent-only read for a stopping session; contains no human or start credentials. */
   async getBoundaryStartBinding(activityId: string): Promise<BoundaryActivityBinding | null> {
-    this.#resumeDispatcherOnEntry();
     const state = await this.ctx.storage.get<AdmissionState>('admission');
     return state?.intent.activityId === activityId && state.boundary
       ? structuredClone(state.boundary) : null;
@@ -1026,7 +867,6 @@ export class OperatorActivity extends Agent {
   /** Parent-only non-driving terminal metadata; no result bytes, JWT or capability leaves this read. */
   async getBoundaryPublicationState(activityId: string): Promise<{ binding: BoundaryActivityBinding;
     generation: number; status: 'completed' | 'failed'; collected: boolean } | null> {
-    this.#resumeDispatcherOnEntry();
     const state = await this.ctx.storage.get<AdmissionState>('admission');
     if (state?.intent.activityId !== activityId || !state.boundary || !state.drive
       || state.drive.generation < 1 || state.phase !== 'queued'
@@ -1043,7 +883,6 @@ export class OperatorActivity extends Agent {
     resultDigest: string; packets: Array<{ lane: string; name: string; mediaType: string;
       size: number; sha256: string; locator: string }>;
   } | null> {
-    this.#resumeDispatcherOnEntry();
     const state = await this.ctx.storage.get<AdmissionState>('admission');
     if (!state?.boundary || state.intent.activityId !== activityId || state.phase !== 'queued'
       || !state.webhook?.consumed || !state.drive || !['completed', 'failed'].includes(state.drive.status)
@@ -1071,7 +910,6 @@ export class OperatorActivity extends Agent {
 
   /** Stop's exact binding wins durably over prepared, admitting and queued starts. */
   async cancelBoundaryStart(binding: BoundaryActivityBinding): Promise<{ ok: boolean }> {
-    this.#resumeDispatcherOnEntry();
     if (!boundaryBindingSchema.safeParse(binding).success) return { ok: false };
     const result = await this.ctx.storage.transaction(async tx => {
       const state = await tx.get<AdmissionState>('admission');
@@ -1086,10 +924,7 @@ export class OperatorActivity extends Agent {
       return { ok: true };
     });
     if (result.ok) {
-      for (const flight of this.#inferenceFlights.values()) flight.controller.abort();
-      for (const flight of this.#nativeFlights.values()) flight.controller.abort();
-      for (const controller of this.#sdkHttpControllers) controller.abort();
-      this.#nativeBindings.clear();
+      for (const controller of this.#modelControllers) controller.abort();
       await this.publishBrowserSummary().catch(() => {});
     }
     return result;
@@ -1133,7 +968,6 @@ export class OperatorActivity extends Agent {
 
   /** Replace protected authority only through same-owner reauthentication. */
   async reauthenticate(human: VerifiedHumanAccessClaims, accessJwt: string): Promise<OperatorExecutionProjection> {
-    this.#resumeDispatcherOnEntry();
     const record = await this.ctx.storage.get<AdmissionState>('admission');
     if (!record?.executionContext) throw new AppError('NOT_FOUND', 404, 'Operator execution context not found');
     const previous = record.executionContext;
@@ -1154,7 +988,6 @@ export class OperatorActivity extends Agent {
 
   /** Authorize the pre-index start gap from the durable owner binding, without exposing prepared state. */
   async ownsPrepared(ownerKey: string): Promise<boolean> {
-    this.#resumeDispatcherOnEntry();
     if (!syncDigest.safeParse(ownerKey).success) return false;
     const state = await this.ctx.storage.get<AdmissionState>('admission');
     return state?.ownerKey === ownerKey && (state.phase === 'prepared' || state.phase === 'admitting');
@@ -1227,50 +1060,33 @@ export class OperatorActivity extends Agent {
   async #readApplicationDelivery(authority: OriginalExecutionProof): Promise<ApplicationExecutionFacts> {
     return this.ctx.storage.transaction<ApplicationExecutionFacts>(async tx => {
       const snapshot: ApplicationExecutionSnapshot = { state: await tx.get<AdmissionState>('admission'),
-        bound: await tx.get<string>('prospective-admission'), retirement: await tx.get<string>('prospective-retirement'),
-        ownedSession: await tx.get<unknown>('ownedSession'), publication: undefined, entries: new Map() };
-      if (!authority.ledger.ok || !authority.ledger.receipt || !authority.original.pins
+        retirement: await tx.get<string>(APPLICATION_RETIREMENT),
+        ownedSession: await tx.get<unknown>('ownedSession'), entries: new Map() };
+      if (await applicationFenced(tx) || !authority.ledger.ok || !authority.ledger.receipt || !authority.original.pins
         || !await this.#applicationExecutionBinding(authority, snapshot)) return { status: 'unavailable' };
       const lease = await tx.get<DispatcherLease>(DISPATCHER_LEASE);
       const generation = authority.original.generation ?? lease?.generation;
       const origin = authority.original.delivery!;
       if (!Number.isSafeInteger(generation) || generation! < 1) return { status: 'unavailable' };
-      const parsed = applicationDeliveryProofSchema.safeParse(await tx.get(applicationDeliveryKey(generation!, origin.submissionId)));
+      const parsed = applicationDeliveryProofSchema.safeParse(await tx.get(applicationDeliveryKey(generation!, origin.deliveryDigest)));
       if (!parsed.success) return { status: 'unavailable' };
       const proof = parsed.data, state = snapshot.state!;
       if (proof.activityId !== authority.original.activityId || proof.ownerKey !== authority.original.ownerKey
         || proof.generation !== generation || proof.artifactDigest !== authority.original.pins.bundleDigest
         || proof.artifactDigest !== state.executionContext?.artifactDigest || proof.inputDigest !== state.receipt?.intentDigest
-        || proof.receipt.submissionId !== origin.submissionId || proof.receipt.uid !== origin.uid
-        || proof.delivery.digest !== origin.deliveryDigest || proof.terminalAt > Date.now()
-        || Date.parse(proof.receipt.acceptedAt) > proof.terminalAt) return { status: 'unavailable' };
-      if (lease?.generation === proof.generation && (lease.artifactDigest !== proof.artifactDigest
-        || lease.inputDigest !== proof.inputDigest || lease.expiresAt !== Math.floor(state.receipt!.deadline / 1000) * 1000)) return { status: 'unavailable' };
-      const app = lease?.application;
-      const deliverySchema = z.strictObject({ token: z.string().min(1), ordinal: z.number().int().positive().safe() });
-      const currentDelivery = deliverySchema.safeParse(app?.delivery);
-      const currentDigest = currentDelivery.success && createHash('sha256').update(currentDelivery.data.token).digest('hex');
-      const confirmed = app?.pending?.confirmed;
-      const pendingFence = !!app?.pending && !!confirmed
-        && lease?.submissionId === origin.submissionId && !!lease.receipt
-        && this.#normalReceiptMatches(lease.receipt, proof.receipt)
-        && confirmed.delivery.ordinal === proof.delivery.ordinal
-        && createHash('sha256').update(confirmed.delivery.token).digest('hex') === origin.deliveryDigest
-        && app.pending.delivery.ordinal === proof.delivery.ordinal + 1
-        && app.pending.delivery.token !== confirmed.delivery.token;
-      const advanced = currentDelivery.success && currentDigest !== origin.deliveryDigest
-        && currentDelivery.data.ordinal > proof.delivery.ordinal;
-      const completedFence = app?.completed === true && currentDigest === origin.deliveryDigest
-        && lease?.settledSubmissionId === origin.submissionId && !!lease.receipt
-        && this.#normalReceiptMatches(lease.receipt, proof.receipt);
-      const generationFence = !!state.drive && Number.isSafeInteger(state.drive.generation) && state.drive.generation > proof.generation
-        && !!state.diagnosticFence && Number.isSafeInteger(state.diagnosticFence.generation) && state.diagnosticFence.generation >= proof.generation
-        && ['unknown', 'cancel-requested', 'failed'].includes(state.drive.status);
-      if (!(lease?.generation === proof.generation && (advanced || pendingFence || completedFence) || generationFence)
-        || authority.current.deadline <= Date.now()) return { status: 'unavailable' };
+        || proof.delivery.digest !== origin.deliveryDigest || !validDelivery(proof)) return { status: 'unavailable' };
+      if (!lease || lease.hosting !== 'application' || lease.generation !== proof.generation
+        || lease.artifactDigest !== proof.artifactDigest || lease.inputDigest !== proof.inputDigest
+        || lease.expiresAt !== state.receipt?.deadline || lease.application.delivery.ordinal <= proof.delivery.ordinal
+        // A settled reply is not a retired business step. The fresh consumer may
+        // still publish, so do not release its claim until that decision commits.
+        || lease.application.delivery.ordinal === proof.delivery.ordinal + 1 && !lease.application.completed && !lease.assessment
+        || hashDiagnostic(lease.application.delivery.token) === origin.deliveryDigest || authority.current.deadline <= Date.now()) {
+        return { status: 'unavailable' };
+      }
       return { status: 'delivery', activityId: proof.activityId, generation: proof.generation,
         releaseDigest: proof.artifactDigest, inputDigest: proof.inputDigest, terminalAt: proof.terminalAt,
-        sdkSubmissionId: proof.receipt.submissionId, settled: true, fenced: true,
+        settled: true, fenced: true,
         outcome: proof.outcome, noExternalWrites: proof.noExternalWrites };
     });
   }
@@ -1309,7 +1125,6 @@ export class OperatorActivity extends Agent {
         // authority deadline. No runtime binding or active Activity is invented.
         const proof: OriginalExecutionProof = { original, ledger: request.ledger, current: { deadline: request.deadline } };
         if (snapshot.state && snapshot.state.ownerKey !== original.ownerKey) return { resettable: false, reason: 'original-stored-owner-mismatch' };
-        if (snapshot.publication !== undefined) return { resettable: false, reason: 'publication-present' };
         if (snapshot.ownedSession !== undefined) return { resettable: false, reason: 'owned-session-present' };
         if (request.ledger.ok && request.ledger.receipt === null && snapshot.state?.phase === 'queued') {
           return { resettable: false, reason: 'ledger-missing' };
@@ -1317,7 +1132,7 @@ export class OperatorActivity extends Agent {
         if (request.ledger.ok && request.ledger.receipt) {
           if (request.ledger.receipt.activityId !== original.activityId) return { resettable: false, reason: 'ledger-activity-mismatch' };
           if (request.ledger.receipt.installationId !== original.installationId) return { resettable: false, reason: 'ledger-installation-mismatch' };
-          if (!sameDispatcherPhaseValue(snapshot.state?.receipt, request.ledger.receipt)) return { resettable: false, reason: 'ledger-local-receipt-mismatch' };
+          if (!sameApplicationValue(snapshot.state?.receipt, request.ledger.receipt)) return { resettable: false, reason: 'ledger-local-receipt-mismatch' };
         }
         if (!await this.#applicationExecutionBinding(proof, snapshot)) return { resettable: false, reason: 'original-binding-mismatch' };
         const state = snapshot.state;
@@ -1345,12 +1160,10 @@ export class OperatorActivity extends Agent {
         const journal = entries.get(DISPATCHER_JOURNAL) as DispatcherJournal | undefined;
         if (!state?.receipt || !isManagementReceipt(state.receipt) || !state.executionContext) return { resettable: false, reason: 'original-admission-missing' };
         const lease = entries.get(DISPATCHER_LEASE) as DispatcherLease | undefined;
-        const profile = entries.get(DISPATCHER_PROFILE_LEASE) as DispatcherLease | undefined;
-        if (!entries.has(DISPATCHER_JOURNAL) && !entries.has(DISPATCHER_OPERATIONS)) return { resettable: false, reason: 'journal-missing' };
-        const generation = entries.has(DISPATCHER_JOURNAL) ? journal?.generation : (lease ?? profile)?.generation;
-        if (!Number.isSafeInteger(generation) || generation! < 1) return { resettable: false,
-          reason: entries.has(DISPATCHER_JOURNAL) ? 'journal-header-malformed' : 'legacy-generation-unavailable' };
-        const accounting = applicationJournalAccounting(entries, generation!);
+        if (!journal) return { resettable: false, reason: 'journal-missing' };
+        const generation = journal.generation;
+        if (!Number.isSafeInteger(generation) || generation < 1) return { resettable: false, reason: 'journal-header-malformed' };
+        const accounting = applicationJournalAccounting(entries, generation, original.activityId, undefined, state.ownerKey);
         if (!accounting.ok) return { resettable: false, reason: accounting.reason };
         if (!state.drive) return { resettable: false, reason: 'drive-missing' };
         if (!Number.isSafeInteger(state.drive.generation) || state.drive.generation < 1) return { resettable: false, reason: 'drive-generation-malformed' };
@@ -1359,35 +1172,10 @@ export class OperatorActivity extends Agent {
         if (!state.diagnosticFence) return { resettable: false, reason: 'generation-fence-missing' };
         if (!Number.isSafeInteger(state.diagnosticFence.generation) || state.diagnosticFence.generation < 0) return { resettable: false, reason: 'generation-fence-malformed' };
         if (state.diagnosticFence.generation < generation!) return { resettable: false, reason: 'generation-fence-stale' };
-        if (entries.has(DISPATCHER_LEASE) && !lease || entries.has(DISPATCHER_PROFILE_LEASE) && !profile) {
+        if (!lease || lease.generation !== generation || lease.artifactDigest !== state.executionContext.artifactDigest
+          || lease.inputDigest !== state.receipt.intentDigest || lease.expiresAt !== state.receipt.deadline) {
           return { resettable: false, reason: 'lease-binding-mismatch' };
         }
-        for (const value of [lease, profile]) {
-          if (value && (value.generation !== generation
-            || value.artifactDigest !== state.executionContext.artifactDigest
-            || value.inputDigest !== state.receipt.intentDigest
-            || value.expiresAt !== Math.floor(state.receipt.deadline / 1000) * 1000)) return { resettable: false, reason: 'lease-binding-mismatch' };
-        }
-        const chunks = [...entries].filter(([key]) => key.startsWith(APPLICATION_SETTLEMENT_PREFIX));
-        const confirmed = lease?.application?.pending?.confirmed;
-        if (confirmed && 'settlementRef' in confirmed) {
-          const reference = z.strictObject({ bytes: z.number().int().positive().safe()
-            .max(dispatcherCapacities(state.receipt.selection.operator.policy).assessmentBytes + 64 * 1024), sha256: syncDigest })
-            .safeParse(confirmed.settlementRef);
-          if (!reference.success || chunks.length !== Math.ceil(reference.data.bytes / APPLICATION_SETTLEMENT_CHUNK_BYTES)) {
-            return { resettable: false, reason: 'unbound-settlement-cache' };
-          }
-          for (const [key, value] of chunks) {
-            const index = Number(key.slice(`${APPLICATION_SETTLEMENT_PREFIX}${generation}:`.length));
-            const chunk = z.strictObject({ bytes: z.number().int().positive(), sha256: syncDigest }).safeParse(value);
-            if (!Number.isSafeInteger(index) || index < 0 || index >= chunks.length
-              || key !== `${APPLICATION_SETTLEMENT_PREFIX}${generation}:${index}` || !chunk.success
-              || chunk.data.bytes !== Math.min(APPLICATION_SETTLEMENT_CHUNK_BYTES,
-                reference.data.bytes - index * APPLICATION_SETTLEMENT_CHUNK_BYTES)) {
-              return { resettable: false, reason: 'unbound-settlement-cache' };
-            }
-          }
-        } else if (chunks.length) return { resettable: false, reason: 'unbound-settlement-cache' };
         if (!accounting.noExternalWrites) return { resettable: false, reason: 'source-write' };
         if (request.deadline <= Date.now()) return { resettable: false, reason: 'authority-expired' };
         return success('fenced-no-write', generation!);
@@ -1421,7 +1209,7 @@ export class OperatorActivity extends Agent {
         const state = snapshot.state;
         // Keep the original storage fence. It also rejects a delayed preparation
         // when the independently verified ledger and local Activity were absent.
-        await tx.put('prospective-retirement', authority.original.activityId);
+        await tx.put(APPLICATION_RETIREMENT, authority.original.activityId);
         if (state && !state.drive) {
           const now = Date.now();
           if (state.phase !== 'queued') {
@@ -1456,11 +1244,10 @@ export class OperatorActivity extends Agent {
       deadline: z.number().int().positive().safe(), human: owner.extend({ expiresAt: z.number().int().positive() }) }),
     original: z.strictObject({ activityId: syncIdentity, installationId: syncIdentity, operatorId: syncIdentity,
       sourceRepositoryId: z.number().int().positive().safe(), ownerKey: syncDigest, owner,
-      invocationJson: z.string().optional(), binding: z.enum(['legacy', 'activity']),
-      delivery: z.strictObject({ submissionId: z.string().min(1).max(128), uid: z.string().min(1).max(512),
-        deliveryDigest: syncDigest }).optional(), generation: z.number().int().positive().safe().optional(), pins: z.strictObject({
+      invocationJson: z.string().optional(),
+      delivery: z.strictObject({ deliveryDigest: syncDigest }).optional(), generation: z.number().int().positive().safe().optional(), pins: z.strictObject({
         operatorRevision: z.number().int().positive().safe(), installationRevision: z.number().int().positive().safe(),
-        controlsRevision: z.number().int().nonnegative().safe(), releaseId: syncIdentity, bundleDigest: syncDigest }).nullable() }),
+        controlsRevision: z.number().int().nonnegative().safe(), releaseId: syncIdentity, bundleDigest: syncDigest }) }),
     ledger: z.union([z.strictObject({ ok: z.literal(false) }),
       z.strictObject({ ok: z.literal(true), receipt: z.unknown() })]),
     observationLoggingEnabled: z.boolean().optional(), proofVersion: syncDigest.optional(),
@@ -1472,7 +1259,6 @@ export class OperatorActivity extends Agent {
       || original.ownerKey !== await operatorOwnerKey({ ...original.owner, audiences: [...original.owner.audiences] })
       || current.sourceId !== String(original.sourceRepositoryId)
       || current.sourceRepositoryId !== original.sourceRepositoryId
-      || original.binding === 'activity' && !original.pins
       || authority.ledger.ok !== true || !this.#appEnv.OPERATOR_ACTIVITY
       || this.#appEnv.OPERATOR_ACTIVITY.idFromName(original.activityId).toString() !== this.ctx.id.toString()
       || original.invocationJson !== undefined && (new TextEncoder().encode(original.invocationJson).byteLength > 64 * 1024
@@ -1494,8 +1280,8 @@ export class OperatorActivity extends Agent {
     let capture: RawCapture | undefined;
     try {
       const state = await this.ctx.storage.get<AdmissionState>('admission');
-      const bound = await this.ctx.storage.get<string>('prospective-admission');
-      const retirement = await this.ctx.storage.get<string>('prospective-retirement');
+      if (await applicationFenced(this.ctx.storage)) return {};
+      const retirement = await this.ctx.storage.get<string>(APPLICATION_RETIREMENT);
       // Ownership and immutable admission policy authorize capture independently
       // of execution safety, so raw evidence survives an unsafe-record refusal.
       if (state?.receipt && isManagementReceipt(state.receipt)
@@ -1503,7 +1289,7 @@ export class OperatorActivity extends Agent {
         && (state.receipt.selection.operator.policy.loggingEnabled === undefined
           || typeof state.receipt.selection.operator.policy.loggingEnabled === 'boolean')
         && await this.#applicationExecutionBinding(authority,
-          { state, bound, retirement, publication: undefined, ownedSession: undefined, entries: new Map() })) {
+          { state, retirement, ownedSession: undefined, entries: new Map() })) {
         capture = createRawCapture({ enabled: true, binding: {
           ownerKey: authority.original.ownerKey, installationId: authority.original.installationId,
           releaseId: state.receipt.selection.release.id, captureId: crypto.randomUUID(),
@@ -1511,8 +1297,8 @@ export class OperatorActivity extends Agent {
         storage: () => createOwnerRawCaptureStorage(this.#appEnv, this.ctx.storage, async () => {
           const current = await this.ctx.storage.get<AdmissionState>('admission');
           if (!current || current.ownerKey !== state.ownerKey
-            || !sameDispatcherPhaseValue(current.executionContext?.owner, state.executionContext?.owner)
-            || !sameDispatcherPhaseValue(current.receipt, state.receipt)) throw new Error('Raw capture unavailable');
+            || !sameApplicationValue(current.executionContext?.owner, state.executionContext?.owner)
+            || !sameApplicationValue(current.receipt, state.receipt)) throw new Error('Raw capture unavailable');
         }), schedule: work => this.ctx.waitUntil(work) });
         capture.record('application-execution-ledger', () => authority.ledger);
         await capture.flush?.();
@@ -1529,7 +1315,7 @@ export class OperatorActivity extends Agent {
   }
 
   async #applicationExecutionSnapshot(tx: Pick<DurableObjectTransaction, 'get' | 'list'>,
-    capture?: RawCapture, fingerprint = false): Promise<ApplicationExecutionSnapshot> {
+    capture?: RawCapture, fingerprint = false, active?: VerifiedReplies): Promise<ApplicationExecutionSnapshot> {
     let hash = fingerprint ? createHash('sha256') : undefined;
     const observe = async (stage: string, value: unknown) => {
       try { hash?.update(JSON.stringify(captureRawValue({ stage, value }))); }
@@ -1538,64 +1324,47 @@ export class OperatorActivity extends Agent {
       catch { /* Failed optional archival is already incomplete; keep the proof independent. */ }
     };
     const state = await tx.get<AdmissionState>('admission');
-    const bound = await tx.get<string>('prospective-admission');
-    const retirement = await tx.get<string>('prospective-retirement');
-    await observe('application-execution-original', { state, bound, retirement });
+    if (await applicationFenced(tx)) throw new Error('Unsupported application state');
+    const retirement = await tx.get<string>(APPLICATION_RETIREMENT);
+    await observe('application-execution-original', { state, retirement });
     try {
-      const publication = await tx.get<unknown>(RENOVATE_PUBLICATION);
       const ownedSession = await tx.get<unknown>('ownedSession');
-      await observe('application-execution-local', { publication, ownedSession });
+      await observe('application-execution-local', { ownedSession });
       const entries = new Map<string, unknown>();
-      let startAfter: string | undefined;
-      for (;;) {
-        // KV listing includes complete values. A count-bounded page can still
-        // retain hundreds of MiB, so pull one value at a time without a total cutoff.
-        const page = await tx.list({ prefix: 'dispatcher:', limit: 1, noCache: true, ...(startAfter ? { startAfter } : {}) });
+      const previous = active?.previous;
+      const operationPrefix = `dispatcher:operation:${state?.drive?.generation}:`;
+      for await (const page of executionPages(tx, !!active, !!previous)) {
         for (const [key, value] of page) {
-          await observe('application-execution-runtime', [[key, value]]);
-          startAfter = key;
+          if (capture || fingerprint) await observe('application-execution-runtime', [[key, value]]);
           // Diagnostics are not execution/effect evidence and may arrive after a fence.
           if (key.startsWith('dispatcher:diagnostics:')) continue;
-          if (key.startsWith('dispatcher:operation:')) entries.set(key, applicationOperationProof(value));
-          else if (key === DISPATCHER_OPERATIONS) {
-            entries.set(key, value && typeof value === 'object' && !Array.isArray(value)
-              ? Object.fromEntries(Object.entries(value).map(([id, operation]) => [id, applicationOperationProof(operation)])) : null);
+          if (key.startsWith('dispatcher:operation:')) {
+            const proof = applicationOperationProof(value);
+            entries.set(key, proof);
+            if (previous && key.startsWith(operationPrefix)) {
+              const responseKey = `dispatcher:response:${key.slice(operationPrefix.length)}`;
+              // The journal and all operation bindings are read afresh in this
+              // transaction. Only an unchanged completed slot can reuse its digest.
+              if (previous.has(responseKey) && sameApplicationValue(previous.get(key), proof)) {
+                entries.set(responseKey, previous.get(responseKey));
+              } else {
+                const reply = await tx.get(responseKey, { noCache: true });
+                if (reply !== undefined) entries.set(responseKey, responseProof(reply));
+              }
+            }
           } else if (key === DISPATCHER_LEASE || key === DISPATCHER_PROFILE_LEASE || key === DISPATCHER_JOURNAL
             || key === `dispatcher:result:${state?.drive?.generation}`) entries.set(key, value);
-          else if (key.startsWith(APPLICATION_SETTLEMENT_PREFIX)) {
-            entries.set(key, value instanceof Uint8Array
-              ? { bytes: value.byteLength, sha256: createHash('sha256').update(value).digest('hex') } : null);
-          } else if (key.startsWith('dispatcher:inference-attempt:') && !key.endsWith(':response')) {
-            // Actual functional writer format, not diagnostic attempt counters.
-            const attempt = value as DispatcherInferenceAttempt | null;
-            entries.set(key, attempt && typeof attempt === 'object' ? { index: attempt.index, ordinal: attempt.ordinal,
-              phase: attempt.phase, notBefore: attempt.notBefore, successor: attempt.successor,
-              classification: attempt.classification, responseKey: attempt.responseKey, responseDigest: attempt.responseDigest } : null);
-          } else if (key.startsWith('dispatcher:native-handle:')) {
-            const reference = value as { generation?: unknown; operationId?: unknown; deliveryToken?: unknown } | null;
-            entries.set(key, reference && typeof reference === 'object' ? { generation: reference.generation,
-              operationId: reference.operationId, deliveryToken: reference.deliveryToken } : null);
-          } else if (key.startsWith('dispatcher:native-wire:')) {
-            entries.set(key, typeof value === 'string' ? value : null);
-          } else if (key.startsWith('dispatcher:inference-owner:')) {
-            entries.set(key, typeof value === 'number' ? value : null);
-          } else if (key.startsWith(APPLICATION_DELIVERY_PREFIX)) {
+          else if (key.startsWith(APPLICATION_DELIVERY_PREFIX)) {
             const proof = applicationDeliveryProofSchema.safeParse(value);
             entries.set(key, proof.success ? proof.data : null);
-          } else if (key.startsWith('dispatcher:response:') || key.startsWith('dispatcher:native-response:')
-            || key.startsWith('dispatcher:inference-attempt:') && key.endsWith(':response')) {
-            const response = value as { body?: unknown; bytes?: unknown } | null;
-            const body = response && typeof response === 'object' ? response.body : undefined;
-            const bytes = response && typeof response === 'object' ? response.bytes : undefined;
-            entries.set(key, typeof body === 'string' ? { sha256: createHash('sha256').update(body).digest('hex') }
-              : bytes instanceof Uint8Array ? { sha256: createHash('sha256').update(bytes).digest('hex') } : true);
+          } else if (key.startsWith('dispatcher:response:')) {
+            entries.set(key, responseProof(value));
           } else if (/^dispatcher:result:[1-9][0-9]*$/.test(key)) {
             entries.set(key, true);
           } else entries.set('unexpected-runtime-state', true); // One presence bit fences work; payloads and their keys add no proof.
         }
-        if (page.size === 0) break;
       }
-      return { state, bound, retirement, publication, ownedSession, entries,
+      return { state, retirement, ownedSession, entries,
         ...(hash ? { captureFingerprint: hash.digest('hex') } : {}) };
     } catch (error) {
       capture?.record('application-execution-error', () => error);
@@ -1606,7 +1375,7 @@ export class OperatorActivity extends Agent {
   async #applicationExecutionBinding(authority: OriginalExecutionProof,
     snapshot: ApplicationExecutionSnapshot): Promise<boolean> {
     const { original, ledger } = authority;
-    if (!ledger.ok || ledger.receipt === undefined || snapshot.bound !== undefined && snapshot.bound !== original.activityId
+    if (!ledger.ok || ledger.receipt === undefined || !original.pins
       || snapshot.retirement !== undefined && snapshot.retirement !== original.activityId) return false;
     const state = snapshot.state;
     if (state === undefined) return ledger.receipt === null;
@@ -1623,7 +1392,6 @@ export class OperatorActivity extends Agent {
     }).safeParse(state).success) return false;
     if (state.boundary || state.review || state.webhook || Object.keys(state.syncOperations ?? {}).length
       || Object.keys(state.approvedPackets ?? {}).length) return false;
-    if (original.binding === 'legacy' ? snapshot.bound !== original.activityId : snapshot.bound !== undefined) return false;
     if (!state.executionContext || !('installationId' in state.intent)
       || state.intent.activityId !== original.activityId || state.ownerKey !== original.ownerKey
       || state.intent.installationId !== original.installationId || state.intent.operatorId !== original.operatorId
@@ -1635,16 +1403,16 @@ export class OperatorActivity extends Agent {
       || state.executionContext.owner.subject !== original.owner.subject
       || state.executionContext.owner.issuer !== original.owner.issuer
       || state.executionContext.owner.email.toLowerCase() !== original.owner.email.toLowerCase()
-      || !sameDispatcherPhaseValue([...state.executionContext.owner.audiences].sort(), [...original.owner.audiences].sort())) return false;
+      || !sameApplicationValue([...state.executionContext.owner.audiences].sort(), [...original.owner.audiences].sort())) return false;
     const pins = original.pins;
-    if (pins && (state.intent.expectedRevision !== pins.operatorRevision
+    if (state.intent.expectedRevision !== pins.operatorRevision
       || state.intent.expectedInstallationRevision !== pins.installationRevision
       || state.intent.expectedControlsRevision !== pins.controlsRevision
-      || state.executionContext.artifactDigest !== pins.bundleDigest)) return false;
+      || state.executionContext.artifactDigest !== pins.bundleDigest) return false;
     if (state.phase !== 'queued') return ledger.receipt === null && state.receipt === null;
     const receipt = ledger.receipt;
     if (!receipt || !state.receipt || !isManagementReceipt(state.receipt)
-      || !sameDispatcherPhaseValue(state.receipt, receipt)
+      || !sameApplicationValue(state.receipt, receipt)
       || receipt.activityId !== original.activityId || receipt.installationId !== original.installationId
       || receipt.intentDigest !== state.intent.intentDigest || receipt.deadline !== state.intent.deadline
       || receipt.expectedInstallationRevision !== state.intent.expectedInstallationRevision
@@ -1659,14 +1427,14 @@ export class OperatorActivity extends Agent {
       && selection.operator.revision === state.intent.expectedRevision && selection.controlsRevision === state.intent.expectedControlsRevision
       && selection.release.bundleDigest === state.executionContext.artifactDigest
       && await sha256(JSON.stringify(selection.installation.policy)) === state.executionContext.policyDigest
-      && (!pins || selection.release.id === pins.releaseId);
+      && selection.release.applicationVersion === 3 && selection.release.id === pins.releaseId;
   }
 
   async #applicationNeverStarted(authority: OriginalExecutionProof,
     snapshot: ApplicationExecutionSnapshot): Promise<boolean> {
     const { state, entries } = snapshot;
     const ledger = authority.ledger.ok ? authority.ledger.receipt : undefined;
-    if (ledger === undefined || snapshot.publication !== undefined || snapshot.ownedSession !== undefined) return false;
+    if (ledger === undefined || snapshot.ownedSession !== undefined) return false;
     const lease = entries.get(DISPATCHER_LEASE) as DispatcherLease | undefined;
     const binding = state?.diagnosticBinding;
     // 5a4c2eaf: the durable generation-1 diagnostic fence, not absence of a
@@ -1684,46 +1452,12 @@ export class OperatorActivity extends Agent {
       if (state.drive && !neverStartedDispatcherCancellation(state, lease) && !neverLeased) return false;
     } else if (state && (ledger !== null || state.receipt || state.drive
       || state.phase !== 'prepared' && !(state.phase === 'cancelled' && snapshot.retirement === authority.original.activityId))) return false;
-    for (const [key, value] of entries) {
-      if (key !== DISPATCHER_PROFILE_LEASE || !neverLeased || !this.#applicationBootstrapOnly(state!, value)) return false;
-    }
-    return authority.current.deadline > Date.now();
-  }
-
-  /** 266843f1: read-only compatibility decoder for the exact original unsubmitted
-   * profile envelope. No new phase policy or inferred admission is allowed here. */
-  #applicationBootstrapOnly(state: AdmissionState, value: unknown): boolean {
-    if (!state.receipt || !isManagementReceipt(state.receipt) || !value || typeof value !== 'object') return false;
-    const profile = value as DispatcherLease;
-    const { selection } = state.receipt;
-    const deployment = profile.deployment;
-    const descriptor = JSON.parse(selection.manifestJson);
-    const serial = !hasApplicationWorkflow(selection.manifestJson) && selection.release.intentVersion === '4'
-      && descriptor?.id === 'renovate-dispatcher' && descriptor.profile === 'dispatcher' && descriptor.intentVersion === '4';
-    return profile.generation === 1 && profile.hosting === 'normal' && profile.status === 'admitting'
-      && profile.submissionId === null && profile.expiresAt === Math.floor(state.intent.deadline / 1000) * 1000
-      && profile.artifactDigest === state.executionContext?.artifactDigest && profile.inputDigest === state.receipt.intentDigest
-      && typeof profile.connectionSecretCiphertext === 'string' && profile.connectionSecretCiphertext.length > 0
-      && Object.keys(profile).every(key => ['generation', 'artifactDigest', 'inputDigest', 'expiresAt', 'submissionId',
-        'status', 'serial', 'hosting', 'publicSdkVersion', 'sdkProvenance', 'deployment', 'connectionSecretCiphertext'].includes(key))
-      && !!deployment && deployment.installationId === selection.installation.id && deployment.releaseId === selection.release.id
-      && deployment.bundleDigest === selection.release.bundleDigest && deployment.manifestDigest === selection.release.manifestDigest
-      && deployment.sourceCommit === selection.release.sourceCommit && deployment.compilerCommit === selection.release.provenance?.compilerCommit
-      && Number.isSafeInteger(deployment.connectionRevision) && deployment.connectionRevision > 0
-      && typeof deployment.workerName === 'string' && deployment.workerName.length > 0
-      && typeof deployment.workerVersionId === 'string' && deployment.workerVersionId.length > 0
-      && typeof deployment.controlOrigin === 'string' && deployment.controlOrigin.length > 0
-      && Object.keys(deployment).every(key => ['installationId', 'releaseId', 'connectionRevision', 'workerName',
-        'workerVersionId', 'sourceCommit', 'compilerCommit', 'manifestDigest', 'bundleDigest', 'controlOrigin'].includes(key))
-      && (serial ? !!profile.serial && sameDispatcherPhaseValue(profile.serial,
-        createDispatcherPhaseState('submission', createHash('sha256').update(JSON.stringify(state.receipt)).digest('hex'), {
-          deliveryToken: profile.serial.current.deliveryToken, idempotencyKey: profile.serial.current.idempotencyKey,
-        })) : profile.serial === undefined);
+    return entries.size === 0 && authority.current.deadline > Date.now();
   }
 
   async #applicationExecutionVersion(authority: OriginalExecutionProof, snapshot: ApplicationExecutionSnapshot): Promise<string> {
-    return sha256(JSON.stringify([authority.original, authority.ledger, snapshot.state, snapshot.bound,
-      snapshot.retirement, snapshot.publication, snapshot.ownedSession, [...snapshot.entries]]));
+    return sha256(JSON.stringify([authority.original, authority.ledger, snapshot.state,
+      snapshot.retirement, snapshot.ownedSession, [...snapshot.entries]]));
   }
 
   async #applicationCompletedExecution(authority: ApplicationExecutionAuthority,
@@ -1735,124 +1469,35 @@ export class OperatorActivity extends Agent {
       || !Number.isSafeInteger(lease.generation) || lease.generation < 1 || lease.generation !== state.drive.generation
       || state.diagnosticFence?.uncertain && state.diagnosticFence.generation >= lease.generation
       || !Number.isSafeInteger(lease.terminalAt) || lease.terminalAt! <= 0 || lease.terminalAt! > Date.now()
-      || !lease.submissionId || lease.settledSubmissionId !== lease.submissionId
       || lease.inputDigest !== state.receipt.intentDigest || lease.artifactDigest !== state.executionContext?.artifactDigest
-      || !entries.has(`dispatcher:result:${lease.generation}`)
-      || !sameDispatcherPhaseValue(state.drive.result, entries.get(`dispatcher:result:${lease.generation}`))
-      || entries.has(DISPATCHER_PROFILE_LEASE) || snapshot.publication !== undefined) return { status: 'unavailable' };
-    if (lease.expiresAt !== Math.floor(state.receipt.deadline / 1000) * 1000) return { status: 'unavailable' };
-    if (lease.hosting === 'normal') {
-      const wire = lease.wire, deployment = lease.deployment;
-      if (!lease.receipt || !normalDispatcherReceiptSchema.safeParse(lease.receipt).success
-        || !this.#normalSettlementObserved(lease) || !wire || !deployment
-        || wire.id !== `${authority.original.activityId}-g${lease.generation}`
-        || wire.activityId !== authority.original.activityId || wire.generation !== lease.generation
-        || wire.installationId !== authority.original.installationId
-        || wire.releaseId !== state.receipt.selection.release.id
-        || wire.uid !== undefined && wire.uid !== lease.receipt.uid
-        || deployment.installationId !== wire.installationId || deployment.releaseId !== wire.releaseId
-        || deployment.workerVersionId !== wire.workerVersionId || deployment.connectionRevision !== wire.connectionRevision
-        || deployment.bundleDigest !== lease.artifactDigest) return { status: 'unavailable' };
-      if (lease.observation) this.#normalObservation(lease, lease.observation);
-    } else {
-      const receipt = lease.serial?.current.receipt;
-      if (!lease.sdkReleased || !receipt || receipt.submissionId !== lease.submissionId
-        || receipt.uid !== lease.serial?.uid) return { status: 'unavailable' };
+      || lease.hosting !== 'application' || !lease.application.completed || lease.assessment || lease.applicationCall
+      || lease.expiresAt !== state.receipt.deadline
+      || lease.application.resultDigest !== hashDiagnostic(JSON.stringify(state.drive.result))
+      || lease.application.checkpointDigest !== hashDiagnostic(JSON.stringify(state.drive.checkpoint))) return { status: 'unavailable' };
+    const accounting = applicationJournalAccounting(entries, lease.generation, authority.original.activityId, undefined, state.ownerKey);
+    if (!accounting.ok || accounting.attention !== lease.application.attention || authority.current.deadline <= Date.now()) {
+      return { status: 'unavailable' };
     }
-    if (!this.#applicationNoUnknownEffects(lease, entries) || authority.current.deadline <= Date.now()) return { status: 'unavailable' };
     return { status: 'value', activityId: authority.original.activityId, generation: lease.generation,
       releaseDigest: lease.artifactDigest, inputDigest: lease.inputDigest, terminalAt: lease.terminalAt!,
-      collected: true, settled: true, sdkSubmissionId: lease.submissionId, unknownEffects: false,
+      collected: true, settled: true, unknownEffects: false,
       result: z.json().parse(state.drive.result), checkpoint: z.json().parse(state.drive.checkpoint) };
-  }
-
-  #applicationNoUnknownEffects(lease: DispatcherLease, entries: Map<string, unknown>): boolean {
-    const journal = entries.get(DISPATCHER_JOURNAL) as DispatcherJournal | undefined;
-    const aggregate = entries.get(DISPATCHER_OPERATIONS) as Record<string, DispatcherOperationRecord> | undefined;
-    if (entries.has(DISPATCHER_JOURNAL) && (!journal || typeof journal !== 'object' || Array.isArray(journal))
-      || entries.has(DISPATCHER_OPERATIONS) && (!aggregate || typeof aggregate !== 'object' || Array.isArray(aggregate))) return false;
-    const prefix = `dispatcher:operation:${lease.generation}:`;
-    const records = [...entries].filter(([key]) => key.startsWith('dispatcher:operation:'));
-    if (records.some(([key]) => !key.startsWith(prefix)) || aggregate && records.length) return false;
-    const operations = aggregate ? Object.entries(aggregate)
-      : records.map(([key, record]) => [key.slice(prefix.length), record as DispatcherOperationRecord] as const);
-    if (journal && (journal.generation !== lease.generation || !Number.isSafeInteger(journal.count)
-      || journal.count < 0 || journal.nextOrdinal !== journal.count)) return false;
-    const ordinals = new Set<number>();
-    const charge = (ordinal: unknown) => {
-      if (!Number.isSafeInteger(ordinal) || (ordinal as number) < 0
-        || (ordinal as number) >= journal!.nextOrdinal || ordinals.has(ordinal as number)) return false;
-      ordinals.add(ordinal as number);
-      return true;
-    };
-    let unresolved = 0;
-    for (const [id, entry] of operations) {
-      if (!entry || entry.generation !== lease.generation || !syncDigest.safeParse(entry.requestDigest).success
-        || !['reserved', 'unknown', 'completed'].includes(entry.phase)) return false;
-      if (entry.phase !== 'completed') {
-        unresolved++;
-        // Known read/model work is not an external mutation; missing/unknown
-        // operation kinds and every uncertain write remain held.
-        if (entry.request) {
-          if (entry.request.method !== 'GET' || typeof entry.request.url !== 'string' || !entry.request.url.startsWith('https://')) return false;
-        } else {
-          const binding = entry.deliveryBinding ?? entry.phaseBinding;
-          const submissions = [lease.submissionId, ...(lease.serial?.previous.map(value => value.submissionId) ?? [])];
-          if (!binding || binding.resource !== 'inference' || !submissions.includes(binding.submissionId)
-            || !(entry.inference?.version === 1 && Number.isSafeInteger(entry.inference.attempt)
-              || entry.native && typeof entry.native.handle === 'string' && syncDigest.safeParse(entry.native.profileDigest).success
-              || entry.sdkHttp && typeof entry.sdkHttp.permitId === 'string' && Number.isSafeInteger(entry.sdkHttp.attempts))) return false;
-        }
-      }
-      if (journal) {
-        const attempts = entry.inference?.attempt ?? entry.native?.attempt ?? 1;
-        if (attempts > 1) {
-          if (entry.phase !== 'completed' || applicationInferenceAttemptAccounting(
-            entries, lease.generation, id, entry, journal.count, charge)) return false;
-        } else if (!charge(entry.ordinal)) return false;
-      }
-    }
-    return journal ? journal.count === ordinals.size && journal.unresolved === unresolved : !!aggregate;
-  }
-
-  /** Retired business entrypoint. New callers use the generic proof/fence pair. */
-  async retireProspectiveRenovatePreparation(_input: ProspectiveAdmission, _authority: ProspectiveReconciliationAuthority,
-    _observation?: ProspectiveObservationCapture): Promise<ReadableStream<Uint8Array>> {
-    return prospectiveReconciliationStream(false, async () => ({ retired: false, summary: null }));
   }
 
   /** Parent-safe discriminator used to require live installation authorization at start. */
   async getPreparedInstallationId(): Promise<string | null> {
-    this.#resumeDispatcherOnEntry();
     const intent = (await this.ctx.storage.get<AdmissionState>('admission'))?.intent;
     return intent && 'installationId' in intent ? intent.installationId : null;
   }
 
   /** Parent-safe activity identity read; no credential ciphertext or token. */
   async getExecutionContext(): Promise<OperatorExecutionProjection | null> {
-    this.#resumeDispatcherOnEntry();
     const context = (await this.ctx.storage.get<AdmissionState>('admission'))?.executionContext;
     return context ? projectOperatorExecution(context) : null;
   }
 
-  /** Parent-only source binding after server validation, before admission/start. Never SDK job data. */
-  async bindDispatcherOwnerSource(input: DispatcherOwnerSource): Promise<boolean> {
-    const parsed = z.strictObject({ bucket: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/),
-      sessionId: syncIdentity, sessionGeneration: z.number().int().positive().safe() }).safeParse(input);
-    if (!parsed.success) return false;
-    return this.ctx.storage.transaction(async tx => {
-      const state = await tx.get<AdmissionState>('admission');
-      if (!state?.executionContext || state.phase !== 'prepared' || state.receipt || state.drive
-        || !('installationId' in state.intent) || await tx.get(DISPATCHER_LEASE)) return false;
-      if (state.ownerSource) return sameDispatcherPhaseValue(state.ownerSource, parsed.data);
-      await tx.put<AdmissionState>('admission', { ...state, ownerSource: parsed.data });
-      return true;
-    });
-  }
-
   /** Parent-only runtime input; never returned by browser, webhook, or child capabilities. */
   async getRuntimePlan(): Promise<OperatorRuntimePlan | null> {
-    this.#resumeDispatcherOnEntry();
     return this.#readRuntimePlan();
   }
 
@@ -1863,20 +1508,17 @@ export class OperatorActivity extends Agent {
     recordActivityRpcCheckpoint(this.ctx, 'admission-read-completed');
     if (!state?.executionContext || !state.receipt || state.phase !== 'queued'
       || !await this.boundaryCurrent(state)) return null;
-    const prospectiveAdmissionId = await this.ctx.storage.get<string>('prospective-admission');
+    if (await applicationFenced(this.ctx.storage)) return null;
     return { activityId: state.intent.activityId, deadline: state.intent.deadline,
       invocationJson: state.invocationJson ?? 'null', receipt: structuredClone(state.receipt),
       executionContext: structuredClone(state.executionContext),
-      ...(state.ownerSource ? { ownerSource: structuredClone(state.ownerSource) } : {}),
       ...(state.inferenceSelection ? { inferenceSelection: structuredClone(state.inferenceSelection) } : {}),
       ...(state.configuredSelection ? { configuredSelection: structuredClone(state.configuredSelection) } : {}),
-      ...(state.authFailure ? { authFailure: structuredClone(state.authFailure) } : {}),
-      ...(prospectiveAdmissionId ? { prospectiveAdmissionId } : {}) };
+      ...(state.authFailure ? { authFailure: structuredClone(state.authFailure) } : {}) };
   }
 
   /** Persist only the projection derived from the exact admitted bundle digest. */
   async savePackageResources(input: unknown): Promise<void> {
-    this.#resumeDispatcherOnEntry();
     const projection = parseOperatorPackageResourceProjection(input);
     const plan = await this.getRuntimePlan();
     if (!plan) throw new Error('Package resource digest mismatch');
@@ -1887,7 +1529,6 @@ export class OperatorActivity extends Agent {
   }
 
   async getPackageResources(): Promise<OperatorPackageResourceProjection | null> {
-    this.#resumeDispatcherOnEntry();
     const value = await this.ctx.storage.get<unknown>('packageResources');
     return value == null ? null : structuredClone(parseOperatorPackageResourceProjection(value));
   }
@@ -1909,7 +1550,6 @@ export class OperatorActivity extends Agent {
   /** Parent-only accepted packet identity; no candidate bytes are stored in Activity state. */
   async saveApprovedPacketAttachment(input: unknown): Promise<{ ok: true; preparationId: string;
     attachment: ApprovedPacketRecord['attachment'] } | { ok: false }> {
-    this.#resumeDispatcherOnEntry();
     const parsed = approvedPacketSchema.safeParse(input);
     if (!parsed.success || parsed.data.bytes.byteLength !== parsed.data.size) return { ok: false };
     const actual = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', Uint8Array.from(parsed.data.bytes))))
@@ -1955,7 +1595,6 @@ export class OperatorActivity extends Agent {
   /** The container receives only descriptors accepted for this still-current boundary. */
   async readApprovedPacketAttachments(): Promise<{ schemaVersion: 1; activityId: string;
     files: ApprovedPacketRecord['attachment'][] }> {
-    this.#resumeDispatcherOnEntry();
     const state = await this.ctx.storage.get<AdmissionState>('admission');
     if (!state) return { schemaVersion: 1, activityId: '', files: [] };
     if (!state.boundary || !await this.boundaryCurrent(state) || !await this.approvedPacketClaimsCurrent(state)) {
@@ -1967,7 +1606,6 @@ export class OperatorActivity extends Agent {
 
   /** Activity-owned session state; immutable identity and profile, monotonic finite transitions. */
   async saveOwnedSession(input: unknown): Promise<{ ok: true } | { ok: false; reason: 'invalid' | 'conflict' }> {
-    this.#resumeDispatcherOnEntry();
     const value = input as Partial<OwnedOperatorSessionState>;
     const statuses = ['reserved', 'configuring', 'configured', 'starting', 'ready', 'stopping', 'stopped', 'unknown'];
     let profile;
@@ -2051,15 +1689,13 @@ export class OperatorActivity extends Agent {
   }
 
   async getOwnedSession(): Promise<OwnedOperatorSessionState | null> {
-    this.#resumeDispatcherOnEntry();
     const state = await this.ctx.storage.get<OwnedOperatorSessionState>('ownedSession');
     return state ? structuredClone(state) : null;
   }
 
   async prepare(intent: OperatorActivityPreparation): Promise<ActivityAdmissionResult> {
-    this.#resumeDispatcherOnEntry();
     return this.ctx.storage.transaction<ActivityAdmissionResult>(async tx => {
-      if (await tx.get('prospective-retirement') || await tx.get(DISPATCHER_DEPLOYMENT_RETIREMENT)) {
+      if (await tx.get(APPLICATION_RETIREMENT) !== undefined || await applicationFenced(tx)) {
         return { ok: false, reason: 'admission-denied' };
       }
       if (await tx.get('admission')) return { ok: false, reason: 'already-prepared' };
@@ -2070,13 +1706,11 @@ export class OperatorActivity extends Agent {
 
   /** Validate before registry I/O; consume and queue together only after receipt. */
   async start(capability: string): Promise<ActivityAdmissionResult> {
-    this.#resumeDispatcherOnEntry();
     return this.consumeStart(capability, false);
   }
 
   /** External start winner receives a distinct read capability exactly once. */
   async startWebhook(capability: string): Promise<WebhookStartResult> {
-    this.#resumeDispatcherOnEntry();
     return this.consumeStart(capability, true) as Promise<WebhookStartResult>;
   }
 
@@ -2084,7 +1718,7 @@ export class OperatorActivity extends Agent {
     if (!/^[A-Za-z0-9_-]{43,128}$/.test(capability)) return { ok: false, reason: 'invalid-capability' };
     const verifier = await capabilityVerifier(capability);
     const pending = await this.ctx.storage.transaction<AdmissionFailure | { ok: true; intent: OperatorActivityPreparation }>(async tx => {
-      if (await tx.get('prospective-retirement') || await tx.get(DISPATCHER_DEPLOYMENT_RETIREMENT)) {
+      if (await tx.get(APPLICATION_RETIREMENT) !== undefined || await applicationFenced(tx)) {
         return { ok: false, reason: 'admission-denied' };
       }
       const state = await tx.get<AdmissionState>('admission');
@@ -2129,7 +1763,7 @@ export class OperatorActivity extends Agent {
     const readCapability = issueRead ? randomCapability() : null;
     const readVerifier = readCapability ? await capabilityVerifier(readCapability) : null;
     const queued = await this.ctx.storage.transaction<ActivityAdmissionResult | WebhookStartResult>(async tx => {
-      if (await tx.get('prospective-retirement') || await tx.get(DISPATCHER_DEPLOYMENT_RETIREMENT)) {
+      if (await tx.get(APPLICATION_RETIREMENT) !== undefined || await applicationFenced(tx)) {
         return { ok: false, reason: 'admission-denied' };
       }
       const state = await tx.get<AdmissionState>('admission');
@@ -2165,10 +1799,6 @@ export class OperatorActivity extends Agent {
       await tx.put<AdmissionState>('admission', {
         ...state, intent: { ...intent, startVerifier: '' }, phase: 'queued', receipt,
         ...(inferenceSelection ? { inferenceSelection } : {}),
-        ...(managementReceipt?.selection.operator.profile === 'dispatcher' ? {
-          dispatcherNativeReasoningInherited: true as const,
-          ...(state.ownerKey ? { dispatcherAutomaticCollectionVersion: 1 as const } : {}),
-        } : {}),
         ...(readVerifier ? { webhook: { readVerifier, expiresAt: intent.deadline + 2 * 60 * 60 * 1000,
           consumed: false } } : {}), updatedAt: Date.now(),
       });
@@ -2180,7 +1810,6 @@ export class OperatorActivity extends Agent {
 
   /** Non-consuming status validates the read capability even after execution authority expiry. */
   async getWebhookStatus(capability: string): Promise<WebhookReadResult> {
-    this.#resumeDispatcherOnEntry();
     const checked = await this.readWebhook(capability);
     if (!checked.ok) return checked;
     return { ok: true, terminal: checked.terminal, status: checked.status, generation: checked.generation,
@@ -2189,7 +1818,6 @@ export class OperatorActivity extends Agent {
 
   /** Claim one observed waiting generation; a read or delayed callback never drives a later one. */
   async continueWebhook(capability: string, expectedGeneration: number): Promise<WebhookContinueResult> {
-    this.#resumeDispatcherOnEntry();
     if (!/^[A-Za-z0-9_-]{43}$/.test(capability)) return { ok: false, reason: 'invalid-capability' };
     if (!Number.isSafeInteger(expectedGeneration) || expectedGeneration < 1) {
       return { ok: false, reason: 'stale-generation' };
@@ -2210,7 +1838,6 @@ export class OperatorActivity extends Agent {
 
   /** A not-ready read is non-consuming; one terminal transaction wins before delivery. */
   async redeemWebhookResult(capability: string): Promise<WebhookReadResult> {
-    this.#resumeDispatcherOnEntry();
     if (!/^[A-Za-z0-9_-]{43}$/.test(capability)) return { ok: false, reason: 'invalid-capability' };
     const verifier = await capabilityVerifier(capability);
     return this.ctx.storage.transaction<WebhookReadResult>(async tx => {
@@ -2256,7 +1883,6 @@ export class OperatorActivity extends Agent {
 
   /** Persist a stable parent-authorized upload scope before host-side effects. */
   async prepareSync(input: unknown): Promise<OperatorSyncResult> {
-    this.#resumeDispatcherOnEntry();
     const parsed = syncPreparationSchema.safeParse(input);
     if (!parsed.success || !canonicalSyncPrefix(parsed.data.prefix, parsed.data.operationId)
       || new Set(parsed.data.keys).size !== parsed.data.keys.length
@@ -2288,7 +1914,6 @@ export class OperatorActivity extends Agent {
 
   /** The R2 interceptor calls this before each write; uploaded/verified is sealed. */
   async authorizeSyncWrite(operationId: string, key: string): Promise<{ ok: true } | { ok: false; reason: 'not-prepared' | 'sealed' | 'authority-expired' | 'invalid-scope' }> {
-    this.#resumeDispatcherOnEntry();
     const record = await this.ctx.storage.get<AdmissionState>('admission');
     const operation = record?.syncOperations?.[operationId];
     if (!record || !operation) return { ok: false, reason: 'not-prepared' };
@@ -2302,7 +1927,6 @@ export class OperatorActivity extends Agent {
 
   /** Read only independently verified objects declared by this activity. */
   async authorizeSyncRead(key: string, maxBytes: number): Promise<{ ok: true } | { ok: false }> {
-    this.#resumeDispatcherOnEntry();
     if (!canonicalSyncKey(key) || !Number.isSafeInteger(maxBytes) || maxBytes < 1 || maxBytes > 8 * 1024 * 1024) {
       return { ok: false };
     }
@@ -2316,7 +1940,6 @@ export class OperatorActivity extends Agent {
 
   /** Recording uploaded bytes seals the namespace before independent reads. */
   async recordSyncUploaded(operationId: string, manifestDigest: string): Promise<OperatorSyncResult> {
-    this.#resumeDispatcherOnEntry();
     if (!syncIdentity.safeParse(operationId).success || !syncDigest.safeParse(manifestDigest).success) {
       return { ok: false, reason: 'invalid-scope' };
     }
@@ -2339,7 +1962,6 @@ export class OperatorActivity extends Agent {
   /** Commit only evidence matching the already sealed manifest identity. */
   async recordSyncVerified(operationId: string,
     evidence: { manifestDigest: string; filesVerified: number; bytesVerified: number }): Promise<OperatorSyncResult> {
-    this.#resumeDispatcherOnEntry();
     if (!syncIdentity.safeParse(operationId).success || !syncDigest.safeParse(evidence?.manifestDigest).success
       || !Number.isSafeInteger(evidence?.filesVerified) || evidence.filesVerified < 0 || evidence.filesVerified > 128
       || !Number.isSafeInteger(evidence?.bytesVerified) || evidence.bytesVerified < 0
@@ -2361,7 +1983,6 @@ export class OperatorActivity extends Agent {
 
   /** Parent-safe durable receipt projection; contains no authority or bucket credentials. */
   async getSync(operationId: string): Promise<OperatorSyncState | null> {
-    this.#resumeDispatcherOnEntry();
     if (!syncIdentity.safeParse(operationId).success) return null;
     const operation = (await this.ctx.storage.get<AdmissionState>('admission'))?.syncOperations?.[operationId];
     return operation ? structuredClone(operation) : null;
@@ -2369,7 +1990,6 @@ export class OperatorActivity extends Agent {
 
   /** Bind one admitted Review generation to immutable source, package and packet identities. */
   async prepareReviewState(input: unknown): Promise<OperatorReviewResult> {
-    this.#resumeDispatcherOnEntry();
     const parsed = reviewPreparationStateSchema.safeParse(input);
     if (!parsed.success || new Set(parsed.data.requiredLanes).size !== parsed.data.requiredLanes.length) {
       return { ok: false, reason: 'invalid' };
@@ -2393,7 +2013,6 @@ export class OperatorActivity extends Agent {
 
   /** Accept only a package-declared lane result for the exact current generation and head. */
   async recordReviewLane(generation: number, head: string, lane: string, resultDigest: string): Promise<OperatorReviewResult> {
-    this.#resumeDispatcherOnEntry();
     if (!reviewLaneIdentity.safeParse(lane).success || !syncDigest.safeParse(resultDigest).success) {
       return { ok: false, reason: 'invalid' };
     }
@@ -2413,7 +2032,6 @@ export class OperatorActivity extends Agent {
 
   /** Seal Review only after every declared lane and the existing sync operation are verified. */
   async sealReview(generation: number, head: string, operationId: string): Promise<OperatorReviewResult> {
-    this.#resumeDispatcherOnEntry();
     if (!syncIdentity.safeParse(operationId).success) return { ok: false, reason: 'invalid' };
     return this.ctx.storage.transaction(async tx => {
       const record = await tx.get<AdmissionState>('admission'); const review = record?.review;
@@ -2432,7 +2050,6 @@ export class OperatorActivity extends Agent {
   /** Reserve publication before GitHub I/O; changed payloads conflict and unknown work cannot be replayed. */
   async reserveReviewPublication(generation: number, head: string, operationId: string,
     requestDigest: string): Promise<OperatorReviewResult> {
-    this.#resumeDispatcherOnEntry();
     if (!syncIdentity.safeParse(operationId).success || !syncDigest.safeParse(requestDigest).success) {
       return { ok: false, reason: 'invalid' };
     }
@@ -2456,13 +2073,11 @@ export class OperatorActivity extends Agent {
 
   async markReviewPublicationUnknown(generation: number, head: string, operationId: string,
     requestDigest: string): Promise<OperatorReviewResult> {
-    this.#resumeDispatcherOnEntry();
     return this.updateReviewPublication(generation, head, operationId, requestDigest, 'unknown');
   }
 
   async completeReviewPublication(generation: number, head: string, operationId: string,
     requestDigest: string, receipt: { checkId: number; recordId: number }): Promise<OperatorReviewResult> {
-    this.#resumeDispatcherOnEntry();
     if (!Number.isSafeInteger(receipt?.checkId) || receipt.checkId < 1
       || !Number.isSafeInteger(receipt?.recordId) || receipt.recordId < 1) return { ok: false, reason: 'invalid' };
     return this.updateReviewPublication(generation, head, operationId, requestDigest, 'completed', receipt, false);
@@ -2471,7 +2086,6 @@ export class OperatorActivity extends Agent {
   /** Complete an unknown write only from an exact external reconciliation receipt. */
   async reconcileReviewPublication(generation: number, head: string, operationId: string,
     requestDigest: string, receipt: { checkId: number; recordId: number }): Promise<OperatorReviewResult> {
-    this.#resumeDispatcherOnEntry();
     if (!Number.isSafeInteger(receipt?.checkId) || receipt.checkId < 1
       || !Number.isSafeInteger(receipt?.recordId) || receipt.recordId < 1) return { ok: false, reason: 'invalid' };
     return this.updateReviewPublication(generation, head, operationId, requestDigest, 'completed', receipt, true);
@@ -2497,7 +2111,6 @@ export class OperatorActivity extends Agent {
   }
 
   async getReviewState(): Promise<OperatorReviewState | null> {
-    this.#resumeDispatcherOnEntry();
     const review = (await this.ctx.storage.get<AdmissionState>('admission'))?.review;
     return review ? structuredClone(review) : null;
   }
@@ -2508,9 +2121,8 @@ export class OperatorActivity extends Agent {
    * The parent binds the returned generation to its child capabilities.
    */
   async beginDrive(expectedGeneration?: number): Promise<OperatorDriveResult> {
-    this.#resumeDispatcherOnEntry();
     const result = await this.ctx.storage.transaction<OperatorDriveResult>(async tx => {
-      if (await tx.get('prospective-retirement') || await tx.get(DISPATCHER_DEPLOYMENT_RETIREMENT)) {
+      if (await tx.get(APPLICATION_RETIREMENT) !== undefined || await applicationFenced(tx)) {
         return { ok: false, reason: 'drive-settled' };
       }
       const record = await tx.get<AdmissionState>('admission');
@@ -2529,7 +2141,7 @@ export class OperatorActivity extends Agent {
       if (record.drive?.status === 'running') return { ok: false, reason: 'drive-active' };
       if (record.drive && record.drive.status !== 'waiting') return { ok: false, reason: 'drive-settled' };
       const lease = await tx.get<DispatcherLease>(DISPATCHER_LEASE);
-      if (lease && (lease.hosting === 'normal' ? !this.#normalSettlementObserved(lease) : !lease.sdkReleased)) return { ok: false, reason: 'drive-active' };
+      if (lease) return { ok: false, reason: 'drive-active' };
       const state: OperatorDriveState = {
         generation: (record.drive?.generation ?? 0) + 1, status: 'running',
         checkpoint: record.drive?.checkpoint ?? null, result: null,
@@ -2543,7 +2155,6 @@ export class OperatorActivity extends Agent {
 
   /** Generic child-effect fence for the exact admitted, live generation. */
   async operatorGenerationCurrent(generation: number): Promise<boolean> {
-    this.#resumeDispatcherOnEntry();
     return this.#readOperatorGeneration(generation);
   }
 
@@ -2557,7 +2168,6 @@ export class OperatorActivity extends Agent {
 
   /** Parent-only Conductor recovery metadata; does not settle work or revoke owned cleanup. */
   async recordConductorPiAuthFailure(generation: number, profileDigest: string, value: unknown): Promise<boolean> {
-    this.#resumeDispatcherOnEntry();
     const failure = safePiAuthFailure(value);
     if (!failure || !Number.isSafeInteger(generation) || generation < 1) return false;
     const recorded = await this.ctx.storage.transaction(async tx => {
@@ -2578,7 +2188,6 @@ export class OperatorActivity extends Agent {
 
   /** Parent-only checkpoint read for the live generation; browser projections do not grant execution authority. */
   async getCurrentDriveCheckpointJson(generation: number): Promise<string | null> {
-    this.#resumeDispatcherOnEntry();
     if (!await this.operatorGenerationCurrent(generation)) return null;
     const state = await this.ctx.storage.get<AdmissionState>('admission');
     if (state?.drive?.status !== 'running' || state.drive.generation !== generation
@@ -2589,25 +2198,16 @@ export class OperatorActivity extends Agent {
 
   /** Validate bounded child output before committing the current generation only. */
   async commitDrive(generation: number, update: unknown): Promise<OperatorDriveResult> {
-    this.#resumeDispatcherOnEntry();
     let parsed: z.infer<typeof driveUpdateSchema>;
     try {
       const admission = await this.ctx.storage.get<AdmissionState>('admission');
       const receipt = admission?.receipt;
       const dispatcher = receipt && isManagementReceipt(receipt) && receipt.selection.operator.profile === 'dispatcher';
-      const limits = dispatcherCapacities(dispatcher ? receipt.selection.operator.policy : undefined);
-      const lease = dispatcher ? await this.ctx.storage.get<DispatcherLease>(DISPATCHER_LEASE) : undefined;
+      if (dispatcher) return { ok: false, reason: 'invalid-update' };
       const result = driveUpdateSchema.safeParse(update);
       if (!result.success) return { ok: false, reason: 'invalid-update' };
       parsed = result.data;
-      // SDK settlement owns its assessment allowance, not the non-SDK response envelope.
-      const sdkSettlement = lease?.generation === generation;
-      const applicationCheckpoint = sdkSettlement && !!lease?.application;
-      const json = JSON.stringify(sdkSettlement
-        ? { ...parsed, result: null, ...(applicationCheckpoint ? { checkpoint: null } : {}) } : parsed);
-      if (new TextEncoder().encode(json).byteLength > (sdkSettlement || !dispatcher ? 64 * 1024 : limits.driveResponseBytes)
-        || (sdkSettlement && new TextEncoder().encode(JSON.stringify(parsed.result ?? null)).byteLength > limits.assessmentBytes)
-        || (applicationCheckpoint && new TextEncoder().encode(JSON.stringify(parsed.checkpoint)).byteLength > limits.assessmentBytes)) {
+      if (new TextEncoder().encode(JSON.stringify(parsed)).byteLength > 64 * 1024) {
         return { ok: false, reason: 'invalid-update' };
       }
     } catch {
@@ -2623,182 +2223,37 @@ export class OperatorActivity extends Agent {
       if (record.drive?.status !== 'running' || record.drive.generation !== generation) {
         return { ok: false, reason: 'stale-drive' };
       }
-      const lease = await tx.get<DispatcherLease>(DISPATCHER_LEASE);
-      const automaticCollection = !!record.ownerKey && record.dispatcherAutomaticCollectionVersion === 1
-        && record.receipt && isManagementReceipt(record.receipt)
-        && record.receipt.selection.operator.profile === 'dispatcher'
-        && lease?.hosting === 'normal' && parsed.status === 'completed';
-      const applicationComplete = lease?.application?.completed === true && parsed.status === 'completed'
-        && sameDispatcherPhaseValue(lease.application.checkpoint, parsed.checkpoint)
-        && sameDispatcherPhaseValue(await tx.get(`dispatcher:result:${generation}`), parsed.result);
-      const emptyApplicationComplete = applicationComplete && lease!.application!.delivery.ordinal === 1
-        && !lease!.application!.planned && !lease!.receipt && lease!.submissionId === null;
-      if (automaticCollection && (!this.#leaseMatches(record, lease, generation)
-        || (!emptyApplicationComplete && (!lease?.receipt || lease.receipt.submissionId !== lease.submissionId))
-        || !sameDispatcherPhaseValue(await tx.get(`dispatcher:result:${generation}`), parsed.result))) {
-        return { ok: false, reason: 'invalid-update' };
-      }
-      if (lease && lease.generation === generation) {
-        const journal = await loadDispatcherJournal(tx, generation);
-        const failedAuthentication = parsed.status === 'failed' && parsed.result === undefined && parsed.checkpoint === null
-          && lease.hosting === 'normal' && lease.configuredSelection?.source === 'pi-native'
-          && record.authFailure?.provider === lease.configuredSelection.provider;
-        if (lease.status !== 'running' || lease.expiresAt <= Date.now()
-          || (!emptyApplicationComplete && (!lease.submissionId || lease.settledSubmissionId !== lease.submissionId))
-          || (lease.application && !failedAuthentication && !applicationComplete)
-          || journal.unresolved !== 0) {
-          return { ok: false, reason: 'invalid-update' };
-        }
-        await tx.put(DISPATCHER_LEASE, { ...lease, status: parsed.status === 'waiting' || parsed.status === 'completed' || failedAuthentication ? 'settled' : 'unknown',
-          ...((lease.serial || lease.application) && parsed.status === 'completed' ? { terminalAt: lease.terminalAt ?? Date.now() } : {}) });
-      }
+      if (await tx.get(DISPATCHER_LEASE)) return { ok: false, reason: 'invalid-update' };
       const state: OperatorDriveState = {
         generation, status: parsed.status, checkpoint: parsed.checkpoint, result: parsed.result ?? null,
       };
-      // Commit the original result and its collection together, before any completed
-      // projection or release I/O. A crash cannot strand a new success uncollected.
-      await tx.put<AdmissionState>('admission', { ...record, drive: state,
-        ...(automaticCollection ? { browserCollectionConsumed: true } : {}), updatedAt: Date.now() });
+      await tx.put<AdmissionState>('admission', { ...record, drive: state, updatedAt: Date.now() });
       return { ok: true, state };
     });
     if (committed.ok) {
-      await this.#releaseDispatcherSdk();
       await this.publishBrowserSummary();
     }
     return committed;
   }
 
-  /** REQ-OPERATOR-107 AC5: authorized Root retires only the immutable original deployment.
-   * A durable lifecycle fence is not never-started proof, SDK settlement or permission to replay.
-   * Never enter cold recovery here; abort uses only the original frozen public transport.
-   */
-  async retireDispatcherDeployment(activityId: string, connection: DispatcherConnectionMetadata): Promise<boolean> {
-    const parsed = dispatcherDeploymentMetadataSchema.safeParse(connection);
-    if (!syncIdentity.safeParse(activityId).success || !parsed.success) return false;
-    const original = parsed.data;
-    const sameConnection = (value: DispatcherConnectionMetadata | undefined): boolean => !!value
-      && (Object.keys(original) as Array<keyof DispatcherConnectionMetadata>).every(key => value[key] === original[key]);
-    let ledger: ManagementAdmissionReceipt | null;
-    try { ledger = await this.#appEnv.OPERATOR_REGISTRY.getByName('registry').getManagementAdmission(activityId); }
-    catch { return false; }
-    if (!ledger || ledger.activityId !== activityId || ledger.installationId !== original.installationId) return false;
-    const { installation, operator, release, controlsRevision } = ledger.selection;
-    if (operator.profile !== 'dispatcher' || installation.id !== original.installationId
-      || installation.operatorId !== operator.operatorId || release.operatorId !== operator.operatorId
-      || installation.revision !== ledger.expectedInstallationRevision || operator.revision !== ledger.expectedOperatorRevision
-      || controlsRevision !== ledger.expectedControlsRevision || !sameConnection(installation.dispatcherConnection)
-      || installation.releaseId !== original.releaseId || release.id !== original.releaseId
-      || release.bundleDigest !== original.bundleDigest || release.manifestDigest !== original.manifestDigest
-      || release.sourceCommit !== original.sourceCommit || release.provenance?.compilerCommit !== original.compilerCommit) return false;
-    const receipt = ledger;
-    const accepted = await this.ctx.storage.transaction(async tx => {
-      const marker = await tx.get<{ activityId: string; connection: DispatcherConnectionMetadata }>(DISPATCHER_DEPLOYMENT_RETIREMENT);
-      if (marker && (marker.activityId !== activityId || !sameConnection(marker.connection))) return false;
-      const state = await tx.get<AdmissionState>('admission');
-      const leases = [await tx.get<DispatcherLease>(DISPATCHER_LEASE), await tx.get<DispatcherLease>(DISPATCHER_PROFILE_LEASE)];
-      if (state) {
-        const intent = state.intent;
-        if (!('installationId' in intent) || intent.activityId !== activityId || intent.installationId !== original.installationId
-          || intent.operatorId !== operator.operatorId || intent.intentDigest !== receipt.intentDigest || intent.deadline !== receipt.deadline
-          || intent.expectedInstallationRevision !== receipt.expectedInstallationRevision
-          || intent.expectedRevision !== receipt.expectedOperatorRevision || intent.expectedControlsRevision !== receipt.expectedControlsRevision
-          || (state.receipt !== null && (!isManagementReceipt(state.receipt) || !sameDispatcherPhaseValue(state.receipt, receipt)))
-          || (state.phase === 'queued' && !state.receipt)) return false;
-        if (state.executionContext && (state.executionContext.activityId !== activityId
-          || state.executionContext.operatorId !== operator.operatorId || state.executionContext.artifactDigest !== original.bundleDigest
-          || state.executionContext.policyDigest !== await sha256(JSON.stringify(installation.policy)))) return false;
-      }
-      for (const lease of leases) {
-        if (!lease) continue;
-        if (!state || lease.hosting !== 'normal' || !sameConnection(lease.deployment)
-          || lease.inputDigest !== receipt.intentDigest || lease.artifactDigest !== original.bundleDigest
-          || (lease.wire && (lease.wire.activityId !== activityId || lease.wire.installationId !== original.installationId
-            || lease.wire.releaseId !== original.releaseId || lease.wire.connectionRevision !== original.connectionRevision
-            || lease.wire.workerVersionId !== original.workerVersionId))) return false;
-      }
-      // Outside dispatcher:*: unknown SDK/runtime keys must still block recovery.
-      if (!marker) await tx.put(DISPATCHER_DEPLOYMENT_RETIREMENT, { activityId, connection: original });
-      if (state && state.phase !== 'queued' && state.phase !== 'cancelled') {
-        await tx.put<AdmissionState>('admission', { ...state, phase: 'cancelled', updatedAt: Date.now() });
-      }
-      // Exact retries need no more abort I/O once durable state already denies execution.
-      return marker && (!state || state.phase === 'cancelled'
-        || state.drive && !['running', 'waiting'].includes(state.drive.status)) ? 'closed' : 'fence';
-    });
-    if (!accepted) return false;
-    if (accepted === 'closed') return true;
-    const state = await this.ctx.storage.get<AdmissionState>('admission');
-    if (!state || state.phase === 'cancelled') return true;
-    // Preserve terminal results/checkpoints byte-for-byte; never rewrite them as cancellation.
-    if (state.drive?.status === 'completed' || state.drive?.status === 'failed') return true;
-    try { await this.#cancelDrive(); }
-    catch { /* Abort failure cannot undo a durable Root generation fence. */ }
-    const fenced = await this.ctx.storage.get<AdmissionState>('admission');
-    return fenced?.phase === 'queued' && !!fenced.drive
-      && !['running', 'waiting'].includes(fenced.drive.status);
-  }
-
-  /** Fence future commits, then retire owned intent4 compute without recreating it. */
-  async cancelDrive(): Promise<OperatorDriveResult> {
-    this.#resumeDispatcherOnEntry();
-    return this.#cancelDrive();
-  }
+  /** Fence the drive first. A late acknowledgement can withdraw only its own admission. */
+  async cancelDrive(): Promise<OperatorDriveResult> { return this.#cancelDrive(); }
 
   async #cancelDrive(): Promise<OperatorDriveResult> {
-    let result = await this.fenceDrive('cancel-requested');
-    if (!result.ok && result.reason === 'drive-settled') {
-      const [record, lease] = await Promise.all([
-        this.ctx.storage.get<AdmissionState>('admission'), this.ctx.storage.get<DispatcherLease>(DISPATCHER_LEASE),
-      ]);
-      // Historical cleanup can only finish this cancellation. Normal installation abort may
-      // additionally stop its exact already-fenced unknown job; neither path resumes work,
-      // grants authority, settles a result or acquires a runtime.
-      if (record?.phase === 'queued' && (record.drive?.status === 'cancel-requested'
-        || record.drive?.status === 'unknown' && lease?.hosting === 'normal')
-        && (lease?.serial || lease?.hosting === 'normal') && (lease.status === 'unknown' || lease.status === 'settled')
-        && record.drive.generation === lease.generation + 1
-        && lease.inputDigest === record.receipt?.intentDigest
-        && lease.artifactDigest === record.executionContext?.artifactDigest) {
-        result = { ok: true, state: structuredClone(record.drive) };
-      }
+    const result = await this.fenceDrive('cancel-requested');
+    const lease = await this.ctx.storage.get<DispatcherLease>(DISPATCHER_LEASE);
+    if (lease?.status === 'unknown') {
+      if (!lease.aborted) await this.#stopAssessment(lease);
+      await this.#retireDispatcherWakes(lease.generation);
     }
-    if (result.ok) {
-      const dispatcher = this.#dispatcher;
-      this.#dispatcher = undefined;
-      const lease = await this.ctx.storage.get<DispatcherLease>(DISPATCHER_LEASE);
-      if (lease?.hosting === 'normal') {
-        await this.#abortNormalDispatcher(lease);
-        await this.publishBrowserSummary();
-        return result;
-      }
-      // A previous bookkeeping receipt cannot substitute for actual shutdown.
-      // cancel-requested cannot begin another drive while this abort completes.
-      if (lease?.serial && lease.sdkReleased) this.abortDispatcherFacet('Dispatcher generation retired');
-      await this.#releaseDispatcherSdk();
-      await this.publishBrowserSummary();
-      if (lease && !lease.serial && dispatcher?.generation === lease.generation) {
-        // Abort delivery may use the cached connection, never acquire a replacement.
-        // Delivery is not proof of stopped compute.
-        let timer: ReturnType<typeof setTimeout> | undefined;
-        try {
-          await Promise.race([(async () => {
-            const response = await (await dispatcher.facet).fetch(new Request(
-              'https://flue.internal/agents/Dispatcher/dispatcher/abort', { method: 'POST' }));
-            void response.body?.cancel().catch(() => {});
-          })(), new Promise<void>(resolve => { timer = setTimeout(resolve, 1000); })]);
-        } catch { /* generation remains fenced even when abort delivery is unavailable */ }
-        finally { clearTimeout(timer); }
-      }
-    }
+    if (result.ok) await this.publishBrowserSummary();
     return result;
   }
 
   /** Parent reports an interrupted drive; its uncertain effects cannot be replayed. */
   async interruptDrive(generation: number, failure?: FailureObservation): Promise<OperatorDriveResult> {
-    this.#resumeDispatcherOnEntry();
     const result = await this.fenceDrive('unknown', generation, false, failure);
     if (result.ok) {
-      await this.#releaseDispatcherSdk();
       await this.publishBrowserSummary();
     }
     return result;
@@ -2807,19 +2262,17 @@ export class OperatorActivity extends Agent {
   /** Fence runtime failure; parent handoff failures may retire only an admission with no drive. */
   async fenceRuntimeFailure(expectedGeneration?: number, failure?: FailureObservation,
     options?: { onlyBeforeDrive: true }): Promise<OperatorDriveResult> {
-    if (!options?.onlyBeforeDrive) this.#resumeDispatcherOnEntry();
     const result = await this.fenceDrive('unknown', expectedGeneration, true,
-      failure ?? { boundary: 'artifact', code: 'artifact-unavailable' }, undefined, options?.onlyBeforeDrive);
+      failure ?? { boundary: 'artifact', code: 'artifact-unavailable' }, options?.onlyBeforeDrive);
     if (result.ok) {
-      await this.#releaseDispatcherSdk();
       await this.publishBrowserSummary();
     }
     return result;
   }
 
   private async fenceDrive(status: 'cancel-requested' | 'unknown', generation?: number,
-    allowWaiting = false, failure?: FailureObservation, normalObservation?: DispatcherLease,
-    onlyBeforeDrive = false): Promise<OperatorDriveResult> {
+    allowWaiting = false, failure?: FailureObservation,
+    onlyBeforeDrive = false, observed?: FencedSettlement): Promise<OperatorDriveResult> {
     let originalGeneration: number | undefined;
     let reason: FenceReason | undefined;
     const result = await this.ctx.storage.transaction<OperatorDriveResult>(async tx => {
@@ -2842,14 +2295,6 @@ export class OperatorActivity extends Agent {
         generation: (record.drive?.generation ?? 0) + 1, status,
         checkpoint: record.drive?.checkpoint ?? null, result: record.drive?.result ?? null,
       };
-      if (normalObservation && (lease?.hosting !== 'normal' || lease.status !== normalObservation.status
-        || lease.generation !== normalObservation.generation || lease.submissionId !== normalObservation.submissionId
-        || lease.inputDigest !== normalObservation.inputDigest || lease.artifactDigest !== normalObservation.artifactDigest
-        || lease.expiresAt !== normalObservation.expiresAt
-        || !sameDispatcherPhaseValue(lease.wire, normalObservation.wire)
-        || !sameDispatcherPhaseValue(lease.receipt, normalObservation.receipt))) {
-        return { ok: false, reason: 'stale-drive' };
-      }
       originalGeneration = lease?.generation ?? record.drive?.generation ?? 0;
       const expired = record.intent.deadline <= Date.now() || !!lease && lease.expiresAt <= Date.now();
       reason = { generation: originalGeneration, timestamp: Date.now(), boundary: status === 'cancel-requested' || expired ? 'fence'
@@ -2861,19 +2306,23 @@ export class OperatorActivity extends Agent {
         ? { generation: originalGeneration, artifactDigest: record.executionContext.artifactDigest, inputDigest: record.receipt.intentDigest } : undefined;
       await tx.put<AdmissionState>('admission', { ...record, drive: state, diagnosticFence: reason,
         ...(preLeaseBinding ? { diagnosticsVersion: 1, diagnosticBinding: preLeaseBinding } : {}), updatedAt: Date.now() });
-      if (lease && lease.status !== 'settled') await tx.put(DISPATCHER_LEASE, { ...lease, status: 'unknown' });
+      if (lease && lease.status !== 'settled') {
+        const functionalFailure = lease.functionalFailure ?? (failure && reason.code !== 'platform-evidence-required'
+          ? { generation: originalGeneration, boundary: reason.boundary, code: reason.code,
+            correlation: failure.correlation ?? assessmentScope(lease), previousSuccess: lease.lastHandoff,
+            ...(failure.error?.transportStatus ? { transportStatus: failure.error.transportStatus } : {}) } : undefined);
+        const fencedSettlement = observed && observed.submissionDigest === assessmentScope(lease).submissionDigest ? observed : undefined;
+        await tx.put(DISPATCHER_LEASE, { ...lease, status: 'unknown', functionalFailure, fencedSettlement });
+      }
       return { ok: true, state };
     });
     if (result.ok) {
-      for (const flight of this.#inferenceFlights.values()) flight.controller.abort();
-      for (const flight of this.#nativeFlights.values()) flight.controller.abort();
-      for (const controller of this.#sdkHttpControllers) controller.abort();
-      this.#nativeBindings.clear();
+      for (const controller of this.#modelControllers) controller.abort();
       if (originalGeneration !== undefined && reason) {
         this.#enqueueDiagnostic(async () => {
           await this.ctx.storage.transaction(async tx => {
             const record = await tx.get<AdmissionState>('admission');
-            if (record?.diagnosticBinding && !await tx.get(DISPATCHER_LEASE)) await initializeDiagnostics(tx, record.diagnosticBinding, false);
+            if (record?.diagnosticBinding && !await tx.get(DISPATCHER_LEASE)) await initializeDiagnostics(tx, record.diagnosticBinding);
           });
         });
         if (failure?.error) this.#recordDiagnostic(originalGeneration, failure.boundary, 'failed', failure.code,
@@ -2884,620 +2333,445 @@ export class OperatorActivity extends Agent {
     return result;
   }
 
-  /** REQ-OPERATOR-048: bind one already-reserved drive to immutable code/input and one Flue submission. */
-  async admitDispatcher(generation: number, bundle: DispatcherBundle, artifactDigest: string,
+  /** The drive owns business progress; only the named Flue instance owns a conversation. */
+  async admitDispatcher(generation: number, bundle: DispatcherApplication, artifactDigest: string,
     invocation: unknown): Promise<OperatorDriveResult> {
-    this.#resumeDispatcherOnEntry();
-    let trace: InferenceDiagnosticContext | undefined;
-    let boundary = 'authority';
-    let leaseCommitted = false;
     try {
-      const plan = await this.getRuntimePlan();
-      if (plan) trace = this.#captureTrace({ activityId: plan.activityId, generation, loggingEnabled: executionLoggingEnabled(plan.receipt) });
-      boundary = 'artifact';
+      if (await this.ctx.storage.get(APPLICATION_RETIREMENT) !== undefined) return { ok: false, reason: 'drive-settled' };
+      if (!await this.#readOperatorGeneration(generation)) throw new Error('Inactive Dispatcher drive');
+      const plan = await this.#readRuntimePlan();
       if (!plan || !isManagementReceipt(plan.receipt) || plan.receipt.selection.operator.profile !== 'dispatcher'
-        || artifactDigest !== plan.receipt.selection.release.bundleDigest
+        || !hasApplicationWorkflow(plan.receipt.selection.manifestJson)
+        || bundle.schemaVersion !== 3 || bundle.sourceCommit !== plan.receipt.selection.release.sourceCommit
+        || artifactDigest !== plan.receipt.selection.release.bundleDigest || JSON.stringify(invocation) !== plan.invocationJson
         || artifactDigest !== plan.executionContext.artifactDigest
-        || JSON.stringify(invocation) !== plan.invocationJson) throw new Error('Dispatcher pin mismatch');
-      const bytes = await this.#appEnv.OPERATOR_REGISTRY.getByName('registry').getManagementBundle(artifactDigest);
-      if (!bytes) throw new Error('Dispatcher artifact unavailable');
-      const approved = await parseDispatcherBundle(bytes, artifactDigest);
-      if (JSON.stringify(approved) !== JSON.stringify(bundle)
-        || approved.sourceCommit !== plan.receipt.selection.release.sourceCommit) throw new Error('Dispatcher artifact mismatch');
-      boundary = 'authority';
-      await authorizeDispatcherPlan(plan, this.#appEnv);
-      const application = hasApplicationWorkflow(plan.receipt.selection.manifestJson);
-      const normal = approved.schemaVersion === 2 && approved.hosting?.kind === 'normal';
-      if (application && !normal) throw new Error('Application workflow requires normal control');
-      inferenceDiagnostic(trace, { stage: 'drive', outcome: 'observed', boundary });
-      inferenceDiagnostic(trace, { stage: 'drive', outcome: 'started', operationLimit: dispatcherOperationLimit(plan.receipt.selection.operator.policy), inferenceRequestBytes: inferenceRequestBytes(plan.receipt.selection.operator.policy) }, () => ({ invocation }));
-      const attemptLimit = inferenceAttemptLimit(plan.receipt.selection.operator.policy);
-      const sdkProvenance = readSdkProvenance(approved);
-      const lease: DispatcherLease = { generation, artifactDigest, inputDigest: plan.receipt.intentDigest,
-        expiresAt: Math.floor(plan.deadline / 1000) * 1000,
-        submissionId: null, status: 'admitting',
-        ...(sdkProvenance ? { sdkProvenance } : {}) };
-      if (normal) {
-        lease.hosting = 'normal';
-        if (approved.versions.runtime === '2.3.0') lease.publicSdkVersion = approved.versions.runtime;
-        const connection = await this.#normalDispatcherConnection(lease, plan);
-        const { connectionSecretCiphertext: _secret, ...deployment } = connection;
-        lease.deployment = deployment;
-        lease.connectionSecretCiphertext = connection.connectionSecretCiphertext;
-        // Freeze the original deployment before the App resolves its SDK profile. Only
-        // bounded config/auth reads may use this envelope; it grants no model authority.
-        await this.ctx.storage.transaction(async tx => {
-          const state = await tx.get<AdmissionState>('admission');
-          const previous = await tx.get<DispatcherLease>(DISPATCHER_LEASE);
-          if (state?.phase !== 'queued' || state.drive?.status !== 'running' || state.drive.generation !== generation
-            || lease.expiresAt <= Date.now() || (previous && (previous.status !== 'settled' || previous.generation !== generation - 1))) {
-            throw new Error('Dispatcher profile owner unavailable');
-          }
-          await tx.put(DISPATCHER_PROFILE_LEASE, lease);
-        });
-        // The installed App, not a Host, resolves its public SDK model profile.
-        const inference = await authorizeDispatcherPlan(plan, this.#appEnv);
-        if (inference.inferencePolicies.every(policy => policy.capabilities.includes('inference'))) {
-          const profileInput = { generation, plan, env: this.#appEnv, connection,
-            raw: trace,
-            waitUntil: (promise: Promise<unknown>) => this.ctx.waitUntil(promise), current: () => this.operatorGenerationCurrent(generation) };
-          boundary = 'model';
-          const selection = await discoverDispatcherOwnerProfile(profileInput);
-          boundary = 'authority';
-          if (plan.configuredSelection && !sameDispatcherPhaseValue(plan.configuredSelection, selection)) throw new Error('Normal Dispatcher selection changed');
-          lease.configuredSelection = selection;
-        }
-        const initialData = {
-          activityId: plan.activityId, generation, input: JSON.parse(plan.invocationJson),
-          settings: { githubApiOrigin: dispatcherGithubApiOrigin(this.#appEnv),
-            sourceResponseBytes: sourceResponseBytes(plan.receipt.selection.installation.policy),
-            loggingEnabled: executionLoggingEnabled(plan.receipt),
-            submissionAttemptLimit: submissionAttemptLimit(plan.receipt.selection.operator.policy),
-            assessmentBytes: dispatcherCapacities(plan.receipt.selection.operator.policy).assessmentBytes,
-          },
-          ...(lease.configuredSelection ? { selection: lease.configuredSelection } : {}),
-          run: { deadline: new Date(lease.expiresAt).toISOString(), inputDigest: lease.inputDigest,
-            releaseDigest: lease.artifactDigest },
-        };
-        if (application) {
-          // Configuration is immutable app data. Root never interprets its domain fields.
-          const configuration = plan.receipt.selection.installation.configurationJson;
-          lease.application = { version: 1, initialData: z.json().parse({ ...initialData,
-            ...(configuration == null ? {} : { configuration: JSON.parse(configuration) }) }),
-            checkpoint: null, context: null, delivery: { token: crypto.randomUUID(), ordinal: 1 },
-            idempotencyKey: crypto.randomUUID(), planned: false };
-        }
-        lease.wire = this.#normalDispatcherWire(lease, plan, lease.application?.initialData ?? initialData);
+        || await createOperatorIntentDigest(plan.executionContext.operatorId, plan.activityId, plan.invocationJson) !== plan.receipt.intentDigest) {
+        throw new Error('Dispatcher pin mismatch');
       }
-      boundary = 'lease';
+      await authorizeDispatcherPlan(plan, this.#appEnv);
+      if (!await this.#readOperatorGeneration(generation)) throw new Error('Inactive Dispatcher drive');
+      const lease: DispatcherLease = { generation, artifactDigest, inputDigest: plan.receipt.intentDigest,
+        expiresAt: plan.deadline, hosting: 'application', status: 'running', application: {
+          version: 1, delivery: { token: crypto.randomUUID(), ordinal: 1 }, context: null, checkpointDigest: hashDiagnostic('null'),
+        } };
+      lease.lastHandoff = { boundary: 'admission', correlation: assessmentScope(lease) };
+      // A wake is only a continuation opportunity. It cannot grant work or renew the deadline.
+      await this.schedule(new Date(lease.expiresAt), 'reconcileDispatcherLease', { generation }, { idempotent: true });
       await this.ctx.storage.transaction(async tx => {
         const record = await tx.get<AdmissionState>('admission');
-        const previous = await tx.get<DispatcherLease>(DISPATCHER_LEASE);
-        if (record?.drive?.status !== 'running' || record.drive.generation !== generation
-          || lease.expiresAt <= Date.now() || (previous && (previous.status !== 'settled' || previous.generation !== generation - 1))) {
-          throw new Error('Dispatcher generation unavailable');
+        if (await tx.get(APPLICATION_RETIREMENT) !== undefined || await applicationFenced(tx)
+          || !record?.ownerKey || !this.#leaseMatches(record, lease, generation) || record.drive?.checkpoint !== null
+          || !sameApplicationValue(record.receipt, plan.receipt) || (await tx.list({ prefix: 'dispatcher:', limit: 1 })).size) {
+          throw new Error('Dispatcher admission unavailable');
         }
-        const journal = await loadDispatcherJournal(tx, previous?.generation ?? generation);
-        if (journal.unresolved !== 0) throw new Error('Unresolved Dispatcher journal');
-        if (record.inferenceRecoveryVersion === 1) lease.inferenceRecovery = {
-          version: 1, attemptLimit,
-        };
         await tx.put(DISPATCHER_LEASE, lease);
-        await tx.delete(DISPATCHER_PROFILE_LEASE);
-        await tx.put('admission', { ...record, diagnosticsVersion: 1,
-          ...(lease.hosting === 'normal' && lease.configuredSelection ? { configuredSelection: lease.configuredSelection } : {}) });
-        // Old completed entries remain isolated; a continued generation reserves its own reads.
         await tx.put<DispatcherJournal>(DISPATCHER_JOURNAL, { generation, count: 0, nextOrdinal: 0, unresolved: 0 });
+        await tx.put('admission', { ...record, diagnosticsVersion: 1 });
       });
-      leaseCommitted = true;
-      this.#enqueueDiagnostic(async () => {
-        await this.ctx.storage.transaction(tx => initializeDiagnostics(tx, lease, !!lease.sdkProvenance || !!lease.publicSdkVersion));
-      });
-      this.#recordDiagnostic(generation, 'artifact', 'accepted');
-      this.#recordDiagnostic(generation, 'admission', 'accepted');
-      // SDK scheduling owns the physical alarm; this is a one-shot deadline, not a new scheduler.
-      boundary = 'scheduling';
-      await this.schedule(new Date(lease.expiresAt), 'reconcileDispatcherLease', { generation }, { idempotent: true });
-      this.#recordDiagnostic(generation, 'scheduling', 'completed');
-      if (lease.hosting === 'normal') {
-        try { await this.#admitNormalDispatcher(lease); }
-        catch (error) {
-          // The original key/wire is already durable. A lost ack cannot authorize replacement work.
-          this.#recordDiagnostic(generation, 'submission', 'failed', 'submission-failed', error);
-        }
-        const completed = await this.ctx.storage.get<AdmissionState>('admission');
-        if (completed?.drive?.generation === generation && completed.drive.status === 'completed') return { ok: true, state: completed.drive };
-        if (!await this.dispatcherGenerationCurrent(generation)) return this.interruptDrive(generation);
-        await this.#scheduleDispatcherRecheck(lease);
-        const record = await this.ctx.storage.get<AdmissionState>('admission');
-        return record?.drive?.generation === generation && record.drive.status === 'running'
-          ? { ok: true, state: record.drive } : { ok: false, reason: 'stale-drive' };
-      }
-      const admitted = await this.#boundedDispatcher(lease, async () => {
-        boundary = 'loader';
-        const child = await this.#dispatcherFacet(lease, approved);
-        inferenceDiagnostic(trace, { stage: 'drive', outcome: 'observed', boundary });
-        boundary = 'admission';
-        const response = await child.fetch(new Request('https://flue.internal/agents/Dispatcher/dispatcher', {
-          method: 'POST', headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({ kind: 'user', body: plan.invocationJson }),
-        }));
-        inferenceDiagnostic(trace, { stage: 'drive', outcome: 'observed', boundary, status: response.status });
-        if (response.status !== 202) throw new Error('Dispatcher admission failed');
-        const value = JSON.parse(await readDispatcherBody(response));
-        if (typeof value?.submissionId !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/.test(value.submissionId)) {
-          throw new Error('Dispatcher admission receipt invalid');
-        }
-        boundary = 'cursor';
-        const offset = response.headers.get('stream-next-offset') ?? value.offset;
-        if (typeof offset !== 'string' || !offset || offset.length > 2048) throw new Error('Dispatcher admission cursor invalid');
-        return { submissionId: value.submissionId as string, offset, response,
-          ...(typeof value.uid === 'string' && value.uid.length > 0 && value.uid.length <= 512 ? { rootUid: value.uid } : {}) };
-      });
-      boundary = 'commit';
-      const result = await this.ctx.storage.transaction<OperatorDriveResult>(async tx => {
-        const record = await tx.get<AdmissionState>('admission');
-        const current = await tx.get<DispatcherLease>(DISPATCHER_LEASE);
-        if (!this.#leaseMatches(record, current, generation) || current!.status !== 'admitting') {
-          return { ok: false, reason: 'stale-drive' };
-        }
-        await tx.put<DispatcherLease>(DISPATCHER_LEASE, { ...current!, submissionId: admitted.submissionId,
-          ...(admitted.rootUid ? { rootDigest: hashDiagnostic(admitted.rootUid) } : {}),
-          projection: { offset: admitted.offset, messageIds: [], writes: 0 }, status: 'running' });
-        return { ok: true, state: record!.drive! };
-      });
-      if (!result.ok) return this.interruptDrive(generation);
-      inferenceDiagnostic(trace, { stage: 'drive', outcome: 'completed', boundary });
-      this.#recordDiagnostic(generation, 'submission', 'accepted');
-      this.#observeSdkHeader(generation, admitted.response);
-      return result;
+      this.#enqueueDiagnostic(() => this.ctx.storage.transaction(tx => initializeDiagnostics(tx, lease)));
+      const scope = assessmentScope(lease);
+      this.#observeSteps(generation, 'admission', scope)({ name: 'trigger' }, 'completed');
+      this.#recordDiagnostic(generation, 'admission', 'accepted', 'none', undefined, scope);
+      await this.reconcileDispatcherLease({ generation });
+      const state = (await this.ctx.storage.get<AdmissionState>('admission'))?.drive;
+      return state?.generation === generation ? { ok: true, state } : { ok: false, reason: 'stale-drive' };
     } catch (error) {
-      const metadata = captureError(error);
-      const profileRefusal = boundary === 'model' && error instanceof DispatcherRefusal
-        && (error.reason === 'upstream-unavailable' || error.reason === 'request-invalid') ? error : undefined;
-      const family: Boundary = profileRefusal ? 'model' : boundary === 'artifact' ? 'artifact' : boundary === 'loader' ? 'construction'
-        : boundary === 'scheduling' ? 'scheduling' : ['admission', 'cursor', 'commit'].includes(boundary) ? 'submission' : 'admission';
-      const code: ReasonCode = profileRefusal ? (profileRefusal.reason === 'upstream-unavailable' ? 'provider-failed' : 'response-unusable')
-        : error instanceof DispatcherAuthorityUnavailable ? 'platform-evidence-required' : family === 'artifact' ? (error instanceof Error && error.message === 'Dispatcher artifact unavailable'
-        ? 'artifact-unavailable' : 'artifact-mismatch') : family === 'construction' ? 'startup-failed'
-          : family === 'submission' ? 'submission-failed' : family === 'scheduling' ? 'unclassified' : 'authority-denied';
-      // Before a lease commits, fenceDrive initializes the ledger before recording
-      // this failure. Keep the existing post-lease observation, even if fencing declines.
-      if (leaseCommitted) this.#recordDiagnostic(generation, family, 'failed', code,
-        undefined, {}, 'host', undefined, metadata);
-      inferenceDiagnostic(trace, { stage: 'drive', outcome: 'failed', boundary }, () => error);
-      return this.interruptDrive(generation, { boundary: family, code, error: metadata });
+      return this.interruptDrive(generation, { boundary: 'admission', code: 'admission-denied', error: captureError(error) });
     }
   }
 
-  /** Compare current platform deployment with the admitted release and original connection pins. */
-  async #normalDispatcherConnection(lease: DispatcherLease, plan: OperatorRuntimePlan): Promise<NormalDispatcherConnection> {
-    if (!isManagementReceipt(plan.receipt) || plan.receipt.selection.operator.profile !== 'dispatcher') {
-      throw new Error('Normal Dispatcher installation unavailable');
-    }
-    const { installation, release } = plan.receipt.selection;
-    const connection = await installedDispatcherConnection(this.#appEnv, installation.id);
-    if (connection.releaseId !== release.id || installation.releaseId !== release.id
-      || connection.bundleDigest !== release.bundleDigest || connection.bundleDigest !== lease.artifactDigest
-      || connection.manifestDigest !== release.manifestDigest || connection.sourceCommit !== release.sourceCommit
-      || connection.compilerCommit !== release.provenance?.compilerCommit) throw new Error('Normal Dispatcher deployment mismatch');
-    const { connectionSecretCiphertext: _secret, ...deployment } = connection;
-    if (lease.deployment && (!sameDispatcherPhaseValue(lease.deployment, deployment)
-      || lease.connectionSecretCiphertext !== connection.connectionSecretCiphertext)) throw new Error('Normal Dispatcher connection changed');
-    return connection;
+  /** One writer per Activity. Eviction loses only the waiter, never the input, receipt or delivery. */
+  async reconcileDispatcherLease(expected?: { generation: number }): Promise<void> {
+    if (this.#reconciling) return this.#reconciling;
+    const work = this.#advanceApplication(expected?.generation);
+    this.#reconciling = work;
+    try { await work; } finally { this.#reconciling = undefined; }
   }
 
-  #normalDispatcherWire(lease: DispatcherLease, plan: OperatorRuntimePlan, initialData?: unknown): NormalDispatcherWire {
-    if (!lease.deployment) throw new Error('Normal Dispatcher deployment missing');
-    const wire: NormalDispatcherWire = {
-      id: `${plan.activityId}-g${lease.generation}`, installationId: lease.deployment.installationId,
-      activityId: plan.activityId, generation: lease.generation, releaseId: lease.deployment.releaseId,
-      connectionRevision: lease.deployment.connectionRevision, workerVersionId: lease.deployment.workerVersionId,
-      idempotencyKey: lease.application?.idempotencyKey ?? crypto.randomUUID(),
-      message: { kind: 'user', body: plan.invocationJson },
-    };
-    if (initialData !== undefined) wire.initialData = initialData;
-    return wire;
-  }
-
-  /** Only application HTTP is used here. Redirects never receive installation authorization. */
-  async #normalDispatcherControl(lease: DispatcherLease, plan: OperatorRuntimePlan,
-    action: 'dispatch' | 'read' | 'abort' | 'plan', applicationRequest?: unknown): Promise<{ status: number; value: unknown; cursorObservation: boolean; sdkResponse: Response }> {
-    // Live metadata gates new admission/read authority, but never replaces the original transport.
-    // Abort exclusively uses the frozen installation connection, even if live rotation is unverified/disabled.
-    if (action !== 'abort') await this.#normalDispatcherConnection(lease, plan);
-    const connection = normalDispatcherConnectionSchema.parse({ ...lease.deployment,
-      connectionSecretCiphertext: lease.connectionSecretCiphertext });
-    if (!lease.wire) throw new Error('Normal Dispatcher original wire missing');
-    const secret = await openOperatorSecret(connection.connectionSecretCiphertext, this.#appEnv,
-      { purpose: 'connection', recordId: connection.installationId });
-    const { id, installationId, activityId, generation, releaseId, connectionRevision, workerVersionId } = lease.wire;
-    const body = action === 'plan' ? applicationRequest : action === 'dispatch' ? lease.wire : { id, installationId, activityId, generation,
-      releaseId, connectionRevision, workerVersionId, ...(lease.receipt ? { receipt: lease.receipt } : {}),
-      ...(action === 'read' && lease.observation ? { observation: this.#normalObservation(lease, lease.observation) } : {}) };
-    const policy = isManagementReceipt(plan.receipt) ? plan.receipt.selection.operator.policy : undefined;
-    const limits = dispatcherCapacities(policy);
-    // Abort remains deliverable after the original run fence/expiry; it grants no new work.
-    const remaining = action === 'abort' ? 1000 : Math.min(limits.driveTimeoutMs, lease.expiresAt - Date.now());
-    if (remaining <= 0) throw new Error('Normal Dispatcher lease expired');
-    const signal = AbortSignal.timeout(Math.max(1, remaining));
-    const trace = this.#captureTrace({ activityId, generation, loggingEnabled: executionLoggingEnabled(plan.receipt), credentials: [secret] });
-    emitRaw(trace, 'dispatcher-control-request', () => ({ action, body }));
-    let response: Response;
-    try {
-      response = await fetch(new Request(`${connection.controlOrigin}/control/${action}`, {
-        method: 'POST', redirect: 'manual', signal, headers: { 'content-type': 'application/json', authorization: `Bearer ${secret}` },
-        body: JSON.stringify(body),
-      }));
-    } catch (error) {
-      emitRaw(trace, 'dispatcher-control-failure', () => error);
-      throw new NormalDispatcherObservationUnavailable('Normal Dispatcher observation unavailable');
-    }
-    const unavailable = action !== 'abort' && response.status >= 500;
-    if (unavailable || response.headers.get('content-type')?.split(';')[0].trim().toLowerCase() !== 'application/json'
-      || ![200, 202].includes(response.status)) {
-      // Refusal bodies retain their independent raw-capture path. Validated header
-      // evidence must not be lost just because no SDK admission receipt follows.
-      if (trace.loggingEnabled !== false) this.#observeSdkHeader(generation, response);
-      const cancel = () => { void response.body?.cancel().catch(() => {}); };
-      if (trace.loggingEnabled !== false) {
-        // This refused body has no functional reader. Join its framed producer at private
-        // finalization, never at the functional rejection, using only the original signal.
-        const work = this.#retainRawObservation(trace, 'dispatcher-control-response',
-          { action, status: response.status, headers: response.headers }, undefined, async writer => {
-            const reader = response.body?.getReader();
-            let offset = 0, eof = false;
-            let abort: () => void = () => {};
-            try {
-              signal.throwIfAborted();
-              const stopped = new Promise<never>((_, reject) => {
-                abort = () => reject(signal.reason);
-                signal.addEventListener('abort', abort, { once: true });
-              });
-              for (;;) {
-                const chunk = reader ? await Promise.race([reader.read(), stopped]) : { done: true as const };
-                signal.throwIfAborted();
-                if (chunk.done) {
-                  eof = true;
-                  writer.record('dispatcher-control-response-eof', () => ({ offset }));
-                  await Promise.race([writer.flush?.(), stopped]);
-                  break;
-                }
-                // Transport framing only: the functional 4096-byte reply allowance is not a raw cutoff.
-                for (let start = 0; start < chunk.value.byteLength; start += 64 * 1024) {
-                  signal.throwIfAborted();
-                  const part = chunk.value.subarray(start, start + 64 * 1024);
-                  writer.record('dispatcher-control-response-chunk', () => ({ offset, bytes: Buffer.from(part).toString('base64') }));
-                  offset += part.byteLength;
-                  await Promise.race([writer.flush?.(), stopped]);
-                }
-              }
-            } catch (error) {
-              writer.record('dispatcher-control-response-incomplete', () => ({ offset, eof, error }));
-              throw error; // RawCapture.defer marks failed delivery incomplete, not a verified EOF.
-            } finally {
-              signal.removeEventListener('abort', abort);
-              if (!eof) void reader?.cancel(signal.aborted ? signal.reason : undefined).catch(() => {});
-              reader?.releaseLock();
-            }
-          }).then(receipt => {
-          if (!receipt) throw new Error('Raw capture unavailable');
-        }).catch(() => {
-          try { console.log(JSON.stringify({ module: 'operator-execution', message: 'raw-capture-incomplete',
-            data: { activityId, generation, status: 'incomplete' } })); }
-          catch { /* Optional capture cannot replace the original refusal. */ }
-        }).finally(cancel);
-        try { this.ctx.waitUntil(work); } catch { /* Preserve the functional rejection. */ }
-      } else cancel();
-      if (unavailable) throw new NormalDispatcherObservationUnavailable('Normal Dispatcher control acknowledgement unavailable');
-      throw new Error('Normal Dispatcher control rejected');
-    }
-    // A successful dispatch may first establish the header's SDK coordinates.
-    // Its caller imports after binding that receipt; other calls already have a binding.
-    if (action !== 'dispatch' && trace.loggingEnabled !== false) this.#observeSdkHeader(generation, response);
-    // SDK public reply data is a named-array map. Preserve original bytes until validated;
-    // result allowance and the small wire envelope are bounded independently of source/inference.
-    let bodyText: string;
-    try { bodyText = await readDispatcherBody(response, signal, action === 'read' || action === 'plan' ? limits.assessmentBytes + 64 * 1024 : 4096); }
-    catch (error) {
-      if (action === 'dispatch' && trace.loggingEnabled !== false) this.#observeSdkHeader(generation, response);
-      emitRaw(trace, 'dispatcher-control-body-failure', () => error);
-      if (signal.aborted) throw new NormalDispatcherObservationUnavailable('Normal Dispatcher observation timed out');
-      throw error;
-    }
-    emitRaw(trace, 'dispatcher-control-response', () => ({ status: response.status, headers: response.headers, body: bodyText }));
-    let value: unknown;
-    try { value = JSON.parse(bodyText); }
-    catch (error) {
-      if (action === 'dispatch' && trace.loggingEnabled !== false) this.#observeSdkHeader(generation, response);
-      throw error;
-    }
-    return { status: response.status, value, sdkResponse: response,
-      cursorObservation: response.headers.get('x-codeflare-observation') === 'cursor-v1' };
-  }
-
-  async #normalDispatcherCurrent(lease: DispatcherLease): Promise<OperatorRuntimePlan> {
-    const plan = await this.getRuntimePlan();
-    if (!plan || !await this.dispatcherGenerationCurrent(lease.generation)) throw new Error('Normal Dispatcher authority unavailable');
+  async #currentApplication(lease: DispatcherLease) {
+    const plan = await this.#readRuntimePlan();
+    if (!plan || !isManagementReceipt(plan.receipt) || plan.deadline !== lease.expiresAt
+      || plan.executionContext.artifactDigest !== lease.artifactDigest || plan.receipt.intentDigest !== lease.inputDigest
+      || !hasApplicationWorkflow(plan.receipt.selection.manifestJson)
+      || await createOperatorIntentDigest(plan.executionContext.operatorId, plan.activityId, plan.invocationJson) !== lease.inputDigest
+      || !sameApplicationValue(plan.configuredSelection, lease.configuredSelection)) throw new Error('Application authority changed');
     await authorizeDispatcherPlan(plan, this.#appEnv);
-    await this.#normalDispatcherConnection(lease, plan);
-    const live = await this.ctx.storage.get<DispatcherLease>(DISPATCHER_LEASE);
-    if (!await this.dispatcherGenerationCurrent(lease.generation) || live?.hosting !== 'normal'
-      || !sameDispatcherPhaseValue(live.wire, lease.wire) || !sameDispatcherPhaseValue(live.receipt, lease.receipt)
-      || !sameDispatcherPhaseValue(live.application, lease.application)) {
-      throw new Error('Normal Dispatcher authority changed');
-    }
-    return plan;
+    const state = await this.ctx.storage.transaction(tx => this.#applicationFence(tx, lease));
+    return { plan, state, selection: plan.receipt.selection };
   }
 
-  /** Admission/recovery replays only the durable original wire and adopts the actual SDK receipt. */
-  async #admitNormalDispatcher(lease: DispatcherLease): Promise<void> {
-    if (lease.application && !lease.application.planned) {
-      await this.#planApplication(lease);
-      const next = await this.ctx.storage.get<DispatcherLease>(DISPATCHER_LEASE);
-      if (!next || next.status !== 'admitting' || !next.application?.planned) return;
-      lease = next;
+  async #applicationFence(tx: DurableObjectTransaction, lease: DispatcherLease) {
+    const record = await tx.get<AdmissionState>('admission');
+    const live = await tx.get<DispatcherLease>(DISPATCHER_LEASE);
+    if (!record?.ownerKey || !record.drive || !live?.application || !this.#leaseMatches(record, live, lease.generation)
+      || live.application.version !== 1 || live.application.completed || live.expiresAt !== lease.expiresAt
+      || live.artifactDigest !== lease.artifactDigest || live.inputDigest !== lease.inputDigest
+      || !sameApplicationValue(record.configuredSelection, live.configuredSelection)
+      || live.application.checkpointDigest !== hashDiagnostic(JSON.stringify(record.drive.checkpoint))
+      || !sameApplicationValue(live.application, lease.application) || !sameApplicationValue(live.assessment, lease.assessment)
+      || !sameApplicationValue(live.receipt, lease.receipt) || !sameApplicationValue(live.configuredSelection, lease.configuredSelection)
+      || live.applicationCall !== lease.applicationCall) throw new Error('Stale application delivery');
+    return { record, live };
+  }
+
+  async #advanceApplication(expected?: number) {
+    const initial = await this.ctx.storage.get<DispatcherLease>(DISPATCHER_LEASE);
+    if (!initial || initial.hosting !== 'application' || initial.status !== 'running'
+      || expected !== undefined && expected !== initial.generation) {
+      if (expected !== undefined) await this.#retireDispatcherWakes(expected);
+      return;
     }
-    if (lease.hosting !== 'normal' || !lease.wire) throw new Error('Normal Dispatcher admission unavailable');
-    const key = `normal:${lease.generation}:${lease.wire.idempotencyKey}`;
-    const existing = this.#phaseAdmissions.get(key);
-    if (existing) return existing;
-    const flight = (async () => {
-      const current = await this.ctx.storage.get<DispatcherLease>(DISPATCHER_LEASE);
-      if (current?.receipt && sameDispatcherPhaseValue(current.wire, lease.wire)) return;
-      const plan = await this.#normalDispatcherCurrent(lease);
-      const response = await this.#normalDispatcherControl(lease, plan, 'dispatch');
-      try {
-        if (response.status !== 202) throw new Error('Normal Dispatcher admission invalid');
-        const receipt = normalDispatcherReceiptSchema.parse(response.value);
-        if (lease.wire!.uid !== undefined && receipt.uid !== lease.wire!.uid) throw new Error('Normal Dispatcher incarnation changed');
-        await this.#normalDispatcherCurrent(lease);
-        await this.ctx.storage.transaction(async tx => {
-          const record = await tx.get<AdmissionState>('admission');
-          const live = await tx.get<DispatcherLease>(DISPATCHER_LEASE);
-          if (!this.#leaseMatches(record, live, lease.generation) || live!.hosting !== 'normal'
-            || !sameDispatcherPhaseValue(live!.wire, lease.wire)) throw new Error('Stale normal Dispatcher admission');
-          if (live!.receipt) {
-            if (!this.#normalReceiptMatches(live!.receipt, receipt)) throw new Error('Normal Dispatcher receipt conflict');
+    const replies: VerifiedReplies = {};
+    let lease: DispatcherLease = initial;
+    const { generation } = initial;
+    let boundary: Boundary = 'admission';
+    let observed: FencedSettlement | undefined;
+    try {
+      // Arm recovery before calling a child or the SDK. No SDK alarm or fiber is forwarded here.
+      await this.#scheduleDispatcherRecheck(lease);
+      let resuming = !!lease.configuredSelection;
+      for (;;) {
+        boundary = 'admission';
+        const originalGrant: DispatcherLease = lease;
+        const { plan, selection, state } = await measuredStep(this.#observeSteps(generation, boundary, operationScope(lease)),
+          'grant-check', () => this.#currentApplication(originalGrant));
+        // Reopening an existing delivery never selects a replacement provider.
+        if (resuming) {
+          await this.#resolveApplicationProfile(lease, plan);
+          resuming = false;
+        }
+        const app = lease.application;
+        const capacity = dispatcherCapacities(selection.operator.policy);
+        const assessment = lease.assessment;
+        if (!assessment) {
+          boundary = 'continuation';
+          const next = await this.#applicationDecision(lease, plan, selection, state.record.drive!.checkpoint, replies);
+          if (!next) return; // A still-unknown write retains the existing wake and original deadline.
+          lease = next;
+          if (lease.status === 'settled') {
+            this.#observeSteps(generation, 'continuation', assessmentScope(lease))({ name: 'collection' }, 'completed');
+            await this.publishBrowserSummary();
             return;
           }
-          const { id, activityId, generation, installationId, releaseId, connectionRevision, workerVersionId } = live!.wire!;
-          const observation = response.cursorObservation ? this.#normalObservation({ ...live!, receipt }, {
-            id, activityId, generation, installationId, releaseId, connectionRevision, workerVersionId,
-            version: 1, uid: receipt.uid, submissionId: receipt.submissionId, offset: '-1',
-          }) : undefined;
-          await tx.put<DispatcherLease>(DISPATCHER_LEASE, { ...live!, receipt, status: 'running',
-            submissionId: receipt.submissionId, rootDigest: hashDiagnostic(receipt.uid),
-            ...(observation ? { observation } : {}) });
-          await tx.put<AdmissionState>('admission', { ...record!, updatedAt: Date.now() });
+          continue;
+        }
+        verifyAssessmentIntent(assessment);
+        if (!lease.configuredSelection || app.settlement || assessment.requestId !== app.delivery.token || lease.applicationCall || !Number.isSafeInteger(assessment.attempts)
+          || assessment.attempts < 0 || assessment.binding !== assessmentBinding(assessment.id, app)) throw new Error('Invalid assessment');
+        const correlation: Correlation & { deliveryDigest: string } = { ...assessmentScope(lease), deliveryDigest: hashDiagnostic(app.delivery.token),
+          hostAttemptIndex: lease.receipt ? assessment.attempts - 1 : assessment.attempts };
+        const wait = () => AbortSignal.timeout(Math.max(1, Math.min(capacity.driveTimeoutMs, plan.deadline - Date.now())));
+        if (!lease.receipt) {
+          boundary = 'submission';
+          if (assessment.attempts >= submissionAttemptLimit(selection.operator.policy)) throw new Error('Submission capacity exhausted');
+          const reserved: DispatcherLease = { ...lease, assessment: { ...assessment, attempts: assessment.attempts + 1 } };
+          await this.ctx.storage.transaction(async tx => {
+            const { live } = await this.#applicationFence(tx, originalGrant);
+            await tx.put(DISPATCHER_LEASE, { ...live, assessment: reserved.assessment });
+          });
+          let receipt: AssessmentReceipt;
+          try { receipt = await dispatchAssessment(assessment, wait()); }
+          catch (error) {
+            if (assessmentRefused(error)) throw error;
+            this.#recordDiagnostic(generation, 'submission', 'unknown', 'submission-failed', error, correlation);
+            return; // A lost ACK permits only the same durable intent on the next wake.
+          }
+          if (receipt.id !== assessment.id || receipt.requestId !== assessment.requestId
+            || !Number.isSafeInteger(receipt.submissionId) || receipt.submissionId < 1) throw new Error('Foreign assessment receipt');
+          // Admission can finish while cancellation is fencing the generation. Store the
+          // exact ACK for withdrawal, without reviving that generation or a tool grant.
+          const admitted = await this.ctx.storage.transaction(async tx => {
+            const live = await tx.get<DispatcherLease>(DISPATCHER_LEASE);
+            if (!live || live.receipt || !sameApplicationValue(live.assessment, reserved.assessment)
+              || !sameApplicationValue(live.application, app) || live.generation !== generation) throw new Error('Assessment changed');
+            const next = { ...live, receipt, lastHandoff: { boundary: 'submission' as const,
+              correlation: { ...correlation, ...receiptCorrelation(receipt, { id: assessment.id,
+                requestId: assessment.requestId, submissionId: receipt.submissionId }) } } };
+            await tx.put(DISPATCHER_LEASE, next);
+            return next;
+          });
+          if (admitted.status !== 'running') { await this.#stopAssessment(admitted); return; }
+          this.#recordDiagnostic(generation, 'submission', 'accepted', 'none', undefined, admitted.lastHandoff.correlation);
+          lease = admitted;
+          continue;
+        }
+        boundary = 'settlement';
+        const receipt = lease.receipt;
+        if (receipt.id !== assessment.id || receipt.requestId !== assessment.requestId || !assessment.attempts) {
+          throw new Error('Crossed assessment');
+        }
+        let reply: Awaited<ReturnType<typeof readAssessment>>;
+        try { reply = await readAssessment(assessment, receipt, wait()); }
+        catch (error) {
+          if (assessmentRefused(error)) throw error;
+          this.#recordDiagnostic(generation, 'settlement', 'unknown', 'continuation-not-ready', error, correlation);
+          return; // Losing a read never sends another message.
+        }
+        // A confirmed interruption is not an accounted failed row. Preserve its
+        // reason through the fence without allowing collection or another send.
+        if (reply.requestId === receipt.requestId && reply.submissionId === receipt.submissionId
+          && reply.status === 'unanswered' && (reply.reason === 'interrupted' || reply.reason === 'reset')
+          && reply.text === '' && reply.data && typeof reply.data === 'object' && !Array.isArray(reply.data) && !Object.keys(reply.data).length) {
+          observed = { submissionDigest: correlation.submissionDigest!, outcome: reply.reason };
+          throw new Error('Assessment interrupted');
+        }
+        const outcome = assessmentOutcome(receipt, reply, capacity.assessmentBytes);
+        observed = { submissionDigest: correlation.submissionDigest!, outcome: outcome.status === 'answered' ? 'answered' : outcome.reason };
+        boundary = 'admission';
+        await this.#currentApplication(lease);
+        boundary = 'settlement';
+        const original = lease;
+        lease = await this.ctx.storage.transaction(async tx => {
+          const { live, record } = await this.#applicationFence(tx, original);
+          await this.#accountApplication(tx, live, record, replies);
+          const key = applicationDeliveryKey(generation, correlation.deliveryDigest);
+          if (await tx.get(key) !== undefined) throw new Error('Repeated delivery');
+          const proof = applicationDeliveryProofSchema.parse({ version: 1, activityId: plan.activityId, ownerKey: record.ownerKey,
+            generation, artifactDigest: live.artifactDigest, inputDigest: live.inputDigest, receipt,
+            delivery: { ordinal: app.delivery.ordinal, digest: correlation.deliveryDigest }, terminalAt: Date.now(),
+            ...(outcome.status === 'answered' ? { outcome: 'completed' } : { outcome: 'failed', reason: outcome.reason }),
+            // Research was read-only. The consumer may still publish for this
+            // delivery; its proof is unavailable until that decision commits.
+            noExternalWrites: true });
+          await tx.put(key, proof);
+          const next: DispatcherLease = { ...live, assessment: undefined,
+            ...(outcome.status === 'failed' && !live.functionalFailure ? { functionalFailure: { generation,
+              boundary: 'settlement', code: 'settlement-failed', reason: outcome.reason, correlation,
+              previousSuccess: live.lastHandoff } } : {}),
+            lastHandoff: { boundary: 'settlement', correlation }, application: { ...app, context: null,
+            delivery: { token: crypto.randomUUID(), ordinal: app.delivery.ordinal + 1 },
+            settlement: outcome, settlementDigest: hashDiagnostic(JSON.stringify(outcome)) } };
+          await tx.put(DISPATCHER_LEASE, next);
+          return next;
         });
-        await this.publishBrowserSummary();
-        this.#recordDiagnostic(lease.generation, 'submission', 'accepted');
-      } finally {
-        if (executionLoggingEnabled(plan.receipt)) this.#observeSdkHeader(lease.generation, response.sdkResponse);
+        observed = undefined;
+        this.#recordDiagnostic(generation, 'settlement', outcome.status === 'answered' ? 'completed' : 'failed',
+          outcome.status === 'answered' ? 'none' : 'settlement-failed', undefined, correlation);
       }
-    })().finally(() => { if (this.#phaseAdmissions.get(key) === flight) this.#phaseAdmissions.delete(key); });
-    this.#phaseAdmissions.set(key, flight);
-    return flight;
+    } catch (error) {
+      const journal = error instanceof DispatcherJournalUnaccounted ? error.detail : undefined;
+      const fenced = await this.fenceDrive('unknown', generation, false, { boundary: journal ? 'settlement' : boundary, code: journal ? 'journal-unaccounted'
+        : boundary === 'submission' ? 'submission-failed' : boundary === 'settlement' ? 'settlement-failed'
+          : boundary === 'continuation' ? 'continuation-not-ready' : 'authority-denied',
+        correlation: operationScope(lease), error: { ...captureError(error), ...(journal ? { publicCode: 'journal-unaccounted' as const, journal } : {}) }
+      }, false, observed);
+      if (fenced.ok) await this.publishBrowserSummary();
+    } finally {
+      const current = await this.ctx.storage.get<DispatcherLease>(DISPATCHER_LEASE);
+      if (current?.generation !== generation || current.status !== 'running') await this.#retireDispatcherWakes(generation);
+    }
   }
 
-  /** One application decision over the existing normal control transport. No
-   * application checkpoint, result or context participates in runtime authority. */
-  async #planApplication(original: DispatcherLease, confirmed?: ApplicationSettlement): Promise<void> {
-    const key = `application-plan:${original.generation}`;
-    const previous = this.#phaseAdmissions.get(key);
-    if (previous) return previous;
-    const work = (async () => {
-      let lease = original;
-      const plan = await this.#normalDispatcherCurrent(lease);
-      if (!lease.application || lease.application.completed || !lease.wire || !isManagementReceipt(plan.receipt)) throw new Error('Application plan unavailable');
-      const deliverySchema = z.strictObject({ token: z.string().min(1), ordinal: z.number().int().positive().safe() });
-      const settlementSchema = z.union([
-        z.strictObject({ receipt: normalDispatcherReceiptSchema,
-          reply: z.strictObject({ text: z.string(), data: z.record(z.string(), z.array(z.json())),
-            metadata: z.record(z.string(), z.json()).optional(), uid: z.string(), submissionId: z.string() }) }),
-        z.strictObject({ receipt: normalDispatcherReceiptSchema, status: z.literal('failed'),
-          data: z.record(z.string(), z.array(z.json())) }),
-      ]);
-      const settlementLimit = dispatcherCapacities(plan.receipt.selection.operator.policy).assessmentBytes + 64 * 1024;
-      // Fixed current-settlement slots in the existing functional KV store. Keep
-      // the payload out of the lease: checkpoint + settlement can exceed SQLite's
-      // 8 MB key/value bound even when each fits its admitted allowance.
-      const chunkBytes = APPLICATION_SETTLEMENT_CHUNK_BYTES;
-      const chunkKey = (index: number) => `${APPLICATION_SETTLEMENT_PREFIX}${lease.generation}:${index}`;
-      const savedPending = lease.application.pending === undefined ? undefined : z.strictObject({
-        delivery: deliverySchema, idempotencyKey: z.string().min(1),
-        confirmed: z.union([
-          z.strictObject({ delivery: deliverySchema, settlement: settlementSchema }),
-          z.strictObject({ delivery: deliverySchema, settlementRef: z.strictObject({
-            bytes: z.number().int().positive().safe().max(settlementLimit), sha256: z.string().regex(/^[a-f0-9]{64}$/),
-          }) }),
-        ]).optional(),
-      }).parse(lease.application.pending);
-      const retained = savedPending?.confirmed;
-      let savedSettlement: ApplicationSettlement | undefined;
-      if (retained && 'settlementRef' in retained) {
-        const { bytes, sha256: digest } = retained.settlementRef;
-        const encoded = new Uint8Array(bytes);
-        await this.ctx.storage.transaction(async tx => {
-          for (let offset = 0, index = 0; offset < bytes; offset += chunkBytes, index++) {
-            const chunk = await tx.get<Uint8Array>(chunkKey(index));
-            if (!(chunk instanceof Uint8Array) || chunk.byteLength !== Math.min(chunkBytes, bytes - offset)) {
-              throw new Error('Application settlement incomplete');
-            }
-            encoded.set(chunk, offset);
-          }
-        });
-        if (createHash('sha256').update(encoded).digest('hex') !== digest) throw new Error('Application settlement changed');
-        savedSettlement = settlementSchema.parse(JSON.parse(new TextDecoder('utf-8', { fatal: true, ignoreBOM: false }).decode(encoded)));
-      } else if (retained) savedSettlement = retained.settlement; // Existing inline records remain replayable.
-      if (confirmed && savedPending && !sameDispatcherPhaseValue(savedSettlement, confirmed)) {
-        throw new Error('Application pending settlement changed');
+  async #resolveApplicationProfile(lease: DispatcherLease, plan: OperatorRuntimePlan) {
+    const { generation, configuredSelection } = lease;
+    const correlation = operationScope(lease);
+    const logging = executionLoggingEnabled(plan.receipt);
+    const report = logging ? this.#observeSteps(generation, 'model', correlation) : undefined;
+    let failedStep: EventObservation['step'];
+    try {
+      return (await discoverDispatcherOwnerProfile({ generation, plan, env: this.#appEnv,
+        observeStep: (step, outcome) => {
+          if (outcome === 'failed') failedStep ??= step;
+          report?.(step, outcome);
+        }, current: async () => this.#readOperatorGeneration(generation) }, configuredSelection)).selection;
+    } catch (error) {
+      const policy = failedStep?.name === 'policy-check';
+      await this.#assessmentFailure(lease, { generation, correlation, boundary: policy ? 'admission' : 'model',
+        code: policy ? 'authority-denied' : 'profile-unavailable', step: failedStep });
+      throw error;
+    }
+  }
+
+  async #applicationDecision(lease: DispatcherLease, plan: OperatorRuntimePlan,
+    selection: ManagementAdmissionReceipt['selection'], checkpoint: unknown, replies: VerifiedReplies): Promise<DispatcherLease | undefined> {
+    const { generation, artifactDigest, inputDigest, application: app } = lease;
+    const { activityId } = plan;
+    const { installation, release, operator } = selection;
+    const loader = this.#appEnv.LOADER;
+    const correlation = operationScope(lease);
+    const logging = executionLoggingEnabled(plan.receipt);
+    const { bundle, manifest } = await measuredStep(logging ? this.#observeSteps(generation, 'artifact', correlation) : undefined,
+      'package', async () => {
+        const bytes = await this.#appEnv.OPERATOR_REGISTRY.getByName('registry').getManagementBundle(artifactDigest);
+        if (!loader || !bytes) throw new Error('Application unavailable');
+        const bundle = await parseDispatcherApplication(bytes, artifactDigest, release.sourceCommit);
+        const manifest = parsePinnedOperatorManifest(selection.manifestJson, operator.repositoryUrl);
+        if (!manifest.application || manifest.artifact.sha256 !== artifactDigest || !manifest.outputSchema) throw new Error('Application mismatch');
+        return { bundle, manifest };
+      }).catch(async error => {
+        await this.#assessmentFailure(lease, { generation, boundary: 'artifact', code: 'artifact-unavailable', correlation });
+        throw error;
+      });
+    const capacity = dispatcherCapacities(operator.policy);
+    const call = crypto.randomUUID();
+    const step: ScopedDispatcherStep = { scope: 'application', generation, artifactDigest, inputDigest, activityId,
+      delivery: app.delivery.token, call };
+    const initialData: InitialData = { activityId, generation, input: JSON.parse(plan.invocationJson),
+      configuration: JSON.parse(installation.configurationJson ?? '{}'),
+      run: { inputDigest, releaseDigest: artifactDigest, deadline: new Date(lease.expiresAt).toISOString() },
+      settings: { githubApiOrigin: dispatcherGithubApiOrigin(this.#appEnv), sourceResponseBytes: sourceResponseBytes(installation.policy),
+        assessmentBytes: capacity.assessmentBytes } };
+    const { OperatorDispatcherCapability } = (this.ctx as unknown as { exports: Parameters<typeof createDispatcherOperation>[0]['exports'] }).exports;
+    const capability = OperatorDispatcherCapability({ props: { activityId, generation, step } });
+    await this.#currentApplication(lease).catch(async error => {
+      await this.#assessmentFailure(lease, { generation, boundary: 'admission', code: 'authority-denied', correlation: operationScope(lease) });
+      throw error;
+    });
+    const { granted, evidence } = await this.ctx.storage.transaction(async tx => {
+      const { record, live } = await this.#applicationFence(tx, lease);
+      const { evidence } = await this.#accountApplication(tx, live, record, replies, true);
+      const granted = { ...live, applicationCall: call, lastHandoff: { boundary: 'delivery' as const, correlation: operationScope(live) } };
+      await tx.put(DISPATCHER_LEASE, granted);
+      return { granted, evidence };
+    });
+    this.#recordDiagnostic(generation, 'delivery', 'accepted', 'none', undefined, correlation);
+    const reportPlan = logging ? this.#observeSteps(generation, 'continuation', correlation) : undefined;
+    let failedPlan: EventObservation['step'];
+    const observe: StepObserver = (step, outcome) => {
+      if (outcome === 'failed') failedPlan = step;
+      reportPlan?.(step, outcome);
+    };
+    let readbackStatus: 409 | undefined;
+    const refused = async (error: unknown): Promise<never> => {
+      await this.#assessmentFailure(granted, { generation, boundary: 'continuation', code: 'continuation-not-ready',
+        correlation, step: failedPlan, transportStatus: readbackStatus ?? captureError(error).transportStatus });
+      throw error;
+    };
+    const revoke = (readback: boolean) => this.ctx.storage.transaction(async tx => {
+      const { live, record } = await this.#applicationFence(tx, granted);
+      if (readback) {
+        if (!(await loadDispatcherJournal(tx, generation)).unresolved) throw new Error('Unbound readback');
+        await this.#accountApplication(tx, live, record, replies, true);
       }
-      const settlement = savedSettlement ?? (confirmed ? settlementSchema.parse(confirmed) : undefined);
-      if (settlement) {
-        if (lease.status !== 'running' || !lease.application.planned || !lease.receipt
-          || lease.submissionId !== lease.receipt.submissionId
-          || !this.#normalReceiptMatches(lease.receipt, settlement.receipt)
-          || 'reply' in settlement && (settlement.reply.uid !== lease.receipt.uid
-            || settlement.reply.submissionId !== lease.receipt.submissionId)
-          || savedPending && (!sameDispatcherPhaseValue(savedPending.confirmed?.delivery, lease.application.delivery)
-            || savedPending.delivery.ordinal !== lease.application.delivery.ordinal + 1
-            || savedPending.delivery.token === lease.application.delivery.token
-            || savedPending.idempotencyKey === lease.application.idempotencyKey)) {
-          throw new Error('Application previous receipt mismatch');
+      const current = { ...live, applicationCall: undefined };
+      await tx.put(DISPATCHER_LEASE, current);
+      return current;
+    });
+    const wire = await measuredStep(observe, 'application-plan', async () => {
+      const body = await this.#boundedDispatcher(lease, async () => {
+        const response = await invokeDispatcherChild(loader!, bundle, capability, { kind: app.settlement ? 'settled' : 'prepare',
+          initialData, checkpoint, ...(app.settlement ? { settlement: app.settlement, evidence } : {}) });
+        if (response.status === 409) {
+          void response.body?.cancel().catch(() => undefined);
+          return null;
         }
-        if (new TextEncoder().encode(JSON.stringify(settlement)).byteLength > settlementLimit) {
-          throw new Error('Application settlement exceeds admitted capacity');
+        if (response.status !== 200 || response.headers.get('content-type')?.split(';')[0].trim() !== 'application/json') {
+          void response.body?.cancel().catch(() => undefined);
+          throw Object.assign(new Error('Application decision unavailable'), { transportStatus: response.status });
         }
-      } else if (lease.application.planned || lease.receipt || lease.submissionId !== null
-        || lease.application.delivery.ordinal !== 1
-        || savedPending && (!sameDispatcherPhaseValue(savedPending.delivery, lease.application.delivery)
-          || savedPending.idempotencyKey !== lease.application.idempotencyKey)) throw new Error('Application initial plan mismatch');
-      // Persist the exact validated planner input with its next delivery identity.
-      // A lost response must not cause another SDK read or replace its settlement.
-      lease = await this.ctx.storage.transaction(async tx => {
-        const live = await tx.get<DispatcherLease>(DISPATCHER_LEASE);
-        if (!this.#leaseMatches(await tx.get<AdmissionState>('admission'), live, lease.generation)
-          || !sameDispatcherPhaseValue(live!.wire, lease.wire) || !sameDispatcherPhaseValue(live!.receipt, lease.receipt)
-          || !sameDispatcherPhaseValue(live!.application, lease.application)) throw new Error('Application plan retired');
-        await this.#retireUnsentModelPermits(tx, live!);
-        await this.#requireAccountedDispatcherJournal(tx, live!);
-        const app = live!.application!;
-        let pending = app.pending;
-        if (!pending) {
-          if (settlement) {
-            const encoded = new TextEncoder().encode(JSON.stringify(settlement));
-            for (let offset = 0, index = 0; offset < encoded.byteLength; offset += chunkBytes, index++) {
-              await tx.put(chunkKey(index), encoded.slice(offset, offset + chunkBytes));
-            }
-            await this.#persistApplicationDeliveryProof(tx, live!, settlement);
-            pending = { delivery: { token: crypto.randomUUID(), ordinal: app.delivery.ordinal + 1 },
-              idempotencyKey: crypto.randomUUID(), confirmed: { delivery: { ...app.delivery },
-                settlementRef: { bytes: encoded.byteLength, sha256: createHash('sha256').update(encoded).digest('hex') } } };
-          } else pending = { delivery: { ...app.delivery }, idempotencyKey: app.idempotencyKey };
-        }
-        if (!Number.isSafeInteger(pending.delivery.ordinal)) throw new Error('Application delivery bound exceeded');
-        const next = { ...live!, application: { ...app, pending } };
-        await tx.put(DISPATCHER_LEASE, next);
-        return next;
+        return readDispatcherBody(response, AbortSignal.timeout(Math.max(1, lease.expiresAt - Date.now())), capacity.assessmentBytes + 64 * 1024);
       });
-      const app = lease.application!;
-      const pending = app.pending!;
-      const { id, installationId, activityId, generation, releaseId, connectionRevision, workerVersionId } = lease.wire!;
-      const response = await this.#normalDispatcherControl(lease, plan, 'plan', {
-        id, installationId, activityId, generation, releaseId, connectionRevision, workerVersionId,
-        initialData: app.initialData, checkpoint: app.checkpoint, delivery: pending.delivery,
-        ...(settlement ? { settlement } : {}),
-      });
-      if (response.status !== 200) throw new Error('Application decision unavailable');
-      const decision = parseApplicationDecision(response.value, dispatcherCapacities(plan.receipt.selection.operator.policy).assessmentBytes);
-      await this.#normalDispatcherCurrent(lease);
-      const saved = await this.ctx.storage.transaction(async tx => {
-        const record = await tx.get<AdmissionState>('admission');
-        const live = await tx.get<DispatcherLease>(DISPATCHER_LEASE);
-        if (!this.#leaseMatches(record, live, lease.generation)
-          || !sameDispatcherPhaseValue(live!.wire, lease.wire) || !sameDispatcherPhaseValue(live!.receipt, lease.receipt)
-          || !sameDispatcherPhaseValue(live!.application, app)) return false;
-        await this.#retireUnsentModelPermits(tx, live!);
-        await this.#requireAccountedDispatcherJournal(tx, live!);
-        const { pending: _pending, ...retained } = app;
-        if (decision.kind === 'complete') {
-          // Initial no-work completion needs no SDK job. Once work was admitted,
-          // a failed job may inform another decision but cannot certify success.
-          if (settlement && 'status' in settlement) throw new Error('Successful final SDK settlement required');
-          const prior = await tx.get(`dispatcher:result:${generation}`);
-          if (prior !== undefined && !sameDispatcherPhaseValue(prior, decision.result)) throw new Error('Application immutable result changed');
-          await tx.put(`dispatcher:result:${generation}`, decision.result);
-          await tx.put(DISPATCHER_LEASE, { ...live!, status: 'running', settledSubmissionId: live!.submissionId ?? undefined,
-            application: { ...retained, checkpoint: decision.checkpoint, completed: true } });
-        } else {
-          const application = { ...retained, delivery: pending.delivery, idempotencyKey: pending.idempotencyKey,
-            checkpoint: decision.checkpoint, context: decision.context, planned: true };
-          const wire: NormalDispatcherWire = { id, installationId, activityId, generation, releaseId, connectionRevision,
-            workerVersionId, idempotencyKey: pending.idempotencyKey, message: decision.message,
-            ...(settlement ? { uid: settlement.receipt.uid } : { initialData: { ...(app.initialData as Record<string, ApplicationValue>),
-              applicationContext: decision.context } }) };
-          await tx.put(DISPATCHER_LEASE, { ...live!, application, wire, receipt: undefined, observation: undefined,
-            settledSubmissionId: undefined, submissionId: null, status: 'admitting' });
-        }
-        if (pending.confirmed && 'settlementRef' in pending.confirmed) {
-          for (let index = 0; index < Math.ceil(pending.confirmed.settlementRef.bytes / chunkBytes); index++) {
-            await tx.delete(chunkKey(index));
-          }
-        }
-        await tx.put('admission', { ...record!, drive: { ...record!.drive!, checkpoint: decision.checkpoint } });
-        return true;
-      });
-      if (!saved) return;
-      for (const flight of this.#inferenceFlights.values()) flight.controller.abort();
-      for (const flight of this.#nativeFlights.values()) flight.controller.abort();
-      this.#nativeBindings.clear();
+      // A child 409 is a refusal unless the journal proves this delivery owns
+      // the uncertain write. Preserve any journal failure as well as the status.
+      if (body === null) {
+        readbackStatus = 409;
+        await revoke(true);
+      }
+      return body;
+    }).catch(refused);
+    if (wire === null) return undefined;
+    const revoked = await revoke(false);
+    const decision = await measuredStep(observe, 'parse', () => parseApplicationDecision(JSON.parse(wire), capacity.assessmentBytes)).catch(refused);
+    let configuredSelection = lease.configuredSelection;
+    if (decision.kind === 'dispatch') {
+      if (decision.tools.length + 1 > capacity.inferenceToolLimit) throw new Error('Too many assessment tools');
+      configuredSelection = await this.#resolveApplicationProfile(revoked, plan);
+    } else {
+      // Check the pinned declarative schema but retain the application's exact JSON, not a coerced projection.
+      validateDispatcherData(manifest.outputSchema!, decision.result, 'result');
+    }
+    await this.#currentApplication(revoked).catch(async error => {
+      await this.#assessmentFailure(revoked, { generation, boundary: 'admission', code: 'authority-denied', correlation });
+      throw error;
+    });
+    return this.ctx.storage.transaction(async tx => {
+      const { live, record } = await this.#applicationFence(tx, revoked);
+      const accounting = await this.#accountApplication(tx, live, record, decision.kind === 'complete' ? {} : replies);
+      if (app.settlement && live.receipt && !accounting.noExternalWrites) {
+        // A mutation belongs to the settlement being consumed, not the next
+        // assessment. Close its write evidence together with the decision.
+        const key = applicationDeliveryKey(generation, hashDiagnostic(live.receipt.requestId));
+        const proof = applicationDeliveryProofSchema.parse(await tx.get(key));
+        await tx.put(key, { ...proof, noExternalWrites: false });
+      }
+      if (live.expiresAt <= Date.now()) throw new Error('Application authority expired');
+      const application: ApplicationWorkflow = { version: 1, delivery: app.delivery,
+        checkpointDigest: hashDiagnostic(JSON.stringify(decision.checkpoint)), context: decision.kind === 'dispatch' ? decision.context : null };
+      const drive = { ...record.drive!, checkpoint: decision.checkpoint };
+      let next: DispatcherLease;
       if (decision.kind === 'complete') {
-        const result = await this.commitDrive(generation, { schemaVersion: 1, status: 'completed',
-          checkpoint: decision.checkpoint, result: decision.result });
-        if (!result.ok) throw new Error('Application completion refused');
+        next = { ...live, status: 'settled', terminalAt: Date.now(), application: { ...application,
+          completed: true, attention: accounting.attention, resultDigest: hashDiagnostic(JSON.stringify(decision.result)) } };
+        await tx.put<AdmissionState>('admission', { ...record, browserCollectionConsumed: true, updatedAt: Date.now(),
+          drive: { ...drive, status: 'completed', result: decision.result } });
+      } else {
+        const prepared = prepareAssessment({ activityId, generation, artifactDigest, inputDigest, model: 'codeflare/owner',
+          instructions: decision.instructions, tools: decision.tools }, decision.message, app.delivery.token);
+        next = { ...live, application, receipt: undefined, configuredSelection,
+          assessment: { ...prepared, attempts: 0, binding: assessmentBinding(prepared.id, application) } };
+        await tx.put<AdmissionState>('admission', { ...record, drive, configuredSelection, updatedAt: Date.now() });
       }
-    })().finally(() => { if (this.#phaseAdmissions.get(key) === work) this.#phaseAdmissions.delete(key); });
-    this.#phaseAdmissions.set(key, work);
-    return work;
+      await tx.put(DISPATCHER_LEASE, next);
+      return next;
+    });
   }
 
-  async #persistApplicationDeliveryProof(tx: DurableObjectTransaction, lease: DispatcherLease,
-    settlement: ApplicationSettlement): Promise<void> {
-    const snapshot = await this.#applicationExecutionSnapshot(tx);
-    const state = snapshot.state;
-    if (!state?.ownerKey || !lease.application || !lease.receipt || !lease.wire
-      || !this.#normalReceiptMatches(lease.receipt, settlement.receipt)) throw new Error('Application delivery receipt unavailable');
-    const accounting = applicationJournalAccounting(snapshot.entries, lease.generation,
-      { submissionId: settlement.receipt.submissionId, token: lease.application.delivery.token });
-    if (!accounting.ok) throw new Error(`Application delivery ${accounting.reason}`);
-    const key = applicationDeliveryKey(lease.generation, settlement.receipt.submissionId);
-    const prior = await tx.get(key);
-    const parsed = prior === undefined ? undefined : applicationDeliveryProofSchema.parse(prior);
-    const proof = applicationDeliveryProofSchema.parse({ version: 1, activityId: lease.wire.activityId,
-      ownerKey: state.ownerKey, generation: lease.generation, artifactDigest: lease.artifactDigest, inputDigest: lease.inputDigest,
-      receipt: lease.receipt, delivery: { digest: createHash('sha256').update(lease.application.delivery.token).digest('hex'),
-        ordinal: lease.application.delivery.ordinal }, terminalAt: parsed?.terminalAt ?? Date.now(),
-      outcome: 'status' in settlement ? 'failed' : 'completed', noExternalWrites: accounting.noExternalWrites });
-    if (Date.parse(proof.receipt.acceptedAt) > proof.terminalAt
-      || parsed && !sameDispatcherPhaseValue(parsed, proof)) throw new Error('Application delivery proof changed');
-    if (!parsed) await tx.put(key, proof);
+  async #accountApplication(tx: DurableObjectTransaction, lease: DispatcherLease, state: AdmissionState,
+    replies: VerifiedReplies, allowReadback = false) {
+    const { entries } = await this.#applicationExecutionSnapshot(tx, undefined, false, replies);
+    const accounting = applicationJournalAccounting(entries, lease.generation, state.intent.activityId,
+      lease.application.delivery.token, state.ownerKey, allowReadback);
+    if (!accounting.ok) {
+      const journal = await loadDispatcherJournal(tx, lease.generation);
+      throw new DispatcherJournalUnaccounted({ gate: journal.unresolved ? 'unresolved-count' : 'operation-binding',
+        unresolved: journal.unresolved, inspectedUnresolved: journal.unresolved, phase: 'single', phaseIndex: null });
+    }
+    entries.delete(DISPATCHER_LEASE);
+    replies.previous = entries;
+    return accounting;
   }
 
-  /** Already authenticated installation callback. Derive scope exclusively from
-   * current pinned runtime state; Registry never calls back into this Activity. */
-  async #applicationCallback(generation: number, request: Request, contextOnly: boolean, execution = false,
+  /** Only the original receipt can be stopped. Withdrawal is not proof of settlement. */
+  async #stopAssessment(lease: DispatcherLease) {
+    const { assessment, receipt } = lease;
+    if (!assessment || !receipt || lease.status !== 'unknown' || lease.hosting !== 'application'
+      || assessment.binding !== assessmentBinding(assessment.id, lease.application)) return;
+    try {
+      const signal = AbortSignal.timeout(5000);
+      await abortAssessment(assessment, receipt, signal);
+      const reply = await readAssessment(assessment, receipt, signal);
+      if (reply.status !== 'unanswered' || reply.reason !== 'aborted' || reply.requestId !== receipt.requestId
+        || reply.submissionId !== receipt.submissionId || reply.text !== '' || Object.keys(reply.data).length) return;
+      await this.ctx.storage.transaction(async tx => {
+        const live = await tx.get<DispatcherLease>(DISPATCHER_LEASE);
+        if (live?.status === 'unknown' && live.generation === lease.generation && sameApplicationValue(live.receipt, receipt)
+          && sameApplicationValue(live.assessment, assessment)) await tx.put(DISPATCHER_LEASE, { ...live, aborted: true });
+      });
+      this.#observeSteps(lease.generation, 'fence', assessmentScope(lease))({ name: 'cleanup' }, 'completed');
+    } catch (error) { this.#recordDiagnostic(lease.generation, 'fence', 'unknown', 'cleanup-failed', error, assessmentScope(lease)); }
+  }
+
+  /** Derive state scope from the current private application invocation. A tool
+   * cannot acquire coordination authority by knowing a key or a previous receipt. */
+  async #applicationState(generation: number, request: Request, step: ScopedDispatcherStep, execution: boolean,
     trace?: InferenceDiagnosticContext): Promise<Response> {
     const noStore = { 'cache-control': 'no-store' };
-    let lease = await this.ctx.storage.get<DispatcherLease>(DISPATCHER_LEASE);
-    if (!lease?.application || lease.application.completed || lease.generation !== generation || !lease.wire) return dispatcherRefusal('execution-inactive');
-    const token = request.headers.get('x-codeflare-dispatcher-delivery');
-    const delivery = lease.application.pending?.delivery ?? lease.application.delivery;
-    if (token !== delivery.token || !await this.operatorGenerationCurrent(generation)) return dispatcherRefusal('execution-inactive');
-    if (contextOnly) {
-      if (request.method === 'POST') {
-        const body = z.strictObject({ deliveryToken: z.string() })
-          .parse(JSON.parse(await readDispatcherBody(request, request.signal, 2048)));
-        if (body.deliveryToken !== token) return dispatcherRefusal('request-invalid');
-      }
-      if (lease.application.pending || !lease.application.planned) return dispatcherRefusal('execution-inactive');
-      // Join the original admission only. SDK start hooks can arrive before its
-      // acknowledgement is bound; never mint a receipt or create another key.
-      if (!lease.receipt) {
-        await this.#admitNormalDispatcher(lease);
-        lease = await this.ctx.storage.get<DispatcherLease>(DISPATCHER_LEASE);
-      }
-      if (!lease?.application || !lease.receipt || !this.#phaseTokenMatches(lease, token)) return dispatcherRefusal('receipt-unavailable');
-      const plan = await this.#normalDispatcherCurrent(lease);
-      if (!isManagementReceipt(plan.receipt)) return dispatcherRefusal('execution-inactive');
-      const value = { context: lease.application.context, delivery: lease.application.delivery, receipt: lease.receipt };
-      if (trace) emitRaw(trace, 'dispatcher-application-context', () => value);
-      return Response.json(value, { headers: noStore });
-    }
-    const plan = await this.#normalDispatcherCurrent(lease);
+    const current = async () => {
+      const plan = await this.#readRuntimePlan();
+      if (!plan || !isManagementReceipt(plan.receipt)) throw new Error('Application plan unavailable');
+      const authorization = await authorizeDispatcherPlan(plan, this.#appEnv);
+      const lease = await this.ctx.storage.transaction(async tx => {
+        const record = await tx.get<AdmissionState>('admission');
+        const live = await tx.get<DispatcherLease>(DISPATCHER_LEASE);
+        if (request.signal.aborted || !this.#operationMatches(record, live, generation, step, 'state')) {
+          throw new Error('Application state authority expired');
+        }
+        return live!;
+      });
+      return { plan, authorization, lease };
+    };
+    const { plan, authorization, lease } = await current();
     if (!isManagementReceipt(plan.receipt)) return dispatcherRefusal('execution-inactive');
-    const authorization = await authorizeDispatcherPlan(plan, this.#appEnv);
     const { installation, operator, release, controlsRevision } = plan.receipt.selection;
     if (request.headers.get('content-type')?.split(';')[0].trim() !== 'application/json') return dispatcherRefusal('request-invalid');
     const value: unknown = JSON.parse(await readDispatcherBody(request, request.signal, 1024 * 1024));
@@ -3523,20 +2797,17 @@ export class OperatorActivity extends Agent {
       operatorId: operator.id, installationId: installation.id, ownerKey: await operatorOwnerKey(authorization.authority.human),
       activityId: plan.activityId, generation, deadline: lease.expiresAt, releaseId: release.id,
       bundleDigest: release.bundleDigest, installationRevision: installation.revision, operatorRevision: operator.revision,
-      controlsRevision, intentDigest: lease.inputDigest, deliveryToken: delivery.token,
-      ...(!lease.application!.pending && lease.receipt && lease.receipt.submissionId === lease.submissionId
-        ? { originDelivery: { submissionId: lease.receipt.submissionId, uid: lease.receipt.uid,
-          deliveryDigest: createHash('sha256').update(lease.application!.delivery.token).digest('hex') } } : {}),
+      controlsRevision, intentDigest: lease.inputDigest, deliveryToken: step.delivery,
+      originDelivery: { deliveryDigest: hashDiagnostic(step.delivery) },
     };
-    await this.#normalDispatcherCurrent(lease);
-    if (request.signal.aborted) return dispatcherRefusal('execution-inactive');
+    await current();
     const registry: {
       applyApplicationState(binding: RuntimeApplicationStateBinding, request: ApplicationStateRequest): Promise<unknown>;
       applyApplicationExecution(binding: RuntimeApplicationStateBinding, request: ApplicationExecutionRequest): Promise<unknown>;
     } = this.#appEnv.OPERATOR_REGISTRY.getByName('registry');
     const result = executionRequest ? await registry.applyApplicationExecution(binding, executionRequest)
       : await registry.applyApplicationState(binding, parsed!);
-    await this.#normalDispatcherCurrent(lease);
+    await current();
     // Historical payloads belong only in the original owner's dual-policy archive.
     if (trace && !executionRequest) emitRaw(trace, 'dispatcher-application-response', () => result);
     if (result && typeof result === 'object' && 'error' in result) {
@@ -3547,126 +2818,6 @@ export class OperatorActivity extends Agent {
     }
     const conflict = result && typeof result === 'object' && 'status' in result && result.status === 'conflict';
     return Response.json(result, { status: conflict ? 409 : 200, headers: noStore });
-  }
-
-  /** Public settlement, not SDK bookkeeping release; committed SDK storage remains retained. */
-  #normalSettlementObserved(lease: DispatcherLease): boolean {
-    if (lease.hosting !== 'normal' || lease.status !== 'settled') return false;
-    // A Root-committed initial completion created no SDK work or receipt.
-    if (lease.application?.completed && !lease.application.planned && lease.application.delivery.ordinal === 1
-      && !lease.receipt && lease.submissionId === null) return true;
-    return !!lease.receipt && lease.submissionId === lease.receipt.submissionId
-      && lease.settledSubmissionId === lease.submissionId;
-  }
-
-  #normalReceiptMatches(expected: NormalDispatcherReceipt, value: NormalDispatcherReceipt): boolean {
-    // deduplicated describes this admission delivery, not a different submission/incarnation.
-    return expected.submissionId === value.submissionId && expected.uid === value.uid && expected.acceptedAt === value.acceptedAt;
-  }
-
-  /** Validate every retained/returned checkpoint against the immutable lease, never a URL supplied by a child. */
-  #normalObservation(lease: DispatcherLease, value: unknown): NormalObservation {
-    const observation = normalObservationSchema.parse(value);
-    const wire = lease.wire;
-    if (!wire || !lease.receipt || observation.uid !== lease.receipt.uid
-      || observation.submissionId !== lease.receipt.submissionId
-      || ['id', 'activityId', 'generation', 'installationId', 'releaseId', 'connectionRevision', 'workerVersionId']
-        .some(key => observation[key as keyof NormalObservation] !== wire[key as keyof NormalDispatcherWire])) {
-      throw new Error('Normal Dispatcher observation binding mismatch');
-    }
-    return observation;
-  }
-
-  /** Abort records SDK intent only. Never touch SDK rows, acquire a facet or claim release. */
-  async #abortNormalDispatcher(lease: DispatcherLease): Promise<void> {
-    if (lease.abortIntentRecorded) return;
-    const state = await this.ctx.storage.get<AdmissionState>('admission');
-    if (!state?.executionContext || !state.receipt || lease.inputDigest !== state.receipt.intentDigest
-      || lease.artifactDigest !== state.executionContext.artifactDigest) throw new Error('Normal Dispatcher abort unavailable');
-    // Closing authority cannot prevent stopping that exact original job. This read grants no effects,
-    // profile resolution, new dispatch or observation settlement, even after human/session expiry.
-    const plan: OperatorRuntimePlan = { activityId: state.intent.activityId, deadline: state.intent.deadline,
-      invocationJson: state.invocationJson ?? 'null', receipt: state.receipt, executionContext: state.executionContext };
-    const response = await this.#normalDispatcherControl(lease, plan, 'abort');
-    if (response.status !== 202 || !z.strictObject({ status: z.literal('intent-recorded') }).safeParse(response.value).success) {
-      throw new Error('Normal Dispatcher abort unavailable');
-    }
-    await this.ctx.storage.transaction(async tx => {
-      const current = await tx.get<DispatcherLease>(DISPATCHER_LEASE);
-      if (current?.hosting === 'normal' && current.generation === lease.generation
-        && sameDispatcherPhaseValue(current.wire, lease.wire)) await tx.put(DISPATCHER_LEASE, { ...current, abortIntentRecorded: true });
-    });
-  }
-
-  /** Receiver-side authorization after legitimate same-origin redeploy or connection rotation.
-   * An original installation credential can only finish an already fenced original abort, never fence or start work.
-   */
-  async dispatcherAbortAuthority(generation: number, request: Request): Promise<Response> {
-    try {
-      const binding = await authenticateInstalledDispatcher(this.#appEnv, request);
-      if (new URL(request.url).pathname !== '/v1/dispatcher/abort-authority' || binding.generation !== generation) throw new Error('Denied');
-      const raw = JSON.parse(await readDispatcherBody(request, request.signal, 4096));
-      const input = z.strictObject({ id: z.string(), installationId: z.string(), activityId: z.string(), generation: z.number(),
-        releaseId: z.string(), connectionRevision: z.number(), workerVersionId: z.string(), receipt: normalDispatcherReceiptSchema.optional() }).parse(raw);
-      const state = await this.ctx.storage.get<AdmissionState>('admission');
-      const lease = await this.ctx.storage.get<DispatcherLease>(DISPATCHER_LEASE);
-      if (!state?.receipt || !state.executionContext || lease?.hosting !== 'normal' || !lease.wire || !lease.deployment
-        || lease.generation !== generation || binding.activityId !== state.intent.activityId
-        || !['cancel-requested', 'unknown'].includes(state.drive?.status ?? '') || state.drive?.generation !== generation + 1
-        || lease.status !== 'unknown' || lease.artifactDigest !== state.executionContext.artifactDigest
-        || lease.inputDigest !== state.receipt.intentDigest || lease.connectionSecretCiphertext !== binding.connection.connectionSecretCiphertext
-        || !sameDispatcherPhaseValue(lease.deployment, (({ connectionSecretCiphertext: _secret, ...metadata }) => metadata)(binding.connection))) {
-        throw new Error('Denied');
-      }
-      const { id, installationId, activityId, generation: originalGeneration, releaseId, connectionRevision, workerVersionId } = lease.wire;
-      const { receipt: _receipt, ...identity } = input;
-      if (!sameDispatcherPhaseValue({ id, installationId, activityId, generation: originalGeneration, releaseId, connectionRevision, workerVersionId },
-        identity) || (lease.receipt ? !input.receipt || !this.#normalReceiptMatches(lease.receipt, input.receipt) : input.receipt !== undefined)) {
-        throw new Error('Denied');
-      }
-      return Response.json({ id, ...(lease.receipt ? { uid: lease.receipt.uid } : {}) }, { headers: { 'cache-control': 'no-store' } });
-    } catch { return dispatcherRefusal('execution-inactive'); }
-  }
-
-  /** Fixed ordinary-Host transport may retain observations, never renew execution. */
-  async retainDispatcherOwnerObservation(generation: number, reference: {
-    bucket: string; sessionId: string; email: string; sessionGeneration: number;
-  }, stage: string, value: unknown) {
-    const parsed = z.strictObject({ generation: z.number().int().positive().safe(),
-      reference: z.strictObject({ bucket: z.string().min(1), sessionId: syncIdentity, email: z.string().min(1),
-        sessionGeneration: z.number().int().positive().safe() }), stage: z.string().min(1) }).parse({ generation, reference, stage });
-    const state = await this.ctx.storage.get<AdmissionState>('admission');
-    if (!state?.executionContext || !state.receipt || !isManagementReceipt(state.receipt)
-      || !executionLoggingEnabled(state.receipt)) throw new Error('Raw capture unavailable');
-    const owner = state.executionContext.owner;
-    const ownerKey = await operatorOwnerKey({ ...owner, audiences: [...owner.audiences] });
-    if (state.ownerKey !== ownerKey) throw new Error('Raw capture unavailable');
-    const admissionId = await this.ctx.storage.get<string>('prospective-admission');
-    const proof = admissionId ? await this.#appEnv.OPERATOR_REGISTRY.getByName('registry').readProspectiveRenovateAdmission(admissionId) : null;
-    if (proof && (proof.activityId !== state.intent.activityId || proof.ownerKey !== ownerKey)) throw new Error('Raw capture unavailable');
-    const source = state.ownerSource ?? proof?.actor;
-    if (!source || source.bucket !== parsed.reference.bucket || source.sessionId !== parsed.reference.sessionId
-      || source.sessionGeneration !== parsed.reference.sessionGeneration
-      || owner.email.toLowerCase() !== parsed.reference.email.toLowerCase()) throw new Error('Raw capture unavailable');
-    const authorize = async () => {
-      const [current, lease] = await Promise.all([this.ctx.storage.get<AdmissionState>('admission'),
-        this.ctx.storage.get<DispatcherLease>(DISPATCHER_LEASE)]);
-      if (!current?.executionContext || !current.receipt || !executionLoggingEnabled(current.receipt)
-        || current.ownerKey !== ownerKey || current.receipt.intentDigest !== state.receipt!.intentDigest
-        || current.executionContext.artifactDigest !== state.executionContext!.artifactDigest || lease?.generation !== generation
-        || !sameDispatcherPhaseValue(current.executionContext.owner, owner)) throw new Error('Raw capture unavailable');
-      const host = this.#appEnv.CONTAINER.getByName(getContainerId(source.bucket, source.sessionId));
-      const session = await getPersonalPiSession(host, { bucket: source.bucket, sessionId: source.sessionId, email: owner.email }, true);
-      if (session.generation !== source.sessionGeneration) throw new Error('Raw capture unavailable');
-    };
-    await authorize();
-    const { installation, release } = state.receipt.selection;
-    const capture = createRawCapture({ enabled: true,
-      binding: { ownerKey, installationId: installation.id, releaseId: release.id, captureId: crypto.randomUUID(),
-        scope: { kind: 'activity', activityId: state.intent.activityId, generation } },
-      storage: () => createOwnerRawCaptureStorage(this.#appEnv, this.ctx.storage, authorize), schedule: work => this.ctx.waitUntil(work) });
-    capture.record(stage, () => value);
-    return capture.finish('complete');
   }
 
   async #inferenceArchive(context: InferenceDiagnosticContext | undefined, plan: OperatorRuntimePlan) {
@@ -3732,1331 +2883,147 @@ export class OperatorActivity extends Agent {
     } catch { return ownerRawReadUnavailable(); }
   }
 
-  /** Existing Root emitters retain their full snapshot before any console projection. */
-  #captureTrace<T extends InferenceDiagnosticContext>(context: T): T {
+  #captureTrace(context: InferenceDiagnosticContext, source: Pick<AdmissionState, 'receipt' | 'executionContext'>): InferenceDiagnosticContext {
+    if (context.loggingEnabled === false) return context;
+    const pin = capturePin(context.generation, source);
+    if (!pin) return context;
+    this.#capture.resume(pin);
     return { ...context, privateArchive: (stage: string, value: unknown) => {
-      if (context.loggingEnabled === false) return;
-      const work = this.#retainRawObservation(context, stage, value).catch(() => {
-        try { console.log(JSON.stringify({ module: 'operator-execution', message: 'raw-capture-incomplete',
-          data: { activityId: context.activityId, generation: context.generation, status: 'incomplete' } })); }
-        catch { /* No capture failure can replace execution. */ }
-      });
-      this.ctx.waitUntil(work);
+      if (stage === 'interceptor-archive-unavailable') this.#capture.missing(pin);
+      this.#capture.record(pin, stage, () => value);
     } };
   }
 
-  async #retainRawObservation(context: InferenceDiagnosticContext, stage: string, value: unknown,
-    authorize?: () => Promise<void>, produce?: (writer: Pick<RawCapture, 'record' | 'flush'>) => Promise<void>) {
-    await authorize?.();
-    // Only immutable authorization pins escape this read. Background capture
-    // must not hold the entire admission/checkpoint/result until storage drains.
-    const pins = await (async () => {
-      const state = await this.ctx.storage.get<AdmissionState>('admission');
-      if (!state?.executionContext || !state.receipt || !isManagementReceipt(state.receipt)
-        || !executionLoggingEnabled(state.receipt) || state.intent.activityId !== context.activityId) return;
-      const owner = structuredClone(state.executionContext.owner);
-      return { owner, ownerKey: await operatorOwnerKey({ ...owner, audiences: [...owner.audiences] }),
-        installationId: state.receipt.selection.installation.id, releaseId: state.receipt.selection.release.id,
-        intentDigest: state.receipt.intentDigest, artifactDigest: state.executionContext.artifactDigest };
-    })();
-    if (!pins) return;
-    const capture = createRawCapture({ enabled: true,
-      binding: { ownerKey: pins.ownerKey, installationId: pins.installationId, releaseId: pins.releaseId, captureId: crypto.randomUUID(),
-        scope: { kind: 'activity', activityId: context.activityId, generation: context.generation } },
-      storage: () => createOwnerRawCaptureStorage(this.#appEnv, this.ctx.storage, async () => {
-        await authorize?.();
-        const current = await this.ctx.storage.get<AdmissionState>('admission');
-        if (!current?.executionContext || !current.receipt || current.intent.activityId !== context.activityId
-          || current.receipt.intentDigest !== pins.intentDigest
-          || current.executionContext.artifactDigest !== pins.artifactDigest
-          || !sameDispatcherPhaseValue(current.executionContext.owner, pins.owner)) throw new Error('Raw capture unavailable');
-      }), schedule: pending => this.ctx.waitUntil(pending) });
-    capture.record(stage, () => value);
-    value = undefined; // record snapshots synchronously; queued bytes now own persistence.
-    if (produce) capture.defer?.(produce);
-    const receipt = await capture.finish('complete');
-    try { console.log(JSON.stringify({ module: 'operator-execution', message: 'raw-capture-receipt', data: receipt })); }
-    catch { /* Private retention does not depend on console availability. */ }
-    return receipt;
+  /** Fencing advances the drive, not the generation that owns staged evidence.
+   * This lookup is never used to authorize an interceptor or new execution. */
+  #captureGeneration(state: AdmissionState, lease?: DispatcherLease) {
+    const { drive, diagnosticFence } = state;
+    if (!drive) return;
+    if (drive.status !== 'unknown' && drive.status !== 'cancel-requested') return drive.generation;
+    if (lease?.status === 'unknown' && drive.generation === lease.generation + 1
+      && diagnosticFence?.generation === lease.generation && this.#diagnosticBindingValid(state, lease)) return lease.generation;
   }
 
-  /** Write-only Root binding; original logging identity never grants execution or renewal. */
+  /** Recheck the original policy and owner for each archive I/O. Only one
+   * staged record can be open; the functional request never awaits delivery. */
+  async #uploadCapture({ pin, captureId, payload, signal }: StagedCapture) {
+    const original = async () => {
+      signal.throwIfAborted();
+      const state = await this.ctx.storage.get<AdmissionState>('admission');
+      if (!state?.drive || !state.receipt || !isManagementReceipt(state.receipt) || !state.executionContext
+        || !state.ownerKey || state.intent.activityId !== state.executionContext.activityId) throw Error('Raw capture unavailable');
+      const generation = this.#captureGeneration(state, state.diagnosticFence
+        ? await this.ctx.storage.get<DispatcherLease>(DISPATCHER_LEASE) : undefined);
+      if (!generation || capturePin(generation, state) !== pin) throw Error('Raw capture unavailable');
+      return { ownerKey: state.ownerKey, owner: state.executionContext.owner, installationId: state.receipt.selection.installation.id,
+        releaseId: state.receipt.selection.release.id, scope: { kind: 'activity' as const,
+          activityId: state.intent.activityId, generation } };
+    };
+    const { owner, ...binding } = await original();
+    if (binding.ownerKey !== await operatorOwnerKey({ ...owner, audiences: [...owner.audiences] })) throw Error('Raw capture unavailable');
+    const storage = await createOwnerRawCaptureStorage(this.#appEnv, this.ctx.storage, async () => {
+      if ((await original()).ownerKey !== binding.ownerKey) throw Error('Raw capture unavailable');
+      signal.throwIfAborted();
+    });
+    return archiveStagedCapture({ ...binding, captureId }, storage, payload);
+  }
+
+  /** Write-only interceptor. RPC completion means durable staging, never final archive verification. */
   async retainDispatcherInferenceObservation(input: InferenceArchiveBinding, stage: string, value: unknown): Promise<void> {
     if (typeof stage !== 'string' || !stage) throw new Error('Raw capture unavailable');
     const binding = z.strictObject({ activityId: syncIdentity, generation: z.number().int().positive().safe(),
       ownerKey: syncDigest, receiptDigest: syncDigest }).parse(input);
-    const authorize = async () => {
-      const state = await this.ctx.storage.get<AdmissionState>('admission');
-      if (!state?.executionContext || !state.receipt || !isManagementReceipt(state.receipt)
-        || state.intent.activityId !== binding.activityId || state.ownerKey !== binding.ownerKey
-        || state.drive?.generation !== binding.generation || !executionLoggingEnabled(state.receipt)
-        || await sha256(JSON.stringify(state.receipt)) !== binding.receiptDigest) throw new Error('Raw capture unavailable');
-    };
-    const receipt = await this.#retainRawObservation(binding, stage, captureRawValue(value), authorize);
-    if (receipt?.status !== 'complete') throw new Error('Raw capture unavailable');
-  }
-
-  /** Original immutable logging proof, never SDK recovery or execution authority. */
-  async #originalDispatcherLogging(generation: number, request: Request) {
-    const binding = await authenticateInstalledDispatcher(this.#appEnv, request);
-    if (binding.generation !== generation) throw new Error('Denied');
     const state = await this.ctx.storage.get<AdmissionState>('admission');
-    const lease = await this.ctx.storage.get<DispatcherLease>(DISPATCHER_LEASE);
-    if (!state?.receipt || !isManagementReceipt(state.receipt) || !state.executionContext
-      || lease?.hosting !== 'normal' || !lease.wire || !lease.deployment
-      || binding.activityId !== state.intent.activityId || lease.generation !== generation
-      || lease.inputDigest !== state.receipt.intentDigest || lease.artifactDigest !== state.executionContext.artifactDigest
-      || lease.connectionSecretCiphertext !== binding.connection.connectionSecretCiphertext
-      || !sameDispatcherPhaseValue(lease.deployment,
-        (({ connectionSecretCiphertext: _secret, ...metadata }) => metadata)(binding.connection))) throw new Error('Denied');
-    const { installation, release } = state.receipt.selection;
-    const { wire, deployment } = lease;
-    if (wire.activityId !== binding.activityId || wire.generation !== generation
-      || wire.id !== `${binding.activityId}-g${generation}` || wire.installationId !== installation.id
-      || wire.releaseId !== release.id || wire.connectionRevision !== deployment.connectionRevision
-      || wire.workerVersionId !== deployment.workerVersionId || wire.installationId !== deployment.installationId
-      || wire.releaseId !== deployment.releaseId || deployment.bundleDigest !== lease.artifactDigest
-      || deployment.bundleDigest !== release.bundleDigest || deployment.manifestDigest !== release.manifestDigest
-      || deployment.sourceCommit !== release.sourceCommit || deployment.compilerCommit !== release.provenance?.compilerCommit
-      || installation.releaseId !== release.id) throw new Error('Denied');
-    if (lease.receipt) {
-      normalDispatcherReceiptSchema.parse(lease.receipt);
-      if (lease.submissionId !== lease.receipt.submissionId || lease.rootDigest !== hashDiagnostic(lease.receipt.uid)) throw new Error('Denied');
-    } else if (lease.status !== 'admitting' || lease.submissionId !== null) throw new Error('Denied');
-    // The immutable admission receipt is the original policy, never the current Registry setting.
-    // Serial successor wires omit initialData; when retained, it must agree with that receipt.
-    const loggingEnabled = executionLoggingEnabled(state.receipt);
-    if (wire.initialData !== undefined) {
-      const original = z.object({ settings: z.object({ loggingEnabled: z.boolean() }) }).parse(wire.initialData);
-      if (original.settings.loggingEnabled !== loggingEnabled) throw new Error('Denied');
-    } else if (!lease.serial && !lease.application) throw new Error('Denied');
-    // Only compact immutable pins escape this read; an upload may wait on its
-    // body for much longer than the admission/checkpoint payload is needed.
-    return { loggingEnabled, owner: structuredClone(state.executionContext.owner),
-      inputDigest: lease.inputDigest, artifactDigest: lease.artifactDigest,
-      connectionSecretCiphertext: lease.connectionSecretCiphertext, deployment: structuredClone(deployment),
-      wire: { activityId: wire.activityId, installationId: wire.installationId, releaseId: wire.releaseId,
-        connectionRevision: wire.connectionRevision, workerVersionId: wire.workerVersionId } };
+    if (!state?.executionContext || !state.receipt || !isManagementReceipt(state.receipt)
+      || state.intent.activityId !== binding.activityId || state.ownerKey !== binding.ownerKey
+      || state.drive?.generation !== binding.generation || !executionLoggingEnabled(state.receipt)
+      || hashDiagnostic(JSON.stringify(state.receipt)) !== binding.receiptDigest
+      || !this.#capture.record(capturePin(binding.generation, state), stage, () => value)) throw new Error('Raw capture unavailable');
   }
 
-  /** Passive retained policy only: no resume, current-authority lookup, SDK read or writes. */
-  async dispatcherLoggingPolicy(generation: number, request: Request): Promise<Response> {
+  async #scheduleDispatcherRecheck(lease: DispatcherLease): Promise<void> {
+    // Agents includes the executing one-shot in its deduplication set. Re-arming
+    // it inside its callback loses the next wake. One idempotent interval stays
+    // armed across interruptions; the separate original deadline never moves.
+    if (lease.expiresAt - Date.now() <= 5000) return;
     try {
-      if (new URL(request.url).pathname !== '/v1/dispatcher/logging-policy' || request.body !== null) throw new Error('Denied');
-      const { wire, loggingEnabled } = await this.#originalDispatcherLogging(generation, request);
-      return Response.json({ schemaVersion: 1, loggingEnabled, activityId: wire.activityId, generation,
-        deployment: { installationId: wire.installationId, releaseId: wire.releaseId,
-          connectionRevision: wire.connectionRevision, workerVersionId: wire.workerVersionId } },
-      { headers: { 'cache-control': 'no-store' } });
-    } catch { return dispatcherRefusal('execution-inactive'); }
-  }
-
-  /** Dedicated diagnostic upload: full bytes, original identity, no runtime-plan recovery. */
-  async #dispatcherRawCapture(generation: number, request: Request): Promise<Response> {
-    const noStore = { 'cache-control': 'no-store' };
-    let capture: ReturnType<typeof createRawCapture> | undefined;
-    let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
-    let eof = false;
-    let acceptedCaptureId: string | undefined;
-    let unlock: (() => void) | undefined;
-    const stop = () => {
-      // Cancelling the source may itself never settle; it cannot hold the reader or ACK open.
-      if (reader) void reader.cancel().catch(() => {});
-      else void request.body?.cancel().catch(() => {});
-    };
-    // Unlike readBoundedStream this path never accumulates the request body. Each wait
-    // removes its own listener, rather than appending a reaction per chunk to one promise.
-    const untilAborted = async <T>(work: Promise<T>): Promise<T> => {
-      let abort!: () => void;
-      const stopped = new Promise<never>((_, reject) => {
-        abort = () => reject(new Error('Raw capture cancelled'));
-        request.signal.addEventListener('abort', abort, { once: true });
-        if (request.signal.aborted) abort();
-      });
-      try { return await Promise.race([work, stopped]); }
-      finally { request.signal.removeEventListener('abort', abort); }
-    };
-    request.signal.addEventListener('abort', stop, { once: true });
-    if (request.signal.aborted) stop();
-    try {
-      const original = await this.#originalDispatcherLogging(generation, request);
-      if (!original.loggingEnabled) return new Response(null, { status: 204, headers: noStore });
-      const captureId = request.headers.get('x-codeflare-raw-capture') ?? '';
-      if (!/^[A-Za-z0-9_-]{1,128}$/.test(captureId)
-        || request.headers.get('content-type')?.split(';')[0].trim().toLowerCase() !== 'application/json'
-        || !request.body) return dispatcherRefusal('request-invalid');
-      acceptedCaptureId = captureId;
-      const { owner, wire } = original;
-      const ownerKey = await operatorOwnerKey({ ...owner, audiences: [...owner.audiences] });
-      const authorize = async () => {
-        // Logging has original policy/identity authority, not permission to execute after a deadline.
-        const authenticated = await authenticateInstalledDispatcher(this.#appEnv, request);
-        const [current, live] = await Promise.all([this.ctx.storage.get<AdmissionState>('admission'),
-          this.ctx.storage.get<DispatcherLease>(DISPATCHER_LEASE)]);
-        if (request.signal.aborted || !current?.executionContext || !current.receipt
-          || !executionLoggingEnabled(current.receipt) || current.intent.activityId !== wire.activityId
-          || authenticated.activityId !== wire.activityId || authenticated.generation !== generation
-          || authenticated.connection.connectionSecretCiphertext !== original.connectionSecretCiphertext
-          || !sameDispatcherPhaseValue(current.executionContext.owner, owner)
-          || current.ownerKey !== ownerKey
-          || current.receipt.intentDigest !== original.inputDigest
-          || current.executionContext.artifactDigest !== original.artifactDigest
-          || live?.hosting !== 'normal' || live.generation !== generation
-          || live.inputDigest !== original.inputDigest || live.artifactDigest !== original.artifactDigest
-          || live.connectionSecretCiphertext !== original.connectionSecretCiphertext
-          || !sameDispatcherPhaseValue(live.deployment, original.deployment)) throw new Error('Raw capture unavailable');
-      };
-      await authorize();
-      const binding: RawCaptureBinding = { ownerKey, installationId: wire.installationId, releaseId: wire.releaseId,
-        captureId, scope: { kind: 'activity', activityId: wire.activityId, generation } };
-      // Only in-flight requests occupy this map. No storage transaction spans body/authority I/O.
-      const key = JSON.stringify(binding);
-      for (let prior = this.#rawCaptureWriters.get(key); prior; prior = this.#rawCaptureWriters.get(key)) {
-        await untilAborted(prior);
-      }
-      request.signal.throwIfAborted();
-      let release!: () => void;
-      const writing = new Promise<void>(resolve => { release = resolve; });
-      this.#rawCaptureWriters.set(key, writing);
-      unlock = () => { this.#rawCaptureWriters.delete(key); release(); };
-      await authorize();
-      const storage = await createOwnerRawCaptureStorage(this.#appEnv, this.ctx.storage, authorize);
-      const presence = await rawCapturePresence({ binding, storage });
-      if (presence === 'incomplete') throw new Error('Raw capture incomplete');
-      const verify = async () => {
-        // Fold authenticated records, retaining only the current chunk and its digest/length.
-        const recovered = createHash('sha256');
-        let through = 0, started = false;
-        const completion: { payload?: { bytes: number; sha256: string } } = {};
-        const stored = await verifyRawCapture({ binding, storage }, record => {
-          if (completion.payload) throw new Error('Raw capture incomplete');
-          if (!started) {
-            if (record.stage !== 'installed-sdk-upload') throw new Error('Raw capture incomplete');
-            z.object({ method: z.literal('POST'), activityId: z.literal(wire.activityId), generation: z.literal(generation) }).parse(record.value);
-            started = true;
-          } else if (record.stage === 'installed-sdk-chunk') {
-            const chunk = z.strictObject({ offset: z.number().safe().int().nonnegative(), bytes: z.string() }).parse(record.value);
-            const bytes = Buffer.from(chunk.bytes, 'base64');
-            if (chunk.offset !== through || bytes.toString('base64') !== chunk.bytes) throw new Error('Raw capture incomplete');
-            recovered.update(bytes); through += bytes.byteLength;
-          } else if (record.stage === 'installed-sdk-eof') {
-            const end = z.strictObject({ bytes: z.number().safe().int().nonnegative(), sha256: z.string().regex(/^[a-f0-9]{64}$/) }).parse(record.value);
-            if (end.bytes !== through || end.sha256 !== recovered.digest('hex')) throw new Error('Raw capture incomplete');
-            completion.payload = end;
-          } else throw new Error('Raw capture incomplete');
-        });
-        const payload = completion.payload;
-        if (stored.status !== 'complete' || !stored.receipt || stored.receipt.termination !== 'eof' || !payload) {
-          throw new Error('Raw capture incomplete');
-        }
-        return { receipt: stored.receipt, payload };
-      };
-      const prior = presence === 'present' ? await verify() : undefined;
-      if (!prior) {
-        await authorize();
-        capture = createRawCapture({ binding, enabled: true, storage: async () => storage,
-          schedule: work => this.ctx.waitUntil(work) });
-        capture.record('installed-sdk-upload', () => ({ method: request.method, url: request.url,
-          headers: [...request.headers], activityId: wire.activityId, generation }));
-        await capture.flush();
-      }
-      const delivered = createHash('sha256');
-      let offset = 0;
-      reader = request.body.getReader();
-      for (;;) {
-        await authorize();
-        const chunk = await untilAborted(reader.read());
-        request.signal.throwIfAborted();
-        if (chunk.done) { eof = true; break; }
-        delivered.update(chunk.value);
-        // Framing bounds each stored value, never the record/capture length.
-        for (let start = 0; start < chunk.value.byteLength; start += 32 * 1024) {
-          const part = chunk.value.subarray(start, start + 32 * 1024);
-          if (capture) {
-            capture.record('installed-sdk-chunk', () => ({ offset, bytes: Buffer.from(part).toString('base64') }));
-            // Backpressure only this detached diagnostic upload, never the provider stream.
-            await capture.flush();
-          }
-          offset += part.byteLength;
-          if (!Number.isSafeInteger(offset) || prior && offset > prior.payload.bytes) throw new Error('Raw capture conflict');
-        }
-      }
-      const expected = delivered.digest('hex');
-      if (prior && (prior.payload.bytes !== offset || prior.payload.sha256 !== expected)) throw new Error('Raw capture conflict');
-      if (capture) {
-        capture.record('installed-sdk-eof', () => ({ bytes: offset, sha256: expected }));
-        const receipt = await capture.finish('eof');
-        if (receipt.status !== 'complete') throw new Error('Raw capture incomplete');
-      }
-      const verified = prior ?? await verify();
-      if (verified.payload.bytes !== offset || verified.payload.sha256 !== expected) throw new Error('Raw capture incomplete');
-      await authorize();
-      const { receipt, payload } = verified;
-      return Response.json({ status: 'complete', captureId,
-        counts: { records: receipt.records, segments: receipt.segments, bytes: receipt.bytes }, termination: receipt.termination, payload },
-      { headers: noStore });
+      await this.scheduleEvery(5, 'reconcileDispatcherLease', { generation: lease.generation });
+      this.#recordDiagnostic(lease.generation, 'scheduling', 'completed');
     } catch (error) {
-      if (acceptedCaptureId === undefined) return dispatcherRefusal('execution-inactive');
-      if (capture) try {
-        capture.record('installed-sdk-upload-error', () => error);
-        await capture.finish('failed');
-      } catch { /* Optional capture cannot create work authority or replace SDK outcomes. */ }
-      return Response.json({ status: 'incomplete', captureId: acceptedCaptureId },
-        { status: 503, headers: noStore });
-    } finally {
-      request.signal.removeEventListener('abort', stop);
-      try {
-        if (reader) { if (!eof) void reader.cancel().catch(() => {}); reader.releaseLock(); }
-        else void request.body?.cancel().catch(() => {});
-      } finally { unlock?.(); }
-    }
-  }
-
-  /** Installation authentication is independent of server-derived original owner/run authority. */
-  async dispatcherInstalledCallback(generation: number, request: Request): Promise<Response> {
-    if (new URL(request.url).pathname === '/v1/dispatcher/diagnostic/raw') return this.#dispatcherRawCapture(generation, request);
-    let trace: InferenceDiagnosticContext | undefined;
-    let deliveryToken: string | undefined;
-    let submissionId: string | undefined;
-    try {
-      const binding = await authenticateInstalledDispatcher(this.#appEnv, request);
-      const state = await this.ctx.storage.get<AdmissionState>('admission');
-      const active = await this.ctx.storage.get<DispatcherLease>(DISPATCHER_LEASE);
-      const profile = await this.ctx.storage.get<DispatcherLease>(DISPATCHER_PROFILE_LEASE);
-      const lease = active?.generation === generation ? active : profile;
-      if (!state || binding.generation !== generation || state.intent.activityId !== binding.activityId || lease?.hosting !== 'normal'
-        || lease.generation !== generation || lease.deployment?.installationId !== binding.connection.installationId
-        || lease.connectionSecretCiphertext !== binding.connection.connectionSecretCiphertext
-        || !sameDispatcherPhaseValue(lease.deployment,
-          (({ connectionSecretCiphertext: _secret, ...deployment }) => deployment)(binding.connection))) {
-        return dispatcherRefusal('execution-inactive');
-      }
-      const authorization = request.headers.get('authorization')!;
-      const requestedDelivery = request.headers.get('x-codeflare-dispatcher-delivery');
-      trace = this.#captureTrace({ activityId: binding.activityId, generation, loggingEnabled: executionLoggingEnabled(state.receipt),
-        credentials: [authorization, authorization.slice('Bearer '.length), ...(requestedDelivery ? [requestedDelivery] : [])] });
-      if (requestedDelivery && (lease.application?.delivery.token ?? lease.serial?.current.deliveryToken) === requestedDelivery) {
-        deliveryToken = requestedDelivery;
-        submissionId = lease.receipt?.submissionId ?? lease.serial?.current.receipt?.submissionId;
-      }
-      const path = new URL(request.url).pathname;
-      if (['/v1/dispatcher/pi/config', '/v1/dispatcher/gateway',
-        '/v1/dispatcher/pi/credentials', '/v1/dispatcher/model-admission', '/v1/dispatcher/model-fetch'].includes(path)) {
-        return await this.#dispatcherSdkCallback(generation, request, lease, trace);
-      }
-      if (lease !== active) return dispatcherRefusal('execution-inactive');
-      // Diagnostic imports authenticate the original deployment but never enter
-      // runtime-plan recovery or acquire execution authority.
-      if (path === '/v1/dispatcher/diagnostic/runtime') return this.dispatcherRuntimeDiagnostic(generation, request);
-      // Planning and SDK startup can re-enter before dispatch acknowledgement.
-      // State/context use current host-issued delivery authority without waiting
-      // on the control call which invoked this callback.
-      if (path === '/v1/dispatcher/context' || path === '/v1/dispatcher/state' || path === '/v1/dispatcher/execution') {
-        return await this.#applicationCallback(generation, request, path === '/v1/dispatcher/context', path === '/v1/dispatcher/execution', trace);
-      }
-      if (path === '/v1/dispatcher/phase-context') return this.dispatcherPhaseContext(generation, request);
-      // Other callbacks retain the existing immutable-snapshot check.
-      // getRuntimePlan reopens only recorded owner context, never an owner/bucket from headers/body.
-      await this.#normalDispatcherCurrent(lease);
-      if (path === '/v1/dispatcher/diagnostic') return this.dispatcherDiagnosticReport(generation, request);
-      // Deliberately no native-binding/result, arbitrary outbound or private SDK-method route.
-      return await this.dispatcherOperation(generation, request);
-    } catch (error) {
-      if (trace) try {
-        emitRaw(trace, 'dispatcher-callback-failure', () => error);
-        this.#recordDiagnostic(generation, 'delivery', 'failed', error instanceof DispatcherAuthorityUnavailable ? 'platform-evidence-required' : 'authority-denied', undefined,
-          { ...(deliveryToken ? { deliveryDigest: hashDiagnostic(deliveryToken) } : {}),
-            ...(submissionId ? { submissionDigest: hashDiagnostic(submissionId) } : {}) }, 'host', undefined,
-          { ...captureError(error), transportStatus: 403, transportReason: 'execution-inactive', transportDisposition: 'authority-denied' });
-      } catch { /* Optional capture cannot replace the original refusal. */ }
-      return dispatcherRefusal(error instanceof z.ZodError || error instanceof SyntaxError ? 'request-invalid' : 'execution-inactive');
-    }
-  }
-
-  /** Read-only profile bootstrap retains original queued-owner authority, never model authority. */
-  async #dispatcherSdkCurrent(generation: number, original: DispatcherLease, modelScope: boolean): Promise<boolean> {
-    if (modelScope) return await this.#readDispatcherDelivery(generation, undefined, true) === 'current';
-    if (!await this.#readOperatorGeneration(generation) || original.expiresAt <= Date.now()) return false;
-    const plan = await this.#readRuntimePlan();
-    if (!plan) return false;
-    await authorizeDispatcherPlan(plan, this.#appEnv);
-    await this.#normalDispatcherConnection(original, plan);
-    const active = await this.ctx.storage.get<DispatcherLease>(DISPATCHER_LEASE);
-    const live = active?.generation === generation ? active
-      : await this.ctx.storage.get<DispatcherLease>(DISPATCHER_PROFILE_LEASE);
-    return !!live && live.generation === generation && live.expiresAt > Date.now()
-      && live.artifactDigest === original.artifactDigest && live.inputDigest === original.inputDigest
-      && sameDispatcherPhaseValue(live.deployment, original.deployment)
-      && live.connectionSecretCiphertext === original.connectionSecretCiphertext
-      && await this.#readOperatorGeneration(generation);
-  }
-
-  /** Private installed SDK services. No provider execution or SDK normalization occurs here. */
-  async #dispatcherSdkCallback(generation: number, request: Request, lease: DispatcherLease, trace: InferenceDiagnosticContext): Promise<Response> {
-    const path = new URL(request.url).pathname;
-    const credentials = path === '/v1/dispatcher/pi/credentials';
-    const modelScope = path === '/v1/dispatcher/model-admission' || path === '/v1/dispatcher/model-fetch';
-    const noStore = { 'cache-control': 'no-store' };
-    try {
-      if (request.headers.get('content-type')?.split(';')[0].trim().toLowerCase() !== 'application/json') {
-        return dispatcherRefusal('request-invalid');
-      }
-      // Every read and model operation requires the original live run authority.
-      const state = await this.ctx.storage.get<AdmissionState>('admission');
-      if (!state?.executionContext || !state.receipt || state.intent.activityId !== request.headers.get('x-codeflare-operator-activity')
-        || lease.inputDigest !== state.receipt.intentDigest || lease.artifactDigest !== state.executionContext.artifactDigest) {
-        return dispatcherRefusal('execution-inactive');
-      }
-      const policy = isManagementReceipt(state.receipt) ? state.receipt.selection.operator.policy : undefined;
-      const limits = dispatcherCapacities(policy);
-      const current = () => this.#dispatcherSdkCurrent(generation, lease, modelScope);
-      if (request.signal.aborted || !await current()) return dispatcherRefusal('execution-inactive');
-      const body: unknown = JSON.parse(await readDispatcherBody(request, request.signal,
-        modelScope ? Math.ceil(inferenceRequestBytes(policy) * 4 / 3) + 64 * 1024 : credentials ? 1024 * 1024 : 4096));
-      if (request.signal.aborted || !await current()) return dispatcherRefusal('execution-inactive');
-      emitRaw(trace, 'sdk-service-request', () => ({ path, body }), () => ({ path, wireCaptured: true }));
-      const plan = await this.#readRuntimePlan();
-      if (!plan) return dispatcherRefusal('execution-inactive');
-      const conflict = () => {
-        if (modelScope && executionLoggingEnabled(state.receipt)) try {
-          this.#recordDiagnostic(generation, 'model', 'failed', 'admission-denied', undefined,
-            {}, 'host', undefined, { kind: 'other', publicCode: null, messageDigest: null,
-              stackDigest: null, causes: [], loss: [], fingerprintScope: 'unavailable',
-              transportStatus: 409, transportReason: 'operation-conflict', transportDisposition: 'operation-local' },
-            undefined, 'catching', undefined, current);
-        } catch { /* Optional diagnostics cannot change the original refusal. */ }
-        return dispatcherRefusal('operation-conflict', 409, 'OPERATOR_OPERATION_CONFLICT');
-      };
-      const observeFailure = (sdkService: SdkServiceFailure) => {
-        if (!executionLoggingEnabled(state.receipt)) return;
-        // Validate original authority again inside the isolated queue. No SDK I/O or
-        // result awaits diagnostics; no successor phase coordinates are borrowed.
-        this.#recordDiagnostic(generation, 'model', 'failed', 'provider-failed', undefined,
-          {}, 'host', undefined, { kind: 'other', publicCode: null, messageDigest: null,
-            stackDigest: null, causes: [], loss: [], fingerprintScope: 'unavailable', sdkService },
-          undefined, 'catching', undefined, current);
-      };
-      const input = { generation, plan, env: this.#appEnv, current, signal: request.signal, raw: trace,
-        observeFailure: executionLoggingEnabled(state.receipt) ? observeFailure : undefined,
-        exports: (this.ctx as unknown as { exports: import('./dispatcher-sdk-services').SdkInput['exports'] }).exports };
-      if (credentials) {
-        const result = await dispatcherSdkCredentials(input, body);
-        if (request.signal.aborted || !await current()) return dispatcherRefusal('execution-inactive');
-        if (new TextEncoder().encode(JSON.stringify(result) ?? 'null').byteLength > 1024 * 1024) throw new Error('SDK credential envelope too large');
-        emitRaw(trace, 'sdk-credentials-response', () => result, () => ({ captured: 'protected-raw' }));
-        return Response.json(result, { headers: noStore });
-      }
-      if (!modelScope) {
-        z.strictObject({ operation: z.literal('read') }).parse(body);
-        const result = await readDispatcherSdkConfiguration(input);
-        const live = await this.ctx.storage.get<DispatcherLease>(DISPATCHER_LEASE);
-        if (!await current() || request.signal.aborted) return dispatcherRefusal('execution-inactive');
-        const token = live?.application?.delivery.token ?? live?.serial?.current.deliveryToken;
-        const phase = token && this.#phaseTokenMatches(live, token) ? { deliveryToken: token } : {};
-        const serialized = JSON.stringify({ ...(path === '/v1/dispatcher/pi/config' && (result as { source?: string }).source === 'managed'
-          ? { source: 'managed' } : result), ...phase });
-        if (new TextEncoder().encode(serialized).byteLength > 1024 * 1024) throw new Error('SDK configuration too large');
-        emitRaw(trace, 'sdk-configuration-response', () => ({ body: serialized }));
-        return new Response(serialized, { headers: { ...noStore, 'content-type': 'application/json' } });
-      }
-      if (!lease.configuredSelection || plan.authFailure) return dispatcherRefusal('policy-denied');
-      // Reuse the platform's owner/source/complete-grant validation before issuing
-      // logical model authority and again immediately around physical egress.
-      const owner = await dispatcherSdkOwnerContext(input, lease.configuredSelection);
-      const ownerScope = { bucket: owner.bucket, email: owner.email };
-      const selection = lease.configuredSelection;
-      if (path === '/v1/dispatcher/model-admission') {
-        const parsed = z.strictObject({ operationId: syncIdentity,
-          deliveryToken: z.string().regex(/^[A-Za-z0-9_-]{1,128}$/).optional(),
-          context: z.looseObject({ messages: z.array(z.json()).min(1).max(limits.inferenceMessageLimit),
-            systemPrompt: z.string().optional(), tools: z.array(z.json()).max(limits.inferenceToolLimit).optional() }),
-          options: z.strictObject({ reasoning: z.enum(['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max']).optional(),
-            maxTokens: z.number().int().positive().max(limits.inferenceTokenLimit).optional(), temperature: z.number().finite().optional(),
-            toolChoice: z.json().optional(), thinkingBudgets: z.record(z.string(), z.number().int().nonnegative().max(limits.inferenceTokenLimit)).optional(),
-            cacheRetention: z.enum(['none', 'short', 'long']).optional(), sessionId: z.string().min(1).max(512).optional() }),
-        }).parse(body);
-        if (new TextEncoder().encode(JSON.stringify(body)).byteLength > inferenceRequestBytes(policy)) return dispatcherRefusal('request-invalid');
-        if (parsed.options.reasoning !== undefined && parsed.options.reasoning !== selection.reasoningLevel) {
-          return dispatcherRefusal('policy-denied');
-        }
-        const requestDigest = await sha256(JSON.stringify({ context: parsed.context, options: parsed.options, selection, ownerScope }));
-        if (!await current()) return dispatcherRefusal('execution-inactive');
-        return await this.ctx.storage.transaction(async tx => {
-          const live = await tx.get<DispatcherLease>(DISPATCHER_LEASE);
-          if (!this.#leaseMatches(await tx.get<AdmissionState>('admission'), live, generation)
-            || !this.#phaseTokenMatches(live, undefined, true, true)
-            || parsed.deliveryToken !== undefined && (!(live?.application || live?.serial) || !this.#phaseTokenMatches(live, parsed.deliveryToken))) {
-            return dispatcherRefusal('execution-inactive');
-          }
-          const journal = await loadDispatcherJournal(tx, generation);
-          const prior = await tx.get<DispatcherOperationRecord>(dispatcherEntryKey(journal, parsed.operationId));
-          if (prior) return prior.requestDigest === requestDigest && prior.sdkHttp && prior.sdkHttp.expiresAt > Date.now()
-            && (parsed.deliveryToken === undefined || parsed.deliveryToken === prior.sdkHttp.deliveryToken)
-            && (prior.sdkHttp.deliveryToken === undefined || this.#phaseTokenMatches(live, prior.sdkHttp.deliveryToken))
-            ? Response.json({ permitId: prior.sdkHttp.permitId, expiresAt: prior.sdkHttp.expiresAt,
-              ...(prior.sdkHttp.deliveryToken ? { deliveryToken: prior.sdkHttp.deliveryToken } : {}) }, { headers: noStore }) : conflict();
-          if (journal.count >= dispatcherOperationLimit(policy) || inferenceAttemptLimit(policy) < 1) return conflict();
-          const delivery = live?.application?.delivery.token ?? live?.serial?.current.deliveryToken;
-          const permit = { permitId: crypto.randomUUID(), expiresAt: Math.min(lease.expiresAt, plan.deadline),
-            selection, ownerScope, phase: 'ready' as const, attempts: 0,
-            ...(parsed.deliveryToken !== undefined && delivery === parsed.deliveryToken && this.#phaseTokenMatches(live, delivery)
-              ? { deliveryToken: delivery } : {}) };
-          const phaseBinding = parsed.deliveryToken !== undefined
-            ? this.#operationPhase(live!, 'inference') : undefined;
-          const deliveryBinding = parsed.deliveryToken !== undefined && live?.application
-            ? this.#operationDelivery(live, 'inference') : undefined;
-          // Model admission already requires the acknowledged running lease. Never
-          // await its SDK acknowledgement from inside an installed SDK callback.
-          // Optional unproved model requests retain no phase association; never
-          // borrow the current phase merely because the run remains authorized.
-          if (live!.application && parsed.deliveryToken !== undefined && !deliveryBinding) return dispatcherRefusal('execution-inactive');
-          if (live!.serial && parsed.deliveryToken !== undefined && (!phaseBinding || phaseBinding.submissionId !== live!.submissionId
-            || !this.#phaseTokenMatches(live, phaseBinding.deliveryToken))) return dispatcherRefusal('execution-inactive');
-          await putDispatcherEntry(tx, journal, parsed.operationId, undefined,
-            { generation, requestDigest, phase: 'reserved', ordinal: journal.nextOrdinal, sdkHttp: permit,
-              ...(phaseBinding ? { phaseBinding } : {}), ...(deliveryBinding ? { deliveryBinding } : {}) });
-          return Response.json({ permitId: permit.permitId, expiresAt: permit.expiresAt,
-            ...(permit.deliveryToken ? { deliveryToken: permit.deliveryToken } : {}) }, { headers: noStore });
-        });
-      }
-      const parsed = z.strictObject({ operationId: syncIdentity, permitId: z.string().uuid(),
-        request: z.strictObject({ url: z.string().min(1).max(limits.sourceUrlChars), method: z.string().regex(/^[A-Z]+$/).max(16),
-          headers: z.array(z.tuple([z.string().max(8192), z.string().max(16384)])).max(128),
-          bodyBase64: z.string().max(Math.ceil(inferenceRequestBytes(policy) / 3) * 4).optional() }) }).parse(body);
-      const requestDigest = await sha256(JSON.stringify(parsed.request));
-      const controller = new AbortController();
-      const signal = AbortSignal.any([request.signal, controller.signal,
-        AbortSignal.timeout(Math.max(1, Math.min(plan.deadline, lease.expiresAt) - Date.now()))]);
-      this.#sdkHttpControllers.add(controller);
-      let reserved = false;
-      let admittedDeliveryToken: string | undefined;
-      type SdkResponse = { status: number; headers: Record<string, string>; bytes: Uint8Array };
-      const responseKey = `dispatcher:response:${generation}:${parsed.operationId}`;
-      // Only validated vendor receipts carry this private provenance marker.
-      // Overwrite upstream values; private refusals never use this reply path.
-      const reply = (value: SdkResponse) => new Response([204, 205, 304].includes(value.status) ? null : value.bytes.slice(),
-        { status: value.status, headers: { ...value.headers, 'x-codeflare-sdk-model-response': '1' } });
-      const retainAuthenticationFailure = async (value: SdkResponse) => {
-        if (selection.source !== 'pi-native' || ![401, 403].includes(value.status)) return;
-        let failure: SafePiAuthFailure | undefined;
-        try { failure = nativePiAuthFailure(value.status, JSON.parse(new TextDecoder().decode(value.bytes)),
-          selection.provider, selection.api); } catch { return; }
-        if (failure) await this.#nativeLoginStop(generation, failure);
-      };
-      try {
-        if (signal.aborted || !await current()) return dispatcherRefusal('execution-inactive');
-        const claim = await this.ctx.storage.transaction(async tx => {
-          const live = await tx.get<DispatcherLease>(DISPATCHER_LEASE);
-          if (!this.#leaseMatches(await tx.get<AdmissionState>('admission'), live, generation)
-            || !this.#phaseTokenMatches(live, undefined, true, true)) return 'denied' as const;
-          const journal = await loadDispatcherJournal(tx, generation);
-          const record = await tx.get<DispatcherOperationRecord>(dispatcherEntryKey(journal, parsed.operationId));
-          const permit = record?.sdkHttp;
-          if (!record || !permit || permit.permitId !== parsed.permitId || permit.expiresAt <= Date.now()
-            || !sameDispatcherPhaseValue(permit.selection, selection)
-            || !sameDispatcherPhaseValue(permit.ownerScope, ownerScope)
-            || permit.deliveryToken !== undefined && !this.#phaseTokenMatches(live, permit.deliveryToken)) return 'denied' as const;
-          admittedDeliveryToken = permit.deliveryToken;
-          if (permit.phase === 'completed' && record.phase === 'completed' && permit.requestDigest === requestDigest
-            && permit.responseKey === responseKey) return 'replay' as const;
-          if (permit.phase !== 'ready' || permit.attempts !== 0 || record.phase !== 'reserved') return 'denied' as const;
-          // Reserve the single paid send before I/O; only a complete durable receipt can replay.
-          await tx.put(dispatcherEntryKey(journal, parsed.operationId), { ...record,
-            sdkHttp: { ...permit, phase: 'sending', attempts: 1, requestDigest } });
-          return 'send' as const;
-        });
-        if (claim === 'denied') return conflict();
-        const permitCurrent = async () => !signal.aborted && await current()
-          && (admittedDeliveryToken === undefined || this.#phaseTokenMatches(
-            await this.ctx.storage.get<DispatcherLease>(DISPATCHER_LEASE), admittedDeliveryToken));
-        const checkScope = async () => {
-          if (signal.aborted || Date.now() >= Math.min(plan.deadline, lease.expiresAt)) throw new Error('SDK HTTP aborted');
-          const currentOwner = await dispatcherSdkOwnerContext({ ...input, signal }, selection);
-          if (currentOwner.bucket !== ownerScope.bucket || currentOwner.email !== ownerScope.email) throw new Error('SDK HTTP owner changed');
-          if (!await permitCurrent()) throw new Error('SDK HTTP result fenced');
-        };
-        if (claim === 'replay') {
-          const cached = await this.ctx.storage.get<SdkResponse>(responseKey);
-          if (!cached || cached.bytes.byteLength > inferenceRequestBytes(policy)) return conflict();
-          await checkScope();
-          await retainAuthenticationFailure(cached);
-          return reply(cached);
-        }
-        reserved = true;
-        await checkScope();
-        const { response, transportCredentials } = await forwardDispatcherSdkHttp({ ...input, current: permitCurrent,
-          signal, selection, ownerScope, request: parsed.request });
-        const secrets = [...transportCredentials, ...(selection.source === 'managed' ? [] : parsed.request.headers
-          .filter(([name]) => /authorization|api[-_]?key|token|secret|cookie/i.test(name))
-          .flatMap(([, value]) => [value, value.replace(/^Bearer\s+/i, '')]).filter(Boolean))];
-        const url = new URL(parsed.request.url);
-        if (selection.source !== 'managed') for (const [name, value] of url.searchParams) {
-          if (/key|token|secret|signature/i.test(name) && value) secrets.push(value);
-        }
-        const responseTrace = { ...trace, credentials: [...(trace.credentials ?? []), ...secrets] };
-        emitRaw(responseTrace, 'sdk-http-response', () => ({ status: response.status, headers: response.headers }),
-          () => ({ status: response.status, wireCaptured: true }));
-        const bytes = await readBoundedResponse(response, inferenceRequestBytes(policy), 'SDK HTTP response', signal,
-          trace.loggingEnabled === false ? undefined : event => emitRaw(responseTrace, `sdk-http-${event.type}`, () => event,
-            () => ({ type: event.type, wireCaptured: true })));
-        await checkScope();
-        // Reject credential echoes rather than persist them or change exact vendor bytes.
-        const text = new TextDecoder().decode(bytes);
-        if (secrets.some(secret => text.includes(secret))) throw new Error('SDK HTTP credential echo denied');
-        const headers: Record<string, string> = {};
-        response.headers.forEach((value, name) => {
-          if (!/^(?:connection|keep-alive|transfer-encoding|upgrade|proxy-.*|authorization|authentication-info|set-cookie|cookie|cf-access-.*|cf-aig-.*)$/i.test(name)
-            && !/api[-_]?key|token|secret/i.test(name) && !secrets.some(secret => value.includes(secret))) headers[name] = value;
-        });
-        const receipt: SdkResponse = { status: response.status, headers, bytes };
-        const responseDigest = await nativeDigest(bytes);
-        await this.ctx.storage.transaction(async tx => {
-          const live = await tx.get<DispatcherLease>(DISPATCHER_LEASE);
-          if (signal.aborted || !this.#leaseMatches(await tx.get<AdmissionState>('admission'), live, generation)
-            || !this.#phaseTokenMatches(live, undefined, true, true)) throw new Error('SDK HTTP result stale');
-          const journal = await loadDispatcherJournal(tx, generation);
-          const record = await tx.get<DispatcherOperationRecord>(dispatcherEntryKey(journal, parsed.operationId));
-          if (record?.sdkHttp?.phase !== 'sending' || record.sdkHttp.requestDigest !== requestDigest
-            || record.sdkHttp.deliveryToken !== undefined && !this.#phaseTokenMatches(live, record.sdkHttp.deliveryToken)) throw new Error('SDK HTTP permit changed');
-          await tx.put(responseKey, receipt);
-          if (signal.aborted || Date.now() >= Math.min(plan.deadline, lease.expiresAt)) throw new Error('SDK HTTP result fenced');
-          await putDispatcherEntry(tx, journal, parsed.operationId, record,
-            { ...record, phase: 'completed', responseDigest,
-              sdkHttp: { ...record.sdkHttp, phase: 'completed', responseKey } });
-          if (signal.aborted || Date.now() >= Math.min(plan.deadline, lease.expiresAt)) throw new Error('SDK HTTP result fenced');
-        });
-        await checkScope();
-        await retainAuthenticationFailure(receipt);
-        // SDK-owned SSE parsing is unchanged; complete bytes are durable before delivery.
-        return reply(receipt);
-      } catch (error) {
-        if (reserved) await this.ctx.storage.transaction(async tx => {
-          const journal = await loadDispatcherJournal(tx, generation);
-          const record = await tx.get<DispatcherOperationRecord>(dispatcherEntryKey(journal, parsed.operationId));
-          if (record?.sdkHttp?.phase === 'sending') await putDispatcherEntry(tx, journal, parsed.operationId, record,
-            { ...record, phase: 'unknown', sdkHttp: { ...record.sdkHttp, phase: 'unknown' } });
-        });
-        throw error;
-      } finally {
-        this.#sdkHttpControllers.delete(controller); controller.abort();
-      }
-    } catch (error) {
-      emitRaw(trace, 'sdk-service-error', () => error);
-      if (error instanceof PiAuthRequiredError) {
-        try {
-          if (!request.signal.aborted && await this.#dispatcherSdkCurrent(generation, lease, modelScope)) {
-            await this.#nativeLoginStop(generation, error.authFailure);
-          }
-        } catch { /* Preserve the original private refusal if authority or projection is unavailable. */ }
-      }
-      if (error instanceof DispatcherRefusal) return dispatcherRefusal(error.reason, error.reason === 'operation-conflict' ? 409 : 403);
-      return dispatcherRefusal(error instanceof z.ZodError || error instanceof SyntaxError ? 'request-invalid' : 'execution-inactive');
-    }
-  }
-
-  async #continueApplication(lease: DispatcherLease, settlement?: ApplicationSettlement): Promise<void> {
-    await this.#planApplication(lease, settlement);
-    const next = await this.ctx.storage.get<DispatcherLease>(DISPATCHER_LEASE);
-    if (next?.application?.planned && next.status === 'admitting') {
-      try { await this.#admitNormalDispatcher(next); }
-      catch (error) { this.#recordDiagnostic(lease.generation, 'submission', 'failed', 'submission-failed', error); }
-      await this.#scheduleDispatcherRecheck(next);
-    }
-  }
-
-  /** Public bounded observation never translates timeout/unavailability into abort or new admission. */
-  async #reconcileNormalDispatcher(original: DispatcherLease): Promise<void> {
-    let lease = original;
-    try {
-      if (lease.serial) throw new Error('Legacy application controller retired');
-      await this.#normalDispatcherCurrent(lease);
-      if (lease.application?.completed) {
-        const result = await this.ctx.storage.get(`dispatcher:result:${lease.generation}`);
-        const committed = await this.commitDrive(lease.generation, { schemaVersion: 1, status: 'completed',
-          checkpoint: lease.application.checkpoint, result });
-        if (!committed.ok) throw new Error('Application completion recovery refused');
-        return;
-      }
-      if (lease.status === 'running' && lease.application?.pending !== undefined) {
-        await this.#continueApplication(lease);
-        return;
-      }
-      if (lease.status === 'admitting') {
-        try { await this.#admitNormalDispatcher(lease); }
-        catch (error) {
-          if (error instanceof NormalDispatcherObservationUnavailable) { await this.#scheduleDispatcherRecheck(lease); return; }
-          throw error;
-        }
-        const current = await this.ctx.storage.get<DispatcherLease>(DISPATCHER_LEASE);
-        if (!current || current.hosting !== 'normal' || current.generation !== lease.generation) return;
-        lease = current;
-      }
-      if (lease.status !== 'running' || !lease.receipt || lease.submissionId !== lease.receipt.submissionId) return;
-      const plan = await this.#normalDispatcherCurrent(lease);
-      const response = await this.#normalDispatcherControl(lease, plan, 'read');
-      const receiptEnvelope = z.object({ status: z.enum(['pending', 'completed', 'failed', 'aborted']), receipt: normalDispatcherReceiptSchema }).parse(response.value);
-      if (!this.#normalReceiptMatches(lease.receipt, receiptEnvelope.receipt)) throw new Error('Normal Dispatcher foreign receipt');
-      if (receiptEnvelope.status === 'pending') {
-        await this.#normalDispatcherCurrent(lease);
-        const pending = z.strictObject({ status: z.literal('pending'), receipt: normalDispatcherReceiptSchema,
-          reason: z.literal('observation-timeout'), observation: normalObservationSchema.optional() }).parse(response.value);
-        if (response.status !== 202 || !!pending.observation !== !!lease.observation) throw new Error('Normal Dispatcher pending reply invalid');
-        if (pending.observation) {
-          const observation = this.#normalObservation(lease, pending.observation);
-          const saved = await this.ctx.storage.transaction(async tx => {
-            const live = await tx.get<DispatcherLease>(DISPATCHER_LEASE);
-            if (!this.#leaseMatches(await tx.get<AdmissionState>('admission'), live, lease.generation)
-              || !sameDispatcherPhaseValue(live!.wire, lease.wire)
-              || !sameDispatcherPhaseValue(live!.receipt, lease.receipt)
-              || !sameDispatcherPhaseValue(live!.observation, lease.observation)) return false;
-            await tx.put(DISPATCHER_LEASE, { ...live!, observation });
-            return true;
-          });
-          if (!saved) return;
-        }
-        await this.#scheduleDispatcherRecheck(lease);
-        return;
-      }
-      if (response.status !== 200) throw new Error('Normal Dispatcher terminal reply invalid');
-      const settlementCorrelation: Correlation = { submissionDigest: hashDiagnostic(lease.receipt.submissionId),
-        rootDigest: hashDiagnostic(lease.receipt.uid),
-        ...(lease.application ? { deliveryDigest: hashDiagnostic(lease.application.delivery.token) } : {}) };
-      let reply: { data: Record<string, unknown[]> };
-      if (receiptEnvelope.status === 'completed') {
-        await this.#normalDispatcherCurrent(lease);
-        const completed = z.strictObject({ status: z.literal('completed'), receipt: normalDispatcherReceiptSchema,
-          reply: z.strictObject({ text: z.string(), data: z.record(z.string(), z.array(z.json())),
-            metadata: z.record(z.string(), z.json()).optional(), uid: z.string().optional(), submissionId: z.string() }) }).parse(response.value);
-        if (completed.reply.uid !== lease.receipt.uid || completed.reply.submissionId !== lease.receipt.submissionId) {
-          throw new Error('Normal Dispatcher foreign completed reply');
-        }
-        reply = { data: completed.reply.data };
-        try { this.#recordDiagnostic(lease.generation, 'settlement', 'completed', 'none', undefined, settlementCorrelation); }
-        catch { /* Diagnostic failure cannot change validated SDK settlement. */ }
-      } else {
-        const terminal = z.strictObject({ status: z.enum(['failed', 'aborted']), receipt: normalDispatcherReceiptSchema,
-          submissionId: z.string(), data: z.record(z.string(), z.array(z.json())).optional() }).parse(response.value);
-        if (terminal.submissionId !== lease.receipt.submissionId) throw new Error('Normal Dispatcher foreign terminal reply');
-        try { this.#recordDiagnostic(lease.generation, 'settlement', 'failed',
-          terminal.status === 'aborted' ? 'cancelled' : 'settlement-failed', undefined, settlementCorrelation); }
-        catch { /* Diagnostic failure cannot change validated SDK settlement. */ }
-        if (terminal.status === 'failed') {
-          // Only the existing safe native-auth classification needs another remote
-          // authority check. Generic terminal evidence must close local authority first.
-          const record = await this.ctx.storage.get<AdmissionState>('admission');
-          if (lease.configuredSelection?.source === 'pi-native' && record?.authFailure
-            && record.authFailure.provider === lease.configuredSelection.provider
-            && (await this.ctx.storage.transaction(tx => loadDispatcherJournal(tx, lease.generation))).unresolved === 0) {
-            await this.#normalDispatcherCurrent(lease);
-          }
-          const authenticationFailed = await this.ctx.storage.transaction(async tx => {
-            const record = await tx.get<AdmissionState>('admission');
-            const live = await tx.get<DispatcherLease>(DISPATCHER_LEASE);
-            if (!this.#leaseMatches(record, live, lease.generation) || live!.status !== 'running'
-              || !sameDispatcherPhaseValue(live!.wire, lease.wire)
-              || !sameDispatcherPhaseValue(live!.receipt, lease.receipt)) throw new Error('Normal Dispatcher failure authority changed');
-            if (live!.configuredSelection?.source !== 'pi-native'
-              || !record!.authFailure || record!.authFailure.provider !== live!.configuredSelection.provider) return false;
-            await this.#requireAccountedDispatcherJournal(tx, live!);
-            await tx.put(DISPATCHER_LEASE, { ...live!, settledSubmissionId: lease.submissionId });
-            return true;
-          });
-          if (authenticationFailed) {
-            const committed = await this.commitDrive(lease.generation,
-              { schemaVersion: 1, status: 'failed', checkpoint: null });
-            if (!committed.ok) throw new Error('Normal Dispatcher authentication failure commit refused');
-            return;
-          }
-        }
-        if (terminal.status === 'failed' && lease.application && terminal.data !== undefined) {
-          // Only exact observed failure data reaches the application. The same
-          // journal, generation and current-authority checks gate any successor.
-          await this.#continueApplication(lease, { status: 'failed', receipt: lease.receipt, data: terminal.data });
-          return;
-        }
-        // Abort or a failure without verified data cannot authorize a successor.
-        // Persist uncertainty before release/publication I/O.
-        const fenced = await this.fenceDrive('unknown', lease.generation, false,
-          { boundary: 'settlement', code: 'settlement-failed',
-            error: captureError(new Error(`Normal Dispatcher original SDK submission ${terminal.status}`)) }, lease);
-        if (fenced.ok) {
-          await this.#releaseDispatcherSdk();
-          await this.publishBrowserSummary();
-        }
-        return;
-      }
-      if (lease.application) {
-        const completed = z.object({ reply: z.strictObject({ text: z.string(), data: z.record(z.string(), z.array(z.json())),
-          metadata: z.record(z.string(), z.json()).optional(), uid: z.string(), submissionId: z.string() }) }).parse(response.value);
-        await this.#continueApplication(lease, { receipt: lease.receipt, reply: completed.reply });
-        return;
-      }
-      const policy = isManagementReceipt(plan.receipt) ? plan.receipt.selection.operator.policy : undefined;
-      const parts = reply.data.assessment;
-      if (!parts || parts.length !== 1 || !z.json().safeParse(parts[0]).success
-        || new TextEncoder().encode(JSON.stringify(parts[0])).byteLength > dispatcherCapacities(policy).assessmentBytes) {
-        throw new Error('Dispatcher result unavailable');
-      }
-      const assessment = parts[0];
-      await this.#normalDispatcherCurrent(lease);
-      const saved = await this.ctx.storage.transaction(async tx => {
-        const record = await tx.get<AdmissionState>('admission');
-        const live = await tx.get<DispatcherLease>(DISPATCHER_LEASE);
-        if (!this.#leaseMatches(record, live, lease.generation) || !sameDispatcherPhaseValue(live!.wire, lease.wire)
-          || !sameDispatcherPhaseValue(live!.receipt, lease.receipt)) return false;
-        const prior = await tx.get(`dispatcher:result:${lease.generation}`);
-        if (prior !== undefined && !sameDispatcherPhaseValue(prior, assessment)) throw new Error('Normal Dispatcher immutable result changed');
-        await this.#requireAccountedDispatcherJournal(tx, live!);
-        await tx.put(`dispatcher:result:${lease.generation}`, assessment);
-        await tx.put(DISPATCHER_LEASE, { ...live!, settledSubmissionId: lease.submissionId });
-        return true;
-      });
-      if (!saved) return;
-      const committed = await this.commitDrive(lease.generation, { schemaVersion: 1, status: 'completed', checkpoint: null, result: assessment });
-      if (!committed.ok) throw new Error('Normal Dispatcher commit refused');
-    } catch (error) {
-      if (error instanceof NormalDispatcherObservationUnavailable) {
-        try {
-          const current = await this.ctx.storage.get<DispatcherLease>(DISPATCHER_LEASE);
-          if (!current || current.generation !== lease.generation || !sameDispatcherPhaseValue(current.wire, lease.wire)
-            || !sameDispatcherPhaseValue(current.receipt, lease.receipt)) throw new Error('Application control retired');
-          await this.#normalDispatcherCurrent(current); await this.#scheduleDispatcherRecheck(current); return;
-        }
-        catch { /* Original authority or immutable pins no longer hold. */ }
-      }
-      const journal = error instanceof DispatcherJournalUnaccounted ? error.detail : undefined;
-      const fenced = await this.fenceDrive('unknown', lease.generation, false,
-        { boundary: 'settlement', code: error instanceof DispatcherAuthorityUnavailable ? 'platform-evidence-required' : journal ? 'journal-unaccounted' : 'settlement-failed',
-          error: { ...captureError(error), ...(journal ? { publicCode: 'journal-unaccounted' as const, journal } : {}) },
-          ...(journal ? { origin: 'originating' as const, correlation: {
-            ...(lease.receipt ? { submissionDigest: hashDiagnostic(lease.receipt.submissionId), rootDigest: hashDiagnostic(lease.receipt.uid) } : {}),
-            ...(lease.application ? { deliveryDigest: hashDiagnostic(lease.application.delivery.token) }
-              : lease.serial ? { deliveryDigest: hashDiagnostic(lease.serial.current.deliveryToken) } : {}) },
-            affectedOperations: journal.operationDigest ? [{ operationDigest: journal.operationDigest,
-              effect: 'unknown' as const, status: 'unknown' as const }] : [] } : {}) }, lease);
-      if (fenced.ok) {
-        await this.#releaseDispatcherSdk();
-        await this.publishBrowserSummary();
-      }
-    }
-  }
-
-  #operationPhase(lease: DispatcherLease, resource: string): DispatcherOperationRecord['phaseBinding'] {
-    const current = lease.serial?.current;
-    return current?.receipt ? { submissionId: current.receipt.submissionId,
-      deliveryToken: current.deliveryToken, phase: current.phase, resource } : undefined;
-  }
-
-  #operationDelivery(lease: DispatcherLease, resource: string): DispatcherOperationRecord['deliveryBinding'] {
-    if (!lease.application || !lease.receipt || lease.submissionId !== lease.receipt.submissionId) return undefined;
-    return { submissionId: lease.receipt.submissionId, deliveryToken: lease.application.delivery.token, resource };
-  }
-
-  /** Enforce the existing journal gate and retain its actual unresolved metadata.
-   * Read current parent entries only; never inspect SDK jobs or response bodies. */
-  async #requireAccountedDispatcherJournal(tx: DurableObjectTransaction, lease: DispatcherLease): Promise<void> {
-    const journal = await loadDispatcherJournal(tx, lease.generation);
-    if (journal.unresolved === 0) return;
-    const prefix = `dispatcher:operation:${lease.generation}:`;
-    let startAfter: string | undefined;
-    let inspectedUnresolved = 0;
-    let operationDigest: string | undefined;
-    for (;;) {
-      const page = await tx.list<DispatcherOperationRecord>({ prefix, limit: 1, noCache: true, ...(startAfter ? { startAfter } : {}) });
-      for (const [key, entry] of page) {
-        startAfter = key;
-        if (entry.generation !== lease.generation || entry.phase === 'completed') continue;
-        inspectedUnresolved++;
-        operationDigest ??= hashDiagnostic(key.slice(prefix.length));
-      }
-      if (page.size === 0) break;
-    }
-    throw new DispatcherJournalUnaccounted({ gate: 'unresolved-count', unresolved: journal.unresolved,
-      inspectedUnresolved, ...(operationDigest ? { operationDigest } : {}), phase: 'single', phaseIndex: null });
-  }
-
-  /** Only a claimed send can reach physical egress. Retire zero-send permits in
-   * the SAME transaction that retires their exact delivery; never manufacture receipts.
-   * Historical/unbound, sending and uncertain permits remain unresolved. */
-  async #retireUnsentModelPermits(tx: DurableObjectTransaction, lease: DispatcherLease): Promise<void> {
-    const current = lease.application;
-    if (lease.hosting !== 'normal' || !current || !lease.receipt || !lease.submissionId
-      || lease.receipt.submissionId !== lease.submissionId) return;
-    const prefix = `dispatcher:operation:${lease.generation}:`;
-    let startAfter: string | undefined;
-    for (;;) {
-      const page = await tx.list<DispatcherOperationRecord>({ prefix, limit: 1, noCache: true, ...(startAfter ? { startAfter } : {}) });
-      for (const [key, entry] of page) {
-        startAfter = key;
-        const permit = entry.sdkHttp;
-        const binding = entry.deliveryBinding;
-        if (entry.generation !== lease.generation || entry.phase !== 'reserved' || !permit || permit.phase !== 'ready'
-          || permit.attempts !== 0 || permit.requestDigest !== undefined || permit.responseKey !== undefined
-          || entry.terminalOutcome !== undefined || entry.responseDigest !== undefined || entry.response !== undefined || entry.request || entry.inference || entry.native
-          || !binding || binding.resource !== 'inference' || binding.submissionId !== lease.submissionId
-          || binding.deliveryToken !== current.delivery.token || permit.deliveryToken !== current.delivery.token) continue;
-        const journal = await loadDispatcherJournal(tx, lease.generation);
-        await putDispatcherEntry(tx, journal, key.slice(prefix.length), entry,
-          { ...entry, phase: 'completed', terminalOutcome: 'not-sent', sdkHttp: { ...permit, phase: 'not-sent' } });
-      }
-      if (page.size === 0) return;
-    }
-  }
-
-  #phaseAuthority(lease: DispatcherLease, plan: OperatorRuntimePlan): DispatcherPhaseAuthority {
-    if (!lease.serial || !isManagementReceipt(plan.receipt)) throw new Error('Dispatcher phase unavailable');
-    return { scope: lease.serial.scope, generation: lease.generation, deadline: new Date(lease.expiresAt).toISOString(),
-      releaseDigest: lease.artifactDigest, authorityDigest: lease.serial.authorityDigest,
-      repositoryJson: plan.invocationJson, assessmentBytes: dispatcherCapacities(plan.receipt.selection.operator.policy).assessmentBytes };
-  }
-
-  #phaseTokenMatches(lease: DispatcherLease | undefined, token: string | undefined, admitted = true, modelScope = false): boolean {
-    if (lease?.application) {
-      const active = lease.status === 'running' && !!lease.receipt && lease.receipt.submissionId === lease.submissionId
-        && lease.settledSubmissionId !== lease.submissionId && !lease.application.completed && !lease.application.pending;
-      return (modelScope || token === lease.application.delivery.token) && (!admitted || active);
-    }
-    // Normal model authorization is Activity-scoped; protected tools retain exact phase tokens.
-    if (modelScope && lease?.hosting === 'normal') return lease.status === 'running' && !!lease.receipt
-      && lease.settledSubmissionId !== lease.submissionId;
-    return !!lease && (!lease.serial || (lease.serial.current.deliveryToken === token
-      && (!admitted || !!lease.serial.current.receipt
-        && lease.serial.current.receipt.submissionId === lease.submissionId && lease.status === 'running')));
-  }
-
-  async #dispatcherDeliveryCurrent(generation: number, token: string | undefined, modelScope = false): Promise<boolean> {
-    return await this.#observeDispatcherDelivery(generation, token, modelScope) === 'current';
-  }
-
-  async #observeDispatcherDelivery(generation: number, token: string | undefined, modelScope = false): Promise<'current' | 'denied' | 'unavailable'> {
-    this.#resumeDispatcherOnEntry();
-    return this.#readDispatcherDelivery(generation, token, modelScope);
-  }
-
-  async #readDispatcherDelivery(generation: number, token: string | undefined, modelScope: boolean): Promise<'current' | 'denied' | 'unavailable'> {
-    const initial = await this.#readDispatcherGeneration(generation);
-    if (initial !== 'current') return initial;
-    const lease = await this.ctx.storage.get<DispatcherLease>(DISPATCHER_LEASE);
-    if (!this.#phaseTokenMatches(lease, token, true, modelScope)) return 'denied';
-    if (lease?.serial || lease?.hosting === 'normal') {
-      try {
-        const plan = await this.#readRuntimePlan();
-        if (!plan) return 'denied';
-        await authorizeDispatcherPlan(plan, this.#appEnv);
-        if (lease.hosting === 'normal') await this.#normalDispatcherConnection(lease, plan);
-      } catch (error) {
-        if (error instanceof DispatcherAuthorityUnavailable) {
-          this.#recordDiagnostic(generation, 'admission', 'failed', 'platform-evidence-required');
-          return 'unavailable';
-        }
-        return 'denied';
-      }
-      // All serial runs retain original authority, not just prospective ones. External
-      // authorization can race a new phase, cancellation or the original deadline.
-      const final = await this.#readDispatcherGeneration(generation);
-      if (final !== 'current') return final;
-      return this.#phaseTokenMatches(await this.ctx.storage.get<DispatcherLease>(DISPATCHER_LEASE), token, true, modelScope)
-        ? 'current' : 'denied';
-    }
-    return 'current';
-  }
-
-  async #scheduleDispatcherRecheck(lease: DispatcherLease, upToDate = true): Promise<void> {
-    const remaining = Math.floor((lease.expiresAt - Date.now() - 1_000) / 1_000);
-    if (remaining > 0) {
-      try {
-        await this.schedule(Math.min(upToDate ? 5 : 1, remaining), 'reconcileDispatcherLease', { generation: lease.generation }, { idempotent: true });
-        this.#recordDiagnostic(lease.generation, 'scheduling', 'completed');
-      } catch (error) {
-        this.#recordDiagnostic(lease.generation, 'scheduling', 'failed', 'unclassified', error);
-        throw error;
-      }
-    }
-  }
-
-  async #prepareDispatcherNative(lease: DispatcherLease, plan: OperatorRuntimePlan): Promise<NativeOperatorInference | undefined> {
-    const state = await this.ctx.storage.get<AdmissionState>('admission');
-    if (state?.authFailure) throw new PiAuthRequiredError(state.authFailure.provider, state.authFailure.reason);
-    if (lease.inferenceSource === 'managed' || !lease.inferenceSelection && lease.status !== 'admitting') return undefined;
-    const prepared = await prepareDispatcherNative({ plan: { ...plan, deadline: Math.min(plan.deadline, lease.expiresAt) },
-      env: this.#appEnv, selection: lease.inferenceSelection,
-      current: () => this.dispatcherGenerationCurrent(lease.generation) });
-    const selection = prepared?.selection;
-    if (selection && !lease.inferenceRecovery) throw new Error('Dispatcher native inference protocol unavailable');
-    await this.ctx.storage.transaction(async tx => {
-      const admission = await tx.get<AdmissionState>('admission');
-      const live = await tx.get<DispatcherLease>(DISPATCHER_LEASE);
-      if (!this.#leaseMatches(admission, live, lease.generation) || admission!.authFailure) throw new Error('Dispatcher selection fenced');
-      if (live!.inferenceSource && (live!.inferenceSource !== (selection ? 'pi-native' : 'managed')
-        || JSON.stringify(live!.inferenceSelection) !== JSON.stringify(selection))) throw new Error('Dispatcher selection changed');
-      await tx.put(DISPATCHER_LEASE, { ...live!, inferenceSource: selection ? 'pi-native' : 'managed',
-        ...(selection ? { inferenceSelection: selection } : {}) });
-      if (selection) await tx.put('admission', { ...admission!, inferenceSelection: selection });
-    });
-    return selection;
-  }
-
-  /** Durable functional stop, independent of logging. It never settles or renews a phase. */
-  async #nativeLoginStop(generation: number, failure: SafePiAuthFailure): Promise<void> {
-    this.#nativeBindings.delete(generation);
-    await this.ctx.storage.transaction(async tx => {
-      const state = await tx.get<AdmissionState>('admission');
-      const lease = await tx.get<DispatcherLease>(DISPATCHER_LEASE);
-      if (!this.#leaseMatches(state, lease, generation) || (lease!.hosting === 'normal' ? lease!.configuredSelection : lease!.inferenceSelection)?.provider !== failure.provider) return;
-      if (!state!.authFailure) await tx.put('admission', { ...state!, authFailure: failure, updatedAt: Date.now() });
-    });
-    await this.publishBrowserSummary();
-  }
-
-  async #nativeAuthority(generation: number, token?: string, signal?: AbortSignal) {
-    const state = await this.ctx.storage.get<AdmissionState>('admission');
-    const lease = await this.ctx.storage.get<DispatcherLease>(DISPATCHER_LEASE);
-    if (!this.#leaseMatches(state, lease, generation) || !lease!.inferenceSelection
-      || token !== undefined && !this.#phaseTokenMatches(lease, token)) throw new Error('Dispatcher native authority denied');
-    if (state!.authFailure) throw new PiAuthRequiredError(state!.authFailure.provider, state!.authFailure.reason);
-    const selection = parseNativeOperatorInference(lease!.inferenceSelection);
-    const plan = await this.getRuntimePlan();
-    if (!plan) throw new Error('Dispatcher native plan unavailable');
-    const prepared = await prepareDispatcherNative({ plan: { ...plan, deadline: Math.min(plan.deadline, lease!.expiresAt) },
-      env: this.#appEnv, selection, signal,
-      current: () => token === undefined ? this.dispatcherGenerationCurrent(generation) : this.#dispatcherDeliveryCurrent(generation, token) });
-    if (!prepared) throw new Error('Dispatcher native source denied');
-    return { lease: lease!, plan, prepared, selection };
-  }
-
-  /** Trusted EgressController recheck: current hosting-specific authority; never exports credentials. */
-  async dispatcherNativeEgressCurrent(generation: number, profileDigest: string): Promise<NativeOperatorInference | ConfiguredDispatcherInference | null> {
-    try {
-      const lease = await this.ctx.storage.get<DispatcherLease>(DISPATCHER_LEASE);
-      if (lease?.hosting === 'normal') {
-        const current = () => this.#dispatcherDeliveryCurrent(generation, undefined, true);
-        const selected = lease.configuredSelection;
-        if (selected?.source !== 'pi-native' || selected.profileDigest !== profileDigest || !await current()) return null;
-        const plan = await this.getRuntimePlan();
-        if (!plan) return null;
-        await dispatcherSdkOwnerContext({ generation, plan, env: this.#appEnv, current }, selected);
-        const live = await this.ctx.storage.get<DispatcherLease>(DISPATCHER_LEASE);
-        if (live?.hosting !== 'normal' || live.configuredSelection?.source !== 'pi-native'
-          || live.configuredSelection.profileDigest !== profileDigest || !await current()) return null;
-        return live.configuredSelection;
-      }
-      const current = await this.#nativeAuthority(generation);
-      const bound = this.#nativeBindings.get(generation);
-      if (!bound || current.selection.profileDigest !== profileDigest) return null;
-      if (bound.expiresAt !== null && bound.expiresAt <= Date.now()) {
-        await this.#nativeLoginStop(generation, { code: 'PI_LOGIN_REQUIRED', reason: 'expired', provider: current.selection.provider });
-        return null;
-      }
-      return current.selection;
-    } catch { return null; }
-  }
-
-  async #nativeBinding(generation: number, token?: string, signal?: AbortSignal): Promise<NativePiBinding> {
-    const { prepared, selection } = await this.#nativeAuthority(generation, token, signal);
-    try {
-      let bound = this.#nativeBindings.get(generation);
-      if (!bound) bound = await prepared.bind();
-      if (bound.expiresAt !== null && bound.expiresAt <= Date.now()) throw new PiAuthRequiredError(selection.provider, 'expired');
-      await this.#nativeAuthority(generation, token, signal);
-      this.#nativeBindings.set(generation, bound);
-      return bound;
-    } catch (error) {
-      if (error instanceof PiAuthRequiredError) await this.#nativeLoginStop(generation, error.authFailure);
+      this.#recordDiagnostic(lease.generation, 'scheduling', 'failed', 'unclassified', error);
       throw error;
     }
   }
 
-  /** Private native admission/result wire. Handles bind immutable logical operations, never credentials. */
-  async dispatcherNative(generation: number, request: Request): Promise<Response> {
-    const denied = () => dispatcherRefusal('execution-inactive');
+  async #retireDispatcherWakes(generation: number) {
     try {
-      const url = new URL(request.url);
-      if (url.origin !== 'https://operator.internal') return await this.#dispatcherNativeSend(generation, request);
-      if (url.search || url.hash || request.method !== 'POST'
-        || request.headers.get('content-type')?.split(';')[0].trim() !== 'application/json') return denied();
-      const lease = await this.ctx.storage.get<DispatcherLease>(DISPATCHER_LEASE);
-      if (!lease || !await this.dispatcherGenerationCurrent(generation)) return denied();
-      const value: unknown = JSON.parse(await readDispatcherBody(request,
-        AbortSignal.any([request.signal, AbortSignal.timeout(Math.max(1, lease.expiresAt - Date.now()))]), 2048));
-      const digest = z.string().regex(/^[a-f0-9]{64}$/);
-      if (url.pathname === '/v1/dispatcher/native-binding') {
-        const body = z.strictObject({ profileDigest: digest }).parse(value);
-        const { selection } = await this.#nativeAuthority(generation, undefined, request.signal);
-        if (body.profileDigest !== selection.profileDigest) return denied();
-        return Response.json(await this.#nativeBinding(generation, undefined, request.signal), { headers: { 'cache-control': 'no-store' } });
+      for (const row of await this.listSchedules()) {
+        if (row.callback === 'reconcileDispatcherLease' && sameApplicationValue(row.payload, { generation })) {
+          await this.cancelSchedule(row.id);
+        }
       }
-      const token = request.headers.get('x-codeflare-dispatcher-delivery') ?? undefined;
-      if (url.pathname === '/v1/dispatcher/native-admission') {
-        const body = z.strictObject({ operationId: z.string().regex(/^[A-Za-z0-9_-]{1,128}$/), profileDigest: digest }).parse(value);
-        if (!this.#phaseTokenMatches(lease, token)) return denied();
-        const { plan, selection } = await this.#nativeAuthority(generation, token, request.signal);
-        if (body.profileDigest !== selection.profileDigest) return denied();
-        const requestDigest = await sha256(JSON.stringify({ operationId: body.operationId, selection, deliveryToken: token }));
-        return await this.ctx.storage.transaction(async tx => {
-          const state = await tx.get<AdmissionState>('admission');
-          const live = await tx.get<DispatcherLease>(DISPATCHER_LEASE);
-          if (!this.#leaseMatches(state, live, generation) || state!.authFailure || !this.#phaseTokenMatches(live, token)) return denied();
-          const journal = await loadDispatcherJournal(tx, generation);
-          const key = dispatcherEntryKey(journal, body.operationId);
-          const prior = await tx.get<DispatcherOperationRecord>(key);
-          if (prior && (prior.requestDigest !== requestDigest || !prior.native)) return dispatcherRefusal('operation-conflict', 409, 'OPERATOR_OPERATION_CONFLICT');
-          if (prior?.phase === 'unknown' || prior?.native?.phase === 'unknown') return dispatcherRefusal('effect-uncertain', 409, 'OPERATOR_OPERATION_UNKNOWN');
-          const policy = isManagementReceipt(plan.receipt) ? plan.receipt.selection.operator.policy : undefined;
-          const successor = prior?.native?.phase === 'committed' && prior.native.outcome === 'failed';
-          if (prior && !successor) return Response.json({ handle: prior.native!.handle });
-          if (journal.count >= dispatcherOperationLimit(policy)
-            || successor && prior.native!.attempt >= live!.inferenceRecovery!.attemptLimit) return dispatcherRefusal('operation-limit');
-          const attempt = successor ? prior!.native!.attempt : 0;
-          const notBefore = successor ? Date.now() + inferenceRetryDelay(attempt, policy) : Date.now();
-          if (notBefore >= live!.expiresAt) return denied();
-          const native: DispatcherNativeOperation = { handle: crypto.randomUUID(), profileDigest: selection.profileDigest,
-            deliveryToken: token, attempt, notBefore, phase: 'admitted',
-            ...(prior?.native?.wireDigest ? { wireDigest: prior.native.wireDigest } : {}) };
-          await tx.put(`dispatcher:native-handle:${native.handle}`, { generation, operationId: body.operationId, deliveryToken: token });
-          await putDispatcherEntry(tx, journal, body.operationId, prior, { generation, requestDigest, phase: 'reserved',
-            ordinal: successor ? journal.nextOrdinal : prior?.ordinal ?? journal.nextOrdinal, native,
-            phaseBinding: this.#operationPhase(live!, 'inference'),
-            ...(live!.application ? { deliveryBinding: this.#operationDelivery(live!, 'inference') } : {}) }, successor ? 1 : 0);
-          return Response.json({ handle: native.handle });
-        });
-      }
-      if (url.pathname !== '/v1/dispatcher/native-result') return denied();
-      const body = z.strictObject({ handle: z.string().min(1).max(128), outcome: z.enum(['completed', 'failed']), authFailure: z.unknown().optional() }).parse(value);
-      const reference = await this.ctx.storage.get<{ generation: number; operationId: string; deliveryToken?: string }>(`dispatcher:native-handle:${body.handle}`);
-      if (!reference || reference.generation !== generation) return denied();
-      const { selection } = await this.#nativeAuthority(generation, reference.deliveryToken, request.signal);
-      const authFailure = body.authFailure === undefined ? undefined : safePiAuthFailure(body.authFailure);
-      if (body.authFailure !== undefined && (!authFailure || authFailure.provider !== selection.provider || body.outcome !== 'failed')) return denied();
-      const result = await this.ctx.storage.transaction(async tx => {
-        const state = await tx.get<AdmissionState>('admission');
-        const live = await tx.get<DispatcherLease>(DISPATCHER_LEASE);
-        if (!this.#leaseMatches(state, live, generation) || state!.authFailure || !this.#phaseTokenMatches(live, reference.deliveryToken)) return denied();
-        const journal = await loadDispatcherJournal(tx, generation);
-        const prior = await tx.get<DispatcherOperationRecord>(dispatcherEntryKey(journal, reference.operationId));
-        if (!prior?.native || prior.phase === 'unknown' || prior.native.handle !== body.handle
-          || prior.native.phase !== 'committed' || prior.native.outcome && prior.native.outcome !== body.outcome) return denied();
-        const attemptKey = inferenceAttemptKey(generation, reference.operationId, prior.native.attempt);
-        const attempt = await tx.get<DispatcherInferenceAttempt>(attemptKey);
-        if (!attempt || attempt.phase !== 'completed') return denied();
-        await tx.put(attemptKey, { ...attempt, classification: body.outcome === 'completed' ? 'usable' : 'retryable' });
-        await putDispatcherEntry(tx, journal, reference.operationId, prior, { ...prior, phase: 'completed',
-          native: { ...prior.native, outcome: body.outcome } });
-        return Response.json({ recorded: true });
-      });
-      if (result.ok && authFailure) await this.#nativeLoginStop(generation, authFailure);
-      return result;
     } catch (error) {
-      if (error instanceof PiAuthRequiredError) return Response.json({ authFailure: error.authFailure }, { status: 403, headers: { 'cache-control': 'no-store' } });
-      return denied();
+      // A stale wake can only repeat cleanup; the durable fence is authoritative.
+      this.#recordDiagnostic(generation, 'scheduling', 'failed', 'cleanup-failed', error);
     }
   }
 
-  async #dispatcherNativeSend(generation: number, request: Request): Promise<Response> {
-    const denied = () => dispatcherRefusal('execution-inactive');
-    const handle = request.headers.get('x-codeflare-native-inference');
-    if (!handle || !/^[A-Za-z0-9_-]{1,128}$/.test(handle)) return denied();
-    const reference = await this.ctx.storage.get<{ generation: number; operationId: string; deliveryToken?: string }>(`dispatcher:native-handle:${handle}`);
-    if (!reference || reference.generation !== generation) return denied();
-    const { deliveryToken, operationId } = reference;
-    const { plan, lease, selection } = await this.#nativeAuthority(generation, deliveryToken, request.signal);
-    const bound = await this.#nativeBinding(generation, deliveryToken, request.signal);
-    const policy = isManagementReceipt(plan.receipt) ? plan.receipt.selection.operator.policy : undefined;
-    const limit = inferenceRequestBytes(policy);
-    const signal = AbortSignal.any([request.signal, AbortSignal.timeout(Math.max(1, lease.expiresAt - Date.now()))]);
-    const inspected = await inspectNativeRequest(request, selection, bound, limit, signal);
-    if (!inspected) return dispatcherRefusal('policy-denied');
-    const joined = this.#nativeFlights.get(handle);
-    if (joined) {
-      if (joined.digest !== inspected.digest) return dispatcherRefusal('operation-conflict', 409, 'OPERATOR_OPERATION_CONFLICT');
-      return nativeResponse(await joined.result);
-    }
-    // Register the flight before the first asynchronous reservation so duplicates join it.
-    const controller = new AbortController();
-    const runSignal = AbortSignal.any([signal, controller.signal]);
-    const run = async (): Promise<DispatcherNativeResponse> => {
-      let claimed = false;
-      try {
-        await this.#nativeAuthority(generation, deliveryToken, runSignal);
-        const waiting = await this.ctx.storage.get<DispatcherOperationRecord>(`dispatcher:operation:${generation}:${operationId}`);
-        const delay = (waiting?.native?.notBefore ?? 0) - Date.now();
-        if (delay > 0) await new Promise<void>((resolve, reject) => {
-          const abort = () => { clearTimeout(timer); runSignal.removeEventListener('abort', abort); reject(new Error('Native send cancelled')); };
-          const timer = setTimeout(() => { runSignal.removeEventListener('abort', abort); resolve(); }, delay);
-          runSignal.addEventListener('abort', abort, { once: true });
-          if (runSignal.aborted) abort();
-        });
-        const bucket = await resolveBucketName(this.#appEnv, plan.executionContext.owner.email);
-        const exports = (this.ctx as unknown as { exports: Parameters<typeof createDispatcherOperation>[0]['exports'] }).exports;
-        if (!exports.EgressController) throw new Error('Native egress unavailable');
-        const transport = exports.EgressController({ props: { bucket, strict: true,
-          operatorDispatcherNative: { activityId: plan.activityId, generation, profileDigest: selection.profileDigest } } });
-        const headers = new Headers(request.headers);
-        for (const name of headers.keys()) if (name.startsWith('x-codeflare-')
-          || ['host', 'content-length', 'connection', 'transfer-encoding', 'cf-access-jwt-assertion'].includes(name)) headers.delete(name);
-        await this.#nativeAuthority(generation, deliveryToken, runSignal);
-        const reservation = await this.ctx.storage.transaction(async tx => {
-          const state = await tx.get<AdmissionState>('admission');
-          const live = await tx.get<DispatcherLease>(DISPATCHER_LEASE);
-          if (!this.#leaseMatches(state, live, generation) || state!.authFailure || !this.#phaseTokenMatches(live, deliveryToken)) throw new Error('Native send fenced');
-          const journal = await loadDispatcherJournal(tx, generation);
-          const prior = await tx.get<DispatcherOperationRecord>(dispatcherEntryKey(journal, operationId));
-          if (!prior?.native || prior.phase === 'unknown' || prior.native.handle !== handle) throw new Error('Native operation fenced');
-          if (prior.native.wireDigest && prior.native.wireDigest !== inspected.digest) return { conflict: true as const };
-          const wireKey = `dispatcher:native-wire:${generation}:${deliveryToken}:${inspected.digest}`;
-          const canonical = await tx.get<string>(wireKey);
-          // A new SDK correlation/turn label cannot buy another operation's send budget
-          // for the same immutable phase request. Auth and protected headers are not hashed.
-          if (canonical !== undefined && canonical !== operationId) return { conflict: true as const };
-          if (prior.native.phase === 'committed') {
-            const response = await tx.get<DispatcherNativeResponse>(`dispatcher:native-response:${handle}`);
-            if (!response || response.kind !== 'pi-native') throw new Error('Native receipt missing');
-            return { response };
-          }
-          if (prior.native.phase === 'in-flight') {
-            await putDispatcherEntry(tx, journal, operationId, prior, { ...prior, phase: 'unknown',
-              native: { ...prior.native, phase: 'unknown' } });
-            return { unknown: true as const };
-          }
-          if (prior.native.phase !== 'admitted' || Date.now() < prior.native.notBefore
-            || prior.native.attempt >= live!.inferenceRecovery!.attemptLimit) throw new Error('Native attempt unavailable');
-          const attempt = prior.native.attempt + 1;
-          // The logical reservation owns the first ordinal. Successors receive a
-          // separately charged reservation at admission; only this claim starts HTTP.
-          await tx.put(wireKey, operationId);
-          await tx.put(inferenceAttemptKey(generation, operationId, attempt), {
-            index: attempt, ordinal: prior.ordinal!, phase: 'in-flight', notBefore: prior.native.notBefore,
-          } satisfies DispatcherInferenceAttempt);
-          await tx.put(dispatcherEntryKey(journal, operationId), { ...prior, native: { ...prior.native,
-            attempt, wireDigest: inspected.digest, phase: 'in-flight' } });
-          return { claimed: true as const };
-        });
-        if ('conflict' in reservation) throw new DispatcherRefusal('operation-conflict');
-        if ('unknown' in reservation) throw new Error('Native response unknown');
-        if ('response' in reservation && reservation.response) return reservation.response;
-        claimed = true;
-        if (bound.expiresAt !== null && bound.expiresAt <= Date.now()) throw new PiAuthRequiredError(selection.provider, 'expired');
-        runSignal.throwIfAborted();
-        const upstream = await transport.fetch(new Request(request.url, { method: 'POST', headers,
-          body: inspected.bytes, redirect: 'manual', signal: runSignal }));
-        const response = await commitNativeResponse(upstream, selection, limit, runSignal, bound);
-        await this.#nativeAuthority(generation, deliveryToken, runSignal);
-        const responseDigest = await nativeDigest(response.bytes);
-        await this.ctx.storage.transaction(async tx => {
-          const state = await tx.get<AdmissionState>('admission');
-          const live = await tx.get<DispatcherLease>(DISPATCHER_LEASE);
-          if (!this.#leaseMatches(state, live, generation) || state!.authFailure || !this.#phaseTokenMatches(live, deliveryToken)
-            || runSignal.aborted) throw new Error('Native commit fenced');
-          const journal = await loadDispatcherJournal(tx, generation);
-          const prior = await tx.get<DispatcherOperationRecord>(dispatcherEntryKey(journal, operationId));
-          if (prior?.native?.handle !== handle || prior.native.phase !== 'in-flight'
-            || prior.native.wireDigest !== inspected.digest) throw new Error('Native commit superseded');
-          await tx.put(`dispatcher:native-response:${handle}`, response);
-          await tx.put(inferenceAttemptKey(generation, operationId, prior.native.attempt), {
-            index: prior.native.attempt, ordinal: prior.ordinal!, phase: 'completed', notBefore: prior.native.notBefore,
-            responseKey: `dispatcher:native-response:${handle}`, responseDigest,
-          } satisfies DispatcherInferenceAttempt);
-          await tx.put(dispatcherEntryKey(journal, operationId), { ...prior, responseDigest,
-            native: { ...prior.native, phase: 'committed' } });
-        });
-        if (response.authFailure) await this.#nativeLoginStop(generation, response.authFailure);
-        return response;
-      } catch (error) {
-        if (claimed) await this.ctx.storage.transaction(async tx => {
-          const live = await tx.get<DispatcherLease>(DISPATCHER_LEASE);
-          if (live?.generation !== generation) return;
-          const journal = await loadDispatcherJournal(tx, generation);
-          const prior = await tx.get<DispatcherOperationRecord>(dispatcherEntryKey(journal, operationId));
-          if (prior?.native?.handle === handle && prior.native.phase === 'in-flight') {
-            await putDispatcherEntry(tx, journal, operationId, prior, { ...prior, phase: 'unknown', native: { ...prior.native, phase: 'unknown' } });
-          }
-        });
-        if (error instanceof PiAuthRequiredError) await this.#nativeLoginStop(generation, error.authFailure);
-        throw error;
-      }
-    };
-    const result = run().finally(() => { this.#nativeFlights.delete(handle); controller.abort(); });
-    this.#nativeFlights.set(handle, { digest: inspected.digest, controller, result });
-    try { return nativeResponse(await result); }
-    catch (error) {
-      if (error instanceof PiAuthRequiredError) throw error;
-      return error instanceof DispatcherRefusal && error.reason === 'operation-conflict'
-        ? dispatcherRefusal('operation-conflict', 409, 'OPERATOR_OPERATION_CONFLICT')
-        : dispatcherRefusal('effect-uncertain', 409, 'OPERATOR_OPERATION_UNKNOWN');
-    }
-  }
-
-  /** Private binding only. Wait for the original ADMISSION receipt, never for this response's settlement. */
-  async dispatcherPhaseContext(generation: number, request: Request): Promise<Response> {
-    this.#resumeDispatcherOnEntry();
-    const denied = (reason: DispatcherRefusalReason = 'execution-inactive') => dispatcherRefusal(reason);
-    let refusalReason: DispatcherRefusalReason = 'request-invalid';
+  /** Interceptors recheck the same reservation at each physical send. No credential
+   * or user input travels on this path and a completed slot grants no authority. */
+  async dispatcherModelEgressCurrent(generation: number, profileDigest: string, operationId: string,
+    claim?: DispatcherOperationRecord['modelSend']): Promise<ConfiguredDispatcherInference | null> {
     try {
-      const url = new URL(request.url);
-      if (url.href !== 'https://operator.internal/v1/dispatcher/phase-context' || request.method !== 'POST'
-        || request.headers.get('content-type')?.split(';')[0].trim() !== 'application/json') return denied('request-invalid');
-      if (!await this.dispatcherGenerationCurrent(generation)) return denied();
-      const { deliveryToken } = z.strictObject({ deliveryToken: z.string().regex(/^[A-Za-z0-9_-]{1,128}$/) })
-        .parse(JSON.parse(await readDispatcherBody(request, request.signal, 2048)));
-      if (request.headers.get('x-codeflare-dispatcher-delivery') !== deliveryToken) return denied();
-      refusalReason = 'execution-inactive';
-      let lease = await this.ctx.storage.get<DispatcherLease>(DISPATCHER_LEASE);
-      if (!lease?.serial || !this.#phaseTokenMatches(lease, deliveryToken, false)) return denied();
-      refusalReason = 'receipt-unavailable';
-      const plan = await this.getRuntimePlan();
-      if (!plan) return denied();
-      refusalReason = 'authority-unverified';
-      await authorizeDispatcherPlan(plan, this.#appEnv);
-      if (!await this.#dispatcherDeliveryCurrent(generation, deliveryToken)) return denied();
-      lease = await this.ctx.storage.get<DispatcherLease>(DISPATCHER_LEASE);
-      if (!lease?.serial || !this.#phaseTokenMatches(lease, deliveryToken)) return denied();
-      return Response.json(dispatcherPhaseContext(lease.serial, this.#phaseAuthority(lease, plan), deliveryToken),
-        { headers: { 'cache-control': 'no-store' } });
-    } catch (error) { return denied(error instanceof SyntaxError || error instanceof z.ZodError ? 'request-invalid'
-      : error instanceof DispatcherRefusal ? error.reason : refusalReason); }
+      const lease = await this.ctx.storage.get<DispatcherLease>(DISPATCHER_LEASE);
+      if (lease?.hosting === 'application' && /^model-[a-f0-9]{64}$/.test(operationId)) {
+        const selection = lease.configuredSelection;
+        const assessmentId = lease.assessment?.id;
+        if (!assessmentId || !selection || selection.profileDigest !== profileDigest) return null;
+        const plan = await this.#readRuntimePlan();
+        if (!plan) return null;
+        const current = (consume = false) => this.ctx.storage.transaction(async tx => {
+          const active = await tx.get<DispatcherLease>(DISPATCHER_LEASE);
+          const state = await tx.get<AdmissionState>('admission');
+          const journal = await loadDispatcherJournal(tx, generation);
+          const key = dispatcherEntryKey(journal, operationId);
+          const slot = await tx.get<DispatcherOperationRecord>(key);
+          if (!this.#leaseMatches(state, active, generation) || active?.hosting !== 'application' || active.status !== 'running'
+            || active.assessment?.id !== assessmentId || !sameApplicationValue(state?.configuredSelection, selection)
+            || !sameApplicationValue(active.configuredSelection, selection)
+            || !active.application || active.application.completed
+            || slot?.generation !== generation || slot.phase !== 'reserved' || slot.model?.assessmentId !== assessmentId
+            || slot.model.profileDigest !== profileDigest || slot.model.delivery !== active.application.delivery.token
+            || modelSlotId(assessmentId, slot.model.turn) !== operationId || slot.terminalOutcome !== undefined
+            || slot.responseDigest !== undefined || slot.ordinal === undefined || slot.ordinal < 0 || slot.ordinal >= journal.count) return false;
+          if (claim === undefined) return true;
+          if (selection.source === 'pi-native' ? claim !== 'native' : !['rest', 'compat', 'fallback'].includes(claim)) return false;
+          // Only the trusted Gateway interceptor can request the second leg after a REST 404.
+          if (claim === 'fallback' ? slot.modelSend !== 'rest' : slot.modelSend !== undefined) return false;
+          if (consume) await tx.put(key, { ...slot, modelSend: claim });
+          return true;
+        });
+        await currentModel({ generation, operationId, selection, plan, env: this.#appEnv, current,
+          signal: AbortSignal.timeout(Math.max(1, lease.expiresAt - Date.now())) });
+        if (claim !== undefined && !await current(true)) return null;
+        return selection;
+      }
+      return null;
+    } catch { return null; }
   }
 
   #leaseMatches(record: AdmissionState | undefined, lease: DispatcherLease | undefined, generation: number): boolean {
     return !!record?.receipt && !!lease && record.phase === 'queued' && record.drive?.status === 'running'
       && record.drive.generation === generation && lease.generation === generation
-      && (lease.status === 'admitting' || lease.status === 'running') && lease.expiresAt > Date.now()
+      && lease.hosting === 'application' && lease.status === 'running' && lease.expiresAt > Date.now()
       && record.intent.deadline > Date.now() && lease.inputDigest === record.receipt.intentDigest
       && lease.artifactDigest === record.executionContext?.artifactDigest;
   }
 
   /** Parent-only local fence checked by the restricted binding before every SDK call and effect. */
   async dispatcherGenerationCurrent(generation: number): Promise<boolean> {
-    return await this.#observeDispatcherGeneration(generation) === 'current';
-  }
-
-  async #observeDispatcherGeneration(generation: number): Promise<'current' | 'denied' | 'unavailable'> {
-    this.#resumeDispatcherOnEntry();
-    return this.#readDispatcherGeneration(generation);
-  }
-
-  async #readDispatcherGeneration(generation: number): Promise<'current' | 'denied' | 'unavailable'> {
-    if (!Number.isSafeInteger(generation) || generation < 1) return 'denied';
+    if (!Number.isSafeInteger(generation) || generation < 1) return false;
     const [record, lease] = await Promise.all([this.ctx.storage.get<AdmissionState>('admission'),
       this.ctx.storage.get<DispatcherLease>(DISPATCHER_LEASE)]);
-    if (!this.#leaseMatches(record, lease, generation)) return 'denied';
-    if (await this.ctx.storage.get<string>('prospective-admission')) {
-      try {
-        const plan = await this.#readRuntimePlan();
-        if (!plan) return 'denied';
-        await authorizeDispatcherPlan(plan, this.#appEnv);
-      } catch (error) {
-        if (error instanceof DispatcherAuthorityUnavailable) {
-          this.#recordDiagnostic(generation, 'admission', 'failed', 'platform-evidence-required');
-          return 'unavailable';
-        }
-        return 'denied';
-      }
-      // Authorization involves external services; cancellation can race it.
-      const [latest, currentLease] = await Promise.all([
-        this.ctx.storage.get<AdmissionState>('admission'), this.ctx.storage.get<DispatcherLease>(DISPATCHER_LEASE),
-      ]);
-      return this.#leaseMatches(latest, currentLease, generation) ? 'current' : 'denied';
-    }
-    return 'current';
+    return this.#leaseMatches(record, lease, generation);
   }
 
   async #boundedDispatcher<T>(lease: DispatcherLease, run: () => Promise<T>): Promise<T> {
@@ -5069,483 +3036,327 @@ export class OperatorActivity extends Agent {
     } finally { clearTimeout(timer); }
   }
 
-  async #dispatcherFacet(lease: DispatcherLease, approved?: DispatcherBundle): Promise<DispatcherConnection> {
-    if (this.#dispatcher?.generation === lease.generation) return this.#dispatcher.facet;
-    let facet!: Promise<DispatcherConnection>;
-    const discard = () => {
-      // A late failure on an old connection cannot evict a newer one.
-      if (this.#dispatcher?.facet === facet) this.#dispatcher = undefined;
-    };
-    facet = (async () => {
-      const plan = await this.getRuntimePlan();
-      const loader = this.#appEnv.LOADER;
-      const activities = this.#appEnv.OPERATOR_ACTIVITY;
-      if (!plan || !loader || !activities
-        || plan.executionContext.artifactDigest !== lease.artifactDigest) throw new Error('Dispatcher host unavailable');
-      let bundle = approved;
-      if (!bundle) {
-        const bytes = await this.#appEnv.OPERATOR_REGISTRY.getByName('registry').getManagementBundle(lease.artifactDigest);
-        if (!bytes) throw new Error('Dispatcher artifact unavailable');
-        bundle = await parseDispatcherBundle(bytes, lease.artifactDigest);
-      }
-      const context = this.ctx as unknown as { facets: { get(name: string, init: () => unknown): DispatcherFacet } };
-      const inferenceSelection = await this.#prepareDispatcherNative(lease, plan);
-      const dynamicClass = await this.#dispatcherClass({ ...lease, ...(inferenceSelection ? { inferenceSelection } : {}) }, plan, bundle);
-      // Preparation may outlive retirement. Recheck the original generation and
-      // exact cached promise before get can instantiate a replacement runtime.
-      if (!await this.dispatcherGenerationCurrent(lease.generation)
-        || this.#dispatcher?.facet !== facet) throw new Error('Stale Dispatcher facet creation');
-      const child = context.facets.get('dispatcher', () => ({ class: dynamicClass,
-        id: activities.idFromName('dispatcher') }));
-      await child._cf_initAsFacet('dispatcher', [{ className: 'OperatorActivity', name: plan.activityId }], 'dispatcher');
-      this.#recordDiagnostic(lease.generation, 'construction', 'completed');
-      const invoke = async <T>(run: () => Promise<T>): Promise<T> => {
-        try { return await run(); }
-        catch (error) { discard(); throw error; }
-      };
-      // Stub exceptions can permanently break the connection. Preserve this call's
-      // result/error; only a later authorized entry may acquire another connection.
-      const connection: DispatcherConnection = {
-        fetch: (input, init) => invoke(() => child.fetch(input, init)),
-        _cf_dispatchScheduledCallback: (ownerPath, row) => invoke(() => child._cf_dispatchScheduledCallback(ownerPath, row)),
-        _cf_checkRunFibersForFacet: ownerPath => invoke(() => child._cf_checkRunFibersForFacet(ownerPath)),
-      };
-      return connection;
-    })().catch(error => { discard(); throw error; });
-    this.#dispatcher = { generation: lease.generation, facet };
-    return facet;
-  }
-
-  /** Original class/env binding shared by execution and passive SQL, without acquiring or initializing a facet. */
-  async #dispatcherClass(lease: DispatcherLease, plan: OperatorRuntimePlan, bundle: DispatcherBundle): Promise<unknown> {
-    const loader = this.#appEnv.LOADER;
-    if (!loader) throw new Error('Dispatcher host unavailable');
-    const context = this.ctx as unknown as { exports: {
-      OperatorDispatcherCapability(options: { props: { activityId: string; generation: number } }): Fetcher;
-      OperatorDispatcherTail(options: { props: { activityId: string; generation: number } }): OperatorDispatcherTail;
-    } };
-    const props = { activityId: plan.activityId, generation: lease.generation,
-      ...(executionLoggingEnabled(plan.receipt) ? {} : { loggingEnabled: false }) };
-    const capability = context.exports.OperatorDispatcherCapability({ props });
-    const tail = context.exports.OperatorDispatcherTail({ props });
-    return loadOperatorDispatcherClass(loader, bundle, lease.artifactDigest,
-      plan.activityId, lease.generation, capability, tail,
-      JSON.parse(plan.invocationJson).pullRequest === undefined ? capability : null,
-      JSON.parse(plan.invocationJson).pullRequest === undefined ? dispatcherGithubApiOrigin(this.#appEnv) : undefined,
-      isManagementReceipt(plan.receipt) ? sourceResponseBytes(plan.receipt.selection.installation.policy) : undefined,
-      undefined, executionLoggingEnabled(plan.receipt),
-      isManagementReceipt(plan.receipt) ? submissionAttemptLimit(plan.receipt.selection.operator.policy) : undefined,
-      lease.inferenceSelection);
-  }
-
-  /** SDK deadline callback and alarm/reconstruction reconciliation. Only exact persisted settlement can wait. */
-  async reconcileDispatcherLease(expected?: { generation: number }): Promise<void> {
-    this.#resumeDispatcherOnEntry(true, expected?.generation);
-    if (this.#reconciling) return this.#reconciling;
-    this.#reconciling = (async () => {
-      let pendingLease = await this.ctx.storage.get<DispatcherLease>(DISPATCHER_LEASE);
-      if (!pendingLease || (expected && expected.generation !== pendingLease.generation)
-        || (pendingLease.status !== 'running' && pendingLease.status !== 'admitting')) return;
-      if (!await this.dispatcherGenerationCurrent(pendingLease.generation)) {
-        await this.interruptDrive(pendingLease.generation);
-        return;
-      }
-      if (pendingLease.hosting === 'normal') {
-        await this.#reconcileNormalDispatcher(pendingLease);
-        return;
-      }
-      if (pendingLease.serial) {
-        await this.interruptDrive(pendingLease.generation); return;
-      }
-      // Historical executions without an admission cursor are never re-read or replayed.
-      if (pendingLease.status !== 'running' || !pendingLease.submissionId || !pendingLease.projection) return;
-      const lease = pendingLease;
-      const admission = await this.ctx.storage.get<AdmissionState>('admission');
-      const loggingEnabled = executionLoggingEnabled(admission?.receipt);
-      let stage = 'status';
-      let statusStep = 'plan';
-      let activityId: string | undefined;
-      let statusHttpStatus: number | undefined;
-      try {
-        const plan = await this.getRuntimePlan();
-        if (!plan) throw new Error('Dispatcher plan unavailable');
-        activityId = plan.activityId;
-        const value = await this.#boundedDispatcher(lease, async () => {
-          statusStep = 'facet';
-          const child = await this.#dispatcherFacet(lease);
-          statusStep = 'fetch';
-          const url = new URL('https://flue.internal/agents/Dispatcher/dispatcher');
-          url.searchParams.set('view', 'updates');
-          url.searchParams.set('offset', lease.projection!.offset);
-          const response = await child.fetch(new Request(url));
-          this.#observeSdkHeader(lease.generation, response);
-          statusStep = 'http';
-          statusHttpStatus = response.status;
-          if (!response.ok) throw new Error('Dispatcher status unavailable');
-          statusStep = 'body';
-          return readDispatcherUpdates(response, lease.projection!, lease.submissionId!,
-            AbortSignal.timeout(Math.max(1, lease.expiresAt - Date.now())),
-            isManagementReceipt(plan.receipt) ? plan.receipt.selection.operator.policy : undefined,
-            envelope => !!lease.sdkProvenance && sourceMatches(envelope.source, lease.sdkProvenance)
-              && this.#runtimeCoordinatesBound(lease, envelope), loggingEnabled);
-        });
-        const projectionSaved = await this.ctx.storage.transaction(async tx => {
-          const record = await tx.get<AdmissionState>('admission');
-          const current = await tx.get<DispatcherLease>(DISPATCHER_LEASE);
-          if (!this.#leaseMatches(record, current, lease.generation) || current!.submissionId !== lease.submissionId
-            || current!.projection?.offset !== lease.projection!.offset
-            || current!.projection?.position?.batch !== lease.projection!.position?.batch
-            || current!.projection?.position?.index !== lease.projection!.position?.index) return false;
-          await tx.put(DISPATCHER_LEASE, { ...current!, projection: value });
-          return true;
-        });
-        if (!projectionSaved) return;
-        const settlement = value.outcome ? { outcome: value.outcome, error: value.error } : null;
-        if (settlement) this.#recordDiagnostic(lease.generation, 'settlement', settlement.outcome === 'completed' ? 'completed' : 'failed',
-          settlement.outcome === 'completed' ? 'none' : 'settlement-failed', undefined, {}, 'host', undefined,
-          value.errorMetadata, undefined, 'state-transition');
-        if (!settlement || !value.upToDate) {
-          stage = 'recheck';
-          inferenceDiagnostic({ activityId: plan.activityId, generation: lease.generation, loggingEnabled }, { stage: 'settlement', outcome: 'pending', boundary: stage });
-          // A child may settle just after this snapshot; the deadline alarm cannot
-          // read it once the lease expires. Recheck within the original lease.
-          await this.#scheduleDispatcherRecheck(lease, value.upToDate);
-          return;
-        }
-        // SDK observations diagnose the producer/collector boundary, never authorize settlement.
-        const completionCalls = value.completion?.calls ?? [];
-        const trace = this.#captureTrace({ activityId: plan.activityId, generation: lease.generation, loggingEnabled });
-        inferenceDiagnostic(trace, { stage: 'settlement', outcome: settlement.outcome, assessmentPresent: value.result !== undefined, completionCalls: completionCalls.length });
-        try {
-          if (loggingEnabled) dispatcherLog.warn('Dispatcher settlement observed', {
-            activityId: plan.activityId, generation: lease.generation, outcome: settlement.outcome,
-            projectedWrites: value.writes, assessmentPresent: value.result !== undefined,
-            messageCount: value.messageIds.length, completionCalls: completionCalls.length,
-            completionSucceeded: completionCalls.filter(call => call.outcome === 'succeeded').length,
-            completionFailed: completionCalls.filter(call => call.outcome === 'failed').length,
-            completionPending: completionCalls.filter(call => call.outcome === 'pending').length,
-            completionTruncated: value.completion?.truncated ?? false,
-            unmatchedAssessment: value.unmatchedAssessment ?? false,
-            ...(value.readiness ? {
-              producerReadinessObserved: value.readiness.latest !== undefined,
-              producerReadinessTruncated: value.readiness.truncated,
-              ...(value.readiness.latest ? {
-                producerCategory: value.readiness.latest.category,
-                producerDiscovered: value.readiness.latest.discovered,
-                producerSealed: value.readiness.latest.sealed,
-                producerTargetCount: value.readiness.latest.targetCount,
-                producerDecisionCount: value.readiness.latest.decisionCount,
-                producerResultCount: value.readiness.latest.resultCount,
-                producerUnknownOperationCount: value.readiness.latest.unknownOperationCount,
-              } : {}),
-            } : {}),
-            ...(value.sealPreflight ? {
-              producerSealObserved: value.sealPreflight.latest !== undefined,
-              producerSealTruncated: value.sealPreflight.truncated,
-              ...(value.sealPreflight.latest ? {
-                producerSealCategory: value.sealPreflight.latest.category,
-                producerSealTargetCount: value.sealPreflight.latest.targetCount,
-                producerSealDecisionCount: value.sealPreflight.latest.decisionCount,
-                producerSealSealed: value.sealPreflight.latest.sealed,
-                producerSealOperationCount: value.sealPreflight.latest.operationCount,
-                producerSealOperationLimit: value.sealPreflight.latest.operationLimit,
-                producerSealRequiredOperationCount: value.sealPreflight.latest.requiredOperationCount,
-              } : {}),
-            } : {}),
-          });
-        } catch { /* Observability failure cannot prevent settlement or collection. */ }
-        stage = 'authorize';
-        await authorizeDispatcherPlan(plan, this.#appEnv);
-        if (settlement.outcome !== 'completed' || !await this.dispatcherGenerationCurrent(lease.generation)) {
-          const errorType = settlement.error?.type ?? '';
-          const reason = settlement.error?.meta?.reason ?? '';
-          const label = settlement.error?.meta?.operation;
-          const operation = errorType !== 'operation_failed' ? 'unknown'
-            : label === 'prompt' ? 'prompt'
-              : label === 'direct' ? 'direct' : 'unknown';
-          const failureClass = operation === 'unknown' ? 'unknown'
-            : reason === 'Stream ended without finish_reason (retryable_interruption)' ? 'model-completion'
-              : reason === 'the session advanced past this input before it completed' ? 'superseded'
-                : reason === 'the input could not be persisted' ? 'persistence' : 'unknown';
-          inferenceDiagnostic(trace, { stage: 'settlement', outcome: 'failed', failureClass });
-          let reasonDigest: string | null = null;
-          try { if (loggingEnabled && reason) reasonDigest = await sha256(reason); }
-          catch { /* Diagnostic fingerprint failure cannot change failed settlement. */ }
-          if (loggingEnabled) dispatcherLog.warn('Dispatcher settlement rejected', { stage: 'outcome',
-            activityId: plan.activityId, generation: lease.generation, operation, failureClass,
-            outcome: ['failed', 'aborted', 'completed'].includes(settlement.outcome) ? settlement.outcome : 'unrecognized',
-            errorType: ['cloudflare_ai_binding_error', 'invalid_request', 'tool_input_validation',
-              'tool_output_validation', 'operation_failed', 'submission_timeout', 'submission_aborted',
-              'internal_error'].includes(errorType) ? errorType : 'other',
-            ...(value.tools ? { sdkToolObservations: value.tools.calls.length,
-              sdkToolFailed: value.tools.calls.filter(call => call.outcome === 'failed').length,
-              sdkToolsTruncated: value.tools.truncated,
-              lastToolRole: value.tools.calls.at(-1)?.role ?? 'none',
-              lastToolOutcome: value.tools.calls.at(-1)?.outcome ?? 'none' } : {}),
-            ...(value.settlementDiagnostic ?? { reasonAvailable: reason.length > 0, reasonDigest,
-            reasonCode: sdkPublicReasonCode(reason), reasonBytes: new TextEncoder().encode(reason).length,
-            reasonClass: [
-              /\b(model|provider|api key|cloudflare_ai)\b/i.test(reason) ? 'model' : null,
-              /\b(facet|rpc|schedule|bridge)\b/i.test(reason) ? 'bridge' : null,
-              /\b(fetch|network|gateway|http)\b/i.test(reason) ? 'transport' : null,
-              /\b(conversation|stream|persist|storage)\b/i.test(reason) ? 'state' : null,
-              /\b(tool|function)\b/i.test(reason) ? 'tool' : null,
-              /\b(undefined|not a function|cannot read properties)\b/i.test(reason) ? 'runtime-shape' : null,
-            ].filter(Boolean).join(',') || 'none' }) });
-          await this.interruptDrive(lease.generation, { boundary: 'settlement', code: 'settlement-failed' }); return;
-        }
-        stage = 'assessment';
-        const assessmentParts = value.writes === 1 ? [{ data: value.result }] : [];
-        inferenceDiagnostic(trace, { stage: 'assessment', outcome: 'observed', assessmentPresent: value.result !== undefined });
-        if (assessmentParts.length !== 1 || !z.json().safeParse(assessmentParts[0].data).success
-          || !assessmentParts[0].data || typeof assessmentParts[0].data !== 'object'
-          || Array.isArray(assessmentParts[0].data)
-          || new TextEncoder().encode(JSON.stringify(assessmentParts[0].data)).byteLength > dispatcherCapacities(isManagementReceipt(plan.receipt) ? plan.receipt.selection.operator.policy : undefined).assessmentBytes
-) {
-          inferenceDiagnostic(trace, { stage: 'assessment', outcome: 'denied', failureClass: 'assessment' });
-          if (loggingEnabled) dispatcherLog.warn('Dispatcher settlement rejected', { stage: 'assessment' });
-          this.#recordDiagnostic(lease.generation, 'settlement', 'failed', 'settlement-failed');
-          await this.interruptDrive(lease.generation, { boundary: 'settlement', code: 'settlement-failed' }); return;
-        }
-        stage = 'operations';
-        // An unsettled protected operation is not a safe checkpoint, even if Flue says completed.
-        const journal = await this.ctx.storage.transaction(tx => loadDispatcherJournal(tx, lease.generation));
-        if (journal.unresolved !== 0) {
-          if (loggingEnabled) dispatcherLog.warn('Dispatcher settlement rejected', { stage: 'operations' });
-          this.#recordDiagnostic(lease.generation, 'settlement', 'failed', 'settlement-failed');
-          await this.interruptDrive(lease.generation, { boundary: 'settlement', code: 'settlement-failed' }); return;
-        }
-        await this.ctx.storage.transaction(async tx => {
-          const record = await tx.get<AdmissionState>('admission');
-          const current = await tx.get<DispatcherLease>(DISPATCHER_LEASE);
-          if (!this.#leaseMatches(record, current, lease.generation)
-            || current!.submissionId !== lease.submissionId) throw new Error('Stale Dispatcher settlement');
-          if ((await loadDispatcherJournal(tx, lease.generation)).unresolved !== 0) throw new Error('Unresolved Dispatcher settlement');
-          await tx.put(DISPATCHER_LEASE, { ...current!, settledSubmissionId: lease.submissionId });
-          await tx.put(`dispatcher:result:${lease.generation}`, assessmentParts[0].data);
-        });
-        stage = 'commit';
-        const legacy = JSON.parse(plan.invocationJson).pullRequest !== undefined;
-        const committed = await this.commitDrive(lease.generation, { schemaVersion: 1,
-          status: legacy ? 'waiting' : 'completed',
-          checkpoint: legacy ? { submissionId: lease.submissionId, inputDigest: lease.inputDigest,
-            artifactDigest: lease.artifactDigest } : null,
-          result: legacy ? null : assessmentParts[0].data });
-        if (!committed.ok) {
-          if (loggingEnabled) dispatcherLog.warn('Dispatcher settlement rejected', { stage: 'commit', reason: committed.reason });
-          this.#recordDiagnostic(lease.generation, 'settlement', 'failed', 'settlement-failed');
-          await this.interruptDrive(lease.generation, { boundary: 'settlement', code: 'settlement-failed' });
-        }
-      } catch (error) {
-        this.#recordDiagnostic(lease.generation, 'settlement', 'failed', 'settlement-failed', error);
-        const message = error instanceof Error ? error.message : '';
-        const failureClass = message === 'Dispatcher body exceeds limit' ? 'body-limit'
-          : message === 'Dispatcher lease expired' ? 'lease-expired'
-            : message === 'Dispatcher status unavailable' ? 'http-rejected'
-              : error instanceof SyntaxError ? 'invalid-json'
-                : error instanceof TypeError ? 'type-error'
-                  : error instanceof Error && error.name === 'AbortError' ? 'aborted' : 'other';
-        if (loggingEnabled) dispatcherLog.warn('Dispatcher settlement rejected', { stage, activityId, generation: lease.generation,
-          ...(stage === 'status' ? { statusStep, failureClass,
-            ...(statusHttpStatus === undefined ? {} : { statusHttpStatus }) } : {}) });
-        await this.interruptDrive(lease.generation, { boundary: 'settlement', code: 'settlement-failed', error: captureError(error) });
-      }
-    })();
-    try { await this.#reconciling; } finally {
-      this.#reconciling = undefined;
-      if (this.#dispatcherTerminalWake) {
-        this.#dispatcherTerminalWake = false;
-        this.ctx.waitUntil(this.reconcileDispatcherLease(expected));
-      }
-    }
-  }
-
-  /** REQ-OPERATOR-047: durable intent precedes protected I/O; uncertain effects are never replayed. */
-  /** Supplemental, non-authorizing child telemetry; never reserves a protected operation. */
-  /** Original-bound, diagnostic-only import. Does not resume or authorize work, including after retirement. */
-  async dispatcherRuntimeDiagnostic(generation: number, request: Request): Promise<Response> {
-    const response = (status: number) => new Response(null, { status, headers: { 'cache-control': 'no-store' } });
-    const state = await this.ctx.storage.get<AdmissionState>('admission').catch(() => undefined);
-    const lease = await this.ctx.storage.get<DispatcherLease>(DISPATCHER_LEASE).catch(() => undefined);
-    if (!state || !lease || !this.#diagnosticBindingValid(state, lease) || lease.generation !== generation) return response(409);
-    if (!lease.sdkProvenance && !lease.publicSdkVersion) return response(403);
-    if (request.method !== 'POST' || new URL(request.url).href !== 'https://operator.internal/v1/dispatcher/diagnostic/runtime'
-      || request.headers.get('content-type')?.split(';')[0].trim() !== 'application/json') return response(400);
-    let value: unknown;
-    try { value = JSON.parse(await readDispatcherBody(request, AbortSignal.timeout(250), 8192)); }
-    catch (error) {
-      this.#enqueueDiagnostic(() => this.ctx.storage.transaction(tx => diagnosticLoss(tx, lease, 'rejected')));
-      return response(error instanceof Error && error.message === 'Dispatcher body exceeds limit' ? 413 : 400);
-    }
-    if (lease.hosting === 'normal' && lease.publicSdkVersion && (value as { version?: unknown } | null)?.version === 2) {
-      const parsed = publicSdkReportSchema.safeParse(value);
-      if (!parsed.success) return response(400);
-      try {
-        await this.#diagnosticQueue;
-        await this.ctx.storage.transaction(async tx => {
-          const current = await tx.get<DispatcherLease>(DISPATCHER_LEASE);
-          const admission = await tx.get<AdmissionState>('admission');
-          if (!current || !admission || current.generation !== generation || current.hosting !== 'normal'
-            || current.publicSdkVersion !== lease.publicSdkVersion || !this.#diagnosticBindingValid(admission, current)
-            || !sameDispatcherPhaseValue(current.deployment, lease.deployment)) throw new Error('Public SDK binding changed');
-          const rootUid = current.receipt?.uid ?? current.serial?.uid;
-          const submissionIds = [current.submissionId, current.receipt?.submissionId, current.serial?.current.receipt?.submissionId,
-            ...(current.serial?.previous.map(previous => previous.submissionId) ?? [])].filter((id): id is string => typeof id === 'string');
-          const projected = projectPublicSdkRecords(parsed.data, { sdkVersion: current.publicSdkVersion!, rootUid, submissionIds });
-          if (!executionLoggingEnabled(admission.receipt)) return;
-          for (const entry of projected) await appendDiagnostic(tx, current, entry.observation, { captureId: entry.captureId });
-        });
-        return response(204);
-      } catch { return response(409); }
-    }
-    if (!lease.sdkProvenance) return response(403);
-    const parsed = runtimeSchema.safeParse(value);
-    if (!parsed.success) {
-      this.#enqueueDiagnostic(() => this.ctx.storage.transaction(tx => diagnosticLoss(tx, lease, 'rejected')));
-      return response(400);
-    }
-    if (!sourceMatches(parsed.data.source, lease.sdkProvenance) || !this.#runtimeCoordinatesBound(lease, parsed.data)) return response(409);
-    if (!executionLoggingEnabled(state.receipt)) return response(204);
-    try { await this.#diagnosticQueue; await this.#importRuntimeEnvelope(generation, parsed.data); return response(204); }
-    catch { return response(503); }
-  }
-
   #diagnosticBindingValid(state: AdmissionState, lease: DispatcherLease): boolean {
     return !!state.receipt && isManagementReceipt(state.receipt) && state.receipt.selection.operator.profile === 'dispatcher'
       && state.receipt.intentDigest === lease.inputDigest && state.receipt.selection.release.bundleDigest === lease.artifactDigest
       && state.executionContext?.artifactDigest === lease.artifactDigest;
   }
 
-  #runtimeCoordinatesBound(lease: DispatcherLease, envelope: RuntimeEnvelope): boolean {
-    const sdk = envelope.sdk;
-    const rootDigest = lease.rootDigest ?? (lease.serial?.uid ? hashDiagnostic(lease.serial.uid) : undefined);
-    if (sdk?.rootUid !== undefined && hashDiagnostic(sdk.rootUid) !== rootDigest) return false;
-    if (sdk?.submissionId !== undefined && sdk.submissionId !== lease.submissionId
-      && !lease.serial?.previous.some(previous => previous.submissionId === sdk.submissionId)) return false;
-    return true;
-  }
-
-  async #importRuntimeEnvelope(generation: number, envelope: RuntimeEnvelope): Promise<void> {
-    await this.ctx.storage.transaction(async tx => {
+  /** Only the platform Flue class has this RPC. A locator cannot choose a model,
+   * owner, URL or new run. One immutable turn gets one slot, not one per retry. */
+  async streamAssessmentModel(assessmentId: string, context: TranscriptContext): Promise<Response> {
+    const lease = await this.ctx.storage.get<DispatcherLease>(DISPATCHER_LEASE);
+    const selection = lease?.configuredSelection;
+    if (!lease || lease.hosting !== 'application' || !lease.application || !selection || lease.assessment?.id !== assessmentId
+      || !Array.isArray(context.messages) || !context.messages.length) throw new Error('Model authority unavailable');
+    const plan = await this.#readRuntimePlan();
+    if (!plan || !isManagementReceipt(plan.receipt) || !assessmentId.startsWith(`${plan.activityId}.`)
+      || !sameApplicationValue(plan.configuredSelection, selection)) throw new Error('Invalid model owner');
+    const { generation, artifactDigest, inputDigest } = lease;
+    const delivery = lease.application.delivery.token;
+    const policy = plan.receipt.selection.operator.policy;
+    const limit = inferenceRequestBytes(policy);
+    const correlation: Correlation = assessmentScope(lease);
+    const report = executionLoggingEnabled(plan.receipt) ? this.#observeSteps(generation, 'model', correlation) : undefined;
+    let failedStep: EventObservation['step'];
+    const observeStep: StepObserver = (step, outcome) => {
+      if (outcome === 'failed' || step.name === 'network' && step.status !== undefined && step.status >= 300) failedStep ??= step;
+      report?.(step, outcome);
+    };
+    let transcript: string;
+    try { transcript = await measuredStep(observeStep, 'model-input', () => modelTranscript(context, policy, limit)); }
+    catch (error) {
+      await this.#assessmentFailure(lease, { generation, boundary: 'model', code: 'model-input-invalid', correlation, step: failedStep });
+      throw error;
+    }
+    const replies = context.messages.filter(message => message.role === 'assistant');
+    const turn = replies.length;
+    const model = { assessmentId, delivery, profileDigest: selection.profileDigest, turn };
+    const id = modelSlotId(assessmentId, turn);
+    const digestTurn = (index: number, messages: string) =>
+      hashDiagnostic(JSON.stringify([generation, artifactDigest, inputDigest, { ...model, turn: index }, messages]));
+    const requestDigest = digestTurn(turn, transcript);
+    Object.assign(correlation, { requestDigest, hostAttemptIndex: turn });
+    // Compaction and message replacement are disabled. Rebind the complete prefix
+    // (including the tool declarations), not just the preceding assistant content.
+    const assistant = replies.at(-1);
+    const priorDigest = assistant && digestTurn(turn - 1,
+      JSON.stringify(context.messages.slice(0, context.messages.lastIndexOf(assistant))));
+    const controller = new AbortController();
+    const deadline = Math.min(plan.deadline, lease.expiresAt);
+    const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(Math.max(1, deadline - Date.now()))]);
+    const live = async (tx: DurableObjectTransaction) => {
       const state = await tx.get<AdmissionState>('admission');
-      const lease = await tx.get<DispatcherLease>(DISPATCHER_LEASE);
-      if (!state || !lease || !this.#diagnosticBindingValid(state, lease) || lease.generation !== generation
-        || !lease.sdkProvenance || !sourceMatches(envelope.source, lease.sdkProvenance)
-        || !this.#runtimeCoordinatesBound(lease, envelope)) throw new Error('Diagnostic binding changed');
-      if (!executionLoggingEnabled(state.receipt)) return;
-      const sdk = envelope.sdk;
-      const correlation: Correlation = {};
-      if (sdk?.rootUid) correlation.rootDigest = hashDiagnostic(sdk.rootUid);
-      if (sdk?.submissionId) correlation.submissionDigest = hashDiagnostic(sdk.submissionId);
-      if (sdk?.attemptId) correlation.sdkAttemptDigest = hashDiagnostic(sdk.attemptId);
-      if (sdk?.streamIncarnation) correlation.streamIncarnationDigest = hashDiagnostic(sdk.streamIncarnation);
-      if (sdk?.batchSequence !== undefined) correlation.sdkBatchSequence = sdk.batchSequence;
-      if (sdk?.producerEpoch !== undefined) correlation.sdkProducerEpoch = sdk.producerEpoch;
-      if (sdk?.producerSequence !== undefined) correlation.sdkProducerSequence = sdk.producerSequence;
-      if (sdk?.recordIndex !== undefined) correlation.sdkRecordIndex = sdk.recordIndex;
-      await appendDiagnostic(tx, lease, { timestamp: envelope.timestamp, boundary: envelope.boundary, outcome: envelope.outcome,
-        code: envelope.code, origin: envelope.origin, source: envelope.source, owner: 'sdk', evidence: 'observed', correlation,
-        ...(envelope.error ? { error: envelope.error } : {}) }, { captureId: envelope.captureId, runtime: envelope });
+      const active = await tx.get<DispatcherLease>(DISPATCHER_LEASE);
+      if (signal.aborted || !this.#leaseMatches(state, active, generation) || state?.intent.activityId !== plan.activityId
+        || active?.hosting !== 'application' || active.status !== 'running' || active.application?.completed
+        || active.application?.delivery.token !== delivery || active.assessment?.id !== assessmentId
+        || active.inputDigest !== inputDigest || active.artifactDigest !== artifactDigest
+        || !sameApplicationValue(state.configuredSelection, selection)
+        || !sameApplicationValue(active.configuredSelection, selection)) return null;
+      return active;
+    };
+    let sdkService: SdkServiceFailure | undefined;
+    let authFailure: SafePiAuthFailure | undefined;
+    const input: ModelInput = { generation, operationId: id, selection, signal, env: this.#appEnv, observeStep,
+      plan: { ...plan, deadline }, observeFailure: value => { sdkService = value; },
+      onAuthFailure: value => { authFailure = value; },
+      current: () => this.ctx.storage.transaction(async tx => !!await live(tx)),
+      exports: (this.ctx as unknown as { exports: ModelInput['exports'] }).exports };
+    await this.#checkJournalAfterWake(generation).catch(async error => {
+      await this.#assessmentFailure(lease, { generation, boundary: 'model', code: 'journal-read-denied', correlation });
+      throw error;
+    });
+    const owner = await currentModel(input).catch(async error => {
+      const settings = failedStep?.name.startsWith('settings-');
+      await this.#assessmentFailure(lease, { generation, boundary: settings ? 'model' : 'admission',
+        code: settings ? 'profile-unavailable' : 'authority-denied', correlation, step: failedStep });
+      throw error;
+    });
+    const reservation = await this.ctx.storage.transaction(async tx => {
+      const active = await live(tx);
+      if (!active) throw new Error('Stale model request');
+      // A longer transcript is not evidence that an interrupted request finished.
+      // Pi owns continuation; only a committed tool call can precede another turn.
+      if (assistant) {
+        const previousId = modelSlotId(assessmentId, turn - 1);
+        const journal = await loadDispatcherJournal(tx, generation);
+        const previous = await tx.get<DispatcherOperationRecord>(dispatcherEntryKey(journal, previousId));
+        const response = await tx.get<DispatcherOperationRecord['response']>(`dispatcher:response:${previousId}`);
+        if (previous?.generation !== generation || previous.requestDigest !== priorDigest || !sentModel(previous, selection)
+          || !sameApplicationValue(previous.model, { ...model, turn: turn - 1 }) || !validResponse(previous, response)) {
+          throw new Error('Unaccounted model continuation');
+        }
+        const prior = JSON.parse(response.body);
+        if (prior?.type !== 'done' || prior.reason !== 'toolUse' || assistant.stopReason !== 'toolUse'
+          || !assistant.content.some(part => part.type === 'toolCall') || !sameApplicationValue(prior.message?.content, assistant.content)) {
+          throw new Error('Invalid model continuation');
+        }
+        const last = active.lastHandoff;
+        const handoff = piToolHandoff(correlation, last, assistant.content.filter(part => part.type === 'toolCall'),
+          context.messages.slice(context.messages.lastIndexOf(assistant) + 1));
+        if (handoff && last) {
+          if (handoff === 'tool-json-invalid' && !active.functionalFailure) {
+            await tx.put(DISPATCHER_LEASE, { ...active, functionalFailure: { boundary: 'tool', code: handoff,
+              generation, correlation: last.correlation, previousSuccess: last } });
+          } else if (handoff === 'accepted') {
+            await tx.put(DISPATCHER_LEASE, { ...active, lastHandoff: { ...last, boundary: 'tool' } });
+          }
+        }
+      }
+      return reserveDispatcherOperation(tx, active, plan.activityId, id, dispatcherOperationLimit(policy), { requestDigest, model });
+    }).catch(async error => {
+      await this.#assessmentFailure(lease, { generation, boundary: 'model', code: 'journal-read-denied', correlation });
+      throw error;
+    });
+    if ('ordinal' in reservation) correlation.logicalOrdinal = reservation.ordinal;
+    if (reservation.kind === 'completed') {
+      await currentModel(input);
+      this.#recordDiagnostic(generation, 'model', 'recovered', 'none', undefined, correlation);
+      // Pi requires start before done. Recreate only the empty opening event,
+      // not a second copy of the incremental stream or another generation.
+      const { message } = JSON.parse(reservation.response.body);
+      const start = { type: 'start', partial: { ...message, content: [], stopReason: 'pending' } };
+      return new Response(`${JSON.stringify(start)}\n${reservation.response.body}\n`);
+    }
+    if (reservation.kind !== 'reserved') {
+      if (reservation.kind !== 'pending') await this.#assessmentFailure(lease, { generation, boundary: 'model', correlation,
+        code: reservation.kind === 'denied' ? 'capacity-exhausted' : 'journal-read-denied' });
+      this.#recordDiagnostic(generation, 'model', 'suppressed', reservation.kind === 'denied' ? 'capacity-exhausted'
+        : reservation.kind === 'unknown' ? 'effect-unknown' : 'none', undefined, correlation);
+      throw new Error('Generation not available for execution');
+    }
+    // The only retained model result is the terminal Pi event, committed before
+    // reporting success. Lost streams and interrupted sends stay fenced.
+    this.#modelControllers.add(controller);
+    const trace = this.#captureTrace({ activityId: plan.activityId, generation, loggingEnabled: executionLoggingEnabled(plan.receipt),
+      operationOrdinal: reservation.ordinal, requestDigest }, plan);
+    const events = generateModel({ ...input, raw: trace, archive: () => this.#inferenceArchive(trace, plan) },
+      context, limit, owner, async () => !!await this.dispatcherModelEgressCurrent(generation, selection.profileDigest, id, 'native'));
+    this.#recordDiagnostic(generation, 'model', 'started', 'none', undefined, correlation);
+    const finalize = (body?: string, cancelled = false) => this.ctx.storage.transaction(async tx => {
+      const journal = await loadDispatcherJournal(tx, generation);
+      const prior = await tx.get<DispatcherOperationRecord>(dispatcherEntryKey(journal, id));
+      if (prior?.phase !== 'reserved' || prior.generation !== generation || prior.requestDigest !== requestDigest) {
+        throw new Error('Model reservation changed');
+      }
+      if (body !== undefined) {
+        const active = await live(tx);
+        if (!sentModel(prior, selection) || !active) throw new Error('Stale model response');
+        await tx.put(DISPATCHER_LEASE, { ...active, lastHandoff: { boundary: 'inference-response', correlation } });
+        await tx.put(`dispatcher:response:${id}`, { status: 200, contentType: 'application/json', body });
+        await putDispatcherEntry(tx, journal, id, prior, { ...prior, phase: 'completed', responseDigest: hashDiagnostic(body) });
+      } else {
+        const attempted = prior.modelSend !== undefined;
+        const code = cancelled ? 'cancelled' : attempted ? 'stream-failed' : 'provider-failed';
+        const failure: DispatcherFunctionalFailure = { boundary: 'model', generation, code, correlation, step: failedStep, ...(sdkService ? { sdkService } : {}) };
+        await putDispatcherEntry(tx, journal, id, prior, attempted ? { ...prior, phase: 'unknown' }
+          : { ...prior, phase: 'completed', terminalOutcome: 'not-sent' });
+        const active = await tx.get<DispatcherLease>(DISPATCHER_LEASE);
+        if (active?.generation !== generation || active.assessment?.id !== assessmentId) return code;
+        if (!active.functionalFailure) await tx.put(DISPATCHER_LEASE, { ...active, functionalFailure: { ...failure, previousSuccess: active.lastHandoff } });
+        if (authFailure && selection.source === 'pi-native' && authFailure.provider === selection.provider
+          && sameApplicationValue(active.configuredSelection, selection) && active.application?.delivery.token === delivery) {
+          const state = await tx.get<AdmissionState>('admission');
+          if (state && !state.authFailure && this.#leaseMatches(state, active, generation)) {
+            await tx.put<AdmissionState>('admission', { ...state, authFailure, updatedAt: Date.now() });
+          }
+        }
+        return code;
+      }
+    });
+    return modelEventResponse(events, signal, async wire => {
+      await currentModel(input);
+      await finalize(wire);
+      this.#modelControllers.delete(controller);
+      this.#recordDiagnostic(generation, 'inference-response', 'committed', 'none', undefined, correlation);
+    }, async cancelled => {
+      this.#modelControllers.delete(controller);
+      controller.abort();
+      const code = await finalize(undefined, cancelled);
+      if (authFailure) await this.publishBrowserSummary();
+      this.#recordDiagnostic(generation, 'model', 'failed', code, undefined, correlation, 'host', undefined,
+        sdkService ? { ...captureError(new Error('Model authentication unavailable')), sdkService } : undefined);
     });
   }
 
-  #observeSdkHeader(generation: number, response: Response): void {
-    try {
-      const header = readSdkDiagnosticHeader(response);
-      if (!header) return;
-      this.#enqueueDiagnostic(async () => {
-        for (const envelope of header.records) await this.#importRuntimeEnvelope(generation, envelope);
-        await this.ctx.storage.transaction(async tx => {
-          const state = await tx.get<AdmissionState>('admission');
-          const lease = await tx.get<DispatcherLease>(DISPATCHER_LEASE);
-          if (state && lease?.generation === generation && this.#diagnosticBindingValid(state, lease)
-            && lease.sdkProvenance && executionLoggingEnabled(state.receipt)) await observeOutbox(tx, lease, header.outbox);
-        });
-      });
-    } catch { /* Optional header observation cannot replace the transport outcome. */ }
-  }
+  // A fresh worker may still have outstanding waitUntil work after its answer.
+  // Revoke its capability on return; loss of this isolate also revokes every call.
+  readonly #activeTools = new Map<string, { step: DispatcherStep; confirmed?: Correlation; replayed?: boolean }>();
 
-  async dispatcherDiagnosticReport(generation: number, request: Request): Promise<Response> {
-    this.#resumeDispatcherOnEntry();
-    const denied = () => Response.json({ code: 'OPERATOR_CAPABILITY_DENIED' }, { status: 403 });
+  /** REQ-OPERATOR-229: this RPC is reachable only from the platform agent. Reopen
+   * authority and the pinned modules even on replay; no SDK state goes to the child. */
+  async readAssessmentTool(binding: AssessmentBinding, name: string, args: { query?: string }, taskId: number,
+    toolCallId?: string): Promise<string> {
+    const { generation, activityId, assessmentId, inputDigest, artifactDigest } = binding;
+    const lease = await this.ctx.storage.get<DispatcherLease>(DISPATCHER_LEASE);
+    const declared = (lease?.assessment?.initialData as { tools: { name: string; input?: 'query' }[] } | undefined)
+      ?.tools.find(tool => tool.name === name);
+    const input = declared?.input === 'query' ? z.strictObject({ query: z.string().min(1) }) : z.strictObject({});
+    if (!lease?.application || lease.hosting !== 'application' || lease.assessment?.id !== assessmentId
+      || generation !== lease.generation || artifactDigest !== lease.artifactDigest || inputDigest !== lease.inputDigest
+      || !assessmentId.startsWith(`${activityId}.`)
+      || !declared || !input.safeParse(args).success
+      || !Number.isSafeInteger(taskId) || taskId < 1) throw new Error('Assessment tool denied');
+    const step: ScopedDispatcherStep = { scope: 'tool', activityId, generation, inputDigest, artifactDigest,
+      delivery: lease.application.delivery.token, assessmentId, taskId,
+      ...(toolCallId ? { toolCallDigest: toolCallDigest(toolCallId, name) } : {}), toolDigest: hashDiagnostic(JSON.stringify([name, args])) };
+    const call = crypto.randomUUID();
+    const grant: { step: DispatcherStep; confirmed?: Correlation; replayed?: boolean } = { step };
+    this.#activeTools.set(call, grant);
+    const correlation = { ...assessmentScope(lease), taskId, toolCallDigest: step.toolCallDigest };
+    let failure: ReasonCode = 'authority-denied';
+    this.#recordDiagnostic(generation, 'tool', 'started', 'none', undefined, correlation);
     try {
-      if (!await this.dispatcherGenerationCurrent(generation)) return denied();
-      const diagnostic = await readDispatcherDiagnostic(request);
-      if (!diagnostic) return denied();
-      const plan = await this.getRuntimePlan();
-      if (!plan) return denied();
-      await authorizeDispatcherPlan(plan, this.#appEnv);
-      if (!await this.dispatcherGenerationCurrent(generation)) return denied();
-      if (this.#diagnosticReportGeneration !== generation) {
-        this.#diagnosticReportGeneration = generation;
-        this.#diagnosticReports = 0;
-        this.#producerReports = 0;
-        this.#producerFailureReports = 0;
-      }
-      if (!executionLoggingEnabled(plan.receipt)) return new Response(null, { status: 204 });
-      // Informational reports cannot exhaust the separately reserved failure budget.
-      // No await between each cap and increment; neither channel reserves an operation.
-      if (diagnostic.stage === 'producer') {
-        if (diagnostic.outcome === 'failed') {
-          if (this.#producerFailureReports >= 64) return new Response(null, { status: 429 });
-          this.#producerFailureReports++;
-        } else {
-          if (this.#producerReports >= 2048) return new Response(null, { status: 429 });
-          this.#producerReports++;
+      const current = async () => {
+        const plan = await this.#readRuntimePlan();
+        if (!plan || !isManagementReceipt(plan.receipt)) throw new Error('Assessment authority unavailable');
+        await authorizeDispatcherPlan(plan, this.#appEnv, 'fetch');
+        const valid = await this.ctx.storage.transaction(async tx => this.#operationMatches(await tx.get<AdmissionState>('admission'),
+          await tx.get<DispatcherLease>(DISPATCHER_LEASE), generation, { ...step, call }));
+        if (!valid) throw new Error('Stale assessment');
+        return { selection: plan.receipt.selection, plan };
+      };
+      const { selection, plan } = await current();
+      const trace = this.#captureTrace({ activityId, generation, loggingEnabled: executionLoggingEnabled(plan.receipt) }, plan);
+      trace.privateArchive?.('assessment-tool-request', { taskId, name, args });
+      failure = 'artifact-unavailable';
+      const bytes = await this.#appEnv.OPERATOR_REGISTRY.getByName('registry').getManagementBundle(artifactDigest);
+      if (!bytes || !this.#appEnv.LOADER) throw new Error('Assessment source unavailable');
+      const bundle = await parseDispatcherApplication(bytes, artifactDigest, selection.release.sourceCommit);
+      const { OperatorDispatcherCapability } = (this.ctx as unknown as { exports: Parameters<typeof createDispatcherOperation>[0]['exports'] }).exports;
+      const capability = OperatorDispatcherCapability({ props: { activityId, generation, step: { ...step, call } } });
+      failure = 'authority-denied';
+      await current();
+      failure = 'tool-failed';
+      const result = await this.#boundedDispatcher(lease, async () => {
+        const response = await invokeDispatcherChild(this.#appEnv.LOADER!, bundle, capability,
+          { kind: 'tool', name, args, context: lease.application!.context });
+        if (!response.ok) {
+          void response.body?.cancel().catch(() => undefined);
+          throw new Error('Assessment read denied');
         }
-        const errorKind = diagnostic.errorKind && diagnostic.errorKind !== 'none' ? diagnostic.errorKind : undefined;
-        const hasTransport = diagnostic.transportStatus !== undefined || diagnostic.transportReason !== undefined
-          || diagnostic.transportDisposition !== undefined;
-        const lineage = errorKind || hasTransport ? {
-          kind: errorKind ?? 'other' as const, publicCode: diagnostic.code, messageDigest: diagnostic.errorDigest ?? null,
-          stackDigest: diagnostic.errorStackDigest ?? null, causes: (diagnostic.errorCauseDigests ?? []).map(messageDigest =>
-            ({ kind: 'other' as const, messageDigest, stackDigest: null })), loss: diagnostic.errorCaptureLoss ?? [],
-          fingerprintScope: !diagnostic.errorDigest && !diagnostic.errorStackDigest && !diagnostic.errorCauseDigests?.length
-            ? 'unavailable' as const : diagnostic.errorCaptureLoss?.length ? 'bounded' as const : 'full' as const,
-          ...(diagnostic.transportStatus === undefined ? {} : { transportStatus: diagnostic.transportStatus }),
-          ...(diagnostic.transportReason === undefined ? {} : { transportReason: diagnostic.transportReason }),
-          ...(diagnostic.transportDisposition === undefined ? {} : { transportDisposition: diagnostic.transportDisposition }),
-        } : undefined;
-        const family: Boundary = diagnostic.phase === 'finish' || diagnostic.role === 'finish' ? 'settlement'
-          : diagnostic.role === 'provider' ? 'model' : 'tool';
-        const code: ReasonCode = diagnostic.outcome === 'failed' ? family === 'model' ? 'provider-failed'
-          : family === 'settlement' ? 'settlement-failed' : 'tool-failed' : 'none';
-        this.#enqueueDiagnostic(async () => {
-          await this.ctx.storage.transaction(async tx => {
-            const state = await tx.get<AdmissionState>('admission');
-            const lease = await tx.get<DispatcherLease>(DISPATCHER_LEASE);
-            if (!state || lease?.generation !== generation || !executionLoggingEnabled(state.receipt)) return;
-            await appendDiagnostic(tx, lease, { timestamp: Date.now(), owner: 'producer', boundary: family,
-              outcome: diagnostic.outcome === 'unavailable' ? 'unknown' : diagnostic.outcome, code, origin: 'catching',
-              evidence: 'observed', source: { ...hostSource(family), package: '@codeflare/operator-dispatcher' }, correlation: {},
-              ...(lineage ? { error: lineage } : {}) });
-          });
-        });
-        const observation = { activityId: plan.activityId, generation, ...diagnostic };
-        if (diagnostic.outcome === 'failed' || diagnostic.outcome === 'unavailable') {
-          dispatcherReportLog.warn('Dispatcher producer diagnostic', observation);
-        } else dispatcherReportLog.info('Dispatcher producer diagnostic', observation);
-      } else {
-        if (this.#diagnosticReports >= 8) return new Response(null, { status: 429 });
-        this.#diagnosticReports++;
-        dispatcherReportLog.warn('Dispatcher child inference diagnostic', {
-          activityId: plan.activityId, generation, stage: diagnostic.stage,
-          ...(diagnostic.stage === 'http-rejected' ? { status: diagnostic.status } : {}),
-        });
+        return readDispatcherBody(response, AbortSignal.timeout(Math.max(1, lease.expiresAt - Date.now())),
+          sourceResponseBytes(selection.installation.policy));
+      });
+      failure = 'authority-denied';
+      await current();
+      failure = 'tool-json-invalid';
+      trace.privateArchive?.('assessment-tool-response', { taskId, result });
+      try {
+        z.json().parse(JSON.parse(result));
+      } catch {
+        throw new Error('Invalid tool JSON');
       }
-      return new Response(null, { status: 204 });
-    } catch { return denied(); }
+      this.#observeSteps(generation, 'tool', correlation)({ name: 'tool-json' }, 'completed');
+      return result;
+    } catch (error) {
+      const boundary = failure === 'authority-denied' ? 'admission' : failure === 'artifact-unavailable' ? 'artifact' : 'tool';
+      await this.#assessmentFailure(lease, { boundary, code: failure, generation, correlation,
+        ...(grant.confirmed ? { previousSuccess: { boundary: 'effect', correlation: grant.confirmed, replayed: grant.replayed } } : {}) });
+      this.#recordDiagnostic(generation, boundary, 'failed', failure, error, correlation);
+      throw error;
+    } finally { this.#activeTools.delete(call); }
   }
 
-  async dispatcherOperation(generation: number, request: Request): Promise<Response> {
-    this.#resumeDispatcherOnEntry();
+  #operationMatches(record: AdmissionState | undefined, lease: DispatcherLease | undefined, generation: number,
+    step: ScopedDispatcherStep | undefined, action: Parameters<typeof authorizeDispatcherStep>[2] = 'read') {
+    if (!record || !lease || !this.#leaseMatches(record, lease, generation)) return false;
+    if (lease.hosting !== 'application') return false;
+    const application = lease.application;
+    if (!application || !step || application.completed || lease.status !== 'running') return false;
+    const active = { activityId: record.intent.activityId, generation, artifactDigest: lease.artifactDigest,
+      inputDigest: lease.inputDigest, delivery: application.delivery.token };
+    if (step.scope === 'tool') {
+      const grant = step.call && this.#activeTools.get(step.call);
+      if (!grant || !lease.assessment || grant.step.scope !== 'tool'
+        || grant.step.assessmentId !== lease.assessment.id) return false;
+      return authorizeDispatcherStep(step, { ...grant.step, ...active }, action);
+    }
+    if (action === 'write' && application.settlement?.status !== 'answered') return false;
+    return !lease.assessment && !!step.call && step.call === lease.applicationCall
+      && authorizeDispatcherStep(step, { ...active, scope: 'application' }, action);
+  }
+
+  /** Called by the parent GitHub interceptor before each token exchange and again
+   * before the repository request. Renewal can outlive a session or delivery. */
+  async dispatcherSourceCurrent(generation: number, operationId: string, method: string, url: string, bucket: string): Promise<boolean> {
+    try {
+      const plan = await this.#readRuntimePlan();
+      if (!plan) return false;
+      const { authority } = await authorizeDispatcherPlan(plan, this.#appEnv, 'fetch');
+      if (await resolveBucketName(this.#appEnv, authority.human.email) !== bucket) return false;
+      return await this.ctx.storage.transaction(async tx => {
+        const record = await tx.get<AdmissionState>('admission');
+        const lease = await tx.get<DispatcherLease>(DISPATCHER_LEASE);
+        if (!this.#leaseMatches(record, lease, generation)) return false;
+        const journal = await tx.get<DispatcherJournal>(DISPATCHER_JOURNAL);
+        if (journal?.generation !== generation) return false;
+        const entry = await tx.get<DispatcherOperationRecord>(dispatcherEntryKey(journal, operationId));
+        return entry?.generation === generation && entry.phase === 'reserved' && entry.request?.method === method
+          && new URL(entry.request.url).href === url
+          && this.#operationMatches(record, lease, generation, entry.step, method === 'GET' ? 'read' : 'write');
+      });
+    } catch { return false; }
+  }
+
+  async dispatcherOperation(generation: number, request: Request, step?: ScopedDispatcherStep): Promise<Response> {
+    if (!step || request.headers.has('x-codeflare-dispatcher-delivery') || request.headers.has('authorization')
+      || request.headers.has('x-codeflare-operator-installation')) return dispatcherRefusal('execution-inactive');
     const diagnosticState = await this.ctx.storage.get<AdmissionState>('admission').catch(() => undefined);
     const loggingEnabled = executionLoggingEnabled(diagnosticState?.receipt);
     const trace: InferenceDiagnosticContext | undefined = diagnosticState
-      ? this.#captureTrace({ activityId: diagnosticState.intent.activityId, generation, loggingEnabled }) : undefined;
+      ? this.#captureTrace({ activityId: diagnosticState.intent.activityId, generation, loggingEnabled }, diagnosticState) : undefined;
     const began = performance.now();
-    const deliveryToken = request.headers.get('x-codeflare-dispatcher-delivery') ?? undefined;
-    const modelScope = new URL(request.url).pathname === '/v1/dispatcher/inference';
+    const deliveryToken = step.delivery;
+    let action: Parameters<typeof authorizeDispatcherStep>[2] = 'read';
+    const matches = (record?: AdmissionState, lease?: DispatcherLease) =>
+      this.#operationMatches(record, lease, generation, step, action);
+    const current = async () => {
+      if (request.signal.aborted) return false;
+      return this.ctx.storage.transaction(async tx => matches(await tx.get<AdmissionState>('admission'),
+        await tx.get<DispatcherLease>(DISPATCHER_LEASE)));
+    };
     const denied = (reason: DispatcherRefusalReason = 'execution-inactive') => {
       inferenceDiagnostic(trace, { stage: 'authority', outcome: 'denied' });
       return dispatcherRefusal(reason);
@@ -5558,30 +3369,22 @@ export class OperatorActivity extends Agent {
       if (loggingEnabled) dispatcherLog.warn('Dispatcher operation rejected', { stage, resource, deadline: deadline(lease), status,
         ...(upstreamStatus === undefined ? {} : { upstreamStatus }) });
     };
-    const authorityStatus = await this.#observeDispatcherDelivery(generation, deliveryToken, modelScope);
-    if (authorityStatus !== 'current') {
-      if (authorityStatus === 'denied') this.#recordDiagnostic(generation, 'admission', 'failed', 'authority-denied');
+    if (!await current()) {
+      this.#recordDiagnostic(generation, 'admission', 'failed', 'authority-denied');
       rejected('authority', 'unparsed', await this.ctx.storage.get<DispatcherLease>(DISPATCHER_LEASE).catch(() => undefined), 403);
       return denied();
     }
     let operation: Awaited<ReturnType<typeof parseDispatcherOperation>>;
-    let normalInference: { operationId: string; context: { messages: z.infer<ReturnType<typeof z.json>>[] };
-      options: Record<string, unknown>;
-      requestDigest: string } | undefined;
     let perform: () => Promise<Response>;
     let sourceBytes = DEFAULT_SOURCE_RESPONSE_BYTES;
-    let inferenceBytes = inferenceRequestBytes();
-    let limits = dispatcherCapacities();
     let operationLimit = DEFAULT_DISPATCHER_OPERATION_LIMIT;
     let lease: DispatcherLease | undefined;
     let preparationStep: 'parse' | 'capability' = 'parse';
-    let inferenceCountObservation: DispatcherInferenceCountObservation | undefined;
     let bodyOverflow: DispatcherBodyOverflowObservation | undefined;
     let preparationCorrelation: Correlation = {};
     const preparationUrl = new URL(request.url);
     const preparationRoute: DiagnosticPreparation['route'] = preparationUrl.origin !== 'https://operator.internal' ? 'unknown'
-      : preparationUrl.pathname === '/v1/dispatcher/inference' ? 'inference'
-        : preparationUrl.pathname === '/v1/dispatcher/source' ? 'source'
+      : preparationUrl.pathname === '/v1/dispatcher/source' ? 'source'
           : preparationUrl.pathname === '/v1/dispatcher/github/read' ? 'github-read'
             : preparationUrl.pathname === '/v1/dispatcher/github/comment' ? 'github-comment'
               : preparationUrl.pathname === '/v1/dispatcher/github/merge' ? 'github-merge'
@@ -5593,61 +3396,58 @@ export class OperatorActivity extends Agent {
         rejected('authority', 'unparsed', undefined, 403);
         return denied();
       }
-      if (loggingEnabled && lease.generation === generation && (lease.application || lease.serial) && lease.submissionId
-        && deliveryToken && this.#phaseTokenMatches(lease, deliveryToken, true, modelScope)) {
-        preparationCorrelation = { deliveryDigest: hashDiagnostic(deliveryToken), submissionDigest: hashDiagnostic(lease.submissionId) };
+      if (loggingEnabled && lease.generation === generation && deliveryToken === lease.application.delivery.token) {
+        preparationCorrelation = { ...operationScope(lease), ...(step.scope === 'tool' ? { taskId: step.taskId, toolCallDigest: step.toolCallDigest } : {}) };
       }
-      const plan = await this.getRuntimePlan();
-      if (!plan) return denied();
+      if (preparationUrl.pathname === '/v1/dispatcher/state' || preparationUrl.pathname === '/v1/dispatcher/execution') {
+        if (preparationUrl.origin !== 'https://operator.internal' || preparationUrl.search || preparationUrl.hash
+          || request.method !== 'POST' || step.scope !== 'application') return denied('policy-denied');
+        return await this.#applicationState(generation, request, step, preparationUrl.pathname.endsWith('/execution'), trace);
+      }
+      const plan = await this.#readRuntimePlan();
+      if (!plan || !matches(diagnosticState, lease)) return denied();
+      plan.deadline = Math.min(plan.deadline, lease.expiresAt);
       const capacityPolicy = isManagementReceipt(plan.receipt) ? plan.receipt.selection.operator.policy : undefined;
-      limits = dispatcherCapacities(capacityPolicy);
-      inferenceBytes = inferenceRequestBytes(capacityPolicy);
       operationLimit = dispatcherOperationLimit(isManagementReceipt(plan.receipt) ? plan.receipt.selection.operator.policy : undefined);
-      if (lease.hosting === 'normal' && preparationUrl.pathname === '/v1/dispatcher/inference') {
-        if (preparationUrl.href !== 'https://operator.internal/v1/dispatcher/inference' || request.method !== 'POST'
-          || request.headers.get('content-type')?.split(';')[0].trim() !== 'application/json') return denied('request-invalid');
-        const raw: unknown = JSON.parse(await this.#boundedDispatcher(lease, () => readDispatcherBody(request, request.signal,
-          inferenceBytes, loggingEnabled ? value => { bodyOverflow = value; } : undefined)));
-        const parsed = z.strictObject({ operationId: syncIdentity,
-          context: z.looseObject({ messages: z.array(z.json()).min(1).max(limits.inferenceMessageLimit),
-            systemPrompt: z.string().optional(), tools: z.array(z.json()).max(limits.inferenceToolLimit).optional() }),
-          options: z.strictObject({ reasoning: z.enum(['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max']).optional(),
-            maxTokens: z.number().int().positive().max(limits.inferenceTokenLimit).optional(), temperature: z.number().optional(),
-            toolChoice: z.json().optional(), thinkingBudgets: z.record(z.string(), z.number().int().nonnegative().max(limits.inferenceTokenLimit)).optional(),
-            cacheRetention: z.enum(['none', 'short', 'long']).optional(), sessionId: z.string().min(1).max(512).optional() }), requestDigest: syncDigest.optional(),
-        }).parse(raw);
-        // Validate without reordering the original normalized transcript/options before digesting or forwarding.
-        const original = raw as typeof parsed;
-        const requestDigest = await sha256(JSON.stringify({ context: original.context, options: original.options }));
-        if (original.requestDigest !== undefined && original.requestDigest !== requestDigest) return denied('request-invalid');
-        normalInference = { ...original, requestDigest };
-        operation = { operationId: normalInference.operationId, path: preparationUrl.pathname, body: normalInference, signal: request.signal };
-      } else {
-        operation = await this.#boundedDispatcher(lease, () => parseDispatcherOperation(request, inferenceBytes, capacityPolicy,
-          loggingEnabled ? value => { inferenceCountObservation = value; } : undefined,
-          loggingEnabled ? value => { bodyOverflow = value; } : undefined));
-        if (operation.path === '/v1/dispatcher/inference' && lease.inferenceSelection) return denied('policy-denied');
-      }
+      operation = await this.#boundedDispatcher(lease, () => parseDispatcherOperation(request, capacityPolicy,
+        loggingEnabled ? value => { bodyOverflow = value; } : undefined));
       preparationStep = 'capability';
+      if (step) {
+        action = operation.path === '/v1/dispatcher/resolve' ? 'resolve'
+          : operation.path === '/v1/dispatcher/source' && ((operation.body as { method?: string }).method ?? 'GET') !== 'GET'
+            ? 'write' : 'read';
+        if (!matches(diagnosticState, lease) || step.scope === 'tool' && operation.path !== '/v1/dispatcher/source') return denied('policy-denied');
+        if (step.scope === 'tool') {
+          operation.operationId = hashDiagnostic(JSON.stringify([step.assessmentId, step.taskId, operation.operationId]));
+        }
+      }
+      if (operation.path === '/v1/dispatcher/publisher' && step?.scope !== 'application') return denied('policy-denied');
       if (trace) trace.requestDigest = hashDiagnostic(JSON.stringify({ path: operation.path, body: operation.body }));
       if ((operation.path === '/v1/dispatcher/source' || operation.path === '/v1/dispatcher/receipt') && isManagementReceipt(plan.receipt)) {
         sourceBytes = sourceResponseBytes(plan.receipt.selection.installation.policy);
       }
       if (operation.path === '/v1/dispatcher/receipt' || operation.path === '/v1/dispatcher/resolve') {
-        const { authority, policy, delegation } = await authorizeDispatcherPlan(plan, this.#appEnv);
-        if (!policy.capabilities.includes('fetch')) return denied('policy-denied');
-        if (!delegation && !await operatorAccessSessionCurrent(authority.human, authority.accessJwt)) return denied('authority-unverified');
+        const receiptAuthorized = async () => {
+          const { authority, delegation } = await authorizeDispatcherPlan(plan, this.#appEnv, 'fetch');
+          return !!delegation || operatorAccessSessionCurrent(authority.human, authority.accessJwt);
+        };
+        if (!await receiptAuthorized()) return denied('authority-unverified');
         const value = operation.body as { operationId: string; requestDigest?: string;
           sourceResponse?: { generation: number; requestDigest: string; responseDigest: string; url: string };
           readbacks?: Array<{ operationId: string; requestDigest: string; responseDigest: string }> };
         const receiptResult = await this.ctx.storage.transaction(async tx => {
           const record = await tx.get<AdmissionState>('admission');
           const live = await tx.get<DispatcherLease>(DISPATCHER_LEASE);
-          if (!record || !live || !this.#leaseMatches(record, live, generation)
-            || !this.#phaseTokenMatches(live, deliveryToken, true, modelScope)) return denied();
+          if (!record || !live || !matches(record, live)) return denied();
           const journal = await loadDispatcherJournal(tx, generation);
           const original = await tx.get<DispatcherOperationRecord>(dispatcherEntryKey(journal, value.operationId));
-          if (!original?.request || original.generation !== generation) return denied('receipt-unavailable');
+          if (!original?.request || original.generation !== generation || original.publisher
+            || original.step?.scope === 'tool' && (live.application.settlement?.status !== 'answered'
+              || original.step.assessmentId !== live.receipt?.id || original.step.delivery !== live.receipt.requestId)
+            || step && (!original.step || original.step.activityId !== step.activityId
+              || original.step.artifactDigest !== step.artifactDigest || original.step.inputDigest !== step.inputDigest)) {
+            return denied('receipt-unavailable');
+          }
           if (operation.path.endsWith('/receipt')) {
             let sourceResponse: ReturnType<typeof parseRetainedDispatcherSource> | undefined;
             if (value.sourceResponse) {
@@ -5668,7 +3468,7 @@ export class OperatorActivity extends Agent {
               ...(original.responseDigest ? { responseDigest: original.responseDigest } : {}),
               ...(sourceResponse === undefined ? {} : { sourceResponse }) });
             return sourceResponse === undefined ? response : {
-              response, expiresAt: Math.min(live.expiresAt, record.intent.deadline),
+              response, url: original.request.url, expiresAt: Math.min(live.expiresAt, record.intent.deadline),
             };
           }
           if (original.requestDigest !== value.requestDigest) return dispatcherRefusal('operation-conflict', 409, 'OPERATOR_OPERATION_CONFLICT');
@@ -5685,37 +3485,38 @@ export class OperatorActivity extends Agent {
               || readback.ordinal <= original.ordinal || readback.requestDigest !== reference.requestDigest
               || readback.responseDigest !== reference.responseDigest) return dispatcherRefusal('effect-uncertain', 409, 'OPERATOR_OPERATION_UNKNOWN');
             const receipt = await tx.get<NonNullable<DispatcherOperationRecord['response']>>(`dispatcher:response:${reference.operationId}`);
-            if (!receipt || receipt.status !== 200 || JSON.parse(receipt.body).status < 200
-              || JSON.parse(receipt.body).status >= 300) return dispatcherRefusal('effect-uncertain', 409, 'OPERATOR_OPERATION_UNKNOWN');
+            if (!receipt || receipt.status !== 200 || readback.publisher || await sha256(receipt.body) !== reference.responseDigest
+              || step && !sameOperationStep(readback.step, step)) return dispatcherRefusal('effect-uncertain', 409, 'OPERATOR_OPERATION_UNKNOWN');
+            const evidence = parseRetainedDispatcherSource(receipt.body, readback.request.url, sourceBytes);
+            if (evidence.status < 200 || evidence.status >= 300) return dispatcherRefusal('effect-uncertain', 409, 'OPERATOR_OPERATION_UNKNOWN');
           }
           const resolved = { resolved: true, operationId: value.operationId, requestDigest: original.requestDigest };
           const response = { status: 200, contentType: 'application/json', body: JSON.stringify(resolved) };
           await tx.put(`dispatcher:response:${value.operationId}`, response);
           await putDispatcherEntry(tx, journal, value.operationId, original, { ...original,
             phase: 'completed', resolution: { readbacks }, responseDigest: await sha256(response.body) });
+          const first = live.functionalFailure;
+          if (first?.boundary === 'effect' && first.code === 'effect-unknown' && first.generation === generation
+            && first.correlation.requestDigest === original.requestDigest && first.correlation.logicalOrdinal === original.ordinal) {
+            await tx.put(DISPATCHER_LEASE, { ...live, functionalFailure: { ...first, disposition: 'recovered' } });
+          }
           return Response.json(resolved);
         });
+        // Recheck the proven original destination outside the storage transaction.
+        // Metadata and resolution acknowledgements do not release source bytes.
+        if (!(receiptResult instanceof Response)) {
+          await authorizeDispatcherDestination(this.#appEnv, new URL(receiptResult.url));
+          if (!await receiptAuthorized()) return denied('authority-unverified');
+        }
         // Retained bytes can outlive the deadline while storage or digest verification awaits.
+        if (!await current()) return denied();
         if (receiptResult instanceof Response) return receiptResult;
         return Date.now() < receiptResult.expiresAt ? receiptResult.response : denied();
       }
       const phaseLease = await this.ctx.storage.get<DispatcherLease>(DISPATCHER_LEASE);
-      if (!this.#phaseTokenMatches(phaseLease, deliveryToken, true, modelScope)) return denied();
-      if (normalInference) {
-        const { policy } = await authorizeDispatcherPlan(plan, this.#appEnv);
-        if (!policy.capabilities.includes('inference') || plan.authFailure || !lease.configuredSelection) return denied('policy-denied');
-        const configuredOperation = normalInference;
-        const selection = lease.configuredSelection;
-        perform = async () => {
-          try { return await forwardDispatcherOwnerInference({ plan: { ...plan, deadline: Math.min(plan.deadline, lease!.expiresAt) },
-            generation, env: this.#appEnv, operation: configuredOperation, selection, signal: request.signal, raw: trace,
-            waitUntil: promise => this.ctx.waitUntil(promise),
-            current: () => this.#dispatcherDeliveryCurrent(generation, deliveryToken, modelScope) }); }
-          catch (error) { if (error instanceof PiAuthRequiredError) await this.#nativeLoginStop(generation, error.authFailure); throw error; }
-        };
-      } else perform = await createDispatcherOperation({ plan, env: this.#appEnv, operation, diagnosticContext: trace,
-        privateArchiveSink: await this.#inferenceArchive(trace, plan),
-        current: () => this.#dispatcherDeliveryCurrent(generation, deliveryToken, modelScope),
+      if (!matches(diagnosticState, phaseLease)) return denied();
+      perform = await createDispatcherOperation({ plan, generation, env: this.#appEnv, operation, diagnosticContext: trace,
+        current,
         exports: (this.ctx as unknown as { exports: Parameters<typeof createDispatcherOperation>[0]['exports'] }).exports });
     } catch (error) {
       emitRaw(trace, 'operation-preparation-failure', () => error);
@@ -5736,50 +3537,34 @@ export class OperatorActivity extends Agent {
         if (loggingEnabled && diagnosticState) dispatcherLog.warn('Dispatcher operation rejected', {
           stage: 'preparation', preparationStep, failureClass, activityId: diagnosticState.intent.activityId,
           generation, resource: 'unparsed', deadline: deadline(lease), status: 403,
-          ...(preparationStep === 'parse' && error instanceof z.ZodError ? { ...dispatcherWireRules(error),
-            ...inferenceCountObservation } : {}) });
+          ...(preparationStep === 'parse' && error instanceof z.ZodError ? dispatcherWireRules(error) : {}) });
       } catch { /* Observability cannot replace the original denial. */ }
       return denied(refusalReason);
     }
-    const resource = operation.path === '/v1/dispatcher/inference' ? 'inference'
-      : operation.path === '/v1/dispatcher/source' ? 'source'
-      : operation.path === '/v1/dispatcher/github/comment' ? 'comment'
-        : operation.path === '/v1/dispatcher/github/merge' ? 'merge'
-          : (operation.body as { resource: 'pull-request' | 'files' | 'checks' | 'release-notes' | 'upstream-guide' | 'changed-compose' | 'open-pull-requests' }).resource;
+    const resource = 'source';
     const requestDigest = trace?.requestDigest ?? await sha256(JSON.stringify({ path: operation.path, body: operation.body }));
     inferenceDiagnostic(trace, { stage: 'operation-prepared', outcome: 'completed', resource }, () => operation);
-    if (!normalInference && resource === 'inference' && lease?.inferenceRecovery?.version === 1) {
-      return this.#recoverDispatcherInference(generation, operation, requestDigest, lease, inferenceBytes, operationLimit, trace, deliveryToken);
-    }
+    const missingJournal = async () => {
+      if (step.scope === 'tool' && lease) await this.#assessmentFailure(lease, { generation, boundary: 'effect',
+        code: 'journal-read-denied', correlation: { ...assessmentScope(lease), taskId: step.taskId, toolCallDigest: step.toolCallDigest, requestDigest } });
+      return dispatcherRefusal('receipt-unavailable', 409, 'OPERATOR_OPERATION_UNKNOWN');
+    };
+    try { await this.#checkJournalAfterWake(generation); } catch { return missingJournal(); }
     const reserved = await this.ctx.storage.transaction(async tx => {
       const record = await tx.get<AdmissionState>('admission');
       const lease = await tx.get<DispatcherLease>(DISPATCHER_LEASE);
-      if (!this.#leaseMatches(record, lease, generation) || !this.#phaseTokenMatches(lease, deliveryToken, true, modelScope)) return { kind: 'denied', reason: 'lease-mismatch',
+      if (!matches(record, lease)) return { kind: 'denied', reason: 'lease-mismatch',
         activityId: record?.intent.activityId, lease } as const;
-      const journal = await loadDispatcherJournal(tx, generation);
-      const prior = await tx.get<DispatcherOperationRecord>(dispatcherEntryKey(journal, operation.operationId));
-      if (prior) {
-        if (prior.requestDigest !== requestDigest) return { kind: 'conflict', ordinal: prior.ordinal, operationCount: journal.count } as const;
-        if (prior.phase === 'completed') {
-          const response = await tx.get<NonNullable<DispatcherOperationRecord['response']>>(`dispatcher:response:${operation.operationId}`);
-          if (response) return { kind: 'completed', response, responseDigest: prior.responseDigest, ordinal: prior.ordinal, operationCount: journal.count } as const;
-          await putDispatcherEntry(tx, journal, operation.operationId, prior, { ...prior, phase: 'unknown' });
-          return { kind: 'unknown', lease: lease!, ordinal: prior.ordinal, operationCount: journal.count } as const;
-        }
-        await putDispatcherEntry(tx, journal, operation.operationId, prior, { ...prior, phase: 'unknown' });
-        return { kind: 'unknown', lease: lease!, ordinal: prior.ordinal, operationCount: journal.count } as const;
-      }
-      const operationCount = journal.count;
-      if (operationCount >= operationLimit) return { kind: 'denied', reason: 'operation-limit',
-        activityId: record!.intent.activityId, lease, operationCount } as const;
-      await putDispatcherEntry(tx, journal, operation.operationId, undefined, {
-        generation, requestDigest, phase: 'reserved', ordinal: journal.nextOrdinal,
-        ...(lease!.serial ? { phaseBinding: this.#operationPhase(lease!, resource) } : {}),
-        ...(lease!.application ? { deliveryBinding: this.#operationDelivery(lease!, resource) } : {}), ...(operation.path === '/v1/dispatcher/source'
+      return reserveDispatcherOperation(tx, lease!, record!.intent.activityId, operation.operationId, operationLimit, {
+        ...(step.scope === 'application' && lease!.application.settlement && lease!.receipt ? { consumed: operationScope(lease!) } : {}),
+        requestDigest, step,
+        ...(operation.path === '/v1/dispatcher/publisher'
+          ? { publisher: true as const, request: { method: 'GET' as const, url: `${dispatcherGithubApiOrigin(this.#appEnv)}/user` } }
+          : operation.path === '/v1/dispatcher/source'
           ? { request: { method: (operation.body as { method?: 'GET' | 'POST' | 'PUT' }).method ?? 'GET',
             url: (operation.body as { url: string }).url } } : {}) });
-      return { kind: 'reserved', lease: lease!, ordinal: journal.nextOrdinal, operationCount: journal.count + 1 } as const;
-    });
+    }).catch(() => null);
+    if (!reserved) return missingJournal();
     if (reserved.kind === 'denied') {
       this.#recordDiagnostic(generation, 'admission', 'failed', reserved.reason === 'operation-limit' ? 'capacity-exhausted' : 'authority-denied');
       inferenceDiagnostic(trace, { stage: 'journal', outcome: 'denied', resource, operationLimit, ...('operationCount' in reserved ? { operationCount: reserved.operationCount } : {}) });
@@ -5792,9 +3577,10 @@ export class OperatorActivity extends Agent {
       return denied(reserved.reason === 'operation-limit' ? 'operation-limit' : 'execution-inactive');
     }
     if ('ordinal' in reserved && trace) trace.operationOrdinal = reserved.ordinal;
-    const operationCorrelation: Correlation = { requestDigest, ...('ordinal' in reserved && reserved.ordinal !== undefined
+    const operationCorrelation: Correlation = { ...operationScope(lease), ...(step.scope === 'tool' ? { taskId: step.taskId, toolCallDigest: step.toolCallDigest } : {}), requestDigest, ...('ordinal' in reserved && reserved.ordinal !== undefined
       ? { logicalOrdinal: reserved.ordinal } : {}) };
-    this.#recordDiagnostic(generation, 'effect', reserved.kind === 'completed' ? 'completed' : reserved.kind === 'unknown' ? 'unknown' : 'started',
+    this.#recordDiagnostic(generation, 'effect', reserved.kind === 'completed' ? 'completed' : reserved.kind === 'unknown' ? 'unknown'
+      : reserved.kind === 'pending' || reserved.kind === 'conflict' ? 'suppressed' : 'started',
       reserved.kind === 'unknown' ? 'effect-unknown' : 'none', undefined, operationCorrelation);
     inferenceDiagnostic(trace, { stage: 'journal', outcome: reserved.kind === 'completed' ? 'cached' : reserved.kind,
       resource, operationLimit, ...('operationCount' in reserved ? { operationCount: reserved.operationCount } : {}),
@@ -5803,20 +3589,34 @@ export class OperatorActivity extends Agent {
       rejected('reservation', resource, lease, 409);
       return dispatcherRefusal('operation-conflict', 409, 'OPERATOR_OPERATION_CONFLICT');
     }
-    const response = (value: NonNullable<DispatcherOperationRecord['response']>) => new Response(value.body, {
-      status: value.status, headers: { 'content-type': value.contentType, 'cache-control': 'no-store' } });
-    if (reserved.kind === 'completed') return response(reserved.response);
-    const genericMutation = resource === 'source' && ((operation.body as { method?: string }).method ?? 'GET') !== 'GET';
-    const readOnly = resource !== 'inference' && resource !== 'comment' && resource !== 'merge' && !genericMutation;
-    if (reserved.kind === 'unknown' && genericMutation) return dispatcherRefusal('effect-uncertain', 409, 'OPERATOR_OPERATION_UNKNOWN');
+    const response = (value: NonNullable<DispatcherOperationRecord['response']>) => {
+      const grant = step?.call ? this.#activeTools.get(step.call) : undefined;
+      if (grant && step?.scope === 'tool' && value.status === 200) {
+        grant.replayed = reserved.kind === 'completed';
+        grant.confirmed = { ...operationCorrelation, taskId: step.taskId, rootDigest: hashDiagnostic(step.assessmentId),
+          deliveryDigest: hashDiagnostic(step.delivery), responseDigest: hashDiagnostic(value.body) };
+      }
+      return new Response(value.body, { status: value.status, headers: { 'content-type': value.contentType, 'cache-control': 'no-store' } });
+    };
+    if (reserved.kind === 'completed') {
+      const plan = await this.#readRuntimePlan();
+      if (!plan) return denied();
+      try { await authorizeDispatcherPlan(plan, this.#appEnv, 'fetch'); }
+      catch { return denied('authority-unverified'); }
+      return await current() ? response(reserved.response) : denied();
+    }
+    const genericMutation = ((operation.body as { method?: string }).method ?? 'GET') !== 'GET';
+    if (reserved.kind === 'pending' || reserved.kind === 'unknown') {
+      if (step.scope === 'tool') return missingJournal();
+      return dispatcherRefusal(genericMutation ? 'effect-uncertain' : 'receipt-unavailable', 409, 'OPERATOR_OPERATION_UNKNOWN');
+    }
     let stage: 'reservation' | 'effect' | 'authority' | 'upstream' | 'commit' = 'reservation';
     let upstreamStatus: number | undefined;
     let bodyReading = false;
     try {
-      if (reserved.kind === 'unknown' && !readOnly) throw new Error('Unknown protected operation');
       // Recheck after asynchronous capability construction/reservation, before external I/O.
       stage = 'authority';
-      if (!await this.#dispatcherDeliveryCurrent(generation, deliveryToken, modelScope)) throw new Error('Stale protected operation');
+      if (!await current()) throw new Error('Stale protected operation');
       stage = 'effect';
       const result = await this.#boundedDispatcher(reserved.lease, async () => {
         inferenceDiagnostic(trace, { stage: 'upstream', outcome: 'started', resource });
@@ -5829,612 +3629,75 @@ export class OperatorActivity extends Agent {
         }
         bodyReading = true;
         return { status: upstream.status, contentType: upstream.headers.get('content-type') ?? 'application/json',
-          body: await readDispatcherBody(upstream, undefined,
-            resource === 'source' ? sourceBytes : resource === 'inference' ? inferenceBytes : limits.dispatcherRequestBytes) };
+          body: await readDispatcherBody(upstream, request.signal, sourceBytes) };
       });
       emitRaw(trace, 'operation-response', () => result);
-      if (normalInference) {
-        if (!await this.#dispatcherDeliveryCurrent(generation, deliveryToken, modelScope)) {
-          stage = 'authority'; throw new Error('Configured SDK response authority expired');
-        }
-        const value = JSON.parse(result.body);
-        if (result.status !== 200 || !value || !Array.isArray(value.events) || !value.result
-          || typeof value.result !== 'object' || value.result.role !== 'assistant') throw new Error('Configured SDK reply invalid');
-      }
       stage = 'commit';
       let committedResponseDigest: string | undefined;
+      let uncertain = false;
       const committedResult = await this.ctx.storage.transaction(async tx => {
         const record = await tx.get<AdmissionState>('admission');
         const lease = await tx.get<DispatcherLease>(DISPATCHER_LEASE);
         const journal = await loadDispatcherJournal(tx, generation);
         const prior = await tx.get<DispatcherOperationRecord>(dispatcherEntryKey(journal, operation.operationId));
-        if (!this.#leaseMatches(record, lease, generation)
-          || !this.#phaseTokenMatches(lease, deliveryToken, true, modelScope) || prior?.generation !== generation || prior.requestDigest !== requestDigest) throw new Error('Stale protected result');
+        if (!matches(record, lease) || prior?.generation !== generation || prior.requestDigest !== requestDigest
+          || !sameOperationStep(prior.step, step)) throw new Error('Stale protected result');
         if (prior.phase === 'completed') {
           const cached = await tx.get<NonNullable<DispatcherOperationRecord['response']>>(`dispatcher:response:${operation.operationId}`);
           if (!cached) throw new Error('Protected receipt unavailable');
           committedResponseDigest = prior.responseDigest;
           return cached;
         }
-        if (prior.phase !== 'reserved' && !(prior.phase === 'unknown' && readOnly)) {
+        if (prior.phase !== 'reserved') {
           throw new Error('Unresolved protected result');
         }
         await tx.put(`dispatcher:response:${operation.operationId}`, result);
         committedResponseDigest = await sha256(result.body);
         const sourceStatus = genericMutation ? JSON.parse(result.body).status : undefined;
         const effectUnknown = sourceStatus === 408 || typeof sourceStatus === 'number' && sourceStatus >= 500;
+        uncertain = effectUnknown;
+        if (lease) {
+          const correlation = { ...operationCorrelation, responseDigest: committedResponseDigest };
+          if (!effectUnknown) await tx.put(DISPATCHER_LEASE, { ...lease, lastHandoff: { boundary: 'effect', correlation } });
+          else if (!lease.functionalFailure) await tx.put(DISPATCHER_LEASE, { ...lease, functionalFailure: {
+            generation, boundary: 'effect', code: 'effect-unknown', correlation, previousSuccess: lease.lastHandoff } });
+        }
         await putDispatcherEntry(tx, journal, operation.operationId, prior,
           { ...prior, phase: effectUnknown ? 'unknown' : 'completed', responseDigest: committedResponseDigest });
         return result;
       });
-      this.#recordDiagnostic(generation, resource === 'inference' ? 'inference-response' : 'effect', 'committed', 'none', undefined,
+      this.#recordDiagnostic(generation, 'effect', uncertain ? 'unknown' : 'committed', uncertain ? 'effect-unknown' : 'none', undefined,
         { ...operationCorrelation, ...(committedResponseDigest ? { responseDigest: committedResponseDigest } : {}) });
       inferenceDiagnostic(trace, { stage: 'response-commit', outcome: 'completed', resource, status: committedResult.status, ...inferenceResponseObservation(committedResult), responseDigest: committedResponseDigest, elapsedMs: performance.now() - began }, () => committedResult);
       if (committedResult.status >= 400) rejected('forwarded-upstream', resource, lease, committedResult.status);
       return response(committedResult);
     } catch (error) {
       emitRaw(trace, 'operation-failure', () => error);
-      this.#recordDiagnostic(generation, resource === 'inference' ? 'model' : 'effect', 'failed',
-        resource === 'inference' ? 'provider-failed' : 'effect-unknown', error, operationCorrelation, 'host', undefined, undefined,
-        [{ operationDigest: hashDiagnostic(operation.operationId), effect: resource === 'inference' ? 'none'
-          : genericMutation || resource === 'comment' || resource === 'merge' ? 'write' : 'read', status: 'unknown' }]);
+      this.#recordDiagnostic(generation, 'effect', 'failed', 'effect-unknown', error, operationCorrelation, 'host', undefined, undefined,
+        [{ operationDigest: hashDiagnostic(operation.operationId), effect: genericMutation ? 'write' : 'read', status: 'unknown' }]);
       await this.ctx.storage.transaction(async tx => {
         const live = await tx.get<DispatcherLease>(DISPATCHER_LEASE);
-        if (live?.generation !== generation || !this.#phaseTokenMatches(live, deliveryToken, false)) return;
+        if (live?.generation !== generation) return;
         const journal = await loadDispatcherJournal(tx, generation);
         const prior = await tx.get<DispatcherOperationRecord>(dispatcherEntryKey(journal, operation.operationId));
-        if (prior?.generation === generation && prior.requestDigest === requestDigest && prior.phase === 'reserved') {
+        if (prior?.generation === generation && prior.requestDigest === requestDigest && prior.phase === 'reserved'
+          && sameOperationStep(prior.step, step)) {
           await putDispatcherEntry(tx, journal, operation.operationId, prior, { ...prior, phase: 'unknown' });
+          if (!live.functionalFailure) await tx.put(DISPATCHER_LEASE, { ...live, functionalFailure: {
+            generation, boundary: 'effect', code: 'effect-unknown', correlation: operationCorrelation, previousSuccess: live.lastHandoff } });
         }
       });
-      // Leave a live write's unknown intent available for read-only reconciliation.
-      // Terminal SDK reconciliation still refuses collection while any intent remains unknown.
-      const current = await this.ctx.storage.get<DispatcherLease>(DISPATCHER_LEASE);
-      // Late old-phase callers cannot fence a successor. Current PR read/effect failures
-      // remain response-local only while shared authority and capacity still hold.
-      if ((current?.serial || current?.application) && !this.#phaseTokenMatches(current, deliveryToken, false)) return denied();
-      const journal = await this.ctx.storage.transaction(tx => loadDispatcherJournal(tx, generation));
-      const local = !!current?.application
-        && await this.#dispatcherDeliveryCurrent(generation, deliveryToken, modelScope) && journal.count < operationLimit;
-      if (!local && ((!genericMutation && resource !== 'comment' && resource !== 'merge')
-        || !await this.#dispatcherDeliveryCurrent(generation, deliveryToken, modelScope))) await this.interruptDrive(generation,
-          { boundary: stage === 'authority' ? 'admission' : resource === 'inference' ? 'model' : 'effect',
-            code: error instanceof DispatcherAuthorityUnavailable ? 'platform-evidence-required' : stage === 'authority' ? 'authority-denied' : resource === 'inference' ? 'provider-failed' : 'effect-unknown', error: captureError(error) });
       inferenceDiagnostic(trace, { stage: 'response-commit', outcome: 'unknown', resource, failureClass: stage === 'authority' ? 'authority' : stage === 'commit' ? 'commit' : upstreamStatus !== undefined ? 'upstream-status' : bodyReading && error instanceof Error && error.message === 'Dispatcher body exceeds limit' ? 'body-limit' : bodyReading ? 'body-read' : 'unknown', elapsedMs: performance.now() - began });
       rejected(stage, resource, lease, 409, upstreamStatus);
-      return dispatcherRefusal(genericMutation || resource === 'comment' || resource === 'merge' ? 'effect-uncertain'
+      return dispatcherRefusal(genericMutation ? 'effect-uncertain'
         : error instanceof DispatcherRefusal ? error.reason : stage === 'authority' ? 'execution-inactive' : 'operation-failed',
         409, 'OPERATOR_OPERATION_UNKNOWN');
     }
   }
 
-  /** One logical inference owns its attempts; delivery retries join rather than poisoning its reservation. */
-  async #recoverDispatcherInference(generation: number, operation: Awaited<ReturnType<typeof parseDispatcherOperation>>,
-    requestDigest: string, lease: DispatcherLease, byteLimit: number, operationLimit: number,
-    trace: InferenceDiagnosticContext | undefined, deliveryToken?: string): Promise<Response> {
-    const key = `${generation}:${deliveryToken ?? 'legacy'}:${operation.operationId}`;
-    let flight = this.#inferenceFlights.get(key);
-    if (flight && flight.digest !== requestDigest) return dispatcherRefusal('operation-conflict', 409, 'OPERATOR_OPERATION_CONFLICT');
-    if (!flight) {
-      const controller = new AbortController();
-      // Register synchronously before the first reservation can become visible to another delivery.
-      const result = this.#runDispatcherInference(generation, operation, requestDigest, lease, byteLimit, operationLimit, trace, controller, deliveryToken)
-        .finally(() => { this.#inferenceFlights.delete(key); controller.abort(); });
-      flight = { digest: requestDigest, controller, result };
-      this.#inferenceFlights.set(key, flight);
-    }
-    const value = await flight.result;
-    if (lease.application || value.status < 400) {
-      try {
-        const plan = await this.getRuntimePlan();
-        if (!plan) throw new Error('Dispatcher inference unavailable');
-        const { authority, delegation } = await authorizeDispatcherPlan(plan, this.#appEnv);
-        if (!delegation && !await operatorAccessSessionCurrent(authority.human, authority.accessJwt)
-          || !await this.#dispatcherDeliveryCurrent(generation, deliveryToken)) throw new Error('Dispatcher inference denied');
-      } catch (error) { return dispatcherRefusal(error instanceof DispatcherRefusal ? error.reason : 'authority-unverified'); }
-    }
-    return new Response(value.body, { status: value.status,
-      headers: { 'content-type': value.contentType, 'cache-control': 'no-store' } });
-  }
-
-  async #runDispatcherInference(generation: number, operation: Awaited<ReturnType<typeof parseDispatcherOperation>>,
-    requestDigest: string, lease: DispatcherLease, byteLimit: number, operationLimit: number,
-    trace: InferenceDiagnosticContext | undefined, controller: AbortController, deliveryToken?: string): Promise<DispatcherInferenceResponse> {
-    const rejected = (code: string, status = 409, reason: DispatcherRefusalReason = code === 'OPERATOR_OPERATION_CONFLICT'
-      ? 'operation-conflict' : code === 'OPERATOR_CAPABILITY_DENIED' ? 'execution-inactive' : 'operation-failed'): DispatcherInferenceResponse =>
-      ({ status, contentType: 'application/json', body: JSON.stringify(dispatcherRefusalBody(reason, code)) });
-    const ownerKey = `dispatcher:inference-owner:${generation}`;
-    const attemptLimit = lease.inferenceRecovery!.attemptLimit;
-    let epoch: number | undefined;
-    let terminalCode = 'OPERATOR_OPERATION_UNKNOWN';
-    let exhaustionReason: DispatcherRefusalReason = 'authority-unverified';
-    let failureClass = 'commit';
-    const live = async (tx: DispatcherJournalTx) => {
-      const [record, currentLease, owner] = await Promise.all([tx.get<AdmissionState>('admission'),
-        tx.get<DispatcherLease>(DISPATCHER_LEASE), tx.get<number>(ownerKey)]);
-      if (!this.#leaseMatches(record, currentLease, generation) || !this.#phaseTokenMatches(currentLease, deliveryToken) || owner !== epoch || controller.signal.aborted
-        || currentLease?.inferenceRecovery?.version !== 1 || currentLease.inferenceRecovery.attemptLimit !== attemptLimit) {
-        throw new Error('Dispatcher inference fenced');
-      }
-    };
-    try {
-      if (!this.#inferenceOwner || this.#inferenceOwner.generation !== generation) {
-        this.#inferenceOwner = { generation, epoch: this.ctx.storage.transaction(async tx => {
-          const currentLease = await tx.get<DispatcherLease>(DISPATCHER_LEASE);
-          if (!this.#leaseMatches(await tx.get<AdmissionState>('admission'), currentLease, generation)
-            || !this.#phaseTokenMatches(currentLease, deliveryToken)) {
-            throw new Error('Dispatcher inference fenced');
-          }
-          const next = (await tx.get<number>(ownerKey) ?? 0) + 1;
-          if (!Number.isSafeInteger(next)) throw new Error('Dispatcher inference owner exhausted');
-          await tx.put(ownerKey, next);
-          return next;
-        }) };
-      }
-      epoch = await this.#inferenceOwner.epoch;
-      const plan = await this.getRuntimePlan();
-      if (!plan) return rejected('OPERATOR_CAPABILITY_DENIED', 403);
-      const prepare = async (attemptTrace: InferenceDiagnosticContext | undefined, pin = true) => {
-        failureClass = 'authority';
-        const { authority, delegation } = await authorizeDispatcherPlan(plan, this.#appEnv);
-        if (controller.signal.aborted || !delegation && !await operatorAccessSessionCurrent(authority.human, authority.accessJwt)
-          || !await this.#dispatcherDeliveryCurrent(generation, deliveryToken)) throw new Error('Dispatcher inference authority expired');
-        return createDispatcherOperation({ plan, env: this.#appEnv, operation: { ...operation, signal: controller.signal },
-          current: () => this.#dispatcherDeliveryCurrent(generation, deliveryToken), diagnosticContext: attemptTrace,
-          privateArchiveSink: await this.#inferenceArchive(attemptTrace, plan),
-          exports: (this.ctx as unknown as { exports: Parameters<typeof createDispatcherOperation>[0]['exports'] }).exports,
-          pinInferenceSelection: !pin ? undefined : async selection => this.ctx.storage.transaction(async tx => {
-            await live(tx);
-            const journal = await loadDispatcherJournal(tx, generation);
-            const key = dispatcherEntryKey(journal, operation.operationId);
-            const record = await tx.get<DispatcherOperationRecord>(key);
-            if (record?.requestDigest !== requestDigest || !record.inference || record.phase === 'unknown') throw new Error('Dispatcher inference identity changed');
-            const pinned = record.inference.selection;
-            if (pinned && (pinned.routeId !== selection.routeId || pinned.reasoningLevel !== selection.reasoningLevel)) {
-              throw new Error('Dispatcher inference route changed');
-            }
-            if (!pinned) await tx.put(key, { ...record, inference: { ...record.inference, selection } });
-          }) });
-      };
-      for (;;) {
-        failureClass = 'commit';
-        const next = await this.ctx.storage.transaction(async tx => {
-          await live(tx);
-          const journal = await loadDispatcherJournal(tx, generation);
-          const key = dispatcherEntryKey(journal, operation.operationId);
-          const record = await tx.get<DispatcherOperationRecord>(key);
-          if (record && record.requestDigest !== requestDigest) return { kind: 'conflict' } as const;
-          if (record?.phase === 'completed') {
-            const cached = await tx.get<DispatcherInferenceResponse>(`dispatcher:response:${operation.operationId}`);
-            if (!cached) throw new Error('Dispatcher inference receipt missing');
-            return { kind: 'cached', response: cached, ordinal: record.ordinal, recoverable: record.inference?.version === 1, operationCount: journal.count } as const;
-          }
-          // Neither an old record nor a terminal unknown record can be upgraded into recovery.
-          if (record && (record.phase !== 'reserved' || record.inference?.version !== 1)) throw new Error('Dispatcher inference is not recoverable');
-          if (!record) {
-            if (journal.count >= operationLimit) return { kind: 'capacity', operationCount: journal.count } as const;
-            const attempt: DispatcherInferenceAttempt = { index: 1, ordinal: journal.nextOrdinal, phase: 'ready', notBefore: Date.now() };
-            await tx.put(inferenceAttemptKey(generation, operation.operationId, 1), attempt);
-            await putDispatcherEntry(tx, journal, operation.operationId, undefined,
-              { generation, requestDigest, phase: 'reserved', ordinal: attempt.ordinal, inference: { version: 1, attempt: 1 },
-                ...(lease.serial ? { phaseBinding: this.#operationPhase(lease, 'inference') } : {}),
-                ...(lease.application ? { deliveryBinding: this.#operationDelivery(lease, 'inference') } : {}) });
-            return { kind: 'ready', attempt, logicalOrdinal: attempt.ordinal, operationCount: journal.count + 1 } as const;
-          }
-          const attemptKey = inferenceAttemptKey(generation, operation.operationId, record.inference!.attempt);
-          let previous = await tx.get<DispatcherInferenceAttempt>(attemptKey);
-          if (!previous) throw new Error('Dispatcher inference attempt missing');
-          if (previous.phase === 'ready') return { kind: 'ready', attempt: previous, logicalOrdinal: record.ordinal, operationCount: journal.count } as const;
-          if (previous.phase === 'in-flight') {
-            if (previous.owner === undefined || previous.owner >= epoch!) throw new Error('Dispatcher inference owner conflict');
-            previous = { ...previous, phase: 'unknown', classification: 'transport' };
-            await tx.put(attemptKey, previous);
-          }
-          if (previous.classification !== 'retryable' && previous.classification !== 'transport') throw new Error('Dispatcher inference cannot recover');
-          if (previous.index >= attemptLimit || journal.count >= operationLimit) return { kind: 'exhausted', operationCount: journal.count } as const;
-          const attempt: DispatcherInferenceAttempt = { index: previous.index + 1, ordinal: journal.nextOrdinal,
-            phase: 'ready', notBefore: Date.now() + inferenceRetryDelay(previous.index, isManagementReceipt(plan.receipt) ? plan.receipt.selection.operator.policy : undefined) };
-          if (attempt.notBefore >= lease.expiresAt) throw new Error('Dispatcher inference deadline reached');
-          await tx.put(attemptKey, { ...previous, successor: attempt.index });
-          await tx.put(inferenceAttemptKey(generation, operation.operationId, attempt.index), attempt);
-          await putDispatcherEntry(tx, journal, operation.operationId, record,
-            { ...record, inference: { ...record.inference!, attempt: attempt.index } }, 1);
-          return { kind: 'ready', attempt, logicalOrdinal: record.ordinal, operationCount: journal.count + 1 } as const;
-        }).catch(async error => this.ctx.storage.transaction(async tx => {
-          // A lost allocation acknowledgement is not a second allocation. Only an
-          // independently retained, unclaimed reservation (or final cache) reconciles it.
-          await live(tx);
-          const journal = await loadDispatcherJournal(tx, generation);
-          const record = await tx.get<DispatcherOperationRecord>(dispatcherEntryKey(journal, operation.operationId));
-          if (record?.requestDigest !== requestDigest || record.inference?.version !== 1) throw error;
-          if (record.phase === 'completed') {
-            const cached = await tx.get<DispatcherInferenceResponse>(`dispatcher:response:${operation.operationId}`);
-            if (cached) return { kind: 'cached', response: cached, ordinal: record.ordinal, recoverable: true, operationCount: journal.count } as const;
-          }
-          const attempt = await tx.get<DispatcherInferenceAttempt>(inferenceAttemptKey(generation, operation.operationId, record.inference.attempt));
-          if (record.phase !== 'reserved' || attempt?.phase !== 'ready' || attempt.owner !== undefined) throw error;
-          return { kind: 'ready', attempt, logicalOrdinal: record.ordinal, operationCount: journal.count } as const;
-        }));
-        if (next.kind === 'conflict') return rejected('OPERATOR_OPERATION_CONFLICT');
-        if (next.kind === 'capacity' || next.kind === 'exhausted') {
-          this.#recordDiagnostic(generation, 'admission', 'failed', 'capacity-exhausted');
-          inferenceDiagnostic(trace, { stage: 'journal', outcome: 'denied', resource: 'inference',
-            operationCount: next.operationCount, operationLimit, inferenceAttemptLimit: attemptLimit });
-          if (next.kind === 'capacity') return rejected('OPERATOR_CAPABILITY_DENIED', 403, 'operation-limit');
-          exhaustionReason = next.operationCount >= operationLimit ? 'operation-limit' : 'authority-unverified';
-          terminalCode = 'OPERATOR_INFERENCE_RECOVERY_EXHAUSTED'; throw new Error('Dispatcher inference exhausted');
-        }
-        if (next.kind === 'cached') {
-          await prepare(trace, next.recoverable);
-          inferenceDiagnostic(trace ? { ...trace, operationOrdinal: next.ordinal } : undefined, { stage: 'journal', outcome: 'cached', resource: 'inference', operationCount: next.operationCount, operationLimit });
-          return next.response;
-        }
-        const attempt = next.attempt;
-        const attemptCorrelation: Correlation = { requestDigest, ...(next.logicalOrdinal === undefined ? {} : { logicalOrdinal: next.logicalOrdinal }),
-          hostAttemptIndex: attempt.index, chargedOrdinal: attempt.ordinal };
-        const attemptTrace = trace ? { ...trace, operationOrdinal: attempt.ordinal } : undefined;
-        if (attempt.notBefore > Date.now()) await this.#boundedDispatcher(lease, () => new Promise<void>((resolve, reject) => {
-          const abort = () => { clearTimeout(timer); controller.signal.removeEventListener('abort', abort); reject(new Error('Dispatcher inference cancelled')); };
-          const timer = setTimeout(() => { controller.signal.removeEventListener('abort', abort); resolve(); }, attempt.notBefore - Date.now());
-          controller.signal.addEventListener('abort', abort, { once: true });
-          if (controller.signal.aborted) abort();
-        }));
-        const perform = await prepare(attemptTrace);
-        failureClass = 'commit';
-        const attemptKey = inferenceAttemptKey(generation, operation.operationId, attempt.index);
-        await this.ctx.storage.transaction(async tx => {
-          await live(tx);
-          const current = await tx.get<DispatcherInferenceAttempt>(attemptKey);
-          if (current?.phase !== 'ready') throw new Error('Dispatcher inference already claimed');
-          await tx.put(attemptKey, { ...current, phase: 'in-flight', owner: epoch });
-        });
-        this.#recordDiagnostic(generation, 'model', 'started', 'none', undefined, attemptCorrelation);
-        inferenceDiagnostic(attemptTrace, { stage: 'inference-attempt', outcome: 'started', resource: 'inference',
-          inferenceAttempt: attempt.index, inferenceAttemptLimit: attemptLimit, operationCount: next.operationCount, operationLimit });
-        let response: DispatcherInferenceResponse | undefined;
-        let classification: NonNullable<DispatcherInferenceAttempt['classification']> = 'transport';
-        let responseFailure: string | undefined;
-        try {
-          response = await this.#boundedDispatcher(lease, async () => {
-            const upstream = await perform();
-            return { status: upstream.status, contentType: upstream.headers.get('content-type') ?? 'application/json',
-              body: upstream.body ? await readDispatcherBody(upstream, controller.signal, byteLimit) : '' };
-          });
-          emitRaw(attemptTrace, 'inference-attempt-response', () => response);
-          classification = classifyDispatcherInference(response, (operation.body as { input: { stream?: boolean } }).input.stream !== false);
-        } catch (error) {
-          if (error instanceof DispatcherAuthorityUnavailable) throw error;
-          emitRaw(attemptTrace, 'inference-attempt-failure', () => error);
-          this.#recordDiagnostic(generation, 'model', 'failed', 'provider-failed', error, attemptCorrelation, 'host', undefined, undefined,
-            [{ operationDigest: hashDiagnostic(operation.operationId), effect: 'none', status: 'unavailable' }]);
-          responseFailure = error instanceof Error && error.message === 'Dispatcher body exceeds limit' ? 'body-limit' : 'body-read';
-          if (error instanceof Error && ['Dispatcher body exceeds limit', 'Dispatcher body encoding invalid'].includes(error.message)) classification = 'permanent';
-        }
-        // A transport rejection is retryable only while the original full authority and pinned route remain current.
-        await prepare(attemptTrace);
-        failureClass = 'commit';
-        const responseDigest = response ? await sha256(response.body) : undefined;
-        await this.ctx.storage.transaction(async tx => {
-          await live(tx);
-          const journal = await loadDispatcherJournal(tx, generation);
-          const key = dispatcherEntryKey(journal, operation.operationId);
-          const record = await tx.get<DispatcherOperationRecord>(key);
-          const current = await tx.get<DispatcherInferenceAttempt>(attemptKey);
-          if (record?.phase !== 'reserved' || record.requestDigest !== requestDigest || record.inference?.attempt !== attempt.index
-            || current?.phase !== 'in-flight' || current.owner !== epoch) throw new Error('Dispatcher inference result superseded');
-          const final = classification === 'usable' || classification === 'final-error';
-          const responseKey = final ? `dispatcher:response:${operation.operationId}` : `${attemptKey}:response`;
-          if (response) await tx.put(responseKey, response);
-          await tx.put(attemptKey, { ...current, phase: response ? 'completed' : 'unknown', classification,
-            ...(response ? { responseKey, responseDigest } : {}) });
-          if (final && response) {
-            await putDispatcherEntry(tx, journal, operation.operationId, record, { ...record, phase: 'completed', responseDigest });
-          }
-        });
-        this.#recordDiagnostic(generation, classification === 'usable' ? 'inference-response' : 'model',
-          classification === 'usable' ? 'completed' : response ? 'failed' : 'unknown', classification === 'usable' ? 'none' : 'response-unusable',
-          undefined, { ...attemptCorrelation, ...(responseDigest ? { responseDigest } : {}) });
-        if (classification === 'usable' && attempt.index > 1) this.#recordDiagnostic(generation, 'recovery', 'recovered', 'none', undefined, attemptCorrelation);
-        inferenceDiagnostic(attemptTrace, { stage: 'inference-attempt', outcome: classification === 'usable' ? 'completed' : response ? 'failed' : 'unknown',
-          resource: 'inference', inferenceAttempt: attempt.index, inferenceAttemptLimit: attemptLimit,
-          operationCount: next.operationCount, operationLimit, inferenceOutcome: classification,
-          ...(responseFailure ? { failureClass: responseFailure } : {}),
-          ...(response ? { status: response.status, responseDigest, ...inferenceResponseObservation(response) } : {}) }, () => response);
-        if ((classification === 'usable' || classification === 'final-error') && response) return response;
-        if (classification === 'permanent') { failureClass = responseFailure ?? 'model-completion'; throw new Error('Dispatcher inference permanent failure'); }
-      }
-    } catch (error) {
-      this.#recordDiagnostic(generation, failureClass === 'authority' ? 'admission' : 'recovery', 'failed',
-        error instanceof DispatcherAuthorityUnavailable ? 'platform-evidence-required' : failureClass === 'authority' ? 'authority-denied' : terminalCode === 'OPERATOR_INFERENCE_RECOVERY_EXHAUSTED' ? 'capacity-exhausted' : 'provider-failed', error, { requestDigest });
-      // A replaced owner's late failure cannot fence its successor. Persistence ambiguity never authorizes I/O.
-      let owns = false;
-      try {
-        owns = epoch !== undefined && await this.ctx.storage.get<number>(ownerKey) === epoch;
-        if (owns) await this.ctx.storage.transaction(async tx => {
-          const currentLease = await tx.get<DispatcherLease>(DISPATCHER_LEASE);
-          if (currentLease?.generation !== generation || !this.#phaseTokenMatches(currentLease, deliveryToken, false)
-            || await tx.get<number>(ownerKey) !== epoch) { owns = false; return; }
-          const journal = await loadDispatcherJournal(tx, generation);
-          const record = await tx.get<DispatcherOperationRecord>(dispatcherEntryKey(journal, operation.operationId));
-          if (record?.requestDigest === requestDigest && record.phase === 'reserved') {
-            await putDispatcherEntry(tx, journal, operation.operationId, record, { ...record, phase: 'unknown' });
-          }
-        });
-        if (owns) {
-          const current = await this.ctx.storage.get<DispatcherLease>(DISPATCHER_LEASE);
-          const journal = await this.ctx.storage.transaction(tx => loadDispatcherJournal(tx, generation));
-          const local = !!current?.application
-            && (terminalCode === 'OPERATOR_INFERENCE_RECOVERY_EXHAUSTED' || ['model-completion', 'body-limit', 'body-read'].includes(failureClass))
-            && journal.count < operationLimit && await this.#dispatcherDeliveryCurrent(generation, deliveryToken);
-          if (local && terminalCode === 'OPERATOR_INFERENCE_RECOVERY_EXHAUSTED') exhaustionReason = 'operation-failed';
-          if (!local) {
-            const fenced = await this.interruptDrive(generation, { boundary: failureClass === 'authority' ? 'admission'
-              : terminalCode === 'OPERATOR_INFERENCE_RECOVERY_EXHAUSTED' ? 'recovery' : 'model',
-              code: error instanceof DispatcherAuthorityUnavailable ? 'platform-evidence-required' : failureClass === 'authority' ? 'authority-denied' : terminalCode === 'OPERATOR_INFERENCE_RECOVERY_EXHAUSTED' ? 'capacity-exhausted' : 'provider-failed' });
-            if (fenced.ok && terminalCode === 'OPERATOR_INFERENCE_RECOVERY_EXHAUSTED') {
-              exhaustionReason = journal.count >= operationLimit ? 'operation-limit' : 'execution-inactive';
-            }
-          }
-        }
-      } catch { /* No fresh inference follows a journal or fence failure. */ }
-      inferenceDiagnostic(trace, { stage: 'response-commit', outcome: 'unknown', resource: 'inference', failureClass }, () => error);
-      return rejected(terminalCode, 409, error instanceof DispatcherRefusal ? error.reason
-        : failureClass === 'authority' ? 'authority-unverified'
-          : terminalCode === 'OPERATOR_INFERENCE_RECOVERY_EXHAUSTED' ? exhaustionReason : 'operation-failed');
-    }
-  }
-
-  /** Abort the actual dynamic child key without deleting original durable SDK storage. */
-  protected abortDispatcherFacet(reason: string): void {
-    (this.ctx as unknown as { facets: { abort(key: string, reason: string): void } }).facets.abort('dispatcher', reason);
-    this.#dispatcher = undefined;
-  }
-
-  /** SDK-owned bookkeeping is retired before a settled generation can be continued. */
-  async #releaseDispatcherSdk(): Promise<void> {
-    const lease = await this.ctx.storage.get<DispatcherLease>(DISPATCHER_LEASE);
-    if (!lease || lease.hosting === 'normal' || lease.sdkReleased || lease.status === 'running' || lease.status === 'admitting') return;
-    const admission = await this.ctx.storage.get<AdmissionState>('admission');
-    if (!admission) return;
-    const trace = this.#captureTrace({ activityId: admission.intent.activityId, generation: lease.generation, loggingEnabled: executionLoggingEnabled(admission.receipt) });
-    inferenceDiagnostic(trace, { stage: 'sdk-release', outcome: 'started' });
-    this.#recordDiagnostic(lease.generation, 'release', 'started');
-    try {
-    // Intent4 only: after the durable generation fence, stop its actual owned child,
-    // including descendants. Bookkeeping cleanup alone cannot stop an SDK callback.
-    if (lease.serial) this.abortDispatcherFacet('Dispatcher generation retired');
-    await this.#serializeDispatcherSchedules(async () => {
-      await this.#facetLifecycle.retire(lease.generation);
-      for (const schedule of await this.scheduler.list()) {
-        if (schedule.callback !== DISPATCHER_SCHEDULE_CALLBACK) continue;
-        const envelope = parseDispatcherSchedule(schedule.payload);
-        if (!envelope) throw new Error('Dispatcher schedule cleanup binding invalid');
-        if (envelope.activityId === admission.intent.activityId && envelope.generation === lease.generation
-          && envelope.inputDigest === lease.inputDigest && envelope.artifactDigest === lease.artifactDigest) {
-          await this.scheduler.cancel(schedule.id);
-        }
-      }
-    });
-    await super._cf_cleanupFacetPrefix([{ className: 'OperatorActivity', name: admission.intent.activityId },
-      { className: 'FlueDispatcherAgent', name: 'dispatcher' }]);
-    const released = await this.ctx.storage.transaction(async tx => {
-      const current = await tx.get<DispatcherLease>(DISPATCHER_LEASE);
-      if (current?.generation === lease.generation) {
-        await tx.put(DISPATCHER_LEASE, { ...current, sdkReleased: true });
-        await tx.delete('dispatcher:keepalive');
-        return true;
-      }
-      return false;
-    });
-    inferenceDiagnostic(trace, { stage: 'sdk-release', outcome: released ? 'completed' : 'unknown', sdkReleased: released });
-    this.#recordDiagnostic(lease.generation, 'release', released ? 'completed' : 'unknown');
-    } catch (error) {
-      inferenceDiagnostic(trace, { stage: 'sdk-release', outcome: 'failed', failureClass: 'sdk-cleanup' });
-      this.#recordDiagnostic(lease.generation, 'release', 'failed', 'cleanup-failed', error);
-      throw error;
-    }
-  }
-
-  async #dispatcherPath(path: unknown): Promise<DispatcherFacetPath> {
-    const admission = await this.ctx.storage.get<AdmissionState>('admission');
-    if (!admission || !Array.isArray(path) || path.length !== 2
-      || path.some(segment => !segment || typeof segment !== 'object' || Array.isArray(segment)
-        || Object.keys(segment).length !== 2)
-      || path[0].className !== 'OperatorActivity' || path[0].name !== admission.intent.activityId
-      || path[1].className !== 'FlueDispatcherAgent' || path[1].name !== 'dispatcher') {
-      throw new Error('Dispatcher facet path denied');
-    }
-    return dispatcherSchedulePath(admission.intent.activityId);
-  }
-
-  #serializeDispatcherSchedules<T>(run: () => Promise<T>): Promise<T> {
-    const next = this.#dispatcherScheduleQueue.then(run);
-    this.#dispatcherScheduleQueue = next.then(() => undefined, () => undefined);
-    return next;
-  }
-
-  async #dispatcherSchedules(generation: number, method: DispatcherSdkMethod, args: unknown[]): Promise<unknown> {
-    if (!await this.dispatcherGenerationCurrent(generation)) throw new Error('Dispatcher SDK generation changed');
-    const [admission, lease] = await Promise.all([this.ctx.storage.get<AdmissionState>('admission'),
-      this.ctx.storage.get<DispatcherLease>(DISPATCHER_LEASE)]);
-    if (!this.#leaseMatches(admission, lease, generation) || !admission || !lease) {
-      throw new Error('Dispatcher SDK generation changed');
-    }
-    const owned = (await this.scheduler.list()).flatMap(schedule => {
-      if (schedule.callback !== DISPATCHER_SCHEDULE_CALLBACK) return [];
-      const envelope = parseDispatcherSchedule(schedule.payload);
-      return envelope?.activityId === admission.intent.activityId && envelope.generation === generation
-        && envelope.inputDigest === lease.inputDigest && envelope.artifactDigest === lease.artifactDigest
-        ? [{ schedule, envelope }] : [];
-    });
-    if (!await this.dispatcherGenerationCurrent(generation)) throw new Error('Dispatcher SDK generation changed');
-    if (method === '_cf_scheduleForFacet' || method === '_cf_scheduleEveryForFacet') {
-      const options = z.strictObject({ idempotent: z.boolean().optional(), _idempotent: z.boolean().optional() })
-        .optional().parse(args[4]);
-      const when = args[1];
-      if (!(when instanceof Date) && typeof when !== 'number') throw new Error('Dispatcher callback denied');
-      if (method === '_cf_scheduleEveryForFacet' && typeof when !== 'number') throw new Error('Dispatcher callback denied');
-      if (owned.length >= 128) throw new Error('Dispatcher schedule limit');
-      const type = method === '_cf_scheduleEveryForFacet' ? 'interval' : when instanceof Date ? 'scheduled' : 'delayed';
-      const idempotent = type === 'interval' ? options?._idempotent !== false : options?.idempotent === true;
-      const existing = idempotent && owned.find(({ schedule, envelope }) => schedule.type === type
-        && envelope.original.payload === null && (type !== 'interval' || schedule.type === 'interval' && schedule.intervalSeconds === when));
-      if (existing) return { schedule: projectChildSchedule(existing.schedule, existing.envelope), created: false };
-      const envelope = dispatcherScheduleEnvelope({ activityId: admission.intent.activityId, generation,
-        inputDigest: lease.inputDigest, artifactDigest: lease.artifactDigest });
-      // The child executor retains its own original retry policy. One host attempt
-      // avoids multiplying application retries; platform failures still propagate.
-      const schedule = type === 'interval' && typeof when === 'number'
-        ? await this.scheduler.every(when, DISPATCHER_SCHEDULE_CALLBACK, envelope, { idempotent: false, retry: { maxAttempts: 1 } })
-        : await this.scheduler.set(when, DISPATCHER_SCHEDULE_CALLBACK, envelope, { idempotent: false, retry: { maxAttempts: 1 } });
-      if (!await this.dispatcherGenerationCurrent(generation)) {
-        await this.scheduler.cancel(schedule.id);
-        throw new Error('Dispatcher SDK generation changed');
-      }
-      return { schedule: projectChildSchedule(schedule, envelope, true), created: true };
-    }
-    if (method === '_cf_getScheduleForFacet' || method === '_cf_cancelScheduleForFacet') {
-      const id = z.string().regex(/^[A-Za-z0-9:._-]{1,128}$/).parse(args[1]);
-      const entry = owned.find(({ schedule }) => schedule.id === id);
-      if (method === '_cf_getScheduleForFacet') return entry && projectChildSchedule(entry.schedule, entry.envelope);
-      return entry && await this.scheduler.cancel(id) ? { ok: true, callback: '__flueWakeAgentSubmissions' } : { ok: false };
-    }
-    if (method === '_cf_listSchedulesForFacet') {
-      const criteria = z.strictObject({ id: z.string().regex(/^[A-Za-z0-9:._-]{1,128}$/).optional(),
-        type: z.enum(['scheduled', 'delayed', 'cron', 'interval']).optional(),
-        timeRange: z.strictObject({ start: z.date().optional(), end: z.date().optional() }).optional(),
-      }).optional().parse(args[1]);
-      return owned.map(({ schedule, envelope }) => projectChildSchedule(schedule, envelope)).filter(schedule =>
-        (!criteria?.id || schedule.id === criteria.id) && (!criteria?.type || schedule.type === criteria.type)
-        && (!criteria?.timeRange?.start || schedule.time >= Math.floor(criteria.timeRange.start.getTime() / 1000))
-        && (!criteria?.timeRange?.end || schedule.time <= Math.floor(criteria.timeRange.end.getTime() / 1000)));
-    }
-    throw new Error('Dispatcher schedule method denied');
-  }
-
-  /** Root-owned alarm callback; original generation is checked before any child construction. */
-  async dispatchDispatcherSchedule(payload: unknown, schedule: Schedule<unknown>): Promise<void> {
-    const envelope = parseDispatcherSchedule(payload);
-    if (!envelope || schedule.callback !== DISPATCHER_SCHEDULE_CALLBACK) throw new Error('Dispatcher schedule binding denied');
-    const lease = await this.ctx.storage.get<DispatcherLease>(DISPATCHER_LEASE);
-    if (!lease || lease.generation !== envelope.generation || lease.inputDigest !== envelope.inputDigest
-      || lease.artifactDigest !== envelope.artifactDigest || !await this.dispatcherGenerationCurrent(envelope.generation)) {
-      await this.scheduler.cancel(schedule.id);
-      return;
-    }
-    const path = dispatcherSchedulePath(envelope.activityId);
-    await this.#dispatcherPath(path);
-    const child = await this.#dispatcherFacet(lease);
-    if (!await this.dispatcherGenerationCurrent(envelope.generation)) return;
-    if (!await child._cf_dispatchScheduledCallback(path, childScheduleRow(schedule, envelope))) {
-      throw new Error('Dispatcher scheduled child callback was not handled');
-    }
-  }
-
-  /** The exact pinned SDK list, never a general RPC reflector. Original generation is rechecked here. */
-  async dispatcherBridge(generation: number, method: DispatcherSdkMethod, args: unknown[]): Promise<unknown> {
-    const family: Boundary = method === '_cf_releaseFacetKeepAlive' || method === '_cf_unregisterFacetRun' ? 'release' : 'scheduling';
-    try {
-      const result = await this.#dispatcherBridgeBound(generation, method, args);
-      this.#recordDiagnostic(generation, family, 'completed');
-      return result;
-    } catch (error) {
-      this.#recordDiagnostic(generation, family, 'failed', family === 'release' ? 'cleanup-failed' : 'unclassified', error);
-      throw error;
-    }
-  }
-
-  async #dispatcherBridgeBound(generation: number, method: DispatcherSdkMethod, args: unknown[]): Promise<unknown> {
-    this.#resumeDispatcherOnEntry();
-    if (!DISPATCHER_SDK_METHODS.includes(method) || !Array.isArray(args)
-      || new TextEncoder().encode(JSON.stringify(args)).byteLength > 64 * 1024
-      || !await this.dispatcherGenerationCurrent(generation)) throw new Error('Dispatcher SDK authority denied');
-    if (method === '_cf_releaseFacetKeepAlive') {
-      const tokens = await this.ctx.storage.get<Record<string, number>>('dispatcher:keepalive') ?? {};
-      if (typeof args[0] !== 'string' || !Object.hasOwn(tokens, args[0]) || tokens[args[0]] !== generation) {
-        throw new Error('Dispatcher keepalive denied');
-      }
-      this.#facetLifecycle.release(generation, args[0]);
-      delete tokens[args[0]];
-      await this.ctx.storage.put('dispatcher:keepalive', tokens);
-      return;
-    }
-    const ownerPath = await this.#dispatcherPath(args[0]);
-    if (method === '_cf_scheduleForFacet' || method === '_cf_scheduleEveryForFacet') {
-      const when = args[1];
-      const delay = when instanceof Date ? (when.getTime() - Date.now()) / 1000 : when;
-      if (typeof delay !== 'number' || !Number.isFinite(delay) || delay < 0 || delay > 30
-        || (method === '_cf_scheduleEveryForFacet' && delay < 1)
-        || args[2] !== '__flueWakeAgentSubmissions' || args[3] !== undefined) {
-        throw new Error('Dispatcher callback denied');
-      }
-    }
-    if (['_cf_scheduleForFacet', '_cf_scheduleEveryForFacet', '_cf_getScheduleForFacet',
-      '_cf_listSchedulesForFacet', '_cf_cancelScheduleForFacet'].includes(method)) {
-      return this.#serializeDispatcherSchedules(() => this.#dispatcherSchedules(generation, method, args));
-    }
-    if (['_cf_registerFacetRun', '_cf_unregisterFacetRun'].includes(method)
-      && (typeof args[1] !== 'string' || !/^[A-Za-z0-9:._-]{1,128}$/.test(args[1]))) throw new Error('Dispatcher SDK identity denied');
-    if (!await this.dispatcherGenerationCurrent(generation)) throw new Error('Dispatcher SDK generation changed');
-    // This activity grants no subagent connections. Answer the pinned SDK's
-    // connection-free facet protocol without exposing parent connections or data.
-    if (method === '_cf_subAgentConnectionMetas') return [];
-    if (method === '_cf_broadcastToSubAgent') return;
-    if (method === '_cf_acquireFacetKeepAlive') {
-      const tokens = await this.ctx.storage.get<Record<string, number>>('dispatcher:keepalive') ?? {};
-      if (Object.keys(tokens).length >= 64) throw new Error('Dispatcher keepalive limit');
-      const token = await this.#facetLifecycle.acquire(generation);
-      try {
-        await this.ctx.storage.transaction(async tx => {
-          const record = await tx.get<AdmissionState>('admission');
-          const lease = await tx.get<DispatcherLease>(DISPATCHER_LEASE);
-          if (!this.#leaseMatches(record, lease, generation)) throw new Error('Dispatcher SDK generation changed');
-          const current = await tx.get<Record<string, number>>('dispatcher:keepalive') ?? {};
-          await tx.put('dispatcher:keepalive', { ...current, [token]: generation });
-        });
-        return token;
-      } catch (error) { this.#facetLifecycle.release(generation, token); throw error; }
-    }
-    if (method === '_cf_registerFacetRun') {
-      await this.#serializeDispatcherSchedules(async () => {
-        if (!await this.dispatcherGenerationCurrent(generation)) throw new Error('Dispatcher SDK generation changed');
-        await this.#facetLifecycle.register(generation, ownerPath, z.string().parse(args[1]));
-      });
-      return;
-    }
-    if (method === '_cf_unregisterFacetRun') {
-      await this.#serializeDispatcherSchedules(() => this.#facetLifecycle.unregister(generation, z.string().parse(args[1])));
-      // A real SDK run-finish event wakes the existing owner. It is NOT terminal proof:
-      // reconciliation still requires the exact original submission settlement. Retain
-      // a wake that arrives during a read, rather than waiting5seconds for every PR.
-      if (this.#reconciling) this.#dispatcherTerminalWake = true;
-      else this.ctx.waitUntil(this.reconcileDispatcherLease({ generation }));
-      return;
-    }
-    throw new Error('Dispatcher SDK method denied');
-  }
-
-  async recoverDispatcherFiber(_payload: unknown, schedule: Schedule<unknown>): Promise<void> {
-    await this.#facetLifecycle.recover(schedule, (generation, path) => this._cf_checkRunFibersForFacet(path, generation));
-  }
-
-  async _cf_checkRunFibersForFacet(ownerPath: DispatcherFacetPath, generation?: number): Promise<number> {
-    this.#resumeDispatcherOnEntry();
-    await this.#dispatcherPath(ownerPath);
-    const lease = await this.ctx.storage.get<DispatcherLease>(DISPATCHER_LEASE);
-    if (!lease || (generation !== undefined && generation !== lease.generation)) return 0;
-    const authority = await this.#readDispatcherGeneration(lease.generation);
-    if (authority === 'unavailable') throw new Error('Dispatcher authority unavailable');
-    if (authority !== 'current') return 0;
-    const child = await this.#dispatcherFacet(lease);
-    if (!await this.dispatcherGenerationCurrent(lease.generation)) throw new Error('Dispatcher SDK generation changed');
-    return child._cf_checkRunFibersForFacet(ownerPath);
-  }
-
   private browserSummary(state: AdmissionState, lease?: DispatcherLease): OperatorBrowserSummary {
     const executionStatus = state.drive?.status ?? 'queued';
     const terminal = executionStatus === 'completed' || executionStatus === 'failed';
-    const released = this.sdkCleanupReleased(state, lease);
     const safeText = (value: unknown, max = 128): string | null =>
       typeof value === 'string' && value.length <= max && /^[\p{L}\p{N} ._/#-]+$/u.test(value) ? value : null;
     let name: string | null = null;
@@ -6476,55 +3739,30 @@ export class OperatorActivity extends Agent {
       }
     } catch { /* no safe context */ }
     const checkpoint = state.drive?.checkpoint;
-    let progress = lease?.application ? (executionStatus === 'running' ? `Delivery ${lease.application.delivery.ordinal}` : null)
+    const progress = lease?.application ? (executionStatus === 'running' ? `Delivery ${lease.application.delivery.ordinal}` : null)
       : checkpoint && typeof checkpoint === 'object' && !Array.isArray(checkpoint)
       ? safeText((checkpoint as Record<string, unknown>).stage) : null;
-    if (!progress && executionStatus === 'running' && lease?.hosting === 'normal' && lease.serial) {
-      const phase = lease.serial.current.phase;
-      const total = lease.serial.targets?.length;
-      progress = lease.status === 'admitting' ? 'Awaiting SDK admission receipt'
-        : phase.kind === 'target' ? `PR #${phase.target.pullRequest} - target ${phase.index + 1}${total ? `/${total}` : ''}`
-          : phase.kind === 'discovery' ? 'Discovery phase' : 'Final assessment phase';
-    }
     // Application results stay opaque: only validated optional display metadata enters the owner index.
     let resultSummary: OperatorBrowserSummary['resultSummary'];
     const result = state.drive?.result;
     if (lease?.application && executionStatus === 'completed' && result && typeof result === 'object' && !Array.isArray(result)) {
       resultSummary = parseOperatorResultSummary((result as Record<string, unknown>).resultSummary);
     }
-    // Historical nonapplication reports retain their admitted-repository interpretation.
-    if (!lease?.application && terminal && repository && result && typeof result === 'object' && !Array.isArray(result)) {
-      const report = result as Record<string, unknown>;
-      if (report.repository === repository && Array.isArray(report.results) && report.results.length <= 1024
-        && report.results.every(item => item && typeof item === 'object' && !Array.isArray(item)
-          && Number.isSafeInteger(item.pullRequest) && item.pullRequest > 0 && typeof item.outcome === 'string')) {
-        resultSummary = { assessed: report.results.length, merged: 0, notMerged: 0, deferred: 0, unknown: 0 };
-        for (const item of report.results) {
-          const key = item.outcome === 'MERGED' ? 'merged' : item.outcome === 'NOT_MERGED' ? 'notMerged'
-            : item.outcome === 'DEFERRED' ? 'deferred' : 'unknown';
-          resultSummary[key]++;
-        }
-      }
-    }
     return { activityId: state.intent.activityId, operatorId: state.intent.operatorId,
       ...(name ? { operatorName: name } : {}), ...(version ? { version } : {}), ...(resultSummary ? { resultSummary } : {}),
       ...(context ? { context } : {}), ...(progress ? { progress } : {}), executionStatus,
       ...(state.inferenceSelection ? { inferenceSelection: { ...state.inferenceSelection,
         ...(state.receipt && isManagementReceipt(state.receipt) ? { reasoningSource:
-          state.dispatcherNativeReasoningInherited || state.receipt.selection.installation.piReasoningOverride === undefined
+          state.receipt.selection.installation.piReasoningOverride === undefined
             ? 'inherited' as const : 'installation' as const } : {}) } } : {}),
       ...(state.configuredSelection ? { inferenceSelection: state.configuredSelection.source === 'managed'
         ? { source: 'managed' as const, routeId: state.configuredSelection.routeId, reasoningLevel: state.configuredSelection.reasoningLevel }
-        : { ...state.configuredSelection, reasoningSource:
-          !state.dispatcherNativeReasoningInherited && state.receipt && isManagementReceipt(state.receipt)
-            && state.receipt.selection.installation.piReasoningOverride !== undefined
-            ? 'installation' as const : 'inherited' as const } } : {}),
+        : { ...state.configuredSelection, reasoningSource: 'inherited' as const } } : {}),
       ...(state.authFailure ? { authFailure: state.authFailure } : {}),
       cleanupStatus: neverStartedDispatcherCancellation(state, lease) ? 'stopped'
-        : released === true ? 'released' : executionStatus === 'cancel-requested' ? 'stopping'
-        : released === false ? 'pending' : terminal ? 'unknown' : 'pending',
+        : lease?.aborted ? 'stopped' : executionStatus === 'cancel-requested' ? 'stopping' : terminal ? 'unknown' : 'pending',
       collectionStatus: state.browserCollectionConsumed ? 'consumed' : terminal ? 'ready' : 'unavailable',
-      attention: executionStatus === 'failed' || executionStatus === 'unknown' || (terminal && !state.browserCollectionConsumed),
+      attention: lease?.application?.attention === true || executionStatus === 'failed' || executionStatus === 'unknown' || (terminal && !state.browserCollectionConsumed),
       sessionId: null, source: null, updatedAt: state.updatedAt ?? Date.now() };
   }
 
@@ -6544,17 +3782,6 @@ export class OperatorActivity extends Agent {
       raw?.record('activity-summary-error', () => error);
       /* execution state remains authoritative; the safe index can reconcile later */
     }
-  }
-
-  private sdkCleanupReleased(state: AdmissionState, lease?: DispatcherLease): boolean | undefined {
-    if (!state.drive || !state.receipt || !isManagementReceipt(state.receipt)
-      || state.receipt.selection.operator.profile !== 'dispatcher') return undefined;
-    if (lease?.hosting === 'normal') return undefined;
-    return !!lease && (lease.generation === state.drive.generation
-      || (state.drive.status === 'unknown' || state.drive.status === 'cancel-requested')
-        && lease.status === 'unknown' && state.drive.generation === lease.generation + 1)
-      && lease.inputDigest === state.receipt.intentDigest
-      && lease.artifactDigest === state.receipt.selection.release.bundleDigest && lease.sdkReleased === true;
   }
 
   async #dispatcherDiagnosticState(): Promise<{ admission?: AdmissionState; lease?: DispatcherLease; journal?: DispatcherJournal }> {
@@ -6607,25 +3834,11 @@ export class OperatorActivity extends Agent {
         for (const { key, record } of latest) {
           if (Date.now() >= inspectionDeadline) return unavailable('read-timeout');
           const operationId = key.slice(prefix.length);
-          const current = record.inference?.version === 1
-            ? await this.ctx.storage.get<DispatcherInferenceAttempt>(inferenceAttemptKey(journal.generation,
-              operationId, record.inference.attempt)) : undefined;
-          const attempt = current?.index === record.inference?.attempt ? current : undefined;
-          const phaseBinding = record.phaseBinding;
-          records.push({ operationDigest: await sha256(operationId), ordinal: record.ordinal ?? null,
+          records.push({ ...projectDispatcherOperationEvidence(record), operationDigest: await sha256(operationId), ordinal: record.ordinal ?? null,
             status: record.phase, requestDigest: digest(record.requestDigest), responseDigest: digest(record.responseDigest),
-            binding: phaseBinding ? {
-              scope: phaseBinding.submissionId === lease.submissionId ? 'requested' : 'other',
-              submissionDigest: await sha256(phaseBinding.submissionId), deliveryDigest: await sha256(phaseBinding.deliveryToken),
-              phase: phaseBinding.phase.kind, phaseIndex: phaseBinding.phase.kind === 'target' ? phaseBinding.phase.index : null,
-              resource: (['inference', 'source', 'comment', 'merge', 'pull-request', 'files', 'checks',
-                'release-notes', 'upstream-guide', 'changed-compose', 'open-pull-requests'] as const)
-                .find(resource => resource === phaseBinding.resource) ?? 'unknown',
-            } : null,
-            hostInference: attempt ? { index: attempt.index, ordinal: attempt.ordinal, status: attempt.phase,
-              classification: attempt.classification ?? 'unknown', responseDigest: digest(attempt.responseDigest) } : null });
+            binding: null,
+            hostInference: null });
         }
-        // Charged retries increase journal.count without creating logical operation entries.
         return { status: 'available', generation: journal.generation, selection: 'highest-logical-ordinals',
           scan: complete ? 'complete' : 'bounded', inspectedEntries,
           omittedEntries: !complete || inspectedEntries > records.length, records };
@@ -6634,6 +3847,40 @@ export class OperatorActivity extends Agent {
       })]);
     } catch { return unavailable('read-failed'); }
     finally { clearTimeout(timer); }
+  }
+
+  /** A receipt-shaped log, tool result or HTTP status cannot satisfy this check. */
+  async #retainedDelivery(state: Pick<DiagnosticReadState, 'binding' | 'activityId' | 'ownerKey'>, digest: string) {
+    const { generation, inputDigest, artifactDigest } = state.binding;
+    const parsed = applicationDeliveryProofSchema.safeParse(await this.ctx.storage.get(applicationDeliveryKey(generation, digest)));
+    if (!parsed.success) return;
+    const proof = parsed.data;
+    if (proof.generation === generation && proof.inputDigest === inputDigest && proof.artifactDigest === artifactDigest
+      && proof.delivery.digest === digest && proof.ownerKey === state.ownerKey && proof.activityId === state.activityId
+      && validDelivery(proof)) return proof;
+  }
+
+  async #assessmentStatus(admission: AdmissionState, lease: DispatcherLease): Promise<Pick<DiagnosticReadState,
+    'rootDigest' | 'deliveryDigest' | 'submissionDigest' | 'settlement'>> {
+    const { assessment, receipt } = lease;
+    if (!receipt) return { settlement: assessment ? 'unconfirmed' : 'not-requested' };
+    if (!deliveryReceiptSchema.safeParse(receipt).success) return { settlement: 'unconfirmed' };
+    if (assessment) {
+      try { verifyAssessmentIntent(assessment); } catch { return { settlement: 'unconfirmed' }; }
+      const { rootDigest, submissionDigest, deliveryDigest } = assessmentScope(lease);
+      if (!submissionDigest || !assessment.id.startsWith(`${admission.intent.activityId}.`) || !Number.isSafeInteger(assessment.attempts)
+        || assessment.attempts < 1 || assessment.binding !== assessmentBinding(assessment.id, lease.application)) return { settlement: 'unconfirmed' };
+      if (lease.status === 'unknown' && lease.fencedSettlement?.submissionDigest === submissionDigest) {
+        return { rootDigest, submissionDigest, deliveryDigest, settlement: lease.fencedSettlement.outcome };
+      }
+      return { rootDigest, submissionDigest, deliveryDigest,
+        settlement: lease.aborted ? 'aborted' : lease.status === 'running' ? 'pending' : 'unconfirmed' };
+    }
+    const proof = await this.#retainedDelivery({ activityId: admission.intent.activityId, ownerKey: admission.ownerKey,
+      binding: lease }, hashDiagnostic(receipt.requestId));
+    if (!proof || !sameApplicationValue(receipt, proof.receipt)) return { settlement: 'unconfirmed' };
+    const { rootDigest, submissionDigest, deliveryDigest } = receiptCorrelation(receipt, proof.receipt);
+    return { rootDigest, submissionDigest, deliveryDigest, settlement: proof.outcome === 'completed' ? 'answered' : proof.reason };
   }
 
   /** Owner v2 reads use only original retained parent metadata; never acquire a child or renew authority. */
@@ -6649,22 +3896,24 @@ export class OperatorActivity extends Agent {
           const artifactDigest = lease?.artifactDigest ?? admission.diagnosticBinding?.artifactDigest ?? admission.executionContext?.artifactDigest;
           const inputDigest = lease?.inputDigest ?? admission.diagnosticBinding?.inputDigest ?? admission.receipt?.intentDigest;
           if (!artifactDigest || !inputDigest) return null;
+          const currentJournal = lease && journalValid(journal, lease.generation) ? journal : undefined;
+          const captureGeneration = this.#captureGeneration(admission, lease);
           return { ownerKey: admission.ownerKey, activityId: admission.intent.activityId,
             binding: { generation: lease?.generation ?? admission.diagnosticBinding?.generation ?? admission.drive?.generation ?? 0, artifactDigest, inputDigest },
             bindingValid: lease ? this.#diagnosticBindingValid(admission, lease) : !!admission.diagnosticBinding
               && artifactDigest === admission.executionContext?.artifactDigest && inputDigest === admission.receipt?.intentDigest,
             expectedIndex: admission.diagnosticsVersion === 1,
             logging: executionLoggingEnabled(admission.receipt), status: admission.drive?.status,
-            operations: journal?.generation === lease?.generation && typeof journal?.nextOrdinal === 'number'
-              && Number.isSafeInteger(journal.nextOrdinal) && journal.nextOrdinal >= 0 ? journal.nextOrdinal : null,
-            provenance: lease?.sdkProvenance ?? null, publicSdkVersion: lease?.publicSdkVersion, rootDigest: lease?.rootDigest
-              ?? (lease?.serial?.current.receipt?.uid ? hashDiagnostic(lease.serial.current.receipt.uid) : undefined),
-            submissionId: lease?.submissionId, fence: admission.diagnosticFence,
-            recorderUnavailable: admission.diagnosticRecorderUnavailable,
-            sdkRetired: !!lease && (lease.sdkReleased === true || lease.status === 'unknown' || lease.status === 'settled'
-              || admission.drive?.generation !== lease.generation) };
+            rawCapture: options.view === 'summary' && captureGeneration
+              ? captureCounts(this.ctx.storage, capturePin(captureGeneration, admission)) : undefined,
+            operations: currentJournal?.nextOrdinal ?? null, unresolved: currentJournal?.unresolved ?? null,
+            ...(lease ? await this.#assessmentStatus(admission, lease) : {}), lastHandoff: lease?.lastHandoff,
+            collection: admission.browserCollectionConsumed && admission.drive?.status === 'completed' ? 'collected' : 'unconfirmed',
+            cleanup: lease?.aborted ? 'aborted' : 'unconfirmed',
+            authFailure: admission.authFailure, fence: admission.diagnosticFence, functionalFailure: lease?.functionalFailure,
+            recorderUnavailable: admission.diagnosticRecorderUnavailable };
         },
-        projectOperation: async (id, raw, legacy, state, generation): Promise<OperationRecord> => {
+        projectOperation: async (id, raw, state, generation): Promise<OperationRecord> => {
           if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new Error('Invalid operation metadata');
           const entry = raw as DispatcherOperationRecord;
           if (!Number.isSafeInteger(generation) || generation < 0 || generation > state.binding.generation
@@ -6672,30 +3921,36 @@ export class OperatorActivity extends Agent {
           const safeNumber = (value: unknown) => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : null;
           const digest = (value: unknown) => syncDigest.safeParse(value).success ? value as string : null;
           const operationDigest = hashDiagnostic(id);
-          const phase = entry.phaseBinding;
-          let binding: DispatcherOperationDiagnostics['records'][number]['binding'] = null;
-          if (phase && typeof phase.submissionId === 'string' && phase.submissionId.length <= 512
-            && typeof phase.deliveryToken === 'string' && phase.deliveryToken.length <= 512
-            && ['discovery', 'target', 'final'].includes(phase.phase?.kind)) {
-            binding = { scope: phase.submissionId === state.submissionId ? 'requested' : 'other',
-              submissionDigest: hashDiagnostic(phase.submissionId), deliveryDigest: hashDiagnostic(phase.deliveryToken),
-              phase: phase.phase.kind, phaseIndex: phase.phase.kind === 'target' ? safeNumber(phase.phase.index) : null,
-              resource: (['inference', 'source', 'comment', 'merge', 'pull-request', 'files', 'checks', 'release-notes',
-                'upstream-guide', 'changed-compose', 'open-pull-requests'] as const).find(resource => resource === phase.resource) ?? 'unknown' };
-          }
-          let hostInference: DispatcherOperationDiagnostics['records'][number]['hostInference'] = null;
-          if (entry.inference?.version === 1 && safeNumber(entry.inference.attempt) !== null) {
-            const attempt = await this.ctx.storage.get<DispatcherInferenceAttempt>(inferenceAttemptKey(generation, id, entry.inference.attempt));
-            if (attempt?.index === entry.inference.attempt && safeNumber(attempt.ordinal) !== null
-              && ['ready', 'in-flight', 'completed', 'unknown'].includes(attempt.phase)) hostInference = {
-              index: attempt.index, ordinal: attempt.ordinal, status: attempt.phase,
-              classification: (['usable', 'final-error', 'retryable', 'permanent', 'transport', 'unknown'] as const)
-                .find(value => value === attempt.classification) ?? 'unknown', responseDigest: digest(attempt.responseDigest) };
+          const ordinal = safeNumber(entry.ordinal);
+          const token = entry.model?.delivery ?? entry.step?.delivery;
+          const deliveryDigest = digest(entry.consumed?.deliveryDigest) ?? (typeof token === 'string' && token ? hashDiagnostic(token) : null);
+          const instance = entry.model?.assessmentId ?? (entry.step?.scope === 'tool' ? entry.step.assessmentId : undefined);
+          const proof = deliveryDigest && generation === state.binding.generation
+            ? await this.#retainedDelivery(state, deliveryDigest) : undefined;
+          const taskId = entry.step?.scope === 'tool' ? safeNumber(entry.step.taskId) : null;
+          const turn = safeNumber(entry.model?.turn);
+          const correlation: Correlation = { ...(ordinal === null ? {} : { logicalOrdinal: ordinal }),
+            ...(taskId === null ? {} : { taskId, toolCallDigest: digest(entry.step?.toolCallDigest) ?? undefined }), ...(turn === null ? {} : { hostAttemptIndex: turn }),
+            ...(deliveryDigest ? { deliveryDigest } : {}), ...(instance ? { rootDigest: hashDiagnostic(instance) } : {}) };
+          let association: OperationRecord['association'] = 'unassociated';
+          if (proof && (instance || entry.consumed)) {
+            const scope = receiptCorrelation(proof.receipt, proof.receipt);
+            if (entry.consumed ? entry.step?.scope !== 'application' || !sameApplicationValue(entry.consumed, scope)
+              : proof.receipt.id !== instance || proof.receipt.requestId !== token) association = 'changed-binding';
+            else {
+              Object.assign(correlation, scope);
+              association = 'verified';
+            }
+          } else if (instance && !entry.consumed && generation === state.binding.generation && state.submissionDigest
+            && state.deliveryDigest === deliveryDigest && state.rootDigest === correlation.rootDigest) {
+            // A live or fenced receipt can have unresolved operations and thus no
+            // completed delivery proof. Match both instance and delivery, not turn.
+            correlation.submissionDigest = state.submissionDigest;
+            association = 'verified';
           }
           return { kind: 'operation', id: `o-${generation}-${operationDigest}`, generation, ...projectDispatcherOperationEvidence(entry),
-            operationDigest, ordinal: safeNumber(entry.ordinal), status: entry.phase, requestDigest: digest(entry.requestDigest),
-            responseDigest: digest(entry.responseDigest), binding, hostInference, availability: 'retained',
-            association: legacy ? 'legacy' : binding ? 'verified' : 'unassociated' };
+            operationDigest, ordinal, status: entry.phase, requestDigest: digest(entry.requestDigest),
+            responseDigest: digest(entry.responseDigest), binding: null, hostInference: null, availability: 'retained', correlation, association };
         } }, options);
       return value ? { status: 200, value } : { status: 404, code: 'NOT_FOUND' };
     } catch (error) {
@@ -6716,73 +3971,32 @@ export class OperatorActivity extends Agent {
       state.admission?.executionContext?.artifactDigest, state.admission?.drive?.generation,
       state.admission?.drive?.status, state.lease, state.journal]);
     const original = binding(before);
+    const observed = lease && this.#diagnosticBindingValid(admission, lease) ? await this.#assessmentStatus(admission, lease) : undefined;
     const parent: DispatcherActivityDiagnostics['parent'] = {
       admissionPhase: admission.phase, driveGeneration: admission.drive?.generation ?? null,
       executionStatus: admission.drive?.status ?? 'queued', updatedAt: admission.updatedAt ?? null,
       checkpointPresent: admission.drive?.checkpoint != null, resultPresent: admission.drive?.result != null,
       lease: lease ? { generation: lease.generation, status: lease.status,
         artifactDigest: lease.artifactDigest, inputDigest: lease.inputDigest, expiresAt: lease.expiresAt,
-        expired: lease.expiresAt <= Date.now(), sdkReleased: lease.sdkReleased === true,
-        projectionPresent: lease.projection !== undefined,
-        submissionDigest: lease.submissionId ? await sha256(lease.submissionId) : null,
-        settledSubmissionDigest: lease.settledSubmissionId ? await sha256(lease.settledSubmissionId) : null,
-        phase: lease.serial?.current.phase.kind ?? 'single',
-        phaseIndex: lease.serial?.current.phase.kind === 'target' ? lease.serial.current.phase.index : null,
-        deliveryDigest: lease.serial ? await sha256(lease.serial.current.deliveryToken) : null,
-        receiptPresent: !!lease.serial?.current.receipt || !!lease.submissionId,
-        previousPhases: lease.serial?.previous.length ?? 0, targetCount: lease.serial?.targets?.length ?? null,
-        resultCount: lease.serial?.results.length ?? null } : null,
+        expired: lease.expiresAt <= Date.now(), sdkReleased: false, projectionPresent: false,
+        submissionDigest: observed?.submissionDigest ?? null,
+        settledSubmissionDigest: observed?.settlement && ['answered', 'faulted', 'model_error', 'interrupted', 'reset', 'aborted'].includes(observed.settlement)
+          ? observed.submissionDigest ?? null : null,
+        phase: 'single', phaseIndex: null, deliveryDigest: observed?.submissionDigest && lease.receipt
+          ? hashDiagnostic(lease.receipt.requestId) : hashDiagnostic(lease.application.delivery.token),
+        receiptPresent: !!lease.receipt, previousPhases: 0, targetCount: null, resultCount: null } : null,
       journal: journal ? { generation: journal.generation, count: journal.count,
         unresolved: journal.unresolved, nextOrdinal: journal.nextOrdinal } : null,
       operations: operationsUnavailable('no-journal', journal?.generation ?? null),
       reconciliationInFlight: this.#reconciling !== undefined,
-      facetCachePresent: this.#dispatcher !== undefined,
+      facetCachePresent: false,
     };
     const capturedAt = new Date().toISOString();
     parent.operations = await this.#dispatcherOperationDiagnostics(admission, lease, journal, inspectionDeadline);
     let sdk = sdkUnavailable('unbound');
     if (!admission.receipt || !isManagementReceipt(admission.receipt)
       || admission.receipt.selection.operator.profile !== 'dispatcher') sdk = sdkUnavailable('not-dispatcher');
-    else if (lease?.hosting === 'normal') sdk = lease.publicSdkVersion && lease.receipt
-      ? await readPublicSdkDiagnostics(this.ctx.storage, lease, lease.receipt, lease.publicSdkVersion, inspectionDeadline,
-        executionLoggingEnabled(admission.receipt)) : sdkUnavailable('unsupported-storage');
-    else if (lease?.sdkReleased || lease && (lease.status === 'unknown' || lease.status === 'settled')
-      || lease && admission.drive?.generation !== lease.generation) sdk = sdkUnavailable('retired');
-    else if (lease?.status === 'running' && lease.submissionId && lease.serial?.current.receipt
-      && admission.executionContext?.artifactDigest === lease.artifactDigest
-      && admission.receipt.intentDigest === lease.inputDigest
-      && admission.receipt.selection.release.bundleDigest === lease.artifactDigest
-      && lease.serial.current.receipt.submissionId === lease.submissionId) {
-      let timer: ReturnType<typeof setTimeout> | undefined;
-      try {
-        sdk = await Promise.race([(async () => {
-          if (Date.now() >= inspectionDeadline) return sdkUnavailable('read-timeout');
-          const activities = this.#appEnv.OPERATOR_ACTIVITY;
-          if (!activities || !this.#appEnv.LOADER) return sdkUnavailable('runtime-unavailable');
-          const bytes = await this.#appEnv.OPERATOR_REGISTRY.getByName('registry').getManagementBundle(lease.artifactDigest);
-          if (!bytes) return sdkUnavailable('runtime-unavailable');
-          const bundle = await parseDispatcherBundle(bytes, lease.artifactDigest);
-          if (bundle.versions.runtime !== '2.2.2' || bundle.versions.agents !== '0.20.1') return sdkUnavailable('unsupported-storage');
-          if (Date.now() >= inspectionDeadline) return sdkUnavailable('read-timeout');
-          const prospectiveAdmissionId = await this.ctx.storage.get<string>('prospective-admission');
-          const plan: OperatorRuntimePlan = { activityId: admission.intent.activityId, deadline: admission.intent.deadline,
-            invocationJson: admission.invocationJson ?? 'null', receipt: admission.receipt!,
-            executionContext: admission.executionContext!, ...(prospectiveAdmissionId ? { prospectiveAdmissionId } : {}) };
-          const dynamicClass = await this.#dispatcherClass(lease, plan, bundle);
-          // Retirement while the bundle/class is loading must not reconstruct a retired child.
-          if (binding(await this.#dispatcherDiagnosticState()) !== original) return sdkUnavailable('changed-binding');
-          if (Date.now() >= inspectionDeadline) return sdkUnavailable('read-timeout');
-          const context = this.ctx as unknown as { facets: { get(name: string, init: () => unknown): DispatcherSqlFacet } };
-          const child = context.facets.get('dispatcher', () => ({ class: dynamicClass, id: activities.idFromName('dispatcher') }));
-          // Agents.sql is a base storage method, not a startup-wrapped custom method.
-          // Do not use #dispatcherFacet, fetch, _cf_initAsFacet or fixtureSnapshot here.
-          return readDispatcherSdkDiagnostics(child, lease.submissionId!, lease.serial!.current.receipt!.uid, sha256);
-        })(), new Promise<ReturnType<typeof sdkUnavailable>>(resolve => {
-          timer = setTimeout(() => resolve(sdkUnavailable('read-timeout')), Math.max(0, inspectionDeadline - Date.now()));
-        })]);
-      } catch { sdk = sdkUnavailable('read-failed'); }
-      finally { clearTimeout(timer); }
-    }
+    else if (lease) sdk = sdkUnavailable('unsupported-storage');
     const after = await this.#dispatcherDiagnosticState();
     if (after.admission?.ownerKey !== ownerKey || after.admission.intent.activityId !== admission.intent.activityId) return null;
     const consistency = binding(after) === original ? 'stable-binding' : 'changed-binding';
@@ -6797,187 +4011,14 @@ export class OperatorActivity extends Agent {
   }
 
   async getBrowserSummary(ownerKey: string): Promise<OperatorBrowserSummary | null> {
-    this.#resumeDispatcherOnEntry();
     const state = await this.ctx.storage.get<AdmissionState>('admission');
     if (!state?.ownerKey || state.ownerKey !== ownerKey) return null;
     return this.browserSummary(state, await this.ctx.storage.get<DispatcherLease>(DISPATCHER_LEASE));
   }
 
   /** Metadata-only owner inspection; never migrate, replay or change a journal. */
-  private async inspectDispatcherJournal(state: AdmissionState): Promise<void> {
-    try {
-      if (!state.drive || !state.receipt || !isManagementReceipt(state.receipt)
-        || state.receipt.selection.operator.profile !== 'dispatcher') return;
-      const journal = await this.ctx.storage.get<DispatcherJournal>(DISPATCHER_JOURNAL);
-      if (!journal) return;
-      const lease = await this.ctx.storage.get<DispatcherLease>(DISPATCHER_LEASE);
-      let generation = state.drive.generation;
-      if (journal.generation !== generation) {
-        if (state.drive.status !== 'unknown' || !lease || lease.status !== 'unknown'
-          || generation !== lease.generation + 1 || journal.generation !== lease.generation
-          || lease.inputDigest !== state.receipt.intentDigest
-          || lease.artifactDigest !== state.receipt.selection.release.bundleDigest) return;
-        generation = lease.generation;
-      }
-      if (state.drive.status === 'unknown' && lease?.status === 'unknown' && lease.generation === generation
-        && lease.inputDigest === state.receipt.intentDigest
-        && lease.artifactDigest === state.receipt.selection.release.bundleDigest
-        && lease.submissionId && lease.projection?.outcome === 'failed') {
-        const type = lease.projection.error?.type ?? '';
-        const sdkErrorType = ['cloudflare_ai_binding_error', 'invalid_request', 'tool_input_validation',
-          'tool_output_validation', 'operation_failed', 'submission_timeout', 'submission_aborted',
-          'internal_error', 'submission_retry_exhausted'].includes(type) ? type : 'other';
-        inferenceDiagnostic({ activityId: state.intent.activityId, generation,
-          loggingEnabled: executionLoggingEnabled(state.receipt) },
-        { stage: 'journal-inspection', boundary: 'projection', outcome: 'failed', sdkErrorType });
-      }
-      const prefix = `dispatcher:operation:${generation}:`;
-      let after: string | undefined;
-      const latest: Array<{ key: string; record: DispatcherOperationRecord }> = [];
-      let inspectedEntries = 0;
-      for (let page = 0; page < 32; page++) {
-        const entries = await this.ctx.storage.list<DispatcherOperationRecord>({ prefix, limit: 32, ...(after ? { startAfter: after } : {}) });
-        for (const [key, record] of entries) {
-          inspectedEntries++;
-          latest.push({ key, record });
-          latest.sort((a, b) => (b.record.ordinal ?? -1) - (a.record.ordinal ?? -1));
-          if (latest.length > 8) latest.pop();
-          after = key;
-        }
-        if (entries.size < 32) break;
-      }
-      for (const { key, record } of latest) {
-        const trace = this.#captureTrace({ activityId: state.intent.activityId, generation, loggingEnabled: executionLoggingEnabled(state.receipt), operationOrdinal: record.ordinal, requestDigest: record.requestDigest });
-        const response = record.phase === 'completed'
-          ? await this.ctx.storage.get<NonNullable<DispatcherOperationRecord['response']>>(`dispatcher:response:${key.slice(prefix.length)}`) : undefined;
-        const matchingResponse = response && record.responseDigest && await sha256(response.body) === record.responseDigest;
-        const observation = matchingResponse ? inferenceResponseObservation(response!) : undefined;
-        inferenceDiagnostic(trace, { stage: 'journal-inspection', outcome: response && !matchingResponse ? 'unknown' : 'observed', journalCount: journal.count,
-          inspectedEntries, responseDigest: record.responseDigest, ...observation, sampled: inspectedEntries < journal.count || observation?.sampled === true });
-      }
-    } catch { /* Inspection failure cannot change an authorized owner's status read. */ }
-  }
-
-  /** Immutable response observation only. No SDK, authorization renewal, diagnostics or journal mutation. */
-  private async retiredEffectReceipts(state: AdmissionState, lease: DispatcherLease | undefined,
-    after?: number): Promise<RetiredEffectReceipts> {
-    const unavailable: RetiredEffectReceipts = { version: 1, activityId: state.intent.activityId,
-      scan: 'unavailable', pageStatus: 'unavailable', journalCount: null, inspectedEntries: 0,
-      unresolvedJournalEntries: null, unclassifiedEntries: 0, nextAfterOrdinal: null, items: [] };
-    const integer = (value: unknown): value is number => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
-    const digest = (value: unknown): value is string => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);
-    try {
-      const receipt = state.receipt;
-      const journal = await this.ctx.storage.get<DispatcherJournal>(DISPATCHER_JOURNAL);
-      if (!receipt || !isManagementReceipt(receipt) || receipt.selection.operator.profile !== 'dispatcher'
-        || receipt.selection.release.intentVersion !== '4' || !state.drive || !lease?.serial || !journal
-        || !['cancel-requested', 'unknown'].includes(state.drive.status) || lease.status !== 'unknown'
-        || !integer(lease.generation) || lease.generation < 1 || state.drive.generation !== lease.generation + 1
-        || journal.generation !== lease.generation || receipt.activityId !== state.intent.activityId
-        || receipt.intentDigest !== state.intent.intentDigest || lease.inputDigest !== receipt.intentDigest
-        || !digest(lease.inputDigest) || !digest(lease.artifactDigest)
-        || lease.artifactDigest !== receipt.selection.release.bundleDigest
-        || state.executionContext?.artifactDigest !== lease.artifactDigest
-        || !integer(journal.count) || !integer(journal.nextOrdinal) || !integer(journal.unresolved)
-        || journal.unresolved > journal.count || !state.invocationJson) return unavailable;
-      const admissionDigest = await sha256(JSON.stringify(receipt));
-      const authority: DispatcherPhaseAuthority = { scope: 'submission', generation: lease.generation,
-        deadline: new Date(lease.expiresAt).toISOString(), releaseDigest: lease.artifactDigest,
-        authorityDigest: admissionDigest, repositoryJson: state.invocationJson,
-        assessmentBytes: dispatcherCapacities(receipt.selection.operator.policy).assessmentBytes };
-      // Reuse the strict, pure reconstruction check, never a live SDK/status read.
-      const context = dispatcherPhaseContext(lease.serial, authority, lease.serial.current.deliveryToken);
-      if (context.submissionId !== lease.submissionId) return unavailable;
-      const repository = JSON.parse(state.invocationJson).repository as string;
-      const prefix = `dispatcher:operation:${lease.generation}:`;
-      const entries: Array<{ key: string; record: DispatcherOperationRecord }> = [];
-      let startAfter: string | undefined;
-      let exhausted = false;
-      for (let page = 0; page < 32; page++) {
-        const rows = await this.ctx.storage.list<DispatcherOperationRecord>({ prefix, limit: 32,
-          ...(startAfter ? { startAfter } : {}) });
-        for (const [key, record] of rows) { entries.push({ key, record }); startAfter = key; }
-        if (rows.size < 32) { exhausted = true; break; }
-      }
-      const ordinals = new Set<number>();
-      let damaged = journal.nextOrdinal !== journal.count;
-      let unclassifiedEntries = 0;
-      const candidates: typeof entries = [];
-      for (const row of entries) {
-        const entry = row.record;
-        if (!entry || !integer(entry.ordinal) || entry.ordinal >= journal.nextOrdinal
-          || ordinals.has(entry.ordinal) || entry.generation !== lease.generation) { damaged = true; continue; }
-        ordinals.add(entry.ordinal);
-        if (entry.request?.method === 'POST' || entry.request?.method === 'PUT') candidates.push(row);
-        else if (entry.request?.method !== 'GET' && !entry.inference && !entry.native) unclassifiedEntries++;
-      }
-      const complete = exhausted && !damaged && unclassifiedEntries === 0
-        && entries.length === journal.count && ordinals.size === journal.count;
-      if (after !== undefined && (!integer(after) || !ordinals.has(after))) return unavailable;
-      candidates.sort((a, b) => a.record.ordinal! - b.record.ordinal!);
-      const remaining = candidates.filter(row => after === undefined || row.record.ordinal! > after);
-      const items: RetiredEffectItem[] = [];
-      for (const { key, record: entry } of remaining.slice(0, 8)) {
-        const method = entry.request!.method as 'POST' | 'PUT';
-        const item: RetiredEffectItem = { ordinal: entry.ordinal!, operationDigest: await sha256(key.slice(prefix.length)),
-          journalPhase: ['reserved', 'completed', 'unknown'].includes(entry.phase) ? entry.phase : 'unknown',
-          binding: 'unresolved', method, effect: method === 'POST' ? 'comment' : 'merge',
-          ...(digest(entry.requestDigest) ? { requestDigest: entry.requestDigest } : {}),
-          ...(digest(entry.responseDigest) ? { responseDigest: entry.responseDigest } : {}) };
-        items.push(item);
-        const binding = entry.phaseBinding;
-        if (!binding || binding.resource !== 'source' || binding.phase.kind !== 'target'
-          || !integer(binding.phase.index) || typeof binding.submissionId !== 'string'
-          || typeof binding.deliveryToken !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/.test(binding.deliveryToken)) continue;
-        const phase = binding.phase;
-        const frozen = lease.serial.targets?.[phase.index];
-        const original = binding.submissionId === context.submissionId ? context.phase
-          : lease.serial.previous.find(row => row.submissionId === binding.submissionId)?.phase;
-        if (!frozen || !original || !sameDispatcherPhaseValue(original, phase)
-          || !sameDispatcherPhaseValue(frozen, phase.target)
-          || binding.submissionId === context.submissionId && binding.deliveryToken !== context.deliveryToken) continue;
-        const expectedUrl = `${dispatcherGithubApiOrigin(this.#appEnv)}/repos/${repository}/${method === 'POST'
-          ? `issues/${frozen.pullRequest}/comments` : `pulls/${frozen.pullRequest}/merge`}`;
-        if (entry.request!.url !== expectedUrl) continue;
-        Object.assign(item, { phaseIndex: phase.index, submissionDigest: await sha256(binding.submissionId),
-          deliveryDigest: await sha256(binding.deliveryToken), target: { repository, ...frozen } });
-        if (entry.phase !== 'completed' || !digest(entry.requestDigest) || !digest(entry.responseDigest)) continue;
-        const response = await this.ctx.storage.get<NonNullable<DispatcherOperationRecord['response']>>(
-          `dispatcher:response:${key.slice(prefix.length)}`);
-        if (!response || response.status !== 200 || typeof response.body !== 'string'
-          || new TextEncoder().encode(response.body).byteLength > sourceResponseBytes(receipt.selection.installation.policy)
-          || await sha256(response.body) !== entry.responseDigest) continue;
-        let envelope: { url?: unknown; status?: unknown; body?: unknown };
-        let body: { id?: unknown; body?: unknown; merged?: unknown; sha?: unknown };
-        try { envelope = JSON.parse(response.body); body = JSON.parse(envelope.body as string); }
-        catch { continue; }
-        if (!envelope || !body || envelope.url !== expectedUrl || typeof envelope.body !== 'string') continue;
-        if (method === 'POST' && envelope.status === 201 && integer(body.id) && body.id > 0 && typeof body.body === 'string') {
-          item.observedResponse = { kind: 'comment', status: 201, commentId: body.id, responseBodyDigest: await sha256(body.body) };
-        } else if (method === 'PUT' && envelope.status === 200 && body.merged === true
-          && typeof body.sha === 'string' && /^[a-f0-9]{40}$/.test(body.sha)) {
-          item.observedResponse = { kind: 'merge', status: 200, merged: true, mergeSha: body.sha };
-        } else continue;
-        item.binding = 'verified';
-      }
-      // A racing retirement/selection change cannot publish the pre-await association.
-      const [freshState, freshLease, freshJournal] = await Promise.all([
-        this.ctx.storage.get<AdmissionState>('admission'), this.ctx.storage.get<DispatcherLease>(DISPATCHER_LEASE),
-        this.ctx.storage.get<DispatcherJournal>(DISPATCHER_JOURNAL) ]);
-      if (JSON.stringify(freshState) !== JSON.stringify(state) || JSON.stringify(freshLease) !== JSON.stringify(lease)
-        || JSON.stringify(freshJournal) !== JSON.stringify(journal)) return unavailable;
-      const more = remaining.length > 8;
-      return { version: 1, activityId: state.intent.activityId, generation: lease.generation,
-        inputDigest: lease.inputDigest, artifactDigest: lease.artifactDigest, admissionDigest,
-        scan: complete ? 'complete' : 'partial', pageStatus: more ? 'more' : complete ? 'complete' : 'partial',
-        journalCount: journal.count, inspectedEntries: entries.length, unresolvedJournalEntries: journal.unresolved,
-        unclassifiedEntries, nextAfterOrdinal: more ? items.at(-1)!.ordinal : null, items };
-    } catch { return unavailable; }
-  }
-
-  async getBrowserDetail(options?: { effectReceipts: true; receiptAfter?: number }): Promise<(OperatorBrowserSummary & {
+  async getBrowserDetail(_options?: { effectReceipts: true; receiptAfter?: number }): Promise<(OperatorBrowserSummary & {
     checkpoint: unknown; result: unknown; sdkCleanupReleased?: boolean; effectReceipts?: RetiredEffectReceipts }) | null> {
-    this.#resumeDispatcherOnEntry();
     let state = await this.ctx.storage.get<AdmissionState>('admission');
     if (!state) return null;
     const dispatcher = state.drive && state.receipt && isManagementReceipt(state.receipt)
@@ -6995,194 +4036,37 @@ export class OperatorActivity extends Agent {
       }
     }
     const lease = dispatcher ? await this.ctx.storage.get<DispatcherLease>(DISPATCHER_LEASE) : undefined;
-    const retired = options?.effectReceipts && dispatcher && ['unknown', 'cancel-requested'].includes(state.drive!.status)
-      && ((state.receipt as ManagementAdmissionReceipt).selection.release.intentVersion === '4' || lease?.serial);
-    // The receipt path replaces (not adds to) the metadata diagnostic scan and its response reads.
-    if (!retired) await this.inspectDispatcherJournal(state);
-    const effectReceipts = retired ? await this.retiredEffectReceipts(state, lease, options?.receiptAfter) : undefined;
-    const released = this.sdkCleanupReleased(state, lease);
     const summary = this.browserSummary(state, lease);
     if (observed) await this.publishBrowserSummary(state, summary, observed);
-    return { ...summary, checkpoint: state.drive?.checkpoint ?? null, result: state.drive?.result ?? null,
-      ...(released === undefined ? {} : { sdkCleanupReleased: released }), ...(effectReceipts ? { effectReceipts } : {}) };
-  }
-
-  /** Read one already-settled Dispatcher assessment; never resume or re-admit its submission. */
-  private async completeSettledDispatcherAssessment(): Promise<void> {
-    const matches = (state: AdmissionState | undefined, lease: DispatcherLease | undefined): boolean => {
-      const checkpoint = state?.drive?.checkpoint;
-      return !!state && !!lease && state.drive?.status === 'waiting' && !!state.receipt
-        && isManagementReceipt(state.receipt) && state.receipt.selection.operator.profile === 'dispatcher'
-        && checkpoint !== null && typeof checkpoint === 'object' && !Array.isArray(checkpoint)
-        && (checkpoint as Record<string, unknown>).submissionId === lease.submissionId
-        && (checkpoint as Record<string, unknown>).inputDigest === lease.inputDigest
-        && (checkpoint as Record<string, unknown>).artifactDigest === lease.artifactDigest
-        && lease.status === 'settled' && lease.generation === state.drive.generation
-        && lease.submissionId !== null && lease.settledSubmissionId === lease.submissionId
-        && lease.inputDigest === state.receipt.intentDigest
-        && lease.artifactDigest === state.receipt.selection.release.bundleDigest;
-    };
-    const [state, lease] = await Promise.all([this.ctx.storage.get<AdmissionState>('admission'),
-      this.ctx.storage.get<DispatcherLease>(DISPATCHER_LEASE)]);
-    if (!matches(state, lease)) return;
-    const assessment = await this.ctx.storage.get<unknown>(`dispatcher:result:${lease!.generation}`);
-    if (!assessment || typeof assessment !== 'object' || Array.isArray(assessment)
-      || !z.json().safeParse(assessment).success
-      || new TextEncoder().encode(JSON.stringify(assessment)).byteLength > dispatcherCapacities(state!.receipt && isManagementReceipt(state!.receipt) ? state!.receipt.selection.operator.policy : undefined).assessmentBytes) return;
-    if (await this.ctx.storage.get<string>('prospective-admission')) return;
-    const committed = await this.ctx.storage.transaction(async tx => {
-      const [record, currentLease] = await Promise.all([tx.get<AdmissionState>('admission'),
-        tx.get<DispatcherLease>(DISPATCHER_LEASE)]);
-      if (!matches(record, currentLease) || currentLease!.generation !== lease!.generation) return false;
-      if ((await loadDispatcherJournal(tx, lease!.generation)).unresolved !== 0) return false;
-      await tx.put<AdmissionState>('admission', { ...record!, drive: {
-        ...record!.drive!, status: 'completed', checkpoint: null, result: assessment,
-      }, updatedAt: Date.now() });
-      return true;
-    });
-    if (committed) await this.publishBrowserSummary();
+    return { ...summary, checkpoint: state.drive?.checkpoint ?? null, result: state.drive?.result ?? null };
   }
 
   async collectBrowserResult(): Promise<{ ok: true; detail: OperatorBrowserSummary & { checkpoint: unknown; result: unknown;
     sdkCleanupReleased?: boolean } } | { ok: false; reason: 'not-ready' | 'not-admitted' }> {
-    this.#resumeDispatcherOnEntry();
-    await this.completeSettledDispatcherAssessment();
     const before = await this.ctx.storage.get<AdmissionState>('admission');
-    if (before?.drive?.status === 'completed' && before.receipt && isManagementReceipt(before.receipt)
-      && before.receipt.selection.operator.profile === 'dispatcher') {
-      try { await this.#releaseDispatcherSdk(); }
-      catch { /* The immutable result remains readable; cleanup is not claimed. */ }
-    }
     const outcome = await this.ctx.storage.transaction<{ ok: true; detail: OperatorBrowserSummary & { checkpoint: unknown;
       result: unknown; sdkCleanupReleased?: boolean } } | { ok: false; reason: 'not-ready' | 'not-admitted' }>(async tx => {
       const state = await tx.get<AdmissionState>('admission');
       if (!state) return { ok: false, reason: 'not-admitted' };
       if (state.drive?.status !== 'completed' && state.drive?.status !== 'failed') return { ok: false, reason: 'not-ready' };
-      const consumed = { ...state, browserCollectionConsumed: true, updatedAt: Date.now() };
+      const consumed = state.browserCollectionConsumed ? state : { ...state, browserCollectionConsumed: true, updatedAt: Date.now() };
       const lease = await tx.get<DispatcherLease>(DISPATCHER_LEASE);
-      const released = this.sdkCleanupReleased(consumed, lease);
-      await tx.put<AdmissionState>('admission', consumed);
+      if (!state.browserCollectionConsumed) await tx.put<AdmissionState>('admission', consumed);
       return { ok: true, detail: { ...this.browserSummary(consumed, lease), checkpoint: consumed.drive?.checkpoint ?? null,
-        result: consumed.drive?.result ?? null, ...(released === undefined ? {} : { sdkCleanupReleased: released }) } };
+        result: consumed.drive?.result ?? null } };
     });
-    const trace = before?.drive ? this.#captureTrace({ activityId: before.intent.activityId, generation: before.drive.generation, loggingEnabled: executionLoggingEnabled(before.receipt) }) : undefined;
+    const trace = before?.drive ? this.#captureTrace({ activityId: before.intent.activityId, generation: before.drive.generation, loggingEnabled: executionLoggingEnabled(before.receipt) }, before) : undefined;
     inferenceDiagnostic(trace, { stage: 'collection', outcome: outcome.ok ? 'completed' : 'denied' });
     if (outcome.ok) {
-      inferenceDiagnostic(trace, { stage: 'cleanup', outcome: 'observed', sdkReleased: outcome.detail.sdkCleanupReleased, physicalCleanup: 'unknown' });
       await this.publishBrowserSummary();
     }
     return outcome;
   }
 
-  /** Retired domain proof RPC. Opaque execution facts replace host retry decisions. */
-  async readProspectiveRenovateRetryProof(_input: { repositoryId: number; pullRequest: number; head: string },
-    _original: ProspectiveAdmission | null, _observation?: ProspectiveObservationCapture): Promise<ReadableStream<Uint8Array>> {
-    return prospectiveReconciliationStream(false, async () => ({ ok: true, proof: null }));
-  }
-
-  /** Retired publication RPC: retain compatibility without a live host business-policy fallback. */
-  async publishRenovateAssessment(_command: { bucket: string; sessionId: string; sessionGeneration: number;
-    operationId: string }, _authority: { human: VerifiedHumanAccessClaims; accessJwt: string; platformAdmin: boolean }):
-    Promise<{ ok: true; phase: 'completed'; effect: RenovateEffect; mergeSha?: string } | { ok: false; reason: string }> {
-    return { ok: false, reason: 'application-owned' };
-  }
-
   /** Parent-only projection excludes the capability verifier; readback grants no authority. */
   async getAdmission(): Promise<ActivityAdmissionProjection | null> {
-    this.#resumeDispatcherOnEntry();
     const state = await this.ctx.storage.get<AdmissionState>('admission');
     return state ? { activityId: state.intent.activityId, phase: state.phase, receipt: state.receipt } : null;
-  }
-}
-
-type DispatcherChildDiagnostic = { stage: 'fetch-rejected' } | { stage: 'http-rejected'; status: number };
-
-/** Only exact fixed child warnings enter trusted parent observability. No child text or IDs cross the filter. */
-function filterDispatcherTailEvents(events: unknown): DispatcherChildDiagnostic[] {
-  const result: DispatcherChildDiagnostic[] = [];
-  if (!Array.isArray(events)) return result;
-  let inspected = 0;
-  for (const event of events.slice(0, 64)) {
-    if (!event || typeof event !== 'object' || !Array.isArray(event.logs)) continue;
-    for (const log of event.logs) {
-      if (++inspected > 128 || result.length >= 8) return result;
-      if (!log || typeof log !== 'object' || log.level !== 'warn'
-        || !Array.isArray(log.message) || log.message.length !== 2
-        || log.message[0] !== 'Dispatcher inference boundary') continue;
-      const value: unknown = log.message[1];
-      if (!value || typeof value !== 'object' || Array.isArray(value)) continue;
-      const data = value as Record<string, unknown>;
-      let fields = 0;
-      let allowed = true;
-      for (const key in data) {
-        if (++fields > 2 || (key !== 'stage' && key !== 'status')) { allowed = false; break; }
-      }
-      if (!allowed || !Object.hasOwn(data, 'stage')) continue;
-      if (data.stage === 'fetch-rejected' && fields === 1) result.push({ stage: 'fetch-rejected' });
-      else if (data.stage === 'http-rejected' && fields === 2 && Object.hasOwn(data, 'status')
-        && typeof data.status === 'number' && Number.isInteger(data.status)
-        && data.status >= 300 && data.status <= 599) result.push({ stage: 'http-rejected', status: data.status });
-    }
-  }
-  return result;
-}
-
-/** Platform Tail delivery runs after the child event. Failure here cannot affect its settlement. */
-export class OperatorDispatcherTail extends WorkerEntrypoint<AppEnv> {
-  async tail(events: unknown): Promise<void> {
-    try {
-      const props = this.ctx.props as { activityId?: unknown; generation?: unknown; loggingEnabled?: boolean } | undefined;
-      if (props?.loggingEnabled === false) return;
-      if (!props || typeof props.activityId !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/.test(props.activityId)
-        || typeof props.generation !== 'number' || !Number.isSafeInteger(props.generation)
-        || props.generation < 1) return;
-      for (const diagnostic of filterDispatcherTailEvents(events)) {
-        dispatcherTailLog.warn('Dispatcher child inference diagnostic', {
-          activityId: props.activityId, generation: props.generation, ...diagnostic,
-        });
-      }
-    } catch { /* untrusted child logs and telemetry failures never affect execution */ }
-  }
-}
-
-/** Installation-level service binding for normal Workers; no per-run props or SDK bridge. */
-export class OperatorInstalledDispatcherCapability extends WorkerEntrypoint<AppEnv> {
-  override async fetch(request: Request): Promise<Response> {
-    try {
-      const binding = await authenticateInstalledDispatcher(this.env, request);
-      if (!this.env.OPERATOR_ACTIVITY) throw new Error('Dispatcher owner unavailable');
-      const activity = this.env.OPERATOR_ACTIVITY.getByName(binding.activityId);
-      const path = new URL(request.url).pathname;
-      const diagnose = (outcome: { stage: 'owner-response'; status: number } | { stage: 'owner-rpc'; error: unknown }) => {
-        try {
-          const route = path === '/v1/dispatcher/pi/config' ? 'pi-config'
-            : path === '/v1/dispatcher/gateway' ? 'gateway'
-            : path === '/v1/dispatcher/model-fetch' ? 'model-fetch'
-            : path === '/v1/dispatcher/model-admission' ? 'model-admission'
-            : path === '/v1/dispatcher/logging-policy' ? 'logging-policy'
-            : path === '/v1/dispatcher/abort-authority' ? 'abort-authority' : 'other';
-          // Essential fixed platform failure metadata only; no optional execution content or policy lookup.
-          createLogger('dispatcher-installed-callback').warn('Installed Dispatcher callback failed', {
-            route, generation: binding.generation,
-            activityDigest: hashDiagnostic(`codeflare:installed-dispatcher:activity:v1\0${binding.activityId}`),
-            ...(outcome.stage === 'owner-response' ? outcome : { stage: outcome.stage, error: captureError(outcome.error) }),
-          });
-        } catch { /* Diagnostics cannot replace the original response or rejection. */ }
-      };
-      const pending = path === '/v1/dispatcher/logging-policy'
-        ? activity.dispatcherLoggingPolicy(binding.generation, request)
-        : path === '/v1/dispatcher/abort-authority'
-          ? activity.dispatcherAbortAuthority(binding.generation, request)
-          : activity.dispatcherInstalledCallback(binding.generation, request);
-      // Do not await inside this try: asynchronous RPC rejection must not become an authentication 403.
-      return pending.then(response => {
-        if (response.status >= 400) diagnose({ stage: 'owner-response', status: response.status });
-        return response;
-      }, error => {
-        diagnose({ stage: 'owner-rpc', error });
-        throw error;
-      });
-    } catch { return dispatcherRefusal('execution-inactive'); }
   }
 }
 
@@ -7190,14 +4074,14 @@ export class OperatorInstalledDispatcherCapability extends WorkerEntrypoint<AppE
 export class OperatorDispatcherCapability extends WorkerEntrypoint<Env> {
   #binding(rawOnly = false) {
     const props = this.ctx.props as { activityId?: unknown; generation?: unknown; rawOnly?: unknown;
-      ownerKey?: unknown; receiptDigest?: unknown };
+      ownerKey?: unknown; receiptDigest?: unknown; step?: ScopedDispatcherStep };
     if (!props || (props.rawOnly !== undefined && typeof props.rawOnly !== 'boolean') || (props.rawOnly === true) !== rawOnly
       || typeof props.activityId !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/.test(props.activityId)
       || typeof props.generation !== 'number' || !Number.isSafeInteger(props.generation) || props.generation < 1
       || !this.env.OPERATOR_ACTIVITY) throw new Error('Dispatcher binding unavailable');
     const archive = rawOnly ? { activityId: props.activityId, generation: props.generation,
       ownerKey: syncDigest.parse(props.ownerKey), receiptDigest: syncDigest.parse(props.receiptDigest) } : undefined;
-    return { activity: this.env.OPERATOR_ACTIVITY.getByName(props.activityId), generation: props.generation, archive };
+    return { activity: this.env.OPERATOR_ACTIVITY.getByName(props.activityId), generation: props.generation, archive, step: props.step };
   }
 
   async record(stage: string, value: unknown): Promise<void> {
@@ -7208,11 +4092,15 @@ export class OperatorDispatcherCapability extends WorkerEntrypoint<Env> {
 
   override async fetch(request: Request): Promise<Response> {
     try {
-      const { activity, generation } = this.#binding();
+      const { activity, generation, step } = this.#binding();
       const url = new URL(request.url);
-      if (request.headers.has('x-codeflare-native-inference') || url.origin === 'https://operator.internal'
-        && ['/v1/dispatcher/native-binding', '/v1/dispatcher/native-admission', '/v1/dispatcher/native-result'].includes(url.pathname)) {
-        return await activity.dispatcherNative(generation, request);
+      if (!step || request.headers.has('x-codeflare-dispatcher-delivery') || request.headers.has('x-codeflare-native-inference')
+        || url.origin === 'https://operator.internal' && !['/v1/dispatcher/source', '/v1/dispatcher/publisher',
+          '/v1/dispatcher/receipt', '/v1/dispatcher/resolve', '/v1/dispatcher/state', '/v1/dispatcher/execution'].includes(url.pathname)) {
+        return dispatcherRefusal('policy-denied');
+      }
+      if (request.headers.has('authorization') || request.headers.has('x-codeflare-operator-installation')) {
+        return dispatcherRefusal('authority-unverified');
       }
       if (url.origin !== 'https://operator.internal') {
         // The same generation-bound capability services Loader outbound; identity never comes from HTTP headers.
@@ -7228,12 +4116,10 @@ export class OperatorDispatcherCapability extends WorkerEntrypoint<Env> {
           body = await readDispatcherBody(request, request.signal, dispatcherCapacities(admittedPlan.receipt.selection.operator.policy).dispatcherRequestBytes);
         }
         const result = await activity.dispatcherOperation(generation, new Request('https://operator.internal/v1/dispatcher/source', {
-          method: 'POST', signal: request.signal, headers: { 'content-type': 'application/json',
-            ...(request.headers.has('x-codeflare-dispatcher-delivery')
-              ? { 'x-codeflare-dispatcher-delivery': request.headers.get('x-codeflare-dispatcher-delivery')! } : {}) },
+          method: 'POST', signal: request.signal, headers: { 'content-type': 'application/json' },
           body: JSON.stringify({ operationId, url: request.url,
             ...(request.method !== 'GET' ? { method: request.method, body } : {}) }),
-        }));
+        }), step);
         if (!result.ok) return result;
         const plan = await activity.getRuntimePlan();
         if (!plan || !isManagementReceipt(plan.receipt)) throw new Error('Dispatcher source authority unavailable');
@@ -7245,56 +4131,7 @@ export class OperatorDispatcherCapability extends WorkerEntrypoint<Env> {
         return new Response([204, 205, 304].includes(source.status) ? null : source.body,
           { status: source.status, headers: source.headers });
       }
-      if (new URL(request.url).pathname === '/v1/dispatcher/diagnostic/runtime') {
-        return await activity.dispatcherRuntimeDiagnostic(generation, request);
-      }
-      if (new URL(request.url).pathname === '/v1/dispatcher/phase-context') {
-        return await activity.dispatcherPhaseContext(generation, request);
-      }
-      if (new URL(request.url).pathname === '/v1/dispatcher/diagnostic') {
-        return await activity.dispatcherDiagnosticReport(generation, request);
-      }
-      return await activity.dispatcherOperation(generation, request);
+      return await activity.dispatcherOperation(generation, request, step);
     } catch { return Response.json({ code: 'OPERATOR_CAPABILITY_DENIED' }, { status: 403 }); }
-  }
-
-  #bridge<T>(method: DispatcherSdkMethod, args: unknown[]): Promise<T> {
-    const { activity, generation } = this.#binding();
-    return activity.dispatcherBridge(generation, method, args) as Promise<T>;
-  }
-  async _cf_scheduleForFacet<T = string>(ownerPath: DispatcherFacetPath, when: Date | string | number,
-    callback: string, payload?: T, options?: { retry?: RetryOptions; idempotent?: boolean }): Promise<{ schedule: Schedule<T>; created: boolean }> {
-    return this.#bridge('_cf_scheduleForFacet', [ownerPath, when, callback, payload, options]);
-  }
-  async _cf_scheduleEveryForFacet<T = string>(ownerPath: DispatcherFacetPath, intervalSeconds: number,
-    callback: string, payload?: T, options?: { retry?: RetryOptions; _idempotent?: boolean }): Promise<{ schedule: Schedule<T>; created: boolean }> {
-    return this.#bridge('_cf_scheduleEveryForFacet', [ownerPath, intervalSeconds, callback, payload, options]);
-  }
-  async _cf_getScheduleForFacet(ownerPath: DispatcherFacetPath, id: string): Promise<Schedule<unknown> | undefined> {
-    return this.#bridge('_cf_getScheduleForFacet', [ownerPath, id]);
-  }
-  async _cf_listSchedulesForFacet(ownerPath: DispatcherFacetPath, criteria?: ScheduleCriteria): Promise<Schedule<unknown>[]> {
-    return this.#bridge('_cf_listSchedulesForFacet', [ownerPath, criteria]);
-  }
-  async _cf_cancelScheduleForFacet(ownerPath: DispatcherFacetPath, id: string): Promise<{ ok: boolean; callback?: string }> {
-    return this.#bridge('_cf_cancelScheduleForFacet', [ownerPath, id]);
-  }
-  async _cf_acquireFacetKeepAlive(ownerPath: DispatcherFacetPath): Promise<string> {
-    return this.#bridge('_cf_acquireFacetKeepAlive', [ownerPath]);
-  }
-  async _cf_releaseFacetKeepAlive(token: string): Promise<void> {
-    return this.#bridge('_cf_releaseFacetKeepAlive', [token]);
-  }
-  async _cf_registerFacetRun(ownerPath: DispatcherFacetPath, runId: string): Promise<void> {
-    return this.#bridge('_cf_registerFacetRun', [ownerPath, runId]);
-  }
-  async _cf_unregisterFacetRun(ownerPath: DispatcherFacetPath, runId: string): Promise<void> {
-    return this.#bridge('_cf_unregisterFacetRun', [ownerPath, runId]);
-  }
-  async _cf_broadcastToSubAgent(ownerPath: DispatcherFacetPath, message: unknown, without?: readonly string[]): Promise<void> {
-    return this.#bridge('_cf_broadcastToSubAgent', [ownerPath, message, without]);
-  }
-  async _cf_subAgentConnectionMetas(ownerPath: DispatcherFacetPath): Promise<unknown[]> {
-    return this.#bridge('_cf_subAgentConnectionMetas', [ownerPath]);
   }
 }

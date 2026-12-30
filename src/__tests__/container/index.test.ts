@@ -1213,6 +1213,9 @@ describe('container DO class / REQ-SESSION-002 (one container per session) / REQ
       });
 
       const instance = new ContainerClass(mockCtx as any, mockEnv);
+      // Direct handler invocation bypasses the Durable Object's startup input gate.
+      await mockCtx.blockConcurrencyWhile.mock.results.at(-1)?.value;
+      expect(instance.envVars?.USER_TIMEZONE).toBe('Europe/Zurich');
 
       const request = new Request('http://container/_internal/setBucketName', {
         method: 'POST',

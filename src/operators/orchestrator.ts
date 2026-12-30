@@ -6,7 +6,7 @@ import { canInvokeOperator, loadEnterpriseRouteConfig, requireOperatorHumanConte
   resolveBucketName, resolveSessionAccessGroup } from '../lib/access';
 import { createOperatorExecutionContext, openOperatorExecutionAccess, type OperatorExecutionAuthority } from './execution-context';
 import { openOperatorSecret } from './protected-secrets';
-import { parseDispatcherBundle, parseOperatorBundle, parsePinnedOperatorManifest } from './distribution';
+import { parseDispatcherApplication, parseOperatorBundle, parsePinnedOperatorManifest, validateDispatcherData } from './distribution';
 import { fetchOperatorBundle } from './distribution-client';
 import { driveDispatcherRuntime, driveOperatorRuntime } from './runtime';
 import { dispatcherCapacities, pickDispatcherCapacities } from './dispatcher-capacity-limits';
@@ -21,11 +21,9 @@ import { resolveOperatorInference, type NativeOperatorInference } from './infere
 
 const ID = z.string().regex(/^[A-Za-z0-9_-]{1,128}$/);
 const invocationSchema = z.json();
-const ownerSourceBody = z.strictObject({ sessionId: z.string().regex(/^[a-z0-9]{8,24}$/),
-  sessionGeneration: z.number().int().positive().safe() }).optional();
 const preparationSchema = z.union([
   z.strictObject({ operatorId: ID, invocation: invocationSchema }),
-  z.strictObject({ installationId: ID, invocation: invocationSchema, sourceSession: ownerSourceBody }),
+  z.strictObject({ installationId: ID, invocation: invocationSchema }),
 ]);
 const MAX_INVOCATION_BYTES = 64 * 1024;
 
@@ -57,7 +55,7 @@ export interface PreparedOperatorActivity {
 }
 
 /** Request-attached preparation only; it creates no scheduler or child session. */
-export async function prepareOperatorActivity(input: unknown, authority: OperatorExecutionAuthority, env: Env, parentReservation?: { activityId: string; boundary?: BoundaryActivityBinding; prospectiveAdmissionId?: string; expectedManagement?: {
+export async function prepareOperatorActivity(input: unknown, authority: OperatorExecutionAuthority, env: Env, parentReservation?: { activityId: string; boundary?: BoundaryActivityBinding; expectedManagement?: {
   controlsRevision: number; installationRevision: number; operatorRevision: number;
   releaseId: string; bundleDigest: string;
 } }): Promise<PreparedOperatorActivity> {
@@ -171,6 +169,10 @@ export async function prepareOperatorActivity(input: unknown, authority: Operato
       return parseOperatorConsumerInvocation({ ...consumer, operatorId, activityId });
     })()
     : bounded;
+  if (managementSelection?.operator.profile === 'dispatcher') {
+    const { inputSchema } = JSON.parse(managementSelection.manifestJson);
+    validateDispatcherData(inputSchema, invocation, 'input');
+  }
   let legacySelection: OperatorExecutionSelection | null = null;
   if (!installationId) {
     const legacy = await registry.resolveForExecution(operatorId);
@@ -198,12 +200,9 @@ export async function prepareOperatorActivity(input: unknown, authority: Operato
   } : { operatorId, activityId, intentDigest, expectedRevision: legacySelection!.revision,
     deadline, startExpiresAt, startVerifier };
   const activity = env.OPERATOR_ACTIVITY.getByName(activityId);
-  const prepared = parentReservation?.prospectiveAdmissionId !== undefined
-    ? await activity.prepareAuthorized(intent, executionContext, invocationJson,
-      parentReservation.boundary, parentReservation.prospectiveAdmissionId)
-    : parentReservation?.boundary
-      ? await activity.prepareAuthorized(intent, executionContext, invocationJson, parentReservation.boundary)
-      : await activity.prepareAuthorized(intent, executionContext, invocationJson);
+  const prepared = parentReservation?.boundary
+    ? await activity.prepareAuthorized(intent, executionContext, invocationJson, parentReservation.boundary)
+    : await activity.prepareAuthorized(intent, executionContext, invocationJson);
   if (!prepared.ok) throw new AppError('CONFLICT', 409, 'Operator activity could not be prepared');
   return { activityId, startCapability, startExpiresAt };
 }
@@ -253,10 +252,7 @@ export async function runOperatorActivity(
       if (plan.receipt.selection.operator.profile === 'dispatcher') {
         const artifactDigest = plan.receipt.selection.release.bundleDigest;
         failureCode = 'artifact-mismatch';
-        const dispatcher = await parseDispatcherBundle(bytes, artifactDigest);
-        if (dispatcher.sourceCommit !== plan.receipt.selection.release.sourceCommit) {
-          throw new Error('Pinned Dispatcher source mismatch');
-        }
+        const dispatcher = await parseDispatcherApplication(bytes, artifactDigest, plan.receipt.selection.release.sourceCommit);
         failureBoundary = 'admission'; failureCode = 'admission-denied';
         const driven = await driveDispatcherRuntime({ activity, deadline: attemptDeadline,
           bundle: dispatcher, artifactDigest, invocation: JSON.parse(plan.invocationJson), expectedGeneration });

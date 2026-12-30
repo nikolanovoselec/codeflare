@@ -1,8 +1,5 @@
 import { For, Show, createEffect, createSignal, onCleanup, onSettled, type Component } from 'solid-js';
 import * as api from '../api/operator-management';
-import { getSessions } from '../api/client';
-import type { Session } from '../types';
-import { SESSION_ID_RE } from '../lib/constants';
 import { formatOperatorTimestamp } from '../lib/operator-time';
 import { piAuthFailureTitle, piLoginRecoveryCopy, type OperatorActivitySummary, type OperatorActivityDetail } from '../api/operator-activities';
 import { ApiError } from '../api/fetch-helper';
@@ -18,12 +15,6 @@ function nativeReasoningLabel(selection: NonNullable<ReturnType<typeof nativeSel
     : selection.reasoningSource === 'default' ? 'Medium default'
       : selection.reasoningSource ? 'inherited Pi default' : 'reasoning origin unavailable';
   return `${level.charAt(0).toUpperCase() + level.slice(1)} (${origin})`;
-}
-type SourceHost = Session & { generation: number };
-function isSourceHost(session: Session): session is SourceHost {
-  const lifecycle = session.lifecycle ?? session.status;
-  return (lifecycle === 'running' || lifecycle === 'starting') && SESSION_ID_RE.test(session.id)
-    && typeof session.generation === 'number' && Number.isSafeInteger(session.generation) && session.generation > 0;
 }
 function message(error: unknown) {
   if (error instanceof ApiError && [401, 403, 404].includes(error.status)) return 'Access denied. Invocation requires its own grant; management is not invocation.';
@@ -44,17 +35,12 @@ const OperatorManagementActivity: Component<{ installationId?: string; onBackToC
   const [preview, setPreview] = createSignal<Awaited<ReturnType<typeof api.getInstallationActivityPreview>>>();
   const [previewLoading, setPreviewLoading] = createSignal(false);
   const [previewError, setPreviewError] = createSignal(false);
-  const [sourceHosts, setSourceHosts] = createSignal<SourceHost[]>([]);
-  const [sourceSession, setSourceSession] = createSignal<{ sessionId: string; sessionGeneration: number }>();
-  const [sourceLoading, setSourceLoading] = createSignal(false);
-  const [sourceError, setSourceError] = createSignal(false);
   const [preparedId, setPreparedId] = createSignal('');
   const [selected, setSelected] = createSignal('');
   const [detail, setDetail] = createSignal<Awaited<ReturnType<typeof api.getOwnedActivity>>>();
   const [detailLoading, setDetailLoading] = createSignal(false);
   let active = true;
   let detailSequence = 0;
-  let sourceSequence = 0;
   onCleanup(() => { active = false; });
   createEffect(() => props.installationId, id => {
     setPreview(undefined); setPreviewError(false);
@@ -66,33 +52,6 @@ const OperatorManagementActivity: Component<{ installationId?: string; onBackToC
       .finally(() => { if (current) setPreviewLoading(false); });
     return () => { current = false; };
   });
-  createEffect(preview, value => {
-    const requiresSource = value?.application?.controlVersion === 1 && value.requiresSourceHost;
-    sourceSequence++;
-    setSourceHosts([]); setSourceSession(undefined); setSourceLoading(false); setSourceError(false);
-    if (requiresSource) void refreshSources();
-  });
-  async function refreshSources() {
-    const sequence = ++sourceSequence;
-    setSourceLoading(true); setSourceError(false);
-    try {
-      const hosts = (await getSessions()).filter(isSourceHost);
-      if (active && sequence === sourceSequence) {
-        setSourceHosts(hosts);
-        setSourceSession(previous => previous && hosts.some(host => host.id === previous.sessionId
-          && host.generation === previous.sessionGeneration) ? previous : undefined);
-      }
-    } catch {
-      if (active && sequence === sourceSequence) {
-        setSourceHosts([]); setSourceSession(undefined); setSourceError(true);
-      }
-    } finally { if (active && sequence === sourceSequence) setSourceLoading(false); }
-  }
-  function sourceReady() {
-    const source = sourceSession();
-    return !preview()?.requiresSourceHost || source !== undefined && !sourceLoading() && !sourceError()
-      && sourceHosts().some(host => host.id === source.sessionId && host.generation === source.sessionGeneration);
-  }
   async function refresh() {
     setLoading(true); setError('');
     try { const result = await api.getOwnedActivities(); if (active) {
@@ -124,11 +83,9 @@ const OperatorManagementActivity: Component<{ installationId?: string; onBackToC
   }
   function invoke() {
     if (preview()?.application?.controlVersion !== 1) return;
-    if (!sourceReady()) { setError('Select an available existing source Host before starting.'); return; }
-    const source = preview()?.requiresSourceHost ? sourceSession() : undefined;
     let attemptedStartId = '';
     void perform(async () => {
-      const prepared = await api.prepareInstallationActivity(props.installationId!, invocation(), source);
+      const prepared = await api.prepareInstallationActivity(props.installationId!, invocation());
       if (!active) return;
       attemptedStartId = prepared.activityId;
       setPreparedId(attemptedStartId);
@@ -156,22 +113,8 @@ const OperatorManagementActivity: Component<{ installationId?: string; onBackToC
           <form onSubmit={event => { event.preventDefault(); if (event.currentTarget.checkValidity()) invoke(); }}><fieldset disabled={busy() || uncertain()}>
             <div class="admin-form-grid">
               <OperatorApplicationFields schema={value().inputSchema ?? {}} value={invocation()} onChange={setInvocation} />
-              <Show when={value().requiresSourceHost}>
-                <label class="admin-form-field"><span>Source host</span><select aria-label="Source host" required disabled={sourceLoading()} onChange={event => {
-                  const host = sourceHosts().find(candidate => candidate.id === event.currentTarget.value);
-                  setSourceSession(host ? { sessionId: host.id, sessionGeneration: host.generation } : undefined);
-                }}><option value="" selected={!sourceSession()}>Select an existing host</option><For each={sourceHosts()}>{host => <option value={host.id} selected={sourceSession()?.sessionId === host.id && sourceSession()?.sessionGeneration === host.generation}>{host.name} · {host.id} · generation {host.generation}</option>}</For></select>
-                  <small>Uses that existing Host's configured Pi services. This does not start or resume a session, open Pi, or change saved settings.</small>
-                </label>
-                <div class="admin-form-field">
-                  <Show when={sourceLoading()}><p role="status">Reading existing source hosts…</p></Show>
-                  <Show when={sourceError()}><p role="alert">Source hosts could not be read. Refresh before selecting a Host.</p></Show>
-                  <Show when={!sourceLoading() && !sourceError() && sourceHosts().length === 0}><p role="status">No eligible existing source hosts are available.</p></Show>
-                  <button type="button" class="admin-secondary-button" disabled={sourceLoading() || busy()} onClick={() => void refreshSources()}>Refresh source hosts</button>
-                </div>
-              </Show>
             </div>
-            <div class="operator-actions"><button type="submit" class="admin-primary-button" disabled={!sourceReady()}>Start run</button><a href="/operators" onClick={props.onBackToCatalog}>Back to operators</a></div></fieldset></form>
+            <div class="operator-actions"><button type="submit" class="admin-primary-button">Start run</button><a href="/operators" onClick={props.onBackToCatalog}>Back to operators</a></div></fieldset></form>
         </Show>}</Show>
         <Show when={preparedId()}><p>Prepared activity: <button class="admin-secondary-button" disabled={busy()} onClick={() => void read(preparedId())}>{preparedId()}</button>. If submission was interrupted, inspect its state before preparing more work.</p></Show>
       </section>

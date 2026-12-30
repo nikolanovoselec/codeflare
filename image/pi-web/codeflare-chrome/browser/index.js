@@ -740,7 +740,7 @@ const readingRanges = new WeakMap();
 
 // A temporarily taller viewport can clamp the reader to the end. Keep the
 // unclamped target in content coordinates, separate from the visible top.
-function observeReadingRange(root) {
+function observeReadingRange(root, scheduleFill) {
   const { host } = root;
   const range = { rounding: 0 };
   readingRanges.set(root, range);
@@ -860,6 +860,8 @@ function observeReadingRange(root) {
       sample();
       range.settle();
     }
+    // Late child layout can remove the last overflow at a fixed host size.
+    scheduleFill?.();
   });
   resize?.observe(host);
   // The host can stay exactly the same size while a child decodes an image,
@@ -1022,10 +1024,10 @@ function questionHandoff(root) {
 
 // Keep the loader's outer height (including wrapped hints and Graphite padding).
 // Use the pinned chat-view's own scroll flows for prepend, follow and restoration.
-export function observeHistoryPosition(root) {
+export function observeHistoryPosition(root, scheduleFill) {
   const { host } = root;
   let loading = host.loadingMore, session = host.sessionId, machine = host.machineId;
-  const stopRange = observeReadingRange(root);
+  const stopRange = observeReadingRange(root, scheduleFill);
   const handoff = questionHandoff(root);
   const range = readingRanges.get(root);
   // Lit mounts a transcript image and its presentation in successive updates.
@@ -1178,13 +1180,17 @@ export function changeEventsVisibility(root, apply) {
 
 // A stock page counts raw records, most of which can be hidden Events.
 // Let the native pager own the cursor, scroll anchor and manual retries.
-export function historyBackfill(root) {
+export function historyBackfill(root, scheduleFill) {
   const { host, ownerDocument: doc } = root;
-  let session, machine, requested;
+  const win = doc.defaultView;
+  let session, machine, requested, parked = false;
+  const visible = () => !parked && !doc.hidden;
   const recordRequest = () => {
     session = host.sessionId;
     machine = host.machineId;
-    requested = host.messageStart;
+    // Stock can start a top-of-list read from the cached tail before the
+    // selected snapshot is ready. It cannot consume the ready view's turn.
+    requested = visible() && host.historyReady ? host.messageStart : undefined;
   };
   // The manual control can be used while automatic fill is disabled. A
   // later Events toggle must not silently retry that stalled request.
@@ -1197,14 +1203,35 @@ export function historyBackfill(root) {
   // before the plugin attaches, without a click on the manual control.
   const pending = () => host.loadingMore || host.loadMoreRequested;
   // A page can commit its earlier cursor before the loading flag falls.
-  // Keep the original request cursor for the entire pending interval.
+  // Do not attribute the still-pending request to that next cursor.
   let inFlight = pending();
   if (inFlight) recordRequest();
+  // The native top trigger rearms only after scrolling away. A short chat
+  // cannot do that. Retire only a read spanning suspension, not a previous
+  // settled failure. Still wait for the native request to finish before fill.
+  const visibility = () => {
+    if (visible()) scheduleFill?.();
+    else if (pending()) {
+      inFlight = true;
+      requested = undefined;
+    }
+  };
+  const park = () => { parked = true; visibility(); };
+  const restore = () => { parked = false; visibility(); };
+  doc.addEventListener('visibilitychange', visibility);
+  win.addEventListener('pagehide', park);
+  win.addEventListener('pageshow', restore);
+  // A fresh snapshot can expose a previously successful cursor again. Compare
+  // with the actual request, not the last render: a newer read may have begun.
+  const syncCursor = () => {
+    if (session !== host.sessionId || machine !== host.machineId || requested !== host.messageStart) requested = undefined;
+  };
   // Native top-of-list and restoration requests can settle between two
   // fill frames. Observe the loading render itself, not the disabled button
   // rendered on completion (it may already belong to the next cursor).
   let cursor = host.messageStart, view = host.sessionId, device = host.machineId;
   const controller = { hostUpdate() {
+    syncCursor();
     const unchanged = cursor === host.messageStart && view === host.sessionId && device === host.machineId;
     if (pending() && !inFlight && (host.loadingMore || unchanged)) recordRequest();
     inFlight = pending();
@@ -1214,18 +1241,14 @@ export function historyBackfill(root) {
   } };
   host.addController(controller);
   const fill = () => {
-    if (session !== host.sessionId || machine !== host.machineId) {
-      machine = host.machineId;
-      session = host.sessionId;
-      requested = undefined;
-    }
+    syncCursor();
     if (pending()) {
       if (!inFlight) recordRequest();
       inFlight = true;
       return;
     }
     inFlight = false;
-    if (!session || !host.historyReady || !host.hasMore || !(host.messageStart > 0)) return;
+    if (!visible() || !host.sessionId || !host.historyReady || !host.hasMore || !(host.messageStart > 0)) return;
     const chat = root.querySelector('.chat');
     const earlier = chat && root.querySelector('.history-load-button');
     if (!earlier || !chat.clientHeight) return;
@@ -1241,6 +1264,9 @@ export function historyBackfill(root) {
     inFlight = pending();
   };
   fill.dispose = () => {
+    doc.removeEventListener('visibilitychange', visibility);
+    win.removeEventListener('pagehide', park);
+    win.removeEventListener('pageshow', restore);
     host.removeController(controller);
     root.removeEventListener('click', clicked, true);
   };
@@ -1330,7 +1356,6 @@ function activateEventsToggle({ lifetimeSignal }) {
       fill?.();
     });
   };
-  const resize = new ResizeObserver(scheduleFill);
   shell.addEventListener('codeflare-transcript-readiness', scheduleFill, { signal: lifetimeSignal });
   const render = () => {
     page.toggleAttribute('data-codeflare-events-hidden', !shown);
@@ -1365,12 +1390,10 @@ function activateEventsToggle({ lifetimeSignal }) {
       stopHistory?.();
       markEmbedded(chatRoot?.host, nextChat?.host);
       chatRoot = nextChat;
-      resize.disconnect();
       fill?.dispose();
-      fill = chatRoot ? historyBackfill(chatRoot) : undefined;
-      if (chatRoot) resize.observe(chatRoot.host);
+      fill = chatRoot ? historyBackfill(chatRoot, scheduleFill) : undefined;
       stopSpacing = chatRoot ? observeUserRowSpacing(chatRoot, scheduleFill) : undefined;
-      stopHistory = chatRoot ? observeHistoryPosition(chatRoot) : undefined;
+      stopHistory = chatRoot ? observeHistoryPosition(chatRoot, scheduleFill) : undefined;
     }
     composer = markEmbedded(composer, shell.querySelector('prompt-editor'));
     const next = shell.querySelector('main > app-mobile-main-tabs')?.shadowRoot;
@@ -1390,7 +1413,6 @@ function activateEventsToggle({ lifetimeSignal }) {
   lifetimeSignal.addEventListener('abort', () => {
     shellObserver.disconnect();
     tabObserver.disconnect();
-    resize.disconnect();
     cancelAnimationFrame(frame);
     stopSpacing?.();
     stopHistory?.();

@@ -81,7 +81,7 @@ function permittedEnv(value: unknown, provider: string): value is Record<string,
     (PROVIDER_ENV[provider] ?? []).includes(key) && typeof item === 'string' && item.length <= 16 * 1024
       && !/[\r\n\0]/.test(item));
 }
-function requestAuth(result: AuthResult, provider: Provider, model: Model<Api>): Pick<NativePiBinding, 'auth' | 'env'> {
+export function requestAuth(result: AuthResult, provider: Provider, model: Model<Api>): Pick<NativePiBinding, 'auth' | 'env'> {
   const auth = result.auth;
   if (!record(auth) || Object.keys(auth).some(key => !['apiKey', 'headers', 'baseUrl'].includes(key))
     || (auth.apiKey !== undefined && (typeof auth.apiKey !== 'string' || !auth.apiKey.length
@@ -276,12 +276,13 @@ export async function createOwnerNativePiProfileReader(input: {
 
 /** Narrow read-only native request inspection; serialization remains entirely in Pi. */
 export async function validateNativePiEgress(request: Request, selection: {
-  provider: string; model: string; reasoningLevel: string;
-}, limit: number, signal: AbortSignal = request.signal): Promise<boolean> {
+  provider: string; model: string; reasoningLevel: string | null;
+}, limit: number, signal: AbortSignal = request.signal, transport: 'session' | 'dispatcher' = 'session'): Promise<boolean> {
   const provider = builtinProviders().find(value => value.id === selection.provider);
   const model = provider?.getModels().find(value => value.id === selection.model);
   if (!provider || !model || request.method !== 'POST' || request.headers.has('upgrade')
-    || request.headers.has('content-encoding') || !getSupportedThinkingLevels(model).includes(selection.reasoningLevel as ModelThinkingLevel)) return false;
+    || request.headers.has('content-encoding') || selection.reasoningLevel !== null
+      && !getSupportedThinkingLevels(model).includes(selection.reasoningLevel as ModelThinkingLevel)) return false;
   const url = new URL(request.url);
   const destination = new URL(url);
   destination.search = '';
@@ -308,15 +309,17 @@ export async function validateNativePiEgress(request: Request, selection: {
       // Pi's Codex API adds /codex to the registered backend-api base.
       return (operationPath(model.api === 'openai-codex-responses' ? 'codex/responses' : 'responses')
         || provider.id === 'azure' && path === '/openai/v1/responses')
-        && payload.model === model.id && (selection.reasoningLevel === 'off'
+        && payload.model === model.id && (selection.reasoningLevel === null || (selection.reasoningLevel === 'off'
           ? payload.reasoning === undefined || record(payload.reasoning) && payload.reasoning.effort === 'none'
-          : record(payload.reasoning) && payload.reasoning.effort === effort);
+          : record(payload.reasoning) && payload.reasoning.effort === effort));
     }
     case 'openai-completions':
       return operationPath('chat/completions') && payload.model === model.id
-        && (payload.reasoning_effort === undefined || payload.reasoning_effort === selection.reasoningLevel);
+        && (selection.reasoningLevel === null || payload.reasoning_effort === undefined || payload.reasoning_effort === selection.reasoningLevel);
     case 'anthropic-messages':
-      return operationPath('messages') && payload.model === model.id;
+      // The pinned Pi HTTP adapter uses Anthropic's versioned messages resource.
+      // Preserve the existing session transport's independent path contract.
+      return operationPath(transport === 'dispatcher' ? 'v1/messages' : 'messages') && payload.model === model.id;
     case 'google-generative-ai':
     case 'google-vertex':
       return path.endsWith(`/models/${model.id}:streamGenerateContent`);

@@ -1151,6 +1151,48 @@
       "advanced"
     ]
   },
+  "skills/operator-authoring/SKILL.md": {
+    "modes": [
+      "default",
+      "advanced"
+    ]
+  },
+  "skills/operator-authoring/references/brief.md": {
+    "modes": [
+      "default",
+      "advanced"
+    ]
+  },
+  "skills/operator-authoring/references/connect.md": {
+    "modes": [
+      "default",
+      "advanced"
+    ]
+  },
+  "skills/operator-authoring/references/contract.md": {
+    "modes": [
+      "default",
+      "advanced"
+    ]
+  },
+  "skills/operator-authoring/references/diagnose.md": {
+    "modes": [
+      "default",
+      "advanced"
+    ]
+  },
+  "skills/operator-authoring/references/verify.md": {
+    "modes": [
+      "default",
+      "advanced"
+    ]
+  },
+  "skills/operator-authoring/templates/release-brief.md": {
+    "modes": [
+      "default",
+      "advanced"
+    ]
+  },
   "skills/pr-workflow/SKILL.md": {
     "modes": [
       "default",
@@ -1688,6 +1730,12 @@
     ]
   },
   "skills/codeflare-capabilities/SKILL.md": {
+    "modes": [
+      "default",
+      "advanced"
+    ]
+  },
+  "skills/codeflare-capabilities/references/operators.md": {
     "modes": [
       "default",
       "advanced"

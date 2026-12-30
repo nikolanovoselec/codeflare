@@ -10,13 +10,6 @@ type ContainerVariables = {
   bucketName: string;
 };
 
-/** Passive logging proof composed by admitted parent work, never HTTP input. */
-export interface OperatorLoggingContext {
-  activityId: string;
-  generation: number;
-  loggingEnabled: boolean;
-}
-
 export interface PiWebReadAuthority {
   bucket: string;
   sessionId: string;
@@ -26,7 +19,7 @@ export interface PiWebReadAuthority {
 
 /** Narrow authenticated DO RPC to an already-existing container port. */
 interface ContainerStubWithState extends DurableObjectStub {
-  forwardExisting(request: Request, loggingContext?: OperatorLoggingContext): Promise<Response>;
+  forwardExisting(request: Request): Promise<Response>;
   forwardPiWebRead(request: Request, authority: PiWebReadAuthority): Promise<Response>;
   getPersonalPiSession(reference: { bucket: string; sessionId: string; email: string }, ordinaryOnly?: boolean): Promise<{
     generation: number; groups: string[];
@@ -43,8 +36,8 @@ export function forwardPiWebRead(container: DurableObjectStub, request: Request,
   return (container as ContainerStubWithState).forwardPiWebRead(request, authority);
 }
 
-export function forwardExisting(container: DurableObjectStub, request: Request, loggingContext?: OperatorLoggingContext): Promise<Response> {
-  return (container as ContainerStubWithState).forwardExisting(request, loggingContext);
+export function forwardExisting(container: DurableObjectStub, request: Request): Promise<Response> {
+  return (container as ContainerStubWithState).forwardExisting(request);
 }
 
 /** Extracts sessionId from query param (?sessionId=). Used by container routes. Session CRUD routes use Hono path params (c.req.param('id')) instead. */

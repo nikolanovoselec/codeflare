@@ -18,45 +18,9 @@ class_name = "FixtureRegistry"
 name = "ACTIVITY"
 class_name = "FixtureActivity"
 
-# Compatibility-only SDK root; not a production namespace or migration.
-[[durable_objects.bindings]]
-name = "FLUE_ROOT"
-class_name = "FixtureFlueRoot"
-
-# Test-only passive Tail receipt store; never wakes the Flue execution owner.
-[[durable_objects.bindings]]
-name = "TAIL_INBOX"
-class_name = "FixtureTailInbox"
-
 [[migrations]]
 tag = "fixture-v1"
-new_sqlite_classes = ["FixtureRegistry", "FixtureActivity", "FixtureFlueRoot"]
-
-[[migrations]]
-tag = "fixture-v2"
-new_sqlite_classes = ["FixtureTailInbox"]
-
-# Production owner/facet composition; external services remain outside the evicted owner.
-[[durable_objects.bindings]]
-name = "OPERATOR_ACTIVITY"
-class_name = "OperatorActivity"
-
-[[durable_objects.bindings]]
-name = "RECOVERY_SERVICES"
-class_name = "RecoveryServices"
-
-[[migrations]]
-tag = "fixture-v3"
-new_sqlite_classes = ["OperatorActivity", "RecoveryServices"]
-
-# Owner/send RPC recipient and control barriers only; no application/SDK startup.
-[[durable_objects.bindings]]
-name = "OWNER_RPC"
-class_name = "FixtureOwnerRpc"
-
-[[migrations]]
-tag = "fixture-v4"
-new_sqlite_classes = ["FixtureOwnerRpc"]
+new_sqlite_classes = ["FixtureRegistry", "FixtureActivity"]
 
 [[kv_namespaces]]
 binding = "KV"

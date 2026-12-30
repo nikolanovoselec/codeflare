@@ -49,7 +49,7 @@ async function withActivity(
     await test({ activity, registry, token, ctx, activityEnv, deadline });
   });
 }
-it('REQ-OPERATOR-058/047/048: AC1 parent-prepared ordinary source is immutable across cold Activity reconstruction', async () => {
+it('REQ-OPERATOR-058/047/048: AC1 cold preparation retains only parent execution authority, without a Host binding', async () => {
   await withActivity(async ({ ctx, activityEnv, deadline }) => {
     const securedEnv = { ...activityEnv, ENCRYPTION_KEY: btoa('s'.repeat(32)) };
     const activity = new OperatorActivity(ctx, securedEnv);
@@ -63,13 +63,9 @@ it('REQ-OPERATOR-058/047/048: AC1 parent-prepared ordinary source is immutable a
       startExpiresAt: deadline, startVerifier: 'c'.repeat(64),
       intentDigest: await createOperatorIntentDigest('dispatcher', 'activity', invocationJson) }, context, invocationJson))
       .toEqual({ ok: true, phase: 'prepared' });
-    const source = { bucket: 'owner-bucket', sessionId: 'ownersession1', sessionGeneration: 3 };
-    expect(await activity.bindDispatcherOwnerSource(source)).toBe(true);
-    for (const changed of [{ ...source, bucket: 'foreign-bucket' }, { ...source, sessionId: 'othersession1' },
-      { ...source, sessionGeneration: 4 }]) expect(await activity.bindDispatcherOwnerSource(changed)).toBe(false);
     const cold = new OperatorActivity(ctx, securedEnv);
-    expect(await cold.bindDispatcherOwnerSource({ ...source, sessionGeneration: 4 })).toBe(false);
-    expect(await cold.bindDispatcherOwnerSource(source)).toBe(true);
+    expect(await cold.getExecutionContext()).toMatchObject({ activityId: 'activity', operatorId: 'dispatcher' });
+    expect(await cold.getRuntimePlan()).toBeNull();
     expect(await cold.getAdmission()).toMatchObject({ activityId: 'activity', phase: 'prepared', receipt: null });
   }, false, false);
 });
@@ -270,20 +266,6 @@ describe('REQ-OPERATOR-007/047: durable Conductor native recovery without loggin
         expect((await activity.getRuntimePlan())?.inferenceSelection).toEqual(conductorNativeSelection);
       }, override);
     });
-  it('historical Dispatcher native identity and installation provenance survive read-only cold projection unchanged', () => withNativeConductor(async (_activity, ctx, activityEnv) => {
-    const admission = (await ctx.storage.get<any>('admission'))!;
-    admission.receipt.selection.operator.profile = 'dispatcher';
-    admission.configuredSelection = conductorNativeSelection;
-    delete admission.inferenceSelection;
-    await ctx.storage.put('admission', admission);
-    const saved = await ctx.storage.get('admission');
-    const cold = new OperatorActivity(ctx, activityEnv);
-    expect((await cold.getBrowserDetail())?.inferenceSelection).toEqual({
-      ...conductorNativeSelection, reasoningSource: 'installation' });
-    expect((await cold.getRuntimePlan())?.configuredSelection).toEqual(conductorNativeSelection);
-    expect(await ctx.storage.get('admission')).toEqual(saved);
-  }, 'low'));
-
   it('pins the admitted selection and retains login-stop through reconstruction without settling or claiming cleanup', () => withNativeConductor(async (activity, ctx, activityEnv) => {
     expect(await activity.getRuntimePlan()).toMatchObject({ inferenceSelection: conductorNativeSelection });
     const before = await activity.getBrowserDetail();
@@ -329,14 +311,13 @@ describe('REQ-OPERATOR-086 AC3: safe owner run metadata', () => {
           policy: { capabilities: ['fetch'], resourceProfileId: null, loggingEnabled: false } },
         installation: { id: 'installation', operatorId: 'operator', revision: 1, enabled: true,
           configurationJson: '{}', releaseId: 'release', policy: { capabilities: ['fetch'], resourceProfileId: null } },
-        release: { id: 'release', operatorId: 'operator', bundleDigest: 'a'.repeat(64), sourceCommit: 'd'.repeat(40) },
+        release: { id: 'release', operatorId: 'operator', applicationVersion: 3, bundleDigest: 'a'.repeat(64), sourceCommit: 'd'.repeat(40) },
       } }, drive: { generation: 1, status, checkpoint: { private: 'PRIVATE_CHECKPOINT' }, result } });
     await ctx.storage.put('dispatcher:lease', { generation: 1, inputDigest: 'b'.repeat(64), artifactDigest: 'a'.repeat(64),
-      expiresAt: deadline, hosting: 'normal', submissionId: 'original-submission',
-      settledSubmissionId: status === 'completed' ? 'original-submission' : undefined,
+      expiresAt: deadline, hosting: 'application',
       status: status === 'completed' || status === 'failed' ? 'settled' : 'running',
-      application: { version: 1, initialData: null, checkpoint: null, context: null,
-        delivery: { token: 'private-delivery', ordinal: 1 }, idempotencyKey: 'original-plan', planned: true,
+      application: { version: 1, context: null,
+        delivery: { token: 'private-delivery', ordinal: 1 },
         ...(status === 'completed' ? { completed: true } : {}) } });
   }
 
@@ -419,19 +400,15 @@ describe('REQ-OPERATOR-086 AC3: safe owner run metadata', () => {
         expect(await ctx.storage.list()).toEqual(saved);
       }));
 
-  it('projects pinned version and complete outcome quantities without exposing result bodies', () => withActivity(async ({ activity, ctx }) => {
-    const ownerKey = await operatorOwnerKey({ subject: 'owner', email: 'owner@example.test', issuer: 'https://access.example.test', audiences: ['aud'] });
-    const admission = await ctx.storage.get<Record<string, unknown>>('admission');
-    await ctx.storage.put('admission', { ...admission, ownerKey, invocationJson: JSON.stringify({ repository: 'acme/updates' }),
-      receipt: { ...(admission!.receipt as Record<string, unknown>), manifestJson: JSON.stringify({ name: 'Pinned Dispatcher', version: '0.1.27' }) },
-      drive: { generation: 1, status: 'completed', checkpoint: null, result: { resultSummary: zeroCounts, repository: 'acme/updates', results: [
-        { pullRequest: 1, outcome: 'MERGED', comment: 'PRIVATE_ASSESSMENT' },
-        { pullRequest: 2, outcome: 'NOT_MERGED' }, { pullRequest: 3, outcome: 'DEFERRED' },
-        { pullRequest: 4, outcome: 'EXECUTION_FAILED' },
-      ] } } });
+  it('projects pinned version and complete outcome quantities without exposing result bodies', () => withActivity(async ({ activity, ctx, deadline }) => {
+    const resultSummary = { assessed: 4, merged: 1, notMerged: 1, deferred: 1, unknown: 1 };
+    await seedApplicationResult(ctx, deadline, { resultSummary, results: [
+      { pullRequest: 1, outcome: 'MERGED', comment: 'PRIVATE_ASSESSMENT' },
+      { pullRequest: 2, outcome: 'NOT_MERGED' }, { pullRequest: 3, outcome: 'DEFERRED' },
+      { pullRequest: 4, outcome: 'EXECUTION_FAILED' },
+    ] });
     const summary = await activity.getBrowserSummary(ownerKey);
-    expect(summary).toMatchObject({ version: '0.1.27', executionStatus: 'completed',
-      resultSummary: { assessed: 4, merged: 1, notMerged: 1, deferred: 1, unknown: 1 } });
+    expect(summary).toMatchObject({ version: '1.2.3', executionStatus: 'completed', resultSummary });
     expect(JSON.stringify(summary)).not.toContain('PRIVATE_ASSESSMENT');
     expect(summary).not.toHaveProperty('result');
     expect(await activity.getBrowserSummary('foreign-owner')).toBeNull();
@@ -515,7 +492,7 @@ describe('REQ-OPERATOR-003: instrumented activity state outcomes', () => {
     expect(await readSummary(ownerKey)).toBeNull();
   }));
 
-  it('REQ-OPERATOR-085: owner detail reconciles the retained release summary without a new admission', () => withActivity(async ({ activity, registry, ctx, deadline }) => {
+  it('REQ-OPERATOR-085: owner detail refreshes the report without inventing release or another admission', () => withActivity(async ({ activity, registry, ctx, deadline }) => {
     const ownerKey = await operatorOwnerKey({ subject: 'owner', email: 'owner@example.test',
       issuer: 'https://access.example.test', audiences: ['account-audience'] });
     const admission = await ctx.storage.get<{ receipt: Record<string, unknown> }>('admission');
@@ -535,46 +512,48 @@ describe('REQ-OPERATOR-003: instrumented activity state outcomes', () => {
         release: { id: 'release', operatorId: 'operator', bundleDigest: artifactDigest, sourceCommit: 'd'.repeat(40) },
       } }, drive: { generation: 1, status: 'completed', checkpoint: null, result: assessment } });
     await ctx.storage.put('dispatcher:lease', { generation: 1, inputDigest, artifactDigest,
-      expiresAt: deadline, submissionId: 'original-submission', settledSubmissionId: 'original-submission',
-      status: 'settled', sdkReleased: true });
+      expiresAt: deadline, hosting: 'application', status: 'settled',
+      application: { completed: true, version: 1, delivery: { token: 'private', ordinal: 1 } } });
     const stale = { activityId: 'activity', operatorId: 'operator', executionStatus: 'completed' as const,
-      cleanupStatus: 'unknown' as const, collectionStatus: 'ready' as const, attention: true,
+      cleanupStatus: 'pending' as const, collectionStatus: 'ready' as const, attention: true,
       sessionId: null, source: null, updatedAt: Date.now() };
     await registry.upsertOwnedActivity(ownerKey, stale);
     const before = await registry.listOwnedActivityPage(ownerKey, null);
     expect(before).toMatchObject({ latestSequence: 1, unreadCount: 1, workingCount: 0,
-      items: [{ activityId: 'activity', cleanupStatus: 'unknown', collectionStatus: 'ready' }] });
+      items: [{ activityId: 'activity', cleanupStatus: 'pending', collectionStatus: 'ready' }] });
     expect(await registry.getOwnedActivity(ownerKey, 'activity')).toMatchObject({ activityId: 'activity' });
 
     const detail = await activity.getBrowserDetail();
-    expect(detail).toMatchObject({ activityId: 'activity', executionStatus: 'completed', cleanupStatus: 'released',
-      sdkCleanupReleased: true, collectionStatus: 'ready', result: assessment });
+    expect(detail).toMatchObject({ activityId: 'activity', executionStatus: 'completed', cleanupStatus: 'unknown',
+      collectionStatus: 'ready', result: assessment });
+    expect(detail).not.toHaveProperty('sdkCleanupReleased');
     const resultBytes = JSON.stringify(detail!.result);
     const refreshed = await registry.listOwnedActivityPage(ownerKey, null);
     expect(refreshed).toMatchObject({ latestSequence: before.latestSequence, unreadCount: before.unreadCount,
       workingCount: before.workingCount, nextCursor: before.nextCursor,
-      items: [{ activityId: 'activity', executionStatus: 'completed', cleanupStatus: 'released', collectionStatus: 'ready' }] });
+      items: [{ activityId: 'activity', executionStatus: 'completed', cleanupStatus: 'unknown', collectionStatus: 'ready' }] });
     expect(refreshed.items[0]).not.toHaveProperty('result');
     expect(refreshed.items[0]).not.toHaveProperty('sdkCleanupReleased');
     expect(await registry.acknowledgeOwnedActivities(ownerKey, before.latestSequence)).toEqual({ unreadCount: 0 });
 
-    // Explicit collection, not the detail GET, consumes the result and publishes the exact release projection.
+    // Explicit collection, not the detail GET, consumes the result and preserves unknown cleanup.
     await registry.upsertOwnedActivity(ownerKey, stale);
     const collected = await activity.collectBrowserResult();
-    expect(collected).toMatchObject({ ok: true, detail: { cleanupStatus: 'released', sdkCleanupReleased: true,
+    expect(collected).toMatchObject({ ok: true, detail: { cleanupStatus: 'unknown',
       executionStatus: 'completed', collectionStatus: 'consumed', result: assessment } });
     if (!collected.ok) throw new Error('Retained result was not collected');
+    expect(collected.detail).not.toHaveProperty('sdkCleanupReleased');
     expect(JSON.stringify(collected.detail.result)).toBe(resultBytes);
     expect(await registry.listOwnedActivityPage(ownerKey, null)).toMatchObject({ latestSequence: before.latestSequence,
-      unreadCount: 0, workingCount: 0, items: [{ activityId: 'activity', cleanupStatus: 'released', collectionStatus: 'consumed' }] });
+      unreadCount: 0, workingCount: 0, items: [{ activityId: 'activity', cleanupStatus: 'unknown', collectionStatus: 'consumed' }] });
 
-    // The observed production defect is an already-consumed run with an old cached unknown summary.
+    // A stale summary cannot imply unobserved physical cleanup.
     await registry.upsertOwnedActivity(ownerKey, { ...stale, collectionStatus: 'consumed', attention: false });
-    expect(await activity.getBrowserDetail()).toMatchObject({ executionStatus: 'completed', cleanupStatus: 'released',
-      sdkCleanupReleased: true, collectionStatus: 'consumed', result: assessment });
+    expect(await activity.getBrowserDetail()).toMatchObject({ executionStatus: 'completed', cleanupStatus: 'unknown',
+      collectionStatus: 'consumed', result: assessment });
     expect(await registry.listOwnedActivityPage(ownerKey, null)).toMatchObject({ latestSequence: before.latestSequence,
       unreadCount: 0, workingCount: 0, nextCursor: before.nextCursor,
-      items: [{ activityId: 'activity', cleanupStatus: 'released', collectionStatus: 'consumed' }] });
+      items: [{ activityId: 'activity', cleanupStatus: 'unknown', collectionStatus: 'consumed' }] });
     expect(JSON.stringify((await activity.getBrowserDetail())!.result)).toBe(resultBytes);
     expect(await activity.beginDrive()).toEqual({ ok: false, reason: 'drive-settled' });
     expect(await activity.getBrowserSummary('f'.repeat(64))).toBeNull();
@@ -616,8 +595,9 @@ describe('REQ-OPERATOR-003: instrumented activity state outcomes', () => {
           } }, drive: { generation: 1, status: initiallyCompleted ? 'completed' : 'running',
             checkpoint: null, result: initiallyCompleted ? assessment : null } });
         await ctx.storage.put('dispatcher:lease', { generation: 1, inputDigest: 'b'.repeat(64),
-          artifactDigest: 'a'.repeat(64), expiresAt: deadline, submissionId: 'original-submission',
-          settledSubmissionId: 'original-submission', status: initiallyCompleted ? 'settled' : 'running', sdkReleased: true });
+          artifactDigest: 'a'.repeat(64), expiresAt: deadline, hosting: 'application',
+          application: { version: 1, delivery: { token: 'private', ordinal: 1 }, completed: initiallyCompleted },
+          status: initiallyCompleted ? 'settled' : 'running' });
         const initial = await activity.getBrowserSummary(ownerKey);
         if (!initial) throw new Error('Fixture owner summary missing');
         await registry.upsertOwnedActivity(ownerKey, { ...initial, cleanupStatus: 'unknown' });
@@ -649,18 +629,24 @@ describe('REQ-OPERATOR-003: instrumented activity state outcomes', () => {
           expect(await activity.collectBrowserResult()).toMatchObject({ ok: true,
             detail: { collectionStatus: 'consumed', result: assessment } });
         } else if (transition === 'completion') {
-          expect(await activity.commitDrive(1, { schemaVersion: 1, status: 'completed',
-            checkpoint: null, result: assessment })).toMatchObject({ ok: true });
+          // Simulate the winning application commit while this metadata read is paused.
+          // The private continuation, not generic commitDrive, publishes this pair.
+          const record = await ctx.storage.get<Record<string, unknown>>('admission');
+          const lease = await ctx.storage.get<{ application: Record<string, unknown> }>('dispatcher:lease');
+          await ctx.storage.put({ admission: { ...record, browserCollectionConsumed: true,
+            drive: { generation: 1, status: 'completed', checkpoint: null, result: assessment } },
+            'dispatcher:lease': { ...lease, status: 'settled', application: { ...lease!.application, completed: true } } });
+          await registry.upsertOwnedActivity(ownerKey, (await activity.getBrowserSummary(ownerKey))!);
         } else {
           expect(await activity.cancelDrive()).toMatchObject({ ok: true });
         }
         const published = await registry.listOwnedActivityPage(ownerKey, null);
         const executionStatus = transition === 'cancellation' ? 'cancel-requested' : 'completed';
-        const collectionStatus = transition === 'collection' ? 'consumed' : transition === 'completion' ? 'ready' : 'unavailable';
+        const collectionStatus = transition === 'cancellation' ? 'unavailable' : 'consumed';
         expect(published).toMatchObject({ latestSequence: before.latestSequence, unreadCount: before.unreadCount,
           workingCount: transition === 'cancellation' ? 1 : 0,
-          items: [{ activityId: 'activity', executionStatus, collectionStatus, cleanupStatus: 'released',
-            attention: transition === 'completion', updatedAt: now }] });
+          items: [{ activityId: 'activity', executionStatus, collectionStatus,
+            cleanupStatus: transition === 'cancellation' ? 'stopping' : 'unknown', attention: false, updatedAt: now }] });
         release(); await detailRead;
         expect(await registry.listOwnedActivityPage(ownerKey, null)).toEqual(published);
         expect(await activity.getBrowserDetail()).toMatchObject({ executionStatus, collectionStatus,
@@ -859,7 +845,8 @@ describe('REQ-OPERATOR-003: instrumented activity state outcomes', () => {
     });
     expect(await cold.beginDrive()).toEqual({ ok: false, reason: 'drive-settled' });
     expect(await cold.start('s'.repeat(43))).toEqual({ ok: false, reason: 'already-started' });
-    expect(await cold.commitDrive(1, update)).toEqual({ ok: false, reason: 'stale-drive' });
+    expect(await cold.commitDrive(1, update)).toEqual({ ok: false, reason: 'invalid-update' });
+    expect(await cold.getBrowserSummary(ownerKey)).toEqual(acknowledged);
     expect((await ctx.storage.get<{ diagnosticFence: unknown }>('admission'))!.diagnosticFence).toEqual(proof);
   }));
 

@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { AGENTS_SEEDED_CONFIGS } from '../../lib/agent-seed.generated';
 import { applicationSchedule, applicationSetting, applicationWriteRepositories } from '../../operators/application-configuration';
 import type { OperatorApplicationDefinition } from '../../operators/distribution';
 
@@ -20,6 +21,27 @@ describe('application-owned configuration with generic runtime scheduling', () =
     expect(applicationWriteRepositories(definition, { resources: 'owner/repo' })).toEqual([]);
     for (const resources of [undefined, ['owner/repo', '../other'], '*', 'owner/../other', 'https://example.test']) {
       expect(applicationWriteRepositories(scoped, { resources })).toEqual([]);
+    }
+  });
+
+  it('reads the shipped release brief as a read-only interval Dispatcher', () => {
+    // Exercise the copyable descriptor, not a second example or a substitute compiled bundle.
+    for (const mode of ['default', 'advanced'] as const) {
+      const template = AGENTS_SEEDED_CONFIGS.find(doc => doc.modes.includes(mode)
+        && doc.key === '.pi/agent/skills/operator-authoring/templates/release-brief.md');
+      if (!template) throw new Error(`${mode}: missing release brief`);
+      const descriptors = [...template.content.matchAll(/^```json\b[^\n]*\n([\s\S]*?)^```$/gm)]
+        .map(([, json]) => JSON.parse(json)).filter(value => value?.manifest);
+      expect(descriptors, mode).toHaveLength(1);
+      const { manifest } = descriptors[0];
+      expect(manifest.profile).toBe('dispatcher');
+      expect(manifest.requiredCapabilities.toSorted()).toEqual(['fetch', 'inference']);
+      expect(manifest.application.githubWriteRepositoriesPath).toBeUndefined();
+      const configuration = { repository: 'acme/widget', every: 24 * 60 * 60 };
+      expect(applicationSchedule(manifest.application, configuration))
+        .toEqual({ automaticRuns: false, repetitionIntervalSeconds: 86400 });
+      expect(applicationSchedule(manifest.application, { ...configuration, automatic: true }))
+        .toEqual({ automaticRuns: true, repetitionIntervalSeconds: 86400 });
     }
   });
 

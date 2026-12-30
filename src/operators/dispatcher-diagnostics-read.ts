@@ -1,11 +1,17 @@
 import { z } from 'zod';
 import { getOrImportKey, encryptForKV, decryptFromKV } from '../lib/kv-crypto';
 import { bindingSchema, counter, digestSchema, diagnosticBytes, canonicalDiagnostic, hashDiagnostic, encodeOpaque, decodeOpaque,
-  eventSchema, sourceMatches, boundaries, type DiagnosticBinding, type SdkProvenance, type DiagnosticEvent } from './dispatcher-diagnostics-wire';
+  eventSchema, handoff, boundaries, dispatcherFunctionalFailure, type DispatcherFunctionalFailure,
+  type DiagnosticBinding, type DiagnosticEvent } from './dispatcher-diagnostics-wire';
 import { DIAGNOSTIC_INDEX, indexSchema, eventKey, capsuleKey, capsuleSchema, readDiagnosticHealth, sameBinding,
   diagnosticPointers, type FenceReason } from './dispatcher-diagnostics-store';
 import type { DispatcherOperationDiagnostics } from './dispatcher-runtime-diagnostics';
-import { publicSdkSourceMatches } from './dispatcher-public-diagnostics';
+import { explainHandoffs, lastDiagnostic, matchPlatformEvidence, recovers, type PlatformEvidence } from './dispatcher-diagnosis';
+import { safePiAuthFailure, type SafePiAuthFailure } from './pi-auth-failure';
+
+const rawCounts = z.strictObject({ verified: counter.nullable(), pending: counter.nullable(),
+  unacknowledged: counter.nullable(), missing: counter.nullable() });
+const settlementSchema = z.enum(['pending', 'answered', 'model_error', 'faulted', 'interrupted', 'reset', 'aborted', 'unconfirmed', 'not-requested']);
 
 export class DiagnosticReadError extends Error {
   constructor(public readonly status: 400 | 404 | 409 | 503, public readonly code: string) { super(code); }
@@ -13,25 +19,30 @@ export class DiagnosticReadError extends Error {
 export interface DiagnosticReadState {
   ownerKey?: string; activityId: string; binding: DiagnosticBinding; bindingValid: boolean;
   expectedIndex: boolean; logging: boolean; status?: string; operations: number | null;
-  provenance: SdkProvenance | null; publicSdkVersion?: string; rootDigest?: string; submissionId?: string | null; fence?: FenceReason;
-  recorderUnavailable?: boolean; sdkRetired?: boolean;
+  publicSdkVersion?: string; rootDigest?: string; submissionDigest?: string; deliveryDigest?: string; fence?: FenceReason;
+  lastHandoff?: z.infer<typeof handoff>; collection?: 'collected' | 'unconfirmed'; cleanup?: 'aborted' | 'unconfirmed';
+  authFailure?: SafePiAuthFailure; platform?: PlatformEvidence; rawCapture?: z.infer<typeof rawCounts>;
+  observation?: { rootDigest: string; submissionDigest: string; status: 'pending' };
+  settlement?: z.infer<typeof settlementSchema>;
+  unresolved?: number | null;
+  recorderUnavailable?: boolean; functionalFailure?: DispatcherFunctionalFailure;
 }
 export type OperationRecord = DispatcherOperationDiagnostics['records'][number] & {
   kind: 'operation'; id: string; generation: number; availability: 'retained' | 'unavailable';
+  correlation?: DiagnosticEvent['correlation'];
   association: 'verified' | 'unassociated' | 'changed-binding' | 'legacy' | 'unavailable';
 };
 type PublicRecord = DiagnosticEvent | OperationRecord;
 const cursorSchema = z.strictObject({ version: z.literal(1), ownerScope: digestSchema, activityId: z.string().regex(/^[A-Za-z0-9_-]{1,128}$/),
   binding: bindingSchema, highWater: z.strictObject({ events: counter.nullable(), operations: counter.nullable() }), epoch: counter,
-  segment: z.enum(['events', 'operations', 'legacy', 'complete']), lastSequence: counter, position: z.string().max(1024).nullable(),
-  legacyMarker: digestSchema.nullable() });
+  segment: z.enum(['events', 'operations', 'complete']), lastSequence: counter, position: z.string().max(1024).nullable() });
 type Cursor = z.infer<typeof cursorSchema>;
 type DiagnosticReadView = 'summary' | 'history' | 'detail' | 'export';
 export interface DiagnosticReadOptions { view: DiagnosticReadView; cursor?: string; recordId?: string }
 export async function readActivityDiagnostics(input: {
   storage: DurableObjectStorage; env: { ENCRYPTION_KEY?: string }; ownerKey: string;
   state: () => Promise<DiagnosticReadState | null>;
-  projectOperation: (id: string, raw: unknown, legacy: boolean, state: DiagnosticReadState, generation: number) => Promise<OperationRecord>;
+  projectOperation: (id: string, raw: unknown, state: DiagnosticReadState, generation: number) => Promise<OperationRecord>;
 }, options: DiagnosticReadOptions): Promise<Record<string, unknown> | null> {
   let timedOut = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -53,32 +64,20 @@ export async function readActivityDiagnostics(input: {
     if (!before.logging && !gapList.includes('logging-disabled')) gapList.push('logging-disabled');
     if ((['unknown', 'failed', 'cancel-requested'].includes(before.status ?? '') && !before.fence
       || before.fence?.code === 'platform-evidence-required') && !gapList.includes('platform-evidence-required')) gapList.push('platform-evidence-required');
-    // Retirement is not an outbox closure witness: cleanup may capture a later
-    // child record after the last execution-owned watermark observation.
-    const retiredSdk = before.sdkRetired && before.logging && !!(before.provenance || before.publicSdkVersion);
-    const retirementTailUnwitnessed = retiredSdk && index?.sdkImport === 'host-persisted' && gapList.length === 0;
-    if (retiredSdk && index && index.sdkImport !== 'legacy' && !gapList.includes('sdk-import-incomplete')) gapList.push('sdk-import-incomplete');
     const knownLoss = !!index && (index.evictedRoutine > 0 || index.droppedFailure > 0 || index.droppedTerminal > 0
       || index.oversized > 0 || index.rejected > 0 || gapList.some(gap => !['legacy-uncaptured', 'logging-disabled'].includes(gap)));
     const health = { status: knownLoss ? 'loss' : unavailable ? 'unavailable' : 'available',
-      sdkImport: unavailable ? 'unavailable' : retiredSdk && index?.sdkImport === 'host-persisted' ? 'pending' : index?.sdkImport ?? 'legacy',
-      gaps: gapList, ...(retirementTailUnwitnessed ? { sdkImportReason: 'retirement-tail-unwitnessed' as const } : {}) };
+      sdkImport: unavailable ? 'unavailable' : index?.sdkImport ?? 'legacy', gaps: gapList };
     const retention = { epoch: index?.epoch ?? null, firstSequence: index?.firstSequence ?? null,
       lastSequence: index ? index.nextSequence - 1 : null, routineLimit: 1536, failureLimit: 64, terminalLimit: 64,
       evictedRoutine: index?.evictedRoutine ?? null, droppedFailure: index?.droppedFailure ?? null,
       droppedTerminal: index?.droppedTerminal ?? null, oversized: index?.oversized ?? null, rejected: index?.rejected ?? null };
-    const legacyRaw = options.view === 'summary' ? undefined : await input.storage.get<Record<string, unknown>>('dispatcher:operations'); ensureLive();
-    const legacy = legacyRaw && typeof legacyRaw === 'object' && !Array.isArray(legacyRaw) ? legacyRaw : null;
-    // Current execution writers migrate/delete the entire legacy map before writing
-    // keyed entries. Its immutable key set is a separate snapshot segment, not an ordinal counter.
-    const legacyIds = legacy ? Object.keys(legacy).sort() : [];
-    const legacyMarker = legacy ? hashDiagnostic(canonicalDiagnostic(legacyIds)) : null;
     let highWater = { events: index ? index.nextSequence - 1 : null, operations: before.operations };
     const ownerScope = hashDiagnostic(input.ownerKey);
     const aad = `operator-diagnostics-v2:${ownerScope}:${before.activityId}`;
     let cryptoKey: CryptoKey | null = null;
     let cursor: Cursor = { version: 1, ownerScope, activityId: before.activityId, binding: before.binding,
-      highWater, epoch: index?.epoch ?? 0, segment: 'events', lastSequence: 0, position: null, legacyMarker };
+      highWater, epoch: index?.epoch ?? 0, segment: 'events', lastSequence: 0, position: null };
     if (options.view === 'history' || options.view === 'export') {
       try { cryptoKey = await getOrImportKey(input.env); } catch { throw new DiagnosticReadError(503, 'DIAGNOSTICS_UNAVAILABLE'); }
       if (!cryptoKey) throw new DiagnosticReadError(503, 'DIAGNOSTICS_UNAVAILABLE');
@@ -92,8 +91,7 @@ export async function readActivityDiagnostics(input: {
         if (canonicalDiagnostic(cursor) !== plaintext) throw new Error('Noncanonical cursor');
         if (cursor.ownerScope !== ownerScope || cursor.activityId !== before.activityId) throw new Error('Foreign cursor');
       } catch { throw new DiagnosticReadError(400, 'INVALID_DIAGNOSTICS_CURSOR'); }
-      if (!sameBinding(cursor.binding, before.binding) || cursor.epoch !== (index?.epoch ?? 0)
-        || cursor.legacyMarker !== legacyMarker) throw new DiagnosticReadError(409, 'DIAGNOSTICS_BINDING_CHANGED');
+      if (!sameBinding(cursor.binding, before.binding) || cursor.epoch !== (index?.epoch ?? 0)) throw new DiagnosticReadError(409, 'DIAGNOSTICS_BINDING_CHANGED');
       if (cursor.highWater.events !== null && (highWater.events === null || cursor.highWater.events > highWater.events)
         || cursor.highWater.events === null && highWater.events !== null || cursor.highWater.operations !== null
         && (highWater.operations === null || cursor.highWater.operations > highWater.operations)) throw new DiagnosticReadError(409, 'DIAGNOSTICS_BINDING_CHANGED');
@@ -104,9 +102,8 @@ export async function readActivityDiagnostics(input: {
     const readEvent = async (id: string): Promise<DiagnosticEvent> => {
       const record = eventSchema.parse(await input.storage.get(eventKey(Number(id.slice(2))))); ensureLive();
       if (record.id !== id || record.generation > before.binding.generation || diagnosticBytes(record) > 4096
-        || (record.publicSdk ? !publicSdkSourceMatches(record, before.publicSdkVersion)
-          : (record.owner === 'sdk' || record.source.frames.length > 0)
-            && (!before.provenance || !sourceMatches(record.source, before.provenance)))) {
+        || (record.publicSdk ? !before.publicSdkVersion || record.source.baseVersion !== before.publicSdkVersion
+          : record.owner === 'sdk' || record.source.frames.length > 0)) {
         throw new DiagnosticReadError(503, 'DIAGNOSTICS_UNAVAILABLE');
       }
       return record;
@@ -115,82 +112,107 @@ export async function readActivityDiagnostics(input: {
       .filter(id => Number(id.slice(2)) <= (highWater.events ?? 0)).sort((a, b) => Number(a.slice(2)) - Number(b.slice(2))) : [];
     let response: Record<string, unknown>;
     if (options.view === 'summary') {
-      let failure: DiagnosticEvent | undefined;
-      let actionableFailure: DiagnosticEvent | undefined;
-      let confirmed: DiagnosticEvent | undefined;
-      let progress: DiagnosticEvent | undefined;
       const fenced = before.fence;
-      let fenceEvent: DiagnosticEvent | undefined;
-      const recoveries: DiagnosticEvent[] = [];
-      // Finite retained-index bound; read only metadata, not the child/journal/cache.
-      const pointers = index && !unavailable ? await diagnosticPointers(input.storage) : [];
-      const selected = [...new Set([...pointers.filter(id => eventIds.includes(id)), ...eventIds.slice(-29)])]
-        .sort((a, b) => Number(a.slice(2)) - Number(b.slice(2)));
-      for (const id of selected) {
-        const record = await readEvent(id);
-        if (fenced && record.owner === 'host' && record.outcome === 'unknown'
-          && record.boundary === fenced.boundary && record.code === fenced.code
-          && record.generation === fenced.generation && record.timestamp >= fenced.timestamp) fenceEvent = record;
-        if (record.outcome === 'failed' || record.code === 'effect-unknown') failure = record;
-        if (record.outcome === 'failed' && (record.error?.sdkService
-          || record.error?.transportReason === 'operation-conflict')) actionableFailure = record;
-        if (['accepted', 'applied', 'committed', 'completed', 'released'].includes(record.outcome)) confirmed = record;
-        if (record.outcome === 'recovered') recoveries.push(record);
-        if (['model', 'inference-response', 'canonical-commit', 'tool', 'effect', 'submission', 'delivery', 'continuation'].includes(record.boundary)
-          && ['started', 'accepted', 'applied', 'committed', 'completed'].includes(record.outcome)) progress = record;
+      const functional = dispatcherFunctionalFailure.safeParse(before.functionalFailure);
+      const essential = functional.success && functional.data.generation === before.binding.generation ? functional.data : undefined;
+      const retained = index && !unavailable ? await diagnosticPointers(input.storage) : undefined;
+      const pointers = retained?.ids ?? [];
+      const lastHandoff = handoff.safeParse(before.lastHandoff).data;
+      // Always include the first incident, its predecessor and exact recovery. Fill
+      // only the remaining places from the tail, even for long-running activities.
+      const selected = [...new Set([...pointers.filter(id => eventIds.includes(id)), ...eventIds.slice(-32).reverse()])]
+        .slice(0, 32).sort((a, b) => Number(a.slice(2)) - Number(b.slice(2)));
+      const records = await Promise.all(selected.map(readEvent));
+      const timeline = explainHandoffs(records);
+      let failure = timeline.failure;
+      const progress = timeline.last;
+      if (fenced && failure && failure.code !== 'effect-unknown' && progress && progress.sequence > failure.sequence) {
+        failure = lastDiagnostic(records, row => row.owner === 'host' && row.generation === fenced.generation && row.outcome === 'unknown'
+          && row.code === fenced.code && row.boundary === fenced.boundary && row.sequence > progress.sequence);
       }
-      // A generic settlement wrapper must not erase a concrete boundary cause.
-      // Later confirmed work, however, prevents that substitution.
-      if (actionableFailure && (!progress || progress.sequence <= actionableFailure.sequence)
-        && (!failure || failure.code === 'settlement-failed' || failure === actionableFailure)) failure = actionableFailure;
-      // Later productive work makes the old attempt historical, not the cause
-      // of a subsequent fence. The essential fence remains truthful even when
-      // its optional event could not be retained.
-      if (fenced && failure && failure.code !== 'effect-unknown' && progress && progress.sequence > failure.sequence
-        && fenced.timestamp >= progress.timestamp) failure = fenceEvent;
-      const incomplete = unavailable || before.recorderUnavailable || health.status === 'loss' || !before.logging
-        || !index || ['unknown', 'failed', 'cancel-requested'].includes(before.status ?? '') && !fenced;
-      const sameOperation = (a: DiagnosticEvent, b: DiagnosticEvent) => a.generation === b.generation
-        && (a.correlation.logicalOrdinal !== undefined && a.correlation.logicalOrdinal === b.correlation.logicalOrdinal
-          || a.correlation.sdkAttemptDigest !== undefined && a.correlation.sdkAttemptDigest === b.correlation.sdkAttemptDigest)
-        && (['logicalOrdinal', 'sdkAttemptDigest', 'submissionDigest', 'requestDigest'] as const).every(key =>
-          a.correlation[key] === undefined || b.correlation[key] === undefined || a.correlation[key] === b.correlation[key]);
-      const recoveredFailure = failure && !fenced && (recoveries.some(record => !!failure && record.sequence > failure.sequence && sameOperation(failure, record))
-        || confirmed && failure.boundary === 'release' && failure.code === 'cleanup-failed'
-          && confirmed.boundary === 'release' && confirmed.outcome === 'completed'
-          && confirmed.sequence > failure.sequence && confirmed.generation === failure.generation);
-      // A retained failure can outlive its routine recovery observation. Loss is not
-      // proof that the old failure is still terminal, nor that later unrelated work recovered it.
-      const recoveryUnretained = failure && index && index.evictedRoutine > 0
-        && pointers.some(id => !!failure && Number(id.slice(2)) > failure.sequence && !eventIds.includes(id));
-      const state = unavailable || fenced?.code === 'platform-evidence-required' ? 'evidence-incomplete' : fenced ? 'observed-failure'
-        : recoveredFailure ? 'recovered-failure' : recoveryUnretained ? 'evidence-incomplete'
-          : failure ? 'observed-failure' : incomplete ? 'evidence-incomplete' : 'no-failure-observed';
-      response = { ...common(), capture: unavailable ? 'unavailable' : !before.logging ? 'disabled' : index ? 'enabled' : 'legacy',
-        provenance: { hostRevision: null, sdkBaseRuntime: before.publicSdkVersion ?? before.provenance?.basePackages.find(pkg => pkg.name === '@flue/runtime')?.version ?? null,
-          sdkBaseAgents: before.provenance?.basePackages.find(pkg => pkg.name === 'agents')?.version ?? null, patchSetDigest: before.provenance?.patchSetDigest ?? null },
+      const first = timeline.firstFailure;
+      // A failure committed with its transition outranks a later wrapper. Enrich it
+      // only with the exact same event, not the most recent matching boundary.
+      const joined = essential && first && essential.generation === first.generation && essential.boundary === first.boundary
+        && essential.code === first.code && canonicalDiagnostic(essential.correlation) === canonicalDiagnostic(first.correlation);
+      const firstFailure = joined && first && essential ? { ...first, ...essential, previousSuccess: essential.previousSuccess ?? first.previousSuccess }
+        : essential ?? first ?? null;
+      const missing = timeline.missing;
+      const predecessor = essential?.previousSuccess;
+      const toolGap = essential?.boundary === 'settlement' && predecessor?.boundary === 'effect' && predecessor.correlation.taskId
+        ? { boundary: 'tool', correlation: predecessor.correlation, previousSuccess: predecessor } : undefined;
+      const authFailure = safePiAuthFailure(before.authFailure);
+      const recovered = !fenced && (essential?.disposition === 'recovered' && (!failure || failure.code === 'effect-unknown'
+        && failure.correlation.logicalOrdinal === essential.correlation.logicalOrdinal
+        && failure.correlation.requestDigest === essential.correlation.requestDigest)
+        || failure && records.some(event => recovers(failure!, event)));
+      const incomplete = unavailable || before.recorderUnavailable || health.status === 'loss' || !before.logging || before.unresolved === null
+        || !index || missing || ['unknown', 'failed', 'cancel-requested'].includes(before.status ?? '') && !fenced;
+      const subject = records.find(row => row.id === before.platform?.target.eventId
+        && (firstFailure && 'id' in firstFailure && row.id === firstFailure.id || row.id === missing?.id));
+      const platform = before.platform || missing?.code === 'platform-evidence-required' || gapList.includes('platform-evidence-required')
+        ? matchPlatformEvidence(before.activityId, subject?.generation ?? before.binding.generation, subject?.id, before.platform) : undefined;
+      const observedPending = before.observation?.status === 'pending' && before.submissionDigest
+        && before.observation.rootDigest === before.rootDigest && before.observation.submissionDigest === before.submissionDigest;
+      const settlement = settlementSchema.safeParse(before.settlement ?? (observedPending ? 'pending' : undefined)).data;
+      const raw = before.logging && rawCounts.safeParse(before.rawCapture).data;
+      const rawCapture = !raw ? { status: before.logging ? 'unavailable' : 'disabled', verified: null, pending: null,
+        unacknowledged: null, missing: null } : { ...raw, status: raw.missing ? 'missing' : raw.unacknowledged ? 'unacknowledged'
+          : raw.pending ? 'pending' : raw.verified ? 'verified' : 'unavailable' };
+      const state = unavailable || fenced?.code === 'platform-evidence-required' ? 'evidence-incomplete'
+        : recovered ? 'recovered-failure' : fenced || firstFailure || failure || authFailure ? 'observed-failure'
+          : incomplete ? 'evidence-incomplete' : 'no-failure-observed';
+      // Only a current journal row can establish an open effect. Optional events
+      // may describe an earlier uncertainty that has since been resolved.
+      const unresolvedEffects: Array<Pick<OperationRecord, 'id' | 'correlation' | 'operationKind'>> =
+        before.unresolved === undefined ? timeline.unresolvedEffects : [];
+      if (before.unresolved) {
+        let startAfter: string | undefined;
+        for (let page = 0; page < 32 && unresolvedEffects.length < Math.min(before.unresolved, 8); page++) {
+          const prefix = `dispatcher:operation:${before.binding.generation}:`;
+          const rows = await input.storage.list({ prefix, limit: 32, ...(startAfter ? { startAfter } : {}) }); ensureLive();
+          for (const [key, row] of rows) {
+            startAfter = key;
+            if (row && typeof row === 'object' && 'phase' in row && row.phase === 'completed') continue;
+            const projected = await input.projectOperation(key.slice(prefix.length), row, before, before.binding.generation);
+            ensureLive();
+            if (projected.status !== 'completed') unresolvedEffects.push({ id: projected.id, correlation: projected.correlation ?? {},
+              operationKind: projected.operationKind });
+            if (unresolvedEffects.length === 8) break;
+          }
+          if (rows.size < 32) break;
+        }
+      }
+      const nextCheck = authFailure ? 'inspect-provider-login' : settlement === 'pending' && !fenced ? 'inspect-pending-handoff'
+        : platform?.status === 'unavailable' && (missing || fenced?.code === 'platform-evidence-required') ? 'inspect-platform-events'
+          : fenced || (essential || failure) && !recovered || before.unresolved ? 'inspect-failure'
+            : gapList.includes('sdk-import-incomplete') ? 'inspect-sdk-import'
+              : gapList.includes('platform-evidence-required') ? 'inspect-platform-events' : incomplete ? 'inspect-retention-gap' : 'none';
+      response = { ...common(), rawCapture, capture: unavailable ? 'unavailable' : !before.logging ? 'disabled' : index ? 'enabled' : 'legacy',
+        provenance: { hostRevision: null, sdkBaseRuntime: before.publicSdkVersion ?? null, sdkBaseAgents: null, patchSetDigest: null },
         capabilities: boundaries.map(boundary => ({ boundary, availability: boundary === 'platform' ? 'platform-required'
-          : ['canonical-commit', 'delivery', 'submission', 'release', 'model', 'recovery', 'settlement'].includes(boundary)
-            && !before.provenance && !(before.publicSdkVersion && boundary !== 'release') ? 'legacy'
-            : before.logging ? 'supported' : 'unavailable', persistence: unavailable || !before.logging ? 'unavailable'
-              : (before.provenance || before.publicSdkVersion) && health.sdkImport === 'pending' ? 'pending' : 'host-persisted' })),
-        sdkBinding: before.rootDigest && before.submissionId ? { status: 'available', rootDigest: before.rootDigest,
-          submissionDigest: hashDiagnostic(before.submissionId) } : { status: 'unavailable', reason: 'unbound' },
+          : ['canonical-commit', 'release'].includes(boundary) || !before.logging ? 'unavailable' : 'supported',
+          persistence: unavailable || !before.logging || ['canonical-commit', 'release', 'platform'].includes(boundary)
+            ? 'unavailable' : 'host-persisted' })),
+        sdkBinding: before.rootDigest && before.submissionDigest ? { status: 'available', rootDigest: before.rootDigest,
+          submissionDigest: before.submissionDigest } : { status: 'unavailable', reason: 'unbound' },
         fence: fenced ?? null, diagnosis: { state,
           ...(['queued', 'running', 'waiting', 'completed', 'failed', 'cancel-requested', 'unknown'].includes(before.status ?? '')
-            ? { executionStatus: before.status } : {}), code: fenced?.code ?? failure?.code ?? 'none',
-          lastConfirmedId: confirmed?.id ?? null, failedId: failure?.id ?? null,
+            ? { executionStatus: before.status } : {}), code: fenced?.code ?? failure?.code ?? firstFailure?.code ?? missing?.code ?? 'none',
+          firstFailure, lastHandoff, collection: before.collection, cleanup: before.cleanup,
+          stages: timeline.stages, unresolvedEffects, unresolvedCount: before.unresolved ?? null,
+          ...(platform ? { platform } : {}), ...(settlement ? { settlement } : {}), ...(authFailure ? { authFailure } : {}),
+          missingHandoff: timeline.missingHandoff ?? toolGap ?? (settlement === 'unconfirmed' ? { boundary: before.submissionDigest ? 'settlement' : 'submission' } : undefined),
+          lastConfirmedId: timeline.confirmed?.id ?? null, failedId: failure?.id ?? null,
           ...(failure?.error?.publicCode ? { publicCode: failure.error.publicCode } : {}),
-          ...(failure?.error?.sdkService ? { sdkService: failure.error.sdkService } : {}),
+          ...(failure?.error?.sdkService || essential?.sdkService ? { sdkService: failure?.error?.sdkService ?? essential?.sdkService } : {}),
           ...(failure?.error?.journal ? { journal: failure.error.journal } : {}),
-          ...(failure?.error?.transportStatus === undefined ? {} : {
+          ...(failure?.error?.transportStatus === undefined ? (essential?.transportStatus ? { transportStatus: essential.transportStatus } : {}) : {
             transportStatus: failure.error.transportStatus, transportReason: failure.error.transportReason,
             transportDisposition: failure.error.transportDisposition }),
           ...(failure && progress && progress.sequence > failure.sequence
             ? { continuedId: progress.id } : {}),
-          nextCheck: fenced?.code === 'platform-evidence-required' ? 'inspect-platform-events'
-            : fenced || failure && !recoveredFailure && !recoveryUnretained ? 'inspect-failure' : gapList.includes('sdk-import-incomplete') ? 'inspect-sdk-import'
-            : gapList.includes('platform-evidence-required') ? 'inspect-platform-events' : incomplete ? 'inspect-retention-gap' : 'none' } };
+          nextCheck } };
     } else {
       if (unavailable || before.recorderUnavailable) throw new DiagnosticReadError(503, 'DIAGNOSTICS_UNAVAILABLE');
       const prefix = 'dispatcher:operation:';
@@ -206,24 +228,24 @@ export async function readActivityDiagnostics(input: {
         return entries;
       };
       // Probe once for the passive read boundary, then consume that same page rather
-      // than enumerating/counting it again. Both segments share the 1024-entry/32-page budget.
+      // than enumerating/counting it again. Stay within the 1024-entry/32-page budget.
       const probePosition = cursor.segment === 'operations' ? cursor.position ?? undefined : undefined;
       const probeEntries = await operationPage(probePosition);
       if (probeEntries) probe = { position: probePosition, entries: probeEntries };
-      const operationIdentity = (key: string, raw: unknown, old: boolean) => {
+      const operationIdentity = (key: string, raw: unknown) => {
         const stored = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw as { generation?: unknown } : null;
-        const match = old ? null : /^dispatcher:operation:(0|[1-9][0-9]*):(.+)$/.exec(key);
-        const generation = old ? stored?.generation : match ? Number(match[1]) : NaN;
+        const match = /^dispatcher:operation:(0|[1-9][0-9]*):(.+)$/.exec(key);
+        const generation = match ? Number(match[1]) : NaN;
         if (typeof generation !== 'number' || !Number.isSafeInteger(generation) || generation < 0
-          || generation > before.binding.generation || stored?.generation !== generation || !old && !match) {
+          || generation > before.binding.generation || stored?.generation !== generation || !match) {
           throw new DiagnosticReadError(503, 'DIAGNOSTICS_UNAVAILABLE');
         }
-        const operationId = old ? key : match![2];
+        const operationId = match[2];
         return { operationId, generation, id: `o-${generation}-${hashDiagnostic(operationId)}` };
       };
-      const project = async (key: string, raw: unknown, old: boolean) => {
-        const identity = operationIdentity(key, raw, old);
-        const record = await input.projectOperation(identity.operationId, raw, old, before, identity.generation); ensureLive();
+      const project = async (key: string, raw: unknown) => {
+        const identity = operationIdentity(key, raw);
+        const record = await input.projectOperation(identity.operationId, raw, before, identity.generation); ensureLive();
         if (record.id !== identity.id || record.generation !== identity.generation) throw new DiagnosticReadError(503, 'DIAGNOSTICS_UNAVAILABLE');
         if (diagnosticBytes(record) > 4096) throw new DiagnosticReadError(503, 'DIAGNOSTICS_UNAVAILABLE');
         return record;
@@ -240,18 +262,9 @@ export async function readActivityDiagnostics(input: {
             if (!entries) break;
             for (const [key, raw] of entries) {
               position = key;
-              if (operationIdentity(key, raw, false).id === id) { record = await project(key, raw, false); break; }
+              if (operationIdentity(key, raw).id === id) { record = await project(key, raw); break; }
             }
             if (entries.size < 32) { exhausted = true; break; }
-          }
-          if (!record && legacy) {
-            let legacyInspected = 0;
-            for (const key of legacyIds) {
-              if (inspected >= 1024) break;
-              inspected++; legacyInspected++;
-              if (operationIdentity(key, legacy[key], true).id === id) { record = await project(key, legacy[key], true); break; }
-            }
-            exhausted = exhausted && legacyInspected === legacyIds.length;
           }
           if (!record && !exhausted) throw new DiagnosticReadError(503, 'DIAGNOSTICS_UNAVAILABLE');
         }
@@ -290,26 +303,14 @@ export async function readActivityDiagnostics(input: {
             if (!entries) break;
             for (const [key, raw] of entries) {
               if (records.length >= 32) { stop = true; break; }
-              const record = await project(key, raw, false);
+              const record = await project(key, raw);
               if (record.generation < before.binding.generation || highWater.operations === null || record.ordinal === null || record.ordinal < highWater.operations) {
                 if (!accept(record)) { stop = true; break; }
               }
               cursor.position = key;
             }
-            if (!stop && entries.size < 32) { cursor.segment = 'legacy'; cursor.position = null; break; }
+            if (!stop && entries.size < 32) { cursor.segment = 'complete'; cursor.position = null; break; }
           }
-        }
-        if (cursor.segment === 'legacy') {
-          const ids = legacyIds.filter(id => cursor.position === null || id > cursor.position);
-          let exhausted = true;
-          for (const id of ids) {
-            if (records.length >= 32 || inspected >= 1024) { exhausted = false; break; }
-            inspected++;
-            const record = await project(id, legacy![id], true);
-            if (!accept(record)) { exhausted = false; break; }
-            cursor.position = id;
-          }
-          if (exhausted) cursor.segment = 'complete';
         }
         const complete = cursor.segment === 'complete';
         let nextCursor: string | null = null;
@@ -331,14 +332,12 @@ export async function readActivityDiagnostics(input: {
     const after = await input.state(); ensureLive();
     if (!after || after.ownerKey !== input.ownerKey || after.activityId !== before.activityId) return null;
     if (!after.bindingValid || !sameBinding(after.binding, before.binding)) throw new DiagnosticReadError(409, 'DIAGNOSTICS_BINDING_CHANGED');
-    // Do not return a pre-retirement completeness claim if cleanup raced this
-    // read. The same binding/cursor remains usable on the next passive request.
-    if (after.sdkRetired && !before.sdkRetired && before.logging && before.provenance) throw new DiagnosticReadError(503, 'DIAGNOSTICS_UNAVAILABLE');
-    if (options.view !== 'summary') {
-      const finalLegacy = await input.storage.get<Record<string, unknown>>('dispatcher:operations'); ensureLive();
-      const finalMarker = finalLegacy && typeof finalLegacy === 'object' && !Array.isArray(finalLegacy)
-        ? hashDiagnostic(canonicalDiagnostic(Object.keys(finalLegacy).sort())) : null;
-      if (finalMarker !== legacyMarker) throw new DiagnosticReadError(409, 'DIAGNOSTICS_BINDING_CHANGED');
+    if (options.view === 'summary' && (before.unresolved !== after.unresolved || before.operations !== after.operations
+      || before.status !== after.status || before.deliveryDigest !== after.deliveryDigest || before.submissionDigest !== after.submissionDigest || before.rootDigest !== after.rootDigest
+      || before.settlement !== after.settlement || before.collection !== after.collection || before.cleanup !== after.cleanup
+      || JSON.stringify(before.functionalFailure) !== JSON.stringify(after.functionalFailure)
+      || JSON.stringify(before.lastHandoff) !== JSON.stringify(after.lastHandoff))) {
+      throw new DiagnosticReadError(409, 'DIAGNOSTICS_BINDING_CHANGED');
     }
     const finalIndexRaw = await input.storage.get(DIAGNOSTIC_INDEX); ensureLive();
     const finalIndex = indexSchema.safeParse(finalIndexRaw);

@@ -356,8 +356,8 @@ it('REQ-ENTERPRISE-088 AC5: an unbound native request cannot borrow the legacy g
 
 
 it('REQ-OPERATOR-007: native Responses accepts only the admitted provider-specific Astra effort', async () => {
-  const model = 'gpt-6.3-astra';
-  const accepts = (provider: string, reasoningLevel: string, effort: string) => {
+  // This catalog model maps Codex minimal → low, while OpenAI disallows minimal.
+  const accepts = (provider: string, reasoningLevel: string, effort: string, model = 'gpt-6.2-astra') => {
     const url = provider === 'openai-codex' ? 'https://chatgpt.com/backend-api/codex/responses' : 'https://api.openai.com/v1/responses';
     const request = new Request(url, { method: 'POST', body: JSON.stringify({ model, reasoning: { effort } }) });
     return validateNativePiEgress(request, { provider, model, reasoningLevel }, 1024);
@@ -368,6 +368,7 @@ it('REQ-OPERATOR-007: native Responses accepts only the admitted provider-specif
   expect(await accepts('openai-codex', 'off', 'none')).toBe(false);
   expect(await accepts('openai', 'minimal', 'low')).toBe(false);
   expect(await accepts('openai', 'low', 'low')).toBe(true);
+  expect(await accepts('openai-codex', 'minimal', 'low', 'not-an-available-model')).toBe(false);
 });
 
 it('REQ-ENTERPRISE-091 AC1: native Operator wire uses derived owner auth only while its parent generation and owner are current', async () => {
@@ -770,8 +771,12 @@ function dispatcherSourcePreparation(f: ReturnType<typeof fixture>, host = f.hos
       invokers: { users: [owner.user], groups: [] }, policy: { capabilities: ['fetch', 'inference'] } },
     installation: { id: 'source-install', revision: 1, enabled: true, releaseId: 'source-release',
       configurationJson: '{}', policy: { capabilities: ['fetch', 'inference'], resourceProfileId: null } },
-    release: { id: 'source-release', bundleDigest: 'a'.repeat(64) },
-    manifestJson: JSON.stringify({ id: 'renovate-dispatcher', profile: 'dispatcher', intentVersion: '2' }) };
+    release: { id: 'source-release', applicationVersion: 3, bundleDigest: 'a'.repeat(64) },
+    manifestJson: JSON.stringify({ id: 'renovate-dispatcher', profile: 'dispatcher', intentVersion: '2',
+      application: { controlVersion: 1 }, outputSchema: { type: 'object' }, inputSchema: {
+        type: 'object', additionalProperties: false, required: ['repository', 'pullRequest'],
+        properties: { repository: { type: 'string' }, pullRequest: { type: 'integer', minimum: 1 } },
+      } }) };
   f.env.ENCRYPTION_KEY = btoa('s'.repeat(32));
   vi.spyOn(access, 'resolveBucketName').mockResolvedValue(owner.bucket);
   f.env.CONTAINER = { getByName: () => ({
@@ -787,8 +792,8 @@ function dispatcherSourcePreparation(f: ReturnType<typeof fixture>, host = f.hos
       },
     } } as unknown as NonNullable<Env['OPERATOR_ACTIVITY']>;
   const sourceSession = { sessionId: owner.sessionId, sessionGeneration: 1 };
-  const prepare = () => prepareOperatorActivity({ installationId: 'source-install',
-    invocation: { repository: 'owner/repo', pullRequest: 17 }, sourceSession },
+  const prepare = (withSession = false) => prepareOperatorActivity({ installationId: 'source-install',
+    invocation: { repository: 'owner/repo', pullRequest: 17 }, ...(withSession ? { sourceSession } : {}) },
   { human: f.human, accessJwt: 'synthetic-sealed-assertion' }, f.env);
   return { prepare, prepared, sourceSession };
 }
@@ -840,7 +845,7 @@ it.each([0, -1, 1.5, Number.MAX_SAFE_INTEGER + 1])(
     const f = fixture();
     const source = dispatcherSourcePreparation(f);
     source.sourceSession.sessionGeneration = generation;
-    await expect(source.prepare()).rejects.toMatchObject({ statusCode: 400 });
+    await expect(source.prepare(true)).rejects.toMatchObject({ statusCode: 400 });
     expect(source.prepared).toEqual([]);
   });
 
@@ -848,6 +853,7 @@ it('REQ-OPERATOR-058/047: AC1 caller source generation cannot bind or broaden in
   const f = fixture();
   const source = dispatcherSourcePreparation(f);
   source.sourceSession.sessionGeneration = 2;
+  await expect(source.prepare(true)).rejects.toMatchObject({ statusCode: 400 });
   expect(await getPersonalPiSession(f.host, { bucket: owner.bucket, sessionId: owner.sessionId, email: owner.user }, true))
     .toEqual({ generation: 1, groups: ['Engineering'] });
   const result = await source.prepare();

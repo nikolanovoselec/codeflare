@@ -710,7 +710,7 @@ export default {
 export { container } from './container';
 export { Timekeeper as timekeeper } from './timekeeper/index';
 export { OperatorRegistry } from './operators/registry';
-export { OperatorActivity, OperatorDispatcherCapability, OperatorInstalledDispatcherCapability, OperatorDispatcherTail } from './operators/activity';
+export { OperatorActivity, OperatorDispatcherCapability } from './operators/activity';
 export { OperatorRuntimeCapability } from './operators/operator-runtime-capability';
 export { OperatorOwnerInferenceAuthority } from './operators/dispatcher-owner-inference';
 

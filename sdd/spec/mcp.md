@@ -200,6 +200,7 @@ Operational guidance remains in [Configuration](../../documentation/lanes/config
 
 - TLS verification and strict egress remain enforced.
 - No shared service/admin identity or agent-selected owner.
+- A Dispatcher fetch grant cannot borrow a portal grant, including through a generic read in non-strict mode. An operator remains an operator on every hop. <!-- @test: src/__tests__/operators/dispatcher-protected-tools.test.ts (fetch alone cannot read owner R2, another bucket, a portal or raw GitHub identity (strict=%s)) -->
 - GitHub upstream requires per-user authentication.
 - Exposed write schemas are not authorization for arbitrary mutations.
 - Hosted upstream/downstream authorization and revocation require separate evidence from synthetic boundary tests.
@@ -210,7 +211,7 @@ Operational guidance remains in [Configuration](../../documentation/lanes/config
 
 **Verification:** Automated: [Credential-isolated transport](../../src/__tests__/mcp-portal-interceptor.test.ts), [container interception](../../src/__tests__/container/mcp-portal-interception.test.ts), [strict egress](../../src/__tests__/egress-controller.test.ts)
 
-**Status:** Implemented
+**Status:** Planned
 
 ---
 
