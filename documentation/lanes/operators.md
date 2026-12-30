@@ -456,7 +456,7 @@ Eligible parent-boundary failures add `reason` and `disposition` to the existing
 | Reason | Disposition | Meaning for this operation |
 |---|---|---|
 | `execution-inactive` | `authority-denied` | Original delivery/generation/deadline is not current. |
-| `authority-unverified` | `authority-denied` | Current human/installation authority is not verified. |
+| `authority-unverified` | `authority-denied` | The Worker could not verify the current user, installation or destination policy, including unreadable or malformed portal settings. |
 | `request-invalid` | `operation-local` | Protected input, route or phase is invalid. |
 | `policy-denied` | `operation-local` | An existing capability or target restriction refuses this request. |
 | `receipt-unavailable` | `operation-local` | The currently authorized caller lacks the requested own receipt. |
@@ -496,9 +496,11 @@ Packages can explicitly recover an archived source envelope through the same rec
     headers: Record<string, string>, body: string } }
 ```
 
-This opt-in requires the original completed GET, matching proof and intact retained bytes. The Worker checks session authority before the receipt transaction and checks the generation and lease in the transaction before reading the retained body. After the receipt transaction, the Worker rechecks the earlier lease or admission deadline before returning retained bytes. It does not repeat the external Access check at that point. <!-- @impl: src/operators/activity.ts::dispatcherOperation -->
+This opt-in requires the original completed GET, matching proof and intact retained bytes. The Worker verifies the pinned fetch grant and the owner's session or delegated administrator role before the receipt transaction. In the transaction it checks the generation and lease before reading the body. After the transaction, it checks the original URL against current destination policy and rechecks the grant and owner authority. The Worker releases bytes only if the generation and lease are still current and neither the lease nor the admission has expired. <!-- @impl: src/operators/activity.ts::dispatcherOperation -->
 
-The [existing revocation fixture](../../src/__tests__/operators/dispatcher-retained-source.test.ts#L139-L152) changes authority before request entry, not while a read is in progress. The [in-flight fixture](../../src/__tests__/operators/dispatcher-retained-source.test.ts#L105-L137) checks deadline expiry rather than mid-read Access revocation.
+A blocked destination returns `policy-denied`. If the Worker cannot read or validate the destination settings, it returns `authority-unverified`. Neither refusal sends another GET or consumes a slot. Metadata-only receipts do not release bytes or require a destination lookup.
+
+The regression cases distinguish [deadline expiry during digest verification](../../src/__tests__/operators/dispatcher-retained-source.test.ts#L127-L159), [stale or revoked authority at entry](../../src/__tests__/operators/dispatcher-retained-source.test.ts#L161-L177) and [loss of the session or delegated role during destination lookup](../../src/__tests__/operators/dispatcher-retained-source.test.ts#L179-L205).
 
 Missing/corrupt evidence refuses with `receipt-unavailable`; it never fetches upstream, reserves an operation or resolves uncertainty. The existing source-envelope byte/header restrictions remain. Packages can therefore retain compact evidence references rather than duplicate full bodies in working state. No diagnostic/browser API gains this private-body response ([REQ-OPERATOR-097](../../sdd/spec/operators.md#req-operator-097-retained-dispatcher-source-evidence-reads)). <!-- @impl: src/operators/activity.ts::dispatcherOperation -->
 

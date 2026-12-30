@@ -427,6 +427,20 @@ describe('REQ-OPERATOR-007/047/048/058: owner R2 private service contracts', () 
     expect(store.escapedReads).toEqual([]);
   }));
 
+  it('preserves inherited Dispatcher native reasoning and the admitted identity on a cold read', () => lane(async (f, store) => {
+    store.put(settingsKey, { defaultProvider: providerId, defaultModel: logical.model, defaultThinkingLevel: 'low' });
+    await admitted(f);
+    const selection = (await f.activity.getRuntimePlan())!.configuredSelection;
+    expect(selection).toMatchObject({ source: 'pi-native', ...logical });
+    await f.mutateEvidence(async storage => {
+      const saved = await storage.get('admission');
+      const cold = f.restart();
+      expect((await cold.getBrowserDetail())?.inferenceSelection).toEqual({ ...selection, reasoningSource: 'inherited' });
+      expect((await cold.getRuntimePlan())?.configuredSelection).toEqual(selection);
+      expect(await storage.get('admission')).toEqual(saved);
+    });
+  }, true, false, { nativeProviderDefault: true, loggingEnabled: false }));
+
   it('admits normal native provider-default when approved without inventing an explicit reasoning level', () => lane(async f => {
     await admitted(f);
     const selected = (await f.activity.getRuntimePlan())!.configuredSelection;

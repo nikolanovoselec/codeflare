@@ -2337,6 +2337,8 @@ export class OperatorActivity extends Agent {
   async admitDispatcher(generation: number, bundle: DispatcherApplication, artifactDigest: string,
     invocation: unknown): Promise<OperatorDriveResult> {
     try {
+      if (await this.ctx.storage.get(APPLICATION_RETIREMENT) !== undefined) return { ok: false, reason: 'drive-settled' };
+      if (!await this.#readOperatorGeneration(generation)) throw new Error('Inactive Dispatcher drive');
       const plan = await this.#readRuntimePlan();
       if (!plan || !isManagementReceipt(plan.receipt) || plan.receipt.selection.operator.profile !== 'dispatcher'
         || !hasApplicationWorkflow(plan.receipt.selection.manifestJson)
@@ -2347,6 +2349,7 @@ export class OperatorActivity extends Agent {
         throw new Error('Dispatcher pin mismatch');
       }
       await authorizeDispatcherPlan(plan, this.#appEnv);
+      if (!await this.#readOperatorGeneration(generation)) throw new Error('Inactive Dispatcher drive');
       const lease: DispatcherLease = { generation, artifactDigest, inputDigest: plan.receipt.intentDigest,
         expiresAt: plan.deadline, hosting: 'application', status: 'running', application: {
           version: 1, delivery: { token: crypto.randomUUID(), ordinal: 1 }, context: null, checkpointDigest: hashDiagnostic('null'),
@@ -2356,7 +2359,8 @@ export class OperatorActivity extends Agent {
       await this.schedule(new Date(lease.expiresAt), 'reconcileDispatcherLease', { generation }, { idempotent: true });
       await this.ctx.storage.transaction(async tx => {
         const record = await tx.get<AdmissionState>('admission');
-        if (!record?.ownerKey || !this.#leaseMatches(record, lease, generation) || record.drive?.checkpoint !== null
+        if (await tx.get(APPLICATION_RETIREMENT) !== undefined || await applicationFenced(tx)
+          || !record?.ownerKey || !this.#leaseMatches(record, lease, generation) || record.drive?.checkpoint !== null
           || !sameApplicationValue(record.receipt, plan.receipt) || (await tx.list({ prefix: 'dispatcher:', limit: 1 })).size) {
           throw new Error('Dispatcher admission unavailable');
         }
@@ -2627,28 +2631,15 @@ export class OperatorActivity extends Agent {
       if (outcome === 'failed') failedPlan = step;
       reportPlan?.(step, outcome);
     };
+    let readbackStatus: 409 | undefined;
     const refused = async (error: unknown): Promise<never> => {
-      const { transportStatus } = captureError(error);
       await this.#assessmentFailure(granted, { generation, boundary: 'continuation', code: 'continuation-not-ready',
-        correlation, step: failedPlan, transportStatus });
+        correlation, step: failedPlan, transportStatus: readbackStatus ?? captureError(error).transportStatus });
       throw error;
     };
-    const wire = await measuredStep(observe, 'application-plan', () => this.#boundedDispatcher(lease, async () => {
-      const response = await invokeDispatcherChild(loader!, bundle, capability, { kind: app.settlement ? 'settled' : 'prepare',
-        initialData, checkpoint, ...(app.settlement ? { settlement: app.settlement, evidence } : {}) });
-      if (response.status === 409) {
-        void response.body?.cancel().catch(() => undefined);
-        return null;
-      }
-      if (response.status !== 200 || response.headers.get('content-type')?.split(';')[0].trim() !== 'application/json') {
-        void response.body?.cancel().catch(() => undefined);
-        throw Object.assign(new Error('Application decision unavailable'), { transportStatus: response.status });
-      }
-      return readDispatcherBody(response, AbortSignal.timeout(Math.max(1, lease.expiresAt - Date.now())), capacity.assessmentBytes + 64 * 1024);
-    })).catch(refused);
-    const revoked = await this.ctx.storage.transaction(async tx => {
+    const revoke = (readback: boolean) => this.ctx.storage.transaction(async tx => {
       const { live, record } = await this.#applicationFence(tx, granted);
-      if (wire === null) {
+      if (readback) {
         if (!(await loadDispatcherJournal(tx, generation)).unresolved) throw new Error('Unbound readback');
         await this.#accountApplication(tx, live, record, replies, true);
       }
@@ -2656,7 +2647,30 @@ export class OperatorActivity extends Agent {
       await tx.put(DISPATCHER_LEASE, current);
       return current;
     });
+    const wire = await measuredStep(observe, 'application-plan', async () => {
+      const body = await this.#boundedDispatcher(lease, async () => {
+        const response = await invokeDispatcherChild(loader!, bundle, capability, { kind: app.settlement ? 'settled' : 'prepare',
+          initialData, checkpoint, ...(app.settlement ? { settlement: app.settlement, evidence } : {}) });
+        if (response.status === 409) {
+          void response.body?.cancel().catch(() => undefined);
+          return null;
+        }
+        if (response.status !== 200 || response.headers.get('content-type')?.split(';')[0].trim() !== 'application/json') {
+          void response.body?.cancel().catch(() => undefined);
+          throw Object.assign(new Error('Application decision unavailable'), { transportStatus: response.status });
+        }
+        return readDispatcherBody(response, AbortSignal.timeout(Math.max(1, lease.expiresAt - Date.now())), capacity.assessmentBytes + 64 * 1024);
+      });
+      // A child 409 is a refusal unless the journal proves this delivery owns
+      // the uncertain write. Preserve any journal failure as well as the status.
+      if (body === null) {
+        readbackStatus = 409;
+        await revoke(true);
+      }
+      return body;
+    }).catch(refused);
     if (wire === null) return undefined;
+    const revoked = await revoke(false);
     const decision = await measuredStep(observe, 'parse', () => parseApplicationDecision(JSON.parse(wire), capacity.assessmentBytes)).catch(refused);
     let configuredSelection = lease.configuredSelection;
     if (decision.kind === 'dispatch') {
@@ -2880,6 +2894,16 @@ export class OperatorActivity extends Agent {
     } };
   }
 
+  /** Fencing advances the drive, not the generation that owns staged evidence.
+   * This lookup is never used to authorize an interceptor or new execution. */
+  #captureGeneration(state: AdmissionState, lease?: DispatcherLease) {
+    const { drive, diagnosticFence } = state;
+    if (!drive) return;
+    if (drive.status !== 'unknown' && drive.status !== 'cancel-requested') return drive.generation;
+    if (lease?.status === 'unknown' && drive.generation === lease.generation + 1
+      && diagnosticFence?.generation === lease.generation && this.#diagnosticBindingValid(state, lease)) return lease.generation;
+  }
+
   /** Recheck the original policy and owner for each archive I/O. Only one
    * staged record can be open; the functional request never awaits delivery. */
   async #uploadCapture({ pin, captureId, payload, signal }: StagedCapture) {
@@ -2887,11 +2911,13 @@ export class OperatorActivity extends Agent {
       signal.throwIfAborted();
       const state = await this.ctx.storage.get<AdmissionState>('admission');
       if (!state?.drive || !state.receipt || !isManagementReceipt(state.receipt) || !state.executionContext
-        || !state.ownerKey || state.intent.activityId !== state.executionContext.activityId
-        || capturePin(state.drive.generation, state) !== pin) throw Error('Raw capture unavailable');
+        || !state.ownerKey || state.intent.activityId !== state.executionContext.activityId) throw Error('Raw capture unavailable');
+      const generation = this.#captureGeneration(state, state.diagnosticFence
+        ? await this.ctx.storage.get<DispatcherLease>(DISPATCHER_LEASE) : undefined);
+      if (!generation || capturePin(generation, state) !== pin) throw Error('Raw capture unavailable');
       return { ownerKey: state.ownerKey, owner: state.executionContext.owner, installationId: state.receipt.selection.installation.id,
         releaseId: state.receipt.selection.release.id, scope: { kind: 'activity' as const,
-          activityId: state.intent.activityId, generation: state.drive.generation } };
+          activityId: state.intent.activityId, generation } };
     };
     const { owner, ...binding } = await original();
     if (binding.ownerKey !== await operatorOwnerKey({ ...owner, audiences: [...owner.audiences] })) throw Error('Raw capture unavailable');
@@ -3401,8 +3427,11 @@ export class OperatorActivity extends Agent {
         sourceBytes = sourceResponseBytes(plan.receipt.selection.installation.policy);
       }
       if (operation.path === '/v1/dispatcher/receipt' || operation.path === '/v1/dispatcher/resolve') {
-        const { authority, delegation } = await authorizeDispatcherPlan(plan, this.#appEnv, 'fetch');
-        if (!delegation && !await operatorAccessSessionCurrent(authority.human, authority.accessJwt)) return denied('authority-unverified');
+        const receiptAuthorized = async () => {
+          const { authority, delegation } = await authorizeDispatcherPlan(plan, this.#appEnv, 'fetch');
+          return !!delegation || operatorAccessSessionCurrent(authority.human, authority.accessJwt);
+        };
+        if (!await receiptAuthorized()) return denied('authority-unverified');
         const value = operation.body as { operationId: string; requestDigest?: string;
           sourceResponse?: { generation: number; requestDigest: string; responseDigest: string; url: string };
           readbacks?: Array<{ operationId: string; requestDigest: string; responseDigest: string }> };
@@ -3475,7 +3504,10 @@ export class OperatorActivity extends Agent {
         });
         // Recheck the proven original destination outside the storage transaction.
         // Metadata and resolution acknowledgements do not release source bytes.
-        if (!(receiptResult instanceof Response)) await authorizeDispatcherDestination(this.#appEnv, new URL(receiptResult.url));
+        if (!(receiptResult instanceof Response)) {
+          await authorizeDispatcherDestination(this.#appEnv, new URL(receiptResult.url));
+          if (!await receiptAuthorized()) return denied('authority-unverified');
+        }
         // Retained bytes can outlive the deadline while storage or digest verification awaits.
         if (!await current()) return denied();
         if (receiptResult instanceof Response) return receiptResult;
@@ -3865,14 +3897,15 @@ export class OperatorActivity extends Agent {
           const inputDigest = lease?.inputDigest ?? admission.diagnosticBinding?.inputDigest ?? admission.receipt?.intentDigest;
           if (!artifactDigest || !inputDigest) return null;
           const currentJournal = lease && journalValid(journal, lease.generation) ? journal : undefined;
+          const captureGeneration = this.#captureGeneration(admission, lease);
           return { ownerKey: admission.ownerKey, activityId: admission.intent.activityId,
             binding: { generation: lease?.generation ?? admission.diagnosticBinding?.generation ?? admission.drive?.generation ?? 0, artifactDigest, inputDigest },
             bindingValid: lease ? this.#diagnosticBindingValid(admission, lease) : !!admission.diagnosticBinding
               && artifactDigest === admission.executionContext?.artifactDigest && inputDigest === admission.receipt?.intentDigest,
             expectedIndex: admission.diagnosticsVersion === 1,
             logging: executionLoggingEnabled(admission.receipt), status: admission.drive?.status,
-            rawCapture: options.view === 'summary' && admission.drive
-              ? captureCounts(this.ctx.storage, capturePin(admission.drive.generation, admission)) : undefined,
+            rawCapture: options.view === 'summary' && captureGeneration
+              ? captureCounts(this.ctx.storage, capturePin(captureGeneration, admission)) : undefined,
             operations: currentJournal?.nextOrdinal ?? null, unresolved: currentJournal?.unresolved ?? null,
             ...(lease ? await this.#assessmentStatus(admission, lease) : {}), lastHandoff: lease?.lastHandoff,
             collection: admission.browserCollectionConsumed && admission.drive?.status === 'completed' ? 'collected' : 'unconfirmed',

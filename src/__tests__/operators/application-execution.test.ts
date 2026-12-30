@@ -249,7 +249,9 @@ describe('generic execution binding and atomic retirement', () => {
     const bundle = await parseDispatcherApplication(new TextEncoder().encode(JSON.stringify(f.bundle)),
       f.profile.artifactDigest, f.bundle.sourceCommit);
     expect(await f.activity.beginDrive()).toEqual({ ok: false, reason: 'drive-settled' });
+    const alarm = await f.native.storage.getAlarm();
     expect(await f.activity.admitDispatcher(1, bundle, f.profile.artifactDigest, JSON.parse(f.invocationJson))).toMatchObject({ ok: false });
+    expect(await f.native.storage.getAlarm()).toBe(alarm);
     expect(await f.native.storage.get('admission')).toEqual(f.state);
     expect(await f.native.storage.get('dispatcher:lease')).toBeUndefined();
     expect(f.unsafe).toEqual([]);
@@ -1018,8 +1020,8 @@ describe('generic completed facts are original SDK settlement, not application p
       if (name === 'foreign-input') lease.inputDigest = 'a'.repeat(64);
       if (name === 'future-terminal') lease.terminalAt = Date.now() + 60_000;
       if (name === 'wrong-wire') lease.application.checkpointDigest = hash('foreign');
-      if (name === 'missing-result') await f.native.storage.put('admission', { ...state, drive: { ...state.drive, result: null } });
-      if (name === 'changed-result') await f.native.storage.put('admission', { ...state, drive: { ...state.drive, result: { forged: true } } });
+      if (name === 'missing-result') state.drive.result = null;
+      if (name === 'changed-result') state.drive.result = { forged: true };
       if (name === 'unknown-write' || name === 'unknown-kind' || name === 'foreign-operation-generation') {
         await f.native.storage.put(`dispatcher:operation:${name === 'foreign-operation-generation' ? 2 : 1}:original`, {
           generation: name === 'foreign-operation-generation' ? 2 : 1, requestDigest: 'a'.repeat(64), phase: 'unknown', ordinal: 0,

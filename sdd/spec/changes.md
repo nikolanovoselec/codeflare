@@ -6,7 +6,7 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 
 ## 2026-12-30
 
-- REQ-OPERATOR-097/102: retained GET evidence follows current destination restrictions. Only a Pi-native default requires a saved built-in model; managed defaults still use the configured Gateway route.
+- REQ-OPERATOR-097/102: retained GET evidence requires current destination restrictions and a fresh owner or delegated administrator check after the lookup. Only a Pi-native default requires a saved built-in model; managed defaults still use the configured Gateway route.
 
 - REQ-AGENT-095/189/190/207/295/366: deliver one portable Dispatcher authoring route and a copyable, read-only release brief. Separate the Operators tutorial from concrete work, delegate the operator brief before website questions, and exercise an independent adaptation and immutable acquisition without live writes.
 

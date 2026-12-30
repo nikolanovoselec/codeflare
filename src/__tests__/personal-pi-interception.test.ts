@@ -771,8 +771,12 @@ function dispatcherSourcePreparation(f: ReturnType<typeof fixture>, host = f.hos
       invokers: { users: [owner.user], groups: [] }, policy: { capabilities: ['fetch', 'inference'] } },
     installation: { id: 'source-install', revision: 1, enabled: true, releaseId: 'source-release',
       configurationJson: '{}', policy: { capabilities: ['fetch', 'inference'], resourceProfileId: null } },
-    release: { id: 'source-release', bundleDigest: 'a'.repeat(64) },
-    manifestJson: JSON.stringify({ id: 'renovate-dispatcher', profile: 'dispatcher', intentVersion: '2' }) };
+    release: { id: 'source-release', applicationVersion: 3, bundleDigest: 'a'.repeat(64) },
+    manifestJson: JSON.stringify({ id: 'renovate-dispatcher', profile: 'dispatcher', intentVersion: '2',
+      application: { controlVersion: 1 }, outputSchema: { type: 'object' }, inputSchema: {
+        type: 'object', additionalProperties: false, required: ['repository', 'pullRequest'],
+        properties: { repository: { type: 'string' }, pullRequest: { type: 'integer', minimum: 1 } },
+      } }) };
   f.env.ENCRYPTION_KEY = btoa('s'.repeat(32));
   vi.spyOn(access, 'resolveBucketName').mockResolvedValue(owner.bucket);
   f.env.CONTAINER = { getByName: () => ({

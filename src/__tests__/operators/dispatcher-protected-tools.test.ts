@@ -108,6 +108,9 @@ describe('REQ-OPERATOR-229: journaled Flue model generation', () => {
   // The retired operator Worker cannot observe or own this stream. Exercise the
   // actual Pi adapter and Activity journal with an external synthetic recipient.
   it.each([false, true])('REQ-OPERATOR-231: logging %s preserves the complete streamed assessment and its cold replay', loggingEnabled => fixture(async f => {
+    // Module transformation on a cold Workers test isolate can outlast the
+    // liveness bound. Load the real Pi adapter without opening a generation.
+    await import('@earendil-works/pi-ai/api/openai-completions');
     const deltas = Array.from({ length: 96 }, (_, i) => `${i}:${'assessment-😀漢字'.repeat(24)}\n`);
     const requests = await recipients(f, modes[0], () => {
       const chunks = deltas.map((content, index) => ({ choices: [{ index: 0,
@@ -812,7 +815,7 @@ describe('REQ-OPERATOR-051/060: retired domain tools cannot acquire generic tran
       await expect(parseDispatcherOperation(wire(path, body))).rejects.toThrow('Dispatcher route denied');
       const denied = await f.capability.fetch(wire(path, body));
       expect(denied.status).toBe(403);
-      expect(await denied.json()).toMatchObject({ code: 'OPERATOR_CAPABILITY_DENIED', reason: 'policy-denied', disposition: 'authority-denied' });
+      expect(await denied.json()).toEqual({ code: 'OPERATOR_CAPABILITY_DENIED', reason: 'policy-denied', disposition: 'operation-local' });
       expect(await receipt()).toEqual(before);
       const cached = await f.capability.fetch(wire('source', source));
       expect(cached.status).toBe(200);

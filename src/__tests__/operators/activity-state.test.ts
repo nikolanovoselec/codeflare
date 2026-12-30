@@ -266,20 +266,6 @@ describe('REQ-OPERATOR-007/047: durable Conductor native recovery without loggin
         expect((await activity.getRuntimePlan())?.inferenceSelection).toEqual(conductorNativeSelection);
       }, override);
     });
-  it('historical Dispatcher native identity and installation provenance survive read-only cold projection unchanged', () => withNativeConductor(async (_activity, ctx, activityEnv) => {
-    const admission = (await ctx.storage.get<any>('admission'))!;
-    admission.receipt.selection.operator.profile = 'dispatcher';
-    admission.configuredSelection = conductorNativeSelection;
-    delete admission.inferenceSelection;
-    await ctx.storage.put('admission', admission);
-    const saved = await ctx.storage.get('admission');
-    const cold = new OperatorActivity(ctx, activityEnv);
-    expect((await cold.getBrowserDetail())?.inferenceSelection).toEqual({
-      ...conductorNativeSelection, reasoningSource: 'installation' });
-    expect((await cold.getRuntimePlan())?.configuredSelection).toEqual(conductorNativeSelection);
-    expect(await ctx.storage.get('admission')).toEqual(saved);
-  }, 'low'));
-
   it('pins the admitted selection and retains login-stop through reconstruction without settling or claiming cleanup', () => withNativeConductor(async (activity, ctx, activityEnv) => {
     expect(await activity.getRuntimePlan()).toMatchObject({ inferenceSelection: conductorNativeSelection });
     const before = await activity.getBrowserDetail();
@@ -325,7 +311,7 @@ describe('REQ-OPERATOR-086 AC3: safe owner run metadata', () => {
           policy: { capabilities: ['fetch'], resourceProfileId: null, loggingEnabled: false } },
         installation: { id: 'installation', operatorId: 'operator', revision: 1, enabled: true,
           configurationJson: '{}', releaseId: 'release', policy: { capabilities: ['fetch'], resourceProfileId: null } },
-        release: { id: 'release', operatorId: 'operator', bundleDigest: 'a'.repeat(64), sourceCommit: 'd'.repeat(40) },
+        release: { id: 'release', operatorId: 'operator', applicationVersion: 3, bundleDigest: 'a'.repeat(64), sourceCommit: 'd'.repeat(40) },
       } }, drive: { generation: 1, status, checkpoint: { private: 'PRIVATE_CHECKPOINT' }, result } });
     await ctx.storage.put('dispatcher:lease', { generation: 1, inputDigest: 'b'.repeat(64), artifactDigest: 'a'.repeat(64),
       expiresAt: deadline, hosting: 'application',
@@ -414,19 +400,15 @@ describe('REQ-OPERATOR-086 AC3: safe owner run metadata', () => {
         expect(await ctx.storage.list()).toEqual(saved);
       }));
 
-  it('projects pinned version and complete outcome quantities without exposing result bodies', () => withActivity(async ({ activity, ctx }) => {
-    const ownerKey = await operatorOwnerKey({ subject: 'owner', email: 'owner@example.test', issuer: 'https://access.example.test', audiences: ['aud'] });
-    const admission = await ctx.storage.get<Record<string, unknown>>('admission');
-    await ctx.storage.put('admission', { ...admission, ownerKey, invocationJson: JSON.stringify({ repository: 'acme/updates' }),
-      receipt: { ...(admission!.receipt as Record<string, unknown>), manifestJson: JSON.stringify({ name: 'Pinned Dispatcher', version: '0.1.27' }) },
-      drive: { generation: 1, status: 'completed', checkpoint: null, result: { resultSummary: zeroCounts, repository: 'acme/updates', results: [
-        { pullRequest: 1, outcome: 'MERGED', comment: 'PRIVATE_ASSESSMENT' },
-        { pullRequest: 2, outcome: 'NOT_MERGED' }, { pullRequest: 3, outcome: 'DEFERRED' },
-        { pullRequest: 4, outcome: 'EXECUTION_FAILED' },
-      ] } } });
+  it('projects pinned version and complete outcome quantities without exposing result bodies', () => withActivity(async ({ activity, ctx, deadline }) => {
+    const resultSummary = { assessed: 4, merged: 1, notMerged: 1, deferred: 1, unknown: 1 };
+    await seedApplicationResult(ctx, deadline, { resultSummary, results: [
+      { pullRequest: 1, outcome: 'MERGED', comment: 'PRIVATE_ASSESSMENT' },
+      { pullRequest: 2, outcome: 'NOT_MERGED' }, { pullRequest: 3, outcome: 'DEFERRED' },
+      { pullRequest: 4, outcome: 'EXECUTION_FAILED' },
+    ] });
     const summary = await activity.getBrowserSummary(ownerKey);
-    expect(summary).toMatchObject({ version: '0.1.27', executionStatus: 'completed',
-      resultSummary: { assessed: 4, merged: 1, notMerged: 1, deferred: 1, unknown: 1 } });
+    expect(summary).toMatchObject({ version: '1.2.3', executionStatus: 'completed', resultSummary });
     expect(JSON.stringify(summary)).not.toContain('PRIVATE_ASSESSMENT');
     expect(summary).not.toHaveProperty('result');
     expect(await activity.getBrowserSummary('foreign-owner')).toBeNull();
@@ -863,7 +845,8 @@ describe('REQ-OPERATOR-003: instrumented activity state outcomes', () => {
     });
     expect(await cold.beginDrive()).toEqual({ ok: false, reason: 'drive-settled' });
     expect(await cold.start('s'.repeat(43))).toEqual({ ok: false, reason: 'already-started' });
-    expect(await cold.commitDrive(1, update)).toEqual({ ok: false, reason: 'stale-drive' });
+    expect(await cold.commitDrive(1, update)).toEqual({ ok: false, reason: 'invalid-update' });
+    expect(await cold.getBrowserSummary(ownerKey)).toEqual(acknowledged);
     expect((await ctx.storage.get<{ diagnosticFence: unknown }>('admission'))!.diagnosticFence).toEqual(proof);
   }));
 

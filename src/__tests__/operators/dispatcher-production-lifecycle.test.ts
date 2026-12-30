@@ -315,6 +315,15 @@ describe('REQ-OPERATOR-230: private application lifecycle', () => {
       if (snapshot.status !== 200) throw Error('Missing settlement evidence');
       expect(snapshot.value.rawCapture).toMatchObject(loggingEnabled ? { status: 'verified', pending: 0, unacknowledged: 0 }
         : { status: 'disabled', verified: null });
+      if (loggingEnabled) {
+        // Finishing already staged work must not reopen an interceptor grant.
+        const admission = await cold.getAdmission();
+        if (!admission?.receipt) throw Error('Missing original capture receipt');
+        const binding = { activityId: f.activityId, generation: 1, ownerKey: f.proof.ownerKey,
+          receiptDigest: await digest(JSON.stringify(admission.receipt)) };
+        await expect(cold.retainDispatcherInferenceObservation(binding, 'late-observation', {}))
+          .rejects.toThrow('Raw capture unavailable');
+      }
       const records = (await discoverRetained(f)).flatMap(archive => archive.records);
       const responses = records.filter(record => record.stage === 'assessment-tool-response');
       expect(responses.map(record => record.value)).toEqual(loggingEnabled

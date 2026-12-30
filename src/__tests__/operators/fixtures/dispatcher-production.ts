@@ -194,7 +194,7 @@ export async function fixture(test: (f: {
   const fixtureBytes = bytes;
   const namespace = (env as unknown as { OPERATOR_ACTIVITY: DurableObjectNamespace }).OPERATOR_ACTIVITY;
   const objectName = `dispatcher-${crypto.randomUUID()}`;
-  await runInDurableObject(namespace.getByName(objectName), async (_instance, native) => {
+  await runInDurableObject(namespace.getByName(objectName), async (instance, native) => {
     const activityId = `activity-${crypto.randomUUID()}`;
     const artifactDigest = await digest(fixtureBytes);
     const now = Date.now();
@@ -450,6 +450,10 @@ export async function fixture(test: (f: {
     } as unknown as Env;
     const activityEnvironment = environment as unknown as ConstructorParameters<typeof OperatorActivity>[1];
     activity = new OperatorActivity(context, activityEnvironment);
+    // Native alarms target the pool-created instance, not the fixture's owner.
+    // A long drive must re-enter the same writer with the same Registry and grants.
+    const wake = vi.spyOn(instance as unknown as OperatorActivity, 'reconcileDispatcherLease')
+      .mockImplementation(expected => activity.reconcileDispatcherLease(expected));
     await drainBackground();
     const invocationJson = JSON.stringify(fixtureInvocation);
     const execution = await createOperatorExecutionContext({ activityId, operatorId: fixtureOperatorId, artifactDigest,
@@ -538,6 +542,7 @@ export async function fixture(test: (f: {
       try { await activity.cancelDrive(); }
       catch (error) { failures.push(error); }
       finally {
+        wake.mockRestore();
         if (!options.preserveGlobalMocks) {
           vi.restoreAllMocks();
           vi.unstubAllGlobals();

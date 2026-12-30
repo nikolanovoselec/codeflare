@@ -100,7 +100,8 @@ const dispatcherApplicationSchema = z.strictObject({
   schemaVersion: z.literal(3), sourceCommit: z.string().regex(/^[0-9a-f]{40}$/),
   compatibilityDate: z.literal('2026-09-10'), compatibilityFlags: z.tuple([z.literal('nodejs_compat')]),
   mainModule: relativePath, modules: modulesSchema,
-}).refine(bundle => Object.hasOwn(bundle.modules, bundle.mainModule) && 'js' in bundle.modules[bundle.mainModule]);
+}).refine(bundle => Object.prototype.hasOwnProperty.call(bundle.modules, bundle.mainModule)
+  && 'js' in bundle.modules[bundle.mainModule]);
 export type DispatcherApplication = z.infer<typeof dispatcherApplicationSchema>;
 
 /** Validated discovery data; artifact URL is derived, never supplied as authority. */

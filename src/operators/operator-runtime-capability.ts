@@ -211,12 +211,19 @@ export async function authorizeDispatcherDestination(env: Env, url: URL, publish
     || /%(?:25|2e|2f|5c)/i.test(url.pathname))) {
     throw new DispatcherRefusal('policy-denied', 'GitHub resource denied');
   }
-  const accountId = env.R2_ACCOUNT_ID || await env.KV.get(SETUP_KEYS.ACCOUNT_ID) || undefined;
   if (url.hostname.endsWith('.') || isDisallowedEgressHost(url.hostname) || url.hostname.endsWith('.internal')
-    || url.hostname.endsWith('.local') || isOwnAccountR2(url, accountId)
-    || (await getConfiguredMcpPortals(env.KV)).some(portal => new URL(portal.url).hostname === url.hostname)) {
-    throw new DispatcherRefusal('policy-denied', 'Dispatcher destination denied');
+    || url.hostname.endsWith('.local')) throw new DispatcherRefusal('policy-denied', 'Dispatcher destination denied');
+  let accountId: string | undefined;
+  let restricted: boolean;
+  try {
+    accountId = env.R2_ACCOUNT_ID || await env.KV.get(SETUP_KEYS.ACCOUNT_ID) || undefined;
+    restricted = isOwnAccountR2(url, accountId)
+      || (await getConfiguredMcpPortals(env.KV)).some(portal => new URL(portal.url).hostname === url.hostname);
+  } catch {
+    // Stored policy is authority evidence, never part of the caller's JSON.
+    throw new DispatcherAuthorityUnavailable();
   }
+  if (restricted) throw new DispatcherRefusal('policy-denied', 'Dispatcher destination denied');
   return accountId;
 }
 

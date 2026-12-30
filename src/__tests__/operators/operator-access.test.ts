@@ -24,10 +24,10 @@ vi.mock('../../middleware/auth', async importOriginal => ({
 vi.mock('../../lib/access', async importOriginal => ({
   ...await importOriginal<typeof import('../../lib/access')>(),
   authenticateRequest: async () => ({ user: { email: actor.email, role: actor.role, authenticated: true }, bucketName: actor.email }),
-  requireOperatorHumanContext: async () => ({
+  requireOperatorHumanContext: async (_request: Request, _env: Env, _email: string, includeRoutingGroups = false) => ({
     human: { subject: actor.email, email: actor.email, issuer: 'https://issuer.example.test', audiences: ['operator-management'],
       groups: actor.groups, issuedAt: Math.floor(Date.now() / 1000) - 10, expiresAt: Math.floor(Date.now() / 1000) + 300 },
-    accessJwt: `verified-${actor.email}`, routingGroups: actor.groups ?? [],
+    accessJwt: `verified-${actor.email}`, ...(includeRoutingGroups && { routingGroups: actor.groups ?? [] }),
   }),
 }));
 

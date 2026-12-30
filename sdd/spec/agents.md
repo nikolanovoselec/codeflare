@@ -7003,11 +7003,16 @@ None.
 
 **Constraints:**
 
-- Follow [REQ-AGENT-345](#req-agent-345-selective-skill-authoring). Route concrete work to authoring, not the tour. Load only relevant branches and resume from the last verified step.
-- The versioned local contract covers types, schemas, actions, errors, minimum grants, tool scope, continuation and write uncertainty. Stop on incompatibility. Request unsupported hooks; never bypass policy.
-- Ship one starter: descriptor, TypeScript entry, instructions, read tool, result validation, tests, metadata, README and pinned build/release inputs. No author hosting, SDK forks, downloaded guidance or embedded credentials. Require protected credential entry.
-- Dispatcher needs no container. Intervals guarantee neither wall-clock execution nor renewed authority. Answers, builds, installations and grants never authorize subsequent actions.
-- [Qualify](../../documentation/lanes/preseed.md#dispatcher-authoring-and-tour-acceptance) managed/fallback bytes, modes, manifests, retirements, inventories, payload cost and both 14,000-character Pi prompt limits. Distinguish routing inspection, live sessions, signed publication, adoption and hosted execution.
+- Follow [REQ-AGENT-345](#req-agent-345-selective-skill-authoring): route concrete work to authoring, not the tour, load only relevant branches and resume from the last verified step.
+- The versioned local contract covers types, schemas, actions, errors, minimum grants, tool scope, continuation and write uncertainty.
+- Stop on incompatibility and request unsupported hooks without bypassing policy.
+- Ship one starter with descriptor, TypeScript entry, instructions, read tool, result validation, tests, metadata, README and pinned build/release inputs.
+- Require protected credential entry and prohibit embedded credentials, author hosting, SDK forks and downloaded guidance.
+- Dispatcher requires no container.
+- Intervals guarantee neither wall-clock execution nor renewed authority.
+- Answers, builds, installations and grants never authorize subsequent actions.
+- [Qualify](../../documentation/lanes/preseed.md#dispatcher-authoring-and-tour-acceptance) managed/fallback bytes, modes, manifests, retirements, inventories, payload cost and both 14,000-character Pi prompt limits.
+- Distinguish routing inspection, live sessions, signed publication, adoption and hosted execution.
 
 **Priority:** P1
 

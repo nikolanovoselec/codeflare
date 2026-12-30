@@ -70,7 +70,7 @@ describe('REQ-OPERATOR-097: cached-only source receipt wire', () => {
     expect(await f.activity.collectBrowserResult()).toEqual({ ok: false, reason: 'not-ready' });
   }, { repositoryOnly: true, operationLimit: 1 }));
 
-  it.each(['portal', 'unavailable'])('denies retained GET bytes under changed %s destination policy without another send', policy => fixture(async f => {
+  it.each(['portal', 'unavailable', 'malformed'])('denies retained GET bytes under changed %s destination policy without another send', policy => fixture(async f => {
     await start(f);
     expect((await f.capability.fetch(source())).status).toBe(200);
     const metadata = () => f.capability.fetch(genericWire('receipt', { operationId }));
@@ -80,6 +80,7 @@ describe('REQ-OPERATOR-097: cached-only source receipt wire', () => {
     Object.assign(f.environment.KV, { get: async (key: string) => {
       if (key !== 'setup:mcp_portals') return get(key);
       if (policy === 'unavailable') throw new Error('Policy unavailable');
+      if (policy === 'malformed') return '{';
       return JSON.stringify([{ name: 'research', url: 'https://api.github.com/mcp' }]);
     } });
     const denied = await f.capability.fetch(request(receipt));
@@ -174,6 +175,34 @@ describe('REQ-OPERATOR-097: cached-only source receipt wire', () => {
       expect(f.sent).toEqual(effectsAfterAuthorityChange);
       if (fault !== 'cancelled') expect(f.sent).toEqual(effects);
     }, { repositoryOnly: true }));
+
+  it.each(['session', 'delegated admin'])('refuses retained bytes when the %s is revoked during destination lookup', owner => fixture(async f => {
+    await start(f);
+    expect((await f.capability.fetch(source())).status).toBe(200);
+    const receipt = await (await f.capability.fetch(genericWire('receipt', { operationId }))).json() as Receipt;
+    expect(receipt).toMatchObject({ operationCount: 1, operationLimit: 1, phase: 'completed' });
+    const effects = [...f.sent];
+    const get = f.environment.KV.get.bind(f.environment.KV);
+    let revoked = false;
+    Object.assign(f.environment.KV, { get: async (key: string) => {
+      if (key === 'setup:mcp_portals') {
+        revoked = true;
+        if (owner === 'session') f.revokeSession();
+      }
+      if (revoked && key === 'user:owner@example.test') return '{"role":"user"}';
+      return get(key);
+    } });
+    const denied = await f.capability.fetch(request(receipt));
+    expect(revoked).toBe(true);
+    expect(denied.status).toBe(403);
+    expect(await denied.json()).toEqual({ code: 'OPERATOR_CAPABILITY_DENIED', reason: 'authority-unverified', disposition: 'authority-denied' });
+    expect(f.sent).toEqual(effects);
+    await f.mutateEvidence(async storage => {
+      expect(await storage.get('dispatcher:journal')).toMatchObject({ count: 1, nextOrdinal: 1, unresolved: 0 });
+      expect(await storage.get(`dispatcher:operation:1:${operationId}`)).toMatchObject({ phase: 'completed',
+        requestDigest: receipt.requestDigest, responseDigest: receipt.responseDigest });
+    });
+  }, { repositoryOnly: true, operationLimit: 1, delegated: owner === 'delegated admin' }));
 
   it('cannot release or replay an uncertain mutation as retained GET evidence', () => fixture(async f => {
     await start(f, true);

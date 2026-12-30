@@ -204,6 +204,19 @@ describe('REQ-OPERATOR-047: closed protected refusal contract', () => {
 describe('REQ-OPERATOR-063: reservation denial private wire', () => {
   const fillJournal = (f: DispatcherFixture) => fillReads(f, 128);
   const readSlot = (operationId: string) => genericWire('source', { operationId, url: sourceUrl });
+  // Source preparation checks the live lease after Registry resolution. Cancel
+  // during its subsequent policy lookup so the reservation observes the race.
+  const cancelBeforeReservation = (f: DispatcherFixture, cancelled: () => Promise<void>) => {
+    const get = f.environment.KV.get.bind(f.environment.KV);
+    Object.assign(f.environment.KV, { get: async (key: string) => {
+      if (key === 'setup:mcp_portals') {
+        Object.assign(f.environment.KV, { get });
+        await f.activity.cancelDrive();
+        await cancelled();
+      }
+      return get(key);
+    } });
+  };
   const reservationEvents = (events: string[]) => events.map(value => JSON.parse(value) as {
     module: string; data: Record<string, unknown>;
   }).filter(value => value.module === 'dispatcher-settlement' && value.data?.stage === 'reservation').map(value => value.data);
@@ -308,7 +321,7 @@ describe('REQ-OPERATOR-063: reservation denial private wire', () => {
     await openApplicationStep(f);
     let cancelled: Awaited<ReturnType<OperatorActivity['getBrowserDetail']>> = null;
     let alarm: number | null | undefined;
-    f.afterRegistryResolve(async () => { await f.activity.cancelDrive(); cancelled = await f.activity.getBrowserDetail(); alarm = await f.nextAlarm(); });
+    cancelBeforeReservation(f, async () => { cancelled = await f.activity.getBrowserDetail(); alarm = await f.nextAlarm(); });
     const events: string[] = [];
     setLogLevel('warn');
     const spy = vi.spyOn(console, 'warn').mockImplementation(value => { events.push(String(value)); });
@@ -333,7 +346,7 @@ describe('REQ-OPERATOR-063: reservation denial private wire', () => {
       let baseline = await f.activity.getBrowserDetail();
       let alarm = await f.nextAlarm();
       if (reason === 'operation-limit') { await fillJournal(f); baseline = await f.activity.getBrowserDetail(); }
-      else f.afterRegistryResolve(async () => { await f.activity.cancelDrive(); baseline = await f.activity.getBrowserDetail(); alarm = await f.nextAlarm(); });
+      else cancelBeforeReservation(f, async () => { baseline = await f.activity.getBrowserDetail(); alarm = await f.nextAlarm(); });
       const outbound = [...f.sent];
       setLogLevel('warn');
       const spy = vi.spyOn(console, 'warn').mockImplementation(() => { throw new Error('PRIVATE_LOGGING_OUTAGE'); });

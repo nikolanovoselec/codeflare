@@ -7,34 +7,45 @@ import { env, reset, runInDurableObject } from 'cloudflare:test';
 import { OperatorRegistry, type ManagementAdmissionReceipt, type ManagementExecutionSelection } from '../../operators/registry';
 import { createOwnerRawCaptureStorage, discoverRawCaptures, readRawCapture } from '../../operators/raw-capture-storage';
 import type { Env } from '../../types';
+import type { InitialData } from '../../../scripts/operator-package/dispatcher';
 
 const application = { repositoryOnly: true };
 const configuration = { documentSync: { collection: 'invoices', mode: 'append-only' } };
 afterEach(async () => { vi.restoreAllMocks(); vi.unstubAllGlobals(); await reset(); });
 
-function callback(f: DispatcherFixture, body: unknown, headers: Record<string, string> = {}) {
+// Construct the request and consume owned reads in the target Activity, not the
+// nested fixture's I/O context. Only the parsed entries cross back to the caller.
+function fetchState(f: DispatcherFixture, body: unknown, headers: Record<string, string> = {}) {
   const request = genericWire('state', body);
   for (const [key, value] of Object.entries(headers)) request.headers.set(key, value);
-  return f.inOwnContext(() => f.capability.fetch(request));
+  return f.capability.fetch(request);
+}
+function callback(f: DispatcherFixture, body: unknown, headers?: Record<string, string>) {
+  return f.inOwnContext(() => fetchState(f, body, headers));
 }
 type Entry = { key: string; status: 'absent'; version: null }
   | { key: string; status: 'value'; version: string; value: unknown }
   | { key: string; status: 'coordination'; version: string; coordination: unknown }
   | { key: string; status: 'conflict' };
-async function read(f: DispatcherFixture, keys: string[]): Promise<Entry[]> {
-  const response = await callback(f, { operation: 'read', keys });
-  expect(response.status).toBe(200);
-  expect(response.headers.get('cache-control')).toBe('no-store');
-  const body = await response.json() as { entries: Entry[] };
-  return body.entries;
+function read(f: DispatcherFixture, keys: string[]): Promise<Entry[]> {
+  return f.inOwnContext(async () => {
+    const response = await fetchState(f, { operation: 'read', keys });
+    expect(response.status).toBe(200);
+    expect(response.headers.get('cache-control')).toBe('no-store');
+    const body = await response.json() as { entries: Entry[] };
+    return body.entries;
+  });
 }
 const cas = (f: DispatcherFixture, expected: Array<{ key: string; version: string | null }>,
   writes: Array<{ key: string; value: unknown; coordination?: unknown }>) => callback(f, { operation: 'compare-exchange', expected, writes });
 async function create(f: DispatcherFixture, key: string, value: unknown) {
   expect((await cas(f, [{ key, version: null }], [{ key, value }])).status).toBe(200);
+  return readVersion(f, key, value);
+}
+async function readVersion(f: DispatcherFixture, key: string, value: unknown) {
   const [entry] = await read(f, [key]);
   expect(entry).toEqual({ key, status: 'value', version: expect.any(String), value });
-  if (entry.status !== 'value') throw Error('Successful public CAS did not return a value');
+  if (entry.status !== 'value') throw Error('Expected an owned application value');
   return entry.version;
 }
 async function denied(response: Response) {
@@ -499,7 +510,10 @@ describe('historical execution callback capture policy', () => {
     (originalLogging, currentLogging) => withRegistry(async r => {
       const result = { token: 'SYNTHETIC_ORIGINAL_RESULT_秘密🧪', body: '尾'.repeat(6000) };
       await fixture(async original => {
-        r.attach(original); await drive(original);
+        r.attach(original);
+        const plan = await original.activity.getRuntimePlan();
+        if (!plan) throw Error('Missing original runtime plan');
+        await drive(original);
         expect(await original.activity.collectBrowserResult()).toMatchObject({ ok: true, detail: { result } });
         await original.drainBackground();
         if (originalLogging === 'unproven') {
@@ -522,16 +536,17 @@ describe('historical execution callback capture policy', () => {
         });
         const oldRequests = [...original.sent];
         await fixture(async current => {
-          r.attach(current); await start(current);
           routeHistoricalActivity(current, original);
-          r.attach(current);
-          const version = await create(current, 'original', { activityId: original.activityId });
+          r.attach(current); await start(current);
+          const version = await readVersion(current, 'original', { activityId: original.activityId });
           const response = await current.inOwnContext(() => current.capability.fetch(genericWire('execution',
             { operation: 'read', key: 'original', activityId: original.activityId, version })));
           expect(response.status).toBe(200);
           expect(response.headers.get('cache-control')).toBe('no-store');
           const text = await response.text();
-          expect(JSON.parse(text)).toMatchObject({ status: 'value', activityId: original.activityId, terminal: { result } });
+          expect(JSON.parse(text)).toMatchObject({ status: 'value', activityId: original.activityId,
+            terminal: { generation: 1, releaseDigest: original.artifactDigest, inputDigest: plan.receipt.intentDigest,
+              collected: true, settled: true, unknownEffects: false, checkpoint: null, result } });
           expect(text).not.toContain(privateState);
           await current.drainBackground();
           const readRecords = async (f: DispatcherFixture) => {
@@ -558,13 +573,27 @@ describe('historical execution callback capture policy', () => {
             expect(JSON.stringify(historical)).toContain(result.token);
             expect(JSON.stringify(historical)).toContain(privateState);
           } else expect(historical).toEqual([]);
-          expect(JSON.stringify(await readRecords(current))).not.toContain(result.token);
+          const currentRecords = await readRecords(current);
+          if (currentLogging) expect(currentRecords).toContainEqual({ stage: 'dispatcher-application-response', value: {
+            entries: [{ key: 'original', status: 'value', version, value: { activityId: original.activityId } }],
+          } });
+          const currentArchive = JSON.stringify(currentRecords);
+          expect(currentArchive).not.toContain(result.token);
+          expect(currentArchive).not.toContain(privateState);
           await original.inOwnContext(() => original.mutateEvidence(async storage => {
             expect(new Map([...await storage.list()].filter(([key]) => !key.startsWith('operator-raw')))).toEqual(before);
           }));
           expect(original.sent).toEqual(oldRequests);
         }, { ...application, registryAdapter: r.adapter, preserveGlobalMocks: true, loggingEnabled: currentLogging });
       }, { ...application, registryAdapter: r.adapter, loggingEnabled: originalLogging !== false,
-        applicationPlan: () => ({ kind: 'complete', checkpoint: null, result }) });
+        applicationPlan: async ({ initialData }, capability) => {
+          // Only the original's live step can stamp its Activity and delivery on the private envelope.
+          const { activityId } = initialData as InitialData;
+          const claim = await capability.fetch(genericWire('state', { operation: 'compare-exchange',
+            expected: [{ key: 'original', version: null }], writes: [{ key: 'original', value: { activityId } }] }));
+          expect(claim.status).toBe(200);
+          expect(await claim.json()).toEqual({ status: 'committed' });
+          return { kind: 'complete', checkpoint: null, result };
+        } });
     }));
 });
