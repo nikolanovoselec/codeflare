@@ -144,16 +144,24 @@ if (process.argv[2] === 'upload') {
   const bytes = await verifyUpload(readFileSync(process.argv[3]), mainModule, files);
   console.log(`Verified ${files.size} matching upload modules, ${bytes} bytes uncompressed`);
 } else if (resume) {
+  // Independent stores: a failed replay must not hide a second paid send.
+  const failures = [];
   for (const scenario of ['tool', 'model']) {
     mkdirSync(`${directory}/${scenario}`);
-    configure(scenario, 'start');
-    await interruptAt(scenario);
-    for (const phase of ['resume', 'reread']) {
-      configure(scenario, phase);
-      execFileSync(workerd, args, options);
+    try {
+      configure(scenario, 'start');
+      await interruptAt(scenario);
+      for (const phase of ['resume', 'reread']) {
+        console.log(`Checking cold ${scenario} ${phase}`);
+        configure(scenario, phase);
+        execFileSync(workerd, args, options);
+      }
+      console.log(`Verified cold ${scenario} recovery and repeated collection`);
+    } catch (error) {
+      failures.push(error);
     }
-    console.log(`Verified cold ${scenario} recovery and repeated collection`);
   }
+  if (failures.length) throw new AggregateError(failures, 'Dispatcher cold recovery failed');
 } else {
   mkdirSync(`${directory}/namespace`);
   configure('namespace', 'probe');

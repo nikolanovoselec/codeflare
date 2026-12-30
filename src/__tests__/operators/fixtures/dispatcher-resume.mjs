@@ -57,6 +57,8 @@ export class ProofActivity extends DurableObject {
     if (original) {
       assert.equal(taskId, original.taskId);
       assert.equal(env.PHASE, 'resume');
+      assert.equal(await this.ctx.storage.get('recovered'), undefined, 'Repeated journal recovery');
+      await this.ctx.storage.put('recovered', true);
       return original.evidence;
     }
     assert.equal(env.PHASE, 'start');
@@ -73,19 +75,23 @@ export class ProofActivity extends DurableObject {
   }
 }
 
-const model = fauxProvider({ provider: 'offline-worker', models: [{ id: 'brief' }] });
+// Pi otherwise generates a different API identity on every process start.
+const model = fauxProvider({ api: 'offline-brief', provider: 'offline-worker', models: [{ id: 'brief' }] });
 model.setResponses([async ({ messages }) => {
   const id = getDurableObjectIdentity().name;
+  // Record entry before checking input: even a request with bad context counts.
+  await parent().recordGeneration(id, env.PHASE === 'start' ? 'read' : 'finish');
   assert.ok(JSON.stringify(messages).includes(repository));
   if (env.PHASE === 'start') {
-    await parent().recordGeneration(id, 'read');
     if (env.SCENARIO === 'model') return interrupt('model');
     return fauxAssistantMessage(fauxToolCall('read_release', {}), { stopReason: 'toolUse' });
   }
   assert.equal(env.PHASE, 'resume');
   assert.equal(env.SCENARIO, 'tool');
-  assert.ok(JSON.stringify(messages).includes(answer.quote));
-  await parent().recordGeneration(id, 'finish');
+  const result = messages.find(message => message.role === 'toolResult' && message.toolName === 'read_release');
+  assert.ok(result, 'Missing release read on resume');
+  assert.equal(result.isError, false, JSON.stringify(result.content));
+  assert.ok(JSON.stringify(result.content).includes(answer.quote), 'Missing journaled release quote');
   return fauxAssistantMessage(fauxToolCall('finish', { result: JSON.stringify(answer) }), { stopReason: 'toolUse' });
 }]);
 setProvider(model.provider);
@@ -106,8 +112,10 @@ export default {
       assert.deepEqual(result.data, {});
       return;
     }
-    assert.deepEqual(stages, ['finish', 'journal', 'prepared', 'read', 'receipt']);
-    assert.equal(result.status, 'done');
+    assert.equal(result.status, 'done', JSON.stringify({ phase: env.PHASE, stages,
+      reason: result.reason, detail: result.detail }));
+    assert.deepEqual(stages, ['finish', 'journal', 'prepared', 'read', 'receipt', 'recovered']);
+    assert.deepEqual(result.data.read_release, evidence);
     assert.deepEqual(result.data.assessment, answer);
     const report = await child({ kind: 'settled', evidence, answer: result.data.assessment });
     assert.deepEqual(report, { repository, source: `https://api.github.com/repos/${repository}/releases/latest`,
