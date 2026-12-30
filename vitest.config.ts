@@ -1,4 +1,7 @@
+import { randomUUID } from 'node:crypto';
+import { readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { availableParallelism } from 'node:os';
+import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vitest/config';
 import { cloudflareTest } from '@cloudflare/vitest-plugin';
 import { NODE_SUITE_FILES } from './vitest.node-suite.mjs';
@@ -37,8 +40,22 @@ export const CLOUDFLARE_TEST_OPTIONS = {
       'unhandled_rejection_after_microtask_checkpoint',
     ],
   },
-  wrangler: { configPath: './wrangler.toml' },
 };
+
+// The plugin's `containers: false` option is not valid for Wrangler projects.
+// Keep relative paths, DO bindings and migrations identical without building
+// the workspace image in every test shard or changing interactive development.
+let testConfigPath: string | undefined;
+function workerPoolOptions() {
+  if (!testConfigPath) {
+    const path = fileURLToPath(new URL(`./wrangler.vitest-${randomUUID()}.toml`, import.meta.url));
+    const source = readFileSync(new URL('./wrangler.toml', import.meta.url), 'utf8');
+    writeFileSync(path, `${source}\n[dev]\nenable_containers = false\n`, { flag: 'wx' });
+    process.once('exit', () => rmSync(path, { force: true }));
+    testConfigPath = path;
+  }
+  return { ...CLOUDFLARE_TEST_OPTIONS, wrangler: { configPath: testConfigPath } };
+}
 
 export default defineConfig({
   plugins: [
@@ -47,7 +64,7 @@ export default defineConfig({
       enforce: 'pre',
       load: (id: string) => loadWorkerSeed(id),
     },
-    cloudflareTest(CLOUDFLARE_TEST_OPTIONS),
+    cloudflareTest(workerPoolOptions),
   ],
   test: {
     // Only run backend tests - web-ui tests are run separately with their own vitest config

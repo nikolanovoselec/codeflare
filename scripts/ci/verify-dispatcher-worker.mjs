@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import { mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { relative, resolve } from 'node:path';
+import { verifyUpload } from './dispatcher-upload.mjs';
 
 assert.equal(process.env.GITHUB_ACTIONS, 'true', 'Dispatcher build proof is CI-only');
 
@@ -56,10 +57,19 @@ export default {
     const missing = await stub.fetch('https://flue.instance/entries');
     assert.equal(missing.status, 404);
     assert.ok(missing.headers.has('flue-protocol'));
-    const pair = new WebSocketPair();
-    assert.equal(pair[0].binaryType, 'arraybuffer');
-    pair[1].accept();
-    pair[1].close(1000, 'é'.repeat(80));
+    await missing.body?.cancel();
+    // Before 2026-04-07 both endpoints must explicitly finish the close handshake.
+    const { 0: client, 1: server } = new WebSocketPair();
+    assert.equal(client.binaryType, 'arraybuffer');
+    client.accept();
+    server.accept();
+    const closed = Promise.all([client, server].map(socket => new Promise(resolve => {
+      socket.addEventListener('close', resolve, { once: true });
+    })));
+    const reason = 'é'.repeat(80);
+    server.close(1000, reason);
+    client.close(1000);
+    assert.equal((await closed)[0].reason, reason);
     assert.equal(typeof worker.default.scheduled, 'function');
     const request = path => worker.default.fetch(new Request('https://proof.invalid' + path), {
       KV: { get: async () => 'true' },
@@ -67,7 +77,9 @@ export default {
     }, ctx);
     const health = await request('/api/health');
     assert.equal((await health.json()).status, 'ok');
-    assert.equal((await request('/api/agents/Operator/proof')).status, 404);
+    const denied = await request('/api/agents/Operator/proof');
+    assert.equal(denied.status, 404);
+    await denied.body?.cancel();
     const asset = await request('/agents/Operator/proof');
     assert.equal(await asset.text(), 'static asset');
   },
@@ -125,7 +137,11 @@ async function interruptAt(scenario) {
   assert.ok(checkpoint && signal === 'SIGKILL', `Missing ${scenario} interruption`);
 }
 
-if (resume) {
+if (process.argv[2] === 'upload') {
+  const files = new Map(modules.map(path => [path, readFileSync(`${directory}/bundle/${path}`)]));
+  const bytes = await verifyUpload(readFileSync(process.argv[3]), mainModule, files);
+  console.log(`Verified ${files.size} matching upload modules, ${bytes} bytes uncompressed`);
+} else if (resume) {
   for (const scenario of ['tool', 'model']) {
     mkdirSync(`${directory}/${scenario}`);
     configure(scenario, 'start');

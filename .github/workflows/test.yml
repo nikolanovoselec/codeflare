@@ -851,10 +851,14 @@ jobs:
           # Preserve the exact size-check input, including Worker-first assets and migrations.
           python3 -c 'import json,sys,tomllib; json.dump(tomllib.load(sys.stdin.buffer),sys.stdout)' \
             < wrangler.size-check.toml > wrangler.size-check.json
+          npm ls --all @flue/runtime @flue/sdk @flue/vite agents @earendil-works/pi-ai @earendil-works/pi-durable \
+            @earendil-works/chord @modelcontextprotocol/client @cloudflare/vite-plugin workerd wrangler
+          node --test scripts/ci/dispatcher-upload.test.mjs
           node_modules/.bin/vite build --config vite.config.ts
           node scripts/ci/verify-dispatcher-worker.mjs
           node_modules/.bin/wrangler deploy --dry-run --no-bundle --config wrangler.dispatcher.json \
-            --outdir /tmp/dispatcher-worker-bundle 2>&1 | tee /tmp/dispatcher-wrangler-dry-run.log
+            --outfile /tmp/dispatcher-worker.multipart 2>&1 | tee /tmp/dispatcher-wrangler-dry-run.log
+          node scripts/ci/verify-dispatcher-worker.mjs upload /tmp/dispatcher-worker.multipart
           node scripts/ci/check-bundle-size.mjs /tmp/dispatcher-wrangler-dry-run.log
           # Test-only entry, after the upload check. No fixture in the deployable candidate.
           DISPATCHER_RESUME_TEST=1 node_modules/.bin/vite build --config vite.config.ts

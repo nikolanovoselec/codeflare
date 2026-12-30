@@ -45,9 +45,9 @@ afterEach((context) => { console.info(`[native-loader] test end: ${context.task.
 
 // Exercise public Flue with a real SQLite restart, and only the fresh Loader in workerd.
 // This is not the retired composed Activity/facet workload. No credentials or external I/O.
-async function child(principal: string, input: unknown, generation = 1) {
-  return worker!.fetch('/brief', { method: 'POST', headers: { authorization: 'synthetic-parent-only',
-    'cf-access-jwt-assertion': 'synthetic-assertion' }, body: JSON.stringify({ principal, generation, input }) });
+async function child(repository: string, input: unknown, generation = 1, owner = 'one') {
+  return worker!.fetch('/brief', { method: 'POST', headers: { authorization: `synthetic-parent-only:${owner}`,
+    'cf-access-jwt-assertion': `synthetic-assertion:${owner}` }, body: JSON.stringify({ repository, generation, input }) });
 }
 
 function grant(activityId: string, repository: string) {
@@ -68,7 +68,8 @@ vi.mock('../../operators/dispatcher-agent-services', () => ({
     }
     if (holdRead) await holdRead(signal);
     if (authorized.get(id) !== scope) throw new Error('Revoked assessment');
-    const response = await child(scope.repository, { kind: 'tool', name, args, repository: scope.repository }, scope.generation);
+    const response = await child(scope.repository, { kind: 'tool', name, args, repository: scope.repository },
+      scope.generation, scope.activityId);
     if (!response.ok) throw new Error('Source refused');
     reads.push(id);
     return response.json();
@@ -83,6 +84,7 @@ describe('REQ-OPERATOR-229: private shared Flue assessment', () => {
     const tool = { kind: 'tool', name: 'read_release', repository: 'acme/a' };
     expect((await child('acme/b', tool)).status).toBe(403);
     expect((await child('acme/a', tool, 2)).status).toBe(403);
+    expect((await child('acme/a', tool, 1, 'two')).status).toBe(403);
     const result = await child('acme/a', { kind: 'settled', repository: 'acme/a',
       evidence: { body: 'true' }, answer: { summary: 'false', quote: 'fabricated' } });
     expect(result.status).toBe(422);
@@ -90,7 +92,7 @@ describe('REQ-OPERATOR-229: private shared Flue assessment', () => {
 
   it('recovers the exact release brief after a lost acknowledgement and SQLite restart without another tool effect', async () => {
     const directory = await mkdtemp(join(tmpdir(), 'operator-assessment-'));
-    const saved: { payload: ReturnType<typeof prepareAssessment>; receipt: Awaited<ReturnType<typeof dispatchAssessment>>; repository: string }[] = [];
+    const saved: { payload: ReturnType<typeof prepareAssessment>; receipt: Awaited<ReturnType<typeof dispatchAssessment>>; repository: string; run: string }[] = [];
     const faux = fauxProvider({ provider: 'offline-operator', models: [{ id: 'brief' }] });
     const boot = () => start({ agents: [Operator], providers: [faux.provider], db: sqlite(directory) });
     let runtime: Awaited<ReturnType<typeof boot>> | undefined;
@@ -99,7 +101,7 @@ describe('REQ-OPERATOR-229: private shared Flue assessment', () => {
       // The first two assessments share a run, the third belongs to another user.
       for (const [run, repository] of [['one', 'acme/a'], ['one', 'acme/b'], ['two', 'other/c']]) {
         const binding = grant(run, repository);
-        const prepare = await child(repository, { kind: 'prepare', repository });
+        const prepare = await child(repository, { kind: 'prepare', repository }, 1, run);
         expect(prepare.status).toBe(200);
         const brief = await prepare.json() as { instructions: string; tools: { name: string; description: string }[] };
         const initialData = { ...brief, ...binding, model: 'offline-operator/brief' };
@@ -139,6 +141,9 @@ describe('REQ-OPERATOR-229: private shared Flue assessment', () => {
         expect(reply).toMatchObject({ status: 'done', submissionId: first.submissionId, requestId, data: { assessment: answer } });
         const history = await init(Operator, { id }).entries({ order: 'ascending' });
         expect(history.items.filter(entry => entry.kind === 'flue.message')).toHaveLength(1);
+        expect(conversations).toHaveLength(2);
+        expect(conversations[0]).toContain(`Cite a published release for ${repository}`);
+        expect(conversations[0]).toContain(`Read the latest stable release for ${repository}`);
         expect(conversations.at(-1)).toContain(answer.quote);
         for (const previous of saved) {
           expect(conversations.join(' ')).not.toContain(previous.repository);
@@ -148,17 +153,17 @@ describe('REQ-OPERATOR-229: private shared Flue assessment', () => {
           await expect(abortAssessment(payload, previous.receipt)).rejects.toThrow();
         }
         expect(conversations.join(' ')).not.toMatch(/synthetic-parent-only|synthetic-assertion|fixture-parent-only/);
-        saved.push({ payload, receipt, repository });
+        saved.push({ payload, receipt, repository, run });
       }
       await runtime.stop();
       runtime = undefined;
       authorized.clear();
       runtime = await boot();
-      for (const { payload, receipt, repository } of saved) {
+      for (const { payload, receipt, repository, run } of saved) {
         const reply = await readAssessment(payload, receipt, AbortSignal.timeout(5000));
         expect(await readAssessment(payload, receipt, AbortSignal.timeout(5000))).toEqual(reply);
         const report = await child(repository, { kind: 'settled', repository,
-          evidence: reply.data.read_release, answer: reply.data.assessment });
+          evidence: reply.data.read_release, answer: reply.data.assessment }, 1, run);
         expect(await report.json()).toEqual({ repository, tag: 'v3', summary: `Release for ${repository}`,
           source: `https://api.github.com/repos/${repository}/releases/latest`, quote: `Fix for ${repository}.` });
       }

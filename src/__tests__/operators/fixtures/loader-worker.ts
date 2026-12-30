@@ -201,8 +201,13 @@ export default {
       // Ordinary Wrangler-packaged public SDK auth only; no Flue/Activity execution.
       if (url.pathname === '/dispatcher-bundled-oauth') return await bundledDispatcherOAuth();
       if (url.pathname === '/brief' && request.method === 'POST') {
-        const { principal, generation, input } = await request.json<{ principal: string; generation: number; input: unknown }>();
-        const capability = entrypoints.FixtureBriefSource({ props: { principal, generation } });
+        const { repository, generation, input } = await request.json<{ repository: string; generation: number; input: unknown }>();
+        const owner = repository === 'other/c' ? 'two' : 'one';
+        if (request.headers.get('authorization') !== `synthetic-parent-only:${owner}`
+          || request.headers.get('cf-access-jwt-assertion') !== `synthetic-assertion:${owner}`) {
+          return new Response(null, { status: 403 });
+        }
+        const capability = entrypoints.FixtureBriefSource({ props: { principal: repository, generation } });
         return invokeDispatcherChild(env.LOADER, briefBundle, capability, input);
       }
       // This route exercises owner/send RPC only; it never enters Flue/Activity.

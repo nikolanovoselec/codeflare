@@ -23,7 +23,7 @@ async function releaseBrief(step: BriefStep, sourceReader: Fetcher) {
   const { repository } = step;
   const source = `https://api.github.com/repos/${repository}/releases/latest`;
   if (step.kind === 'prepare') return Response.json({ instructions: `Cite a published release for ${repository}`,
-    tools: [{ name: 'read_release', description: 'Read the latest stable release' }] });
+    tools: [{ name: 'read_release', description: `Read the latest stable release for ${repository}` }] });
   if (step.kind === 'tool' && step.name === 'read_release') {
     const response = await sourceReader.fetch(source);
     if (!response.ok) return new Response(null, { status: response.status });
