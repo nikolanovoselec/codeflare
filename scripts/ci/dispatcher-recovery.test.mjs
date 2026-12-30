@@ -135,14 +135,19 @@ test('REQ-OPERATOR-047: private Pi bytes grow linearly and live partials follow 
   assert.ok(large <= small * 4.1);
 });
 
-test('REQ-OPERATOR-047: a queued tool start never sends arguments ahead of their deltas', async () => {
+test('REQ-OPERATOR-047: a queued tool start never sends arguments ahead of their deltas', () =>
+  checkQueuedToolStart(['{"query":"one', ' two', '"}'], { arguments: { query: 'one two' } }));
+
+test('REQ-OPERATOR-047: a queued tool argument error appears only at tool end and settlement', () =>
+  checkQueuedToolStart(['[', ']'], { arguments: {}, argumentsError: 'Tool arguments must be a JSON object\n\nReceived arguments:\n[]' }));
+
+async function checkQueuedToolStart(fragments, outcome) {
   const identity = { type: 'toolCall', id: 'call', name: 'read_release', namespace: 'research', thoughtSignature: 'signed' };
-  const toolCall = { ...identity, arguments: { query: 'one two' } };
+  const toolCall = { ...identity, ...outcome };
   // The provider finished before RPC pulled the first event. All queued events
-  // reference the same live partial, including the complete tool arguments.
+  // reference the same live partial, including the final arguments or error.
   const partial = { ...message, content: [toolCall], stopReason: 'toolUse' };
   const expected = structuredClone(partial);
-  const fragments = ['{"query":"one', ' two', '"}'];
   async function* queued() {
     yield { type: 'start', partial };
     yield { type: 'toolcall_start', contentIndex: 0, partial };
@@ -154,11 +159,11 @@ test('REQ-OPERATOR-047: a queued tool start never sends arguments ahead of their
     async () => {}, async () => assert.fail('Unexpected refusal'), []);
   const frames = (await response.text()).trim().split('\n').map(line => JSON.parse(line));
   assert.deepEqual(frames[0].partial.content, []);
-  assert.deepEqual(frames[1].block, { ...identity, arguments: {} });
-  assert.deepEqual(frames.slice(2, -2).map(frame => frame.delta), fragments);
+  assert.deepEqual(frames[1], { type: 'toolcall_start', contentIndex: 0, block: { ...identity, arguments: {} } });
+  assert.deepEqual(frames.slice(2, -2), fragments.map(delta => ({ type: 'toolcall_delta', contentIndex: 0, delta })));
   assert.deepEqual(frames.at(-2).toolCall, expected.content[0]);
   assert.deepEqual(frames.at(-1).message, expected);
-});
+}
 
 for (const kind of ['text', 'thinking', 'toolcall']) {
   test(`REQ-OPERATOR-047: block a credential spanning ${kind} fragments before the last fragment crosses RPC`, async () => {
