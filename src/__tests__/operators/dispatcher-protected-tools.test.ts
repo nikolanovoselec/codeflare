@@ -104,6 +104,43 @@ async function admitModel(f: DispatcherFixture) {
 }
 
 describe('REQ-OPERATOR-229: journaled Flue model generation', () => {
+  // The retired operator Worker cannot observe or own this stream. Exercise the
+  // actual Pi adapter and Activity journal with an external synthetic recipient.
+  it.each([false, true])('REQ-OPERATOR-231: logging %s preserves the complete streamed assessment and its cold replay', loggingEnabled => fixture(async f => {
+    const deltas = Array.from({ length: 96 }, (_, i) => `${i}:${'assessment-😀漢字'.repeat(24)}\n`);
+    const requests = await recipients(f, modes[0], () => {
+      const chunks = deltas.map((content, index) => ({ choices: [{ index: 0,
+        delta: { ...(index === 0 ? { role: 'assistant' } : {}), content }, finish_reason: index === deltas.length - 1 ? 'stop' : null }] }));
+      return new Response(chunks.map(chunk => `data: ${JSON.stringify(chunk)}\n\n`).join('') + 'data: [DONE]\n\n',
+        { headers: { 'content-type': 'text/event-stream' } });
+    });
+    const { invoke } = await admitModel(f);
+    const first = await invoke();
+    expect(first.flatMap(event => event.type === 'text_delta' ? [event.delta] : [])).toEqual(deltas);
+    expect(first.at(-1)).toMatchObject({ type: 'done', reason: 'stop', message: { content: [{ type: 'text', text: deltas.join('') }] } });
+    await f.drainBackground();
+    f.activity = f.restart();
+    expect((await invoke()).at(-1)).toEqual(first.at(-1));
+    f.revokeSession();
+    await expect(invoke()).rejects.toThrow();
+    expect(requests.map(event => event.via)).toEqual(['direct']);
+  }, { ...protectedTools, loggingEnabled }));
+
+  it.each([false, true])('REQ-OPERATOR-231: logging %s cannot settle or repurchase a partially failed provider stream', loggingEnabled => fixture(async f => {
+    const requests = await recipients(f, modes[0], () => new Response(
+      'data: {"choices":[{"index":0,"delta":{"role":"assistant","content":"partial"},"finish_reason":null}]}\n\n'
+      + 'data: {"error":{"message":"PRIVATE_provider_error"}}\n\ndata: [DONE]\n\n', { headers: { 'content-type': 'text/event-stream' } }));
+    const { invoke } = await admitModel(f);
+    await expect(invoke()).rejects.toThrow();
+    await f.drainBackground();
+    f.activity = f.restart();
+    const snapshot = await f.activity.getDispatcherDiagnosticsV2(f.proof.ownerKey, { view: 'summary' });
+    expect(snapshot).toMatchObject({ status: 200, value: { diagnosis: { firstFailure: { boundary: 'model', code: 'stream-failed' } } } });
+    expect(JSON.stringify(snapshot)).not.toMatch(privateData);
+    await expect(invoke()).rejects.toThrow();
+    expect(requests).toHaveLength(1);
+  }, { ...protectedTools, loggingEnabled }));
+
   it('keeps Pi transcript, tool declarations and usage, replaying only the original under a current grant', () => fixture(async f => {
     const sent: unknown[] = [];
     const events = await recipients(f, modes[0], async request => { sent.push(await request.json()); return modelResponse(); });
@@ -327,7 +364,7 @@ describe('REQ-OPERATOR-229: journaled Flue model generation', () => {
     });
   }, protectedTools));
 
-  it('aborts a streaming request and cannot authorize a replacement after a cold wake', () => fixture(async f => {
+  it.each([false, true])('REQ-OPERATOR-231: aborts a streaming request and cannot authorize a replacement after a cold wake (logging %s)', loggingEnabled => fixture(async f => {
     const held = pendingRecipient();
     const events = await recipients(f, modes[0], held.fetch);
     const { invoke } = await admitModel(f);
@@ -349,7 +386,7 @@ describe('REQ-OPERATOR-229: journaled Flue model generation', () => {
     f.activity = f.restart();
     await expect(invoke()).rejects.toThrow();
     expect(events).toHaveLength(1);
-  }, protectedTools));
+  }, { ...protectedTools, loggingEnabled }));
 });
 
 describe('REQ-OPERATOR-004/062: Dispatcher caller authority and routing', () => {
