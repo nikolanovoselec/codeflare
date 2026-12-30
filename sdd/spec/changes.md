@@ -6,6 +6,10 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 
 ## 2026-12-30
 
+- REQ-AGENT-316: on return to Vibe, Tasks & Graphs, Validator, Loop and Goal get fresh state even if the old connection never reported a disconnect. Chat stays open with its unsent draft.
+
+- REQ-AGENT-323: returning to a short Vibe transcript resumes earlier pages after an interrupted read, even at the same viewport size. A settled foreground failure still needs a manual retry.
+
 - REQ-OPERATOR-097/102: retained GET evidence requires current destination restrictions and a fresh owner or delegated administrator check after the lookup. Only a Pi-native default requires a saved built-in model; managed defaults still use the configured Gateway route.
 
 - REQ-AGENT-095/189/190/207/295/366: deliver one portable Dispatcher authoring route and a copyable, read-only release brief. Separate the Operators tutorial from concrete work, delegate the operator brief before website questions, and exercise an independent adaptation and immutable acquisition without live writes.

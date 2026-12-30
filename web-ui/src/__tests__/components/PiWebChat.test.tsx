@@ -817,6 +817,98 @@ describe('Vibe attention recovery', () => {
     }
   });
 
+  it.each(['background', 'page cache', 'parked', 'hidden parked', 'closing', 'connecting'] as const)(
+    'REQ-AGENT-316 AC7: resume requires fresh workflow confirmation without a socket close (%s)', async scenario => {
+      vi.useFakeTimers();
+      const clients: Socket[] = [];
+      class Socket {
+        static OPEN = 1;
+        static CLOSING = 2;
+        static CLOSED = 3;
+        readyState = 1;
+        onmessage?: (event: { data: string }) => void;
+        onclose?: () => void;
+        send = vi.fn();
+        constructor(readonly url: URL) { clients.push(this); }
+        close() { this.readyState = 2; } // No close delivery during suspension.
+        receive(message: object) { this.onmessage?.({ data: JSON.stringify(message) }); }
+      }
+      vi.stubGlobal('WebSocket', Socket);
+      const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
+      const [selected, setSelected] = createSignal(true);
+      const view = render(() => <PiWebChat sessionId={SESSION_ID} generation={GENERATION} recoveryEnabled={selected()}
+        status={{ ...active, chatUrl: CHAT_URL + '&cfWorkflow=2' }} />);
+      try {
+        const frame = loadChatFrame(chatFrame(), app => { app.textContent = 'Unsent draft'; });
+        const doc = frame.contentDocument!;
+        const flags = () => ['todo', 'validator', 'loop', 'goal'].map(key => doc.documentElement.getAttribute(`data-codeflare-${key}-state`));
+        const snapshot = { type: 'workflow-state', todo: 'active', validator: 'enabled', loop: 'enabled', goal: 'active', running: 2, queued: 0 };
+        const first = clients[0]!;
+        const unavailable = { type: 'workflow-state', todo: 'unavailable', validator: 'unavailable', loop: 'unavailable', goal: 'unavailable' };
+        if (scenario === 'connecting') first.readyState = 0;
+        else first.receive(snapshot);
+        await Promise.resolve();
+        expect(flags()).toEqual(scenario === 'connecting' ? [null, null, null, null] : ['active', 'enabled', 'enabled', 'active']);
+        const parked = scenario === 'parked' || scenario === 'hidden parked';
+        const invalidated = vi.fn();
+        doc.addEventListener('codeflare-todo-invalidated', invalidated);
+        if (parked) {
+          doc.dispatchEvent(new CustomEvent('codeflare-todo-open', { detail: { requestId: 'old-view' } }));
+          setSelected(false);
+          await Promise.resolve();
+        }
+        const page = (type: string) => window.dispatchEvent(Object.assign(new Event(type), { persisted: true }));
+        const change = (state: DocumentVisibilityState) => {
+          visibility.mockReturnValue(state);
+          document.dispatchEvent(new Event('visibilitychange'));
+        };
+        if (scenario === 'page cache') page('pagehide');
+        else if (scenario !== 'parked') change('hidden');
+        if (scenario === 'closing') first.readyState = 2;
+        if (scenario === 'background') {
+          first.receive(unavailable);
+          await vi.advanceTimersByTimeAsync(60_000);
+          expect(flags()).toEqual(Array(4).fill('unavailable'));
+        }
+        expect(clients).toHaveLength(1);
+        if (scenario === 'page cache') page('pageshow');
+        else if (scenario !== 'parked') change('visible');
+        if (parked) {
+          expect(clients).toHaveLength(1);
+          setSelected(true);
+        }
+        await Promise.resolve();
+        change('visible');
+        expect(clients).toHaveLength(2);
+        const current = clients[1]!;
+        expect(current.url.href).toBe(first.url.href);
+        expect(current.url.search).toBe('?cfWorkflow=2');
+        if (parked) expect(invalidated.mock.lastCall?.[0].detail).toMatchObject({ requestId: 'old-view', revoked: true });
+        first.readyState = Socket.OPEN; // Late delivery on the retired transport.
+        first.receive(snapshot);
+        first.onclose?.();
+        current.receive({ ...snapshot, validator: 'bad' });
+        await Promise.resolve();
+        expect(flags()).toEqual([null, null, null, null]);
+        expect(doc.documentElement.dataset.codeflareAgents).toBeUndefined();
+        current.receive(snapshot);
+        await vi.advanceTimersByTimeAsync(60_000);
+        expect(flags()).toEqual(['active', 'enabled', 'enabled', 'active']);
+        expect(doc.documentElement.dataset.codeflareAgents).toBe('2 agents running');
+        expect(clients).toHaveLength(2);
+        expect(chatFrame()).toBe(frame);
+        expect(frame.contentDocument?.querySelector('pi-web-app')?.textContent).toBe('Unsent draft');
+        expect(current.send).not.toHaveBeenCalled();
+        doc.dispatchEvent(new CustomEvent('codeflare-todo-open', { detail: { requestId: 'fresh-view' } }));
+        expect(current.send).toHaveBeenCalledWith(JSON.stringify({ type: 'todo-open', requestId: 'fresh-view' }));
+      } finally {
+        view.unmount();
+        visibility.mockRestore();
+        vi.unstubAllGlobals();
+        vi.useRealTimers();
+      }
+    });
+
   it('restores all workflow states when a backgrounded Chat exhausts reconnect attempts', async () => {
     vi.useFakeTimers();
     const clients: AttentionSocket[] = [];

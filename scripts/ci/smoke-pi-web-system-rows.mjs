@@ -1056,6 +1056,72 @@ async function verifyRows() {
   }
   checkpoint('sparse history');
   await verifySparseHistoryPaging();
+  await exercise('foreground-history', verifyForegroundHistory);
+  async function verifyForegroundHistory() {
+    // Leave stock automatic paging ON. It can ask once at the top, then
+    // needs a scroll away from that edge before it will ask again.
+    const view = document.createElement('chat-view');
+    view.style.cssText = 'height:720px;width:390px';
+    view.behaviors = { ...view.behaviors, automaticHistory: true, rememberPosition: false };
+    view.sessionId = 'foreground-history';
+    view.historyReady = view.hasMore = true;
+    view.messageTotal = view.messageEnd = 401;
+    view.messageStart = 301;
+    const hidden = () => line('assistant', 'thinking', 'Hidden event');
+    view.messages = [...Array.from({ length: 97 }, hidden), ...['First', 'Second', 'Third'].map(t => line('assistant', 'text', t))];
+    const cursors = [];
+    view.onLoadMore = () => { cursors.push(view.messageStart); view.loadingMore = true; };
+    document.documentElement.setAttribute('data-codeflare-events-hidden', '');
+    document.body.append(view);
+    let stop, spacing, frame, fill;
+    const schedule = () => {
+      if (frame === undefined) frame = requestAnimationFrame(() => { frame = undefined; fill(); });
+    };
+    const settle = async () => { for (let i = 0; i < 4; i++) await new Promise(requestAnimationFrame); };
+    try {
+      await view.updateComplete;
+      const root = view.shadowRoot;
+      root.adoptedStyleSheets = [...root.adoptedStyleSheets, theme, sheet];
+      const chat = root.querySelector('.chat');
+      fill = historyBackfill(root, schedule);
+      stop = observeHistoryPosition(root, schedule);
+      await settle();
+      if (cursors.join() !== '301') throw Error('Expected the native top read: ' + cursors);
+      window.dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true }));
+      view.loadingMore = false; // The suspended request settled without changing the saved range.
+      await view.updateComplete;
+      window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }));
+      spacing = observeUserRowSpacing(root, schedule);
+      await settle();
+      if (cursors.join() !== '301,301' || chat.scrollHeight !== chat.clientHeight) {
+        throw Error('Foreground stranded the native top cursor: ' + [cursors, chat.scrollHeight, chat.clientHeight]);
+      }
+      for (const cursor of [301, 201, 101]) {
+        if (!view.loadingMore || cursors.at(-1) !== cursor) throw Error('Hidden page stalled: ' + cursors);
+        const page = cursor === 101 ? Array.from({ length: 100 }, (_, i) => line('user', 'text', 'Older ' + i))
+          : Array.from({ length: 100 }, hidden);
+        view.messages = [...page, ...view.messages];
+        view.messageStart -= page.length;
+        view.loadingMore = false;
+        await settle();
+      }
+      const visible = () => [...chat.querySelectorAll('formatted-text')].filter(el => el.offsetHeight).map(el => el.text);
+      if (cursors.join() !== '301,301,201,101' || chat.scrollHeight <= chat.clientHeight
+          || Math.abs(chat.scrollHeight - chat.clientHeight - chat.scrollTop) > 1
+          || visible().join() !== [...Array.from({ length: 100 }, (_, i) => 'Older ' + i), 'First', 'Second', 'Third'].join()) {
+        throw Error('Resumed pages must restore one ordered scrollable tail: ' + [cursors, visible().length, chat.scrollTop]);
+      }
+      // A late child layout can remove overflow without changing the host
+      // size, the cursor or the classes watched by the spacing observer.
+      for (const row of chat.querySelectorAll('article[data-speaker="user"]')) row.style.display = 'none';
+      await settle();
+      if (cursors.at(-1) !== 1 || cursors.length !== 5) throw Error('Lost overflow did not restart paging: ' + cursors);
+    } finally {
+      spacing?.(); stop?.(); fill?.dispose(); cancelAnimationFrame(frame);
+      view.remove();
+      document.documentElement.removeAttribute('data-codeflare-events-hidden');
+    }
+  }
   if (${qualifying}) {
     // Reuse the packaged scenarios without testing unrelated dashboard layouts.
     await exercise('questionnaire-entrance', verifyQuestionnaireEntrance);
@@ -5374,6 +5440,20 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
   }
   progress.step = 'composer workflow controls';
   await waitForWorkflowButtons();
+  // Exercise the real plugin's withdrawal and fresh publication without
+  // remounting the composer. The wrapper tests own socket replacement.
+  const activeFlags = { codeflareTodoState: 'active', codeflareValidatorState: 'enabled', codeflareLoopState: 'enabled', codeflareGoalState: 'active' };
+  for (const available of [true, false, true]) {
+    await page(`(() => {
+      const flags = ${JSON.stringify(activeFlags)};
+      const state = document.documentElement.dataset;
+      if (${available}) Object.assign(state, flags);
+      else for (const key of Object.keys(flags)) delete state[key];
+    })()`);
+    await until('all four controls follow current workflow confirmation: ' + available, () => page(`[
+      ${workflowButton('Tasks & Graphs')}, ${validatorButton}, ${workflowButton('Loop')}, ${workflowButton('Goal')}
+    ].every(button => button && button.disabled === ${!available} && button.ariaPressed === '${available}')`), Boolean);
+  }
   await page(`(() => {
     const root = document.documentElement;
     root.style.setProperty('--codeflare-prompt-focus', '#123456');

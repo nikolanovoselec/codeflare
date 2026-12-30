@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import test from 'node:test';
 import { runInNewContext } from 'node:vm';
-import chrome, { changeEventsVisibility, observeHistoryPosition } from '../../image/pi-web/codeflare-chrome/browser/index.js';
+import chrome, { changeEventsVisibility, historyBackfill, observeHistoryPosition } from '../../image/pi-web/codeflare-chrome/browser/index.js';
 
 // Model the scrollport, not a particular font or a fixed-height loading label.
 // The mounted Chromium cases exercise the pinned Lit view and scroll controller.
@@ -346,6 +346,38 @@ function pinnedScrollOwner() {
   return runInNewContext(bundle.slice(start, end) + ';R9', {}, { timeout: 500 });
 }
 if (existsSync(assets)) {
+  test('REQ-AGENT-323 AC5: stock top paging cannot rearm on a short resumed page without embedded fill', () => {
+    const Native = pinnedScrollOwner();
+    const frames = new Set();
+    const schedule = callback => { frames.add(callback); return callback; };
+    const flush = () => {
+      const current = [...frames];
+      for (const callback of current) if (frames.delete(callback)) callback();
+    };
+    const chat = { scrollHeight: 640, clientHeight: 640, scrollTop: 0 };
+    const doc = Object.assign(new EventTarget(), { defaultView: new EventTarget(), documentElement: { hasAttribute: () => true } });
+    const reads = [];
+    const host = { sessionId: 'foreground', machineId: 'local', historyReady: true, messageStart: 301, hasMore: true,
+      addController() {}, removeController() {}, onLoadMore() {}, requestLoadMore() { reads.push(host.messageStart); host.loadingMore = true; } };
+    const root = Object.assign(new EventTarget(), { host, ownerDocument: doc, querySelector: s => s === '.chat' ? chat : {} });
+    const flow = new Native({ getScroller: () => chat, getBehaviors: () => ({ automaticHistory: true }), getScopeKey: () => host.sessionId,
+      isLoadingMore: () => host.loadingMore, hasMore: () => host.hasMore, canRequestEarlier: () => true,
+      requestEarlier: () => host.requestLoadMore() }, { request: schedule, cancel: frame => frames.delete(frame) });
+    flow.afterRender({ sessionChanged: true }); flush();
+    assert.deepEqual(reads, [301]);
+    const fill = historyBackfill(root, () => schedule(fill));
+    doc.hidden = true;
+    doc.dispatchEvent(new Event('visibilitychange'));
+    host.loadingMore = false;
+    flow.afterRender({ historyChanged: true }); flow.onViewportResize(); flush();
+    assert.deepEqual(reads, [301], 'native rendering and resizing alone did not request another page');
+    doc.hidden = false;
+    doc.dispatchEvent(new Event('visibilitychange'));
+    flush();
+    assert.deepEqual(reads, [301, 301]);
+    fill.dispose(); flow.dispose();
+  });
+
   test('REQ-AGENT-357 AC1: embedded plugin and installed Pi Web scroll owner honor input, live turns, navigation and disposal', async t => {
     const Native = pinnedScrollOwner();
     // Label the comparison with the current reading contracts; the assertions
