@@ -1307,7 +1307,7 @@ export function registerReviewEnforcement(pi: ReviewPi, dependencies: Dependenci
       });
       if (reviewers.length === 0) {
         try {
-          writeCompletion(refreshed.identity);
+          if (!automatic) writeCompletion(refreshed.identity);
         } catch {
           // Exact-head CI remains independent of completion persistence.
         }

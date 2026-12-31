@@ -101,6 +101,18 @@ function fixture(options: { child?: boolean; sdd?: boolean; docsCi?: boolean } =
   return { home, repo, base, head, sessionFile, pr, identity };
 }
 
+function generatedOnlyFixture() {
+  const input = fixture();
+  writeCompletion(input.identity, { root: join(input.home, '.codeflare/review-state/v1') });
+  write(input.repo, 'graphify-out/graph.json', '{}\n');
+  git(input.repo, 'add', 'graphify-out/graph.json');
+  git(input.repo, 'commit', '-m', 'refresh graph');
+  input.head = git(input.repo, 'rev-parse', 'HEAD');
+  input.pr.headRefOid = input.head;
+  input.identity.head = input.head;
+  return input;
+}
+
 function append(file: string, ...entries: Record<string, unknown>[]): void {
   appendFileSync(file, `${entries.map((entry) => JSON.stringify(entry)).join('\n')}\n`, 'utf8');
 }
@@ -397,11 +409,13 @@ describe('Pi marker-or-dialog review ingress', () => {
   });
 
   describe.each(['tui', 'rpc'] as const)('review consent in %s', mode => {
-    it.each(['expiry', 'recovery', 'dirty', 'cancel', 'abort', 'shutdown', 'mark', 'launch'])(
+    it.each(['expiry', 'recovery', 'generated', 'generated recovery', 'dirty', 'cancel', 'abort', 'shutdown', 'mark', 'launch'])(
       'REQ-AGENT-171 AC5: only unanswered consent launches automatically at five minutes (%s)', async scenario => {
         const { PR_LOOKUP_FAILED } = await import('../../../preseed/agents/pi/extensions/review-enforcement');
-        const input = fixture();
-        let offline = scenario === 'recovery';
+        const generated = scenario === 'generated' || scenario === 'generated recovery';
+        const recovery = scenario === 'recovery' || scenario === 'generated recovery';
+        const input = generated ? generatedOnlyFixture() : fixture();
+        let offline = recovery;
         let clean = true;
         const app = await harness(input, [], {
           queryPr: async () => offline ? PR_LOOKUP_FAILED : { ...input.pr,
@@ -419,7 +433,7 @@ describe('Pi marker-or-dialog review ingress', () => {
         let answer: ((choice?: string) => void) | undefined;
         // Both selectors dismiss on abort. Only Pi Web reports why its own timer closed the dialog.
         app.ctx.ui.select = async (_title, choices, opts) => new Promise(resolve => {
-          expect(choices).toEqual(scenario === 'recovery' ? ['Launch review'] : ['Mark review complete', 'Launch review']);
+          expect(choices).toEqual(recovery ? ['Launch review'] : ['Mark review complete', 'Launch review']);
           const timer = opts?.timeout && setTimeout(() => {
             if (mode === 'rpc') opts.onCodeflareReviewTimeout?.();
             answer?.();
@@ -443,14 +457,15 @@ describe('Pi marker-or-dialog review ingress', () => {
           if (scenario === 'mark') answer?.('Mark review complete');
           if (scenario === 'launch') answer?.('Launch review');
           if (scenario === 'dirty') clean = false;
-          if (!['expiry', 'recovery', 'dirty'].includes(scenario)) expect(answer).toBeUndefined();
+          if (['cancel', 'abort', 'shutdown', 'mark', 'launch'].includes(scenario)) expect(answer).toBeUndefined();
           await vi.advanceTimersByTimeAsync(1);
           expect(answer).toBeUndefined();
           await pending;
-          const launch = ['expiry', 'recovery', 'launch'].includes(scenario);
+          const launch = recovery || scenario === 'expiry' || scenario === 'launch';
           expect(app.sent.map(message => message.customType)).toEqual(launch ? ['pr-boundary-launch-plan'] : []);
-          expect(app.sent[0]?.details?.ciEvent).toBe(scenario === 'recovery' ? 'push' : undefined);
-          expect(readCompletion(input.identity).status).toBe(scenario === 'mark' ? 'complete' : 'missing');
+          expect(app.sent[0]?.details?.ciEvent).toBe(recovery ? 'push' : undefined);
+          if (generated && recovery) expect(app.sent[0]?.details?.requiredLanes).toEqual([]);
+          expect(readCompletion(input.identity).status).toBe(generated ? 'changed' : scenario === 'mark' ? 'complete' : 'missing');
         } finally { vi.useRealTimers(); }
       });
   });
@@ -1554,16 +1569,7 @@ describe('Pi marker-or-dialog review ingress', () => {
   });
 
   it('acknowledges a valid zero-lane delta and emits only independent CI', async () => {
-    const input = fixture();
-    writeCompletion(input.identity, {
-      root: join(input.home, '.codeflare/review-state/v1'),
-    });
-    write(input.repo, 'graphify-out/graph.json', '{}\n');
-    git(input.repo, 'add', 'graphify-out/graph.json');
-    git(input.repo, 'commit', '-m', 'refresh graph');
-    input.head = git(input.repo, 'rev-parse', 'HEAD');
-    input.pr.headRefOid = input.head;
-    input.identity.head = input.head;
+    const input = generatedOnlyFixture();
     const app = await harness(input, []);
     await app.emit('tool_result', boundary('git push origin feature', 'push-generated'));
 
