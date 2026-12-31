@@ -48,7 +48,7 @@ it('observes passively and sends only one switch with the exact pending request 
   } finally { f.dispose(); }
 });
 
-it('REQ-AGENT-311 AC5: a refused Code switch unblocks the current Chat without a second request', async () => {
+it('REQ-AGENT-311 AC6: a refused Code switch unblocks the current Chat without a second request', async () => {
   const chatUrl = `${base}g/7/a/00000000-0000-4000-8000-000000000001/?view=chat`;
   const f = fixture((_, body): Response => f.status({ phase: 'failed', surface: 'chat', target: 'terminal',
     requestId: body.requestId as string, chatUrl }));

@@ -1217,7 +1217,8 @@ export default function PiWebChat(props: PiWebChatProps) {
               && foreground() && props.recoveryEnabled !== false && !frameFailed()}
             onShellTimeout={() => retryFrame(source)}
             onComposerViewport={focused => viewport?.settle(focused)}
-            showFailure={!!props.problem || props.status.phase === 'failed' || props.status.phase === 'uncertain'}
+            showFailure={!!props.problem || props.status.phase === 'uncertain'
+              || (props.status.phase === 'failed' && !(props.status.surface === 'chat' && props.status.target === 'terminal'))}
             onConnectionChange={props.onConnectionChange} workflowState={workflowSnapshot()?.source === source.src ? workflowSnapshot()?.state : undefined}
             workflowBlocked={!!props.switchingTarget || props.status.surface !== 'chat'
               || !['active', 'complete', 'cancelled', 'failed'].includes(props.status.phase)}

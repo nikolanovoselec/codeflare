@@ -240,7 +240,7 @@ test('REQ-AGENT-272: an explicit Code switch terminates stuck Chat and resumes i
   assert.equal(writer, 'terminal');
 });
 
-test('REQ-AGENT-311 AC5: a missing Code primary leaves the running Chat in control', async () => {
+test('REQ-AGENT-311 AC6: a missing Code primary leaves the running Chat in control', async () => {
   let available = false;
   const f = fixture('chat', () => available);
   f.startWork('still running');

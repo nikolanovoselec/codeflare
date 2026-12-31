@@ -1851,7 +1851,7 @@ export default function (pi) {
         const restored = await get(`${dest.pathname.slice(0, -1)}${ref}/transcript-snapshot?${query}`);
         assert.ok(restored.page.messages.some(message => text(message.content) === reply));
         await boot;
-        // REQ-AGENT-311 AC5: this restored Host has no primary PTY. The same
+        // REQ-AGENT-311 AC6: this restored Host has no primary PTY. The same
         // attachment must still service native commands after a refused switch.
         const requestId = randomUUID();
         await get(`${prefix}/_switch`, 202, { generation: generation + 1, requestId, target: 'terminal' });

@@ -2,6 +2,7 @@ import { loadChatFrame } from '../helpers/loadChatFrame';
 import { fireEvent, render, screen } from '@solidjs/testing-library';
 import { createSignal } from 'solid-js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { PiWebStatus } from '../../api/pi-web';
 import PiWebChat from '../../components/PiWebChat';
 import { saveSettings } from '../../lib/settings';
 import PiWebSwitchControls from '../../components/PiWebSwitchControls';
@@ -42,7 +43,8 @@ describe('REQ-AGENT-346: Vibe workflow labels', () => {
     localStorage.clear();
   });
 
-  function prepareComposer(width = 390) {
+  function prepareComposer(width = 390, vibeEnterSends?: boolean) {
+    const [status, setStatus] = createSignal<PiWebStatus>(active);
     const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(false);
     const viewport = Object.assign(new EventTarget(), { height: window.innerHeight, width, offsetTop: 0, offsetLeft: 0, scale: 1 });
     vi.stubGlobal('visualViewport', width > 640 ? undefined : viewport);
@@ -51,7 +53,7 @@ describe('REQ-AGENT-346: Vibe workflow labels', () => {
       <div class="repository-restore-anchor--chat"><section class="repository-restore-notices" /></div>
       <div class="pi-web-chat">
         <div class="pi-web-chat pi-web-chat--active">
-          <PiWebChat sessionId={SESSION_ID} generation={GENERATION} status={active} />
+          <PiWebChat sessionId={SESSION_ID} generation={GENERATION} status={status()} vibeEnterSends={vibeEnterSends} />
         </div>
       </div>
     </div>);
@@ -91,8 +93,29 @@ describe('REQ-AGENT-346: Vibe workflow labels', () => {
       viewport.height = window.innerHeight - inset;
       viewport.dispatchEvent(new Event('resize'));
     };
-    return { frame, doc, shell, editor, view, input, buttons, load, background, focus, resize };
+    return { frame, doc, shell, editor, view, input, buttons, load, background, focus, resize, setStatus };
   }
+
+  it('REQ-AGENT-311 AC6: a refused Code switch preserves the Vibe draft, Enter preference and workflow labels', async () => {
+    const { frame, editor, input, load, setStatus, view } = prepareComposer(390, false);
+    const composer = Object.assign(editor.host, { shortcuts: { 'composer.send.desktop': 'enter', 'composer.send.mobile': null } });
+    load();
+    await vi.advanceTimersByTimeAsync(32);
+    expect(composer.shortcuts['composer.send.desktop']).toBe('shift+enter');
+    expect(screen.getByText('Tasks & Graphs')).toBeVisible();
+
+    setStatus({ ...active, phase: 'failed', target: 'terminal' });
+    await vi.advanceTimersByTimeAsync(32);
+    expect(screen.getByText('Chat is still open. Code did not start.')).toBeVisible();
+    expect(chatFrame()).toBe(frame);
+    expect(frame).toBeVisible();
+    expect(input.isConnected).toBe(true);
+    expect(input.textContent).toBe('my draft');
+    expect(composer.shortcuts['composer.send.desktop']).toBe('shift+enter');
+    expect(composer.shortcuts['composer.send.mobile']).toBe('shift+enter');
+    for (const name of ['Tasks & Graphs', 'Validator', 'Loop', 'Goal']) expect(screen.getByText(name)).toBeVisible();
+    view.unmount();
+  });
 
   it.each([320, 390, 800])('shows the four hints for three seconds on load without keyboard or focus at %ipx', async width => {
     const { load, view, input, editor, shell } = prepareComposer(width);
