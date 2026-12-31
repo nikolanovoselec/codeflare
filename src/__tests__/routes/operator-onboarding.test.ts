@@ -41,6 +41,28 @@ async function fixture() {
   return { request, env, account, controls, denied, registry };
 }
 
+it('REQ-OPERATOR-067: onboarding Catalog discovery and activation require the current eligible owner and CSRF', async () => {
+  const { request, registry, controls, denied, account } = await fixture();
+  Object.assign(registry, {
+    listPublishedReleases: async ({ human }: { human: { subject: string } }) => human.subject === 'github:123'
+      ? { items: [{ name: 'Visible to owner' }], total: 1, cursor: null } : null,
+    createPersonalInstallation: async ({ human }: { human: { subject: string } }) => human.subject === 'github:123'
+      ? { ok: true, value: { id: 'my-copy', revision: 1, enabled: false } } : { ok: false, reason: 'not-found' },
+  });
+  const path = '/activities/catalog';
+  const activation = `${path}/v1/activate`;
+  const command = { operatorId: 'published', revision: 2, controlsRevision: 1, publicationRevision: 1 };
+  expect(await (await request(path)).json()).toMatchObject({ total: 1 });
+  expect((await request(activation, '123', command, false)).status).toBe(403);
+  expect((await request(activation, '123', command)).status).toBe(201);
+  expect((await request(activation, '456', command)).status).toBe(404);
+  controls.permissions.use = denied;
+  expect((await request(path)).status).toBe(404);
+  expect((await request(activation, '123', command)).status).toBe(404);
+  account('blocked');
+  expect((await request(path)).status).toBe(403);
+});
+
 it('REQ-OPERATOR-045: onboarding administrators cannot grant Catalog access to a group', async () => {
   const { request, account, registry } = await fixture();
   account('standard', 'admin');

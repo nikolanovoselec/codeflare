@@ -19,6 +19,7 @@ const server = vi.hoisted(() => ({
   page: [] as Array<Record<string, unknown>>, older: [] as Array<Record<string, unknown>>,
   installations: [] as Array<Record<string, unknown>>, olderInstallations: [] as Array<Record<string, unknown>>,
   canImportLocal: false, canImportGithub: false,
+  catalog: [] as Array<Record<string, unknown>>, catalogConflict: false,
   runPages: {} as Record<string, { items: Array<Record<string, unknown>>; nextCursor: string | null }>,
   installationPages: {} as Record<string, { items: Array<Record<string, unknown>>; cursor: string | null }>,
   detail: {} as Record<string, unknown>,
@@ -62,6 +63,17 @@ vi.mock('../../api/operator-activities', () => ({
   exportOperatorActivityDiagnostics: async () => { throw new Error('Diagnostics unavailable'); },
 }));
 vi.mock('../../api/operator-management', () => ({
+  listPublishedReleases: async (search: string, _cursor: string | null, release: string | null) => {
+    const items = server.catalog.filter(item => (!release || item.releaseId === release) && String(item.name).toLowerCase().includes(search.toLowerCase()));
+    if (release && !items.length) throw new ApiError('Not found', 404, 'Not found');
+    return { items, cursor: null, total: items.length };
+  },
+  activateCatalogRelease: async (releaseId: string, command: unknown) => {
+    server.mutations.push({ kind: 'catalog', command: { releaseId, ...command as object } });
+    if (server.activateWait) await server.activateWait;
+    if (server.catalogConflict) throw new ApiError('Conflict', 409, 'Conflict');
+    return { id: 'install-1', revision: 1, enabled: false };
+  },
   importPrivateGithub: async (repositoryUrl: string) => {
     server.mutations.push({ kind: 'github', command: { repositoryUrl } });
     return { id: 'my-copy', name: 'Release brief', version: 'v1', requestedCapabilities: ['fetch'], trust: 'github-release', repositoryUrl };
@@ -171,7 +183,7 @@ beforeEach(() => {
   server.sessionUnavailable = false; server.hosts = []; server.hostError = false; server.enableError = false;
   activeSession.list(undefined); activeSession.set(undefined); server.mutations = []; server.activateWait = null; server.activateError = null;
   server.page = [row('run-1')]; server.older = [row('older-run')]; server.installations = [installation()];
-  server.canImportLocal = false; server.canImportGithub = false;
+  server.canImportLocal = false; server.canImportGithub = false; server.catalog = []; server.catalogConflict = false;
   server.olderInstallations = []; server.runPages = {}; server.installationPages = {};
   server.detail = { ...row('run-1'), sdkCleanupReleased: true, checkpoint: null,
     result: { repository: 'acme/updates', results: [{ pullRequest: 42, decision: 'DO_NOT_MERGE', outcome: 'NOT_MERGED',
@@ -194,6 +206,67 @@ afterEach(() => { cleanup(); vi.useRealTimers(); vi.restoreAllMocks(); });
 // REQ-OPERATOR-099: Installed review, invocation and presentation.
 // UI-boundary outcomes do not substitute for backend policy/SDK qualification.
 describe('REQ-OPERATOR-086: dropdown Runs and Installed workspace', () => {
+  const card = { releaseId: 'v2', revision: 3, controlsRevision: 4, publicationRevision: 5, operatorId: 'dispatcher',
+    name: 'Release brief', version: 'v2', description: 'Report the newest release.', repositoryUrl: 'https://github.com/acme/brief',
+    bundleDigest: 'a'.repeat(64), permissions: ['GitHub read', 'Inference'], destinations: ['api.github.com'],
+    setup: ['repository'], limits: { automatic: false, sourceResponseBytes: 1048576, operationLimit: 100 }, installed: null };
+  it('REQ-OPERATOR-099/226: reviews permissions by keyboard and activates once into the owner’s settings without running', async () => {
+    server.catalog = [card];
+    server.installations = [installation({ origin: 'catalog', canManage: false, enabled: false })];
+    await open();
+    await fireEvent.keyDown(screen.getByRole('tab', { name: 'Runs' }), { key: 'Home' });
+    expect(document.activeElement).toBe(screen.getByRole('tab', { name: 'Catalog' }));
+    const search = await screen.findByRole('searchbox', { name: 'Search Catalog' });
+    await fireEvent.input(search, { target: { value: 'absent' } });
+    expect(await screen.findByText('No matching releases.')).toBeVisible();
+    await fireEvent.input(search, { target: { value: 'brief' } });
+    await fireEvent.click(await screen.findByRole('button', { name: 'Review Release brief v2' }));
+    expect(await screen.findByText('api.github.com')).toBeVisible();
+    expect(screen.getByText('acme/brief')).toBeVisible();
+    expect(screen.getByText(/GitHub read.*Inference/)).toBeVisible();
+    expect(screen.getByText(/repository required/i)).toBeVisible();
+    expect(server.mutations).toEqual([]);
+    let release!: () => void;
+    server.activateWait = new Promise<void>(resolve => { release = resolve; });
+    const activate = screen.getByRole('button', { name: 'Activate' });
+    await fireEvent.click(activate); await fireEvent.click(activate);
+    expect(activate).toBeDisabled();
+    expect(server.mutations).toEqual([{ kind: 'catalog', command: { releaseId: 'v2', revision: 3,
+      controlsRevision: 4, publicationRevision: 5, operatorId: 'dispatcher' } }]);
+    release();
+    expect(await screen.findByDisplayValue('acme/updates')).toBeVisible();
+    expect(screen.getByRole('tab', { name: 'My Operators' })).toHaveAttribute('aria-selected', 'true');
+    expect(server.prepared).toEqual({});
+  });
+  it('REQ-OPERATOR-073: requires permission change review and reconciles stale upgrades without retrying', async () => {
+    server.catalogConflict = true;
+    server.catalog = [{ ...card, installed: { id: 'install-1', revision: 7, releaseId: 'v1', version: 'v1', permissions: ['GitHub read'] } }];
+    await open('Catalog');
+    await fireEvent.click(await screen.findByRole('button', { name: 'Review Release brief v2' }));
+    const change = await screen.findByRole('button', { name: 'Switch to v2' });
+    expect(change).toBeDisabled();
+    expect(screen.getByText(/Added: Inference/)).toBeVisible();
+    await fireEvent.click(screen.getByRole('checkbox', { name: /reviewed the changes/ }));
+    await fireEvent.click(change);
+    expect(await screen.findByRole('alert')).toHaveTextContent(/Refresh/);
+    expect(change).toBeDisabled();
+    expect(server.mutations).toMatchObject([{ kind: 'catalog', command: { replace: { id: 'install-1', revision: 7, reviewed: true } } }]);
+    server.catalog = [];
+    await fireEvent.click(screen.getByRole('button', { name: 'Refresh Catalog' }));
+    expect(await screen.findByText('No releases available.')).toBeVisible();
+    expect(server.mutations).toHaveLength(1);
+  });
+  it('REQ-OPERATOR-067: an unavailable release link never substitutes another Catalog item', async () => {
+    const original = window.location.href;
+    try {
+      window.history.replaceState({}, '', '/app?operatorRelease=hidden');
+      server.catalog = [card];
+      render(() => <OperatorActivityButton enabled compact />);
+      expect(await screen.findByRole('alert')).toHaveTextContent(/unavailable/i);
+      expect(screen.queryByText('Release brief')).toBeNull();
+      expect(server.mutations).toEqual([]);
+    } finally { window.history.replaceState({}, '', original); }
+  });
   it('REQ-OPERATOR-044: the private import picker keeps GitHub separate from local trust, supports cancel and never starts a run', async () => {
     server.canImportGithub = true;
     await open('My Operators');

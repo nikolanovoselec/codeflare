@@ -4,6 +4,7 @@ import { Portal } from '@solidjs/web';
 import { mdiDeveloperBoard, mdiClose, mdiMagnify, mdiChevronLeft } from '@mdi/js';
 import Icon from './Icon';
 import OperatorInstalled from './OperatorInstalled';
+import OperatorCatalog from './OperatorCatalog';
 import OperatorActivityPages from './OperatorActivityPages';
 import OperatorActivityResult from './OperatorActivityResult';
 import OperatorActivityDiagnostics from './OperatorActivityDiagnostics';
@@ -24,11 +25,15 @@ const workingStates = new Set(['queued', 'running', 'waiting', 'cancel-requested
 const nativeSelection = (selection: OperatorActivityDetail['inferenceSelection']) => selection?.source === 'pi-native' ? selection : undefined;
 const reasoningLabel = (level: string | null) => level === null ? 'Provider default' : level.charAt(0).toUpperCase() + level.slice(1);
 
-/** REQ-OPERATOR-086: four nested views inside the existing anchored, owner-scoped dropdown. */
+const segments = ['Catalog', 'Installed', 'Runs'] as const;
+type Segment = typeof segments[number];
+/** REQ-OPERATOR-086: nested views inside the existing anchored, owner-scoped dropdown. */
 const OperatorActivityButton: Component<Props> = props => {
   let active = true;
   const [open, setOpen] = createSignal(false);
-  const [segment, setSegment] = createSignal<'Runs' | 'Installed'>('Runs');
+  const [segment, setSegment] = createSignal<Segment>('Runs');
+  const [focusCopy, setFocusCopy] = createSignal<string>();
+  const [directRelease, setDirectRelease] = createSignal<string>();
   const [installedVisited, setInstalledVisited] = createSignal(false);
   const [locked, setLocked] = createSignal(false);
   const [cancelling, setCancelling] = createSignal<string>();
@@ -72,7 +77,7 @@ const OperatorActivityButton: Component<Props> = props => {
     if (locked()) return;
     const held = !!panel && !!document.activeElement && panel.contains(document.activeElement);
     setOpen(false); select(null); setCursor(null); setPrevious([]); setSearch(''); setOperator('');
-    setSegment('Runs'); setInstalledVisited(false);
+    setSegment('Runs'); setInstalledVisited(false); setFocusCopy(undefined); setDirectRelease(undefined);
     if (held) {
       if (trigger?.isConnected) trigger.focus();
       else props.returnFocus?.();
@@ -91,6 +96,7 @@ const OperatorActivityButton: Component<Props> = props => {
     openedWidth = window.innerWidth; setOpen(true);
     if (props.inProfile) props.onOpenFromProfile?.();
     queueMicrotask(() => panel?.focus());
+    if (directRelease()) return;
     void (async () => {
       const page = await refetch();
       if (!active || !page?.unreadCount) return;
@@ -110,6 +116,13 @@ const OperatorActivityButton: Component<Props> = props => {
   onSettled(() => {
     document.addEventListener('keydown', keydown); document.addEventListener('mousedown', clickOutside);
     window.addEventListener('resize', closeOnResize);
+    const url = new URL(window.location.href);
+    const linked = url.searchParams.getAll('operatorRelease');
+    if (props.enabled && linked.length === 1 && /^[A-Za-z0-9_-]{1,128}$/.test(linked[0])) {
+      setDirectRelease(linked[0]); setSegment('Catalog'); toggle();
+      url.searchParams.delete('operatorRelease');
+      window.history.replaceState(window.history.state, '', url);
+    }
     return () => {
       active = false;
       document.removeEventListener('keydown', keydown); document.removeEventListener('mousedown', clickOutside);
@@ -124,8 +137,9 @@ const OperatorActivityButton: Component<Props> = props => {
     catch { if (active) setActionMessage('Cancellation not confirmed. Refresh before acting.'); }
     finally { if (active) setCancelling(undefined); }
   };
-  const changeSegment = (value: 'Runs' | 'Installed') => {
+  const changeSegment = (value: Segment) => {
     if (locked()) return;
+    if (value !== 'Catalog') setDirectRelease(undefined);
     setSegment(value); if (value === 'Installed') setInstalledVisited(true);
   };
   const copyId = async () => {
@@ -150,20 +164,29 @@ const OperatorActivityButton: Component<Props> = props => {
       <Portal><Show when={open()}>
         <div class="operator-activity-backdrop" aria-hidden="true" />
         <section ref={panel} class={['operator-activity-panel operator-activity-panel--portal operator-dropdown', {
-          'operator-activity-panel--active': segment() === 'Installed' || working() > 0 || (activities()?.items.length ?? 0) > 1 || !!selected() || !!directDiagnostics(),
+          'operator-activity-panel--active': segment() !== 'Runs' || working() > 0 || (activities()?.items.length ?? 0) > 1 || !!selected() || !!directDiagnostics(),
           'operator-activity-panel--compact': segment() === 'Runs' && working() === 0 && (activities()?.items.length ?? 0) <= 1 && !selected() && !directDiagnostics(),
           'operator-activity-panel--empty': !activitiesLoading() && !loadError() && !activities()?.items.length,
         }]} style={viewportWidth() > 640 ? { top: `${position().top}px`, right: `${position().right}px` } : undefined}
           tabindex="-1" role="dialog" aria-label="Operator activity" aria-modal="false">
           <header><h2>Operators</h2><button type="button" class="header-icon-button" aria-label="Close operators" disabled={locked()} onClick={close}><Icon path={mdiClose} size={20} /></button></header>
           <div class="operator-dropdown-segments" role="tablist" aria-label="Operator views">
-            <For each={['Runs', 'Installed'] as const}>{name => <button type="button" role="tab" aria-selected={segment() === name ? 'true' : 'false'}
+            <For each={segments}>{name => <button type="button" role="tab" aria-selected={segment() === name ? 'true' : 'false'}
               aria-controls={`operator-${name.toLowerCase()}-panel`} id={`operator-${name.toLowerCase()}-tab`}
               tabindex={segment() === name ? 0 : -1} disabled={locked()} onClick={() => changeSegment(name)}
               onKeyDown={event => { if (!locked() && ['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) {
-                event.preventDefault(); const target = event.key === 'Home' ? 'Runs' : event.key === 'End' ? 'Installed' : name === 'Runs' ? 'Installed' : 'Runs';
+                event.preventDefault();
+                const next = segments.indexOf(name) + (event.key === 'ArrowRight' ? 1 : -1);
+                const target = event.key === 'Home' ? segments[0] : event.key === 'End' ? segments[2]
+                  : segments[(next + segments.length) % segments.length];
                 changeSegment(target); document.getElementById(`operator-${target.toLowerCase()}-tab`)?.focus();
               } }}>{name === 'Installed' ? 'My Operators' : name}</button>}</For>
+          </div>
+          <div id="operator-catalog-panel" role="tabpanel" aria-labelledby="operator-catalog-tab" hidden={segment() !== 'Catalog'} class="operator-dropdown-view">
+            <Show when={segment() === 'Catalog'}><OperatorCatalog initialRelease={directRelease()} locked={setLocked} configure={id => {
+              setFocusCopy(id); changeSegment('Installed');
+              queueMicrotask(() => document.getElementById('operator-installed-tab')?.focus());
+            }} /></Show>
           </div>
           <div id="operator-runs-panel" role="tabpanel" aria-labelledby="operator-runs-tab" hidden={segment() !== 'Runs'} class="operator-dropdown-view">
             <Show when={selected() || directDiagnostics()} fallback={<>
@@ -215,11 +238,16 @@ const OperatorActivityButton: Component<Props> = props => {
               </div>
             </Show>
           </div>
-          <Show when={installedVisited()}><div id="operator-installed-panel" role="tabpanel" aria-labelledby="operator-installed-tab" hidden={segment() !== 'Installed'} class="operator-dropdown-view">
-            <OperatorInstalled locked={setLocked} opened={id => { select(id); setSegment('Runs'); void refetch(); }} />
-          </div></Show>
+          <div id="operator-installed-panel" role="tabpanel" aria-labelledby="operator-installed-tab" hidden={segment() !== 'Installed'} class="operator-dropdown-view">
+            <Show when={installedVisited()}>
+              <Show when={focusCopy()} keyed fallback={<OperatorInstalled locked={setLocked} opened={id => { select(id); setSegment('Runs'); void refetch(); }} />}>
+                {copy => <OperatorInstalled locked={setLocked} focusId={copy} back={() => setFocusCopy(undefined)}
+                  opened={id => { select(id); setSegment('Runs'); void refetch(); }} />}
+              </Show>
+            </Show>
+          </div>
           <Show when={actionMessage()}><p class="operator-dropdown-notice" role="status">{actionMessage()}</p></Show>
-          <footer><small>{loadError() ? 'Update unavailable' : loadedAt() ? `Updated ${formatOperatorTime(loadedAt()!)}` : 'Waiting for update'}</small><button type="button" aria-label="Refresh runs" disabled={locked()} onClick={() => { void refetch(); if (selected()) void refetchDetail(); }}>Refresh</button></footer>
+          <Show when={segment() !== 'Catalog'}><footer><small>{loadError() ? 'Update unavailable' : loadedAt() ? `Updated ${formatOperatorTime(loadedAt()!)}` : 'Waiting for update'}</small><button type="button" aria-label="Refresh runs" disabled={locked()} onClick={() => { void refetch(); if (selected()) void refetchDetail(); }}>Refresh</button></footer></Show>
         </section>
       </Show></Portal>
     </div>

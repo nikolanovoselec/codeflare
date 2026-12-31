@@ -99,29 +99,44 @@ async function enabledInstallation(request: RequestApi, operator: { id: string; 
   return installation.id;
 }
 
+async function catalogFixture(request: RequestApi) {
+  actor.role = 'admin';
+  const base = '/api/operator-management';
+  const nobody = { mode: 'nobody' as const, users: [], groups: [] };
+  const everyone = { ...nobody, mode: 'everyone' as const };
+  const group = { ...nobody, mode: 'selected' as const, groups: registration.managers.groups };
+  const limits = { inference: false, githubRead: false, githubWrite: false, httpHosts: [], portalTools: [], r2: false, automatic: false };
+  const controls = { revision: 0, managers: registration.managers, ceiling: { capabilities: [], resourceProfileIds: [] },
+    permissions: { use: everyone, createPrivate: nobody, schedule: nobody, manageShared: { ...group, users: [actor.email], groups: [] } },
+    capabilityLimits: { private: limits, curated: limits } };
+  expect((await request(`${base}/access`, 'POST', controls)).status).toBe(200);
+  const github = await createOperatorGitHubFixture({ repositoryName: 'release-operator', profile: 'dispatcher' });
+  vi.stubGlobal('fetch', github.fetcher);
+  const created = await (await request(`${base}/operators`, 'POST', { ...registration, profile: 'dispatcher',
+    invokers: { users: [actor.email], groups: [] } })).json() as { id: string; revision: number };
+  const path = `${base}/operators/${created.id}`;
+  const read = async () => await (await request(path)).json() as { operator: { revision: number }; releases: ManagementRelease[];
+    installations: ManagementInstallation[]; catalog: { controlsRevision: number; publications: unknown[] } };
+  const central = await enabledInstallation(request, created);
+  // Dispatcher discovery intentionally checks only the newest release each time.
+  const discover = async (version: number) => {
+    github.setReleaseCount(version);
+    const revision = (await read()).operator.revision;
+    expect((await request(`${path}/releases/refresh`, 'POST', { revision })).status).toBe(200);
+    const detail = await read();
+    return { release: detail.releases.find(item => item.tagName === `v${version}`)!, revision: detail.operator.revision };
+  };
+  await discover(2);
+  return { base, nobody, everyone, group, controls, created, path, read, central, discover };
+}
+
 beforeEach(() => { actor.email = 'manager@example.test'; actor.role = 'user'; actor.groups = ['operators']; });
 afterEach(() => vi.unstubAllGlobals());
 
 // REQ-OPERATOR-101: Operator budget policy.
 describe('REQ-OPERATOR-045: delegated management and invocation', () => {
   it('REQ-OPERATOR-043/045/046: publishes only an enabled approved version and fences Catalog copies separately from central workflows', async () => withApi(async (request, registry) => {
-    actor.role = 'admin';
-    const base = '/api/operator-management';
-    const nobody = { mode: 'nobody' as const, users: [], groups: [] };
-    const everyone = { ...nobody, mode: 'everyone' as const };
-    const group = { ...nobody, mode: 'selected' as const, groups: registration.managers.groups };
-    const limits = { inference: false, githubRead: false, githubWrite: false, httpHosts: [], portalTools: [], r2: false, automatic: false };
-    const controls = { revision: 0, managers: registration.managers, ceiling: { capabilities: [], resourceProfileIds: [] },
-      permissions: { use: everyone, createPrivate: nobody, schedule: nobody, manageShared: { ...group, users: [actor.email], groups: [] } },
-      capabilityLimits: { private: limits, curated: limits } };
-    expect((await request(`${base}/access`, 'POST', controls)).status).toBe(200);
-    vi.stubGlobal('fetch', (await createOperatorGitHubFixture({ repositoryName: 'release-operator', profile: 'dispatcher', releaseCount: 2 })).fetcher);
-    const created = await (await request(`${base}/operators`, 'POST', { ...registration, profile: 'dispatcher',
-      invokers: { users: [actor.email], groups: [] } })).json() as { id: string; revision: number };
-    const path = `${base}/operators/${created.id}`;
-    const read = async () => await (await request(path)).json() as { operator: { revision: number }; releases: ManagementRelease[];
-      installations: ManagementInstallation[]; catalog: { controlsRevision: number; publications: unknown[] } };
-    const central = await enabledInstallation(request, created);
+    const { base, nobody, everyone, group, controls, created, path, read, central } = await catalogFixture(request);
     const before = await read();
     const release = before.releases.find(item => item.id === before.installations[0].releaseId)!;
     const other = before.releases.find(item => item.id !== release.id)!;
@@ -199,6 +214,84 @@ describe('REQ-OPERATOR-045: delegated management and invocation', () => {
     expect((await request(`${base}/access`, 'POST', { ...controls, revision: 1, permissions: { ...controls.permissions, use: nobody } })).status).toBe(200);
     const revoked = await registry.resolveManagementExecution(copy.value.id, ownerKey);
     expect(revoked.ok && canInvokeOperator(human, revoked.value.operator)).toBe(false);
+  }));
+
+  it('REQ-OPERATOR-067/073: filters Catalog links and pages before counts and binds explicit version changes to the owner', async () => withApi(async request => {
+    const { path, base, read, created, discover, everyone, group } = await catalogFixture(request);
+    const approved: ManagementRelease[] = [];
+    for (let n = 1; n <= 7; n++) {
+      const detail = await read();
+      const { revision, release } = n > 2 ? await discover(n) : { revision: detail.operator.revision,
+        release: detail.releases.find(item => item.tagName === `v${n}`)! };
+      if (n > 1) {
+        const installed = await (await request(`${path}/installations`, 'POST', { revision, name: `shared-${n}`,
+          configuration: { sensitive: 'CENTRAL_ONLY' }, policy: registration.policy })).json() as ManagementInstallation;
+        const promoted = await request(`${base}/installations/${installed.id}/promote`, 'POST', { releaseId: release.id, revision: installed.revision });
+        expect(promoted.status).toBe(200);
+        expect((await request(`${base}/installations/${installed.id}/enable`, 'POST', { revision: installed.revision + 1, enabled: true })).status).toBe(200);
+      }
+      expect((await request(`${path}/publication`, 'POST', { revision, controlsRevision: 1, publicationRevision: 0,
+        releaseId: release.id, manifestDigest: release.manifestDigest, bundleDigest: release.bundleDigest, audience: n === 3 ? group : everyone })).status).toBe(200);
+      approved.push(release);
+    }
+    actor.role = 'user'; actor.email = 'alice@example.test'; actor.groups = [];
+    const catalog = '/api/operator-activities/catalog';
+    const inventory = '/api/operator-activities/installations';
+    type Card = { operatorId: string; releaseId: string; revision: number; publicationRevision: number; controlsRevision: number;
+      installed: null | { id: string; revision: number; version: string } };
+    const page = async (suffix = '') => await (await request(catalog + suffix)).json() as { items: Card[]; total: number; cursor: string | null };
+    const one = await page();
+    expect(one.total).toBe(6); expect(one.items).toHaveLength(5);
+    const two = await page(`?cursor=${one.cursor}`);
+    expect(two).toMatchObject({ total: 6, cursor: null });
+    expect([...one.items, ...two.items].map(item => item.releaseId).sort()).toEqual(approved.filter((_, n) => n !== 2).map(item => item.id).sort());
+    expect(JSON.stringify(one)).not.toMatch(/CENTRAL_ONLY|write-only-fixture-pat|manager@example|configurationJson|invokers|audience|githubPat/);
+    expect(await page('?search=v3')).toEqual({ items: [], total: 0, cursor: null });
+    expect((await page('?search=REVIEW%20fixture')).total).toBe(6);
+    for (const key of ['release', 'cursor']) expect((await request(`${catalog}?${key}=${approved[2].id}`)).status).toBe(404);
+    expect((await request(`${catalog}?release=one&release=two`)).status).toBe(400);
+    const byVersion = async (index: number) => (await page(`?release=${approved[index].id}`)).items[0];
+    const first = await byVersion(0), next = await byVersion(1);
+    expect(first).toMatchObject({ name: 'Review operator', description: 'Review fixture', version: 'v1', installed: null,
+      repositoryUrl: registration.repositoryUrl, permissions: [], destinations: [], limits: { automatic: false } });
+    const activate = (item: Card, extra: object = {}) => request(`${catalog}/${item.releaseId}/activate`, 'POST', {
+      operatorId: created.id, revision: item.revision, publicationRevision: item.publicationRevision, controlsRevision: item.controlsRevision, ...extra });
+    expect((await activate(first, { ownerKey: 'foreign' })).status).toBe(400);
+    expect((await activate(first, { publicationRevision: 20 })).status).toBe(409);
+    expect((await activate({ ...first, releaseId: approved[2].id })).status).toBe(404);
+    const [a, b] = await Promise.all([activate(first), activate(first)]);
+    expect([a.status, b.status].sort()).toEqual([201, 409]);
+    const saved = await (a.ok ? a : b).json() as { id: string; revision: number };
+    expect(saved).toEqual({ id: expect.any(String), enabled: false, revision: 1 });
+    expect((await activate(next)).status).toBe(409);
+    const settings = `${inventory}/${saved.id}/settings`;
+    expect(await (await request(settings)).json()).toEqual({ configuration: {}, revision: 1 });
+    expect((await request(`${inventory}/${saved.id}/configure`, 'POST', { configuration: { note: 'ALICE_ONLY' }, revision: 1 })).status).toBe(200);
+    actor.email = 'bob@example.test';
+    expect((await byVersion(0)).installed).toBeNull();
+    expect((await request(`${inventory}?focus=${saved.id}`)).status).toBe(404);
+    expect((await request(settings)).status).toBe(404);
+    const bob = await (await activate(next)).json() as { id: string };
+    expect(bob.id).not.toBe(saved.id);
+    expect(await (await request(`${inventory}/${bob.id}/settings`)).json()).toEqual({ configuration: {}, revision: 1 });
+    const replace = { id: saved.id, revision: 2, reviewed: true };
+    expect((await activate(first, { replace })).status).toBe(404);
+    actor.email = 'alice@example.test';
+    expect((await byVersion(1)).installed).toMatchObject({ id: saved.id, version: 'v1', revision: 2 });
+    expect((await activate(next, { replace: { ...replace, reviewed: false } })).status).toBe(400);
+    expect((await activate(next, { replace: { ...replace, revision: 1 } })).status).toBe(409);
+    expect(await (await activate(next, { replace })).json()).toEqual({ id: saved.id, revision: 3, enabled: false });
+    expect((await byVersion(0)).installed).toMatchObject({ id: saved.id, version: 'v2', revision: 3 });
+    expect(await (await activate(first, { replace: { ...replace, revision: 3 } })).json()).toEqual({ id: saved.id, revision: 4, enabled: false });
+    expect(await (await request(settings)).json()).toEqual({ configuration: { note: 'ALICE_ONLY' }, revision: 4 });
+    expect(await (await request(`${inventory}?focus=${saved.id}`)).json()).toMatchObject({ cursor: null,
+      items: [{ id: saved.id, version: 'v1', enabled: false, origin: 'catalog' }] });
+    actor.role = 'admin'; actor.email = 'manager@example.test'; actor.groups = ['operators'];
+    expect((await request(`${path}/publication`, 'POST', { revision: next.revision, controlsRevision: 1, publicationRevision: 1,
+      releaseId: next.releaseId, manifestDigest: approved[1].manifestDigest, bundleDigest: approved[1].bundleDigest, audience: group })).status).toBe(200);
+    actor.role = 'user'; actor.email = 'alice@example.test'; actor.groups = [];
+    expect((await request(`${catalog}?release=${next.releaseId}`)).status).toBe(404);
+    expect((await activate(next, { replace: { ...replace, revision: 4 } })).status).toBe(404);
   }));
 
   it('REQ-OPERATOR-068: source limits reject unsupported capabilities, authority escalation and malformed hosts', async () => withApi(async request => {

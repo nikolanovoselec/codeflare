@@ -13,7 +13,7 @@ import { configureInstallation, enablePersonalInstallation, getPersonalSettings,
   getInstallationActivityPreview, getManagedOperator, getOwnedActivity,
   listOperatorInstallations, prepareInstallationActivity, startInstallationActivity, type InstalledOperator } from '../api/operator-management';
 
-interface Props { locked: (value: boolean) => void; opened: (id: string) => void }
+interface Props { locked: (value: boolean) => void; opened: (id: string) => void; focusId?: string; back?: () => void }
 
 /** Explicit role disclosure, using the incumbent Vault click/tap interaction, not its timers. */
 const RoleHelp: Component<{ profile: InstalledOperator['profile'] }> = props => {
@@ -124,9 +124,9 @@ const Scheduling: Component<{ item: InstalledOperator; blocked: boolean; onPendi
 };
 
 type SettingsProps = { item: InstalledOperator; blocked: boolean; onPending: (pending: boolean) => void; saved: (message: string) => void };
-const PersonalSettings: Component<SettingsProps> = props => {
+const PersonalSettings: Component<SettingsProps & { configure?: boolean }> = props => {
   const id = createUniqueId();
-  const [expanded, setExpanded] = createSignal(false);
+  const [expanded, setExpanded] = createSignal(!!props.configure && !!props.item.application?.configurationSchema);
   const { data: settings, loading, failed } = createRequest(() => expanded() ? props.item.id : null, getPersonalSettings);
   const [configuration, setConfiguration] = createSignal<Record<string, unknown>>({});
   createEffect(settings, value => { setConfiguration(structuredClone(value?.configuration ?? {})); });
@@ -256,7 +256,8 @@ const OperatorInstalled: Component<Props> = props => {
   const [cursor, setCursor] = createSignal<string | null>(null);
   const [previous, setPrevious] = createSignal<Array<string | null>>([]);
   const [search, setSearch] = createSignal('');
-  const { data: current, loading, failed: error, refetch } = createRequest(() => ({ cursor: cursor() }), value => listOperatorInstallations(value.cursor));
+  const { data: current, loading, failed: error, refetch } = createRequest(() => ({ cursor: cursor(), focus: props.focusId }),
+    value => listOperatorInstallations(value.cursor, value.focus));
   const visible = () => {
     const query = search().trim().toLowerCase();
     return (current()?.items ?? []).filter(item => [item.name, item.installationName, item.repository]
@@ -281,16 +282,19 @@ const OperatorInstalled: Component<Props> = props => {
   return <Show when={selected()} fallback={<Show when={!importing()} fallback={<OperatorImport
     github={!!current()?.canImportGithub && !error()} local={!!current()?.canImportLocal && !error()}
     pending={changePending} close={closeImport} />}><div class="operator-dropdown-body">
+    <Show when={!props.focusId} fallback={<button type="button" class="operator-back-action" disabled={pending()} onClick={props.back}>
+      <Icon path={mdiChevronLeft} size={16} aria-hidden="true" />My Operators</button>}>
     <div class="operator-dropdown-heading"><h3>My Operators</h3><button type="button" disabled={pending()} onClick={refresh}>Refresh installations</button></div>
     <p class="operator-dropdown-muted">Run once when needed. Automatic runs are optional and configured separately.</p>
     <label class="operator-run-search"><Icon path={mdiMagnify} size={18} aria-hidden="true" /><input type="search" disabled={pending()} aria-label="Find an installed operator" placeholder="Find an installed operator…" value={search()}
       onInput={event => setSearch(event.currentTarget.value)} /></label>
     <small class="operator-dropdown-muted">Search applies to the current page.</small>
-    <Show when={notice()}><p role="status">{notice()}</p></Show>
     <Show when={(current()?.canImportGithub || current()?.canImportLocal) && !error()}>
       <div class="operator-import-actions"><button type="button" ref={importTrigger} disabled={pending() || loading()}
         onClick={() => { setNotice(''); setImporting(true); }}>Import <Icon path={mdiChevronDown} size={16} aria-hidden="true" /></button></div>
     </Show>
+    </Show>
+    <Show when={notice()}><p role="status">{notice()}</p></Show>
     <Show when={!loading()} fallback={<p role="status">Loading installations…</p>}>
       <Show when={!error()} fallback={<div role="alert"><strong>Installations unavailable</strong><p>Readiness cannot be treated as current.</p><button type="button" onClick={refresh}>Retry installations</button></div>}>
         <Show when={visible().length} fallback={<p>{current()?.items.length ? 'No matching installed operators on this page.' : 'No installed operators on this page.'}</p>}>
@@ -307,7 +311,7 @@ const OperatorInstalled: Component<Props> = props => {
               <RoleHelp profile={item.profile} />
             </header>
             <Show when={item.origin === 'private' || item.origin === 'catalog'} fallback={<InstalledSettings item={item} blocked={pending()} onPending={changePending} saved={message => { setNotice(message); void refetch(); }} />}>
-              <PersonalSettings item={item} blocked={pending()} onPending={changePending} saved={message => { setNotice(message); void refetch(); }} />
+              <PersonalSettings item={item} configure={props.focusId === item.id && !notice()} blocked={pending()} onPending={changePending} saved={message => { setNotice(message); void refetch(); }} />
             </Show>
             <footer class="operator-installed-manual" role="group" aria-label="Installed actions">
               <span>{item.application?.controlVersion === 1 ? 'Review one invocation' : 'Install a compatible release before starting.'}</span>

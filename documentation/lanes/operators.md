@@ -187,6 +187,14 @@ A definition describes the trusted source, policy and audience. An approved rele
 
 A personal checkpoint belongs to its installation across runs. When an application explicitly coordinates work in the same authorized repository scope, another installation may see its coordination message, not the private value or journal. This also applies to a second installation owned by the same human. Changing installations or versions cannot release an unresolved write. Resolve the original evidence before retrying. Saving a configuration does not activate a schedule.
 
+### Activate a Catalog release
+
+Open **Operators → Catalog** from the workspace. Catalog search covers all releases you can currently use, not just the current five. The total counts versions, not installations. A direct `/app?operatorRelease=<release ID>` link opens that version only. If it is unavailable, no substitute is selected. Neither opening a link nor reviewing a release installs or runs it.
+
+Select a card to check its purpose, repository, version, actions, possible destinations, setup and limits. Destinations describe the maximum permitted network scope, not a record of requests. Your connections and organization restrictions still apply. **Activate** creates a disabled personal copy and opens that copy in **My Operators**. No shared settings, credentials or history are transferred. **Configure** opens an existing copy. Review and save your settings, then enable it for manual runs. Scheduling requires separate permission and consent.
+
+To upgrade or roll back, open another available version of the same Operator. Compare the changes, confirm review, then choose **Switch to** the displayed version. Your copy retains its own settings but is disabled until you review them and enable it again. A new version never inherits schedule consent. If the result is uncertain, refresh the Catalog and inspect your copy before retrying.
+
 ### Publish one version to the Catalog
 
 In **Administration → Operators → Catalog**, open the Dispatcher and check **Catalog availability**. For a registered GitHub source, first install and enable the approved version in a shared configuration. This checks the package but does not publish it. Only an administrator can publish, even if a manager is also a runner.

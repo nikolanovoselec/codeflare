@@ -186,6 +186,13 @@ export interface CatalogPublication {
 export interface PublicationCommand extends Omit<CatalogPublication, 'revision'> {
   revision: number; controlsRevision: number; publicationRevision: number;
 }
+interface CatalogCard {
+  operatorId: string; releaseId: string; revision: number; controlsRevision: number; publicationRevision: number;
+  name: string; description: string; version: string; bundleDigest: string; repositoryUrl: string;
+  permissions: string[]; destinations: string[]; setup: string[];
+  limits: { automatic: boolean; operationLimit: number; sourceResponseBytes: number; inferenceRequestBytes?: number };
+  installed: { id: string; revision: number; releaseId: string; version: string; permissions: string[] } | null;
+}
 export interface ManagementAdmissionRequest {
   installationId: string; activityId: string; intentDigest: string;
   expectedInstallationRevision: number; expectedOperatorRevision: number; expectedControlsRevision: number; deadline: number;
@@ -207,6 +214,23 @@ export interface ManagementCatalogQuery {
 // Shared management projections must filter *before* pagination, even for admins.
 // A JSON null or otherwise malformed owner is not a legacy central installation.
 const centralInstallation = "json_type(data, '$.personalOwnerKey') IS NULL";
+// Only use with alias p. Compare identities before counting, searching or choosing a cursor.
+const publicationAudience = `(json_extract(p.data, '$.audience.mode')='everyone' OR (json_extract(p.data, '$.audience.mode')='selected' AND (
+  EXISTS (SELECT 1 FROM json_each(p.data, '$.audience.users') WHERE value=?) OR
+  EXISTS (SELECT 1 FROM json_each(p.data, '$.audience.groups') g WHERE json_extract(g.value, '$.issuer')=?
+    AND json_extract(g.value, '$.id') IN (SELECT value FROM json_each(?))))))`;
+function publicationPrincipals(human: { email: string; issuer: string; groups?: readonly string[] }) {
+  return [human.email.trim().toLowerCase(), human.issuer, JSON.stringify(human.groups ?? [])];
+}
+function catalogPermissions(manifest: OperatorManifest, limits: OperatorSourceLimits): string[] {
+  const actions: string[] = [];
+  if (manifest.requiredCapabilities.includes('fetch')) {
+    if (limits.githubRead) actions.push(manifest.application?.githubWriteRepositoriesPath ? 'GitHub write' : 'GitHub read');
+    if (limits.httpHosts.length) actions.push('HTTP requests');
+  }
+  if (manifest.requiredCapabilities.includes('inference')) actions.push('Inference');
+  return [...actions, ...manifest.requiredCapabilities.filter(value => value.startsWith('mcp:'))];
+}
 function installationVisibleTo(installation: ManagementInstallation, ownerKey?: string): boolean {
   return !Object.hasOwn(installation, 'personalOwnerKey') || (typeof ownerKey === 'string'
     && /^[a-f0-9]{64}$/.test(ownerKey) && installation.personalOwnerKey === ownerKey);
@@ -1042,8 +1066,7 @@ export class OperatorRegistry extends DurableObject<{ ENCRYPTION_KEY?: string; O
     });
   }
 
-  private withinManagementCeiling(policy: ManagementPolicy): boolean {
-    const controls = this.managementControls();
+  private withinManagementCeiling(policy: ManagementPolicy, controls = this.managementControls()): boolean {
     const bytes = effectiveSourceResponseBytes(policy);
     return (policy.inference === undefined || inferencePolicySchema.safeParse(policy.inference).success)
       && controls.revision > 0 && policy.capabilities.every(value => controls.ceiling.capabilities.includes(value))
@@ -1240,14 +1263,10 @@ export class OperatorRegistry extends DurableObject<{ ENCRYPTION_KEY?: string; O
     if (query.useEligible && query.ownerKey && /^[a-f0-9]{64}$/.test(query.ownerKey)) {
       // Catalog copies use their version audience, never the central installation's invokers.
       const published = `EXISTS (SELECT 1 FROM operator_publications p WHERE p.operator_id=i.operator_id
-        AND p.release_id=json_extract(i.data, '$.releaseId') AND (
-          json_extract(p.data, '$.audience.mode')='everyone' OR (json_extract(p.data, '$.audience.mode')='selected' AND (
-            EXISTS (SELECT 1 FROM json_each(p.data, '$.audience.users') WHERE value=?) OR
-            EXISTS (SELECT 1 FROM json_each(p.data, '$.audience.groups') g WHERE json_extract(g.value, '$.issuer')=?
-              AND json_extract(g.value, '$.id') IN (SELECT value FROM json_each(?)))))))`;
+        AND p.release_id=json_extract(i.data, '$.releaseId') AND ${publicationAudience})`;
       visible.push(`(json_extract(i.data, '$.personalOwnerKey')=? AND (
         (json_type(i.data, '$.catalog') IS NULL AND ${invoke}) OR (json_type(i.data, '$.catalog')='true' AND ${published})))`);
-      params.push(query.ownerKey, principals, query.email.trim().toLowerCase(), query.issuer, JSON.stringify(query.groups));
+      params.push(query.ownerKey, principals, ...publicationPrincipals(query));
     }
     if (!visible.length) return { items: [], cursor: null };
     clauses.push(`(${visible.join(' OR ')})`, 'i.id>?'); params.push(query.cursor ?? '');
@@ -1425,7 +1444,7 @@ export class OperatorRegistry extends DurableObject<{ ENCRYPTION_KEY?: string; O
       || !state.approvedWorkflow || !release.approved || release.applicationVersion !== 3 || !release.githubReleaseId
       || release.operatorId !== state.id || release.sourceRevision !== state.sourceRevision || release.repositoryId !== state.repositoryId
       || release.provenance.workflowId !== state.approvedWorkflow.id || release.provenance.workflowRef !== state.approvedWorkflow.ref
-      || !/^[a-f0-9]{40}$/.test(release.provenance.compilerCommit ?? '') || !this.withinManagementCeiling(state.policy)
+      || !/^[a-f0-9]{40}$/.test(release.provenance.compilerCommit ?? '') || !this.withinManagementCeiling(state.policy, controls)
       || !release.requestedCapabilities.every(name => state.policy.capabilities.includes(name))) return false;
     const manifest = parsePinnedOperatorManifest(manifestJson, state.repositoryUrl);
     if (manifest.artifact.sha256 !== release.bundleDigest || manifest.profile !== 'dispatcher'
@@ -1470,13 +1489,78 @@ export class OperatorRegistry extends DurableObject<{ ENCRYPTION_KEY?: string; O
     });
   }
 
-  private activePublication(state: ManagementOperatorState, release: ManagementRelease, manifestJson: string, controls: ManagementControls) {
-    const publication = this.catalogPublication(state.id, release.id);
+  private activePublication(state: ManagementOperatorState, release: ManagementRelease, manifestJson: string, controls: ManagementControls,
+    publication = this.catalogPublication(state.id, release.id)) {
     const mode = operatorDeployment(this.env as Env);
     if (!mode || !publication || publication.releaseId !== release.id || publication.audience.mode === 'nobody'
       || mode === 'onboarding' && publication.audience.groups.length || publication.bundleDigest !== release.bundleDigest
       || publication.manifestDigest !== release.manifestDigest || !this.publishable(state, release, manifestJson, controls)) return null;
     return publication;
+  }
+
+  private catalogPin(operatorId: string, ownerKey: string) {
+    const row = this.ctx.storage.sql.exec<{ data: string }>(`SELECT data FROM operator_installations WHERE operator_id=?
+      AND json_extract(data, '$.personalOwnerKey')=? AND json_type(data, '$.catalog')='true' LIMIT 1`, operatorId, ownerKey).toArray()[0];
+    return row && this.parseManagementInstallation(row.data);
+  }
+
+  /** The current identity is the only search principal. Never project grants, stored settings or acquisition secrets. */
+  async listPublishedReleases(input: { human: VerifiedHumanAccessClaims; search: string; cursor: string | null; release: string | null })
+    : Promise<{ items: CatalogCard[]; cursor: string | null; total: number } | null> {
+    const ownerKey = await operatorOwnerKey(input.human);
+    const mode = operatorDeployment(this.env as Env);
+    const controls = this.managementControls();
+    const rights = operatorRights(input.human, controls, mode === 'onboarding');
+    if (!mode || !rights.use) return null;
+    if (!controls.capabilityLimits) return input.release || input.cursor ? null : { items: [], total: 0, cursor: null };
+    const limits = controls.capabilityLimits.curated;
+    const sql = this.ctx.storage.sql;
+    const items: CatalogCard[] = [];
+    let total = 0, after = input.cursor === null, more = false;
+    const rows = sql.exec<{ definition: string; data: string; manifest: string; publication: string }>(`SELECT c.data definition, r.data, r.manifest, p.data publication
+      FROM operator_publications p JOIN operator_releases r ON r.id=p.release_id AND r.operator_id=p.operator_id
+      JOIN operator_catalog c ON c.id=p.operator_id WHERE json_type(c.data, '$.privateOwnerKey') IS NULL
+        AND ${publicationAudience} AND (? IS NULL OR p.release_id=?) ORDER BY p.release_id`,
+      ...publicationPrincipals(input.human), input.release, input.release);
+    for (const row of rows) {
+      const state = JSON.parse(row.definition) as ManagementOperatorState;
+      const release = JSON.parse(row.data) as ManagementRelease;
+      const publication = this.activePublication(state, release, row.manifest, controls, JSON.parse(row.publication) as CatalogPublication);
+      if (!publication || !inOperatorAudience(input.human, publication.audience)) continue;
+      const manifest = parsePinnedOperatorManifest(row.manifest, state.repositoryUrl);
+      const version = release.tagName ?? `GitHub release #${release.githubReleaseId}`;
+      if (input.search && ![manifest.name, manifest.description, version, state.repositoryUrl]
+        .some(value => value.toLowerCase().includes(input.search.toLowerCase()))) continue;
+      total++;
+      if (!after) { after = release.id === input.cursor; continue; }
+      if (items.length >= 5) { more = true; continue; }
+      const pin = this.catalogPin(state.id, ownerKey);
+      let installed: CatalogCard['installed'] = null;
+      if (pin?.releaseId) {
+        const existing = this.managementSelection(pin.id, ownerKey);
+        if (existing.ok && canInvokeOperator(input.human, existing.value.operator)) {
+          const old = existing.value.release;
+          installed = { id: pin.id, revision: pin.revision, releaseId: old.id, version: old.tagName ?? `GitHub release #${old.githubReleaseId}`,
+            permissions: catalogPermissions(parsePinnedOperatorManifest(existing.value.manifestJson, state.repositoryUrl), limits) };
+        } else {
+          // The owner can replace a withdrawn pin, but must not learn restricted release metadata.
+          installed = { id: pin.id, revision: pin.revision, releaseId: '', version: 'Unavailable version', permissions: [] };
+        }
+      }
+      const schema = manifest.application?.configurationSchema;
+      const required = Array.isArray(schema?.required) ? schema.required.filter((value): value is string => typeof value === 'string') : [];
+      const network = manifest.requiredCapabilities.includes('fetch');
+      items.push({ operatorId: state.id, releaseId: release.id, revision: state.revision, controlsRevision: controls.revision,
+        publicationRevision: publication.revision, name: manifest.name, description: manifest.description, version,
+        bundleDigest: release.bundleDigest, repositoryUrl: state.repositoryUrl, permissions: catalogPermissions(manifest, limits),
+        destinations: network ? [...(limits.githubRead ? ['api.github.com'] : []), ...limits.httpHosts] : [],
+        setup: required.length ? required : schema ? ['Configuration review'] : [],
+        limits: { automatic: !!manifest.application?.schedule && rights.schedule && limits.automatic,
+          operationLimit: effectiveOperationLimit(state.policy), sourceResponseBytes: effectiveSourceResponseBytes(state.policy),
+          ...(manifest.requiredCapabilities.includes('inference') && { inferenceRequestBytes: effectiveInferenceRequestBytes(state.policy) }) }, installed });
+    }
+    if (!after || input.release && !items.length) return null;
+    return { items, total, cursor: more ? items[items.length - 1].releaseId : null };
   }
 
   private savePersonalPin(state: ManagementOperatorState, release: ManagementRelease, personalOwnerKey: string,
@@ -1551,7 +1635,8 @@ export class OperatorRegistry extends DurableObject<{ ENCRYPTION_KEY?: string; O
 
   /** Parent-only creation from an already approved Dispatcher release. No ACL, policy or owner input from a package. */
   async createPersonalInstallation(input: { human: VerifiedHumanAccessClaims; operatorId: string; releaseId: string;
-    revision: number; controlsRevision: number; name: string; publicationRevision?: number }): Promise<OperatorRegistryResult<ManagementInstallation>> {
+    revision: number; controlsRevision: number; name?: string; publicationRevision?: number;
+    replace?: { id: string; revision: number; reviewed: true } }): Promise<OperatorRegistryResult<ManagementInstallation>> {
     const personalOwnerKey = await operatorOwnerKey(input.human);
     this.managementSchema();
     return this.ctx.storage.transactionSync(() => {
@@ -1563,9 +1648,7 @@ export class OperatorRegistry extends DurableObject<{ ENCRYPTION_KEY?: string; O
         || !catalog && (!rights.createPrivate || !canInvokeOperator(input.human, state))) return { ok: false, reason: 'not-found' };
       const fence = this.managementFence(state, { operatorRevision: input.revision, controlsRevision: input.controlsRevision,
         expiresAt: input.human.expiresAt * 1000 });
-      if (fence) return fence;
-      const name = input.name.trim();
-      if (!name || name.length > 256) throw new ValidationError('Invalid installation name');
+      if (fence && !catalog) return fence;
       const sql = this.ctx.storage.sql;
       const row = sql.exec<{ data: string; manifest: string }>('SELECT data,manifest FROM operator_releases WHERE id=? AND operator_id=?',
         input.releaseId, state.id).toArray()[0];
@@ -1574,8 +1657,11 @@ export class OperatorRegistry extends DurableObject<{ ENCRYPTION_KEY?: string; O
       if (catalog) {
         const publication = this.activePublication(state, release, row.manifest, controls);
         if (!publication || !inOperatorAudience(input.human, publication.audience)) return { ok: false, reason: 'not-found' };
+        if (fence) return fence;
         if (publication.revision !== input.publicationRevision) return { ok: false, reason: 'revision-conflict' };
       }
+      const name = catalog ? parsePinnedOperatorManifest(row.manifest, state.repositoryUrl).name : input.name?.trim();
+      if (!name || name.length > 256) throw new ValidationError('Invalid installation name');
       if (!release.approved || release.applicationVersion !== 3 || release.sourceRevision !== state.sourceRevision
         || release.repositoryId !== state.repositoryId || sourceRestriction(catalog ? controls.capabilityLimits.curated : controls.capabilityLimits.private,
           release.requestedCapabilities, !!JSON.parse(row.manifest).application?.githubWriteRepositoriesPath)
@@ -1585,6 +1671,19 @@ export class OperatorRegistry extends DurableObject<{ ENCRYPTION_KEY?: string; O
       const policy: ManagementPolicy = { capabilities: release.requestedCapabilities, resourceProfileId: null,
         sourceResponseBytes: effectiveSourceResponseBytes(state.policy), ...(state.policy.inference && { inference: state.policy.inference }) };
       if (!this.restrictivePolicy(policy, state.policy)) return { ok: false, reason: 'artifact-unapproved' };
+      if (catalog) {
+        const current = this.catalogPin(state.id, personalOwnerKey);
+        if (input.replace) {
+          if (!current || current.id !== input.replace.id || input.replace.reviewed !== true) return { ok: false, reason: 'not-found' };
+          if (current.revision !== input.replace.revision || current.releaseId === release.id) return { ok: false, reason: 'revision-conflict' };
+          // Preserve only this owner's existing installation. Changed releases must pass setup and enablement again.
+          const value = { ...current, policy, name, releaseId: release.id, approvedSourceRevision: state.sourceRevision,
+            enabled: false, revision: current.revision + 1 };
+          this.saveInstallation(value);
+          return { ok: true, value };
+        }
+        if (current) return { ok: false, reason: 'already-exists' };
+      }
       if (sql.exec(`SELECT id FROM operator_installations WHERE operator_id=? AND json_extract(data, '$.personalOwnerKey')=?
         AND lower(json_extract(data, '$.name'))=lower(?) LIMIT 1`, state.id, personalOwnerKey, name).toArray().length) {
         return { ok: false, reason: 'already-exists' };

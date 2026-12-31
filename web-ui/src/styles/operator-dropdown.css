@@ -57,6 +57,41 @@ body:has(.header-profile-dismiss-surface, .header-user-dropdown-overlay) .operat
   left: 0; right: 0; background: var(--color-accent); }
 .operator-dropdown-view { display: flex; flex: 1; flex-direction: column; min-height: 0; min-width: 0; gap: var(--space-2); }
 .operator-dropdown-view[hidden] { display: none; }
+.operator-dropdown #operator-catalog-panel .operator-back-action { color: var(--color-accent); align-self: flex-start; }
+.operator-dropdown .operator-catalog-card, .operator-catalog-title { display: grid; align-items: start;
+  grid-template-columns: auto minmax(0, 1fr) auto; gap: var(--space-3); text-align: start; }
+.operator-dropdown .operator-catalog-card { width: 100%; padding: var(--space-3); text-transform: none; letter-spacing: normal;
+  line-height: var(--leading-normal); font-weight: normal; }
+.operator-catalog-card > svg:last-child { align-self: center; color: var(--color-text-secondary); }
+.operator-catalog-card strong { text-transform: uppercase; margin-inline-end: var(--space-1); }
+.operator-catalog-purpose { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+  color: var(--color-text-secondary); margin-top: var(--space-1); }
+.operator-catalog-mark { padding: var(--space-2); box-sizing: content-box; border-radius: var(--radius-md);
+  color: var(--color-accent); background: var(--color-accent-muted); border: 1px solid color-mix(in srgb, var(--color-accent) 36%, transparent); }
+.operator-catalog-badges { display: flex; flex-wrap: wrap; gap: var(--space-1); margin-top: var(--space-2); }
+.operator-catalog-badges small { padding-inline: var(--space-1); border-radius: var(--radius-sm); border: 1px solid var(--color-border-default);
+  background: var(--color-bg-tertiary); }
+.operator-catalog .operator-catalog-title { align-items: center; }
+.operator-catalog-title > span { max-width: 10ch; }
+.operator-catalog h4 { border-top: 1px solid var(--color-border-default); padding-top: var(--space-3); margin-top: var(--space-1); }
+.operator-catalog-access { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: var(--space-2); margin: 0;
+  border-bottom: 1px solid var(--color-border-default); padding-block: var(--space-1) var(--space-3); }
+.operator-catalog-access dd { margin: 0; text-align: end; color: var(--color-text-primary); }
+.operator-catalog-trust, .operator-catalog-note, #operator-catalog-panel .operator-dropdown-actions button { display: inline-flex;
+  align-items: center; gap: var(--space-2); justify-content: center; }
+.operator-catalog-trust { justify-self: start; }
+.operator-catalog-trust svg, .operator-catalog .operator-catalog-allowed { color: var(--color-success); }
+.operator-catalog-note { padding: var(--space-3); border: 1px solid var(--color-border-default); border-radius: var(--radius-md);
+  background: var(--color-bg-surface); align-items: flex-start; }
+.operator-catalog-note > div { display: grid; gap: var(--space-2); }
+.operator-catalog-note input { vertical-align: middle; accent-color: var(--color-accent); }
+@media (max-width: 640px) {
+  .operator-dropdown .operator-dropdown-segments [role="tab"] { padding-inline: var(--space-1); min-height: 44px; }
+  .operator-dropdown .operator-catalog-card { padding: var(--space-2); gap: var(--space-2); }
+  .operator-catalog-badges small { padding: 0; border: 0; background: transparent; }
+  .operator-catalog-badges small + small::before { content: '· '; }
+  #operator-catalog-panel .operator-dropdown-actions button { min-height: 44px; }
+}
 .operator-dropdown-body { display: grid; grid-template-columns: minmax(0, 1fr); flex: 1; min-height: 0; min-width: 0;
   overflow-y: auto; align-content: start; gap: var(--space-2); }
 .operator-dropdown-heading, .operator-dropdown-actions { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: var(--space-2); }

@@ -1,0 +1,147 @@
+import { For, Show, createEffect, createSignal, onCleanup, type Component } from 'solid-js';
+import { mdiCheckCircleOutline, mdiChevronLeft, mdiChevronRight, mdiCogOutline, mdiLockOutline, mdiMagnify,
+  mdiPlus, mdiRefresh, mdiShieldCheckOutline, mdiTagOutline } from '@mdi/js';
+import { activateCatalogRelease, listPublishedReleases, type CatalogCard } from '../api/operator-management';
+import { createRequest } from '../hooks/createRequest';
+import { formatOperatorTime } from '../lib/operator-time';
+import OperatorActivityPages from './OperatorActivityPages';
+import Icon from './Icon';
+
+const OperatorCatalog: Component<{ initialRelease?: string; locked: (value: boolean) => void; configure: (id: string) => void }> = props => {
+  const [query, setQuery] = createSignal('');
+  const [search, setSearch] = createSignal('');
+  const [cursor, setCursor] = createSignal<string | null>(null);
+  const [previous, setPrevious] = createSignal<Array<string | null>>([]);
+  const [selected, setSelected] = createSignal<string | null>(props.initialRelease ?? null);
+  const [updated, setUpdated] = createSignal<number>();
+  const [pending, setPending] = createSignal(false);
+  const [conflict, setConflict] = createSignal(false);
+  const [reviewed, setReviewed] = createSignal(false);
+  let alive = true;
+  let heading: HTMLHeadingElement | undefined;
+  let input: HTMLInputElement | undefined;
+  let lastRelease: string | null = null;
+  let list: HTMLDivElement | undefined;
+  createEffect(query, value => {
+    if (!value && !search()) return;
+    const timer = setTimeout(() => { setPrevious([]); setCursor(null); setSearch(value.trim()); }, 220);
+    return () => clearTimeout(timer);
+  });
+  onCleanup(() => { alive = false; });
+  const { data: page, failed, loading, refetch } = createRequest(
+    () => ({ search: search(), cursor: cursor(), release: selected() }),
+    value => listPublishedReleases(value.search, value.cursor, value.release),
+    () => { setUpdated(Date.now()); setReviewed(false); },
+  );
+  const detail = () => page()?.items.find(item => item.releaseId === selected());
+  createEffect(() => !loading() && page(), data => {
+    if (!data) return;
+    if (selected()) heading?.focus();
+    else if (lastRelease) {
+      const button = list?.querySelector<HTMLButtonElement>(`[data-release="${lastRelease}"]`);
+      (button ?? input)?.focus(); lastRelease = null;
+    }
+  });
+  const back = () => {
+    if (pending()) return;
+    lastRelease = selected(); setSelected(null); setConflict(false); setReviewed(false);
+  };
+  const refresh = () => {
+    if (pending()) return;
+    const reset = !!selected() || !!cursor();
+    back(); setPrevious([]); setCursor(null);
+    if (!reset) void refetch();
+  };
+  const replacing = (item: CatalogCard) => !!item.installed && item.installed.releaseId !== item.releaseId;
+  const activate = async (item: CatalogCard) => {
+    if (pending() || conflict() || loading() || item !== detail()) return;
+    const { installed, revision, publicationRevision, controlsRevision, operatorId } = item;
+    if (installed && !replacing(item)) { props.configure(installed.id); return; }
+    if (installed && !reviewed()) return;
+    setPending(true); props.locked(true);
+    try {
+      const result = await activateCatalogRelease(item.releaseId, { operatorId, revision, publicationRevision, controlsRevision,
+        ...(installed && { replace: { id: installed.id, revision: installed.revision, reviewed: true as const } }) });
+      if (result.revision !== (installed?.revision ?? 0) + 1 || installed && result.id !== installed.id) throw new Error('Unconfirmed change');
+      if (alive) { props.locked(false); props.configure(result.id); }
+    } catch { if (alive) setConflict(true); }
+    finally { if (alive) { props.locked(false); setPending(false); } }
+  };
+  return <>
+    <Show when={!selected()}><label class="operator-run-search"><Icon path={mdiMagnify} size={18} aria-hidden="true" />
+      <input ref={input} type="search" maxlength="256" aria-label="Search Catalog" placeholder="Search catalog…" value={query()}
+        onInput={event => setQuery(event.currentTarget.value)} /></label></Show>
+    <Show when={selected()}><button type="button" class="operator-back-action" disabled={pending()} onClick={back}>
+      <Icon path={mdiChevronLeft} size={16} aria-hidden="true" />Catalog</button></Show>
+    <div ref={list} class="operator-dropdown-body operator-catalog">
+      <Show when={!loading() && query().trim() === search()} fallback={<p role="status">Loading Catalog…</p>}>
+        <Show when={!failed() && (!selected() || detail())} fallback={<p role="alert">Catalog or release unavailable. Refresh to see versions you can use.</p>}>
+          <Show when={detail()} fallback={<>
+            <div class="operator-dropdown-heading"><span class="operator-catalog-trust"><Icon path={mdiShieldCheckOutline} size={16} aria-hidden="true" />Approved by your administrator</span>
+              <small>{page()?.total} {page()?.total === 1 ? 'release' : 'releases'}</small></div>
+            <Show when={!page()?.items.length}><p role="status">{search() ? 'No matching releases.' : 'No releases available.'}</p></Show>
+            <For each={page()?.items}>{item =>
+              <button type="button" class="operator-catalog-card" aria-label={`Review ${item.name} ${item.version}`} data-release={item.releaseId}
+                onClick={() => { setSelected(item.releaseId); setReviewed(false); setConflict(false); }}>
+                <Icon path={mdiTagOutline} size={18} class="operator-catalog-mark" aria-hidden="true" />
+                <span><strong>{item.name}</strong> <small>{item.version}</small>
+                  <span class="operator-catalog-purpose">{item.description}</span>
+                  <span class="operator-catalog-badges"><For each={item.permissions}>{permission => <small>{permission}</small>}</For>
+                    <Show when={item.installed?.releaseId === item.releaseId}><small>Your copy</small></Show></span>
+                </span><Icon path={mdiChevronRight} size={16} aria-hidden="true" />
+              </button>}
+            </For>
+            <OperatorActivityPages label="Catalog pages" hasNewer={previous().length > 0} hasNext={!!page()?.cursor}
+              onNewer={() => { setCursor(previous().at(-1) ?? null); setPrevious(values => values.slice(0, -1)); }}
+              onNext={() => { setPrevious(values => [...values, cursor()]); setCursor(page()!.cursor); }} />
+          </>}>
+            {item => <>
+              <div class="operator-catalog-title"><Icon path={mdiTagOutline} class="operator-catalog-mark" size={21} aria-hidden="true" />
+                <div><h3 ref={heading} tabindex="-1">{item().name}</h3><small>{item().repositoryUrl.replace('https://github.com/', '')}</small></div>
+                <span>{item().version}</span></div>
+              <p>{item().description}</p>
+              <h4>Source and access</h4>
+              <dl class="operator-catalog-access">
+                <dt>GitHub release</dt><dd class="operator-catalog-allowed">Admin approved</dd>
+                <dt>Actions</dt><dd>{item().permissions.join(' · ') || 'None'}</dd>
+                <dt>Allowed destinations</dt><dd>{item().destinations.join(', ') || 'None'}</dd>
+                <Show when={item().permissions.includes('Inference')}><dt>Inference</dt><dd>Your default model</dd></Show>
+                <dt>Setup</dt><dd>{item().setup.length ? `${item().setup.join(', ')} required` : 'No settings required'}</dd>
+                <dt>Operation limit</dt><dd>{item().limits.operationLimit} per run</dd>
+                <Show when={item().destinations.length}><dt>Response limit</dt><dd>{item().limits.sourceResponseBytes.toLocaleString()} bytes</dd></Show>
+                <Show when={item().limits.inferenceRequestBytes}>{bytes => <><dt>Inference request</dt><dd>{bytes().toLocaleString()} bytes</dd></>}</Show>
+                <dt>Scheduling</dt><dd>{item().limits.automatic ? 'Optional, off by default' : 'Manual only'}</dd>
+              </dl>
+              <p class="operator-catalog-trust operator-catalog-allowed"><Icon path={mdiCheckCircleOutline} size={16} aria-hidden="true" />Allowed by your organization</p>
+              <Show when={replacing(item())} fallback={<p class="operator-catalog-note"><Icon path={mdiLockOutline} size={16} aria-hidden="true" />
+                {item().installed ? 'Your copy is installed. Configure it in My Operators.' : 'Activation creates your own disabled copy. Review the settings before enabling it.'}</p>}>
+                <div class="operator-catalog-note"><div>
+                  <strong>{item().installed!.version} → {item().version}</strong>
+                  <p>Added: {item().permissions.filter(value => !item().installed!.permissions.includes(value)).join(', ') || 'None'}</p>
+                  <p>Removed: {item().installed!.permissions.filter(value => !item().permissions.includes(value)).join(', ') || 'None'}</p>
+                  <p>Your settings stay with your copy. Review them before enabling this version. Any schedule will need new consent.</p>
+                  <label><input type="checkbox" checked={reviewed()} disabled={pending() || conflict()}
+                    onChange={event => setReviewed(event.currentTarget.checked)} /> I reviewed the changes</label>
+                </div></div>
+              </Show>
+              <Show when={conflict()}><p role="alert">Change not confirmed. Refresh the Catalog before trying again.</p></Show>
+            </>}
+          </Show>
+        </Show>
+      </Show>
+    </div>
+    <div class="operator-dropdown-actions">
+      <small>{selected() ? 'No automatic runs' : updated() ? `Updated ${formatOperatorTime(updated()!)}` : 'Catalog'}</small>
+      <Show when={!selected() || failed() || conflict() || !loading() && !detail()}>
+        <button type="button" aria-label="Refresh Catalog" disabled={pending() || loading()} onClick={refresh}>
+          <Icon path={mdiRefresh} size={16} aria-hidden="true" /> Refresh</button>
+      </Show>
+      <Show when={!loading() && detail()}>{item => <button type="button" class="operator-primary-action"
+        disabled={pending() || conflict() || (replacing(item()) && !reviewed())} onClick={() => void activate(item())}>
+        <Icon path={item().installed ? mdiCogOutline : mdiPlus} size={16} aria-hidden="true" />
+        {item().installed ? replacing(item()) ? `Switch to ${item().version}` : 'Configure' : 'Activate'}
+      </button>}</Show>
+    </div>
+  </>;
+};
+export default OperatorCatalog;

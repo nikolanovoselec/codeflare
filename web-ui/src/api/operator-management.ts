@@ -199,8 +199,22 @@ const installedOperatorSchema = z.strictObject({ id, operatorId: id, name: z.str
   automaticRuns: z.boolean().nullable(), repetitionIntervalSeconds: z.number().int().positive().safe().nullable(),
   application: applicationDefinitionSchema.nullable().optional() });
 export type InstalledOperator = z.infer<typeof installedOperatorSchema>;
-export const listOperatorInstallations = (cursor: string | null = null) => activityRequest(
-  `/installations${cursor ? `?cursor=${segment(cursor)}` : ''}`,
+const catalogCard = z.strictObject({ operatorId: id, releaseId: id, revision, controlsRevision: revision, publicationRevision: revision,
+  name: z.string().max(256), description: z.string().max(4096), version: z.string().max(256), bundleDigest: digest,
+  repositoryUrl: z.string().max(2048), permissions: z.array(z.string()), destinations: z.array(z.string()), setup: z.array(z.string()),
+  limits: z.strictObject({ automatic: z.boolean(), sourceResponseBytes: revision, operationLimit: revision, inferenceRequestBytes: revision.optional() }),
+  installed: z.strictObject({ id, revision, releaseId: z.union([id, z.literal('')]), version: z.string().max(256), permissions: z.array(z.string()) }).nullable() });
+export type CatalogCard = z.infer<typeof catalogCard>;
+export const listPublishedReleases = (search: string, cursor: string | null, release: string | null) => {
+  const params = new URLSearchParams(release ? { release } : { ...(search && { search }), ...(cursor && { cursor }) });
+  return activityRequest(`/catalog${params.size ? `?${params}` : ''}`,
+    z.strictObject({ items: z.array(catalogCard).max(5), cursor: id.nullable(), total: z.number().int().nonnegative() }));
+};
+export const activateCatalogRelease = (releaseId: string, command: Pick<CatalogCard, 'operatorId' | 'revision' | 'controlsRevision' | 'publicationRevision'>
+  & { replace?: { id: string; revision: number; reviewed: true } }) => activityRequest(`/catalog/${segment(releaseId)}/activate`,
+    z.strictObject({ id, revision, enabled: z.literal(false) }), command);
+export const listOperatorInstallations = (cursor: string | null = null, focus?: string) => activityRequest(
+  `/installations${focus ? `?focus=${segment(focus)}` : cursor ? `?cursor=${segment(cursor)}` : ''}`,
   z.strictObject({ items: z.array(installedOperatorSchema).max(5), cursor: id.nullable(),
     canImportGithub: z.boolean().optional(), canImportLocal: z.boolean().optional() }));
 const privateImportSchema = z.strictObject({ id, name: z.string().max(256), version: z.string().max(256),

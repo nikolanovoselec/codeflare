@@ -184,11 +184,46 @@ async function installPrivate(c: Context<ActivityRouteEnv>, candidate: PrivatePa
   return c.json({ id: result.value.id, name: result.value.name, ...source, trust: candidate.origin, requestedCapabilities }, 201);
 }
 
+const catalogRevision = z.number().int().positive().safe();
+const catalogActivation = z.strictObject({ operatorId: identifier, revision: catalogRevision, controlsRevision: catalogRevision,
+  publicationRevision: catalogRevision, replace: z.strictObject({ id: identifier, revision: catalogRevision, reviewed: z.literal(true) }).optional() });
+
+app.get('/catalog', async c => {
+  if (!c.get('rights').use) return c.notFound();
+  const params = new URL(c.req.url).searchParams;
+  const search = params.get('search')?.trim() ?? '';
+  const cursor = params.get('cursor'), release = params.get('release');
+  if ([...params.keys()].some(key => !['search', 'cursor', 'release'].includes(key) || params.getAll(key).length !== 1)
+    || search.length > 256 || cursor !== null && !ID.test(cursor)
+    || release !== null && (!ID.test(release) || cursor !== null || params.has('search'))) return c.json({ error: 'Invalid Catalog query' }, 400);
+  const page = await c.get('registry').listPublishedReleases({ human: c.get('operatorHuman').human, search, cursor, release });
+  if (!page) return c.notFound();
+  return c.json(page);
+});
+app.post('/catalog/:releaseId/activate', bodyLimit({ maxSize: 64 * 1024 }), async c => {
+  const releaseId = c.req.param('releaseId');
+  if (!c.get('rights').use || !ID.test(releaseId)) return c.notFound();
+  const command = await parseJsonBody(c, catalogActivation);
+  const authenticated = await authenticateRequest(c.req.raw, c.env);
+  const { human } = await requireOperatorPrincipal(c.req.raw, c.env, authenticated.user.email);
+  if (await operatorOwnerKey(human) !== c.get('ownerKey') || c.req.raw.signal.aborted) return c.notFound();
+  const result = await c.get('registry').createPersonalInstallation({ ...command, releaseId, human });
+  if (!result.ok) {
+    if (result.reason === 'not-found' || result.reason === 'authority-expired') return c.notFound();
+    throw new AppError('CONFLICT', 409, 'Refresh the Catalog and review the current release');
+  }
+  const { id, revision, enabled } = result.value;
+  return c.json({ id, revision, enabled }, command.replace ? 200 : 201);
+});
+
 app.get('/installations', async c => {
   const params = new URL(c.req.url).searchParams;
   const cursor = params.get('cursor');
-  if ([...params.keys()].some(key => key !== 'cursor') || params.getAll('cursor').length > 1
-    || cursor !== null && !ID.test(cursor)) return c.json({ error: 'Invalid installation cursor' }, 400);
+  const focus = params.get('focus');
+  if ([...params.keys()].some(key => key !== 'cursor' && key !== 'focus') || params.getAll('cursor').length > 1
+    || cursor !== null && !ID.test(cursor) || focus !== null && (params.getAll('focus').length !== 1 || cursor !== null || !ID.test(focus))) {
+    return c.json({ error: 'Invalid installation cursor' }, 400);
+  }
   const human = c.get('operatorHuman').human;
   const registry = c.get('registry');
   const authenticated = await authenticateRequest(c.req.raw, c.env);
@@ -197,6 +232,7 @@ app.get('/installations', async c => {
   const onboarding = c.get('operatorHuman').sessionJwt !== undefined;
   const controls = c.get('controls');
   const rights = c.get('rights');
+  if (focus && !rights.use) return c.notFound();
   if (!rights.sharedUse && !rights.manageShared && !platformAdmin) return c.json({ items: [], cursor: null });
   const ownerKey = rights.use ? c.get('ownerKey') : undefined;
   const canManage = (operator: ManagementExecutionSelection['operator']) => platformAdmin || rights.manageShared
@@ -214,7 +250,10 @@ app.get('/installations', async c => {
           && (previous.value.personalOwnerKey !== undefined || !canManage(operator.value))) return c.notFound();
     }
   }
-  const page = await registry.listManagementInstallationPage({ email: human.email, issuer: human.issuer, groups: [...(human.groups ?? [])],
+  const focused = focus ? await registry.getManagementInstallation(focus, ownerKey) : undefined;
+  if (focused && (!focused.ok || !focused.value.catalog || focused.value.personalOwnerKey !== ownerKey)) return c.notFound();
+  const page = focused ? { items: [focused.value], cursor: null } : await registry.listManagementInstallationPage({
+    email: human.email, issuer: human.issuer, groups: [...(human.groups ?? [])],
     platformAdmin, cursor, ownerKey, ...(onboarding && { profile: 'dispatcher' }),
     managersEligible: rights.manageShared, useEligible: rights.sharedUse });
   const items = [];
@@ -275,6 +314,7 @@ app.get('/installations', async c => {
       repository: null, application: preview?.application ?? null, automaticRuns: settings?.automaticRuns ?? null,
       repetitionIntervalSeconds: settings?.repetitionIntervalSeconds ?? null });
   }
+  if (focus && !items.length) return c.notFound();
   c.header('Cache-Control', 'no-store');
   return c.json({ items, cursor: page.cursor, ...(canImportPrivate(c) && { canImportGithub: true }), ...(canImportLocal(c) && { canImportLocal: true }) });
 });
