@@ -43,6 +43,7 @@ interface SettingsPanelProps {
   cloudflareReturn?: CloudflareReturnOutcome;
   splashCursorPreference?: SplashCursorPreference;
   onVibeEnterChange?: (enabled: boolean | undefined) => void;
+  onFullScreenChange?: (enabled: boolean) => void;
   currentUserRole?: 'admin' | 'user';
   enterpriseMode?: boolean;
 }
@@ -215,6 +216,8 @@ const SettingsPanel: Component<SettingsPanelProps> = (props) => {
   const [userHasSubscribed, setUserHasSubscribed] = createSignal(false);
   const canChangeSleepAfter = () => isAdmin() || userHasSubscribed();
 
+  const fullScreenSessions = () => settings().fullScreenSessions === true;
+  createEffect(fullScreenSessions, enabled => { props.onFullScreenChange?.(enabled); });
   const showButtonLabels = () => settings().showButtonLabels !== false;
   const showTips = () => dashboardTipsEnabled(sessionStore.preferences);
   const [tipsError, setTipsError] = createSignal(false);
@@ -435,6 +438,7 @@ const SettingsPanel: Component<SettingsPanelProps> = (props) => {
               tipsBusy={tipsBusy}
               tipsError={tipsError}
               splashCursorPreference={props.splashCursorPreference}
+              fullScreenSessions={fullScreenSessions}
               showButtonLabels={showButtonLabels}
               samsungAddressBarTop={samsungAddressBarTop}
               updateSetting={updateSetting}

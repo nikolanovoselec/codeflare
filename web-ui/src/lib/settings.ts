@@ -1,4 +1,5 @@
 export interface Settings {
+  fullScreenSessions?: boolean;
   showButtonLabels?: boolean;
   samsungAddressBarTop?: boolean;
   clipboardAccess?: boolean;
@@ -110,6 +111,7 @@ export function applyAccentColor(hexColor?: string): void {
 }
 
 export const defaultSettings: Settings = {
+  fullScreenSessions: false,
   showButtonLabels: true,
   samsungAddressBarTop: true,
   clipboardAccess: false,

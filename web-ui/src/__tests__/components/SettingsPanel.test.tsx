@@ -893,6 +893,25 @@ describe('SettingsPanel Component / REQ-AGENT-019 (branded settings UI)', () => 
     });
   });
 
+  it('REQ-TERM-064: full-screen sessions default off and persist in this browser', () => {
+    const [enabled, update] = createSignal(false);
+    const panel = () => render(() => <SettingsPanel isOpen onClose={() => {}} onFullScreenChange={update} />);
+    const first = panel();
+    const toggle = () => within(screen.getByRole('region', { name: 'Appearance' }))
+      .getByRole('switch', { name: 'Full-screen sessions' });
+    expect(toggle()).not.toBeChecked();
+    fireEvent.click(toggle());
+    expect(enabled()).toBe(true);
+    expect(toggle()).toBeChecked();
+    first.unmount();
+    localStorageMock.getItem.mockReturnValue(localStorageMock.setItem.mock.calls.at(-1)![1]);
+    panel();
+    expect(toggle()).toBeChecked();
+    fireEvent.click(toggle());
+    expect(enabled()).toBe(false);
+    expect(toggle()).not.toBeChecked();
+  });
+
   it('REQ-AGENT-346: desktop users can turn off Vibe labels with the shared button switch', () => {
     render(() => <SettingsPanel isOpen onClose={() => {}} />);
     const toggle = screen.getByRole('switch', { name: 'Show button labels' });

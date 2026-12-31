@@ -1427,6 +1427,34 @@ describe('Layout Component / REQ-AUTH-014 (session expiry handling on 401)', () 
     }
   });
 
+  it('REQ-TERM-064: resizes the same Vibe conversation live without losing its draft', async () => {
+    navigationRendering.realTerminalArea = true;
+    const id = 'abcdef0123456789';
+    mockSessions = [createMockSession({ id, workspace: 'terminal', agentType: 'pi', generation: 7 })];
+    window.history.replaceState(null, '', `/app/session/${id}`);
+    vi.stubGlobal('fetch', async (url: string) => Response.json(url.endsWith('/_switch?generation=7')
+      ? { phase: 'active', surface: 'chat', chatUrl: `/api/pi-web/${id}/g/7/a/00000000-0000-4000-8000-000000000001/?view=chat` }
+      : {}));
+    const style = document.createElement('style');
+    style.textContent = readFileSync('src/styles/pi-web-chat.css', 'utf8');
+    document.head.append(style);
+    try {
+      render(() => <Layout />);
+      const frame = loadChatFrame(await screen.findByTitle('Pi Chat'));
+      const draft = frame.contentDocument!.body.appendChild(frame.contentDocument!.createElement('textarea'));
+      draft.value = 'unsent';
+      const workspace = screen.getByRole('group', { name: 'Vibe Chat' });
+      expect(getComputedStyle(workspace).justifyContent).toBe('center');
+      for (const enabled of [true, false]) {
+        flush(() => (window as any).__settingsPanelProps.onFullScreenChange(enabled));
+        expect(getComputedStyle(workspace).justifyContent).toBe(enabled ? 'flex-start' : 'center');
+        expect(screen.getByTitle('Pi Chat')).toBe(frame);
+        expect(frame.contentDocument?.querySelector('textarea')).toBe(draft);
+        expect(draft.value).toBe('unsent');
+      }
+    } finally { style.remove(); cleanup(); vi.unstubAllGlobals(); }
+  });
+
   it('applies the tablet Enter preference only while the retained Vibe frame is active', async () => {
     navigationRendering.realTerminalArea = true;
     const id = 'abcdef0123456789';
@@ -4073,22 +4101,35 @@ describe('Layout Component / REQ-AUTH-014 (session expiry handling on 401)', () 
         render(() => <Layout />);
         const toggle = () => fireEvent.click(screen.getByRole('button', { name: 'Toggle terminal tiling layout' }));
         const workspace = (await screen.findByTestId('header')).parentElement!;
-        const checkFrame = (framed: boolean) => {
+        const checkFrame = (framed: boolean, panes = framed ? 1 : 2) => {
           expect(workspace).toContainElement(screen.getByRole('main'));
           expect(getComputedStyle(workspace).display).toBe(framed ? 'flex' : 'contents');
-          expect(screen.getAllByText('Workspace')).toHaveLength(framed ? 1 : 2);
+          expect(screen.getAllByText('Workspace')).toHaveLength(panes);
         };
+        const fullScreen = (enabled: boolean) => flush(() => (window as any).__settingsPanelProps.onFullScreenChange(enabled));
+        checkFrame(true);
+        const terminal = screen.getByText('Workspace');
+        fullScreen(true);
+        checkFrame(false, 1);
+        expect(screen.getByText('Workspace')).toBe(terminal);
+        fullScreen(false);
         checkFrame(true);
         toggle();
         checkFrame(true);
         fireEvent.click(screen.getByRole('menuitem', { name: '2 Split layout' }));
+        checkFrame(false);
+        fullScreen(true);
+        fullScreen(false);
         checkFrame(false);
         toggle();
         fireEvent.click(screen.getByRole('menuitem', { name: 'Tabbed layout' }));
         checkFrame(true);
         flush(() => (window as any).__headerProps.onOpenMultiView());
         checkFrame(false);
+        fullScreen(true);
         flush(() => (window as any).__headerProps.onSelectSession('sess1'));
+        checkFrame(false, 1);
+        fullScreen(false);
         checkFrame(true);
       } finally {
         style.remove();

@@ -252,7 +252,9 @@ For [REQ-AGENT-282](../../sdd/spec/agents.md#req-agent-282-stock-pi-chat-navigat
 
 Use these checks for the handoff header in [REQ-AGENT-272](../../sdd/spec/agents.md#req-agent-272-pi-chat-and-terminal-transcript-handoff) and panel sizing in [REQ-AGENT-287](../../sdd/spec/agents.md#req-agent-287-empty-and-restored-vibe-layout).
 
-Check centering without an active [repository restore notice](#repository-restore-notice). Close the keyboard above the phone breakpoint; for keyboard-open placement, follow [Check tablet Chat keyboard fit](#check-tablet-chat-keyboard-fit).
+**Settings → Appearance → Full-screen sessions** removes the outer margins in Vibe and Code on tablets and desktops. It starts off and remembers your choice in this browser. Phones, tiling and MultiView already fill the window. <!-- @impl: web-ui/src/components/settings/AppearanceSection.tsx::AppearanceSection --> <!-- @impl: web-ui/src/components/Layout.tsx::Layout -->
+
+Check default centering with the switch off and without an active [repository restore notice](#repository-restore-notice). Close the keyboard above the phone breakpoint; for keyboard-open placement, follow [Check tablet Chat keyboard fit](#check-tablet-chat-keyboard-fit).
 
 - Above the phone breakpoint, compare the outer iframe and the single Codeflare session header. Their left and right edges match, the header sits immediately above the frame, and the pair is centered in the workspace.
 - For a full-height conversation at 1200 CSS px wide with 900 CSS px left below the header, expect an 800 × 720 CSS px frame. At 900 px wide with 1600 px left below the header, expect 720 × 1200 CSS px.
@@ -293,7 +295,9 @@ Check centering without an active [repository restore notice](#repository-restor
 - Choose another theme and restart Pi. Confirm your choice persists, then select **Codeflare** to restore the tints.
 - Open the tablet keyboard in populated Vibe and single Code. Compare reduced top gutters and usable height above the keyboard, allowing for safe areas and the frame cap. Close the keyboard and verify centering returns.
 - On tablet and desktop add a Classic tab and open the layout picker. Neither should expand Code.
-- Activate tiling, return to tabs, open MultiView and return to a single untiled session. Only active grids fill the workspace.
+- Turn on [Full-screen sessions](../../sdd/spec/terminal.md#req-term-064-full-screen-sessions) in a populated Vibe conversation and then in untiled Code. Verify immediate expansion without losing a draft or reconnecting. Toggle it off to restore the frame.
+- Check the tablet keyboard in full-screen Vibe and Code. The composer or terminal should sit above it without extra space. Empty Chat stays compact.
+- Activate tiling and MultiView separately. Both fill the workspace even with the switch off. Leaving a grid restores your chosen size.
 - Check the terminal refits without font scaling, input reaches the focused pane, and passive refits preserve scroll position and resize ownership.
 - For [Vibe resume](../../sdd/spec/agents.md#req-agent-319-embedded-chat-skips-background-terminal-reads), background Vibe with DevTools Network open and return to it. First observe the bound Chat transcript refresh in Network. Then confirm there are no `terminal.list-runs` requests. <!-- @impl: image/pi-web/prepare-client.mjs::patchPiWebStartupReads -->
 - If [**Stop**](../../sdd/spec/agents.md#req-agent-318-chat-stop-failure-diagnostics) returns 503, record its UTC time, `cf-ray`, and any `X-Request-ID` and `Server-Timing` response headers. Do not replay an unconfirmed Stop.
@@ -395,7 +399,7 @@ The [Chromium fixture](../../scripts/ci/smoke-pi-web-system-rows.mjs) checks the
 - Send the first message with the keyboard closed. Verify Chat grows up and down without replacing the frame or losing composer focus.
 - Repeat in fresh Chat with the phone keyboard open. History should grow above the composer and the same header should stay at the top.
 - Open a saved populated conversation and verify it starts full-size. Enable reduced motion and verify empty Chat expands instantly after the first message.
-- In a Vibe workspace narrower than 1440 CSS px, open Files and return before sending a message. Files gets the full panel. An early native question remains reachable without typing a message.
+- With Full-screen sessions off in a Vibe workspace narrower than 1440 CSS px, open Files and return before sending a message. Files gets the full panel. An early native question remains reachable without typing a message.
 - At 1440 CSS px in a fresh browser profile, verify the Files pane is closed. Use **Expand workspace panel**, choose Files, and preview a file beside empty Chat. The open pane uses the normal frame height ([REQ-AGENT-305](../../sdd/spec/agents.md#req-agent-305-side-by-side-files-in-vibe)).
 - In empty Vibe, open the model and reasoning pickers and submit `/model`, `/login`, and `/advisor`. Each picker expands the frame without clipping or a second click.
 - For [Vibe Todo and composer fit](../../sdd/spec/agents.md#req-agent-320-vibe-todo-access-and-composer-fit), **Todo** stays highlighted for pending or in-progress tasks and for completed tasks marked **Checking** or **Unverified**. <!-- @impl: image/pi-web/handoff-extension.ts::readTodoState -->

@@ -2497,6 +2497,22 @@ async function verifyRows() {
     const fullHeader = header.getBoundingClientRect();
     const fullFrame = frame.getBoundingClientRect();
     const innerWidth = frame.contentWindow.innerWidth;
+    if (width > 640) {
+      workspace.classList.replace('layout-workspace--framed', 'layout-workspace--full');
+      for (const inset of [0, 320, 0]) {
+        workspace.style.setProperty('--workspace-keyboard-inset', inset + 'px');
+        if (inset) workspace.setAttribute('data-workspace-keyboard', 'open');
+        else workspace.removeAttribute('data-workspace-keyboard');
+        const head = header.getBoundingClientRect(), chat = frame.getBoundingClientRect();
+        if (head.left || head.top || head.right !== width || chat.left || chat.right !== width
+            || chat.top !== head.bottom || chat.bottom !== 844 - inset || frame.contentWindow.innerWidth !== width) {
+          throw Error(width + ': full-screen Vibe should fill the window above the keyboard once');
+        }
+      }
+      workspace.style.removeProperty('--workspace-keyboard-inset');
+      workspace.classList.replace('layout-workspace--full', 'layout-workspace--framed');
+      if (frame.getBoundingClientRect().width !== fullFrame.width) throw Error(width + ': Vibe frame did not restore');
+    }
     if ((width === 1440 && (fullFrame.width !== 1200 || innerWidth !== 1198)) ||
         (width === 1024 && (fullFrame.width !== 800 || innerWidth !== 798))) {
       throw Error(width + ': unexpected Pi Web frame/viewport widths: ' + fullFrame.width + '/' + innerWidth);

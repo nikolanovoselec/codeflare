@@ -105,6 +105,7 @@ const Layout: Component<LayoutProps> = (props) => {
   const migrationRetry = createMigrationRetry();
   const [isSettingsOpen, setIsSettingsOpen] = createSignal(false);
   const [vibeEnterSends, setVibeEnterSends] = createSignal<boolean | undefined>(undefined);
+  const [fullScreenSessions, setFullScreenSessions] = createSignal(false);
   const [splashCursorEnabled, setSplashCursorEnabled] = createSignal(loadSplashCursorEnabled());
   const splashCursorPreference = {
     enabled: splashCursorEnabled,
@@ -588,8 +589,10 @@ const Layout: Component<LayoutProps> = (props) => {
       && !!shownChatStatus().frame && !sessionStore.isSessionInitializing(id);
   });
   const activeChatCompactHeight = () => showOpenChatPanel() ? activeChatPanelSize()?.compactHeight : undefined;
+  const fullScreenWorkspace = () => showTerminal() && !isMobile() && fullScreenSessions();
   // Share the populated Chat frame, never a retained conversation's compact height.
   const framedWorkspace = createMemo(() => {
+    if (fullScreenWorkspace()) return false;
     if (showOpenChatPanel()) return true;
     if (!showTerminal()) return false;
     const session = sessionStore.getActiveSession();
@@ -1805,6 +1808,7 @@ const Layout: Component<LayoutProps> = (props) => {
       <SessionPresence value={presenceSource}>
       <div class={['layout-workspace', {
         'layout-workspace--framed': framedWorkspace(),
+        'layout-workspace--full': fullScreenWorkspace(),
         'layout-workspace--chat': showOpenChatPanel(),
       }]}
         data-workspace-keyboard={workspaceKeyboardInset() > 0 ? 'open' : undefined}
@@ -1990,7 +1994,7 @@ const Layout: Component<LayoutProps> = (props) => {
       </SessionPresence>
 
       {/* Settings Panel - slides in from right */}
-      <SettingsPanel tours={tours} onVibeEnterChange={setVibeEnterSends} isOpen={isSettingsOpen()} onClose={handleSettingsClose} currentUserEmail={props.userName} currentUserRole={props.userRole} enterpriseMode={props.enterpriseMode} mcpReturnOutcome={props.mcpReturnOutcome} cloudflareReturn={cloudflareReturn()} splashCursorPreference={splashCursorPreference} />
+      <SettingsPanel tours={tours} onFullScreenChange={setFullScreenSessions} onVibeEnterChange={setVibeEnterSends} isOpen={isSettingsOpen()} onClose={handleSettingsClose} currentUserEmail={props.userName} currentUserRole={props.userRole} enterpriseMode={props.enterpriseMode} mcpReturnOutcome={props.mcpReturnOutcome} cloudflareReturn={cloudflareReturn()} splashCursorPreference={splashCursorPreference} />
 
       {/* Standalone Storage stays outside the clipped workspace */}
       <StoragePanel isOpen={!!storageAnchor()} anchorRef={storageAnchor()} workspaceRef={workspaceRef}

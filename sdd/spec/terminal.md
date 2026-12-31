@@ -1258,6 +1258,30 @@ None.
 
 ---
 
+### REQ-TERM-064: Full-screen sessions
+
+**Intent:** Let users use the entire window for Vibe and Code without changing sessions or browser chrome.
+
+**Applies To:** User
+
+**Acceptance Criteria:**
+
+1. Settings → Appearance offers **Full-screen sessions**, off by default and remembered in this browser. <!-- @impl: web-ui/src/components/settings/AppearanceSection.tsx::AppearanceSection --> <!-- @impl: web-ui/src/lib/settings.ts::defaultSettings --> <!-- @test: web-ui/src/__tests__/components/SettingsPanel.test.tsx (REQ-TERM-064: full-screen sessions default off and persist in this browser) -->
+2. On tablets and desktops, changing the switch immediately expands or restores the current single Vibe or untiled Code workspace without reloading it. <!-- @impl: web-ui/src/components/Layout.tsx::Layout --> <!-- @impl: web-ui/src/components/SettingsPanel.tsx::SettingsPanel --> <!-- @impl: web-ui/src/styles/pi-web-chat.css::.layout-workspace--full --> <!-- @test: web-ui/src/__tests__/components/Layout.test.tsx (REQ-TERM-064: resizes the same Vibe conversation live without losing its draft) --> <!-- @test: web-ui/src/__tests__/components/Layout.test.tsx (REQ-TERM-016: restores the single Code frame after tiling and MultiView) --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyRows) -->
+3. Phones, active tiling and MultiView use the full workspace regardless of the switch. <!-- @impl: web-ui/src/lib/session-presentation.ts::usesCodeFrame --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyCodeFrame) --> <!-- @test: web-ui/src/__tests__/components/Layout.test.tsx (REQ-TERM-016: restores the single Code frame after tiling and MultiView) -->
+
+**Constraints:** Empty Vibe keeps its compact composer; the keyboard inset applies only once. <!-- @impl: web-ui/src/styles/pi-web-chat.css::.layout-workspace--full --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->
+
+**Priority:** P2
+
+**Dependencies:** [REQ-AGENT-019](agents.md#req-agent-019-branded-settings-ui)
+
+**Verification:** Automated: [Settings](../../web-ui/src/__tests__/components/SettingsPanel.test.tsx), [Live layout](../../web-ui/src/__tests__/components/Layout.test.tsx), [Browser geometry](../../scripts/ci/smoke-pi-web-system-rows.mjs); Manual: [Desktop and mobile layout](../../documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout)
+
+**Status:** Implemented
+
+---
+
 ### REQ-TERM-016: Terminal Pane Reconnect and Resize Authority
 
 **Intent:** Visible panes reconnect within the current workspace without disrupting another browser’s resize ownership or allowing stale cleanup to close the newer connection. Connection ownership by visibility is defined in [REQ-TERM-011](#req-term-011-visible-terminal-panes-own-websocket-connections).
@@ -1277,11 +1301,11 @@ None.
 **Constraints:**
 
 - Above 640 CSS px, single Code (header, tabs and terminal) matches [populated Vibe](agents.md#req-agent-287-empty-and-restored-vibe-layout). <!-- @impl: web-ui/src/styles/pi-web-chat.css::.layout-workspace--framed --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyCodeFrame) -->
-- Match [tablet Chat](agents.md#req-agent-292-tablet-chat-keyboard-fit): halve the top gutter respecting safe areas, fit above the keyboard up to the frame cap without double clearance, and recenter on close. <!-- @impl: web-ui/src/styles/pi-web-chat.css::.layout-workspace--framed[data-workspace-keyboard='open'] --> <!-- @impl: web-ui/src/components/Layout.tsx::workspaceKeyboardInset --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyCodeFrame) --> <!-- @test: web-ui/src/__tests__/components/Layout.test.tsx (REQ-TERM-016: fits tablet Code to the keyboard and recenters on close) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->
+- In framed Code, match [tablet Chat](agents.md#req-agent-292-tablet-chat-keyboard-fit): halve the top gutter respecting safe areas, fit above the keyboard up to the frame cap without double clearance, and recenter on close. <!-- @impl: web-ui/src/styles/pi-web-chat.css::.layout-workspace--framed[data-workspace-keyboard='open'] --> <!-- @impl: web-ui/src/components/Layout.tsx::workspaceKeyboardInset --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyCodeFrame) --> <!-- @test: web-ui/src/__tests__/components/Layout.test.tsx (REQ-TERM-016: fits tablet Code to the keyboard and recenters on close) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->
 - Only the primary Classic Pi terminal base is fully transparent. <!-- @impl: web-ui/src/hooks/useTerminal.ts::useTerminal --> <!-- @test: web-ui/src/__tests__/components/Terminal.test.tsx (REQ-TERM-016: only the primary Classic Pi terminal has a transparent base) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->
 - Text, cursor, selection and explicit backgrounds stay opaque except [Codeflare fills](#req-term-054-classic-pi-theme). <!-- @impl: web-ui/src/styles/terminal.css::.terminal-container--pi --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyClassicTheme) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->
 - Fit the grid without shrinking [branded type](setup.md#req-setup-037-workspace-ui-scale). <!-- @impl: web-ui/src/hooks/useTerminal.ts::useTerminal --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->
-- Above phone width, restore the frame on returning to untiled Code; pickers and extra tabs never expand it. <!-- @impl: web-ui/src/components/Layout.tsx::Layout --> <!-- @test: web-ui/src/__tests__/components/Layout.test.tsx (REQ-TERM-016: restores the single Code frame after tiling and MultiView) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->
+- Above phone width, returning to untiled Code restores the [chosen frame size](#req-term-064-full-screen-sessions); pickers and extra tabs never expand it. <!-- @impl: web-ui/src/components/Layout.tsx::Layout --> <!-- @test: web-ui/src/__tests__/components/Layout.test.tsx (REQ-TERM-016: restores the single Code frame after tiling and MultiView) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->
 - Phones, active MultiView and active Classic tiling fill the workspace. <!-- @impl: web-ui/src/lib/session-presentation.ts::usesCodeFrame --> <!-- @impl: web-ui/src/components/Layout.tsx::Layout --> <!-- @impl: web-ui/src/styles/pi-web-chat.css::.layout-workspace--framed --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyCodeFrame) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->
 - Passive refreshes, refits and visibility repaints preserve PTY resize ownership. <!-- @test: web-ui/src/__tests__/hooks/useTerminal.test.ts (REQ-TERM-016: mobile return publishes the fitted grid before a tap (keyboard: %s)) --> <!-- @test: web-ui/src/__tests__/hooks/useTerminal.test.ts (REQ-TERM-016: sends resize authority only for eligible browser activity (%s)) --> <!-- @test: web-ui/src/__tests__/hooks/useTerminal.test.ts (forces a repaint and same-size PTY resize when a hidden page becomes visible) --> <!-- @test: host/__tests__/session-resize-authority.test.js (REQ-TERM-016: accepts resize frames only from the foreground WebSocket owner) -->
 - Deferred desktop terminal focus resumes only when the eligible pane and browser are foregrounded, subject to focus preservation. <!-- @test: web-ui/src/__tests__/hooks/useTerminal.test.ts (REQ-TERM-016: sends resize authority only for eligible browser activity (%s)) -->
