@@ -768,14 +768,16 @@ describe('REQ-OPERATOR-004/062: Dispatcher caller authority and routing', () => 
     expect((await f.capability.fetch(sourceRead('check-protection', protection))).status).toBe(403);
   }, protectedTools));
 
-  it('keeps repeated protection fields opaque on original read and replay', () => fixture(async f => {
-    // Raw JSON preserves duplicate keys that an object fixture would collapse.
+  it('keeps repeated fields and escaped credential reflections opaque on original read and replay', () => fixture(async f => {
+    // Preserve duplicate keys and escapes that an object fixture would normalize.
     const cases = [
       '{"message":"Not Found","message":"Branch not protected"}',
       '{"status":"403","message":"Branch not protected","status":"404"}',
       String.raw`{"message":null,"details":[{}],"\u006dessage":"Branch not protected"}`,
       String.raw`{"st\u0061tus":"403","status":"404","message":"Branch not protected"}`,
       '{"message":"Branch not protected","message":"Branch not protected"}',
+      String.raw`{"message":"Branch not protected","details":[{"note":"Bearer PRIVATE_\u006fwner_token"}]}`,
+      String.raw`{"message":"Branch not protected","details":{"PRIVATE_owner_\u0074oken":true}}`,
     ];
     const replies = [...cases, String.raw`{"details":[{"status":"403","message":"Not Found"}],"\u006dessage":"Branch not protected","status":"404"}`];
     const events = await recipients(f, modes[0], () => new Response(replies.shift(), {
@@ -783,7 +785,7 @@ describe('REQ-OPERATOR-004/062: Dispatcher caller authority and routing', () => 
     }));
     for (const index of cases.keys()) {
       for (const attempt of ['original', 'replay']) {
-        const response = await readThroughParent(f, protection, `repeated-${index}`);
+        const response = await readThroughParent(f, protection, `opaque-${index}`);
         expect(response.status, attempt).toBe(404);
         expect(await response.text(), attempt).toBe('');
       }

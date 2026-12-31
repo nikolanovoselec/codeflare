@@ -6,7 +6,7 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 
 ## 2026-12-31
 
-- REQ-OPERATOR-232 AC1–4: Preserve only GitHub’s explicit branch-protection absence signal for authorized Dispatcher reads. Repeated message or status fields remain opaque on the original read and replay, including escaped keys.
+- REQ-OPERATOR-232 AC1–4: Preserve only GitHub’s explicit branch-protection absence signal for authorized Dispatcher reads. Repeated message or status fields and reflected credentials remain opaque on the original read and replay, including JSON-escaped keys and values.
 - REQ-OPS-020 AC6: Bump Shadow Pins rejects newer Pi releases that fail runtime preparation or the offline SDK and CLI preview checks, even when a bump branch already exists.
 - REQ-AGENT-367 AC1–5: Avoid repeated history walks for unchanged Pi 1.12.0 tool-turn previews in the SDK and CLI, including trimmed histories. Reject unreviewed runtime bytes and let queued Code input render without adding a handler or changing extension decisions.
 

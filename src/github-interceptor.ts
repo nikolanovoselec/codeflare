@@ -185,14 +185,17 @@ function jsonError(status: number, code: string, error: string): Response {
 
 /** JSON.parse validates the document but keeps only the last duplicate value.
  * In valid JSON, the string before a depth-one colon is a decoded root key. */
-function uniqueProtectionFields(text: string): boolean {
+function safeProtectionFields(text: string, credential: string): boolean {
   const tokenizer = new Tokenizer();
+  let reflected = false;
   let depth = 0;
   let previous: unknown;
   let messages = 0;
   let statuses = 0;
   tokenizer.onError = error => { throw error; };
   tokenizer.onToken = ({ token, value }) => {
+    // Escapes can hide a reflected credential in any decoded key or value.
+    if (typeof value === 'string' && value.includes(credential)) reflected = true;
     if (token === TokenType.LEFT_BRACE || token === TokenType.LEFT_BRACKET) depth++;
     else if (token === TokenType.RIGHT_BRACE || token === TokenType.RIGHT_BRACKET) depth--;
     else if (depth === 1 && token === TokenType.COLON) {
@@ -203,7 +206,7 @@ function uniqueProtectionFields(text: string): boolean {
   };
   tokenizer.write(text);
   tokenizer.end();
-  return messages === 1 && statuses <= 1;
+  return !reflected && messages === 1 && statuses <= 1;
 }
 
 /** A generic 404 can also mean access was denied. Preserve only GitHub's explicit
@@ -223,7 +226,7 @@ async function dispatcherGithubError(request: Request, url: URL, apiHost: string
     if (text.includes(token)) return opaque();
     const error = JSON.parse(text);
     if (error?.message === 'Branch not protected' && (error.status === undefined || error.status === '404')
-      && uniqueProtectionFields(text)) {
+      && safeProtectionFields(text, token)) {
       return Response.json({ message: 'Branch not protected' }, { status: 404 });
     }
   } catch { /* Missing, malformed or oversized evidence cannot establish absence. */ }
