@@ -6,6 +6,8 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 
 ## 2026-12-31
 
+- REQ-AGENT-366: Route recurring review requests to private application authoring, not one-off PR work. Link the same verified Dispatcher client in starter tests and ship only business logic for either deployment mode.
+
 - REQ-OPERATOR-062/220/230: Supply the versioned application client inside the private Worker. Reserve its module name, keep authority in the parent and journal exact owner-approved portal calls as effects.
 - REQ-OPERATOR-043/061: Separate owner-bound Dispatcher installations from central management, counts and admission. Keep private checkpoints installation-local while preserving explicit cross-run coordination and outstanding write protection.
 

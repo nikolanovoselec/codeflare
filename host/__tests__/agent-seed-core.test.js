@@ -163,14 +163,19 @@ describe('shared agent seed compiler', () => {
         for (const query of [
           'skill:operator-authoring',
           'Build a Codeflare operator for invoice triage',
+          'Create an hourly Renovate PR reviewer for my repository',
+          'Build a private Dispatcher for an onboarding user',
+          'Can my Enterprise operator use a connected MCP portal?',
           'Update my Dispatcher to skip prereleases',
           'Connect an existing operator to Codeflare',
           'Diagnose a denied Dispatcher run',
           'Could a Dispatcher give me a digest of stable releases every 24 hours?',
         ]) {
-          assert.deepEqual(recommend(query)?.nextAction, {
-            action: 'read-skill', path: join(root, 'skills/operator-authoring/SKILL.md'),
-          }, `${mode}: ${query}`);
+          for (const match of [recommend(query), search(query.replace(/^skill:/, ''))[0]]) {
+            assert.deepEqual(match?.nextAction, {
+              action: 'read-skill', path: join(root, 'skills/operator-authoring/SKILL.md'),
+            }, `${mode}: ${query}`);
+          }
         }
         // Skill-only search excludes registered tools from term frequencies.
         assert.deepEqual(search('Diagnose a denied Dispatcher run')[0]?.nextAction, {
@@ -178,7 +183,8 @@ describe('shared agent seed compiler', () => {
         }, mode);
         if (mode === 'advanced') assert.equal(search('Diagnose Browser Run navigation')[0]?.name, 'browser-run');
         assert.equal(recommend('Create a website for my bakery')?.name, 'ship', mode);
-        for (const query of ['Build a Kubernetes operator for my cluster', 'Run the existing Review operator on this PR']) {
+        for (const query of ['Build a Kubernetes operator for my cluster', 'Run the existing Review operator on this PR',
+          'Review this Renovate PR', 'Configure Renovate to open PRs every hour']) {
           assert.notEqual(recommend(query)?.name, 'operator-authoring', `${mode}: ${query}`);
         }
       }

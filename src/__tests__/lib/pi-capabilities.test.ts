@@ -340,7 +340,8 @@ describe('REQ-AGENT-095/096: event-backed skill discovery and policy boundaries'
       await fixture.observe(loaded);
       const active = fixture.pi.getActiveTools();
       const path = join(fixture.agentDir, 'skills/operator-authoring/SKILL.md');
-      for (const query of ['skill:operator-authoring', 'Create a Dispatcher that summarizes the latest stable release of this repository every 24 hours']) {
+      for (const query of ['skill:operator-authoring', 'Create a Dispatcher that summarizes the latest stable release of this repository every 24 hours',
+        'Create an hourly Renovate PR reviewer for my repository', 'Build a private Dispatcher for an onboarding user']) {
         const [match] = await fixture.search(query);
         expect(match, `${mode}: ${query}`).toMatchObject({
           kind: 'skill', name: 'operator-authoring', filePath: path, nextAction: { action: 'read-skill', path },

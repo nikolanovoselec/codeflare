@@ -7,7 +7,7 @@ description: "Create, adapt, test or connect Codeflare operators or diagnose a D
 
 First identify the job, not just the word “operator”. Kubernetes controllers and running an existing Review are different workflows. A job that needs a shell, checkout or native build tools **during execution** belongs to Conductor: explain the distinction and stop. Do not generate a Dispatcher or request a container grant. Missing hooks are feature requests, not permission to work around policy.
 
-A Dispatcher runs application logic in a private Worker. Codeflare owns identity, restricted access, assessments, the journal and scheduling. For an explanation, answer only the question; don't create files, request access or try the example.
+The user specifies the outcome, constraints and deliverables. Write the job in private TypeScript, not a policy for a hidden platform workflow. Codeflare supplies the isolated Worker and typed client, grants, credentials, controlled egress, inference, state, operation tracking and scheduling. Use the same contract for Enterprise and onboarding. For an explanation, answer only the question; don't create files, request access or try the example.
 
 For a new project read [Ship](../ship/SKILL.md) and its [brief](../ship/references/brief.md) first if not already loaded. Return here for the operator path, not a second interview. For existing work inspect the selected repository, package and pin. On resume recheck the target, version, permissions and last confirmed step. Resolve ambiguous scope before acting.
 

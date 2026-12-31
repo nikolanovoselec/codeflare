@@ -295,12 +295,17 @@ export function searchCapabilities(input: {
   const taskGraph = terms.some(term => term === "task" || term === "tasks");
   // A Dispatcher is distinct from a Kubernetes controller or an existing
   // Review invocation. Generic verbs like “create” do not select an operator.
-  const dispatcher = terms.some(term => term === "dispatcher" || term === "dispatchers");
+  const recurringReview = terms.includes("renovate") && terms.some(term => ["review", "reviewer", "assess"].includes(term))
+    && (terms.some(term => ["hourly", "daily", "scheduled"].includes(term))
+      || (terms.includes("every") && terms.some(term => ["hour", "hours", "day", "days"].includes(term))))
+    && !terms.some(term => ["configure", "configuration"].includes(term));
+  const dispatcher = terms.some(term => term === "dispatcher" || term === "dispatchers") || recurringReview;
   const operator = terms.some(term => term === "operator" || term === "operators")
     && !terms.some(term => term === "kubernetes" || term === "k8s")
     && !(terms.includes("review") && (terms.includes("run") || terms.includes("existing")));
   const skillTerms = new Map([
-    ["operator-authoring", "operator authoring dispatcher"],
+    ["operator-authoring", recurringReview ? "renovate reviewer review assess hourly daily scheduled every"
+      : "operator authoring dispatcher" + (operator && terms.includes("portal") ? " mcp portal" : "")],
     ["deploy-credentials", "credentials"],
     ["execution-graph", taskGraph ? "execution graph" : "execution"],
     // Distinctive mode terms that do not fit in the compact skill description.

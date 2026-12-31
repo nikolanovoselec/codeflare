@@ -1,6 +1,6 @@
 # Release brief: a standalone read-only Dispatcher
 
-Use only for an authorized local build with the [matching contract](../references/contract.md). Start in an empty directory. Copy its `dispatcher.ts` and each block below to the named relative path, excluding fences. Create parent directories. The project uses Node 26, built-in TypeScript stripping and no npm dependencies. No checkout or tools are needed **at execution time**. Use only erasable TypeScript, type-only imports and Worker APIs in the application.
+Use only for an authorized local build with the [matching contract](../references/contract.md). Start in an empty directory. Copy its `dispatcher.ts` and each block below to the named relative path, excluding fences. Create parent directories. The project uses Node 26, built-in TypeScript stripping and no npm dependencies. No checkout or tools are needed **at execution time**. Use erasable TypeScript and the single runtime import shown below. Codeflare supplies that module inside the private Worker. Do not copy the client into the package.
 
 For a different job change the package identity, target selection, source validator, instructions, result, tests and README together. Don't edit the compiler to accommodate an unsupported action. Confirm the chosen slug before delivery. Nothing here publishes a release.
 
@@ -18,11 +18,12 @@ For a different job change the package identity, target selection, source valida
   },
   "operatorCompiler": {
     "repository": "nikolanovoselec/codeflare",
-    "commit": "d78492c1b23e0de9956b34e98acf024e214476be",
+    "commit": "d8d31af608cf8bc30a172f802a4a6dd319e9a56f",
     "files": {
-      "scripts/operator-package/compiler.mjs": "07e7ac8d36f8c0aa8ff5741769e9ad11d537d9f4c2fc7fdba3ab80cbf5d98def",
+      "scripts/operator-package/compiler.mjs": "4b574269c71754254fed6ab416f3a6c118036d38d187c5159724ad1ad6253446",
       "scripts/operator-package/cli.mjs": "61640486ada027b318ba55ef67a71289672e04329549ef85eda871e547addfcd",
-      "scripts/operator-package/dispatcher.ts": "ba27966b7eeeec501cfa2d5721f31d837b7e249af10da27e45938ebc1eee82d3"
+      "scripts/operator-package/dispatcher.ts": "2fd5a3c93ca795adae731be0f3aafe120ed7f4091b3a85b71ba9a9840c906712",
+      "scripts/operator-package/dispatcher-runtime.mjs": "fdae6ba3b4ffbe462677d5d675595a25f3ad4feb80be91b9d51b37051db61455"
     }
   }
 }
@@ -132,12 +133,16 @@ For a different job change the package identity, target selection, source valida
 }
 ```
 
+```ts file=src/codeflare-dispatcher-v1.d.ts
+export { application } from '../dispatcher';
+```
+
 ```ts file=src/app.ts
-import type { ApplicationStep, ApplicationDecision, OperatorBinding } from '../dispatcher.ts';
+import { application } from './codeflare-dispatcher-v1.js';
+import type { ApplicationStep, ApplicationDecision, Operations } from '../dispatcher.ts';
 
 type Step = ApplicationStep<{ repository?: string }, { repository: string },
   { repository: string }, { repository: string; origin: string }>;
-class Denied extends Error {}
 function check(condition: unknown): asserts condition {
   if (!condition) throw Error('Invalid brief');
 }
@@ -157,28 +162,7 @@ function published(envelope: { url: string; status: number; body: string }, url:
   check(text(item.tag_name, 200) && (typeof item.body === 'string' || item.body === null));
   return { tag: item.tag_name, notes: item.body ?? '' };
 }
-async function post(binding: OperatorBinding, route: 'source' | 'receipt', body: object) {
-  const response = await binding.fetch(new Request(`https://operator.internal/v1/dispatcher/${route}`, {
-    method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), redirect: 'manual',
-  }));
-  if (response.status !== 200) throw new Denied();
-  return await response.json();
-}
-async function original(binding: OperatorBinding, operationId: string, generation: number, url: string) {
-  const first = await post(binding, 'receipt', { operationId });
-  const { requestDigest, responseDigest } = first;
-  const valid = (row: typeof first) => row.operationId === operationId && row.generation === generation
-    && row.method === 'GET' && row.phase === 'completed' && row.url === url
-    && row.requestDigest === requestDigest && row.responseDigest === responseDigest;
-  check(valid(first) && [requestDigest, responseDigest].every(d => typeof d === 'string' && /^[a-f0-9]{64}$/.test(d)));
-  const saved = await post(binding, 'receipt', { operationId, sourceResponse: { generation, requestDigest, responseDigest, url } });
-  check(valid(saved));
-  const bytes = new TextEncoder().encode(JSON.stringify(saved.sourceResponse));
-  const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes));
-  check(Array.from(digest, b => b.toString(16).padStart(2, '0')).join('') === responseDigest);
-  return published(saved.sourceResponse, url);
-}
-async function decide(step: Exclude<Step, { kind: 'tool' }>, binding: OperatorBinding): Promise<ApplicationDecision> {
+async function decide(step: Exclude<Step, { kind: 'tool' }>, api: Operations): Promise<ApplicationDecision> {
   const { configuration, input, settings, generation } = step.initialData;
   const { repository } = configuration;
   const origin = settings.githubApiOrigin;
@@ -196,28 +180,21 @@ async function decide(step: Exclude<Step, { kind: 'tool' }>, binding: OperatorBi
   const answer = step.settlement.assessment;
   const { summary, quote } = answer;
   check(Object.keys(answer).length === 2 && typeof summary === 'string' && typeof quote === 'string');
-  const { tag, notes } = await original(binding, step.evidence[0].operationId, generation, source);
+  const { tag, notes } = published(await api.evidence(step.evidence[0].operationId, generation), source);
   if (notes.trim()) check(text(summary, 2000) && text(quote, 500) && notes.includes(quote));
   else check(summary === '' && quote === '');
   return { kind: 'complete', checkpoint: null, result: { status: notes.trim() ? 'brief' : 'no-notes', repository, source, tag, summary, quote } };
 }
-export default {
-  async fetch(request: Request, env: { OPERATOR?: OperatorBinding }) {
-    if (!env.OPERATOR || request.url !== 'https://operator.internal/step' || request.method !== 'POST'
-      || request.headers.get('content-type')?.split(';')[0] !== 'application/json') return new Response(null, { status: 403 });
-    try {
-      const step = await request.json() as Step;
-      if (step.kind === 'tool') {
-        check(step.name === 'read_release' && step.args && typeof step.args === 'object'
-          && !Array.isArray(step.args) && !Object.keys(step.args).length);
-        const url = target(step.context.origin, step.context.repository);
-        const envelope = await post(env.OPERATOR, 'source', { operationId: 'release', method: 'GET', url });
-        return Response.json(published(envelope, url));
-      }
-      return Response.json(await decide(step, env.OPERATOR));
-    } catch (error) { return new Response(null, { status: error instanceof Denied ? 403 : 422 }); }
+export default application({
+  plan(step, api) { return decide(step as Exclude<Step, { kind: 'tool' }>, api); },
+  async tool(step, api) {
+    check(step.name === 'read_release' && !Object.keys(step.args).length);
+    const context = step.context as { origin: string; repository: string };
+    const url = target(context.origin, context.repository);
+    const { envelope } = await api.source('release', url);
+    return published(envelope, url);
   },
-};
+});
 ```
 
 ```js file=test.mjs
@@ -225,12 +202,30 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { test } from 'node:test';
 import { pathToFileURL } from 'node:url';
+import { mkdtemp, writeFile, rm } from 'node:fs/promises';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
+import { checkPin, source } from './package.mjs';
+
+// Link only in the disposable test environment, never in a shipped module.
+export async function link(js) {
+  await checkPin();
+  const { clientModule, clientSource } = await import('./compiler/scripts/operator-package/dispatcher-runtime.mjs');
+  const dir = await mkdtemp(join(tmpdir(), 'brief-'));
+  try {
+    await writeFile(join(dir, 'package.json'), JSON.stringify({ type: 'module' }));
+    await writeFile(join(dir, clientModule), clientSource);
+    const entry = join(dir, 'app.mjs');
+    await writeFile(entry, js);
+    return await import(pathToFileURL(entry).href);
+  } finally { await rm(dir, { recursive: true, force: true }); }
+}
 
 export async function verify(app) {
   const repository = 'owner/project', origin = 'https://api.example.test';
   const url = `${origin}/repos/${repository}/releases/latest`;
   const answer = { summary: 'A stability fix.', quote: 'fixed a crash' };
-  const initialData = { generation: 7, input: {}, configuration: { repository }, settings: { githubApiOrigin: origin } };
+  const initialData = { generation: 7, input: {}, configuration: { repository }, settings: { githubApiOrigin: origin, sourceResponseBytes: 1048576 } };
   const prepare = { kind: 'prepare', initialData, checkpoint: null };
   const evidence = [{ operationId: 'bound-tool-read', taskId: 1 }];
   const settled = { kind: 'settled', initialData, checkpoint: { repository }, evidence,
@@ -241,13 +236,13 @@ export async function verify(app) {
       ...(fault === 'draft' ? { draft: true } : fault === 'preview' ? { prerelease: true } : {}) };
     const envelope = { url, headers: {}, status: fault === 'missing' ? 404 : 200, body: JSON.stringify(data) };
     const receipt = { operationId: 'bound-tool-read', generation: fault === 'foreign' ? 8 : 7, method: 'GET',
-      url, phase: 'completed', requestDigest: 'a'.repeat(64),
+      url, phase: 'completed', operationCount: 1, operationLimit: 1024, requestDigest: 'a'.repeat(64),
       responseDigest: createHash('sha256').update(JSON.stringify(envelope)).digest('hex') };
     const calls = [];
     const OPERATOR = { async fetch(request) {
       const body = await request.json();
       calls.push({ url: request.url, method: request.method, headers: [...request.headers.keys()], body });
-      if (fault === 'denied') return new Response(null, { status: 403 });
+      if (fault === 'denied') return Response.json({ code: 'OPERATOR_CAPABILITY_DENIED' }, { status: 403 });
       if (fault === 'interrupted') throw Error('PRIVATE');
       if (request.url.endsWith('/source')) return Response.json(envelope);
       if (!body.sourceResponse) return Response.json(receipt);
@@ -293,7 +288,7 @@ export async function verify(app) {
   }
 }
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  test('private application', async () => verify((await import('./src/app.ts')).default));
+  test('private application', async () => verify((await link(await source())).default));
 }
 ```
 
@@ -307,15 +302,19 @@ import { execFileSync } from 'node:child_process';
 const file = path => new URL(path, import.meta.url);
 const json = async name => JSON.parse(await readFile(file(name), 'utf8'));
 const pin = (await json('package.json')).operatorCompiler;
-export async function pack(identity) {
-  for (const name of ['compiler.mjs', 'cli.mjs', 'dispatcher.ts']) {
+export async function checkPin() {
+  for (const name of ['compiler.mjs', 'cli.mjs', 'dispatcher.ts', 'dispatcher-runtime.mjs']) {
     const path = `scripts/operator-package/${name}`;
     const bytes = await readFile(file(`compiler/${path}`));
     if (createHash('sha256').update(bytes).digest('hex') !== pin.files[path]
       || (name === 'dispatcher.ts' && !bytes.equals(await readFile(file(name))))) throw Error('Compiler mismatch');
   }
+}
+export async function source() { return stripTypeScriptTypes(await readFile(file('src/app.ts'), 'utf8')); }
+export async function pack(identity) {
+  await checkPin();
   const { writeOperatorPackage } = await import('./compiler/scripts/operator-package/compiler.mjs');
-  const js = stripTypeScriptTypes(await readFile(file('src/app.ts'), 'utf8'));
+  const js = await source();
   const { manifest } = await json('operator-package.json');
   return writeOperatorPackage({ manifest, provenance: { ...identity, compilerCommit: pin.commit },
     bundle: { schemaVersion: 3, sourceCommit: identity.sourceCommit, compatibilityDate: '2026-09-10',
@@ -349,14 +348,14 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: '26.15.1'
-      - run: node --test test.mjs
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           repository: nikolanovoselec/codeflare
-          ref: d78492c1b23e0de9956b34e98acf024e214476be
+          ref: d8d31af608cf8bc30a172f802a4a6dd319e9a56f
           path: compiler
           sparse-checkout: scripts/operator-package
           persist-credentials: false
+      - run: node --test test.mjs
       - id: workflow
         env:
           GH_TOKEN: ${{ github.token }}
@@ -385,7 +384,7 @@ Summarize the latest stable release of one configured repository. Verify one quo
 
 Set `{"repository":"owner/project","automatic":false,"every":86400}`. Invoke with `{}` or the same repository. The interval is seconds. Turning on automatic runs still requires explicit activation and valid delegated authority.
 
-Use Node 26 and the `test` script in permitted environments. No dependencies to install. The private entry uses only the type contract and the host's read-only binding. The package needs `fetch` and `inference`, authorized GitHub reads and the owner's configured default. Do not put credentials in this project.
+In permitted environments, check out the pinned Codeflare revision at `compiler/` with `scripts/operator-package/` present. Use Node 26 and the `test` script. No npm dependencies to install. The test links the verified client temporarily. The private entry imports that client from Codeflare at execution time. The package needs `fetch` and `inference`, authorized GitHub reads and the owner's configured default. Do not put credentials in this project.
 
 The release workflow verifies the application and packages it with a commit-pinned compiler. Only a manual dispatch from the default branch uploads `operator-package`. Publishing its three files as an immutable release needs separate approval. Register and acquire before the archive expires, install disabled, check permissions, enable and verify a manual run before authorizing a schedule. Investigate failures from the original Activity ID; do not run again just to gather logs.
 ```

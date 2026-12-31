@@ -17,9 +17,9 @@ function adapt(text) {
     .replaceAll('Release', 'Milestone').replaceAll('release', 'milestone');
 }
 
-/** A clean directory with only portable material and three pinned compiler inputs.
+/** A clean directory with only portable material and four pinned Codeflare inputs.
  * No network, private repository, host checkout, install or spawned workflow. */
-export async function materializeStarter(documents, mode, milestone = false, corrupt = false) {
+export async function materializeStarter(documents, mode, milestone = false, corrupt = '') {
   const root = await mkdtemp(join(tmpdir(), 'operator-authoring-'));
   const file = path => join(root, path);
   const load = path => import(/* @vite-ignore */ pathToFileURL(file(path)).href);
@@ -33,7 +33,7 @@ export async function materializeStarter(documents, mode, milestone = false, cor
         files.set(path, body);
       }
     }
-    for (const path of ['README.md', 'package.json', 'operator-package.json', 'dispatcher.ts', 'src/app.ts', 'test.mjs', 'package.mjs', '.github/workflows/release.yml']) {
+    for (const path of ['README.md', 'package.json', 'operator-package.json', 'dispatcher.ts', 'src/app.ts', 'src/codeflare-dispatcher-v1.d.ts', 'test.mjs', 'package.mjs', '.github/workflows/release.yml']) {
       const source = files.get(path);
       if (!source) throw Error(`Missing starter file: ${path}`);
       await mkdir(dirname(file(path)), { recursive: true });
@@ -42,17 +42,17 @@ export async function materializeStarter(documents, mode, milestone = false, cor
     }
     const compiler = 'scripts/operator-package/';
     await mkdir(file(`compiler/${compiler}`), { recursive: true });
-    for (const name of ['compiler.mjs', 'cli.mjs', 'dispatcher.ts']) {
+    for (const name of ['compiler.mjs', 'cli.mjs', 'dispatcher.ts', 'dispatcher-runtime.mjs']) {
       const bytes = await readFile(new URL(`../../../../${compiler}${name}`, import.meta.url));
-      await writeFile(file(`compiler/${compiler}${name}`), corrupt && name === 'compiler.mjs' ? 'changed' : bytes);
+      await writeFile(file(`compiler/${compiler}${name}`), corrupt === name ? 'changed' : bytes);
     }
     const packager = await load('package.mjs');
     const result = await packager.pack({ repositoryId: 417, sourceCommit: 'a'.repeat(40),
       workflow: { id: 9, ref: 'refs/heads/main', runId: 701, runAttempt: 1 } });
     const { mainModule, modules } = result.bundle;
-    await writeFile(file('compiled.mjs'), modules[mainModule].js);
-    const { verify } = await load('test.mjs');
-    await verify((await load('compiled.mjs')).default);
-    return result;
+    const { verify, link } = await load('test.mjs');
+    const linked = await link(modules[mainModule].js);
+    await verify(linked.default);
+    return { ...result, linked };
   } finally { await rm(root, { recursive: true, force: true }); }
 }

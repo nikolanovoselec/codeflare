@@ -14,16 +14,21 @@ it('REQ-AGENT-366: packages and exercises the projected brief and launch milesto
     assert.deepEqual(first.manifest.requiredCapabilities.toSorted(), ['fetch', 'inference']);
     const app = first.bundle.modules[first.bundle.mainModule].js;
     const queries = [];
-    const entry = await import(`data:text/javascript;base64,${Buffer.from(app).toString('base64')}`);
+    // A standalone adapter would run here. The private application requires the host module.
+    await assert.rejects(import(`data:text/javascript;base64,${Buffer.from(app).toString('base64')}`),
+      error => error.code === 'ERR_UNSUPPORTED_RESOLVE_REQUEST' || error.code === 'ERR_INVALID_URL');
+    const entry = first.linked;
     const invoke = async payload => entry.default.fetch(new Request('https://operator.internal/step', {
       method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(payload),
-    }), { OPERATOR: { async fetch(request) { queries.push(await request.json()); return new Response(null, { status: 403 }); } } });
-    const initialData = { input: {}, configuration: { repository: 'acme/widget' }, settings: { githubApiOrigin: 'https://api.example.test' } };
+    }), { OPERATOR: { async fetch(request) { queries.push(await request.json()); return Response.json({ code: 'OPERATOR_CAPABILITY_DENIED' }, { status: 403 }); } } });
+    const initialData = { input: {}, configuration: { repository: 'acme/widget' }, settings: { githubApiOrigin: 'https://api.example.test', sourceResponseBytes: 1048576 } };
     const decision = await (await invoke({ kind: 'prepare', checkpoint: null, initialData })).json();
     const refused = await invoke({ kind: 'tool', context: decision.context, name: decision.tools[0].name, args: {} });
     assert.equal(refused.status, 403);
     assert.deepEqual(queries, [{ operationId: milestone ? 'milestone' : 'release', method: 'GET',
       url: `https://api.example.test/repos/acme/widget/${milestone ? 'milestones/1' : 'releases/latest'}` }]);
   }
-  await assert.rejects(materializeStarter(documents, 'advanced', false, true), /Compiler mismatch/);
+  for (const altered of ['compiler.mjs', 'dispatcher-runtime.mjs']) {
+    await assert.rejects(materializeStarter(documents, 'advanced', false, altered), /Compiler mismatch/);
+  }
 });
