@@ -4,6 +4,10 @@ Semantic changes to the specification. Git history captures diffs; this file cap
 
 Earlier history is retained in the [November archive](changes-archive-2026-11.md).
 
+## 2026-12-31
+
+- REQ-AGENT-366: Pi recommends operator authoring rather than Browser Run for a denied Dispatcher run, including when it searches skills alone.
+
 ## 2026-12-30
 
 - REQ-OPERATOR-016/085/231: the Activity list shows a confirmed abort without requiring the owner to open the run. Failed assessments remain visible after a write is reconciled, even with logging off.

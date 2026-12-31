@@ -1,6 +1,6 @@
 ---
 name: operator-authoring
-description: "Create, adapt, test, connect or diagnose a Codeflare operator or Dispatcher."
+description: "Create, adapt, test or connect Codeflare operators or diagnose a Dispatcher run."
 ---
 
 # Codeflare operators
