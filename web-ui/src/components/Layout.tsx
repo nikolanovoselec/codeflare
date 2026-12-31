@@ -271,6 +271,15 @@ const Layout: Component<LayoutProps> = (props) => {
     const generation = piWebGeneration();
     return id && generation && generation > 0 ? observePi(id, generation) : undefined;
   });
+  createEffect(() => showTerminal() ? activePi() : undefined, active => {
+    if (!active) return;
+    // The pending command kept this observer alive across navigation, so
+    // returning won't trigger its initial read. Recheck without resubmitting.
+    const interrupted = interruptedChat.get(active.id);
+    if (interrupted?.generation === active.generation && interrupted.submitting === active.scope && active.scope.mutation()) {
+      void active.scope.refresh();
+    }
+  });
   const attachmentFor = (owner: PiObserver, status: PiWebStatus): ChatFrame | undefined => {
     if (!status.chatUrl || !(status.surface === 'chat' || status.target === 'chat' && status.phase === 'opening')) return;
     const requestId = status.target === 'chat' && (status.phase === 'opening' || status.phase === 'complete')

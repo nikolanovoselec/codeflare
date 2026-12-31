@@ -2062,7 +2062,10 @@ The former REQ-AGENT-112, REQ-AGENT-113, REQ-AGENT-114, REQ-AGENT-117, and REQ-A
 6. A settled Chat with a retained frame and no switch attempt or mutation suppresses the first network or server status-read failure. A consecutive failure is shown without replacing the frame. <!-- @impl: web-ui/src/hooks/usePiWebSurface.ts::createPiWebSurface --> <!-- @impl: web-ui/src/components/Layout.tsx::Layout --> <!-- @test: web-ui/src/__tests__/components/Layout.test.tsx (keeps the open Chat stable across a transient status failure without hiding sustained failure) -->
 7. On browser return online, retrying the attention connection for a retained Chat does not replace its frame. <!-- @impl: web-ui/src/components/PiWebChat.tsx::PiWebChat --> <!-- @test: web-ui/src/__tests__/components/PiWebChat.test.tsx (suppresses events after a cancelled switch and recovers in place after going online) -->
 
-**Constraints:** Outside [MultiView](terminal.md#req-term-012-multiview-virtual-session-workspace), retain at most two Chat frames and show only the selected Chat. MultiView can show one Chat per member.
+**Constraints:**
+
+- Outside [MultiView](terminal.md#req-term-012-multiview-virtual-session-workspace), retain at most two Chat frames and show only the selected Chat.
+- MultiView can show one Chat per member.
 
 **Priority:** P1
 

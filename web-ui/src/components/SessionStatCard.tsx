@@ -60,8 +60,8 @@ const SessionStatCard: Component<SessionStatCardProps> = (props) => {
   const presenceSource = useContext(SessionPresence);
   const connected = () => {
     const source = presenceSource(props.session);
-    if (source !== 'terminal') return props.isActive && source === 'chat-connected';
-    // MultiView and Dashboard may own a connected socket without card selection.
+    // Layout already checks Chat visibility. MultiView has no selected card.
+    if (source !== 'terminal') return source === 'chat-connected';
     return terminalStore.getConnectionState(props.session.id, terminalIdForSession(props.session)) === 'connected';
   };
   const indicator = createMemo(() => sessionCardIndicator(props.session, connected));

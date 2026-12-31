@@ -905,6 +905,32 @@ describe('Layout Component / REQ-AUTH-014 (session expiry handling on 401)', () 
     } finally { vi.mocked(terminalStore.getConnectionState).mockReturnValue('disconnected'); }
   });
 
+  const expectPresence = (sid: string, label: 'ACTIVE' | 'IDLE') => {
+    const card = within(screen.getByTestId(`session-stat-card-${sid}`));
+    expect(card.getByRole('status', { name: label })).toHaveClass(`session-stat-card__dot--${label === 'ACTIVE' ? 'success' : 'idle'}`);
+  };
+  const loadChatPresence = (frame: HTMLIFrameElement) => {
+    const doc = document.implementation.createHTMLDocument();
+    Object.defineProperty(doc, 'URL', { value: frame.src });
+    doc.documentElement.setAttribute('data-codeflare-transcript-readiness', '');
+    const state = { selectedSession: { id: 'native' }, conversationSync: 'checked' };
+    type Controller = { hostUpdated(): void };
+    const controllers = new Set<Controller>();
+    const app = Object.assign(doc.createElement('pi-web-app'), { state,
+      addController: (value: Controller) => controllers.add(value), removeController: (value: Controller) => controllers.delete(value) });
+    doc.body.append(app);
+    const shell = app.attachShadow({ mode: 'open' });
+    shell.innerHTML = '<main class="chat-view"><conversation-layout><chat-view></chat-view></conversation-layout></main>';
+    Object.assign(shell.querySelector('chat-view')!, { sessionId: 'native', historyReady: true });
+    Object.defineProperty(frame, 'contentDocument', { value: doc });
+    fireEvent.load(frame);
+    return (sync: string, selectedId = 'native') => {
+      state.conversationSync = sync;
+      state.selectedSession.id = selectedId;
+      flush(() => controllers.forEach(controller => controller.hostUpdated()));
+    };
+  };
+
   it('REQ-TERM-045 AC1/AC2: only the selected open Chat and current generation can supply live presence', async () => {
     navigationRendering.realHeader = navigationRendering.realTerminalArea = navigationRendering.realDashboard = true;
     const id = 'abcdef0123456789';
@@ -924,35 +950,10 @@ describe('Layout Component / REQ-AUTH-014 (session expiry handling on 401)', () 
         chatUrl: `/api/pi-web/${id}/g/${generation}/a/00000000-0000-4000-8000-000000000001/?session=native&view=chat` } : {});
     });
     const toggle = () => fireEvent.click(screen.getByTestId('session-switcher'));
-    const expectPresence = (sid: string, label: 'ACTIVE' | 'IDLE') => {
-      const card = within(screen.getByTestId(`session-stat-card-${sid}`));
-      expect(card.getByRole('status', { name: label })).toHaveClass(`session-stat-card__dot--${label === 'ACTIVE' ? 'success' : 'idle'}`);
-    };
-    const load = (frame: HTMLIFrameElement) => {
-      const doc = document.implementation.createHTMLDocument();
-      Object.defineProperty(doc, 'URL', { value: frame.src });
-      doc.documentElement.setAttribute('data-codeflare-transcript-readiness', '');
-      const state = { selectedSession: { id: 'native' }, conversationSync: 'checked' };
-      type Controller = { hostUpdated(): void };
-      const controllers = new Set<Controller>();
-      const app = Object.assign(doc.createElement('pi-web-app'), { state,
-        addController: (value: Controller) => controllers.add(value), removeController: (value: Controller) => controllers.delete(value) });
-      doc.body.append(app);
-      const shell = app.attachShadow({ mode: 'open' });
-      shell.innerHTML = '<main class="chat-view"><conversation-layout><chat-view></chat-view></conversation-layout></main>';
-      Object.assign(shell.querySelector('chat-view')!, { sessionId: 'native', historyReady: true });
-      Object.defineProperty(frame, 'contentDocument', { value: doc });
-      fireEvent.load(frame);
-      return (sync: string, selectedId = 'native') => {
-        state.conversationSync = sync;
-        state.selectedSession.id = selectedId;
-        flush(() => controllers.forEach(controller => controller.hostUpdated()));
-      };
-    };
     try {
       render(() => <Layout />);
       const frame = await screen.findByTitle('Pi Chat') as HTMLIFrameElement;
-      const update = load(frame);
+      const update = loadChatPresence(frame);
       toggle();
       expect(frame).not.toBeVisible();
       expectPresence(id, 'IDLE');
@@ -983,7 +984,7 @@ describe('Layout Component / REQ-AUTH-014 (session expiry handling on 401)', () 
       expect(next).not.toBe(frame);
       update('checked');
       expectPresence(id, 'IDLE');
-      load(next);
+      loadChatPresence(next);
       expectPresence(id, 'ACTIVE');
     } finally {
       cleanup(); vi.unstubAllGlobals();
@@ -2613,7 +2614,7 @@ describe('Layout Component / REQ-AUTH-014 (session expiry handling on 401)', () 
       if (id === secondPane && beforeConfirmation) await beforeConfirmation;
       return Response.json(id === secondPane && second === 'terminal'
         ? { phase: 'active', surface: 'terminal' }
-        : { phase: 'active', surface: 'chat', chatUrl: `/api/pi-web/${id}/g/7/a/00000000-0000-4000-8000-000000000001/?view=chat` });
+        : { phase: 'active', surface: 'chat', chatUrl: `/api/pi-web/${id}/g/7/a/00000000-0000-4000-8000-000000000001/?session=native&view=chat` });
     });
     vi.mocked(terminalWorkspaceStore.openMultiView).mockImplementationOnce(() => {
       mockActiveWorkspace = { kind: 'multiview', id: 'multiview:1' };
@@ -2626,6 +2627,40 @@ describe('Layout Component / REQ-AUTH-014 (session expiry handling on 401)', () 
     render(() => <Layout />);
     return writes;
   }
+
+  it('REQ-TERM-045 AC1: MultiView reports each visible Chat connection independently', async () => {
+    navigationRendering.realHeader = true;
+    vi.mocked(terminalWorkspaceStore.getMultiViewCapacity).mockReturnValue(2);
+    vi.mocked(terminalWorkspaceStore.reconcileMultiView).mockReturnValue({ id: 'multiview:1', name: 'MultiView #1',
+      memberSessionIds: [firstPane, secondPane], focusedSessionId: firstPane, layout: '2-split' });
+    try {
+      openGridFixture('chat');
+      const first = await screen.findByTitle('Pi Chat') as HTMLIFrameElement;
+      const updateFirst = loadChatPresence(first);
+      fireEvent.click(screen.getByTestId('session-switcher'));
+      fireEvent.click(screen.getByRole('button', { name: 'Launch MultiView' }));
+      const grid = await screen.findByTestId('terminal-grid');
+      await waitFor(() => expect(within(grid).getAllByTitle('Pi Chat')).toHaveLength(2));
+      const second = within(grid).getAllByTitle('Pi Chat').find(frame => frame !== first) as HTMLIFrameElement;
+      const updateSecond = loadChatPresence(second);
+      expect(first).toBeVisible();
+      expect(second).toBeVisible();
+      fireEvent.click(screen.getByTestId('session-switcher'));
+      expectPresence(firstPane, 'ACTIVE');
+      expectPresence(secondPane, 'ACTIVE');
+      updateFirst('stale');
+      expectPresence(firstPane, 'IDLE');
+      expectPresence(secondPane, 'ACTIVE');
+      updateFirst('checked');
+      updateSecond('stale');
+      expectPresence(firstPane, 'ACTIVE');
+      expectPresence(secondPane, 'IDLE');
+    } finally {
+      cleanup(); vi.unstubAllGlobals();
+      vi.mocked(terminalWorkspaceStore.getMultiViewCapacity).mockReturnValue(0);
+      vi.mocked(terminalWorkspaceStore.reconcileMultiView).mockReturnValue(null);
+    }
+  });
 
   it('REQ-TERM-012: MultiView preserves Chat across mixed panes and return to a single session', async () => {
     let confirm!: () => void;
