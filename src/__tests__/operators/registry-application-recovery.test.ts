@@ -141,6 +141,11 @@ async function seedHead(f: Awaited<ReturnType<typeof seed>>) {
   f.operator.managers = { users: [...f.operator.invokers.users], groups: [] };
   // Management requires both deployment eligibility and the operator grant.
   f.controls.managers = { users: [...f.operator.managers.users], groups: [] };
+  const selected = { ...f.controls.managers, mode: 'selected' };
+  const denied = { mode: 'nobody', users: [], groups: [] };
+  const limits = { inference: false, githubRead: true, githubWrite: true, httpHosts: [], portalTools: [], r2: false, automatic: false };
+  Object.assign(f.controls, { permissions: { use: selected, createPrivate: selected, schedule: denied, manageShared: selected },
+    capabilityLimits: { private: limits, curated: limits } });
   f.state.storage.sql.exec('UPDATE operator_management_controls SET data=? WHERE id=1', JSON.stringify(f.controls));
   f.saveOperator();
   f.installation.enabled = true;
@@ -211,6 +216,25 @@ async function refusedState(response: unknown, key: string) {
 }
 
 describe('REQ-OPERATOR-043: personal installation boundaries', () => {
+  it('REQ-OPERATOR-014: private pins cannot claim curated trust and reductions stop already-enabled installations', () => headFixture(async f => {
+    const { registry, state } = f;
+    const id = 'private-installation';
+    const personal = { ...f.installation, id, personalOwnerKey: f.a.ownerKey, source: 'curated', trust: 'curated' };
+    state.storage.sql.exec('INSERT INTO operator_installations VALUES(?,?,?,?,?)', id, f.operator.id, id, 1, JSON.stringify(personal));
+    const controls = await registry.getManagementControls();
+    const allowed = controls.capabilityLimits!.curated;
+    const reduced = { ...allowed, githubWrite: false };
+    const actor = { email: f.a.human.email, expiresAt: f.a.deadline };
+    expect((await registry.resolveManagementExecution(id, f.a.ownerKey)).ok).toBe(true);
+    expect((await registry.setManagementControls({ ...controls, capabilityLimits: { private: reduced, curated: allowed } }, actor)).ok).toBe(true);
+    expect((await registry.resolveManagementExecution(id, f.a.ownerKey)).ok).toBe(false);
+    expect((await registry.resolveManagementExecution(f.installation.id)).ok).toBe(true);
+    expect((await registry.setManagementControls(controls, actor)).ok).toBe(false);
+    const next = await registry.getManagementControls();
+    expect((await registry.setManagementControls({ ...next, capabilityLimits: { private: allowed, curated: reduced } }, actor)).ok).toBe(true);
+    expect((await registry.resolveManagementExecution(f.installation.id)).ok).toBe(false);
+    expect((await registry.resolveManagementExecution(id, f.a.ownerKey)).ok).toBe(true);
+  }));
   it('keeps owner pins private through configuration, admission and receipt replay', () => headFixture(async f => {
     const { registry, state } = f;
     const pin = await registry.getManagementReleases(f.operator.id);

@@ -119,7 +119,12 @@ export const getManagementChoices = (installationId?: string) => request(
 const audienceSchema = grantSchema.extend({ mode: z.enum(['nobody', 'everyone', 'selected']) });
 const permissionsSchema = z.object({ use: audienceSchema, createPrivate: audienceSchema, schedule: audienceSchema, manageShared: audienceSchema });
 export type OperatorPermissions = z.infer<typeof permissionsSchema>;
+const sourceLimitsSchema = z.strictObject({ inference: z.boolean(), githubRead: z.boolean(), githubWrite: z.boolean(),
+  httpHosts: z.array(z.string()).max(128), portalTools: z.array(z.string()).max(32), r2: z.boolean(), automatic: z.boolean() });
+const capabilityLimitsSchema = z.strictObject({ private: sourceLimitsSchema, curated: sourceLimitsSchema });
+export type OperatorCapabilityLimits = z.infer<typeof capabilityLimitsSchema>;
 const accessSchema = z.object({ revision: z.number().int().nonnegative(), managers: grantSchema, permissions: permissionsSchema.optional(),
+  capabilityLimits: capabilityLimitsSchema.optional(),
   ceiling: z.object({ capabilities: z.array(z.string()).max(32), resourceProfileIds: z.array(z.string()).max(128), sourceResponseBytes }) });
 export type ManagementAccess = z.infer<typeof accessSchema>;
 export const getManagementAccess = () => request('/access', accessSchema);

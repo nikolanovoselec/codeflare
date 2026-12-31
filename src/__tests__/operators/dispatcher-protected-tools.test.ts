@@ -567,6 +567,20 @@ describe('REQ-OPERATOR-004/062: Dispatcher caller authority and routing', () => 
     });
   }, protectedTools));
 
+  const restricted = { inference: true, githubRead: false, githubWrite: false, r2: false, automatic: false,
+    portalTools: [], httpHosts: ['*.approved.example.test'] };
+  it('REQ-OPERATOR-014: a source ceiling narrows HTTPS destinations without granting GitHub or R2', () => fixture(async f => {
+    const events = await recipients(f, modes[0]);
+    for (const [index, url] of [release, 'https://approved.example.test/', 'https://x.approved.example.test.attacker.test/',
+      `${ownR2}/${bucket}/inputs/brief.json`].entries()) {
+      expect((await readThroughParent(f, url, `deny-${index}`)).status).toBe(403);
+    }
+    expect(events).toEqual([]);
+    const allowed = 'https://service.approved.example.test/evidence';
+    expect((await readThroughParent(f, allowed, 'approved')).ok).toBe(true);
+    expect(events.map(event => event.url)).toEqual([allowed]);
+  }, { ...protectedTools, sourceLimits: restricted }));
+
   it('a usable scoped R2 key does not turn an exempt route into a Dispatcher storage grant', () => fixture(async f => {
     const events = await recipients(f, { policy: 'active', bound: false });
     const url = `${ownR2}/${bucket}/inputs/brief.json`;
@@ -621,6 +635,13 @@ describe('REQ-OPERATOR-004/062: Dispatcher caller authority and routing', () => 
     return vi.spyOn(portalTokens, 'getMcpPortalGrant').mockImplementation(async (_env, owner, selected) =>
       owner === bucket && selected.url === portal.url ? { id: 'connection', tokens: { access_token: 'PRIVATE_portal' } } as portalTokens.PortalGrant : null);
   };
+  it('REQ-OPERATOR-014: exact Portal declarations cannot override source restrictions', () => fixture(async f => {
+    const events = await recipients(f, modes[0]);
+    connected();
+    expect((await f.capability.fetch(wire('mcp', mcpCall))).status).toBe(403);
+    expect(events).toEqual([]);
+  }, { ...withPortal, sourceLimits: restricted }));
+
   it.each(['fetch only', 'undeclared', 'before answer', 'another tool', 'another portal', 'forged URL'])(
     'denies an unauthorized portal call before sending: %s', fault => fixture(async f => {
       const events = await recipients(f, modes[0], undefined, fault !== 'before answer');

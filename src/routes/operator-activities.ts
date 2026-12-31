@@ -186,7 +186,7 @@ app.get('/installations', async c => {
     }
     const supportedAutomatic = !!preview?.application?.schedule;
     const canActivateAutomaticRuns = rights.schedule && platformAdmin && invoke && approved && supportedAutomatic
-      && selection !== null && selection.operator.enabled && settings?.automaticRuns === true;
+      && selection !== null && selection.sourceLimits?.automatic !== false && selection.operator.enabled && settings?.automaticRuns === true;
     items.push({ id: installation.id, operatorId: operator.id, profile: operator.profile,
       name: preview?.name ?? release?.name ?? operator.name ?? operator.id,
       installationName: installation.name, revision: installation.revision, enabled: installation.enabled, approved,
@@ -228,7 +228,8 @@ app.post('/automatic/activation', async c => {
     throw new AppError('FORBIDDEN', 403, 'Administrator session unavailable');
   }
   const selected = await c.get('registry').resolveManagementExecution(command.installationId);
-  if (!selected.ok || selected.value.operator.profile !== 'dispatcher' || selected.value.installation.revision !== command.revision
+  if (!selected.ok || selected.value.operator.profile !== 'dispatcher' || selected.value.sourceLimits?.automatic === false
+    || selected.value.installation.revision !== command.revision
     || !canInvokeOperator(authority.human, selected.value.operator)) {
     throw new AppError('CONFLICT', 409, 'Installation is unavailable or changed');
   }

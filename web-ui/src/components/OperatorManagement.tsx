@@ -79,6 +79,7 @@ function failure(error: unknown, mutation = false): string {
       case 'DISPATCHER_INFERENCE_DENIED': return 'Check your invocation permission, inference restrictions and support for the configured default before activating.';
       case 'DISPATCHER_SETUP_UNAVAILABLE': return 'Inference setup could not be verified. Refresh before activating again.';
       case 'DISPATCHER_GITHUB_REQUIRED': return 'Connect GitHub with write access to each configured repository. Signing in to Codeflare alone does not grant repository access.';
+      case 'OPERATOR_CAPABILITY_LIMIT': return 'The release requires an action blocked by Capability Limits. Ask an administrator to review the permissions for this source.';
       case 'DISPATCHER_GITHUB_UNAVAILABLE': return 'Repository access could not be verified. Refresh before activating again.';
     }
   }
@@ -926,6 +927,46 @@ const OperatorDetail: Component<{ detail: api.ManagementDetail; choices?: api.Ma
   </>;
 };
 
+const emptySourceLimits = (): api.OperatorCapabilityLimits['private'] => ({ inference: false, githubRead: false,
+  githubWrite: false, r2: false, automatic: false, httpHosts: [], portalTools: [] });
+const limitActions = [
+  ['inference', 'Inference'], ['githubRead', 'GitHub reads'], ['githubWrite', 'GitHub writes'],
+  ['r2', 'R2 storage'], ['automatic', 'Automatic runs'],
+] as const;
+const CapabilityLimits: Component<{ value: api.OperatorCapabilityLimits; capabilities: string[];
+  onChange: (limits: api.OperatorCapabilityLimits) => void }> = props => {
+  const allowed = (name: string) => props.capabilities.includes(name);
+  return <For each={['private', 'curated'] as const}>{source => {
+    const rule = () => props.value[source];
+    const patch = (change: Partial<api.OperatorCapabilityLimits['private']>) =>
+      props.onChange({ ...props.value, [source]: { ...rule(), ...change } });
+    const available = (action: typeof limitActions[number][0]) => {
+      if (action === 'inference') return allowed('inference');
+      if (action === 'r2') return source === 'curated' && allowed('storage');
+      if (action === 'automatic') return true;
+      return allowed('fetch') && (action !== 'githubWrite' || rule().githubRead);
+    };
+    return <fieldset class="operator-fields"><legend>{source === 'private' ? 'Private operators' : 'Curated operators'}</legend>
+      <div class="admin-checkbox-list operator-choice-list"><For each={limitActions}>{([action, label]) =>
+        <label class="admin-toggle-field"><input type="checkbox" checked={rule()[action]} disabled={!available(action) && !rule()[action]}
+          onChange={event => patch({ [action]: event.currentTarget.checked,
+            ...(action === 'githubRead' && !event.currentTarget.checked && { githubWrite: false }) })} /><span>{label}</span></label>
+      }</For></div>
+      <p class="admin-help-text">GitHub writes require reads and a connected account. R2 is available only for supported Conductor storage. Automatic runs also require Schedule permission and consent.</p>
+      <fieldset disabled={!allowed('fetch') && !rule().httpHosts.length}>
+        <LineField label="Allowed HTTPS hosts" values={rule().httpHosts} onChange={httpHosts => patch({ httpHosts })}
+          hint="One hostname per line. *.example.com allows subdomains only. Leave empty to block general requests." />
+      </fieldset>
+      <For each={Array.from(new Set([...props.capabilities.filter(value => value.startsWith('mcp:')), ...rule().portalTools]))}>{tool =>
+        <label class="admin-toggle-field"><input type="checkbox" checked={rule().portalTools.includes(tool)}
+          disabled={!(allowed('fetch') && allowed(tool)) && !rule().portalTools.includes(tool)}
+          onChange={event => patch({ portalTools: event.currentTarget.checked ? [...rule().portalTools, tool] : rule().portalTools.filter(item => item !== tool) })} />
+          <span>{tool}{!allowed(tool) ? ' · unavailable — deselect to remove' : ''}</span></label>
+      }</For>
+    </fieldset>;
+  }}</For>;
+};
+
 const permissionFields = [
   ['use', 'Use operators', 'Activate and run permitted operators. Each shared operator still needs a runner grant.'],
   ['createPrivate', 'Create private operators', 'Create or import an operator for your own account. Running it also requires Use operators.'],
@@ -939,6 +980,9 @@ export const ManagementAccessPanel: Component = () => {
   const [permissions, setPermissions] = createSignal<api.OperatorPermissions>();
   const [managers, setManagers] = createSignal(emptyGrant());
   const [capabilities, setCapabilities] = createSignal<string[]>([]);
+  const [limits, setLimits] = createSignal<api.OperatorCapabilityLimits>();
+  const portals = () => capabilities().filter(name => name.startsWith('mcp:'));
+  const unavailable = (name: string) => !name.startsWith('mcp:') && !choices()?.capabilities.includes(name);
   const [resources, setResources] = createSignal('');
   const [sourceResponseBytes, setSourceResponseBytes] = createSignal<number>();
   const [loading, setLoading] = createSignal(true);
@@ -950,7 +994,7 @@ export const ManagementAccessPanel: Component = () => {
   onCleanup(() => { active = false; });
   function populate(value: api.ManagementAccess) {
     setCurrent(value); setPermissions(value.permissions); setManagers(value.managers); setCapabilities(value.ceiling.capabilities); setResources(value.ceiling.resourceProfileIds.join('\n'));
-    setSourceResponseBytes(value.ceiling.sourceResponseBytes);
+    setSourceResponseBytes(value.ceiling.sourceResponseBytes); setLimits(value.capabilityLimits);
   }
   async function load() {
     setLoading(true); setError('');
@@ -967,7 +1011,7 @@ export const ManagementAccessPanel: Component = () => {
     setBusy(true); setError(''); setNotice('');
     try {
       const shared = permissions()?.manageShared;
-      const value = await api.saveManagementAccess({ revision: current()!.revision, permissions: permissions(),
+      const value = await api.saveManagementAccess({ revision: current()!.revision, permissions: permissions(), capabilityLimits: limits(),
         managers: shared ? { users: shared.users, groups: shared.groups } : managers(),
         ceiling: { ...current()!.ceiling, capabilities: capabilities(), resourceProfileIds: lines(resources()),
           ...(sourceResponseBytes() !== undefined ? { sourceResponseBytes: sourceResponseBytes() } : {}) } });
@@ -995,16 +1039,23 @@ export const ManagementAccessPanel: Component = () => {
           </fieldset>;
         }}</For>
       </Show>
+      <h3>Capability Limits</h3>
       <fieldset class="operator-fields"><legend>Maximum allowed actions</legend><p class="admin-help-text">These are upper limits, not permission to run an operator. Each operator and installation may narrow them; the person starting a run must also be authorized.</p>
-        <div class="admin-checkbox-list operator-choice-list"><For each={choices()?.capabilities ?? []}>{capability => <label class="admin-toggle-field"><input type="checkbox" checked={capabilities().includes(capability)} onChange={event => setCapabilities(values => event.currentTarget.checked ? [...values, capability] : values.filter(value => value !== capability))} /><span class="admin-form-field"><strong>{capabilityTitle[capability] ?? capability}</strong><small class="admin-help-text">{capabilityHelp[capability] ?? 'Restricted operator action'}</small></span></label>}</For>
-          <For each={capabilities().filter(value => !choices()?.capabilities.includes(value))}>{item => <label class="admin-toggle-field"><input type="checkbox" checked onChange={() => setCapabilities(values => values.filter(value => value !== item))} /><span>{item} · unavailable — deselect to remove</span></label>}</For></div>
+        <div class="admin-checkbox-list operator-choice-list"><For each={choices()?.capabilities.filter(name => !name.startsWith('mcp:')) ?? []}>{capability => <label class="admin-toggle-field"><input type="checkbox" checked={capabilities().includes(capability)} onChange={event => setCapabilities(values => event.currentTarget.checked ? [...values, capability] : values.filter(value => value !== capability))} /><span class="admin-form-field"><strong>{capabilityTitle[capability] ?? capability}</strong><small class="admin-help-text">{capabilityHelp[capability] ?? 'Restricted operator action'}</small></span></label>}</For>
+          <For each={capabilities().filter(unavailable)}>{item => <label class="admin-toggle-field"><input type="checkbox" checked onChange={() => setCapabilities(values => values.filter(value => value !== item))} /><span>{item} · unavailable — deselect to remove</span></label>}</For></div>
       </fieldset>
       <SourceResponseField label="Largest Dispatcher source response (bytes)" value={sourceResponseBytes()} max={api.MAX_SOURCE_RESPONSE_BYTES} onChange={setSourceResponseBytes} />
+      <LineField label="Allowed MCP Portal tools" values={portals()} onChange={values => setCapabilities(previous => [...previous.filter(item => !item.startsWith('mcp:')), ...values])}
+        hint="One exact mcp:portal:tool per line. Requires mediated requests, package approval and the owner’s connection." />
+      <p class="admin-help-text">Private installations start blocked. Separate limits also apply to existing shared operators. Saving a reduction can stop their next run. These rules cannot grant access beyond the environment, package or installation.</p>
+      <Show when={limits()} fallback={<button type="button" class="admin-secondary-button" onClick={() => setLimits({ private: emptySourceLimits(), curated: emptySourceLimits() })}>Set separate capability limits</button>}>
+        <CapabilityLimits value={limits()!} capabilities={capabilities()} onChange={setLimits} />
+      </Show>
       <Show when={choices()?.allowGroups !== false}><details class="operator-scope-details"><summary>Conductor request IDs (advanced)</summary>
         <p class="admin-help-text">These are allowed names for Conductor requests, not profiles you create. At installation, an administrator selects one allowed ID. On every run, the requested session and storage must both name that same allowed ID or the run is denied. This does not create a session or configure storage; Codeflare builds those resources under its existing permissions. Dispatcher does not use these IDs.</p>
         <LineField label="Allowed request IDs" values={lines(resources())} onChange={values => setResources(values.join('\n'))} hint="One ID per line. Keep review-profile unless the package contract requires a different name; removing an ID can prevent installed runs." />
       </details></Show>
-      <div class="operator-actions"><button type="submit" class="admin-primary-button" disabled={!choices() || !validSourceBytes(sourceResponseBytes(), api.MAX_SOURCE_RESPONSE_BYTES) || capabilities().some(value => !choices()?.capabilities.includes(value))}>Save management access</button></div>
+      <div class="operator-actions"><button type="submit" class="admin-primary-button" disabled={!choices() || !validSourceBytes(sourceResponseBytes(), api.MAX_SOURCE_RESPONSE_BYTES) || capabilities().some(unavailable) || portals().some(name => !/^mcp:[a-z][a-z0-9_-]{0,63}:[A-Za-z0-9_.-]+$/.test(name))}>Save management access</button></div>
     </fieldset></form></Show>
   </section>;
 };

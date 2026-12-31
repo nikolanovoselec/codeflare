@@ -26,7 +26,7 @@ const artifactPath = z.string().refine(value => canonicalPath(value, true));
 const version = z.string().min(1).max(128);
 const capability = z.enum(['session', 'pi', 'storage', 'inference', 'fetch']);
 export const operatorCapabilityChoices = capability.options;
-const portalTool = z.string().max(128).regex(/^mcp:[a-z][a-z0-9_-]{0,63}:[A-Za-z0-9_.-]+$/);
+export const portalTool = z.string().max(128).regex(/^mcp:[a-z][a-z0-9_-]{0,63}:[A-Za-z0-9_.-]+$/);
 
 /** Application-owned configuration metadata, never an authority grant. */
 const configurationPointer = z.string().min(2).max(512).refine(value => value.startsWith('/')

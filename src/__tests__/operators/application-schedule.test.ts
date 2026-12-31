@@ -209,6 +209,13 @@ beforeEach(() => { vi.useFakeTimers(); vi.setSystemTime(epoch); });
 afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
 describe('application-only release brief', () => {
+  it('REQ-OPERATOR-014: source automation permission is independent of saved configuration and consent', async () => {
+    const f = briefSchedule();
+    Object.assign(f.selection, { sourceLimits: { inference: true, githubRead: true, githubWrite: true,
+      r2: false, httpHosts: [], portalTools: [], automatic: false } });
+    expect((await f.activate()).ok).toBe(false);
+    expect(f.deliveries.size).toBe(0);
+  });
   it('REQ-OPERATOR-003: revoking the onboarding owner before a due delivery prevents admission', async () => {
     const f = briefSchedule();
     const kv = createMockKV();

@@ -51,6 +51,7 @@ function pins(selection: ManagementExecutionSelection): Pins {
     operatorRevision: selection.operator.revision, releaseId: selection.release.id, bundleDigest: selection.release.bundleDigest };
 }
 function settings(selection: ManagementExecutionSelection) {
+  if (selection.sourceLimits && !selection.sourceLimits.automatic) return null;
   if (selection.operator.profile !== 'dispatcher' || selection.release.applicationVersion !== 3
     || !selection.installation.enabled || !selection.release.approved
     || selection.installation.releaseId !== selection.release.id) return null;

@@ -6,6 +6,8 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 
 ## 2026-12-31
 
+- REQ-OPERATOR-014/068/101/224: Apply administrator-defined private and curated limits to package admission, protected operations, retained reads and schedules. Keep existing shared policies and transport restrictions intact.
+
 - REQ-OPERATOR-008/013/045/049: Separate Use, Create private, Schedule and Manage shared audiences under Administration → Operators → Access & Permissions. Check current permissions before owner reads, catalog pagination, scheduling and execution.
 
 - REQ-OPERATOR-007/075/100/102/105: Onboarding Dispatcher uses the execution owner’s saved Pi-native login, model and reasoning without Gateway fallback. Check declared GitHub write targets with the separately connected owner grant before activation.

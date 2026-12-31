@@ -102,6 +102,23 @@ afterEach(() => vi.unstubAllGlobals());
 
 // REQ-OPERATOR-101: Operator budget policy.
 describe('REQ-OPERATOR-045: delegated management and invocation', () => {
+  it('REQ-OPERATOR-068: source limits reject unsupported capabilities, authority escalation and malformed hosts', async () => withApi(async request => {
+    actor.role = 'admin';
+    const path = '/api/operator-management/access';
+    const limits = { inference: false, githubRead: true, githubWrite: false, httpHosts: ['example.test'], portalTools: [], r2: false, automatic: false };
+    const controls = { revision: 0, managers: registration.managers, ceiling: { capabilities: ['fetch'], resourceProfileIds: [] },
+      capabilityLimits: { private: limits, curated: { ...limits, githubWrite: true } } };
+    for (const change of [{ inference: true }, { r2: true }, { githubRead: false, githubWrite: true },
+      { httpHosts: ['*'] }, { httpHosts: ['file:///tmp'] }, { portalTools: ['mcp:research:lookup'] }, { trust: 'curated' }]) {
+      expect((await request(path, 'POST', { ...controls, capabilityLimits: { ...controls.capabilityLimits,
+        private: { ...limits, ...change } } })).ok).toBe(false);
+    }
+    expect((await request(path, 'POST', controls)).status).toBe(200);
+    expect(await (await request(path)).json()).toMatchObject({ revision: 1, capabilityLimits: controls.capabilityLimits });
+    expect((await request('/api/operator-management/operators', 'POST', { ...registration, sourceLimits: limits })).status).toBe(400);
+    actor.role = 'user';
+    expect((await request(path, 'POST', { ...controls, revision: 1 })).status).toBe(404);
+  }));
   it('REQ-OPERATOR-013: only administrators set independent audiences; saved permissions survive older writes', async () => withApi(async (request, registry) => {
     const nobody = { mode: 'nobody', users: [], groups: [] };
     const everyone = { ...nobody, mode: 'everyone' };

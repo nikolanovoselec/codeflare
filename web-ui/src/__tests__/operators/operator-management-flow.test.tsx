@@ -384,6 +384,22 @@ describe('REQ-OPERATOR-049: management decisions and recovery', () => {
     expect(within(global).getByRole('textbox', { name: /Allowed request IDs/i })).toHaveValue('review-profile');
   });
 
+  it('REQ-OPERATOR-224: keeps private capability limits independent from curated limits without granting direct storage', async () => {
+    const limits = { inference: false, githubRead: true, githubWrite: false, httpHosts: [], portalTools: [], r2: false, automatic: false };
+    const controls = { revision: 1, managers: grant, ceiling: { capabilities: ['fetch'], resourceProfileIds: [] },
+      capabilityLimits: { private: limits, curated: { ...limits, githubWrite: true } } };
+    let saved: unknown;
+    serve = (_url, init) => { if (init?.method === 'POST') saved = JSON.parse(String(init.body)); return json(controls); };
+    render(() => <ManagementAccessPanel />);
+    const panel = await screen.findByRole('group', { name: 'Private operators' });
+    expect(within(panel).getByRole('checkbox', { name: 'GitHub writes' })).not.toBeChecked();
+    expect(within(panel).getByRole('checkbox', { name: 'Inference' })).toBeDisabled();
+    expect(within(panel).getByRole('checkbox', { name: 'R2 storage' })).toBeDisabled();
+    fireEvent.click(within(panel).getByRole('checkbox', { name: 'GitHub reads' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save management access' }));
+    await waitFor(() => expect(saved).toMatchObject({ capabilityLimits: { private: { ...limits, githubRead: false },
+      curated: controls.capabilityLimits.curated } }));
+  });
   it('REQ-OPERATOR-049: administrators edit four independent audiences in Operators; managers cannot see the editor', async () => {
     const denied = { mode: 'nobody', users: [], groups: [] };
     const permissions = { use: denied, createPrivate: denied, schedule: denied, manageShared: { mode: 'selected', ...grant } };

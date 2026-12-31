@@ -165,6 +165,7 @@ export async function fixture(test: (f: {
   changeInferenceAuthority: (field: 'route' | 'installation' | 'digest') => void;
 }) => Promise<void>, options: { delegated?: boolean; humanLifetimeSeconds?: number; repositoryOnly?: boolean;
   capabilities?: string[]; githubApiHost?: string;
+  sourceLimits?: import('../../../operators/policy').OperatorSourceLimits;
   sourceResponseBytes?: number; installationSourceResponseBytes?: number; sourceBody?: string; sourceDelayMs?: number; inferenceBody?: string; inferenceRequestBytes?: number; inferenceMessageLimit?: number; operationLimit?: number; loggingEnabled?: boolean;
   capacityPolicy?: DispatcherCapacityPolicy;
   recovery?: boolean; receiptFixture?: boolean;
@@ -212,7 +213,8 @@ export async function fixture(test: (f: {
     const fixtureInstallationId = options.applicationId ? `${fixtureOperatorId}-installation` : 'installation';
     const fixtureReleaseId = options.applicationId ? `${fixtureOperatorId}-release` : 'release';
     let inferenceAttempts = 0;
-    const selection = { controlsRevision: 1, installation: { id: fixtureInstallationId, operatorId: fixtureOperatorId, revision: 1,
+    const selection = { controlsRevision: 1, ...(options.sourceLimits && { sourceLimits: options.sourceLimits }),
+      installation: { id: fixtureInstallationId, operatorId: fixtureOperatorId, revision: 1,
       enabled: true, ...(options.nativeInference && !options.nativeProviderDefault ? { piReasoningOverride: 'low' } : {}),
       policy: options.installationSourceResponseBytes === undefined ? policy
         : { ...policy, sourceResponseBytes: options.installationSourceResponseBytes },

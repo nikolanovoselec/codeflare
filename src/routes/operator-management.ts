@@ -6,8 +6,8 @@ import { authMiddleware, type AuthVariables } from '../middleware/auth';
 import { authenticateRequest, canManageOperator, operatorRights, parseAccessGroups, canInvokeOperator } from '../lib/access';
 import { getAllUsers } from '../lib/access-policy';
 import { SETUP_KEYS } from '../lib/kv-keys';
-import { operatorCapabilityChoices } from '../operators/distribution';
-import { inferencePolicySchema } from '../operators/policy';
+import { operatorCapabilityChoices, portalTool } from '../operators/distribution';
+import { capabilityLimitsSchema, inferencePolicySchema, limitsWithinEnvironment, sourceRestriction } from '../operators/policy';
 import { recoveryEntries, parseRecoveryCursor, RECOVERY_CURSOR_MAX_CHARS } from '../operators/application-recovery';
 import { OperatorInferenceSelectionError, resolveDispatcherDefault } from '../operators/inference-selection';
 import { DispatcherSdkSettingsUnconfiguredError, readDispatcherSdkFiles } from '../operators/dispatcher-sdk-storage';
@@ -70,7 +70,7 @@ const audience = grant.extend({ mode: z.enum(['nobody', 'everyone', 'selected'])
   .refine(value => value.mode === 'selected' || (!value.users.length && !value.groups.length));
 const permissions = z.strictObject({ use: audience, createPrivate: audience, schedule: audience, manageShared: audience });
 const controlsBody = z.strictObject({ revision: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER), managers: grant,
-  permissions: permissions.optional(),
+  permissions: permissions.optional(), capabilityLimits: capabilityLimitsSchema.optional(),
   ceiling: z.strictObject({ capabilities: policy.shape.capabilities, resourceProfileIds: z.array(z.string().regex(ID)).max(128)
     .refine(values => new Set(values).size === values.length), sourceResponseBytes: policy.shape.sourceResponseBytes }),
   boundaryActions: z.array(z.strictObject({
@@ -290,6 +290,8 @@ function dispatcherRoutes(c: Context<RouteEnv>, context: HumanContext) {
 
 async function requireDispatcherSetup(c: Context<RouteEnv>, selection: ManagementExecutionSelection) {
   const application = selection.release.applicationJson && JSON.parse(selection.release.applicationJson);
+  const blocked = sourceRestriction(selection.sourceLimits, selection.release.requestedCapabilities, !!application?.githubWriteRepositoriesPath);
+  if (blocked) throw new AppError('OPERATOR_CAPABILITY_LIMIT', 409, `Capability Limits do not allow ${blocked}.`);
   if (application?.githubWriteRepositoriesPath) {
     const { operator, installation, release } = selection;
     if (!c.get('operatorHuman').rights.sharedUse || !canInvokeOperator(c.get('operatorHuman').human, operator) || !operator.policy.capabilities.includes('fetch')
@@ -358,7 +360,8 @@ app.get('/options', async c => {
     canRegister: context.platformAdmin || !context.controls.permissions, users: [...new Set(users.map(user => user.toLowerCase()))].sort(),
     groups: configuredGroups.filter(id => verifiedGroups.has(id)).map(id => ({ issuer: context.human.issuer, id })),
     unresolvedGroups: context.platformAdmin ? configuredGroups.filter(group => !verifiedGroups.has(group)) : [],
-    capabilities: context.sessionJwt === undefined ? operatorCapabilityChoices : ['fetch', 'inference'],
+    capabilities: [...(context.sessionJwt === undefined ? operatorCapabilityChoices : ['fetch', 'inference']),
+      ...context.controls.ceiling.capabilities.filter(value => portalTool.safeParse(value).success)],
     resourceProfileIds: context.sessionJwt === undefined ? context.controls.ceiling.resourceProfileIds : [],
     ceiling: context.controls.ceiling };
   if (new TextEncoder().encode(JSON.stringify(value)).byteLength > 64 * 1024) {
@@ -401,6 +404,10 @@ app.get('/access', async c => {
 app.post('/access', async c => {
   if (!c.get('operatorHuman').platformAdmin) denied();
   const input = await parseJsonBody(c, controlsBody);
+  const supported: readonly string[] = operatorCapabilityChoices;
+  if (input.ceiling.capabilities.some(value => !supported.includes(value) && !portalTool.safeParse(value).success)
+    || input.capabilityLimits && !limitsWithinEnvironment(input.capabilityLimits, input.ceiling.capabilities,
+      c.get('operatorHuman').sessionJwt === undefined)) throw new ValidationError('Invalid Operator capability limits');
   if (c.get('operatorHuman').sessionJwt !== undefined && (!input.permissions || Object.values(input.permissions).some(rule => rule.groups.length)
     || input.managers.groups.length || input.boundaryActions?.length
     || input.ceiling.resourceProfileIds.length || input.ceiling.capabilities.some(name => ['pi', 'storage', 'session'].includes(name)))) denied();

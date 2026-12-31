@@ -3336,7 +3336,8 @@ export class OperatorActivity extends Agent {
     try {
       const plan = await this.#readRuntimePlan();
       if (!plan) return false;
-      const { authority } = await authorizeDispatcherPlan(plan, this.#appEnv, 'fetch');
+      const { authority, sourceLimits } = await authorizeDispatcherPlan(plan, this.#appEnv, 'fetch');
+      if (sourceLimits && (!sourceLimits.githubRead || method !== 'GET' && !sourceLimits.githubWrite)) return false;
       if (await resolveBucketName(this.#appEnv, authority.human.email) !== bucket) return false;
       return await this.ctx.storage.transaction(async tx => {
         const record = await tx.get<AdmissionState>('admission');
@@ -3520,7 +3521,8 @@ export class OperatorActivity extends Agent {
         // Recheck the proven original destination outside the storage transaction.
         // Metadata and resolution acknowledgements do not release source bytes.
         if (!(receiptResult instanceof Response)) {
-          await authorizeDispatcherDestination(this.#appEnv, new URL(receiptResult.url));
+          const { sourceLimits } = await authorizeDispatcherPlan(plan, this.#appEnv, 'fetch');
+          await authorizeDispatcherDestination(this.#appEnv, new URL(receiptResult.url), false, sourceLimits);
           if (!await receiptAuthorized()) return denied('authority-unverified');
         }
         // Retained bytes can outlive the deadline while storage or digest verification awaits.

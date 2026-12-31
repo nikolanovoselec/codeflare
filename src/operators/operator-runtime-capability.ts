@@ -23,6 +23,8 @@ import type { OperatorAdmissionReceipt, ManagementAdmissionReceipt } from './reg
 import { hasApplicationWorkflow } from './application-workflow';
 import { operatorOwnerKey } from './browser-activity';
 import { applicationWriteRepositories } from './application-configuration';
+import type { OperatorSourceLimits } from './policy';
+import { decideOperatorNetwork } from './interception-policy';
 import { parsePinnedOperatorManifest } from './distribution';
 
 const DEFAULT_DISPATCHER_BODY_BYTES = dispatcherCapacities().dispatcherRequestBytes;
@@ -179,6 +181,12 @@ export async function authorizeDispatcherPlan(plan: OperatorRuntimePlan, env: En
     || selected.value.operator.id !== pinned.operator.id
     || selected.value.operator.repositoryId !== pinned.operator.repositoryId
     || selected.value.operator.profile !== 'dispatcher') throw new Error('Dispatcher installation changed');
+  const sourceLimits = selected.value.sourceLimits;
+  if ((ownerKey !== undefined && !sourceLimits) || JSON.stringify(sourceLimits) !== JSON.stringify(pinned.sourceLimits)
+    || sourceLimits && (authority.delegation && !sourceLimits.automatic || capability === 'inference' && !sourceLimits.inference
+      || capability?.startsWith('mcp:') && !sourceLimits.portalTools.includes(capability))) {
+    throw new DispatcherRefusal('policy-denied', 'Operator capability limits denied');
+  }
   const policies = [pinned.installation.policy, pinned.operator.policy,
     selected.value.installation.policy, selected.value.operator.policy];
   if (capability) {
@@ -227,15 +235,21 @@ export async function authorizeDispatcherPlan(plan: OperatorRuntimePlan, env: En
   if (human.expiresAt * 1000 <= Date.now() || plan.deadline <= Date.now()
     || (delegation && schedule !== undefined && !inOperatorAudience(human, schedule))
     || !canInvokeOperator(human, selected.value.operator)) throw new Error('Dispatcher invoker denied');
-  return { authority: { ...authority, human }, routingGroups, delegation, parent, policy: pinned.installation.policy,
+  return { authority: { ...authority, human }, routingGroups, delegation, parent, sourceLimits, policy: pinned.installation.policy,
     inferencePolicies: policies };
 }
 
 /** Non-sending check shared by live requests, journal hits and retained GET receipts. */
-export async function authorizeDispatcherDestination(env: Env, url: URL, publisher = false) {
+export async function authorizeDispatcherDestination(env: Env, url: URL, publisher = false,
+  limits?: OperatorSourceLimits, method = 'GET') {
+  const github = interceptedGithubHosts(env).includes(url.hostname);
+  if (limits && !(github ? limits.githubRead && (method === 'GET' || limits.githubWrite)
+    : decideOperatorNetwork({ networkHosts: limits.httpHosts }, url.hostname).allowed)) {
+    throw new DispatcherRefusal('policy-denied', 'Operator destination exceeds capability limits');
+  }
   // Never let a transparent GET acquire a platform credential or a portal grant.
   // Only canonical repository paths and public publisher lookups use GitHub auth.
-  if (interceptedGithubHosts(env).includes(url.hostname) && !publisher && (url.origin !== dispatcherGithubApiOrigin(env)
+  if (github && !publisher && (url.origin !== dispatcherGithubApiOrigin(env)
     || !/^\/(?:repos\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+(?:\/|$)|users\/[A-Za-z0-9_-]+(?:%5[Bb]bot%5[Dd])?$)/.test(url.pathname)
     || /%(?:25|2e|2f|5c)/i.test(url.pathname))) {
     throw new DispatcherRefusal('policy-denied', 'GitHub resource denied');
@@ -371,7 +385,7 @@ export async function createDispatcherOperation(input: {
 }): Promise<() => Promise<Response>> {
   const { plan, env, operation } = input;
   const limits = dispatcherCapacities(isManagementReceipt(plan.receipt) ? plan.receipt.selection.operator.policy : undefined);
-  const { authority, policy: installationPolicy } = await authorizeDispatcherPlan(plan, env, 'fetch');
+  const { authority, policy: installationPolicy, sourceLimits } = await authorizeDispatcherPlan(plan, env, 'fetch');
   const current = async () => {
     const latest = await authorizeDispatcherPlan(plan, env, 'fetch');
     if (!await input.current()) throw new DispatcherRefusal('execution-inactive', 'Dispatcher generation changed');
@@ -408,7 +422,7 @@ export async function createDispatcherOperation(input: {
         throw new DispatcherRefusal('policy-denied', 'Mutation resource denied');
       }
     }
-    const approvedAccount = await authorizeDispatcherDestination(env, url, !!publisher);
+    const approvedAccount = await authorizeDispatcherDestination(env, url, !!publisher, sourceLimits, method);
     const bucket = github ? await resolveBucketName(env, authority.human.email) : undefined;
     const route = async (accountId: string | undefined) => {
       const strict = await hasStrictGatewayEgress(env);
@@ -426,7 +440,7 @@ export async function createDispatcherOperation(input: {
     const diagnosticContext = input.diagnosticContext ? { ...input.diagnosticContext,
       credentials: [...(input.diagnosticContext.credentials ?? []), credential] } : undefined;
     return async () => {
-      const transport = await route(await authorizeDispatcherDestination(env, url, !!publisher));
+      const transport = await route(await authorizeDispatcherDestination(env, url, !!publisher, sourceLimits, method));
       await sourceCurrent();
       const timeout = AbortSignal.timeout(Math.max(1, Math.min(limits.sourceTimeoutMs, plan.deadline - Date.now())));
       const signal = operation.signal ? AbortSignal.any([timeout, operation.signal]) : timeout;

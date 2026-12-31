@@ -13,7 +13,8 @@ import { parseOperatorManifest, parsePinnedOperatorManifest, parseDispatcherAppl
 import { AppError, ValidationError } from '../lib/error-types';
 import { isPiReasoningLevel, type PiReasoningLevel } from '../lib/reasoning-profiles';
 import { createLogger } from '../lib/logger';
-import { inferencePolicySchema, parseOperatorPolicy, type OperatorPolicy } from './policy';
+import { capabilityLimitsSchema, inferencePolicySchema, limitsWithinEnvironment, parseOperatorPolicy,
+  sourceRestriction, type OperatorCapabilityLimits, type OperatorPolicy, type OperatorSourceLimits } from './policy';
 import { MAX_SOURCE_RESPONSE_BYTES, sourceResponseBytes as effectiveSourceResponseBytes } from './dispatcher-source-limits';
 import { submissionAttemptLimit as effectiveSubmissionAttemptLimit } from './dispatcher-submission-limits';
 import { inferenceRequestBytes as effectiveInferenceRequestBytes } from './dispatcher-inference-limits';
@@ -145,6 +146,7 @@ export interface ManagementRelease {
 export interface ManagementReleaseCandidate { release: ManagementRelease; manifestJson: string; bundleBytes: Uint8Array }
 export interface ManagementControls {
   revision: number; managers: ManagementGrant; permissions?: OperatorPermissions;
+  capabilityLimits?: OperatorCapabilityLimits;
   ceiling: { capabilities: string[]; resourceProfileIds: string[]; sourceResponseBytes?: number };
   /** Target repository trust, never the operator package's approved build workflow. */
   boundaryActions?: Array<Omit<BoundaryActionBinding, 'controlsRevision'>>;
@@ -177,6 +179,7 @@ export interface ManagementAdmissionRequest {
   expectedInstallationRevision: number; expectedOperatorRevision: number; expectedControlsRevision: number; deadline: number;
 }
 export interface ManagementExecutionSelection {
+  sourceLimits?: OperatorSourceLimits;
   installation: ManagementInstallation; operator: ManagementOperatorProjection; release: ManagementRelease; manifestJson: string; controlsRevision: number;
 }
 export interface ManagementAdmissionReceipt extends ManagementAdmissionRequest {
@@ -965,6 +968,13 @@ export class OperatorRegistry extends DurableObject<{ ENCRYPTION_KEY?: string; O
   async setManagementControls(input: ManagementControls, actor: { email: string; expiresAt: number },
     trustedInstallation = false): Promise<OperatorRegistryResult<ManagementControls>> {
     this.managementSchema();
+    if (input.capabilityLimits !== undefined) {
+      const limits = capabilityLimitsSchema.safeParse(input.capabilityLimits);
+      if (!limits.success || !limitsWithinEnvironment(limits.data, input.ceiling.capabilities, operatorDeployment(this.env as Env) === 'enterprise')) {
+        throw new ValidationError('Invalid Operator capability limits');
+      }
+      input = { ...input, capabilityLimits: limits.data };
+    }
     if (input.ceiling.sourceResponseBytes !== undefined && (!Number.isInteger(input.ceiling.sourceResponseBytes)
       || input.ceiling.sourceResponseBytes < 1 || input.ceiling.sourceResponseBytes > MAX_SOURCE_RESPONSE_BYTES)) {
       throw new ValidationError('Invalid management source response byte ceiling');
@@ -993,7 +1003,9 @@ export class OperatorRegistry extends DurableObject<{ ENCRYPTION_KEY?: string; O
       if (!Number.isFinite(actor.expiresAt) || actor.expiresAt <= Date.now()) return { ok: false, reason: 'authority-expired' };
       const current = this.managementControls();
       if (current.revision !== input.revision) return { ok: false, reason: 'revision-conflict' };
-      if (current.permissions && !input.permissions) return { ok: false, reason: 'revision-conflict' };
+      if (current.permissions && !input.permissions || current.capabilityLimits && !input.capabilityLimits) {
+        return { ok: false, reason: 'revision-conflict' };
+      }
       if (!trustedInstallation && input.boundaryActions !== undefined && current.boundaryActions?.some(a => a.verified)) {
         return { ok: false, reason: 'revision-conflict' };
       }
@@ -1421,7 +1433,9 @@ export class OperatorRegistry extends DurableObject<{ ENCRYPTION_KEY?: string; O
         if (state!.profile === 'dispatcher' && (!verified || !sameApplicationValue(verified, selected.value))) {
           return { ok: false, reason: 'revision-conflict' };
         }
-        const { release } = selected.value;
+        const { release, sourceLimits, manifestJson } = selected.value;
+        if (sourceLimits && sourceRestriction(sourceLimits, release.requestedCapabilities,
+          !!JSON.parse(manifestJson).application?.githubWriteRepositoriesPath)) throw new ValidationError('Release exceeds source limits');
         if (!release.requestedCapabilities.every(capability => installation.policy.capabilities.includes(capability))
           || !release.requestedCapabilities.every(capability => this.managementControls().ceiling.capabilities.includes(capability))) {
           throw new ValidationError('Release capabilities exceed installation policy');
@@ -1562,6 +1576,11 @@ export class OperatorRegistry extends DurableObject<{ ENCRYPTION_KEY?: string; O
       return { ok: false, reason: 'artifact-unapproved' };
     }
     const controls = this.managementControls();
+    // Only registry-owned bindings determine trust. A submitted realm, name or configuration never does.
+    const sourceLimits = installation.personalOwnerKey ? controls.capabilityLimits?.private : controls.capabilityLimits?.curated;
+    if (installation.personalOwnerKey && (!sourceLimits || !controls.permissions)) return { ok: false, reason: 'not-found' };
+    if (requireEnabled && sourceLimits && sourceRestriction(sourceLimits, release.requestedCapabilities,
+      !!JSON.parse(row.manifest).application?.githubWriteRepositoriesPath)) return { ok: false, reason: 'disabled' };
     const operator = managementProjection(state, true);
     if (controls.permissions) {
       operator.useAudience = controls.permissions.use;
@@ -1569,7 +1588,8 @@ export class OperatorRegistry extends DurableObject<{ ENCRYPTION_KEY?: string; O
     } else if (installation.personalOwnerKey || operatorDeployment(this.env as Env) === 'onboarding') {
       operator.useAudience = { mode: 'nobody', users: [], groups: [] };
     }
-    return { ok: true, value: { installation, operator, release, manifestJson: row.manifest, controlsRevision: controls.revision } };
+    return { ok: true, value: { installation, operator, release, manifestJson: row.manifest,
+      ...(sourceLimits && { sourceLimits }), controlsRevision: controls.revision } };
   }
 
   /** Parent authorizes the invoker before this call. One local transaction orders disable/grant edits against admission. */
