@@ -15,6 +15,7 @@ export type ChatPanelSize = { compactHeight?: number; expanding?: boolean };
 export type ChatConversationAction = 'new' | 'select';
 type ChatConversationPhase = 'start' | 'accepted' | 'rejected' | 'unchanged';
 type ConversationFeedback = {
+  onActivate?: () => void;
   conversationAction?: ChatConversationAction;
   onConversationChange?: (action: ChatConversationAction, phase: ChatConversationPhase) => void;
 };
@@ -290,6 +291,13 @@ function StockChatFrame(props: ConversationFeedback & {
   const [feedbackDocument, setFeedbackDocument] = createSignal<Document>();
   createEffect(feedbackDocument, doc => {
     if (!doc) return;
+    // A same-origin iframe is a separate event tree. Only its current,
+    // validated document can claim focus for this MultiView member.
+    const activate = () => {
+      if (loadedFrame?.contentDocument === doc && loadedFrame.isConnected) props.onActivate?.();
+    };
+    doc.addEventListener('pointerdown', activate, true);
+    doc.addEventListener('focusin', activate, true);
     // Tapping an already focused editor can reopen the keyboard without a
     // new focus or resize event. Input also covers keyboard height changes.
     const refit = (event: Event) => {
@@ -305,6 +313,8 @@ function StockChatFrame(props: ConversationFeedback & {
     const events = ['focusin', 'focusout', 'click', 'input'];
     for (const type of events) doc.addEventListener(type, refit, true);
     return () => {
+      doc.removeEventListener('pointerdown', activate, true);
+      doc.removeEventListener('focusin', activate, true);
       for (const type of events) doc.removeEventListener(type, refit, true);
     };
   });
@@ -1210,7 +1220,7 @@ export default function PiWebChat(props: PiWebChatProps) {
       <div class="pi-web-chat__space">
         <Show when={frame()} keyed
           fallback={<p role="status">{props.status.chatUrl ? 'Chat could not be opened.' : 'Preparing Chat…'}</p>}>
-          {source => <StockChatFrame src={source.src} vibeEnterSends={props.vibeEnterSends}
+          {source => <StockChatFrame src={source.src} onActivate={props.onActivate} vibeEnterSends={props.vibeEnterSends}
             startupBudget={props.prepareChatStart && props.status.surface === null && !props.switchingTarget
               && !props.conversationAction ? source.budget : undefined}
             watchShell={props.status.phase === 'opening' && props.status.target === 'chat'

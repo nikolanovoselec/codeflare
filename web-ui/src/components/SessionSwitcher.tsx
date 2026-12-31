@@ -27,7 +27,6 @@ interface SessionSwitcherProps {
   onDeleteSession: (id: string, discardMemory?: string) => void;
   onCreateSession: (name: string, agentType?: AgentType, tabConfig?: TabConfig[]) => void;
   vibeLaunch?: VibeSessionLaunch;
-  disableMultiView?: boolean;
   onOpenMultiView?: () => void;
   onCloseMultiView?: () => void;
 }
@@ -47,7 +46,7 @@ const SessionSwitcher: Component<SessionSwitcherProps> = (props) => {
   );
   const [existingMultiView, setExistingMultiView] = createSignal<MultiViewWorkspace | null>(null);
   createTrackedEffect(() => {
-    setExistingMultiView(props.disableMultiView ? null : terminalWorkspaceStore.reconcileMultiView(props.sessions, viewport()));
+    setExistingMultiView(terminalWorkspaceStore.reconcileMultiView(props.sessions, viewport()));
   });
   const activeMultiView = createMemo(() =>
     terminalWorkspaceStore.getActiveWorkspace().kind === 'multiview'
@@ -71,7 +70,6 @@ const SessionSwitcher: Component<SessionSwitcherProps> = (props) => {
 
   const multiViewCapacity = createMemo(() => terminalWorkspaceStore.getMultiViewCapacity(viewport()));
   const handleLaunchMultiView = (sessionIds: string[]) => {
-    if (props.disableMultiView) return;
     const created = terminalWorkspaceStore.createOrUpdateMultiView(sessionIds, props.sessions, viewport());
     if (!created) return;
     // Opening reads the workspace saved by createOrUpdateMultiView.
@@ -129,11 +127,11 @@ const SessionSwitcher: Component<SessionSwitcherProps> = (props) => {
         vibeLaunch={props.vibeLaunch}
         onClose={handleClose}
         isMobileView={isMobile()}
-        multiView={props.disableMultiView ? undefined : {
+        multiView={{
           capacity: multiViewCapacity(),
           existing: existingMultiView(),
           onLaunch: handleLaunchMultiView,
-          onOpen: () => { if (!props.disableMultiView) props.onOpenMultiView?.(); },
+          onOpen: () => props.onOpenMultiView?.(),
           onClose: () => props.onCloseMultiView?.(),
         }}
       />

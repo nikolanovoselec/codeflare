@@ -293,6 +293,7 @@
   margin-block-end: var(--workspace-keyboard-inset);
 }
 
+.tiled-terminal-slot .pi-web-chat__frame,
 .layout-workspace--full .pi-web-chat__frame {
   inline-size: 100%;
   block-size: 100%;

@@ -571,21 +571,13 @@ describe('SessionDropdown', () => {
   });
 
   describe('MultiView selection', () => {
-    it('REQ-TERM-012: selects sessions in Vibe and reopens the same saved members in Code', () => {
-      const onSelectSession = vi.fn();
-      const [vibe, setVibe] = createSignal(true);
+    it('REQ-TERM-012: reopens saved members from either session mode', () => {
       const members = ['s1', 's3'];
-      const { sessions } = defaultProps;
+      const sessions = defaultProps.sessions.map(row => ({ ...row, effectivePiSurface: 'chat' as const }));
       expect(terminalWorkspaceStore.createOrUpdateMultiView(members, sessions, 'desktop')).toBe(true);
       try {
-        render(() => <SessionSwitcher {...defaultProps} onSelectSession={onSelectSession} disableMultiView={vibe()}
+        render(() => <SessionSwitcher {...defaultProps} sessions={sessions} vibeLaunch={{ disabled: false, create: vi.fn() }}
           onOpenMultiView={() => terminalWorkspaceStore.openMultiView(sessions)} />);
-        fireEvent.click(screen.getByTestId('session-switcher'));
-        expect(screen.queryByRole('button', { name: 'Launch MultiView' })).not.toBeInTheDocument();
-        fireEvent.click(screen.getByTestId('session-card-s3'));
-        expect(onSelectSession).toHaveBeenCalledWith('s3');
-        expect(screen.queryByTestId('session-dropdown')).not.toBeInTheDocument();
-        setVibe(false);
         fireEvent.click(screen.getByTestId('session-switcher'));
         fireEvent.click(screen.getByRole('button', { name: 'Launch MultiView' }));
         expect(terminalWorkspaceStore.getVisiblePanes().map(pane => pane.sessionId)).toEqual(members);

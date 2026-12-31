@@ -6,10 +6,6 @@ export function isVibeSession(session: Pick<SessionWithStatus, 'workspace' | 'ef
   return session.workspace !== 'vscode' && (session.effectivePiSurface ?? session.piSurface) === 'chat';
 }
 
-export function isCodeSession(session: Pick<SessionWithStatus, 'workspace' | 'effectivePiSurface' | 'piSurface'>): boolean {
-  return session.workspace !== 'vscode' && !isVibeSession(session);
-}
-
 /** Opening a picker or having several tabs does not activate a grid. */
 export function usesCodeFrame(view: {
   phone: boolean;

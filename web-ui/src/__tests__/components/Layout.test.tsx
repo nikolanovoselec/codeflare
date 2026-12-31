@@ -71,7 +71,8 @@ vi.mock('../../components/TerminalTabs', async importOriginal => {
   return { default: (props: Parameters<typeof ActualTabs>[0]) => navigationRendering.realTerminalTabs
     ? <ActualTabs {...props} /> : <div role="tablist" aria-label="Terminals" /> };
 });
-vi.mock('../../components/FloatingTerminalButtons', () => ({ default: () => <div /> }));
+vi.mock('../../components/FloatingTerminalButtons', () => ({ default: (props: { showTerminal: boolean }) =>
+  <Show when={props.showTerminal}><button>Send terminal key</button></Show> }));
 
 // Existing isolated tests keep their lightweight child; navigation regressions
 // opt into the actual TerminalArea to exercise its dashboard render boundary.
@@ -191,6 +192,7 @@ let mockMigrationHalt: string | null = null;
 let mockSessionError: string | null = null;
 let mockActiveSessionId: string | null = null;
 let mockPhone = false;
+let mockFocusedPane: string | null = null;
 let mockKeyboardHeight: (() => number) | undefined;
 let mockFreshChatStart: { id: string; generation: number } | undefined;
 let mockPreferences: Record<string, any> = {};
@@ -293,7 +295,8 @@ vi.mock('../../stores/terminal-workspace', () => ({
           source: mockActiveWorkspace.kind === 'multiview' ? 'multiview' : 'session' }))
         : mockVisiblePanes;
     }),
-    getFocusedPaneId: vi.fn(() => null),
+    getFocusedPaneId: vi.fn(() => { readSessionStoreVersion(); return mockFocusedPane; }),
+    setFocusedPane: vi.fn((id: string) => { mockFocusedPane = id; bumpSessionStoreVersion(); }),
     getLayout: vi.fn(() => mockActiveWorkspace.kind === 'multiview' ? '2-split' : 'tabbed'),
     isTerminalSession: vi.fn((session: SessionWithStatus | undefined) => !!session && session.workspace !== 'vscode'),
     setDashboardWorkspace: vi.fn(() => { mockActiveWorkspace = { kind: 'dashboard' }; mockVisiblePanes = []; bumpSessionStoreVersion(); }),
@@ -371,6 +374,7 @@ describe('Layout Component / REQ-AUTH-014 (session expiry handling on 401)', () 
     mockRepositoryNotices = {};
     mockActiveSessionId = null;
     mockPhone = false;
+    mockFocusedPane = null;
     mockKeyboardHeight = undefined;
     mockFreshChatStart = undefined;
     mockPreferences = {};
@@ -2591,6 +2595,99 @@ describe('Layout Component / REQ-AUTH-014 (session expiry handling on 401)', () 
       vi.mocked(sessionStore.loadSessions).mockReset();
       Object.defineProperty(window, 'location', { configurable: true, value: originalLocation });
     }
+  });
+
+  const firstPane = 'abcdef0123456789', secondPane = 'abcdef0123456780';
+  function openGridFixture(second: 'chat' | 'terminal', beforeConfirmation?: Promise<void>) {
+    navigationRendering.realTerminalArea = true;
+    mockSessions = [firstPane, secondPane].map(id => createMockSession({
+      id, name: id, agentType: 'pi', generation: 7, effectivePiSurface: 'chat',
+    }));
+    const writes: string[] = [];
+    vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+      if (!url.endsWith('/_switch?generation=7')) {
+        if (url.endsWith('/_switch')) writes.push(init?.method ?? 'GET');
+        return Response.json({});
+      }
+      const id = url.includes(firstPane) ? firstPane : secondPane;
+      if (id === secondPane && beforeConfirmation) await beforeConfirmation;
+      return Response.json(id === secondPane && second === 'terminal'
+        ? { phase: 'active', surface: 'terminal' }
+        : { phase: 'active', surface: 'chat', chatUrl: `/api/pi-web/${id}/g/7/a/00000000-0000-4000-8000-000000000001/?view=chat` });
+    });
+    vi.mocked(terminalWorkspaceStore.openMultiView).mockImplementationOnce(() => {
+      mockActiveWorkspace = { kind: 'multiview', id: 'multiview:1' };
+      mockVisiblePanes = [firstPane, secondPane].map(sessionId => ({ sessionId, terminalId: '1' }));
+      mockFocusedPane = `${firstPane}:1`;
+      bumpSessionStoreVersion();
+      return true;
+    });
+    window.history.replaceState(null, '', `/app/session/${firstPane}`);
+    render(() => <Layout />);
+    return writes;
+  }
+
+  it('REQ-TERM-012: MultiView preserves Chat across mixed panes and return to a single session', async () => {
+    let confirm!: () => void;
+    const writes = openGridFixture('terminal', new Promise<void>(resolve => { confirm = resolve; }));
+    try {
+      const first = loadChatFrame(await screen.findByTitle('Pi Chat'));
+      const draft = first.contentDocument!.body.appendChild(first.contentDocument!.createElement('textarea'));
+      draft.value = 'unsubmitted';
+      flush(() => (window as any).__headerProps.onOpenMultiView());
+      const grid = await screen.findByTestId('terminal-grid');
+      expect(within(grid).getByText('Preparing session…')).toBeVisible();
+      expect(within(grid).queryByText('Workspace')).not.toBeInTheDocument();
+      confirm();
+      const terminal = await within(grid).findByText('Workspace');
+      expect(within(grid).getByTitle('Pi Chat')).toBe(first);
+      expect(screen.queryByText('Send terminal key')).not.toBeInTheDocument();
+      fireEvent.click(terminal);
+      expect(terminal).toHaveAttribute('data-focused', 'true');
+      expect(screen.getByText('Send terminal key')).toBeVisible();
+      flush(() => { draft.dispatchEvent(new Event('pointerdown', { bubbles: true })); });
+      expect(terminal).toHaveAttribute('data-focused', 'false');
+      expect(screen.queryByText('Send terminal key')).not.toBeInTheDocument();
+      fireEvent(document, new Event('visibilitychange'));
+      expect(reconnectOnVisibilityReturn).toHaveBeenLastCalledWith(undefined, [`${secondPane}:1`]);
+      flush(() => (window as any).__headerProps.onSelectSession(firstPane));
+      expect(screen.queryByTestId('terminal-grid')).not.toBeInTheDocument();
+      expect(screen.getByRole('group', { name: 'Vibe Chat' })).toContainElement(first);
+      expect(first.contentDocument?.querySelector('textarea')?.value).toBe('unsubmitted');
+      expect(writes).toEqual([]);
+    } finally { cleanup(); vi.unstubAllGlobals(); }
+  });
+
+  it('REQ-TERM-017: Vibe panes keep separate drafts and focus without terminal reconnects', async () => {
+    const writes = openGridFixture('chat');
+    try {
+      const first = loadChatFrame(await screen.findByTitle('Pi Chat'));
+      flush(() => (window as any).__headerProps.onOpenMultiView());
+      const grid = await screen.findByTestId('terminal-grid');
+      await waitFor(() => expect(within(grid).getAllByTitle('Pi Chat')).toHaveLength(2));
+      const second = loadChatFrame(within(grid).getAllByTitle('Pi Chat').find(frame => frame !== first)!);
+      const drafts = [first, second].map((frame, i) => {
+        const doc = frame.contentDocument!;
+        const draft = doc.body.appendChild(doc.createElement('textarea'));
+        draft.value = `pane ${i}`;
+        return draft;
+      });
+      expect(second.src).toContain(`/api/pi-web/${secondPane}/g/7/`);
+      for (const index of [1, 0, 1]) {
+        flush(() => { drafts[index]!.dispatchEvent(new Event('focusin', { bubbles: true })); });
+        expect(terminalWorkspaceStore.getFocusedPaneId()).toBe(`${index ? secondPane : firstPane}:1`);
+        expect(within(grid).queryByText('Workspace')).not.toBeInTheDocument();
+        expect([first, second].map(frame => frame.contentDocument?.querySelector('textarea')?.value)).toEqual(['pane 0', 'pane 1']);
+      }
+      fireEvent(document, new Event('visibilitychange'));
+      expect(reconnectOnVisibilityReturn).toHaveBeenLastCalledWith(undefined, []);
+      flush(() => (window as any).__headerProps.onSelectSession(secondPane));
+      expect(screen.getByRole('group', { name: 'Vibe Chat' })).toContainElement(second);
+      expect(second).toBeVisible();
+      expect(first).not.toBeVisible();
+      expect(second.contentDocument?.querySelector('textarea')?.value).toBe('pane 1');
+      expect(writes).toEqual([]);
+    } finally { cleanup(); vi.unstubAllGlobals(); }
   });
 
   it('REQ-TERM-012: Code can open and close MultiView with Vibe saved for Dashboard', async () => {

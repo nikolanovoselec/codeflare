@@ -198,7 +198,7 @@ export const catalogue: Record<TourId, Tour> = {
       { id: 'choices', target: 'switcher-choices', title: 'Choose how to start', body: 'Select an available option to start the new session. The last-used label marks your previous choice.' },
       { id: 'multiview', target: 'switcher-multiview', title: 'MultiView', body: button => button.parentElement?.querySelector('.session-dropdown__multiview-close')
         ? 'Open the existing session grid. Use the adjacent close button to leave MultiView.'
-        : 'Select at least two eligible Code sessions, then launch MultiView to see them together. While selecting, a card changes the selection instead of switching sessions.' },
+        : 'Select two or more Vibe or Code sessions, then launch MultiView to see them together. While selecting, a card changes the selection instead of switching sessions.' },
       { id: 'card', target: 'switcher-card', title: 'Open a session', body: 'Choose a card to open a running workspace or resume a stopped one. The status dot helps distinguish them.' },
       { id: 'actions', target: 'session-actions', title: 'Manage this session', body: 'Open the three-dot menu to rename the session or review available stop and delete actions. Options depend on session status.' },
     ],

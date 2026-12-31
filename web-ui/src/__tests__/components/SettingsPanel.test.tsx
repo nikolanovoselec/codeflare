@@ -904,7 +904,7 @@ describe('SettingsPanel Component / REQ-AGENT-019 (branded settings UI)', () => 
     expect(enabled()).toBe(true);
     expect(toggle()).toBeChecked();
     first.unmount();
-    localStorageMock.getItem.mockReturnValue(localStorageMock.setItem.mock.calls.at(-1)![1]);
+    localStorageMock.getItem.mockReturnValue(localStorageMock.setItem.mock.calls.slice(-1)[0][1]);
     panel();
     expect(toggle()).toBeChecked();
     fireEvent.click(toggle());

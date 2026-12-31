@@ -52,7 +52,6 @@ interface HeaderProps {
   onDeleteSession: (id: string, discardMemory?: string) => void;
   onCreateSession: (name: string, agentType?: AgentType, tabConfig?: TabConfig[]) => void;
   vibeLaunch?: VibeSessionLaunch;
-  disableMultiView?: boolean;
   onOpenMultiView?: () => void;
   onCloseMultiView?: () => void;
   // Note: logout goes through /auth/logout which routes to OIDC or CF Access as appropriate
@@ -305,7 +304,6 @@ const Header: Component<HeaderProps> = (props) => {
         onDeleteSession={props.onDeleteSession}
         onCreateSession={props.onCreateSession}
         vibeLaunch={props.vibeLaunch}
-        disableMultiView={props.disableMultiView}
         onOpenMultiView={props.onOpenMultiView}
         onCloseMultiView={props.onCloseMultiView}
       />

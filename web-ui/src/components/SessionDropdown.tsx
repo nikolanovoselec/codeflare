@@ -8,11 +8,11 @@ import { createOverlayPosition } from '../lib/overlay-position';
 import { SessionAgentChoices } from './CreateSessionDialog';
 import type { MultiViewWorkspace, SessionWithStatus, AgentType, TabConfig } from '../types';
 import { sessionStore } from '../stores/session';
-import { fitRecentSessions, isCodeSession, orderedSessionCards, isShutdownInProgress, isVibeSession, recoveryDeleteFence, seedBlocksResume, sessionCardStatus } from '../lib/session-presentation';
+import { fitRecentSessions, orderedSessionCards, isShutdownInProgress, recoveryDeleteFence, seedBlocksResume, sessionCardStatus } from '../lib/session-presentation';
 import { generateSessionName } from '../lib/session-utils';
 import '../styles/session-dropdown.css';
 
-const canSelectForMultiView = (session: SessionWithStatus) => isCodeSession(session) && !isShutdownInProgress(session.shutdownPhase)
+const canSelectForMultiView = (session: SessionWithStatus) => session.workspace !== 'vscode' && !isShutdownInProgress(session.shutdownPhase)
   && ['running', 'initializing'].includes(sessionCardStatus(session));
 
 export interface VibeSessionLaunch {
@@ -50,9 +50,8 @@ const SessionDropdown: Component<SessionDropdownProps> = (props) => {
   });
   const visibleSessions = createMemo(() => orderedSessionCards(props.sessions));
   const [selectingMultiView, setSelectingMultiView] = createSignal(false);
-  const modeDisabled = (session: SessionWithStatus) => selectingMultiView() && isVibeSession(session);
   const menuSession = createMemo(() => visibleSessions().find(session =>
-    session.id === menuState().session?.id && !modeDisabled(session)));
+    session.id === menuState().session?.id));
   const recoveryDeleteToken = () => {
     const session = menuSession();
     const fence = recoveryDeleteFence(session);
@@ -308,7 +307,6 @@ const SessionDropdown: Component<SessionDropdownProps> = (props) => {
                   selected={selected()}
                   selecting={selectingMultiView()}
                   disabled={disabled()}
-                  modeDisabled={modeDisabled(session)}
                   onSelect={() => handleCardSelect(session)}
                   onStop={() => submitSessionAction(session.id, () => props.onStopSession(session.id))}
                   onDelete={() => submitSessionAction(session.id, () => props.onDeleteSession(session.id))}

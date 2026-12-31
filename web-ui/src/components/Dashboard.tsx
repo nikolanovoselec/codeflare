@@ -73,7 +73,7 @@ const Dashboard: Component<DashboardProps> = (props) => {
   const vibe = () => props.workspaceMode?.value === 'chat';
   const [multiViewWorkspace, setMultiViewWorkspace] = createSignal<MultiViewWorkspace | null>(null);
   createTrackedEffect(() => {
-    setMultiViewWorkspace(vibe() ? null : terminalWorkspaceStore.reconcileMultiView(props.sessions, viewport()));
+    setMultiViewWorkspace(terminalWorkspaceStore.reconcileMultiView(props.sessions, viewport()));
   });
   const directPiLaunch = () => vibe() || (sessionStore.preferences.sessionMode === 'advanced'
     && sessionStore.preferences.defaultWorkspace === 'vscode' && sessionStore.allowedAgents?.includes('pi') === true);

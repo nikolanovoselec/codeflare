@@ -30,7 +30,7 @@ const chromeBundle = await build({ entryPoints: [fileURLToPath(new URL('index.js
   bundle: true, format: 'esm', write: false });
 const css = await readFile(new URL('footer.css', chromePlugin), 'utf8');
 const palette = await readFile(new URL('graphite.css', chromePlugin), 'utf8');
-const workspaceCss = await Promise.all(['layout', 'header', 'animations', 'floating-terminal-buttons', 'pi-web-chat', 'dashboard', 'dashboard-card', 'storage-browser', 'storage-panel'].map(file =>
+const workspaceCss = await Promise.all(['layout', 'header', 'animations', 'floating-terminal-buttons', 'pi-web-chat', 'tiled-terminal-container', 'dashboard', 'dashboard-card', 'storage-browser', 'storage-panel'].map(file =>
   readFile(new URL(`../../web-ui/src/styles/${file}.css`, import.meta.url), 'utf8')));
 const bootStyle = (await readFile(new URL('../../web-ui/index.html', import.meta.url), 'utf8'))
   .match(/<style id="boot-style">([\s\S]*?)<\/style>/)?.[1];
@@ -3354,6 +3354,42 @@ async function verifyRows() {
         if (Math.abs(header.getBoundingClientRect().top - top) > 1 || Math.abs(fitted.bottom - bottom) > 1
             || Math.abs(fitted.top - (pane.top - head.top + top)) > 1 || fitted.width !== pane.width) {
           throw Error(width + ': Code must reserve keyboard space exactly once and restore on close, inset=' + inset + ', grid=' + grid);
+        }
+      }
+    }
+    if (phone) return;
+    workspace.classList.remove('layout-workspace--framed');
+    const main = middle.querySelector('main');
+    for (const count of (width < 1024 ? [2] : [2, 3, 4])) {
+      const grid = doc.createElement('div');
+      grid.className = 'tiled-terminal-container tiled--' + (count === 4 ? '4-grid' : count + '-split');
+      main.replaceChildren(grid);
+      // Chat DOM order stays stable as selection changes. The selected order
+      // determines the visible slots, even for the three-pane spanning tile.
+      const chats = doc.createElement('div');
+      chats.style.display = 'contents';
+      grid.append(chats);
+      const slots = [];
+      for (let i = count - 1; i >= 0; i--) {
+        const slot = doc.createElement('div');
+        slot.className = 'tiled-terminal-slot';
+        slot.dataset.slot = i;
+        slot.style.order = i;
+        if (i !== 1) {
+          slot.classList.add('pi-web-chat');
+          slot.innerHTML = '<div class="pi-web-chat__space"><iframe class="pi-web-chat__frame"></iframe></div>';
+          chats.append(slot);
+        } else grid.append(slot);
+        slots[i] = slot;
+      }
+      const first = slots[0].getBoundingClientRect(), second = slots[1].getBoundingClientRect();
+      if (first.left || first.top !== header.getBoundingClientRect().bottom || second.right !== width
+          || first.right + 2 !== second.left || slots[count - 1].getBoundingClientRect().bottom !== layout.getBoundingClientRect().bottom
+          || (count === 3 && first.height !== 2 * second.height + 2)) throw Error(width + ': mixed grid does not fill the workspace');
+      for (const frame of grid.querySelectorAll('iframe')) {
+        const slot = frame.closest('.tiled-terminal-slot');
+        if (frame.offsetWidth !== slot.clientWidth || frame.offsetHeight !== slot.clientHeight || frame.clientLeft) {
+          throw Error(width + ': Vibe must fill its own tile without an inner frame');
         }
       }
     }

@@ -242,17 +242,16 @@ const Layout: Component<LayoutProps> = (props) => {
   const piWebGeneration = createMemo(() => piWebSession()?.generation);
   // A parked Chat keeps its read-only status observer until evicted. Retaining
   // the observer avoids reapplying the Dashboard's default surface on return.
-  const observers = new Map<ChatFrame['scope'], () => void>();
+  type PiObserver = { id: string; generation: number; scope: ChatFrame['scope']; dispose: () => void; frame?: ChatFrame };
+  const observers = new Map<string, PiObserver>();
   const startupSubmissions = new Map<ChatFrame['scope'], { id: string; generation: number }>();
-  const activePi = createMemo<{ id: string; generation: number; scope: ChatFrame['scope'] } | undefined>(previous => {
-    const id = piWebSid();
-    const generation = piWebGeneration();
-    if (!id || generation === undefined || generation < 1) return;
-    if (previous && previous.id === id && previous.generation === generation) return previous;
-    const parked = retainedChats().find(entry => entry.frame.id === id && entry.frame.generation === generation);
-    const submitting = [...startupSubmissions].find(([, owner]) => owner.id === id && owner.generation === generation)?.[0];
-    // The observer outlives this memo pass; eviction and Layout teardown dispose it.
-    const scope = parked?.frame.scope ?? submitting ?? runWithOwner(null, () => createRoot(dispose => {
+  // Single view, the retained frame and a grid slot share one read-only
+  // observer per generation. Merely opening a grid never calls select().
+  function observePi(id: string, generation: number) {
+    const key = `${id}:${generation}`;
+    const existing = observers.get(key);
+    if (existing) return existing;
+    return runWithOwner(null, () => createRoot(dispose => {
       const observer = createPiWebSurface(id, generation, requestId => {
         const record = chatRecovery.get(id);
         const retry = record?.generation === generation ? record.writers.get(requestId) : undefined;
@@ -262,10 +261,57 @@ const Layout: Component<LayoutProps> = (props) => {
           void sessionStore.refreshSessionStatuses();
         }
       });
-      observers.set(observer, dispose);
-      return observer;
+      const entry: PiObserver = { id, generation, scope: observer, dispose };
+      observers.set(key, entry);
+      return entry;
     }));
-    return { id, generation, scope };
+  }
+  const activePi = createMemo(() => {
+    const id = piWebSid();
+    const generation = piWebGeneration();
+    return id && generation && generation > 0 ? observePi(id, generation) : undefined;
+  });
+  const attachmentFor = (owner: PiObserver, status: PiWebStatus): ChatFrame | undefined => {
+    if (!status.chatUrl || !(status.surface === 'chat' || status.target === 'chat' && status.phase === 'opening')) return;
+    const requestId = status.target === 'chat' && (status.phase === 'opening' || status.phase === 'complete')
+      ? status.requestId : undefined;
+    if (owner.frame?.url !== status.chatUrl || requestId && requestId !== owner.frame.requestId) {
+      owner.frame = { scope: owner.scope, id: owner.id, generation: owner.generation, url: status.chatUrl,
+        requestId, connection: createSignal(false) };
+    }
+    return owner.frame;
+  };
+  type PiSlot = { pane: VisibleTerminalPane; index: number; owner?: PiObserver; blocked: boolean };
+  const multiViewPi = createMemo(() => {
+    const members = new Map<string, PiSlot>();
+    if (!showTerminal() || terminalWorkspaceStore.getActiveWorkspace().kind !== 'multiview') return members;
+    terminalWorkspaceStore.getVisiblePanes().forEach((pane, index) => {
+      const session = sessionStore.sessions.find(row => row.id === pane.sessionId);
+      if (!session || !isPiWebSession(session)) return;
+      const blocked = !piSurfaceAllowed();
+      if (blocked && !isVibeSession(session)) return;
+      const owner = !blocked && SESSION_ID_RE.test(session.id) && session.generation && session.generation > 0
+        && session.lifecycle !== 'stopping' && session.lifecycle !== 'stopped' && session.status !== 'stopping'
+        ? observePi(session.id, session.generation) : undefined;
+      members.set(session.id, { pane, index, owner, blocked });
+    });
+    return members;
+  });
+  // A stale catalog choice cannot grant PTY ownership. Reserve the slot
+  // until the host confirms Code or supplies the generation-bound Chat URL.
+  type GridChat = { pane: VisibleTerminalPane; index: number; frame?: ChatFrame; status?: PiWebStatus; message: string };
+  const multiViewChats = createMemo(() => {
+    const chats = new Map<string, GridChat>();
+    for (const [id, { pane, index, owner, blocked }] of multiViewPi()) {
+      const status = owner?.scope.status();
+      if (status?.surface === 'terminal') continue;
+      const frame = owner && status ? attachmentFor(owner, status) : undefined;
+      const message = blocked ? 'Vibe is unavailable under the current workspace policy.'
+        : owner?.scope.showUnavailable() || status?.phase === 'uncertain' || status?.phase === 'failed'
+          ? 'The Pi surface could not be confirmed.' : 'Preparing session…';
+      chats.set(id, { pane, index, frame, status, message });
+    }
+    return chats;
   });
   const piWeb = () => activePi()?.scope;
   const piWebStatus = () => piWeb()?.status();
@@ -295,6 +341,7 @@ const Layout: Component<LayoutProps> = (props) => {
     const keep = new Set(retainedChats().map(entry => entry.frame.scope));
     const active = piWeb();
     if (active) keep.add(active);
+    for (const { owner } of multiViewPi().values()) if (owner) keep.add(owner.scope);
     for (const [id, entry] of interruptedChat) {
       const submitting = entry.submitting;
       if (!submitting) continue;
@@ -308,12 +355,25 @@ const Layout: Component<LayoutProps> = (props) => {
       if (scope.mutation()) keep.add(scope);
       else startupSubmissions.delete(scope);
     }
-    for (const [scope, dispose] of observers) {
-      if (!keep.has(scope)) { dispose(); observers.delete(scope); }
+    for (const [key, owner] of observers) {
+      if (!keep.has(owner.scope)) { owner.dispose(); observers.delete(key); }
     }
   });
-  onCleanup(() => { for (const dispose of observers.values()) dispose(); observers.clear(); });
-  const rememberOpenChat = () => {
+  onCleanup(() => { for (const owner of observers.values()) owner.dispose(); observers.clear(); });
+  const rememberOpenChat = (returningTo?: string) => {
+    const grid = multiViewChats();
+    if (grid.size) {
+      // Outside MultiView the ordinary two-frame retention limit applies.
+      // Keep the destination and the focused draft ahead of other members.
+      const entries: RetainedChat[] = [];
+      for (const { frame, status } of grid.values()) {
+        if (frame && status?.surface === 'chat' && !sessionStore.isSessionInitializing(frame.id)) entries.push({ frame, status });
+      }
+      const focused = [...grid.values()].find(slot => slot.pane.id === terminalWorkspaceStore.getFocusedPaneId());
+      const priority = (entry: RetainedChat) => entry.frame.id === returningTo ? 2 : Number(entry.frame === focused?.frame);
+      if (entries.length) setRetainedChats(entries.sort((a, b) => priority(a) - priority(b)).slice(-2));
+      return;
+    }
     const session = piWebSession();
     if (!showTerminal() || session?.status !== 'running' || !session.generation) return;
     const reported = piWebStatus();
@@ -478,15 +538,8 @@ const Layout: Component<LayoutProps> = (props) => {
     if (original && original.frame.scope === scope && status?.chatUrl === original.frame.url && isPiWebSwitchPending(status)) {
       return { frame: original.frame, status };
     }
-    if (active && scope && status?.chatUrl && (status.surface === 'chat' || status.target === 'chat' && status.phase === 'opening')) {
-      const requestId = status.target === 'chat' && (status.phase === 'opening' || status.phase === 'complete')
-        ? status.requestId : undefined;
-      const old = previous?.frame?.scope === scope ? previous.frame
-        : retainedChats().find(entry => entry.frame.scope === scope)?.frame;
-      const frame = old?.scope === scope && old.url === status.chatUrl && (!requestId || requestId === old.requestId)
-        ? old : { scope, id: active.id, generation: active.generation, url: status.chatUrl, requestId, connection: createSignal(false) };
-      return { frame, status };
-    }
+    const frame = active && status && attachmentFor(active, status);
+    if (frame) return { frame, status };
     if (previous?.frame?.scope === scope && displayedPi().surface === 'chat'
       && (handoffTarget() === 'terminal' || conversationChange()?.frame.scope === scope && isPiWebSwitchPending(status))) {
       return { frame: previous?.frame, status: previous?.status };
@@ -499,10 +552,12 @@ const Layout: Component<LayoutProps> = (props) => {
   });
   const chatFrames = createMemo(() => {
     const active = shownChatStatus().frame;
-    const parked = retainedChats().map(entry => entry.frame).filter(frame => frame.scope !== active?.scope);
+    const grid = multiViewChats();
+    const parked = retainedChats().map(entry => entry.frame).filter(frame => frame.scope !== active?.scope && !grid.has(frame.id));
     // Retain insertion-independent DOM order so changing selection never moves an iframe.
     const outgoing = conversationChange()?.frame;
     const displayed = active ? [...parked.slice(-1), active] : parked;
+    for (const { frame } of grid.values()) if (frame) displayed.push(frame);
     if (active && outgoing && outgoing.scope === active.scope && outgoing !== active) displayed.splice(displayed.indexOf(active), 0, outgoing);
     return displayed.sort((a, b) => a.id.localeCompare(b.id) || a.generation - b.generation);
   });
@@ -606,6 +661,9 @@ const Layout: Component<LayoutProps> = (props) => {
   });
   const presenceSource = (session: SessionWithStatus): PresenceSource => {
     if (!isPiWebSession(session)) return 'terminal';
+    const tile = multiViewChats().get(session.id);
+    if (tile) return tile.status?.surface === 'chat' && tile.frame?.connection[0]() ? 'chat-connected' : 'chat-disconnected';
+    if (multiViewPi().has(session.id)) return 'terminal';
     if (showTerminal() && sessionStore.activeSessionId === session.id) {
       const status = piWebStatus();
       if (!showPiWebPanel() && status?.surface !== 'chat') return 'terminal';
@@ -1179,13 +1237,16 @@ const Layout: Component<LayoutProps> = (props) => {
     return () => sessionStore.stopSessionListPolling();
   });
 
-  const visibleTerminalKeys = createMemo(() => {
+  const visibleTerminalKeys = createMemo<string[]>(previous => {
     const activeWorkspace = terminalWorkspaceStore.getActiveWorkspace();
     const sessionId = activeWorkspace && activeWorkspace.kind === 'session' ? activeWorkspace.sessionId : null;
     const session = sessionId ? sessionStore.sessions.find((candidate) => candidate.id === sessionId) : null;
     const rendered = session && renderedClassicTabIds(session);
     if (rendered) return rendered.map(id => `${sessionId}:${id}`);
-    return terminalWorkspaceStore.getVisiblePanes().map((pane) => `${pane.sessionId}:${pane.terminalId}`);
+    const keys = terminalWorkspaceStore.getVisiblePanes().filter(pane => !multiViewChats().has(pane.sessionId))
+      .map(pane => `${pane.sessionId}:${pane.terminalId}`);
+    // Status polls and focus changes do not constitute a reconnect request.
+    return previous?.length === keys.length && keys.every((key, index) => key === previous[index]) ? previous : keys;
   });
 
   // Refresh session state when the tab returns from the background
@@ -1369,7 +1430,7 @@ const Layout: Component<LayoutProps> = (props) => {
     if (shouldStart && shutdownBlocksSelection(session)) return;
     if (shouldStart) clearVibeStartWarning(id);
     if (!explicitVscodeOpen && session.workspace !== 'vscode') {
-      rememberOpenChat();
+      rememberOpenChat(id);
       if (shouldStart) forgetChat(id);
     }
     if (id !== parkedTerminal?.pane.sessionId || shouldStart || explicitVscodeOpen) clearRetainedTerminal();
@@ -1532,7 +1593,8 @@ const Layout: Component<LayoutProps> = (props) => {
     void handleCreateSession(name, 'pi', undefined, 'chat', true, undefined, true);
   };
   const handleOpenMultiView = () => {
-    if (vibeMode()) return;
+    if (isMobile()) return;
+    rememberOpenChat();
     if (!terminalWorkspaceStore.openMultiView(
       sessionStore.sessions,
       (sessionId) => sessionStore.getTerminalsForSession(sessionId)?.activeTabId || '1',
@@ -1543,6 +1605,7 @@ const Layout: Component<LayoutProps> = (props) => {
   };
 
   const handleCloseMultiView = () => {
+    rememberOpenChat();
     terminalWorkspaceStore.closeMultiView();
     setShowTilingOverlay(false);
     clearViewTransitionTimer();
@@ -1855,7 +1918,6 @@ const Layout: Component<LayoutProps> = (props) => {
               create: createVibeSessionFromMenu,
             } : undefined}
             onOpenMultiView={handleOpenMultiView}
-            disableMultiView={vibeMode()}
             onCloseMultiView={handleCloseMultiView}
           />
         </Show>
@@ -1891,7 +1953,8 @@ const Layout: Component<LayoutProps> = (props) => {
             onOpenChatStartup={handleChatStartupOpen}
             piWebShowDuringStartup={!!piWebStatus()?.startupQuestion
               || (piWebStatus()?.phase === 'failed' && !retryableChatStart()) || piWebStatus()?.phase === 'uncertain'}
-            retainPiWebPanel={retainedChats().length > 0}
+            multiViewChats={multiViewChats()}
+            retainPiWebPanel={retainedChats().length > 0 || multiViewChats().size > 0}
             parkedTerminalPane={!showTerminal() ? parkedTerminalPane() : undefined}
             piWebTerminalStatus={
               <PiWebSwitchControls progressInMenu={modeAvailable()} phase={piWebStatus()?.phase} surface={piWebStatus()?.surface} target={piWebSwitchingTarget() ?? piWebStatus()?.target}
@@ -1916,8 +1979,17 @@ const Layout: Component<LayoutProps> = (props) => {
               <For each={chatFrames()}>{frame => {
                 const [, setConnected] = frame.connection;
                 const selected = () => shownChatStatus().frame === frame;
+                const tile = () => {
+                  const slot = multiViewChats().get(frame.id);
+                  return slot?.frame === frame ? slot : undefined;
+                };
+                const focused = () => !!tile() && tile()?.pane.id === terminalWorkspaceStore.getFocusedPaneId();
+                const activate = () => {
+                  const slot = tile();
+                  if (slot && !focused()) terminalWorkspaceStore.setFocusedPane(slot.pane.id);
+                };
                 const selectedOpen = () => selected() && showOpenChatPanel();
-                const recoveryEnabled = () => selected() && showTerminal();
+                const recoveryEnabled = () => (selected() || !!tile()) && showTerminal();
                 const prepareChatStart = () => recoveryEnabled() && awaitingChatStart() && frame.id === sessionStore.activeSessionId
                   && sessionStore.getInitProgressForSession(frame.id)?.readyGeneration === frame.generation;
                 const outgoing = () => conversationChange()?.frame;
@@ -1928,19 +2000,22 @@ const Layout: Component<LayoutProps> = (props) => {
                 const attachment = frame.url.split('?', 1)[0];
                 const retryBudget = frames.get(attachment) ?? { attempts: 0 };
                 frames.set(attachment, retryBudget);
-                const parked = untrack(() => retainedChats().find(entry => entry.frame === frame)?.status ?? shownChatStatus().status!);
-                const frameStatus = () => selected() ? shownChatStatus().status! : showOutgoing() ? conversationChange()!.status : parked;
+                const parked = untrack(() => retainedChats().find(entry => entry.frame === frame)?.status ?? tile()?.status ?? shownChatStatus().status!);
+                const frameStatus = () => selected() ? shownChatStatus().status! : showOutgoing() ? conversationChange()!.status : tile()?.status ?? parked;
                 const conversationAction = () => (selected() || showOutgoing()) && conversationChange()?.frame.scope === frame.scope
                   ? conversationChange()?.action : undefined;
                 const switchingTarget = () => selected() ? piWebSwitchingTarget() : undefined;
-                return <div class={['pi-web-chat', { 'layout-hidden-handoff-pane': preloading(), 'pi-web-chat--active': selected() && !preloading() }]}
-                  style={{ display: selected() || showOutgoing() ? undefined : 'none', visibility: preloading() ? 'hidden' : undefined }}
+                return <div class={['pi-web-chat', { 'layout-hidden-handoff-pane': preloading(), 'pi-web-chat--active': selected() && !preloading(),
+                  'tiled-terminal-slot': !!tile(), 'tiled-terminal-slot--active': focused() }]}
+                  data-slot={tile()?.index} onPointerDown={activate}
+                  style={{ display: selected() || showOutgoing() || tile() ? undefined : 'none', order: tile()?.index.toString(), visibility: preloading() ? 'hidden' : undefined }}
                   inert={preloading() || showOutgoing()}>
                   <PiWebChat sessionId={frame.id} generation={frame.generation} status={frameStatus()}
-                    vibeEnterSends={selectedOpen() ? vibeEnterSends() : undefined}
+                    onActivate={activate} vibeEnterSends={selectedOpen() || tile() ? vibeEnterSends() : undefined}
                     progressInMenu={modeAvailable()} onRetry={selected() ? retryPiConversation() : undefined}
                     conversationAction={conversationAction()}
                     onConversationChange={(action, phase) => {
+                      if (tile() && phase === 'accepted') void frame.scope.refresh();
                       if (!selected() || frame.scope !== piWeb()) return;
                       if (phase === 'start') setConversationChange({ frame, action, status: shownChatStatus().status! });
                       else if (phase === 'rejected' || phase === 'unchanged') setConversationChange(change => change?.frame === frame ? undefined : change);
@@ -1954,7 +2029,7 @@ const Layout: Component<LayoutProps> = (props) => {
                     onConnectionChange={setConnected}
                     onStartupReady={(ready, focus) => reportChatLoad(frame, ready, focus)}
                     onFrameExhausted={() => { if (selected()) setExhaustedChatFrame(frame); }}
-                    problem={selected() ? piWebProblem() : undefined}
+                    problem={selected() ? piWebProblem() : tile() && frame.scope.showUnavailable() ? 'Could not read the current Pi surface.' : undefined}
                     switchingTarget={switchingTarget()} />
                 </div>;
               }}</For>

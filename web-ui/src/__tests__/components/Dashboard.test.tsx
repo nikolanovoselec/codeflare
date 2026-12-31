@@ -1262,10 +1262,12 @@ describe('Dashboard / REQ-SUB-019 (session limit popup in frontend)', () => {
     expect(defaultProps.onOpenSessionById).not.toHaveBeenCalledWith('multiview:1');
   });
 
-  it('REQ-TERM-012: hides saved MultiView from the Vibe Dashboard', () => {
+  it('REQ-TERM-012: reopens saved MultiView from the Vibe Dashboard', () => {
     mockMultiView = { id: 'multiview:1', memberSessionIds: ['sess1', 'sess2'] };
-    render(() => <Dashboard {...defaultProps} workspaceMode={{ value: 'chat', onSelect: () => {} }} />);
-    expect(screen.queryByRole('button', { name: 'Open MultiView' })).not.toBeInTheDocument();
+    const open = vi.fn();
+    render(() => <Dashboard {...defaultProps} workspaceMode={{ value: 'chat', onSelect: () => {} }} onOpenMultiView={open} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Open MultiView' }));
+    expect(open).toHaveBeenCalledOnce();
     expect(screen.getByTestId('session-card-sess1')).toBeInTheDocument();
   });
 
