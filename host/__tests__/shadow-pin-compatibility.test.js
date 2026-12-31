@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { parse } from 'yaml';
+import { parse } from '../__fixtures__/workflow-yaml.mjs';
 
 const root = fileURLToPath(new URL('../..', import.meta.url));
 const { jobs } = parse(readFileSync(join(root, '.github/workflows/bump-shadow-pins.yml'), 'utf8'));
