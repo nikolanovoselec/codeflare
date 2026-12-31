@@ -363,7 +363,7 @@ RUN sed -i 's|http://deb.debian.org|https://deb.debian.org|g' /etc/apt/sources.l
 # The pinned code-server archive supplies js-yaml 5.5.0 in its upstream 5.x
 # range; do not downgrade it with the former 4.x overlay. Retain the independent
 # tar and pacote overlays pending their separate runtime verification.
-# Replace the IDE's bundled tar and ws with integrity-pinned artifacts.
+# Replace the IDE's tar and both code-server and embedded Code copies of ws.
 # npm's tar is pinned separately because its consumers use the 7.x stream API.
 # The Node image's bundled npm also carries pacote
 # 21.5.0 affected by CVE-2026-9496; an integrity-pinned 21.5.2 artifact replaces
@@ -457,6 +457,7 @@ RUN CODE_SERVER_VERSION="4.151.0" && \
     echo "${IDE_TAR_OVERLAY_SHA512}  /tmp/code-server-tar.tgz" | sha512sum -c - && \
     for SECURITY_PAIR in \
       '/tmp/code-server-tar.tgz:/opt/code-server/lib/vscode/node_modules/tar' \
+      '/tmp/code-server-ws.tgz:/opt/code-server/node_modules/ws' \
       '/tmp/code-server-ws.tgz:/opt/code-server/lib/vscode/node_modules/ws' \
       '/tmp/cross-spawn.tgz:/opt/code-server/node_modules/cross-spawn' \
       '/tmp/basic-ftp.tgz:/opt/code-server/node_modules/basic-ftp' \
@@ -470,6 +471,7 @@ RUN CODE_SERVER_VERSION="4.151.0" && \
       rm -rf "$SECURITY_DIR" && mkdir -p "$SECURITY_DIR" && \
       tar -xzf "$SECURITY_ARCHIVE" -C "$SECURITY_DIR" --strip-components=1 || exit 1; \
     done && \
+    test "$(jq -r .version /opt/code-server/node_modules/ws/package.json)" = "$CODE_SERVER_WS_VERSION" && \
     test "$(jq -r .version /opt/code-server/lib/vscode/node_modules/ws/package.json)" = "$CODE_SERVER_WS_VERSION" && \
     test "$(jq -r .version /opt/code-server/lib/vscode/node_modules/tar/package.json)" = "$IDE_TAR_OVERLAY_VERSION" && \
     rm -f /tmp/code-server-ws.tgz /tmp/code-server-tar.tgz && \
