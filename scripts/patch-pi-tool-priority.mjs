@@ -27,6 +27,15 @@ const reviewedVersions = {
       'tools/grep.js': '0b6c32476d121e7c04a61e329578bcca1aaded7ac7ce2334fc697aaa31216925',
     },
   },
+  '1.12.0': {
+    chunk: 'I52WLI6L',
+    hashes: {
+      'exec.js': sharedHashes['exec.js'],
+      'tools/bash.js': '07c0e2c592f3509dfe5a401395e5bf081a4a7ceb6ff8b6e2fbffe0be6b19117d',
+      'tools/find.js': 'bf8105047a9b47c6b8fb991507031069ba49f379b8fa85fb7ba4b75dd81b3f8e',
+      'tools/grep.js': '0b6c32476d121e7c04a61e329578bcca1aaded7ac7ce2334fc697aaa31216925',
+    },
+  },
 };
 // Limit the bundle changes to these calls, not completion, clipboard or installs.
 const tools = [
@@ -96,7 +105,8 @@ export function patchPiToolPriority(root) {
   const stage = mkdtempSync(join(tmpdir(), 'pi-priority-'));
   try {
     const anchors = tools.map(([, args, spawn]) => invocation(spawn, args.replaceAll(' ', '')));
-    const display = [bundle, 'dist/core/agent-session.js', 'dist/modes/interactive/interactive-mode.js',
+    const display = [bundle, 'dist/core/agent-session.js', ...(version === '1.12.0' ? ['dist/core/session-manager.js'] : []),
+      'dist/modes/interactive/interactive-mode.js',
       'dist/modes/interactive/components/model-selector.js', 'dist/modes/interactive/components/settings-selector.js'];
     writeFileSync(join(stage, 'package.json'), manifest);
     for (const path of display) {

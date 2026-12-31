@@ -255,6 +255,7 @@ jobs:
               - 'scripts/patch-pi-plan-mode-tool-policy.mjs'
               - 'scripts/patch-pi-todo-loop-default-pause.mjs'
               - 'scripts/patch-pi-native-model-display.mjs'
+              - 'scripts/pi-session-preview.mjs'
               - 'scripts/patch-pi-tool-priority.mjs'
               - 'scripts/patch-pi-subagents-notifications.mjs'
               - 'scripts/verify-pi-lockstep.mjs'
@@ -303,6 +304,7 @@ jobs:
               - 'scripts/patch-pi-plan-mode-tool-policy.mjs'
               - 'scripts/patch-pi-todo-loop-default-pause.mjs'
               - 'scripts/patch-pi-native-model-display.mjs'
+              - 'scripts/pi-session-preview.mjs'
               - 'scripts/patch-pi-tool-priority.mjs'
               - 'scripts/patch-pi-subagents-notifications.mjs'
               - 'scripts/patch-rpiv-todo-completion.mjs'
@@ -1113,8 +1115,11 @@ jobs:
       - name: Prepare the locked Todo extension for Pi runtime checks
         run: node scripts/patch-rpiv-todo-completion.mjs preseed/agents/pi/node_modules/@juicesharp/rpiv-todo
 
-      - name: Apply pinned Pi native display patch
+      - name: Prepare pinned Pi native display and session previews
         run: node scripts/patch-pi-native-model-display.mjs preseed/agents/pi/node_modules/@earendil-works/pi-coding-agent
+
+      - name: Verify Pi SDK and CLI session previews
+        run: node --test preseed/agents/pi/test/session-preview.test.mjs
 
       - name: Verify installed Pi dependencies and image processing
         run: node scripts/verify-pi-lockstep.mjs --verify-runtime "$GITHUB_WORKSPACE/preseed/agents/pi/node_modules/@earendil-works/pi-coding-agent/package.json"

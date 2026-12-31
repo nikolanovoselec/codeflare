@@ -13,6 +13,7 @@ const profiles = {
   '1.8.0': ['chunk-F5RK6SS3.js', preparedBoundary],
   '1.10.0': ['chunk-A6IMDCBN.js', preparedBoundary],
   '1.11.0': ['chunk-MQWENWES.js', preparedBoundary],
+  '1.12.0': ['chunk-I52WLI6L.js', preparedBoundary],
 };
 
 // Workers inherit --import, but only the Classic CLI owns the prompt counter.

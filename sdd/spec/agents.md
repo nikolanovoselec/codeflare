@@ -131,6 +131,7 @@ These compatibility anchors resolve dated changelog references to retired review
 3. Preserve explicit scheduling policies and priorities. <!-- @impl: image/pi-web/interactive-priority.sh::prefer_input --> <!-- @test: host/__tests__/pi-input-priority.test.js (REQ-AGENT-361 AC3: retain explicit batch scheduling) --> <!-- @test: host/__tests__/pi-input-priority.test.js (REQ-AGENT-361 AC1: launch priority) -->
 4. Lower tool, subagent and maintenance priorities independently of interactive Pi. <!-- @impl: scripts/patch-pi-tool-priority.mjs::patchPiToolPriority --> <!-- @test: host/__tests__/pi-tool-priority.test.js (SDK and bundled Pi isolate shell and extension exec priorities across concurrent and resumed subagents) --> <!-- @test: host/__tests__/pi-tool-priority.test.js (Hermes live indexing lowers only the Linux worker thread, never the Pi process leader) -->
 5. Managed Pi startup repository restores request low CPU priority for Git and its helpers without lowering the launching shell or changing clone timeouts, order or failure handling. If the change is denied, restore continues at inherited priority. <!-- @impl: entrypoint.sh::restore_startup_repositories --> <!-- @test: host/__tests__/pi-input-priority.test.js (REQ-AGENT-361 AC5: managed Pi restore) -->
+6. For an unchanged session and leaf, completing a tool turn without proposed entries does not repeatedly scan summarized history or rebuild the branch index. This holds for complete and prefix-trimmed histories in both the SDK and CLI. Each callback sees fresh context, appends and branch changes. Invalid drafts cannot commit or continue. Reject unreviewed runtime bytes before preparing any targets. <!-- @impl: scripts/pi-session-preview.mjs::sessionHistoryEdits --> <!-- @impl: scripts/pi-session-preview.mjs::boundaryPreviewEdit --> <!-- @impl: scripts/patch-pi-native-model-display.mjs::patchPiNativeModelDisplay --> <!-- @test: preseed/agents/pi/test/session-preview.test.mjs (REQ-AGENT-361 AC6: tool completion leaves summarized history cold) --> <!-- @test: preseed/agents/pi/test/session-preview.test.mjs (REQ-AGENT-361 AC6: active history stays exact across branch and session changes) --> <!-- @test: preseed/agents/pi/test/native-display-patch.test.mjs (REQ-AGENT-361 AC6: rejects session manager drift without preparing other targets) -->
 
 **Constraints:** Pi starts without additional privileges and retains ordinary scheduling on restricted hosts when boosting is unavailable.
 
@@ -138,7 +139,7 @@ These compatibility anchors resolve dated changelog references to retired review
 
 **Dependencies:** None.
 
-**Verification:** Automated: [Pi launch and restore](../../host/__tests__/pi-input-priority.test.js), [Generated terminal](../../host/__tests__/entrypoint-tab-autostart.test.js), [Stock services](../../scripts/ci/smoke-pi-web-services.mjs), [Managed writer](../../scripts/ci/smoke-pi-web-launchers.mjs), [Tool priorities](../../host/__tests__/pi-tool-priority.test.js); Manual: [Capable Linux launch](../../documentation/lanes/preseed.md#interactive-pi-scheduling)
+**Verification:** Automated: [Pi launch and restore](../../host/__tests__/pi-input-priority.test.js), [Generated terminal](../../host/__tests__/entrypoint-tab-autostart.test.js), [Stock services](../../scripts/ci/smoke-pi-web-services.mjs), [Managed writer](../../scripts/ci/smoke-pi-web-launchers.mjs), [Tool priorities](../../host/__tests__/pi-tool-priority.test.js), [Session previews](../../preseed/agents/pi/test/session-preview.test.mjs); Manual: [Capable Linux launch](../../documentation/lanes/preseed.md#interactive-pi-scheduling)
 
 **Status:** Implemented
 
@@ -5568,6 +5569,7 @@ None.
 5. In Code with valid Open TUI configuration, the prompt shows Pi’s default animated Braille spinner while Pi works. <!-- @impl: preseed/agents/pi/extensions/startup-header.ts::default --> <!-- @test: preseed/agents/pi/test/startup-header.test.mjs (REQ-AGENT-056 AC5: keeps Pi’s default working spinner in Code) -->
 6. Use stock Open TUI context handling. Unchanged physical-model redraws reuse usage. The enabled percentage and bar reflect current context after changes to session history, model or window when available and space allows. <!-- @impl: preseed/agents/pi/extensions/startup-header.ts::terminalContext --> <!-- @test: preseed/agents/pi/test/startup-header.test.mjs (REQ-AGENT-056 AC6: stock footer reuses unchanged context and refreshes the bar on actual changes) -->
 7. In Code with Open TUI active, its standalone footer retains the working/done state and elapsed time where space allows. <!-- @impl: preseed/agents/pi/extensions/startup-header.ts::default --> <!-- @test: preseed/agents/pi/test/startup-header.test.mjs (REQ-AGENT-056 AC5: keeps Pi’s default working spinner in Code) -->
+8. In Code, the existing Open TUI callback gives queued input an opportunity to render before Pi continues dispatching a completed turn with tool results. The callback preserves the handler’s proposal and adds no new turn handler. <!-- @impl: preseed/agents/pi/extensions/startup-header.ts::default --> <!-- @test: host/__tests__/pi-classic-theme.test.js (REQ-AGENT-056 AC8: queued input reaches the terminal before tool-turn dispatch continues) --> <!-- @manual: Compare input echo during tool completion on matched long sessions, separately from total CPU. -->
 
 **Constraints:**
 
@@ -5580,7 +5582,7 @@ None.
 
 **Dependencies:** [REQ-AGENT-004](#req-agent-004-two-session-modes-standard-and-pro), [REQ-AGENT-006](#req-agent-006-preseed-configs-generated-from-single-source-of-truth), [REQ-AGENT-221](#req-agent-221-pi-startup-presentation-preferences)
 
-**Verification:** Automated: [pi-settings-packages.test.js](../../host/__tests__/pi-settings-packages.test.js), [startup-header.test.mjs](../../preseed/agents/pi/test/startup-header.test.mjs); Manual: [Native Pi terminal acceptance](../../documentation/references/pi-packages.md#native-pi-terminal-acceptance)
+**Verification:** Automated: [pi-settings-packages.test.js](../../host/__tests__/pi-settings-packages.test.js), [startup-header.test.mjs](../../preseed/agents/pi/test/startup-header.test.mjs), [pi-classic-theme.test.js](../../host/__tests__/pi-classic-theme.test.js); Manual: [Native Pi terminal acceptance](../../documentation/references/pi-packages.md#native-pi-terminal-acceptance)
 
 **Status:** Implemented
 

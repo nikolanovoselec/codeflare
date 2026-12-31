@@ -6,6 +6,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { boundaryPreviewEdit, sessionHistoryEdits } from './pi-session-preview.mjs';
 
 const label = 'model.provider === "codeflare-gateway" ? (model.name || model.id) : model.id';
 const bundledLabel = 'model.provider==="codeflare-gateway"?(model.name||model.id):model.id';
@@ -26,8 +27,9 @@ const bundledPrepareNextTurn = [
   'messages.push(...this._pendingNextTurnMessages),this._pendingNextTurnMessages=[];',
   '/* queued nextTurn messages are consumed at accepted startup */',
 ];
-const files = (bundle, needsStartupAbort) => [
-  ...(needsStartupAbort ? [['dist/core/agent-session.js', [abortBeforePrompt, prepareNextTurn]]] : []),
+const files = (bundle, needsStartupAbort, preview) => [
+  ...(preview ? [['dist/core/session-manager.js', sessionHistoryEdits(false)]] : []),
+  ...(needsStartupAbort ? [['dist/core/agent-session.js', [abortBeforePrompt, prepareNextTurn, ...(preview ? [boundaryPreviewEdit] : [])]]] : []),
   ['dist/modes/interactive/components/model-selector.js', [
     [
     'const modelText = isSelected ? theme.fg("accent", item.id) : item.id;',
@@ -49,6 +51,7 @@ const files = (bundle, needsStartupAbort) => [
       `this.showStatus(persist ? \`Default model: \${model.provider}/\${${label}}\` : \`Model: \${${label}}\`);`],
   ]],
   [bundle, [
+    ...(preview ? [...sessionHistoryEdits(true), boundaryPreviewEdit] : []),
     ...(needsStartupAbort ? [bundledAbortBeforePrompt, bundledPrepareNextTurn] : []),
     ['name=getDistinctModelName({id:item.id,name:item.model.name})',
       'name=item.provider==="codeflare-gateway"?void 0:getDistinctModelName({id:item.id,name:item.model.name})'],
@@ -130,6 +133,19 @@ const reviewedVersions = {
       'dist/bundle/chunks/chunk-MQWENWES.js': '95e8cbd2e2e44e9544f671331e5e98f44a6b62520bdaf419366a0061808be1ab',
     },
   },
+  '1.12.0': {
+    bundle: 'dist/bundle/chunks/chunk-I52WLI6L.js',
+    needsStartupAbort: true,
+    preview: true,
+    originalHashes: {
+      'dist/core/session-manager.js': 'f1462173fd279b6761716fa20d9b89a4a159a864cbec389ff3c85ede1151b4cf',
+      'dist/core/agent-session.js': '42588b99d34df4d394907941e724936febcbd54d71eb63d3518c05bbfba545ec',
+      'dist/modes/interactive/components/model-selector.js': 'f2deb8dd51525d6093f55d79f54d1e0d57c8019f336475ff4feb51b13819a59e',
+      'dist/modes/interactive/components/settings-selector.js': 'ab88422333fecd5659e5a831249c512ba2eeb44418f201150e6638d7363b9dba',
+      'dist/modes/interactive/interactive-mode.js': '98b4ecfe760702d879d1ad496683002857031fcdb25e5dcbf26d5212828b0b51',
+      'dist/bundle/chunks/chunk-I52WLI6L.js': 'b09a8ea00185618da5f1327528d330c9db9a18f73eb6dcbb15d94bf26f8cbbcb',
+    },
+  },
 };
 
 export function patchPiNativeModelDisplay(root) {
@@ -137,9 +153,9 @@ export function patchPiNativeModelDisplay(root) {
   if (manifest.name !== '@earendil-works/pi-coding-agent' || !Object.hasOwn(reviewedVersions, manifest.version)) {
     throw new Error(`Native model display patch requires a reviewed Pi version (${Object.keys(reviewedVersions).join(', ')})`);
   }
-  const { bundle, originalHashes, needsStartupAbort } = reviewedVersions[manifest.version];
+  const { bundle, originalHashes, needsStartupAbort, preview } = reviewedVersions[manifest.version];
   const states = new Set();
-  const staged = files(bundle, needsStartupAbort).map(([relative, replacements]) => {
+  const staged = files(bundle, needsStartupAbort, preview).map(([relative, replacements]) => {
     const path = join(root, relative);
     let source = readFileSync(path, 'utf8');
     for (const [before, after] of replacements) {
