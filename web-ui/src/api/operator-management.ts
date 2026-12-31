@@ -183,7 +183,7 @@ function activityRequest<T>(suffix: string, schema: z.ZodType<T>, body?: unknown
 export const getOwnedActivities = () => activityRequest('', z.object({ items: z.array(operatorActivitySummarySchema).max(100) }));
 const installedOperatorSchema = z.strictObject({ id, operatorId: id, name: z.string().max(256),
   origin: z.enum(['private', 'shared']).optional(), requestedCapabilities: z.array(z.string().max(128)).max(32).optional(),
-  trust: z.literal('local-build').optional(),
+  trust: z.enum(['local-build', 'github-release']).optional(), repositoryUrl: z.string().max(2048).optional(),
   restriction: z.enum(['inference', 'R2 storage', 'GitHub writes', 'MCP Portal tools', 'network requests']).optional(),
   installationName: z.string().max(256), version: z.string().max(256).nullable(), revision,
   enabled: z.boolean(), approved: z.boolean(), canInvoke: z.boolean(), canManage: z.boolean(),
@@ -195,15 +195,20 @@ const installedOperatorSchema = z.strictObject({ id, operatorId: id, name: z.str
 export type InstalledOperator = z.infer<typeof installedOperatorSchema>;
 export const listOperatorInstallations = (cursor: string | null = null) => activityRequest(
   `/installations${cursor ? `?cursor=${segment(cursor)}` : ''}`,
-  z.strictObject({ items: z.array(installedOperatorSchema).max(5), cursor: id.nullable(), canImportLocal: z.boolean().optional() }));
+  z.strictObject({ items: z.array(installedOperatorSchema).max(5), cursor: id.nullable(),
+    canImportGithub: z.boolean().optional(), canImportLocal: z.boolean().optional() }));
 const privateImportSchema = z.strictObject({ id, name: z.string().max(256), version: z.string().max(256),
   trust: z.literal('local-build'), requestedCapabilities: z.array(z.string().max(128)).max(5) });
-export const installPrivatePackage = (files: File[]) => {
+const githubImportSchema = privateImportSchema.extend({ trust: z.literal('github-release'), repositoryUrl: z.string().max(2048) });
+export const importPrivateGithub = (repositoryUrl: string, signal: AbortSignal) =>
+  baseFetch<z.infer<typeof githubImportSchema>>(new URL('/api/operator-activities/packages/github', window.location.origin).href,
+    { method: 'POST', body: JSON.stringify({ repositoryUrl }), signal }, { credentials: 'same-origin', schema: githubImportSchema });
+export const installPrivatePackage = (files: File[], signal: AbortSignal) => {
   const zip = files.length === 1 && files[0].name.toLowerCase().endsWith('.zip');
   const form = new FormData();
   if (!zip) for (const file of files) form.append(file.name, file, file.name);
   return baseFetch<z.infer<typeof privateImportSchema>>(new URL('/api/operator-activities/packages', window.location.origin).href,
-    { method: 'POST', body: zip ? files[0] : form, headers: zip ? { 'Content-Type': 'application/zip' } : {} },
+    { method: 'POST', signal, body: zip ? files[0] : form, headers: zip ? { 'Content-Type': 'application/zip' } : {} },
     { credentials: 'same-origin', schema: privateImportSchema });
 };
 const personalUpdate = z.strictObject({ revision, enabled: z.boolean() });

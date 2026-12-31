@@ -13,6 +13,9 @@ export function failure(error: unknown, mutation = false): string {
       case 'DISPATCHER_SETUP_UNAVAILABLE': return 'Inference setup could not be verified. Refresh before activating again.';
       case 'DISPATCHER_GITHUB_REQUIRED': return 'Connect GitHub with write access to each configured repository. Signing in to Codeflare alone does not grant repository access.';
       case 'OPERATOR_CAPABILITY_LIMIT': return 'The release requires an action blocked by Capability Limits. Ask an administrator to review the permissions for this source.';
+      case 'OPERATOR_ALREADY_INSTALLED': return 'This name or package is already installed. Check your copy in My Operators.';
+      case 'OPERATOR_GITHUB_READ_REQUIRED': return 'Connect GitHub with read access to Contents and Actions before importing.';
+      case 'OPERATOR_GITHUB_IMPORT_FAILED': return 'The newest release could not be verified. Check repository access, the compiler pin and the published build artifact.';
       case 'DISPATCHER_GITHUB_UNAVAILABLE': return 'Repository access could not be verified. Refresh before activating again.';
     }
   }

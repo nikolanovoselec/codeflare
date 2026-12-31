@@ -1,5 +1,6 @@
 import { inflateRawSync } from 'node:zlib';
 import { z } from 'zod';
+import { compileOperatorPackage } from '../../scripts/operator-package/compiler.mjs';
 import { AppError, ValidationError } from '../lib/error-types';
 import type { VerifiedHumanAccessClaims } from '../lib/jwt';
 import { openOperatorSecret } from './protected-secrets';
@@ -51,7 +52,7 @@ function requireCurrentAuthority(human: VerifiedHumanAccessClaims): void {
   }
 }
 
-function canonicalRepository(repositoryUrl: string): { repositoryUrl: string; owner: string; repository: string } {
+export function canonicalRepository(repositoryUrl: string): { repositoryUrl: string; owner: string; repository: string } {
   // Validate the original string too: URL normalization must not erase traversal,
   // empty components, a port, percent escapes, or an alternate authority spelling.
   const match = /^https:\/\/github\.com\/([A-Za-z0-9](?:[A-Za-z0-9-]{0,38}))\/([A-Za-z0-9_.-]{1,100})\/?$/.exec(repositoryUrl);
@@ -94,18 +95,23 @@ async function readBounded(response: Response, limit: number, signal: AbortSigna
   return result;
 }
 
+type GithubRead = string | { token: string; signal: AbortSignal };
+
 /** PAT only on a locally constructed API URL. At most one uncredentialed CDN redirect. */
-async function githubBytes(path: string, pat: string, limit: number, deadline: number, binary = false,
+async function githubBytes(path: string, pat: GithubRead, limit: number, deadline: number, binary = false,
   accept = binary ? 'application/octet-stream' : 'application/vnd.github+json'): Promise<Uint8Array> {
   if (!path.startsWith('/') || path.startsWith('//')) throw new Error('Invalid GitHub path');
   const controller = new AbortController();
   const remaining = Math.min(10_000, deadline - Date.now());
   if (remaining <= 0) throw new Error('GitHub acquisition deadline');
+  const token = typeof pat === 'string' ? pat : pat.token;
+  const signal = typeof pat === 'string' ? controller.signal : AbortSignal.any([controller.signal, pat.signal]);
+  signal.throwIfAborted();
   const timer = setTimeout(() => controller.abort(), remaining);
   let response: Response | undefined;
   try {
-    response = await fetch(new Request(`${API}${path}`, { method: 'GET', redirect: 'manual', signal: controller.signal, headers: {
-      accept, authorization: `Bearer ${pat}`,
+    response = await fetch(new Request(`${API}${path}`, { method: 'GET', redirect: 'manual', signal, headers: {
+      accept, authorization: `Bearer ${token}`,
       'x-github-api-version': '2022-11-28', 'user-agent': 'Codeflare-Operator-Acquisition',
     } }));
     if (binary && (response.status === 302 || response.status === 307)) {
@@ -118,11 +124,11 @@ async function githubBytes(path: string, pat: string, limit: number, deadline: n
         && /^[a-z0-9]{3,24}\.blob\.core\.windows\.net$/.test(redirect.hostname);
       if (redirect.protocol !== 'https:' || !(CDN_HOSTS.has(redirect.hostname) || artifactCdn) || redirect.port || redirect.username || redirect.password || redirect.hash) throw new Error('Unsafe GitHub redirect');
       void response.body?.cancel().catch(() => {});
-      response = await fetch(new Request(redirect.href, { method: 'GET', redirect: 'manual', signal: controller.signal,
+      response = await fetch(new Request(redirect.href, { method: 'GET', redirect: 'manual', signal,
         headers: { accept: 'application/octet-stream' } }));
     }
-    const bytes = await readBounded(response, limit, controller.signal);
-    if (controller.signal.aborted || Date.now() >= deadline) throw new Error('GitHub acquisition deadline');
+    const bytes = await readBounded(response, limit, signal);
+    if (signal.aborted || Date.now() >= deadline) throw new Error('GitHub acquisition deadline');
     return bytes;
   } finally {
     clearTimeout(timer);
@@ -131,7 +137,7 @@ async function githubBytes(path: string, pat: string, limit: number, deadline: n
   }
 }
 
-async function githubJson(path: string, pat: string, deadline: number): Promise<unknown> {
+async function githubJson(path: string, pat: GithubRead, deadline: number): Promise<unknown> {
   const bytes = await githubBytes(path, pat, MAX_JSON_BYTES, deadline);
   return JSON.parse(new TextDecoder('utf-8', { fatal: true, ignoreBOM: false }).decode(bytes));
 }
@@ -212,7 +218,7 @@ export function packageArchive(bytes: Uint8Array, localUpload = false): Map<stri
   return files;
 }
 
-async function resolveSource(repositoryUrl: string, pat: string, deadline: number) {
+async function resolveSource(repositoryUrl: string, pat: GithubRead, deadline: number) {
   const repository = canonicalRepository(repositoryUrl);
   const resolved = repositorySchema.parse(await githubJson(`/repos/${repository.owner}/${repository.repository}`, pat, deadline));
   if (resolved.full_name.toLowerCase() !== `${repository.owner}/${repository.repository}`
@@ -225,7 +231,7 @@ async function resolveSource(repositoryUrl: string, pat: string, deadline: numbe
     approvedWorkflow: { id: workflow.id, ref: `${workflowPath}@refs/heads/${resolved.default_branch}` } };
 }
 
-async function releaseTagCommit(repositoryId: number, tagName: string, pat: string, deadline: number): Promise<string> {
+async function releaseTagCommit(repositoryId: number, tagName: string, pat: GithubRead, deadline: number): Promise<string> {
   // Both new and retained releases must still resolve to their verified source commit.
   let tag = z.object({ object: z.object({ type: z.enum(['commit', 'tag']), sha: commit }) }).parse(
     await githubJson(`/repositories/${repositoryId}/git/ref/tags/${encodeURIComponent(tagName)}`, pat, deadline)).object;
@@ -235,8 +241,19 @@ async function releaseTagCommit(repositoryId: number, tagName: string, pat: stri
   return tag.sha;
 }
 
-async function acquireRelease(value: unknown, source: { id: string; repositoryId: number; sourceRevision: number; profile: ManagementOperatorProfile; approvedWorkflow: { id: number; ref: string } }, pat: string, deadline: number,
-  allowLegacyProvenance = false): Promise<ManagementReleaseCandidate> {
+/** The compiler handles inert module text only. Check the original bytes, not just parsed metadata. */
+export async function reproduceDispatcherFiles(files: Map<string, Uint8Array>, manifest: ReturnType<typeof parseOperatorManifest>,
+  bundle: Awaited<ReturnType<typeof parseDispatcherApplication>>, provenance: unknown): Promise<void> {
+  const rebuilt = await compileOperatorPackage({ manifest, bundle, provenance });
+  for (const name of FILES) {
+    const original = files.get(name)!;
+    const generated = rebuilt.files.get(name);
+    if (!generated || original.length !== generated.length || original.some((byte, i) => byte !== generated[i])) throw new Error('Asset mismatch');
+  }
+}
+
+async function acquireRelease(value: unknown, source: { id: string; repositoryId: number; sourceRevision: number; profile: ManagementOperatorProfile; approvedWorkflow: { id: number; ref: string } }, pat: GithubRead, deadline: number,
+  policy: { allowLegacyProvenance?: boolean; reproduce?: boolean }): Promise<ManagementReleaseCandidate> {
   const remote = releaseSchema.parse(value);
   if (new Set(remote.assets.map(asset => asset.name)).size !== 3 || new Set(remote.assets.map(asset => asset.id)).size !== 3) throw new Error('Duplicate GitHub asset');
   const files = new Map<string, Uint8Array>();
@@ -257,10 +274,11 @@ async function acquireRelease(value: unknown, source: { id: string; repositoryId
   const manifest = parseOperatorManifest(manifestJson, 'https://github.com/');
   if (manifest.profile !== source.profile || manifest.interfaceVersion !== 1 || manifest.artifact.sha256 !== bundleDigest) throw new Error('GitHub manifest mismatch');
   const provenance = provenanceSchema.parse(JSON.parse(new TextDecoder('utf-8', { fatal: true, ignoreBOM: false }).decode(files.get('operator-provenance.json')!)));
-  if (!provenance.compilerCommit && (!allowLegacyProvenance || source.profile === 'dispatcher')) throw new Error('Compiler provenance is required');
+  if (!provenance.compilerCommit && (!policy.allowLegacyProvenance || source.profile === 'dispatcher')) throw new Error('Compiler provenance is required');
   if (source.profile === 'dispatcher') {
     validateDispatcherManifest(manifest);
-    await parseDispatcherApplication(bundleBytes, bundleDigest, provenance.sourceCommit);
+    const bundle = await parseDispatcherApplication(bundleBytes, bundleDigest, provenance.sourceCommit);
+    if (policy.reproduce) await reproduceDispatcherFiles(files, manifest, bundle, provenance);
   } else await parseOperatorBundle(bundleBytes, bundleDigest);
   const approvedBranchRef = source.approvedWorkflow.ref.slice(`${workflowPath}@`.length);
   if (provenance.repositoryId !== source.repositoryId || provenance.manifestDigest !== manifestDigest || provenance.bundleDigest !== bundleDigest
@@ -301,6 +319,47 @@ function deadlineFor(human: VerifiedHumanAccessClaims): number { return Math.min
 function unavailable(error: unknown): never {
   if (error instanceof AppError) throw error;
   throw new AppError('UNAVAILABLE', 503, 'GitHub release acquisition unavailable');
+}
+
+export interface PrivateGithubPackage extends ManagementReleaseCandidate {
+  origin: 'github-release'; repositoryUrl: string; approvedWorkflow: { id: number; ref: string };
+}
+
+/** Only read the two supported authoring layouts at the verified commit. Never evaluate repository code. */
+async function verifyCompilerPin(repositoryId: number, release: ManagementRelease, read: GithubRead, deadline: number) {
+  const metadata = async (path: string) => {
+    const bytes = await githubBytes(`/repositories/${repositoryId}/contents/${path}?ref=${release.sourceCommit}`,
+      read, MAX_JSON_BYTES, deadline, false, 'application/vnd.github.raw+json');
+    return JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
+  };
+  const pkg = z.object({ operatorCompiler: z.unknown().optional() }).parse(await metadata('package.json'));
+  const pin = z.object({ repository: z.literal('nikolanovoselec/codeflare'), commit }).parse(
+    pkg.operatorCompiler === undefined ? await metadata('config/codeflare-operator-compiler.json') : pkg.operatorCompiler);
+  if (pin.commit !== release.provenance.compilerCommit) throw new Error('Compiler pin mismatch');
+}
+
+/** One owner-initiated read. No PAT persistence, catalog writes or fallback to an older release. */
+export async function acquirePrivateGithubRelease(repositoryUrl: string, token: string, human: VerifiedHumanAccessClaims,
+  signal: AbortSignal): Promise<PrivateGithubPackage> {
+  requireCurrentAuthority(human);
+  const deadline = deadlineFor(human);
+  const read = { token, signal };
+  try {
+    const source = await resolveSource(repositoryUrl, read, deadline);
+    const newest = async () => z.array(releaseSchema).length(1).parse(await githubJson(
+      `/repositories/${source.repositoryId}/releases?per_page=1`, read, deadline))[0];
+    const selected = await newest();
+    const candidate = await acquireRelease(selected, { ...source, sourceRevision: 1, profile: 'dispatcher',
+      id: crypto.randomUUID() }, read, deadline, { reproduce: true });
+    await verifyCompilerPin(source.repositoryId, candidate.release, read, deadline);
+    const current = await resolveSource(repositoryUrl, read, deadline);
+    if (JSON.stringify(source) !== JSON.stringify(current) || JSON.stringify(selected) !== JSON.stringify(await newest())
+      || await releaseTagCommit(source.repositoryId, selected.tag_name, read, deadline) !== candidate.release.sourceCommit
+      || signal.aborted || Date.now() >= deadline) throw new Error('Release changed');
+    return { ...candidate, origin: 'github-release', repositoryUrl: source.repositoryUrl, approvedWorkflow: source.approvedWorkflow };
+  } catch {
+    throw new AppError('OPERATOR_GITHUB_IMPORT_FAILED', 409, 'GitHub release could not be verified');
+  }
 }
 
 /** Resolve repository and approved workflow before persisting a write-only acquisition PAT. */
@@ -383,7 +442,7 @@ export async function refreshGithubReleases(context: GitHubContext, operatorId: 
         continue;
       }
       const candidate = await acquireRelease(value, source, pat, deadline,
-        prior?.provenance.compilerCommit === undefined && prior !== undefined);
+        { allowLegacyProvenance: prior?.provenance.compilerCommit === undefined && prior !== undefined });
       aggregateBytes += candidate.bundleBytes.length;
       if (aggregateBytes > 16 * 1024 * 1024) throw new Error('Release acquisition aggregate limit');
       candidates.push(candidate);

@@ -1,8 +1,7 @@
 import { z } from 'zod';
-import { compileOperatorPackage } from '../../scripts/operator-package/compiler.mjs';
 import { ValidationError } from '../lib/error-types';
 import { parseDispatcherApplication, parseOperatorManifest, validateDispatcherManifest } from './distribution';
-import { FILES, MAX_ARCHIVE_BYTES, packageArchive, provenanceSchema } from './github-release-management';
+import { FILES, MAX_ARCHIVE_BYTES, packageArchive, provenanceSchema, reproduceDispatcherFiles } from './github-release-management';
 
 // A supplied workflow is data, never proof that GitHub served the package.
 const localProvenance = provenanceSchema.omit({ repositoryId: true, workflow: true }).extend({ origin: z.literal('local') });
@@ -50,12 +49,7 @@ export async function readPrivatePackage(request: Request, approvedCompiler: str
     if (!compilerCommit || compilerCommit !== approvedCompiler || manifest.artifact.sha256 !== bundleDigest) throw new Error('Invalid identity');
     const bundleBytes = files.get(FILES[1])!;
     const bundle = await parseDispatcherApplication(bundleBytes, bundleDigest, sourceCommit);
-    const rebuilt = await compileOperatorPackage({ manifest, bundle, provenance });
-    for (const name of FILES) {
-      const original = files.get(name)!;
-      const generated = rebuilt.files.get(name);
-      if (!generated || original.length !== generated.length || original.some((byte, i) => byte !== generated[i])) throw new Error('Asset mismatch');
-    }
+    await reproduceDispatcherFiles(files, manifest, bundle, provenance);
     return { origin: 'local-build', manifestJson: JSON.stringify(manifest), requestedCapabilities: manifest.requiredCapabilities,
       manifestDigest, bundleBytes, bundleDigest, sourceCommit, compilerCommit };
   } catch {

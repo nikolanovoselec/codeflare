@@ -101,7 +101,7 @@ describe('Private Dispatcher builds', () => {
         permissions: { use: audience, createPrivate: audience, schedule: nobody, manageShared: nobody }, capabilityLimits: { private: limits, curated: limits } };
       const candidate = await readPrivatePackage(direct((await build()).files), compiler);
       const query = { ...human, groups: [], platformAdmin: true, ownerKey, useEligible: true, cursor: null };
-      const install = (revision: number) => registry.installLocalPackage({ human, revision, candidate, routes: [] });
+      const install = (revision: number) => registry.installPrivatePackage({ human, revision, candidate, routes: [] });
       await registry.setManagementControls(controls, actor);
       expect((await install(1)).ok).toBe(false);
       await registry.setManagementControls({ ...controls, revision: 1, localCompilerCommit: compiler, capabilityLimits: {

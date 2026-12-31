@@ -12,6 +12,7 @@ import { parseOperatorManifest, parsePinnedOperatorManifest, parseDispatcherAppl
   validateDispatcherData, validateOperatorEndpoint, type OperatorManifest } from './distribution';
 import { AppError, ValidationError } from '../lib/error-types';
 import { LOCAL_PACKAGE_ENDPOINT, type PrivatePackage } from './private-package';
+import type { PrivateGithubPackage } from './github-release-management';
 import { PI_REASONING_LEVELS, isPiReasoningLevel, type PiReasoningLevel } from '../lib/reasoning-profiles';
 import { createLogger } from '../lib/logger';
 import { capabilityLimitsSchema, inferencePolicySchema, limitsWithinEnvironment, parseOperatorPolicy,
@@ -1389,21 +1390,29 @@ export class OperatorRegistry extends DurableObject<{ ENCRYPTION_KEY?: string; O
   }
 
   /** Only the authenticated parent can submit a compiler-reproduced package. Supplied repository claims are not authority. */
-  async installLocalPackage(input: { human: VerifiedHumanAccessClaims; revision: number; candidate: PrivatePackage; routes: string[] }):
-    Promise<OperatorRegistryResult<ManagementInstallation>> {
+  async installPrivatePackage(input: { human: VerifiedHumanAccessClaims; revision: number;
+    candidate: PrivatePackage | PrivateGithubPackage; routes: string[] }): Promise<OperatorRegistryResult<ManagementInstallation>> {
     const { human, candidate } = input;
-    const { manifestJson, sourceCommit, compilerCommit, bundleDigest, manifestDigest } = candidate;
-    const manifest = parsePinnedOperatorManifest(manifestJson, LOCAL_PACKAGE_ENDPOINT);
+    const { manifestJson } = candidate;
+    const github = candidate.origin === 'github-release' ? candidate : null;
+    const repositoryUrl = github?.repositoryUrl ?? LOCAL_PACKAGE_ENDPOINT;
+    const manifest = parsePinnedOperatorManifest(manifestJson, repositoryUrl);
+    validateDispatcherManifest(manifest);
     const privateOwnerKey = await operatorOwnerKey(human);
-    const id = `local-${await recoveryDigest(JSON.stringify([privateOwnerKey, manifest.id]))}` as const;
-    const releaseId = `build-${await recoveryDigest(JSON.stringify([id, manifestDigest, bundleDigest, compilerCommit]))}`;
+    const identity = await recoveryDigest(JSON.stringify([privateOwnerKey, manifest.id]));
+    const id = github ? `github-${identity}` : `local-${identity}`;
+    const repositoryId: OperatorSourceId = github?.release.repositoryId ?? `local-${identity}`;
+    const releaseId = `build-${await recoveryDigest(JSON.stringify([id, repositoryId, candidate.origin === 'local-build'
+      ? [candidate.manifestDigest, candidate.bundleDigest, candidate.compilerCommit] : candidate.release.assets]))}`;
     this.managementSchema();
     return this.ctx.storage.transactionSync(() => {
       const controls = this.managementControls();
       const mode = operatorDeployment(this.env as Env);
       const rights = operatorRights(human, controls, mode === 'onboarding');
       if (!mode || !rights.use || !rights.createPrivate || !controls.capabilityLimits
-        || !controls.localCompilerCommit || controls.localCompilerCommit !== compilerCommit) return { ok: false, reason: 'not-found' };
+        || candidate.origin === 'local-build' && (!controls.localCompilerCommit || controls.localCompilerCommit !== candidate.compilerCommit)) {
+        return { ok: false, reason: 'not-found' };
+      }
       if (controls.revision !== input.revision) return { ok: false, reason: 'revision-conflict' };
       const capabilities = manifest.requiredCapabilities;
       const policy: ManagementPolicy = { capabilities, resourceProfileId: null,
@@ -1413,19 +1422,30 @@ export class OperatorRegistry extends DurableObject<{ ENCRYPTION_KEY?: string; O
           routeIds: input.routes, defaultRouteId: null, reasoningLevels: [...PI_REASONING_LEVELS], defaultReasoningLevel: null,
           inheritUserDefaults: true };
       }
-      if (candidate.origin !== 'local-build' || manifest.profile !== 'dispatcher' || manifest.artifact.sha256 !== bundleDigest
-        || !this.withinManagementCeiling(policy) || sourceRestriction(controls.capabilityLimits.private,
+      if (!this.withinManagementCeiling(policy) || sourceRestriction(controls.capabilityLimits.private,
           capabilities, !!manifest.application?.githubWriteRepositoriesPath)) return { ok: false, reason: 'artifact-unapproved' };
-      if (this.managementState(id, privateOwnerKey)) return { ok: false, reason: 'already-exists' };
-      const state: ManagementOperatorState = { id, privateOwnerKey, revision: 1, sourceRevision: 1, repositoryId: id,
-        repositoryUrl: LOCAL_PACKAGE_ENDPOINT, githubPatCiphertext: '', approvedWorkflow: null,
+      if (this.managementState(`local-${identity}`, privateOwnerKey) || this.managementState(`github-${identity}`, privateOwnerKey)
+        || this.ctx.storage.sql.exec(`SELECT id FROM operator_installations WHERE json_extract(data, '$.personalOwnerKey')=?
+          AND lower(json_extract(data, '$.name'))=lower(?) LIMIT 1`, privateOwnerKey, manifest.name).toArray().length) {
+        return { ok: false, reason: 'already-exists' };
+      }
+      const state: ManagementOperatorState = { id, privateOwnerKey, revision: 1, sourceRevision: 1, repositoryId,
+        repositoryUrl, githubPatCiphertext: '', approvedWorkflow: github?.approvedWorkflow ?? null,
         profile: 'dispatcher', realm: 'internal', managers: { users: [], groups: [] }, invokers: { users: [human.email], groups: [] }, policy };
-      const release: ManagementRelease = { id: releaseId, operatorId: id, repositoryId: id, sourceRevision: 1, sourceCommit,
-        manifestDigest, bundleDigest, interfaceVersion: 1, applicationVersion: 3, approved: true,
-        coreVersion: manifest.coreVersion, intentVersion: manifest.intentVersion, requestedCapabilities: capabilities,
-        tagName: `local-${bundleDigest.slice(0, 12)}`, assets: [], provenance: { origin: 'local-build', compilerCommit } };
+      const release: ManagementRelease = candidate.origin === 'github-release'
+        ? { ...candidate.release, id: releaseId, operatorId: id, approved: true }
+        : { id: releaseId, operatorId: id, repositoryId, sourceRevision: 1, sourceCommit: candidate.sourceCommit,
+          manifestDigest: candidate.manifestDigest, bundleDigest: candidate.bundleDigest, interfaceVersion: 1, applicationVersion: 3, approved: true,
+          coreVersion: manifest.coreVersion, intentVersion: manifest.intentVersion, requestedCapabilities: capabilities,
+          tagName: `local-${candidate.bundleDigest.slice(0, 12)}`, assets: [],
+          provenance: { origin: 'local-build', compilerCommit: candidate.compilerCommit } };
+      if (manifest.artifact.sha256 !== release.bundleDigest || !release.provenance.compilerCommit
+        || github && (typeof repositoryId !== 'number' || !release.githubReleaseId || release.applicationVersion !== 3
+          || release.provenance.workflowId !== github.approvedWorkflow.id || release.provenance.workflowRef !== github.approvedWorkflow.ref)) {
+        return { ok: false, reason: 'artifact-unapproved' };
+      }
       this.ctx.storage.sql.exec('INSERT INTO operator_releases VALUES(?,?,?,?)', release.id, id, JSON.stringify(release), manifestJson);
-      this.storeBundle(bundleDigest, candidate.bundleBytes);
+      this.storeBundle(release.bundleDigest, candidate.bundleBytes);
       this.saveManagement(state, true);
       return { ok: true, value: this.savePersonalPin(state, release, privateOwnerKey, manifest.name, policy) };
     });

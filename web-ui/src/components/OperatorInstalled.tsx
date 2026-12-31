@@ -1,6 +1,7 @@
 import { For, Show, createEffect, createSignal, createUniqueId, onCleanup, onSettled, type Component } from 'solid-js';
 import { createRequest } from '../hooks/createRequest';
-import { mdiChevronLeft, mdiMagnify } from '@mdi/js';
+import OperatorImport from './OperatorImport';
+import { mdiChevronDown, mdiChevronLeft, mdiMagnify } from '@mdi/js';
 import Icon from './Icon';
 import { runSettingsHelp, runSettingsSaved } from './OperatorRunSettings';
 import OperatorApplicationFields from './OperatorApplicationFields';
@@ -8,7 +9,7 @@ import OperatorRecovery from './OperatorRecovery';
 import OperatorActivityPages from './OperatorActivityPages';
 import { ApiError } from '../api/fetch-helper';
 import { capabilityTitle, failure } from '../lib/operator-presentation';
-import { configureInstallation, enablePersonalInstallation, getPersonalSettings, installPrivatePackage, savePersonalSettings,
+import { configureInstallation, enablePersonalInstallation, getPersonalSettings, savePersonalSettings,
   getInstallationActivityPreview, getManagedOperator, getOwnedActivity,
   listOperatorInstallations, prepareInstallationActivity, startInstallationActivity, type InstalledOperator } from '../api/operator-management';
 
@@ -251,43 +252,6 @@ const ManualRun: Component<Props & { item: InstalledOperator; back: () => void }
   </div>;
 };
 
-const PrivateImport: Component<{ blocked: boolean; onPending: (pending: boolean) => void; saved: (message: string) => void }> = props => {
-  const [open, setOpen] = createSignal(false);
-  const [files, setFiles] = createSignal<File[]>([]);
-  const [error, setError] = createSignal('');
-  const id = createUniqueId();
-  const valid = () => files().length === 1 && files()[0].name.toLowerCase().endsWith('.zip')
-    || files().map(file => file.name).sort().join(',') === 'operator-bundle.json,operator-manifest.json,operator-provenance.json';
-  const install = async () => {
-    if (props.blocked || !valid()) return;
-    props.onPending(true); setError('');
-    try {
-      const saved = await installPrivatePackage(files());
-      const requested = saved.requestedCapabilities.map(name => capabilityTitle[name] ?? name).join(', ') || 'None';
-      setOpen(false); setFiles([]);
-      props.saved(`${saved.name} · ${saved.version} · Local build, disabled. Requested actions: ${requested}.`);
-    } catch (cause) {
-      setError(cause instanceof ApiError && cause.code === 'OPERATOR_ALREADY_INSTALLED'
-        ? 'This Operator is already installed. Refresh My Operators to review your copy.' : failure(cause, true));
-    } finally { props.onPending(false); }
-  };
-  return <section class="operator-scheduling" aria-label="Private build">
-    <button type="button" disabled={props.blocked} aria-expanded={open() ? 'true' : 'false'} aria-controls={id}
-      onClick={() => { setFiles([]); setError(''); setOpen(value => !value); }}>Import build or ZIP</button>
-    <div id={id} hidden={!open()}><Show when={open()}>
-      <form class="operator-scheduling-fields" onSubmit={event => { event.preventDefault(); void install(); }}>
-        <p>Choose the three compiled Operator JSON files together, or a ZIP containing only those files. Source archives won’t work.</p>
-        <input aria-label="Operator package" type="file" accept=".zip,.json" multiple disabled={props.blocked}
-          onChange={event => { setError(''); setFiles(Array.from(event.currentTarget.files ?? [])); }} />
-        <Show when={files().length && !valid()}><small role="alert">Select one ZIP or the manifest, bundle and provenance files together.</small></Show>
-        <small>Codeflare checks the build but cannot verify the publisher. Your copy starts disabled.</small>
-        <Show when={error()}><p role="alert">{error()}</p></Show>
-        <button type="submit" disabled={props.blocked || !valid()}>Install private copy</button>
-      </form>
-    </Show></div>
-  </section>;
-};
-
 const OperatorInstalled: Component<Props> = props => {
   const [cursor, setCursor] = createSignal<string | null>(null);
   const [previous, setPrevious] = createSignal<Array<string | null>>([]);
@@ -303,16 +267,30 @@ const OperatorInstalled: Component<Props> = props => {
   const refresh = () => { if (!pending()) void refetch(); };
   const [notice, setNotice] = createSignal('');
   const [selected, setSelected] = createSignal<InstalledOperator>();
+  const [importing, setImporting] = createSignal(false);
+  let importTrigger: HTMLButtonElement | undefined;
+  const closeImport = (message?: string) => {
+    setImporting(false);
+    if (message) {
+      setNotice(message); setSearch(''); setPrevious([]);
+      if (cursor()) setCursor(null); else void refetch();
+    }
+    queueMicrotask(() => importTrigger?.focus());
+  };
   onSettled(() => () => { props.locked(false); });
-  return <Show when={selected()} fallback={<div class="operator-dropdown-body">
+  return <Show when={selected()} fallback={<Show when={!importing()} fallback={<OperatorImport
+    github={!!current()?.canImportGithub && !error()} local={!!current()?.canImportLocal && !error()}
+    pending={changePending} close={closeImport} />}><div class="operator-dropdown-body">
     <div class="operator-dropdown-heading"><h3>My Operators</h3><button type="button" disabled={pending()} onClick={refresh}>Refresh installations</button></div>
     <p class="operator-dropdown-muted">Run once when needed. Automatic runs are optional and configured separately.</p>
     <label class="operator-run-search"><Icon path={mdiMagnify} size={18} aria-hidden="true" /><input type="search" disabled={pending()} aria-label="Find an installed operator" placeholder="Find an installed operator…" value={search()}
       onInput={event => setSearch(event.currentTarget.value)} /></label>
     <small class="operator-dropdown-muted">Search applies to the current page.</small>
     <Show when={notice()}><p role="status">{notice()}</p></Show>
-    <Show when={current()?.canImportLocal && !error()}><PrivateImport blocked={pending()} onPending={changePending}
-      saved={message => { setNotice(message); setPrevious([]); if (cursor()) setCursor(null); else void refetch(); }} /></Show>
+    <Show when={(current()?.canImportGithub || current()?.canImportLocal) && !error()}>
+      <div class="operator-import-actions"><button type="button" ref={importTrigger} disabled={pending() || loading()}
+        onClick={() => { setNotice(''); setImporting(true); }}>Import <Icon path={mdiChevronDown} size={16} aria-hidden="true" /></button></div>
+    </Show>
     <Show when={!loading()} fallback={<p role="status">Loading installations…</p>}>
       <Show when={!error()} fallback={<div role="alert"><strong>Installations unavailable</strong><p>Readiness cannot be treated as current.</p><button type="button" onClick={refresh}>Retry installations</button></div>}>
         <Show when={visible().length} fallback={<p>{current()?.items.length ? 'No matching installed operators on this page.' : 'No installed operators on this page.'}</p>}>
@@ -322,6 +300,7 @@ const OperatorInstalled: Component<Props> = props => {
                 <p>{item.installationName}</p><Show when={item.repository}><p>{item.repository}</p></Show>
                 <p><Show when={item.origin}><span>{item.origin === 'private' ? 'Private' : 'Shared'}</span> · </Show>{!item.approved ? 'Approval required' : !item.enabled ? 'Disabled' : 'Enabled'}</p>
                 <Show when={item.trust === 'local-build'}><small>Local build · Publisher not verified</small></Show>
+                <Show when={item.trust === 'github-release'}><small>Verified GitHub release · {item.repositoryUrl}</small></Show>
                 <Show when={item.requestedCapabilities?.length}><small>Requests: {item.requestedCapabilities!.map(name => capabilityTitle[name] ?? name).join(', ')}</small></Show>
                 <Show when={item.restriction}><small>Blocked by Capability Limits: {item.restriction}</small></Show>
               </div>
@@ -352,7 +331,7 @@ const OperatorInstalled: Component<Props> = props => {
         </Show>
       </Show>
     </Show>
-  </div>}>
+  </div></Show>}>
     {item => <ManualRun {...props} item={item()} opened={id => { setSelected(undefined); props.opened(id); }} back={() => setSelected(undefined)} />}
   </Show>;
 };

@@ -18,7 +18,7 @@ const runningSession = { id: 'ownersession1', status: 'running', lifecycle: 'run
 const server = vi.hoisted(() => ({
   page: [] as Array<Record<string, unknown>>, older: [] as Array<Record<string, unknown>>,
   installations: [] as Array<Record<string, unknown>>, olderInstallations: [] as Array<Record<string, unknown>>,
-  canImportLocal: false,
+  canImportLocal: false, canImportGithub: false,
   runPages: {} as Record<string, { items: Array<Record<string, unknown>>; nextCursor: string | null }>,
   installationPages: {} as Record<string, { items: Array<Record<string, unknown>>; cursor: string | null }>,
   detail: {} as Record<string, unknown>,
@@ -62,6 +62,10 @@ vi.mock('../../api/operator-activities', () => ({
   exportOperatorActivityDiagnostics: async () => { throw new Error('Diagnostics unavailable'); },
 }));
 vi.mock('../../api/operator-management', () => ({
+  importPrivateGithub: async (repositoryUrl: string) => {
+    server.mutations.push({ kind: 'github', command: { repositoryUrl } });
+    return { id: 'my-copy', name: 'Release brief', version: 'v1', requestedCapabilities: ['fetch'], trust: 'github-release', repositoryUrl };
+  },
   installPrivatePackage: async (files: File[]) => {
     server.mutations.push({ kind: 'import', command: files.map(file => file.name) });
     return { id: 'my-copy', name: 'Release brief', version: 'local-123456789abc', requestedCapabilities: ['fetch'], trust: 'local-build' };
@@ -85,7 +89,7 @@ vi.mock('../../api/operator-management', () => ({
     }
     if (cursor === 'older-installations') return { items: server.olderInstallations, cursor: null };
     if (cursor) throw new Error('Unavailable page');
-    return { items: server.installations, cursor: server.installCursor, canImportLocal: server.canImportLocal };
+    return { items: server.installations, cursor: server.installCursor, canImportLocal: server.canImportLocal, canImportGithub: server.canImportGithub };
   },
   getInstallationActivityPreview: async () => {
     if (server.previewError) throw new Error('Unavailable');
@@ -167,7 +171,7 @@ beforeEach(() => {
   server.sessionUnavailable = false; server.hosts = []; server.hostError = false; server.enableError = false;
   activeSession.list(undefined); activeSession.set(undefined); server.mutations = []; server.activateWait = null; server.activateError = null;
   server.page = [row('run-1')]; server.older = [row('older-run')]; server.installations = [installation()];
-  server.canImportLocal = false;
+  server.canImportLocal = false; server.canImportGithub = false;
   server.olderInstallations = []; server.runPages = {}; server.installationPages = {};
   server.detail = { ...row('run-1'), sdkCleanupReleased: true, checkpoint: null,
     result: { repository: 'acme/updates', results: [{ pullRequest: 42, decision: 'DO_NOT_MERGE', outcome: 'NOT_MERGED',
@@ -190,9 +194,27 @@ afterEach(() => { cleanup(); vi.useRealTimers(); vi.restoreAllMocks(); });
 // REQ-OPERATOR-099: Installed review, invocation and presentation.
 // UI-boundary outcomes do not substitute for backend policy/SDK qualification.
 describe('REQ-OPERATOR-086: dropdown Runs and Installed workspace', () => {
+  it('REQ-OPERATOR-044: the private import picker keeps GitHub separate from local trust, supports cancel and never starts a run', async () => {
+    server.canImportGithub = true;
+    await open('My Operators');
+    await fireEvent.click(await screen.findByRole('button', { name: 'Import' }));
+    expect(screen.queryByRole('button', { name: 'Import build or ZIP' })).toBeNull();
+    await fireEvent.click(screen.getByRole('button', { name: 'Import from GitHub' }));
+    await fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(server.mutations).toEqual([]);
+    await fireEvent.click(await screen.findByRole('button', { name: 'Import' }));
+    await fireEvent.click(screen.getByRole('button', { name: 'Import from GitHub' }));
+    const repositoryUrl = 'https://github.com/acme/release-brief';
+    await fireEvent.input(screen.getByLabelText('GitHub repository URL'), { target: { value: repositoryUrl } });
+    await fireEvent.click(screen.getByRole('button', { name: 'Install private copy' }));
+    expect(await screen.findByText(/Release brief.*v1.*GitHub.*disabled.*Mediated requests/i)).toBeVisible();
+    expect(server.mutations).toEqual([{ kind: 'github', command: { repositoryUrl } }]);
+    expect(server.prepared).toEqual({});
+  });
   it('REQ-OPERATOR-044: an eligible owner imports a disabled ZIP and sees local trust and requested actions without starting it', async () => {
     server.canImportLocal = true;
     await open('My Operators');
+    await fireEvent.click(await screen.findByRole('button', { name: 'Import' }));
     await fireEvent.click(await screen.findByRole('button', { name: 'Import build or ZIP' }));
     const file = new File(['fixture'], 'release.zip', { type: 'application/zip' });
     await fireEvent.change(screen.getByLabelText('Operator package'), { target: { files: [file] } });

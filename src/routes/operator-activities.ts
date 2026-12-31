@@ -2,7 +2,9 @@ import { applicationSchedule } from '../operators/application-configuration';
 import { parsePinnedOperatorManifest, validateDispatcherData } from '../operators/distribution';
 import { checkDispatcherSetup, inspectDispatcherDefault } from '../operators/dispatcher-setup';
 import { sourceRestriction } from '../operators/policy';
-import { readPrivatePackage } from '../operators/private-package';
+import { readPrivatePackage, type PrivatePackage } from '../operators/private-package';
+import { acquirePrivateGithubRelease, canonicalRepository, type PrivateGithubPackage } from '../operators/github-release-management';
+import { getValidGithubToken } from '../lib/github-token';
 import { bodyLimit } from 'hono/body-limit';
 import { SETUP_KEYS } from '../lib/kv-keys';
 import { requireOwnerRawReader, type OwnerRawReadCredential, type OwnerRawReadRequest } from '../operators/raw-capture-read';
@@ -131,32 +133,56 @@ function guidedPreview(selection: ManagementExecutionSelection) {
     application: manifest.application ?? null };
 }
 
-function canImportLocal(c: Context<ActivityRouteEnv>): boolean {
-  const { localCompilerCommit, capabilityLimits } = c.get('controls');
+function canImportPrivate(c: Context<ActivityRouteEnv>): boolean {
   const { use, createPrivate } = c.get('rights');
-  return use && createPrivate && !!capabilityLimits?.private && !!localCompilerCommit;
+  return use && createPrivate && !!c.get('controls').capabilityLimits?.private;
+}
+function canImportLocal(c: Context<ActivityRouteEnv>): boolean {
+  return canImportPrivate(c) && !!c.get('controls').localCompilerCommit;
 }
 
 app.post('/packages', async c => {
   if (!canImportLocal(c)) return c.notFound();
+  return installPrivate(c, await readPrivatePackage(c.req.raw, c.get('controls').localCompilerCommit!));
+});
+
+const githubImport = z.strictObject({ repositoryUrl: z.string().max(2048) });
+app.post('/packages/github', bodyLimit({ maxSize: 64 * 1024 }), async c => {
+  if (!canImportPrivate(c)) return c.notFound();
+  const input = await parseJsonBody(c, githubImport);
+  const { repositoryUrl } = canonicalRepository(input.repositoryUrl);
+  const { bucketName, user } = await authenticateRequest(c.req.raw, c.env);
+  const { human } = c.get('operatorHuman');
+  if (!bucketName || user.email.toLowerCase() !== human.email.toLowerCase() || c.req.raw.signal.aborted) return c.notFound();
+  const token = await getValidGithubToken(c.env, bucketName);
+  if (!token) throw new AppError('OPERATOR_GITHUB_READ_REQUIRED', 409, 'Connect GitHub to verify the release');
+  const candidate = await acquirePrivateGithubRelease(repositoryUrl, token, human, c.req.raw.signal);
+  return installPrivate(c, candidate, { bucketName, token });
+});
+
+async function installPrivate(c: Context<ActivityRouteEnv>, candidate: PrivatePackage | PrivateGithubPackage,
+  connection?: { bucketName: string; token: string }) {
   const controls = c.get('controls');
-  const candidate = await readPrivatePackage(c.req.raw, controls.localCompilerCommit!);
   const authenticated = await authenticateRequest(c.req.raw, c.env);
-  const inference = candidate.requestedCapabilities.includes('inference');
+  const requestedCapabilities = candidate.origin === 'local-build' ? candidate.requestedCapabilities : candidate.release.requestedCapabilities;
+  const inference = requestedCapabilities.includes('inference');
   const fresh = await requireOperatorPrincipal(c.req.raw, c.env, authenticated.user.email, inference);
   if (await operatorOwnerKey(fresh.human) !== c.get('ownerKey') || inference && !fresh.routingGroups) return c.notFound();
   const routes = inference ? (await loadDispatcherRoutes(c.env, fresh.routingGroups!)).routeCatalog : [];
+  if (connection && (authenticated.bucketName !== connection.bucketName
+    || await getValidGithubToken(c.env, authenticated.bucketName) !== connection.token)) return c.notFound();
   if (c.req.raw.signal.aborted) return c.notFound();
-  const result = await c.get('registry').installLocalPackage({ human: fresh.human, revision: controls.revision, candidate, routes });
+  const result = await c.get('registry').installPrivatePackage({ human: fresh.human, revision: controls.revision, candidate, routes });
   if (!result.ok) {
     if (result.reason === 'not-found') return c.notFound();
     if (result.reason === 'artifact-unapproved') throw new AppError('OPERATOR_CAPABILITY_LIMIT', 409, 'Private capability limits deny this build');
     if (result.reason === 'already-exists') throw new AppError('OPERATOR_ALREADY_INSTALLED', 409, 'A private copy already exists');
     throw new AppError('CONFLICT', 409, 'Private installation unavailable');
   }
-  return c.json({ id: result.value.id, name: result.value.name, version: `local-${candidate.bundleDigest.slice(0, 12)}`,
-    trust: candidate.origin, requestedCapabilities: candidate.requestedCapabilities }, 201);
-});
+  const source = candidate.origin === 'local-build' ? { version: `local-${candidate.bundleDigest.slice(0, 12)}` }
+    : { version: candidate.release.tagName, repositoryUrl: candidate.repositoryUrl };
+  return c.json({ id: result.value.id, name: result.value.name, ...source, trust: candidate.origin, requestedCapabilities }, 201);
+}
 
 app.get('/installations', async c => {
   const params = new URL(c.req.url).searchParams;
@@ -231,6 +257,7 @@ app.get('/installations', async c => {
       installationName: installation.name, revision: installation.revision, enabled: installation.enabled, approved,
       origin: personal ? 'private' : 'shared', requestedCapabilities: release?.requestedCapabilities ?? [],
       ...(operator.source?.kind === 'local-build' && { trust: 'local-build' }),
+      ...(personal && operator.source?.kind === 'github-release' && { trust: 'github-release', repositoryUrl: operator.repositoryUrl }),
       ...(restriction && { restriction }),
       version: release ? release.tagName ?? `GitHub release #${release.githubReleaseId}` : null,
       canInvoke: invoke, canManage: manage, canActivateAutomaticRuns,
@@ -240,7 +267,7 @@ app.get('/installations', async c => {
       repetitionIntervalSeconds: settings?.repetitionIntervalSeconds ?? null });
   }
   c.header('Cache-Control', 'no-store');
-  return c.json({ items, cursor: page.cursor, ...(canImportLocal(c) && { canImportLocal: true }) });
+  return c.json({ items, cursor: page.cursor, ...(canImportPrivate(c) && { canImportGithub: true }), ...(canImportLocal(c) && { canImportLocal: true }) });
 });
 const personalRevision = z.number().int().positive().safe();
 const personalSettings = z.strictObject({ revision: personalRevision, configuration: z.record(z.string().max(256), z.json()) });

@@ -25,6 +25,7 @@ async function fixture() {
     acknowledgeOwnedActivities: async () => ({ unreadCount: 0 }),
   };
   const env = { ONBOARDING_LANDING_PAGE: 'active', OAUTH_CLIENT_ID: 'app', OAUTH_JWT_SECRET: 'onboarding-route-fixture',
+    ENCRYPTION_KEY: btoa('k'.repeat(32)),
     KV: kv, OPERATOR_REGISTRY: { getByName: () => registry }, OPERATOR_ACTIVITY: {},
     CONTAINER: { idFromName: (id: string) => id, get: () => ({ claimBucketOwner: async () => 'owned' }) } } as unknown as Env;
   const app = new Hono<{ Bindings: Env }>();
@@ -39,6 +40,23 @@ async function fixture() {
   };
   return { request, env, account, controls, denied, registry };
 }
+
+it('REQ-OPERATOR-044: onboarding GitHub imports reject missing access, branches and forged source authority', async () => {
+  const { request, controls } = await fixture();
+  const path = '/activities/packages/github';
+  const repositoryUrl = 'https://github.com/acme/release-brief';
+  expect((await request(path, '123', { repositoryUrl })).status).toBe(404);
+  controls.permissions.createPrivate = controls.permissions.use;
+  Object.assign(controls, { capabilityLimits: { private: {} } });
+  for (const body of [{ repositoryUrl, ownerKey: 'foreign' }, { repositoryUrl, githubPat: 'PRIVATE_TEST' },
+    { repositoryUrl, ref: 'main' }, { repositoryUrl: `${repositoryUrl}/tree/main` }, { repositoryUrl: 'https://other.invalid/app' }]) {
+    const response = await request(path, '123', body);
+    expect(response.status).toBe(400);
+    expect(await response.text()).not.toContain('PRIVATE_TEST');
+  }
+  expect((await request(path, '123', { repositoryUrl }, false)).status).toBe(403);
+  expect((await request(path, '123', { repositoryUrl })).status).toBe(409);
+});
 
 it('REQ-OPERATOR-044: onboarding package uploads require current creator rights, administrator trust and CSRF before processing', async () => {
   const { request, controls } = await fixture();
