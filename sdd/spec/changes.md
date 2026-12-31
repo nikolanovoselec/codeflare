@@ -6,6 +6,8 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 
 ## 2026-12-31
 
+- REQ-AGENT-132/171: After five unanswered minutes, Code and Vibe revalidate the review target and launch review, never mark it complete. Cancellation and abort still take no action.
+
 - REQ-ENTERPRISE-324, REQ-AGENT-274/320: Preserve Gateway names and route identity in Pi Web’s split composer, keep narrow labels on one line and suppress the optional Relays beta panel after restore.
 
 - REQ-AGENT-111/355: Keep Loop available with deferred foreground task access and preserve review pauses across failed Goal edits.

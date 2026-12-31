@@ -12,7 +12,7 @@ Before creating a PR or materially rewriting its title/body, read `~/.pi/agent/s
 
 Boundary review needs `sdd/README.md` and an open PR from the checked-out branch to `develop`, `main` or `master`. Otherwise continue normally. **End the turn immediately, no more tools**, after creation, reopen or a push updating that PR head. Pinned pushes and recovery must match its repository host and slug (REQ-AGENT-036 AC7).
 
-Startup, resume, clone, switch, checkout or pull: stay silent on exact markers; for missing completion offer `Mark review complete` or `Launch review`. Pi Web timeout defaults to Launch, never completion. Cancel or abort does nothing. Fetch, inspection, local edits, detached/path checkout, tags, unrelated pushes, failed transitions and merges without checkout or full `HEAD` transition are inert.
+Startup, resume, clone, switch, checkout or pull: stay silent on exact markers; for missing completion offer `Mark review complete` or `Launch review`. Code/Vibe: launch at 5 min, never mark complete. Cancel or abort does nothing. Fetch, inspection, local edits, detached/path checkout, tags, unrelated pushes, failed transitions and merges without checkout or full `HEAD` transition are inert.
 
 ## One current round
 
