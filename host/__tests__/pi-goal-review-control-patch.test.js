@@ -20,8 +20,9 @@ const GOAL_FIXTURES = {
   '0.55.13': 'sha512-kJYjfI8mw+tOICtf8SoyXc9WCAUUDXRkoytgkMeLvep6nnUJ6HBKORzkHHNegXZXNs9XR0HgzN0NvvB4qwL6OQ==',
   '0.56.0': 'sha512-B3XriiKbiPYtMNzBnwECmvATf4VM5BN5eFdvJL6zBarMUej5RlGyYbMp7z2Qe39BUCWsfNr6cfqR6IuuPzt4eg==',
   '0.58.3': 'sha512-tKGqdNAVY8XoHQzdbvpzM5o4wpU+PD+9G9AHWYxEkAKfINX2/q9vF4G1IhaecJoZKAN1AG7hbHbqs4kprnPxUA==',
+  '0.58.4': 'sha512-haDf/DPFR/XQBnWq5bhyijttOWIMkMUCSr6KIqkY8XUIiUNwf/TvuurOmSNqGXxrt6nuvXWCQ74hpjrsQrIN5w==',
 };
-const LATEST = '0.58.3';
+const LATEST = '0.58.4';
 
 function unpack(t, fixture, integrity) {
   const archive = fileURLToPath(new URL(`../__fixtures__/${fixture}`, import.meta.url));
@@ -647,6 +648,46 @@ it('REQ-OPS-025 AC6: the locked Goal matches the reviewed behavior fixture', () 
   assert.equal(candidate.integrity, GOAL_FIXTURES[candidate.version]);
 });
 
+it('REQ-AGENT-293/299: a failed hidden edit restores its Goal but cannot undo a review pause', async t => {
+  const s = await createStallScenario(t, LATEST);
+  await s.begin();
+  await s.finish();
+  const { harness } = s;
+  const original = s.state();
+  const edit = () => harness.commands.get('goal').handler('edit Revised objective', harness.ctx);
+  const send = harness.api.sendMessage;
+  let delivery;
+  harness.api.sendMessage = (message, options) => {
+    if (!options?.triggerTurn) return send(message, options);
+    delivery = message;
+    throw new Error('edit refused');
+  };
+  await edit();
+  assert.equal(delivery.customType, 'codeflare-goal-prompt');
+  assert.equal(delivery.display, false);
+  assert.match(delivery.content, /Revised objective/);
+  assert.equal(s.state().id, original.id);
+  assert.equal(s.state().text, original.text);
+  assert.equal(s.state().status, 'active');
+  assert.ok(harness.notifications.some(({ message }) => message.includes('edit refused')));
+
+  const pending = Promise.withResolvers();
+  harness.api.sendMessage = (message, options) => options?.triggerTurn ? pending.promise : send(message, options);
+  const editing = edit();
+  const editedId = s.state().id;
+  assert.notEqual(editedId, original.id);
+  let response;
+  await harness.emit(CONTROL_CHANNEL, { action: 'pause', goalId: editedId, respond: value => { response = value; } });
+  assert.equal(response.ok, true);
+  pending.reject(new Error('late refusal'));
+  await editing;
+  assert.equal(s.state().id, editedId);
+  assert.equal(s.state().status, 'paused');
+  assert.equal(harness.aborts.length, 0);
+  assert.ok(!harness.notifications.some(({ message }) => message.includes('late refusal')));
+  assert.deepEqual(harness.messages, []);
+});
+
 it('REQ-AGENT-293: explicit completion report consent preserves the native tool-free report', async t => {
   const s = await createStallScenario(t, LATEST, {}, { completionSummary: { enabled: true } });
   await s.begin();
@@ -724,13 +765,13 @@ for (const version of Object.keys(GOAL_FIXTURES)) {
         ['package.json', manifest => ({ ...manifest, name: 'unreviewed' }), /identity mismatch/],
         ['package.json', manifest => ({ ...manifest, version: '0.0.0' }), /!= expected/],
         ['package.json', manifest => ({ ...manifest, pi: { extensions: ['./unknown.ts'] } }), /unsupported Pi extension entrypoint/],
-        ...(version === '0.58.3' ? [
+        ...(version.startsWith('0.58.') ? [
           ['package.json', manifest => ({ ...manifest, imports: { '#summary-template': './README.md' } }), /summary template/],
           ['templates/summary.md', null, /source digest changed/],
         ] : []),
         ...['index', 'commands', 'goal', 'lifecycle', 'persistence', 'prompts', 'runtime', 'safety',
           'settings', 'tool-policy', 'tools', 'usage-limit-recovery', 'usage-reset',
-          ...(version === '0.58.3' ? ['completion-summary', 'continuation', 'markers', 'settings-ui'] : []),
+          ...(version.startsWith('0.58.') ? ['completion-summary', 'continuation', 'markers', 'settings-ui', 'menu'] : []),
           ...(version !== '0.55.1' ? ['wait-renderer'] : []), 'command-registration', 'command'].map(name => [`src/${name}.ts`, null, /source digest changed/]),
       ]) {
         it(`rejects ${phase} ${path} drift (${diagnostic.source}) before any package write`, t => {

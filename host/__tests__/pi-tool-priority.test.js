@@ -54,13 +54,18 @@ test('Hermes live indexing lowers only the Linux worker thread, never the Pi pro
 test('tool priority admission refuses changed SDK bytes before preparing any other target', t => {
   const { sdk } = fixture(t);
   const shell = join(sdk, 'dist/core/tools/bash.js');
-  const original = readFileSync(shell);
   const exec = join(sdk, 'dist/core/exec.js');
   const upstream = readFileSync(exec);
-  writeFileSync(exec, upstream + '\n// unexpected drift\n');
-  assert.throws(() => prepare(sdk), /drift/);
-  assert.deepEqual(readFileSync(shell), original);
-  writeFileSync(exec, upstream);
+  const targets = [exec, shell, join(sdk, 'dist/core/tools/find.js'), join(sdk, 'dist/core/tools/grep.js')];
+  const snapshot = () => targets.map(path => readFileSync(path));
+  for (const target of targets) {
+    const original = readFileSync(target);
+    writeFileSync(target, original + '\n// unexpected drift\n');
+    const before = snapshot();
+    assert.throws(() => prepare(sdk), /SDK source drift/);
+    assert.deepEqual(snapshot(), before);
+    writeFileSync(target, original);
+  }
   prepare(sdk);
   const prepared = readFileSync(shell);
   // A prewarmed image can already contain the complete patch. Only an

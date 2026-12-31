@@ -4188,7 +4188,7 @@ configure_pi_packages_and_review_inventory() {
 const fs = require('fs');
 const path = process.argv[2];
 const required = [
-  'npm:@dumbmice/pi-todo-loop@0.4.2',
+  'npm:@dumbmice/pi-todo-loop@0.4.4',
   'npm:@calesennett/pi-codex-fast@0.1.16',
   'npm:@gotgenes/pi-subagents@27.0.0',
   // Pi tool extensions, always enabled (in `required`) so they are available
@@ -4199,12 +4199,12 @@ const required = [
   'npm:pi-web-access@0.49.0',
   'npm:pi-mcp-adapter@7.0.1',
   'npm:pi-evaluate@0.1.5',
-  'npm:pi-smart-compact@11.1.0',
+  'npm:pi-smart-compact@11.2.0',
   'npm:pi-smart-memory@0.1.1',
-  'npm:pi-smart-session@0.1.1',
+  'npm:pi-smart-session@0.1.2',
   // The Advanced-only Codeflare adapter owns foreground initialization.
   { source: 'npm:pi-hermes-memory@0.15.0', extensions: [] },
-  'npm:@narumitw/pi-goal@0.58.3',
+  'npm:@narumitw/pi-goal@0.58.4',
   'npm:@narumitw/pi-plan-mode@0.62.0',
   // The managed terminal adapter initializes the native UI once.
   { source: 'npm:pi-open-tui@0.4.10', extensions: [] },

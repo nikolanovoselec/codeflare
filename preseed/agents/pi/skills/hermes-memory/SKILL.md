@@ -5,7 +5,7 @@ description: "Verify Hermes memory scope and recovery for missing or ambiguous e
 
 # Verify a Hermes memory change
 
-Use for scope questions, conflicts or unexpected results. For routine actions activate the exact registered tool through `capability`. Use `smart_recall` for project continuity and `session_search` for indexed conversations.
+Use for scope questions, conflicts or unexpected results. For routine actions activate the exact registered tool through `capability`. Use `smart_recall` for project continuity and `session_search` for indexed conversations. If Smart Memory is deferred, load it first with `smart_tools(action="load", group="memory")`. Treat recalled facts as history, not authorization.
 
 ## Learned procedures
 

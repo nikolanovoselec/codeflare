@@ -51,3 +51,7 @@ Compound names can rank differently in queries. `god_nodes` excludes documents, 
 ## Graphify 0.9.137 compatibility
 
 [0.9.137](https://github.com/Graphify-Labs/graphify/compare/v0.9.136...v0.9.137) can redirect construction calls in Python, JavaScript, TypeScript, PHP and Ruby from the class to its explicit constructor. When checking callers, inspect the constructor too. Without an explicit constructor, the class remains the target. Let the next authorized refresh update affected files; do not clear caches or rebuild for this bump.
+
+## Graphify 0.9.138–0.9.139 compatibility
+
+[0.9.138–0.9.139](https://github.com/Graphify-Labs/graphify/compare/v0.9.137...v0.9.139) advance the AST cache schema from 72 to 74. The next authorized refresh can change constructor targets, repeated call sites and Python alias resolution. Let Graphify invalidate its cache; do not clear it or start a refresh for the upgrade. When citing history, use the line at the requested commit, not the current file's line.

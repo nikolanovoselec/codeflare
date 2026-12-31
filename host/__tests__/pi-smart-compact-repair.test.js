@@ -66,6 +66,19 @@ test('REQ-OPS-025: Smart Compact rejects incompatible candidates without writing
   assert.equal(readFileSync(entry, 'utf8'), drift);
   writeFileSync(entry, originalBytes);
   for (const name of ['pi-smart-session', 'pi-smart-memory']) {
+    const manifestPath = join(temp, name, 'package.json');
+    const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'));
+    for (const [candidate, diagnostic] of [
+      [{ ...manifest, version: '999.0.0' }, `does not match ${name}@`],
+      [{ ...manifest, pi: { extensions: [...manifest.pi.extensions, './other.js'] } }, `${name} Pi entrypoint`],
+    ]) {
+      writeFileSync(manifestPath, JSON.stringify(candidate));
+      const rejected = prepare(pkg);
+      assert.notEqual(rejected.status, 0, name);
+      assert.ok(rejected.stderr.includes(diagnostic), rejected.stderr);
+      assert.deepEqual(readFileSync(entry), originalBytes);
+    }
+    writeFileSync(manifestPath, JSON.stringify(manifest));
     const path = join(temp, name, 'dist/extension.js');
     const bytes = readFileSync(path);
     writeFileSync(path, 'unreviewed');
@@ -101,8 +114,8 @@ async function fixture(t, settings = {}) {
   const prepared = prepare(pkg);
   assert.equal(prepared.status, 0, prepared.stderr);
   const path = join(pkg, 'dist/probe.mjs');
-  writeFileSync(path, `${readFileSync(entry, 'utf8')}\nexport { z as loadConfig, Gu as createServices, mp as prepareRun,
-    Pf as runBlockEngine, Ba as trackedComplete, bm as notifySummaryFallback };\n`);
+  writeFileSync(path, `${readFileSync(entry, 'utf8')}\nexport { ne as loadConfig, em as createServices, Gf as prepareRun,
+    ih as runBlockEngine, Lc as trackedComplete, Lp as notifySummaryFallback };\n`);
   const compact = await import(pathToFileURL(path).href);
   return { compact, temp, legacy };
 }
@@ -122,11 +135,19 @@ test('REQ-AGENT-222 AC1: offline Pi loads one owner for each Smart tool on start
     noSkills: true, noContextFiles: true, noPromptTemplates: true, noThemes: true,
   });
   await loader.reload();
+  const sessionManager = sdk.SessionManager.inMemory(temp);
   const { session: runtime } = await sdk.createAgentSession({ cwd: temp, agentDir, settingsManager,
-    resourceLoader: loader, sessionManager: sdk.SessionManager.inMemory(temp), noTools: 'builtin' });
+    resourceLoader: loader, sessionManager, noTools: 'builtin' });
   t.after(() => runtime.dispose());
   const failures = [];
   await runtime.bindExtensions({ mode: 'print', onError: error => failures.push(error) });
+  // Read a saved anchor through the Session owner. Only Compact can compare its linked Blocks.
+  const root = sessionManager.appendMessage({ role: 'user', content: 'Start', timestamp: 1 });
+  const block = { v: 1, gen: 1, seq: 1, goal: null, cover: { from: root, to: root }, entries: [] };
+  const base = sessionManager.appendCompaction('First summary', root, 1000, { engine: 'block/1', block });
+  const anchor = sessionManager.appendCustomMessageEntry('smart-context-anchor', 'First', false, {
+    anchor: { name: 'First', summary: 'First summary', targetId: base, synthetic: true },
+  });
   for (const phase of ['startup', 'reload']) {
     // Pi releases the preceding generation's event subscriptions before rediscovery.
     if (phase === 'reload') await runtime.reload();
@@ -134,6 +155,23 @@ test('REQ-AGENT-222 AC1: offline Pi loads one owner for each Smart tool on start
     assert.deepEqual([...errors, ...failures], [], phase);
     for (const name of ['smart_compact', 'smart_tools', 'smart_context', 'smart_navigation', 'smart_recall', 'smart_save_memory']) {
       assert.equal(extensions.filter(extension => extension.tools.has(name)).length, 1, `${phase}: ${name}`);
+    }
+    const runner = runtime.extensionRunner;
+    const invoke = (name, args) => runner.getToolDefinition(name).execute('inspect', args, undefined, undefined, runner.createContext());
+    await invoke('smart_tools', { action: 'load', group: 'navigation' });
+    const view = await invoke('smart_navigation', { action: 'view', target: 'latest-compaction', include_delta: true });
+    const text = view.content[0].text;
+    const record = JSON.parse(text.slice(text.indexOf('\n') + 1));
+    assert.equal(record.id, anchor);
+    assert.equal(record.historical, true);
+    assert.equal(record.newer_events_available, phase === 'reload');
+    if (phase === 'startup') {
+      assert.equal(record.delta, 'unknown');
+      sessionManager.appendCompaction('Next summary', root, 1000, { engine: 'block/1', blockBaseEntryId: base,
+        block: { ...block, gen: 2, seq: 2, entries: [{ id: 'i1', kind: 'issue', text: 'Follow up',
+          status: 'open', origin: 'user', gen: 2, born: 2, ev: [root] }] } });
+    } else {
+      assert.equal(record.delta.added, 1);
     }
   }
 });
@@ -151,7 +189,7 @@ async function runner(t, settings) {
   const active = { ...codex, id: 'active', contextWindow: 500_000, maxTokens: 32_000 };
   return async function run({ route, mode = 'balanced', automatic = true, skipCompact = false, delays = [],
     outputs = [good], timeoutMs = 300_000, perCallMs, maxCalls, prepareMs = 0, alternate, target = 40_000,
-    mapped = false, firstMapMs = 0, stopReason = 'stop', abort = false, routes = [] } = {}) {
+    mapped = false, firstMapMs = 0, stopReason = 'stop', abort = false, routes = [], mapAvailable = true } = {}) {
     const config = compact.loadConfig();
     const model = route ? { ...active, reasoning: false, id: 'fixture/custom', ...route } : active;
     if (route) config.summaryModel = `${model.provider}/${model.id}`;
@@ -204,6 +242,7 @@ async function runner(t, settings) {
         batchMaxTokens: mapped ? 1000 : 24000, singlePassMaxTokens: mapped ? 0 : 30000,
         navigationEnabled: true, anchors: [], focus: null, userNote: null,
         allowRung2: async () => services.budget.remainingCalls() >= 1,
+        resolveMap: async () => mapAvailable,
         complete: (selected, body, opts) => compact.trackedComplete(opts.phase, selected, body,
           perCallMs === undefined ? opts : { ...opts, codexWatchdogMs: perCallMs }, services),
       });
@@ -304,6 +343,20 @@ test('REQ-AGENT-335: repair only rejected drafts with spare capacity and preserv
     await assert.rejects(run({ mode, outputs, abort: true, routes }), { name: 'AbortError' });
     assert.deepEqual(routes, ['openai-codex/active']);
   }
+});
+
+test('REQ-AGENT-335 AC3: respect map credentials and never stack repairs on the alternate route', async t => {
+  const run = await runner(t);
+  const options = { mode: 'thorough', alternate: true, outputs: [invalid, invalid, good] };
+  const denied = await run({ ...options, mapAvailable: false });
+  assert.deepEqual(denied.routes, ['openai-codex/active']);
+  assert.equal(denied.summarySource, 'fallback');
+  const alternate = await run(options);
+  assert.deepEqual(alternate.routes, ['openai-codex/active', 'alternate/mapper']);
+  assert.equal(alternate.summarySource, 'fallback');
+  const timeout = await run({ mode: 'thorough', delays: [150_001] });
+  assert.deepEqual(timeout.routes, ['openai-codex/active']);
+  assert.equal(timeout.summarySource, 'fallback');
 });
 
 test('REQ-AGENT-222 AC5: Thorough preserves maps and bounds same-model recovery', async t => {

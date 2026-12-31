@@ -5,9 +5,9 @@ import { lstatSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 const NAME = '@dumbmice/pi-todo-loop';
-const VERSION = '0.4.2';
+const VERSION = '0.4.4';
 const ENTRYPOINT = './src/index.ts';
-const PRISTINE_SHA256 = '26609326798012983ee5f7d17ebcc9d754402d1fb951413805e927e130ee8654';
+const PRISTINE_SHA256 = '908627bf9a98b871a41383615f64772601cb8b33fdbc88d085da60c7c419e4a2';
 const PRISTINE = '\n\t\t...initialState(),\n\t\tpaused: false,\n';
 const PAUSED = '\n\t\t...initialState(),\n\t\tpaused: true,\n';
 const CONTINUE = 'content: decision.hint ? MARKER_BODY_HINT : MARKER_BODY,';
@@ -49,6 +49,17 @@ const STANDALONE_WAIT = `			const entries = branchEntries(ctx);
 
 const REPLACEMENTS = [
   [PRISTINE, PAUSED],
+  // Codeflare defers todo until exact capability activation. Only foreground
+  // sessions may use that path; a child must have todo in its active allowlist.
+  ['if (Array.isArray(active)) return active.includes("todo");', `if (Array.isArray(active)) {
+				if (active.includes("todo")) return true;
+				if (!active.includes("capability")) return false;
+				try {
+					const tools = pi.getAllTools();
+					return tools.some((tool: { name: string }) => tool.name === "todo") &&
+						!tools.some((tool: { name: string }) => tool.name === "ask_parent");
+				} catch { return false; }
+			}`],
   ['\n\t// The agent\'s own exit.', `${LOOP_HOOK}\n\t// The agent's own exit.`],
   ['state.reason = "paused by user";', 'state.reason = "paused by user";\n\t\t\t\treportWorkflowState(ctx);'],
   ['\n\t\t\t\tstate.reason = "resumed by user";', '\n\t\t\t\tstate.reason = "resumed by user";\n\t\t\t\treportWorkflowState(ctx);'],

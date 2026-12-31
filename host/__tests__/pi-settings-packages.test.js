@@ -154,9 +154,9 @@ describe('Pi settings.json packages assembly (entrypoint.sh)', () => {
         './local-packages/pi-todo-loop', 'npm:user-addon@1.0.0',
       ] }), 2, false, mode);
       const sources = settings.packages.map(sourceOf);
-      assert.deepEqual(sources.filter(source => source.includes('pi-todo-loop')), ['npm:@dumbmice/pi-todo-loop@0.4.2']);
+      assert.deepEqual(sources.filter(source => source.includes('pi-todo-loop')), ['npm:@dumbmice/pi-todo-loop@0.4.4']);
       assert.deepEqual(settings.packages.filter(entry => /^npm:@narumitw\/pi-goal(?:@|$)/.test(sourceOf(entry))),
-        ['npm:@narumitw/pi-goal@0.58.3']);
+        ['npm:@narumitw/pi-goal@0.58.4']);
       assert.ok(sources.includes('npm:user-addon@1.0.0'));
     }
   });
@@ -309,14 +309,14 @@ describe('REQ-AGENT-222 AC1: managed Smart Compact package assembly', () => {
   it('REQ-AGENT-222 AC1: activate Smart Compact, Session and Memory exactly once', () => {
     const settings = runAssembly('{}');
     assert.deepEqual(settings.packages.filter(entry => /^npm:pi-smart-compact(?:@|$)/.test(sourceOf(entry))),
-      ['npm:pi-smart-compact@11.1.0']);
+      ['npm:pi-smart-compact@11.2.0']);
     assert.deepEqual(settings.packages.filter(entry => /^npm:pi-smart-session(?:@|$)/.test(sourceOf(entry))),
-      ['npm:pi-smart-session@0.1.1']);
-    assert.equal(piPackage.dependencies['pi-smart-session'], '0.1.1');
+      ['npm:pi-smart-session@0.1.2']);
+    assert.equal(piPackage.dependencies['pi-smart-session'], '0.1.2');
     assert.deepEqual(settings.packages.filter(entry => /^npm:pi-smart-memory(?:@|$)/.test(sourceOf(entry))),
       ['npm:pi-smart-memory@0.1.1']);
     assert.equal(piPackage.dependencies['pi-smart-memory'], '0.1.1');
-    assert.equal(piPackage.dependencies['pi-smart-compact'], '11.1.0', 'the baked package matches the startup pin');
+    assert.equal(piPackage.dependencies['pi-smart-compact'], '11.2.0', 'the baked package matches the startup pin');
   });
 
   for (const stale of ['npm:pi-smart-compact', 'npm:pi-smart-compact@9.0.0', 'npm:pi-smart-compact@10.9.0', 'npm:pi-smart-compact@11.0.0',
@@ -334,7 +334,7 @@ describe('REQ-AGENT-222 AC1: managed Smart Compact package assembly', () => {
       const first = runAssembly(JSON.stringify(initial));
       const second = runAssembly(JSON.stringify(first));
       assert.deepEqual(first.packages.filter(entry => /^npm:pi-smart-compact(?:@|$)/.test(sourceOf(entry))),
-        ['npm:pi-smart-compact@11.1.0']);
+        ['npm:pi-smart-compact@11.2.0']);
       assert.deepEqual(second, first, 'repeat startup neither duplicates the package nor changes settings');
       assert.deepEqual(first.packages.find(entry => sourceOf(entry) === user.source), user);
       assert.ok(first.packages.includes('npm:pi-smart-compact-extra@1.0.0'));
@@ -374,7 +374,7 @@ describe('REQ-AGENT-222 AC1: restored local Smart Compact registration migration
     const sources = settings.packages.map(sourceOf);
     assert.equal(sources.includes(sourceOf(original.packages[0])), false, 'the duplicate local registration is removed');
     assert.deepEqual(settings.packages.filter(entry => /^npm:pi-smart-compact(?:@|$)/.test(sourceOf(entry))),
-      ['npm:pi-smart-compact@11.1.0']);
+      ['npm:pi-smart-compact@11.2.0']);
     for (const source of original.packages.slice(2)) assert.ok(sources.includes(source), source);
     for (const spec of REQUIRED) assert.ok(sources.includes(spec), spec);
     for (const key of ['smartCompact', 'semanticCompact', 'theme', 'customPreference']) {
