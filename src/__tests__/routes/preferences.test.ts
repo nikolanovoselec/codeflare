@@ -289,6 +289,20 @@ describe('Preferences Routes', () => {
 
   // REQ-SESSION-014 (PATCH merges into KV; rejects invalid types with VALIDATION_ERROR)
   describe('PATCH /preferences', () => {
+    it('REQ-AGENT-019 AC4: saves a boolean strict graph default only for its owner', async () => {
+      const app = createTestApp();
+      const request = (owner: string, patch?: object) => app.request('/preferences', {
+        method: patch ? 'PATCH' : 'GET', headers: { 'Content-Type': 'application/json', 'X-Test-Owner': owner },
+        body: patch && JSON.stringify(patch),
+      });
+      expect((await request('alice', { strictGraphValidation: true })).status).toBe(200);
+      expect((await request('alice', { fastStartEnabled: false })).status).toBe(200);
+      expect((await request('alice', { strictGraphValidation: 'false' })).status).toBe(400);
+      expect(await (await request('alice')).json()).toMatchObject({ strictGraphValidation: true, fastStartEnabled: false });
+      expect(await (await request('bob')).json()).not.toHaveProperty('strictGraphValidation');
+      expect(await (await request('alice', { strictGraphValidation: false })).json()).toMatchObject({ strictGraphValidation: false });
+    });
+
     it.each(['chat', 'terminal'])('persists the Pi surface default %s independently of workspace and Herdr settings', async defaultPiSurface => {
       mockKV._set('user-prefs:codeflare-test-user', { defaultWorkspace: 'vscode', herdrEnabled: true });
       const app = createTestApp();

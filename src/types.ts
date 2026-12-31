@@ -337,6 +337,7 @@ export interface UserPreferences {
   herdrEnabled?: boolean;
   workspaceSyncEnabled?: boolean;
   fastStartEnabled?: boolean;
+  strictGraphValidation?: boolean;
   showTips?: boolean;
   /** Stamped only on an explicit dashboard tips choice. */
   tipsRevision?: number;
@@ -462,6 +463,7 @@ export interface ContainerConfigPayload {
   workspaceSyncEnabled: boolean;
   syncPolicyMode?: import('./lib/sync-policy').SyncPolicyMode;
   fastStartEnabled: boolean;
+  strictGraphValidation?: boolean;
   sessionMode: string;
   sessionWorkspace: SessionWorkspace;
   surface?: PiSurface;

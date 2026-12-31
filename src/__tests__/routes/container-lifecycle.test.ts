@@ -524,6 +524,17 @@ describe('Container Lifecycle Routes', () => {
       expect(await configuration!.json()).toMatchObject({ fastStartEnabled: enabled });
     });
 
+    it.each([undefined, true, false])('REQ-AGENT-019 AC4: Start snapshots the strict graph default %s', async choice => {
+      const fetch = createLifecycleApp();
+      if (choice !== undefined) mockKV._set('user-prefs:test-bucket', { strictGraphValidation: choice });
+      container().fetch.mockImplementation(async () => Response.json({ bucketName: null }));
+      const response = await fetch('/container/start?sessionId=abcdef1234567890abcdef12', { method: 'POST' });
+      expect(response.status).toBe(200);
+      const configuration = container().fetch.mock.calls.map(call => call[0] as Request)
+        .find(request => new URL(request.url).pathname === '/_internal/setBucketName');
+      expect(await configuration!.json()).toMatchObject({ strictGraphValidation: choice === true });
+    });
+
     it.each([undefined, 'include', 'exclude'] as const)('REQ-SESSION-008: transports current global sync policy %s on start', async policy => {
       const fetch = createLifecycleApp('my-bucket');
       mockKV._set('session:my-bucket:abcdef1234567890abcdef12', {

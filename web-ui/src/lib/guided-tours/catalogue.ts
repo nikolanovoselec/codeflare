@@ -230,6 +230,8 @@ export const catalogue: Record<TourId, Tour> = {
         'Herdr manages terminal panes, splits and agent status instead of Codeflare tabs. Enabling it disables Vibe Mode. The terminal choice applies to newly started sessions.'),
       setting('session', 'fast-start', '#settings-fast-start', 'Fast Start',
         'Use preinstalled command-line tools for a faster start. Turn this off to allow updates during launch.'),
+      setting('session', 'strict-graph', '#settings-strict-graph', 'Strict Graph & Validation',
+        'From the next session start, keep tasks and dependencies fixed while Pi’s Validator is active. Pause Validator to change the task list.'),
       setting('session', 'notify', '#settings-agent-notifications', 'Agent notifications',
         'Get alerts on this device when an agent needs your attention. Your browser may ask for permission.'),
       setting('session', 'sync', '#settings-workspace-sync', 'Sync workspace files',

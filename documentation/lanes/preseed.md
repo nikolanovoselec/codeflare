@@ -138,6 +138,15 @@ The Pi extension does not infer completion or failure from turn settlement. Clas
 
 #### Task validation acceptance
 
+**Settings → Session Defaults → Strict Graph & Validation** is off by default. It takes effect on the next session start, not in a running session. It does not turn Validator on. <!-- @impl: web-ui/src/components/settings/SessionSection.tsx::SessionSection --> <!-- @impl: src/routes/container/lifecycle.ts::strictGraphValidation --> <!-- @impl: src/container/container-env.ts::buildEnvVars -->
+
+Check the [strict lock](../../sdd/spec/agents.md#req-agent-353-active-validator-task-management) in disposable Code and Vibe sessions. Enable the switch before starting them. <!-- @impl: preseed/agents/pi/extensions/todo-validator/index.ts::taskPolicy -->
+
+- Create tasks while Validator is paused. Resume it and try adding a task, changing a prerequisite, editing a definition or clearing the list. Verify no change, even when deleting an accepted task.
+- Read, start and complete an existing task. Verify Validator can reopen it for correction. Pause Validator, edit the graph and verify the change.
+
+Turn the switch off and start fresh sessions for the remaining checks.
+
 Check [activation](../../sdd/spec/agents.md#req-agent-341-optional-todo-validation) and [feedback](../../sdd/spec/agents.md#req-agent-344-validator-session-feedback-and-delivery) in disposable Default and Advanced conversations. Leave Loop and Goal off for the activation checks.
 
 1. Run `/validator`. Expect paused. Complete a task without validation metadata. It should stay completed without a background check. On an incompatible image expect unavailable, not a successful enable.

@@ -209,6 +209,7 @@ const SettingsPanel: Component<SettingsPanelProps> = (props) => {
   };
   const workspaceSyncEnabled = () => sessionStore.preferences.workspaceSyncEnabled === true;
   const fastStartEnabled = () => sessionStore.preferences.fastStartEnabled !== false;
+  const strictGraphValidation = () => sessionStore.preferences.strictGraphValidation === true;
   const herdrEnabled = () => sessionStore.preferences.herdrEnabled === true;
   const currentSessionMode = () => sessionStore.preferences.sessionMode ?? 'default';
   const defaultWorkspace = () => sessionStore.preferences.defaultWorkspace ?? 'terminal';
@@ -460,6 +461,8 @@ const SettingsPanel: Component<SettingsPanelProps> = (props) => {
               defaultWorkspace={defaultWorkspace}
               canUseAdvanced={canUseAdvanced}
               fastStartEnabled={fastStartEnabled}
+              strictGraphValidation={strictGraphValidation}
+              onStrictGraphToggle={() => void sessionStore.updatePreferences({ strictGraphValidation: !strictGraphValidation() })}
               herdrEnabled={herdrEnabled}
               workspaceSyncEnabled={workspaceSyncEnabled}
               clipboardAccess={clipboardAccess}

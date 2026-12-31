@@ -233,6 +233,7 @@ export class container extends Container<Env> implements ContainerEnvState {
   _workspaceSyncEnabled: boolean = false;
   _syncPolicyMode: import('../lib/sync-policy').SyncPolicyMode = 'exclude';
   _fastStartEnabled: boolean = true;
+  _strictGraphValidation = false;
   _tabConfig: TabConfig[] | null = null;
   _githubToken: string | null = null;
   _cloudflareApiToken: string | null = null;
@@ -762,6 +763,7 @@ export class container extends Container<Env> implements ContainerEnvState {
       if (typeof storedFastStartEnabled === 'boolean') {
         this._fastStartEnabled = storedFastStartEnabled;
       }
+      this._strictGraphValidation = await this.ctx.storage.get<boolean>('strictGraphValidation') === true;
       this._tabConfig = await this.ctx.storage.get<TabConfig[]>('tabConfig') || null;
       const storedSessionWorkspace = await this.ctx.storage.get<SessionWorkspace>('sessionWorkspace');
       this._sessionWorkspace = storedSessionWorkspace === 'vscode' ? 'vscode' : 'terminal';

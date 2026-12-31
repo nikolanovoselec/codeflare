@@ -277,6 +277,7 @@ export interface UserPreferences {
   herdrEnabled?: boolean;
   workspaceSyncEnabled?: boolean;
   fastStartEnabled?: boolean;
+  strictGraphValidation?: boolean;
   showTips?: boolean;
   tipsDefault?: boolean;
   tipsRevision?: number;

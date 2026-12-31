@@ -518,6 +518,32 @@ describe('container DO class / REQ-SESSION-002 (one container per session) / REQ
       expect(instance.idleTimeoutPref).toBe('2h');
     });
 
+    it('REQ-AGENT-019 AC4: strict graph survives a wake and clears on the next disabled start', async () => {
+      const durable = new Map<string, unknown>();
+      (mockCtx as any).waitUntil = vi.fn();
+      mockStorage.get.mockImplementation(async key => durable.get(key) ?? null);
+      mockStorage.put.mockImplementation(async (key, value) => { durable.set(key, value); });
+      const load = async () => {
+        const instance = new ContainerClass(mockCtx as any, mockEnv);
+        await mockCtx.blockConcurrencyWhile.mock.results.at(-1)!.value;
+        return instance;
+      };
+      const configure = (instance: ContainerClass, strictGraphValidation: unknown) => invokeConfigurationHandler(instance,
+        new Request('http://container/_internal/setBucketName', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ bucketName: 'test-bucket', strictGraphValidation }),
+        }));
+      const first = await load();
+      expect((await configure(first, 'true')).status).toBe(400);
+      expect((await configure(first, true)).status).toBe(200);
+      expect(first.envVars?.CODEFLARE_STRICT_GRAPH_VALIDATION).toBe('true');
+      const restored = await load();
+      expect(restored.envVars?.CODEFLARE_STRICT_GRAPH_VALIDATION).toBe('true');
+      await configure(restored, false);
+      expect(restored.envVars).not.toHaveProperty('CODEFLARE_STRICT_GRAPH_VALIDATION');
+      expect((await load()).envVars).not.toHaveProperty('CODEFLARE_STRICT_GRAPH_VALIDATION');
+    });
+
     it('REQ-SESSION-008 AC5: same-container restart applies idle timeout, fast-start, and session mode together', async () => {
       const durable = new Map<string, unknown>([['bucketName', 'existing-bucket'], ['sleepAfter', '1h'], ['fastStartEnabled', true]]);
       mockStorage.get.mockImplementation(async key => durable.get(key) ?? null);

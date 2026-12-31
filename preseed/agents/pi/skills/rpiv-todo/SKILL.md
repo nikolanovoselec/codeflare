@@ -12,7 +12,7 @@ Provides the **`todo`** tool: create / update / list / get / delete / clear task
 
 For bulk deletions, use native `delete` calls grouped together. Reserve standalone `clear` for an explicit full reset, which includes open tasks when Validator is paused or disabled.
 
-Active Validator permits deleting only completed tasks that passed or never required validation. A reset requires every task to qualify. For a subset, remove only eligible matches, recheck the list and explain blocked IDs. Never mark unfinished work complete or pause Validator yourself. Follow [Changes during execution](#changes-during-execution) for refusals and temporary pauses.
+With **Strict Graph & Validation** on and Validator active, no deletion or reset is allowed. Otherwise, active Validator permits deleting only completed tasks that passed or never required validation. A reset requires every task to qualify. For a subset, remove only eligible matches, recheck the list and explain blocked IDs. Never mark unfinished work complete or pause Validator yourself. Follow [Changes during execution](#changes-during-execution) for refusals and temporary pauses.
 
 ## When to use
 
@@ -61,7 +61,7 @@ A batch item's `blockedBy` may name only already-existing tasks, not siblings in
 
 1. Read `todo list` before creating work. Set `blockedBy` to the new task’s actual prerequisites. Use returned IDs, including for every item in a batch.
 2. Immediately update existing tasks that must now wait. On each dependent use `addBlockedBy: [newId]`, not the reverse. Include affected push, review, deployment, merge and publication tasks across repositories. Return affected in-progress delivery to pending. Preserve existing edges and avoid cycles.
-3. Read `todo list` again before continuing. Verify prerequisites and dependents for each new ID. Leave truly independent tasks unconnected. With Validator active, use a standalone `addBlockedBy` update on an open dependent. Do not bundle status changes or remove edges. A missing, deleted, self or cyclic prerequisite is invalid; correct the graph, not the lock.
+3. Read `todo list` again before continuing. Verify prerequisites and dependents for each new ID. Leave truly independent tasks unconnected. With Validator active and strict mode off, use a standalone `addBlockedBy` update on an open dependent. Do not bundle status changes or remove edges. A missing, deleted, self or cyclic prerequisite is invalid; correct the graph, not the lock.
 
 Example: if fix #34 must ship with release #32, update #32 with `addBlockedBy: [34]`. A higher ID does not mean later execution.
 
@@ -93,7 +93,9 @@ Select the owning Todo with `status: "in_progress"` before work. When returning 
 
 Validator assigns each tool call to the task selected when it starts. Finish outstanding calls before submitting completion. Validator samples current local work at successful edit and write locations. Answered interviews, successful shell actions and file operations outside the excerpt scope count by operation alone. You own approval checks. Preserve holds through continuation; apply later explicit approvals to the matching work without rewriting locked tasks. Verify the result normally. Never move a file or reread a private transcript for Validator. Do not copy code into the task or manufacture a report. Verify the behavior normally. Submit completion alone and wait for `Validator · Todo #<id>`. Inspect the isolated run with `/subagents:sessions`; do not launch another agent.
 
-While active, task definitions are immutable. Never pause, rewrite intent or replace metadata to pass. Add new work separately and add prerequisites with standalone `addBlockedBy`. Update progress on open tasks only.
+While active, task definitions are immutable. Never pause, rewrite intent or replace metadata to pass. By default, add new work separately and add prerequisites with standalone `addBlockedBy`. Update progress on open tasks only.
+
+**Strict Graph & Validation** is off by default in Session Defaults. Changes take effect on the next session start in Code and Vibe. With strict mode on and Validator active, only read tasks or send status-only updates (`in_progress`, `completed`). Validator can still reopen tasks. For a requested graph change, follow the lock handoff above; never substitute a task.
 
 - **Accepted:** no concrete deviation was found. Other checks and approvals still apply.
 - **Reopened:** use `todo get`, reread the task and any available execution guidance, and correct the specific departure on the same ID. Don't expand scope in response to a finding.

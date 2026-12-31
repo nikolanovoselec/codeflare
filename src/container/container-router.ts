@@ -57,6 +57,7 @@ interface SetBucketNameBody {
   workspaceSyncEnabled?: boolean;
   syncPolicyMode?: import('../lib/sync-policy').SyncPolicyMode;
   fastStartEnabled?: boolean;
+  strictGraphValidation?: boolean;
   tabConfig?: TabConfig[];
   githubToken?: string;
   cloudflareApiToken?: string;
@@ -174,7 +175,7 @@ export function dispatchInternalRoute(
 /** Handle POST /_internal/setBucketName. */
 async function handleSetBucketName(host: ContainerHost, request: Request, refreshLiveEgress: boolean): Promise<Response> {
   try {
-    const { bucketName, sessionId, userEmail, userGroups, routeCatalog, allowPersonalPiProviders, piDefaultSource, defaultRoute, defaultReasoning, routeContextWindows, routeReasoningLevels, modelDisplayNames, promptCacheTargets, r2AccessKeyId, r2SecretAccessKey, r2AccountId, r2Endpoint, workspaceSyncEnabled, syncPolicyMode, fastStartEnabled, tabConfig, githubToken, cloudflareApiToken, cloudflareAccountId, cloudflareOauthAccountId, encryptionKey, r2SseDisabled, remoteCurationActive, remoteCurationReleaseDigest, remoteCurationManifestDigest, managedResourcePolicy, managedResourcePathsDigest, sessionMode, sessionWorkspace, terminalMode, userTimezone, gitCloneRepo, gitCloneRef, gitCloneTargets, sleepAfter: sleepAfterPref } =
+    const { bucketName, sessionId, userEmail, userGroups, routeCatalog, allowPersonalPiProviders, piDefaultSource, defaultRoute, defaultReasoning, routeContextWindows, routeReasoningLevels, modelDisplayNames, promptCacheTargets, r2AccessKeyId, r2SecretAccessKey, r2AccountId, r2Endpoint, workspaceSyncEnabled, syncPolicyMode, fastStartEnabled, strictGraphValidation, tabConfig, githubToken, cloudflareApiToken, cloudflareAccountId, cloudflareOauthAccountId, encryptionKey, r2SseDisabled, remoteCurationActive, remoteCurationReleaseDigest, remoteCurationManifestDigest, managedResourcePolicy, managedResourcePathsDigest, sessionMode, sessionWorkspace, terminalMode, userTimezone, gitCloneRepo, gitCloneRef, gitCloneTargets, sleepAfter: sleepAfterPref } =
       await request.json() as SetBucketNameBody;
 
     // Validate only this additive member; legacy partial payload acceptance is unchanged.
@@ -198,7 +199,7 @@ async function handleSetBucketName(host: ContainerHost, request: Request, refres
           : null;
     const validationError = resourceIdentityError ?? validateBucketNameInput({
       bucketName, sessionId, r2AccessKeyId, r2SecretAccessKey, r2AccountId, r2Endpoint,
-      workspaceSyncEnabled, syncPolicyMode, fastStartEnabled, sessionMode, sessionWorkspace, terminalMode, routeReasoningLevels, modelDisplayNames, promptCacheTargets, piDefaultSource,
+      workspaceSyncEnabled, syncPolicyMode, fastStartEnabled, strictGraphValidation, sessionMode, sessionWorkspace, terminalMode, routeReasoningLevels, modelDisplayNames, promptCacheTargets, piDefaultSource,
     });
     if (validationError) {
       return new Response(JSON.stringify({ error: validationError }), {
@@ -251,7 +252,7 @@ async function handleSetBucketName(host: ContainerHost, request: Request, refres
       // Without this, preference changes made between sessions are lost.
       const prefsChanged = await applyPrefsOnRestart(host, host.ctx.storage, {
         sessionId, userEmail, userGroups, routeCatalog, allowPersonalPiProviders: allowPersonalPiProviders === true, piDefaultSource: piDefaultSource ?? 'managed', defaultRoute, defaultReasoning, routeContextWindows, routeReasoningLevels, modelDisplayNames, promptCacheTargets,
-        workspaceSyncEnabled, syncPolicyMode, fastStartEnabled, tabConfig,
+        workspaceSyncEnabled, syncPolicyMode, fastStartEnabled, strictGraphValidation, tabConfig,
         githubToken, cloudflareApiToken, cloudflareAccountId, cloudflareOauthAccountId,
         encryptionKey, r2SseDisabled, remoteCurationActive, remoteCurationReleaseDigest, remoteCurationManifestDigest,
         managedResourcePolicy, managedResourcePathsDigest, sessionMode, sessionWorkspace, terminalMode, userTimezone,
@@ -350,6 +351,7 @@ async function handleSetBucketName(host: ContainerHost, request: Request, refres
       workspaceSyncEnabled,
       syncPolicyMode,
       fastStartEnabled,
+      strictGraphValidation,
       tabConfig,
       githubToken,
       cloudflareApiToken,

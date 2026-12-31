@@ -230,6 +230,8 @@ describe('SettingsPanel Component / REQ-AGENT-019 (branded settings UI)', () => 
       }
       expect(sections).toEqual(['appearance', 'session', 'deploy', 'mcp', 'tours', ...(admin ? ['admin'] : [])].map(s => `accordion-header-${s}`));
       expect(labels).toEqual(expect.arrayContaining(['Sync workspace files', 'Auto-sleep', 'Cloudflare', 'MCP portals', 'Automatic tours', 'Replay a tour', 'Reset tour progress']));
+      expect(labels[labels.indexOf('Fast Start') + 1]).toBe('Strict Graph & Validation');
+      expect(screen.getByLabelText('Strict Graph & Validation')).toHaveAttribute('aria-checked', 'false');
       expect(labels.includes('Enter to send')).toBe(touch);
       expect(labels.includes('Right-click paste')).toBe(!mobileState.mobile);
       expect(tours.saved('settings')).toBe('completed');
@@ -800,6 +802,17 @@ describe('SettingsPanel Component / REQ-AGENT-019 (branded settings UI)', () => 
   });
 
   describe('Agent Startup Settings', () => {
+    it.each([undefined, true, false])('REQ-AGENT-019 AC4: shows and changes the strict graph default %s', choice => {
+      sessionStoreState.preferences = { strictGraphValidation: choice };
+      render(() => <SettingsPanel isOpen={true} onClose={() => {}} />);
+      fireEvent.click(screen.getByTestId('accordion-header-session'));
+      const toggle = screen.getByRole('switch', { name: 'Strict Graph & Validation' });
+      expect(toggle).toHaveAttribute('aria-checked', String(choice === true));
+      expect(toggle).toHaveAccessibleDescription(/next session start.*Validator.*tasks.*dependencies/i);
+      fireEvent.click(toggle);
+      expect(sessionStoreState.updatePreferences).toHaveBeenCalledWith({ strictGraphValidation: !choice });
+    });
+
     it('shows fast start toggle defaulted to ON (undefined treated as true)', () => {
       sessionStoreState.preferences = { workspaceSyncEnabled: false, fastStartEnabled: undefined };
       render(() => <SettingsPanel isOpen={true} onClose={() => {}} />);
