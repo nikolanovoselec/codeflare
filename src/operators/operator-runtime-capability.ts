@@ -6,7 +6,7 @@ import { operatorDeployment, recheckOperatorSession } from '../lib/operator-iden
 import { getValidGithubToken } from '../lib/github-token';
 import { readBoundedResponse } from '../lib/bounded-stream';
 import { resolveBucketName,
-  observeOperatorAccessIdentity, canInvokeOperator, parseAccessGroups } from '../lib/access';
+  observeOperatorAccessIdentity, canInvokeOperator, inOperatorAudience, parseAccessGroups } from '../lib/access';
 import { SETUP_KEYS } from '../lib/kv-keys';
 import { getConfiguredMcpPortals } from '../lib/mcp-portals';
 import { getMcpPortalGrant, getValidMcpPortalToken } from '../lib/mcp-portal-token';
@@ -223,7 +223,9 @@ export async function authorizeDispatcherPlan(plan: OperatorRuntimePlan, env: En
     routingGroups = observed.routingGroups ?? [];
     human = { ...human, groups: observed.groups };
   }
+  const schedule = selected.value.operator.scheduleAudience;
   if (human.expiresAt * 1000 <= Date.now() || plan.deadline <= Date.now()
+    || (delegation && schedule !== undefined && !inOperatorAudience(human, schedule))
     || !canInvokeOperator(human, selected.value.operator)) throw new Error('Dispatcher invoker denied');
   return { authority: { ...authority, human }, routingGroups, delegation, parent, policy: pinned.installation.policy,
     inferencePolicies: policies };

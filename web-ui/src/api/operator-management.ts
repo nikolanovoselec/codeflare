@@ -107,7 +107,7 @@ const manualInferenceSchema = z.strictObject({ source: z.enum(['pi-native', 'man
   .refine(value => value.status !== 'selected' || !!value.provider && !!value.model && value.reasoningLevel !== undefined
     && (value.source === 'pi-native' || !!value.routeId));
 export type ManualInference = z.infer<typeof manualInferenceSchema>;
-const choicesSchema = z.object({ inference: manualInferenceSchema.optional(), users: z.array(z.string()), groups: z.array(z.object({ issuer: z.string(), id: z.string() })),
+const choicesSchema = z.object({ allowGroups: z.boolean().optional(), canRegister: z.boolean().optional(), inference: manualInferenceSchema.optional(), users: z.array(z.string()), groups: z.array(z.object({ issuer: z.string(), id: z.string() })),
   unresolvedGroups: z.array(z.string()).default([]), capabilities: z.array(z.string()), resourceProfileIds: z.array(z.string()),
   ceiling: z.object({ capabilities: z.array(z.string()), resourceProfileIds: z.array(z.string()), sourceResponseBytes }),
   managedRoutes: z.array(z.strictObject({ id: policyRouteId, label: z.string().min(1).max(256),
@@ -116,7 +116,10 @@ const choicesSchema = z.object({ inference: manualInferenceSchema.optional(), us
 export type ManagementChoices = z.infer<typeof choicesSchema>;
 export const getManagementChoices = (installationId?: string) => request(
   `/options${installationId ? `?${new URLSearchParams({ installationId })}` : ''}`, choicesSchema);
-const accessSchema = z.object({ revision: z.number().int().nonnegative(), managers: grantSchema,
+const audienceSchema = grantSchema.extend({ mode: z.enum(['nobody', 'everyone', 'selected']) });
+const permissionsSchema = z.object({ use: audienceSchema, createPrivate: audienceSchema, schedule: audienceSchema, manageShared: audienceSchema });
+export type OperatorPermissions = z.infer<typeof permissionsSchema>;
+const accessSchema = z.object({ revision: z.number().int().nonnegative(), managers: grantSchema, permissions: permissionsSchema.optional(),
   ceiling: z.object({ capabilities: z.array(z.string()).max(32), resourceProfileIds: z.array(z.string()).max(128), sourceResponseBytes }) });
 export type ManagementAccess = z.infer<typeof accessSchema>;
 export const getManagementAccess = () => request('/access', accessSchema);

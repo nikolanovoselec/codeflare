@@ -86,6 +86,25 @@ function fixture() {
 beforeEach(() => { identity.role = 'user'; identity.current = true; identity.email = 'invoker@example.test'; identity.groups = []; });
 
 describe('REQ-OPERATOR-086 AC5/6: current-human installed operator projection', () => {
+  it('REQ-OPERATOR-045: a global issuer-bound grant is required before preview, counts or scheduling', async () => {
+    const f = fixture();
+    const nobody = { mode: 'nobody', ...grant() };
+    const use = { mode: 'selected', users: [], groups: [{ issuer: 'https://access.example.test', id: 'engineering' }] };
+    Object.assign(f.controls, { permissions: { use, schedule: nobody, manageShared: nobody, createPrivate: nobody } });
+    expect((await f.request('/visible-install/preview')).status).toBe(404);
+    expect(await (await f.request()).json()).toEqual({ items: [], cursor: null });
+    identity.groups = ['engineering'];
+    expect((await f.request('/visible-install/preview')).status).toBe(200);
+    identity.role = 'admin';
+    expect(await (await f.request()).json()).toMatchObject({ items: [expect.objectContaining({ id: 'visible-install',
+      canInvoke: true, canActivateAutomaticRuns: false }), expect.anything()] });
+    identity.role = 'user';
+    use.groups[0].issuer = 'https://other.example.test';
+    expect((await f.request('/visible-install/preview')).status).toBe(404);
+    use.groups[0].issuer = 'https://access.example.test';
+    identity.groups = [];
+    expect((await f.request('/visible-install/preview')).status).toBe(404);
+  });
   it('lists invocation-only installations without requiring global management or exposing unrelated secrets', async () => {
     const f = fixture();
     const response = await f.request();

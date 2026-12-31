@@ -384,6 +384,32 @@ describe('REQ-OPERATOR-049: management decisions and recovery', () => {
     expect(within(global).getByRole('textbox', { name: /Allowed request IDs/i })).toHaveValue('review-profile');
   });
 
+  it('REQ-OPERATOR-049: administrators edit four independent audiences in Operators; managers cannot see the editor', async () => {
+    const denied = { mode: 'nobody', users: [], groups: [] };
+    const permissions = { use: denied, createPrivate: denied, schedule: denied, manageShared: { mode: 'selected', ...grant } };
+    const controls = { revision: 3, managers: grant, permissions, ceiling: { capabilities: ['fetch'], resourceProfileIds: [] } };
+    let saved: unknown;
+    serve = (url, init) => {
+      if (url.pathname.endsWith('/access')) {
+        if (init?.method === 'POST') saved = JSON.parse(String(init.body));
+        return json(controls);
+      }
+      return json({ items: [], cursor: null });
+    };
+    const manager = render(() => <OperatorManagement />);
+    await screen.findByText(/no operators match/i);
+    expect(screen.queryByText('Access & Permissions')).not.toBeInTheDocument();
+    manager.unmount();
+    render(() => <OperatorManagement isAdmin />);
+    fireEvent.click(await screen.findByText('Access & Permissions'));
+    const use = await screen.findByRole('combobox', { name: 'Use operators' });
+    fireEvent.change(use, { target: { value: 'everyone' } });
+    expect(screen.getByRole('combobox', { name: 'Create private operators' })).toHaveValue('nobody');
+    expect(screen.getByRole('combobox', { name: 'Schedule operators' })).toHaveValue('nobody');
+    expect(screen.getByRole('combobox', { name: 'Manage shared operators' })).toHaveValue('selected');
+    fireEvent.click(screen.getByRole('button', { name: 'Save management access' }));
+    await waitFor(() => expect(saved).toMatchObject({ permissions: { ...permissions, use: { ...denied, mode: 'everyone' } } }));
+  });
   it('allows admin delegation through the Environment-owned global controls contract', async () => {
     const controls = { revision: 1, managers: grant, ceiling: { capabilities: ['fetch'], resourceProfileIds: [] } };
     let saved: unknown;

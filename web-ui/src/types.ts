@@ -463,6 +463,7 @@ export interface UserInfo {
   subscribedMode?: 'default' | 'advanced';
   enterpriseMode?: boolean;
   operatorsAvailable?: boolean;
+  operatorPermissions?: { use: boolean; createPrivate: boolean; schedule: boolean; manageShared: boolean };
   operatorManagementEligible?: boolean;
   /** Canonical billing-effective SaaS modes; absence does not grant Pro access. */
   allowedModes?: SessionMode[];

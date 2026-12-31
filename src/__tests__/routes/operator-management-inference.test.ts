@@ -226,6 +226,9 @@ describe('REQ-OPERATOR-075: enablement checks the invoking owner without inferen
     const f = fixture(`codeflare_session=${token}`);
     Object.assign(f.env, { ENTERPRISE_MODE: undefined, ONBOARDING_LANDING_PAGE: 'active', OAUTH_CLIENT_ID: 'app', OAUTH_JWT_SECRET: 'fixture-only' });
     await f.env.KV.put(`user:${state.email}`, JSON.stringify({ role: 'admin', subscriptionTier: 'advanced' }));
+    const denied = { mode: 'nobody', users: [], groups: [] };
+    Object.assign(await f.registry.getManagementControls(), { permissions: {
+      use: { ...denied, mode: 'everyone' }, schedule: denied, createPrivate: denied, manageShared: denied } });
     f.installation.enabled = false;
     state.routes.piDefaultSource = 'managed';
     state.settings = saved;

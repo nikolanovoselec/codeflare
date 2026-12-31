@@ -86,6 +86,7 @@ function fixture() {
     collectBrowserResult: vi.fn(async () => ({ ok: true, detail: { ...summary, executionStatus: 'completed', result: { report: 'ready' } } })),
   };
   const registry = {
+    getManagementControls: async () => ({ revision: 1, managers: { users: [], groups: [] } }),
     listOwnedActivities: vi.fn(async () => [summary]),
     listOwnedActivityPage: vi.fn(async (_owner: string, _cursor: string | null): Promise<{
       items: typeof summary[]; nextCursor: string | null; workingCount: number;

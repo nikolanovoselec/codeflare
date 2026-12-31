@@ -128,6 +128,7 @@ async function fixture(identityResponse: IdentityResponse, groupGrant = false, g
       }) })).response;
   };
   return { human, prepare, prepareNative, prepareInference, sourceRequests, inferenceRequests,
+    revokeUse: () => Object.assign(selection.operator, { useAudience: { mode: 'nobody', users: [], groups: [] } }),
     block: () => kv._set(`user:${email}`, { role: 'user', subscriptionTier: 'blocked' }),
     afterSourceCurrent: (action: () => void) => { afterSourceCurrent = action; },
     afterSourceRead: (action: () => void) => { afterSourceRead = action; },
@@ -138,6 +139,14 @@ async function fixture(identityResponse: IdentityResponse, groupGrant = false, g
     execute: async () => (await prepare())(),
     replaceIdentity: (value: IdentityResponse) => { identity = value; } };
 }
+
+it('REQ-OPERATOR-045: global Use revocation blocks a prepared operation despite an individual invocation grant', async () => {
+  const f = await fixture(() => Response.json(documentedIdentity));
+  const perform = await f.prepare();
+  f.revokeUse();
+  await expect(perform()).rejects.toThrow();
+  expect(f.sourceRequests).toEqual([]);
+});
 
 it('REQ-OPERATOR-102: onboarding pins native inference and rejects managed substitution or revoked ownership', async () => {
   const policy: OperatorPolicy['inference'] = { allowedSources: ['managed', 'pi-native'], routeIds: ['approved'],

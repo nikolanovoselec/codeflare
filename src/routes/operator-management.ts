@@ -3,7 +3,7 @@ import { bodyLimit } from 'hono/body-limit';
 import { z } from 'zod';
 import type { Env } from '../types';
 import { authMiddleware, type AuthVariables } from '../middleware/auth';
-import { authenticateRequest, canManageOperator, hasOperatorManagementEligibility, parseAccessGroups, canInvokeOperator } from '../lib/access';
+import { authenticateRequest, canManageOperator, operatorRights, parseAccessGroups, canInvokeOperator } from '../lib/access';
 import { getAllUsers } from '../lib/access-policy';
 import { SETUP_KEYS } from '../lib/kv-keys';
 import { operatorCapabilityChoices } from '../operators/distribution';
@@ -66,7 +66,11 @@ const boundaryEnrollmentBody = z.strictObject({
   protectedRef: z.enum(['refs/heads/main', 'refs/heads/develop', 'refs/heads/master']),
   installationId: z.string().regex(ID),
 });
+const audience = grant.extend({ mode: z.enum(['nobody', 'everyone', 'selected']) })
+  .refine(value => value.mode === 'selected' || (!value.users.length && !value.groups.length));
+const permissions = z.strictObject({ use: audience, createPrivate: audience, schedule: audience, manageShared: audience });
 const controlsBody = z.strictObject({ revision: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER), managers: grant,
+  permissions: permissions.optional(),
   ceiling: z.strictObject({ capabilities: policy.shape.capabilities, resourceProfileIds: z.array(z.string().regex(ID)).max(128)
     .refine(values => new Set(values).size === values.length), sourceResponseBytes: policy.shape.sourceResponseBytes }),
   boundaryActions: z.array(z.strictObject({
@@ -80,7 +84,7 @@ const controlsBody = z.strictObject({ revision: z.number().int().nonnegative().m
     enabled: z.literal(false),
   })).max(100).optional() });
 
-type HumanContext = OperatorPrincipal & { controls: ManagementControls; platformAdmin: boolean };
+type HumanContext = OperatorPrincipal & { controls: ManagementControls; platformAdmin: boolean; rights: ReturnType<typeof operatorRights> };
 type Variables = AuthVariables & { operatorHuman: HumanContext; registry: DurableObjectStub<OperatorRegistry> };
 type RouteEnv = { Bindings: Env; Variables: Variables };
 const app = new Hono<RouteEnv>();
@@ -145,11 +149,13 @@ async function managementContext(c: Context<RouteEnv>, fresh = false): Promise<H
   const platformAdmin = user.role === 'admin';
   const controls = await c.get('registry').getManagementControls();
   if (context.sessionJwt !== undefined && (controls.managers.groups.length || controls.boundaryActions?.length)) denied();
-  if (!platformAdmin && !hasOperatorManagementEligibility(context.human, controls.managers)) denied();
-  return { ...context, controls, platformAdmin };
+  const rights = operatorRights(context.human, controls, context.sessionJwt !== undefined);
+  if (!platformAdmin && !rights.manageShared) denied();
+  return { ...context, controls, platformAdmin, rights };
 }
 function scopedManager(context: HumanContext, operator: Pick<ManagementOperatorProjection, 'managers' | 'invokers'>): boolean {
-  return context.platformAdmin || canManageOperator(context.human, operator, context.controls.managers);
+  return context.platformAdmin || context.rights.manageShared && canManageOperator(context.human, operator,
+    context.controls.permissions?.manageShared ?? context.controls.managers);
 }
 function withinCeiling(context: HumanContext, policy: ManagementPolicy): void {
   if (context.controls.revision === 0 || !policy.capabilities.every(capability => context.controls.ceiling.capabilities.includes(capability))
@@ -211,6 +217,7 @@ async function manualInference(c: Context<RouteEnv>, routes: Awaited<ReturnType<
   target?: string | ManagementExecutionSelection): Promise<ManualInference> {
   const initial = c.get('operatorHuman');
   const source = routes.piDefaultSource ?? 'managed';
+  if (!initial.rights.sharedUse) return { source, status: 'blocked', reason: 'invocation-denied' };
   const registry = c.get('registry');
   const enabling = typeof target === 'object';
   let selection: ManagementExecutionSelection | undefined;
@@ -230,7 +237,7 @@ async function manualInference(c: Context<RouteEnv>, routes: Awaited<ReturnType<
   const routeSnapshot = JSON.stringify(routes);
   const current = async () => {
     const fresh = await managementContext(c, true);
-    if (fresh.human.subject !== initial.human.subject || fresh.human.email !== initial.human.email
+    if (!fresh.rights.sharedUse || fresh.human.subject !== initial.human.subject || fresh.human.email !== initial.human.email
       || fresh.human.issuer !== initial.human.issuer || fresh.controls.revision !== initial.controls.revision
       || Math.min(initial.human.expiresAt, fresh.human.expiresAt) * 1000 <= Date.now() || c.req.raw.signal.aborted) return false;
     if (JSON.stringify(fresh.routingGroups) !== JSON.stringify(initial.routingGroups)) return false;
@@ -285,7 +292,7 @@ async function requireDispatcherSetup(c: Context<RouteEnv>, selection: Managemen
   const application = selection.release.applicationJson && JSON.parse(selection.release.applicationJson);
   if (application?.githubWriteRepositoriesPath) {
     const { operator, installation, release } = selection;
-    if (!canInvokeOperator(c.get('operatorHuman').human, operator) || !operator.policy.capabilities.includes('fetch')
+    if (!c.get('operatorHuman').rights.sharedUse || !canInvokeOperator(c.get('operatorHuman').human, operator) || !operator.policy.capabilities.includes('fetch')
       || !installation.policy.capabilities.includes('fetch') || !release.requestedCapabilities.includes('fetch')) denied();
     const repositories = applicationWriteRepositories(application, JSON.parse(installation.configurationJson));
     if (!repositories.length) throw new ValidationError('Configure the GitHub repositories before activating.');
@@ -347,7 +354,8 @@ app.get('/options', async c => {
     throw new AppError('UNAVAILABLE', 503, 'Operator choices unavailable');
   }
   const inference = await manualInference(c, routes, params.get('installationId') ?? undefined);
-  const value = { managedRoutes, inference, users: [...new Set(users.map(user => user.toLowerCase()))].sort(),
+  const value = { managedRoutes, inference, allowGroups: context.sessionJwt === undefined,
+    canRegister: context.platformAdmin || !context.controls.permissions, users: [...new Set(users.map(user => user.toLowerCase()))].sort(),
     groups: configuredGroups.filter(id => verifiedGroups.has(id)).map(id => ({ issuer: context.human.issuer, id })),
     unresolvedGroups: context.platformAdmin ? configuredGroups.filter(group => !verifiedGroups.has(group)) : [],
     capabilities: context.sessionJwt === undefined ? operatorCapabilityChoices : ['fetch', 'inference'],
@@ -383,18 +391,32 @@ app.post('/boundary-actions/verify', async c => {
   return c.json(await verifyBoundaryWorkflow(input, context));
 });
 
-app.get('/access', c => {
+app.get('/access', async c => {
   const context = c.get('operatorHuman');
   if (!context.platformAdmin) denied();
-  return c.json(context.controls);
+  c.header('Cache-Control', 'no-store');
+  return c.json(await c.get('registry').getManagementControls(true));
 });
 
 app.post('/access', async c => {
   if (!c.get('operatorHuman').platformAdmin) denied();
   const input = await parseJsonBody(c, controlsBody);
-  if (c.get('operatorHuman').sessionJwt !== undefined && (input.managers.groups.length || input.boundaryActions?.length
+  if (c.get('operatorHuman').sessionJwt !== undefined && (!input.permissions || Object.values(input.permissions).some(rule => rule.groups.length)
+    || input.managers.groups.length || input.boundaryActions?.length
     || input.ceiling.resourceProfileIds.length || input.ceiling.capabilities.some(name => ['pi', 'storage', 'session'].includes(name)))) denied();
   const human = c.get('operatorHuman').human;
+  if (input.permissions) {
+    // Existing assignments survive a missing membership. Never add a group from an unverified label.
+    const saved = await c.get('registry').getManagementControls(true);
+    for (const key of ['use', 'createPrivate', 'schedule', 'manageShared'] as const) {
+      for (const group of input.permissions[key].groups) {
+        if (saved.permissions?.[key].groups.some(previous => previous.issuer === group.issuer && previous.id === group.id)) continue;
+        if (group.issuer !== human.issuer || !human.groups?.includes(group.id)) denied();
+      }
+    }
+    const { users, groups } = input.permissions.manageShared;
+    input.managers = { users, groups };
+  }
   return c.json(result(await c.get('registry').setManagementControls(input, { email: human.email, expiresAt: human.expiresAt * 1000 })));
 });
 
@@ -404,6 +426,8 @@ app.get('/operators', async c => {
 });
 
 app.post('/operators', async c => {
+  const contextBeforeRegistration = c.get('operatorHuman');
+  if (contextBeforeRegistration.controls.permissions && !contextBeforeRegistration.platformAdmin) denied();
   const input = await parseJsonBody(c, registrationBody);
   if (c.get('operatorHuman').sessionJwt !== undefined && (input.profile !== 'dispatcher'
     || input.invokers.groups.length || input.managers.groups.length)) denied();

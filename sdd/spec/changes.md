@@ -6,6 +6,8 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 
 ## 2026-12-31
 
+- REQ-OPERATOR-008/013/045/049: Separate Use, Create private, Schedule and Manage shared audiences under Administration → Operators → Access & Permissions. Check current permissions before owner reads, catalog pagination, scheduling and execution.
+
 - REQ-OPERATOR-007/075/100/102/105: Onboarding Dispatcher uses the execution owner’s saved Pi-native login, model and reasoning without Gateway fallback. Check declared GitHub write targets with the separately connected owner grant before activation.
 
 - REQ-AUTH-021/025 and REQ-OPERATOR-001/003/013/027/040/045/049: Verify the original app-owned GitHub session for onboarding Dispatcher access. Keep Enterprise on Access and prevent cross-mode credentials, group or Conductor authority. Project navigation from verified access and recheck revocation during protected work.

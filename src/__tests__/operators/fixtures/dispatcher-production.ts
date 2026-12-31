@@ -407,7 +407,8 @@ export async function fixture(test: (f: {
     });
     const context = native;
     const encryption = { ENCRYPTION_KEY: btoa('a'.repeat(32)) };
-    const registry = { getManagementBundle: async () => {
+    const registry = { getManagementControls: async () => ({ revision: 1, managers: { users: [], groups: [] } }),
+      getManagementBundle: async () => {
       const action = afterBundleRead; afterBundleRead = undefined;
       await action?.();
       return fixtureBytes;

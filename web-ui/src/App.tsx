@@ -427,7 +427,7 @@ const OperatorManagementRoute: Component = () => {
     try {
       const current = await getUser();
       if (isDisposed(owner)) return;
-      if (current.operatorsAvailable !== true || current.operatorManagementEligible !== true) {
+      if (current.operatorManagementEligible !== true || !(current.enterpriseMode || current.onboardingActive) || current.saasMode) {
         window.location.href = '/app/';
         return;
       }
@@ -449,8 +449,8 @@ const OperatorManagementRoute: Component = () => {
     }>
       <Show when={user()} fallback={<PendingPage label="Loading operators..." />}>
         {(current) => <Show when={current().role === 'admin'}
-          fallback={<OperatorManagement userEmail={current().email} />}>
-          <AdministrationLayout><OperatorManagement userEmail={current().email} isAdmin /></AdministrationLayout>
+          fallback={<OperatorManagement userEmail={current().email} canUse={current().operatorsAvailable} />}>
+          <AdministrationLayout><OperatorManagement userEmail={current().email} canUse={current().operatorsAvailable} isAdmin /></AdministrationLayout>
         </Show>}
       </Show>
     </Show>

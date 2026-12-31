@@ -11,7 +11,7 @@ import { getGuidedSetupKey, SETUP_KEYS } from '../lib/kv-keys';
 import { guidedSetupMarker, hasCompletedSetup } from '../lib/guided-setup';
 import { isDownloadsDisabled } from '../lib/downloads-policy';
 import { allowedAgents } from '../lib/agent-allowlist';
-import { hasOperatorManagementEligibility } from '../lib/access';
+import { operatorRights } from '../lib/access';
 import { operatorDeployment, requireOperatorPrincipal } from '../lib/operator-identity';
 
 /**
@@ -59,12 +59,15 @@ app.get('/', async (c) => {
     : undefined;
   let operatorManagementEligible = false;
   let operatorsAvailable = false;
+  let operatorPermissions: Omit<ReturnType<typeof operatorRights>, 'sharedUse'> | undefined;
   if (c.env.OPERATOR_REGISTRY && operatorDeployment(c.env)) {
     try {
       const { human } = await requireOperatorPrincipal(c.req.raw, c.env, user.email);
       const controls = await c.env.OPERATOR_REGISTRY.getByName('registry').getManagementControls();
-      operatorManagementEligible = user.role === 'admin' || hasOperatorManagementEligibility(human, controls.managers);
-      operatorsAvailable = true;
+      const { sharedUse, ...permissions } = operatorRights(human, controls, operatorDeployment(c.env) === 'onboarding');
+      operatorManagementEligible = user.role === 'admin' || permissions.manageShared;
+      operatorPermissions = permissions;
+      operatorsAvailable = sharedUse;
     } catch {
       // A failed Operator authorization must not prevent ordinary use of the app.
     }
@@ -86,7 +89,7 @@ app.get('/', async (c) => {
     subscribedMode,
     enterpriseMode: isEnterpriseMode(c.env),
     operatorManagementEligible,
-    ...(c.env.OPERATOR_REGISTRY && { operatorsAvailable }),
+    ...(c.env.OPERATOR_REGISTRY && { operatorsAvailable, operatorPermissions }),
     // View-only storage (enterprise anti-exfil): tells the client to hide the Download
     // action in the Storage Panel. Server-side download.ts is the actual enforcement.
     downloadsDisabled: await isDownloadsDisabled(c.env),

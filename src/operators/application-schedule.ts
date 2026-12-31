@@ -1,7 +1,7 @@
 /** Registry-owned timer delivery. Manual and timer work share the same private application entry. */
 import type { Env } from '../types';
 import { ForbiddenError } from '../lib/error-types';
-import { canInvokeOperator } from '../lib/access';
+import { canInvokeOperator, inOperatorAudience } from '../lib/access';
 import { operatorDeployment, recheckOperatorSession } from '../lib/operator-identity';
 import { applicationSchedule } from './application-configuration';
 import type { OperatorApplicationDefinition } from './distribution';
@@ -100,6 +100,7 @@ async function observe(context: ApplicationScheduleContext, record: ScheduleReco
     if (!await administrator(context, authority)) return { status: 'denied' };
     const selected = await context.resolve(record.installationId);
     if (!selected.ok || !canInvokeOperator(authority.human, selected.value.operator)
+      || (selected.value.operator.scheduleAudience !== undefined && !inOperatorAudience(authority.human, selected.value.operator.scheduleAudience))
       || !await selectionCurrent(context, record)
       || !await administrator(context, authority)
       || record.context.expiresAt * 1000 <= Date.now()) return { status: 'denied' };

@@ -31,7 +31,8 @@ import { hasApplicationWorkflow, sameApplicationValue, type RuntimeApplicationSt
   type ApplicationCoordinationAuthority, type ApplicationCoordinationFacts, type ApplicationExecutionRequest, type ApplicationExecutionFacts, type ApplicationExecutionRetirement } from './application-workflow';
 import { applicationWriteRepositories } from './application-configuration';
 import { activateApplicationSchedule as activateSchedule, applicationScheduleStatus as scheduleStatus, runApplicationSchedules } from './application-schedule';
-import { canInvokeOperator, canManageOperator } from '../lib/access';
+import { canInvokeOperator, canManageOperator, type OperatorAudience, type OperatorPermissions } from '../lib/access';
+import { operatorDeployment } from '../lib/operator-identity';
 import { callApplicationRecovery, inspectRecoveryRecord, recoveryInventoryPage, applicationRecoveryPrefix,
   recoveryDigest, releaseApplicationState, recoveryEntries, parseRecoveryCursor, type RecoveryInspection, type RecoveryFactsRequest, type RecoveryFacts } from './application-recovery';
 import { createRawCapture, createOwnerRawCaptureStorage, type RawCaptureBinding, type RawCaptureReceipt } from './raw-capture-storage';
@@ -143,7 +144,7 @@ export interface ManagementRelease {
 }
 export interface ManagementReleaseCandidate { release: ManagementRelease; manifestJson: string; bundleBytes: Uint8Array }
 export interface ManagementControls {
-  revision: number; managers: ManagementGrant;
+  revision: number; managers: ManagementGrant; permissions?: OperatorPermissions;
   ceiling: { capabilities: string[]; resourceProfileIds: string[]; sourceResponseBytes?: number };
   /** Target repository trust, never the operator package's approved build workflow. */
   boundaryActions?: Array<Omit<BoundaryActionBinding, 'controlsRevision'>>;
@@ -186,7 +187,7 @@ export interface ManagementCatalogQuery {
   email: string; issuer: string; groups: string[]; platformAdmin: boolean; limit: number; cursor: string | null;
   profile?: string; realm?: string; state?: string; search?: string;
   /** Activity reads may include invokers, without expanding the management catalog. */
-  includeInvokers?: boolean; managersEligible?: boolean;
+  includeInvokers?: boolean; managersEligible?: boolean; useEligible?: boolean;
 }
 // Shared management projections must filter *before* pagination, even for admins.
 // A JSON null or otherwise malformed owner is not a legacy central installation.
@@ -215,6 +216,7 @@ interface ManagementOperatorState {
   sourceRevision: number;
 }
 export interface ManagementOperatorProjection {
+  useAudience?: OperatorAudience; scheduleAudience?: OperatorAudience;
   id: string; operatorId: string; revision: number; repositoryUrl: string; repositoryId: number;
   name?: string; description?: string; installedGithubReleaseId?: number; installedTagName?: string; installedPublishedAt?: string; installationCount?: number;
   profile: ManagementOperatorProfile; realm: ManagementOperatorRealm; enabled: boolean;
@@ -593,7 +595,26 @@ export class OperatorRegistry extends DurableObject<{ ENCRYPTION_KEY?: string; O
     return row ? JSON.parse(row.data) : { revision: 0, managers: { users: [], groups: [] }, ceiling: { capabilities: [], resourceProfileIds: [] } };
   }
 
-  async getManagementControls(): Promise<ManagementControls> { return this.managementControls(); }
+  /** Only the administrator editor needs the migration draft. Do not copy it into ordinary profiles. */
+  async getManagementControls(editor = false): Promise<ManagementControls> {
+    const controls = this.managementControls();
+    if (!editor || controls.permissions) return controls;
+    const nobody: OperatorAudience = { mode: 'nobody', users: [], groups: [] };
+    const permissions: OperatorPermissions = { use: nobody, createPrivate: nobody, schedule: nobody, manageShared: nobody };
+    if (controls.revision && operatorDeployment(this.env as Env) !== 'onboarding') {
+      const use: OperatorAudience = { mode: 'selected', users: [], groups: [] };
+      for (const { principal } of this.ctx.storage.sql.exec<{ principal: string }>('SELECT DISTINCT principal FROM operator_invoker_acl ORDER BY principal')) {
+        if (principal.startsWith('u:')) use.users.push(principal.slice(2));
+        if (principal.startsWith('g:')) {
+          const [issuer, id] = JSON.parse(principal.slice(2));
+          use.groups.push({ issuer, id });
+        }
+      }
+      if (use.users.length || use.groups.length) permissions.use = use;
+      permissions.manageShared = { ...controls.managers, mode: 'selected' };
+    }
+    return { ...controls, permissions };
+  }
 
   async getBoundaryAction(repositoryId: number, protectedRef: string): Promise<BoundaryActionBinding | null> {
     if (!Number.isSafeInteger(repositoryId) || repositoryId <= 0
@@ -972,6 +993,7 @@ export class OperatorRegistry extends DurableObject<{ ENCRYPTION_KEY?: string; O
       if (!Number.isFinite(actor.expiresAt) || actor.expiresAt <= Date.now()) return { ok: false, reason: 'authority-expired' };
       const current = this.managementControls();
       if (current.revision !== input.revision) return { ok: false, reason: 'revision-conflict' };
+      if (current.permissions && !input.permissions) return { ok: false, reason: 'revision-conflict' };
       if (!trustedInstallation && input.boundaryActions !== undefined && current.boundaryActions?.some(a => a.verified)) {
         return { ok: false, reason: 'revision-conflict' };
       }
@@ -1153,7 +1175,7 @@ export class OperatorRegistry extends DurableObject<{ ENCRYPTION_KEY?: string; O
 
   /** REQ-OPERATOR-086 AC2/5: page installation identities after current-human ACL selection. */
   async listManagementInstallationPage(query: Pick<ManagementCatalogQuery,
-    'email' | 'issuer' | 'groups' | 'platformAdmin' | 'managersEligible' | 'cursor' | 'profile'>): Promise<{ items: ManagementInstallation[]; cursor: string | null }> {
+    'email' | 'issuer' | 'groups' | 'platformAdmin' | 'managersEligible' | 'cursor' | 'profile' | 'useEligible'>): Promise<{ items: ManagementInstallation[]; cursor: string | null }> {
     this.managementSchema();
     const params: string[] = [];
     const clauses: string[] = [];
@@ -1164,12 +1186,16 @@ export class OperatorRegistry extends DurableObject<{ ENCRYPTION_KEY?: string; O
     if (!query.platformAdmin) {
       const principals = JSON.stringify([`u:${query.email.trim().toLowerCase()}`,
         ...query.groups.map(id => `g:${JSON.stringify([query.issuer, id])}`)]);
-      const selections = ['SELECT id FROM operator_invoker_acl WHERE principal IN (SELECT value FROM json_each(?))'];
-      params.push(principals);
+      const selections: string[] = [];
+      if (query.useEligible !== false) {
+        selections.push('SELECT id FROM operator_invoker_acl WHERE principal IN (SELECT value FROM json_each(?))');
+        params.push(principals);
+      }
       if (query.managersEligible) {
         selections.push('SELECT id FROM operator_acl WHERE principal IN (SELECT value FROM json_each(?))');
         params.push(principals);
       }
+      if (!selections.length) return { items: [], cursor: null };
       clauses.push(`i.operator_id IN (${selections.join(' UNION ')})`);
     }
     clauses.push('i.id>?'); params.push(query.cursor ?? '');
@@ -1535,7 +1561,15 @@ export class OperatorRegistry extends DurableObject<{ ENCRYPTION_KEY?: string; O
     if (!release.approved || state.profile === 'dispatcher' && release.applicationVersion !== 3) {
       return { ok: false, reason: 'artifact-unapproved' };
     }
-    return { ok: true, value: { installation, operator: managementProjection(state, true), release, manifestJson: row.manifest, controlsRevision: this.managementControls().revision } };
+    const controls = this.managementControls();
+    const operator = managementProjection(state, true);
+    if (controls.permissions) {
+      operator.useAudience = controls.permissions.use;
+      operator.scheduleAudience = controls.permissions.schedule;
+    } else if (installation.personalOwnerKey || operatorDeployment(this.env as Env) === 'onboarding') {
+      operator.useAudience = { mode: 'nobody', users: [], groups: [] };
+    }
+    return { ok: true, value: { installation, operator, release, manifestJson: row.manifest, controlsRevision: controls.revision } };
   }
 
   /** Parent authorizes the invoker before this call. One local transaction orders disable/grant edits against admission. */
@@ -1773,7 +1807,8 @@ export class OperatorRegistry extends DurableObject<{ ENCRYPTION_KEY?: string; O
       const latest = this.managementSelection(input.installationId);
       if (!latest.ok) return denied();
       if (Date.now() >= input.authority.expiresAt || human.expiresAt * 1000 <= Date.now()) denied();
-      if (!input.platformAdmin && !canManageOperator(human, latest.value.operator, this.managementControls().managers)) denied();
+      const controls = this.managementControls();
+      if (!input.platformAdmin && !canManageOperator(human, latest.value.operator, controls.permissions?.manageShared ?? controls.managers)) denied();
       if (requireRevision && latest.value.installation.revision !== input.revision
         || latest.value.operator.revision !== input.authority.operatorRevision
         || latest.value.controlsRevision !== input.authority.controlsRevision

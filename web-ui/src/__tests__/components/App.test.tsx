@@ -203,7 +203,7 @@ describe('App setup routing', () => {
     history.replaceState({}, '', '/operators');
     getSetupStatusMock.mockResolvedValue({ configured: true });
     getUserMock.mockResolvedValue({ email: 'owner@example.test', role: 'user', enterpriseMode: false,
-      onboardingActive: true, operatorsAvailable: true, operatorManagementEligible: true });
+      onboardingActive: true, operatorsAvailable: false, operatorManagementEligible: true });
     render(() => <App />);
     expect(await screen.findByTestId('operator-catalog')).toBeInTheDocument();
   });

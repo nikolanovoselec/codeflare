@@ -26,7 +26,8 @@ const mockGetOrCreateScopedR2Token = vi.hoisted(() => vi.fn());
 vi.mock('../../lib/access', () => ({
   authenticateRequest: mockAuthenticateRequest,
   requireOperatorHumanContext: mockRequireOperatorHumanContext,
-  hasOperatorManagementEligibility: mockHasOperatorManagementEligibility,
+  operatorRights: () => ({ sharedUse: true, use: false, createPrivate: false, schedule: false,
+    manageShared: mockHasOperatorManagementEligibility() }),
 }));
 vi.mock('../../lib/r2-admin', () => ({ getOrCreateScopedR2Token: mockGetOrCreateScopedR2Token }));
 

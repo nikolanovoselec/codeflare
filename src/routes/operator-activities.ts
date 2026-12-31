@@ -6,12 +6,12 @@ import { requireOwnerRawReader, type OwnerRawReadCredential, type OwnerRawReadRe
 import { Hono, type Context } from 'hono';
 import { z } from 'zod';
 import type { Env } from '../types';
-import { authenticateRequest, canInvokeOperator, canManageOperator, hasOperatorManagementEligibility, operatorAccessSessionCurrent,
+import { authenticateRequest, canInvokeOperator, canManageOperator, operatorRights, operatorAccessSessionCurrent,
   observeOperatorAccessIdentity, parseAccessGroups } from '../lib/access';
 import { operatorDeployment, requireOperatorPrincipal, recheckOperatorSession, type OperatorPrincipal } from '../lib/operator-identity';
 import { AppError, ValidationError } from '../lib/error-types';
 import { operatorOwnerKey, type OperatorBrowserSummary } from '../operators/browser-activity';
-import type { ManagementExecutionSelection, OperatorRegistry, OperatorRegistryResult } from '../operators/registry';
+import type { ManagementControls, ManagementExecutionSelection, OperatorRegistry, OperatorRegistryResult } from '../operators/registry';
 import type { OperatorActivity, RetiredEffectReceipts } from '../operators/activity';
 import { parseJsonBody } from '../lib/request-helpers';
 import { bindOperatorRuntimeCapability, prepareOperatorActivity, runOperatorActivity } from '../operators/orchestrator';
@@ -23,7 +23,7 @@ const preparationBody = z.union([
 ]);
 type HumanAuthority = OperatorPrincipal;
 type ActivityRouteEnv = { Bindings: Env; Variables: { ownerKey: string; operatorHuman: HumanAuthority;
-  registry: DurableObjectStub<OperatorRegistry> } };
+  registry: DurableObjectStub<OperatorRegistry>; controls: ManagementControls; rights: ReturnType<typeof operatorRights> } };
 const app = new Hono<ActivityRouteEnv>();
 const ID = /^[A-Za-z0-9_-]{1,128}$/;
 const startBody = z.strictObject({ capability: z.string().regex(/^[A-Za-z0-9_-]{43,128}$/) });
@@ -59,7 +59,14 @@ app.use('*', async (c, next) => {
   const human = await requireOperatorPrincipal(c.req.raw, c.env, email);
   c.set('operatorHuman', human);
   c.set('ownerKey', await operatorOwnerKey(human.human));
-  c.set('registry', c.env.OPERATOR_REGISTRY.getByName('registry'));
+  const registry = c.env.OPERATOR_REGISTRY.getByName('registry');
+  const controls = await registry.getManagementControls();
+  const rights = operatorRights(human.human, controls, human.sessionJwt !== undefined);
+  // Managers may inspect assigned shared installations. They never inherit a private run or history.
+  if (!rights.sharedUse && !(c.req.method === 'GET' && c.req.path.endsWith('/installations'))) return c.notFound();
+  c.set('registry', registry);
+  c.set('controls', controls);
+  c.set('rights', rights);
   return next();
 });
 async function requireMutationCsrf(c: Context<ActivityRouteEnv>, next: () => Promise<void>) {
@@ -131,24 +138,27 @@ app.get('/installations', async c => {
   if (authenticated.user.email.toLowerCase() !== human.email.toLowerCase()) return c.notFound();
   const platformAdmin = authenticated.user.role === 'admin';
   const onboarding = c.get('operatorHuman').sessionJwt !== undefined;
-  const controls = await registry.getManagementControls();
-  const canManage = (operator: ManagementExecutionSelection['operator']) => platformAdmin || canManageOperator(human, operator, controls.managers);
+  const controls = c.get('controls');
+  const rights = c.get('rights');
+  if (!rights.sharedUse && !rights.manageShared && !platformAdmin) return c.json({ items: [], cursor: null });
+  const canManage = (operator: ManagementExecutionSelection['operator']) => platformAdmin || rights.manageShared
+    && canManageOperator(human, operator, controls.permissions?.manageShared ?? controls.managers);
   if (cursor) {
     const previous = await registry.getManagementInstallation(cursor);
     if (!previous.ok) return c.notFound();
     const operator = await registry.getManagementOperator(previous.value.operatorId);
     if (!operator.ok || (onboarding && operator.value.profile !== 'dispatcher')
-      || !canInvokeOperator(human, operator.value) && !canManage(operator.value)) return c.notFound();
+      || !(rights.sharedUse && canInvokeOperator(human, operator.value)) && !canManage(operator.value)) return c.notFound();
   }
   const page = await registry.listManagementInstallationPage({ email: human.email, issuer: human.issuer, groups: [...(human.groups ?? [])],
     platformAdmin, cursor, ...(onboarding && { profile: 'dispatcher' }),
-    managersEligible: hasOperatorManagementEligibility(human, controls.managers) });
+    managersEligible: rights.manageShared, useEligible: rights.sharedUse });
   const items = [];
   for (const installation of page.items) {
     const current = await registry.getManagementOperator(installation.operatorId);
     if (!current.ok || (onboarding && current.value.profile !== 'dispatcher')) continue;
     const operator = current.value;
-    const invoke = canInvokeOperator(human, operator);
+    const invoke = rights.sharedUse && canInvokeOperator(human, operator);
     const manage = canManage(operator);
     if (!invoke && !manage) continue;
     const releases = await registry.getManagementReleases(operator.id);
@@ -175,14 +185,14 @@ app.get('/installations', async c => {
       if (!(error instanceof ValidationError)) throw error;
     }
     const supportedAutomatic = !!preview?.application?.schedule;
-    const canActivateAutomaticRuns = platformAdmin && invoke && approved && supportedAutomatic
+    const canActivateAutomaticRuns = rights.schedule && platformAdmin && invoke && approved && supportedAutomatic
       && selection !== null && selection.operator.enabled && settings?.automaticRuns === true;
     items.push({ id: installation.id, operatorId: operator.id, profile: operator.profile,
       name: preview?.name ?? release?.name ?? operator.name ?? operator.id,
       installationName: installation.name, revision: installation.revision, enabled: installation.enabled, approved,
       version: release ? release.tagName ?? `GitHub release #${release.githubReleaseId}` : null,
       canInvoke: invoke, canManage: manage, canActivateAutomaticRuns,
-      automaticRunStatus: supportedAutomatic && installation.enabled
+      automaticRunStatus: invoke && supportedAutomatic && installation.enabled
         ? await registry.applicationScheduleStatus(installation.id, c.get('ownerKey')) : 'inactive', guidedMode: null,
       repository: null, application: preview?.application ?? null, automaticRuns: settings?.automaticRuns ?? null,
       repetitionIntervalSeconds: settings?.repetitionIntervalSeconds ?? null });
@@ -212,7 +222,7 @@ app.post('/automatic/activation', async c => {
   const command = await parseJsonBody(c, applicationActivationBody);
   const authenticated = await authenticateRequest(c.req.raw, c.env);
   const authority = c.get('operatorHuman');
-  if (authenticated.user.role !== 'admin'
+  if (!c.get('rights').schedule || authenticated.user.role !== 'admin'
     || authenticated.user.email.toLowerCase() !== authority.human.email.toLowerCase()
     || (authority.accessJwt !== undefined && !await operatorAccessSessionCurrent(authority.human, authority.accessJwt))) {
     throw new AppError('FORBIDDEN', 403, 'Administrator session unavailable');

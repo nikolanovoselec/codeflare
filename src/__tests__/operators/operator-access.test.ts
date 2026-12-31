@@ -18,6 +18,7 @@ vi.mock('../../middleware/auth', async importOriginal => ({
   ...await importOriginal<typeof import('../../middleware/auth')>(),
   authMiddleware: async (c: any, next: any) => {
     c.set('user', { email: actor.email, role: actor.role, authenticated: true });
+    c.set('bucketName', actor.email);
     return next();
   },
 }));
@@ -101,6 +102,34 @@ afterEach(() => vi.unstubAllGlobals());
 
 // REQ-OPERATOR-101: Operator budget policy.
 describe('REQ-OPERATOR-045: delegated management and invocation', () => {
+  it('REQ-OPERATOR-013: only administrators set independent audiences; saved permissions survive older writes', async () => withApi(async (request, registry) => {
+    const nobody = { mode: 'nobody', users: [], groups: [] };
+    const everyone = { ...nobody, mode: 'everyone' };
+    const permissions = { use: nobody, createPrivate: everyone, schedule: nobody, manageShared: { ...nobody, mode: 'selected', groups: registration.managers.groups } };
+    const access = '/api/operator-management/access';
+    const catalog = '/api/operator-management/operators';
+    await delegate(request);
+    const created = await (await request(catalog, 'POST', registration)).json() as { id: string; revision: number };
+    const installationId = await enabledInstallation(request, created);
+    actor.role = 'admin';
+    const before = await (await request(access)).json() as { revision: number; permissions: typeof permissions };
+    expect(before.permissions.use).toMatchObject({ mode: 'selected', users: registration.invokers.users });
+    const next = { revision: before.revision, managers: registration.managers, ceiling: { capabilities: [], resourceProfileIds: [] }, permissions };
+    expect((await request(access, 'POST', { ...next, permissions: { ...permissions, use: { ...everyone, users: ['x@example.test'] } } })).status).toBe(400);
+    expect((await request(access, 'POST', { ...next, permissions: { ...permissions,
+      use: { ...nobody, mode: 'selected', groups: [{ issuer: 'https://other.example.test', id: 'operators' }] } } })).status).toBe(404);
+    expect((await request(access, 'POST', next)).status).toBe(200);
+    expect((await request(access, 'POST', { revision: next.revision + 1, managers: registration.managers, ceiling: next.ceiling })).ok).toBe(false);
+    expect((await registry.getManagementControls()).permissions).toEqual(permissions);
+    actor.role = 'user';
+    expect((await request(access, 'POST', next)).status).toBe(404);
+    expect((await request(`${catalog}/${created.id}`)).status).toBe(200);
+    actor.groups = undefined;
+    expect((await request(`${catalog}?query=release`)).status).toBe(404);
+    actor.email = 'invoker@example.test';
+    expect((await request(`/api/operator-activities/installations/${installationId}/preview`)).status).toBe(404);
+    expect((await request('/api/operator-activities', 'POST', { installationId, invocation: conductorInvocation(created.id) })).status).toBe(404);
+  }));
   it.each(['conductor', 'dispatcher'] as const)('persists %s execution logging independently of installation restrictions and Environment limits', async profile => withApi(async request => {
     vi.stubGlobal('fetch', (await createOperatorGitHubFixture({ repositoryName: 'release-operator', profile })).fetcher);
     await delegate(request);

@@ -13,7 +13,10 @@ async function fixture() {
   const kv = createMockKV();
   const account = (subscriptionTier: string, role = 'user') => kv._set(`user:${email}`, { subscriptionTier, role, onboardingComplete: true });
   account('standard');
-  const controls = { revision: 1, managers: { users: [email], groups: [] }, ceiling: { capabilities: ['fetch'], resourceProfileIds: [] } };
+  const denied = { mode: 'nobody', users: [] as string[], groups: [] as { issuer: string; id: string }[] };
+  const selected = { ...denied, mode: 'selected', users: [email] };
+  const controls = { revision: 1, managers: { users: [email], groups: [] }, ceiling: { capabilities: ['fetch'], resourceProfileIds: [] },
+    permissions: { use: selected, createPrivate: denied, schedule: denied, manageShared: selected } };
   const registry = {
     getManagementControls: async () => controls,
     getManagementOperator: async () => ({ ok: true, value: { profile: 'conductor' } }),
@@ -33,8 +36,32 @@ async function fixture() {
       ...(csrf && { 'x-requested-with': 'XMLHttpRequest' }), 'cf-access-authenticated-user-email': 'forged@example.test',
     }, body: JSON.stringify(body) }, env);
   };
-  return { request, env, account };
+  return { request, env, account, controls, denied };
 }
+
+it('REQ-OPERATOR-045: onboarding is opt-in and separates private use from management, creation and scheduling', async () => {
+  const { request, account, controls, denied } = await fixture();
+  const everyone = { ...denied, mode: 'everyone' };
+  const profile = async () => (await request('/user')).json();
+  controls.permissions = { use: denied, createPrivate: everyone, schedule: everyone, manageShared: everyone };
+  expect(await profile()).toMatchObject({ operatorsAvailable: false, operatorManagementEligible: true,
+    operatorPermissions: { use: false, createPrivate: true, schedule: true, manageShared: true } });
+  expect((await request('/activities')).status).toBe(404);
+  expect((await request('/activities/read', '123', { through: 1 })).status).toBe(404);
+  expect((await request('/management/access', '123', controls)).status).toBe(404);
+  controls.permissions = { use: everyone, createPrivate: denied, schedule: denied, manageShared: denied };
+  expect(await profile()).toMatchObject({ operatorsAvailable: true, operatorManagementEligible: false });
+  expect((await request('/management/operators?query=hidden')).status).toBe(404);
+  expect((await request('/activities')).status).toBe(200);
+  account('pending');
+  expect((await request('/activities')).status).toBe(403);
+  account('standard', 'admin');
+  controls.permissions.use = { ...denied, mode: 'selected', groups: [{ issuer: 'https://github.com', id: 'owners' }] };
+  expect((await request('/management/access', '123', controls)).ok).toBe(false);
+  Reflect.deleteProperty(controls, 'permissions');
+  expect(await profile()).toMatchObject({ operatorsAvailable: false, operatorManagementEligible: true });
+  expect((await request('/activities')).status).toBe(404);
+});
 
 it('REQ-OPERATOR-045: onboarding profile, owner history, CSRF, admin and revocation use the same verified account', async () => {
   const { request, account, env } = await fixture();
