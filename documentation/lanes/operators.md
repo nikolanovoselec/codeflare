@@ -169,6 +169,20 @@ The compiler emits `operator-manifest.json`, `operator-bundle.json` and `operato
 <a id="historical-gate-1-distribution-and-installed-release-management"></a>
 ## Registry management and admission
 
+### What is shared and what stays private
+
+A definition describes the trusted source, policy and audience. An approved release identifies a specific version, manifest, bundle and provenance. Sharing that release never shares an installation. In particular, approval does not grant access to the publisher’s GitHub or inference connections.
+
+| Record | Authority and visibility |
+| --- | --- |
+| Central installation | Managers configure the pin, settings and restrictions. Invocation uses the separate invoker grant. Existing central installations keep these rules. |
+| Personal Dispatcher installation | The parent binds the installation to the verified owner. Its settings, pin, state and schedule are not part of shared management queries, counts or history, even for administrators. Changes to source trust or restrictive platform policy can still stop execution. |
+| Activity | Execution uses the initiating owner’s authority, not the package author’s. The parent holds credentials and the original journal. Results and protected diagnostics stay with the execution owner. |
+
+A personal checkpoint belongs to its installation across runs. When an application explicitly coordinates work in the same authorized repository scope, another installation may see its coordination message, not the private value or journal. This also applies to a second installation owned by the same human. Changing installations or versions cannot release an unresolved write. Resolve the original evidence before retrying. Saving a configuration does not activate a schedule.
+
+### Centrally managed setup
+
 For a first Dispatcher installation, follow [Connect an approved application](../../preseed/agents/claude/skills/operator-authoring/references/connect.md). Each change requires separate authority.
 
 1. In **Administration → Operators → Register operator**, enter the canonical GitHub repository URL and a repository-read PAT in the protected form. The token needs read access to metadata, contents and Actions, not execution permissions. <!-- @impl: web-ui/src/components/OperatorManagement.tsx::OperatorManagement -->

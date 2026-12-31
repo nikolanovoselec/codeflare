@@ -42,7 +42,8 @@ export { statePrefix as applicationRecoveryPrefix };
 /** Private values never cross the scope boundary. Recovery and live CAS use
  * the same stored envelope and byte identity; no domain-specific key parser. */
 export async function inspectRecoveryRecord(storage: Pick<DurableObjectStorage, 'get'>, key: string, sourceId: string,
-  ownerKey: string, shared?: (value: StateRecord) => ApplicationStateValue | undefined): Promise<RecoveryInspection> {
+  ownerKey: string, shared?: (value: StateRecord) => ApplicationStateValue | undefined,
+  installationId?: string): Promise<RecoveryInspection> {
   if (!recoveryKey.safeParse(key).success) throw new AppError('UNAVAILABLE', 503, 'Invalid stored recovery key');
   const storageKey = `${await statePrefix(sourceId)}${await recoveryDigest(key)}`;
   const raw = await storage.get<unknown>(storageKey);
@@ -55,7 +56,8 @@ export async function inspectRecoveryRecord(storage: Pick<DurableObjectStorage, 
   if (raw.sourceId !== sourceId) return blocked('source-mismatch');
   const coordination = shared?.(raw);
   if (raw.coordinationScope && Object.hasOwn(raw, 'coordination') && coordination === undefined) return blocked('scope-mismatch');
-  if (raw.ownerKey !== ownerKey && coordination === undefined) return blocked('record-owner-mismatch');
+  if (coordination === undefined && (raw.ownerKey !== ownerKey
+    || installationId !== undefined && raw.installationId !== installationId)) return blocked('record-owner-mismatch');
   if (raw.recovery && !await verifyApplicationStateRecovery(storage, raw)) return blocked('malformed', 'unavailable');
   return { storageKey, raw, record: { ...base, status: 'owned', reason: 'proof-required',
     ...(coordination === undefined ? { value: raw.value, activityId: raw.activityId } : { coordination }) } };

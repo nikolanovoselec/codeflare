@@ -157,14 +157,14 @@ async function seedHead(f: Awaited<ReturnType<typeof seed>>) {
   const original = { ...f.original, key, value: { activityId: 'old', head, private: 'PRIVATE_HISTORY' } };
   const storageKey = `${f.prefix}${await recoveryDigest(key)}`;
   await f.state.storage.put(storageKey, original);
-  const live = async (human: RuntimeApplicationStateBinding['human'], activityId: string): Promise<RuntimeApplicationStateBinding> => {
+  const live = async (human: RuntimeApplicationStateBinding['human'], activityId: string, installationId = 'install'): Promise<RuntimeApplicationStateBinding> => {
     const deadline = Math.floor(Date.now() / 1000) * 1000 + 60_157;
     const intentDigest = await recoveryDigest(activityId);
-    expect(await f.registry.admitManagement({ installationId: 'install', activityId, intentDigest, deadline,
-      expectedInstallationRevision: f.installation.revision, expectedOperatorRevision: 1, expectedControlsRevision: 1 })).toMatchObject({ ok: true });
     const ownerKey = await operatorOwnerKey(human);
+    expect(await f.registry.admitManagement({ installationId, activityId, intentDigest, deadline,
+      expectedInstallationRevision: f.installation.revision, expectedOperatorRevision: 1, expectedControlsRevision: 1 }, ownerKey)).toMatchObject({ ok: true });
     await f.state.storage.put(`owner-activity:${ownerKey}:${activityId}`, { operatorId: 'operator', executionStatus: 'running' });
-    return { principal: 'operator', sourceId: '23', sourceRepositoryId: 23, installationId: 'install',
+    return { principal: 'operator', sourceId: '23', sourceRepositoryId: 23, installationId,
       ownerKey, human, activityId, generation: 2, deadline, operatorId: 'operator', releaseId: 'release',
       bundleDigest: f.ledger.selection.release.bundleDigest, installationRevision: f.installation.revision, operatorRevision: 1, controlsRevision: 1,
       intentDigest, deliveryToken: `delivery-${activityId}` };
@@ -209,6 +209,109 @@ async function refusedState(response: unknown, key: string) {
     JSON.stringify({ error: { status: 403, code: 'application-state-denied' } }),
   ]).toContain(JSON.stringify(response));
 }
+
+describe('REQ-OPERATOR-043: personal installation boundaries', () => {
+  it('keeps owner pins private through configuration, admission and receipt replay', () => headFixture(async f => {
+    const { registry, state } = f;
+    const pin = await registry.getManagementReleases(f.operator.id);
+    const authority = f.base.authority;
+    for (const owner of [f.a, f.b]) {
+      const id = `personal-${owner.activityId}`;
+      const configurationJson = JSON.stringify({ repository: 'acme/project', note: `private-${id}` });
+      const personal = { ...f.installation, id, name: id, personalOwnerKey: owner.ownerKey, configurationJson };
+      state.storage.sql.exec('INSERT INTO operator_installations VALUES(?,?,?,?,?)', id, f.operator.id, id, 1, JSON.stringify(personal));
+      state.storage.sql.exec('INSERT INTO operator_configuration_history VALUES(?,?,?)', id, 1, JSON.stringify(personal));
+      const absent = { ok: false, reason: 'not-found' };
+      expect(await registry.getManagementInstallation(id)).toEqual(absent);
+      expect(await registry.getManagementConfigurationHistory(id, 1)).toBeNull();
+      expect(await registry.resolveManagementConfiguration(id)).toEqual(absent);
+      expect(await registry.configureManagementInstallation(id, { revision: 1, configurationJson: '{}', policy: personal.policy }, authority)).toEqual(absent);
+      expect(await registry.setManagementInstallationEnabled(id, false, 1, authority)).toEqual(absent);
+      expect(await registry.promoteManagementInstallation(id, 'release', 1, authority)).toEqual(absent);
+      expect(await registry.resolveManagementExecution(id, f.c.ownerKey)).toEqual(absent);
+      const admission = { installationId: id, activityId: `run-${id}`, expectedInstallationRevision: 1,
+        expectedOperatorRevision: 1, expectedControlsRevision: 1, deadline: owner.deadline, intentDigest: owner.intentDigest };
+      expect(await registry.admitManagement(admission)).toEqual(absent);
+      expect(await registry.admitManagement(admission, f.c.ownerKey)).toEqual(absent);
+      const receipt = await registry.admitManagement(admission, owner.ownerKey);
+      expect(receipt).toMatchObject({ ok: true, value: { selection: { installation: { id, configurationJson }, release: { id: 'release' } } } });
+      expect(await registry.admitManagement(admission, f.c.ownerKey)).toEqual(absent);
+      expect(await registry.admitManagement(admission, owner.ownerKey)).toEqual(receipt);
+      expect(await registry.getManagementAdmission(admission.activityId)).toBeNull();
+      expect(await registry.getManagementAdmission(admission.activityId, f.c.ownerKey)).toBeNull();
+      expect(await registry.getManagementAdmission(admission.activityId, owner.ownerKey)).toMatchObject({ installationId: id });
+      expect(await registry.applyApplicationState({ ...owner, installationId: id, activityId: admission.activityId,
+        human: f.c.human, ownerKey: f.c.ownerKey }, { operation: 'read', keys: [f.key] })).toMatchObject({ error: { status: 403 } });
+    }
+    expect(await registry.resolveManagementExecution('install')).toMatchObject({ ok: true, value: { installation: f.installation } });
+    expect(await registry.getManagementReleases(f.operator.id)).toEqual(pin);
+    expect(await registry.getManagementInstallations(f.operator.id)).toEqual([f.installation]);
+    expect(f.unsafe).toEqual([]);
+  }));
+
+  it('excludes personal and malformed bindings before central page limits and catalog facts', () => fixture(async f => {
+    const { registry, state } = f;
+    await registry.setManagementGrants(f.operator.id, f.operator.managers, f.operator.invokers, f.base.authority);
+    const before = await registry.getManagementOperator(f.operator.id);
+    for (const [index, personalOwnerKey] of [null, '', 'not-a-key', 1, ...Array<string>(6).fill(f.original.ownerKey)].entries()) {
+      const id = `a-${index}`;
+      const installation = { ...f.installation, id, name: id, enabled: true, personalOwnerKey };
+      state.storage.sql.exec('INSERT INTO operator_installations VALUES(?,?,?,?,?)', id, f.operator.id, id, 1, JSON.stringify(installation));
+      expect(await registry.getManagementInstallation(id)).toEqual({ ok: false, reason: 'not-found' });
+      expect(await registry.resolveManagementExecution(id, 'not-a-key')).toEqual({ ok: false, reason: 'not-found' });
+    }
+    const reopened = new OperatorRegistry(state, f.environment);
+    expect(await reopened.getManagementOperator(f.operator.id)).toEqual(before);
+    for (const platformAdmin of [false, true]) {
+      expect(await reopened.listManagementInstallationPage({ ...f.base.human, groups: [], platformAdmin,
+        managersEligible: true, cursor: null })).toEqual({ items: [f.installation], cursor: null });
+    }
+  }));
+});
+
+describe('REQ-OPERATOR-061: private state and shared work', () => {
+  it('isolates personal values but retains the original coordinated write fence across installations', () => headFixture(async f => {
+    const install = async (actor: typeof f.a, id: string) => {
+      const personal = { ...f.installation, id, name: id, personalOwnerKey: actor.ownerKey };
+      f.state.storage.sql.exec('INSERT INTO operator_installations VALUES(?,?,?,?,?)', id, f.operator.id, id, 1, JSON.stringify(personal));
+      return f.live(actor.human, `run-${id}`, id);
+    };
+    const first = await install(f.a, 'first'), second = await install(f.b, 'second'), sameOwner = await install(f.a, 'third');
+    const localKey = 'last-position';
+    for (const binding of [first, second, sameOwner]) {
+      expect(await f.registry.applyApplicationState(binding, { operation: 'compare-exchange', expected: [{ key: localKey, version: null }],
+        writes: [{ key: localKey, value: binding.activityId }] })).toEqual({ status: 'committed' });
+    }
+    const reopened = new OperatorRegistry(f.state, f.environment);
+    for (const binding of [first, second, sameOwner]) {
+      const later = await f.live(binding.human, `later-${binding.installationId}`, binding.installationId);
+      expect(await reopened.applyApplicationState(later, { operation: 'read', keys: [localKey] }))
+        .toMatchObject({ entries: [{ status: 'value', value: binding.activityId }] });
+    }
+    const newKey = 'shared-work';
+    const claims = await Promise.all([first, second].map(binding => reopened.applyApplicationState(binding, {
+      operation: 'compare-exchange', expected: [{ key: newKey, version: null }],
+      writes: [{ key: newKey, value: binding.activityId, coordination: 'held' }],
+    })));
+    expect(claims).toContainEqual({ status: 'committed' });
+    expect(claims).toContainEqual({ status: 'conflict' });
+    expect(await reopened.applyApplicationState(sameOwner, { operation: 'read', keys: [newKey] }))
+      .toEqual({ entries: [{ key: newKey, status: 'coordination', version: expect.any(String), coordination: 'held' }] });
+    // The existing central claim and its private history cannot be adopted even by the same human.
+    expect(await f.read(first)).toEqual({ key: f.key, status: 'conflict' });
+    const origin = await f.publish({ state: 'active' });
+    f.facts.value = { resettable: false, reason: 'source-write' };
+    for (const binding of [first, second, sameOwner]) {
+      const shared = await f.read(binding);
+      expect(shared).toEqual({ key: f.key, status: 'coordination', version: expect.any(String), coordination: { state: 'active' } });
+      if (shared.status !== 'coordination') throw Error('Expected only the coordination projection');
+      expect(await f.cas(binding, shared.version, 'replace')).toEqual({ status: 'conflict' });
+      expect(await f.execution(binding, 'release-coordination', shared.version)).toMatchObject({ status: 'held' });
+    }
+    expect(await f.state.storage.get(f.storageKey)).toEqual(origin);
+    expect(f.unsafe).toEqual([]);
+  }));
+});
 
 describe('real Registry recovery transaction', () => {
   it('resets a disabled approved installation, preserves origin/settings/ledger and replays without rewriting', () => fixture(async f => {

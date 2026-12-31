@@ -25,7 +25,8 @@ import type { OperatorBrowserSummary } from './browser-activity';
 import type { BoundaryActionBinding } from './boundary-action-trust';
 import type { OperatorExecutionAuthority } from './execution-context';
 import { z } from 'zod';
-import { ApplicationStateStore, ApplicationStateError, sameCoordinationScope, type ApplicationCoordinationScope, type ApplicationStateBinding, type ApplicationStateRequest } from './application-state';
+import { ApplicationStateStore, ApplicationStateError, applicationStateLocations, sameCoordinationScope,
+  type ApplicationCoordinationScope, type ApplicationStateBinding, type ApplicationStateRequest } from './application-state';
 import { hasApplicationWorkflow, sameApplicationValue, type RuntimeApplicationStateBinding, type ApplicationExecutionAuthority,
   type ApplicationCoordinationAuthority, type ApplicationCoordinationFacts, type ApplicationExecutionRequest, type ApplicationExecutionFacts, type ApplicationExecutionRetirement } from './application-workflow';
 import { applicationWriteRepositories } from './application-configuration';
@@ -187,7 +188,17 @@ export interface ManagementCatalogQuery {
   /** Activity reads may include invokers, without expanding the management catalog. */
   includeInvokers?: boolean; managersEligible?: boolean;
 }
+// Shared management projections must filter *before* pagination, even for admins.
+// A JSON null or otherwise malformed owner is not a legacy central installation.
+const centralInstallation = "json_type(data, '$.personalOwnerKey') IS NULL";
+function installationVisibleTo(installation: ManagementInstallation, ownerKey?: string): boolean {
+  return !Object.hasOwn(installation, 'personalOwnerKey') || (typeof ownerKey === 'string'
+    && /^[a-f0-9]{64}$/.test(ownerKey) && installation.personalOwnerKey === ownerKey);
+}
+
 export interface ManagementInstallation {
+  /** Private parent binding; absence preserves central management and invocation ACLs. */
+  personalOwnerKey?: string;
   id: string; operatorId: string; name: string; releaseId: string | null;
   revision: number; enabled: boolean; policy: ManagementPolicy;
   /** JSON object bytes cross the Durable Object RPC boundary as a string. */
@@ -1016,7 +1027,7 @@ export class OperatorRegistry extends DurableObject<{ ENCRYPTION_KEY?: string; O
 
   private saveManagement(state: ManagementOperatorState, insertOnly = false): ManagementOperatorProjection {
     const sql = this.ctx.storage.sql;
-    const enabled = sql.exec('SELECT id FROM operator_installations WHERE operator_id=? AND enabled=1 LIMIT 1', state.id).toArray().length > 0;
+    const enabled = sql.exec(`SELECT id FROM operator_installations WHERE operator_id=? AND ${centralInstallation} AND enabled=1 LIMIT 1`, state.id).toArray().length > 0;
     sql.exec(`${insertOnly ? 'INSERT' : 'INSERT OR REPLACE'} INTO operator_catalog VALUES(?,?,?,?,?,?)`, state.id, state.profile, state.realm, Number(enabled), '', JSON.stringify(state));
     sql.exec('DELETE FROM operator_acl WHERE id=?', state.id);
     for (const principal of new Set([...state.managers.users.map(user => `u:${user.trim().toLowerCase()}`),
@@ -1056,7 +1067,7 @@ export class OperatorRegistry extends DurableObject<{ ENCRYPTION_KEY?: string; O
   /** Project only an unambiguous pinned version or a sole discovered package description. */
   private managementCatalogFacts(operatorId: string): Pick<ManagementOperatorProjection, 'name' | 'description' | 'installedGithubReleaseId' | 'installedTagName' | 'installedPublishedAt' | 'installationCount'> {
     const installations = this.ctx.storage.sql.exec<{ data: string }>(
-      'SELECT data FROM operator_installations WHERE operator_id=? LIMIT 100', operatorId).toArray()
+      `SELECT data FROM operator_installations WHERE operator_id=? AND ${centralInstallation} LIMIT 100`, operatorId).toArray()
       .map(row => JSON.parse(row.data) as ManagementInstallation);
     const enabled = installations.filter(item => item.enabled);
     const selectedId = enabled.length === 1 ? enabled[0].releaseId : installations.length === 1 ? installations[0].releaseId : null;
@@ -1113,7 +1124,7 @@ export class OperatorRegistry extends DurableObject<{ ENCRYPTION_KEY?: string; O
   async getManagementOperator(operatorId: string): Promise<OperatorRegistryResult<ManagementOperatorProjection>> {
     const state = this.managementState(operatorId);
     if (!state) return { ok: false, reason: 'not-found' };
-    const enabled = this.ctx.storage.sql.exec('SELECT id FROM operator_installations WHERE operator_id=? AND enabled=1 LIMIT 1', operatorId).toArray().length > 0;
+    const enabled = this.ctx.storage.sql.exec(`SELECT id FROM operator_installations WHERE operator_id=? AND ${centralInstallation} AND enabled=1 LIMIT 1`, operatorId).toArray().length > 0;
     return { ok: true, value: { ...managementProjection(state, enabled), ...this.managementCatalogFacts(operatorId) } };
   }
 
@@ -1136,7 +1147,7 @@ export class OperatorRegistry extends DurableObject<{ ENCRYPTION_KEY?: string; O
 
   async getManagementInstallations(operatorId: string): Promise<ManagementInstallation[]> {
     this.managementSchema();
-    return this.ctx.storage.sql.exec<{ data: string }>('SELECT data FROM operator_installations WHERE operator_id=? ORDER BY id LIMIT 100', operatorId)
+    return this.ctx.storage.sql.exec<{ data: string }>(`SELECT data FROM operator_installations WHERE operator_id=? AND ${centralInstallation} ORDER BY id LIMIT 100`, operatorId)
       .toArray().map(row => this.parseManagementInstallation(row.data));
   }
 
@@ -1159,23 +1170,26 @@ export class OperatorRegistry extends DurableObject<{ ENCRYPTION_KEY?: string; O
     }
     clauses.push('i.id>?'); params.push(query.cursor ?? '');
     const rows = this.ctx.storage.sql.exec<{ data: string }>(
-      `SELECT i.data FROM operator_installations i WHERE ${clauses.join(' AND ')} ORDER BY i.id LIMIT 6`, ...params).toArray();
+      `SELECT i.data FROM operator_installations i WHERE ${centralInstallation} AND ${clauses.join(' AND ')} ORDER BY i.id LIMIT 6`, ...params).toArray();
     const items = rows.slice(0, 5).map(row => this.parseManagementInstallation(row.data));
     return { items, cursor: rows.length > 5 ? items[items.length - 1].id : null };
   }
 
-  private managementInstallation(id: string): ManagementInstallation | null {
+  private managementInstallation(id: string, ownerKey?: string): ManagementInstallation | null {
     this.managementSchema();
     const row = this.ctx.storage.sql.exec<{ data: string }>('SELECT data FROM operator_installations WHERE id=?', id).toArray()[0];
-    return row ? this.parseManagementInstallation(row.data) : null;
+    if (!row) return null;
+    const installation = this.parseManagementInstallation(row.data);
+    return installationVisibleTo(installation, ownerKey) ? installation : null;
   }
 
   private parseManagementInstallation(data: string): ManagementInstallation {
     // Publish only the installation contract, never arbitrary persisted fields.
     const { id, operatorId, name, releaseId, revision, enabled, policy, configurationJson, configuration,
-      piReasoningOverride, approvedSourceRevision } = JSON.parse(data) as ManagementInstallation & { configuration?: unknown };
+      personalOwnerKey, piReasoningOverride, approvedSourceRevision } = JSON.parse(data) as ManagementInstallation & { configuration?: unknown };
     const parsed: ManagementInstallation = { id, operatorId, name, releaseId, revision, enabled, policy,
-      configurationJson, approvedSourceRevision, ...(piReasoningOverride !== undefined && { piReasoningOverride }) };
+      configurationJson, approvedSourceRevision, ...(personalOwnerKey !== undefined && { personalOwnerKey }),
+      ...(piReasoningOverride !== undefined && { piReasoningOverride }) };
     if (parsed.policy.inference !== undefined && !inferencePolicySchema.safeParse(parsed.policy.inference).success) {
       throw new ValidationError('Invalid installation inference policy');
     }
@@ -1203,9 +1217,12 @@ export class OperatorRegistry extends DurableObject<{ ENCRYPTION_KEY?: string; O
   private saveInstallation(value: ManagementInstallation): void {
     const sql = this.ctx.storage.sql;
     const stored = JSON.stringify(value);
-    sql.exec('INSERT OR REPLACE INTO operator_installations VALUES(?,?,?,?,?)', value.id, value.operatorId, value.name.toLowerCase(), Number(value.enabled), stored);
+    // A name collision must never replace a different installation or its owner.
+    sql.exec(`INSERT INTO operator_installations VALUES(?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET
+      enabled=excluded.enabled, data=excluded.data`, value.id, value.operatorId, value.name.toLowerCase(), Number(value.enabled), stored);
     sql.exec('INSERT INTO operator_configuration_history VALUES(?,?,?)', value.id, value.revision, stored);
-    sql.exec('UPDATE operator_catalog SET enabled=EXISTS(SELECT 1 FROM operator_installations WHERE operator_id=? AND enabled=1) WHERE id=?', value.operatorId, value.operatorId);
+    if (value.personalOwnerKey !== undefined) return;
+    sql.exec(`UPDATE operator_catalog SET enabled=EXISTS(SELECT 1 FROM operator_installations WHERE operator_id=? AND ${centralInstallation} AND enabled=1) WHERE id=?`, value.operatorId, value.operatorId);
     const state = sql.exec<{ data: string }>('SELECT data FROM operator_catalog WHERE id=?', value.operatorId).one();
     this.indexManagementSearch(JSON.parse(state.data) as ManagementOperatorState);
   }
@@ -1284,7 +1301,7 @@ export class OperatorRegistry extends DurableObject<{ ENCRYPTION_KEY?: string; O
       if (fence) return fence;
       if (!this.restrictivePolicy(policy, state!.policy)) throw new ValidationError('Installation exceeds operator policy');
       if (this.ctx.storage.sql.exec('SELECT id FROM operator_installations WHERE operator_id=? AND name=?', operatorId, name.toLowerCase()).toArray().length) return { ok: false, reason: 'already-exists' };
-      if (this.ctx.storage.sql.exec<{ n: number }>('SELECT COUNT(*) AS n FROM operator_installations WHERE operator_id=?', operatorId).one().n >= 100) throw new ValidationError('Installation limit reached');
+      if (this.ctx.storage.sql.exec<{ n: number }>(`SELECT COUNT(*) AS n FROM operator_installations WHERE operator_id=? AND ${centralInstallation}`, operatorId).one().n >= 100) throw new ValidationError('Installation limit reached');
       if (piReasoningOverride !== undefined && (state!.profile === 'dispatcher' || !isPiReasoningLevel(piReasoningOverride))) throw new ValidationError('Invalid Pi reasoning override');
       const value: ManagementInstallation = { id: crypto.randomUUID(), operatorId, name, releaseId: null, revision: 1,
         ...(piReasoningOverride !== undefined && { piReasoningOverride }),
@@ -1488,8 +1505,8 @@ export class OperatorRegistry extends DurableObject<{ ENCRYPTION_KEY?: string; O
   }
 
   /** Parent runtime integration: immutable credential-free snapshot. Caller owns current invoker authorization. */
-  async resolveManagementExecution(installationId: string): Promise<OperatorRegistryResult<ManagementExecutionSelection>> {
-    return this.managementExecution(installationId);
+  async resolveManagementExecution(installationId: string, ownerKey?: string): Promise<OperatorRegistryResult<ManagementExecutionSelection>> {
+    return this.managementExecution(installationId, ownerKey);
   }
 
   /** Read-only pinned configuration support; never an execution-admission check. */
@@ -1497,17 +1514,17 @@ export class OperatorRegistry extends DurableObject<{ ENCRYPTION_KEY?: string; O
     return this.managementSelection(installationId);
   }
 
-  private managementExecution(installationId: string): OperatorRegistryResult<ManagementExecutionSelection> {
-    const installation = this.managementInstallation(installationId);
-    if (installation && !installation.enabled) return { ok: false, reason: 'disabled' };
-    return this.managementSelection(installationId);
+  private managementExecution(installationId: string, ownerKey?: string): OperatorRegistryResult<ManagementExecutionSelection> {
+    return this.managementSelection(installationId, ownerKey, true);
   }
 
-  private managementSelection(installationId: string): OperatorRegistryResult<ManagementExecutionSelection> {
-    const installation = this.managementInstallation(installationId);
+  private managementSelection(installationId: string, ownerKey?: string, requireEnabled = false): OperatorRegistryResult<ManagementExecutionSelection> {
+    const installation = this.managementInstallation(installationId, ownerKey);
     if (!installation) return { ok: false, reason: 'not-found' };
+    if (requireEnabled && !installation.enabled) return { ok: false, reason: 'disabled' };
     const state = this.managementState(installation.operatorId);
     if (!state) return { ok: false, reason: 'disabled' };
+    if (installation.personalOwnerKey && state.profile !== 'dispatcher') return { ok: false, reason: 'not-found' };
     const row = this.ctx.storage.sql.exec<{ data: string; manifest: string }>('SELECT data,manifest FROM operator_releases WHERE id=? AND operator_id=?', installation.releaseId ?? '', installation.operatorId).toArray()[0];
     if (!row || installation.approvedSourceRevision !== state.sourceRevision || !this.restrictivePolicy(installation.policy, state.policy)) return { ok: false, reason: 'artifact-unapproved' };
     const release = JSON.parse(row.data) as ManagementRelease;
@@ -1518,19 +1535,20 @@ export class OperatorRegistry extends DurableObject<{ ENCRYPTION_KEY?: string; O
   }
 
   /** Parent authorizes the invoker before this call. One local transaction orders disable/grant edits against admission. */
-  async admitManagement(request: ManagementAdmissionRequest): Promise<OperatorRegistryResult<ManagementAdmissionReceipt>> {
+  async admitManagement(request: ManagementAdmissionRequest, ownerKey?: string): Promise<OperatorRegistryResult<ManagementAdmissionReceipt>> {
     this.managementSchema();
     return this.ctx.storage.transactionSync(() => {
       if (!Number.isFinite(request.deadline) || request.deadline <= Date.now()) return { ok: false, reason: 'authority-expired' };
       const row = this.ctx.storage.sql.exec<{ data: string }>('SELECT data FROM operator_admissions WHERE activity_id=?', request.activityId).toArray()[0];
       if (row) {
         const receipt = JSON.parse(row.data) as ManagementAdmissionReceipt;
+        if (!installationVisibleTo(receipt.selection.installation, ownerKey)) return { ok: false, reason: 'not-found' };
         if (receipt.installationId !== request.installationId || receipt.intentDigest !== request.intentDigest
           || receipt.expectedInstallationRevision !== request.expectedInstallationRevision || receipt.expectedOperatorRevision !== request.expectedOperatorRevision
           || receipt.expectedControlsRevision !== request.expectedControlsRevision || receipt.deadline !== request.deadline) return { ok: false, reason: 'activity-conflict' };
         return { ok: true, value: receipt };
       }
-      const selected = this.managementExecution(request.installationId);
+      const selected = this.managementExecution(request.installationId, ownerKey);
       if (!selected.ok) return selected;
       if (selected.value.installation.revision !== request.expectedInstallationRevision || selected.value.operator.revision !== request.expectedOperatorRevision
         || selected.value.controlsRevision !== request.expectedControlsRevision) return { ok: false, reason: 'revision-conflict' };
@@ -1541,7 +1559,13 @@ export class OperatorRegistry extends DurableObject<{ ENCRYPTION_KEY?: string; O
   }
 
   /** Reconciliation is read-only and grants no new human authority. */
-  async getManagementAdmission(activityId: string): Promise<ManagementAdmissionReceipt | null> {
+  async getManagementAdmission(activityId: string, ownerKey?: string): Promise<ManagementAdmissionReceipt | null> {
+    const receipt = this.#admissionReceipt(activityId);
+    return receipt && installationVisibleTo(receipt.selection.installation, ownerKey) ? receipt : null;
+  }
+
+  /** Only scoped coordination proof may inspect another installation's original ledger. */
+  #admissionReceipt(activityId: string): ManagementAdmissionReceipt | null {
     this.managementSchema();
     const row = this.ctx.storage.sql.exec<{ data: string }>('SELECT data FROM operator_admissions WHERE activity_id=?', activityId).toArray()[0];
     return row ? JSON.parse(row.data) as ManagementAdmissionReceipt : null;
@@ -1553,7 +1577,7 @@ export class OperatorRegistry extends DurableObject<{ ENCRYPTION_KEY?: string; O
       || !Number.isSafeInteger(binding.generation) || binding.generation < 1
       || !binding.deliveryToken || binding.deadline <= Date.now()
       || binding.human.expiresAt * 1000 < binding.deadline) return false;
-    const selected = this.managementExecution(binding.installationId);
+    const selected = this.managementExecution(binding.installationId, binding.ownerKey);
     if (!selected.ok) return false;
     const { installation, operator, release, controlsRevision, manifestJson } = selected.value;
     if (!hasApplicationWorkflow(manifestJson) || operator.id !== binding.operatorId
@@ -1565,6 +1589,7 @@ export class OperatorRegistry extends DurableObject<{ ENCRYPTION_KEY?: string; O
     if (!row) return false;
     const original = JSON.parse(row.data) as ManagementAdmissionReceipt;
     return original.installationId === binding.installationId && original.intentDigest === binding.intentDigest
+      && original.selection.installation.personalOwnerKey === installation.personalOwnerKey
       && original.deadline === binding.deadline
       && original.expectedInstallationRevision === binding.installationRevision
       && original.expectedOperatorRevision === binding.operatorRevision
@@ -1578,14 +1603,14 @@ export class OperatorRegistry extends DurableObject<{ ENCRYPTION_KEY?: string; O
   }
 
   private coordinationInspection(storage: Pick<DurableObjectStorage, 'get'>, key: string,
-    sourceId: string, ownerKey: string, scope: ApplicationCoordinationScope | undefined) {
+    sourceId: string, ownerKey: string, scope: ApplicationCoordinationScope | undefined, installationId: string) {
     return inspectRecoveryRecord(storage, key, sourceId, ownerKey, raw => {
       if (!scope || !Object.hasOwn(raw, 'coordination') || !sameCoordinationScope(raw.coordinationScope, scope)) return undefined;
-      const installation = this.managementInstallation(raw.installationId);
+      const installation = this.managementInstallation(raw.installationId, raw.ownerKey);
       const operator = installation && this.managementState(installation.operatorId);
       if (!operator || operator.id !== scope.operatorId || String(operator.repositoryId) !== sourceId) return undefined;
       return raw.coordination;
-    });
+    }, installationId);
   }
 
   private async applyCoordinationExecution(binding: RuntimeApplicationStateBinding,
@@ -1594,7 +1619,7 @@ export class OperatorRegistry extends DurableObject<{ ENCRYPTION_KEY?: string; O
       z.strictObject({ operation: z.enum(['read-coordination', 'release-coordination']),
         key: z.string().min(1).refine(key => new TextEncoder().encode(key).byteLength <= 1024),
         version: z.string().regex(/^[a-f0-9]{64}$/) }).parse(request);
-      const selected = this.managementSelection(binding.installationId);
+      const selected = this.managementSelection(binding.installationId, binding.ownerKey);
       const scope = selected.ok ? this.coordinationScope(selected.value) : undefined;
       if (!scope || !this.applicationStateCurrent(binding) || binding.ownerKey !== await operatorOwnerKey(binding.human)) {
         return { status: 'unavailable' };
@@ -1606,17 +1631,17 @@ export class OperatorRegistry extends DurableObject<{ ENCRYPTION_KEY?: string; O
       const inspect = async (storage: Pick<DurableObjectStorage, 'get'>) => {
         // Same live authorization and owner Activity fence as ordinary state.
         if (!this.applicationStateCurrent(binding) || binding.ownerKey !== await operatorOwnerKey(binding.human)) return null;
-        const current = this.managementSelection(binding.installationId);
+        const current = this.managementSelection(binding.installationId, binding.ownerKey);
         if (!current.ok || !sameCoordinationScope(this.coordinationScope(current.value), scope)) return null;
         const summary = await storage.get<OperatorBrowserSummary>(`owner-activity:${binding.ownerKey}:${binding.activityId}`);
         if (!summary || summary.operatorId !== binding.operatorId || !['queued', 'running'].includes(summary.executionStatus)) return null;
-        return this.coordinationInspection(storage, request.key, binding.sourceId, binding.ownerKey, scope);
+        return this.coordinationInspection(storage, request.key, binding.sourceId, binding.ownerKey, scope, binding.installationId);
       };
       const item = await inspect(this.ctx.storage);
       if (!item || !item.raw || item.record.coordination === undefined) return { status: 'unavailable' };
       if (item.record.version !== request.version || item.raw?.recovery?.phase === 'vacant') return { status: 'conflict' };
       const original = item.raw;
-      const ledger = await this.getManagementAdmission(original.activityId);
+      const ledger = this.#admissionReceipt(original.activityId);
       if (!ledger) return { status: 'held', reason: 'ledger-unavailable' };
       const { operator } = ledger.selection;
       if (operator.id !== binding.operatorId || operator.repositoryId !== binding.sourceRepositoryId
@@ -1690,8 +1715,9 @@ export class OperatorRegistry extends DurableObject<{ ENCRYPTION_KEY?: string; O
       if (binding.ownerKey !== await operatorOwnerKey(binding.human) || !this.applicationStateCurrent(binding)) {
         throw new ApplicationStateError('denied');
       }
-      const selected = this.managementSelection(binding.installationId);
-      const coordinationScope = selected.ok ? this.coordinationScope(selected.value) : undefined;
+      const selected = this.managementSelection(binding.installationId, binding.ownerKey);
+      if (!selected.ok) throw new ApplicationStateError('denied');
+      const coordinationScope = this.coordinationScope(selected.value);
       const base: ApplicationStateBinding = { sourceId: binding.sourceId, installationId: binding.installationId,
         ownerKey: binding.ownerKey, activityId: binding.activityId, generation: binding.generation, deadline: binding.deadline,
         ...(coordinationScope ? { coordinationScope } : {}),
@@ -1708,13 +1734,13 @@ export class OperatorRegistry extends DurableObject<{ ENCRYPTION_KEY?: string; O
         },
         validateSnapshot: async tx => {
           if (!this.applicationStateCurrent(binding)) return false;
-          const selected = this.managementSelection(binding.installationId);
+          const selected = this.managementSelection(binding.installationId, binding.ownerKey);
           if (!selected.ok || JSON.stringify(this.coordinationScope(selected.value)) !== JSON.stringify(coordinationScope)) return false;
           const summary = await tx.get<OperatorBrowserSummary>(`owner-activity:${binding.ownerKey}:${binding.activityId}`);
           return !!summary && summary.operatorId === binding.operatorId
             && ['queued', 'running'].includes(summary.executionStatus);
         },
-      });
+      }, selected.value.installation.personalOwnerKey !== undefined);
       return request.operation === 'read' ? { entries: await store.read(request.keys) }
         : await store.compareExchange({ expected: request.expected, writes: request.writes });
     } catch (error) {
@@ -1782,12 +1808,12 @@ export class OperatorRegistry extends DurableObject<{ ENCRYPTION_KEY?: string; O
     await current();
     const coordinationScope = this.coordinationScope(selection);
     const inspect = (storage: Pick<DurableObjectStorage, 'get'>, key: string) =>
-      this.coordinationInspection(storage, key, sourceId, ownerKey, coordinationScope);
+      this.coordinationInspection(storage, key, sourceId, ownerKey, coordinationScope, input.installationId);
     const originalLedgers = new Map<string, string>();
     const facts = async (item: RecoveryInspection): Promise<RecoveryFacts> => {
       if (!item.raw || item.record.status !== 'owned') return { resettable: false, reason: item.record.reason };
       const original = item.raw;
-      const ledger = await this.getManagementAdmission(original.activityId);
+      const ledger = this.#admissionReceipt(original.activityId);
       if (!ledger) return { resettable: false, reason: 'ledger-unavailable' };
       originalLedgers.set(original.activityId, JSON.stringify(ledger));
       const { operator } = ledger.selection;
@@ -1944,7 +1970,10 @@ export class OperatorRegistry extends DurableObject<{ ENCRYPTION_KEY?: string; O
       if (!/^[A-Za-z0-9_-]{1,128}$/.test(request.activityId) || request.activityId === binding.activityId
         || !/^[a-f0-9]{64}$/.test(request.version)) return unavailable();
       if (!['read', 'read-delivery', 'retire'].includes(request.operation)) return unavailable();
-      const storageKey = `${await applicationRecoveryPrefix(binding.sourceId)}${await recoveryDigest(request.key)}`;
+      const selected = this.managementSelection(binding.installationId, binding.ownerKey);
+      if (!selected.ok) return unavailable();
+      const [{ storageKey, privateKey }] = await applicationStateLocations(binding.sourceId, [request.key],
+        selected.value.installation.personalOwnerKey ? binding : undefined);
       const readCurrent = async () => {
         if (!this.applicationStateCurrent(binding)) return null;
         const read = await this.#applyApplicationState(binding, { operation: 'read', keys: [request.key] });
@@ -1957,10 +1986,11 @@ export class OperatorRegistry extends DurableObject<{ ENCRYPTION_KEY?: string; O
           if (!this.applicationStateCurrent(binding)) return null;
           const summary = await tx.get<OperatorBrowserSummary>(`owner-activity:${binding.ownerKey}:${binding.activityId}`);
           if (!summary || summary.operatorId !== binding.operatorId || !['queued', 'running'].includes(summary.executionStatus)) return null;
-          const raw = await tx.get<import('./application-state').StateRecord>(storageKey);
+          const shared = await tx.get<import('./application-state').StateRecord>(storageKey);
+          const raw = shared === undefined && privateKey ? await tx.get<import('./application-state').StateRecord>(privateKey) : shared;
           if (!raw || await recoveryDigest(`record:${JSON.stringify(raw)}`) !== request.version
             || raw.schemaVersion !== 1 || raw.sourceId !== binding.sourceId || raw.key !== request.key
-            || raw.ownerKey !== binding.ownerKey) return null;
+            || raw.ownerKey !== binding.ownerKey || raw.installationId !== binding.installationId) return null;
           return this.applicationStateCurrent(binding) ? { entry, raw } : null;
         });
       };
@@ -1972,7 +2002,7 @@ export class OperatorRegistry extends DurableObject<{ ENCRYPTION_KEY?: string; O
         if (!actualStateRecord || actualStateRecord.activityId !== request.activityId
           || !actualStateRecord.originDelivery) return unavailable();
       } else if (!value || typeof value !== 'object' || Array.isArray(value) || value.activityId !== request.activityId) return unavailable();
-      const ledger = await this.getManagementAdmission(request.activityId);
+      const ledger = await this.getManagementAdmission(request.activityId, binding.ownerKey);
       // A child-supplied activity ID never grants authority over an absent or unrelated Activity.
       if (!ledger || ledger.activityId !== request.activityId || ledger.installationId !== actualStateRecord.installationId
         || actualStateRecord.activityId !== request.activityId) return unavailable();
@@ -1993,7 +2023,7 @@ export class OperatorRegistry extends DurableObject<{ ENCRYPTION_KEY?: string; O
       // Only the current immutable admission may enable observation. This flag
       // is not original policy and never grants execution or historical capture.
       try {
-        const current = await this.getManagementAdmission(binding.activityId);
+        const current = await this.getManagementAdmission(binding.activityId, binding.ownerKey);
         const logging = current?.selection.operator.policy.loggingEnabled;
         authority.observationLoggingEnabled = !!current && (logging === undefined || logging === true);
       } catch { /* Unproven observation policy withholds capture, not execution facts. */ }
@@ -2035,10 +2065,12 @@ export class OperatorRegistry extends DurableObject<{ ENCRYPTION_KEY?: string; O
     return bytes;
   }
 
-  async getManagementConfigurationHistory(installationId: string, revision: number): Promise<ManagementInstallation | null> {
+  async getManagementConfigurationHistory(installationId: string, revision: number, ownerKey?: string): Promise<ManagementInstallation | null> {
     this.managementSchema();
     const row = this.ctx.storage.sql.exec<{ data: string }>('SELECT data FROM operator_configuration_history WHERE installation_id=? AND revision=?', installationId, revision).toArray()[0];
-    return row ? this.parseManagementInstallation(row.data) : null;
+    if (!row) return null;
+    const installation = this.parseManagementInstallation(row.data);
+    return installationVisibleTo(installation, ownerKey) ? installation : null;
   }
 
   /** Read-only legacy default-installation adapter; no eager conversion or changed legacy authority. */

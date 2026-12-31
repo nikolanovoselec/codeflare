@@ -16,6 +16,7 @@ import { createConductorProductionCapability } from './conductor-production';
 import type { OperatorRuntimePlan } from './activity';
 import type { OperatorAdmissionReceipt, ManagementAdmissionReceipt } from './registry';
 import { hasApplicationWorkflow } from './application-workflow';
+import { operatorOwnerKey } from './browser-activity';
 import { applicationWriteRepositories } from './application-configuration';
 import { parsePinnedOperatorManifest } from './distribution';
 
@@ -149,13 +150,18 @@ export async function authorizeDispatcherPlan(plan: OperatorRuntimePlan, env: En
   if (pinned.release.applicationVersion !== 3 || !hasApplicationWorkflow(pinned.manifestJson)
     || plan.activityId !== plan.executionContext.activityId || plan.executionContext.operatorId !== pinned.operator.operatorId
     || plan.executionContext.artifactDigest !== pinned.release.bundleDigest) throw new Error('Dispatcher execution mismatch');
-  const selected = await env.OPERATOR_REGISTRY.getByName('registry').resolveManagementExecution(pinned.installation.id);
+  const ownerKey = pinned.installation.personalOwnerKey;
+  if (ownerKey !== undefined && ownerKey !== await operatorOwnerKey(plan.executionContext.owner)) {
+    throw new Error('Dispatcher execution mismatch');
+  }
+  const selected = await env.OPERATOR_REGISTRY.getByName('registry').resolveManagementExecution(pinned.installation.id, ownerKey);
   if (!selected.ok || selected.value.release.applicationVersion !== 3 || selected.value.installation.revision !== pinned.installation.revision
     || selected.value.operator.revision !== pinned.operator.revision
     || selected.value.controlsRevision !== pinned.controlsRevision
     || selected.value.release.id !== pinned.release.id
     || selected.value.release.bundleDigest !== pinned.release.bundleDigest
     || selected.value.manifestJson !== pinned.manifestJson
+    || selected.value.installation.personalOwnerKey !== ownerKey
     || selected.value.installation.configurationJson !== pinned.installation.configurationJson
     || selected.value.operator.id !== pinned.operator.id
     || selected.value.operator.repositoryId !== pinned.operator.repositoryId

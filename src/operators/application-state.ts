@@ -155,7 +155,18 @@ export interface ApplicationStateRecoveryAudit {
   proofDigest: string;
   releasedVersion: string;
 }
-interface LocatedKey { key: string; storageKey: string }
+/** Personal checkpoints never occupy the shared claim slot for the source.
+ * The scope comes from the authenticated registry, not the application key. */
+export async function applicationStateLocations(sourceId: string, keys: string[],
+  personal?: Pick<ApplicationStateBinding, 'installationId' | 'ownerKey'>): Promise<LocatedKey[]> {
+  const prefix = await statePrefix(sourceId);
+  const scope = personal && await digest(JSON.stringify([personal.installationId, personal.ownerKey]));
+  return Promise.all(keys.map(async key => {
+    const storageKey = `${prefix}${await digest(key)}`;
+    return { key, storageKey, ...(scope && { privateKey: `${storageKey}:personal:${scope}` }) };
+  }));
+}
+interface LocatedKey { key: string; storageKey: string; privateKey?: string }
 interface ObservedKey {
   entry: ApplicationStateEntry;
   size: number;
@@ -215,7 +226,7 @@ export class ApplicationStateStore {
   private readonly binding: Readonly<ApplicationStateBinding>;
   private readonly authority: ApplicationStateAuthority;
   constructor(private readonly storage: Pick<DurableObjectStorage, 'transaction'>,
-    binding: ApplicationStateBinding, authority: ApplicationStateAuthority) {
+    binding: ApplicationStateBinding, authority: ApplicationStateAuthority, private readonly personal = false) {
     if (!bindingValid(binding)) fail('denied');
     this.binding = Object.freeze({ ...binding,
       ...(binding.coordinationScope ? { coordinationScope: { operatorId: binding.coordinationScope.operatorId,
@@ -238,17 +249,20 @@ export class ApplicationStateStore {
     this.active();
   }
   private async locate(keys: string[]): Promise<LocatedKey[]> {
-    const prefix = await statePrefix(this.binding.sourceId);
-    return Promise.all(keys.map(async key => ({ key, storageKey: `${prefix}${await digest(key)}` })));
+    return applicationStateLocations(this.binding.sourceId, keys, this.personal ? this.binding : undefined);
   }
   private async observe(tx: DurableObjectTransaction, located: LocatedKey): Promise<ObservedKey> {
-    const { key, storageKey } = located;
-    const record = await tx.get<unknown>(storageKey);
+    const { key, storageKey, privateKey } = located;
+    // Always observe existing coordination and uncertain effects first. New
+    // installations cannot shadow an outstanding claim with a private value.
+    const shared = await tx.get<unknown>(storageKey);
+    const record = shared === undefined && privateKey ? await tx.get<unknown>(privateKey) : shared;
     if (record === undefined) return { entry: { key, status: 'absent', version: null }, size: 0 };
     const encodedRecord = json(record, RECORD_BYTES, 'unavailable');
     let size = bytes(encodedRecord);
     if (!applicationStateRecordValid(record) || record.key !== key || record.sourceId !== this.binding.sourceId) fail('unavailable');
-    if (record.ownerKey !== this.binding.ownerKey && record.recovery?.phase !== 'vacant'
+    const owned = record.ownerKey === this.binding.ownerKey && record.installationId === this.binding.installationId;
+    if (!owned && record.recovery?.phase !== 'vacant'
       && !(Object.hasOwn(record, 'coordination') && sameCoordinationScope(record.coordinationScope, this.binding.coordinationScope))) {
       return { entry: { key, status: 'conflict' }, size };
     }
@@ -261,11 +275,11 @@ export class ApplicationStateStore {
     if (record.coordinationScope && !sameCoordinationScope(record.coordinationScope, this.binding.coordinationScope)) {
       return { entry: { key, status: 'conflict' }, size };
     }
-    if (record.recovery?.phase === 'vacant' && (record.ownerKey !== this.binding.ownerKey
+    if (record.recovery?.phase === 'vacant' && (!owned
       || Object.hasOwn(record, 'coordination') && sameCoordinationScope(record.coordinationScope, this.binding.coordinationScope))) {
       return { entry: { key, status: 'vacant', version }, size, record };
     }
-    if (record.ownerKey !== this.binding.ownerKey) {
+    if (!owned) {
       return { entry: { key, status: 'coordination', version, coordination: record.coordination! }, size, record };
     }
     return { entry: { key, status: 'value', version, value: record.value }, size, record };
@@ -340,14 +354,19 @@ export class ApplicationStateStore {
           const originDelivery = sameAttempt && prior?.originDelivery ? prior.originDelivery : this.binding.originDelivery;
           const { coordinationScope, ...binding } = this.binding;
           const record: StateRecord = { schemaVersion: 1, ...binding, key: write.key,
-            ...(coordinationScope && (Object.hasOwn(write, 'coordination') || prior?.recovery) ? { coordinationScope } : {}),
+            ...(coordinationScope && (Object.hasOwn(write, 'coordination') || prior?.recovery || prior?.coordinationScope)
+              ? { coordinationScope } : {}),
             value: write.value,
             ...(Object.hasOwn(write, 'coordination') ? { coordination: write.coordination! } : {}),
             ...(originDelivery ? { originDelivery } : {}),
             ...(prior?.recovery ? { recovery: { auditId: prior.recovery.auditId, phase: 'claimed' } } : {}) };
           writeSize += bytes(json(record, RECORD_BYTES, 'invalid-request'));
           if (writeSize > BATCH_BYTES) fail('invalid-request');
-          records[located.find(item => item.key === write.key)!.storageKey] = record;
+          const location = located.find(item => item.key === write.key)!;
+          const shared = Object.hasOwn(write, 'coordination') || prior?.recovery || prior?.coordinationScope;
+          if (location.privateKey && shared && !coordinationScope) fail('denied');
+          const destination = shared ? location.storageKey : location.privateKey ?? location.storageKey;
+          records[destination] = record;
         }
         await this.validate(tx);
         await tx.put(records);

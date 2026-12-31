@@ -6,6 +6,8 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 
 ## 2026-12-31
 
+- REQ-OPERATOR-043/061: Separate owner-bound Dispatcher installations from central management, counts and admission. Keep private checkpoints installation-local while preserving explicit cross-run coordination and outstanding write protection.
+
 - REQ-TERM-013/018: Start the only eligible pair directly or choose sessions with separate Open and Cancel controls. The switcher shows the current grid and its members; restore the layout and focus in one tap or remove only the layout from MultiView options.
 
 - REQ-OPERATOR-232 AC1–4: Preserve only GitHub’s explicit branch-protection absence signal for authorized Dispatcher reads. Repeated message or status fields and reflected credentials remain opaque on the original read and replay, including JSON-escaped keys and values.

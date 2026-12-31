@@ -1717,7 +1717,7 @@ export class OperatorActivity extends Agent {
   private async consumeStart(capability: string, issueRead: boolean): Promise<ActivityAdmissionResult | WebhookStartResult> {
     if (!/^[A-Za-z0-9_-]{43,128}$/.test(capability)) return { ok: false, reason: 'invalid-capability' };
     const verifier = await capabilityVerifier(capability);
-    const pending = await this.ctx.storage.transaction<AdmissionFailure | { ok: true; intent: OperatorActivityPreparation }>(async tx => {
+    const pending = await this.ctx.storage.transaction<AdmissionFailure | { ok: true; intent: OperatorActivityPreparation; ownerKey?: string }>(async tx => {
       if (await tx.get(APPLICATION_RETIREMENT) !== undefined || await applicationFenced(tx)) {
         return { ok: false, reason: 'admission-denied' };
       }
@@ -1732,7 +1732,7 @@ export class OperatorActivity extends Agent {
         }
       }
       await tx.put<AdmissionState>('admission', { ...state, phase: 'admitting' });
-      return { ok: true, intent: state.intent };
+      return { ok: true, intent: state.intent, ownerKey: state.ownerKey };
     });
     if (!pending.ok) return pending;
     const { activityId, operatorId, intentDigest, expectedRevision, deadline } = pending.intent;
@@ -1744,7 +1744,7 @@ export class OperatorActivity extends Agent {
           expectedInstallationRevision: pending.intent.expectedInstallationRevision,
           expectedOperatorRevision: expectedRevision,
           expectedControlsRevision: pending.intent.expectedControlsRevision, deadline,
-        })
+        }, pending.ownerKey)
         : await this.#appEnv.OPERATOR_REGISTRY.getByName('registry').admit({
           activityId, operatorId, intentDigest, expectedRevision, deadline,
         });
@@ -1775,6 +1775,8 @@ export class OperatorActivity extends Agent {
       const intent = state.intent;
       const managementValid = 'installationId' in intent && managementReceipt !== null
         && managementReceipt.installationId === intent.installationId
+        && (managementReceipt.selection.installation.personalOwnerKey === undefined
+          || managementReceipt.selection.installation.personalOwnerKey === state.ownerKey)
         && managementReceipt.expectedInstallationRevision === intent.expectedInstallationRevision
         && managementReceipt.expectedOperatorRevision === intent.expectedRevision
         && managementReceipt.expectedControlsRevision === intent.expectedControlsRevision

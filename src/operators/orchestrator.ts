@@ -6,6 +6,7 @@ import { canInvokeOperator, loadEnterpriseRouteConfig, requireOperatorHumanConte
   resolveBucketName, resolveSessionAccessGroup } from '../lib/access';
 import { createOperatorExecutionContext, openOperatorExecutionAccess, type OperatorExecutionAuthority } from './execution-context';
 import { openOperatorSecret } from './protected-secrets';
+import { operatorOwnerKey } from './browser-activity';
 import { parseDispatcherApplication, parseOperatorBundle, parsePinnedOperatorManifest, validateDispatcherData } from './distribution';
 import { fetchOperatorBundle } from './distribution-client';
 import { driveDispatcherRuntime, driveOperatorRuntime } from './runtime';
@@ -76,7 +77,7 @@ export async function prepareOperatorActivity(input: unknown, authority: Operato
   let managementSelection: ManagementExecutionSelection | null = null;
   if (installationId) {
     const management: OperatorRegistryResult<ManagementExecutionSelection> =
-      await registry.resolveManagementExecution(installationId);
+      await registry.resolveManagementExecution(installationId, await operatorOwnerKey(authority.human));
     if (management.ok !== true) {
       throw new AppError('NOT_FOUND', 404, 'Operator installation is not available for execution');
     }
