@@ -747,6 +747,65 @@ describe('REQ-OPERATOR-004/062: Dispatcher caller authority and routing', () => 
     expect(JSON.stringify([[...result.headers], await result.text()])).not.toMatch(privateData);
   }, protectedTools));
 
+  const protection = 'https://api.github.com/repos/another/service/branches/main/protection';
+  const noProtection = { message: 'Branch not protected', documentation_url: 'https://docs.github.com/rest/branches', status: '404' };
+
+  it.each(['active', 'inactive'])('retains only explicit GitHub branch-protection absence through the journal (strict=%s)', policy => fixture(async f => {
+    const events = await recipients(f, { policy, bound: true }, () => Response.json(noProtection, {
+      status: 404, headers: { 'set-cookie': 'PRIVATE_session', 'x-owner': 'owner@example.test', etag: 'PRIVATE_metadata' },
+    }));
+    for (const attempt of ['original', 'replay']) {
+      const response = await f.capability.fetch(sourceRead('check-protection', protection));
+      expect(response.status, attempt).toBe(200);
+      const envelope = await response.json() as { status: number; body: string; headers: Record<string, string> };
+      expect(envelope.status).toBe(404);
+      expect(JSON.parse(envelope.body)).toEqual({ message: 'Branch not protected' });
+      expect(JSON.stringify(envelope)).not.toMatch(privateData);
+      expect(Object.keys(envelope.headers)).toEqual(['content-type']);
+    }
+    expect(events).toMatchObject([{ via: policy === 'active' ? 'gateway' : 'direct', method: 'GET', url: protection }]);
+    f.revokeSession();
+    expect((await f.capability.fetch(sourceRead('check-protection', protection))).status).toBe(403);
+  }, protectedTools));
+
+  it('does not turn ambiguous GitHub errors into evidence of absent protection', () => fixture(async f => {
+    const cases: [string, Response][] = [
+      [protection, new Response(null, { status: 404 })],
+      [protection, Response.json({ message: 'Not Found' }, { status: 404 })],
+      [protection, Response.json({ ...noProtection, status: '403' }, { status: 404 })],
+      [protection, Response.json({ ...noProtection, documentation_url: 'PRIVATE_owner_token' }, { status: 404 })],
+      [protection, new Response(JSON.stringify(noProtection), { status: 404 })],
+      [protection, new Response('{"message":"Branch not protected"', { status: 404, headers: { 'content-type': 'application/json' } })],
+      [protection, Response.json(noProtection, { status: 403 })],
+      [protection, Response.json(noProtection, { status: 404, headers: { link: '<https://example.test/>; rel="next"' } })],
+      [release, Response.json(noProtection, { status: 404 })],
+      [`${protection}/restrictions`, Response.json(noProtection, { status: 404 })],
+      [`${protection}?other=1`, Response.json(noProtection, { status: 404 })],
+    ];
+    const replies = cases.map(([, response]) => response);
+    await recipients(f, modes[0], () => replies.shift()!);
+    for (const [index, [url, original]] of cases.entries()) {
+      const response = await readThroughParent(f, url, `ambiguous-${index}`);
+      expect(response.status).toBe(original.status);
+      expect(await response.text()).toBe('');
+      expect(JSON.stringify([...response.headers])).not.toMatch(privateData);
+    }
+  }, protectedTools));
+
+  it('does not disclose protection evidence for a mutation', () => fixture(async f => {
+    await recipients(f, modes[0], () => Response.json(noProtection, { status: 404 }), true);
+    const response = await f.capability.fetch(sourceRead('write-protection', protection, { method: 'PUT', body: '{}' }));
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ status: 404, body: '' });
+  }, { ...protectedTools, ...writableApplication }));
+
+  it('never promotes an oversized protection response into policy evidence', () => fixture(async f => {
+    await recipients(f, modes[0], () => Response.json({ ...noProtection, documentation_url: 'x'.repeat(2048) }, { status: 404 }));
+    const response = await readThroughParent(f, protection, 'oversize');
+    expect(response.status).toBe(404);
+    expect(await response.text()).toBe('');
+  }, { ...protectedTools, sourceResponseBytes: 1024 }));
+
   it.each(['body', 'location', 'link'])('an upstream %s cannot reflect the scoped GitHub credential to the child', field => fixture(async f => {
     const events = await recipients(f, { policy: 'active', bound: true }, request => {
       const token = request.headers.get('authorization')!.slice('Bearer '.length);

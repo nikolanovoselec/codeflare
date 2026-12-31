@@ -182,6 +182,29 @@ function jsonError(status: number, code: string, error: string): Response {
   });
 }
 
+/** A generic 404 can also mean access was denied. Preserve only GitHub's explicit
+ * absence signal, never the upstream error body, headers or a merge decision. */
+async function dispatcherGithubError(request: Request, url: URL, apiHost: string, upstream: Response,
+  limit: number, token: string): Promise<Response> {
+  const opaque = () => new Response(null, { status: upstream.status });
+  if (upstream.status !== 404 || request.method !== 'GET' || url.origin !== `https://${apiHost}` || url.search
+    || !/^\/repos\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+\/branches\/[^/]+\/protection$/.test(url.pathname)
+    || upstream.headers.has('link') || upstream.headers.get('content-type')?.split(';')[0].trim().toLowerCase() !== 'application/json') {
+    void upstream.body?.cancel().catch(() => undefined);
+    return opaque();
+  }
+  try {
+    const bytes = await readBoundedResponse(upstream, limit, 'GitHub response', request.signal);
+    const text = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+    if (text.includes(token)) return opaque();
+    const error = JSON.parse(text);
+    if (error?.message === 'Branch not protected' && (error.status === undefined || error.status === '404')) {
+      return Response.json({ message: 'Branch not protected' }, { status: 404 });
+    }
+  } catch { /* Missing, malformed or oversized evidence cannot establish absence. */ }
+  return opaque();
+}
+
 export class GitHubInterceptor extends WorkerEntrypoint<Env> {
   override async fetch(request: Request): Promise<Response> {
     const url = new URL(request.url);
@@ -350,10 +373,7 @@ export class GitHubInterceptor extends WorkerEntrypoint<Env> {
     if (dispatcher) {
       // Only this boundary knows the injected token. Do not let a reflected
       // credential reach the journal, raw capture, headers or application.
-      if (!upstream.ok) {
-        void upstream.body?.cancel().catch(() => undefined);
-        return new Response(null, { status: upstream.status });
-      }
+      if (!upstream.ok) return dispatcherGithubError(request, url, apiHost, upstream, dispatcher.responseBytes, token);
       const allowed = new Headers();
       for (const name of ['content-type', 'etag', 'last-modified', 'date', 'link']) {
         const value = upstream.headers.get(name);
