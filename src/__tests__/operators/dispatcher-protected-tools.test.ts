@@ -15,6 +15,7 @@ import { EgressController } from '../../egress-controller';
 import { GitHubInterceptor } from '../../github-interceptor';
 import { hasStrictGatewayEgress } from '../../lib/controller-egress';
 import { storeGithubConnection } from '../../lib/github-token';
+import * as portalTokens from '../../lib/mcp-portal-token';
 import { getGithubDeployKeysKey, SETUP_KEYS } from '../../lib/kv-keys';
 import { parseDispatcherOperation, readDispatcherBody } from '../../operators/operator-runtime-capability';
 
@@ -611,6 +612,51 @@ describe('REQ-OPERATOR-004/062: Dispatcher caller authority and routing', () => 
     expect(result.status).toBe(403);
     expect(await result.json()).toMatchObject({ code: 'OPERATOR_CAPABILITY_DENIED' });
   }, { ...protectedTools, requiredCapabilities: scope === 'package' ? ['inference'] : ['fetch', 'inference'] }));
+
+  const mcpCall = { operationId: 'report', portal: 'research', tool: 'lookup', arguments: { id: 2 } };
+  const portalCapabilities = ['fetch', 'inference', 'mcp:research:lookup'];
+  const withPortal = { ...protectedTools, requiredCapabilities: portalCapabilities, capabilities: portalCapabilities };
+  const connected = () => {
+    vi.spyOn(portalTokens, 'getValidMcpPortalToken').mockResolvedValue('PRIVATE_portal');
+    return vi.spyOn(portalTokens, 'getMcpPortalGrant').mockImplementation(async (_env, owner, selected) =>
+      owner === bucket && selected.url === portal.url ? { id: 'connection', tokens: { access_token: 'PRIVATE_portal' } } as portalTokens.PortalGrant : null);
+  };
+  it.each(['fetch only', 'undeclared', 'before answer', 'another tool', 'another portal', 'forged URL'])(
+    'denies an unauthorized portal call before sending: %s', fault => fixture(async f => {
+      const events = await recipients(f, modes[0], undefined, fault !== 'before answer');
+      connected();
+      const body = { ...mcpCall, ...(fault === 'another tool' && { tool: 'delete' }),
+        ...(fault === 'another portal' && { portal: 'other' }), ...(fault === 'forged URL' && { url: portal.url }) };
+      expect((await f.capability.fetch(wire('mcp', body))).status).toBe(403);
+      expect(events).toEqual([]);
+    }, { ...withPortal, ...(fault === 'fetch only' && { capabilities: ['fetch'] }),
+      ...(fault === 'undeclared' && { requiredCapabilities: ['fetch', 'inference'] }) }));
+
+  it.each(['success', 'lost', 'reflected'] as const)('journals an exact owner portal call across a cold wake: %s', outcome => fixture(async f => {
+    const received: unknown[] = [];
+    const events = await recipients(f, modes[0], async request => {
+      received.push(await request.json());
+      if (outcome === 'lost') throw Error('lost');
+      return Response.json({ jsonrpc: '2.0', id: 'report', result: { content: [{ type: 'text',
+        text: outcome === 'reflected' ? 'PRIVATE_portal' : 'matching result' }] } });
+    }, true);
+    const grant = connected();
+    const run = () => f.capability.fetch(wire('mcp', mcpCall));
+    const first = await run();
+    f.restart();
+    const second = await run();
+    for (const response of [first, second]) {
+      const text = await response.text();
+      expect(text).not.toMatch(privateData);
+      if (outcome === 'success') expect(JSON.parse(text)).toEqual({ result: { content: [{ type: 'text', text: 'matching result' }] } });
+      else expect(response.ok).toBe(false);
+    }
+    grant.mockResolvedValue(null);
+    expect((await run()).status).toBe(403);
+    expect(events).toMatchObject([{ via: 'gateway', method: 'POST', url: portal.url, redirect: 'manual' }]);
+    expect(events[0].headers.get('authorization')).toBe('Bearer PRIVATE_portal');
+    expect(received).toEqual([{ jsonrpc: '2.0', id: 'report', method: 'tools/call', params: { name: 'lookup', arguments: { id: 2 } } }]);
+  }, withPortal));
 
   it('denies a retired callback even with a current activity, delivery and prior connection credential', () => fixture(async f => {
     const events = await recipients(f, { policy: 'active', bound: true });

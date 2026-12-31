@@ -40,7 +40,7 @@ import { submissionAttemptLimit } from './dispatcher-submission-limits';
 import { inferenceRequestBytes } from './dispatcher-inference-limits';
 import { dispatcherCapacities } from './dispatcher-capacity-limits';
 import { DEFAULT_DISPATCHER_OPERATION_LIMIT, dispatcherOperationLimit } from './dispatcher-operation-limits';
-import { DispatcherAuthorityUnavailable, authorizeDispatcherDestination, authorizeDispatcherPlan, createDispatcherOperation, parseDispatcherOperation,
+import { DispatcherAuthorityUnavailable, authorizeDispatcherDestination, authorizeDispatcherPlan, createDispatcherOperation, parseDispatcherOperation, prepareDispatcherPortal,
   readDispatcherBody, dispatcherGithubApiOrigin, dispatcherWireRules, parseRetainedDispatcherSource,
   type DispatcherBodyOverflowObservation } from './operator-runtime-capability';
 import { z } from 'zod';
@@ -3387,6 +3387,7 @@ export class OperatorActivity extends Agent {
     }
     let operation: Awaited<ReturnType<typeof parseDispatcherOperation>>;
     let perform: () => Promise<Response>;
+    let portal: Awaited<ReturnType<typeof prepareDispatcherPortal>> | undefined;
     let sourceBytes = DEFAULT_SOURCE_RESPONSE_BYTES;
     let operationLimit = DEFAULT_DISPATCHER_OPERATION_LIMIT;
     let lease: DispatcherLease | undefined;
@@ -3395,7 +3396,7 @@ export class OperatorActivity extends Agent {
     let preparationCorrelation: Correlation = {};
     const preparationUrl = new URL(request.url);
     const preparationRoute: DiagnosticPreparation['route'] = preparationUrl.origin !== 'https://operator.internal' ? 'unknown'
-      : preparationUrl.pathname === '/v1/dispatcher/source' ? 'source'
+      : ['/v1/dispatcher/source', '/v1/dispatcher/mcp'].includes(preparationUrl.pathname) ? 'source'
           : preparationUrl.pathname === '/v1/dispatcher/github/read' ? 'github-read'
             : preparationUrl.pathname === '/v1/dispatcher/github/comment' ? 'github-comment'
               : preparationUrl.pathname === '/v1/dispatcher/github/merge' ? 'github-merge'
@@ -3425,8 +3426,8 @@ export class OperatorActivity extends Agent {
       preparationStep = 'capability';
       if (step) {
         action = operation.path === '/v1/dispatcher/resolve' ? 'resolve'
-          : operation.path === '/v1/dispatcher/source' && ((operation.body as { method?: string }).method ?? 'GET') !== 'GET'
-            ? 'write' : 'read';
+          : operation.path === '/v1/dispatcher/mcp' || operation.path === '/v1/dispatcher/source'
+            && ((operation.body as { method?: string }).method ?? 'GET') !== 'GET' ? 'write' : 'read';
         if (!matches(diagnosticState, lease) || step.scope === 'tool' && operation.path !== '/v1/dispatcher/source') return denied('policy-denied');
         if (step.scope === 'tool') {
           operation.operationId = hashDiagnostic(JSON.stringify([step.assessmentId, step.taskId, operation.operationId]));
@@ -3453,6 +3454,7 @@ export class OperatorActivity extends Agent {
           const journal = await loadDispatcherJournal(tx, generation);
           const original = await tx.get<DispatcherOperationRecord>(dispatcherEntryKey(journal, value.operationId));
           if (!original?.request || original.generation !== generation || original.publisher
+            || original.request.url.startsWith('https://operator.internal/')
             || original.step?.scope === 'tool' && (live.application.settlement?.status !== 'answered'
               || original.step.assessmentId !== live.receipt?.id || original.step.delivery !== live.receipt.requestId)
             || step && (!original.step || original.step.activityId !== step.activityId
@@ -3526,9 +3528,15 @@ export class OperatorActivity extends Agent {
       }
       const phaseLease = await this.ctx.storage.get<DispatcherLease>(DISPATCHER_LEASE);
       if (!matches(diagnosticState, phaseLease)) return denied();
-      perform = await createDispatcherOperation({ plan, generation, env: this.#appEnv, operation, diagnosticContext: trace,
-        current,
-        exports: (this.ctx as unknown as { exports: Parameters<typeof createDispatcherOperation>[0]['exports'] }).exports });
+      if (operation.path === '/v1/dispatcher/mcp') {
+        portal = await prepareDispatcherPortal(plan, this.#appEnv, operation, current);
+        sourceBytes = dispatcherCapacities(capacityPolicy).dispatcherRequestBytes;
+        perform = portal.perform;
+      } else {
+        perform = await createDispatcherOperation({ plan, generation, env: this.#appEnv, operation, diagnosticContext: trace,
+          current,
+          exports: (this.ctx as unknown as { exports: Parameters<typeof createDispatcherOperation>[0]['exports'] }).exports });
+      }
     } catch (error) {
       emitRaw(trace, 'operation-preparation-failure', () => error);
       const refusalReason = preparationStep === 'parse' || error instanceof z.ZodError || error instanceof SyntaxError
@@ -3561,6 +3569,9 @@ export class OperatorActivity extends Agent {
       return dispatcherRefusal('receipt-unavailable', 409, 'OPERATOR_OPERATION_UNKNOWN');
     };
     try { await this.#checkJournalAfterWake(generation); } catch { return missingJournal(); }
+    // A changed portal connection may not recover a prior connection's result. The
+    // synthetic journal URL also excludes portal effects from HTTP readback resolution.
+    const portalTarget = portal && `https://operator.internal/mcp/${hashDiagnostic(portal.identity)}`;
     const reserved = await this.ctx.storage.transaction(async tx => {
       const record = await tx.get<AdmissionState>('admission');
       const lease = await tx.get<DispatcherLease>(DISPATCHER_LEASE);
@@ -3569,7 +3580,8 @@ export class OperatorActivity extends Agent {
       return reserveDispatcherOperation(tx, lease!, record!.intent.activityId, operation.operationId, operationLimit, {
         ...(step.scope === 'application' && lease!.application.settlement && lease!.receipt ? { consumed: operationScope(lease!) } : {}),
         requestDigest, step,
-        ...(operation.path === '/v1/dispatcher/publisher'
+        ...(portalTarget ? { request: { method: 'POST' as const, url: portalTarget } }
+          : operation.path === '/v1/dispatcher/publisher'
           ? { publisher: true as const, request: { method: 'GET' as const, url: `${dispatcherGithubApiOrigin(this.#appEnv)}/user` } }
           : operation.path === '/v1/dispatcher/source'
           ? { request: { method: (operation.body as { method?: 'GET' | 'POST' | 'PUT' }).method ?? 'GET',
@@ -3612,11 +3624,13 @@ export class OperatorActivity extends Agent {
     if (reserved.kind === 'completed') {
       const plan = await this.#readRuntimePlan();
       if (!plan) return denied();
-      try { await authorizeDispatcherPlan(plan, this.#appEnv, 'fetch'); }
-      catch { return denied('authority-unverified'); }
+      try {
+        if (portal) await portal.recheck();
+        else await authorizeDispatcherPlan(plan, this.#appEnv, 'fetch');
+      } catch { return denied('authority-unverified'); }
       return await current() ? response(reserved.response) : denied();
     }
-    const genericMutation = ((operation.body as { method?: string }).method ?? 'GET') !== 'GET';
+    const genericMutation = action === 'write';
     if (reserved.kind === 'pending' || reserved.kind === 'unknown') {
       if (step.scope === 'tool') return missingJournal();
       return dispatcherRefusal(genericMutation ? 'effect-uncertain' : 'receipt-unavailable', 409, 'OPERATOR_OPERATION_UNKNOWN');
@@ -4108,7 +4122,7 @@ export class OperatorDispatcherCapability extends WorkerEntrypoint<Env> {
       const { activity, generation, step } = this.#binding();
       const url = new URL(request.url);
       if (!step || request.headers.has('x-codeflare-dispatcher-delivery') || request.headers.has('x-codeflare-native-inference')
-        || url.origin === 'https://operator.internal' && !['/v1/dispatcher/source', '/v1/dispatcher/publisher',
+        || url.origin === 'https://operator.internal' && !['/v1/dispatcher/source', '/v1/dispatcher/publisher', '/v1/dispatcher/mcp',
           '/v1/dispatcher/receipt', '/v1/dispatcher/resolve', '/v1/dispatcher/state', '/v1/dispatcher/execution'].includes(url.pathname)) {
         return dispatcherRefusal('policy-denied');
       }

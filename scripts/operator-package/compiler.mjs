@@ -7,6 +7,8 @@ const COMMIT = /^[0-9a-f]{40}$/;
 const ID = /^[A-Za-z0-9_-]{1,128}$/;
 const PATH_CHARS = /^[A-Za-z0-9_@./~-]+$/;
 const CAPABILITIES = new Set(['session', 'pi', 'storage', 'inference', 'fetch']);
+const portalTool = value => typeof value === 'string' && value.length <= 128
+  && /^mcp:[a-z][a-z0-9_-]{0,63}:[A-Za-z0-9_.-]+$/.test(value);
 function fail(message) { throw new Error(`Invalid operator package: ${message}`); }
 function object(value, name) {
   if (!value || typeof value !== 'object' || Array.isArray(value)) fail(`${name} must be an object`);
@@ -76,6 +78,7 @@ async function buildBundle(raw) {
     if (typeof bundle.sourceCommit !== 'string' || !COMMIT.test(bundle.sourceCommit)
       || bundle.compatibilityDate !== '2026-09-10' || JSON.stringify(bundle.compatibilityFlags) !== '["nodejs_compat"]') fail('Dispatcher application metadata is incompatible');
     validateModules(bundle.modules, bundle.mainModule);
+    if (Object.hasOwn(bundle.modules, 'codeflare-dispatcher-v1.js')) fail('Dispatcher client module is reserved');
     return { bundle, dispatcher: true };
   }
   exactKeys(bundle, ['schemaVersion', 'interfaceVersion', 'compatibilityDate', 'compatibilityFlags', 'mainModule', 'modules', 'resources'], 'Operator bundle');
@@ -134,9 +137,10 @@ function buildManifest(raw, bundleDigest, dispatcher) {
   if (manifest.application !== undefined) applicationMetadata(manifest.application);
   if (!Array.isArray(manifest.requiredCapabilities) || manifest.requiredCapabilities.length > 5
     || new Set(manifest.requiredCapabilities).size !== manifest.requiredCapabilities.length
-    || manifest.requiredCapabilities.some(value => !CAPABILITIES.has(value))) fail('manifest capabilities are invalid');
+    || manifest.requiredCapabilities.some(value => !CAPABILITIES.has(value) && !(dispatcher && portalTool(value)))) fail('manifest capabilities are invalid');
   if (dispatcher) {
-    if (!manifest.application || !manifest.outputSchema || manifest.requiredCapabilities.some(value => !['fetch', 'inference'].includes(value))) {
+    if (!manifest.application || !manifest.outputSchema || manifest.requiredCapabilities.some(value =>
+      !['fetch', 'inference'].includes(value) && !(portalTool(value) && manifest.requiredCapabilities.includes('fetch')))) {
       fail('Dispatcher requires an application, output schema and only private application capabilities');
     }
     for (const schema of [manifest.inputSchema, manifest.outputSchema, manifest.application.configurationSchema]) {

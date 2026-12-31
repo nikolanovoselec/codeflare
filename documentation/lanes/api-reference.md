@@ -386,6 +386,41 @@ Successful registration returns HTTP `202` with `{activatedAt}`, where `activate
 There is no owner publication endpoint. Only an authorized application decision consuming a confirmed answer can request a scoped repository mutation.
 
 <a id="application-workflow-control"></a>
+#### Dispatcher capabilities
+
+The [TypeScript declarations](../../scripts/operator-package/dispatcher.ts) describe the host-provided `./codeflare-dispatcher-v1.js` module. This is a private application API, not a browser endpoint. Example for an application with a `fetch` request and a matching output schema:
+
+```ts
+import { application } from './codeflare-dispatcher-v1.js';
+
+export default application({
+  async plan(step, api) {
+    const { envelope } = await api.source('current', 'https://example.org/status.json');
+    return { kind: 'complete', checkpoint: null, result: { status: envelope.status } };
+  },
+});
+```
+
+A package can request up to five distinct capabilities. The parent intersects those requests with the current release, operator and installation restrictions, controls, verified caller and available connections. An unavailable or revoked grant stops the operation, including access to cached replies. The owner is the initiating human, not the package author. A package receives no credentials, direct network, filesystem, SDK session, R2 bucket or public callback. It cannot provide an owner, change an existing deadline or select an inference provider.
+
+| Application call | Result, authorization and limits |
+| --- | --- |
+| `application({ plan, tool?, recovery? })` | A fresh isolate for each step. `plan` receives `prepare` or `settled` and returns `complete` or `dispatch`. A named `tool` receives only its context, validated arguments and GET access. Recovery is a pure proposal without a binding. A checkpoint is JSON, not a grant. |
+| `application.schedule` in the manifest | Configuration pointers select a boolean and a positive safe integer interval in seconds. Saving does not arm a timer. Explicit activation needs current schedule authority. Manual and due runs use the same approval, configuration and entry; disabling or losing authority prevents new work. |
+| `api.source(id, url)` | `fetch` permits a parent-controlled HTTPS GET. Returns `{operationId,response,envelope}`; check the **remote** status. `envelope` carries the canonical URL, status, selected headers and text. No custom credentials, ports or automatic redirects. Strict egress and ordinary deliberate exemptions apply; an exemption never grants a platform credential, private destination, R2 or portal access. |
+| `api.source(id, url, 'POST' or 'PUT', text)` | Only after an answered settlement, through the authenticated GitHub API and the saved repository selector. Use `initialData.settings.githubApiOrigin`. No query string for writes. Reads support repository and public actor paths. `api.publisher(id,{id,login,type})` returns a boolean comparing an actor with the connected GitHub identity, never the owner's profile. |
+| `dispatch` decision | Requires `inference`. Codeflare runs a separate shared Flue assessment with the owner's current effective default at admission. A new run can use a changed default; recovery cannot change an admitted model. A tool cannot call inference or perform a write. `answered` is a proposal, not proof. `failed` is not a negative decision. |
+| `api.mcp(id, portal, tool, args)` | Requires `fetch`, the exact `mcp:portal:tool` capability at every scope and the owner's active connection. Always treated as a write after an answered settlement. The parent sends a single JSON-RPC `tools/call` to that configured stateless portal, returning its successful JSON `result` with `content`. No arbitrary RPC, Code Mode, session IDs, stream negotiation by the child or raw portal URL. A missing, changed or revoked connection cannot retrieve an earlier result. A lost or ambiguous result holds the effect; there is no generic MCP readback or resend. |
+| `api.state.read(keys)` and `api.state.compareExchange(expected,writes)` | Use the admitted installation, not general storage access. Compare/exchange returns `committed` or `conflict`. At most 64 distinct keys, each 1–1,024 UTF-8 bytes; 64 KiB per value or projection, 1 MiB per batch. Only explicit coordination is shared. `state.coordination({key,version})` returns a fenced no-write proof or `null`. `state.release` requests a new vacancy version; it is not a claim. |
+| `api.receipt(id)`, `api.requireCapacity(id,n)` | For recorded HTTP sources, read the current generation, request and response digests, phase and actual operation counts. The capacity check throws `CapacityExceeded` if fewer than `n` slots remain; it does not reserve them. The Activity is authoritative. |
+| `api.evidence(id,generation)`, `api.retainedSource(id,reference)` | Verify the completed GET's archived bytes against the original receipt. Use the evidence ID returned by the host, not a tool-local ID. Failure never triggers another fetch. |
+| `api.resolve(writeId, laterReadIds)` | Only after the application has verified the exact external result. The parent checks the original unknown HTTP mutation and later successful reads on this delivery. Returns a resolution acknowledgement, not an invented HTTP response. No write replay. |
+| Diagnostics | Inspect an owned run in Runs. Operation counts, failure stage and protected evidence are parent records. An application returns a schema-valid report, not a diagnostic stream. Reading diagnostics never advances a run or retries work. |
+
+**Recovery.** Use a stable 1–128 character operation ID (ASCII letters, digits, `_`, `-`) for the same immutable arguments. A completed call can return its recorded result. A changed request conflicts. `TransportDenied` carries the status and, when available, a closed reason and disposition. Do not infer success from a transport status or retry a mutation because a service was unavailable. On `UnknownEffect`, stop writing. Use only supported readback for the original HTTP request; otherwise leave the run held. If a state acknowledgement is lost, reread the version before deciding whether work remains. A new installation, generation or ID is not a recovery mechanism.
+
+**Default budgets.** 1,024 charged operations including model sends; 1 MiB each for non-inference requests, non-source responses, source responses, inference bodies and assessment data, independently configurable. Source URL and request text default to 16,384 and 262,144 UTF-16 units. Source timeout defaults to 30 seconds or the remaining deadline, whichever is shorter. Resolution accepts up to 128 readbacks by default. Use the admitted settings, not these defaults, to size a job. Platform and provider limits still apply.
+
 #### Application workflow control (integration contract; not a live-availability claim)
 
 [REQ-OPERATOR-048](../../sdd/spec/operators.md#req-operator-048-dispatcher-execution), [REQ-OPERATOR-061](../../sdd/spec/operators.md#req-operator-061-authorized-application-triggers-and-coordination) and [REQ-OPERATOR-062](../../sdd/spec/operators.md#req-operator-062-repository-only-dispatcher-transport). <!-- @impl: src/operators/activity.ts::#applicationDecision --> <!-- @impl: src/operators/activity.ts::#applicationState --> <!-- @impl: src/operators/registry.ts::applyApplicationState --> <!-- @impl: src/operators/registry.ts::applyApplicationExecution -->

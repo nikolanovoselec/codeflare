@@ -1,3 +1,4 @@
+import { clientModule, clientSource } from '../../scripts/operator-package/dispatcher-runtime.mjs';
 import type { DispatcherApplication } from './distribution';
 import { loadOperatorWorker, type OperatorLoaderBinding } from './loader';
 
@@ -7,5 +8,7 @@ export function invokeDispatcherChild(loader: OperatorLoaderBinding, approved: D
   const request = new Request('https://operator.internal/step', {
     method: 'POST', signal, headers: { 'content-type': 'application/json' }, body: JSON.stringify(input), redirect: 'manual',
   });
-  return loadOperatorWorker(loader, approved, capability, null).fetch(request);
+  if (Object.hasOwn(approved.modules, clientModule)) throw new Error('Dispatcher client module is reserved');
+  const modules = { ...approved.modules, [clientModule]: { js: clientSource } };
+  return loadOperatorWorker(loader, { ...approved, modules }, capability, null).fetch(request);
 }

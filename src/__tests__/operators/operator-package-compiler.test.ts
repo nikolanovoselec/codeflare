@@ -35,6 +35,13 @@ describe('application-only Dispatcher compiler', () => {
     await expect(parseOperatorBundle(bundle, published.artifact.sha256)).rejects.toThrow(/Invalid or incompatible operator artifact/);
   });
 
+  it('refuses a package-supplied host module even with a matching digest', async () => {
+    const { bundle, provenance } = releaseBriefPackage();
+    const forged = new TextEncoder().encode(JSON.stringify({ ...bundle, modules: { ...bundle.modules,
+      'codeflare-dispatcher-v1.js': { js: 'export const application = () => null' } } }));
+    await expect(parseDispatcherApplication(forged, sha(forged), provenance.sourceCommit)).rejects.toThrow();
+  });
+
   it.each(invalidBriefPackages)('REQ-OPERATOR-030/220: refuses release-brief compilation with $fault', async ({ input }) => {
     await expect(compileOperatorPackage(input)).rejects.toThrow(/Invalid operator package/);
   });

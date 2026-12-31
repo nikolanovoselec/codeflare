@@ -778,7 +778,7 @@ jobs:
           sed 's|^image = "\./Dockerfile"$|image = "registry.example.invalid/size-check:latest"|' \
             wrangler.toml > wrangler.size-check.toml
           grep -q 'registry.example.invalid/size-check' wrangler.size-check.toml
-          node --test scripts/ci/dispatcher-package.test.mjs scripts/ci/dispatcher-upload.test.mjs scripts/ci/dispatcher-recovery.test.mjs
+          node --test scripts/ci/dispatcher-package.test.mjs scripts/ci/dispatcher-client.test.mjs scripts/ci/dispatcher-upload.test.mjs scripts/ci/dispatcher-recovery.test.mjs
           bash scripts/ci/package-dispatcher-worker.sh wrangler.size-check.toml
 
       - name: Check cold recovery with the synthetic entry after upload verification

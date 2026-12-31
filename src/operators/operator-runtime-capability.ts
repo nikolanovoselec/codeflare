@@ -6,6 +6,8 @@ import { resolveBucketName,
   observeOperatorAccessIdentity, canInvokeOperator, parseAccessGroups } from '../lib/access';
 import { SETUP_KEYS } from '../lib/kv-keys';
 import { getConfiguredMcpPortals } from '../lib/mcp-portals';
+import { getMcpPortalGrant, getValidMcpPortalToken } from '../lib/mcp-portal-token';
+import { sendPortalRequest } from '../mcp-portal-interceptor';
 import { hasStrictGatewayEgress, isDisallowedEgressHost, isOwnAccountR2 } from '../lib/controller-egress';
 import { sourceResponseBytes } from './dispatcher-source-limits';
 import { dispatcherCapacities, type DispatcherCapacityPolicy } from './dispatcher-capacity-limits';
@@ -34,6 +36,9 @@ const dispatcherSourceSchema = (limits = dispatcherCapacities()) => z.strictObje
 const githubActor = z.object({ id: z.number().int().safe().positive(), login: z.string().regex(/^[A-Za-z0-9_-]+(?:\[bot\])?$/),
   type: z.enum(['User', 'Bot']) });
 const dispatcherPublisher = z.strictObject({ operationId: dispatcherOperationId, candidate: githubActor.strict() });
+const dispatcherPortal = z.strictObject({ operationId: dispatcherOperationId,
+  portal: z.string().regex(/^[a-z][a-z0-9_-]{0,63}$/), tool: z.string().regex(/^[A-Za-z0-9_.-]+$/),
+  arguments: z.record(z.string(), z.json()) }).refine(call => `mcp:${call.portal}:${call.tool}`.length <= 128);
 const dispatcherReceiptSchema = (limits = dispatcherCapacities()) => z.strictObject({ operationId: dispatcherOperationId,
   sourceResponse: z.strictObject({ generation: z.number().safe().int().positive(),
     requestDigest: z.string().regex(/^[0-9a-f]{64}$/), responseDigest: z.string().regex(/^[0-9a-f]{64}$/),
@@ -90,6 +95,7 @@ export async function parseDispatcherOperation(request: Request, capacityPolicy?
     || request.headers.has('authorization') || request.headers.has('x-codeflare-operator-installation')
     || request.headers.get('content-type')?.split(';')[0].trim() !== 'application/json') throw new Error('Dispatcher request denied');
   const schema = url.pathname === '/v1/dispatcher/source' ? dispatcherSourceSchema(limits)
+    : url.pathname === '/v1/dispatcher/mcp' ? dispatcherPortal
     : url.pathname === '/v1/dispatcher/publisher' ? dispatcherPublisher
     : url.pathname === '/v1/dispatcher/receipt' ? dispatcherReceiptSchema(limits)
     : url.pathname === '/v1/dispatcher/resolve' ? dispatcherResolutionSchema(limits) : null;
@@ -143,7 +149,7 @@ export class DispatcherAuthorityUnavailable extends Error {
 }
 
 /** Current management authority is re-opened for each effect; receipt pins are never refreshed. */
-export async function authorizeDispatcherPlan(plan: OperatorRuntimePlan, env: Env, capability?: 'fetch' | 'inference') {
+export async function authorizeDispatcherPlan(plan: OperatorRuntimePlan, env: Env, capability?: 'fetch' | 'inference' | `mcp:${string}:${string}`) {
   if (!isManagementReceipt(plan.receipt) || plan.receipt.selection.operator.profile !== 'dispatcher'
     || plan.deadline <= Date.now() || !env.OPERATOR_REGISTRY) throw new Error('Dispatcher authority denied');
   const pinned = plan.receipt.selection;
@@ -170,10 +176,11 @@ export async function authorizeDispatcherPlan(plan: OperatorRuntimePlan, env: En
     selected.value.installation.policy, selected.value.operator.policy];
   if (capability) {
     const declared: unknown = JSON.parse(pinned.manifestJson).requiredCapabilities;
-    if (!Array.isArray(declared) || !declared.includes(capability)
-      || !pinned.release.requestedCapabilities?.includes(capability)
-      || !selected.value.release.requestedCapabilities?.includes(capability)
-      || policies.some(policy => !policy.capabilities.includes(capability))) {
+    const required = capability.startsWith('mcp:') ? ['fetch', capability] : [capability];
+    if (!Array.isArray(declared) || required.some(name => !declared.includes(name)
+      || !pinned.release.requestedCapabilities?.includes(name)
+      || !selected.value.release.requestedCapabilities?.includes(name)
+      || policies.some(policy => !policy.capabilities.includes(name)))) {
       throw new DispatcherRefusal('policy-denied', 'Dispatcher capability denied');
     }
   }
@@ -231,6 +238,69 @@ export async function authorizeDispatcherDestination(env: Env, url: URL, publish
   }
   if (restricted) throw new DispatcherRefusal('policy-denied', 'Dispatcher destination denied');
   return accountId;
+}
+
+/** Only stateless, exactly named JSON tool calls. No ordinary portal access, Code Mode,
+ * arbitrary RPC, session handles or caller-supplied headers. Treat every call as a write. */
+export async function prepareDispatcherPortal(plan: OperatorRuntimePlan, env: Env, operation: DispatcherOperation,
+  current: () => Promise<boolean>) {
+  const call = dispatcherPortal.parse(operation.body);
+  const requireGrant = async () => {
+    const { authority } = await authorizeDispatcherPlan(plan, env, `mcp:${call.portal}:${call.tool}`);
+    const portal = (await getConfiguredMcpPortals(env.KV)).find(item => item.name === call.portal);
+    const strict = await hasStrictGatewayEgress(env);
+    if (!portal || new URL(portal.url).search || strict && !env.EGRESS || !await current()) {
+      throw new DispatcherRefusal('policy-denied', 'Portal destination denied');
+    }
+    const bucket = await resolveBucketName(env, authority.human.email);
+    const grant = await getMcpPortalGrant(env, bucket, portal);
+    if (!grant?.id || !grant.tokens.access_token || grant.expiresAt !== undefined && grant.expiresAt <= Date.now() && !grant.tokens.refresh_token) {
+      throw new DispatcherRefusal('authority-unverified', 'Portal grant unavailable');
+    }
+    return { portal, bucket, grant, strict, accessJwt: authority.accessJwt };
+  };
+  const initial = await requireGrant();
+  const recheck = async () => {
+    const latest = await requireGrant();
+    if (latest.grant.id !== initial.grant.id || latest.portal.url !== initial.portal.url || latest.bucket !== initial.bucket
+      || operation.signal?.aborted || plan.deadline <= Date.now() || !await current()) {
+      throw new DispatcherRefusal('authority-unverified', 'Portal authority changed');
+    }
+    return latest;
+  };
+  const limits = dispatcherCapacities(isManagementReceipt(plan.receipt) ? plan.receipt.selection.operator.policy : undefined);
+  const perform = async () => {
+    await recheck();
+    const token = await getValidMcpPortalToken(env, initial.bucket, initial.portal);
+    const { portal, grant, strict, accessJwt } = await recheck();
+    if (!token || grant.tokens.access_token !== token) throw new Error('Portal credential unavailable');
+    const timeout = AbortSignal.timeout(Math.max(1, Math.min(limits.sourceTimeoutMs, plan.deadline - Date.now())));
+    const signal = operation.signal ? AbortSignal.any([timeout, operation.signal]) : timeout;
+    const request = new Request(portal.url, { method: 'POST', redirect: 'manual', signal,
+      headers: { accept: 'application/json, text/event-stream', 'content-type': 'application/json' },
+      body: JSON.stringify({ jsonrpc: '2.0', id: call.operationId, method: 'tools/call', params: { name: call.tool, arguments: call.arguments } }) });
+    const response = await sendPortalRequest(request, env, token, strict);
+    if (response.status !== 200 || response.headers.get('content-type')?.split(';')[0].trim() !== 'application/json') {
+      await response.body?.cancel().catch(() => {});
+      throw new Error('Portal outcome unknown');
+    }
+    const body = await readDispatcherBody(response, signal, limits.dispatcherRequestBytes);
+    await recheck();
+    try {
+      // Inspect decoded fields, not just serialized text. Never retain upstream error details.
+      const credentials = [token, grant.tokens.refresh_token, accessJwt].filter((value): value is string => !!value);
+      const value: unknown = JSON.parse(body, (key, item) => {
+        if (credentials.some(secret => key.includes(secret) || typeof item === 'string' && item.includes(secret))) {
+          throw new Error('Portal response refused');
+        }
+        return item;
+      });
+      const reply = z.strictObject({ jsonrpc: z.literal('2.0'), id: z.literal(call.operationId),
+        result: z.object({ content: z.array(z.json()), isError: z.literal(false).optional() }).catchall(z.json()) }).parse(value);
+      return Response.json({ result: reply.result });
+    } catch { throw new Error('Portal outcome unknown'); }
+  };
+  return { perform, recheck, identity: JSON.stringify([initial.portal.url, initial.grant.id]) };
 }
 
 /** Parent-only composition with the existing credential-injecting interceptors, never direct upstream fetch. */

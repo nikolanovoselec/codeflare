@@ -26,6 +26,7 @@ const artifactPath = z.string().refine(value => canonicalPath(value, true));
 const version = z.string().min(1).max(128);
 const capability = z.enum(['session', 'pi', 'storage', 'inference', 'fetch']);
 export const operatorCapabilityChoices = capability.options;
+const portalTool = z.string().max(128).regex(/^mcp:[a-z][a-z0-9_-]{0,63}:[A-Za-z0-9_.-]+$/);
 
 /** Application-owned configuration metadata, never an authority grant. */
 const configurationPointer = z.string().min(2).max(512).refine(value => value.startsWith('/')
@@ -64,10 +65,11 @@ const manifestSchema = z.strictObject({
   /** Optional for legacy Gate 1 manifests; managed packages declare it when available. */
   outputSchema: z.record(z.string(), z.json()).optional(),
   application: applicationSchema.optional(),
-  requiredCapabilities: z.array(capability).max(5)
+  requiredCapabilities: z.array(z.union([capability, portalTool])).max(5)
     .refine(values => new Set(values).size === values.length),
   artifact: z.strictObject({ path: artifactPath, sha256: z.string().regex(SHA256) }),
-});
+}).refine(value => !value.requiredCapabilities.some(name => name.startsWith('mcp:'))
+  || value.profile === 'dispatcher' && value.requiredCapabilities.includes('fetch'));
 
 const moduleSchema = z.union([
   z.strictObject({ js: z.string() }),
@@ -101,7 +103,7 @@ const dispatcherApplicationSchema = z.strictObject({
   compatibilityDate: z.literal('2026-09-10'), compatibilityFlags: z.tuple([z.literal('nodejs_compat')]),
   mainModule: relativePath, modules: modulesSchema,
 }).refine(bundle => Object.prototype.hasOwnProperty.call(bundle.modules, bundle.mainModule)
-  && 'js' in bundle.modules[bundle.mainModule]);
+  && !Object.hasOwn(bundle.modules, 'codeflare-dispatcher-v1.js') && 'js' in bundle.modules[bundle.mainModule]);
 export type DispatcherApplication = z.infer<typeof dispatcherApplicationSchema>;
 
 /** Validated discovery data; artifact URL is derived, never supplied as authority. */
@@ -206,7 +208,8 @@ async function approvedBundleJson(bytes: Uint8Array, digest: string): Promise<st
 export function validateDispatcherManifest(manifest: OperatorManifest) {
   if (manifest.profile !== 'dispatcher' || !manifest.application || !manifest.outputSchema
     || manifest.artifact.path !== '/operator-bundle.json'
-    || manifest.requiredCapabilities.some(value => value !== 'fetch' && value !== 'inference')) {
+    || manifest.requiredCapabilities.some(value => value !== 'fetch' && value !== 'inference'
+      && !(manifest.requiredCapabilities.includes('fetch') && portalTool.safeParse(value).success))) {
     throw new ValidationError('Incompatible Dispatcher manifest');
   }
   for (const schema of [manifest.inputSchema, manifest.outputSchema, manifest.application.configurationSchema]) {

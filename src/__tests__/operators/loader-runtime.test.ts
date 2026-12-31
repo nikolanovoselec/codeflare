@@ -38,6 +38,10 @@ async function child(repository: string, input: unknown, generation = 1, owner =
 }
 
 describe('REQ-OPERATOR-229: private shared Flue assessment', () => {
+  it('links the host client inside a fresh private Worker without shipping it in the package', async () => {
+    expect(await (await child('acme/a', { kind: 'scoped' })).json()).toEqual({ kind: 'complete', result: { isolated: true }, checkpoint: null });
+  });
+
   it('passes only declared data and a fresh scoped binding, never a parent request or sibling authority', async () => {
     const input = { kind: 'probe', repository: 'acme/a' };
     const probe = await child('acme/a', input);

@@ -42,6 +42,7 @@ async function releaseBrief(step: BriefStep, sourceReader: Fetcher) {
 // not the parent loader configuration. No Customer/OperatorActivity or Flue facet here.
 export const briefBundle: DispatcherApplication = { schemaVersion: 3, sourceCommit: 'a'.repeat(40), compatibilityDate: '2026-09-10',
   compatibilityFlags: ['nodejs_compat'], mainModule: 'brief.js', modules: { 'brief.js': { js: `
+    import { application } from './codeflare-dispatcher-v1.js';
     const brief = ${releaseBrief.toString()};
     let used = false;
     export default { async fetch(request, env) {
@@ -49,6 +50,11 @@ export const briefBundle: DispatcherApplication = { schemaVersion: 3, sourceComm
           request.headers.has('cf-access-jwt-assertion')) throw Error('Child state or authority leaked');
       used = true;
       const value = await request.json();
+      if (value.kind === 'scoped') {
+        return application({ plan: async () => ({ kind: 'complete', result: { isolated: true }, checkpoint: null }) })
+          .fetch(new Request(request.url, { method: 'POST', headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ kind: 'prepare', initialData: { settings: { sourceResponseBytes: 512 } } }) }), env);
+      }
       if (value.kind === 'probe') {
         let denied = false;
         try { const r = await fetch('https://unbound.invalid/'); denied = !r.ok; } catch { denied = true; }

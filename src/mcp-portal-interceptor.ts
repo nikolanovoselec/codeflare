@@ -37,6 +37,14 @@ export async function forwardMcpPortal(request: Request, env: Env, props: McpPor
     }
     return temporarilyUnavailable();
   }
+  return sendPortalRequest(request, env, token, !!props.strict, send);
+}
+
+/** Internal transport only. The caller has verified the owner, destination and grant.
+ * Dispatcher constructs a new request and rechecks its step after credential renewal. */
+export async function sendPortalRequest(request: Request, env: Env, token: string, strict: boolean,
+  send: typeof fetch = fetch): Promise<Response> {
+  if (strict && !env.EGRESS) return denied(503, 'MCP_EGRESS_UNAVAILABLE');
   const headers = new Headers();
   // Forward MCP transport context, never agent-asserted identity/credentials.
   for (const key of ['accept', 'content-type', 'mcp-session-id', 'mcp-protocol-version', 'last-event-id']) {
@@ -44,7 +52,7 @@ export async function forwardMcpPortal(request: Request, env: Env, props: McpPor
     if (value !== null) headers.set(key, value);
   }
   headers.set('Authorization', `Bearer ${token}`);
-  const upstream = props.strict ? env.EGRESS!.fetch.bind(env.EGRESS) : send;
+  const upstream = strict ? env.EGRESS!.fetch.bind(env.EGRESS) : send;
   let response: Response;
   try {
     response = await upstream(new Request(request, { headers, redirect: 'manual' }));
