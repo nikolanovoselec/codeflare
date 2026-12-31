@@ -118,6 +118,9 @@ describe('Private Dispatcher builds', () => {
       expect((await registry.listManagementOperators({ ...query, limit: 50 })).items).toEqual([]);
       expect((await registry.getManagementOperator(saved.value.operatorId)).ok).toBe(false);
       expect(await registry.getManagementReleases(saved.value.operatorId)).toEqual([]);
+      expect(await registry.setCatalogPublication(saved.value.operatorId, { revision: 1, controlsRevision: 3,
+        releaseId: saved.value.releaseId!, publicationRevision: 0, bundleDigest: candidate.bundleDigest,
+        manifestDigest: candidate.manifestDigest, audience }, { human, platformAdmin: true })).toEqual({ ok: false, reason: 'not-found' });
       expect((await registry.resolveManagementConfiguration(saved.value.id, 'b'.repeat(64))).ok).toBe(false);
       expect(await registry.resolveManagementConfiguration(saved.value.id, ownerKey)).toMatchObject({ ok: true,
         value: { operator: { source: { kind: 'local-build' } }, release: { bundleDigest: candidate.bundleDigest } } });

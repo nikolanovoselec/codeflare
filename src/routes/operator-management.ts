@@ -66,6 +66,10 @@ const boundaryEnrollmentBody = z.strictObject({
 const audience = grant.extend({ mode: z.enum(['nobody', 'everyone', 'selected']) })
   .refine(value => value.mode === 'selected' || (!value.users.length && !value.groups.length));
 const permissions = z.strictObject({ use: audience, createPrivate: audience, schedule: audience, manageShared: audience });
+const publicationBody = z.strictObject({ revision, controlsRevision: revision, releaseId: z.string().regex(ID),
+  publicationRevision: z.number().int().nonnegative().safe(), manifestDigest: z.string().regex(/^[a-f0-9]{64}$/),
+  bundleDigest: z.string().regex(/^[a-f0-9]{64}$/),
+  audience: audience.refine(value => value.mode !== 'selected' || !!(value.users.length || value.groups.length)) });
 const controlsBody = z.strictObject({ revision: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER), managers: grant,
   permissions: permissions.optional(), capabilityLimits: capabilityLimitsSchema.optional(),
   localCompilerCommit: z.string().regex(/^[a-f0-9]{40}$/).nullable().optional(),
@@ -394,15 +398,35 @@ app.post('/operators', async c => {
 
 app.get('/operators/:operatorId', async c => {
   const operator = await managed(c, c.req.param('operatorId'));
-  const [releases, installations] = await Promise.all([
+  const context = c.get('operatorHuman');
+  const [releases, installations, publications] = await Promise.all([
     c.get('registry').getManagementReleases(operator.id), c.get('registry').getManagementInstallations(operator.id),
+    context.platformAdmin && operator.profile === 'dispatcher' ? c.get('registry').getCatalogPublications(operator.id) : undefined,
   ]);
   // A concurrent ACL change must not make the earlier authorization a data grant.
   const current = await managed(c, operator.id);
   if (current.revision !== operator.revision) throw new AppError('CONFLICT', 409, 'Operator management conflict');
+  c.header('Cache-Control', 'no-store');
   return c.json({ operator: current,
+    ...(publications && { catalog: { controlsRevision: context.controls.revision, publications } }),
     releases: releases.map(presentRelease),
     installations: installations.map(presentInstallation), grants: { managers: current.managers, invokers: current.invokers } });
+});
+
+app.post('/operators/:operatorId/publication', async c => {
+  const original = c.get('operatorHuman');
+  if (!original.platformAdmin) denied();
+  const operatorId = c.req.param('operatorId');
+  if (!ID.test(operatorId)) denied();
+  const command = await parseJsonBody(c, publicationBody);
+  const fresh = await managementContext(c, true);
+  if (!fresh.platformAdmin || fresh.human.subject !== original.human.subject || fresh.human.issuer !== original.human.issuer
+    || fresh.human.email !== original.human.email || fresh.sessionJwt !== undefined && command.audience.groups.length
+    || c.req.raw.signal.aborted) denied();
+  const publication = result(await c.get('registry').setCatalogPublication(operatorId, command, {
+    human: fresh.human, platformAdmin: fresh.platformAdmin,
+  }));
+  return c.json({ revision: publication.revision });
 });
 
 app.post('/operators/:operatorId/releases/refresh', async c => {

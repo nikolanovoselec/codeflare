@@ -34,6 +34,69 @@ beforeEach(() => {
 });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
+describe('REQ-OPERATOR-067: administrator publication', () => {
+  const dispatcher = { ...operator, profile: 'dispatcher', enabled: true };
+  const approved = { ...release, name: 'CI watch', tagName: 'v1', approved: true };
+  const pin = { ...installation, releaseId: release.id, enabled: true };
+  const current = { ...detail(), operator: dispatcher, releases: [approved, { ...release, id: 'release-2', tagName: 'v2' }], installations: [pin] };
+  it('keeps publication out of delegated management', async () => {
+    serve = url => url.pathname.endsWith('/operator-1') ? json(current) : json({ items: [dispatcher], cursor: null });
+    render(() => <OperatorManagement />);
+    await fireEvent.click(await screen.findByRole('button', { name: `Manage ${operator.repositoryUrl}` }));
+    await screen.findByRole('region', { name: 'Operator overview' });
+    expect(screen.queryByRole('region', { name: 'Catalog availability' })).toBeNull();
+  });
+  it('publishes the selected version to explicit identities, changes audience and disables without changing a shared pin', async () => {
+    const commands: Array<Record<string, unknown>> = [];
+    let conflict = false;
+    serve = (url, init) => {
+      if (url.pathname.endsWith('/publication') && init?.method === 'POST') {
+        if (conflict) return json({ code: 'CONFLICT' }, 409);
+        commands.push(JSON.parse(String(init.body)));
+        return json({ revision: commands.length });
+      }
+      const publications = commands.length ? [{ releaseId: release.id, revision: commands.length, audience: commands.at(-1)?.audience }] : [];
+      return url.pathname.endsWith('/operator-1') ? json({ ...current, catalog: { controlsRevision: 7, publications } })
+        : json({ items: [dispatcher], cursor: null });
+    };
+    render(() => <OperatorManagement isAdmin />);
+    await fireEvent.click(await screen.findByRole('button', { name: `Manage ${operator.repositoryUrl}` }));
+    const panel = () => within(screen.getByRole('region', { name: 'Catalog availability' }));
+    await screen.findByRole('region', { name: 'Catalog availability' });
+    expect(panel().queryByText(/v2/)).toBeNull();
+    await fireEvent.click(panel().getByRole('button', { name: 'Choose audience' }));
+    const submit = () => panel().getByRole('button', { name: 'Publish to Catalog' });
+    expect(submit()).toBeDisabled();
+    await fireEvent.click(panel().getByRole('radio', { name: 'Selected users or groups' }));
+    expect(submit()).toBeDisabled();
+    await fireEvent.input(panel().getByRole('searchbox'), { target: { value: 'invoker' } });
+    await fireEvent.click(panel().getByRole('checkbox', { name: 'invoker@example.test' }));
+    await fireEvent.click(submit());
+    await screen.findByText('Published to the Catalog. No one was enrolled.');
+    expect(commands).toEqual([{ revision: 3, controlsRevision: 7, publicationRevision: 0, releaseId: release.id,
+      manifestDigest: release.manifestDigest, bundleDigest: release.bundleDigest,
+      audience: { mode: 'selected', users: ['invoker@example.test'], groups: [] } }]);
+    const edit = () => panel().getByRole('button', { name: 'Edit audience' });
+    await waitFor(() => expect(edit()).toBeEnabled());
+    await fireEvent.click(edit());
+    await fireEvent.click(panel().getByRole('radio', { name: 'Everyone with Operator access' }));
+    await fireEvent.click(panel().getByRole('button', { name: 'Save audience' }));
+    await waitFor(() => expect(commands[1]).toMatchObject({ publicationRevision: 1, audience: { mode: 'everyone', users: [], groups: [] } }));
+    const disable = () => panel().getByRole('button', { name: 'Disable availability' });
+    await waitFor(() => expect(disable()).toBeEnabled());
+    conflict = true;
+    await fireEvent.click(disable());
+    await screen.findByRole('alert');
+    expect(disable()).toBeDisabled();
+    conflict = false;
+    await fireEvent.click(panel().getByRole('button', { name: 'Refresh current state' }));
+    await waitFor(() => expect(disable()).toBeEnabled());
+    await fireEvent.click(disable());
+    await waitFor(() => expect(commands[2]).toMatchObject({ publicationRevision: 2, audience: { mode: 'nobody', users: [], groups: [] } }));
+    expect(await panel().findByRole('button', { name: 'Choose audience' })).toBeEnabled();
+  });
+});
+
 describe('REQ-OPERATOR-049: management decisions and recovery', () => {
   it.each([undefined, false, true])('loads logging=%s through the public client and saves the single execution-diagnostics checkbox', async initial => {
     let loggingEnabled = initial;

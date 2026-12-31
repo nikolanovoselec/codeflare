@@ -196,7 +196,7 @@ const ManualRun: Component<Props & { item: InstalledOperator; back: () => void }
   const [preparedId, setPreparedId] = createSignal<string>();
   const [observed, setObserved] = createSignal<string>();
   const valid = () => preview()?.application?.controlVersion === 1
-    && (props.item.origin !== 'private' || preview()?.revision === props.item.revision);
+    && (props.item.origin !== 'private' && props.item.origin !== 'catalog' || preview()?.revision === props.item.revision);
   const inspect = async () => {
     const id = preparedId();
     if (!id || pending()) return;
@@ -298,7 +298,7 @@ const OperatorInstalled: Component<Props> = props => {
             <header class="operator-installed-header">
               <div class="operator-installed-identity"><div class="operator-dropdown-heading"><h4>{item.name}</h4><span>{item.version ?? 'Version unavailable'}</span></div>
                 <p>{item.installationName}</p><Show when={item.repository}><p>{item.repository}</p></Show>
-                <p><Show when={item.origin}><span>{item.origin === 'private' ? 'Private' : 'Shared'}</span> · </Show>{!item.approved ? 'Approval required' : !item.enabled ? 'Disabled' : 'Enabled'}</p>
+                <p><Show when={item.origin}><span>{item.origin === 'catalog' ? 'Catalog' : item.origin === 'private' ? 'Private' : 'Shared'}</span> · </Show>{!item.approved ? 'Approval required' : !item.enabled ? 'Disabled' : 'Enabled'}</p>
                 <Show when={item.trust === 'local-build'}><small>Local build · Publisher not verified</small></Show>
                 <Show when={item.trust === 'github-release'}><small>Verified GitHub release · {item.repositoryUrl}</small></Show>
                 <Show when={item.requestedCapabilities?.length}><small>Requests: {item.requestedCapabilities!.map(name => capabilityTitle[name] ?? name).join(', ')}</small></Show>
@@ -306,7 +306,7 @@ const OperatorInstalled: Component<Props> = props => {
               </div>
               <RoleHelp profile={item.profile} />
             </header>
-            <Show when={item.origin === 'private'} fallback={<InstalledSettings item={item} blocked={pending()} onPending={changePending} saved={message => { setNotice(message); void refetch(); }} />}>
+            <Show when={item.origin === 'private' || item.origin === 'catalog'} fallback={<InstalledSettings item={item} blocked={pending()} onPending={changePending} saved={message => { setNotice(message); void refetch(); }} />}>
               <PersonalSettings item={item} blocked={pending()} onPending={changePending} saved={message => { setNotice(message); void refetch(); }} />
             </Show>
             <footer class="operator-installed-manual" role="group" aria-label="Installed actions">
@@ -320,7 +320,7 @@ const OperatorInstalled: Component<Props> = props => {
               </Show>
             </footer>
             <Show when={!item.canInvoke}><small>Invocation permission required. Management access does not grant invocation.</small></Show>
-            <Show when={item.origin !== 'private' && !item.canManage && item.automaticRuns === null}><small>Management permission required to configure installations.</small></Show>
+            <Show when={item.origin !== 'private' && item.origin !== 'catalog' && !item.canManage && item.automaticRuns === null}><small>Management permission required to configure installations.</small></Show>
           </article>}</For>
         </Show>
         <OperatorActivityPages label="Installation pages" hasNewer={previous().length > 0} hasNext={!!current()?.cursor}

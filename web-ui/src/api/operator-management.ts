@@ -79,7 +79,10 @@ const releaseSchema = z.object({ id, operatorId: id, githubReleaseId: z.number()
 const installationSchema = z.object({ id, operatorId: id, name: z.string(), releaseId: id.nullable(), revision,
   enabled: z.boolean(), policy: policySchema.strip(), configuration: z.record(z.string(), z.json()).optional(),
   piReasoningOverride: z.enum(piReasoningLevels).optional() });
+const audienceSchema = grantSchema.extend({ mode: z.enum(['nobody', 'everyone', 'selected']) });
+const publicationSchema = z.object({ releaseId: id, revision, audience: audienceSchema });
 const detailSchema = z.object({ operator: operatorSchema, releases: z.array(releaseSchema),
+  catalog: z.object({ controlsRevision: z.number().int().nonnegative(), publications: z.array(publicationSchema).max(100) }).optional(),
   installations: z.array(installationSchema), grants: z.object({ managers: grantSchema, invokers: grantSchema }) });
 export type ManagementSummary = z.infer<typeof summarySchema>;
 export type ManagementRelease = z.infer<typeof releaseSchema>;
@@ -116,7 +119,6 @@ const choicesSchema = z.object({ allowGroups: z.boolean().optional(), canRegiste
 export type ManagementChoices = z.infer<typeof choicesSchema>;
 export const getManagementChoices = (installationId?: string) => request(
   `/options${installationId ? `?${new URLSearchParams({ installationId })}` : ''}`, choicesSchema);
-const audienceSchema = grantSchema.extend({ mode: z.enum(['nobody', 'everyone', 'selected']) });
 const permissionsSchema = z.object({ use: audienceSchema, createPrivate: audienceSchema, schedule: audienceSchema, manageShared: audienceSchema });
 export type OperatorPermissions = z.infer<typeof permissionsSchema>;
 const sourceLimitsSchema = z.strictObject({ inference: z.boolean(), githubRead: z.boolean(), githubWrite: z.boolean(),
@@ -130,6 +132,10 @@ export type ManagementAccess = z.infer<typeof accessSchema>;
 export const getManagementAccess = () => request('/access', accessSchema);
 export const saveManagementAccess = (input: ManagementAccess) => request('/access', accessSchema, input);
 export const getManagedOperator = (operatorId: string) => request(`/operators/${segment(operatorId)}`, detailSchema);
+export const setCatalogPublication = (operatorId: string, command: {
+  revision: number; controlsRevision: number; publicationRevision: number; releaseId: string;
+  bundleDigest: string; manifestDigest: string; audience: OperatorPermissions['use'];
+}) => request(`/operators/${segment(operatorId)}/publication`, z.strictObject({ revision }), command);
 export const replaceOperatorSource = (operatorId: string, input: { revision: number; repositoryUrl: string; githubPat: string }) =>
   request(`/operators/${segment(operatorId)}/source`, operatorSchema, input);
 export const configureInstallation = (installationId: string, input: { revision: number; policy: ManagementPolicy; configuration: unknown; piReasoningOverride?: PiReasoningLevel }) =>
@@ -182,7 +188,7 @@ function activityRequest<T>(suffix: string, schema: z.ZodType<T>, body?: unknown
 }
 export const getOwnedActivities = () => activityRequest('', z.object({ items: z.array(operatorActivitySummarySchema).max(100) }));
 const installedOperatorSchema = z.strictObject({ id, operatorId: id, name: z.string().max(256),
-  origin: z.enum(['private', 'shared']).optional(), requestedCapabilities: z.array(z.string().max(128)).max(32).optional(),
+  origin: z.enum(['private', 'shared', 'catalog']).optional(), requestedCapabilities: z.array(z.string().max(128)).max(32).optional(),
   trust: z.enum(['local-build', 'github-release']).optional(), repositoryUrl: z.string().max(2048).optional(),
   restriction: z.enum(['inference', 'R2 storage', 'GitHub writes', 'MCP Portal tools', 'network requests']).optional(),
   installationName: z.string().max(256), version: z.string().max(256).nullable(), revision,

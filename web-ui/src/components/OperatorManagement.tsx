@@ -6,6 +6,7 @@ import * as api from '../api/operator-management';
 import { capabilityTitle, denied, failure } from '../lib/operator-presentation';
 import { ApiError } from '../api/fetch-helper';
 import OperatorManagementActivity from './OperatorManagementActivity';
+import OperatorPublication from './OperatorPublication';
 import { activateApplicationRuns } from '../api/operator-activities';
 import { runSettingsHelp, runSettingsSaved } from './OperatorRunSettings';
 import OperatorApplicationFields from './OperatorApplicationFields';
@@ -667,6 +668,11 @@ const OperatorDetail: Component<{ detail: api.ManagementDetail; choices?: api.Ma
         <p class="operator-state">{installation()?.enabled ? 'Enabled for new runs' : installation()?.releaseId ? 'Installed — not enabled' : props.detail.installations.length > 1 && !installation() ? 'Choose an installed configuration' : 'No version installed'}</p></div></div>
       <div class="admin-routing-intro"><p class="admin-help-text">{purpose()}</p></div>
     </section>
+    <Show when={props.isAdmin && props.detail.catalog && operator().profile === 'dispatcher'}>
+      <OperatorPublication detail={props.detail} choices={props.choices} locked={props.locked} perform={props.perform}>
+        {props.feedback('publication')}
+      </OperatorPublication>
+    </Show>
     <nav class="admin-routing-nav operator-section-nav" aria-label="Operator sections">
       <button type="button" aria-pressed={section() === 'installed' ? 'true' : 'false'} onClick={() => openSection('installed')}>Installed version</button>
       <button type="button" aria-pressed={section() === 'versions' ? 'true' : 'false'} onClick={() => openSection('versions')}>Versions &amp; updates</button>

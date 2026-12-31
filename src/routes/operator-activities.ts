@@ -204,10 +204,15 @@ app.get('/installations', async c => {
   if (cursor) {
     const previous = await registry.getManagementInstallation(cursor, ownerKey);
     if (!previous.ok || previous.value.personalOwnerKey !== undefined && previous.value.personalOwnerKey !== ownerKey) return c.notFound();
-    const operator = await registry.getManagementOperator(previous.value.operatorId, ownerKey);
-    if (!operator.ok || (onboarding && operator.value.profile !== 'dispatcher')
-      || !(rights.sharedUse && canInvokeOperator(human, operator.value))
-        && (previous.value.personalOwnerKey !== undefined || !canManage(operator.value))) return c.notFound();
+    if (previous.value.catalog) {
+      const selected = await registry.resolveManagementConfiguration(cursor, ownerKey);
+      if (!selected.ok || !rights.use || !canInvokeOperator(human, selected.value.operator)) return c.notFound();
+    } else {
+      const operator = await registry.getManagementOperator(previous.value.operatorId, ownerKey);
+      if (!operator.ok || (onboarding && operator.value.profile !== 'dispatcher')
+        || !(rights.sharedUse && canInvokeOperator(human, operator.value))
+          && (previous.value.personalOwnerKey !== undefined || !canManage(operator.value))) return c.notFound();
+    }
   }
   const page = await registry.listManagementInstallationPage({ email: human.email, issuer: human.issuer, groups: [...(human.groups ?? [])],
     platformAdmin, cursor, ownerKey, ...(onboarding && { profile: 'dispatcher' }),
@@ -216,19 +221,23 @@ app.get('/installations', async c => {
   for (const installation of page.items) {
     const personal = installation.personalOwnerKey !== undefined;
     if (personal && (!ownerKey || installation.personalOwnerKey !== ownerKey)) continue;
-    const current = await registry.getManagementOperator(installation.operatorId, ownerKey);
-    if (!current.ok || (onboarding && current.value.profile !== 'dispatcher')) continue;
-    const operator = current.value;
+    const catalog = installation.catalog ? await registry.resolveManagementConfiguration(installation.id, ownerKey) : undefined;
+    if (catalog && (!catalog.ok || !personal || !rights.use || catalog.value.controlsRevision !== controls.revision
+      || catalog.value.installation.revision !== installation.revision || catalog.value.installation.releaseId !== installation.releaseId
+      || !catalog.value.operator.catalogAudience)) continue;
+    const current = catalog ? undefined : await registry.getManagementOperator(installation.operatorId, ownerKey);
+    const operator = catalog?.value.operator ?? (current?.ok ? current.value : null);
+    if (!operator || (onboarding && operator.profile !== 'dispatcher')) continue;
     const invoke = rights.sharedUse && canInvokeOperator(human, operator);
     const manage = !personal && canManage(operator);
     if (!invoke && !manage) continue;
-    const releases = await registry.getManagementReleases(operator.id, ownerKey);
-    const release = releases.find(value => value.id === installation.releaseId && value.operatorId === operator.id);
+    const release = catalog?.value.release ?? (await registry.getManagementReleases(operator.id, ownerKey))
+      .find(value => value.id === installation.releaseId && value.operatorId === operator.id);
     const approved = release?.approved === true && (operator.source?.kind !== 'local-build'
       || !!controls.localCompilerCommit && controls.localCompilerCommit === release.provenance.compilerCommit);
     // Advisory metadata may describe a disabled saved installation. Execution and
     // activation still require resolveManagementExecution at their own boundaries.
-    const selected = approved ? await registry.resolveManagementConfiguration(installation.id, ownerKey) : null;
+    const selected = catalog ?? (approved ? await registry.resolveManagementConfiguration(installation.id, ownerKey) : null);
     const selection = selected?.ok && selected.value.operator.id === operator.id
       && selected.value.operator.revision === operator.revision && selected.value.controlsRevision === controls.revision
       && selected.value.installation.id === installation.id && selected.value.installation.operatorId === operator.id
@@ -255,7 +264,7 @@ app.get('/installations', async c => {
     items.push({ id: installation.id, operatorId: operator.id, profile: operator.profile,
       name: preview?.name ?? release?.name ?? operator.name ?? operator.id,
       installationName: installation.name, revision: installation.revision, enabled: installation.enabled, approved,
-      origin: personal ? 'private' : 'shared', requestedCapabilities: release?.requestedCapabilities ?? [],
+      origin: catalog ? 'catalog' : personal ? 'private' : 'shared', requestedCapabilities: release?.requestedCapabilities ?? [],
       ...(operator.source?.kind === 'local-build' && { trust: 'local-build' }),
       ...(personal && operator.source?.kind === 'github-release' && { trust: 'github-release', repositoryUrl: operator.repositoryUrl }),
       ...(restriction && { restriction }),

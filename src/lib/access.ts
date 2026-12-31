@@ -331,6 +331,8 @@ export interface OperatorGrants {
   /** Parent-only gates on an execution selection, never an assignment from an operator. */
   useAudience?: OperatorAudience;
   scheduleAudience?: OperatorAudience;
+  /** Only the registry may replace the central runner ACL on a personal Catalog pin. */
+  catalogAudience?: OperatorAudience;
 }
 
 type OperatorGrantKind = 'manager' | 'invoker';
@@ -399,6 +401,9 @@ export function hasOperatorManagementEligibility(human: VerifiedHumanAccessClaim
 }
 
 export function canInvokeOperator(human: VerifiedHumanAccessClaims, grants: Partial<OperatorGrants> | null | undefined): boolean {
+  if (grants?.catalogAudience !== undefined) {
+    return !!grants.useAudience && inOperatorAudience(human, grants.useAudience) && inOperatorAudience(human, grants.catalogAudience);
+  }
   return (grants?.useAudience === undefined || inOperatorAudience(human, grants.useAudience))
     && resolveOperatorGrant(human, grants, 'invoker');
 }

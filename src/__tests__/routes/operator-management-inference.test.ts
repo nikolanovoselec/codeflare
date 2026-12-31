@@ -108,7 +108,7 @@ describe('management release metadata over the RPC boundary', () => {
     } }, schedule: { enabledPath: '/enabled', intervalSecondsPath: '/period' } };
     const release = { id: 'release-1', operatorId: f.operator.id, applicationJson: JSON.stringify(application) };
     Object.assign(f.registry, {
-      getManagementReleases: async () => [release], getManagementInstallations: async () => [],
+      getManagementReleases: async () => [release], getManagementInstallations: async () => [], getCatalogPublications: async () => [],
     });
     const response = await f.app.request(`https://enterprise.example.test/api/operator-management/operators/${f.operator.id}`, {}, f.env);
     expect(response.status).toBe(200);

@@ -41,6 +41,21 @@ async function fixture() {
   return { request, env, account, controls, denied, registry };
 }
 
+it('REQ-OPERATOR-045: onboarding administrators cannot grant Catalog access to a group', async () => {
+  const { request, account, registry } = await fixture();
+  account('standard', 'admin');
+  Object.assign(registry, { getManagementOperator: async () => ({ ok: true, value: { id: 'release', profile: 'dispatcher' } }),
+    setCatalogPublication: async () => ({ ok: true, value: { revision: 1 } }) });
+  const payload = { revision: 1, controlsRevision: 1, publicationRevision: 0, releaseId: 'v1',
+    bundleDigest: 'a'.repeat(64), manifestDigest: 'b'.repeat(64), audience: { mode: 'selected', users: [] as string[],
+      groups: [{ issuer: 'https://github.com', id: 'owners' }] } };
+  const path = '/management/operators/release/publication';
+  expect((await request(path, '123', payload)).status).toBe(404);
+  expect((await request(path, '123', { ...payload, audience: { mode: 'selected', users: [email], groups: [] } })).status).toBe(200);
+  account('standard');
+  expect((await request(path, '123', { ...payload, audience: { mode: 'everyone', users: [], groups: [] } })).status).toBe(404);
+});
+
 it('REQ-OPERATOR-044: onboarding GitHub imports reject missing access, branches and forged source authority', async () => {
   const { request, controls } = await fixture();
   const path = '/activities/packages/github';

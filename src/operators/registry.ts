@@ -34,7 +34,7 @@ import { hasApplicationWorkflow, sameApplicationValue, type RuntimeApplicationSt
   type ApplicationCoordinationAuthority, type ApplicationCoordinationFacts, type ApplicationExecutionRequest, type ApplicationExecutionFacts, type ApplicationExecutionRetirement } from './application-workflow';
 import { applicationWriteRepositories } from './application-configuration';
 import { activateApplicationSchedule as activateSchedule, applicationScheduleStatus as scheduleStatus, runApplicationSchedules } from './application-schedule';
-import { canInvokeOperator, canManageOperator, operatorRights, type OperatorAudience, type OperatorPermissions } from '../lib/access';
+import { canInvokeOperator, canManageOperator, inOperatorAudience, operatorRights, type OperatorAudience, type OperatorPermissions } from '../lib/access';
 import { operatorDeployment } from '../lib/operator-identity';
 import { callApplicationRecovery, inspectRecoveryRecord, recoveryInventoryPage, applicationRecoveryPrefix,
   recoveryDigest, releaseApplicationState, recoveryEntries, parseRecoveryCursor, type RecoveryInspection, type RecoveryFactsRequest, type RecoveryFacts } from './application-recovery';
@@ -180,6 +180,12 @@ export type BoundaryPublicationInput = {
 export type BoundaryPublicationReceipt = { status: 'pending' | 'published'; digest: string; externalId?: number };
 type BoundaryPublicationOutcome = { status: 'new' | 'pending' | 'published' | 'stale' | 'conflict'; externalId?: number };
 export interface ManagementAuthority { operatorRevision: number; controlsRevision: number; expiresAt: number }
+export interface CatalogPublication {
+  releaseId: string; bundleDigest: string; manifestDigest: string; audience: OperatorAudience; revision: number;
+}
+export interface PublicationCommand extends Omit<CatalogPublication, 'revision'> {
+  revision: number; controlsRevision: number; publicationRevision: number;
+}
 export interface ManagementAdmissionRequest {
   installationId: string; activityId: string; intentDigest: string;
   expectedInstallationRevision: number; expectedOperatorRevision: number; expectedControlsRevision: number; deadline: number;
@@ -209,6 +215,8 @@ function installationVisibleTo(installation: ManagementInstallation, ownerKey?: 
 export interface ManagementInstallation {
   /** Private parent binding; absence preserves central management and invocation ACLs. */
   personalOwnerKey?: string;
+  /** Only a server-created, owner-bound Catalog installation can use the publication audience. */
+  catalog?: true;
   id: string; operatorId: string; name: string; releaseId: string | null;
   revision: number; enabled: boolean; policy: ManagementPolicy;
   /** JSON object bytes cross the Durable Object RPC boundary as a string. */
@@ -226,7 +234,7 @@ interface ManagementOperatorState {
   sourceRevision: number;
 }
 export interface ManagementOperatorProjection {
-  useAudience?: OperatorAudience; scheduleAudience?: OperatorAudience;
+  useAudience?: OperatorAudience; scheduleAudience?: OperatorAudience; catalogAudience?: OperatorAudience;
   id: string; operatorId: string; revision: number; repositoryUrl: string; repositoryId: OperatorSourceId;
   name?: string; description?: string; installedGithubReleaseId?: number; installedTagName?: string; installedPublishedAt?: string; installationCount?: number;
   profile: ManagementOperatorProfile; realm: ManagementOperatorRealm; enabled: boolean;
@@ -566,6 +574,8 @@ export class OperatorRegistry extends DurableObject<{ ENCRYPTION_KEY?: string; O
       CREATE TABLE IF NOT EXISTS operator_search_schema (version INTEGER PRIMARY KEY);
       CREATE TABLE IF NOT EXISTS operator_releases (id TEXT PRIMARY KEY, operator_id TEXT NOT NULL, data TEXT NOT NULL, manifest TEXT NOT NULL);
       CREATE INDEX IF NOT EXISTS operator_release_owner ON operator_releases(operator_id,id);
+      CREATE TABLE IF NOT EXISTS operator_publications (operator_id TEXT NOT NULL, release_id TEXT NOT NULL,
+        data TEXT NOT NULL, PRIMARY KEY(operator_id, release_id));
       CREATE TABLE IF NOT EXISTS operator_installations (id TEXT PRIMARY KEY, operator_id TEXT NOT NULL, name TEXT NOT NULL, enabled INTEGER NOT NULL, data TEXT NOT NULL, UNIQUE(operator_id,name));
       CREATE INDEX IF NOT EXISTS operator_installation_owner ON operator_installations(operator_id,id);
       CREATE TABLE IF NOT EXISTS operator_bytes (digest TEXT NOT NULL, part INTEGER NOT NULL, bytes BLOB NOT NULL, PRIMARY KEY(digest,part));
@@ -1089,7 +1099,7 @@ export class OperatorRegistry extends DurableObject<{ ENCRYPTION_KEY?: string; O
   }
 
   /** Expiry and operator revision fence grant/source changes across every asynchronous boundary. */
-  private managementFence(state: ManagementOperatorState | null, authority: ManagementAuthority): OperatorRegistryResult<never> | null {
+  private managementFence(state: Pick<ManagementOperatorState, 'revision'> | null, authority: ManagementAuthority): OperatorRegistryResult<never> | null {
     if (!state) return { ok: false, reason: 'not-found' };
     if (!Number.isFinite(authority.expiresAt) || authority.expiresAt <= Date.now()) return { ok: false, reason: 'authority-expired' };
     if (state.revision !== authority.operatorRevision || this.managementControls().revision !== authority.controlsRevision) return { ok: false, reason: 'revision-conflict' };
@@ -1228,8 +1238,16 @@ export class OperatorRegistry extends DurableObject<{ ENCRYPTION_KEY?: string; O
     }
     // Management eligibility (even administrator) is never an owner credential.
     if (query.useEligible && query.ownerKey && /^[a-f0-9]{64}$/.test(query.ownerKey)) {
-      visible.push(`(json_extract(i.data, '$.personalOwnerKey')=? AND ${invoke})`);
-      params.push(query.ownerKey, principals);
+      // Catalog copies use their version audience, never the central installation's invokers.
+      const published = `EXISTS (SELECT 1 FROM operator_publications p WHERE p.operator_id=i.operator_id
+        AND p.release_id=json_extract(i.data, '$.releaseId') AND (
+          json_extract(p.data, '$.audience.mode')='everyone' OR (json_extract(p.data, '$.audience.mode')='selected' AND (
+            EXISTS (SELECT 1 FROM json_each(p.data, '$.audience.users') WHERE value=?) OR
+            EXISTS (SELECT 1 FROM json_each(p.data, '$.audience.groups') g WHERE json_extract(g.value, '$.issuer')=?
+              AND json_extract(g.value, '$.id') IN (SELECT value FROM json_each(?)))))))`;
+      visible.push(`(json_extract(i.data, '$.personalOwnerKey')=? AND (
+        (json_type(i.data, '$.catalog') IS NULL AND ${invoke}) OR (json_type(i.data, '$.catalog')='true' AND ${published})))`);
+      params.push(query.ownerKey, principals, query.email.trim().toLowerCase(), query.issuer, JSON.stringify(query.groups));
     }
     if (!visible.length) return { items: [], cursor: null };
     clauses.push(`(${visible.join(' OR ')})`, 'i.id>?'); params.push(query.cursor ?? '');
@@ -1250,9 +1268,10 @@ export class OperatorRegistry extends DurableObject<{ ENCRYPTION_KEY?: string; O
   private parseManagementInstallation(data: string): ManagementInstallation {
     // Publish only the installation contract, never arbitrary persisted fields.
     const { id, operatorId, name, releaseId, revision, enabled, policy, configurationJson, configuration,
-      personalOwnerKey, piReasoningOverride, approvedSourceRevision } = JSON.parse(data) as ManagementInstallation & { configuration?: unknown };
+      personalOwnerKey, catalog, piReasoningOverride, approvedSourceRevision } = JSON.parse(data) as ManagementInstallation & { configuration?: unknown };
     const parsed: ManagementInstallation = { id, operatorId, name, releaseId, revision, enabled, policy,
       configurationJson, approvedSourceRevision, ...(personalOwnerKey !== undefined && { personalOwnerKey }),
+      ...(catalog === true && { catalog }),
       ...(piReasoningOverride !== undefined && { piReasoningOverride }) };
     if (parsed.policy.inference !== undefined && !inferencePolicySchema.safeParse(parsed.policy.inference).success) {
       throw new ValidationError('Invalid installation inference policy');
@@ -1288,6 +1307,13 @@ export class OperatorRegistry extends DurableObject<{ ENCRYPTION_KEY?: string; O
       enabled=excluded.enabled, data=excluded.data`, value.id, value.operatorId, nameKey, Number(value.enabled), stored);
     sql.exec('INSERT INTO operator_configuration_history VALUES(?,?,?)', value.id, value.revision, stored);
     if (value.personalOwnerKey !== undefined) return;
+    // Losing the last enabled central pin withdraws this version. Re-enable cannot silently republish it.
+    if (!value.enabled) sql.exec(`UPDATE operator_publications AS p SET data=json_set(data,
+      '$.revision', json_extract(data, '$.revision')+1, '$.audience', json(?))
+      WHERE operator_id=? AND json_extract(data, '$.audience.mode')!='nobody' AND NOT EXISTS (
+        SELECT 1 FROM operator_installations i WHERE i.operator_id=p.operator_id AND i.enabled=1
+          AND json_type(i.data, '$.personalOwnerKey') IS NULL AND json_extract(i.data, '$.releaseId')=p.release_id)`,
+      JSON.stringify({ mode: 'nobody', users: [], groups: [] }), value.operatorId);
     sql.exec(`UPDATE operator_catalog SET enabled=EXISTS(SELECT 1 FROM operator_installations WHERE operator_id=? AND ${centralInstallation} AND enabled=1) WHERE id=?`, value.operatorId, value.operatorId);
     const state = sql.exec<{ data: string }>('SELECT data FROM operator_catalog WHERE id=?', value.operatorId).one();
     this.indexManagementSearch(JSON.parse(state.data) as ManagementOperatorState);
@@ -1381,9 +1407,81 @@ export class OperatorRegistry extends DurableObject<{ ENCRYPTION_KEY?: string; O
     }
   }
 
+  private catalogPublication(operatorId: string, releaseId: string): CatalogPublication | undefined {
+    const row = this.ctx.storage.sql.exec<{ data: string }>('SELECT data FROM operator_publications WHERE operator_id=? AND release_id=?',
+      operatorId, releaseId).toArray()[0];
+    return row && JSON.parse(row.data) as CatalogPublication;
+  }
+
+  /** Administrator detail only. No user configurations, credentials or Activity data. */
+  async getCatalogPublications(operatorId: string): Promise<CatalogPublication[]> {
+    if (!this.managementState(operatorId)) return [];
+    return this.ctx.storage.sql.exec<{ data: string }>('SELECT data FROM operator_publications WHERE operator_id=? ORDER BY release_id',
+      operatorId).toArray().map(row => JSON.parse(row.data) as CatalogPublication);
+  }
+
+  private publishable(state: ManagementOperatorState, release: ManagementRelease, manifestJson: string, controls: ManagementControls): boolean {
+    if (state.profile !== 'dispatcher' || state.privateOwnerKey || !controls.permissions || !controls.capabilityLimits
+      || !state.approvedWorkflow || !release.approved || release.applicationVersion !== 3 || !release.githubReleaseId
+      || release.operatorId !== state.id || release.sourceRevision !== state.sourceRevision || release.repositoryId !== state.repositoryId
+      || release.provenance.workflowId !== state.approvedWorkflow.id || release.provenance.workflowRef !== state.approvedWorkflow.ref
+      || !/^[a-f0-9]{40}$/.test(release.provenance.compilerCommit ?? '') || !this.withinManagementCeiling(state.policy)
+      || !release.requestedCapabilities.every(name => state.policy.capabilities.includes(name))) return false;
+    const manifest = parsePinnedOperatorManifest(manifestJson, state.repositoryUrl);
+    if (manifest.artifact.sha256 !== release.bundleDigest || manifest.profile !== 'dispatcher'
+      || !sameApplicationValue(manifest.requiredCapabilities, release.requestedCapabilities)
+      || sourceRestriction(controls.capabilityLimits.curated, release.requestedCapabilities, !!manifest.application?.githubWriteRepositoriesPath)) return false;
+    return this.ctx.storage.sql.exec(`SELECT id FROM operator_installations WHERE operator_id=? AND ${centralInstallation}
+      AND enabled=1 AND json_extract(data, '$.releaseId')=? AND json_extract(data, '$.approvedSourceRevision')=?
+      AND EXISTS (SELECT 1 FROM operator_bytes WHERE digest=?) LIMIT 1`, state.id, release.id, state.sourceRevision, release.bundleDigest).toArray().length > 0;
+  }
+
+  async setCatalogPublication(operatorId: string, command: PublicationCommand,
+    actor: { platformAdmin: boolean; human: VerifiedHumanAccessClaims }): Promise<OperatorRegistryResult<{ revision: number }>> {
+    const mode = operatorDeployment(this.env as Env);
+    if (!mode || !actor.platformAdmin) return { ok: false, reason: 'not-found' };
+    this.managementSchema();
+    return this.ctx.storage.transactionSync(() => {
+      const state = this.managementState(operatorId);
+      if (!state || state.profile !== 'dispatcher') return { ok: false, reason: 'not-found' };
+      const fence = this.managementFence(state, { operatorRevision: command.revision, controlsRevision: command.controlsRevision,
+        expiresAt: actor.human.expiresAt * 1000 });
+      if (fence) return fence;
+      const { releaseId, audience, bundleDigest, manifestDigest } = command;
+      const previous = this.catalogPublication(operatorId, releaseId);
+      if ((previous?.revision ?? 0) !== command.publicationRevision) return { ok: false, reason: 'revision-conflict' };
+      for (const group of audience.groups) {
+        if (mode !== 'enterprise') return { ok: false, reason: 'not-found' };
+        if (previous?.audience.groups.some(saved => saved.id === group.id && saved.issuer === group.issuer)) continue;
+        if (group.issuer !== actor.human.issuer || !actor.human.groups?.includes(group.id)) return { ok: false, reason: 'not-found' };
+      }
+      const sql = this.ctx.storage.sql;
+      const row = sql.exec<{ data: string; manifest: string }>('SELECT data,manifest FROM operator_releases WHERE operator_id=? AND id=?',
+        operatorId, releaseId).toArray()[0];
+      if (!row) return { ok: false, reason: 'not-found' };
+      const release = JSON.parse(row.data) as ManagementRelease;
+      if (release.id !== releaseId || release.bundleDigest !== bundleDigest || release.manifestDigest !== manifestDigest
+        || (audience.mode === 'nobody' ? !previous : !this.publishable(state, release, row.manifest, this.managementControls()))) {
+        return { ok: false, reason: 'artifact-unapproved' };
+      }
+      const value: CatalogPublication = { releaseId, audience, bundleDigest, manifestDigest, revision: command.publicationRevision + 1 };
+      sql.exec('INSERT OR REPLACE INTO operator_publications VALUES(?,?,?)', operatorId, releaseId, JSON.stringify(value));
+      return { ok: true, value: { revision: value.revision } };
+    });
+  }
+
+  private activePublication(state: ManagementOperatorState, release: ManagementRelease, manifestJson: string, controls: ManagementControls) {
+    const publication = this.catalogPublication(state.id, release.id);
+    const mode = operatorDeployment(this.env as Env);
+    if (!mode || !publication || publication.releaseId !== release.id || publication.audience.mode === 'nobody'
+      || mode === 'onboarding' && publication.audience.groups.length || publication.bundleDigest !== release.bundleDigest
+      || publication.manifestDigest !== release.manifestDigest || !this.publishable(state, release, manifestJson, controls)) return null;
+    return publication;
+  }
+
   private savePersonalPin(state: ManagementOperatorState, release: ManagementRelease, personalOwnerKey: string,
-    name: string, policy: ManagementPolicy): ManagementInstallation {
-    const value: ManagementInstallation = { id: crypto.randomUUID(), operatorId: state.id, personalOwnerKey, name,
+    name: string, policy: ManagementPolicy, catalog = false): ManagementInstallation {
+    const value: ManagementInstallation = { id: crypto.randomUUID(), operatorId: state.id, personalOwnerKey, name, ...(catalog && { catalog: true }),
       releaseId: release.id, revision: 1, enabled: false, policy, configurationJson: '{}', approvedSourceRevision: state.sourceRevision };
     this.saveInstallation(value);
     return value;
@@ -1453,15 +1551,16 @@ export class OperatorRegistry extends DurableObject<{ ENCRYPTION_KEY?: string; O
 
   /** Parent-only creation from an already approved Dispatcher release. No ACL, policy or owner input from a package. */
   async createPersonalInstallation(input: { human: VerifiedHumanAccessClaims; operatorId: string; releaseId: string;
-    revision: number; controlsRevision: number; name: string }): Promise<OperatorRegistryResult<ManagementInstallation>> {
+    revision: number; controlsRevision: number; name: string; publicationRevision?: number }): Promise<OperatorRegistryResult<ManagementInstallation>> {
     const personalOwnerKey = await operatorOwnerKey(input.human);
     this.managementSchema();
     return this.ctx.storage.transactionSync(() => {
       const state = this.managementState(input.operatorId);
       const controls = this.managementControls();
       const rights = operatorRights(input.human, controls, operatorDeployment(this.env as Env) === 'onboarding');
-      if (!state || state.profile !== 'dispatcher' || !rights.use || !rights.createPrivate || !controls.capabilityLimits
-        || !canInvokeOperator(input.human, state)) return { ok: false, reason: 'not-found' };
+      const catalog = input.publicationRevision !== undefined;
+      if (!state || state.profile !== 'dispatcher' || !rights.use || !controls.capabilityLimits
+        || !catalog && (!rights.createPrivate || !canInvokeOperator(input.human, state))) return { ok: false, reason: 'not-found' };
       const fence = this.managementFence(state, { operatorRevision: input.revision, controlsRevision: input.controlsRevision,
         expiresAt: input.human.expiresAt * 1000 });
       if (fence) return fence;
@@ -1472,8 +1571,13 @@ export class OperatorRegistry extends DurableObject<{ ENCRYPTION_KEY?: string; O
         input.releaseId, state.id).toArray()[0];
       if (!row) return { ok: false, reason: 'not-found' };
       const release = JSON.parse(row.data) as ManagementRelease;
+      if (catalog) {
+        const publication = this.activePublication(state, release, row.manifest, controls);
+        if (!publication || !inOperatorAudience(input.human, publication.audience)) return { ok: false, reason: 'not-found' };
+        if (publication.revision !== input.publicationRevision) return { ok: false, reason: 'revision-conflict' };
+      }
       if (!release.approved || release.applicationVersion !== 3 || release.sourceRevision !== state.sourceRevision
-        || release.repositoryId !== state.repositoryId || sourceRestriction(controls.capabilityLimits.private,
+        || release.repositoryId !== state.repositoryId || sourceRestriction(catalog ? controls.capabilityLimits.curated : controls.capabilityLimits.private,
           release.requestedCapabilities, !!JSON.parse(row.manifest).application?.githubWriteRepositoriesPath)
         || !sql.exec('SELECT part FROM operator_bytes WHERE digest=? LIMIT 1', release.bundleDigest).toArray().length) {
         return { ok: false, reason: 'artifact-unapproved' };
@@ -1485,7 +1589,7 @@ export class OperatorRegistry extends DurableObject<{ ENCRYPTION_KEY?: string; O
         AND lower(json_extract(data, '$.name'))=lower(?) LIMIT 1`, state.id, personalOwnerKey, name).toArray().length) {
         return { ok: false, reason: 'already-exists' };
       }
-      return { ok: true, value: this.savePersonalPin(state, release, personalOwnerKey, name, policy) };
+      return { ok: true, value: this.savePersonalPin(state, release, personalOwnerKey, name, policy, catalog) };
     });
   }
 
@@ -1497,7 +1601,7 @@ export class OperatorRegistry extends DurableObject<{ ENCRYPTION_KEY?: string; O
       if (!selected.ok) return selected;
       const { installation, operator, manifestJson } = selected.value;
       if (installation.personalOwnerKey !== ownerKey || !canInvokeOperator(human, operator)) return { ok: false, reason: 'not-found' };
-      const fence = this.managementFence(this.managementState(installation.operatorId, ownerKey), authority);
+      const fence = this.managementFence(operator, authority);
       if (fence) return fence;
       if (installation.revision !== revision) return { ok: false, reason: 'revision-conflict' };
       const normalized = this.managementConfiguration(configurationJson);
@@ -1562,11 +1666,11 @@ export class OperatorRegistry extends DurableObject<{ ENCRYPTION_KEY?: string; O
     if (!before || before.personalOwnerKey !== ownerKey) return { ok: false, reason: 'not-found' };
     let verified: ManagementExecutionSelection | undefined;
     if (enabled && this.managementState(before.operatorId, ownerKey)?.profile === 'dispatcher') {
-      const fence = this.managementFence(this.managementState(before.operatorId, ownerKey), authority);
-      if (fence) return fence;
       if (before.revision !== expectedRevision) return { ok: false, reason: 'revision-conflict' };
       const selected = this.managementSelection(installationId, ownerKey);
       if (!selected.ok) return selected;
+      const fence = this.managementFence(selected.value.operator, authority);
+      if (fence) return fence;
       verified = selected.value;
       try { await this.verifiedApplication(verified); }
       catch (error) {
@@ -1580,7 +1684,9 @@ export class OperatorRegistry extends DurableObject<{ ENCRYPTION_KEY?: string; O
       const installation = this.managementInstallation(installationId, ownerKey);
       if (!installation || installation.personalOwnerKey !== ownerKey) return { ok: false, reason: 'not-found' };
       const state = this.managementState(installation.operatorId, ownerKey);
-      const fence = this.managementFence(state, authority);
+      const current = installation.catalog ? this.managementSelection(installationId, ownerKey) : undefined;
+      if (current && !current.ok) return current;
+      const fence = this.managementFence(current?.value.operator ?? state, authority);
       if (fence) return fence;
       if (installation.revision !== expectedRevision) return { ok: false, reason: 'revision-conflict' };
       if (enabled) {
@@ -1739,11 +1845,18 @@ export class OperatorRegistry extends DurableObject<{ ENCRYPTION_KEY?: string; O
       return { ok: false, reason: 'artifact-unapproved' };
     }
     // Only registry-owned bindings determine trust. A submitted realm, name or configuration never does.
-    const sourceLimits = installation.personalOwnerKey ? controls.capabilityLimits?.private : controls.capabilityLimits?.curated;
+    const publication = installation.catalog ? this.activePublication(state, release, row.manifest, controls) : null;
+    if (installation.catalog && (!installation.personalOwnerKey || !publication)) return { ok: false, reason: 'disabled' };
+    const sourceLimits = installation.personalOwnerKey && !publication ? controls.capabilityLimits?.private : controls.capabilityLimits?.curated;
     if (installation.personalOwnerKey && (!sourceLimits || !controls.permissions)) return { ok: false, reason: 'not-found' };
     if (requireEnabled && sourceLimits && sourceRestriction(sourceLimits, release.requestedCapabilities,
       !!JSON.parse(row.manifest).application?.githubWriteRepositoriesPath)) return { ok: false, reason: 'disabled' };
     const operator = managementProjection(state, true);
+    if (publication) {
+      // Both counters only increase for this pin. Fence stale admissions without invalidating central schedules.
+      operator.revision += publication.revision;
+      operator.catalogAudience = publication.audience;
+    }
     if (controls.permissions) {
       operator.useAudience = controls.permissions.use;
       operator.scheduleAudience = controls.permissions.schedule;

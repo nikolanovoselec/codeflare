@@ -6,6 +6,8 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 
 ## 2026-12-31
 
+- REQ-OPERATOR-043/045/046/067: Make Catalog publication an administrator decision per approved, enabled Dispatcher version. Fence audience changes against personal starts without changing central runner grants or personal pins.
+
 - REQ-OPERATOR-044/046/220: Add the private import picker. Verify GitHub releases with the owner’s read connection, exact source compiler pin and approved workflow before creating a disabled personal copy. Uploaded builds remain a separate trust decision.
 
 - REQ-OPERATOR-043/044/220: Allow eligible creators to import reproducible Dispatcher builds as disabled personal copies under an administrator compiler policy. ZIPs and direct files have the same limits and never establish verified GitHub origin.

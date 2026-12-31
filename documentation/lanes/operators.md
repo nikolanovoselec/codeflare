@@ -187,6 +187,16 @@ A definition describes the trusted source, policy and audience. An approved rele
 
 A personal checkpoint belongs to its installation across runs. When an application explicitly coordinates work in the same authorized repository scope, another installation may see its coordination message, not the private value or journal. This also applies to a second installation owned by the same human. Changing installations or versions cannot release an unresolved write. Resolve the original evidence before retrying. Saving a configuration does not activate a schedule.
 
+### Publish one version to the Catalog
+
+In **Administration → Operators → Catalog**, open the Dispatcher and check **Catalog availability**. For a registered GitHub source, first install and enable the approved version in a shared configuration. This checks the package but does not publish it. Only an administrator can publish, even if a manager is also a runner.
+
+1. Check the version and bundle digest. If several versions are enabled, choose the exact one to share. Review **Access & Permissions** first: global Use and curated capability limits must be set.
+2. Select **Choose audience**. **Everyone with Operator access** still requires Use. **Selected users or groups** narrows that set. Search for users or verified Enterprise groups and remove selections with the × button. Onboarding supports users only.
+3. Choose **Publish to Catalog**. Publication grants no access to the shared configuration, its credentials or history. It does not enroll anyone, change a personal version, start a run or arm a schedule. Publish updates separately.
+
+Use **Edit audience** to narrow access, or **Disable availability** to withdraw the version. People who lose access cannot start new work with that version. Their pins are not replaced. The shared runner grant and central workflows are unchanged. Disabling or replacing the last enabled shared configuration on that version also withdraws it. Re-enabling the shared configuration does not republish it. After a conflict, refresh current state, check the exact version and review the audience again.
+
 ### Import from GitHub
 
 In **My Operators → Import → Import from GitHub**, enter the canonical `https://github.com/owner/repository` URL. This requires Use, Create private and administrator-set private limits. Connect your own GitHub account with read access to Contents and Actions, including for a public repository: the build artifact must be downloadable. The credential stays in your connection. The package receives no token, repository grants or manager access.
