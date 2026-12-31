@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
-import { FlueApiError, init, type DispatchReceipt } from '@flue/runtime';
+import { FlueApiError, init, type AgentReply, type DispatchReceipt } from '@flue/runtime';
+import { createAgentRouter } from '@flue/runtime/routing';
 import { Operator } from './agents/operator';
 
 export interface PreparedAssessment {
@@ -70,9 +71,37 @@ async function admittedInstance(prepared: PreparedAssessment, receipt: Assessmen
   return client;
 }
 
-export async function readAssessment(prepared: PreparedAssessment, receipt: AssessmentReceipt, signal?: AbortSignal) {
+// Keep this router private. FlueClient.read renews a 30s wait while the same
+// instance calls Activity for models and tools. Those overlapping calls can
+// exhaust Workers' subrequest depth. The public Flue protocol also supports a
+// single immediate status read; the existing Activity wake owns the next one.
+const submissions = createAgentRouter(Operator);
+
+async function observeSubmission(receipt: AssessmentReceipt, signal?: AbortSignal): Promise<AgentReply | null> {
+  const response = await submissions.request(`/${receipt.id}/submissions/${receipt.submissionId}`, { signal });
+  if ((response.status !== 200 && response.status !== 202) || response.headers.get('flue-protocol') !== '1') {
+    await response.body?.cancel().catch(() => {});
+    if (!response.ok) throw new FlueApiError(response.status, {});
+    throw new AssessmentMismatch('Assessment protocol mismatch');
+  }
+  if (response.status === 202) {
+    const pending = await response.json<{ submissionId: number; status: string }>();
+    if (pending?.submissionId !== receipt.submissionId || !['queued', 'placed'].includes(pending.status)
+      || Object.keys(pending).length !== 2) throw new AssessmentMismatch('Assessment pending status mismatch');
+    return null;
+  }
+  const reply = await response.json<AgentReply>();
+  if (reply?.status !== 'done' && reply?.status !== 'unanswered') throw new AssessmentMismatch('Assessment status mismatch');
+  return reply;
+}
+
+export async function readAssessment(prepared: PreparedAssessment, receipt: AssessmentReceipt, signal?: AbortSignal,
+  mode: 'observe' | 'after-abort' = 'observe') {
   const client = await admittedInstance(prepared, receipt, signal);
-  const reply = await client.read(receipt, { signal });
+  // Only a fenced cancellation waits for abort confirmation, under its own short deadline.
+  const reply = mode === 'after-abort' ? await client.read(receipt, { signal }) : await observeSubmission(receipt, signal);
+  signal?.throwIfAborted();
+  if (reply === null) return null;
   if (reply.requestId !== receipt.requestId || reply.submissionId !== receipt.submissionId) {
     throw new AssessmentMismatch('Assessment settlement mismatch');
   }

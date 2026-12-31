@@ -111,14 +111,17 @@ export function registerNativeDispatcherCases(index: number, transport: typeof f
           const wrong = { ...receipt, requestId: crypto.randomUUID() };
           await expect(abortAssessment(payload, wrong)).rejects.toThrow();
           await expect(readAssessment(payload, wrong)).rejects.toThrow();
-          const reply = await readAssessment(payload, receipt, AbortSignal.timeout(10_000));
+          // The test recipient can await the run. Activity must only observe its current status.
+          const settled = await init(Operator, { id }).read(receipt, { signal: AbortSignal.timeout(10_000) });
+          const reply = await readAssessment(payload, receipt, AbortSignal.timeout(5000));
+          expect(reply).toEqual(settled);
           expect(reply).toMatchObject({ status: 'done', submissionId: first.submissionId, requestId, data: { assessment: answer } });
           const history = await init(Operator, { id }).entries({ order: 'ascending' });
           expect(history.items.filter(entry => entry.kind === 'flue.message')).toHaveLength(1);
           expect(conversations).toHaveLength(3);
           expect(conversations.at(-1)).toContain('v3');
           expect(conversations.at(-1)).toContain('v4');
-          expect(reply.data).toEqual({ assessment: answer });
+          expect(reply?.data).toEqual({ assessment: answer });
           expect(conversations[0]).toContain(`Cite a published release for ${repository}`);
           expect(conversations[0]).toContain(`Read the latest stable release for ${repository}`);
           expect(conversations.at(-1)).toContain(answer.quote);
@@ -142,7 +145,7 @@ export function registerNativeDispatcherCases(index: number, transport: typeof f
           const originals = [...facts.get(receipt.id)!.values()];
           expect(originals).toMatchObject([{ tag: 'v3' }, { tag: 'v4' }]);
           const report = await child(repository, { kind: 'settled', repository,
-            evidence: originals[0], answer: reply.data.assessment }, 1, run);
+            evidence: originals[0], answer: reply?.data.assessment }, 1, run);
           expect(await report.json()).toEqual({ repository, tag: 'v3', summary: `Release for ${repository}`,
             source: `https://api.github.com/repos/${repository}/releases/latest`, quote: `Fix for ${repository}.` });
         }
@@ -170,6 +173,7 @@ export function registerNativeDispatcherCases(index: number, transport: typeof f
         const payload = prepareAssessment({ ...grant('failed', 'acme/a'), model: 'offline-failed/brief',
           instructions: 'Read one release', tools: [{ name: 'read_release', description: 'Read one release' }] }, 'Summarize acme/a');
         const receipt = await dispatchAssessment(payload);
+        await init(Operator, { id: payload.id }).read(receipt, { signal: AbortSignal.timeout(5000) });
         const result = await readAssessment(payload, receipt, AbortSignal.timeout(5000));
         expect(result).toMatchObject({ requestId: payload.requestId, submissionId: receipt.submissionId,
           status: 'unanswered', reason: 'model_error', text: '', data: {} });
@@ -192,6 +196,10 @@ export function registerNativeDispatcherCases(index: number, transport: typeof f
       try {
         const receipt = await dispatchAssessment(payload);
         await within(gate.entered, 'tool authorization', 5000);
+        // A live tool cannot complete until released. Its parent's status request must
+        // finish independently, without stopping the tool or starting another run.
+        await expect(within(readAssessment(payload, receipt, AbortSignal.timeout(4000)),
+          'one pending submission observation', 3000)).resolves.toBeNull();
         const controller = new AbortController();
         const pending = readAssessment(payload, receipt, controller.signal);
         controller.abort(new Error('Observer gone'));
@@ -200,11 +208,14 @@ export function registerNativeDispatcherCases(index: number, transport: typeof f
         // the placed root. The adapter itself never submits a second message.
         const client = init(Operator, { id });
         const queued = await client.dispatch({ message: 'Not for delivery', whenBusy: 'followUp' });
+        await expect(within(readAssessment(payload, receipt, AbortSignal.timeout(4000)),
+          'original submission while a follow-up is queued', 3000)).resolves.toBeNull();
         expect(await client.abortSubmission(queued)).toBe('aborted');
         expect(await client.read(queued, { signal: AbortSignal.timeout(5000) })).toMatchObject({ status: 'unanswered', reason: 'aborted' });
         authorized.delete(id);
         await within(abortAssessment(payload, receipt), 'durable cancellation', 5000);
         gate.release();
+        await client.read(receipt, { signal: AbortSignal.timeout(5000) });
         await expect(readAssessment(payload, receipt, AbortSignal.timeout(5000)))
           .resolves.toMatchObject({ status: 'unanswered', reason: 'aborted', submissionId: receipt.submissionId, data: {} });
         expect(reads).toEqual([]);

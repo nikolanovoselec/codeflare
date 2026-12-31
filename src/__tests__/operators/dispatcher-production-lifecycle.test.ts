@@ -140,6 +140,41 @@ describe('REQ-OPERATOR-230: private application lifecycle', () => {
       expect(f.sent).toEqual([]);
     }, { ...options, applicationPlan: () => dispatch }));
 
+  it('yields pending assessments to the existing wake and settles only the original receipt', () => fixture(async f => {
+    let admitted: assessments.AssessmentReceipt | undefined;
+    let ready = false;
+    vi.spyOn(assessments, 'dispatchAssessment').mockImplementation(async ({ id, requestId }) => {
+      if (admitted) throw Error('Repeated submission');
+      admitted = { id, requestId, submissionId: 7 } as assessments.AssessmentReceipt;
+      return admitted;
+    });
+    vi.spyOn(assessments, 'readAssessment').mockImplementation(async (_, receipt) => {
+      if (!admitted || receipt.id !== admitted.id || receipt.requestId !== admitted.requestId
+        || receipt.submissionId !== admitted.submissionId) throw Error('Foreign receipt');
+      if (!ready) return null;
+      return { requestId: receipt.requestId, submissionId: receipt.submissionId, status: 'done' as const,
+        text: '', data: { assessment: { proposal: 'Review' } } };
+    });
+    expect(await start(f)).toMatchObject({ ok: true, state: { status: 'running' } });
+    const cold = f.restart();
+    await cold.reconcileDispatcherLease({ generation: 1 });
+    expect(await cold.getDispatcherDiagnostics(f.proof.ownerKey)).toMatchObject({ parent: {
+      reconciliationInFlight: false, executionStatus: 'running', lease: { receiptPresent: true } } });
+    expect(await cold.getDispatcherDiagnosticsV2(f.proof.ownerKey, { view: 'summary' })).toMatchObject({ status: 200,
+      value: { diagnosis: { settlement: 'pending', firstFailure: null, nextCheck: 'inspect-pending-handoff' } } });
+    expect(await cold.collectBrowserResult()).toEqual({ ok: false, reason: 'not-ready' });
+    expect(await f.nextAlarm()).not.toBeNull();
+    ready = true;
+    await cold.reconcileDispatcherLease({ generation: 1 });
+    expect(await cold.collectBrowserResult()).toMatchObject({ ok: true, detail: { result: { report: 'Review' } } });
+    expect(f.sent).toEqual([]);
+  }, { ...options, applicationPlan: body => {
+    if (body.kind === 'prepare') return dispatch;
+    if (body.kind !== 'settled') throw Error('Unexpected delivery');
+    const settlement = body.settlement as { assessment: { proposal: string } };
+    return { kind: 'complete', checkpoint: null, result: { report: settlement.assessment.proposal } };
+  } }));
+
   it.each([false, true])('REQ-OPERATOR-007: a changed default fences a cold pending assessment (delegated=%s)', delegated =>
     fixture(async f => {
       vi.spyOn(assessments, 'dispatchAssessment').mockImplementation(async ({ id, requestId }) =>

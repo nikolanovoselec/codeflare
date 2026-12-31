@@ -2511,6 +2511,7 @@ export class OperatorActivity extends Agent {
           this.#recordDiagnostic(generation, 'settlement', 'unknown', 'continuation-not-ready', error, correlation);
           return; // Losing a read never sends another message.
         }
+        if (reply === null) return; // Pending: release this invocation, retaining the receipt and scheduled wake.
         // A confirmed interruption is not an accounted failed row. Preserve its
         // reason through the fence without allowing collection or another send.
         if (reply.requestId === receipt.requestId && reply.submissionId === receipt.submissionId
@@ -2743,8 +2744,8 @@ export class OperatorActivity extends Agent {
     try {
       const signal = AbortSignal.timeout(5000);
       await abortAssessment(assessment, receipt, signal);
-      const reply = await readAssessment(assessment, receipt, signal);
-      if (reply.status !== 'unanswered' || reply.reason !== 'aborted' || reply.requestId !== receipt.requestId
+      const reply = await readAssessment(assessment, receipt, signal, 'after-abort');
+      if (reply?.status !== 'unanswered' || reply.reason !== 'aborted' || reply.requestId !== receipt.requestId
         || reply.submissionId !== receipt.submissionId || reply.text !== '' || Object.keys(reply.data).length) return;
       const confirmed = await this.ctx.storage.transaction(async tx => {
         const live = await tx.get<DispatcherLease>(DISPATCHER_LEASE);
