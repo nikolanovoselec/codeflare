@@ -209,7 +209,7 @@ async function checkReady({ checkStartup = false, preexistingManager = false, ad
   const ids = plugins.map(({ id }) => id);
   assert.ok(ids.includes('files') && ids.includes('pi-web.terminal'), 'retain stock Files and required Terminal');
   assert.ok(!ids.includes('git') && !ids.includes('workflows'), 'stock browser manifest must not advertise Git or Workflows');
-  for (const id of ['info', 'updates', 'mcp-manager', 'workspace-tasks', 'relays']) {
+  for (const id of ['info', 'updates', 'mcp-manager', 'workspace-tasks', 'relays', 'relays-beta']) {
     assert.ok(!ids.includes(id), `stock browser manifest must not load disabled panel: ${id}`);
   }
 
@@ -493,10 +493,13 @@ try {
   writeFileSync(join(userManager, 'package.json'), JSON.stringify({ name: '@jmfederico/pi-mcp-manager', version: '1.0.0' }));
   // Fresh stock runtime state, as when this profile is restored in a new container.
   rmSync(join(runtimeDir, 'data'), { recursive: true, force: true });
-  writeFileSync(settingsPath, JSON.stringify({ ...savedSettings, packages: [...savedSettings.packages, userManager] }));
+  // REQ-AGENT-274 AC6: restoring a registered beta package must not expose its Relays panel.
+  const relayBeta = join(bundled, 'relays-beta');
+  writeFileSync(settingsPath, JSON.stringify({ ...savedSettings, packages: [...savedSettings.packages, userManager, relayBeta] }));
   services = createPiWebServices(options);
   await verifyColdHealthRecovery({ omitDaemonMarker: true });
-  await checkReady({ preexistingManager: true });
+  const restoredSources = await checkReady({ preexistingManager: true });
+  assert.ok(restoredSources.includes(relayBeta), 'hide the beta panel without removing the restored registration');
   await closeAndCheckReaping();
 
   rmSync(join(runtimeDir, 'data'), { recursive: true, force: true });

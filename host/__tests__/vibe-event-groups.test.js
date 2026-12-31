@@ -8,9 +8,9 @@ import { workflowResultRenderer } from '../../image/pi-web/codeflare-chrome/brow
 function project(rows, embedded = true) {
   const tools = workflowResultRenderer(String.raw);
   const view = { toolRendererSelection: part => ({ renderer: tools.resolve(part.toolName, () => undefined) }) };
-  return clientFragment('function H7(e,{messages:t,startIndex:n},r=new Set){};codeflareActivity(view,rows)', {
+  return clientFragment('function U7(e,{messages:t,startIndex:n},r=new Set){};codeflareActivity(view,rows)', {
     rows, view, location: { pathname: embedded ? '/api/pi-web/example/' : '/' },
-    Jl: () => 'session', z9: class { reconcile() { return []; } }, aC: index => String(index),
+    Zl: () => 'session', B9: class { reconcile() { return []; } }, oC: index => String(index),
   });
 }
 const tool = index => ({ kind: 'group', startIndex: index, endIndex: index,

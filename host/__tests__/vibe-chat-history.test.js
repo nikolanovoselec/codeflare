@@ -270,7 +270,7 @@ test('REQ-AGENT-323 AC5: native paging can start and settle between fill frames'
 test('REQ-AGENT-323 AC5: prepend retains the current prompt and partial reply outside the raw history cache', async () => {
   const { clientFragment } = await import('../__fixtures__/pi-web-patches.mjs');
   const merge = clientFragment(`(function(a,r){try{let i=this.transcripts.mergeHistory(a,r);this.setState(i)}catch(e){this.reportSessionError(t,n,e,r)}})`,
-    { location: { pathname: '/api/pi-web/fixture/' }, Uf: messages => messages });
+    { location: { pathname: '/api/pi-web/fixture/' }, Kf: messages => messages });
   const messages = ['loaded reply', 'new prompt', 'streaming reply'];
   const current = { messagePageStart: 10, messagePageEnd: 11, messages };
   let result;

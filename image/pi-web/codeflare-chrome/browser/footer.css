@@ -830,6 +830,15 @@
   text-align: left;
 }
 
+/* Stock stacks the provider above the model below 440px. Keep one scaled
+   label so the button, not each part, clips from the leading edge. */
+:host(prompt-editor[data-codeflare-embedded-vibe]) .select-model :is(.model-provider, .model-separator, .model-id) {
+  display: inline;
+  color: inherit;
+  font: inherit;
+  direction: inherit;
+}
+
 /* Keep the only submit action during compaction. Hide the secondary
    next-turn action only while Steer occupies the adjacent position. */
 @media (max-width: 640px) {
