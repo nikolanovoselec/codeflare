@@ -88,7 +88,7 @@ async function mountClassic(t, dir, pane, theme) {
   } };
 }
 
-test('REQ-AGENT-056 AC8: queued input reaches the terminal before tool-turn dispatch continues', async t => {
+test('REQ-AGENT-367 AC5: queued input reaches the terminal before tool-turn dispatch continues', async t => {
   const dir = mkdtempSync(join(tmpdir(), 'classic-input-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const { turnEnd } = await mountClassic(t, dir, { toggleAttribute() {} }, { name: 'dark' });

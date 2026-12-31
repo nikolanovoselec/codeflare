@@ -69,7 +69,7 @@ for (const name of ['context-mode', 'chrome-devtools-mcp']) {
   });
 }
 
-test('REQ-OPS-025 AC4: Pi preparation and preview failures block the candidate before branch reuse', t => {
+test('REQ-OPS-020 AC6: Pi preparation and preview failures block the candidate before branch reuse', t => {
   const steps = jobs['agent-clis'].steps;
   const gate = steps.find(step => step.name === 'Qualify Pi session previews');
   assert.ok(gate, 'missing Pi runtime candidate qualification');

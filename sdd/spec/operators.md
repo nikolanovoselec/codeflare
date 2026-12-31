@@ -124,7 +124,6 @@ Historical evidence is not current-head or deployment acceptance. The normative 
 - Check the current user or original delegation, package, installation and live step on each Dispatcher operation, resume, retry and redirect.
 - Recheck after renewal, before persisting a rotated GitHub grant and before sending the repository request.
 - Return publisher-match evidence, never the owner profile.
-- Dispatcher GitHub errors retain their status but no upstream headers or body. Only an authorized, query-free REST GET of branch protection may project GitHub’s explicit `Branch not protected` JSON 404 as that fixed message. Generic 404s, contradictory status, incomplete evidence, oversized or credential-reflecting bodies and mutation errors cannot establish absence. Apply the same rule on direct and strict routes; replay requires current authority. This is not permission to merge. <!-- @impl: src/github-interceptor.ts::dispatcherGithubError --> <!-- @test: src/__tests__/operators/dispatcher-protected-tools.test.ts (retains only explicit GitHub branch-protection absence through the journal (strict=%s)) --> <!-- @test: src/__tests__/operators/dispatcher-protected-tools.test.ts (does not turn ambiguous GitHub errors into evidence of absent protection) --> <!-- @test: src/__tests__/operators/dispatcher-protected-tools.test.ts (does not disclose protection evidence for a mutation) --> <!-- @test: src/__tests__/operators/dispatcher-protected-tools.test.ts (never promotes an oversized protection response into policy evidence) -->
 - Reject reflected credentials and ungranted R2, portal and specialized destinations before forwarding. <!-- @impl: src/lib/github-token.ts::resolveGithubToken --> <!-- @impl: src/operators/activity.ts::dispatcherSourceCurrent --> <!-- @test: src/__tests__/operators/dispatcher-protected-tools.test.ts (revocation during GitHub renewal prevents the pending repository send) --> <!-- @test: src/__tests__/operators/dispatcher-protected-tools.test.ts (REQ-OPERATOR-004/062: Dispatcher caller authority and routing) -->
 - Specialized service credentials never enter child-controlled state.
 
@@ -133,6 +132,35 @@ Historical evidence is not current-head or deployment acceptance. The normative 
 **Dependencies:** [REQ-OPERATOR-003](#req-operator-003-principal-bound-activity-context), [REQ-OPERATOR-014](#req-operator-014-restrictive-operator-policy)
 
 **Verification:** Automated: [interception-policy.test.ts](../../src/__tests__/operators/interception-policy.test.ts), [egress-controller.test.ts](../../src/__tests__/egress-controller.test.ts), [github-interceptor.test.ts](../../src/__tests__/github-interceptor.test.ts), [cloudflare-browser-interceptor.test.ts](../../src/__tests__/cloudflare-browser-interceptor.test.ts), [operator-env.test.ts](../../src/__tests__/container/operator-env.test.ts)
+
+**Status:** Implemented
+
+---
+
+### REQ-OPERATOR-232: Dispatcher GitHub branch protection evidence
+
+**Intent:** Dispatchers can distinguish explicitly absent classic branch protection from an inaccessible resource without receiving upstream error data.
+
+**Applies To:** User
+
+**Acceptance Criteria:**
+
+1. Only an authorized, query-free `GET /repos/{owner}/{repo}/branches/{branch}/protection` returning GitHub’s explicit JSON 404 may expose the fixed `Branch not protected` message, on both direct and strict routes. <!-- @impl: src/github-interceptor.ts::dispatcherGithubError --> <!-- @test: src/__tests__/operators/dispatcher-protected-tools.test.ts (retains only explicit GitHub branch-protection absence through the journal (strict=%s)) -->
+2. All other GitHub errors retain their status with an empty body, including mutation errors and generic, incomplete, oversized, credential-reflecting or contradictory responses. <!-- @impl: src/github-interceptor.ts::dispatcherGithubError --> <!-- @test: src/__tests__/operators/dispatcher-protected-tools.test.ts (does not turn ambiguous GitHub errors into evidence of absent protection) --> <!-- @test: src/__tests__/operators/dispatcher-protected-tools.test.ts (does not disclose protection evidence for a mutation) --> <!-- @test: src/__tests__/operators/dispatcher-protected-tools.test.ts (never promotes an oversized protection response into policy evidence) -->
+3. Repeated top-level `message` or `status` fields make a response ambiguous even when the keys use different JSON escapes. <!-- @impl: src/github-interceptor.ts::uniqueProtectionFields --> <!-- @test: src/__tests__/operators/dispatcher-protected-tools.test.ts (keeps repeated protection fields opaque on original read and replay) -->
+4. Journal replay requires current authority and returns the original filtered result without another GitHub request. <!-- @impl: src/operators/activity.ts::dispatcherOperation --> <!-- @test: src/__tests__/operators/dispatcher-protected-tools.test.ts (retains only explicit GitHub branch-protection absence through the journal (strict=%s)) --> <!-- @test: src/__tests__/operators/dispatcher-protected-tools.test.ts (keeps repeated protection fields opaque on original read and replay) -->
+
+**Constraints:**
+
+- Never forward upstream error headers or raw error bodies.
+- The configured response size limit applies before classification.
+- Absence of classic protection does not authorize a merge or bypass application policy.
+
+**Priority:** P0
+
+**Dependencies:** [REQ-OPERATOR-004](#req-operator-004-shared-restrictive-interception)
+
+**Verification:** Automated: [Dispatcher protected tools](../../src/__tests__/operators/dispatcher-protected-tools.test.ts)
 
 **Status:** Implemented
 

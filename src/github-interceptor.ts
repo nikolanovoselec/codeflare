@@ -27,6 +27,7 @@
  * ENTERPRISE_MODE=active, so this class is never instantiated otherwise.
  */
 import { WorkerEntrypoint } from 'cloudflare:workers';
+import { Tokenizer, TokenType } from '@streamparser/json';
 import { forwardPersonalPi, type PersonalPiProps } from './lib/personal-pi-forwarding';
 import type { Env } from './types';
 import { isEnterpriseMode } from './lib/subscription';
@@ -182,6 +183,29 @@ function jsonError(status: number, code: string, error: string): Response {
   });
 }
 
+/** JSON.parse validates the document but keeps only the last duplicate value.
+ * In valid JSON, the string before a depth-one colon is a decoded root key. */
+function uniqueProtectionFields(text: string): boolean {
+  const tokenizer = new Tokenizer();
+  let depth = 0;
+  let previous: unknown;
+  let messages = 0;
+  let statuses = 0;
+  tokenizer.onError = error => { throw error; };
+  tokenizer.onToken = ({ token, value }) => {
+    if (token === TokenType.LEFT_BRACE || token === TokenType.LEFT_BRACKET) depth++;
+    else if (token === TokenType.RIGHT_BRACE || token === TokenType.RIGHT_BRACKET) depth--;
+    else if (depth === 1 && token === TokenType.COLON) {
+      if (previous === 'message') messages++;
+      if (previous === 'status') statuses++;
+    }
+    previous = value;
+  };
+  tokenizer.write(text);
+  tokenizer.end();
+  return messages === 1 && statuses <= 1;
+}
+
 /** A generic 404 can also mean access was denied. Preserve only GitHub's explicit
  * absence signal, never the upstream error body, headers or a merge decision. */
 async function dispatcherGithubError(request: Request, url: URL, apiHost: string, upstream: Response,
@@ -198,7 +222,8 @@ async function dispatcherGithubError(request: Request, url: URL, apiHost: string
     const text = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
     if (text.includes(token)) return opaque();
     const error = JSON.parse(text);
-    if (error?.message === 'Branch not protected' && (error.status === undefined || error.status === '404')) {
+    if (error?.message === 'Branch not protected' && (error.status === undefined || error.status === '404')
+      && uniqueProtectionFields(text)) {
       return Response.json({ message: 'Branch not protected' }, { status: 404 });
     }
   } catch { /* Missing, malformed or oversized evidence cannot establish absence. */ }

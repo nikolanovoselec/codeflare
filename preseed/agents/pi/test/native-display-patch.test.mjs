@@ -67,7 +67,7 @@ if (paths.includes('dist/core/agent-session.js')) {
 }
 
 if (paths.includes('dist/core/session-manager.js')) {
-  it('REQ-AGENT-361 AC6: rejects session manager drift without preparing other targets', t => {
+  it('REQ-AGENT-367 AC4: rejects session manager drift without preparing other targets', t => {
     const root = copyPackage(t);
     const path = join(root, 'dist/core/session-manager.js');
     writeFileSync(path, readFileSync(path, 'utf8') + '\n');

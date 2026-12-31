@@ -768,6 +768,33 @@ describe('REQ-OPERATOR-004/062: Dispatcher caller authority and routing', () => 
     expect((await f.capability.fetch(sourceRead('check-protection', protection))).status).toBe(403);
   }, protectedTools));
 
+  it('keeps repeated protection fields opaque on original read and replay', () => fixture(async f => {
+    // Raw JSON preserves duplicate keys that an object fixture would collapse.
+    const cases = [
+      '{"message":"Not Found","message":"Branch not protected"}',
+      '{"status":"403","message":"Branch not protected","status":"404"}',
+      String.raw`{"message":null,"details":[{}],"\u006dessage":"Branch not protected"}`,
+      String.raw`{"st\u0061tus":"403","status":"404","message":"Branch not protected"}`,
+      '{"message":"Branch not protected","message":"Branch not protected"}',
+    ];
+    const replies = [...cases, String.raw`{"details":[{"status":"403","message":"Not Found"}],"\u006dessage":"Branch not protected","status":"404"}`];
+    const events = await recipients(f, modes[0], () => new Response(replies.shift(), {
+      status: 404, headers: { 'content-type': 'application/json' },
+    }));
+    for (const index of cases.keys()) {
+      for (const attempt of ['original', 'replay']) {
+        const response = await readThroughParent(f, protection, `repeated-${index}`);
+        expect(response.status, attempt).toBe(404);
+        expect(await response.text(), attempt).toBe('');
+      }
+    }
+    // Nested metadata is not another top-level field.
+    const distinct = await readThroughParent(f, protection, 'distinct');
+    expect(distinct.status).toBe(404);
+    expect(await distinct.json()).toEqual({ message: 'Branch not protected' });
+    expect(events).toHaveLength(cases.length + 1);
+  }, protectedTools));
+
   it('does not turn ambiguous GitHub errors into evidence of absent protection', () => fixture(async f => {
     const cases: [string, Response][] = [
       [protection, new Response(null, { status: 404 })],

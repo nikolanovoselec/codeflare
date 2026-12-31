@@ -27,7 +27,7 @@ function history(pi, trimmed) {
 
 for (const entry of ['dist/index.js', 'dist/bundle/index.js']) {
   const pi = await import(pathToFileURL(join(root, entry)));
-  test(`REQ-AGENT-361 AC6: active history stays exact across branch and session changes (${entry})`, t => {
+  test(`REQ-AGENT-367 AC2: active history stays exact across branch and session changes (${entry})`, t => {
     const dir = mkdtempSync(join(tmpdir(), 'pi-projection-'));
     t.after(() => rmSync(dir, { recursive: true, force: true }));
     const sm = pi.SessionManager.inMemory(dir, undefined, history(pi, true));
@@ -76,7 +76,7 @@ for (const entry of ['dist/index.js', 'dist/bundle/index.js']) {
   });
 
   for (const trimmed of [false, true]) {
-    test(`REQ-AGENT-361 AC6: tool completion leaves summarized history cold (${entry}, trimmed=${trimmed})`, async t => {
+    test(`REQ-AGENT-367 AC1: tool completion leaves summarized history cold (${entry}, trimmed=${trimmed})`, async t => {
       const cwd = mkdtempSync(join(tmpdir(), 'pi-boundary-'));
       t.after(() => rmSync(cwd, { recursive: true, force: true }));
       const rows = history(pi, trimmed);
