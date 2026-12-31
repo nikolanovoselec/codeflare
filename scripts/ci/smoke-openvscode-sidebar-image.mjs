@@ -385,7 +385,7 @@ export async function verifyNodeTarRuntimes({
     '/opt/code-server/lib/vscode/node_modules/tar',
   ],
   expectedVersion = '7.5.24',
-  expectedVersions = runtimePaths.map(path => path === '/opt/code-server/lib/vscode/node_modules/tar' ? '8.0.5' : expectedVersion),
+  expectedVersions = runtimePaths.map(path => path === '/opt/code-server/lib/vscode/node_modules/tar' ? '8.2.3' : expectedVersion),
   temporaryRoot = tmpdir(),
 } = {}) {
   const require = createRequire(import.meta.url);
