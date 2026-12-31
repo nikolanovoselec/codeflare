@@ -11,7 +11,8 @@ import { createOperatorWebhookKey, openOperatorSecret, sealOperatorSecret } from
 import { parseOperatorManifest, parsePinnedOperatorManifest, parseDispatcherApplication, validateDispatcherManifest,
   validateDispatcherData, validateOperatorEndpoint, type OperatorManifest } from './distribution';
 import { AppError, ValidationError } from '../lib/error-types';
-import { isPiReasoningLevel, type PiReasoningLevel } from '../lib/reasoning-profiles';
+import { LOCAL_PACKAGE_ENDPOINT, type PrivatePackage } from './private-package';
+import { PI_REASONING_LEVELS, isPiReasoningLevel, type PiReasoningLevel } from '../lib/reasoning-profiles';
 import { createLogger } from '../lib/logger';
 import { capabilityLimitsSchema, inferencePolicySchema, limitsWithinEnvironment, parseOperatorPolicy,
   sourceRestriction, type OperatorCapabilityLimits, type OperatorPolicy, type OperatorSourceLimits } from './policy';
@@ -127,12 +128,14 @@ export interface ManagementPolicy { capabilities: string[]; resourceProfileId: s
   inference?: OperatorPolicy['inference'];
 }
 interface ManagementOperatorPolicy extends ManagementPolicy, DispatcherCapacityPolicy { inferenceRequestBytes?: number; submissionAttemptLimit?: number; operationLimit?: number; loggingEnabled?: boolean }
+/** Local sources are server-derived and can never collide with a GitHub repository number. */
+export type OperatorSourceId = number | `local-${string}`;
 export interface ManagementRelease {
-  id: string; operatorId: string; githubReleaseId: number; sourceCommit: string;
+  id: string; operatorId: string; githubReleaseId?: number; sourceCommit: string;
   manifestDigest: string; bundleDigest: string; interfaceVersion: 1; approved: boolean;
-  repositoryId: number; sourceRevision: number; coreVersion: string; intentVersion: string;
+  repositoryId: OperatorSourceId; sourceRevision: number; coreVersion: string; intentVersion: string;
   requestedCapabilities: string[];
-  /** Set by verified GitHub acquisition, never inferred from an old enabled flag. */
+  /** Set by verified package intake, never inferred from an old enabled flag. */
   applicationVersion?: 3;
   /** Verified GitHub release metadata. Absent on records acquired before display metadata was retained. */
   tagName?: string; publishedAt?: string;
@@ -141,12 +144,14 @@ export interface ManagementRelease {
   /** Bounded manifest JSON stays text across RPC, like configurationJson and manifestJson. */
   applicationJson?: string;
   assets: Array<{ id: number; name: string; digest: string }>;
-  provenance: { compilerCommit?: string; workflowId: number; workflowRef: string; runId: number; runAttempt: number; artifactId: number; artifactDigest: string };
+  provenance: { origin: 'local-build'; compilerCommit: string; workflowId?: never; workflowRef?: never }
+    | { compilerCommit?: string; workflowId: number; workflowRef: string; runId: number; runAttempt: number; artifactId: number; artifactDigest: string };
 }
 export interface ManagementReleaseCandidate { release: ManagementRelease; manifestJson: string; bundleBytes: Uint8Array }
 export interface ManagementControls {
   revision: number; managers: ManagementGrant; permissions?: OperatorPermissions;
   capabilityLimits?: OperatorCapabilityLimits;
+  localCompilerCommit?: string | null;
   ceiling: { capabilities: string[]; resourceProfileIds: string[]; sourceResponseBytes?: number };
   /** Target repository trust, never the operator package's approved build workflow. */
   boundaryActions?: Array<Omit<BoundaryActionBinding, 'controlsRevision'>>;
@@ -212,22 +217,24 @@ export interface ManagementInstallation {
   approvedSourceRevision: number | null;
 }
 interface ManagementOperatorState {
-  id: string; revision: number; repositoryUrl: string; repositoryId: number;
+  id: string; revision: number; repositoryUrl: string; repositoryId: OperatorSourceId;
+  privateOwnerKey?: string;
   githubPatCiphertext: string; profile: ManagementOperatorProfile; realm: ManagementOperatorRealm;
   managers: ManagementGrant; invokers: ManagementGrant;
-  policy: ManagementOperatorPolicy; approvedWorkflow: { id: number; ref: string };
+  policy: ManagementOperatorPolicy; approvedWorkflow: { id: number; ref: string } | null;
   sourceRevision: number;
 }
 export interface ManagementOperatorProjection {
   useAudience?: OperatorAudience; scheduleAudience?: OperatorAudience;
-  id: string; operatorId: string; revision: number; repositoryUrl: string; repositoryId: number;
+  id: string; operatorId: string; revision: number; repositoryUrl: string; repositoryId: OperatorSourceId;
   name?: string; description?: string; installedGithubReleaseId?: number; installedTagName?: string; installedPublishedAt?: string; installationCount?: number;
   profile: ManagementOperatorProfile; realm: ManagementOperatorRealm; enabled: boolean;
   managers: ManagementGrant; invokers: ManagementGrant; policy: ManagementOperatorPolicy;
-  source: { kind: 'github-release'; repositoryUrl: string; repositoryId: number;
+  source: { kind: 'local-build'; credentialConfigured: false; approvedWorkflow: null }
+    | { kind: 'github-release'; repositoryUrl: string; repositoryId: number;
     credentialConfigured: boolean; approvedWorkflow: { id: number; ref: string } | null };
 }
-type ManagementAcquisition = ManagementOperatorState;
+type ManagementAcquisition = ManagementOperatorState & { repositoryId: number; approvedWorkflow: { id: number; ref: string } };
 
 function managementProjection(value: ManagementOperatorState, enabled = false): ManagementOperatorProjection {
   // Older catalog rows retain retired limits. Project the current contract without rewriting stored grants.
@@ -246,7 +253,8 @@ function managementProjection(value: ManagementOperatorState, enabled = false): 
       ...(operationLimit !== undefined && { operationLimit }),
       ...pickDispatcherCapacities(value.policy),
     }),
-    source: { kind: 'github-release', repositoryUrl: value.repositoryUrl, repositoryId: value.repositoryId,
+    source: typeof value.repositoryId === 'string' ? { kind: 'local-build', credentialConfigured: false, approvedWorkflow: null }
+      : { kind: 'github-release', repositoryUrl: value.repositoryUrl, repositoryId: value.repositoryId,
       credentialConfigured: Boolean(value.githubPatCiphertext), approvedWorkflow: value.approvedWorkflow && structuredClone(value.approvedWorkflow) },
   };
 }
@@ -968,6 +976,9 @@ export class OperatorRegistry extends DurableObject<{ ENCRYPTION_KEY?: string; O
   async setManagementControls(input: ManagementControls, actor: { email: string; expiresAt: number },
     trustedInstallation = false): Promise<OperatorRegistryResult<ManagementControls>> {
     this.managementSchema();
+    if (input.localCompilerCommit != null && (!/^[a-f0-9]{40}$/.test(input.localCompilerCommit) || !input.capabilityLimits || !input.permissions)) {
+      throw new ValidationError('Private builds require a compiler pin, permissions and private limits');
+    }
     if (input.capabilityLimits !== undefined) {
       const limits = capabilityLimitsSchema.safeParse(input.capabilityLimits);
       if (!limits.success || !limitsWithinEnvironment(limits.data, input.ceiling.capabilities, operatorDeployment(this.env as Env) === 'enterprise')) {
@@ -1003,7 +1014,8 @@ export class OperatorRegistry extends DurableObject<{ ENCRYPTION_KEY?: string; O
       if (!Number.isFinite(actor.expiresAt) || actor.expiresAt <= Date.now()) return { ok: false, reason: 'authority-expired' };
       const current = this.managementControls();
       if (current.revision !== input.revision) return { ok: false, reason: 'revision-conflict' };
-      if (current.permissions && !input.permissions || current.capabilityLimits && !input.capabilityLimits) {
+      if (current.permissions && !input.permissions || current.capabilityLimits && !input.capabilityLimits
+        || current.localCompilerCommit && input.localCompilerCommit === undefined) {
         return { ok: false, reason: 'revision-conflict' };
       }
       if (!trustedInstallation && input.boundaryActions !== undefined && current.boundaryActions?.some(a => a.verified)) {
@@ -1029,10 +1041,12 @@ export class OperatorRegistry extends DurableObject<{ ENCRYPTION_KEY?: string; O
       && bytes <= effectiveSourceResponseBytes(controls.ceiling);
   }
 
-  private managementState(id: string): ManagementOperatorState | null {
+  private managementState(id: string, ownerKey?: string): ManagementOperatorState | null {
     this.managementSchema();
     const row = this.ctx.storage.sql.exec<{ data: string }>('SELECT data FROM operator_catalog WHERE id=?', id).toArray()[0];
     const state = row ? JSON.parse(row.data) as ManagementOperatorState : null;
+    if (state && Object.hasOwn(state, 'privateOwnerKey') && (!ownerKey || !/^[a-f0-9]{64}$/.test(ownerKey)
+      || state.privateOwnerKey !== ownerKey)) return null;
     if (state?.policy.inference !== undefined && !inferencePolicySchema.safeParse(state.policy.inference).success) {
       throw new ValidationError('Invalid operator inference policy');
     }
@@ -1081,7 +1095,7 @@ export class OperatorRegistry extends DurableObject<{ ENCRYPTION_KEY?: string; O
     return null;
   }
 
-  async registerManagement(input: Omit<ManagementOperatorState, 'id' | 'revision' | 'sourceRevision' | 'githubPatCiphertext'> & { githubPat: string }, authority: Omit<ManagementAuthority, 'operatorRevision'>): Promise<OperatorRegistryResult<ManagementOperatorProjection>> {
+  async registerManagement(input: Omit<ManagementAcquisition, 'id' | 'revision' | 'sourceRevision' | 'githubPatCiphertext' | 'privateOwnerKey'> & { githubPat: string }, authority: Omit<ManagementAuthority, 'operatorRevision'>): Promise<OperatorRegistryResult<ManagementOperatorProjection>> {
     if (!input.githubPat.trim()) throw new ValidationError('GitHub acquisition credential is required');
     const id = crypto.randomUUID();
     const githubPatCiphertext = await sealOperatorSecret(input.githubPat, this.env, { purpose: 'connection', recordId: id });
@@ -1125,7 +1139,7 @@ export class OperatorRegistry extends DurableObject<{ ENCRYPTION_KEY?: string; O
     this.managementSchema();
     const principals = [`u:${query.email.trim().toLowerCase()}`, ...query.groups.map(id => `g:${JSON.stringify([query.issuer, id])}`)];
     const params: (string | number)[] = [];
-    const clauses: string[] = [];
+    const clauses: string[] = ["json_type(c.data, '$.privateOwnerKey') IS NULL"];
     if (!query.platformAdmin) {
       const selections: string[] = [];
       if (!query.includeInvokers || query.managersEligible) {
@@ -1155,8 +1169,8 @@ export class OperatorRegistry extends DurableObject<{ ENCRYPTION_KEY?: string; O
     return { items, cursor: rows.length > query.limit ? items[items.length - 1].id : null };
   }
 
-  async getManagementOperator(operatorId: string): Promise<OperatorRegistryResult<ManagementOperatorProjection>> {
-    const state = this.managementState(operatorId);
+  async getManagementOperator(operatorId: string, ownerKey?: string): Promise<OperatorRegistryResult<ManagementOperatorProjection>> {
+    const state = this.managementState(operatorId, ownerKey);
     if (!state) return { ok: false, reason: 'not-found' };
     const enabled = this.ctx.storage.sql.exec(`SELECT id FROM operator_installations WHERE operator_id=? AND ${centralInstallation} AND enabled=1 LIMIT 1`, operatorId).toArray().length > 0;
     return { ok: true, value: { ...managementProjection(state, enabled), ...this.managementCatalogFacts(operatorId) } };
@@ -1165,11 +1179,12 @@ export class OperatorRegistry extends DurableObject<{ ENCRYPTION_KEY?: string; O
   /** Parent-only: the acquisition PAT never enters release, installation or activity records. */
   async getManagementAcquisition(operatorId: string): Promise<OperatorRegistryResult<ManagementAcquisition>> {
     const state = this.managementState(operatorId);
-    return state ? { ok: true, value: state } : { ok: false, reason: 'not-found' };
+    if (!state || typeof state.repositoryId !== 'number' || !state.approvedWorkflow) return { ok: false, reason: 'not-found' };
+    return { ok: true, value: { ...state, repositoryId: state.repositoryId, approvedWorkflow: state.approvedWorkflow } };
   }
 
-  async getManagementReleases(operatorId: string): Promise<ManagementRelease[]> {
-    this.managementSchema();
+  async getManagementReleases(operatorId: string, ownerKey?: string): Promise<ManagementRelease[]> {
+    if (!this.managementState(operatorId, ownerKey)) return [];
     return this.ctx.storage.sql.exec<{ data: string; manifest: string }>('SELECT data,manifest FROM operator_releases WHERE operator_id=? ORDER BY id LIMIT 100', operatorId)
       .toArray().map(row => {
         const manifest = JSON.parse(row.manifest) as { name?: unknown; description?: unknown; application?: OperatorManifest['application'] };
@@ -1321,10 +1336,7 @@ export class OperatorRegistry extends DurableObject<{ ENCRYPTION_KEY?: string; O
           this.ctx.storage.sql.exec('INSERT INTO operator_releases VALUES(?,?,?,?)', release.id, operatorId, JSON.stringify(release), candidate.manifestJson);
           releases.push(release);
         }
-        // Each row remains below the existing DO per-value limit. No artifact GC.
-        for (let offset = 0, part = 0; offset < candidate.bundleBytes.length; offset += 64 * 1024, part++) {
-          this.ctx.storage.sql.exec('INSERT OR IGNORE INTO operator_bytes VALUES(?,?,?)', release.bundleDigest, part, candidate.bundleBytes.slice(offset, offset + 64 * 1024));
-        }
+        this.storeBundle(release.bundleDigest, candidate.bundleBytes);
       }
       this.saveManagement({ ...state!, revision: state!.revision + 1 });
       return { ok: true, value: releases };
@@ -1358,6 +1370,64 @@ export class OperatorRegistry extends DurableObject<{ ENCRYPTION_KEY?: string; O
         enabled: false, policy, configurationJson: this.managementConfiguration(configurationJson), approvedSourceRevision: null };
       this.saveInstallation(value);
       return { ok: true, value };
+    });
+  }
+
+  private storeBundle(digest: string, bytes: Uint8Array): void {
+    // Keep each chunk below the Durable Object per-value limit and retain original pins.
+    for (let offset = 0, part = 0; offset < bytes.length; offset += 64 * 1024, part++) {
+      this.ctx.storage.sql.exec('INSERT OR IGNORE INTO operator_bytes VALUES(?,?,?)', digest, part, bytes.slice(offset, offset + 64 * 1024));
+    }
+  }
+
+  private savePersonalPin(state: ManagementOperatorState, release: ManagementRelease, personalOwnerKey: string,
+    name: string, policy: ManagementPolicy): ManagementInstallation {
+    const value: ManagementInstallation = { id: crypto.randomUUID(), operatorId: state.id, personalOwnerKey, name,
+      releaseId: release.id, revision: 1, enabled: false, policy, configurationJson: '{}', approvedSourceRevision: state.sourceRevision };
+    this.saveInstallation(value);
+    return value;
+  }
+
+  /** Only the authenticated parent can submit a compiler-reproduced package. Supplied repository claims are not authority. */
+  async installLocalPackage(input: { human: VerifiedHumanAccessClaims; revision: number; candidate: PrivatePackage; routes: string[] }):
+    Promise<OperatorRegistryResult<ManagementInstallation>> {
+    const { human, candidate } = input;
+    const { manifestJson, sourceCommit, compilerCommit, bundleDigest, manifestDigest } = candidate;
+    const manifest = parsePinnedOperatorManifest(manifestJson, LOCAL_PACKAGE_ENDPOINT);
+    const privateOwnerKey = await operatorOwnerKey(human);
+    const id = `local-${await recoveryDigest(JSON.stringify([privateOwnerKey, manifest.id]))}` as const;
+    const releaseId = `build-${await recoveryDigest(JSON.stringify([id, manifestDigest, bundleDigest, compilerCommit]))}`;
+    this.managementSchema();
+    return this.ctx.storage.transactionSync(() => {
+      const controls = this.managementControls();
+      const mode = operatorDeployment(this.env as Env);
+      const rights = operatorRights(human, controls, mode === 'onboarding');
+      if (!mode || !rights.use || !rights.createPrivate || !controls.capabilityLimits
+        || !controls.localCompilerCommit || controls.localCompilerCommit !== compilerCommit) return { ok: false, reason: 'not-found' };
+      if (controls.revision !== input.revision) return { ok: false, reason: 'revision-conflict' };
+      const capabilities = manifest.requiredCapabilities;
+      const policy: ManagementPolicy = { capabilities, resourceProfileId: null,
+        sourceResponseBytes: effectiveSourceResponseBytes(controls.ceiling) };
+      if (capabilities.includes('inference')) {
+        policy.inference = { allowedSources: mode === 'enterprise' ? ['managed', 'pi-native'] : ['pi-native'],
+          routeIds: input.routes, defaultRouteId: null, reasoningLevels: [...PI_REASONING_LEVELS], defaultReasoningLevel: null,
+          inheritUserDefaults: true };
+      }
+      if (candidate.origin !== 'local-build' || manifest.profile !== 'dispatcher' || manifest.artifact.sha256 !== bundleDigest
+        || !this.withinManagementCeiling(policy) || sourceRestriction(controls.capabilityLimits.private,
+          capabilities, !!manifest.application?.githubWriteRepositoriesPath)) return { ok: false, reason: 'artifact-unapproved' };
+      if (this.managementState(id, privateOwnerKey)) return { ok: false, reason: 'already-exists' };
+      const state: ManagementOperatorState = { id, privateOwnerKey, revision: 1, sourceRevision: 1, repositoryId: id,
+        repositoryUrl: LOCAL_PACKAGE_ENDPOINT, githubPatCiphertext: '', approvedWorkflow: null,
+        profile: 'dispatcher', realm: 'internal', managers: { users: [], groups: [] }, invokers: { users: [human.email], groups: [] }, policy };
+      const release: ManagementRelease = { id: releaseId, operatorId: id, repositoryId: id, sourceRevision: 1, sourceCommit,
+        manifestDigest, bundleDigest, interfaceVersion: 1, applicationVersion: 3, approved: true,
+        coreVersion: manifest.coreVersion, intentVersion: manifest.intentVersion, requestedCapabilities: capabilities,
+        tagName: `local-${bundleDigest.slice(0, 12)}`, assets: [], provenance: { origin: 'local-build', compilerCommit } };
+      this.ctx.storage.sql.exec('INSERT INTO operator_releases VALUES(?,?,?,?)', release.id, id, JSON.stringify(release), manifestJson);
+      this.storeBundle(bundleDigest, candidate.bundleBytes);
+      this.saveManagement(state, true);
+      return { ok: true, value: this.savePersonalPin(state, release, privateOwnerKey, manifest.name, policy) };
     });
   }
 
@@ -1395,10 +1465,7 @@ export class OperatorRegistry extends DurableObject<{ ENCRYPTION_KEY?: string; O
         AND lower(json_extract(data, '$.name'))=lower(?) LIMIT 1`, state.id, personalOwnerKey, name).toArray().length) {
         return { ok: false, reason: 'already-exists' };
       }
-      const value: ManagementInstallation = { id: crypto.randomUUID(), operatorId: state.id, personalOwnerKey, name,
-        releaseId: release.id, revision: 1, enabled: false, policy, configurationJson: '{}', approvedSourceRevision: state.sourceRevision };
-      this.saveInstallation(value);
-      return { ok: true, value };
+      return { ok: true, value: this.savePersonalPin(state, release, personalOwnerKey, name, policy) };
     });
   }
 
@@ -1410,7 +1477,7 @@ export class OperatorRegistry extends DurableObject<{ ENCRYPTION_KEY?: string; O
       if (!selected.ok) return selected;
       const { installation, operator, manifestJson } = selected.value;
       if (installation.personalOwnerKey !== ownerKey || !canInvokeOperator(human, operator)) return { ok: false, reason: 'not-found' };
-      const fence = this.managementFence(this.managementState(installation.operatorId), authority);
+      const fence = this.managementFence(this.managementState(installation.operatorId, ownerKey), authority);
       if (fence) return fence;
       if (installation.revision !== revision) return { ok: false, reason: 'revision-conflict' };
       const normalized = this.managementConfiguration(configurationJson);
@@ -1474,8 +1541,8 @@ export class OperatorRegistry extends DurableObject<{ ENCRYPTION_KEY?: string; O
     const before = this.managementInstallation(installationId, ownerKey);
     if (!before || before.personalOwnerKey !== ownerKey) return { ok: false, reason: 'not-found' };
     let verified: ManagementExecutionSelection | undefined;
-    if (enabled && this.managementState(before.operatorId)?.profile === 'dispatcher') {
-      const fence = this.managementFence(this.managementState(before.operatorId), authority);
+    if (enabled && this.managementState(before.operatorId, ownerKey)?.profile === 'dispatcher') {
+      const fence = this.managementFence(this.managementState(before.operatorId, ownerKey), authority);
       if (fence) return fence;
       if (before.revision !== expectedRevision) return { ok: false, reason: 'revision-conflict' };
       const selected = this.managementSelection(installationId, ownerKey);
@@ -1492,7 +1559,7 @@ export class OperatorRegistry extends DurableObject<{ ENCRYPTION_KEY?: string; O
     return this.ctx.storage.transactionSync(() => {
       const installation = this.managementInstallation(installationId, ownerKey);
       if (!installation || installation.personalOwnerKey !== ownerKey) return { ok: false, reason: 'not-found' };
-      const state = this.managementState(installation.operatorId);
+      const state = this.managementState(installation.operatorId, ownerKey);
       const fence = this.managementFence(state, authority);
       if (fence) return fence;
       if (installation.revision !== expectedRevision) return { ok: false, reason: 'revision-conflict' };
@@ -1636,7 +1703,7 @@ export class OperatorRegistry extends DurableObject<{ ENCRYPTION_KEY?: string; O
     const installation = this.managementInstallation(installationId, ownerKey);
     if (!installation) return { ok: false, reason: 'not-found' };
     if (requireEnabled && !installation.enabled) return { ok: false, reason: 'disabled' };
-    const state = this.managementState(installation.operatorId);
+    const state = this.managementState(installation.operatorId, ownerKey);
     if (!state) return { ok: false, reason: 'disabled' };
     if (installation.personalOwnerKey && state.profile !== 'dispatcher') return { ok: false, reason: 'not-found' };
     const row = this.ctx.storage.sql.exec<{ data: string; manifest: string }>('SELECT data,manifest FROM operator_releases WHERE id=? AND operator_id=?', installation.releaseId ?? '', installation.operatorId).toArray()[0];
@@ -1646,6 +1713,11 @@ export class OperatorRegistry extends DurableObject<{ ENCRYPTION_KEY?: string; O
       return { ok: false, reason: 'artifact-unapproved' };
     }
     const controls = this.managementControls();
+    if (typeof state.repositoryId === 'string' && (!installation.personalOwnerKey || state.privateOwnerKey !== installation.personalOwnerKey
+      || !controls.localCompilerCommit || controls.localCompilerCommit !== release.provenance.compilerCommit
+      || release.repositoryId !== state.repositoryId || !('origin' in release.provenance) || release.provenance.origin !== 'local-build')) {
+      return { ok: false, reason: 'artifact-unapproved' };
+    }
     // Only registry-owned bindings determine trust. A submitted realm, name or configuration never does.
     const sourceLimits = installation.personalOwnerKey ? controls.capabilityLimits?.private : controls.capabilityLimits?.curated;
     if (installation.personalOwnerKey && (!sourceLimits || !controls.permissions)) return { ok: false, reason: 'not-found' };
@@ -1735,7 +1807,7 @@ export class OperatorRegistry extends DurableObject<{ ENCRYPTION_KEY?: string; O
     return inspectRecoveryRecord(storage, key, sourceId, ownerKey, raw => {
       if (!scope || !Object.hasOwn(raw, 'coordination') || !sameCoordinationScope(raw.coordinationScope, scope)) return undefined;
       const installation = this.managementInstallation(raw.installationId, raw.ownerKey);
-      const operator = installation && this.managementState(installation.operatorId);
+      const operator = installation && this.managementState(installation.operatorId, raw.ownerKey);
       if (!operator || operator.id !== scope.operatorId || String(operator.repositoryId) !== sourceId) return undefined;
       return raw.coordination;
     }, installationId);

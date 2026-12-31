@@ -187,6 +187,16 @@ A definition describes the trusted source, policy and audience. An approved rele
 
 A personal checkpoint belongs to its installation across runs. When an application explicitly coordinates work in the same authorized repository scope, another installation may see its coordination message, not the private value or journal. This also applies to a second installation owned by the same human. Changing installations or versions cannot release an unresolved write. Resolve the original evidence before retrying. Saving a configuration does not activate a schedule.
 
+### Private builds and ZIPs
+
+An administrator first grants **Use** and **Create private**, sets the private capability limits and enters a **Trusted local compiler commit** in Administration → Operators. Leave it blank to deny all local builds. Changing or removing it also blocks copies that no longer match. This policy allows unverified authors to install their own code; a declared commit is **not** an attestation of who built it. Codeflare checks compatibility by reproducing the exact assets with its own compiler. Only the GitHub acquisition path verifies a repository and workflow.
+
+In Enterprise or onboarding, open **My Operators → Import build or ZIP**. Select the three output files together or one ZIP. Review the requested actions and the local-build label. Your copy starts disabled with empty settings. Configure it, enable it explicitly and use **Run once** to test. Importing never runs the application, starts a schedule or publishes it. A duplicate application ID for the same owner is rejected rather than replacing an installed copy.
+
+- Use the standard Dispatcher v3 compiler with `provenance: { origin: 'local', sourceCommit, compilerCommit }`. Both commits are full lowercase Git commit IDs. `sourceCommit` must match the application. The compiler computes both SHA-256 digests. Do not supply repository or workflow fields for a local build. Uploading an otherwise compatible GitHub release also results in a **local** copy, never GitHub trust.
+- Include exactly `operator-manifest.json` (64 KiB), `operator-bundle.json` (8 MiB) and `operator-provenance.json` (64 KiB), each at or below its limit. The entire request including multipart framing or ZIP metadata is limited to 8 MiB + 256 KiB. ZIP entries must be regular files at the root, stored or deflated, with no encryption, additional metadata fields, comments, links or duplicate names. For example, run `zip -X package.zip operator-manifest.json operator-bundle.json operator-provenance.json` in the output directory using a new archive.
+- No source trees, extra scripts, install hooks or embedded credentials. The platform never loads application modules during intake. The authenticated owner’s connections and the administrator’s current limits apply at runtime.
+
 ### Centrally managed setup
 
 For a first Dispatcher installation, follow [Connect an approved application](../../preseed/agents/claude/skills/operator-authoring/references/connect.md). Each change requires separate authority.

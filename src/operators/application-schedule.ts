@@ -9,7 +9,7 @@ import { operatorOwnerKey } from './browser-activity';
 import { createOperatorExecutionContext, openOperatorExecutionAccess,
   type OperatorExecutionAuthority, type OperatorExecutionContext } from './execution-context';
 import { bindOperatorRuntimeCapability, prepareOperatorActivity, runOperatorActivity } from './orchestrator';
-import type { ManagementExecutionSelection, OperatorRegistryResult } from './registry';
+import type { ManagementExecutionSelection, OperatorRegistryResult, OperatorSourceId } from './registry';
 import { createRawCapture, createOwnerRawCaptureStorage, captureRawInteraction } from './raw-capture-storage';
 
 export interface ApplicationScheduleContext {
@@ -25,7 +25,7 @@ interface ScheduleRecord extends Pins {
   scheduleId: string;
   installationId: string;
   ownerKey: string;
-  source: { repositoryId: number; sourceRevision: number; sourceCommit: string };
+  source: { repositoryId: OperatorSourceId; sourceRevision: number; sourceCommit: string };
   selectionDigest: string;
   intervalSeconds: number;
   activatedAt: string;

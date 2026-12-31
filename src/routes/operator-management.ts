@@ -68,6 +68,7 @@ const audience = grant.extend({ mode: z.enum(['nobody', 'everyone', 'selected'])
 const permissions = z.strictObject({ use: audience, createPrivate: audience, schedule: audience, manageShared: audience });
 const controlsBody = z.strictObject({ revision: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER), managers: grant,
   permissions: permissions.optional(), capabilityLimits: capabilityLimitsSchema.optional(),
+  localCompilerCommit: z.string().regex(/^[a-f0-9]{40}$/).nullable().optional(),
   ceiling: z.strictObject({ capabilities: policy.shape.capabilities, resourceProfileIds: z.array(z.string().regex(ID)).max(128)
     .refine(values => new Set(values).size === values.length), sourceResponseBytes: policy.shape.sourceResponseBytes }),
   boundaryActions: z.array(z.strictObject({

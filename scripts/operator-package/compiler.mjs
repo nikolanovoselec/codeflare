@@ -155,6 +155,12 @@ function buildManifest(raw, bundleDigest, dispatcher) {
 function buildProvenance(raw, manifestDigest, bundleDigest, sourceCommit) {
   if (raw === undefined) return undefined;
   const provenance = { ...object(raw, 'provenance'), manifestDigest, bundleDigest };
+  if (provenance.origin === 'local') {
+    exactKeys(provenance, ['origin', 'sourceCommit', 'compilerCommit', 'manifestDigest', 'bundleDigest'], 'local provenance');
+    if (!sourceCommit || provenance.sourceCommit !== sourceCommit || typeof provenance.compilerCommit !== 'string'
+      || !COMMIT.test(provenance.compilerCommit)) fail('local source or compiler is invalid');
+    return provenance;
+  }
   exactKeys(provenance, ['repositoryId', 'sourceCommit', 'compilerCommit', 'manifestDigest', 'bundleDigest', 'workflow'], 'provenance');
   if (!Number.isSafeInteger(provenance.repositoryId) || provenance.repositoryId <= 0 || typeof provenance.sourceCommit !== 'string' || !COMMIT.test(provenance.sourceCommit)
     || typeof provenance.compilerCommit !== 'string' || !COMMIT.test(provenance.compilerCommit)

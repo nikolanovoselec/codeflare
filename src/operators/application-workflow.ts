@@ -4,7 +4,7 @@ export type { ApplicationDecision } from '../../scripts/operator-package/dispatc
 import type { ApplicationStateBinding } from './application-state';
 import type { VerifiedHumanAccessClaims } from '../lib/jwt';
 import type { OperatorDelegation, OperatorExecutionContext } from './execution-context';
-import type { ManagementAdmissionReceipt } from './registry';
+import type { ManagementAdmissionReceipt, OperatorSourceId } from './registry';
 
 /** The approved manifest selects the adapter, never a package ID or intent version. */
 export function hasApplicationWorkflow(manifestJson: string): boolean {
@@ -55,7 +55,7 @@ export interface RuntimeApplicationStateBinding extends ApplicationStateBinding 
   human: VerifiedHumanAccessClaims;
   delegation?: OperatorDelegation;
   operatorId: string;
-  sourceRepositoryId: number;
+  sourceRepositoryId: OperatorSourceId;
   releaseId: string;
   bundleDigest: string;
   installationRevision: number;
@@ -74,7 +74,7 @@ export interface ApplicationExecutionAuthority {
     activityId: string;
     installationId: string;
     operatorId: string;
-    sourceRepositoryId: number;
+    sourceRepositoryId: OperatorSourceId;
     ownerKey: string;
     owner: OperatorExecutionContext['owner'];
     invocationJson?: string;

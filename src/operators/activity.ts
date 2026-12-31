@@ -1239,12 +1239,13 @@ export class OperatorActivity extends Agent {
   async #validateApplicationExecutionAuthority(authority: ApplicationExecutionAuthority, coordination = false): Promise<void> {
     const owner = z.object({ subject: z.string().min(1).max(512), email: z.string().email().max(320),
       issuer: z.string().min(1).max(2048), audiences: z.array(z.string().min(1).max(512)).min(1).max(16) });
+    const sourceIdentity = z.union([z.number().int().positive().safe(), z.string().regex(/^local-[a-f0-9]{64}$/)]);
     z.object({ version: z.literal(1), current: z.object({ principal: z.literal('operator'), ownerKey: syncDigest,
-      sourceId: z.string(), sourceRepositoryId: z.number().int().positive().safe(), operatorId: syncIdentity,
+      sourceId: z.string(), sourceRepositoryId: sourceIdentity, operatorId: syncIdentity,
       installationId: syncIdentity, activityId: syncIdentity, generation: z.number().int().positive().safe(),
       deadline: z.number().int().positive().safe(), human: owner.extend({ expiresAt: z.number().int().positive() }) }),
     original: z.strictObject({ activityId: syncIdentity, installationId: syncIdentity, operatorId: syncIdentity,
-      sourceRepositoryId: z.number().int().positive().safe(), ownerKey: syncDigest, owner,
+      sourceRepositoryId: sourceIdentity, ownerKey: syncDigest, owner,
       invocationJson: z.string().optional(),
       delivery: z.strictObject({ deliveryDigest: syncDigest }).optional(), generation: z.number().int().positive().safe().optional(), pins: z.strictObject({
         operatorRevision: z.number().int().positive().safe(), installationRevision: z.number().int().positive().safe(),

@@ -218,7 +218,8 @@ app.use('*', async (c, next) => {
 
 // The default API limit is 64 KiB. Storage routes define their own limits.
 app.use('/api/*', async (c, next) => {
-  if (c.req.path.startsWith('/api/storage/')) {
+  // Private package intake authenticates first and bounds the stream and each expanded asset.
+  if (c.req.path.startsWith('/api/storage/') || c.req.method === 'POST' && c.req.path === '/api/operator-activities/packages') {
     return next();
   }
   // Base64 envelope for one validated 64 KiB icon plus title and color.

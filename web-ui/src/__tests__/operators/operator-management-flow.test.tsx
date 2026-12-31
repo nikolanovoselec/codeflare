@@ -395,9 +395,14 @@ describe('REQ-OPERATOR-049: management decisions and recovery', () => {
     expect(within(panel).getByRole('checkbox', { name: 'GitHub writes' })).not.toBeChecked();
     expect(within(panel).getByRole('checkbox', { name: 'Inference' })).toBeDisabled();
     expect(within(panel).getByRole('checkbox', { name: 'R2 storage' })).toBeDisabled();
+    const compiler = screen.getByRole('textbox', { name: 'Trusted local compiler commit' });
+    expect(compiler).toHaveValue('');
+    fireEvent.input(compiler, { target: { value: 'main' } });
+    expect(screen.getByRole('button', { name: 'Save management access' })).toBeDisabled();
+    fireEvent.input(compiler, { target: { value: 'c'.repeat(40) } });
     fireEvent.click(within(panel).getByRole('checkbox', { name: 'GitHub reads' }));
     fireEvent.click(screen.getByRole('button', { name: 'Save management access' }));
-    await waitFor(() => expect(saved).toMatchObject({ capabilityLimits: { private: { ...limits, githubRead: false },
+    await waitFor(() => expect(saved).toMatchObject({ localCompilerCommit: 'c'.repeat(40), capabilityLimits: { private: { ...limits, githubRead: false },
       curated: controls.capabilityLimits.curated } }));
   });
   it('REQ-OPERATOR-049: administrators edit four independent audiences in Operators; managers cannot see the editor', async () => {

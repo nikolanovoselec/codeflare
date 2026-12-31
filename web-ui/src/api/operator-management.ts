@@ -124,7 +124,7 @@ const sourceLimitsSchema = z.strictObject({ inference: z.boolean(), githubRead: 
 const capabilityLimitsSchema = z.strictObject({ private: sourceLimitsSchema, curated: sourceLimitsSchema });
 export type OperatorCapabilityLimits = z.infer<typeof capabilityLimitsSchema>;
 const accessSchema = z.object({ revision: z.number().int().nonnegative(), managers: grantSchema, permissions: permissionsSchema.optional(),
-  capabilityLimits: capabilityLimitsSchema.optional(),
+  capabilityLimits: capabilityLimitsSchema.optional(), localCompilerCommit: z.string().regex(/^[a-f0-9]{40}$/).nullable().optional(),
   ceiling: z.object({ capabilities: z.array(z.string()).max(32), resourceProfileIds: z.array(z.string()).max(128), sourceResponseBytes }) });
 export type ManagementAccess = z.infer<typeof accessSchema>;
 export const getManagementAccess = () => request('/access', accessSchema);
@@ -183,6 +183,7 @@ function activityRequest<T>(suffix: string, schema: z.ZodType<T>, body?: unknown
 export const getOwnedActivities = () => activityRequest('', z.object({ items: z.array(operatorActivitySummarySchema).max(100) }));
 const installedOperatorSchema = z.strictObject({ id, operatorId: id, name: z.string().max(256),
   origin: z.enum(['private', 'shared']).optional(), requestedCapabilities: z.array(z.string().max(128)).max(32).optional(),
+  trust: z.literal('local-build').optional(),
   restriction: z.enum(['inference', 'R2 storage', 'GitHub writes', 'MCP Portal tools', 'network requests']).optional(),
   installationName: z.string().max(256), version: z.string().max(256).nullable(), revision,
   enabled: z.boolean(), approved: z.boolean(), canInvoke: z.boolean(), canManage: z.boolean(),
@@ -194,7 +195,17 @@ const installedOperatorSchema = z.strictObject({ id, operatorId: id, name: z.str
 export type InstalledOperator = z.infer<typeof installedOperatorSchema>;
 export const listOperatorInstallations = (cursor: string | null = null) => activityRequest(
   `/installations${cursor ? `?cursor=${segment(cursor)}` : ''}`,
-  z.strictObject({ items: z.array(installedOperatorSchema).max(5), cursor: id.nullable() }));
+  z.strictObject({ items: z.array(installedOperatorSchema).max(5), cursor: id.nullable(), canImportLocal: z.boolean().optional() }));
+const privateImportSchema = z.strictObject({ id, name: z.string().max(256), version: z.string().max(256),
+  trust: z.literal('local-build'), requestedCapabilities: z.array(z.string().max(128)).max(5) });
+export const installPrivatePackage = (files: File[]) => {
+  const zip = files.length === 1 && files[0].name.toLowerCase().endsWith('.zip');
+  const form = new FormData();
+  if (!zip) for (const file of files) form.append(file.name, file, file.name);
+  return baseFetch<z.infer<typeof privateImportSchema>>(new URL('/api/operator-activities/packages', window.location.origin).href,
+    { method: 'POST', body: zip ? files[0] : form, headers: zip ? { 'Content-Type': 'application/zip' } : {} },
+    { credentials: 'same-origin', schema: privateImportSchema });
+};
 const personalUpdate = z.strictObject({ revision, enabled: z.boolean() });
 export const getPersonalSettings = (installationId: string) => activityRequest(`/installations/${segment(installationId)}/settings`,
   z.strictObject({ revision, configuration: z.record(z.string(), z.json()) }));

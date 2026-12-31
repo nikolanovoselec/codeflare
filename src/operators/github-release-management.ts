@@ -11,15 +11,15 @@ import type {
 
 const MAX_JSON_BYTES = 1024 * 1024;
 const MAX_BUNDLE_BYTES = 8 * 1024 * 1024;
-const MAX_ARCHIVE_BYTES = MAX_BUNDLE_BYTES + 256 * 1024;
+export const MAX_ARCHIVE_BYTES = MAX_BUNDLE_BYTES + 256 * 1024;
 const API = 'https://api.github.com';
 const CDN_HOSTS = new Set(['objects.githubusercontent.com', 'release-assets.githubusercontent.com', 'github-releases.githubusercontent.com']);
-const FILES = ['operator-manifest.json', 'operator-bundle.json', 'operator-provenance.json'] as const;
+export const FILES = ['operator-manifest.json', 'operator-bundle.json', 'operator-provenance.json'] as const;
 const positive = z.number().int().positive().max(Number.MAX_SAFE_INTEGER);
 const sha = z.string().regex(/^[0-9a-f]{64}$/);
 const commit = z.string().regex(/^[0-9a-f]{40}$/);
 const workflowPath = '.github/workflows/release.yml';
-const provenanceSchema = z.strictObject({
+export const provenanceSchema = z.strictObject({
   repositoryId: positive, sourceCommit: commit, compilerCommit: commit.optional(), manifestDigest: sha, bundleDigest: sha,
   workflow: z.strictObject({ id: positive, ref: z.string().min(1).max(512), runId: positive, runAttempt: positive }),
 });
@@ -152,7 +152,8 @@ function crc32(bytes: Uint8Array): number {
 }
 
 /** Narrow Actions ZIP reader: three regular files, no paths/encryption/ZIP64 and bounded inflate. */
-function packageArchive(bytes: Uint8Array): Map<string, Uint8Array> {
+export function packageArchive(bytes: Uint8Array, localUpload = false): Map<string, Uint8Array> {
+  if (bytes.length > MAX_ARCHIVE_BYTES) throw new Error('Oversized package archive');
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   const u16 = (offset: number) => view.getUint16(offset, true);
   const u32 = (offset: number) => view.getUint32(offset, true);
@@ -178,10 +179,12 @@ function packageArchive(bytes: Uint8Array): Map<string, Uint8Array> {
     if ((flags & ~0x808) !== 0 || (method !== 0 && method !== 8) || u16(cursor + 34) !== 0
       || (attributes & 0x10) !== 0 || (unixType !== 0 && unixType !== 0x8000)
       || size > MAX_BUNDLE_BYTES || cursor + 46 + nameLength + extra + comment > end) throw new Error('Unsafe package archive');
-    const name = new TextDecoder('utf-8', { fatal: true, ignoreBOM: false }).decode(bytes.subarray(cursor + 46, cursor + 46 + nameLength));
+    const name = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes.subarray(cursor + 46, cursor + 46 + nameLength));
     if (!(FILES as readonly string[]).includes(name) || files.has(name) || local + 30 > centralStart || u32(local) !== 0x04034b50
       || u16(local + 6) !== flags || u16(local + 8) !== method || u16(local + 26) !== nameLength) throw new Error('Unsafe package archive entry');
-    const localName = new TextDecoder('utf-8', { fatal: true, ignoreBOM: false }).decode(bytes.subarray(local + 30, local + 30 + nameLength));
+    // A user upload has no trusted archiver. Do not accept alternate names, link metadata, or hidden comments.
+    if (localUpload && (extra || comment || u16(local + 28) || (attributes & 0x400))) throw new Error('Unsupported ZIP metadata');
+    const localName = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes.subarray(local + 30, local + 30 + nameLength));
     const start = local + 30 + nameLength + u16(local + 28);
     const finish = start + compressed;
     if (localName !== name || finish > centralStart) throw new Error('Invalid package archive bounds');

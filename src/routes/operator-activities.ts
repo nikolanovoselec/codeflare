@@ -2,6 +2,7 @@ import { applicationSchedule } from '../operators/application-configuration';
 import { parsePinnedOperatorManifest, validateDispatcherData } from '../operators/distribution';
 import { checkDispatcherSetup, inspectDispatcherDefault } from '../operators/dispatcher-setup';
 import { sourceRestriction } from '../operators/policy';
+import { readPrivatePackage } from '../operators/private-package';
 import { bodyLimit } from 'hono/body-limit';
 import { SETUP_KEYS } from '../lib/kv-keys';
 import { requireOwnerRawReader, type OwnerRawReadCredential, type OwnerRawReadRequest } from '../operators/raw-capture-read';
@@ -130,6 +131,33 @@ function guidedPreview(selection: ManagementExecutionSelection) {
     application: manifest.application ?? null };
 }
 
+function canImportLocal(c: Context<ActivityRouteEnv>): boolean {
+  const { localCompilerCommit, capabilityLimits } = c.get('controls');
+  const { use, createPrivate } = c.get('rights');
+  return use && createPrivate && !!capabilityLimits?.private && !!localCompilerCommit;
+}
+
+app.post('/packages', async c => {
+  if (!canImportLocal(c)) return c.notFound();
+  const controls = c.get('controls');
+  const candidate = await readPrivatePackage(c.req.raw, controls.localCompilerCommit!);
+  const authenticated = await authenticateRequest(c.req.raw, c.env);
+  const inference = candidate.requestedCapabilities.includes('inference');
+  const fresh = await requireOperatorPrincipal(c.req.raw, c.env, authenticated.user.email, inference);
+  if (await operatorOwnerKey(fresh.human) !== c.get('ownerKey') || inference && !fresh.routingGroups) return c.notFound();
+  const routes = inference ? (await loadDispatcherRoutes(c.env, fresh.routingGroups!)).routeCatalog : [];
+  if (c.req.raw.signal.aborted) return c.notFound();
+  const result = await c.get('registry').installLocalPackage({ human: fresh.human, revision: controls.revision, candidate, routes });
+  if (!result.ok) {
+    if (result.reason === 'not-found') return c.notFound();
+    if (result.reason === 'artifact-unapproved') throw new AppError('OPERATOR_CAPABILITY_LIMIT', 409, 'Private capability limits deny this build');
+    if (result.reason === 'already-exists') throw new AppError('OPERATOR_ALREADY_INSTALLED', 409, 'A private copy already exists');
+    throw new AppError('CONFLICT', 409, 'Private installation unavailable');
+  }
+  return c.json({ id: result.value.id, name: result.value.name, version: `local-${candidate.bundleDigest.slice(0, 12)}`,
+    trust: candidate.origin, requestedCapabilities: candidate.requestedCapabilities }, 201);
+});
+
 app.get('/installations', async c => {
   const params = new URL(c.req.url).searchParams;
   const cursor = params.get('cursor');
@@ -150,7 +178,7 @@ app.get('/installations', async c => {
   if (cursor) {
     const previous = await registry.getManagementInstallation(cursor, ownerKey);
     if (!previous.ok || previous.value.personalOwnerKey !== undefined && previous.value.personalOwnerKey !== ownerKey) return c.notFound();
-    const operator = await registry.getManagementOperator(previous.value.operatorId);
+    const operator = await registry.getManagementOperator(previous.value.operatorId, ownerKey);
     if (!operator.ok || (onboarding && operator.value.profile !== 'dispatcher')
       || !(rights.sharedUse && canInvokeOperator(human, operator.value))
         && (previous.value.personalOwnerKey !== undefined || !canManage(operator.value))) return c.notFound();
@@ -162,15 +190,16 @@ app.get('/installations', async c => {
   for (const installation of page.items) {
     const personal = installation.personalOwnerKey !== undefined;
     if (personal && (!ownerKey || installation.personalOwnerKey !== ownerKey)) continue;
-    const current = await registry.getManagementOperator(installation.operatorId);
+    const current = await registry.getManagementOperator(installation.operatorId, ownerKey);
     if (!current.ok || (onboarding && current.value.profile !== 'dispatcher')) continue;
     const operator = current.value;
     const invoke = rights.sharedUse && canInvokeOperator(human, operator);
     const manage = !personal && canManage(operator);
     if (!invoke && !manage) continue;
-    const releases = await registry.getManagementReleases(operator.id);
+    const releases = await registry.getManagementReleases(operator.id, ownerKey);
     const release = releases.find(value => value.id === installation.releaseId && value.operatorId === operator.id);
-    const approved = release?.approved === true;
+    const approved = release?.approved === true && (operator.source?.kind !== 'local-build'
+      || !!controls.localCompilerCommit && controls.localCompilerCommit === release.provenance.compilerCommit);
     // Advisory metadata may describe a disabled saved installation. Execution and
     // activation still require resolveManagementExecution at their own boundaries.
     const selected = approved ? await registry.resolveManagementConfiguration(installation.id, ownerKey) : null;
@@ -201,6 +230,7 @@ app.get('/installations', async c => {
       name: preview?.name ?? release?.name ?? operator.name ?? operator.id,
       installationName: installation.name, revision: installation.revision, enabled: installation.enabled, approved,
       origin: personal ? 'private' : 'shared', requestedCapabilities: release?.requestedCapabilities ?? [],
+      ...(operator.source?.kind === 'local-build' && { trust: 'local-build' }),
       ...(restriction && { restriction }),
       version: release ? release.tagName ?? `GitHub release #${release.githubReleaseId}` : null,
       canInvoke: invoke, canManage: manage, canActivateAutomaticRuns,
@@ -210,7 +240,7 @@ app.get('/installations', async c => {
       repetitionIntervalSeconds: settings?.repetitionIntervalSeconds ?? null });
   }
   c.header('Cache-Control', 'no-store');
-  return c.json({ items, cursor: page.cursor });
+  return c.json({ items, cursor: page.cursor, ...(canImportLocal(c) && { canImportLocal: true }) });
 });
 const personalRevision = z.number().int().positive().safe();
 const personalSettings = z.strictObject({ revision: personalRevision, configuration: z.record(z.string().max(256), z.json()) });

@@ -8,7 +8,7 @@ import OperatorRecovery from './OperatorRecovery';
 import OperatorActivityPages from './OperatorActivityPages';
 import { ApiError } from '../api/fetch-helper';
 import { capabilityTitle, failure } from '../lib/operator-presentation';
-import { configureInstallation, enablePersonalInstallation, getPersonalSettings, savePersonalSettings,
+import { configureInstallation, enablePersonalInstallation, getPersonalSettings, installPrivatePackage, savePersonalSettings,
   getInstallationActivityPreview, getManagedOperator, getOwnedActivity,
   listOperatorInstallations, prepareInstallationActivity, startInstallationActivity, type InstalledOperator } from '../api/operator-management';
 
@@ -251,6 +251,43 @@ const ManualRun: Component<Props & { item: InstalledOperator; back: () => void }
   </div>;
 };
 
+const PrivateImport: Component<{ blocked: boolean; onPending: (pending: boolean) => void; saved: (message: string) => void }> = props => {
+  const [open, setOpen] = createSignal(false);
+  const [files, setFiles] = createSignal<File[]>([]);
+  const [error, setError] = createSignal('');
+  const id = createUniqueId();
+  const valid = () => files().length === 1 && files()[0].name.toLowerCase().endsWith('.zip')
+    || files().map(file => file.name).sort().join(',') === 'operator-bundle.json,operator-manifest.json,operator-provenance.json';
+  const install = async () => {
+    if (props.blocked || !valid()) return;
+    props.onPending(true); setError('');
+    try {
+      const saved = await installPrivatePackage(files());
+      const requested = saved.requestedCapabilities.map(name => capabilityTitle[name] ?? name).join(', ') || 'None';
+      setOpen(false); setFiles([]);
+      props.saved(`${saved.name} · ${saved.version} · Local build, disabled. Requested actions: ${requested}.`);
+    } catch (cause) {
+      setError(cause instanceof ApiError && cause.code === 'OPERATOR_ALREADY_INSTALLED'
+        ? 'This Operator is already installed. Refresh My Operators to review your copy.' : failure(cause, true));
+    } finally { props.onPending(false); }
+  };
+  return <section class="operator-scheduling" aria-label="Private build">
+    <button type="button" disabled={props.blocked} aria-expanded={open() ? 'true' : 'false'} aria-controls={id}
+      onClick={() => { setFiles([]); setError(''); setOpen(value => !value); }}>Import build or ZIP</button>
+    <div id={id} hidden={!open()}><Show when={open()}>
+      <form class="operator-scheduling-fields" onSubmit={event => { event.preventDefault(); void install(); }}>
+        <p>Choose the three compiled Operator JSON files together, or a ZIP containing only those files. Source archives won’t work.</p>
+        <input aria-label="Operator package" type="file" accept=".zip,.json" multiple disabled={props.blocked}
+          onChange={event => { setError(''); setFiles(Array.from(event.currentTarget.files ?? [])); }} />
+        <Show when={files().length && !valid()}><small role="alert">Select one ZIP or the manifest, bundle and provenance files together.</small></Show>
+        <small>Codeflare checks the build but cannot verify the publisher. Your copy starts disabled.</small>
+        <Show when={error()}><p role="alert">{error()}</p></Show>
+        <button type="submit" disabled={props.blocked || !valid()}>Install private copy</button>
+      </form>
+    </Show></div>
+  </section>;
+};
+
 const OperatorInstalled: Component<Props> = props => {
   const [cursor, setCursor] = createSignal<string | null>(null);
   const [previous, setPrevious] = createSignal<Array<string | null>>([]);
@@ -274,6 +311,8 @@ const OperatorInstalled: Component<Props> = props => {
       onInput={event => setSearch(event.currentTarget.value)} /></label>
     <small class="operator-dropdown-muted">Search applies to the current page.</small>
     <Show when={notice()}><p role="status">{notice()}</p></Show>
+    <Show when={current()?.canImportLocal && !error()}><PrivateImport blocked={pending()} onPending={changePending}
+      saved={message => { setNotice(message); setPrevious([]); if (cursor()) setCursor(null); else void refetch(); }} /></Show>
     <Show when={!loading()} fallback={<p role="status">Loading installations…</p>}>
       <Show when={!error()} fallback={<div role="alert"><strong>Installations unavailable</strong><p>Readiness cannot be treated as current.</p><button type="button" onClick={refresh}>Retry installations</button></div>}>
         <Show when={visible().length} fallback={<p>{current()?.items.length ? 'No matching installed operators on this page.' : 'No installed operators on this page.'}</p>}>
@@ -282,6 +321,7 @@ const OperatorInstalled: Component<Props> = props => {
               <div class="operator-installed-identity"><div class="operator-dropdown-heading"><h4>{item.name}</h4><span>{item.version ?? 'Version unavailable'}</span></div>
                 <p>{item.installationName}</p><Show when={item.repository}><p>{item.repository}</p></Show>
                 <p><Show when={item.origin}><span>{item.origin === 'private' ? 'Private' : 'Shared'}</span> · </Show>{!item.approved ? 'Approval required' : !item.enabled ? 'Disabled' : 'Enabled'}</p>
+                <Show when={item.trust === 'local-build'}><small>Local build · Publisher not verified</small></Show>
                 <Show when={item.requestedCapabilities?.length}><small>Requests: {item.requestedCapabilities!.map(name => capabilityTitle[name] ?? name).join(', ')}</small></Show>
                 <Show when={item.restriction}><small>Blocked by Capability Limits: {item.restriction}</small></Show>
               </div>

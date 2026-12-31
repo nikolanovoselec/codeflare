@@ -959,6 +959,8 @@ export const ManagementAccessPanel: Component = () => {
   const [managers, setManagers] = createSignal(emptyGrant());
   const [capabilities, setCapabilities] = createSignal<string[]>([]);
   const [limits, setLimits] = createSignal<api.OperatorCapabilityLimits>();
+  const [localCompiler, setLocalCompiler] = createSignal('');
+  const validCompiler = () => !localCompiler() || !!limits() && /^[a-f0-9]{40}$/.test(localCompiler());
   const portals = () => capabilities().filter(name => name.startsWith('mcp:'));
   const unavailable = (name: string) => !name.startsWith('mcp:') && !choices()?.capabilities.includes(name);
   const [resources, setResources] = createSignal('');
@@ -973,6 +975,7 @@ export const ManagementAccessPanel: Component = () => {
   function populate(value: api.ManagementAccess) {
     setCurrent(value); setPermissions(value.permissions); setManagers(value.managers); setCapabilities(value.ceiling.capabilities); setResources(value.ceiling.resourceProfileIds.join('\n'));
     setSourceResponseBytes(value.ceiling.sourceResponseBytes); setLimits(value.capabilityLimits);
+    setLocalCompiler(value.localCompilerCommit ?? '');
   }
   async function load() {
     setLoading(true); setError('');
@@ -985,11 +988,12 @@ export const ManagementAccessPanel: Component = () => {
   }
   onSettled(() => { void load(); });
   async function save() {
-    if (busy() || stale() || !current() || !validSourceBytes(sourceResponseBytes(), api.MAX_SOURCE_RESPONSE_BYTES)) return;
+    if (busy() || stale() || !current() || !validCompiler() || !validSourceBytes(sourceResponseBytes(), api.MAX_SOURCE_RESPONSE_BYTES)) return;
     setBusy(true); setError(''); setNotice('');
     try {
       const shared = permissions()?.manageShared;
       const value = await api.saveManagementAccess({ revision: current()!.revision, permissions: permissions(), capabilityLimits: limits(),
+        ...(localCompiler() || current()!.localCompilerCommit ? { localCompilerCommit: localCompiler() || null } : {}),
         managers: shared ? { users: shared.users, groups: shared.groups } : managers(),
         ceiling: { ...current()!.ceiling, capabilities: capabilities(), resourceProfileIds: lines(resources()),
           ...(sourceResponseBytes() !== undefined ? { sourceResponseBytes: sourceResponseBytes() } : {}) } });
@@ -1028,12 +1032,17 @@ export const ManagementAccessPanel: Component = () => {
       <p class="admin-help-text">Private installations start blocked. Separate limits also apply to existing shared operators. Saving a reduction can stop their next run. These rules cannot grant access beyond the environment, package or installation.</p>
       <Show when={limits()} fallback={<button type="button" class="admin-secondary-button" onClick={() => setLimits({ private: emptySourceLimits(), curated: emptySourceLimits() })}>Set separate capability limits</button>}>
         <CapabilityLimits value={limits()!} capabilities={capabilities()} onChange={setLimits} />
+        <label class="admin-form-field"><span>Trusted local compiler commit</span>
+          <input type="text" aria-label="Trusted local compiler commit" value={localCompiler()} maxlength="40" pattern="[0-9a-f]{40}"
+            spellcheck={false} onInput={event => setLocalCompiler(event.currentTarget.value.trim().toLowerCase())} />
+          <small class="admin-help-text">Leave blank to block local builds and ZIPs. Enter the approved 40-character compiler commit to allow reproducible private builds. This does not verify who wrote them. Removing or changing the commit blocks existing builds that no longer match.</small>
+        </label>
       </Show>
       <Show when={choices()?.allowGroups !== false}><details class="operator-scope-details"><summary>Conductor request IDs (advanced)</summary>
         <p class="admin-help-text">These are allowed names for Conductor requests, not profiles you create. At installation, an administrator selects one allowed ID. On every run, the requested session and storage must both name that same allowed ID or the run is denied. This does not create a session or configure storage; Codeflare builds those resources under its existing permissions. Dispatcher does not use these IDs.</p>
         <LineField label="Allowed request IDs" values={lines(resources())} onChange={values => setResources(values.join('\n'))} hint="One ID per line. Keep review-profile unless the package contract requires a different name; removing an ID can prevent installed runs." />
       </details></Show>
-      <div class="operator-actions"><button type="submit" class="admin-primary-button" disabled={!choices() || !validSourceBytes(sourceResponseBytes(), api.MAX_SOURCE_RESPONSE_BYTES) || capabilities().some(unavailable) || portals().some(name => !/^mcp:[a-z][a-z0-9_-]{0,63}:[A-Za-z0-9_.-]+$/.test(name))}>Save management access</button></div>
+      <div class="operator-actions"><button type="submit" class="admin-primary-button" disabled={!choices() || !validCompiler() || !validSourceBytes(sourceResponseBytes(), api.MAX_SOURCE_RESPONSE_BYTES) || capabilities().some(unavailable) || portals().some(name => !/^mcp:[a-z][a-z0-9_-]{0,63}:[A-Za-z0-9_.-]+$/.test(name))}>Save management access</button></div>
     </fieldset></form></Show>
   </section>;
 };

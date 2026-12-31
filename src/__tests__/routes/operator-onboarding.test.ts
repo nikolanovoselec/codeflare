@@ -40,6 +40,20 @@ async function fixture() {
   return { request, env, account, controls, denied, registry };
 }
 
+it('REQ-OPERATOR-044: onboarding package uploads require current creator rights, administrator trust and CSRF before processing', async () => {
+  const { request, controls } = await fixture();
+  const path = '/activities/packages';
+  const upload = () => request(path, '123', { script: 'PRIVATE_TEST' });
+  expect((await upload()).status).toBe(404);
+  controls.permissions.createPrivate = controls.permissions.use;
+  expect((await upload()).status).toBe(404);
+  Object.assign(controls, { localCompilerCommit: 'a'.repeat(40), capabilityLimits: { private: {} } });
+  expect((await request(path, '123', {}, false)).status).toBe(403);
+  const rejected = await upload();
+  expect(rejected.status).toBe(400);
+  expect(await rejected.text()).not.toContain('PRIVATE_TEST');
+});
+
 it('REQ-OPERATOR-099: My Operators settings are owner-only and mutations never accept identity or grant overrides', async () => {
   const { request, registry, controls, account, denied } = await fixture();
   const ownerKey = await operatorOwnerKey({ email, subject: 'github:123', issuer: 'https://github.com', audiences: ['onboarding:app'] });

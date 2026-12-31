@@ -267,6 +267,7 @@ These Worker routes exist only in enterprise mode and implement [REQ-OPERATOR-01
 |---|---|---|---|---|
 | POST | `/api/operator-activities` | Session, verified current human Access, CSRF | [REQ-OPERATOR-018](../../sdd/spec/operators.md#req-operator-018-request-attached-operator-orchestration) AC3 | Prepare an activity and issue its start capability. <!-- @impl: src/operators/orchestrator.ts::prepareOperatorActivity --> |
 | GET | `/api/operator-activities` (`?limit=5[&after=<activityId>]`) | Session and verified human Access | [REQ-OPERATOR-027](../../sdd/spec/operators.md#req-operator-027-owned-activity-user-surface) | List owner-scoped activity summaries, optionally five per page. |
+| POST | `/api/operator-activities/packages` | Use + Create private, administrator local-build policy, private limits, CSRF | REQ-OPERATOR-043/044/220 | Send `application/zip` or three `multipart/form-data` file parts with matching field and file names. [Package limits and trust](operators.md#private-builds-and-zips). Returns 201 `{id, name, version, trust: "local-build", requestedCapabilities}` for a disabled private installation. No execution. Invalid input returns 400, unavailable access 404, stale policy, duplicate or capability conflict 409. |
 | GET | `/api/operator-activities/installations` (`?cursor=<installationId>`) | Verified Enterprise or onboarding user; invocation or eligible shared management visibility | [REQ-OPERATOR-086](../../sdd/spec/operators.md#req-operator-086-dropdown-runs-and-installed-workspace) | List bounded installed metadata without granting execution. |
 | GET | `/api/operator-activities/installations/:installationId/settings` | Verified private owner with Use and invocation rights | REQ-OPERATOR-099 | Read the revision and owner’s configuration. |
 | POST | `/api/operator-activities/installations/:installationId/configure` | Same owner and CSRF | REQ-OPERATOR-099 | Save `{revision, configuration}` and disable this copy. |
@@ -537,6 +538,8 @@ Non-enterprise or unknown routes return `404`; an invalid method returns `405`; 
 There is no connection setup, installation secret, per-installation Worker, public application control route or automatic schedule activation. Use [explicit schedule activation](#schedule-activation) after enablement.
 
 ### Operator permissions
+
+`GET /api/operator-activities/installations` advertises `canImportLocal: true` only for currently eligible creators. A local copy has `trust: "local-build"`; it is not a verified GitHub release. The administrator's access document accepts `localCompilerCommit` (40 lowercase hexadecimal characters) with permissions and explicit limits. Missing on an initial policy or `null` disables local imports. Once a pin is set, send it on update or clear it explicitly with `null`.
 
 Only a verified administrator can read or update `/api/operator-management/access`. `POST` requires CSRF and the current `revision`. `permissions` has four separate keys: `use`, `createPrivate`, `schedule`, `manageShared`. Each takes `{mode, users, groups}` with mode `nobody`, `everyone` or `selected`. Non-selected modes require empty lists. Groups are Enterprise-only `{issuer, id}` pairs. The profile returns only the caller’s effective `operatorPermissions` booleans. A management assignment does not authorize personal runs or access to another owner’s history.
 

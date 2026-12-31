@@ -540,7 +540,11 @@ describe('application timer delivery: explicit original-lifetime consent and nor
     if (change === 'installation changed') f.selection.installation.revision++;
     if (change === 'operator changed') f.selection.operator.revision++;
     if (change === 'release changed') f.selection.release.bundleDigest = 'f'.repeat(64);
-    if (change === 'source changed') f.selection.operator.source.repositoryId++;
+    if (change === 'source changed') {
+      const source = f.selection.operator.source;
+      if (source.kind !== 'github-release') throw new Error('Expected GitHub schedule fixture');
+      source.repositoryId++;
+    }
     if (change === 'configuration changed') f.selection.installation.configurationJson = '{"jobs":{"interval":120}}';
     if (change === 'disabled') f.selection.installation.enabled = false;
     if (change === 'owner changed' || change === 'ciphertext changed') {

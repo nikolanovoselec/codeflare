@@ -127,6 +127,25 @@ test('a coordination hold, incomplete proof or competing release cannot authoriz
   }
 });
 
+test('REQ-OPERATOR-220: a local build reproduces its exact bytes without executing code or asserting GitHub identity', async () => {
+  const sourceCommit = 'a'.repeat(40);
+  const input = { bundle: { schemaVersion: 3, sourceCommit, compatibilityDate: '2026-09-10', compatibilityFlags: ['nodejs_compat'],
+    mainModule: 'app.js', modules: { 'app.js': { js: 'throw new Error("must not execute");' } } },
+    manifest: { schemaVersion: 1, interfaceVersion: 1, profile: 'dispatcher', id: 'release-brief', name: 'Release brief',
+      description: '', coreVersion: '1', intentVersion: '1', inputSchema: {}, outputSchema: {},
+      application: { controlVersion: 1 }, requiredCapabilities: ['fetch'] },
+    provenance: { origin: 'local', sourceCommit, compilerCommit: 'c'.repeat(40) } };
+  const built = await compileOperatorPackage(input);
+  const read = name => JSON.parse(new TextDecoder().decode(built.files.get(`operator-${name}.json`)));
+  assert.deepEqual(read('provenance'), { ...input.provenance, manifestDigest: built.manifestDigest, bundleDigest: built.bundleDigest });
+  const manifest = read('manifest');
+  manifest.artifact.url = 'https://local-build.invalid/operator-bundle.json';
+  assert.deepEqual((await compileOperatorPackage({ manifest, bundle: read('bundle'), provenance: read('provenance') })).files, built.files);
+  for (const change of [{ repositoryId: 1 }, { workflow: {} }, { compilerCommit: 'main' }, { sourceCommit: 'b'.repeat(40) }]) {
+    await assert.rejects(compileOperatorPackage({ ...input, provenance: { ...input.provenance, ...change } }));
+  }
+});
+
 test('compiler reserves the host module and requires explicit, exact portal requests', async () => {
   const sourceCommit = 'a'.repeat(40);
   const input = { bundle: { schemaVersion: 3, sourceCommit, compatibilityDate: '2026-09-10',
