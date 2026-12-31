@@ -4207,7 +4207,7 @@ const required = [
   'npm:@narumitw/pi-goal@0.58.4',
   'npm:@narumitw/pi-plan-mode@0.62.0',
   // The managed terminal adapter initializes the native UI once.
-  { source: 'npm:pi-open-tui@0.4.10', extensions: [] },
+  { source: 'npm:pi-open-tui@0.5.1', extensions: [] },
 ];
 // Each container boot defaults context-mode off; `/ctx on` enables it until next boot.
 // Suppress package discovery; the managed foreground owner remains the only bridge owner.
