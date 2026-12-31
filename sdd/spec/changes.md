@@ -6,6 +6,10 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 
 ## 2026-12-31
 
+- REQ-OPERATOR-004: Preserve only GitHub’s explicit branch-protection absence signal for authorized Dispatcher reads. Empty or ambiguous errors cannot establish absence or authorize a merge.
+- REQ-OPS-025 AC4: Bump Shadow Pins rejects newer Pi releases that fail runtime preparation or the offline SDK and CLI preview checks, even when a bump branch already exists.
+- REQ-AGENT-361 AC6, REQ-AGENT-056 AC8: Avoid repeated history walks for unchanged Pi 1.12.0 tool-turn previews in the SDK and CLI, including trimmed histories. Let queued Code input render without adding a handler or changing extension decisions.
+
 - REQ-AGENT-019/353, REQ-SESSION-008: Strict Graph & Validation is an opt-in default applied at the next Code or Vibe session start. While Validator is active, lock the task list and dependencies without blocking start, completion or Validator reopening.
 
 - REQ-AGENT-132/171: After five unanswered minutes, Code and Vibe revalidate the review target and launch review, never mark it complete. Cancellation and abort still take no action.
