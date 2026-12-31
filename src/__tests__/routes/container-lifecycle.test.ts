@@ -524,7 +524,7 @@ describe('Container Lifecycle Routes', () => {
       expect(await configuration!.json()).toMatchObject({ fastStartEnabled: enabled });
     });
 
-    it.each([undefined, true, false])('REQ-AGENT-019 AC4: Start snapshots the strict graph default %s', async choice => {
+    it.each([undefined, true, false])('REQ-SESSION-008 AC5: Start snapshots the strict graph default %s', async choice => {
       const fetch = createLifecycleApp();
       if (choice !== undefined) mockKV._set('user-prefs:test-bucket', { strictGraphValidation: choice });
       container().fetch.mockImplementation(async () => Response.json({ bucketName: null }));

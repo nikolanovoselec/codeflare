@@ -6,7 +6,7 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 
 ## 2026-12-31
 
-- REQ-AGENT-019/353: Strict Graph & Validation is an opt-in session default. While Validator is active, lock the task list and dependencies without blocking start, completion or Validator reopening.
+- REQ-AGENT-019/353, REQ-SESSION-008: Strict Graph & Validation is an opt-in default applied at the next Code or Vibe session start. While Validator is active, lock the task list and dependencies without blocking start, completion or Validator reopening.
 
 - REQ-AGENT-132/171: After five unanswered minutes, Code and Vibe revalidate the review target and launch review, never mark it complete. Cancellation and abort still take no action.
 

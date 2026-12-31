@@ -518,7 +518,7 @@ describe('container DO class / REQ-SESSION-002 (one container per session) / REQ
       expect(instance.idleTimeoutPref).toBe('2h');
     });
 
-    it('REQ-AGENT-019 AC4: strict graph survives a wake and clears on the next disabled start', async () => {
+    it('REQ-SESSION-008 AC5: strict graph survives a wake and clears on the next disabled start', async () => {
       const durable = new Map<string, unknown>();
       (mockCtx as any).waitUntil = vi.fn();
       mockStorage.get.mockImplementation(async key => durable.get(key) ?? null);

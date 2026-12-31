@@ -36,7 +36,7 @@ describe('operator container environment', () => {
     expect(vars.WORKSPACE_SYNC_ENABLED).toBe('false');
   });
 
-  it('REQ-AGENT-019 AC4: restricted operators do not inherit the owner’s task graph policy', () => {
+  it('REQ-SESSION-008 AC5: restricted operators do not inherit the owner’s task graph policy', () => {
     const vars = buildEnvVars(state({ _operatorContainerProfile: profile, _strictGraphValidation: true }), {} as Env);
     expect(vars).not.toHaveProperty('CODEFLARE_STRICT_GRAPH_VALIDATION');
   });
