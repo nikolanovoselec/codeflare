@@ -9,7 +9,7 @@ type SeedDocument = {
   modes: ('default' | 'advanced')[];
 };
 
-export const PRESEED_CONTENT_HASH = '5253e61be118967e';
+export const PRESEED_CONTENT_HASH = '749dc7a00f701411';
 
 /** Composite digest of the managed npm runtime locks defining the release ABI. */
 export const PRESEED_RUNTIME_DEPENDENCY_HASH = 'daa7387557a04465d852ba3992838e56c564e10f42c41d1ee91daa12c9d330a1';
@@ -387,7 +387,7 @@ export const AGENTS_SEEDED_CONFIGS: SeedDocument[] = [
   {
     "key": ".claude/plugins/graphify/.claude-plugin/plugin.json",
     "contentType": "application/json; charset=utf-8",
-    "content": "{\n  \"name\": \"graphify\",\n  \"description\": \"On-demand knowledge graph queries through MCP\",\n  \"version\": \"0.9.137\"\n}\n",
+    "content": "{\n  \"name\": \"graphify\",\n  \"description\": \"On-demand knowledge graph queries through MCP\",\n  \"version\": \"0.9.139\"\n}\n",
     "modes": [
       "default",
       "advanced"
