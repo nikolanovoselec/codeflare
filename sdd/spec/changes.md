@@ -6,6 +6,8 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 
 ## 2026-12-31
 
+- REQ-OPS-054: Raise the minimatch security floor to 11.0.25 in the root, Pi, shared tools and Pi Web locks to prevent excessive CPU use during pattern compilation.
+
 - REQ-TERM-012/013/017: MultiView now accepts Vibe sessions alone or alongside Code. It uses each session’s own surface and fills the workspace with the existing tablet and desktop limits.
 
 - REQ-TERM-064: Settings → Appearance can expand Vibe and Code to the full window immediately. The switch starts off; phones, tiling and MultiView still fill the workspace.
