@@ -6,6 +6,8 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 
 ## 2026-12-31
 
+- REQ-AGENT-311/REQ-SESSION-004: switching back to Code still works after more than twelve hours in Vibe. If the primary terminal is already gone, Chat stays open and the current turn continues.
+
 - REQ-AGENT-366: Pi recommends operator authoring rather than Browser Run for a denied Dispatcher run, including when it searches skills alone.
 
 ## 2026-12-30

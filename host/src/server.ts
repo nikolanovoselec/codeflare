@@ -513,7 +513,9 @@ server.listen(PORT, '0.0.0.0', async () => {
   let prewarmSession: Session | undefined;
   while (!prewarmSession) {
     const startup = await startWorkspaceServices(SESSION_WORKSPACE, {
-      createTerminalSession: () => new Session(state.prewarmSessionId, 'Terminal', false, state.sessionOptions),
+      createTerminalSession: () => new Session(state.prewarmSessionId, 'Terminal', false, {
+        ...state.sessionOptions, managedPiPrimary: !!piWebRuntime,
+      }),
       insertTerminalSession: (session) => sessionManager.sessions.set(state.prewarmSessionId, session),
       startTerminalSession: (session) => {
         prewarmStartTime = Date.now();
@@ -631,7 +633,7 @@ server.listen(PORT, '0.0.0.0', async () => {
       const bootstrapDone = !requiresHerdrBootstrap || fs.existsSync(herdrBootstrapDone);
       // Chat intentionally has no terminal browser to adopt the managed
       // primary. Keep its live ticket consumer without recording activity.
-      const retainManagedPrimary = !!piWebRuntime && !piWebRuntime.legacyHerdr && prewarmSession.isPtyAlive();
+      const retainManagedPrimary = prewarmSession.managedPiPrimary && prewarmSession.isPtyAlive();
       if (requiresHerdrBootstrap && !bootstrapDone) {
         log('error', 'Expired Herdr pre-warm never completed bootstrap; terminating terminal server');
       }

@@ -104,6 +104,8 @@ export interface SessionOptions {
   readonly logWsEvent?: WsEventLogger;
   readonly activityTracker?: ActivityTracker | null;
   readonly ptyKeepaliveMs?: number;
+  /** The workspace owns this launcher even when Vibe has no terminal client. */
+  readonly managedPiPrimary?: boolean;
   readonly maxSessions?: number;
   readonly ptyCleanupIntervalMs?: number;
   readonly stopTerminalRuntime?: () => void;

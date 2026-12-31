@@ -34,6 +34,10 @@ export function createPiWebSurface(sessionId: string, generation: number, onDefi
     const submitted = attempt();
     if (submitted && !isPiWebSwitchPending(next) && (
       (next.phase === 'cancelled' && next.requestId === submitted.requestId)
+      // Code was refused before release. The original Chat remains authoritative;
+      // a stale local target would keep its workflow controls disabled.
+      || (next.phase === 'failed' && next.surface === 'chat' && next.target === 'terminal'
+        && submitted.target === next.target && next.requestId === submitted.requestId)
       || ((next.phase === 'active' || next.phase === 'complete') && next.surface === submitted.target)
     )) {
       setAttempt(undefined);

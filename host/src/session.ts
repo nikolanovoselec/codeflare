@@ -134,6 +134,7 @@ export class Session {
   private readonly _log: Logger;
   private readonly _logWsEvent: WsEventLogger;
   private readonly _activityTracker: ActivityTracker | null;
+  readonly managedPiPrimary: boolean;
   private readonly _ptyKeepaliveMs: number;
   private readonly _stopTerminalRuntime: (() => void) | null;
 
@@ -171,6 +172,7 @@ export class Session {
     this._log = options.log ?? (() => {});
     this._logWsEvent = options.logWsEvent ?? (() => {});
     this._activityTracker = options.activityTracker ?? null;
+    this.managedPiPrimary = options.managedPiPrimary === true && !manual && this.terminalId === '1';
     // The PTY safety net must never preempt a supported 12h container idle policy.
     this._ptyKeepaliveMs = Number.isFinite(options.ptyKeepaliveMs)
       ? Math.max(43_200_000, options.ptyKeepaliveMs!) : 43_200_000;
@@ -385,6 +387,12 @@ export class Session {
 
     if (this.clients.size === 0 && this.ptyProcess) {
       this.disconnectedAt = new Date().toISOString();
+      // Vibe intentionally disconnects Code. Reaping its ticket consumer here
+      // would strand the next switch after Chat releases the transcript.
+      if (this.managedPiPrimary) {
+        this._log('info', 'Retained the managed Pi primary after terminal detach');
+        return;
+      }
       this._log('info', 'No clients remaining, PTY kept alive', { session: this.id.substring(0, 8), keepAliveSec: this._ptyKeepaliveMs / 1000 });
 
       this.keepAliveTimeout = setTimeout(() => {

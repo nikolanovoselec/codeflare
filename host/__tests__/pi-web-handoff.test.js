@@ -22,7 +22,7 @@ const binding = Object.freeze({
   path: '/home/user/.pi/agent/sessions/--home-user-workspace--/native.jsonl',
 });
 
-function fixture(initialSurface) {
+function fixture(initialSurface, terminalAvailable) {
   let writer = initialSurface;
   let working = 0;
   let question = false;
@@ -38,7 +38,7 @@ function fixture(initialSurface) {
     if (!working && !question && openingIdle) finish?.();
   };
   const handoff = createPiWebHandoff({
-    generation, initialSurface,
+    generation, initialSurface, terminalAvailable,
     stopWork: async (surface) => {
       assert.equal(writer, surface);
       stopRequests++;
@@ -238,6 +238,27 @@ test('REQ-AGENT-272: an explicit Code switch terminates stuck Chat and resumes i
   assert.deepEqual(await pending, { phase: 'complete', requestId: 'terminate-stuck-chat',
     target: 'terminal', surface: 'terminal', resumedFromSavedBranch: true });
   assert.equal(writer, 'terminal');
+});
+
+test('REQ-AGENT-311 AC5: a missing Code primary leaves the running Chat in control', async () => {
+  let available = false;
+  const f = fixture('chat', () => available);
+  f.startWork('still running');
+  const attempt = { generation, requestId: 'missing-primary', target: 'terminal' };
+  assert.deepEqual(await f.handoff.switchWorkspace(attempt), {
+    phase: 'failed', surface: 'chat', target: 'terminal', requestId: attempt.requestId,
+  });
+  assert.equal(f.writer, 'chat');
+  assert.equal(f.stopRequests, 0, 'the running turn was not interrupted');
+  assert.equal(f.handoff.permits('chat', 'work'), true);
+  assert.equal(f.handoff.permits('terminal', 'work'), false);
+  assert.equal(f.handoff.modeReceipt(), undefined);
+  available = true;
+  assert.equal(f.handoff.observe().surface, 'chat', 'passive reads cannot switch writers');
+  assert.equal((await f.handoff.switchWorkspace(attempt)).phase, 'complete');
+  assert.equal(f.writer, 'terminal');
+  assert.deepEqual(f.transcript, ['still running']);
+  assert.deepEqual(f.handoff.modeReceipt(), { generation, sequence: 1, surface: 'terminal' });
 });
 
 test('REQ-AGENT-272: Code stays closed if fallback cannot confirm Chat exited', async () => {
