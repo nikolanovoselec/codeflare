@@ -6,7 +6,7 @@
     "@openai/codex": "0.180.0",
     "bun": "1.5.0",
     "chrome-devtools-mcp": "1.17.0",
-    "context-mode": "2.2.23",
+    "context-mode": "2.2.24",
     "esbuild": "0.28.2",
     "opencode-ai": "1.19.6",
     "vitest": "5.1.2"
