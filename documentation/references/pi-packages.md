@@ -186,7 +186,7 @@ For a Todo upgrade, run the [native bridge tests](../../host/__tests__/rpiv-todo
 
 ## Goal
 
-Goal 0.58.4 treats former queue commands as new objective text. For example, [`/goal add docs` can start a paid turn](../../sdd/spec/agents.md#req-agent-355-explicit-goal-objectives). [Saved queues do not run automatically](../../sdd/spec/agents.md#req-agent-317-native-workflow-state-for-vibe-chat). Use `/goal edit` to change the current objective. If delivery fails, Goal restores the previous objective without undoing a review pause.
+Goal 0.58.4 treats former queue commands as new objective text. For example, [`/goal add docs` can start a paid turn](../../sdd/spec/agents.md#req-agent-355-explicit-goal-objectives). [Saved queues do not run automatically](../../sdd/spec/agents.md#req-agent-317-native-workflow-state-for-vibe-chat). Use `/goal edit` to change the current objective. If delivery fails while that edit still controls the active Goal, the previous objective returns. If review pauses the edited Goal first, it stays paused with the new objective.
 
 Use `/goal` for a session-owned objective and `/todoloop` for continuation driven by open tasks. They can run separately or together. Todo Loop starts paused and does not read `pi-goal.json`. Validator does not turn on either one.
 

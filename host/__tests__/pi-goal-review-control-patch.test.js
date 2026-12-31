@@ -682,6 +682,7 @@ it('REQ-AGENT-293/299: a failed hidden edit restores its Goal but cannot undo a 
   pending.reject(new Error('late refusal'));
   await editing;
   assert.equal(s.state().id, editedId);
+  assert.equal(s.state().text, 'Revised objective');
   assert.equal(s.state().status, 'paused');
   assert.equal(harness.aborts.length, 0);
   assert.ok(!harness.notifications.some(({ message }) => message.includes('late refusal')));

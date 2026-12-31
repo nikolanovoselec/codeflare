@@ -115,7 +115,7 @@ async function fixture(t, settings = {}) {
   assert.equal(prepared.status, 0, prepared.stderr);
   const path = join(pkg, 'dist/probe.mjs');
   writeFileSync(path, `${readFileSync(entry, 'utf8')}\nexport { ne as loadConfig, em as createServices, Gf as prepareRun,
-    ih as runBlockEngine, Lc as trackedComplete, Lp as notifySummaryFallback };\n`);
+    ah as resolveCredentials, ih as runBlockEngine, Lc as trackedComplete, Lp as notifySummaryFallback };\n`);
   const compact = await import(pathToFileURL(path).href);
   return { compact, temp, legacy };
 }
@@ -194,8 +194,14 @@ async function runner(t, settings) {
     const model = route ? { ...active, reasoning: false, id: 'fixture/custom', ...route } : active;
     if (route) config.summaryModel = `${model.provider}/${model.id}`;
     if (alternate) config.segmentationModel = 'alternate/mapper';
+    const credentialRoutes = new Set();
     const ctx = { model: active, modelRegistry: {
       getAvailable: () => [active, model],
+      getApiKeyAndHeaders: async selected => {
+        credentialRoutes.add(`${selected.provider}/${selected.id}`);
+        if (selected.provider === 'alternate' && !mapAvailable) return { ok: false };
+        return { ok: true, apiKey: 'fixture' };
+      },
       find: (provider, id) => provider === 'alternate' ? { ...model, provider, id }
         : provider === model.provider && id === model.id ? model : undefined,
     } };
@@ -236,17 +242,23 @@ async function runner(t, settings) {
       return scrub(value);
     };
     try {
+      // The pinned runner authorizes the summary first. The Block engine
+      // decides whether to request map access, reusing same-route credentials.
+      await compact.resolveCredentials(rc, 'summary');
       const result = await compact.runBlockEngine(rc, {
         summaryModel: sumModel, mapModel: segModel, signal: controller.signal,
         maxMaps: Math.max(1, services.budget.remainingCalls() - 1), budgetTokens: 3000,
         batchMaxTokens: mapped ? 1000 : 24000, singlePassMaxTokens: mapped ? 0 : 30000,
         navigationEnabled: true, anchors: [], focus: null, userNote: null,
         allowRung2: async () => services.budget.remainingCalls() >= 1,
-        resolveMap: async () => mapAvailable,
+        resolveMap: async () => {
+          try { await compact.resolveCredentials(rc, 'map'); return true; }
+          catch { controller.signal.throwIfAborted(); return false; }
+        },
         complete: (selected, body, opts) => compact.trackedComplete(opts.phase, selected, body,
           perCallMs === undefined ? opts : { ...opts, codexWatchdogMs: perCallMs }, services),
       });
-      return { ...result.rc.details, summary: result.rc.finalSummary, routes, counters: result.counters,
+      return { ...result.rc.details, summary: result.rc.finalSummary, routes, credentialRoutes, counters: result.counters,
         metrics: services.metrics.snapshot(), remainingCalls: services.budget.remainingCalls(),
         inputTokens: services.budget.inputTokenCount(), outputTokens: services.budget.outputTokenCount() };
     } finally { clearTimeout(rc.cancellation.timeoutId); }
@@ -332,13 +344,18 @@ test('REQ-AGENT-335: repair only rejected drafts with spare capacity and preserv
   const run = await runner(t);
   for (const mode of ['fast', 'balanced']) {
     const outputs = [invalid, good];
-    assert.equal((await run({ mode, outputs })).engineRung, 2);
+    const repaired = await run({ mode, outputs });
+    assert.equal(repaired.engineRung, 2);
+    assert.deepEqual(repaired.credentialRoutes, new Set(['openai-codex/active']));
     assert.equal((await run({ mode, stopReason: 'length', outputs: [good, good] })).engineRung, 2);
     assert.equal((await run({ mode, outputs: [invalid, invalid, good] })).engineRung, 3);
     assert.equal((await run({ mode, outputs, maxCalls: 1 })).engineRung, 3);
     assert.equal((await run({ mode, outputs, automatic: false })).engineRung, 3);
     assert.equal((await run({ mode, outputs, skipCompact: true })).engineRung, 3);
-    assert.deepEqual((await run({ mode, outputs, alternate: true })).routes, ['openai-codex/active', 'alternate/mapper']);
+    const alternate = await run({ mode, outputs, alternate: true });
+    assert.deepEqual(alternate.routes, ['openai-codex/active', 'alternate/mapper']);
+    assert.deepEqual(alternate.credentialRoutes, new Set(alternate.routes));
+    assert.equal(alternate.summarySource, 'llm');
     const routes = [];
     await assert.rejects(run({ mode, outputs, abort: true, routes }), { name: 'AbortError' });
     assert.deepEqual(routes, ['openai-codex/active']);
@@ -347,8 +364,13 @@ test('REQ-AGENT-335: repair only rejected drafts with spare capacity and preserv
 
 test('REQ-AGENT-335 AC3: respect map credentials and never stack repairs on the alternate route', async t => {
   const run = await runner(t);
+  const direct = await run({ alternate: true, mapAvailable: false });
+  assert.equal(direct.engineRung, 1);
+  assert.deepEqual(direct.credentialRoutes, new Set(['openai-codex/active']));
+
   const options = { mode: 'thorough', alternate: true, outputs: [invalid, invalid, good] };
   const denied = await run({ ...options, mapAvailable: false });
+  assert.deepEqual(denied.credentialRoutes, new Set(['openai-codex/active', 'alternate/mapper']));
   assert.deepEqual(denied.routes, ['openai-codex/active']);
   assert.equal(denied.summarySource, 'fallback');
   const alternate = await run(options);
