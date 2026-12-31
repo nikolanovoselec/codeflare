@@ -9,7 +9,17 @@ import { fauxAssistantMessage, fauxProvider, fauxToolCall } from '@earendil-work
 import { sqlite, start } from '@flue/runtime/node';
 import { init } from '@flue/runtime';
 import { Operator } from '../../../operators/agents/operator';
-import { abortAssessment, dispatchAssessment, prepareAssessment, readAssessment } from '../../../operators/dispatcher-assessment';
+import { abortAssessment, assessmentRefused, dispatchAssessment, prepareAssessment, readAssessment } from '../../../operators/dispatcher-assessment';
+
+// Keep real admission and the stock router except for one-shot protocol responses.
+const submissionResponse = vi.hoisted(() => vi.fn<() => Response | undefined>());
+vi.mock('@flue/runtime/routing', async original => {
+  const { createAgentRouter } = await original<typeof import('@flue/runtime/routing')>();
+  return { createAgentRouter(agent: typeof Operator) {
+    const router = createAgentRouter(agent);
+    return { request: (...args: Parameters<typeof router.request>) => submissionResponse() ?? router.request(...args) };
+  } };
+});
 
 // The only workerd component here is the private application. The stock Flue
 // runtime and its SQLite files are local to the test process and the named assessment.
@@ -210,6 +220,13 @@ export function registerNativeDispatcherCases(index: number, transport: typeof f
         const queued = await client.dispatch({ message: 'Not for delivery', whenBusy: 'followUp' });
         await expect(within(readAssessment(payload, receipt, AbortSignal.timeout(4000)),
           'original submission while a follow-up is queued', 3000)).resolves.toBeNull();
+        // Observe the same admitted receipt both times. Only the response number changes.
+        const queuedStatus = (submissionId: number) => Response.json({ submissionId, status: 'queued' },
+          { status: 202, headers: { 'flue-protocol': '1' } });
+        submissionResponse.mockReturnValueOnce(queuedStatus(receipt.submissionId));
+        await expect(readAssessment(payload, receipt, AbortSignal.timeout(4000))).resolves.toBeNull();
+        submissionResponse.mockReturnValueOnce(queuedStatus(queued.submissionId));
+        expect(await readAssessment(payload, receipt, AbortSignal.timeout(4000)).catch(assessmentRefused)).toBe(true);
         expect(await client.abortSubmission(queued)).toBe('aborted');
         expect(await client.read(queued, { signal: AbortSignal.timeout(5000) })).toMatchObject({ status: 'unanswered', reason: 'aborted' });
         authorized.delete(id);

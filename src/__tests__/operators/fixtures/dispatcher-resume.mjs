@@ -3,6 +3,8 @@
 import assert from 'node:assert/strict';
 import { DurableObject, env, exports as worker } from 'cloudflare:workers';
 import { fauxAssistantMessage, fauxToolCall } from '@earendil-works/pi-ai';
+import { init } from '@flue/runtime';
+import { Operator } from '../../../operators/agents/operator';
 import { dispatchAssessment, prepareAssessment, readAssessment } from '../../../operators/dispatcher-assessment';
 import { invokeDispatcherChild } from '../../../operators/dispatcher-child';
 import { briefBundle } from './brief-child';
@@ -173,6 +175,15 @@ async function isolatedRenewals() {
   assert.equal(seen.size, 2);
 }
 
+// Only the test recipient waits. The adapter observes the same receipt once.
+async function readSettled(prepared, receipt) {
+  const signal = AbortSignal.timeout(20000);
+  await init(Operator, { id: prepared.id }).read(receipt, { signal });
+  const result = await readAssessment(prepared, receipt, signal);
+  assert.ok(result, 'Submission still pending after Flue settlement');
+  return result;
+}
+
 async function simultaneousOwners() {
   const names = ['sibling-a', 'sibling-b'];
   const parents = names.map(name => env.OPERATOR_ACTIVITY.getByName(name));
@@ -181,7 +192,7 @@ async function simultaneousOwners() {
   const receipts = await Promise.all(prepared.map(intent => dispatchAssessment(intent)));
   assert.notEqual(receipts[0].id, receipts[1].id);
   await Promise.all(prepared.map(async (intent, index) => {
-    const result = await readAssessment(intent, receipts[index], AbortSignal.timeout(20000));
+    const result = await readSettled(intent, receipts[index]);
     assert.equal(result.status, 'done');
     assert.deepEqual(result.data, { assessment: { owner: names[index] } });
   }));
@@ -195,7 +206,7 @@ export default {
     const receipt = env.PHASE === 'reread' ? await step('receipt.load', () => parent().receipt())
       : await step('dispatch', () => dispatchAssessment(prepared));
     if (env.PHASE === 'resume') await step('receipt.commit', () => parent().remember(receipt));
-    const result = await step('read', () => readAssessment(prepared, receipt, AbortSignal.timeout(20000)));
+    const result = await step('read', () => readSettled(prepared, receipt));
     settlement(result);
     assert.notEqual(env.PHASE, 'start');
     const { stages, evidence } = await step('journal.inspect', () => parent().facts());
