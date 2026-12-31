@@ -12,20 +12,20 @@ function fixture({ embedded = true, reduced = false } = {}) {
   const field = (row, key) => row[key];
   const dismissed = [], signals = [];
   const client = clientFragment([
-    'function Uf(e){let t=[];for(let n of e){let e=Jf(n);t.push(...e)}return pp(t).filter(e=>e.parts.length>0)}',
-    'function Jf(e){if(L(e,`role`)===`custom`&&bp(e,`display`)===!1)return[];if(Array.isArray(e.parts))return [e];',
-    'let t=L(e,`role`),n=ip(t),r=yp(e,`content`),i=ap(r,e),a=L(e,`customType`);return []}',
-    ...['gm', 'Hm'].map(name => 'function ' + name + '(e,t){let n=km(t);if(n!==void 0)return Cm(e,n,!0);let r=Jf(t);return [...e,...r]}'),
+    'function Kf(e){let t=[];for(let n of e){let e=Zf(n);t.push(...e)}return gp(t).filter(e=>e.parts.length>0)}',
+    'function Zf(e){if(L(e,`role`)===`custom`&&Cp(e,`display`)===!1)return[];if(Array.isArray(e.parts))return [e];',
+    'let t=L(e,`role`),n=sp(t),r=Sp(e,`content`),i=cp(r,e),a=L(e,`customType`);return []}',
+    ...['ym', 'Gm'].map(name => 'function ' + name + '(e,t){let n=Mm(t);if(n!==void 0)return Em(e,n,!0);let r=Zf(t);return [...e,...r]}'),
     'class View extends Base {',
     '  update(e){let t=e.get(`messageStart`),n=e.has(`sessionId`);super.update(e)}updated(e){e.has(`loadingMore`)}',
     '  renderOpen(e){let t=0;return codeflareQuestion}',
-    '  render(){return c2(this.closedDialogs,e=>e.dialog.dialogId,e=>l`${e.dialog.dialogId}`)}',
+    '  render(){return l2(this.closedDialogs,e=>e.dialog.dialogId,e=>l`${e.dialog.dialogId}`)}',
     '}',
-    '({ replay:Jf, history:Uf, end:gm, append:Hm, view:new View() })',
+    '({ replay:Zf, history:Kf, end:ym, append:Gm, view:new View() })',
   ].join('\n'), {
     location: { pathname: embedded ? '/api/pi-web/fixture/' : '/' }, matchMedia: () => ({ matches: reduced }),
-    L: field, bp: field, yp: field, ip: x => x, ap: () => [], pp: rows => rows, km: () => undefined,
-    Gf: (row, entry) => ({ ...row, entryId: entry.entryId }), c2: (rows, key, render) => rows.map(render), l: (_, id) => id,
+    L: field, Cp: field, Sp: field, sp: x => x, cp: () => [], gp: rows => rows, Mm: () => undefined,
+    Jf: (row, entry) => ({ ...row, entryId: entry.entryId }), l2: (rows, key, render) => rows.map(render), l: (_, id) => id,
     Event, Base: class {
       pendingDialogs = []; closedDialogs = []; messages = [];
       renderRoot = { querySelector: () => null };
@@ -158,7 +158,7 @@ test('REQ-AGENT-297 AC6: full replay and prepend show one answer per correlation
 
 test('REQ-AGENT-327: scrolling inside a long managed question keeps chat following; ordinary dialogs and short questions scroll normally', () => {
   const render = clientFragment([
-    'function Jf(e){if(L(e,`role`)===`custom`&&bp(e,`display`)===!1)return[];}',
+    'function Zf(e){if(L(e,`role`)===`custom`&&Cp(e,`display`)===!1)return[];}',
     'e => l`<extension-dialog-card class="open-dialog-card"></extension-dialog-card>`',
   ].join('\n'), {
     location: { pathname: '/api/pi-web/fixture/' },
@@ -282,16 +282,16 @@ test('REQ-AGENT-327 AC4: paused choice → input → pending → confirmed; reta
     getBoundingClientRect: () => ({ top: 0, bottom: 400 }), querySelectorAll: () => [],
   };
   if (bundle) {
-    const Native = runInNewContext(segment('var g9=`pi-web:chat-scroll:', ',z9=class{constructor(){this.previous=') + ';R9');
+    const Native = runInNewContext(segment('var _9=`pi-web:chat-scroll:', ',B9=class{constructor(){this.previous=') + ';z9');
     flow = new Native({ getScroller: () => scroller, getScopeKey: () => 'fixture', getAnchors: () => [],
       getOpenForm: () => viewport.querySelector('form') ?? undefined, getBehaviors: () => ({ followTail: true }) },
     { request(fn) { frames.add(fn); return fn; }, cancel(fn) { frames.delete(fn); } });
   }
   const view = clientFragment([
-    'function Jf(e){if(L(e,`role`)===`custom`&&bp(e,`display`)===!1)return[];}',
+    'function Zf(e){if(L(e,`role`)===`custom`&&Cp(e,`display`)===!1)return[];}',
     'new class extends Base {',
     'update(e){let t=e.get(`messageStart`),n=e.has(`sessionId`);super.update(e)}updated(e){e.has(`loadingMore`)}',
-    'render(){return l`${c2(this.closedDialogs,e=>e.dialog.dialogId,e=>l`<button class="auto-dismiss">Dismiss</button>`)}',
+    'render(){return l`${l2(this.closedDialogs,e=>e.dialog.dialogId,e=>l`<button class="auto-dismiss">Dismiss</button>`)}',
     '${this.pendingDialogs.length?this.renderOpen(this.pendingDialogs[0]):null}`}',
     'renderOpen(e){let t=e.remaining;return l`<article class="ui-transcript-surface card open-card" aria-labelledby="extension-dialog-heading">',
     '<header class="card-header"><h2 id="extension-dialog-heading" dir="auto">${e.title}</h2></header>',
@@ -309,7 +309,7 @@ test('REQ-AGENT-327 AC4: paused choice → input → pending → confirmed; reta
     'changeInput(e){this.draft=e.target.value}',
     '}',
   ].join('\n'), {
-    Event, location: { pathname: '/api/pi-web/fixture/' }, c2: (rows, key, render) => rows.map(render),
+    Event, location: { pathname: '/api/pi-web/fixture/' }, l2: (rows, key, render) => rows.map(render),
     Base: class {
       pendingDialogs = []; closedDialogs = []; messages = []; sessionId = 'initial';
       renderRoot = viewport;
@@ -384,17 +384,17 @@ test('REQ-AGENT-327 AC4: paused choice → input → pending → confirmed; reta
 if (bundle) test('REQ-AGENT-297 AC6: compare stock renderer inputs with grouped live, reopened and prepended answers', t => {
   // Reapply the working tree's projection rather than testing the image's
   // previous release. Keep stock matching, grouping, and part rendering.
-  const stock = segment('function Hf(', 'var Cp={forkCancelled:')
-    .replace('codeflareHistoryAnswers(pp(t).filter(e=>e.parts.length>0))', 'pp(t).filter(e=>e.parts.length>0)')
-    .replace(/function codeflareReviewConsentParts[\s\S]*?(?=function Jf\()/, '')
+  const stock = segment('function Gf(', 'var Ep={forkCancelled:')
+    .replace('codeflareHistoryAnswers(gp(t).filter(e=>e.parts.length>0))', 'gp(t).filter(e=>e.parts.length>0)')
+    .replace(/function codeflareReviewConsentParts[\s\S]*?(?=function Zf\()/, '')
     .replace('const questionnaire=codeflareQuestionnaireSummary(e);if(questionnaire)return [questionnaire];', '')
-    + segment('function gm(', 'var Zm=')
-      .replace(/const summary=codeflareQuestionnaireSummary\(t\);[\s\S]*?(?=let n=km\(t\))/g, '')
-    + segment('var E7=', 'function R7(')
-    + segment('function q7(', 'function Y7(')
-      .replace(/function q7\(e,t,n,codeflareQuestionnaire\).*? \.imagesEnabled=/, 'function q7(e,t,n){return l`<formatted-text class="part" .imagesEnabled=')
-      .replace(':q7(e,r,a,t.codeflareQuestionnaire)', ':q7(e,r,a)')
-    + ';({ end:gm, append:Hm, replay:Uf, groups:j7, render:J7 })';
+    + segment('function ym(', 'var eh=')
+      .replace(/const summary=codeflareQuestionnaireSummary\(t\);[\s\S]*?(?=let n=Mm\(t\))/g, '')
+    + segment('var D7=', 'function z7(')
+    + segment('function J7(', 'function X7(')
+      .replace(/function J7\(e,t,n,codeflareQuestionnaire\).*? \.imagesEnabled=/, 'function J7(e,t,n){return l`<formatted-text class="part" .imagesEnabled=')
+      .replace(':J7(e,r,a,t.codeflareQuestionnaire)', ':J7(e,r,a)')
+    + ';({ end:ym, append:Gm, replay:Kf, groups:M7, render:Y7 })';
   const context = { location: { pathname: '/api/pi-web/fixture/' }, l: (strings, ...values) => values };
   const original = runInNewContext(stock, context);
   // Bind the projection directly to the checkout, not the installed wrapper.
@@ -491,12 +491,12 @@ test('REQ-AGENT-297 AC4: late answer receipts and live status gaps keep the succ
 test('REQ-AGENT-297 AC7: HTTP and live closure require boolean Cancel proof; expiry alone defaults', async t => {
   const decode = clientFragment([
     'new class {',
-    'event(t){let n=t.reason,r=t.answer;return{type:`dialog.closed`,dialogId:na(t,`dialogId`,128),reason:n,...r===void 0?{}:{answer:r}}}',
-    'http(t){let n=t.reason,r=t.answer;return{dialogId:na(t,`dialogId`,128),reason:n,...r===void 0?{}:{answer:r},askedAt:t.askedAt}}',
+    'event(t){let n=t.reason,r=t.answer;return{type:`dialog.closed`,dialogId:ia(t,`dialogId`,128),reason:n,...r===void 0?{}:{answer:r}}}',
+    'http(t){let n=t.reason,r=t.answer;return{dialogId:ia(t,`dialogId`,128),reason:n,...r===void 0?{}:{answer:r},askedAt:t.askedAt}}',
     'close(e){return this.applyClosedDialog(e.dialogId,e.reason,e.answer)}',
     'applyClosedDialog(e,t,n){let r=input;return{dialog:r,reason:t,...n===void 0?{}:{answer:n}}}',
     '}',
-  ].join('\n'), { input, na: (row, key) => row[key] });
+  ].join('\n'), { input, ia: (row, key) => row[key] });
   for (const channel of ['event', 'http']) {
     for (const proof of [true, false, undefined, 'true']) {
       const record = decode[channel]({ dialogId: input.dialogId, reason: 'cancelled', codeflareBrowserCancelled: proof });

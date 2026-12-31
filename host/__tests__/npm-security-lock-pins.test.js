@@ -106,9 +106,9 @@ describe('REQ-OPS-003 AC5: bounded npm security lock pins', () => {
         dev: true,
       });
       assert.deepEqual(lock.packages['node_modules/vendor/node_modules/ip-address'], {
-        version: '10.7.7',
-        resolved: 'https://registry.npmjs.org/ip-address/-/ip-address-10.7.7.tgz',
-        integrity: 'sha512-He15rAs4jip5AEAz7XM9L+S6Y8LBMIDj6YewbYuJfmDnOCKWb+3TLOGnHFBTAIW7wpm5ohtZ+Xyo5PEaG+O2vQ==',
+        version: '10.7.8',
+        resolved: 'https://registry.npmjs.org/ip-address/-/ip-address-10.7.8.tgz',
+        integrity: 'sha512-+8FnKCMojco38ZaIPeXH3tuGvPugGeu9qn3047/yst8m7wfd4B9H4rXTi9rD3hRTIQqYEj8EAea0MpBHR0m6Lg==',
         license: 'MIT',
         engines: { node: '>= 12' },
       });
@@ -132,9 +132,10 @@ describe('REQ-OPS-003 AC5: bounded npm security lock pins', () => {
       assert.match(dompurify.integrity, /^sha512-[A-Za-z0-9+/]{86}==$/);
       const minimatch = lock.packages['node_modules/minimatch'];
       const matcher = lock.packages['node_modules/@isaacs/nonrecursive-glob-match'];
-      assert.equal(minimatch.version, '11.0.10');
-      assert.equal(minimatch.dependencies['@isaacs/nonrecursive-glob-match'], '^1.1.0');
-      assert.equal(matcher.version, '1.1.0');
+      assert.equal(minimatch.version, '11.0.31');
+      assert.equal(minimatch.dependencies['@isaacs/nonrecursive-glob-match'], '^1.1.14');
+      assert.equal(minimatch.dependencies['brace-expansion'], '^5.1.6');
+      assert.equal(matcher.version, '1.1.14');
       assert.match(minimatch.integrity, /^sha512-/);
       assert.match(matcher.integrity, /^sha512-/);
       assert.deepEqual(lock.packages['node_modules/unrelated'], { version: '1.2.3', integrity: 'unchanged' });
@@ -194,7 +195,7 @@ describe('REQ-OPS-003 AC5: bounded npm security lock pins', () => {
         if (tree !== 'image/pi-web/' || pin !== undefined) assert.equal(version, pin, label);
         assert.match(version, /^11\.\d+\.\d+$/, label);
         const [, minor, patch] = version.split('.').map(Number);
-        assert.ok(minor > 0 || patch >= 10, `${label}: minimatch ${version} is below 11.0.10`);
+        assert.ok(minor > 0 || patch >= 25, `${label}: minimatch ${version} is below 11.0.25`);
         assert.match(integrity, /^sha512-[A-Za-z0-9+/]{86}==$/, label);
       }
       assert.match(packages['node_modules/@isaacs/nonrecursive-glob-match'].version, /^1\.[1-9]\d*\.\d+$/);

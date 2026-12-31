@@ -235,6 +235,7 @@ export function createPiWebServices(options: {
         'mcp-manager': { enabled: false },
         'workspace-tasks': { enabled: false },
         relays: { enabled: false },
+        'relays-beta': { enabled: false },
       }),
     };
     // No private container credential or parent authority in agent child env.

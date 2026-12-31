@@ -4188,7 +4188,7 @@ configure_pi_packages_and_review_inventory() {
 const fs = require('fs');
 const path = process.argv[2];
 const required = [
-  'npm:@dumbmice/pi-todo-loop@0.4.2',
+  'npm:@dumbmice/pi-todo-loop@0.4.4',
   'npm:@calesennett/pi-codex-fast@0.1.16',
   'npm:@gotgenes/pi-subagents@27.0.0',
   // Pi tool extensions, always enabled (in `required`) so they are available
@@ -4199,21 +4199,21 @@ const required = [
   'npm:pi-web-access@0.49.0',
   'npm:pi-mcp-adapter@7.0.1',
   'npm:pi-evaluate@0.1.5',
-  'npm:pi-smart-compact@11.1.0',
+  'npm:pi-smart-compact@11.2.0',
   'npm:pi-smart-memory@0.1.1',
-  'npm:pi-smart-session@0.1.1',
+  'npm:pi-smart-session@0.1.2',
   // The Advanced-only Codeflare adapter owns foreground initialization.
   { source: 'npm:pi-hermes-memory@0.15.0', extensions: [] },
-  'npm:@narumitw/pi-goal@0.58.3',
+  'npm:@narumitw/pi-goal@0.58.4',
   'npm:@narumitw/pi-plan-mode@0.62.0',
   // The managed terminal adapter initializes the native UI once.
-  { source: 'npm:pi-open-tui@0.4.10', extensions: [] },
+  { source: 'npm:pi-open-tui@0.5.1', extensions: [] },
 ];
 // Each container boot defaults context-mode off; `/ctx on` enables it until next boot.
 // Suppress package discovery; the managed foreground owner remains the only bridge owner.
 const defaultPackageIds = new Set(['npm:context-mode']);
 const defaultPackages = [
-  { source: 'npm:context-mode@2.2.23', extensions: [], skills: [] },
+  { source: 'npm:context-mode@2.2.24', extensions: [], skills: [] },
 ];
 // Migration: hard-remove retired managed packages from existing settings.
 // Retire managed registrations without deleting user files.
@@ -5456,7 +5456,7 @@ claude_context_mode_is_selected() {
 # A future contributor who adds a SessionStart-style ctx_* nudge for
 # commercial users would push us over the ELv2 line. Don't do that
 # without revisiting AD49 first.
-CONTEXT_MODE_VERSION="2.2.23"
+CONTEXT_MODE_VERSION="2.2.24"
 CONTEXT_MODE_MANIFEST="$USER_HOME/.claude/plugins/context-mode/.claude-plugin/plugin.json"
 if claude_context_mode_is_selected; then
 if [ -f "$CONTEXT_MODE_MANIFEST" ]; then
@@ -5464,7 +5464,7 @@ if [ -f "$CONTEXT_MODE_MANIFEST" ]; then
     # against the build-time-installed binary (= /usr/local/bin/context-mode
     # --version output) is visible. Bumping plugin.json without a Docker
     # rebuild is a deploy ordering issue caught by this log line.
-    CONTEXT_MODE_VERSION=$(jq -r '.version // "2.2.23"' "$CONTEXT_MODE_MANIFEST" 2>/dev/null || echo "2.2.23")
+    CONTEXT_MODE_VERSION=$(jq -r '.version // "2.2.24"' "$CONTEXT_MODE_MANIFEST" 2>/dev/null || echo "2.2.24")
 fi
 # MCP server registration: always register the context-mode MCP server in
 # ~/.claude.json (mirrors how codeflare-memory's `memory` MCP server is wired).

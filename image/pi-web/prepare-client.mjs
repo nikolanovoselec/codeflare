@@ -4,7 +4,7 @@ import { join } from 'node:path';
 
 const root = new URL('./node_modules/@jmfederico/pi-web/', import.meta.url);
 const manifest = JSON.parse(readFileSync(new URL('package.json', root), 'utf8'));
-if (manifest.name !== '@jmfederico/pi-web' || manifest.version !== '1.202612.4') {
+if (manifest.name !== '@jmfederico/pi-web' || manifest.version !== '1.202612.6') {
   throw new Error('Review the client patches against the new Pi Web artifact');
 }
 const assets = new URL('dist/client/assets/', root);
@@ -13,13 +13,13 @@ const mains = assetNames.filter(name => /^main-[\w-]+\.js$/.test(name));
 if (mains.length !== 1) throw new Error('Expected one pinned Pi Web main asset');
 const path = new URL(join(mains[0]), assets);
 const label = 'codeflarePickerModelLabel';
-const modelKey = 'function dw(e){return`${e.provider}/${e.id}`}';
+const modelKey = 'function mw(e){return`${e.provider}/${e.id}`}';
 const modelLabels = [
   [modelKey, `function ${label}(e){return e.provider===\`codeflare-gateway\`&&e.name||e.id||\`\`}${modelKey}`],
   ['model:e.id}):e.id}</span>', `model:${label}(e)}):${label}(e)}</span>`],
   ['this.renderDefaultPin(n,e.name??e.id,e.enabled)', `this.renderDefaultPin(n,e.provider===\`codeflare-gateway\`?${label}(e):e.name??e.id,e.enabled)`],
   ['model:r}):r},description:n', `model:${label}(e)}):${label}(e)},description:n`],
-  ['let t=e.model?.id??pC.t(`noModel`),n=e.model?.provider', `let t=e.model?.provider===\`codeflare-gateway\`?${label}(e.model):e.model?.id??pC.t(\`noModel\`),n=e.model?.provider`],
+  ['let t=e.model?.id??mC.t(`noModel`),n=e.model?.provider', `let t=e.model?.provider===\`codeflare-gateway\`?${label}(e.model):e.model?.id??mC.t(\`noModel\`),n=e.model?.provider`],
 ];
 // Some injected calls use stock helpers outside the replacement site. A
 // minifier rename there must also fail preparation, not break the browser.
@@ -38,6 +38,10 @@ function replaceReviewed(source, replacements) {
 }
 
 export function patchPiWebModelPicker(source) {
+  // The split composer now derives its accessible name and tooltip separately
+  // from its visible markup. Both must still use the same safe display text.
+  requireReviewedBinding(source, ',n=e.model?.provider??``,r=n===``?t:`${n}/${t}`;');
+  requireReviewedBinding(source, 'data-composer-action="model" aria-label=${r} title=${`${mC.t(`selectModel`)}: ${r}`}');
   return replaceReviewed(source, modelLabels);
 }
 
@@ -83,17 +87,18 @@ export function patchPiWebUserText(source) {
 // Keep the stock tool-image projection (names, indices, gallery and Sources),
 // but put it in the current activity group instead of closing that group.
 function patchPiWebToolImages(source) {
-  requireReviewedBinding(source, 'function A7(e){let t=[];for(let n of e){if(n.kind!==`tool-image`)');
-  requireReviewedBinding(source, 'function z7(e,t,n){let{outputs:r}=t');
+  requireReviewedBinding(source, 'if(I7(t)){let e=L7(u);');
+  requireReviewedBinding(source, 'function j7(e){let t=[];for(let n of e){if(n.kind!==`tool-image`)');
+  requireReviewedBinding(source, 'function B7(e,t,n){let{outputs:r}=t');
   requireReviewedBinding(source, 'this.toolRendererSelection(e).renderer?.placement===`standalone`');
-  requireReviewedBinding(source, 'c2(n,(e,t)=>i[t],(e,r)=>e.kind===`group`');
-  requireReviewedBinding(source, 'function aC(e,t){return oC(t)??String(e)}');
-  requireReviewedBinding(source, 'this.renderKeys=new z9,');
-  requireReviewedBinding(source, 'r=Jl(this.machineId,this.sessionId),i=this.renderKeys.reconcile');
+  requireReviewedBinding(source, 'l2(n,(e,t)=>i[t],(e,r)=>e.kind===`group`');
+  requireReviewedBinding(source, 'function oC(e,t){return sC(t)??String(e)}');
+  requireReviewedBinding(source, 'this.renderKeys=new B9,');
+  requireReviewedBinding(source, 'r=Zl(this.machineId,this.sessionId),i=this.renderKeys.reconcile');
   requireReviewedBinding(source, 'i=this.groupDisclosureKey(e,t),a=this.isDisclosureOpen(i,r)');
   requireReviewedBinding(source, 'this.disclosures.applyToggle(e,r.open,n):this.transientDisclosures.set(e,r.open)');
   const sourcesKey = '`image-sources:${JSON.stringify([e.machineId,e.sessionId,i.message.entryId??i.index])}`';
-  const project = 'if(l.length){s();let t={role:e.role,parts:l,...f};if(F7(t))';
+  const project = 'if(l.length){s();let t={role:e.role,parts:l,...f};if(I7(t))';
   const render = 't.map(({message:t,index:i},a)=>l`';
   // The leading activity group and even its first gallery can grow in
   // either direction. Reuse a surviving member as the render origin. Keep
@@ -138,12 +143,12 @@ function patchPiWebToolImages(source) {
       groups.push(row);
       activity=ordinary?row:undefined;
     }
-    const session=Jl(view.machineId,view.sessionId);
+    const session=Zl(view.machineId,view.sessionId);
     const previous=view.codeflareActivity?.session===session?view.codeflareActivity:void 0;
-    const imageKeys=previous?.imageKeys??new z9();
+    const imageKeys=previous?.imageKeys??new B9();
     const images=groups.flatMap(group=>group.kind==='group'?group.messages.filter(row=>row.kind==='tool-image'):[]);
     const keys=imageKeys.reconcile(session,images.map(row=>({
-      slot:row.index+(view.codeflareSlotOffset??0),identity:oC(row.message)
+      slot:row.index+(view.codeflareSlotOffset??0),identity:sC(row.message)
     })));
     images.forEach((row,i)=>{row.mediaKey=keys[i]});
     const disclosures=new Map();
@@ -171,7 +176,7 @@ function patchPiWebToolImages(source) {
       if(group.kind!=='group')continue;
       const hasImages=group.messages.some(row=>row.kind==='tool-image');
       if(!hasImages&&group!==groups.at(-1))continue;
-      for(const row of group.messages)row.mediaKey??=aC(row.index+(view.codeflareSlotOffset??0),row.message);
+      for(const row of group.messages)row.mediaKey??=oC(row.index+(view.codeflareSlotOffset??0),row.message);
       const start=origin('group:',group.messages);
       if(!hasImages){
         // A prepend can extend the live group before its first inspection.
@@ -180,7 +185,7 @@ function patchPiWebToolImages(source) {
         continue;
       }
       group.renderOrigin=start;
-      group.activity=A7(group.messages);
+      group.activity=j7(group.messages);
       const last=group.messages.at(-1);
       if(last.kind==='tool-image')remember('end:'+last.mediaKey,view.groupDisclosureKey(group,false));
       if(group===groups.at(-1)){
@@ -205,29 +210,29 @@ function patchPiWebToolImages(source) {
   return replaceReviewed(source, [
     ['o=(e,t)=>{a.push({message:e,index:t})}', 'o=(e,t,n)=>{a.push({message:e,index:t,...n})}'],
     [project, 'if(l.length){let t={role:e.role,parts:l,...f};'
-      + 'if(location.pathname.startsWith(`/api/pi-web/`)&&F7(t))return o(t,d,{kind:`tool-image`,toolName:I7(u)});'
-      + 's();if(F7(t))'],
-    ['this.groupedMessagesCache=j7(this.messages,', 'this.groupedMessagesCache=codeflareActivity(this,j7(this.messages,'],
+      + 'if(location.pathname.startsWith(`/api/pi-web/`)&&I7(t))return o(t,d,{kind:`tool-image`,toolName:L7(u)});'
+      + 's();if(I7(t))'],
+    ['this.groupedMessagesCache=M7(this.messages,', 'this.groupedMessagesCache=codeflareActivity(this,M7(this.messages,'],
     ['===`standalone`)),this.groupedMessagesCache}', '===`standalone`))),this.groupedMessagesCache}'],
     ['t.kind===`group`?t.startIndex:t.index,r=t.kind===`group`?t.messages[0]?.message:t.message',
       't.kind===`group`?t.renderOrigin?.index??t.startIndex:t.index,r=t.kind===`group`?(t.renderOrigin??t.messages[0])?.message:t.message'],
-    ['function H7(e,{messages:t,startIndex:n},r=new Set){', groups + `
-      function H7(e,{messages:t,startIndex:n,activity},r=new Set){
-        const renderRows=render=>activity?c2(activity,row=>row.kind==='tool-images'?row.mediaKey:row.index,render):t.map(render);`],
+    ['function U7(e,{messages:t,startIndex:n},r=new Set){', groups + `
+      function U7(e,{messages:t,startIndex:n,activity},r=new Set){
+        const renderRows=render=>activity?l2(activity,row=>row.kind==='tool-images'?row.mediaKey:row.index,render):t.map(render);`],
     [render, 'renderRows(({message:t,index:i,kind,outputs},a)=>kind===`tool-images`?'
-      + '(document.documentElement.matches(`html[data-codeflare-vibe-events]:not([data-codeflare-events-hidden])`)?z7(e,{outputs},r):c):l`'],
-    ['aC(e.startIndex,e.messages[0]?.message)', 'aC(e.liveImage?.index??e.startIndex,(e.liveImage??e.messages[0])?.message)'],
+      + '(document.documentElement.matches(`html[data-codeflare-vibe-events]:not([data-codeflare-events-hidden])`)?B7(e,{outputs},r):c):l`'],
+    ['oC(e.startIndex,e.messages[0]?.message)', 'oC(e.liveImage?.index??e.startIndex,(e.liveImage??e.messages[0])?.message)'],
     ['a=' + sourcesKey, 'a=codeflareSourcesKey(e,i.mediaKey===void 0?i:codeflareInspectionBoundary(r))'],
     ['[{part:r,output:t,anchor:n>0', '[{part:r,output:t,partIndex:i,anchor:n>0'],
     ['d.map((t,n)=>l`\n            <pi-web-transcript-image',
-      '(i.mediaKey===void 0?d.map.bind(d):render=>c2(d,item=>JSON.stringify([item.output.mediaKey,item.partIndex]),render))((t,n)=>l`\n            <pi-web-transcript-image'],
+      '(i.mediaKey===void 0?d.map.bind(d):render=>l2(d,item=>JSON.stringify([item.output.mediaKey,item.partIndex]),render))((t,n)=>l`\n            <pi-web-transcript-image'],
   ]);
 }
 
 export function patchPiWebReviewTriage(source) {
   // Stock projects custom messages as SYSTEM rows, which embedded Chat hides.
   // Stock already discards display:false and omits display on saved visible rows.
-  const row = 'return[Gf({role:`system`,parts:[{type:`customMessage`,customType:a,content:r,';
+  const row = 'return[Jf({role:`system`,parts:[{type:`customMessage`,customType:a,content:r,';
   return replaceReviewed(source, [[row, row.replace('role:`system`',
     'role:a===`pr-boundary-triage-report`||a===`pr-boundary-triage-correction`?`assistant`:`system`')]]);
 }
@@ -239,10 +244,10 @@ function patchPiWebQuestionnaire(source) {
   // nested appendEntry records or the host's speaker frame. Project both
   // result sources once, without submitting or writing a transcript entry.
   const embedded = 'location.pathname.startsWith(`/api/pi-web/`)';
-  requireReviewedBinding(source, 'aria-label=${U9.t(`yourAnswer`)}');
-  const projector = 'function Jf(e){if(L(e,`role`)===`custom`&&bp(e,`display`)===!1)return[];';
-  requireReviewedBinding(source, 'let t=L(e,`role`),n=ip(t),r=yp(e,`content`),i=ap(r,e),a=L(e,`customType`);');
-  const history = 'return pp(t).filter(e=>e.parts.length>0)';
+  requireReviewedBinding(source, 'aria-label=${W9.t(`yourAnswer`)}');
+  const projector = 'function Zf(e){if(L(e,`role`)===`custom`&&Cp(e,`display`)===!1)return[];';
+  requireReviewedBinding(source, 'let t=L(e,`role`),n=sp(t),r=Sp(e,`content`),i=cp(r,e),a=L(e,`customType`);');
+  const history = 'return gp(t).filter(e=>e.parts.length>0)';
   const summary = String.raw`
     function codeflareReviewConsentParts(dialog) {
       if (dialog.kind !== 'select' || dialog.codeflareQuestionId) return null;
@@ -332,8 +337,8 @@ function patchPiWebQuestionnaire(source) {
     }
     function codeflareQuestionnaireSummary(e) {
     const t=L(e,\`role\`),a=L(e,\`customType\`);
-    if(${embedded}&&bp(e,\`display\`)!==!1&&(t===\`toolResult\`&&L(e,\`toolName\`)===\`ask_user_question\`&&bp(e,\`isError\`)!==!0||t===\`custom\`&&a===\`codeflare-questionnaire-result\`)){
-      const details=yp(e,\`details\`);
+    if(${embedded}&&Cp(e,\`display\`)!==!1&&(t===\`toolResult\`&&L(e,\`toolName\`)===\`ask_user_question\`&&Cp(e,\`isError\`)!==!0||t===\`custom\`&&a===\`codeflare-questionnaire-result\`)){
+      const details=Sp(e,\`details\`);
       if(details?.cancelled===false&&Array.isArray(details.answers)){
         const escape=text=>text.replace(/[\x00-\x1f]+/g,' ').replace(/[\\\x60*_{}\[\]()<>#+.!|~&$-]/g,char=>'\\'+char);
         const answers=details.answers.flatMap(row=>{
@@ -346,7 +351,7 @@ function patchPiWebQuestionnaire(source) {
         });
         if(answers.length){
           const ids=Array.isArray(details.codeflareDialogIds)?details.codeflareDialogIds.filter(id=>typeof id==='string'&&id):[];
-          const row=Gf({role:'assistant',parts:[{type:'text',codeflareQuestionnaire:true,codeflareDialogIds:ids,text:'### Questionnaire\n\n'+answers.join('\n\n')}]},e);
+          const row=Jf({role:'assistant',parts:[{type:'text',codeflareQuestionnaire:true,codeflareDialogIds:ids,text:'### Questionnaire\n\n'+answers.join('\n\n')}]},e);
           const call=L(e,\`toolCallId\`);
           return t===\`toolResult\`&&call?{...row,entryId:'codeflare-questionnaire:'+call}:row;
         }
@@ -367,8 +372,8 @@ function patchPiWebQuestionnaire(source) {
   const inputFooter = '          @input=${e=>{this.changeInput(e)}}\n        />\n        <footer class="dialog-footer">';
   const footerCountdown = ' ${t===void 0?null:l`' + countdown + '`}';
   const openDialog = 'class="open-dialog-card"';
-  const live = ['gm', 'Hm'].map(name => {
-    const start = `function ${name}(e,t){let n=km(t);if(n!==void 0)return Cm(e,n,!0);let r=Jf(t)`;
+  const live = ['ym', 'Gm'].map(name => {
+    const start = `function ${name}(e,t){let n=Mm(t);if(n!==void 0)return Em(e,n,!0);let r=Zf(t)`;
     const summaryCheck = `const summary=codeflareQuestionnaireSummary(t);
       if(summary){
         const duplicate=summary.entryId&&e.some(row=>row.entryId===summary.entryId)
@@ -379,13 +384,13 @@ function patchPiWebQuestionnaire(source) {
   });
   // Stock also renders ask-user context with this helper. Only the transcript
   // text branch has a part carrying the saved questionnaire marker.
-  const part = 'function q7(e,t,n){return l`<formatted-text class="part"';
+  const part = 'function J7(e,t,n){return l`<formatted-text class="part"';
   const references = '\n          ${' + managed + '&&codeflareQuestion.references?l`<div class="codeflare-question-references">${codeflareQuestion.references.map(text=>l`<p dir="auto">${text}</p>`)}</div>`:null}';
   // Carry positive server acknowledgement through both the event and HTTP paths.
   const cancelProof = record => `...${record}.codeflareBrowserCancelled===!0?{codeflareBrowserCancelled:!0}:{},`;
   const cancelDecoders = [
-    'type:`dialog.closed`,dialogId:na(t,`dialogId`,128),reason:n,',
-    'dialogId:na(t,`dialogId`,128),reason:n,...r===void 0?{}:{answer:r},askedAt:',
+    'type:`dialog.closed`,dialogId:ia(t,`dialogId`,128),reason:n,',
+    'dialogId:ia(t,`dialogId`,128),reason:n,...r===void 0?{}:{answer:r},askedAt:',
   ];
   // A queued status or the previous answer's HTTP receipt can arrive after
   // dialog.opened. An omitted list in those updates is not a dialog.closed.
@@ -406,7 +411,7 @@ function patchPiWebQuestionnaire(source) {
       }
       let t=current,n=t.selectedSession?.id===e.sessionId`],
     [projector, summary + projector + 'const questionnaire=codeflareQuestionnaireSummary(e);if(questionnaire)return [questionnaire];'],
-    [history, 'return codeflareHistoryAnswers(pp(t).filter(e=>e.parts.length>0))'],
+    [history, 'return codeflareHistoryAnswers(gp(t).filter(e=>e.parts.length>0))'],
     ...cancelDecoders.map(anchor => [anchor, anchor.replace('reason:n,', 'reason:n,' + cancelProof('t'))]),
     ...['r', 'n', 'a'].map(record => {
       const reason = `reason:${record}.reason,`;
@@ -425,35 +430,35 @@ function patchPiWebQuestionnaire(source) {
     [card, card + ' ?data-codeflare-questionnaire=${' + styled + '} ?data-codeflare-review-consent=${' + styled + '&&!(' + managed + ')}'],
     ['(e.options??[]).map(t=>l`', '(e.options??[]).map((t,index)=>l`'],
     [optionText, optionText.replace('>${t}', '>${' + managed + '&&index===0?codeflareQuestionnaireText(e,t,true):t}')],
-    ['placeholder=${K5(e.placeholder)}', 'placeholder=${K5(' + managed + '&&!e.placeholder&&e.codeflareQuestionDisplay?.split(`,`)[3]>0?U9.t(`yourAnswer`):e.placeholder)}'],
+    ['placeholder=${q5(e.placeholder)}', 'placeholder=${q5(' + managed + '&&!e.placeholder&&e.codeflareQuestionDisplay?.split(`,`)[3]>0?W9.t(`yourAnswer`):e.placeholder)}'],
     ['${t===void 0?null:l`' + countdown + '`}', '${t===void 0||' + styled + '?null:l`' + countdown + '`}'],
     ['${this.renderOpenBody(e)}', '${this.renderOpenBody(e,' + styled + '?t:void 0)}'],
     [body, body.replace('renderOpenBody(e)', 'renderOpenBody(e,t)').replace('renderSelectBody(e)', 'renderSelectBody(e,t)').replace('renderInputBody(e)', 'renderInputBody(e,t)')],
     ['renderSelectBody(e){', 'renderSelectBody(e,t){'], ['renderInputBody(e){', 'renderInputBody(e,t){'],
     [selectFooter, selectFooter + footerCountdown], [inputFooter, inputFooter + footerCountdown],
-    ['c2(this.closedDialogs,e=>e.dialog.dialogId,e=>l`', 'c2(this.closedDialogs.filter(outcome=>!codeflareRetired(outcome)),e=>e.dialog.dialogId,e=>l`'],
-    ['kind:n,title:na(t,`title`,On),...A(`message`,ra(t,`message`,On)),',
-      'kind:n,title:na(t,`title`,On),...(typeof t.codeflareQuestionId===`string`&&/^[a-f0-9-]{36}$/.test(t.codeflareQuestionId)?{codeflareQuestionId:t.codeflareQuestionId,...(typeof t.codeflareQuestionDisplay===`string`&&/^(?:[0-9]{1,4},){4,9}[0-9]{1,4}$/.test(t.codeflareQuestionDisplay)?{codeflareQuestionDisplay:t.codeflareQuestionDisplay}:{})}:{}),...A(`message`,ra(t,`message`,On)),'],
+    ['l2(this.closedDialogs,e=>e.dialog.dialogId,e=>l`', 'l2(this.closedDialogs.filter(outcome=>!codeflareRetired(outcome)),e=>e.dialog.dialogId,e=>l`'],
+    ['kind:n,title:ia(t,`title`,An),...A(`message`,aa(t,`message`,An)),',
+      'kind:n,title:ia(t,`title`,An),...(typeof t.codeflareQuestionId===`string`&&/^[a-f0-9-]{36}$/.test(t.codeflareQuestionId)?{codeflareQuestionId:t.codeflareQuestionId,...(typeof t.codeflareQuestionDisplay===`string`&&/^(?:[0-9]{1,4},){4,9}[0-9]{1,4}$/.test(t.codeflareQuestionDisplay)?{codeflareQuestionDisplay:t.codeflareQuestionDisplay}:{})}:{}),...A(`message`,aa(t,`message`,An)),'],
     [openDialog, openDialog + ['wheel', 'touchstart', 'touchmove', 'keydown'].map(type =>
       ' @' + type + '=${' + managed + '?codeflareQuestionScroll:null}').join('')
       + '\n          ?data-codeflare-questionnaire-choices=${' + embedded + '&&e.kind==="select"&&e.codeflareQuestionId}'
       + '\n          ?data-codeflare-questionnaire-input=${' + embedded + '&&e.kind==="input"&&' + questionnaire + '}'],
-    [part, 'function q7(e,t,n,codeflareQuestionnaire){return l`<formatted-text class=${codeflareQuestionnaire?`part codeflare-questionnaire`:`part`}'],
-    [':q7(e,r,a)}if(t.type===`skillInvocation`)', ':q7(e,r,a,t.codeflareQuestionnaire)}if(t.type===`skillInvocation`)']]);
+    [part, 'function J7(e,t,n,codeflareQuestionnaire){return l`<formatted-text class=${codeflareQuestionnaire?`part codeflare-questionnaire`:`part`}'],
+    [':J7(e,r,a)}if(t.type===`skillInvocation`)', ':J7(e,r,a,t.codeflareQuestionnaire)}if(t.type===`skillInvocation`)']]);
 }
 
 function patchPiWebNavigationDiagnostics(source) {
-  const load = 'load:e=>v(mf(e),hf,{cache:`no-store`})';
-  const save = 'return v(mf(e),hf,{method:`PUT`,body:JSON.stringify(r)})';
-  const port = 'var _f={';
+  const load = 'load:e=>v(_f(e),vf,{cache:`no-store`})';
+  const save = 'return v(_f(e),vf,{method:`PUT`,body:JSON.stringify(r)})';
+  const port = 'var bf={';
   const bridge = `const codeflareNavigationDiagnosticTimes = new Map();
 function codeflareNavigationRequest(path, options, operation) {
   const base = location.pathname.match(/^\\/api\\/pi-web\\/[^/]+\\/g\\/[1-9][0-9]*\\/a\\/[a-f0-9-]{36}\\//)?.[0];
   let requestId;
   try { if (base) requestId = crypto.randomUUID(); } catch { /* Optional correlation. */ }
-  if (!requestId) return v(path, hf, options);
+  if (!requestId) return v(path, vf, options);
   const headers = { 'x-codeflare-vibe-request-id': requestId };
-  return v(path, hf, { ...options, headers }).catch(error => {
+  return v(path, vf, { ...options, headers }).catch(error => {
     // Never let diagnostic setup or delivery replace the stock rejection.
     void Promise.resolve().then(() => {
       const cause = error?.cause; // The pinned JSON client wraps fetch TypeErrors.
@@ -470,8 +475,8 @@ function codeflareNavigationRequest(path, options, operation) {
 }
 `;
   return replaceReviewed(source, [[port, bridge + port],
-    [load, 'load:e=>codeflareNavigationRequest(mf(e),{cache:`no-store`},"navigation-load")'],
-    [save, 'return codeflareNavigationRequest(mf(e),{method:`PUT`,body:JSON.stringify(r)},"navigation-save")']]);
+    [load, 'load:e=>codeflareNavigationRequest(_f(e),{cache:`no-store`},"navigation-load")'],
+    [save, 'return codeflareNavigationRequest(_f(e),{method:`PUT`,body:JSON.stringify(r)},"navigation-save")']]);
 }
 
 function patchPiWebActivityPresentation(source) {
@@ -480,11 +485,11 @@ function patchPiWebActivityPresentation(source) {
   // the set records exceptions to a collapsed default instead of an open one.
   const collapsed = 'get collapsed(){return this.collapsedContexts.has(this.contextKey)}';
   const setCollapsed = 'setCollapsed(e){let t=new Set(this.collapsedContexts);e?t.add(this.contextKey):t.delete(this.contextKey),this.collapsedContexts=t}';
-  const count = 'P7(a.map(e=>e.message),S7)';
+  const count = 'F7(a.map(e=>e.message),C7)';
   return replaceReviewed(source, [
     [collapsed, collapsed.replace('return ', 'return (' + embedded + ')!==')],
     [setCollapsed, setCollapsed.replace(';e?', ';((' + embedded + ')!==e)?')],
-    [count, `P7(a.map(e=>e.message),${embedded}&&!s?e=>e.kind===\`events\`?b.list(Object.entries(e.roles).map(([role,count])=>W.t(\`roleCount\`,{role,count}))):S7(e):S7)`],
+    [count, `F7(a.map(e=>e.message),${embedded}&&!s?e=>e.kind===\`events\`?b.list(Object.entries(e.roles).map(([role,count])=>W.t(\`roleCount\`,{role,count}))):C7(e):C7)`],
   ]);
 }
 
@@ -495,8 +500,8 @@ function patchPiWebMessageActions(source) {
   const conversationMenu = 'this.matches(`article:is([data-speaker="user"], [data-speaker="assistant"], :has(formatted-text.codeflare-questionnaire)) > .message-frame--corner > .message-frame-header > pi-message-actions-menu`)';
   const userSide = 'this.closest(`article:is([data-speaker="user"], :has(formatted-text.codeflare-questionnaire))`)';
   // Native top-layer popovers are not clipped by the transcript's scrollport.
-  const refresh = 'if(!nx(e.anchor)||!e.panel.isConnected){this.close();return}';
-  const show = 'ix.push(this),this.refresh();let c=';
+  const refresh = 'if(!rx(e.anchor)||!e.panel.isConnected){this.close();return}';
+  const show = 'ax.push(this),this.refresh();let c=';
   const sideHeight = 'g[`max-height`]=p(u-c),i?g.left';
   const sideTop = 'g.top=p(f(r.bottom-(n?.getBoundingClientRect().height??0),c,u-(n?.getBoundingClientRect().height??0))),g}';
   // Embedded Chat cannot create native forks under its bound writer.
@@ -508,8 +513,8 @@ function patchPiWebMessageActions(source) {
       + 'codeflareAbove:!0,padding:8,keepOpen:()=>{const clip=this.closest(`.chat`)?.getBoundingClientRect();'
       + 'const button=this.trigger.getBoundingClientRect();return !!clip&&button.bottom>clip.top&&button.top<clip.bottom}}:'
       + placement.slice('options:'.length)],
-    [refresh, 'if(!nx(e.anchor)||!e.panel.isConnected||e.options?.keepOpen?.()===!1){this.close();return}'],
-    [show, 'ix.push(this),this.refresh();if(this.current!==e)return;let c='],
+    [refresh, 'if(!rx(e.anchor)||!e.panel.isConnected||e.options?.keepOpen?.()===!1){this.close();return}'],
+    [show, 'ax.push(this),this.refresh();if(this.current!==e)return;let c='],
     [sideHeight, 'g[`max-height`]=p(t.codeflareAbove?Math.max(0,m-c-d):u-c),i?g.left'],
     [sideTop, 't.codeflareAbove?g.bottom=p(window.innerHeight-m+d):' + sideTop],
     ['oe=re||ne<ae&&_>ne;', 'oe=t.codeflareAbove||re||ne<ae&&_>ne;'],
@@ -517,20 +522,20 @@ function patchPiWebMessageActions(source) {
 }
 
 function patchPiWebTodoPopup(source) {
-  requireReviewedBinding(source, ',ax=class{constructor(e,t){this.host=e,this.getPopup=t,');
-  const editor = 'K=z([C(`prompt-editor`)],K);';
-  const position = 'function sx(e,t={},n){let r=e.getBoundingClientRect()';
+  requireReviewedBinding(source, ',ox=class{constructor(e,t){this.host=e,this.getPopup=t,');
+  const editor = 'WC=z([C(`prompt-editor`)],WC);';
+  const position = 'function cx(e,t={},n){let r=e.getBoundingClientRect()';
   const observe = 'o.observe(n),o.observe(t),this.cleanups.push(()=>{o.disconnect()})';
   return replaceReviewed(source, [
-    [editor, editor + `K.prototype.codeflareTodoPopup=function(popup){
+    [editor, editor + `WC.prototype.codeflareTodoPopup=function(popup){
       if(!this.codeflareTodoController&&!popup)return;
-      this.codeflareTodoController??=new ax(this,()=>this.codeflareTodo);
+      this.codeflareTodoController??=new ox(this,()=>this.codeflareTodo);
       this.codeflareTodo=popup;
       // Close synchronously before focusing the draft; opening uses the normal host lifecycle.
       if(!popup)this.codeflareTodoController.close();
       this.requestUpdate();
     };`],
-    [position, 'function sx(e,t={},n){let r=(t.positionReference?.()??e).getBoundingClientRect()'],
+    [position, 'function cx(e,t={},n){let r=(t.positionReference?.()??e).getBoundingClientRect()'],
     [observe, 'o.observe(n),o.observe(t),r?.referenceElement&&o.observe(r.referenceElement),this.cleanups.push(()=>{o.disconnect()})'],
   ]);
 }
@@ -547,12 +552,12 @@ function patchPiWebStartupDiscovery(source) {
   // Host binds one saved root under this cwd before publishing the attachment.
   // Race only passive stock catalog reads with loadMachines. Keep selection,
   // subscriptions, transcript loading and readiness in the stock controllers.
-  requireReviewedBinding(source, 'uc={projects:');
-  requireReviewedBinding(source, 'var fc={workspaceResolution:');
-  requireReviewedBinding(source, 'pc={sessions:');
-  requireReviewedBinding(source, 'Cc={...ec,...tc,...lc,...ic,...ac,...sc,...uc,...fc,...pc,');
+  requireReviewedBinding(source, 'pc={projects:');
+  requireReviewedBinding(source, 'var hc={workspaceResolution:');
+  requireReviewedBinding(source, 'gc={sessions:');
+  requireReviewedBinding(source, 'Ec={...rc,...ic,...fc,...sc,...cc,...uc,...pc,...hc,...gc,');
   requireReviewedBinding(source, 'd=++this.routeRestoreSeq;this.routeRestoreDepth+=1;');
-  const start = 'async loadProjectsAndRestoreRoute(){this.restoreSettingsRoute();let e=Pu();';
+  const start = 'async loadProjectsAndRestoreRoute(){this.restoreSettingsRoute();let e=Lu();';
   const restore = 'this.withChatScrollTransition(()=>this.restoreRouteFor(n,!1))';
   const route = 'async restoreRouteFor(e,t,n=this.readWorkspaceRouteSurface(e),r,i=`current-url`){';
   const project = 'this.workspaces.selectProject(m,{workspaceId:a.workspaceId,sessionId:a.sessionId,updateUrl:!1,navigation:u})';
@@ -571,9 +576,9 @@ function patchPiWebStartupDiscovery(source) {
           && (query.get('machine') ?? 'local') === 'local' && (query.get('cfWorkflow') ?? '2') === '2'
           && e.view === 'chat'
           && validId(e.projectId) && validId(e.workspaceId) && validId(e.sessionId)) {
-        const projects = Cc.projects('local').catch(() => undefined);
-        const workspaces = Cc.workspaceResolution(e.projectId, 'local').catch(() => undefined);
-        const sessions = Cc.sessions(cwd, 'local').catch(() => undefined);
+        const projects = Ec.projects('local').catch(() => undefined);
+        const workspaces = Ec.workspaceResolution(e.projectId, 'local').catch(() => undefined);
+        const sessions = Ec.sessions(cwd, 'local').catch(() => undefined);
         const current = seq => location.href === startupUrl.href && this.routeRestoreSeq === seq;
         const read = async (pending, seq) => {
           if (!current(seq)) return;
@@ -622,7 +627,7 @@ function patchPiWebStartupReads(source) {
   const invalidate = 'onInvalidate:i=>this.isContributionActive(e,n,i.machine.id,r)?t.onInvalidate?.(s(i)):void 0';
   // Workspace deletion is a standalone Terminal feature. Skip its shared
   // refresh entry point, including on browser resume, without widening Host access.
-  const deletionRuns = 'async refreshWorkspaceDeletionRuns(){let e=M(this.state),t=this.state.selectedProject,n=nk(this.state);if(';
+  const deletionRuns = 'async refreshWorkspaceDeletionRuns(){let e=M(this.state),t=this.state.selectedProject,n=mk(this.state);if(';
   return replaceReviewed(source, [
     [notify, `await this.notifications?.refreshSelectedSession(e,t,${embedded})`],
     [refresh + reachable, refresh.replace('(e,t)', '(e,t,afterSnapshot)') + `)return Promise.resolve();
@@ -643,7 +648,7 @@ function patchPiWebLiveHistory(source) {
   // The raw page cache intentionally omits live events. After the native
   // selection/revision guards, prepend only the new prefix to the current
   // projection. Let stock projection pair tools split at the page boundary.
-  requireReviewedBinding(source, 'function Uf(e){let t=[];for(let n of e){let e=Jf(n);');
+  requireReviewedBinding(source, 'function Kf(e){let t=[];for(let n of e){let e=Zf(n);');
   const merge = 'let i=this.transcripts.mergeHistory(a,r);';
   const commit = 'this.setState(i)}catch(e){this.reportSessionError(t,n,e,r)}';
   const request = 'this.loadMoreRequested=!0,this.onLoadMore()';
@@ -676,7 +681,7 @@ function patchPiWebLiveHistory(source) {
       const current=this.getState();
       const added=current.messagePageStart-i.messagePageStart;
       if(i.messagePageEnd===current.messagePageEnd && added>=0 && added<=r.messages.length){
-        i.messages=added ? Uf([...r.messages.slice(0,added),...current.messages]) : current.messages;
+        i.messages=added ? Kf([...r.messages.slice(0,added),...current.messages]) : current.messages;
       }
     }
     ${commit}`]]);
@@ -686,8 +691,8 @@ function patchPiWebSnapshotRecovery(source) {
   // Reuse the stock bounded backoff and selection guard. Only the embedded
   // transcript GET gains HTTP retries; writes and standalone recovery do not.
   const embedded = 'location.pathname.startsWith(`/api/pi-web/`)';
-  const snapshot = 'if(e.recoverNetwork!==!0)await n();else{this.selectedSessionRecoveryTarget=e;try{await eg(n,()=>this.isCurrentRefreshTarget(e))}';
-  const retry = 'async function eg(e,t){';
+  const snapshot = 'if(e.recoverNetwork!==!0)await n();else{this.selectedSessionRecoveryTarget=e;try{await rg(n,()=>this.isCurrentRefreshTarget(e))}';
+  const retry = 'async function rg(e,t){';
   const eligible = 'if(!(e instanceof ie)||r===void 0)throw e;';
   const commit = 'this.transcripts.historyRevision(t)===o&&this.isCurrentRefreshTarget(e)&&(this.setState({conversationSync:this.sessionConnectionOpen?`checked`:`stale`,conversationRefreshedAt:Date.now()}),i?.(s),this.initialSnapshotReady?.selectionSeq===e.selectionSeq&&this.initialSnapshotReady.complete())';
   // Refresh messages reuses the snapshot reader, but no longer has the
@@ -702,15 +707,15 @@ function patchPiWebSnapshotRecovery(source) {
     }
   })()`);
   return replaceReviewed(source, [
-    [snapshot, `if(e.recoverNetwork!==!0&&!${embedded})await n();else{this.selectedSessionRecoveryTarget=e;try{await eg(n,()=>this.isCurrentRefreshTarget(e),${embedded})}`],
-    [retry, 'async function eg(e,t,retrySnapshotHttp){'],
+    [snapshot, `if(e.recoverNetwork!==!0&&!${embedded})await n();else{this.selectedSessionRecoveryTarget=e;try{await rg(n,()=>this.isCurrentRefreshTarget(e),${embedded})}`],
+    [retry, 'async function rg(e,t,retrySnapshotHttp){'],
     [eligible, 'if(r===void 0||!(e instanceof ie||retrySnapshotHttp&&e?.name===`HttpRequestError`&&[408,500,502,503,504].includes(e.status)))throw e;'],
     [commit, recovered],
   ]);
 }
 
 function patchPiWebPrivateInputRenderer(source) {
-  const rendererUpdate = 'let t=e.get(`request`),n=eC(t)!==eC(this.request);';
+  const rendererUpdate = 'let t=e.get(`request`),n=tC(t)!==tC(this.request);';
   const changedEntry = 't?.entry!==this.request?.entry';
   const changedSelection = 't.selection!==this.request.selection';
   const controls = 'this.hasCustomView?l`<div class="controls"><button';

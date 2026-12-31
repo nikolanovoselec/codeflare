@@ -105,13 +105,15 @@ it('REQ-AGENT-272 AC3: the managed terminal rejects preflight drift before launc
   mkdirSync(join(bundle, 'chunks'), { recursive: true });
   const cli = join(bundle, 'cli.js');
   writeFileSync(cli, 'console.log("launched");');
-  writeFileSync(join(bundle, 'chunks/chunk-A6IMDCBN.js'), 'export const changed = true;');
   const hook = new URL('../../image/pi-web/native-preflight.mjs', import.meta.url);
-  for (const [candidate, expected] of [['1.10.0', /preflight boundary does not match/], ['0.0.0', /Unreviewed managed Pi/]]) {
+  for (const [candidate, chunk] of [['1.10.0', 'A6IMDCBN'], ['1.11.0', 'MQWENWES'], ['0.0.0', null]]) {
+    if (chunk) writeFileSync(join(bundle, `chunks/chunk-${chunk}.js`), 'export const changed = true;');
+    const expected = chunk ? /preflight boundary does not match/ : /Unreviewed managed Pi/;
     writeFileSync(join(directory, 'package.json'), JSON.stringify({ version: candidate }));
     const result = spawnSync(process.execPath, ['--import', hook.href, cli], { encoding: 'utf8' });
     assert.notEqual(result.status, 0);
     assert.match(result.stderr, expected);
     assert.equal(result.stdout, '');
+    if (chunk) rmSync(join(bundle, `chunks/chunk-${chunk}.js`));
   }
 });

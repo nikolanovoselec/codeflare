@@ -26,6 +26,7 @@ export const SUPPORTED_PI_GOAL_VERSIONS = Object.freeze([
   '0.55.13',
   '0.56.0',
   '0.58.3',
+  '0.58.4',
 ]);
 // 0.54.15 npm SHA-512 verified; all src bytes also matched authenticated
 // narumiruna/pi-extensions@980db40db9b1db3b8dc92b2b1837eb06841bfea2.
@@ -165,6 +166,23 @@ const REVIEWED_0583 = {
   'src/tools.ts': ['f3d29656c6deb794a9ef64d38d5609d076dd9e15decdc1e910c70f6b8e5712d8', 'e8fc69a396eb8dee82270f386ccc9b2fb346a2e5f81dd76469989fcb98f6b0f9'],
   'templates/summary.md': ['e2fcc8d5d35c339e1c3af7e3e2b0c43e9ce56dda6407345bafe2889f9de9e637'],
 };
+// Registry SHA-512 verified. Preserve native editor handoff and session-owned
+// rollback of rejected objective changes alongside hidden prompt delivery.
+const REVIEWED_0584 = {
+  ...REVIEWED_0583,
+  'src/accounting.ts': ['8804e7f1713e0323043ec279ea253a93cf17aba50c774d1ceef962cdae08c457'],
+  'src/command-registration.ts': ['30c77b8279e4e1bead975039794591569a96d9382afdc101a3ca72771b3c2a09'],
+  'src/commands.ts': ['8693ae86f67c644b58efe8dbf33027f6d608ac758d4181fe0c424ff6ac764c30', 'd86842a0b20720fccddc592a61a046e1079b1f1050715da0f81335e9cf798cb5'],
+  'src/goal.ts': ['951aa713511114d5004b45a12884b1de1adddd660aa681fe7788464f128bbf81', 'fc7d9dda472083a040297290f7d0328cd9111bed025bc0a0f018d04e3d8288a6'],
+  'src/lifecycle.ts': ['daa07f2ca06e78f3d974277a8d60f61a5d45709d0dc2bb32d222aaf93d1f8ea3', '698665196bf9a216e9328a905819d7cf93467c04d91cc53c864ecac8bc8bc0d1'],
+  'src/menu.ts': ['ec877831cefca3d7d318f7e6519d31f6dc07d4ed8c2e40296e69c5af7d6f8b14'],
+  'src/run-protocol.ts': ['367d741adf5abb656b0a90d9a8299d786fb504dca93ccd4adde711cfba0e4e81'],
+  'src/runtime.ts': ['c0a275d533d34ada80ba917a9cd8b8191fb75a889dd8f6f580501e160c4a2c5e', 'afcbee7997176a663f7bdee1a8d0cf2146372a481c8a4a3b204c24dc211f8d6a'],
+  'src/settings-ui.ts': ['56aeed3da72f9eeb1efdd662c0936c6adbcda20625c6407b0791498c32f39b2b'],
+  'src/settings.ts': ['5e207a53c78a0921ceed6b321a9d4e8b3d0c182128ace04844f6e41b0a1d139f', '665c407e358042aa5fac1e4595d8c251807f400ce8e70164d3c16406b5fe3ee9'],
+  'src/usage-reset.ts': ['aa553526f3f17f53cc159898f897145114b1c76c0bc515367eb5dc4e26a4766a'],
+  'src/wait-renderer.ts': ['1b3d1088730dc3f4c17ea31fc02d7f680125523f96cc8bbb039cf6b7269e5ac2'],
+};
 const WORKFLOW_REVIEWED_GOAL = {
   '0.55.5': REVIEWED_0555,
   '0.55.11': REVIEWED_05511,
@@ -172,6 +190,7 @@ const WORKFLOW_REVIEWED_GOAL = {
   '0.55.13': REVIEWED_05513,
   '0.56.0': REVIEWED_0560,
   '0.58.3': REVIEWED_0583,
+  '0.58.4': REVIEWED_0584,
 };
 function validateReviewedGoal(directory, profile) {
   for (const [path, reviewed] of Object.entries(profile)) {
@@ -523,8 +542,12 @@ function patchProgressActivationCommands(source) {
   const start = '\t\tthis.runtime.noteGoalProgressActivation(startedGoal.id);';
   const resume = '\t\tthis.runtime.noteGoalProgressActivation(resumedGoal.id);';
   if (isCompleteMarkedPatch(source, marker, [start, resume], 'Goal progress activation commands')) return source;
-  let patched = replaceOnce(source, '\t\tthis.runtime.updateStatus(ctx, startedGoal);',
-    `\t\tthis.runtime.updateStatus(ctx, startedGoal);\n${start} // ${marker}`, 'new Goal activation');
+  // 0.58.4 rechecks ownership after publishing status. Do not mark an
+  // activation which a reentrant listener has already replaced or paused.
+  const activated = source.includes('const ownsActivation =')
+    ? '\t\tif (isCurrent()) this.runtime.updateStatus(ctx, startedGoal);\n\t\tif (!ownsActivation()) return;'
+    : '\t\tthis.runtime.updateStatus(ctx, startedGoal);';
+  let patched = replaceOnce(source, activated, `${activated}\n${start} // ${marker}`, 'new Goal activation');
   patched = replaceOnce(patched,
     '\t\tconst resumedGoal = this.runtime.activeGoal;\n\t\tconst sent = options.sendPrompt',
     `\t\tconst resumedGoal = this.runtime.activeGoal;\n${resume}\n\t\tconst sent = options.sendPrompt`, 'resumed Goal activation');
@@ -679,6 +702,12 @@ export function patchPiGoalToolPolicySource(source) {
   );
 }
 
+function shutdownAnchor(source) {
+  // 0.58.4 uses the shutdown reason to retire the editor handoff on quit.
+  const event = source.includes('runtime.editorHandoff.retired = true;') ? 'event' : '_event';
+  return `\tpi.on("session_shutdown", (${event}, ctx) => {`;
+}
+
 export function patchPiGoalLifecycleSource(source) {
   if (
     isCompleteMarkedPatch(
@@ -721,12 +750,8 @@ export function patchPiGoalLifecycleSource(source) {
     '\tpi.on("session_start", async (_event, ctx) => {\n\t\tcodeflareControlCtx = ctx;',
     'session start',
   );
-  patched = replaceOnce(
-    patched,
-    '\tpi.on("session_shutdown", (_event, ctx) => {',
-    '\tpi.on("session_shutdown", (_event, ctx) => {\n\t\tcodeflareControlCtx = undefined;',
-    'session shutdown',
-  );
+  const shutdown = shutdownAnchor(source);
+  patched = replaceOnce(patched, shutdown, `${shutdown}\n\t\tcodeflareControlCtx = undefined;`, 'session shutdown');
   return patched;
 }
 
@@ -1351,10 +1376,12 @@ function patchProgressLifecycle(source) {
   const legacyProgress = patched.match(/\t\tif \(\n\t\t\trun.origin === "automatic" &&\n\t\t\truntime.recordAutomaticRunProgress\([\s\S]*?\n\t\t\}/g);
   if (legacyProgress?.length !== 1) throw new Error('lifecycle progress classification drift');
   patched = replaceOnce(patched, legacyProgress[0], '', 'remove tool/text progress inference');
-  const lengthReservation = `\t\tif (finalAssistant?.stopReason === "length") {
-\t\t\t// Reserve before either progress or final-state publication: a reentrant
+  // 0.58.4 dropped only the comment from the reservation block.
+  const reservationComment = `\t\t\t// Reserve before either progress or final-state publication: a reentrant
 \t\t\t// goal_wait invalidates old work, while a later length response is fresh.
-\t\t\truntime.pendingLengthRecovery = {
+`;
+  const lengthReservation = `\t\tif (finalAssistant?.stopReason === "length") {
+${source.includes(reservationComment) ? reservationComment : ''}\t\t\truntime.pendingLengthRecovery = {
 \t\t\t\tgoalId,
 \t\t\t\tkind: "compaction_retry",
 \t\t\t\tautomaticOwner: run.origin === "automatic",
@@ -1721,15 +1748,15 @@ const GOAL_WORKFLOW_COMMIT = [
   '\t\t\tthis.goalStateSink?.(snapshot);',
   '\t\t\tthis.reportCodeflareWorkflowState(snapshot.status);\n\t\t\tthis.goalStateSink?.(snapshot);',
 ];
-const GOAL_WORKFLOW_LIFECYCLE = [
-  '\tpi.on("session_shutdown", (_event, ctx) => {',
+const goalWorkflowLifecycle = shutdown => [
+  shutdown,
   `	const reportCodeflareBranchState = (_event: unknown, ctx: Parameters<typeof loadGoalStateFromSession>[0]) => {
 		runtime.reportCodeflareWorkflowState(loadGoalStateFromSession(ctx).goal?.status);
 	};
 	pi.on("session_start", reportCodeflareBranchState);
 	pi.on("session_tree", reportCodeflareBranchState);
 
-	pi.on("session_shutdown", (_event, ctx) => {`,
+${shutdown}`,
 ];
 
 // The optional per-manager gate never supplies a verdict here. Native Goal
@@ -1826,7 +1853,7 @@ export function preparePiGoalSources(originals, workflowObservation = false) {
   };
   if (workflowObservation) {
     prepared.runtime = patchWorkflowObservation(prepared.runtime, [GOAL_WORKFLOW_RUNTIME, GOAL_WORKFLOW_COMMIT, ...GOAL_VALIDATION_RUNTIME]);
-    prepared.lifecycle = patchWorkflowObservation(prepared.lifecycle, [GOAL_WORKFLOW_LIFECYCLE, ...GOAL_VALIDATION_LIFECYCLE]);
+    prepared.lifecycle = patchWorkflowObservation(prepared.lifecycle, [goalWorkflowLifecycle(shutdownAnchor(lifecycle)), ...GOAL_VALIDATION_LIFECYCLE]);
     prepared.tools = patchWorkflowObservation(prepared.tools, GOAL_VALIDATION_TOOLS);
   }
   return prepared;
@@ -1882,7 +1909,7 @@ export function patchPiGoalDirectory(expectedVersion, directory) {
   if (reviewed && packageManifest.name !== '@narumitw/pi-goal') {
     throw new Error('Goal package identity mismatch');
   }
-  if (reviewed === REVIEWED_0583 && packageManifest.imports?.['#summary-template'] !== './templates/summary.md') {
+  if (reviewed?.['templates/summary.md'] && packageManifest.imports?.['#summary-template'] !== './templates/summary.md') {
     throw new Error('Unsupported Goal summary template mapping');
   }
   const declaredEntrypoints = packageManifest.pi?.extensions;

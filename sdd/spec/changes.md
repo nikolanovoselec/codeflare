@@ -6,6 +6,13 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 
 ## 2026-12-31
 
+- REQ-ENTERPRISE-324, REQ-AGENT-274/320: Preserve Gateway names and route identity in Pi Web’s split composer, keep narrow labels on one line and suppress the optional Relays beta panel after restore.
+
+- REQ-AGENT-111/299: Keep Loop available with deferred foreground task access and preserve review pauses across failed Goal edits.
+- REQ-AGENT-335/336: Keep compaction repairs on the authorized route and preserve historical anchor deltas after reload.
+
+- REQ-OPS-054: Raise the minimatch security floor to 11.0.25 in the root, Pi, shared tools and Pi Web locks to prevent excessive CPU use during pattern compilation.
+
 - REQ-TERM-012/013/017: MultiView now accepts Vibe sessions alone or alongside Code. It uses each session’s own surface and fills the workspace with the existing tablet and desktop limits.
 
 - REQ-TERM-064: Settings → Appearance can expand Vibe and Code to the full window immediately. The switch starts off; phones, tiling and MultiView still fill the workspace.

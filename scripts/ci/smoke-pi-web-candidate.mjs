@@ -30,8 +30,10 @@ const pristine = readFileSync(new URL(`${assets}/${main}`, stock), 'utf8');
 // Include stock bindings referenced from injected code, not just replacement sites.
 const drifted = [
   pristine.replace('return`${e.provider}/${e.id}`}', 'return e.id}'),
+  pristine.replace('r=n===``?t:`${n}/${t}`;', 'r=n===``?t:`${n}/${e.model.id}`;'),
+  pristine.replace('if(I7(t)){let e=L7(u);', 'if(I7(t)){let e=otherToolName(u);'),
   pristine.replace('={workspaceResolution:', '={resolveWorkspace:'),
-  pristine.replace('function Uf(e){let t=[];for(let n of e){let e=Jf(n);', 'function changedTranscriptProjection(e){let t=[];for(let n of e){let e=Jf(n);'),
+  pristine.replace('function Kf(e){let t=[];for(let n of e){let e=Zf(n);', 'function changedTranscriptProjection(e){let t=[];for(let n of e){let e=Zf(n);'),
   pristine.replace('this.host=e,this.getPopup=t,', 'this.host=e,this.getPanel=t,'),
 ];
 for (const source of drifted) assert.ok(source !== pristine, 'the fixture must introduce actual source drift');

@@ -398,7 +398,7 @@ async function verifyRows() {
       spacing = observeUserRowSpacing(root);
       const chat = root.querySelector('.chat');
       view.scrollIntoView();
-      view.handleJumpEnd();
+      view.jumpToEnd();
       const formatted = () => root.querySelector('article.msg.assistant formatted-text')?.shadowRoot?.querySelector('p + p strong')?.checkVisibility();
       const safeReply = (label, expected) => {
         const body = root.querySelector('article.msg.assistant formatted-text')?.shadowRoot;
@@ -573,7 +573,7 @@ async function verifyRows() {
           await update('image group', [...view.messages, image, image]);
         }
       }
-      view.handleJumpEnd();
+      view.jumpToEnd();
       paused = undefined;
       await update('resume', [...view.messages, line('assistant', 'text', 'Latest reply')]);
       if (!report()) throw Error('Prepends removed the shared file link');
@@ -812,7 +812,7 @@ async function verifyRows() {
         return part.shadowRoot.querySelector('.formatted').getBoundingClientRect().top - scroller.getBoundingClientRect().top;
       };
       await frame(); await frame();
-      view.handleJumpEnd();
+      view.jumpToEnd();
       events(true);
       if (!scroller.querySelector('details.event-group')?.offsetHeight || Math.abs(gap()) > 1) throw Error('Showing Events lost the live tail');
       events(false);
@@ -878,7 +878,7 @@ async function verifyRows() {
       const moved = scroller.scrollTop;
       await resize(420);
       if (Math.abs(scroller.scrollTop - moved) > 1) throw Error('Keyboard reopen undid scrolling');
-      view.handleJumpEnd();
+      view.jumpToEnd();
       for (let i = 0; i < 4; i++) {
         await resize(730); await resize(420);
         if (Math.abs(gap()) > 1 || !view.followingLive) throw Error('Keyboard resize lost deliberate live follow: ' + gap());
@@ -910,7 +910,7 @@ async function verifyRows() {
       const chat = root.querySelector('.chat');
       stop = observeHistoryPosition(root);
       await settle();
-      view.handleJumpEnd();
+      view.jumpToEnd();
       await settle();
       chat.dispatchEvent(new WheelEvent('wheel', { deltaY: -130 }));
       chat.scrollTop -= 130;
@@ -997,7 +997,7 @@ async function verifyRows() {
       spacing = observeUserRowSpacing(root, schedule);
       const tick = () => new Promise(requestAnimationFrame);
       for (let i = 0; i < 5; i++) await tick();
-      view.handleJumpEnd();
+      view.jumpToEnd();
       scroller.dispatchEvent(new WheelEvent('wheel', { deltaY: -25 }));
       scroller.scrollTop += offset() - 385;
       for (let i = 0; i < 4; i++) await tick();
@@ -2087,7 +2087,7 @@ async function verifyRows() {
       try {
         const long = { ...managed.select, dialogId: 'long-select', options: Array.from({ length: 14 }, (_, i) =>
           String(i + 1) + '. A long choice that wraps at phone width ' + i) };
-        view.handleJumpEnd();
+        view.jumpToEnd();
         const tall = await present(long);
         await frame(); await frame();
         const choicesPanel = tall.shadowRoot.querySelector('.open-card');
@@ -2118,14 +2118,14 @@ async function verifyRows() {
         scroller.scrollTop -= 90;
         await frame(); await frame();
         if (scroller.scrollTop >= stationary || open() !== tall) throw Error('Cannot read history with the same question open');
-        view.handleJumpEnd();
+        view.jumpToEnd();
         await frame();
         choicesPanel.scrollTop = choicesPanel.scrollHeight;
         const next = await present({ ...long, dialogId: 'next-select' });
         await frame();
         if (!visible(next.shadowRoot.querySelector('h2'))) throw Error('The next question inherited the last scroll offset');
         for (const following of [true, false]) {
-          view.handleJumpEnd();
+          view.jumpToEnd();
           const select = await present(managed.select);
           await frame(); await frame();
           if (!following) {
@@ -6574,7 +6574,11 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
       const root = editor.shadowRoot;
       const model = root.querySelector('[data-composer-action="model"]');
       const controls = [${workflowButton('Tasks & Graphs')}, ${validatorButton}, ${workflowButton('Loop')}, ${workflowButton('Goal')}];
-      return model.scrollWidth > model.clientWidth && model.clientWidth > 0
+      const label = model.querySelector('.model-id');
+      const provider = model.querySelector('.model-provider');
+      return label.getBoundingClientRect().top === provider.getBoundingClientRect().top
+        && getComputedStyle(provider).fontSize === getComputedStyle(model).fontSize
+        && model.scrollWidth > model.clientWidth && model.clientWidth > 0
         && getComputedStyle(model).direction === 'rtl' && getComputedStyle(model).textOverflow === 'ellipsis'
         && controls.every(button => button.checkVisibility() && button.getBoundingClientRect().right <= innerWidth);
     } finally { editor.status = saved; }
@@ -7848,7 +7852,7 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
       // The next fixture reuses this session ID with a different transcript.
       milestone = 'restoring live follow before questionnaire replay';
       // Mounted Chat delegates the navigation buttons to the editor. Use the same handler.
-      await page(`(${transcript}).host.handleJumpEnd()`);
+      await page(`(${transcript}).host.jumpToEnd()`);
       await afterRender();
       await until(milestone, readingPosition, pos => pos.bottomGap <= 1 && pos.following === true);
     } catch (cause) {
@@ -8644,6 +8648,9 @@ async function verifyGatewayModelLabels(page, until) {
   await until('select original gateway model ID', () => modelWrites[1], Boolean);
   await until('composer shows selected gateway name', () => page(`${button}?.textContent?.trim()`),
     value => value?.includes('Native Route - Approved native model') && !value.includes('cf-native-0001'));
+  const accessible = await page(`({ label: ${button}.getAttribute('aria-label'), title: ${button}.title })`);
+  assert.equal(accessible.label, `codeflare-gateway/${expected[0]}`);
+  assert.ok(accessible.title.endsWith(accessible.label) && !accessible.title.includes('cf-native-0001'));
   assert.deepEqual(modelWrites, [
     { kind: 'defaults', provider: 'codeflare-gateway', modelId: 'dynamic-0002' },
     { kind: 'model', provider: 'codeflare-gateway', modelId: 'cf-native-0001' },

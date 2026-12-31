@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, it } from 'node:test';
-import { parse as parseYaml } from 'yaml';
+import { parse as parseYaml } from '../__fixtures__/workflow-yaml.mjs';
 
 import { MANAGED_RUNTIME_LOCK_PATHS } from '../../scripts/agent-seed-core.mjs';
 
@@ -125,7 +125,7 @@ describe('REQ-OPS-033: build dependencies have committed integrity', () => {
   });
 
   it('image-owned Oxlint has an exact pin and complete committed integrity tree', () => {
-    assert.equal(oxlintPackage.dependencies.oxlint, '1.98.0');
+    assert.equal(oxlintPackage.dependencies.oxlint, '1.99.0');
     assert.deepEqual(oxlintLock.packages[''].dependencies, oxlintPackage.dependencies);
     assertCompleteIntegrityTree(oxlintLock);
   });
@@ -282,7 +282,7 @@ describe('REQ-OPS-033: build dependencies have committed integrity', () => {
         versions.every((version) => version.startsWith('10.') && atLeast(version, '10.5.1')),
         `ip-address versions ${versions.join(', ')} must all be patched for NAT64 local-use classification`,
       );
-      assert.equal(manifest.overrides['ip-address'], '10.7.7',
+      assert.equal(manifest.overrides['ip-address'], '10.7.8',
         'the reviewed runtime version pin must survive lock regeneration');
       assert.ok(versions.every(version => version === manifest.overrides['ip-address']),
         'committed runtime packages must agree with the regeneration override');
