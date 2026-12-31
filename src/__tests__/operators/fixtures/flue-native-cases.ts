@@ -227,6 +227,15 @@ export function registerNativeDispatcherCases(index: number, transport: typeof f
         await expect(readAssessment(payload, receipt, AbortSignal.timeout(4000))).resolves.toBeNull();
         submissionResponse.mockReturnValueOnce(queuedStatus(queued.submissionId));
         expect(await readAssessment(payload, receipt, AbortSignal.timeout(4000)).catch(assessmentRefused)).toBe(true);
+
+        const { submissionId, requestId } = receipt;
+        const headers = { 'flue-protocol': '1' };
+        submissionResponse.mockReturnValueOnce(Response.json({ submissionId, status: 'done' }, { status: 202, headers }));
+        expect(await readAssessment(payload, receipt, AbortSignal.timeout(4000)).catch(assessmentRefused)).toBe(true);
+        submissionResponse.mockReturnValueOnce(Response.json({ submissionId, requestId, status: 'done', text: '',
+          data: { assessment: { tag: 'v3' } } }, { status: 201, headers }));
+        expect(await readAssessment(payload, receipt, AbortSignal.timeout(4000)).catch(assessmentRefused)).toBe(true);
+
         expect(await client.abortSubmission(queued)).toBe('aborted');
         expect(await client.read(queued, { signal: AbortSignal.timeout(5000) })).toMatchObject({ status: 'unanswered', reason: 'aborted' });
         authorized.delete(id);
