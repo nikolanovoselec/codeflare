@@ -4,6 +4,7 @@ import type { Env } from '../../types';
 import { AppError } from '../../lib/error-types';
 import routes from '../../routes/operator-activities';
 import { parseOperatorManifest } from '../../operators/distribution';
+import { operatorOwnerKey } from '../../operators/browser-activity';
 
 const identity = vi.hoisted(() => ({ role: 'user', current: true,
   email: 'invoker@example.test', groups: [] as string[] }));
@@ -86,6 +87,25 @@ function fixture() {
 beforeEach(() => { identity.role = 'user'; identity.current = true; identity.email = 'invoker@example.test'; identity.groups = []; });
 
 describe('REQ-OPERATOR-086 AC5/6: current-human installed operator projection', () => {
+  it('REQ-OPERATOR-086: private installation visibility depends on the owner, never the administrator role', async () => {
+    const f = fixture();
+    const personalOwnerKey = await operatorOwnerKey({ email: identity.email, issuer: 'https://access.example.test',
+      audiences: ['aud'], subject: 'human' });
+    const nobody = { mode: 'nobody', ...grant() };
+    Object.assign(f.controls, { permissions: { use: { mode: 'everyone', ...grant() }, createPrivate: nobody,
+      schedule: nobody, manageShared: nobody } });
+    Object.assign(f.installed, { personalOwnerKey });
+    const list = await (await f.request()).json();
+    expect(list).toMatchObject({ items: [{ origin: 'private', canManage: false, canInvoke: true, requestedCapabilities: ['fetch'] }] });
+    expect(JSON.stringify(list)).not.toContain(personalOwnerKey);
+    expect(await (await f.request(`/${f.installed.id}/preview`)).json()).toMatchObject({ revision: f.installed.revision });
+    identity.role = 'admin'; identity.email = 'other@example.test';
+    expect(await (await f.request()).json()).toEqual({ items: [], cursor: null });
+    expect((await f.request(`?cursor=${f.installed.id}`)).status).toBe(404);
+    expect((await f.request(`/${f.installed.id}/preview`)).status).toBe(404);
+    expect(f.effects).toEqual([]);
+  });
+
   it('REQ-OPERATOR-045: a global issuer-bound grant is required before preview, counts or scheduling', async () => {
     const f = fixture();
     const nobody = { mode: 'nobody', ...grant() };
@@ -250,6 +270,7 @@ describe('REQ-OPERATOR-086 AC5/6: current-human installed operator projection', 
       const value = await response.json() as { items: Array<Record<string, unknown>>; cursor: string | null };
       expect(value.items.find(item => item.id === f.installed.id)).toEqual({ id: f.installed.id, operatorId: f.operator.id, profile: 'dispatcher',
         name: 'Renovate Dispatcher', installationName: 'Updates', version: 'v0.1.27', revision: 7,
+        origin: 'shared', requestedCapabilities: ['fetch'],
         enabled: true, approved: true, canInvoke: true, canManage: true, canActivateAutomaticRuns: true, automaticRunStatus: 'inactive',
         guidedMode: null, repository: null, application, automaticRuns: true, repetitionIntervalSeconds: 3719 });
       for (const secret of ['PRIVATE_CONFIGURATION', 'PRIVATE_ACCESS_JWT']) expect(JSON.stringify(value)).not.toContain(secret);

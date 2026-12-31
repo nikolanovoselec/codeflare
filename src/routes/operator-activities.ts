@@ -1,5 +1,8 @@
 import { applicationSchedule } from '../operators/application-configuration';
-import { parsePinnedOperatorManifest } from '../operators/distribution';
+import { parsePinnedOperatorManifest, validateDispatcherData } from '../operators/distribution';
+import { checkDispatcherSetup, inspectDispatcherDefault } from '../operators/dispatcher-setup';
+import { sourceRestriction } from '../operators/policy';
+import { bodyLimit } from 'hono/body-limit';
 import { SETUP_KEYS } from '../lib/kv-keys';
 import { requireOwnerRawReader, type OwnerRawReadCredential, type OwnerRawReadRequest } from '../operators/raw-capture-read';
 /** Authenticated browser adapter for owner-scoped operator activity projections. */
@@ -8,7 +11,7 @@ import { z } from 'zod';
 import type { Env } from '../types';
 import { authenticateRequest, canInvokeOperator, canManageOperator, operatorRights, operatorAccessSessionCurrent,
   observeOperatorAccessIdentity, parseAccessGroups } from '../lib/access';
-import { operatorDeployment, requireOperatorPrincipal, recheckOperatorSession, type OperatorPrincipal } from '../lib/operator-identity';
+import { loadDispatcherRoutes, operatorDeployment, requireOperatorPrincipal, recheckOperatorSession, type OperatorPrincipal } from '../lib/operator-identity';
 import { AppError, ValidationError } from '../lib/error-types';
 import { operatorOwnerKey, type OperatorBrowserSummary } from '../operators/browser-activity';
 import type { ManagementControls, ManagementExecutionSelection, OperatorRegistry, OperatorRegistryResult } from '../operators/registry';
@@ -19,7 +22,7 @@ import { bindOperatorRuntimeCapability, prepareOperatorActivity, runOperatorActi
 const identifier = z.string().regex(/^[A-Za-z0-9_-]{1,128}$/);
 const preparationBody = z.union([
   z.strictObject({ operatorId: identifier, invocation: z.json() }),
-  z.strictObject({ installationId: identifier, invocation: z.json() }),
+  z.strictObject({ installationId: identifier, invocation: z.json(), revision: z.number().int().positive().safe().optional() }),
 ]);
 type HumanAuthority = OperatorPrincipal;
 type ActivityRouteEnv = { Bindings: Env; Variables: { ownerKey: string; operatorHuman: HumanAuthority;
@@ -46,7 +49,7 @@ const diagnosticsResultSchema = z.union([
 
 // Set before authentication so even rejected owner/session responses are never cached.
 app.use('*', async (c, next) => {
-  if (/\/diagnostics\/v2(?:\/|$)/.test(new URL(c.req.url).pathname)) c.header('Cache-Control', 'no-store');
+  c.header('Cache-Control', 'no-store');
   return next();
 });
 
@@ -141,35 +144,40 @@ app.get('/installations', async c => {
   const controls = c.get('controls');
   const rights = c.get('rights');
   if (!rights.sharedUse && !rights.manageShared && !platformAdmin) return c.json({ items: [], cursor: null });
+  const ownerKey = rights.use ? c.get('ownerKey') : undefined;
   const canManage = (operator: ManagementExecutionSelection['operator']) => platformAdmin || rights.manageShared
     && canManageOperator(human, operator, controls.permissions?.manageShared ?? controls.managers);
   if (cursor) {
-    const previous = await registry.getManagementInstallation(cursor);
-    if (!previous.ok) return c.notFound();
+    const previous = await registry.getManagementInstallation(cursor, ownerKey);
+    if (!previous.ok || previous.value.personalOwnerKey !== undefined && previous.value.personalOwnerKey !== ownerKey) return c.notFound();
     const operator = await registry.getManagementOperator(previous.value.operatorId);
     if (!operator.ok || (onboarding && operator.value.profile !== 'dispatcher')
-      || !(rights.sharedUse && canInvokeOperator(human, operator.value)) && !canManage(operator.value)) return c.notFound();
+      || !(rights.sharedUse && canInvokeOperator(human, operator.value))
+        && (previous.value.personalOwnerKey !== undefined || !canManage(operator.value))) return c.notFound();
   }
   const page = await registry.listManagementInstallationPage({ email: human.email, issuer: human.issuer, groups: [...(human.groups ?? [])],
-    platformAdmin, cursor, ...(onboarding && { profile: 'dispatcher' }),
+    platformAdmin, cursor, ownerKey, ...(onboarding && { profile: 'dispatcher' }),
     managersEligible: rights.manageShared, useEligible: rights.sharedUse });
   const items = [];
   for (const installation of page.items) {
+    const personal = installation.personalOwnerKey !== undefined;
+    if (personal && (!ownerKey || installation.personalOwnerKey !== ownerKey)) continue;
     const current = await registry.getManagementOperator(installation.operatorId);
     if (!current.ok || (onboarding && current.value.profile !== 'dispatcher')) continue;
     const operator = current.value;
     const invoke = rights.sharedUse && canInvokeOperator(human, operator);
-    const manage = canManage(operator);
+    const manage = !personal && canManage(operator);
     if (!invoke && !manage) continue;
     const releases = await registry.getManagementReleases(operator.id);
     const release = releases.find(value => value.id === installation.releaseId && value.operatorId === operator.id);
     const approved = release?.approved === true;
     // Advisory metadata may describe a disabled saved installation. Execution and
     // activation still require resolveManagementExecution at their own boundaries.
-    const selected = approved ? await registry.resolveManagementConfiguration(installation.id) : null;
+    const selected = approved ? await registry.resolveManagementConfiguration(installation.id, ownerKey) : null;
     const selection = selected?.ok && selected.value.operator.id === operator.id
       && selected.value.operator.revision === operator.revision && selected.value.controlsRevision === controls.revision
       && selected.value.installation.id === installation.id && selected.value.installation.operatorId === operator.id
+      && selected.value.installation.personalOwnerKey === installation.personalOwnerKey
       && selected.value.installation.revision === installation.revision
       && selected.value.installation.releaseId === installation.releaseId
       && selected.value.installation.configurationJson === installation.configurationJson
@@ -185,11 +193,15 @@ app.get('/installations', async c => {
       if (!(error instanceof ValidationError)) throw error;
     }
     const supportedAutomatic = !!preview?.application?.schedule;
-    const canActivateAutomaticRuns = rights.schedule && platformAdmin && invoke && approved && supportedAutomatic
+    const restriction = selection?.sourceLimits && preview ? sourceRestriction(selection.sourceLimits,
+      selection.release.requestedCapabilities, !!preview.application?.githubWriteRepositoriesPath) : undefined;
+    const canActivateAutomaticRuns = !personal && !restriction && rights.schedule && platformAdmin && invoke && approved && supportedAutomatic
       && selection !== null && selection.sourceLimits?.automatic !== false && selection.operator.enabled && settings?.automaticRuns === true;
     items.push({ id: installation.id, operatorId: operator.id, profile: operator.profile,
       name: preview?.name ?? release?.name ?? operator.name ?? operator.id,
       installationName: installation.name, revision: installation.revision, enabled: installation.enabled, approved,
+      origin: personal ? 'private' : 'shared', requestedCapabilities: release?.requestedCapabilities ?? [],
+      ...(restriction && { restriction }),
       version: release ? release.tagName ?? `GitHub release #${release.githubReleaseId}` : null,
       canInvoke: invoke, canManage: manage, canActivateAutomaticRuns,
       automaticRunStatus: invoke && supportedAutomatic && installation.enabled
@@ -200,6 +212,80 @@ app.get('/installations', async c => {
   c.header('Cache-Control', 'no-store');
   return c.json({ items, cursor: page.cursor });
 });
+const personalRevision = z.number().int().positive().safe();
+const personalSettings = z.strictObject({ revision: personalRevision, configuration: z.record(z.string().max(256), z.json()) });
+const personalEnable = z.strictObject({ revision: personalRevision, enabled: z.boolean() });
+
+async function personalSelection(c: Context<ActivityRouteEnv>, human = c.get('operatorHuman').human) {
+  const id = c.req.param('installationId');
+  if (!id || !ID.test(id) || !c.get('rights').use) return null;
+  const ownerKey = c.get('ownerKey');
+  const result = await c.get('registry').resolveManagementConfiguration(id, ownerKey);
+  if (!result.ok || result.value.installation.id !== id || result.value.installation.personalOwnerKey !== ownerKey
+    || result.value.operator.profile !== 'dispatcher' || result.value.controlsRevision !== c.get('controls').revision
+    || !canInvokeOperator(human, result.value.operator)) return null;
+  return result.value;
+}
+
+async function verifyPersonalSetup(c: Context<ActivityRouteEnv>, selection: ManagementExecutionSelection) {
+  const { installation, release } = selection;
+  const manifest = parsePinnedOperatorManifest(selection.manifestJson, selection.operator.repositoryUrl);
+  const schema = manifest.application?.configurationSchema;
+  if (schema) validateDispatcherData(schema, JSON.parse(installation.configurationJson), 'configuration');
+  const { bucketName } = await authenticateRequest(c.req.raw, c.env);
+  const current = async () => {
+    const authenticated = await authenticateRequest(c.req.raw, c.env);
+    const fresh = await requireOperatorPrincipal(c.req.raw, c.env, authenticated.user.email, true);
+    if (authenticated.bucketName !== bucketName || await operatorOwnerKey(fresh.human) !== c.get('ownerKey')
+      || !fresh.routingGroups || c.req.raw.signal.aborted) throw new AppError('NOT_FOUND', 404, 'Installation unavailable');
+    const latest = await personalSelection(c, fresh.human);
+    if (!latest || latest.installation.revision !== installation.revision || latest.operator.revision !== selection.operator.revision
+      || latest.release.id !== release.id || latest.release.bundleDigest !== release.bundleDigest) {
+      throw new AppError('CONFLICT', 409, 'Installation changed. Refresh before enabling.');
+    }
+    return fresh.routingGroups;
+  };
+  await current();
+  await checkDispatcherSetup({ env: c.env, bucket: bucketName, signal: c.req.raw.signal, selection,
+    current: async () => { await current(); },
+    inference: async () => {
+      const routes = await loadDispatcherRoutes(c.env, await current());
+      const snapshot = JSON.stringify(routes);
+      return inspectDispatcherDefault({ env: c.env, bucket: bucketName, signal: c.req.raw.signal, routes,
+        human: c.get('operatorHuman').human, selection, enabling: true,
+        current: async () => JSON.stringify(await loadDispatcherRoutes(c.env, await current())) === snapshot });
+    },
+  });
+  await current();
+}
+
+app.get('/installations/:installationId/settings', async c => {
+  const selection = await personalSelection(c);
+  if (!selection) return c.notFound();
+  const { revision, configurationJson } = selection.installation;
+  return c.json({ revision, configuration: JSON.parse(configurationJson) });
+});
+
+app.post('/installations/:installationId/:action{configure|enable}', bodyLimit({ maxSize: 64 * 1024 }), async c => {
+  const selection = await personalSelection(c);
+  if (!selection) return c.notFound();
+  const { installation, operator, controlsRevision } = selection;
+  const input = c.req.param('action') === 'enable' ? await parseJsonBody(c, personalEnable) : await parseJsonBody(c, personalSettings);
+  if (installation.revision !== input.revision) throw new AppError('CONFLICT', 409, 'Installation changed');
+  if ('enabled' in input && input.enabled) await verifyPersonalSetup(c, selection);
+  const human = c.get('operatorHuman').human;
+  const authority = { operatorRevision: operator.revision, controlsRevision, expiresAt: human.expiresAt * 1000 };
+  const registry = c.get('registry');
+  const saved = 'enabled' in input
+    ? await registry.setManagementInstallationEnabled(installation.id, input.enabled, input.revision, authority, c.get('ownerKey'))
+    : await registry.configurePersonalInstallation(installation.id, human, input.revision, JSON.stringify(input.configuration), authority);
+  if (!saved.ok) {
+    if (saved.reason === 'not-found' || saved.reason === 'authority-expired') return c.notFound();
+    throw new AppError('CONFLICT', 409, 'Installation changed or unavailable');
+  }
+  return c.json({ revision: saved.value.revision, enabled: saved.value.enabled });
+});
+
 app.get('/installations/:installationId/preview', async c => {
   const id = c.req.param('installationId');
   if (!ID.test(id)) return c.notFound();
@@ -208,7 +294,12 @@ app.get('/installations/:installationId/preview', async c => {
   if (!selected.ok || (authority.sessionJwt !== undefined && selected.value.operator.profile !== 'dispatcher')
     || !canInvokeOperator(authority.human, selected.value.operator)) return c.notFound();
   const preview = guidedPreview(selected.value);
-  return preview ? c.json(preview) : c.notFound();
+  const { installation } = selected.value;
+  if (installation.personalOwnerKey !== undefined) {
+    if (!c.get('rights').use || installation.personalOwnerKey !== c.get('ownerKey')) return c.notFound();
+    return c.json({ ...preview, revision: installation.revision });
+  }
+  return c.json(preview);
 });
 app.post('/', async c => {
   const body = await parseJsonBody(c, preparationBody);

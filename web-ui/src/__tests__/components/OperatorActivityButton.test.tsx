@@ -273,7 +273,8 @@ describe('REQ-OPERATOR-027: operator activity header control', () => {
     // Intentional approved navigation/copy contract, not component structure.
     expect(screen.getByText('Operators')).toBeTruthy();
     expect(screen.getByRole('tab', { name: 'Runs' })).toBeTruthy();
-    expect(screen.getByRole('tab', { name: 'Installed' })).toBeTruthy();
+    expect(screen.getByRole('tab', { name: 'My Operators' })).toBeTruthy();
+    expect(screen.getByRole('tab', { name: 'Runs' })).toHaveAttribute('aria-selected', 'true');
     expect(screen.getByRole('button', { name: 'Refresh runs' })).toBeTruthy();
     await fireEvent.click(screen.getByRole('button', { name: 'Close operators' }));
     expect(screen.queryByRole('dialog')).toBeNull();

@@ -182,6 +182,8 @@ function activityRequest<T>(suffix: string, schema: z.ZodType<T>, body?: unknown
 }
 export const getOwnedActivities = () => activityRequest('', z.object({ items: z.array(operatorActivitySummarySchema).max(100) }));
 const installedOperatorSchema = z.strictObject({ id, operatorId: id, name: z.string().max(256),
+  origin: z.enum(['private', 'shared']).optional(), requestedCapabilities: z.array(z.string().max(128)).max(32).optional(),
+  restriction: z.enum(['inference', 'R2 storage', 'GitHub writes', 'MCP Portal tools', 'network requests']).optional(),
   installationName: z.string().max(256), version: z.string().max(256).nullable(), revision,
   enabled: z.boolean(), approved: z.boolean(), canInvoke: z.boolean(), canManage: z.boolean(),
   profile: z.enum(['conductor', 'dispatcher']), canActivateAutomaticRuns: z.boolean(),
@@ -193,13 +195,20 @@ export type InstalledOperator = z.infer<typeof installedOperatorSchema>;
 export const listOperatorInstallations = (cursor: string | null = null) => activityRequest(
   `/installations${cursor ? `?cursor=${segment(cursor)}` : ''}`,
   z.strictObject({ items: z.array(installedOperatorSchema).max(5), cursor: id.nullable() }));
+const personalUpdate = z.strictObject({ revision, enabled: z.boolean() });
+export const getPersonalSettings = (installationId: string) => activityRequest(`/installations/${segment(installationId)}/settings`,
+  z.strictObject({ revision, configuration: z.record(z.string(), z.json()) }));
+export const savePersonalSettings = (installationId: string, revision: number, configuration: Record<string, unknown>) =>
+  activityRequest(`/installations/${segment(installationId)}/configure`, personalUpdate, { revision, configuration });
+export const enablePersonalInstallation = (installationId: string, revision: number, enabled: boolean) =>
+  activityRequest(`/installations/${segment(installationId)}/enable`, personalUpdate, { revision, enabled });
 export const getInstallationActivityPreview = (installationId: string) => activityRequest(`/installations/${segment(installationId)}/preview`,
-  z.object({ name: z.string(), description: z.string().optional(), version: z.string(), guidedAssessment: z.boolean(),
+  z.object({ name: z.string(), description: z.string().optional(), version: z.string(), revision: revision.optional(), guidedAssessment: z.boolean(),
     guidedMode: z.enum(['repository', 'legacy-pull-request']).nullable(), configuredRepository: z.string().max(201).optional(),
     inputSchema: z.record(z.string(), z.json()).optional(), application: applicationDefinitionSchema.nullable().optional() }));
-export const prepareInstallationActivity = (installationId: string, invocation: unknown) => activityRequest('',
+export const prepareInstallationActivity = (installationId: string, invocation: unknown, revision?: number) => activityRequest('',
   z.object({ activityId: id, startCapability: z.string().min(43).max(128), startExpiresAt: z.number() }),
-  { installationId, invocation });
+  { installationId, invocation, revision });
 export const startInstallationActivity = (activityId: string, capability: string) =>
   activityRequest(`/${segment(activityId)}/start`, z.object({ ok: z.literal(true) }), { capability });
 const activityDetailSchema = operatorActivitySummarySchema.strip().extend({ checkpoint: z.unknown(), result: z.unknown(),

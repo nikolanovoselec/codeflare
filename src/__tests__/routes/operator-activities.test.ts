@@ -255,6 +255,16 @@ describe('REQ-OPERATOR-027: authenticated owned activity browser surfaces', () =
     expect(waitUntil).not.toHaveBeenCalled();
   });
 
+  it('REQ-OPERATOR-057: another owner cannot read private run detail, results or diagnostic exports by ID', async () => {
+    const { request, registry } = fixture();
+    registry.getOwnedActivity.mockResolvedValue(null);
+    for (const suffix of ['', '/result', '/diagnostics/v2', '/diagnostics/v2/history', '/diagnostics/v2/export']) {
+      const denied = await request(`/activity-1${suffix}`);
+      expect(denied.status).toBe(404);
+      expect(denied.headers.get('cache-control')).toBe('no-store');
+    }
+  });
+
   it('REQ-OPERATOR-041: browser result stays owner-scoped even when another account knows the ID', async () => {
     const { request, registry, activity } = fixture();
     registry.getOwnedActivity.mockResolvedValue(null);

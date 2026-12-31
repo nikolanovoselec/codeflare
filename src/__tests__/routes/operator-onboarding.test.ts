@@ -7,6 +7,7 @@ import activities from '../../routes/operator-activities';
 import management from '../../routes/operator-management';
 import profile from '../../routes/user-profile';
 import { createMockKV } from '../helpers/mock-kv';
+import { operatorOwnerKey } from '../../operators/browser-activity';
 
 const email = 'owner@example.test';
 async function fixture() {
@@ -36,8 +37,33 @@ async function fixture() {
       ...(csrf && { 'x-requested-with': 'XMLHttpRequest' }), 'cf-access-authenticated-user-email': 'forged@example.test',
     }, body: JSON.stringify(body) }, env);
   };
-  return { request, env, account, controls, denied };
+  return { request, env, account, controls, denied, registry };
 }
+
+it('REQ-OPERATOR-099: My Operators settings are owner-only and mutations never accept identity or grant overrides', async () => {
+  const { request, registry, controls, account, denied } = await fixture();
+  const ownerKey = await operatorOwnerKey({ email, subject: 'github:123', issuer: 'https://github.com', audiences: ['onboarding:app'] });
+  const installation = { id: 'my-copy', personalOwnerKey: ownerKey, operatorId: 'application', revision: 1,
+    policy: { capabilities: ['fetch'], resourceProfileId: null }, enabled: false, configurationJson: '{"choice":"only-mine"}' };
+  const selected = { installation, controlsRevision: 1, operator: { profile: 'dispatcher', revision: 2, invokers: { users: [email], groups: [] } },
+    release: { id: 'release', bundleDigest: 'a'.repeat(64), requestedCapabilities: ['fetch'] } };
+  Object.assign(registry, { resolveManagementConfiguration: async (id: string, key: string) =>
+    id === installation.id && key === ownerKey ? { ok: true, value: selected } : { ok: false, reason: 'not-found' } });
+  const path = '/activities/installations/my-copy';
+  expect(await (await request(`${path}/settings`)).json()).toEqual({ revision: 1, configuration: { choice: 'only-mine' } });
+  account('standard', 'admin');
+  for (const suffix of ['settings', 'configure', 'enable']) {
+    const response = await request(`${path}/${suffix}`, '456', suffix === 'settings' ? undefined
+      : suffix === 'configure' ? { revision: 1, configuration: {} } : { revision: 1, enabled: true });
+    expect(response.status).toBe(404);
+    expect(await response.text()).not.toContain('only-mine');
+  }
+  for (const extra of [{ ownerKey }, { managers: [email] }, { policy: {} }, { releaseId: 'foreign' }]) {
+    expect((await request(`${path}/configure`, '123', { revision: 1, configuration: {}, ...extra })).status).toBe(400);
+  }
+  controls.permissions.use = denied;
+  expect((await request(`${path}/settings`)).status).toBe(404);
+});
 
 it('REQ-OPERATOR-045: onboarding is opt-in and separates private use from management, creation and scheduling', async () => {
   const { request, account, controls, denied } = await fixture();

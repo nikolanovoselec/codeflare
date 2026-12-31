@@ -3,7 +3,8 @@ import { For, Show, createEffect, createSignal, createUniqueId, onCleanup, onSet
 import { createRequest } from '../hooks/createRequest';
 import { mdiAutorenew, mdiLayersSearch } from '@mdi/js';
 import * as api from '../api/operator-management';
-import { ApiError, apiErrorMessage } from '../api/fetch-helper';
+import { capabilityTitle, denied, failure } from '../lib/operator-presentation';
+import { ApiError } from '../api/fetch-helper';
 import OperatorManagementActivity from './OperatorManagementActivity';
 import { activateApplicationRuns } from '../api/operator-activities';
 import { runSettingsHelp, runSettingsSaved } from './OperatorRunSettings';
@@ -68,28 +69,6 @@ const ReleaseChoices: Component<{ label: string; releases: api.ManagementRelease
       <span class="admin-form-field"><strong>{releaseLabel(item)}</strong><small class="admin-help-text">{!item.tagName && !item.version ? 'Version unavailable · ' : ''}{item.publishedAt ? `Published ${published(item.publishedAt)}` : 'Publication time unavailable'} · {item.approved ? 'Approved' : 'Requires approval'}</small><Show when={item.description}><small class="admin-help-text">{item.description}</small></Show></span>
     </label>
   }</For></fieldset>;
-const denied = (error: unknown) => error instanceof ApiError && [401, 403, 404].includes(error.status);
-function failure(error: unknown, mutation = false): string {
-  if (denied(error)) return 'Access denied. Sign in with an authorized account or ask your administrator for access.';
-  if (mutation && error instanceof ApiError) {
-    switch (error.code) {
-      case 'PI_MODEL_REQUIRED': return 'Open a Pi session and choose a supported provider and model with /model. Check your reasoning level. Wait for sync, then refresh and activate again.';
-      case 'PI_LOGIN_REQUIRED': return 'Open a Pi session and sign in to the selected provider with /login. Wait for sync, then refresh and activate again.';
-      case 'DISPATCHER_DEFAULT_REQUIRED': return 'Ask your administrator to configure an eligible AI Gateway default. Then refresh and activate again.';
-      case 'DISPATCHER_INFERENCE_DENIED': return 'Check your invocation permission, inference restrictions and support for the configured default before activating.';
-      case 'DISPATCHER_SETUP_UNAVAILABLE': return 'Inference setup could not be verified. Refresh before activating again.';
-      case 'DISPATCHER_GITHUB_REQUIRED': return 'Connect GitHub with write access to each configured repository. Signing in to Codeflare alone does not grant repository access.';
-      case 'OPERATOR_CAPABILITY_LIMIT': return 'The release requires an action blocked by Capability Limits. Ask an administrator to review the permissions for this source.';
-      case 'DISPATCHER_GITHUB_UNAVAILABLE': return 'Repository access could not be verified. Refresh before activating again.';
-    }
-  }
-  if (error instanceof ApiError && error.status === 409) return 'This revision is stale. Refresh current state and review it before trying again.';
-  if (mutation) return error instanceof ApiError && error.status === 400
-    ? 'Invalid source, package or configuration. Check the fields and refresh before trying again.'
-    : 'The operation was not confirmed. Refresh current state before retrying; do not assume it succeeded.';
-  return apiErrorMessage(error, 'Operators could not be loaded. Retry when the service is available.');
-}
-
 /** One bounded catalog/detail flow. Authorization is exclusively enforced by the server. */
 const OperatorManagement: Component<OperatorManagementProps> = (props) => {
   const initial = () => new URL(window.location.href);
@@ -377,7 +356,6 @@ function hasUnavailablePolicy(value: api.ManagementPolicy, capabilities: string[
   return value.capabilities.some(capability => !capabilities.includes(capability))
     || (value.resourceProfileId !== null && !profiles.includes(value.resourceProfileId));
 }
-const capabilityTitle: Record<string, string> = { session: 'Session access', pi: 'Coding agent', storage: 'Scoped storage', inference: 'Inference', fetch: 'Mediated requests' };
 const capabilityHelp: Record<string, string> = {
   session: 'Use an authorized session within its selected scope.',
   pi: 'Run the installed coding-agent interface within an authorized session.',

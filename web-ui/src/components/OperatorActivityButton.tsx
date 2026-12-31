@@ -163,7 +163,7 @@ const OperatorActivityButton: Component<Props> = props => {
               onKeyDown={event => { if (!locked() && ['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) {
                 event.preventDefault(); const target = event.key === 'Home' ? 'Runs' : event.key === 'End' ? 'Installed' : name === 'Runs' ? 'Installed' : 'Runs';
                 changeSegment(target); document.getElementById(`operator-${target.toLowerCase()}-tab`)?.focus();
-              } }}>{name}</button>}</For>
+              } }}>{name === 'Installed' ? 'My Operators' : name}</button>}</For>
           </div>
           <div id="operator-runs-panel" role="tabpanel" aria-labelledby="operator-runs-tab" hidden={segment() !== 'Runs'} class="operator-dropdown-view">
             <Show when={selected() || directDiagnostics()} fallback={<>

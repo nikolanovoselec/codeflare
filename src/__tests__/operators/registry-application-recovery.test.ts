@@ -139,6 +139,9 @@ async function seedHead(f: Awaited<ReturnType<typeof seed>>) {
   const third = { ...f.base.human, subject: 'third-owner', email: 'third@example.test' };
   f.operator.invokers = { users: [f.base.human.email, other.email, third.email], groups: [] };
   f.operator.managers = { users: [...f.operator.invokers.users], groups: [] };
+  for (const user of f.operator.invokers.users) {
+    f.state.storage.sql.exec('INSERT OR IGNORE INTO operator_invoker_acl VALUES(?,?)', `u:${user}`, f.operator.id);
+  }
   // Management requires both deployment eligibility and the operator grant.
   f.controls.managers = { users: [...f.operator.managers.users], groups: [] };
   const selected = { ...f.controls.managers, mode: 'selected' };
@@ -234,6 +237,42 @@ describe('REQ-OPERATOR-043: personal installation boundaries', () => {
     expect((await registry.setManagementControls({ ...next, capabilityLimits: { private: allowed, curated: reduced } }, actor)).ok).toBe(true);
     expect((await registry.resolveManagementExecution(f.installation.id)).ok).toBe(false);
     expect((await registry.resolveManagementExecution(id, f.a.ownerKey)).ok).toBe(true);
+  }));
+  it('REQ-OPERATOR-043: two verified owners independently configure one immutable pin without exposing either copy to management', () => headFixture(async f => {
+    const { registry } = f;
+    const create = (owner: typeof f.a) => registry.createPersonalInstallation({ human: owner.human,
+      operatorId: f.operator.id, releaseId: 'release', revision: 1, controlsRevision: 1, name: 'My updates' });
+    const a = await create(f.a), b = await create(f.b);
+    if (!a.ok || !b.ok) throw new Error('Personal pins unavailable');
+    expect(a.value.id).not.toBe(b.value.id);
+    expect(a.value.enabled).toBe(false);
+    expect(a.value.releaseId).toBe(b.value.releaseId);
+    const query = { email: f.a.human.email, issuer: f.a.human.issuer, groups: [], platformAdmin: true,
+      cursor: null, ownerKey: f.a.ownerKey, useEligible: true };
+    const list = await registry.listManagementInstallationPage(query);
+    expect(list.items.map(item => item.id).sort()).toEqual([a.value.id, f.installation.id].sort());
+    expect((await registry.listManagementInstallationPage({ ...query, ownerKey: undefined })).items.map(item => item.id)).toEqual([f.installation.id]);
+    expect((await registry.resolveManagementConfiguration(a.value.id, f.b.ownerKey)).ok).toBe(false);
+    expect((await registry.configurePersonalInstallation(a.value.id, f.b.human, 1, '{}', f.base.authority)).ok).toBe(false);
+    const configuration = JSON.stringify({ repository: 'owner/private-one' });
+    expect(await registry.configurePersonalInstallation(a.value.id, f.a.human, 1, configuration, f.base.authority))
+      .toMatchObject({ ok: true, value: { enabled: false, revision: 2, configurationJson: configuration } });
+    expect((await registry.configurePersonalInstallation(a.value.id, f.a.human, 1, '{}', f.base.authority)).ok).toBe(false);
+    expect((await registry.setManagementInstallationEnabled(a.value.id, false, 2, f.base.authority, f.b.ownerKey)).ok).toBe(false);
+    expect((await registry.setManagementInstallationEnabled(f.installation.id, false, 1, f.base.authority, f.a.ownerKey)).ok).toBe(false);
+    expect(await registry.getManagementInstallation(b.value.id, f.b.ownerKey)).toMatchObject({ ok: true,
+      value: { revision: 1, configurationJson: '{}', enabled: false } });
+    expect(await registry.getManagementConfigurationHistory(a.value.id, 2, f.b.ownerKey)).toBeNull();
+    expect(await registry.getManagementInstallation(a.value.id)).toEqual({ ok: false, reason: 'not-found' });
+    expect(await registry.setManagementInstallationEnabled(a.value.id, true, 2, f.base.authority, f.a.ownerKey))
+      .toMatchObject({ ok: true, value: { enabled: true, revision: 3 } });
+    expect(await registry.resolveManagementExecution(a.value.id, f.a.ownerKey))
+      .toMatchObject({ ok: true, value: { installation: { configurationJson: configuration } } });
+    expect((await registry.resolveManagementExecution(a.value.id, f.b.ownerKey)).ok).toBe(false);
+    expect((await registry.resolveManagementExecution(b.value.id, f.b.ownerKey)).ok).toBe(false);
+    expect(await registry.setManagementInstallationEnabled(a.value.id, false, 3, f.base.authority, f.a.ownerKey))
+      .toMatchObject({ ok: true, value: { enabled: false, revision: 4 } });
+    expect((await registry.resolveManagementExecution(a.value.id, f.a.ownerKey)).ok).toBe(false);
   }));
   it('keeps owner pins private through configuration, admission and receipt replay', () => headFixture(async f => {
     const { registry, state } = f;

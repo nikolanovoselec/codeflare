@@ -61,6 +61,16 @@ vi.mock('../../api/operator-activities', () => ({
   exportOperatorActivityDiagnostics: async () => { throw new Error('Diagnostics unavailable'); },
 }));
 vi.mock('../../api/operator-management', () => ({
+  getPersonalSettings: async () => ({ revision: 7, configuration: structuredClone(server.configuration) }),
+  savePersonalSettings: async (id: string, revision: number, configuration: unknown) => {
+    server.mutations.push({ kind: 'personal-settings', command: { id, revision, configuration } });
+    if (server.saveError) throw new ApiError('Conflict', 409, 'Conflict');
+    return { revision: 8, enabled: false };
+  },
+  enablePersonalInstallation: async (id: string, revision: number, enabled: boolean) => {
+    server.mutations.push({ kind: 'personal-enable', command: { id, revision, enabled } });
+    return { revision: 8, enabled };
+  },
   listOperatorInstallations: async (cursor: string | null) => {
     if (server.installError) throw new Error('Unavailable');
     if (Object.keys(server.installationPages).length) {
@@ -144,7 +154,7 @@ async function configure() {
   if (button.getAttribute('aria-expanded') !== 'true') await fireEvent.click(button);
 }
 async function review() {
-  await open('Installed');
+  await open('My Operators');
   await fireEvent.click(await screen.findByRole('button', { name: /run once/i }));
   await screen.findByRole('heading', { name: 'Start a manual run' });
 }
@@ -174,15 +184,47 @@ afterEach(() => { cleanup(); vi.useRealTimers(); vi.restoreAllMocks(); });
 // REQ-OPERATOR-099: Installed review, invocation and presentation.
 // UI-boundary outcomes do not substitute for backend policy/SDK qualification.
 describe('REQ-OPERATOR-086: dropdown Runs and Installed workspace', () => {
+  it('REQ-OPERATOR-226: My Operators shows the private pin and saves only personal settings without running', async () => {
+    server.installations = [installation({ origin: 'private', canManage: false, requestedCapabilities: ['fetch', 'inference'] })];
+    await open('My Operators');
+    expect(await screen.findByText('Private')).toBeVisible();
+    expect(screen.getByText('v0.1.27')).toBeVisible();
+    expect(screen.getByText(/Mediated requests.*Inference/)).toBeVisible();
+    expect(screen.queryByRole('link', { name: 'Manage installations' })).toBeNull();
+    await fireEvent.click(screen.getByRole('button', { name: 'Configure' }));
+    const field = await screen.findByDisplayValue('acme/updates');
+    await fireEvent.input(field, { target: { value: 'acme/another' } });
+    await fireEvent.click(screen.getByRole('button', { name: 'Save settings' }));
+    await waitFor(() => expect(server.mutations).toEqual([{ kind: 'personal-settings', command: {
+      id: 'install-1', revision: 7, configuration: { ...server.configuration,
+        renovate: { ...server.configuration.renovate, repository: 'acme/another' } } } }]));
+    expect(await screen.findByText(/settings saved.*disabled/i)).toBeVisible();
+    expect(server.prepared).toEqual({});
+  });
+  it('REQ-OPERATOR-099: a changed personal revision stops review before preparation', async () => {
+    server.installations = [installation({ origin: 'private', canManage: false, revision: 7 })];
+    Object.assign(server.preview, { revision: 8 });
+    await review();
+    expect(await screen.findByText(/Installation changed or invocation unavailable/)).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Start one run' })).toBeNull();
+    expect(server.prepared).toEqual({});
+  });
+  it.each([true, false])('REQ-OPERATOR-099: explicit owner enable toggle changes only the selected installation from %s', async enabled => {
+    server.installations = [installation({ origin: 'private', canManage: false, enabled, requestedCapabilities: ['fetch'] })];
+    await open('My Operators');
+    await fireEvent.click(await screen.findByRole('button', { name: enabled ? 'Disable' : 'Enable' }));
+    await waitFor(() => expect(server.mutations).toEqual([{ kind: 'personal-enable', command: { id: 'install-1', revision: 7, enabled: !enabled } }]));
+    expect(server.prepared).toEqual({});
+  });
   it('AC1/8: keeps segments and nested navigation in the existing dialog without preparing work on opening', async () => {
     await review();
-    expect(screen.getByRole('tab', { name: 'Installed' }).getAttribute('aria-selected')).toBe('true');
+    expect(screen.getByRole('tab', { name: 'My Operators' }).getAttribute('aria-selected')).toBe('true');
     expect(screen.getByRole('tab', { name: 'Runs' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Back to installed operators' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Back to My Operators' })).toBeTruthy();
     expect(screen.getByText('Review one invocation. Automatic scheduling is a separate setting.')).toBeVisible();
     expect(server.prepared).toEqual({});
     await fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
-    expect(await screen.findByRole('heading', { name: 'Installed operators' })).toBeTruthy();
+    expect(await screen.findByRole('heading', { name: 'My Operators' })).toBeTruthy();
     expect(screen.getByText('Run once when needed. Automatic runs are optional and configured separately.')).toBeVisible();
     expect(server.prepared).toEqual({});
     await fireEvent.keyDown(document, { key: 'Escape' });
@@ -214,9 +256,9 @@ describe('REQ-OPERATOR-086: dropdown Runs and Installed workspace', () => {
       installation({ id: 'monitor-install', name: 'Checks', installationName: 'Special queue', repository: 'acme/observability' })];
     server.installCursor = 'older-installations';
     server.olderInstallations = [installation({ id: 'older-install', installationName: 'Older updates' })];
-    await open('Installed');
+    await open('My Operators');
     await screen.findByRole('article', { name: 'Review workspace' });
-    const panel = screen.getByRole('tabpanel', { name: 'Installed' });
+    const panel = screen.getByRole('tabpanel', { name: 'My Operators' });
     expect(within(panel).queryByRole('article', { name: 'Older updates' })).toBeNull();
     const search = within(panel).getByRole('searchbox', { name: 'Find an installed operator' });
     await fireEvent.input(search, { target: { value: '  REVIEWER  ' } });
@@ -237,7 +279,7 @@ describe('REQ-OPERATOR-086: dropdown Runs and Installed workspace', () => {
     expect((within(panel).getByRole('searchbox', { name: 'Find an installed operator' }) as HTMLInputElement).value).toBe('older');
     await fireEvent.click(within(panel).getByRole('button', { name: 'Run once' }));
     await within(panel).findByRole('heading', { name: 'Start a manual run' });
-    await fireEvent.click(within(panel).getByRole('button', { name: 'Back to installed operators' }));
+    await fireEvent.click(within(panel).getByRole('button', { name: 'Back to My Operators' }));
     expect(await within(panel).findByRole('article', { name: 'Older updates' })).toBeTruthy();
     expect((within(panel).getByRole('searchbox', { name: 'Find an installed operator' }) as HTMLInputElement).value).toBe('older');
     await fireEvent.click(within(panel).getByRole('button', { name: 'Newer 5' }));
@@ -247,7 +289,7 @@ describe('REQ-OPERATOR-086: dropdown Runs and Installed workspace', () => {
     expect(within(panel).getByRole('article', { name: 'Review workspace' })).toBeTruthy();
   });
 
-  it.each(['Runs', 'Installed'])('AC2: %s uses identical five-entry navigation through every row and back', async segment => {
+  it.each(['Runs', 'My Operators'])('AC2: %s uses identical five-entry navigation through every row and back', async segment => {
     const rows = Array.from({ length: 12 }, (_, index) => segment === 'Runs' ? row(`run-${index + 1}`)
       : installation({ id: `install-${index + 1}`, installationName: `Installation ${index + 1}` }));
     for (const offset of [0, 5, 10]) {
@@ -277,7 +319,7 @@ describe('REQ-OPERATOR-086: dropdown Runs and Installed workspace', () => {
     expect(within(panel).queryByRole('button', { name: 'Load 5 more' })).toBeNull();
     await fireEvent.click(within(panel).getByRole('button', { name: 'Newer 5' }));
     await assertPage(6, 5);
-    await fireEvent.click(screen.getByRole('tab', { name: segment === 'Runs' ? 'Installed' : 'Runs' }));
+    await fireEvent.click(screen.getByRole('tab', { name: segment === 'Runs' ? 'My Operators' : 'Runs' }));
     await fireEvent.click(screen.getByRole('tab', { name: segment }));
     await assertPage(6, 5);
     await fireEvent.click(within(panel).getByRole('button', { name: 'Newer 5' }));
@@ -291,8 +333,8 @@ describe('REQ-OPERATOR-086: dropdown Runs and Installed workspace', () => {
       installationName: `Installation ${index + 1}` }));
     server.installationPages = { '': { items: rows.slice(0, 5), cursor: 'page-5' },
       'page-5': { items: rows.slice(5), cursor: null } };
-    await open('Installed');
-    const panel = screen.getByRole('tabpanel', { name: 'Installed' });
+    await open('My Operators');
+    const panel = screen.getByRole('tabpanel', { name: 'My Operators' });
     await within(panel).findByRole('article', { name: 'Installation 1' });
     await fireEvent.input(within(panel).getByRole('searchbox', { name: 'Find an installed operator' }),
       { target: { value: 'Installation 7' } });
@@ -404,7 +446,7 @@ describe('REQ-OPERATOR-086: dropdown Runs and Installed workspace', () => {
   it('AC5/6: distinguishes each real installation and never grants invocation through management', async () => {
     server.installations = [installation({ id: 'manage-only', installationName: 'Managed only', canInvoke: false }),
       installation({ id: 'invoke-only', installationName: 'Invocation only', canManage: false })];
-    await open('Installed');
+    await open('My Operators');
     const first = await screen.findByRole('article', { name: 'Managed only' });
     const second = screen.getByRole('article', { name: 'Invocation only' });
     expect(within(first).getByRole('button', { name: /run once/i }).hasAttribute('disabled')).toBe(true);
@@ -418,7 +460,7 @@ describe('REQ-OPERATOR-086: dropdown Runs and Installed workspace', () => {
     {}, { enabled: false }, { approved: false }, { application: null, guidedMode: null, automaticRuns: null },
   ])('AC5/6: retains management navigation independently of invocation and readiness %j', async extra => {
     server.installations = [installation({ ...extra, canManage: true, canInvoke: false })];
-    await open('Installed');
+    await open('My Operators');
     const item = await screen.findByRole('article', { name: 'Updates' });
     if ('application' in extra && extra.application === null) {
       expect(within(item).queryByRole('button', { name: 'Run once' })).toBeNull();
@@ -432,7 +474,7 @@ describe('REQ-OPERATOR-086: dropdown Runs and Installed workspace', () => {
 
   it.each([true, false])('AC5: invocation permission %s never grants management navigation', async canInvoke => {
     server.installations = [installation({ canManage: false, canInvoke })];
-    await open('Installed');
+    await open('My Operators');
     const item = await screen.findByRole('article', { name: 'Updates' });
     expect(screen.queryByRole('link', { name: 'Manage installations' })).toBeNull();
     expect(within(item).getByRole('button', { name: /run once/i }).hasAttribute('disabled')).toBe(!canInvoke);
@@ -443,7 +485,7 @@ describe('REQ-OPERATOR-086: dropdown Runs and Installed workspace', () => {
     server.installations = [installation({ id: 'invoke-only', installationName: 'Invocation only', canManage: false }),
       installation({ id: 'manage-only', installationName: 'Managed only', canInvoke: false }),
       installation({ id: 'second-manager', installationName: 'Second managed installation', canInvoke: false })];
-    await open('Installed');
+    await open('My Operators');
     const managed = await screen.findByRole('article', { name: 'Managed only' });
     const invoked = screen.getByRole('article', { name: 'Invocation only' });
     const secondManaged = screen.getByRole('article', { name: 'Second managed installation' });
@@ -459,14 +501,14 @@ describe('REQ-OPERATOR-086: dropdown Runs and Installed workspace', () => {
 
   it.each([false, true])('AC5/10: does not invent management eligibility for an empty or unavailable inventory (error=%s)', async unavailable => {
     server.installations = []; server.installError = unavailable;
-    await open('Installed');
+    await open('My Operators');
     await screen.findByText(unavailable ? 'Installations unavailable' : 'No installed operators on this page.');
     expect(screen.queryByRole('link', { name: 'Manage installations' })).toBeNull();
     expect(server.prepared).toEqual({});
   });
 
   it('AC5: refreshed management revocation removes navigation while preserving invocation eligibility', async () => {
-    await open('Installed');
+    await open('My Operators');
     expect((await screen.findByRole('link', { name: 'Manage installations' })).getAttribute('href')).toBe('/operators');
     server.installations = [installation({ canManage: false })];
     await fireEvent.click(screen.getByRole('button', { name: 'Refresh installations' }));
@@ -480,7 +522,7 @@ describe('REQ-OPERATOR-086: dropdown Runs and Installed workspace', () => {
     { enabled: false }, { approved: false }, { application: null, guidedMode: null, automaticRuns: null },
   ])('AC6: does not offer a usable launcher for installation state %j', async extra => {
     server.installations = [installation(extra)];
-    await open('Installed');
+    await open('My Operators');
     const card = await screen.findByRole('article', { name: 'Updates' });
     if ('application' in extra && extra.application === null) {
       expect(within(card).queryByRole('button', { name: 'Run once' })).toBeNull();
@@ -497,7 +539,7 @@ describe('REQ-OPERATOR-086: dropdown Runs and Installed workspace', () => {
 
   it('AC6/10: exposes unsupported scheduling and installation load errors honestly with retry', async () => {
     server.installError = true;
-    await open('Installed');
+    await open('My Operators');
     expect(await screen.findByText('Installations unavailable')).toBeTruthy();
     expect(screen.queryByText(/no installed operators/i)).toBeNull();
     server.installError = false; server.installations = [installation({ application: null, guidedMode: null, automaticRuns: null })];
@@ -507,7 +549,7 @@ describe('REQ-OPERATOR-086: dropdown Runs and Installed workspace', () => {
   });
 
   it('AC7: explicitly saves supported scheduling with the current revision and unrelated configuration/policy preserved', async () => {
-    await open('Installed');
+    await open('My Operators');
     await configure();
     await fireEvent.click(await screen.findByRole('checkbox', { name: /automatic runs/i }));
     expect(screen.getByText(/saving.*disables/i)).toBeTruthy();
@@ -533,7 +575,7 @@ describe('REQ-OPERATOR-086: dropdown Runs and Installed workspace', () => {
 
   it('AC7: lets a manager edit supported scheduling while the installation remains disabled', async () => {
     server.installations = [installation({ enabled: false, canInvoke: false })];
-    await open('Installed');
+    await open('My Operators');
     expect((await screen.findByRole('button', { name: /run once/i })).hasAttribute('disabled')).toBe(true);
     await configure();
     await fireEvent.click(screen.getByRole('checkbox', { name: /automatic runs/i }));
@@ -546,7 +588,7 @@ describe('REQ-OPERATOR-086: dropdown Runs and Installed workspace', () => {
 
   it('AC7: treats a stale scheduling save as unconfirmed and does not silently enable or replay it', async () => {
     server.saveError = true;
-    await open('Installed');
+    await open('My Operators');
     await configure();
     await fireEvent.click(await screen.findByRole('checkbox', { name: /automatic runs/i }));
     await fireEvent.click(screen.getByRole('button', { name: 'Save run settings' }));
@@ -606,7 +648,7 @@ describe('REQ-OPERATOR-086: dropdown Runs and Installed workspace', () => {
 
   it('AC8: unsupported application control requires an upgrade and offers no run', async () => {
     server.installations = [installation({ application: { controlVersion: 2 } })];
-    await open('Installed');
+    await open('My Operators');
     const card = await screen.findByRole('article', { name: 'Updates' });
     expect(within(card).getByText(/upgrade|compatible release/i)).toBeVisible();
     expect(within(card).queryByRole('button', { name: 'Run once' })).toBeNull();
@@ -616,7 +658,7 @@ describe('REQ-OPERATOR-086: dropdown Runs and Installed workspace', () => {
 
   it('AC8: a stale or denied preview removes the launcher without preparing work', async () => {
     server.previewError = true;
-    await open('Installed');
+    await open('My Operators');
     await fireEvent.click(await screen.findByRole('button', { name: /run once/i }));
     expect(await screen.findByText(/installation.*unavailable|invocation.*unavailable/i)).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Start one run' })).toBeNull();
@@ -682,7 +724,7 @@ describe('REQ-OPERATOR-086: dropdown Runs and Installed workspace', () => {
     expect(screen.getByRole('textbox', { name: 'Run note' })).toHaveValue('Draft retained');
     await fireEvent.click(screen.getByRole('tab', { name: 'Runs' }));
     await screen.findByRole('heading', { name: 'Recent runs' });
-    await fireEvent.click(screen.getByRole('tab', { name: 'Installed' }));
+    await fireEvent.click(screen.getByRole('tab', { name: 'My Operators' }));
     expect(screen.getByText('current-preview-v2 · Updates')).toBeVisible();
     expect(screen.getByText('Synthetic package effect disclosure.')).toBeVisible();
     await fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
@@ -696,7 +738,7 @@ describe('REQ-OPERATOR-086: dropdown Runs and Installed workspace', () => {
     server.management = { ...server.management, installations: [{ id: 'install-1', releaseId: 'release-1', revision: 8,
       policy: { capabilities: ['fetch'] }, configuration: server.configuration }] };
     const original = structuredClone(server.configuration);
-    await open('Installed');
+    await open('My Operators');
     await configure();
     await fireEvent.click(await screen.findByRole('checkbox', { name: /automatic runs/i }));
     await fireEvent.click(screen.getByRole('button', { name: 'Save run settings' }));
@@ -745,11 +787,11 @@ describe('REQ-OPERATOR-086: dropdown Runs and Installed workspace', () => {
         expect(screen.getByRole('dialog', { name: 'Operator activity' })).toBeVisible();
         expect(panel.style.top).toBe('96px');
         expect(panel.style.right).toBe('120px');
-        expect(screen.getByRole('tab', { name: 'Installed' })).toHaveAttribute('aria-selected', 'true');
+        expect(screen.getByRole('tab', { name: 'My Operators' })).toHaveAttribute('aria-selected', 'true');
         expect(screen.getByRole('tab', { name: 'Runs' })).toBeDisabled();
         expect(screen.getByRole('button', { name: 'Close operators' })).toBeDisabled();
         expect(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled();
-        expect(screen.getByRole('button', { name: 'Back to installed operators' })).toBeDisabled();
+        expect(screen.getByRole('button', { name: 'Back to My Operators' })).toBeDisabled();
         const launch = screen.getByRole('button', { name: /start one run|starting/i });
         expect(launch).toBeDisabled();
         await fireEvent.click(launch);
@@ -806,7 +848,7 @@ describe('Task94 installed role help and independent controls', () => {
   ])('REQ-OPERATOR-099 AC1/2: verified $profile defeats spoofed name $name and preserves real identity', async ({ profile, name, badge, role }) => {
     server.installations = [installation({ profile, name, guidedMode: profile === 'conductor' ? null : 'repository',
       application: profile === 'conductor' ? null : application, automaticRuns: profile === 'conductor' ? null : false })];
-    await open('Installed');
+    await open('My Operators');
     const card = await screen.findByRole('article', { name: 'Updates' });
     expect(within(card).getByRole('heading', { name })).toBeVisible();
     expect(within(card).getByText('v0.1.27')).toBeVisible();
@@ -839,7 +881,7 @@ describe('Task94 installed role help and independent controls', () => {
 
   it.each(['dispatcher', 'conductor'])('application metadata permits the same input form for %s independently of the role control', async profile => {
     server.installations = [installation({ profile, guidedMode: null })];
-    await open('Installed');
+    await open('My Operators');
     const card = await screen.findByRole('article', { name: 'Updates' });
     expect(within(card).getByRole('button', { name: `About ${profile === 'dispatcher' ? 'Dispatcher' : 'Conductor'}` })).toBeEnabled();
     await fireEvent.click(within(card).getByRole('button', { name: 'Run once' }));
@@ -849,7 +891,7 @@ describe('Task94 installed role help and independent controls', () => {
   });
 
   it('REQ-OPERATOR-099 AC2/5: help closes on Escape before the dropdown, returns focus, and closes on outside tap without work', async () => {
-    await open('Installed');
+    await open('My Operators');
     const help = await screen.findByRole('button', { name: /about dispatcher/i });
     help.focus();
     await fireEvent.click(help);
@@ -862,7 +904,7 @@ describe('Task94 installed role help and independent controls', () => {
     expect(document.activeElement).toBe(help);
     await fireEvent.click(help);
     // Outside the disclosure, but inside the dropdown: do not dismiss the workspace.
-    await fireEvent.click(screen.getByRole('heading', { name: 'Installed operators' }));
+    await fireEvent.click(screen.getByRole('heading', { name: 'My Operators' }));
     expect(help).toHaveAttribute('aria-expanded', 'false');
     expect(screen.getByRole('dialog', { name: 'Operator activity' })).toBeVisible();
     expect(server.mutations).toEqual([]);
@@ -873,7 +915,7 @@ describe('Task94 installed role help and independent controls', () => {
 
   it('REQ-OPERATOR-099 AC2: role help stays explicit across elapsed time and focus changes, with unique per-installation association', async () => {
     server.installations.push(installation({ id: 'second', installationName: 'Second' }));
-    await open('Installed');
+    await open('My Operators');
     const first = within(await screen.findByRole('article', { name: 'Updates' })).getByRole('button', { name: /about dispatcher/i });
     const second = within(screen.getByRole('article', { name: 'Second' })).getByRole('button', { name: /about dispatcher/i });
     await fireEvent.click(first);
@@ -891,7 +933,7 @@ describe('Task94 installed role help and independent controls', () => {
   });
 
   it('REQ-OPERATOR-099 AC5: Configure is collapsed and independent of Run once; opening either disclosure starts no work', async () => {
-    await open('Installed');
+    await open('My Operators');
     const card = await screen.findByRole('article', { name: 'Updates' });
     const config = within(card).getByRole('button', { name: /^configure(?: automatic runs)?$/i });
     expect(config).toHaveAttribute('aria-expanded', 'false');
@@ -915,7 +957,7 @@ describe('Task94 exact human-unit scheduling', () => {
     server.installations = [installation({ automaticRuns: true, repetitionIntervalSeconds: seconds })];
     server.configuration.renovate.automaticRuns = true;
     server.configuration.renovate.repetitionIntervalSeconds = seconds;
-    await open('Installed');
+    await open('My Operators');
     await configure();
     expect(quantity()).toHaveValue(Number(amount));
     expect(unit()).toHaveValue(units);
@@ -931,7 +973,7 @@ describe('Task94 exact human-unit scheduling', () => {
   });
 
   it('REQ-OPERATOR-209 AC2/3: explicit quantity and unit Save preserves policy and unrelated configuration and disables', async () => {
-    await open('Installed');
+    await open('My Operators');
     await configure();
     await fireEvent.click(screen.getByRole('checkbox', { name: /automatic runs/i }));
     await fireEvent.input(quantity(), { target: { value: '2' } });
@@ -951,7 +993,7 @@ describe('Task94 exact human-unit scheduling', () => {
 
   it.each(['', '0', '-1', '0.1', '9007199254740992'])('REQ-OPERATOR-209 AC2: invalid seconds quantity %j explains validation and cannot Save or Activate', async value => {
     configured();
-    await open('Installed');
+    await open('My Operators');
     await configure();
     await fireEvent.change(unit(), { target: { value: 'seconds' } });
     await fireEvent.input(quantity(), { target: { value } });
@@ -964,7 +1006,7 @@ describe('Task94 exact human-unit scheduling', () => {
   it('REQ-OPERATOR-209 AC2: Save conflict retains server policy and seconds with no Enable, Activate or replay on focus', async () => {
     configured(); server.saveError = true;
     const original = structuredClone(server.configuration);
-    await open('Installed');
+    await open('My Operators');
     await configure();
     await fireEvent.input(quantity(), { target: { value: '2' } });
     await fireEvent.click(screen.getByRole('button', { name: 'Save run settings' }));
@@ -981,7 +1023,7 @@ describe('Task94 exact human-unit scheduling', () => {
 describe('Task101 compact Installed controls', () => {
   it('REQ-OPERATOR-099 AC2/5 /209 AC4: installed cards expose configuration and manual invocation, never availability or workspace plumbing', async () => {
     configured(); activeSession.set(undefined); server.hosts = [];
-    await open('Installed');
+    await open('My Operators');
     const card = await screen.findByRole('article', { name: 'Updates' });
     expect(within(card).getByRole('button', { name: 'Configure' })).toBeEnabled();
     expect(within(card).getByRole('button', { name: 'Run once' })).toBeEnabled();
@@ -999,7 +1041,7 @@ describe('Task101 compact Installed controls', () => {
 
 describe('Task101 Installed automatic-off parity', () => {
   it('REQ-OPERATOR-209 AC2: automatic off hides interval and default help while Configure remains initially collapsed', async () => {
-    await open('Installed');
+    await open('My Operators');
     const card = await screen.findByRole('article', { name: 'Updates' });
     expect(within(card).getByRole('button', { name: 'Configure' })).toHaveAttribute('aria-expanded', 'false');
     expect(within(card).queryByRole('checkbox', { name: 'Automatic runs' })).toBeNull();
@@ -1015,7 +1057,7 @@ describe('Task101 Installed automatic-off parity', () => {
   });
 
   it('REQ-OPERATOR-209 AC2/3: off and on retain valid draft seconds and only explicit Save writes manual-only settings', async () => {
-    configured(); await open('Installed'); await configure();
+    configured(); await open('My Operators'); await configure();
     await fireEvent.change(unit(), { target: { value: 'seconds' } });
     await fireEvent.input(quantity(), { target: { value: '3661' } });
     await fireEvent.click(screen.getByRole('checkbox', { name: 'Automatic runs' }));
@@ -1036,7 +1078,7 @@ describe('Task101 Installed automatic-off parity', () => {
   it.each([[900, 900, 15, 'minutes'], [86400, 86400, 24, 'hours']] as const)(
     'REQ-OPERATOR-209 AC2/3: invalid draft switched off recovers saved %i as %i seconds without enabling or starting', async (saved, recovered, amount, units) => {
       configured({ repetitionIntervalSeconds: saved }); server.configuration.renovate.repetitionIntervalSeconds = saved;
-      await open('Installed'); await configure();
+      await open('My Operators'); await configure();
       await fireEvent.input(quantity(), { target: { value: '' } });
       expect(screen.getByRole('spinbutton', { name: 'Repeat interval' })).toHaveAttribute('aria-invalid', 'true');
       await fireEvent.click(screen.getByRole('checkbox', { name: 'Automatic runs' }));

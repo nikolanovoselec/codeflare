@@ -3,6 +3,7 @@ import { Buffer } from 'node:buffer';
 import { operatorAccessSessionCurrent, resolveOperatorGroupIdentity } from '../../lib/access';
 import * as access from '../../lib/access';
 import { requireOperatorPrincipal } from '../../lib/operator-identity';
+import { operatorOwnerKey } from '../../operators/browser-activity';
 import { signSessionJWT, SESSION_JWT_AUD } from '../../lib/session-jwt';
 import { createMockKV } from '../helpers/mock-kv';
 import * as aig from '../../lib/aig-config';
@@ -31,7 +32,7 @@ afterEach(() => {
 
 async function fixture(identityResponse: IdentityResponse, groupGrant = false, grantIssuer = issuer,
   options: { onboarding?: boolean; sourceResponseBytes?: number; sourceBody?: string;
-    routing?: string; inferencePolicies?: { operator?: OperatorPolicy['inference']; installation?: OperatorPolicy['inference'] } } = {}) {
+    personal?: 'own' | 'foreign'; routing?: string; inferencePolicies?: { operator?: OperatorPolicy['inference']; installation?: OperatorPolicy['inference'] } } = {}) {
   const now = Math.floor(Date.now() / 1000);
   const human: VerifiedHumanAccessClaims = { subject, email, issuer, audiences: ['operator-audience'],
     issuedAt: now - 1, expiresAt: now + 300, groups: [stableGroup.id] };
@@ -74,6 +75,12 @@ async function fixture(identityResponse: IdentityResponse, groupGrant = false, g
   const authority = options.onboarding ? await requireOperatorPrincipal(new Request('https://app.example.test/', { headers: {
     cookie: `codeflare_session=${await signSessionJWT({ email, sub: '43', ghLogin: 'login', aud: SESSION_JWT_AUD }, 'fixture-only')}`,
   } }), environment) : { human, accessJwt };
+  if (options.personal) {
+    const owner = options.personal === 'own' ? authority.human : { ...authority.human, subject: 'different-user' };
+    Object.assign(selection.installation, { personalOwnerKey: await operatorOwnerKey(owner) });
+    Object.assign(selection, { sourceLimits: { githubRead: true, githubWrite: false, inference: true, r2: false,
+      automatic: false, httpHosts: [new URL(sourceUrl).hostname], portalTools: [] } });
+  }
   const executionContext = await createOperatorExecutionContext({ activityId, operatorId: 'operator',
     artifactDigest: 'a'.repeat(64), policyDigest: 'b'.repeat(64), ...authority }, environment);
   const plan = { activityId, deadline: (now + 600) * 1000, executionContext,
@@ -139,6 +146,14 @@ async function fixture(identityResponse: IdentityResponse, groupGrant = false, g
     execute: async () => (await prepare())(),
     replaceIdentity: (value: IdentityResponse) => { identity = value; } };
 }
+
+it.each([false, true])('REQ-OPERATOR-043: the execution identity must own the personal pin even with the same email (onboarding=%s)', async onboarding => {
+  const own = await fixture(() => Response.json(documentedIdentity), false, issuer, { onboarding, personal: 'own' });
+  await expect(own.authorize()).resolves.toMatchObject({ authority: { human: { email } } });
+  const other = await fixture(() => Response.json(documentedIdentity), false, issuer, { onboarding, personal: 'foreign' });
+  await expect(other.prepare()).rejects.toThrow();
+  expect(other.sourceRequests).toEqual([]);
+});
 
 it('REQ-OPERATOR-045: global Use revocation blocks a prepared operation despite an individual invocation grant', async () => {
   const f = await fixture(() => Response.json(documentedIdentity));

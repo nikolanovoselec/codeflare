@@ -25,7 +25,7 @@ const ID = z.string().regex(/^[A-Za-z0-9_-]{1,128}$/);
 const invocationSchema = z.json();
 const preparationSchema = z.union([
   z.strictObject({ operatorId: ID, invocation: invocationSchema }),
-  z.strictObject({ installationId: ID, invocation: invocationSchema }),
+  z.strictObject({ installationId: ID, invocation: invocationSchema, revision: z.number().int().positive().safe().optional() }),
 ]);
 const MAX_INVOCATION_BYTES = 64 * 1024;
 
@@ -78,13 +78,24 @@ export async function prepareOperatorActivity(input: unknown, authority: Operato
   }
   let managementSelection: ManagementExecutionSelection | null = null;
   if (installationId) {
+    const ownerKey = await operatorOwnerKey(authority.human);
     const management: OperatorRegistryResult<ManagementExecutionSelection> =
-      await registry.resolveManagementExecution(installationId, await operatorOwnerKey(authority.human));
+      await registry.resolveManagementExecution(installationId, ownerKey);
     if (management.ok !== true) {
       throw new AppError('NOT_FOUND', 404, 'Operator installation is not available for execution');
     }
     const selection = management.value;
     const pinned = parentReservation?.expectedManagement;
+    const personal = selection.installation.personalOwnerKey !== undefined;
+    if ((personal && selection.installation.personalOwnerKey !== ownerKey)
+      || (authority.sessionJwt !== undefined && selection.operator.profile !== 'dispatcher')
+      || !canInvokeOperator(authority.human, selection.operator)) {
+      throw new AppError('NOT_FOUND', 404, 'Operator installation is not available for execution');
+    }
+    const reviewedRevision = 'revision' in parsed.data ? parsed.data.revision : undefined;
+    if ((personal && !pinned || reviewedRevision !== undefined) && reviewedRevision !== selection.installation.revision) {
+      throw new AppError('CONFLICT', 409, 'Review the current installation before starting a run');
+    }
     if (pinned && (selection.controlsRevision !== pinned.controlsRevision
       || selection.installation.revision !== pinned.installationRevision
       || selection.operator.revision !== pinned.operatorRevision
@@ -93,10 +104,6 @@ export async function prepareOperatorActivity(input: unknown, authority: Operato
       throw new AppError('CONFLICT', 409, 'Operator installation changed during boundary preparation');
     }
     managementSelection = selection;
-    if ((authority.sessionJwt !== undefined && selection.operator.profile !== 'dispatcher')
-      || !canInvokeOperator(authority.human, selection.operator)) {
-      throw new AppError('NOT_FOUND', 404, 'Operator installation is not available for execution');
-    }
   }
   const operatorId = managementSelection ? managementSelection.operator.operatorId : requestedOperatorId!;
   if (operatorId === 'codeflare-gate1-fixture') {

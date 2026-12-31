@@ -251,6 +251,22 @@ describe('REQ-OPERATOR-016/061: opaque application preparation', () => {
     } as unknown as Env;
     return { prepared, host, selection };
   }
+  it('REQ-OPERATOR-099: a private manual run cannot use a different owner or changed configuration after review', async () => {
+    const f = configured();
+    const { operatorOwnerKey } = await import('../../operators/browser-activity');
+    const personalOwnerKey = await operatorOwnerKey(claims);
+    Object.assign(f.selection.installation, { personalOwnerKey, revision: 3 });
+    const start = (revision?: number) => prepareOperatorActivity({ installationId: 'configured-install', invocation: {}, revision },
+      { human: claims, accessJwt: 'private.jwt' }, f.host);
+    await expect(start()).rejects.toMatchObject({ statusCode: 409 });
+    await expect(start(2)).rejects.toMatchObject({ statusCode: 409 });
+    Object.assign(f.selection.installation, { personalOwnerKey: 'b'.repeat(64) });
+    await expect(start(3)).rejects.toMatchObject({ statusCode: 404 });
+    expect(f.prepared).toEqual([]);
+    Object.assign(f.selection.installation, { personalOwnerKey });
+    await start(3);
+    expect(f.prepared).toMatchObject([{ intent: { expectedInstallationRevision: 3 } }]);
+  });
   it('REQ-OPERATOR-016 AC2 /061 AC3/7: shared preparation carries the exact scheduler reservation and current management pins', async () => {
     const f = configured();
     f.selection.controlsRevision = 13;

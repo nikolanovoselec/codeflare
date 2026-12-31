@@ -962,7 +962,7 @@ export class OperatorActivity extends Agent {
         || await operatorOwnerKey(current.human) !== state.ownerKey) return false;
       if (!('installationId' in state.intent)) return false;
       const selection = await this.#appEnv.OPERATOR_REGISTRY.getByName('registry')
-        .resolveManagementExecution(state.intent.installationId);
+        .resolveManagementExecution(state.intent.installationId, state.ownerKey);
       return selection.ok && canInvokeOperator(current.human, selection.value.operator);
     } catch { return false; }
   }

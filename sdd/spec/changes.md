@@ -6,6 +6,8 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 
 ## 2026-12-31
 
+- REQ-OPERATOR-027/043/057/086/099/226: Separate owner-bound Dispatcher copies from shared installations in My Operators. Require the reviewed personal revision for manual preparation and protect settings, results and exports by owner.
+
 - REQ-OPERATOR-014/068/101/224: Apply administrator-defined private and curated limits to package admission, protected operations, retained reads and schedules. Keep existing shared policies and transport restrictions intact.
 
 - REQ-OPERATOR-008/013/045/049: Separate Use, Create private, Schedule and Manage shared audiences under Administration → Operators → Access & Permissions. Check current permissions before owner reads, catalog pagination, scheduling and execution.

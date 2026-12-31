@@ -7,17 +7,14 @@ import { authenticateRequest, canManageOperator, operatorRights, parseAccessGrou
 import { getAllUsers } from '../lib/access-policy';
 import { SETUP_KEYS } from '../lib/kv-keys';
 import { operatorCapabilityChoices, portalTool } from '../operators/distribution';
-import { capabilityLimitsSchema, inferencePolicySchema, limitsWithinEnvironment, sourceRestriction } from '../operators/policy';
+import { capabilityLimitsSchema, inferencePolicySchema, limitsWithinEnvironment } from '../operators/policy';
 import { recoveryEntries, parseRecoveryCursor, RECOVERY_CURSOR_MAX_CHARS } from '../operators/application-recovery';
-import { OperatorInferenceSelectionError, resolveDispatcherDefault } from '../operators/inference-selection';
-import { DispatcherSdkSettingsUnconfiguredError, readDispatcherSdkFiles } from '../operators/dispatcher-sdk-storage';
+import { checkDispatcherSetup, inspectDispatcherDefault, type ManualInference } from '../operators/dispatcher-setup';
 import { MAX_SOURCE_RESPONSE_BYTES, sourceResponseBytes } from '../operators/dispatcher-source-limits';
 import { MAX_INFERENCE_REQUEST_BYTES } from '../operators/dispatcher-inference-limits';
 import { pickDispatcherCapacities } from '../operators/dispatcher-capacity-limits';
 import { dispatcherCapacityShape } from '../operators/dispatcher-capacity-schema';
 import { loadDispatcherRoutes, operatorDeployment, requireOperatorPrincipal, type OperatorPrincipal } from '../lib/operator-identity';
-import { dispatcherGithubSetup } from '../operators/operator-runtime-capability';
-import { applicationWriteRepositories } from '../operators/application-configuration';
 import { AppError, ValidationError } from '../lib/error-types';
 import { parseJsonBody } from '../lib/request-helpers';
 import { createLogger } from '../lib/logger';
@@ -206,11 +203,6 @@ function query(c: Context<RouteEnv>) {
   return { limit, cursor, profile: onboarding ? 'dispatcher' : profile, realm, state, search: search?.trim().toLowerCase() };
 }
 
-type ManualInference = {
-  source: 'pi-native' | 'managed'; status: 'profile' | 'selected' | 'blocked' | 'unconfigured' | 'unavailable';
-  reason?: 'invocation-denied' | 'installation-unavailable' | 'installation-disabled' | 'policy-denied';
-  provider?: string; model?: string; routeId?: string; reasoningLevel?: string | null;
-};
 /** GET previews only saved settings. Enable checks the selected credential's
  * shape without authentication, OAuth renewal, a running Host or model I/O. */
 async function manualInference(c: Context<RouteEnv>, routes: Awaited<ReturnType<typeof loadDispatcherRoutes>>,
@@ -253,34 +245,8 @@ async function manualInference(c: Context<RouteEnv>, routes: Awaited<ReturnType<
     }
     return true;
   };
-  try {
-    const { managed } = resolveDispatcherDefault(routes, selection ? [selection.operator.policy, selection.installation.policy] : []);
-    let value: ManualInference = { source, status: selection ? 'selected' : 'profile' };
-    if (managed) {
-      value = { ...value, provider: 'codeflare-gateway', model: managed.routeId, ...managed };
-    } else {
-      const files = await readDispatcherSdkFiles({ env: c.env, bucket: c.get('bucketName'),
-        email: initial.human.email.trim().toLowerCase(), deadline: Math.min(initial.human.expiresAt * 1000, Date.now() + 15_000),
-        signal: c.req.raw.signal, current, checkLogin: enabling });
-      const { defaultProvider: provider, defaultModel: model } = files.settings;
-      const reasoningLevel = files.reasoningOverride ?? null;
-      value = { ...value, provider, model, reasoningLevel };
-    }
-    if (!await current()) return { source, status: 'unavailable' };
-    if (selection && !enabling && !selection.installation.enabled) {
-      return { ...value, status: 'blocked', reason: 'installation-disabled' };
-    }
-    return value;
-  } catch (error) {
-    if (error instanceof DispatcherSdkSettingsUnconfiguredError) {
-      if (enabling && error.missing === 'login') throw new AppError('PI_LOGIN_REQUIRED', 409,
-        'Open a Pi session and sign in to your selected provider with /login. Wait for sync, then activate again.');
-      return { source, status: 'unconfigured' };
-    }
-    if (error instanceof OperatorInferenceSelectionError) return error.code === 'ROUTE_SELECTION_REQUIRED'
-      ? { source, status: 'unconfigured' } : { source, status: 'blocked', reason: 'policy-denied' };
-    return { source, status: 'unavailable' };
-  }
+  return inspectDispatcherDefault({ env: c.env, bucket: c.get('bucketName'), human: initial.human, signal: c.req.raw.signal,
+    routes, current, selection, enabling });
 }
 
 function dispatcherRoutes(c: Context<RouteEnv>, context: HumanContext) {
@@ -289,45 +255,19 @@ function dispatcherRoutes(c: Context<RouteEnv>, context: HumanContext) {
 }
 
 async function requireDispatcherSetup(c: Context<RouteEnv>, selection: ManagementExecutionSelection) {
-  const application = selection.release.applicationJson && JSON.parse(selection.release.applicationJson);
-  const blocked = sourceRestriction(selection.sourceLimits, selection.release.requestedCapabilities, !!application?.githubWriteRepositoriesPath);
-  if (blocked) throw new AppError('OPERATOR_CAPABILITY_LIMIT', 409, `Capability Limits do not allow ${blocked}.`);
-  if (application?.githubWriteRepositoriesPath) {
-    const { operator, installation, release } = selection;
-    if (!c.get('operatorHuman').rights.sharedUse || !canInvokeOperator(c.get('operatorHuman').human, operator) || !operator.policy.capabilities.includes('fetch')
-      || !installation.policy.capabilities.includes('fetch') || !release.requestedCapabilities.includes('fetch')) denied();
-    const repositories = applicationWriteRepositories(application, JSON.parse(installation.configurationJson));
-    if (!repositories.length) throw new ValidationError('Configure the GitHub repositories before activating.');
-    const { reauthorize } = acquisitionContext(c, operator);
-    const current = async () => {
+  const { operator, installation, release } = selection;
+  const { reauthorize } = acquisitionContext(c, operator);
+  return checkDispatcherSetup({ env: c.env, bucket: c.get('bucketName'), signal: c.req.raw.signal, selection,
+    current: async () => {
+      if (!c.get('operatorHuman').rights.sharedUse || !canInvokeOperator(c.get('operatorHuman').human, operator)) denied();
       const human = await reauthorize();
       const latest = result(await c.get('registry').resolveManagementConfiguration(installation.id));
       if (!canInvokeOperator(human, latest.operator) || latest.installation.revision !== installation.revision
         || latest.operator.revision !== operator.revision || latest.controlsRevision !== selection.controlsRevision
         || latest.release.id !== release.id || latest.release.bundleDigest !== release.bundleDigest) denied();
-    };
-    const signal = AbortSignal.any([c.req.raw.signal, AbortSignal.timeout(15_000)]);
-    let connected: boolean;
-    try { connected = await dispatcherGithubSetup(c.env, c.get('bucketName'), repositories, current, signal); }
-    catch (error) {
-      if (error instanceof AppError) throw error;
-      throw new AppError('DISPATCHER_GITHUB_UNAVAILABLE', 503, 'Repository access could not be verified.');
-    }
-    if (!connected) throw new AppError('DISPATCHER_GITHUB_REQUIRED', 409,
-      'Connect GitHub with write access to each configured repository before activating.');
-  }
-  if (!selection.release.requestedCapabilities.includes('inference')) return;
-  const routes = await dispatcherRoutes(c, c.get('operatorHuman'));
-  const result = await manualInference(c, routes, selection);
-  if (result.status === 'selected') return;
-  if (result.status === 'unconfigured') {
-    if (result.source === 'pi-native') throw new AppError('PI_MODEL_REQUIRED', 409,
-      'Open a Pi session and choose a supported provider, model and reasoning level with /model. Wait for sync, then activate again.');
-    throw new AppError('DISPATCHER_DEFAULT_REQUIRED', 409, 'Ask your administrator to configure an eligible AI Gateway default.');
-  }
-  if (result.status === 'blocked') throw new AppError('DISPATCHER_INFERENCE_DENIED', 409,
-    'Check invocation permission, source restrictions and support for your configured default.');
-  throw new AppError('DISPATCHER_SETUP_UNAVAILABLE', 503, 'Inference setup could not be verified.');
+    },
+    inference: async () => manualInference(c, await dispatcherRoutes(c, c.get('operatorHuman')), selection),
+  });
 }
 
 app.get('/options', async c => {

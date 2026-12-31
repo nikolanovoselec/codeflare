@@ -32,7 +32,7 @@ import { hasApplicationWorkflow, sameApplicationValue, type RuntimeApplicationSt
   type ApplicationCoordinationAuthority, type ApplicationCoordinationFacts, type ApplicationExecutionRequest, type ApplicationExecutionFacts, type ApplicationExecutionRetirement } from './application-workflow';
 import { applicationWriteRepositories } from './application-configuration';
 import { activateApplicationSchedule as activateSchedule, applicationScheduleStatus as scheduleStatus, runApplicationSchedules } from './application-schedule';
-import { canInvokeOperator, canManageOperator, type OperatorAudience, type OperatorPermissions } from '../lib/access';
+import { canInvokeOperator, canManageOperator, operatorRights, type OperatorAudience, type OperatorPermissions } from '../lib/access';
 import { operatorDeployment } from '../lib/operator-identity';
 import { callApplicationRecovery, inspectRecoveryRecord, recoveryInventoryPage, applicationRecoveryPrefix,
   recoveryDigest, releaseApplicationState, recoveryEntries, parseRecoveryCursor, type RecoveryInspection, type RecoveryFactsRequest, type RecoveryFacts } from './application-recovery';
@@ -1187,7 +1187,8 @@ export class OperatorRegistry extends DurableObject<{ ENCRYPTION_KEY?: string; O
 
   /** REQ-OPERATOR-086 AC2/5: page installation identities after current-human ACL selection. */
   async listManagementInstallationPage(query: Pick<ManagementCatalogQuery,
-    'email' | 'issuer' | 'groups' | 'platformAdmin' | 'managersEligible' | 'cursor' | 'profile' | 'useEligible'>): Promise<{ items: ManagementInstallation[]; cursor: string | null }> {
+    'email' | 'issuer' | 'groups' | 'platformAdmin' | 'managersEligible' | 'cursor' | 'profile' | 'useEligible'>
+    & { ownerKey?: string }): Promise<{ items: ManagementInstallation[]; cursor: string | null }> {
     this.managementSchema();
     const params: string[] = [];
     const clauses: string[] = [];
@@ -1195,24 +1196,29 @@ export class OperatorRegistry extends DurableObject<{ ENCRYPTION_KEY?: string; O
       clauses.push('i.operator_id IN (SELECT id FROM operator_catalog WHERE profile=?)');
       params.push(query.profile);
     }
-    if (!query.platformAdmin) {
-      const principals = JSON.stringify([`u:${query.email.trim().toLowerCase()}`,
-        ...query.groups.map(id => `g:${JSON.stringify([query.issuer, id])}`)]);
-      const selections: string[] = [];
-      if (query.useEligible !== false) {
-        selections.push('SELECT id FROM operator_invoker_acl WHERE principal IN (SELECT value FROM json_each(?))');
-        params.push(principals);
-      }
+    const principals = JSON.stringify([`u:${query.email.trim().toLowerCase()}`,
+      ...query.groups.map(id => `g:${JSON.stringify([query.issuer, id])}`)]);
+    const invoke = 'i.operator_id IN (SELECT id FROM operator_invoker_acl WHERE principal IN (SELECT value FROM json_each(?)))';
+    const visible: string[] = [];
+    if (query.platformAdmin) visible.push(centralInstallation);
+    else {
+      const shared: string[] = [];
+      if (query.useEligible !== false) { shared.push(invoke); params.push(principals); }
       if (query.managersEligible) {
-        selections.push('SELECT id FROM operator_acl WHERE principal IN (SELECT value FROM json_each(?))');
+        shared.push('i.operator_id IN (SELECT id FROM operator_acl WHERE principal IN (SELECT value FROM json_each(?)))');
         params.push(principals);
       }
-      if (!selections.length) return { items: [], cursor: null };
-      clauses.push(`i.operator_id IN (${selections.join(' UNION ')})`);
+      if (shared.length) visible.push(`(${centralInstallation} AND (${shared.join(' OR ')}))`);
     }
-    clauses.push('i.id>?'); params.push(query.cursor ?? '');
+    // Management eligibility (even administrator) is never an owner credential.
+    if (query.useEligible && query.ownerKey && /^[a-f0-9]{64}$/.test(query.ownerKey)) {
+      visible.push(`(json_extract(i.data, '$.personalOwnerKey')=? AND ${invoke})`);
+      params.push(query.ownerKey, principals);
+    }
+    if (!visible.length) return { items: [], cursor: null };
+    clauses.push(`(${visible.join(' OR ')})`, 'i.id>?'); params.push(query.cursor ?? '');
     const rows = this.ctx.storage.sql.exec<{ data: string }>(
-      `SELECT i.data FROM operator_installations i WHERE ${centralInstallation} AND ${clauses.join(' AND ')} ORDER BY i.id LIMIT 6`, ...params).toArray();
+      `SELECT i.data FROM operator_installations i WHERE ${clauses.join(' AND ')} ORDER BY i.id LIMIT 6`, ...params).toArray();
     const items = rows.slice(0, 5).map(row => this.parseManagementInstallation(row.data));
     return { items, cursor: rows.length > 5 ? items[items.length - 1].id : null };
   }
@@ -1251,17 +1257,19 @@ export class OperatorRegistry extends DurableObject<{ ENCRYPTION_KEY?: string; O
     } catch { throw new ValidationError('Invalid installation configuration'); }
   }
 
-  async getManagementInstallation(installationId: string): Promise<OperatorRegistryResult<ManagementInstallation>> {
-    const value = this.managementInstallation(installationId);
+  async getManagementInstallation(installationId: string, ownerKey?: string): Promise<OperatorRegistryResult<ManagementInstallation>> {
+    const value = this.managementInstallation(installationId, ownerKey);
     return value ? { ok: true, value } : { ok: false, reason: 'not-found' };
   }
 
   private saveInstallation(value: ManagementInstallation): void {
     const sql = this.ctx.storage.sql;
     const stored = JSON.stringify(value);
-    // A name collision must never replace a different installation or its owner.
+    // Central names are unique per registration. Keep private names out of that namespace,
+    // including the uniqueness check, so a collision cannot reveal another owner's copy.
+    const nameKey = value.personalOwnerKey ? `private:${value.personalOwnerKey}:${value.id}` : value.name.toLowerCase();
     sql.exec(`INSERT INTO operator_installations VALUES(?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET
-      enabled=excluded.enabled, data=excluded.data`, value.id, value.operatorId, value.name.toLowerCase(), Number(value.enabled), stored);
+      enabled=excluded.enabled, data=excluded.data`, value.id, value.operatorId, nameKey, Number(value.enabled), stored);
     sql.exec('INSERT INTO operator_configuration_history VALUES(?,?,?)', value.id, value.revision, stored);
     if (value.personalOwnerKey !== undefined) return;
     sql.exec(`UPDATE operator_catalog SET enabled=EXISTS(SELECT 1 FROM operator_installations WHERE operator_id=? AND ${centralInstallation} AND enabled=1) WHERE id=?`, value.operatorId, value.operatorId);
@@ -1353,6 +1361,67 @@ export class OperatorRegistry extends DurableObject<{ ENCRYPTION_KEY?: string; O
     });
   }
 
+  /** Parent-only creation from an already approved Dispatcher release. No ACL, policy or owner input from a package. */
+  async createPersonalInstallation(input: { human: VerifiedHumanAccessClaims; operatorId: string; releaseId: string;
+    revision: number; controlsRevision: number; name: string }): Promise<OperatorRegistryResult<ManagementInstallation>> {
+    const personalOwnerKey = await operatorOwnerKey(input.human);
+    this.managementSchema();
+    return this.ctx.storage.transactionSync(() => {
+      const state = this.managementState(input.operatorId);
+      const controls = this.managementControls();
+      const rights = operatorRights(input.human, controls, operatorDeployment(this.env as Env) === 'onboarding');
+      if (!state || state.profile !== 'dispatcher' || !rights.use || !rights.createPrivate || !controls.capabilityLimits
+        || !canInvokeOperator(input.human, state)) return { ok: false, reason: 'not-found' };
+      const fence = this.managementFence(state, { operatorRevision: input.revision, controlsRevision: input.controlsRevision,
+        expiresAt: input.human.expiresAt * 1000 });
+      if (fence) return fence;
+      const name = input.name.trim();
+      if (!name || name.length > 256) throw new ValidationError('Invalid installation name');
+      const sql = this.ctx.storage.sql;
+      const row = sql.exec<{ data: string; manifest: string }>('SELECT data,manifest FROM operator_releases WHERE id=? AND operator_id=?',
+        input.releaseId, state.id).toArray()[0];
+      if (!row) return { ok: false, reason: 'not-found' };
+      const release = JSON.parse(row.data) as ManagementRelease;
+      if (!release.approved || release.applicationVersion !== 3 || release.sourceRevision !== state.sourceRevision
+        || release.repositoryId !== state.repositoryId || sourceRestriction(controls.capabilityLimits.private,
+          release.requestedCapabilities, !!JSON.parse(row.manifest).application?.githubWriteRepositoriesPath)
+        || !sql.exec('SELECT part FROM operator_bytes WHERE digest=? LIMIT 1', release.bundleDigest).toArray().length) {
+        return { ok: false, reason: 'artifact-unapproved' };
+      }
+      const policy: ManagementPolicy = { capabilities: release.requestedCapabilities, resourceProfileId: null,
+        sourceResponseBytes: effectiveSourceResponseBytes(state.policy), ...(state.policy.inference && { inference: state.policy.inference }) };
+      if (!this.restrictivePolicy(policy, state.policy)) return { ok: false, reason: 'artifact-unapproved' };
+      if (sql.exec(`SELECT id FROM operator_installations WHERE operator_id=? AND json_extract(data, '$.personalOwnerKey')=?
+        AND lower(json_extract(data, '$.name'))=lower(?) LIMIT 1`, state.id, personalOwnerKey, name).toArray().length) {
+        return { ok: false, reason: 'already-exists' };
+      }
+      const value: ManagementInstallation = { id: crypto.randomUUID(), operatorId: state.id, personalOwnerKey, name,
+        releaseId: release.id, revision: 1, enabled: false, policy, configurationJson: '{}', approvedSourceRevision: state.sourceRevision };
+      this.saveInstallation(value);
+      return { ok: true, value };
+    });
+  }
+
+  async configurePersonalInstallation(id: string, human: VerifiedHumanAccessClaims, revision: number, configurationJson: string,
+    authority: ManagementAuthority): Promise<OperatorRegistryResult<ManagementInstallation>> {
+    const ownerKey = await operatorOwnerKey(human);
+    return this.ctx.storage.transactionSync(() => {
+      const selected = this.managementSelection(id, ownerKey);
+      if (!selected.ok) return selected;
+      const { installation, operator, manifestJson } = selected.value;
+      if (installation.personalOwnerKey !== ownerKey || !canInvokeOperator(human, operator)) return { ok: false, reason: 'not-found' };
+      const fence = this.managementFence(this.managementState(installation.operatorId), authority);
+      if (fence) return fence;
+      if (installation.revision !== revision) return { ok: false, reason: 'revision-conflict' };
+      const normalized = this.managementConfiguration(configurationJson);
+      const schema = JSON.parse(manifestJson).application?.configurationSchema;
+      if (schema) validateDispatcherData(schema, JSON.parse(normalized), 'configuration');
+      const value = { ...installation, configurationJson: normalized, enabled: false, revision: revision + 1 };
+      this.saveInstallation(value);
+      return { ok: true, value };
+    });
+  }
+
   /** Exact release selection is approval, not enablement. Configuration and old bytes remain untouched. */
   async promoteManagementInstallation(installationId: string, releaseId: string, expectedRevision: number, authority: ManagementAuthority): Promise<OperatorRegistryResult<ManagementInstallation>> {
     this.managementSchema();
@@ -1400,15 +1469,16 @@ export class OperatorRegistry extends DurableObject<{ ENCRYPTION_KEY?: string; O
   }
 
   async setManagementInstallationEnabled(installationId: string, enabled: boolean, expectedRevision: number,
-    authority: ManagementAuthority): Promise<OperatorRegistryResult<ManagementInstallation>> {
+    authority: ManagementAuthority, ownerKey?: string): Promise<OperatorRegistryResult<ManagementInstallation>> {
     this.managementSchema();
-    const before = this.managementInstallation(installationId);
+    const before = this.managementInstallation(installationId, ownerKey);
+    if (!before || before.personalOwnerKey !== ownerKey) return { ok: false, reason: 'not-found' };
     let verified: ManagementExecutionSelection | undefined;
-    if (enabled && before && this.managementState(before.operatorId)?.profile === 'dispatcher') {
+    if (enabled && this.managementState(before.operatorId)?.profile === 'dispatcher') {
       const fence = this.managementFence(this.managementState(before.operatorId), authority);
       if (fence) return fence;
       if (before.revision !== expectedRevision) return { ok: false, reason: 'revision-conflict' };
-      const selected = this.managementSelection(installationId);
+      const selected = this.managementSelection(installationId, ownerKey);
       if (!selected.ok) return selected;
       verified = selected.value;
       try { await this.verifiedApplication(verified); }
@@ -1420,15 +1490,15 @@ export class OperatorRegistry extends DurableObject<{ ENCRYPTION_KEY?: string; O
       if (schema) validateDispatcherData(schema, JSON.parse(before.configurationJson), 'configuration');
     }
     return this.ctx.storage.transactionSync(() => {
-      const installation = this.managementInstallation(installationId);
-      if (!installation) return { ok: false, reason: 'not-found' };
+      const installation = this.managementInstallation(installationId, ownerKey);
+      if (!installation || installation.personalOwnerKey !== ownerKey) return { ok: false, reason: 'not-found' };
       const state = this.managementState(installation.operatorId);
       const fence = this.managementFence(state, authority);
       if (fence) return fence;
       if (installation.revision !== expectedRevision) return { ok: false, reason: 'revision-conflict' };
       if (enabled) {
         if (!this.restrictivePolicy(installation.policy, state!.policy)) throw new ValidationError('Installation exceeds operator policy');
-        const selected = this.managementSelection(installationId);
+        const selected = this.managementSelection(installationId, ownerKey);
         if (!selected.ok) return selected;
         if (state!.profile === 'dispatcher' && (!verified || !sameApplicationValue(verified, selected.value))) {
           return { ok: false, reason: 'revision-conflict' };
@@ -1554,8 +1624,8 @@ export class OperatorRegistry extends DurableObject<{ ENCRYPTION_KEY?: string; O
   }
 
   /** Read-only pinned configuration support; never an execution-admission check. */
-  async resolveManagementConfiguration(installationId: string): Promise<OperatorRegistryResult<ManagementExecutionSelection>> {
-    return this.managementSelection(installationId);
+  async resolveManagementConfiguration(installationId: string, ownerKey?: string): Promise<OperatorRegistryResult<ManagementExecutionSelection>> {
+    return this.managementSelection(installationId, ownerKey);
   }
 
   private managementExecution(installationId: string, ownerKey?: string): OperatorRegistryResult<ManagementExecutionSelection> {
