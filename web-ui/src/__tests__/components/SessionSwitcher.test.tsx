@@ -186,6 +186,24 @@ describe('SessionSwitcher / REQ-TERM-018', () => {
   });
 
   describe('MultiView launch', () => {
+    it('REQ-TERM-018: hides the saved-layout shortcut on mobile and while viewing the grid', async () => {
+      vi.mocked(terminalWorkspaceStore.reconcileMultiView).mockReturnValue({
+        id: 'multiview:1', name: 'MultiView #1', memberSessionIds: ['s1', 's2'], focusedSessionId: 's2', layout: '2-split',
+      });
+      const sessions = [...defaultProps.sessions, createSession({ id: 's2', status: 'running' })];
+      const shortcut = () => screen.queryByRole('button', { name: 'Return to MultiView' });
+      render(() => <SessionSwitcher {...defaultProps} sessions={sessions} onOpenMultiView={vi.fn()} />);
+      expect(shortcut()).toBeVisible();
+      viewportMock.setViewport?.('mobile');
+      await waitFor(() => expect(shortcut()).not.toBeInTheDocument());
+      vi.mocked(terminalWorkspaceStore.getActiveWorkspace).mockReturnValue({ kind: 'multiview', id: 'multiview:1' });
+      viewportMock.setViewport?.('tablet');
+      cleanup();
+      render(() => <SessionSwitcher {...defaultProps} sessions={sessions} onOpenMultiView={vi.fn()} />);
+      expect(screen.getByTestId('session-switcher-name')).toHaveTextContent('MultiView #1');
+      expect(shortcut()).not.toBeInTheDocument();
+    });
+
     it('REQ-TERM-013: creates MultiView from selected session ids and delegates opening to Layout', () => {
       const onOpenMultiView = vi.fn();
       vi.mocked(terminalWorkspaceStore.createOrUpdateMultiView).mockReturnValue(true);

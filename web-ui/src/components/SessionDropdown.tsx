@@ -1,4 +1,4 @@
-import { Component, Show, For, createSignal, createMemo, createEffect } from 'solid-js';
+import { Component, Show, For, createSignal, createMemo, createEffect, flush } from 'solid-js';
 import { mdiChevronDown, mdiChevronUp, mdiLayersTripleOutline, mdiPlus } from '@mdi/js';
 import Icon from './Icon';
 import SelectableSessionCard from './SelectableSessionCard';
@@ -36,6 +36,7 @@ interface SessionDropdownProps {
   multiView?: {
     capacity: number;
     existing: MultiViewWorkspace | null;
+    current?: boolean;
     onLaunch: (sessionIds: string[]) => void;
     onOpen: () => void;
     onClose: () => void;
@@ -50,6 +51,7 @@ const SessionDropdown: Component<SessionDropdownProps> = (props) => {
   });
   const visibleSessions = createMemo(() => orderedSessionCards(props.sessions));
   const [selectingMultiView, setSelectingMultiView] = createSignal(false);
+  const [optionsOpen, setOptionsOpen] = createSignal(false);
   const menuSession = createMemo(() => visibleSessions().find(session =>
     session.id === menuState().session?.id));
   const recoveryDeleteToken = () => {
@@ -77,13 +79,18 @@ const SessionDropdown: Component<SessionDropdownProps> = (props) => {
   createEffect(() => codeMenuOpen() && !launchDisabled(), available => {
     if (!available) setExpanded(false);
   });
-  createEffect(codeMenuOpen, open => {
+  createEffect(() => props.isOpen, open => {
     if (!open) return;
     const escape = (event: KeyboardEvent) => {
       if (event.key !== 'Escape' || event.defaultPrevented || menuState().isOpen) return;
-      if (expanded()) {
+      if (optionsOpen()) {
+        setOptionsOpen(false);
+        panel()?.querySelector<HTMLButtonElement>('.multiview-current button')?.focus();
+      } else if (expanded()) {
         setExpanded(false);
         createButton.focus();
+      } else if (selectingMultiView()) {
+        cancelSelection();
       } else {
         props.onClose();
         props.anchorRef?.focus({ preventScroll: true });
@@ -99,19 +106,42 @@ const SessionDropdown: Component<SessionDropdownProps> = (props) => {
     visibleSessions().filter(canSelectForMultiView)
   );
 
-  const multiViewDisabled = createMemo(() => !props.multiView || props.multiView.capacity < 2);
+  const capacity = () => props.multiView?.capacity ?? 0;
+  const multiViewDisabled = createMemo(() => capacity() < 2);
   const showMultiViewRow = createMemo(() => !multiViewDisabled() && (selectingMultiView() || !!props.multiView?.existing || liveSessions().length >= 2));
-  const liveSelection = createMemo(() => selectedMultiViewIds().filter(id => liveSessions().some(s => s.id === id)));
-  const canLaunchMultiView = createMemo(() => !multiViewDisabled() && liveSelection().length >= 2);
+  const liveSelection = createMemo(() => selectedMultiViewIds()
+    .filter(id => liveSessions().some(s => s.id === id)).slice(0, capacity()));
+  const pair = createMemo(() => {
+    const eligible = liveSessions();
+    if (eligible.length !== 2) return [];
+    return eligible[1]?.id === props.activeSessionId ? [...eligible].reverse() : eligible;
+  });
+  const memberNames = createMemo(() => {
+    const saved = props.multiView?.existing;
+    if (!saved && !pair().length) return capacity() === 2 ? 'Choose 2 sessions' : `Choose 2–${capacity()} sessions`;
+    const members = saved ? saved.memberSessionIds.map(id => props.sessions.find(s => s.id === id)) : pair();
+    return members.map(session => session?.name || 'Unnamed session').join(' + ');
+  });
+  const resetSelection = () => {
+    setSelectingMultiView(false);
+    setSelectedMultiViewIds([]);
+    setLimitHit(false);
+  };
+  const cancelSelection = () => {
+    resetSelection();
+    flush();
+    (panel()?.querySelector<HTMLButtonElement>('.multiview-open') ?? createButton)?.focus();
+  };
+  createEffect(() => props.isOpen && props.multiView?.current, current => {
+    if (!current) setOptionsOpen(false);
+  });
   createEffect(() => ({
-    reset: multiViewDisabled() && selectingMultiView(),
+    reset: !props.isOpen || multiViewDisabled() || !!props.multiView?.existing,
     selection: liveSelection(),
     requested: selectedMultiViewIds().length,
   }), ({ reset, selection, requested }) => {
     if (reset) {
-      setSelectingMultiView(false);
-      setSelectedMultiViewIds([]);
-      setLimitHit(false);
+      if (selectingMultiView()) resetSelection();
       return;
     }
     if (selection.length < requested) {
@@ -133,39 +163,28 @@ const SessionDropdown: Component<SessionDropdownProps> = (props) => {
     return () => observer.disconnect();
   });
 
-  const beginMultiViewSelection = () => {
-    const activeLive = props.activeSessionId && liveSessions().some((session) => session.id === props.activeSessionId)
-      ? [props.activeSessionId]
-      : [];
-    setLimitHit(false);
-    setSelectedMultiViewIds(activeLive);
-    setSelectingMultiView(true);
-  };
-
   const handleMultiViewAction = () => {
     const config = props.multiView;
-    if (selectingMultiView()) {
-      if (config && canLaunchMultiView()) {
-        config.onLaunch(liveSelection());
-        setSelectingMultiView(false);
-        setSelectedMultiViewIds([]);
-        props.onClose();
-      } else {
-        setSelectingMultiView(false);
-        setSelectedMultiViewIds([]);
-        setLimitHit(false);
-      }
-      return;
-    }
-
-    if (!config || multiViewDisabled()) return;
+    if (!config || multiViewDisabled() || config.current) return;
     if (config.existing) {
       config.onOpen();
-      props.onClose();
+    } else if (selectingMultiView()) {
+      if (liveSelection().length < 2) return;
+      config.onLaunch(liveSelection());
+      resetSelection();
+    } else if (pair().length === 2) {
+      config.onLaunch(pair().map(session => session.id));
+    } else {
+      if (liveSessions().length < 2) return;
+      const active = liveSessions().find(session => session.id === props.activeSessionId);
+      setExpanded(false);
+      setSelectedMultiViewIds(active ? [active.id] : []);
+      setSelectingMultiView(true);
+      flush();
+      panel()?.querySelector<HTMLButtonElement>('.multiview-picker button')?.focus();
       return;
     }
-
-    beginMultiViewSelection();
+    props.onClose();
   };
 
   const toggleMultiViewSession = (session: SessionWithStatus) => {
@@ -176,8 +195,7 @@ const SessionDropdown: Component<SessionDropdownProps> = (props) => {
       setLimitHit(false);
       return;
     }
-    const capacity = props.multiView?.capacity ?? 0;
-    if (current.length >= capacity) {
+    if (current.length >= capacity()) {
       setLimitHit(true);
       return;
     }
@@ -273,18 +291,23 @@ const SessionDropdown: Component<SessionDropdownProps> = (props) => {
 
         <Show when={showMultiViewRow()}>
           <MultiViewActionRow
-            mode={selectingMultiView() ? 'selecting' : props.multiView?.existing ? 'open' : 'start'}
-            canLaunch={canLaunchMultiView()}
-            disabled={!selectingMultiView() && multiViewDisabled()}
-            onClick={handleMultiViewAction}
-            onClose={() => {
-              props.multiView?.onClose();
-              setSelectingMultiView(false);
-              setSelectedMultiViewIds([]);
+            mode={props.multiView?.current ? 'current' : props.multiView?.existing ? 'return' : selectingMultiView() ? 'selecting' : 'start'}
+            members={memberNames()}
+            layoutName={props.multiView?.existing?.name}
+            capacity={capacity()}
+            count={liveSelection().length}
+            optionsOpen={optionsOpen()}
+            onToggleOptions={() => setOptionsOpen(open => !open)}
+            onOpen={handleMultiViewAction}
+            onCancel={cancelSelection}
+            onRemove={() => {
+              if (!props.multiView?.current) return;
+              props.multiView.onClose();
               props.onClose();
             }}
           />
           <div
+            role="status"
             data-testid="session-dropdown-multiview-limit"
             data-visible={limitHit() ? 'true' : 'false'}
             class="session-dropdown__multiview-limit"

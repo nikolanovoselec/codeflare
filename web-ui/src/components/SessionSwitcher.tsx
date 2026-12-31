@@ -1,5 +1,5 @@
 import { Component, Show, createSignal, createMemo, createEffect, createTrackedEffect, flush } from 'solid-js';
-import { mdiChevronDown, mdiLayersTripleOutline } from '@mdi/js';
+import { mdiChevronDown, mdiLayersTripleOutline, mdiViewSplitVertical } from '@mdi/js';
 import Icon from './Icon';
 import SessionDropdown, { type VibeSessionLaunch } from './SessionDropdown';
 import type { MultiViewWorkspace, SessionWithStatus, SessionStatus, AgentType, TabConfig } from '../types';
@@ -114,6 +114,14 @@ const SessionSwitcher: Component<SessionSwitcherProps> = (props) => {
         </Show>
       </div>
 
+      <Show when={multiViewCapacity() >= 2 && existingMultiView() && !activeMultiView()}>
+        <button type="button" class="session-switcher__return" aria-label="Return to MultiView"
+          title="Return to MultiView" onClick={() => { handleClose(); props.onOpenMultiView?.(); }}>
+          <Icon path={mdiViewSplitVertical} size={20} aria-hidden="true" />
+          <span>MultiView</span>
+        </button>
+      </Show>
+
       <SessionDropdown
         anchorRef={trigger}
         isOpen={isOpen()}
@@ -130,6 +138,7 @@ const SessionSwitcher: Component<SessionSwitcherProps> = (props) => {
         multiView={{
           capacity: multiViewCapacity(),
           existing: existingMultiView(),
+          current: !!activeMultiView(),
           onLaunch: handleLaunchMultiView,
           onOpen: () => props.onOpenMultiView?.(),
           onClose: () => props.onCloseMultiView?.(),

@@ -3,7 +3,6 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { render, screen, fireEvent, cleanup, within } from '@solidjs/testing-library';
 import { createSignal, flush } from 'solid-js';
-import { mdiViewCompactOutline } from '@mdi/js';
 import SessionDropdown from '../../components/SessionDropdown';
 import GuidedTourHost from '../../components/tours/GuidedTourHost';
 import { createGuidedTours } from '../../lib/guided-tours/controller';
@@ -571,6 +570,51 @@ describe('SessionDropdown', () => {
   });
 
   describe('MultiView selection', () => {
+    const choices = [...defaultProps.sessions, createSession({ id: 's4', name: 'Third', status: 'running' })];
+
+    it('REQ-TERM-013: starts the only eligible pair immediately with the current pane first', () => {
+      const launched: string[][] = [];
+      render(() => <SessionDropdown {...defaultProps} activeSessionId="s3"
+        sessions={[...defaultProps.sessions, createSession({ id: 'ide', workspace: 'vscode', status: 'running' }),
+          createSession({ id: 'queued', status: 'running', shutdownPhase: 'queued' })]}
+        multiView={{ capacity: 2, existing: null, onLaunch: ids => { launched.push(ids); }, onOpen: vi.fn(), onClose: vi.fn() }} />);
+      const start = screen.getByRole('button', { name: 'Start MultiView' });
+      expect(start).toHaveTextContent('Initializing Session + Running Session');
+      fireEvent.click(start);
+      expect(launched).toEqual([['s3', 's1']]);
+      expect(screen.queryByRole('button', { name: 'Open' })).not.toBeInTheDocument();
+    });
+
+    it('REQ-TERM-018: one tap restores the same split and focus after viewing one member alone', () => {
+      const sessions = defaultProps.sessions;
+      const store = terminalWorkspaceStore;
+      const [active, setActive] = createSignal<string | null>('s1');
+      try {
+        store.resetForTest();
+        render(() => <SessionSwitcher {...defaultProps} activeSessionId={active()}
+          onSelectSession={id => { store.setSingleSessionWorkspace(id, '1', sessions[0]!); setActive(id); }}
+          onOpenMultiView={() => { store.openMultiView(sessions); setActive(null); }} />);
+        fireEvent.click(screen.getByTestId('session-switcher'));
+        fireEvent.click(screen.getByRole('button', { name: 'Start MultiView' }));
+        expect(screen.queryByTestId('session-dropdown')).not.toBeInTheDocument();
+        const panes = store.getVisiblePanes();
+        expect(panes.map(pane => pane.sessionId)).toEqual(['s1', 's3']);
+        store.setFocusedPane(panes[1]!.id);
+        flush();
+        fireEvent.click(screen.getByTestId('session-switcher'));
+        expect(screen.getByText('Current')).toBeVisible();
+        expect(screen.getByText('Running Session + Initializing Session')).toBeVisible();
+        expect(screen.queryByRole('button', { name: /Start MultiView|Return to MultiView/ })).not.toBeInTheDocument();
+        fireEvent.click(screen.getByTestId('session-card-s1'));
+        expect(store.getVisiblePanes().map(pane => pane.sessionId)).toEqual(['s1']);
+        fireEvent.click(screen.getByRole('button', { name: 'Return to MultiView' }));
+        expect(screen.queryByTestId('session-dropdown')).not.toBeInTheDocument();
+        expect(store.getVisiblePanes()).toEqual(panes);
+        expect(store.getFocusedPaneId()).toBe(panes[1]!.id);
+        expect(screen.queryByRole('button', { name: 'Return to MultiView' })).not.toBeInTheDocument();
+      } finally { store.resetForTest(); }
+    });
+
     it('REQ-TERM-012: reopens saved members from either session mode', () => {
       const members = ['s1', 's3'];
       const sessions = defaultProps.sessions.map(row => ({ ...row, effectivePiSurface: 'chat' as const }));
@@ -579,7 +623,7 @@ describe('SessionDropdown', () => {
         render(() => <SessionSwitcher {...defaultProps} sessions={sessions} vibeLaunch={{ disabled: false, create: vi.fn() }}
           onOpenMultiView={() => terminalWorkspaceStore.openMultiView(sessions)} />);
         fireEvent.click(screen.getByTestId('session-switcher'));
-        fireEvent.click(screen.getByRole('button', { name: 'Launch MultiView' }));
+        fireEvent.click(within(screen.getByTestId('session-dropdown')).getByRole('button', { name: 'Return to MultiView' }));
         expect(terminalWorkspaceStore.getVisiblePanes().map(pane => pane.sessionId)).toEqual(members);
       } finally { terminalWorkspaceStore.closeMultiView(); }
     });
@@ -588,78 +632,91 @@ describe('SessionDropdown', () => {
       const onLaunchMultiView = vi.fn();
       render(() => (
         <SessionDropdown
-          {...defaultProps}
+          {...defaultProps} sessions={choices}
           multiView={{ capacity: 4, existing: null, onLaunch: onLaunchMultiView, onOpen: vi.fn(), onClose: vi.fn() }}
         />
       ));
 
-      const action = screen.getByTestId('session-dropdown-multiview-action');
-      expect(action.querySelector('path')?.getAttribute('d')).toBe(mdiViewCompactOutline);
-
-      fireEvent.click(action);
+      fireEvent.click(screen.getByRole('button', { name: 'Start MultiView' }));
       expect(screen.getByTestId('session-dropdown')).toBeInTheDocument();
-      expect(screen.getByTestId('session-dropdown-multiview-action')).toHaveAttribute('data-mode', 'selecting');
+      expect(screen.getByText('1 of 4 selected')).toBeVisible();
+      expect(screen.getByRole('button', { name: 'Open' })).toBeDisabled();
 
       fireEvent.click(screen.getByTestId('session-card-s3'));
       expect(screen.getByTestId('session-card-s1')).toHaveAttribute('data-selected', 'true');
       expect(screen.getByTestId('session-card-s3')).toHaveAttribute('data-selected', 'true');
       expect(defaultProps.onSelectSession).not.toHaveBeenCalled();
 
-      fireEvent.click(screen.getByTestId('session-dropdown-multiview-action'));
+      expect(screen.getByText('2 of 4 selected')).toBeVisible();
+      expect(screen.getByRole('button', { name: 'Cancel' })).toBeEnabled();
+      fireEvent.click(screen.getByRole('button', { name: 'Open' }));
       expect(onLaunchMultiView).toHaveBeenCalledWith(['s1', 's3']);
     });
 
     it('REQ-TERM-013 AC3: exits selection below two members without launching or navigating', () => {
       const launched: string[][] = [];
-      render(() => <SessionDropdown {...defaultProps} multiView={{ capacity: 4, existing: null,
+      render(() => <SessionDropdown {...defaultProps} sessions={choices} multiView={{ capacity: 4, existing: null,
         onLaunch: ids => { launched.push(ids); }, onOpen: vi.fn(), onClose: vi.fn() }} />);
       fireEvent.click(screen.getByTestId('session-dropdown-multiview-action'));
       fireEvent.click(screen.getByTestId('session-card-s3'));
       fireEvent.click(screen.getByTestId('session-card-s1'));
       expect(screen.getByTestId('session-card-s3')).toHaveAttribute('data-selected', 'true');
       expect(screen.getByTestId('session-card-s1')).toHaveAttribute('data-selected', 'false');
-      fireEvent.click(screen.getByTestId('session-dropdown-multiview-action'));
-      expect(screen.getByTestId('session-dropdown-multiview-action')).not.toHaveAttribute('data-mode', 'selecting');
+      expect(screen.getByRole('button', { name: 'Open' })).toBeDisabled();
+      fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+      expect(screen.getByRole('button', { name: 'Start MultiView' })).toBeVisible();
       expect(screen.getByTestId('session-dropdown')).toBeInTheDocument();
       expect(launched).toEqual([]);
       expect(defaultProps.onClose).not.toHaveBeenCalled();
       expect(defaultProps.onSelectSession).not.toHaveBeenCalled();
     });
 
-    it('REQ-TERM-013: deactivates existing MultiView and closes the dropdown from the row close button', () => {
-      const onOpenMultiView = vi.fn();
-      const onCloseMultiView = vi.fn();
-      const onCloseDropdown = vi.fn();
-      render(() => (
-        <SessionDropdown
-          {...defaultProps}
-          sessions={[defaultProps.sessions[0]!, createSession({ id: 's3', status: 'unreachable' }),
-            createSession({ id: 'vibe', status: 'running', piSurface: 'chat' })]}
-          onClose={onCloseDropdown}
-          multiView={{
-            capacity: 4,
-            existing: {
-              id: 'multiview:1',
-              name: 'MultiView #1',
-              memberSessionIds: ['s1', 's3'],
-              focusedSessionId: 's1',
-              layout: '2-split',
-            },
-            onLaunch: vi.fn(),
-            onOpen: onOpenMultiView,
-            onClose: onCloseMultiView,
-          }}
-        />
-      ));
+    it('REQ-TERM-018: only Remove layout dismisses the current grid without stopping sessions', () => {
+      const store = terminalWorkspaceStore;
+      const sessions = [defaultProps.sessions[0]!, createSession({ id: 's3', status: 'unreachable' })];
+      try {
+        store.resetForTest();
+        store.createOrUpdateMultiView(['s1', 's3'], sessions, 'desktop');
+        store.openMultiView(sessions);
+        render(() => <SessionSwitcher {...defaultProps} sessions={sessions} activeSessionId={null}
+          onCloseMultiView={() => store.closeMultiView()} />);
+        fireEvent.click(screen.getByTestId('session-switcher'));
+        const options = screen.getByRole('button', { name: 'MultiView options' });
+        expect(screen.queryByRole('button', { name: 'Remove layout' })).not.toBeInTheDocument();
+        fireEvent.click(options);
+        const remove = screen.getByRole('button', { name: 'Remove layout' });
+        fireEvent.keyDown(remove, { key: 'Escape' });
+        expect(options).toHaveFocus();
+        expect(options).toHaveAttribute('aria-expanded', 'false');
+        expect(store.getActiveWorkspace().kind).toBe('multiview');
+        fireEvent.click(options);
+        fireEvent.click(screen.getByRole('button', { name: 'Remove layout' }));
+        expect(screen.queryByTestId('session-dropdown')).not.toBeInTheDocument();
+        expect(store.getMultiView()).toBeNull();
+        expect(store.getActiveWorkspace().kind).toBe('dashboard');
+        expect(defaultProps.onStopSession).not.toHaveBeenCalled();
+        expect(defaultProps.onDeleteSession).not.toHaveBeenCalled();
+      } finally { store.resetForTest(); }
+    });
 
-      fireEvent.click(screen.getByRole('button', { name: 'Launch MultiView' }));
-      expect(onOpenMultiView).toHaveBeenCalledOnce();
-      expect(onCloseDropdown).toHaveBeenCalledOnce();
-      onCloseDropdown.mockClear();
-      fireEvent.click(screen.getByRole('button', { name: 'Close MultiView' }));
-
-      expect(onCloseMultiView).toHaveBeenCalledTimes(1);
-      expect(onCloseDropdown).toHaveBeenCalledTimes(1);
+    it('REQ-TERM-013: Escape cancels a valid selection and reopening does not retain a draft', () => {
+      const [open, setOpen] = createSignal(true);
+      const launched: string[][] = [];
+      render(() => <SessionDropdown {...defaultProps} isOpen={open()} sessions={choices}
+        vibeLaunch={{ disabled: false, create: vi.fn() }} multiView={{ capacity: 2, existing: null,
+          onLaunch: ids => { launched.push(ids); }, onOpen: vi.fn(), onClose: vi.fn() }} />);
+      fireEvent.click(screen.getByRole('button', { name: 'Start MultiView' }));
+      fireEvent.click(screen.getByTestId('session-card-s3'));
+      fireEvent.keyDown(screen.getByRole('button', { name: 'Open' }), { key: 'Escape' });
+      expect(screen.getByRole('button', { name: 'Start MultiView' })).toHaveFocus();
+      fireEvent.click(screen.getByRole('button', { name: 'Start MultiView' }));
+      fireEvent.click(screen.getByTestId('session-card-s3'));
+      setOpen(false);
+      flush();
+      setOpen(true);
+      flush();
+      expect(screen.getByRole('button', { name: 'Start MultiView' })).toBeVisible();
+      expect(launched).toEqual([]);
     });
 
     it('REQ-TERM-013: rejects selection beyond desktop capacity without changing selected sessions', () => {
@@ -698,7 +755,7 @@ describe('SessionDropdown', () => {
       const [sessions, setSessions] = createSignal([a, b, c]);
       render(() => <SessionDropdown {...defaultProps} sessions={sessions()} multiView={{ capacity: 2, existing: null,
         onLaunch: vi.fn(), onOpen: vi.fn(), onClose: vi.fn() }} />);
-      fireEvent.click(screen.getByRole('button', { name: 'Launch MultiView' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Start MultiView' }));
       fireEvent.click(screen.getByTestId('session-card-s2'));
       const queued = { ...a, shutdownPhase: 'queued' as const };
       setSessions([queued, b, c]);
@@ -708,16 +765,32 @@ describe('SessionDropdown', () => {
       expect(screen.getByTestId('session-card-s3')).toHaveAttribute('data-selected', 'true');
       setSessions([queued, { ...b, shutdownPhase: 'consolidating' }, c]);
       flush();
-      fireEvent.click(screen.getByRole('button', { name: 'Cancel MultiView' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
       expect(screen.getByTestId('session-card-s3')).toHaveAttribute('data-selecting', 'false');
+    });
+
+    it('REQ-TERM-013: moving to tablet keeps the first two selected panes and limits Open', () => {
+      const [capacity, setCapacity] = createSignal(4);
+      const launches: string[][] = [];
+      render(() => <SessionDropdown {...defaultProps} sessions={choices} multiView={{ capacity: capacity(), existing: null,
+        onLaunch: ids => { launches.push(ids); }, onOpen: vi.fn(), onClose: vi.fn() }} />);
+      fireEvent.click(screen.getByRole('button', { name: 'Start MultiView' }));
+      fireEvent.click(screen.getByTestId('session-card-s4'));
+      fireEvent.click(screen.getByTestId('session-card-s3'));
+      expect(screen.getByText('3 of 4 selected')).toBeVisible();
+      setCapacity(2);
+      flush();
+      expect(screen.getByText('2 of 2 selected')).toBeVisible();
+      fireEvent.click(screen.getByRole('button', { name: 'Open' }));
+      expect(launches).toEqual([['s1', 's4']]);
     });
 
     it('REQ-TERM-013: resizing to phone exits selection without launching', () => {
       const [capacity, setCapacity] = createSignal(2);
       const launch = vi.fn();
-      render(() => <SessionDropdown {...defaultProps} multiView={{ capacity: capacity(), existing: null,
+      render(() => <SessionDropdown {...defaultProps} sessions={choices} multiView={{ capacity: capacity(), existing: null,
         onLaunch: launch, onOpen: vi.fn(), onClose: vi.fn() }} />);
-      fireEvent.click(screen.getByRole('button', { name: 'Launch MultiView' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Start MultiView' }));
       fireEvent.click(screen.getByTestId('session-card-s3'));
       expect(screen.getByTestId('session-card-s3')).toHaveAttribute('data-selected', 'true');
       setCapacity(0);
@@ -725,7 +798,7 @@ describe('SessionDropdown', () => {
       expect(screen.queryByRole('button', { name: /MultiView/ })).not.toBeInTheDocument();
       setCapacity(2);
       flush();
-      expect(screen.getByRole('button', { name: 'Launch MultiView' })).toBeEnabled();
+      expect(screen.getByRole('button', { name: 'Start MultiView' })).toBeEnabled();
       expect(screen.getByTestId('session-card-s3')).toHaveAttribute('data-selected', 'false');
       expect(launch).not.toHaveBeenCalled();
     });

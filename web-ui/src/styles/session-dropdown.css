@@ -156,67 +156,60 @@
   margin-bottom: 14px;
 }
 
-.session-dropdown__multiview-row {
-  display: flex;
-  align-items: stretch;
-  gap: var(--space-2);
-  margin-bottom: var(--space-2);
-}
-
 .session-dropdown__multiview {
+  --split-ink: color-mix(in srgb, var(--color-accent) 64%, var(--color-text-primary));
+  margin-bottom: var(--space-2);
+  border: 1px solid color-mix(in srgb, var(--color-accent) 48%, var(--color-border-default));
+  border-radius: var(--radius-lg);
+  background: color-mix(in srgb, var(--color-bg-muted) 46%, transparent);
+  color: var(--color-text-primary);
+  font: 500 var(--text-sm)/1.35 var(--font-mono);
+}
+
+.session-dropdown__multiview[data-mode="current"] {
+  border-color: var(--split-ink);
+  background: var(--color-accent-muted);
+}
+
+.session-dropdown__multiview button {
+  min-width: 44px;
+  min-height: 44px;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.session-dropdown__multiview button:enabled:hover { background: var(--color-accent-muted); }
+.session-dropdown__multiview button:focus-visible { outline: 2px solid currentColor; outline-offset: -3px; }
+
+.multiview-current,
+.session-dropdown__multiview .multiview-open {
   display: flex;
   align-items: center;
-  gap: var(--space-2);
-  flex: 1;
+  gap: var(--space-3);
   width: 100%;
-  padding: var(--space-3);
-  border: 1px solid var(--color-border-default);
-  border-radius: var(--radius-lg);
-  background: var(--color-bg-muted);
-  color: var(--color-text-primary);
-  font-size: var(--text-sm);
-  cursor: pointer;
-  transition: background var(--transition-fast), color var(--transition-fast), border-color var(--transition-fast);
+  min-height: 58px;
+  padding: var(--space-2) var(--space-3);
+  text-align: left;
 }
 
-.session-dropdown__multiview:hover:not(:disabled) {
-  color: var(--color-accent);
-  border-color: var(--color-accent);
-}
+.multiview-current { padding-right: 0; }
+.multiview-current > svg, .multiview-open > svg { flex: none; color: var(--split-ink); }
+.multiview-details { display: grid; flex: 1; min-width: 0; gap: 2px; }
+.multiview-title { display: flex; flex-wrap: wrap; align-items: center; gap: 2px var(--space-2); font-size: 0.9375rem; font-weight: 600; }
+.multiview-title > span { display: inline-flex; align-items: center; gap: 2px; font-size: var(--text-xs); color: var(--split-ink); }
+.multiview-members { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: color-mix(in srgb, currentColor 80%, transparent); }
+.multiview-current > button { display: grid; place-items: center; flex: none; border-left: 1px solid var(--color-glow-accent); border-radius: 0; }
+.session-dropdown__multiview .multiview-remove { width: 100%; border-top: 1px solid var(--color-glow-accent); }
 
-.session-dropdown__multiview--disabled,
-.session-dropdown__multiview:disabled {
-  /* No colour override: the undefined token this used to name made the
-     declaration invalid at computed-value time, so the element inherited body's
-     --color-text-primary rather than falling back to the base rule below it in
-     the cascade. With the declaration gone the base rule's own
-     --color-text-primary applies — the same colour — and `opacity` below is what
-     dims it. Naming a dim token here instead would darken a control that has
-     shipped light. */
-  cursor: not-allowed;
-  opacity: 0.65;
-}
-
-.session-dropdown__multiview-close {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  padding: 0 var(--space-3);
-  /* No colour override, same as the disabled rule above: this named an undefined
-     token, so nothing on the chain set `color` and body's --color-text-primary is
-     what actually rendered. Naming a dim token here instead would darken an
-     icon-only control that has shipped light — --color-text-dimmed would put it
-     at 2.3:1, under the 3:1 floor for interactive non-text content. */
-  border: 1px solid var(--color-border-default);
-  border-radius: var(--radius-lg);
-  background: transparent;
-  cursor: pointer;
-}
-
-.session-dropdown__multiview-close:hover {
-  color: var(--color-error);
-  border-color: var(--color-error);
-}
+.multiview-picker { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-1); padding: var(--space-2); }
+.multiview-picker > span { flex: auto; padding-left: var(--space-1); }
+.multiview-picker button { padding: 0 var(--space-2); }
+.multiview-picker button:last-child { background: var(--color-accent-muted); border: 1px solid var(--split-ink); }
+.multiview-picker button:disabled { opacity: 0.55; cursor: not-allowed; }
 
 .session-dropdown__multiview-limit {
   display: none;

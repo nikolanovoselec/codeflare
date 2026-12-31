@@ -2,6 +2,41 @@
 
 .session-switcher-wrapper {
   position: relative;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.header-navigation:has(.session-switcher__return) { min-width: 0; }
+.session-switcher-wrapper > .session-switcher { min-width: 0; }
+
+.session-switcher__return {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  min-width: 44px;
+  min-height: 34px;
+  padding: var(--space-1) var(--space-2);
+  border: 1px solid var(--color-glow-accent);
+  border-radius: var(--radius-md);
+  background: var(--color-accent-muted);
+  color: var(--color-text-primary);
+  font: 600 0.9375rem var(--font-mono);
+  cursor: pointer;
+}
+
+/* Expand the touch target without making the switcher taller. */
+.session-switcher__return::after { content: ''; position: absolute; inset: -5px 0; }
+.session-switcher__return svg { color: color-mix(in srgb, var(--color-accent) 64%, currentColor); }
+.session-switcher__return:hover { border-color: var(--color-accent); }
+.session-switcher__return:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+
+@media (max-width: 800px) {
+  .session-switcher__return span { display: none; }
 }
 
 .session-switcher {

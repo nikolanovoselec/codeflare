@@ -38,6 +38,7 @@ interface SessionStatCardProps {
   isActive: boolean;
   resumeDisabled?: boolean;
   activationDisabled?: boolean;
+  multiViewSelected?: boolean;
   onSelect: () => void;
   onStop: () => void;
   onDelete: () => void;
@@ -120,6 +121,7 @@ const SessionStatCard: Component<SessionStatCardProps> = (props) => {
           class="session-stat-card__selector"
           data-testid={`session-stat-card-${props.session.id}-select`}
           aria-label={`${memoryNotMerged() ? 'Resume' : 'Activate'} session ${props.session.name}`}
+          aria-pressed={props.multiViewSelected === undefined ? undefined : props.multiViewSelected ? 'true' : 'false'}
           onClick={select}
         />
       </Show>

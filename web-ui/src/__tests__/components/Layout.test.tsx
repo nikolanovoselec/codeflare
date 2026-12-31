@@ -2638,7 +2638,7 @@ describe('Layout Component / REQ-AUTH-014 (session expiry handling on 401)', () 
       const first = await screen.findByTitle('Pi Chat') as HTMLIFrameElement;
       const updateFirst = loadChatPresence(first);
       fireEvent.click(screen.getByTestId('session-switcher'));
-      fireEvent.click(screen.getByRole('button', { name: 'Launch MultiView' }));
+      fireEvent.click(within(screen.getByTestId('session-dropdown')).getByRole('button', { name: 'Return to MultiView' }));
       const grid = await screen.findByTestId('terminal-grid');
       await waitFor(() => expect(within(grid).getAllByTitle('Pi Chat')).toHaveLength(2));
       const second = within(grid).getAllByTitle('Pi Chat').find(frame => frame !== first) as HTMLIFrameElement;
@@ -2739,10 +2739,12 @@ describe('Layout Component / REQ-AUTH-014 (session expiry handling on 401)', () 
       render(() => <Layout />);
       const switcher = await screen.findByTestId('session-switcher');
       fireEvent.click(switcher);
-      fireEvent.click(screen.getByRole('button', { name: 'Launch MultiView' }));
+      fireEvent.click(within(screen.getByTestId('session-dropdown')).getByRole('button', { name: 'Return to MultiView' }));
       expect(screen.getByTestId('session-switcher-name')).toHaveTextContent('MultiView #1');
-      if (!screen.queryByRole('button', { name: 'Close MultiView' })) fireEvent.click(switcher);
-      fireEvent.click(screen.getByRole('button', { name: 'Close MultiView' }));
+      fireEvent.click(screen.getByTestId('session-switcher'));
+      expect(screen.getByText('Current')).toBeVisible();
+      fireEvent.click(screen.getByRole('button', { name: 'MultiView options' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Remove layout' }));
       await waitFor(() => expect(screen.queryByTestId('session-switcher')).not.toBeInTheDocument());
     } finally {
       vi.mocked(terminalWorkspaceStore.getMultiViewCapacity).mockReturnValue(0);
