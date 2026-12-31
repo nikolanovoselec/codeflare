@@ -271,14 +271,14 @@ const Layout: Component<LayoutProps> = (props) => {
     const generation = piWebGeneration();
     return id && generation && generation > 0 ? observePi(id, generation) : undefined;
   });
+  const submittingInterruptedChat = (active: PiObserver) => {
+    const interrupted = interruptedChat.get(active.id);
+    return interrupted?.generation === active.generation && interrupted.submitting === active.scope && active.scope.mutation();
+  };
   createEffect(() => showTerminal() ? activePi() : undefined, active => {
-    if (!active) return;
     // The pending command kept this observer alive across navigation, so
     // returning won't trigger its initial read. Recheck without resubmitting.
-    const interrupted = interruptedChat.get(active.id);
-    if (interrupted?.generation === active.generation && interrupted.submitting === active.scope && active.scope.mutation()) {
-      void active.scope.refresh();
-    }
+    if (active && submittingInterruptedChat(active)) void active.scope.refresh();
   });
   const attachmentFor = (owner: PiObserver, status: PiWebStatus): ChatFrame | undefined => {
     if (!status.chatUrl || !(status.surface === 'chat' || status.target === 'chat' && status.phase === 'opening')) return;
@@ -751,9 +751,18 @@ const Layout: Component<LayoutProps> = (props) => {
   const dashboardWorkspaceMode = () => modeAvailable()
     ? { value: sessionStore.preferences.defaultPiSurface ?? 'terminal' as const, onSelect: saveMode }
     : undefined;
+  const modePendingTarget = () => {
+    const active = activePi();
+    const status = piWebStatus();
+    // A pending target keeps the dropdown inspectable. On return, local
+    // intent alone must not reopen it before the Host reports the switch.
+    if (active && status?.surface === 'terminal' && submittingInterruptedChat(active)
+      && !matchesInterruptedChat(active.id, active.generation, status)) return undefined;
+    return handoffTarget();
+  };
   const sessionWorkspaceMode = () => modeAvailable() && piWebSession()
     ? { value: displayedPi().surface ?? expectedPiSurface() ?? 'terminal' as const,
-      pendingTarget: handoffTarget(),
+      pendingTarget: modePendingTarget(),
       disabled: !canSwitchMode(), onSelect: (target: PiSurface) => {
         if (!modeAvailable() || !canSwitchMode()) return;
         piWeb()?.select(target);
