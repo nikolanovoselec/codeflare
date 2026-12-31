@@ -3,7 +3,7 @@
 # Operators
 
 <a id="domain-dependencies"></a>
-Enterprise-only Operator identity, installation, admission, execution, confinement, persistence, webhook and user-surface contracts. This is the owner of generic runtime requirements; application requirements reside in their operator repositories. Existing authentication, enterprise authorization, session admission/lifecycle, storage, setup and provider routing remain their own authorities: Operator restrictions can narrow but never extend those permissions. Root sessions and existing human/local-review behavior remain unchanged. Required merge-check activation remains out of scope.
+Operator identity, installation, admission, execution, confinement, persistence, webhook and user-surface contracts. Dispatcher supports Enterprise and onboarding. Conductor, boundary Actions and webhooks remain Enterprise-only. This is the owner of generic runtime requirements; application requirements reside in their operator repositories. Existing authentication, enterprise authorization, session admission/lifecycle, storage, setup and provider routing remain their own authorities: Operator restrictions can narrow but never extend those permissions. Root sessions and existing human/local-review behavior remain unchanged. Required merge-check activation remains out of scope.
 
 **Domain owner:** Backend (Worker), container host and enterprise frontend
 
@@ -18,7 +18,7 @@ Historical evidence is not current-head or deployment acceptance. The normative 
 <a id="req-operator-001-verified-human-access-claims"></a>
 ### REQ-OPERATOR-001: Verified human Access claims
 
-**Intent:** The platform can distinguish a verified human Access credential from other supported authentication modes and retain its real expiry without changing existing authentication behavior.
+**Intent:** The platform verifies the deployment’s human credential, keeps its original expiry and rejects substitution without changing ordinary login behavior.
 
 **Applies To:** User
 
@@ -27,7 +27,7 @@ Historical evidence is not current-head or deployment acceptance. The normative 
 1. A reusable verifier returns subject, email, issuer, audiences, issued-at and expiry from a signed, valid human Access application token; it returns no raw credential. <!-- @impl: src/lib/jwt.ts::verifyHumanAccessJWT --> <!-- @test: src/__tests__/lib/jwt.test.ts (REQ-OPERATOR-001: verified human Access context) -->
 2. Missing/empty human subject or email, a non-application token, or service-token provenance is rejected even if the token otherwise passes existing email authentication. <!-- @impl: src/lib/jwt.ts::verifyHumanAccessJWT --> <!-- @test: src/__tests__/lib/jwt.test.ts (REQ-OPERATOR-001: verified human Access context) -->
 3. Invalid signature, issuer, audience, expiration, issued-at or not-before claims fail closed under the same validation rules as the existing email API. <!-- @impl: src/lib/jwt.ts::verifyHumanAccessJWT --> <!-- @test: src/__tests__/lib/jwt.test.ts (REQ-OPERATOR-001: verified human Access context) -->
-4. Existing email verification and its callers retain their current accepted claim shape and results; stricter operator eligibility does not narrow ordinary authentication. <!-- @impl: src/lib/jwt.ts::verifyAccessJWT --> <!-- @test: src/__tests__/lib/jwt.test.ts (JWT verification / REQ-AUTH-003 (CF Access JWT validation + JWKS caching)) -->
+4. Enterprise requires verified Access. Only onboarding accepts the app-signed session for an active account. Bind its numeric GitHub subject to the issuer and login application, never to a supplied identity or Enterprise group. Reject service auth, unsupported deployments and cross-mode credentials. <!-- @impl: src/lib/operator-identity.ts::requireOperatorPrincipal --> <!-- @test: src/__tests__/operators/onboarding-identity.test.ts (binds the signed GitHub subject to its own issuer and audience and never trusts posted Access headers) --> Existing email verification and its callers retain their current accepted claim shape and results; stricter operator eligibility does not narrow ordinary authentication. <!-- @impl: src/lib/jwt.ts::verifyAccessJWT --> <!-- @test: src/__tests__/lib/jwt.test.ts (JWT verification / REQ-AUTH-003 (CF Access JWT validation + JWKS caching)) -->
 
 **Constraints:**
 
@@ -56,8 +56,8 @@ Historical evidence is not current-head or deployment acceptance. The normative 
 1. Each activity retains only its invoking human's verified authority and pinned operator, artifact and policy identity. <!-- @impl: src/operators/execution-context.ts::createOperatorExecutionContext --> <!-- @test: src/__tests__/operators/execution-context.test.ts (REQ-OPERATOR-003: protected verified execution context) -->
 2. Child input cannot select a principal, bucket, policy or credential. <!-- @impl: src/operators/activity.ts::OperatorDispatcherCapability --> <!-- @impl: src/operators/activity.ts::dispatcherOperation --> <!-- @test: src/__tests__/operators/dispatcher-production.test.ts (REQ-OPERATOR-047: malformed $name is operation-local and permits a corrected authorized source) --> <!-- @impl: src/operators/execution-context.ts::createOperatorExecutionContext --> <!-- @test: src/__tests__/operators/execution-context.test.ts (REQ-OPERATOR-003: protected verified execution context) --> <!-- @test: src/__tests__/operators/execution-context.test.ts (refuses child-supplied %s rather than minting execution authority) -->
 3. Reauthentication requires the same human provenance. <!-- @impl: src/operators/execution-context.ts::reauthenticateOperatorExecution --> <!-- @impl: src/operators/activity.ts::reauthenticate --> <!-- @test: src/__tests__/operators/execution-context.test.ts (allows only the same human and issuer to replace authority without changing pinned identities) --> <!-- @test: src/__tests__/operators/activity-state.test.ts (persists protected parent identity without exposing credentials and permits same-owner reauthentication) -->
-4. Human-authority expiry blocks new protected work and uploads. <!-- @impl: src/operators/activity.ts::beginDrive --> <!-- @impl: src/operators/activity.ts::authorizeSyncWrite --> <!-- @impl: src/operators/activity.ts::recordSyncUploaded --> <!-- @test: src/__tests__/operators/activity-state.test.ts (REQ-OPERATOR-003 AC4: shorter reauthentication fences prepared uploads but preserves sealed replies) --> <!-- @test: src/__tests__/operators/activity-state.test.ts (queues authorized intent only when registry artifact and policy identities match) --> <!-- @test: src/__tests__/operators/execution-context.test.ts (REQ-OPERATOR-003: protected verified execution context) -->
-5. Public activity projections expose no credential. <!-- @impl: src/operators/execution-context.ts::projectOperatorExecution --> <!-- @test: src/__tests__/operators/execution-context.test.ts (REQ-OPERATOR-003: protected verified execution context) -->
+4. Human-authority expiry blocks new protected work and uploads. Recheck the sealed onboarding credential against the original subject and active account before effects and scheduling. Role or account revocation cannot be bypassed with a refreshed session. <!-- @impl: src/lib/operator-identity.ts::recheckOperatorSession --> <!-- @impl: src/operators/operator-runtime-capability.ts::authorizeDispatcherPlan --> <!-- @test: src/__tests__/operators/dispatcher-source-identity.test.ts (REQ-OPERATOR-003: blocking an onboarding owner after preparation stops the next source read) --> <!-- @test: src/__tests__/operators/application-schedule.test.ts (REQ-OPERATOR-003: revoking the onboarding owner before a due delivery prevents admission) --> <!-- @impl: src/operators/activity.ts::beginDrive --> <!-- @impl: src/operators/activity.ts::authorizeSyncWrite --> <!-- @impl: src/operators/activity.ts::recordSyncUploaded --> <!-- @test: src/__tests__/operators/activity-state.test.ts (REQ-OPERATOR-003 AC4: shorter reauthentication fences prepared uploads but preserves sealed replies) --> <!-- @test: src/__tests__/operators/activity-state.test.ts (queues authorized intent only when registry artifact and policy identities match) --> <!-- @test: src/__tests__/operators/execution-context.test.ts (REQ-OPERATOR-003: protected verified execution context) -->
+5. Public activity projections expose no credential. The parent encrypts exactly one credential and never forwards an onboarding cookie as an Access assertion. <!-- @test: src/__tests__/operators/onboarding-identity.test.ts (REQ-OPERATOR-003: reopens only encrypted session authority and rechecks account, role and original subject) --> <!-- @impl: src/operators/execution-context.ts::projectOperatorExecution --> <!-- @test: src/__tests__/operators/execution-context.test.ts (REQ-OPERATOR-003: protected verified execution context) -->
 
 **Constraints:** Child code receives no raw human credential.
 
@@ -452,7 +452,7 @@ Historical evidence is not current-head or deployment acceptance. The normative 
 <a id="req-operator-013-enterprise-operator-administration-authorization"></a>
 ### REQ-OPERATOR-013: Enterprise operator administration authorization
 
-**Intent:** Only the Enterprise managed release catalog can mutate operator installations; the old test registration HTTP surface is gone.
+**Intent:** Only the authorized managed release catalog can mutate operator installations; the old test registration HTTP surface is gone.
 
 **Applies To:** Admin
 
@@ -608,7 +608,7 @@ Historical evidence is not current-head or deployment acceptance. The normative 
 
 **Acceptance Criteria:**
 
-1. Platform-managed users and groups may manage only owned operators within the configured ceiling. <!-- @impl: src/lib/access.ts::canManageOperator --> <!-- @impl: src/operators/registry.ts::withinManagementCeiling --> <!-- @test: src/__tests__/operators/operator-access.test.ts (REQ-OPERATOR-045) -->
+1. Platform-managed users and verified Enterprise groups may manage only assigned operators within the configured ceiling. Onboarding is restricted to Dispatcher and individual grants. Profile, management, activation, history, diagnostics and recovery share the same verified human boundary and retain CSRF protection. <!-- @impl: src/lib/operator-identity.ts::requireOperatorPrincipal --> <!-- @test: src/__tests__/routes/operator-onboarding.test.ts (REQ-OPERATOR-045: onboarding profile, owner history, CSRF, admin and revocation use the same verified account) --> <!-- @impl: src/lib/access.ts::canManageOperator --> <!-- @impl: src/operators/registry.ts::withinManagementCeiling --> <!-- @test: src/__tests__/operators/operator-access.test.ts (REQ-OPERATOR-045) -->
 2. Invocation is a separate grant; managers do not gain another user's activities and invokers cannot mutate management state. <!-- @impl: src/lib/access.ts::canInvokeOperator --> <!-- @impl: src/operators/registry.ts::getOwnedActivity --> <!-- @impl: src/routes/operator-management.ts::managed --> <!-- @test: src/__tests__/operators/operator-access.test.ts (REQ-OPERATOR-045) -->
 3. Live verified identity controls interactive and non-delegated authorization; absent memberships grant no group authority, while malformed identity, revocation, expiry or unavailable verification withholds access. Explicit application-schedule delegation follows [REQ-OPERATOR-061](#req-operator-061-authorized-application-triggers-and-coordination), rather than live Cloudflare session checks. <!-- @impl: src/operators/application-schedule.ts::activateApplicationSchedule --> <!-- @impl: src/operators/registry.ts::activateApplicationSchedule --> <!-- @test: src/__tests__/operators/application-schedule.test.ts (never refreshes original authority through live SSO and stops at the original deadline) --> <!-- @test: src/__tests__/lib/operator-grants.test.ts (captures routing labels separately from stable ACL IDs on the same verified identity) --> <!-- @test: src/__tests__/lib/operator-grants.test.ts (never captures an outage or malformed/foreign identity as verified empty membership) --> <!-- @impl: src/operators/operator-runtime-capability.ts::authorizeDispatcherPlan --> <!-- @test: src/__tests__/operators/dispatcher-source-identity.test.ts (REQ-OPERATOR-045/047: %s withholds source and model work as unavailable, not revocation) --> <!-- @test: src/__tests__/operators/application-schedule.test.ts (dependency unavailability consumes only the due tick and reports unconfirmed without inventing a retry) --> <!-- @impl: src/lib/access.ts::requireOperatorHumanContext --> <!-- @test: src/__tests__/operators/operator-live-identity.test.ts (REQ-OPERATOR-045: distinguishes missing credential/configuration, invalid JWT and mismatched verified principal without revealing them) --> <!-- @impl: src/lib/access.ts::resolveOperatorGroupIdentity --> <!-- @impl: src/lib/access.ts::operatorAccessSessionCurrent --> <!-- @impl: src/routes/operator-management.ts::managementContext --> <!-- @test: src/__tests__/operators/operator-access.test.ts (REQ-OPERATOR-045) --> <!-- @test: src/__tests__/operators/dispatcher-source-identity.test.ts (REQ-OPERATOR-045/047: current Access identity gates Dispatcher GET source receipts) -->
 4. Identity choices contain configured users and currently verified issuer-bound groups, not unresolved labels or a full directory for non-admin managers. <!-- @impl: src/routes/operator-management.ts::app --> <!-- @test: src/__tests__/operators/operator-access.test.ts (projects only verified configured identity options and authorized limits to eligible managers, not Access credentials) -->
@@ -2498,7 +2498,7 @@ Relocated to [the Dispatcher application specification](https://github.com/nikol
 
 **Acceptance Criteria:**
 
-1. The Enterprise Administration Operators link opens the Operator catalog; legacy Administration Operators bookmarks reach that same catalog instead of the old Endpoint URL editor. <!-- @impl: web-ui/src/components/admin/AdministrationLayout.tsx::AdministrationLayout --> <!-- @impl: web-ui/src/App.tsx::App --> <!-- @test: web-ui/src/__tests__/components/AdministrationLayout.test.tsx (renders the %s navigation) --> <!-- @test: web-ui/src/__tests__/operators/operator-management.test.tsx (opens the installed release catalog) -->
+1. The Enterprise and onboarding Administration Operators link opens the authorized Operator catalog; <!-- @test: web-ui/src/__tests__/components/App.test.tsx (opens the authorized onboarding management page without changing deployment mode) --> legacy Administration Operators bookmarks reach that same catalog instead of the old Endpoint URL editor. <!-- @impl: web-ui/src/components/admin/AdministrationLayout.tsx::AdministrationLayout --> <!-- @impl: web-ui/src/App.tsx::App --> <!-- @test: web-ui/src/__tests__/components/AdministrationLayout.test.tsx (renders the %s navigation) --> <!-- @test: web-ui/src/__tests__/operators/operator-management.test.tsx (opens the installed release catalog) -->
 2. The catalog presents release registration, installation configuration, promotion and enablement as separate controls, with server-side grants rather than navigation as authority. <!-- @impl: web-ui/src/components/OperatorManagement.tsx::OperatorManagement --> <!-- @test: web-ui/src/__tests__/operators/operator-management.test.tsx (REQ-OPERATOR-049) -->
 3. Newly registered managed operators cannot start until separately approved and enabled. <!-- @impl: src/operators/registry.ts::registerManagement --> <!-- @test: src/__tests__/operators/operator-promotion.test.ts (REQ-OPERATOR-046) -->
 4. Conflicts require explicit reconciliation, and management mutations are never replayed automatically. <!-- @impl: web-ui/src/api/operator-management.ts::request --> <!-- @test: web-ui/src/__tests__/operators/operator-management.test.tsx (REQ-OPERATOR-049) -->
@@ -2508,7 +2508,7 @@ Relocated to [the Dispatcher application specification](https://github.com/nikol
 
 **Constraints:**
 
-- The catalog and its APIs are enterprise-only; SaaS has no legacy administration API.
+- The catalog and its APIs are restricted to eligible Enterprise or onboarding users. SaaS and default mode have no Operator APIs.
 - Secret readback is prohibited.
 - The retired Gate 1 editor is not reinstated.
 
@@ -2859,7 +2859,7 @@ Relocated to [the Dispatcher application specification](https://github.com/nikol
 
 **Constraints:**
 
-- Data routes are enterprise-only.
+- Data routes require verified Enterprise or onboarding authority.
 - Data routes are owner-scoped.
 
 **Priority:** P0
@@ -2892,7 +2892,7 @@ Relocated to [the Dispatcher application specification](https://github.com/nikol
 - Business completion is independent of physical resource deletion.
 - Shared Flue provides no per-installation release acknowledgement.
 - A summary refresh cannot admit work, retry cleanup, extend authority, migrate a journal or consume a result.
-- Enterprise-only owner authorization and safe summary fields remain mandatory.
+- Verified owner authorization and safe summary fields remain mandatory in both supported modes.
 
 **Priority:** P0
 
@@ -3045,7 +3045,7 @@ Relocated to [the Dispatcher application specification](https://github.com/nikol
 
 - Profile shows Operators only on overflow. Eligible workspace utilities overflow in the order VS Code, Operators, Vault and return in reverse. <!-- @test: web-ui/src/__tests__/components/Header.test.tsx (moves VS Code, Operators, then Vault into Profile and restores them in reverse order) --> <!-- @impl: web-ui/src/components/Header.tsx::Header --> <!-- @test: web-ui/src/__tests__/components/Header.test.tsx (REQ-OPERATOR-040: keeps Operators in the header but not in the Enterprise account menu) -->
 - In Profile, the Operators icon and label align with the Usage row. <!-- @impl: web-ui/src/components/OperatorActivityButton.tsx::renderTrigger --> <!-- @manual: documentation/lanes/terminal-and-ide.md#workspace-header-acceptance -->
-- The control is enterprise-only. Route authorization remains under [REQ-OPERATOR-049 AC1](#req-operator-049-operators-management-interface).
+- The control requires a verified Operator profile in Enterprise or onboarding. <!-- @test: web-ui/src/__tests__/components/Header.test.tsx (REQ-OPERATOR-040: shows the operator control for eligible onboarding users without Enterprise mode) --> Route authorization remains under [REQ-OPERATOR-049 AC1](#req-operator-049-operators-management-interface).
 
 **Priority:** P0
 
@@ -3093,7 +3093,7 @@ Relocated to [the Dispatcher application specification](https://github.com/nikol
 
 **Acceptance Criteria:**
 
-1. The existing Enterprise trigger opens the anchored dropdown with persistent Runs/Installed segments and nested back navigation. Preserve keyboard/outside dismissal, focus return, responsive bottom-sheet placement, and width-change dismissal; the navigation fence keeps locked/pending views open and repositions them on resize. <!-- @impl: web-ui/src/components/OperatorActivityButton.tsx::OperatorActivityButton --> <!-- @test: web-ui/src/__tests__/components/OperatorDropdown.test.tsx (AC1/8: keeps segments and nested navigation in the existing dialog without preparing work on opening) --> <!-- @manual: Operator dropdown visual acceptance -->
+1. The authorized Operator trigger opens the anchored dropdown with persistent Runs/Installed segments and nested back navigation. Preserve keyboard/outside dismissal, focus return, responsive bottom-sheet placement, and width-change dismissal; the navigation fence keeps locked/pending views open and repositions them on resize. <!-- @impl: web-ui/src/components/OperatorActivityButton.tsx::OperatorActivityButton --> <!-- @test: web-ui/src/__tests__/components/OperatorDropdown.test.tsx (AC1/8: keeps segments and nested navigation in the existing dialog without preparing work on opening) --> <!-- @manual: Operator dropdown visual acceptance -->
 2. Runs and Installed present up to five entries per page through identical `LOAD 5 MORE` and `NEWER 5` navigation, including pages with no search matches. <!-- @impl: web-ui/src/components/OperatorActivityPages.tsx::OperatorActivityPages --> <!-- @test: web-ui/src/__tests__/components/OperatorDropdown.test.tsx (AC2: %s uses identical five-entry navigation through every row and back) -->
 3. Safe optional pinned-version and outcome-count metadata can accompany owner summaries without result-body fetching for each row. Missing metadata is unavailable, not zero; execution completion and merge outcomes remain distinct. <!-- @test: web-ui/src/__tests__/api/operator-activities.test.ts (REQ-OPERATOR-086 AC3: paging summary rows uses only summary and acknowledgement endpoints) --> <!-- @test: src/__tests__/operators/activity-state.test.ts (projects pinned version and complete outcome quantities without exposing result bodies) --> <!-- @test: src/__tests__/operators/activity-state.test.ts (does not manufacture outcome counts for missing, foreign or malformed result data) --> <!-- @test: src/__tests__/operators/activity-state.test.ts (projects only completed application metadata through cold reconstruction and registry retention: %j) --> <!-- @test: src/__tests__/operators/activity-state.test.ts (omits $name application metadata without fallback or lifecycle/result changes) --> <!-- @test: src/__tests__/operators/activity-state.test.ts (omits metadata for nonobject application result %j) --> <!-- @test: src/__tests__/operators/activity-state.test.ts (does not treat valid metadata as completion or authorization for %s application work) --> <!-- @impl: src/operators/browser-activity.ts::parseOperatorResultSummary --> <!-- @impl: src/operators/activity.ts::getBrowserSummary --> <!-- @impl: web-ui/src/api/operator-activities.ts::operatorActivitySummarySchema --> <!-- @impl: web-ui/src/components/OperatorActivityButton.tsx::OperatorActivityButton -->
 4. Detail exposes only validated repository, pull-request and comment links. Untrusted repository paths or opaque URLs never become links. <!-- @impl: web-ui/src/components/OperatorActivityResult.tsx::OperatorActivityResult --> <!-- @test: web-ui/src/__tests__/components/OperatorDropdown.test.tsx (AC4: exposes full bounded multiline assessments and safe PR links without treating SDK release as physical cessation) --> <!-- @test: web-ui/src/__tests__/components/OperatorDropdown.test.tsx (AC4: never creates external assessment links from an untrusted repository path or opaque URL) -->
@@ -3283,7 +3283,7 @@ Relocated to [the Dispatcher application specification](https://github.com/nikol
 
 **Constraints:**
 
-- Data routes are enterprise-only and owner-scoped.
+- Data routes are owner-scoped in both supported modes.
 - Summary repair stays within the original owner scope.
 - Neither diagnostics nor result reads contact Flue.
 
@@ -3313,7 +3313,7 @@ Relocated to [the Dispatcher application specification](https://github.com/nikol
 
 **Constraints:**
 
-- Mutation routes are enterprise-only.
+- Mutation routes require Enterprise or onboarding authority.
 - Mutation routes are owner-scoped.
 
 **Priority:** P0
@@ -3329,14 +3329,14 @@ Relocated to [the Dispatcher application specification](https://github.com/nikol
 <a id="req-operator-033-activity-surface-resilience"></a>
 ### REQ-OPERATOR-033: Activity surface resilience
 
-**Intent:** The owned-activity surface remains absent outside enterprise mode and usable across interaction states.
+**Intent:** The owned-activity surface remains absent without a verified Operator profile and usable across interaction states.
 
 **Applies To:** User
 
 **Acceptance Criteria:**
 
-1. Non-enterprise mode renders no operator UI. <!-- @impl: web-ui/src/components/OperatorActivityButton.tsx::OperatorActivityButton --> <!-- @test: web-ui/src/__tests__/components/OperatorActivityButton.test.tsx (REQ-OPERATOR-027: operator activity header control) -->
-2. Non-enterprise mode issues no operator data request. <!-- @impl: web-ui/src/components/OperatorActivityButton.tsx::OperatorActivityButton --> <!-- @test: web-ui/src/__tests__/components/OperatorActivityButton.test.tsx (REQ-OPERATOR-027: operator activity header control) -->
+1. Unsupported modes render no operator UI. <!-- @impl: web-ui/src/components/OperatorActivityButton.tsx::OperatorActivityButton --> <!-- @test: web-ui/src/__tests__/components/OperatorActivityButton.test.tsx (REQ-OPERATOR-027: operator activity header control) -->
+2. Unsupported modes issue no operator data request. <!-- @impl: web-ui/src/components/OperatorActivityButton.tsx::OperatorActivityButton --> <!-- @test: web-ui/src/__tests__/components/OperatorActivityButton.test.tsx (REQ-OPERATOR-027: operator activity header control) -->
 3. Keyboard and focus behavior remains usable. <!-- @impl: web-ui/src/components/OperatorActivityButton.tsx::OperatorActivityButton --> <!-- @test: web-ui/src/__tests__/components/OperatorActivityButton.test.tsx (REQ-OPERATOR-027: operator activity header control) --> <!-- @test: web-ui/src/__tests__/components/OperatorActivityButton.test.tsx (REQ-OPERATOR-033 AC3: moves focus into the portalled panel and returns it to the trigger on dismissal) -->
 4. Stale, loading and error states remain distinguishable and recoverable. <!-- @impl: web-ui/src/components/OperatorActivityButton.tsx::OperatorActivityButton --> <!-- @test: web-ui/src/__tests__/components/OperatorActivityButton.test.tsx (REQ-OPERATOR-033 AC4: failed manual detail refresh is unavailable until explicit retry) -->
 5. The activity surface remains usable on mobile. <!-- @impl: web-ui/src/components/OperatorActivityButton.tsx::OperatorActivityButton --> <!-- @manual: Verify the opened activity surface, controls and scrolling at a mobile viewport; inline-style assertions are not visual acceptance. -->
@@ -4091,7 +4091,7 @@ Current retained release metadata includes verified `tagName?: string` and `publ
 <a id="management-api"></a>
 ### Management API
 
-All routes are Enterprise-only and reauthorize server-side. Unknown fields fail validation. List results are authorization-filtered and use `{ items, cursor }` with default 50/max 100.
+Dispatcher routes support Enterprise and onboarding and reauthorize server-side. Only Enterprise permits Conductor, group grants and boundary workflow enrollment. Unknown fields fail validation. List results are authorization-filtered and use `{ items, cursor }` with default 50/max 100.
 
 One admin-owned control record lives in the existing OperatorRegistry:
 

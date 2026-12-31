@@ -38,7 +38,7 @@ beforeEach(() => {
   getAdminConfiguration.mockResolvedValue({ mode: 'enterprise', revision: 1, applicableSections: [], sections: { domain: {} } });
   getUser.mockResolvedValue({
     email: 'manager@example.test', authenticated: true, bucketName: 'operators', role: 'user',
-    enterpriseMode: true, operatorManagementEligible: true, saasMode: false, onboardingComplete: true, accessTier: 'advanced',
+    enterpriseMode: true, operatorsAvailable: true, operatorManagementEligible: true, saasMode: false, onboardingComplete: true, accessTier: 'advanced',
   });
   vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const request = input instanceof Request ? input : new Request(input, init);
@@ -102,7 +102,7 @@ describe('REQ-OPERATOR-049: /operators management interface', () => {
 
   it('uses Enterprise Administration navigation for admins while preserving manager access', async () => {
     getUser.mockResolvedValue({ email: 'admin@example.test', authenticated: true, bucketName: 'operators', role: 'admin',
-      enterpriseMode: true, operatorManagementEligible: true, saasMode: false, onboardingComplete: true });
+      enterpriseMode: true, operatorsAvailable: true, operatorManagementEligible: true, saasMode: false, onboardingComplete: true });
     render(() => <App />);
 
     const navigation = await screen.findByRole('navigation', { name: 'Administration' });

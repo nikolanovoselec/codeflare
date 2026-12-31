@@ -952,6 +952,7 @@ export class OperatorActivity extends Agent {
         state.intent.activityId)) return false;
       if (!await this.boundaryClaimCurrent(state)) return false;
       const sealed = await openOperatorExecutionAccess(state.executionContext, this.#appEnv);
+      if (sealed.accessJwt === undefined) return false;
       const current = await requireOperatorHumanContext(new Request('https://codeflare.invalid/', {
         headers: { 'cf-access-jwt-assertion': sealed.accessJwt },
       }), this.#appEnv, sealed.human.email);
@@ -3441,7 +3442,8 @@ export class OperatorActivity extends Agent {
       if (operation.path === '/v1/dispatcher/receipt' || operation.path === '/v1/dispatcher/resolve') {
         const receiptAuthorized = async () => {
           const { authority, delegation } = await authorizeDispatcherPlan(plan, this.#appEnv, 'fetch');
-          return !!delegation || operatorAccessSessionCurrent(authority.human, authority.accessJwt);
+          // The onboarding account and original session were just reverified by authorizeDispatcherPlan.
+          return !!delegation || authority.sessionJwt !== undefined || operatorAccessSessionCurrent(authority.human, authority.accessJwt);
         };
         if (!await receiptAuthorized()) return denied('authority-unverified');
         const value = operation.body as { operationId: string; requestDigest?: string;

@@ -181,7 +181,7 @@ const AppContent: Component = () => {
       setUserSubscriptionTier(user.subscriptionTier);
       setOnboardingActive(user.onboardingActive);
       setEnterpriseMode(user.enterpriseMode);
-      sessionStore.setEnterpriseMode(user.enterpriseMode === true);
+      sessionStore.setEnterpriseMode(user.enterpriseMode === true, user.operatorsAvailable === true);
       sessionStore.setSaasMode(user.saasMode === true);
       sessionStore.setAllowedAgents(user.allowedAgents
         ?? (user.enterpriseMode ? ENTERPRISE_AGENT_TYPES : AGENT_OPTIONS.map((agent) => agent.type)));
@@ -427,7 +427,7 @@ const OperatorManagementRoute: Component = () => {
     try {
       const current = await getUser();
       if (isDisposed(owner)) return;
-      if (current.enterpriseMode !== true || (current.role !== 'admin' && current.operatorManagementEligible !== true)) {
+      if (current.operatorsAvailable !== true || current.operatorManagementEligible !== true) {
         window.location.href = '/app/';
         return;
       }

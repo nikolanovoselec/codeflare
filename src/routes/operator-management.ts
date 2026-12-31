@@ -3,7 +3,7 @@ import { bodyLimit } from 'hono/body-limit';
 import { z } from 'zod';
 import type { Env } from '../types';
 import { authMiddleware, type AuthVariables } from '../middleware/auth';
-import { authenticateRequest, requireOperatorHumanContext, canManageOperator, hasOperatorManagementEligibility, parseAccessGroups, loadEnterpriseRouteConfig, canInvokeOperator } from '../lib/access';
+import { authenticateRequest, canManageOperator, hasOperatorManagementEligibility, parseAccessGroups, loadEnterpriseRouteConfig, canInvokeOperator } from '../lib/access';
 import { getAllUsers } from '../lib/access-policy';
 import { SETUP_KEYS } from '../lib/kv-keys';
 import { operatorCapabilityChoices } from '../operators/distribution';
@@ -15,7 +15,7 @@ import { MAX_SOURCE_RESPONSE_BYTES, sourceResponseBytes } from '../operators/dis
 import { MAX_INFERENCE_REQUEST_BYTES } from '../operators/dispatcher-inference-limits';
 import { pickDispatcherCapacities } from '../operators/dispatcher-capacity-limits';
 import { dispatcherCapacityShape } from '../operators/dispatcher-capacity-schema';
-import { isEnterpriseMode } from '../lib/subscription';
+import { operatorDeployment, requireOperatorPrincipal, type OperatorPrincipal } from '../lib/operator-identity';
 import { AppError, ValidationError } from '../lib/error-types';
 import { parseJsonBody } from '../lib/request-helpers';
 import { createLogger } from '../lib/logger';
@@ -78,7 +78,7 @@ const controlsBody = z.strictObject({ revision: z.number().int().nonnegative().m
     enabled: z.literal(false),
   })).max(100).optional() });
 
-type HumanContext = Awaited<ReturnType<typeof requireOperatorHumanContext>> & { controls: ManagementControls; platformAdmin: boolean };
+type HumanContext = OperatorPrincipal & { controls: ManagementControls; platformAdmin: boolean };
 type Variables = AuthVariables & { operatorHuman: HumanContext; registry: DurableObjectStub<OperatorRegistry> };
 type RouteEnv = { Bindings: Env; Variables: Variables };
 const app = new Hono<RouteEnv>();
@@ -87,7 +87,7 @@ app.use('*', async (c, next) => {
   if (new URL(c.req.url).pathname.endsWith('/options')) c.header('Cache-Control', 'no-store');
   return next();
 });
-app.use('*', async (c, next) => isEnterpriseMode(c.env) ? next() : c.notFound());
+app.use('*', async (c, next) => operatorDeployment(c.env) ? next() : c.notFound());
 app.use('*', authMiddleware);
 app.use('*', async (c, next) => {
   if (!c.env.OPERATOR_REGISTRY) throw new AppError('UNAVAILABLE', 503, 'Operator management unavailable');
@@ -136,10 +136,11 @@ async function managementContext(c: Context<RouteEnv>, fresh = false): Promise<H
   // issuer-bound management grants. Legacy display-name admin groups do not
   // confer authority on this surface.
   const user = fresh ? (await authenticateRequest(c.req.raw, c.env)).user : c.get('user');
-  const context = await requireOperatorHumanContext(c.req.raw, c.env, user.email,
+  const context = await requireOperatorPrincipal(c.req.raw, c.env, user.email,
     c.req.path.endsWith('/options') || c.req.path.endsWith('/enable'));
   const platformAdmin = user.role === 'admin';
   const controls = await c.get('registry').getManagementControls();
+  if (context.sessionJwt !== undefined && (controls.managers.groups.length || controls.boundaryActions?.length)) denied();
   if (!platformAdmin && !hasOperatorManagementEligibility(context.human, controls.managers)) denied();
   return { ...context, controls, platformAdmin };
 }
@@ -157,6 +158,7 @@ function authority(c: Context<RouteEnv>, operator: ManagementOperatorProjection,
 async function managed(c: Context<RouteEnv>, operatorId: string): Promise<ManagementOperatorProjection> {
   if (!ID.test(operatorId)) denied();
   const operator = result(await c.get('registry').getManagementOperator(operatorId));
+  if (c.get('operatorHuman').sessionJwt !== undefined && operator.profile !== 'dispatcher') denied();
   if (!scopedManager(c.get('operatorHuman'), operator)) denied();
   return operator;
 }
@@ -189,7 +191,9 @@ function query(c: Context<RouteEnv>) {
   const profile = c.req.query('profile'); const realm = c.req.query('realm'); const state = c.req.query('state'); const search = c.req.query('query');
   if ((profile !== undefined && profile !== 'conductor' && profile !== 'dispatcher') || (realm !== undefined && realm !== 'internal' && realm !== 'external')
     || (state !== undefined && state !== 'enabled' && state !== 'disabled') || (search !== undefined && (search.length > 256 || !search.trim()))) throw new ValidationError('Invalid operator catalog query');
-  return { limit, cursor, profile, realm, state, search: search?.trim().toLowerCase() };
+  const onboarding = c.get('operatorHuman').sessionJwt !== undefined;
+  if (onboarding && profile && profile !== 'dispatcher') denied();
+  return { limit, cursor, profile: onboarding ? 'dispatcher' : profile, realm, state, search: search?.trim().toLowerCase() };
 }
 
 type ManualInference = {
@@ -296,7 +300,8 @@ app.get('/options', async c => {
   const context = c.get('operatorHuman');
   const [users, userGroups, adminGroups] = await Promise.all([
     context.platformAdmin ? getAllUsers(c.env.KV).then(entries => entries.map(entry => entry.email)) : Promise.resolve([context.human.email]),
-    c.env.KV.get(SETUP_KEYS.ENTERPRISE_ACCESS_GROUP), c.env.KV.get(SETUP_KEYS.ENTERPRISE_ADMIN_ACCESS_GROUP),
+    context.sessionJwt === undefined ? c.env.KV.get(SETUP_KEYS.ENTERPRISE_ACCESS_GROUP) : null,
+    context.sessionJwt === undefined ? c.env.KV.get(SETUP_KEYS.ENTERPRISE_ADMIN_ACCESS_GROUP) : null,
   ]);
   const configuredGroups = [...new Set([...parseAccessGroups(userGroups), ...parseAccessGroups(adminGroups)])];
   // Environment may contain display names. Only IDs actually observed in this
@@ -316,7 +321,8 @@ app.get('/options', async c => {
   const value = { managedRoutes, inference, users: [...new Set(users.map(user => user.toLowerCase()))].sort(),
     groups: configuredGroups.filter(id => verifiedGroups.has(id)).map(id => ({ issuer: context.human.issuer, id })),
     unresolvedGroups: context.platformAdmin ? configuredGroups.filter(group => !verifiedGroups.has(group)) : [],
-    capabilities: operatorCapabilityChoices, resourceProfileIds: context.controls.ceiling.resourceProfileIds,
+    capabilities: context.sessionJwt === undefined ? operatorCapabilityChoices : ['fetch', 'inference'],
+    resourceProfileIds: context.sessionJwt === undefined ? context.controls.ceiling.resourceProfileIds : [],
     ceiling: context.controls.ceiling };
   if (new TextEncoder().encode(JSON.stringify(value)).byteLength > 64 * 1024) {
     throw new AppError('UNAVAILABLE', 503, 'Operator choices unavailable');
@@ -325,7 +331,7 @@ app.get('/options', async c => {
 });
 
 async function enrollmentContext(c: Context<RouteEnv>) {
-  if (!c.get('operatorHuman').platformAdmin) denied();
+  if (c.get('operatorHuman').sessionJwt !== undefined || !c.get('operatorHuman').platformAdmin) denied();
   const initial = c.get('operatorHuman').human;
   return { env: c.env, registry: c.get('registry'), bucket: c.get('bucketName'), reauthorize: async () => {
     const current = await managementContext(c, true);
@@ -357,6 +363,8 @@ app.get('/access', c => {
 app.post('/access', async c => {
   if (!c.get('operatorHuman').platformAdmin) denied();
   const input = await parseJsonBody(c, controlsBody);
+  if (c.get('operatorHuman').sessionJwt !== undefined && (input.managers.groups.length || input.boundaryActions?.length
+    || input.ceiling.resourceProfileIds.length || input.ceiling.capabilities.some(name => ['pi', 'storage', 'session'].includes(name)))) denied();
   const human = c.get('operatorHuman').human;
   return c.json(result(await c.get('registry').setManagementControls(input, { email: human.email, expiresAt: human.expiresAt * 1000 })));
 });
@@ -368,6 +376,8 @@ app.get('/operators', async c => {
 
 app.post('/operators', async c => {
   const input = await parseJsonBody(c, registrationBody);
+  if (c.get('operatorHuman').sessionJwt !== undefined && (input.profile !== 'dispatcher'
+    || input.invokers.groups.length || input.managers.groups.length)) denied();
   if (!scopedManager(c.get('operatorHuman'), input)) denied();
   withinCeiling(c.get('operatorHuman'), input.policy);
   const context = acquisitionContext(c, undefined, input.policy);
@@ -437,6 +447,7 @@ app.post('/operators/:operatorId/grants', async c => {
   const operator = await managed(c, c.req.param('operatorId'));
   requireMutationCsrf(c);
   const input = await parseJsonBody(c, grantsBody);
+  if (c.get('operatorHuman').sessionJwt !== undefined && (input.invokers.groups.length || input.managers.groups.length)) denied();
   const updated = result(await c.get('registry').setManagementGrants(operator.id, input.managers, input.invokers, authority(c, operator, input.revision)));
   logger.info('Operator grants changed', { actor: c.get('operatorHuman').human.email, operatorId: operator.id, revision: updated.revision });
   return c.json(updated);

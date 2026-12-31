@@ -1153,10 +1153,14 @@ export class OperatorRegistry extends DurableObject<{ ENCRYPTION_KEY?: string; O
 
   /** REQ-OPERATOR-086 AC2/5: page installation identities after current-human ACL selection. */
   async listManagementInstallationPage(query: Pick<ManagementCatalogQuery,
-    'email' | 'issuer' | 'groups' | 'platformAdmin' | 'managersEligible' | 'cursor'>): Promise<{ items: ManagementInstallation[]; cursor: string | null }> {
+    'email' | 'issuer' | 'groups' | 'platformAdmin' | 'managersEligible' | 'cursor' | 'profile'>): Promise<{ items: ManagementInstallation[]; cursor: string | null }> {
     this.managementSchema();
     const params: string[] = [];
     const clauses: string[] = [];
+    if (query.profile) {
+      clauses.push('i.operator_id IN (SELECT id FROM operator_catalog WHERE profile=?)');
+      params.push(query.profile);
+    }
     if (!query.platformAdmin) {
       const principals = JSON.stringify([`u:${query.email.trim().toLowerCase()}`,
         ...query.groups.map(id => `g:${JSON.stringify([query.issuer, id])}`)]);

@@ -291,14 +291,14 @@ describe('OnboardingPage / REQ-AUTH-015 (onboarding-mode public landing page)', 
     }
   });
 
-  it('explains public demo sign-in without offering Operators or upgrades', async () => {
+  it('explains public demo sign-in and separate Operator permissions without offering upgrades', async () => {
     vi.mocked(getUser).mockResolvedValueOnce({ authenticated: true, email: 'demo@example.com', bucketName: 'demo',
       onboardingActive: true, allowedAgents: ['pi'] });
     render(() => <OnboardingPage />);
     expect(await screen.findByRole('heading', { name: 'Guided Setup' })).toBeVisible();
     const main = screen.getByRole('main');
     await waitFor(() => expect(main).toHaveTextContent(/Vibe.*Code.*\/login.*subscription.*API key/i));
-    expect(main).toHaveTextContent(/Operators are not available/i);
+    expect(main).toHaveTextContent(/Operators require separate permission/i);
     expect(screen.queryByTestId('onboarding-agents-section')).toBeNull();
     expect(screen.getByRole('button', { name: 'Connect GitHub' })).toBeEnabled();
     expect(screen.getByRole('button', { name: 'Connect Cloudflare' })).toBeEnabled();

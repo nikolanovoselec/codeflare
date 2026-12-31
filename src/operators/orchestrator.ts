@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { captureError, type Boundary, type ReasonCode } from './dispatcher-diagnostics-wire';
 import type { Env } from '../types';
 import { AppError, ValidationError } from '../lib/error-types';
+import { recheckOperatorSession } from '../lib/operator-identity';
 import { canInvokeOperator, loadEnterpriseRouteConfig, requireOperatorHumanContext,
   resolveBucketName, resolveSessionAccessGroup } from '../lib/access';
 import { createOperatorExecutionContext, openOperatorExecutionAccess, type OperatorExecutionAuthority } from './execution-context';
@@ -66,12 +67,13 @@ export async function prepareOperatorActivity(input: unknown, authority: Operato
     throw new ValidationError('Invalid operator activity request');
   }
   // Only the parent passes a Registry-reserved ID. The caller's invocation cannot choose it.
+  if (authority.sessionJwt !== undefined) await recheckOperatorSession(authority, env);
   const activityId = parentReservation?.activityId ?? crypto.randomUUID();
   const bounded = boundedInvocation(parsed.data.invocation);
   const registry = env.OPERATOR_REGISTRY.getByName('registry');
   const installationId = 'installationId' in parsed.data ? parsed.data.installationId : null;
   const requestedOperatorId = 'operatorId' in parsed.data ? parsed.data.operatorId : null;
-  if (requestedOperatorId === 'codeflare-gate1-fixture') {
+  if (requestedOperatorId === 'codeflare-gate1-fixture' || (!installationId && authority.sessionJwt !== undefined)) {
     throw new AppError('NOT_FOUND', 404, 'Operator is not available for execution');
   }
   let managementSelection: ManagementExecutionSelection | null = null;
@@ -91,7 +93,8 @@ export async function prepareOperatorActivity(input: unknown, authority: Operato
       throw new AppError('CONFLICT', 409, 'Operator installation changed during boundary preparation');
     }
     managementSelection = selection;
-    if (!canInvokeOperator(authority.human, selection.operator)) {
+    if ((authority.sessionJwt !== undefined && selection.operator.profile !== 'dispatcher')
+      || !canInvokeOperator(authority.human, selection.operator)) {
       throw new AppError('NOT_FOUND', 404, 'Operator installation is not available for execution');
     }
   }
@@ -108,6 +111,7 @@ export async function prepareOperatorActivity(input: unknown, authority: Operato
       const requested = consumer.resources.inference;
       // Verified boundary preparation already resolved its owner selection before reserving the Activity.
       if (requested && 'source' in requested && !parentReservation?.boundary) {
+        if (authority.accessJwt === undefined) throw new AppError('FORBIDDEN', 403, 'Conductor requires Access');
         const pinned = managementSelection!;
         if (Date.now() >= deadline) throw new AppError('FORBIDDEN', 403, 'Human authority expired');
         const ownerBucket = await resolveBucketName(env, authority.human.email);
@@ -268,6 +272,7 @@ export async function runOperatorActivity(
       const distribution = await registry.getPinnedDistribution(activityId);
       if (!distribution || !plan.receipt.manifestJson) throw new Error('Pinned runtime input unavailable');
       const authority = await openOperatorExecutionAccess(plan.executionContext, env);
+      if (authority.accessJwt === undefined) throw new Error('Legacy distribution requires Access');
       const connectionSecret = await openOperatorSecret(distribution.connectionSecretCiphertext, env,
         { purpose: 'connection', recordId: plan.receipt.operatorId });
       const manifest = parsePinnedOperatorManifest(plan.receipt.manifestJson, distribution.endpoint);

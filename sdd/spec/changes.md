@@ -6,6 +6,8 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 
 ## 2026-12-31
 
+- REQ-AUTH-021/025 and REQ-OPERATOR-001/003/013/027/040/045/049: Verify the original app-owned GitHub session for onboarding Dispatcher access. Keep Enterprise on Access and prevent cross-mode credentials, group or Conductor authority. Project navigation from verified access and recheck revocation during protected work.
+
 - REQ-AGENT-366: Route recurring review requests to private application authoring, not one-off PR work. Link the same verified Dispatcher client in starter tests and ship only business logic for either deployment mode.
 
 - REQ-OPERATOR-062/220/230: Supply the versioned application client inside the private Worker. Reserve its module name, keep authority in the parent and journal exact owner-approved portal calls as effects.

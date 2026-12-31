@@ -7,8 +7,8 @@ import { Hono, type Context } from 'hono';
 import { z } from 'zod';
 import type { Env } from '../types';
 import { authenticateRequest, canInvokeOperator, canManageOperator, hasOperatorManagementEligibility, operatorAccessSessionCurrent,
-  requireOperatorHumanContext, observeOperatorAccessIdentity, parseAccessGroups } from '../lib/access';
-import { isEnterpriseMode } from '../lib/subscription';
+  observeOperatorAccessIdentity, parseAccessGroups } from '../lib/access';
+import { operatorDeployment, requireOperatorPrincipal, recheckOperatorSession, type OperatorPrincipal } from '../lib/operator-identity';
 import { AppError, ValidationError } from '../lib/error-types';
 import { operatorOwnerKey, type OperatorBrowserSummary } from '../operators/browser-activity';
 import type { ManagementExecutionSelection, OperatorRegistry, OperatorRegistryResult } from '../operators/registry';
@@ -21,7 +21,7 @@ const preparationBody = z.union([
   z.strictObject({ operatorId: identifier, invocation: z.json() }),
   z.strictObject({ installationId: identifier, invocation: z.json() }),
 ]);
-type HumanAuthority = Awaited<ReturnType<typeof requireOperatorHumanContext>>;
+type HumanAuthority = OperatorPrincipal;
 type ActivityRouteEnv = { Bindings: Env; Variables: { ownerKey: string; operatorHuman: HumanAuthority;
   registry: DurableObjectStub<OperatorRegistry> } };
 const app = new Hono<ActivityRouteEnv>();
@@ -50,12 +50,13 @@ app.use('*', async (c, next) => {
   return next();
 });
 
-app.use('*', async (c, next) => isEnterpriseMode(c.env) ? next() : c.notFound());
+app.use('*', async (c, next) => operatorDeployment(c.env) ? next() : c.notFound());
 app.use('*', async (c, next) => {
   if (!c.env.OPERATOR_REGISTRY || !c.env.OPERATOR_ACTIVITY) throw new AppError('UNAVAILABLE', 503, 'Operator activity unavailable');
-  const email = c.req.header('cf-access-authenticated-user-email')?.trim().toLowerCase();
-  if (!email) throw new AppError('UNAUTHORIZED', 401, 'Authentication required');
-  const human = await requireOperatorHumanContext(c.req.raw, c.env, email);
+  // Preserve the app session's double-submit CSRF check in addition to the mutation gate below.
+  const email = operatorDeployment(c.env) === 'onboarding' && c.req.method === 'POST'
+    ? (await authenticateRequest(c.req.raw, c.env)).user.email : undefined;
+  const human = await requireOperatorPrincipal(c.req.raw, c.env, email);
   c.set('operatorHuman', human);
   c.set('ownerKey', await operatorOwnerKey(human.human));
   c.set('registry', c.env.OPERATOR_REGISTRY.getByName('registry'));
@@ -129,20 +130,23 @@ app.get('/installations', async c => {
   const authenticated = await authenticateRequest(c.req.raw, c.env);
   if (authenticated.user.email.toLowerCase() !== human.email.toLowerCase()) return c.notFound();
   const platformAdmin = authenticated.user.role === 'admin';
+  const onboarding = c.get('operatorHuman').sessionJwt !== undefined;
   const controls = await registry.getManagementControls();
   const canManage = (operator: ManagementExecutionSelection['operator']) => platformAdmin || canManageOperator(human, operator, controls.managers);
   if (cursor) {
     const previous = await registry.getManagementInstallation(cursor);
     if (!previous.ok) return c.notFound();
     const operator = await registry.getManagementOperator(previous.value.operatorId);
-    if (!operator.ok || !canInvokeOperator(human, operator.value) && !canManage(operator.value)) return c.notFound();
+    if (!operator.ok || (onboarding && operator.value.profile !== 'dispatcher')
+      || !canInvokeOperator(human, operator.value) && !canManage(operator.value)) return c.notFound();
   }
   const page = await registry.listManagementInstallationPage({ email: human.email, issuer: human.issuer, groups: [...(human.groups ?? [])],
-    platformAdmin, cursor, managersEligible: hasOperatorManagementEligibility(human, controls.managers) });
+    platformAdmin, cursor, ...(onboarding && { profile: 'dispatcher' }),
+    managersEligible: hasOperatorManagementEligibility(human, controls.managers) });
   const items = [];
   for (const installation of page.items) {
     const current = await registry.getManagementOperator(installation.operatorId);
-    if (!current.ok) continue;
+    if (!current.ok || (onboarding && current.value.profile !== 'dispatcher')) continue;
     const operator = current.value;
     const invoke = canInvokeOperator(human, operator);
     const manage = canManage(operator);
@@ -189,13 +193,16 @@ app.get('/installations', async c => {
 app.get('/installations/:installationId/preview', async c => {
   const id = c.req.param('installationId');
   if (!ID.test(id)) return c.notFound();
-  const selected = await c.get('registry').resolveManagementExecution(id);
-  if (!selected.ok || !canInvokeOperator(c.get('operatorHuman').human, selected.value.operator)) return c.notFound();
+  const selected = await c.get('registry').resolveManagementExecution(id, c.get('ownerKey'));
+  const authority = c.get('operatorHuman');
+  if (!selected.ok || (authority.sessionJwt !== undefined && selected.value.operator.profile !== 'dispatcher')
+    || !canInvokeOperator(authority.human, selected.value.operator)) return c.notFound();
   const preview = guidedPreview(selected.value);
   return preview ? c.json(preview) : c.notFound();
 });
 app.post('/', async c => {
   const body = await parseJsonBody(c, preparationBody);
+  if (c.get('operatorHuman').sessionJwt !== undefined && !('installationId' in body)) return c.notFound();
   const prepared = await prepareOperatorActivity(body, c.get('operatorHuman'), c.env);
   return c.json(prepared, 201);
 });
@@ -207,25 +214,27 @@ app.post('/automatic/activation', async c => {
   const authority = c.get('operatorHuman');
   if (authenticated.user.role !== 'admin'
     || authenticated.user.email.toLowerCase() !== authority.human.email.toLowerCase()
-    || !await operatorAccessSessionCurrent(authority.human, authority.accessJwt)) {
+    || (authority.accessJwt !== undefined && !await operatorAccessSessionCurrent(authority.human, authority.accessJwt))) {
     throw new AppError('FORBIDDEN', 403, 'Administrator session unavailable');
   }
   const selected = await c.get('registry').resolveManagementExecution(command.installationId);
-  if (!selected.ok || selected.value.installation.revision !== command.revision
+  if (!selected.ok || selected.value.operator.profile !== 'dispatcher' || selected.value.installation.revision !== command.revision
     || !canInvokeOperator(authority.human, selected.value.operator)) {
     throw new AppError('CONFLICT', 409, 'Installation is unavailable or changed');
   }
   const manifest = parsePinnedOperatorManifest(selected.value.manifestJson, selected.value.operator.repositoryUrl);
   const settings = applicationSchedule(manifest.application, JSON.parse(selected.value.installation.configurationJson));
   if (!settings?.automaticRuns) throw new AppError('FORBIDDEN', 403, 'Automatic runs are not configured');
-  const routing = parseAccessGroups(await c.env.KV.get(SETUP_KEYS.ENTERPRISE_ACCESS_GROUP));
-  const observed = await observeOperatorAccessIdentity(authority.human, authority.accessJwt, routing);
+  const observed = authority.sessionJwt !== undefined ? { status: 'current' as const, groups: [], routingGroups: [] }
+    : await observeOperatorAccessIdentity(authority.human, authority.accessJwt,
+      parseAccessGroups(await c.env.KV.get(SETUP_KEYS.ENTERPRISE_ACCESS_GROUP)));
   if (observed.status !== 'current' || !Array.isArray(observed.groups) || !Array.isArray(observed.routingGroups)
-    || !await operatorAccessSessionCurrent(authority.human, authority.accessJwt)) {
+    || (authority.sessionJwt !== undefined ? await recheckOperatorSession(authority, c.env) !== 'admin'
+      : !await operatorAccessSessionCurrent(authority.human, authority.accessJwt))) {
     throw new AppError('FORBIDDEN', 403, 'Administrator authority changed');
   }
   const result = await c.get('registry').activateApplicationSchedule({ ...command,
-    authority: { human: { ...authority.human, groups: observed.groups }, accessJwt: authority.accessJwt,
+    authority: { ...authority, human: { ...authority.human, groups: observed.groups },
       delegation: { version: 1, routingGroups: observed.routingGroups } } });
   if (!result.ok) throw new AppError('CONFLICT', 409, 'Automatic activation unavailable');
   return c.json({ activatedAt: result.activatedAt }, 202);
@@ -258,7 +267,9 @@ async function handleBrowserDetail(c: Context<ActivityRouteEnv>, resultOnly: boo
 async function handleOwnerRawRead(c: Context<ActivityRouteEnv>, view: OwnerRawReadRequest['view']) {
   const invalid = () => c.json({ code: 'INVALID_RAW_CAPTURE_REQUEST' }, 400);
   const authority = c.get('operatorHuman');
-  const credential: OwnerRawReadCredential = { email: authority.human.email, accessJwt: authority.accessJwt };
+  const credential: OwnerRawReadCredential = authority.sessionJwt !== undefined
+    ? { email: authority.human.email, sessionJwt: authority.sessionJwt }
+    : { email: authority.human.email, accessJwt: authority.accessJwt };
   try {
     await requireOwnerRawReader(c.env, credential);
     if (c.req.raw.body !== null || ['x-operator-owner-key', 'x-operator-owner', 'x-operator-human',
@@ -333,10 +344,12 @@ app.post('/:activityId/start', async c => {
   if (!indexed && !await activity.ownsPrepared(c.get('ownerKey'))) return c.notFound();
   const body = await parseJsonBody(c, startBody);
   const installationId = await activity.getPreparedInstallationId();
+  const onboarding = c.get('operatorHuman').sessionJwt !== undefined;
+  if (!installationId && onboarding) return c.notFound();
   if (installationId) {
     const selected: OperatorRegistryResult<ManagementExecutionSelection> =
-      await c.get('registry').resolveManagementExecution(installationId);
-    if (selected.ok !== true) {
+      await c.get('registry').resolveManagementExecution(installationId, c.get('ownerKey'));
+    if (selected.ok !== true || (onboarding && selected.value.operator.profile !== 'dispatcher')) {
       throw new AppError('FORBIDDEN', 403, 'Operator invocation is not authorized');
     }
     if (!canInvokeOperator(c.get('operatorHuman').human, selected.value.operator)) {

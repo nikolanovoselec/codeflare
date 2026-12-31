@@ -1,6 +1,8 @@
 /** Registry-owned timer delivery. Manual and timer work share the same private application entry. */
 import type { Env } from '../types';
+import { ForbiddenError } from '../lib/error-types';
 import { canInvokeOperator } from '../lib/access';
+import { operatorDeployment, recheckOperatorSession } from '../lib/operator-identity';
 import { applicationSchedule } from './application-configuration';
 import type { OperatorApplicationDefinition } from './distribution';
 import { operatorOwnerKey } from './browser-activity';
@@ -76,6 +78,12 @@ async function selectionCurrent(context: ApplicationScheduleContext, record: Sch
 }
 async function administrator(context: ApplicationScheduleContext, authority: OperatorExecutionAuthority): Promise<boolean> {
   if (!context.env.KV) return false;
+  if (authority.sessionJwt !== undefined) {
+    if (authority.delegation?.routingGroups.length) return false;
+    try { return await recheckOperatorSession(authority, context.env) === 'admin'; }
+    catch (error) { if (error instanceof ForbiddenError) return false; throw error; }
+  }
+  if (operatorDeployment(context.env) !== 'enterprise') return false;
   const raw = await context.env.KV.get(`user:${authority.human.email.toLowerCase()}`);
   if (!raw) return false;
   try { return (JSON.parse(raw) as { role?: unknown } | null)?.role === 'admin'; }

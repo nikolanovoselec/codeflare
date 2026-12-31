@@ -169,6 +169,7 @@ vi.mock('../../stores/session', async () => {
       get managedReleaseStatus() { return _managedReleaseStatus(); },
       get managedReleaseProgress() { return _managedReleaseProgress(); },
       get enterpriseMode() { return _enterpriseMode; },
+      get operatorsAvailable() { return _enterpriseMode; },
       _setTips: setTips,
       get preferences() { return { ...tips(), sessionMode: _sessionMode, herdrEnabled: _herdrEnabled, defaultWorkspace }; },
       get allowedAgents() { return agents; },
@@ -1608,7 +1609,7 @@ describe('Dashboard / REQ-SUB-019 (session limit popup in frontend)', () => {
     expect(screen.getByRole('heading', { name: 'Operators' })).toBeInTheDocument();
   });
 
-  it('REQ-OPERATOR-040 AC1: hides the operator control outside enterprise mode', () => {
+  it('REQ-OPERATOR-040 AC1: hides the operator control when the profile has no operator access', () => {
     (sessionStore as any)._setEnterpriseMode(false);
     render(() => <Dashboard {...defaultProps} />);
 

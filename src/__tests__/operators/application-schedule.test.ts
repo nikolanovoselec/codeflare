@@ -13,6 +13,9 @@ import type { Env } from '../../types';
 import { activateApplicationSchedule, applicationScheduleStatus, runApplicationSchedules,
   type ApplicationScheduleContext } from '../../operators/application-schedule';
 import { operatorOwnerKey } from '../../operators/browser-activity';
+import { requireOperatorPrincipal } from '../../lib/operator-identity';
+import { SESSION_JWT_AUD, signSessionJWT } from '../../lib/session-jwt';
+import { createMockKV } from '../helpers/mock-kv';
 import { createOperatorExecutionContext, openOperatorExecutionAccess, type OperatorExecutionAuthority,
   type OperatorExecutionContext } from '../../operators/execution-context';
 import { bindOperatorRuntimeCapability, prepareOperatorActivity, runOperatorActivity } from '../../operators/orchestrator';
@@ -110,7 +113,7 @@ function fixture(bundle: ReturnType<typeof normalDispatcherBundle> | ReturnType<
   const deliveries = new Map<string, { invocation: unknown; authority: OperatorExecutionAuthority }>();
   const pending: Promise<unknown>[] = [];
   const resolve = async (): Promise<OperatorRegistryResult<ManagementExecutionSelection>> => ({ ok: true, value: structuredClone(selection) });
-  const env: Env = { ENCRYPTION_KEY: btoa('s'.repeat(32)), LOADER: {},
+  const env: Env = { ENTERPRISE_MODE: 'active', ENCRYPTION_KEY: btoa('s'.repeat(32)), LOADER: {},
     KV: { get: async (key: string) => {
       if (unavailable) throw new Error('KV transport unavailable');
       const role = roles.get(key.slice('user:'.length));
@@ -206,6 +209,29 @@ beforeEach(() => { vi.useFakeTimers(); vi.setSystemTime(epoch); });
 afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
 describe('application-only release brief', () => {
+  it('REQ-OPERATOR-003: revoking the onboarding owner before a due delivery prevents admission', async () => {
+    const f = briefSchedule();
+    const kv = createMockKV();
+    const email = 'owner@example.test';
+    kv._set(`user:${email}`, { role: 'admin', subscriptionTier: 'advanced' });
+    Object.assign(f.context.env, { KV: kv, ENTERPRISE_MODE: undefined, ONBOARDING_LANDING_PAGE: 'active',
+      OAUTH_CLIENT_ID: 'app', OAUTH_JWT_SECRET: 'schedule-fixture' });
+    const token = await signSessionJWT({ email, sub: '37', ghLogin: 'owner', aud: SESSION_JWT_AUD }, 'schedule-fixture');
+    const principal = await requireOperatorPrincipal(new Request('https://app.example.test/', { headers: {
+      cookie: `codeflare_session=${token}`,
+    } }), f.context.env);
+    const consent = { ...principal, delegation: { version: 1 as const, routingGroups: [] } };
+    expect(await f.activate(consent)).toMatchObject({ ok: true });
+    expect(await f.status(consent)).toBe('active');
+    kv._set(`user:${email}`, { role: 'admin', subscriptionTier: 'blocked' });
+    vi.setSystemTime(epoch + 1001);
+    await runApplicationSchedules(f.context);
+    await f.flush();
+    expect(f.activities.size).toBe(0);
+    expect(f.deliveries.size).toBe(0);
+    expect(await f.status(consent)).not.toBe('active');
+  });
+
   it('REQ-OPERATOR-230: a due pre-cutover consent cannot start work even while its owner and installation still match', async () => {
     const f = fixture(normalDispatcherBundle());
     const { selection: { installation, operator, release, controlsRevision, manifestJson } } = f;

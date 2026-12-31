@@ -2,6 +2,7 @@ import { WorkerEntrypoint } from 'cloudflare:workers';
 import { inferenceDiagnostic, type InferenceDiagnosticContext } from '../lib/inference-diagnostics';
 import { interceptedGithubHosts } from '../github-interceptor';
 import type { Env } from '../types';
+import { operatorDeployment, recheckOperatorSession } from '../lib/operator-identity';
 import { resolveBucketName,
   observeOperatorAccessIdentity, canInvokeOperator, parseAccessGroups } from '../lib/access';
 import { SETUP_KEYS } from '../lib/kv-keys';
@@ -152,6 +153,8 @@ export class DispatcherAuthorityUnavailable extends Error {
 export async function authorizeDispatcherPlan(plan: OperatorRuntimePlan, env: Env, capability?: 'fetch' | 'inference' | `mcp:${string}:${string}`) {
   if (!isManagementReceipt(plan.receipt) || plan.receipt.selection.operator.profile !== 'dispatcher'
     || plan.deadline <= Date.now() || !env.OPERATOR_REGISTRY) throw new Error('Dispatcher authority denied');
+  const mode = operatorDeployment(env);
+  if (!mode) throw new Error('Dispatcher authority denied');
   const pinned = plan.receipt.selection;
   if (pinned.release.applicationVersion !== 3 || !hasApplicationWorkflow(pinned.manifestJson)
     || plan.activityId !== plan.executionContext.activityId || plan.executionContext.operatorId !== pinned.operator.operatorId
@@ -160,6 +163,8 @@ export async function authorizeDispatcherPlan(plan: OperatorRuntimePlan, env: En
   if (ownerKey !== undefined && ownerKey !== await operatorOwnerKey(plan.executionContext.owner)) {
     throw new Error('Dispatcher execution mismatch');
   }
+  const authority = await openOperatorExecutionAccess(plan.executionContext, env);
+  if ((mode === 'onboarding') !== (authority.sessionJwt !== undefined)) throw new Error('Dispatcher authority denied');
   const selected = await env.OPERATOR_REGISTRY.getByName('registry').resolveManagementExecution(pinned.installation.id, ownerKey);
   if (!selected.ok || selected.value.release.applicationVersion !== 3 || selected.value.installation.revision !== pinned.installation.revision
     || selected.value.operator.revision !== pinned.operator.revision
@@ -184,15 +189,22 @@ export async function authorizeDispatcherPlan(plan: OperatorRuntimePlan, env: En
       throw new DispatcherRefusal('policy-denied', 'Dispatcher capability denied');
     }
   }
-  const authority = await openOperatorExecutionAccess(plan.executionContext, env);
   let human = authority.human;
   // Public input is immutable opaque application data, never a source of authority.
   const parent: unknown = JSON.parse(plan.invocationJson);
   if (pinned.installation.policy.resourceProfileId !== null) throw new DispatcherRefusal('policy-denied', 'Dispatcher resource profile unavailable');
   let delegation: OperatorDelegation | undefined;
-  const configured = capability === 'inference' ? parseAccessGroups(await env.KV.get(SETUP_KEYS.ENTERPRISE_ACCESS_GROUP)) : undefined;
+  const configured = capability === 'inference' && mode === 'enterprise'
+    ? parseAccessGroups(await env.KV.get(SETUP_KEYS.ENTERPRISE_ACCESS_GROUP)) : undefined;
   let routingGroups: string[];
-  if (authority.delegation) {
+  if (authority.sessionJwt !== undefined) {
+    const role = await recheckOperatorSession(authority, env);
+    if (authority.delegation && (role !== 'admin' || authority.delegation.routingGroups.length)) {
+      throw new Error('Dispatcher delegation revoked');
+    }
+    routingGroups = [];
+    delegation = authority.delegation;
+  } else if (authority.delegation) {
     delegation = operatorDelegationSchema.parse(authority.delegation);
     const captured = delegation.routingGroups;
     routingGroups = configured?.filter(group => captured.includes(group)) ?? [];
@@ -257,7 +269,7 @@ export async function prepareDispatcherPortal(plan: OperatorRuntimePlan, env: En
     if (!grant?.id || !grant.tokens.access_token || grant.expiresAt !== undefined && grant.expiresAt <= Date.now() && !grant.tokens.refresh_token) {
       throw new DispatcherRefusal('authority-unverified', 'Portal grant unavailable');
     }
-    return { portal, bucket, grant, strict, accessJwt: authority.accessJwt };
+    return { portal, bucket, grant, strict, credential: authority.accessJwt ?? authority.sessionJwt };
   };
   const initial = await requireGrant();
   const recheck = async () => {
@@ -272,7 +284,7 @@ export async function prepareDispatcherPortal(plan: OperatorRuntimePlan, env: En
   const perform = async () => {
     await recheck();
     const token = await getValidMcpPortalToken(env, initial.bucket, initial.portal);
-    const { portal, grant, strict, accessJwt } = await recheck();
+    const { portal, grant, strict, credential } = await recheck();
     if (!token || grant.tokens.access_token !== token) throw new Error('Portal credential unavailable');
     const timeout = AbortSignal.timeout(Math.max(1, Math.min(limits.sourceTimeoutMs, plan.deadline - Date.now())));
     const signal = operation.signal ? AbortSignal.any([timeout, operation.signal]) : timeout;
@@ -288,7 +300,7 @@ export async function prepareDispatcherPortal(plan: OperatorRuntimePlan, env: En
     await recheck();
     try {
       // Inspect decoded fields, not just serialized text. Never retain upstream error details.
-      const credentials = [token, grant.tokens.refresh_token, accessJwt].filter((value): value is string => !!value);
+      const credentials = [token, grant.tokens.refresh_token, credential].filter((value): value is string => !!value);
       const value: unknown = JSON.parse(body, (key, item) => {
         if (credentials.some(secret => key.includes(secret) || typeof item === 'string' && item.includes(secret))) {
           throw new Error('Portal response refused');
@@ -323,7 +335,7 @@ export async function createDispatcherOperation(input: {
     const sourceCurrent = async () => {
       if (operation.signal?.aborted) throw new DispatcherRefusal('execution-inactive', 'Dispatcher caller cancelled');
       const latest = await current();
-      if (latest.delegation) return;
+      if (latest.delegation || latest.authority.sessionJwt !== undefined) return;
       const identity = await observeOperatorAccessIdentity(latest.authority.human, latest.authority.accessJwt);
       if (identity.status === 'unavailable') throw new DispatcherAuthorityUnavailable();
       if (identity.status !== 'current') {
@@ -363,8 +375,9 @@ export async function createDispatcherOperation(input: {
     };
     // Preparation also covers journal hits: never replay data for a newly denied destination.
     await route(approvedAccount);
+    const credential = authority.sessionJwt === undefined ? authority.accessJwt : authority.sessionJwt;
     const diagnosticContext = input.diagnosticContext ? { ...input.diagnosticContext,
-      credentials: [...(input.diagnosticContext.credentials ?? []), authority.accessJwt] } : undefined;
+      credentials: [...(input.diagnosticContext.credentials ?? []), credential] } : undefined;
     return async () => {
       const transport = await route(await authorizeDispatcherDestination(env, url, !!publisher));
       await sourceCurrent();
@@ -417,7 +430,7 @@ export async function createDispatcherOperation(input: {
       }
       inferenceDiagnostic(input.diagnosticContext, { stage: 'source-read', outcome: 'completed', sourceStatus: response.status, responseBytes: new TextEncoder().encode(body).byteLength, elapsedMs: performance.now() - fetchBegan });
       const envelope = JSON.stringify({ url: url.href, status: response.status, headers, body });
-      if (envelope.includes(authority.accessJwt)) {
+      if (envelope.includes(credential)) {
         inferenceDiagnostic(input.diagnosticContext, { stage: 'source-read', outcome: 'failed', failureClass: 'source-reflection' });
         if (method !== 'GET') throw new Error('Mutation receipt unavailable');
         return Response.json({ code: 'OPERATOR_SOURCE_CREDENTIAL_REFLECTION' }, { status: 422 });

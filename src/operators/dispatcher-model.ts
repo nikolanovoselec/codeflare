@@ -66,7 +66,7 @@ export async function* generateModel(input: ModelInput, context: TranscriptConte
   });
   // The Activity's frame writer checks the exact outgoing bytes, including
   // credentials discovered later by the scoped transport.
-  secrets.push(auth.apiKey, owner.authority.accessJwt, ...Object.values(env ?? {}));
+  secrets.push(auth.apiKey, owner.authority.accessJwt ?? owner.authority.sessionJwt, ...Object.values(env ?? {}));
   for (const [name, value] of Object.entries(auth.headers ?? {})) {
     if (value && /authorization|token|key|secret/i.test(name)) secrets.push(value, value.replace(/^Bearer\s+/i, ''));
   }

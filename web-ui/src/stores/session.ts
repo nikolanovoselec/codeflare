@@ -165,6 +165,7 @@ export interface SessionState {
   /** REQ-ENTERPRISE-020: 0–99 re-encrypt progress % for the Migrating button; null until the backend knows it. */
   bucketMigrationPercent: number | null;
   enterpriseMode: boolean;
+  operatorsAvailable: boolean;
   saasMode: boolean;
   /** Creation-selectable agents from GET /api/user; null only before hydration.
    * App supplies the legacy deployment-mode fallback when the field is absent. */
@@ -193,6 +194,7 @@ const [state, writeState] = createStore<SessionState>({
   bucketMigrationHaltedAt: null,
   bucketMigrationPercent: null,
   enterpriseMode: false,
+  operatorsAvailable: false,
   saasMode: false,
   allowedAgents: null,
 });
@@ -1379,7 +1381,11 @@ export const sessionStore = {
   get bucketMigrationHaltedAt() { return state.bucketMigrationHaltedAt; },
   get bucketMigrationPercent() { return state.bucketMigrationPercent; },
   get enterpriseMode() { return state.enterpriseMode; },
-  setEnterpriseMode: (value: boolean) => setState(s => { s.enterpriseMode = value; }),
+  get operatorsAvailable() { return state.operatorsAvailable; },
+  setEnterpriseMode: (value: boolean, operatorsAvailable = false) => setState(s => {
+    s.enterpriseMode = value;
+    s.operatorsAvailable = operatorsAvailable;
+  }),
   get saasMode() { return state.saasMode; },
   setSaasMode: (value: boolean) => setState(s => { s.saasMode = value; }),
   get allowedAgents() { return state.allowedAgents; },

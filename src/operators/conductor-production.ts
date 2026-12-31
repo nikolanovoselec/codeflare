@@ -94,6 +94,7 @@ export async function bindClaimedConductorInvocation(input: { env: Env; plan: Op
       || selected.value.release.bundleDigest !== pinned.release.bundleDigest
       || selected.value.operator.profile !== 'conductor') throw Error('Conductor installation changed');
     const authority = await openOperatorExecutionAccess(plan.executionContext, env);
+    if (authority.accessJwt === undefined) throw new Error('Conductor requires Access');
     const human = await resolveOperatorGroupIdentity(authority.human, authority.accessJwt);
     if (!canInvokeOperator(human, selected.value.operator) || await operatorOwnerKey(human) !== prepared.ownerKey
       || await resolveBucketName(env, human.email) !== guard.session.bucket
@@ -151,6 +152,7 @@ export async function createConductorProductionCapability(input: { env: Env; pla
       || selected.value.release.bundleDigest !== pinned.release.bundleDigest
       || selected.value.operator.profile !== 'conductor') throw new Error('Conductor installation changed');
     const authority = await openOperatorExecutionAccess(plan.executionContext, env);
+    if (authority.accessJwt === undefined) throw new Error('Conductor requires Access');
     const human = await resolveOperatorGroupIdentity(authority.human, authority.accessJwt);
     if (!canInvokeOperator(human, selected.value.operator)) throw new Error('Conductor invoker denied');
     if (nativeSelection) {

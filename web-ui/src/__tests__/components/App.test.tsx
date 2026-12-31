@@ -199,11 +199,20 @@ describe('App setup routing', () => {
     expect(screen.getByTestId('onboarding-landing')).toBeInTheDocument();
   });
 
+  it('opens the authorized onboarding management page without changing deployment mode', async () => {
+    history.replaceState({}, '', '/operators');
+    getSetupStatusMock.mockResolvedValue({ configured: true });
+    getUserMock.mockResolvedValue({ email: 'owner@example.test', role: 'user', enterpriseMode: false,
+      onboardingActive: true, operatorsAvailable: true, operatorManagementEligible: true });
+    render(() => <App />);
+    expect(await screen.findByTestId('operator-catalog')).toBeInTheDocument();
+  });
+
   it('replaces a legacy Operators bookmark with the authorized catalog', async () => {
     history.replaceState({}, '', '/admin/operators');
     const entries = history.length;
     getSetupStatusMock.mockResolvedValue({ configured: true });
-    getUserMock.mockResolvedValue({ email: 'admin@example.com', role: 'admin', enterpriseMode: true });
+    getUserMock.mockResolvedValue({ email: 'admin@example.com', role: 'admin', enterpriseMode: true, operatorsAvailable: true, operatorManagementEligible: true });
     render(() => <App />);
     expect(await screen.findByTestId('operator-catalog')).toBeInTheDocument();
     expect(location.pathname).toBe('/operators');

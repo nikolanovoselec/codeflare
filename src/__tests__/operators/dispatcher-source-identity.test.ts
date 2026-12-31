@@ -2,6 +2,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Buffer } from 'node:buffer';
 import { operatorAccessSessionCurrent, resolveOperatorGroupIdentity } from '../../lib/access';
 import * as access from '../../lib/access';
+import { requireOperatorPrincipal } from '../../lib/operator-identity';
+import { signSessionJWT, SESSION_JWT_AUD } from '../../lib/session-jwt';
+import { createMockKV } from '../helpers/mock-kv';
 import * as aig from '../../lib/aig-config';
 import type { OperatorPolicy } from '../../operators/policy';
 import type { VerifiedHumanAccessClaims } from '../../lib/jwt';
@@ -27,7 +30,7 @@ afterEach(() => {
 });
 
 async function fixture(identityResponse: IdentityResponse, groupGrant = false, grantIssuer = issuer,
-  options: { sourceResponseBytes?: number; sourceBody?: string;
+  options: { onboarding?: boolean; sourceResponseBytes?: number; sourceBody?: string;
     routing?: string; inferencePolicies?: { operator?: OperatorPolicy['inference']; installation?: OperatorPolicy['inference'] } } = {}) {
   const now = Math.floor(Date.now() / 1000);
   const human: VerifiedHumanAccessClaims = { subject, email, issuer, audiences: ['operator-audience'],
@@ -57,16 +60,22 @@ async function fixture(identityResponse: IdentityResponse, groupGrant = false, g
       application: { controlVersion: 1 }, outputSchema: { type: 'object' }, name: 'Source identity fixture', description: 'Current Access identity contract',
       coreVersion: '1', intentVersion: '1', profile: 'dispatcher', inputSchema: { type: 'object' },
       requiredCapabilities: policy.capabilities, artifact: { path: '/operator-bundle.json', sha256: 'a'.repeat(64) } }) };
+  const kv = createMockKV();
+  kv._set(`user:${email}`, { role: 'user', subscriptionTier: 'standard' });
   const environment = {
+    ...(options.onboarding ? { ONBOARDING_LANDING_PAGE: 'active', OAUTH_CLIENT_ID: 'app', OAUTH_JWT_SECRET: 'fixture-only' } : { ENTERPRISE_MODE: 'active' }),
     ENCRYPTION_KEY: Buffer.alloc(32, 7).toString('base64'),
-    KV: { get: async () => options.routing ?? null },
+    KV: options.onboarding ? kv : { get: async () => options.routing ?? null },
     OPERATOR_REGISTRY: { getByName: () => ({ resolveManagementExecution: async () => ({ ok: true, value: selection }) }) },
     CONTAINER: { idFromName: (name: string) => name,
       get: () => ({ claimBucketOwner: async () => 'owned' }) },
   } as unknown as Env;
   const activityId = 'source-identity-activity';
+  const authority = options.onboarding ? await requireOperatorPrincipal(new Request('https://app.example.test/', { headers: {
+    cookie: `codeflare_session=${await signSessionJWT({ email, sub: '43', ghLogin: 'login', aud: SESSION_JWT_AUD }, 'fixture-only')}`,
+  } }), environment) : { human, accessJwt };
   const executionContext = await createOperatorExecutionContext({ activityId, operatorId: 'operator',
-    artifactDigest: 'a'.repeat(64), policyDigest: 'b'.repeat(64), human, accessJwt }, environment);
+    artifactDigest: 'a'.repeat(64), policyDigest: 'b'.repeat(64), ...authority }, environment);
   const plan = { activityId, deadline: (now + 600) * 1000, executionContext,
     invocationJson: JSON.stringify({ repository: 'owner/project' }), receipt: { selection: structuredClone(selection) } } as unknown as OperatorRuntimePlan;
   const operation = await parseDispatcherOperation(new Request('https://operator.internal/v1/dispatcher/source', {
@@ -77,6 +86,8 @@ async function fixture(identityResponse: IdentityResponse, groupGrant = false, g
   const inferenceRequests: Array<{ body: unknown; inference: unknown }> = [];
   const exports = { GitHubInterceptor: () => ({ fetch: async (request: Request) => {
     expect(request.url).toBe(sourceUrl);
+    expect(request.headers.has('cookie')).toBe(false);
+    expect(request.headers.has('cf-access-jwt-assertion')).toBe(false);
     expect(request.method).toBe('GET');
     sourceRequests.push({ url: request.url, method: request.method });
     afterSourceRead?.();
@@ -117,6 +128,7 @@ async function fixture(identityResponse: IdentityResponse, groupGrant = false, g
       }) })).response;
   };
   return { human, prepare, prepareNative, prepareInference, sourceRequests, inferenceRequests,
+    block: () => kv._set(`user:${email}`, { role: 'user', subscriptionTier: 'blocked' }),
     afterSourceCurrent: (action: () => void) => { afterSourceCurrent = action; },
     afterSourceRead: (action: () => void) => { afterSourceRead = action; },
     restrictInference: (role: 'operator' | 'installation', inference: OperatorPolicy['inference']) => {
@@ -126,6 +138,15 @@ async function fixture(identityResponse: IdentityResponse, groupGrant = false, g
     execute: async () => (await prepare())(),
     replaceIdentity: (value: IdentityResponse) => { identity = value; } };
 }
+
+it('REQ-OPERATOR-003: blocking an onboarding owner after preparation stops the next source read', async () => {
+  const f = await fixture(() => { throw Error('Must not contact Access'); }, false, issuer, { onboarding: true });
+  await expectSourceReceipt(await f.execute());
+  const prepared = await f.prepare();
+  f.block();
+  await expect(prepared()).rejects.toThrow();
+  expect(f.sourceRequests).toHaveLength(1);
+});
 
 async function expectSourceReceipt(response: Response) {
   expect(response.status).toBe(200);
