@@ -78,6 +78,8 @@ function failure(error: unknown, mutation = false): string {
       case 'DISPATCHER_DEFAULT_REQUIRED': return 'Ask your administrator to configure an eligible AI Gateway default. Then refresh and activate again.';
       case 'DISPATCHER_INFERENCE_DENIED': return 'Check your invocation permission, inference restrictions and support for the configured default before activating.';
       case 'DISPATCHER_SETUP_UNAVAILABLE': return 'Inference setup could not be verified. Refresh before activating again.';
+      case 'DISPATCHER_GITHUB_REQUIRED': return 'Connect GitHub with write access to each configured repository. Signing in to Codeflare alone does not grant repository access.';
+      case 'DISPATCHER_GITHUB_UNAVAILABLE': return 'Repository access could not be verified. Refresh before activating again.';
     }
   }
   if (error instanceof ApiError && error.status === 409) return 'This revision is stale. Refresh current state and review it before trying again.';

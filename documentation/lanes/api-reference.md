@@ -529,18 +529,20 @@ Non-enterprise or unknown routes return `404`; an invalid method returns `405`; 
 <a id="installed-dispatcher-connection"></a>
 ### Dispatcher enablement
 
-`POST /api/operator-management/installations/:installationId/enable` accepts `{revision, enabled}`. An authorized manager uses the current revision, verified human Access and same-origin CSRF protection. Promotion and configuration leave the installation disabled. Enable checks current permissions, the approved descriptor and exact stored application bytes. An inference-enabled application also needs a valid [owner default](#dispatcher-inference-setup). It returns the updated installation, not credentials or a deployment handle. A stale selection conflicts. <!-- @impl: src/routes/operator-management.ts::app --> <!-- @impl: src/operators/registry.ts::setManagementInstallationEnabled --> <!-- @test: src/__tests__/operators/dispatcher-installation.test.ts (binds enablement and admission to the exact approved application: %s) -->
+`POST /api/operator-management/installations/:installationId/enable` accepts `{revision, enabled}`. An authorized manager uses the current revision, verified human identity and same-origin CSRF protection. Promotion and configuration leave the installation disabled. Enable checks current permissions, the approved descriptor and exact stored application bytes. An inference-enabled application also needs a valid [owner default](#dispatcher-inference-setup). It returns the updated installation, not credentials or a deployment handle. A stale selection conflicts. <!-- @impl: src/routes/operator-management.ts::app --> <!-- @impl: src/operators/registry.ts::setManagementInstallationEnabled --> <!-- @test: src/__tests__/operators/dispatcher-installation.test.ts (binds enablement and admission to the exact approved application: %s) -->
 
 There is no connection setup, installation secret, per-installation Worker, public application control route or automatic schedule activation. Use [explicit schedule activation](#schedule-activation) after enablement.
 
 ### Dispatcher inference setup
 
-`GET /api/operator-management/options?installationId=…` previews the invoking caller’s configured default, not an installation preference. It does not read credentials. `POST /api/operator-management/installations/:installationId/enable` with `enabled: true` verifies setup for a Dispatcher release requesting inference. It neither generates a response from a model nor refreshes credentials. <!-- @impl: src/routes/operator-management.ts::manualInference --> <!-- @impl: src/routes/operator-management.ts::requireDispatcherSetup -->
+`GET /api/operator-management/options?installationId=…` previews the invoking caller’s configured default, not an installation preference. It does not read credentials. `POST /api/operator-management/installations/:installationId/enable` with `enabled: true` verifies setup for a Dispatcher release requesting inference. Onboarding uses only the caller’s saved Pi-native default. Inference setup neither calls the model nor refreshes Pi credentials. Declared GitHub write targets separately require an owner connection. Repository metadata checks use the protected GitHub transport, including any required renewal. <!-- @impl: src/routes/operator-management.ts::manualInference --> <!-- @impl: src/routes/operator-management.ts::requireDispatcherSetup -->
 
 | Status | Code | Action |
 |---|---|---|
 | 409 | `PI_MODEL_REQUIRED` | Select a supported provider and model in a Pi session and sync. |
 | 409 | `PI_LOGIN_REQUIRED` | Sign in to the selected provider in a Pi session and sync. |
+| 409 | `DISPATCHER_GITHUB_REQUIRED` | Connect GitHub with write access to every configured repository. |
+| 503 | `DISPATCHER_GITHUB_UNAVAILABLE` | Recheck repository access and transport availability. |
 | 409 | `DISPATCHER_DEFAULT_REQUIRED` | Configure a verified default Gateway route or target. |
 | 409 | `DISPATCHER_INFERENCE_DENIED` | Check invocation rights, source approval, route and reasoning restrictions. |
 | 503 | `DISPATCHER_SETUP_UNAVAILABLE` | Recheck current authority and saved-profile availability before retrying. |

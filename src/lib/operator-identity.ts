@@ -1,7 +1,7 @@
 /** Human authority at the Operator boundary. A login session is never an Access assertion. */
 import type { Env, UserRole } from '../types';
 import type { VerifiedHumanAccessClaims } from './jwt';
-import { getCookieValue, requireOperatorHumanContext, resolveUserFromKV } from './access';
+import { getCookieValue, loadEnterpriseRouteConfig, requireOperatorHumanContext, resolveUserFromKV } from './access';
 import { AuthError, ForbiddenError } from './error-types';
 import { isOnboardingLandingPageActive, isSaasModeActive } from './onboarding';
 import { getEffectiveTier, isActiveTier, isEnterpriseMode } from './subscription';
@@ -15,6 +15,15 @@ export function operatorDeployment(env: Env): 'enterprise' | 'onboarding' | null
   if (isEnterpriseMode(env)) return 'enterprise';
   return isOnboardingLandingPageActive(env.ONBOARDING_LANDING_PAGE) && env.OAUTH_CLIENT_ID && env.OAUTH_JWT_SECRET
     ? 'onboarding' : null;
+}
+
+/** The same default at preview, activation and execution. Policy must still approve the source. */
+export async function loadDispatcherRoutes(env: Env, groups: string[]): ReturnType<typeof loadEnterpriseRouteConfig> {
+  const mode = operatorDeployment(env);
+  if (mode === 'enterprise') return loadEnterpriseRouteConfig(env, groups, true);
+  if (mode !== 'onboarding' || groups.length) throw new ForbiddenError();
+  return { piDefaultSource: 'pi-native', allowPersonalPiProviders: true, routeCatalog: [], defaultRoute: '',
+    defaultReasoning: '', routeContextWindows: {}, routeReasoningLevels: {}, modelDisplayNames: {} };
 }
 
 /** Resolve only existing, approved users. No role, group or account provisioning from the request. */

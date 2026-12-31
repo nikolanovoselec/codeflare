@@ -95,6 +95,7 @@ describe('REQ-OPERATOR-096 AC4/5/6/7: effective inference for your next manual r
     expect(writes).toEqual([]);
   });
   it.each([['PI_MODEL_REQUIRED', '/model'], ['PI_LOGIN_REQUIRED', '/login'],
+    ['DISPATCHER_GITHUB_REQUIRED', 'Connect GitHub'], ['DISPATCHER_GITHUB_UNAVAILABLE', 'could not be verified'],
     ['DISPATCHER_DEFAULT_REQUIRED', 'Gateway'], ['DISPATCHER_INFERENCE_DENIED', 'restrictions'],
     ['DISPATCHER_SETUP_UNAVAILABLE', 'could not be verified']])('reports %s after one Activate without retry or private text', async (code, message) => {
     rejection = code;

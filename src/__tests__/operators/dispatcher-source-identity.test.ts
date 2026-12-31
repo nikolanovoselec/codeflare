@@ -139,6 +139,19 @@ async function fixture(identityResponse: IdentityResponse, groupGrant = false, g
     replaceIdentity: (value: IdentityResponse) => { identity = value; } };
 }
 
+it('REQ-OPERATOR-102: onboarding pins native inference and rejects managed substitution or revoked ownership', async () => {
+  const policy: OperatorPolicy['inference'] = { allowedSources: ['managed', 'pi-native'], routeIds: ['approved'],
+    defaultRouteId: 'approved', reasoningLevels: ['off'], defaultReasoningLevel: 'off', inheritUserDefaults: false };
+  const f = await fixture(() => { throw Error('Must not contact Access'); }, false, issuer,
+    { onboarding: true, inferencePolicies: { operator: policy, installation: policy } });
+  expect(await f.prepareNative(() => { throw Error('Must not load Enterprise routing'); })).toMatchObject({
+    source: 'pi-native', email, bucket: 'owner-bucket', groups: [] });
+  await expect(f.prepareInference()).rejects.toThrow();
+  f.block();
+  await expect(f.prepareNative(() => {})).rejects.toThrow();
+  expect(f.inferenceRequests).toEqual([]);
+});
+
 it('REQ-OPERATOR-003: blocking an onboarding owner after preparation stops the next source read', async () => {
   const f = await fixture(() => { throw Error('Must not contact Access'); }, false, issuer, { onboarding: true });
   await expectSourceReceipt(await f.execute());

@@ -3,6 +3,8 @@ import { inferenceDiagnostic, type InferenceDiagnosticContext } from '../lib/inf
 import { interceptedGithubHosts } from '../github-interceptor';
 import type { Env } from '../types';
 import { operatorDeployment, recheckOperatorSession } from '../lib/operator-identity';
+import { getValidGithubToken } from '../lib/github-token';
+import { readBoundedResponse } from '../lib/bounded-stream';
 import { resolveBucketName,
   observeOperatorAccessIdentity, canInvokeOperator, parseAccessGroups } from '../lib/access';
 import { SETUP_KEYS } from '../lib/kv-keys';
@@ -250,6 +252,49 @@ export async function authorizeDispatcherDestination(env: Env, url: URL, publish
   }
   if (restricted) throw new DispatcherRefusal('policy-denied', 'Dispatcher destination denied');
   return accountId;
+}
+
+/** Repository metadata only. The application cannot supply a host or credential. */
+export async function dispatcherGithubSetup(env: Env, bucket: string, repositories: readonly string[],
+  reauthorize: () => Promise<void>, signal: AbortSignal): Promise<boolean> {
+  const strict = await hasStrictGatewayEgress(env);
+  const authorize = async () => {
+    signal.throwIfAborted();
+    await reauthorize();
+    if (!operatorDeployment(env) || await hasStrictGatewayEgress(env) !== strict || strict && !env.EGRESS) {
+      throw new Error('GitHub transport unavailable');
+    }
+    signal.throwIfAborted();
+  };
+  const send = async (request: Request) => {
+    await authorize();
+    const outbound = new Request(request, { redirect: 'manual', signal: AbortSignal.any([signal, request.signal]) });
+    return strict ? env.EGRESS!.fetch(outbound) : fetch(outbound);
+  };
+  await authorize();
+  if (!bucket || !repositories.length) return false;
+  const token = await getValidGithubToken(env, bucket, { send, authorize });
+  if (!token) return false;
+  for (const repository of repositories) {
+    const url = new URL(`${dispatcherGithubApiOrigin(env)}/repos/${repository}`);
+    await authorizeDispatcherDestination(env, url);
+    const response = await send(new Request(url, { headers: { authorization: `Bearer ${token}`,
+      accept: 'application/vnd.github+json', 'user-agent': 'Codeflare-Operator-Dispatcher', 'x-github-api-version': '2022-11-28' } }));
+    if (response.status !== 200 || response.redirected) {
+      void response.body?.cancel().catch(() => undefined);
+      if ([401, 403, 404].includes(response.status)) return false;
+      throw new Error('GitHub verification unavailable');
+    }
+    const bytes = await readBoundedResponse(response, 1024 * 1024, 'GitHub repository', signal);
+    const data = z.object({ full_name: z.string(), private: z.boolean().optional(), archived: z.boolean().optional(),
+      permissions: z.object({ push: z.boolean() }) }).safeParse(JSON.parse(new TextDecoder().decode(bytes)));
+    if (!data.success || data.data.full_name.toLowerCase() !== repository || data.data.archived || !data.data.permissions.push) return false;
+    // Classic tokens report scopes. Fine-grained and App grants are also checked by GitHub at each effect.
+    const scopes = response.headers.get('x-oauth-scopes')?.split(',').map(scope => scope.trim());
+    if (scopes && !scopes.includes('repo') && !(data.data.private === false && scopes.includes('public_repo'))) return false;
+  }
+  await authorize();
+  return true;
 }
 
 /** Only stateless, exactly named JSON tool calls. No ordinary portal access, Code Mode,

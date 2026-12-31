@@ -3,7 +3,7 @@ import { bodyLimit } from 'hono/body-limit';
 import { z } from 'zod';
 import type { Env } from '../types';
 import { authMiddleware, type AuthVariables } from '../middleware/auth';
-import { authenticateRequest, canManageOperator, hasOperatorManagementEligibility, parseAccessGroups, loadEnterpriseRouteConfig, canInvokeOperator } from '../lib/access';
+import { authenticateRequest, canManageOperator, hasOperatorManagementEligibility, parseAccessGroups, canInvokeOperator } from '../lib/access';
 import { getAllUsers } from '../lib/access-policy';
 import { SETUP_KEYS } from '../lib/kv-keys';
 import { operatorCapabilityChoices } from '../operators/distribution';
@@ -15,7 +15,9 @@ import { MAX_SOURCE_RESPONSE_BYTES, sourceResponseBytes } from '../operators/dis
 import { MAX_INFERENCE_REQUEST_BYTES } from '../operators/dispatcher-inference-limits';
 import { pickDispatcherCapacities } from '../operators/dispatcher-capacity-limits';
 import { dispatcherCapacityShape } from '../operators/dispatcher-capacity-schema';
-import { operatorDeployment, requireOperatorPrincipal, type OperatorPrincipal } from '../lib/operator-identity';
+import { loadDispatcherRoutes, operatorDeployment, requireOperatorPrincipal, type OperatorPrincipal } from '../lib/operator-identity';
+import { dispatcherGithubSetup } from '../operators/operator-runtime-capability';
+import { applicationWriteRepositories } from '../operators/application-configuration';
 import { AppError, ValidationError } from '../lib/error-types';
 import { parseJsonBody } from '../lib/request-helpers';
 import { createLogger } from '../lib/logger';
@@ -135,9 +137,11 @@ async function managementContext(c: Context<RouteEnv>, fresh = false): Promise<H
   // New management authority uses the authenticated platform role or stable,
   // issuer-bound management grants. Legacy display-name admin groups do not
   // confer authority on this surface.
-  const user = fresh ? (await authenticateRequest(c.req.raw, c.env)).user : c.get('user');
-  const context = await requireOperatorPrincipal(c.req.raw, c.env, user.email,
-    c.req.path.endsWith('/options') || c.req.path.endsWith('/enable'));
+  const setup = c.req.path.endsWith('/options') || c.req.path.endsWith('/enable');
+  const authenticated = fresh ? await authenticateRequest(c.req.raw, c.env) : undefined;
+  if (setup && authenticated && authenticated.bucketName !== c.get('bucketName')) denied();
+  const user = authenticated?.user ?? c.get('user');
+  const context = await requireOperatorPrincipal(c.req.raw, c.env, user.email, setup);
   const platformAdmin = user.role === 'admin';
   const controls = await c.get('registry').getManagementControls();
   if (context.sessionJwt !== undefined && (controls.managers.groups.length || controls.boundaryActions?.length)) denied();
@@ -203,7 +207,7 @@ type ManualInference = {
 };
 /** GET previews only saved settings. Enable checks the selected credential's
  * shape without authentication, OAuth renewal, a running Host or model I/O. */
-async function manualInference(c: Context<RouteEnv>, routes: Awaited<ReturnType<typeof loadEnterpriseRouteConfig>>,
+async function manualInference(c: Context<RouteEnv>, routes: Awaited<ReturnType<typeof loadDispatcherRoutes>>,
   target?: string | ManagementExecutionSelection): Promise<ManualInference> {
   const initial = c.get('operatorHuman');
   const source = routes.piDefaultSource ?? 'managed';
@@ -274,10 +278,35 @@ async function manualInference(c: Context<RouteEnv>, routes: Awaited<ReturnType<
 
 function dispatcherRoutes(c: Context<RouteEnv>, context: HumanContext) {
   if (!context.routingGroups) throw new AppError('DISPATCHER_SETUP_UNAVAILABLE', 503, 'Routing membership could not be verified.');
-  return loadEnterpriseRouteConfig(c.env, context.routingGroups, true);
+  return loadDispatcherRoutes(c.env, context.routingGroups);
 }
 
 async function requireDispatcherSetup(c: Context<RouteEnv>, selection: ManagementExecutionSelection) {
+  const application = selection.release.applicationJson && JSON.parse(selection.release.applicationJson);
+  if (application?.githubWriteRepositoriesPath) {
+    const { operator, installation, release } = selection;
+    if (!canInvokeOperator(c.get('operatorHuman').human, operator) || !operator.policy.capabilities.includes('fetch')
+      || !installation.policy.capabilities.includes('fetch') || !release.requestedCapabilities.includes('fetch')) denied();
+    const repositories = applicationWriteRepositories(application, JSON.parse(installation.configurationJson));
+    if (!repositories.length) throw new ValidationError('Configure the GitHub repositories before activating.');
+    const { reauthorize } = acquisitionContext(c, operator);
+    const current = async () => {
+      const human = await reauthorize();
+      const latest = result(await c.get('registry').resolveManagementConfiguration(installation.id));
+      if (!canInvokeOperator(human, latest.operator) || latest.installation.revision !== installation.revision
+        || latest.operator.revision !== operator.revision || latest.controlsRevision !== selection.controlsRevision
+        || latest.release.id !== release.id || latest.release.bundleDigest !== release.bundleDigest) denied();
+    };
+    const signal = AbortSignal.any([c.req.raw.signal, AbortSignal.timeout(15_000)]);
+    let connected: boolean;
+    try { connected = await dispatcherGithubSetup(c.env, c.get('bucketName'), repositories, current, signal); }
+    catch (error) {
+      if (error instanceof AppError) throw error;
+      throw new AppError('DISPATCHER_GITHUB_UNAVAILABLE', 503, 'Repository access could not be verified.');
+    }
+    if (!connected) throw new AppError('DISPATCHER_GITHUB_REQUIRED', 409,
+      'Connect GitHub with write access to each configured repository before activating.');
+  }
   if (!selection.release.requestedCapabilities.includes('inference')) return;
   const routes = await dispatcherRoutes(c, c.get('operatorHuman'));
   const result = await manualInference(c, routes, selection);

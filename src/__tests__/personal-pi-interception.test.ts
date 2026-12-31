@@ -14,6 +14,30 @@ import { prepareOperatorActivity } from '../operators/orchestrator';
 const owner = { bucket: 'owner-bucket', sessionId: 'ownersession1', user: 'owner@example.test', generation: 1 };
 const issuer = 'https://personal-pi.cloudflareaccess.com';
 afterEach(() => vi.restoreAllMocks());
+
+it.each(['onboarding', 'cancelled', 'expired', 'default', 'saas', 'managed'])(
+  'REQ-OPERATOR-007: private Dispatcher forwarding enforces native-only ownership: %s', async kind => {
+    const scope = { activityId: 'app-run', generation: 1, operationId: `model-${'a'.repeat(64)}`, profileDigest: 'b'.repeat(64) };
+    const stop = new AbortController();
+    const sent: string[] = [];
+    const env = { ONBOARDING_LANDING_PAGE: kind === 'default' ? undefined : 'active', SAAS_MODE: kind === 'saas' ? 'active' : undefined,
+      OAUTH_CLIENT_ID: 'app', OAUTH_JWT_SECRET: 'fixture-only', KV: createMockKV(),
+      OPERATOR_ACTIVITY: { getByName: () => ({ dispatcherModelEgressCurrent: async () => {
+        if (kind === 'cancelled') stop.abort();
+        return kind === 'expired' ? null : { source: 'pi-native', profileDigest: scope.profileDigest };
+      } }) }, EGRESS: { fetch: async (req: Request) => {
+        sent.push(req.url); expect(req.headers.get('authorization')).toBe('Bearer owner-pi');
+        expect(req.headers.has('cf-access-jwt-assertion')).toBe(false);
+        return new Response('native');
+      } } } as unknown as Env;
+    const props = kind === 'managed' ? { operatorInference: { dispatcher: scope } } : { strict: true, operatorDispatcherNative: scope };
+    const llm = new LlmInterceptor({ props } as unknown as ExecutionContext, env);
+    const url = 'https://api.openai.com/v1/responses';
+    const response = await llm.fetch(new Request(url, { method: 'POST', body: '{}', signal: stop.signal,
+      headers: { authorization: 'Bearer owner-pi', 'cf-access-jwt-assertion': 'must-strip' } }));
+    expect(response.status).toBe(kind === 'onboarding' ? 200 : 403);
+    expect(sent).toEqual(kind === 'onboarding' ? [url] : []);
+  });
 function fixture(strict = false, operator = false) {
   const kv = createMockKV();
   const policy = (permission: boolean) => kv._set(SETUP_KEYS.GROUP_ROUTING, { Engineering: { routes: [], defaultRoute: '', reasoning: 'off', allowPersonalPiProviders: permission } });

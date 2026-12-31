@@ -6,7 +6,8 @@ import type { Env } from '../types';
 import { emitRaw, type RawLogContext } from '../../host/src/operator-raw-logging';
 import { getContainerId, getPersonalPiSession } from '../lib/container-helpers';
 import { readBoundedStream } from '../lib/bounded-stream';
-import { loadEnterpriseRouteConfig, resolveBucketName } from '../lib/access';
+import { resolveBucketName } from '../lib/access';
+import { loadDispatcherRoutes } from '../lib/operator-identity';
 import { authorizeDispatcherPlan } from './operator-runtime-capability';
 import { resolveDispatcherDefault } from './inference-selection';
 import { dispatcherNativeModel, readDispatcherSdkFiles } from './dispatcher-sdk-storage';
@@ -31,14 +32,16 @@ export async function dispatcherSdkOwnerContext(input: Input, selection?: Config
   const authorization = await authorizeDispatcherPlan(plan, env, 'inference');
   const { authority, inferencePolicies, routingGroups: groups } = authorization;
   const bucket = await resolveBucketName(env, authority.human.email);
-  const routes = await loadEnterpriseRouteConfig(env, groups, true);
+  const routes = await loadDispatcherRoutes(env, groups);
   const { source, managed } = resolveDispatcherDefault(routes, inferencePolicies);
   if (selection && selection.source !== source) throw new Error('Owner inference source changed');
   if (managed && selection && (selection.source !== 'managed' || selection.routeId !== managed.routeId
     || selection.reasoningLevel !== managed.reasoningLevel)) throw new Error('Owner managed selection changed');
   // Neither live identity nor a delegation is renewed by a route lookup.
   const latest = await authorizeDispatcherPlan(plan, env, 'inference');
-  if (JSON.stringify(latest.authority.human.groups) !== JSON.stringify(authority.human.groups)
+  if (latest.authority.human.subject !== authority.human.subject || latest.authority.human.issuer !== authority.human.issuer
+    || latest.authority.human.email !== authority.human.email
+    || JSON.stringify(latest.authority.human.groups) !== JSON.stringify(authority.human.groups)
     || JSON.stringify(latest.routingGroups) !== JSON.stringify(groups)) throw new Error('Owner groups changed');
   if (Date.now() >= plan.deadline || input.signal?.aborted || !await input.current()) throw new Error('Owner inference expired');
   return { bucket, email: authority.human.email.trim().toLowerCase(), authority, groups, source,

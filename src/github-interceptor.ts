@@ -32,6 +32,7 @@ import { forwardPersonalPi, type PersonalPiProps } from './lib/personal-pi-forwa
 import type { Env } from './types';
 import { isEnterpriseMode } from './lib/subscription';
 import { getValidGithubToken } from './lib/github-token';
+import { operatorDeployment } from './lib/operator-identity';
 import { hasStrictGatewayEgress } from './lib/controller-egress';
 import { decideOperatorGithub } from './operators/interception-policy';
 import type { OperatorPolicy } from './operators/policy';
@@ -268,6 +269,9 @@ export class GitHubInterceptor extends WorkerEntrypoint<Env> {
     }
     const upstreamFetch = strict ? this.env.EGRESS!.fetch.bind(this.env.EGRESS) : fetch;
     const dispatcher = props.dispatcher;
+    if (dispatcher && (!operatorDeployment(this.env) || url.origin !== `https://${apiHost}` || url.username || url.password)) {
+      return jsonError(403, 'OPERATOR_GITHUB_DENIED', 'GitHub operation is not permitted');
+    }
     const authorize = async () => {
       if (!dispatcher || request.signal.aborted || await hasStrictGatewayEgress(this.env) !== strict
         || !await this.env.OPERATOR_ACTIVITY?.getByName(dispatcher.activityId)
@@ -282,6 +286,7 @@ export class GitHubInterceptor extends WorkerEntrypoint<Env> {
 
     let token: string | null;
     try {
+      if (dispatcher) await authorize();
       token = await getValidGithubToken(this.env, bucket, dispatcher ? { send, authorize } : undefined);
     } catch (err) {
       console.error('GitHubInterceptor: token lookup failed', {

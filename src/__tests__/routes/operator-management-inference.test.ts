@@ -1,4 +1,6 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { SESSION_JWT_AUD, signSessionJWT } from '../../lib/session-jwt';
+import { storeGithubConnection } from '../../lib/github-token';
 import { Hono } from 'hono';
 import type { Env } from '../../types';
 import { AppError } from '../../lib/error-types';
@@ -37,7 +39,9 @@ vi.mock('../../lib/r2-client', async original => ({
   } }),
 }));
 
-function fixture() {
+afterEach(() => vi.restoreAllMocks());
+
+function fixture(cookie?: string) {
   const inference = { allowedSources: ['managed', 'pi-native'], routeIds: ['installed-route', 'account-default'], defaultRouteId: 'installed-route' as string | null,
     reasoningLevels: ['off', 'low', 'high'], defaultReasoningLevel: 'low' as string | null, inheritUserDefaults: false };
   const policy = { capabilities: ['inference'], resourceProfileId: null, inference };
@@ -67,12 +71,13 @@ function fixture() {
   const app = new Hono<{ Bindings: Env }>();
   app.onError((error, c) => error instanceof AppError ? c.json(error.toJSON(), error.statusCode as never) : c.json({ error: 'Internal error' }, 500));
   app.route('/api/operator-management', routes);
-  const request = (query = '?installationId=installation-1') => app.request(`https://enterprise.example.test/api/operator-management/options${query}`, {}, env);
+  const headers: Record<string, string> = cookie ? { cookie } : {};
+  const request = (query = '?installationId=installation-1') => app.request(`https://enterprise.example.test/api/operator-management/options${query}`, { headers }, env);
   const enable = async () => {
     release.bundleDigest = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)))
       .map(value => value.toString(16).padStart(2, '0')).join('');
     return app.request(`https://enterprise.example.test/api/operator-management/installations/${installation.id}/enable`, {
-      method: 'POST', headers: { 'content-type': 'application/json', 'x-requested-with': 'XMLHttpRequest' },
+      method: 'POST', headers: { ...headers, 'content-type': 'application/json', 'x-requested-with': 'XMLHttpRequest' },
       body: JSON.stringify({ enabled: true, revision: installation.revision }),
     }, env);
   };
@@ -216,6 +221,64 @@ describe('REQ-OPERATOR-096 AC1/2/3/6: current caller next-manual-run inference o
 describe('REQ-OPERATOR-075: enablement checks the invoking owner without inference or a live session', () => {
   const saved = { defaultProvider: 'openai', defaultModel: 'gpt-5.4', defaultThinkingLevel: 'low' };
   const login = { type: 'oauth', access: 'PRIVATE_ACCESS', refresh: 'PRIVATE_REFRESH', expires: Date.now() + 120000 };
+  async function onboarding() {
+    const token = await signSessionJWT({ email: state.email, sub: '527', ghLogin: 'owner', aud: SESSION_JWT_AUD }, 'fixture-only');
+    const f = fixture(`codeflare_session=${token}`);
+    Object.assign(f.env, { ENTERPRISE_MODE: undefined, ONBOARDING_LANDING_PAGE: 'active', OAUTH_CLIENT_ID: 'app', OAUTH_JWT_SECRET: 'fixture-only' });
+    await f.env.KV.put(`user:${state.email}`, JSON.stringify({ role: 'admin', subscriptionTier: 'advanced' }));
+    f.installation.enabled = false;
+    state.routes.piDefaultSource = 'managed';
+    state.settings = saved;
+    return f;
+  }
+  it('REQ-OPERATOR-075: onboarding inherits the owner Pi profile without Gateway routes or model calls', async () => {
+    const f = await onboarding();
+    state.auth = { openai: login };
+    const external = vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('Unexpected transport'));
+    expect((await f.enable()).status).toBe(200);
+    expect(await readOptions(await f.request())).toMatchObject({ managedRoutes: [], inference: {
+      status: 'selected', source: 'pi-native', provider: 'openai', model: 'gpt-5.4', reasoningLevel: 'low' } });
+    expect(external).not.toHaveBeenCalled();
+  });
+  it.each(['missing', 'expired without refresh', 'wrong owner', 'managed only'])(
+    'REQ-OPERATOR-075: onboarding denies %s instead of switching to the Gateway', async kind => {
+      const f = await onboarding();
+      if (kind === 'expired without refresh') state.auth = { openai: { ...login, expires: 1, refresh: '' } };
+      if (kind === 'wrong owner') state.owned = false;
+      if (kind === 'managed only') f.installation.policy.inference.allowedSources = ['managed'];
+      const response = await f.enable();
+      expect(response.status).toBe(kind === 'wrong owner' ? 503 : 409);
+      expect(f.installation.enabled).toBe(false);
+      expect(await response.text()).not.toMatch(/PRIVATE_|auth.json|settings.json/);
+    });
+  it.each(['login only', 'other owner', 'read only', 'wrong scope', 'renamed', 'revoked', 'write'])(
+    'REQ-OPERATOR-075: onboarding separately verifies the configured repository grant: %s', async kind => {
+      const f = await onboarding();
+      f.release.requestedCapabilities = ['fetch'];
+      Object.assign(f.release, { applicationJson: JSON.stringify({ controlVersion: 1, githubWriteRepositoriesPath: '/targets' }) });
+      f.installation.configurationJson = JSON.stringify({ targets: ['Owner/Project'] });
+      for (const scope of [f.operator, f.installation]) scope.policy.capabilities = ['fetch'];
+      (await f.registry.getManagementControls()).ceiling.capabilities = ['fetch'];
+      if (kind !== 'login only') await storeGithubConnection(f.env, kind === 'other owner' ? 'other-bucket' : 'invoker-bucket',
+        { accessToken: 'PRIVATE_GRANT', source: 'pat' });
+      const receipts: string[] = [];
+      vi.spyOn(globalThis, 'fetch').mockImplementation(async input => {
+        const request = input as Request;
+        receipts.push(`${request.method} ${request.url}`);
+        expect(request.redirect).toBe('manual');
+        expect(request.headers.get('authorization')).toBe('Bearer PRIVATE_GRANT');
+        expect(request.headers.has('cookie')).toBe(false);
+        if (kind === 'revoked') await f.env.KV.delete(`user:${state.email}`);
+        return Response.json({ full_name: kind === 'renamed' ? 'other/project' : 'Owner/Project', permissions: { push: kind !== 'read only' } },
+          { headers: { 'x-oauth-scopes': kind === 'wrong scope' ? 'read:user' : 'read:user, repo' } });
+      });
+      const response = await f.enable();
+      expect(response.ok).toBe(kind === 'write');
+      expect(f.installation.enabled).toBe(kind === 'write');
+      expect(receipts).toEqual(['login only', 'other owner'].includes(kind) ? [] : ['GET https://api.github.com/repos/owner/project']);
+      expect(state.reads).toEqual([]);
+      expect(await response.text()).not.toMatch(/PRIVATE_|codeflare_session/);
+    });
   it.each(['account-default', 'cf-native-17c8d70b-9429-4ad3-aaab-7e8382951b45'])(
     'enables the configured Gateway default %s even with Pi allowed and no saved login', async route => {
       const f = fixture(); f.installation.enabled = false;

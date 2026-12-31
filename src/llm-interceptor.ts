@@ -45,6 +45,7 @@
  */
 import { WorkerEntrypoint } from 'cloudflare:workers';
 import { forwardPersonalPi, type PersonalPiProps } from './lib/personal-pi-forwarding';
+import { operatorDeployment } from './lib/operator-identity';
 import { ForbiddenError } from './lib/error-types';
 import type { Env } from './types';
 import { resolveRouteCatalog } from './lib/access';
@@ -352,6 +353,9 @@ export class LlmInterceptor extends WorkerEntrypoint<Env> {
     // AI Gateway URL/token come from the DO props (wizard-first KV with deploy-secret env
     // fallback — REQ-ENTERPRISE-017); fall back to env directly when a prop is absent.
     const props = (this.ctx as unknown as { props?: InterceptorProps }).props;
+    if (props?.operatorInference?.dispatcher && operatorDeployment(this.env) !== 'enterprise') {
+      return Response.json({ code: 'OPERATOR_INFERENCE_DENIED' }, { status: 403 });
+    }
     const personal = await forwardPersonalPi(request, this.env, props);
     if (personal) return personal;
     const aigToken = props?.token ?? this.env.AIG_TOKEN;

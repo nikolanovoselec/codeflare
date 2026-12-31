@@ -4,6 +4,7 @@ import { readBoundedResponse } from './bounded-stream';
 import { parseAccessGroups, resolvePersonalPiPermission } from './access';
 import { SETUP_KEYS } from './kv-keys';
 import { isEnterpriseMode } from './subscription';
+import { operatorDeployment } from './operator-identity';
 import { isPersonalPiCloudFamily, isPersonalPiDestination } from './personal-pi-destinations';
 import { jsonError, STRIPPED_REQUEST_HOP_BY_HOP } from './controller-egress';
 import { classifyCloudflareCredentials } from './cloudflare-credentials';
@@ -68,7 +69,9 @@ export async function forwardPersonalPi(request: Request, env: Env, props?: Pers
   const url = new URL(request.url);
   const denied = () => jsonError(403, 'PERSONAL_PI_DENIED', 'Native Pi provider access is not permitted');
   const dispatcherNative = props?.operatorDispatcherNative;
-  if (!isEnterpriseMode(env)) return dispatcherNative ? denied() : null;
+  if (dispatcherNative) {
+    if (!operatorDeployment(env)) return denied();
+  } else if (!isEnterpriseMode(env)) return null;
   const native = isPersonalPiDestination(url, env);
   if (dispatcherNative && (!native || props?.strict !== true || props.personalPi || props.operatorNative
     || props.operatorPolicy || props.operatorInference || request.method !== 'POST' || request.headers.has('upgrade')
@@ -118,7 +121,8 @@ export async function forwardPersonalPi(request: Request, env: Env, props?: Pers
   for (const name of [...STRIPPED_REQUEST_HOP_BY_HOP, 'host', 'content-length', 'cf-access-jwt-assertion', 'cf-aig-metadata', 'cf-aig-gateway-id']) headers.delete(name);
   if (url.hostname !== 'gateway.ai.cloudflare.com') headers.delete('cf-aig-authorization');
   let strict: boolean;
-  try { strict = await personalTransportStrict(env, props?.strict); }
+  // An explicitly strict Activity binding must never downgrade to global fetch on onboarding.
+  try { strict = dispatcherNative && !isEnterpriseMode(env) ? true : await personalTransportStrict(env, props?.strict); }
   catch { return jsonError(503, 'EGRESS_UNAVAILABLE', 'Transport policy unavailable'); }
   if (strict && !env.EGRESS) return jsonError(503, 'EGRESS_UNAVAILABLE', 'Strict Gateway egress binding unavailable');
 
