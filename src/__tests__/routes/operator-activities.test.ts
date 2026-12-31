@@ -551,6 +551,35 @@ describe('REQ-OPERATOR-061: generic application controls', () => {
       command: { installationId: 'application-install', revision: 2 } };
   }
 
+  it('REQ-OPERATOR-216: personal consent requires the owner, current Schedule and automation rights, not administrator access', async () => {
+    const f = activationFixture();
+    const key = await operatorOwnerKey(claims);
+    const everyone = { mode: 'everyone', users: [], groups: [] };
+    const permissions = { use: everyone, schedule: everyone, createPrivate: everyone, manageShared: everyone };
+    const limits = { automatic: true };
+    const installation = { ...f.selected.installation, personalOwnerKey: key };
+    f.kv._store.set(`user:${claims.email}`, JSON.stringify({ role: 'user', subscriptionTier: 'standard' }));
+    Object.assign(f.selected, { installation, sourceLimits: limits });
+    Object.assign(f.registry, { getManagementControls: async () => ({ revision: 1, managers: everyone, permissions }),
+      deactivatePersonalSchedule: async () => ({ ok: true, value: { revision: 3 } }) });
+    const activate = () => f.request('/automatic/activation', 'POST', f.command);
+    expect((await activate()).status).toBe(202);
+    expect(f.admitted).toHaveLength(1);
+    const stop = '/automatic/deactivation';
+    expect((await f.request(stop, 'POST', f.command, false)).status).toBe(403);
+    expect((await f.request(stop, 'POST', { ...f.command, ownerKey: key })).status).toBe(400);
+    expect(await (await f.request(stop, 'POST', f.command)).json()).toEqual({ revision: 3 });
+    installation.personalOwnerKey = 'b'.repeat(64);
+    expect((await activate()).ok).toBe(false);
+    expect((await f.request(stop, 'POST', f.command)).ok).toBe(false);
+    installation.personalOwnerKey = key; limits.automatic = false;
+    expect((await activate()).ok).toBe(false);
+    limits.automatic = true; permissions.schedule = { ...everyone, mode: 'nobody' };
+    expect((await activate()).status).toBe(403);
+    expect(f.admitted).toHaveLength(1);
+    expect(f.effects).toEqual([]);
+  });
+
   it('activates only the declared schedule with revision and verified delegation, without a workspace or GitHub discovery', async () => {
     const f = activationFixture();
     const response = await f.request('/automatic/activation', 'POST', f.command);

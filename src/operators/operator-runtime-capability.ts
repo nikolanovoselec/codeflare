@@ -2,7 +2,7 @@ import { WorkerEntrypoint } from 'cloudflare:workers';
 import { inferenceDiagnostic, type InferenceDiagnosticContext } from '../lib/inference-diagnostics';
 import { interceptedGithubHosts } from '../github-interceptor';
 import type { Env } from '../types';
-import { operatorDeployment, recheckOperatorSession } from '../lib/operator-identity';
+import { observePersonalDelegation, operatorDeployment, recheckOperatorSession } from '../lib/operator-identity';
 import { getValidGithubToken } from '../lib/github-token';
 import { readBoundedResponse } from '../lib/bounded-stream';
 import { resolveBucketName,
@@ -207,7 +207,15 @@ export async function authorizeDispatcherPlan(plan: OperatorRuntimePlan, env: En
   const configured = capability === 'inference' && mode === 'enterprise'
     ? parseAccessGroups(await env.KV.get(SETUP_KEYS.ENTERPRISE_ACCESS_GROUP)) : undefined;
   let routingGroups: string[];
-  if (authority.sessionJwt !== undefined) {
+  if (ownerKey !== undefined && authority.delegation) {
+    if (!selected.value.operator.useAudience || !selected.value.operator.scheduleAudience) throw new Error('Personal delegation unavailable');
+    const observed = await observePersonalDelegation(authority, env, authority.delegation.routingGroups);
+    if (observed.status === 'unavailable') throw new DispatcherAuthorityUnavailable();
+    if (observed.status !== 'current') throw new Error('Personal delegation revoked');
+    human = observed.human;
+    routingGroups = configured?.filter(group => observed.routingGroups.includes(group)) ?? [];
+    delegation = { version: 1, routingGroups: observed.routingGroups };
+  } else if (authority.sessionJwt !== undefined) {
     const role = await recheckOperatorSession(authority, env);
     if (authority.delegation && (role !== 'admin' || authority.delegation.routingGroups.length)) {
       throw new Error('Dispatcher delegation revoked');

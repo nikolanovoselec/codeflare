@@ -298,8 +298,10 @@ app.get('/installations', async c => {
     const supportedAutomatic = !!preview?.application?.schedule;
     const restriction = selection?.sourceLimits && preview ? sourceRestriction(selection.sourceLimits,
       selection.release.requestedCapabilities, !!preview.application?.githubWriteRepositoriesPath) : undefined;
-    const canActivateAutomaticRuns = !personal && !restriction && rights.schedule && platformAdmin && invoke && approved && supportedAutomatic
-      && selection !== null && selection.sourceLimits?.automatic !== false && selection.operator.enabled && settings?.automaticRuns === true;
+    const canActivateAutomaticRuns = !restriction && rights.schedule && invoke && approved && supportedAutomatic
+      && selection !== null && selection.operator.enabled && settings?.automaticRuns === true
+      && (personal ? installation.enabled && rights.use && selection.sourceLimits?.automatic === true
+        : platformAdmin && selection.sourceLimits?.automatic !== false);
     items.push({ id: installation.id, operatorId: operator.id, profile: operator.profile,
       name: preview?.name ?? release?.name ?? operator.name ?? operator.id,
       installationName: installation.name, revision: installation.revision, enabled: installation.enabled, approved,
@@ -419,12 +421,15 @@ app.post('/automatic/activation', async c => {
   const command = await parseJsonBody(c, applicationActivationBody);
   const authenticated = await authenticateRequest(c.req.raw, c.env);
   const authority = c.get('operatorHuman');
-  if (!c.get('rights').schedule || authenticated.user.role !== 'admin'
-    || authenticated.user.email.toLowerCase() !== authority.human.email.toLowerCase()
+  if (!c.get('rights').schedule || authenticated.user.email.toLowerCase() !== authority.human.email.toLowerCase()
     || (authority.accessJwt !== undefined && !await operatorAccessSessionCurrent(authority.human, authority.accessJwt))) {
-    throw new AppError('FORBIDDEN', 403, 'Administrator session unavailable');
+    throw new AppError('FORBIDDEN', 403, 'Scheduling session unavailable');
   }
-  const selected = await c.get('registry').resolveManagementExecution(command.installationId);
+  const ownerKey = c.get('ownerKey');
+  const selected = await c.get('registry').resolveManagementExecution(command.installationId, ownerKey);
+  const personal = selected.ok && selected.value.installation.personalOwnerKey !== undefined;
+  if (personal ? !c.get('rights').use || selected.value.installation.personalOwnerKey !== ownerKey || !selected.value.sourceLimits?.automatic
+    : authenticated.user.role !== 'admin') throw new AppError('FORBIDDEN', 403, 'Schedule unavailable');
   if (!selected.ok || selected.value.operator.profile !== 'dispatcher' || selected.value.sourceLimits?.automatic === false
     || selected.value.installation.revision !== command.revision
     || !canInvokeOperator(authority.human, selected.value.operator)) {
@@ -437,15 +442,27 @@ app.post('/automatic/activation', async c => {
     : await observeOperatorAccessIdentity(authority.human, authority.accessJwt,
       parseAccessGroups(await c.env.KV.get(SETUP_KEYS.ENTERPRISE_ACCESS_GROUP)));
   if (observed.status !== 'current' || !Array.isArray(observed.groups) || !Array.isArray(observed.routingGroups)
-    || (authority.sessionJwt !== undefined ? await recheckOperatorSession(authority, c.env) !== 'admin'
+    || (authority.sessionJwt !== undefined ? await recheckOperatorSession(authority, c.env) !== 'admin' && !personal
       : !await operatorAccessSessionCurrent(authority.human, authority.accessJwt))) {
-    throw new AppError('FORBIDDEN', 403, 'Administrator authority changed');
+    throw new AppError('FORBIDDEN', 403, 'Schedule authority changed');
   }
   const result = await c.get('registry').activateApplicationSchedule({ ...command,
     authority: { ...authority, human: { ...authority.human, groups: observed.groups },
       delegation: { version: 1, routingGroups: observed.routingGroups } } });
   if (!result.ok) throw new AppError('CONFLICT', 409, 'Automatic activation unavailable');
   return c.json({ activatedAt: result.activatedAt }, 202);
+});
+
+app.post('/automatic/deactivation', async c => {
+  if (!c.get('rights').use || !c.get('rights').schedule) return c.notFound();
+  const command = await parseJsonBody(c, applicationActivationBody);
+  const { human } = c.get('operatorHuman');
+  const selected = await c.get('registry').resolveManagementExecution(command.installationId, c.get('ownerKey'));
+  if (!selected.ok || selected.value.installation.personalOwnerKey !== c.get('ownerKey') || !selected.value.sourceLimits?.automatic
+    || !canInvokeOperator(human, selected.value.operator)) return c.notFound();
+  const stopped = await c.get('registry').deactivatePersonalSchedule({ ...command, human });
+  if (!stopped.ok) throw new AppError('CONFLICT', 409, 'Schedule changed. Refresh installations.');
+  return c.json(stopped.value);
 });
 
 async function owned(registry: DurableObjectStub<OperatorRegistry>, ownerKey: string, activityId: string) {

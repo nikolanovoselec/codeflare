@@ -1,7 +1,7 @@
 /** Human authority at the Operator boundary. A login session is never an Access assertion. */
 import type { Env, UserRole } from '../types';
 import type { VerifiedHumanAccessClaims } from './jwt';
-import { getCookieValue, loadEnterpriseRouteConfig, requireOperatorHumanContext, resolveUserFromKV } from './access';
+import { getCookieValue, loadEnterpriseRouteConfig, observeOperatorAccessIdentity, requireOperatorHumanContext, resolveUserFromKV } from './access';
 import { AuthError, ForbiddenError } from './error-types';
 import { isOnboardingLandingPageActive, isSaasModeActive } from './onboarding';
 import { getEffectiveTier, isActiveTier, isEnterpriseMode } from './subscription';
@@ -72,4 +72,32 @@ export async function recheckOperatorSession(authority: OperatorPrincipal, env: 
     || human.expiresAt !== original.expiresAt || original.groups?.length || original.audiences.length !== 1
     || original.audiences[0] !== human.audiences[0]) throw new ForbiddenError();
   return role;
+}
+
+/** The registry can repeat this local account check without accepting a bearer in an application-state request. */
+export async function activePersonalAccount(env: Env, email: string): Promise<boolean> {
+  const account = await resolveUserFromKV(env.KV, email);
+  if (!account || !isActiveTier(account.subscriptionTier ?? account.accessTier)) return false;
+  return isActiveTier(getEffectiveTier(account.subscriptionTier, account.accessTier, account.billingStatus, account.billingPeriodEnd, env));
+}
+
+/** A timer may lose membership, but cannot acquire a group or a longer session after consent. */
+export async function observePersonalDelegation(authority: OperatorPrincipal, env: Env, capturedRoutes: readonly string[]): Promise<
+  { status: 'current'; human: VerifiedHumanAccessClaims; routingGroups: string[] } | { status: 'denied' | 'unavailable' }> {
+  const { human } = authority;
+  const mode = operatorDeployment(env);
+  if (!mode || !Array.isArray(human.groups) || human.expiresAt * 1000 <= Date.now()) return { status: 'denied' };
+  try {
+    if (authority.sessionJwt !== undefined) {
+      if (mode !== 'onboarding' || capturedRoutes.length) return { status: 'denied' };
+      await recheckOperatorSession(authority, env);
+      return { status: 'current', human, routingGroups: [] };
+    }
+    if (mode !== 'enterprise' || !await activePersonalAccount(env, human.email)) return { status: 'denied' };
+    const current = await observeOperatorAccessIdentity(human, authority.accessJwt, capturedRoutes);
+    if (current.status !== 'current') return current;
+    if (!current.routingGroups || human.expiresAt * 1000 <= Date.now()) return { status: 'denied' };
+    return { status: 'current', human: { ...human, groups: human.groups.filter(group => current.groups.includes(group)) },
+      routingGroups: current.routingGroups.filter(group => capturedRoutes.includes(group)) };
+  } catch (error) { return { status: error instanceof ForbiddenError ? 'denied' : 'unavailable' }; }
 }

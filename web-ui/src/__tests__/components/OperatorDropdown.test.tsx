@@ -44,6 +44,10 @@ vi.mock('../../api/client', () => ({ getSessions: async () => {
   return server.hosts;
 } }));
 vi.mock('../../api/operator-activities', () => ({
+  deactivateApplicationRuns: async (command: unknown) => {
+    server.mutations.push({ kind: 'deactivate', command });
+    return { revision: 8 };
+  },
   activateApplicationRuns: async (command: unknown) => {
     server.mutations.push({ kind: 'activate', command });
     if (server.activateWait) await server.activateWait;
@@ -295,6 +299,27 @@ describe('REQ-OPERATOR-086: dropdown Runs and Installed workspace', () => {
     await fireEvent.click(screen.getByRole('button', { name: 'Install private copy' }));
     expect(await screen.findByText(/Release brief.*local-123456789abc.*disabled.*Mediated requests/i)).toBeVisible();
     expect(server.mutations).toEqual([{ kind: 'import', command: ['release.zip'] }]);
+    expect(server.prepared).toEqual({});
+  });
+  it('REQ-OPERATOR-209/216: expired personal consent requires reauthorization and an uncertain response needs refresh before stopping', async () => {
+    const pin = installation({ origin: 'catalog', canManage: false, automaticRuns: true, automaticRunStatus: 'expired',
+      canActivateAutomaticRuns: true, repetitionIntervalSeconds: 1800 });
+    server.installations = [pin];
+    server.activateError = new Error('lost response');
+    await open('My Operators');
+    const start = await screen.findByRole('button', { name: 'Reauthorize schedule' });
+    expect(screen.getByText(/Every 30 minutes/)).toBeVisible();
+    expect(server.mutations).toEqual([]);
+    await fireEvent.click(start);
+    expect(await screen.findByRole('alert')).toHaveTextContent(/Refresh installations/);
+    expect(start).toBeDisabled();
+    server.installations = [{ ...pin, automaticRunStatus: 'active' }];
+    await fireEvent.click(screen.getByRole('button', { name: 'Refresh installations' }));
+    await fireEvent.click(await screen.findByRole('button', { name: 'Stop schedule' }));
+    await waitFor(() => expect(server.mutations).toEqual([
+      { kind: 'activate', command: { installationId: 'install-1', revision: 7 } },
+      { kind: 'deactivate', command: { installationId: 'install-1', revision: 7 } },
+    ]));
     expect(server.prepared).toEqual({});
   });
   it('REQ-OPERATOR-226: My Operators shows the private pin and saves only personal settings without running', async () => {

@@ -6,6 +6,8 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 
 ## 2026-12-31
 
+- REQ-OPERATOR-061/209/216: Allow personal schedule consent and explicit stop separately from manual enablement. Recheck the original owner, current membership and automation policy on timer delivery and protected effects. Shared activation remains administrator-only.
+
 - REQ-OPERATOR-040/043/067/073/086/099/226: Add permission-filtered Catalog discovery, exact release links and explicit personal activation, upgrades and rollback. Reuse the owner settings form and keep manual and recurring execution separate.
 
 - REQ-OPERATOR-043/045/046/067: Make Catalog publication an administrator decision per approved, enabled Dispatcher version. Fence audience changes against personal starts without changing central runner grants or personal pins.

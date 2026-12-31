@@ -10,7 +10,7 @@ import { parseOperatorManifest } from '../../operators/distribution';
 import type { OperatorLoaderBinding } from '../../operators/loader';
 import { releaseBriefEntry, releaseBriefPackage } from './fixtures/release-brief';
 import type { Env } from '../../types';
-import { activateApplicationSchedule, applicationScheduleStatus, runApplicationSchedules,
+import { activateApplicationSchedule, applicationScheduleStatus, retirePersonalSchedule, runApplicationSchedules,
   type ApplicationScheduleContext } from '../../operators/application-schedule';
 import { operatorOwnerKey } from '../../operators/browser-activity';
 import { requireOperatorPrincipal } from '../../lib/operator-identity';
@@ -209,6 +209,65 @@ beforeEach(() => { vi.useFakeTimers(); vi.setSystemTime(epoch); });
 afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
 describe('application-only release brief', () => {
+  it('REQ-OPERATOR-216: stopping one owner retires only that revision and never revives or stops another consent', async () => {
+    const f = fixture();
+    const first = authority(), other = authority('other@example.test');
+    expect((await f.activate(first)).ok).toBe(true);
+    expect((await f.activate(other)).ok).toBe(true);
+    const key = await operatorOwnerKey(first.human);
+    await retirePersonalSchedule(f.context, 'installation', key, 7);
+    expect(await f.status(first)).toBe('inactive');
+    expect(await f.status(other)).toBe('active');
+    f.selection.installation.revision++;
+    expect((await f.activate(first)).ok).toBe(true);
+    await retirePersonalSchedule(f.context, 'installation', key, 7);
+    expect(await f.status(first)).toBe('active');
+  });
+  it.each(['group', 'account', 'schedule', 'use', 'automation', 'revision', 'owner', 'expiry', 'lost acknowledgment'])(
+    'REQ-OPERATOR-061/216: a personal timer uses the owner without a workspace and fails closed on %s', async fault => {
+      const f = fixture();
+      const consent = authority();
+      const key = await operatorOwnerKey(consent.human);
+      const kv = createMockKV();
+      kv._set(`user:${consent.human.email}`, { role: 'user', subscriptionTier: 'standard' });
+      f.context.env.KV = kv;
+      let member = true;
+      vi.stubGlobal('fetch', async () => Response.json({ user_uuid: consent.human.subject, email: consent.human.email,
+        groups: member ? [{ id: 'verified-invokers' }, { id: 'never-delegated' }] : [] }));
+      const everyone = { mode: 'everyone' as const, users: [], groups: [] };
+      f.selection.installation.personalOwnerKey = key;
+      f.selection.installation.configurationJson = JSON.stringify({ jobs: { automatic: true, interval: 1800 } });
+      f.selection.sourceLimits = { inference: false, githubRead: false, githubWrite: false, httpHosts: [], portalTools: [], r2: false, automatic: true };
+      Object.assign(f.selection.operator, { useAudience: everyone, scheduleAudience: everyone,
+        catalogAudience: { mode: 'selected', users: [], groups: f.selection.operator.invokers.groups } });
+      expect((await f.activate(authority('other@example.test'))).ok).toBe(false);
+      expect((await f.activate(consent)).ok).toBe(true);
+      expect(await f.status(consent)).toBe('active');
+      expect(await f.status(authority('other@example.test'))).toBe('inactive');
+      const first = [...f.storage.records().values()][0];
+      expect(first.intervalSeconds).toBe(1800);
+      expect(JSON.stringify(first)).not.toContain('original-assertion');
+      vi.setSystemTime(first.nextDue!);
+      await runApplicationSchedules(f.context); await f.flush();
+      expect(f.deliveries.size).toBe(1);
+      expect([...f.deliveries.values()][0].authority.human.groups).toEqual(['verified-invokers']);
+      expect(f.storage.alarm).toBe(first.nextDue! + 1800_000);
+      const denied = { ...everyone, mode: 'nobody' as const };
+      if (fault === 'group') member = false;
+      if (fault === 'account') kv._set(`user:${consent.human.email}`, { role: 'user', subscriptionTier: 'blocked' });
+      if (fault === 'use') f.selection.operator.useAudience = denied;
+      if (fault === 'schedule') f.selection.operator.scheduleAudience = denied;
+      if (fault === 'automation') f.selection.sourceLimits.automatic = false;
+      if (fault === 'revision') f.selection.installation.revision++;
+      if (fault === 'owner') f.selection.installation.personalOwnerKey = await operatorOwnerKey(authority('other@example.test').human);
+      if (fault === 'lost acknowledgment') f.loseStart();
+      vi.setSystemTime(fault === 'expiry' ? consent.human.expiresAt * 1000 : f.storage.alarm!);
+      await runApplicationSchedules(f.context); await f.flush();
+      await runApplicationSchedules(f.context); await f.flush();
+      expect(f.deliveries.size).toBe(1);
+      if (fault === 'lost acknowledgment') expect(f.activities.size).toBe(2);
+      else { expect(f.storage.alarm).toBeNull(); expect(await f.status(consent)).not.toBe('active'); }
+    });
   it('REQ-OPERATOR-014: source automation permission is independent of saved configuration and consent', async () => {
     const f = briefSchedule();
     Object.assign(f.selection, { sourceLimits: { inference: true, githubRead: true, githubWrite: true,
@@ -216,11 +275,11 @@ describe('application-only release brief', () => {
     expect((await f.activate()).ok).toBe(false);
     expect(f.deliveries.size).toBe(0);
   });
-  it('REQ-OPERATOR-003: revoking the onboarding owner before a due delivery prevents admission', async () => {
+  it.each(['personal', 'central'])('REQ-OPERATOR-003: revoking the onboarding owner before a due %s delivery prevents admission', async mode => {
     const f = briefSchedule();
     const kv = createMockKV();
     const email = 'owner@example.test';
-    kv._set(`user:${email}`, { role: 'admin', subscriptionTier: 'advanced' });
+    kv._set(`user:${email}`, { role: mode === 'personal' ? 'user' : 'admin', subscriptionTier: 'advanced' });
     Object.assign(f.context.env, { KV: kv, ENTERPRISE_MODE: undefined, ONBOARDING_LANDING_PAGE: 'active',
       OAUTH_CLIENT_ID: 'app', OAUTH_JWT_SECRET: 'schedule-fixture' });
     const token = await signSessionJWT({ email, sub: '37', ghLogin: 'owner', aud: SESSION_JWT_AUD }, 'schedule-fixture');
@@ -228,6 +287,13 @@ describe('application-only release brief', () => {
       cookie: `codeflare_session=${token}`,
     } }), f.context.env);
     const consent = { ...principal, delegation: { version: 1 as const, routingGroups: [] } };
+    f.selection.operator.invokers = { users: [email], groups: [] };
+    if (mode === 'personal') {
+      f.selection.installation.personalOwnerKey = await operatorOwnerKey(principal.human);
+      const everyone = { mode: 'everyone' as const, users: [], groups: [] };
+      Object.assign(f.selection.operator, { useAudience: everyone, scheduleAudience: everyone });
+      f.selection.sourceLimits = { inference: true, githubRead: true, githubWrite: true, httpHosts: [], portalTools: [], r2: false, automatic: true };
+    }
     expect(await f.activate(consent)).toMatchObject({ ok: true });
     expect(await f.status(consent)).toBe('active');
     kv._set(`user:${email}`, { role: 'admin', subscriptionTier: 'blocked' });

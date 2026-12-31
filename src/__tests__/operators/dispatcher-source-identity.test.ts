@@ -31,7 +31,7 @@ afterEach(() => {
 });
 
 async function fixture(identityResponse: IdentityResponse, groupGrant = false, grantIssuer = issuer,
-  options: { onboarding?: boolean; sourceResponseBytes?: number; sourceBody?: string;
+  options: { onboarding?: boolean; scheduled?: boolean; sourceResponseBytes?: number; sourceBody?: string;
     personal?: 'own' | 'foreign'; routing?: string; inferencePolicies?: { operator?: OperatorPolicy['inference']; installation?: OperatorPolicy['inference'] } } = {}) {
   const now = Math.floor(Date.now() / 1000);
   const human: VerifiedHumanAccessClaims = { subject, email, issuer, audiences: ['operator-audience'],
@@ -66,7 +66,7 @@ async function fixture(identityResponse: IdentityResponse, groupGrant = false, g
   const environment = {
     ...(options.onboarding ? { ONBOARDING_LANDING_PAGE: 'active', OAUTH_CLIENT_ID: 'app', OAUTH_JWT_SECRET: 'fixture-only' } : { ENTERPRISE_MODE: 'active' }),
     ENCRYPTION_KEY: Buffer.alloc(32, 7).toString('base64'),
-    KV: options.onboarding ? kv : { get: async () => options.routing ?? null },
+    KV: options.onboarding || options.scheduled ? kv : { get: async () => options.routing ?? null },
     OPERATOR_REGISTRY: { getByName: () => ({ resolveManagementExecution: async () => ({ ok: true, value: selection }) }) },
     CONTAINER: { idFromName: (name: string) => name,
       get: () => ({ claimBucketOwner: async () => 'owned' }) },
@@ -79,10 +79,15 @@ async function fixture(identityResponse: IdentityResponse, groupGrant = false, g
     const owner = options.personal === 'own' ? authority.human : { ...authority.human, subject: 'different-user' };
     Object.assign(selection.installation, { personalOwnerKey: await operatorOwnerKey(owner) });
     Object.assign(selection, { sourceLimits: { githubRead: true, githubWrite: false, inference: true, r2: false,
-      automatic: false, httpHosts: [new URL(sourceUrl).hostname], portalTools: [] } });
+      automatic: !!options.scheduled, httpHosts: [new URL(sourceUrl).hostname], portalTools: [] } });
+    if (options.scheduled) {
+      const everyone = { mode: 'everyone', users: [], groups: [] };
+      Object.assign(selection.operator, { useAudience: everyone, scheduleAudience: everyone });
+    }
   }
   const executionContext = await createOperatorExecutionContext({ activityId, operatorId: 'operator',
-    artifactDigest: 'a'.repeat(64), policyDigest: 'b'.repeat(64), ...authority }, environment);
+    artifactDigest: 'a'.repeat(64), policyDigest: 'b'.repeat(64), ...authority,
+    ...(options.scheduled && { delegation: { version: 1 as const, routingGroups: [] } }) }, environment);
   const plan = { activityId, deadline: (now + 600) * 1000, executionContext,
     invocationJson: JSON.stringify({ repository: 'owner/project' }), receipt: { selection: structuredClone(selection) } } as unknown as OperatorRuntimePlan;
   const operation = await parseDispatcherOperation(new Request('https://operator.internal/v1/dispatcher/source', {
@@ -146,6 +151,16 @@ async function fixture(identityResponse: IdentityResponse, groupGrant = false, g
     execute: async () => (await prepare())(),
     replaceIdentity: (value: IdentityResponse) => { identity = value; } };
 }
+
+it.each(['enterprise', 'onboarding', 'lost group'])('REQ-OPERATOR-061: rechecks a personal delegation before protected effects (%s)', async fault => {
+  const f = await fixture(() => Response.json({ ...documentedIdentity, groups: [{ id: stableGroup.id }] }), fault === 'lost group', issuer,
+    { onboarding: fault === 'onboarding', personal: 'own', scheduled: true });
+  const send = await f.prepare();
+  if (fault === 'lost group') f.replaceIdentity(() => Response.json(documentedIdentity));
+  else f.block();
+  await expect(send()).rejects.toThrow();
+  expect(f.sourceRequests).toEqual([]);
+});
 
 it.each([false, true])('REQ-OPERATOR-043: the execution identity must own the personal pin even with the same email (onboarding=%s)', async onboarding => {
   const own = await fixture(() => Response.json(documentedIdentity), false, issuer, { onboarding, personal: 'own' });

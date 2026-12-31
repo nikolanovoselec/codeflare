@@ -3,7 +3,8 @@ import { createRequest } from '../hooks/createRequest';
 import OperatorImport from './OperatorImport';
 import { mdiChevronDown, mdiChevronLeft, mdiMagnify } from '@mdi/js';
 import Icon from './Icon';
-import { runSettingsHelp, runSettingsSaved } from './OperatorRunSettings';
+import { formatRunInterval, runSettingsHelp, runSettingsSaved } from './OperatorRunSettings';
+import { activateApplicationRuns, deactivateApplicationRuns } from '../api/operator-activities';
 import OperatorApplicationFields from './OperatorApplicationFields';
 import OperatorRecovery from './OperatorRecovery';
 import OperatorActivityPages from './OperatorActivityPages';
@@ -69,7 +70,7 @@ const RoleHelp: Component<{ profile: InstalledOperator['profile'] }> = props => 
   </div>;
 };
 
-/** REQ-OPERATOR-209: Installed edits only saved settings; Administration owns explicit activation. */
+/** REQ-OPERATOR-209: Administration owns explicit activation of shared installations. */
 const Scheduling: Component<{ item: InstalledOperator; blocked: boolean; onPending: (pending: boolean) => void; saved: (message: string) => void }> = props => {
   const configId = createUniqueId();
   const [expanded, setExpanded] = createSignal(false);
@@ -133,6 +134,24 @@ const PersonalSettings: Component<SettingsProps & { configure?: boolean }> = pro
   const [error, setError] = createSignal('');
   const current = () => settings()?.revision === props.item.revision && !loading() && !failed();
   const locked = () => props.blocked || !!error();
+  const status = () => props.item.automaticRunStatus ?? 'unconfirmed';
+  const changeSchedule = async () => {
+    const item = props.item;
+    if (locked() || expanded() || !item.canActivateAutomaticRuns || status() === 'unconfirmed') return;
+    const command = { installationId: item.id, revision: item.revision };
+    props.onPending(true);
+    try {
+      if (status() === 'active') {
+        const stopped = await deactivateApplicationRuns(command);
+        if (stopped.revision !== item.revision + 1) throw new Error('Unconfirmed schedule change');
+        props.saved('Schedule stopped. Manual runs are still enabled.');
+      } else {
+        await activateApplicationRuns(command);
+        props.saved('Schedule request accepted. Check its current status below.');
+      }
+    } catch { setError('Schedule change not confirmed. Refresh installations before trying again.'); }
+    finally { props.onPending(false); }
+  };
   const mutate = async (action: 'save' | 'enable' | 'disable') => {
     if (locked() || action === 'save' && !current()) return;
     const item = props.item;
@@ -175,6 +194,27 @@ const PersonalSettings: Component<SettingsProps & { configure?: boolean }> = pro
         </Show>
       </Show>
     </div>
+    <Show when={!expanded() && props.item.application?.schedule}>
+      <Show when={props.item.automaticRuns && props.item.repetitionIntervalSeconds}
+        fallback={<small>Schedule off. Configure an interval to request automatic runs.</small>}>
+        {seconds => <>
+          <div class="operator-dropdown-heading">
+            <span>Every {formatRunInterval(seconds())} · {status()}</span>
+            <Show when={props.item.canActivateAutomaticRuns && status() !== 'unconfirmed'}>
+              <button type="button" disabled={locked()} onClick={() => void changeSchedule()}>
+                {status() === 'active' ? 'Stop schedule' : status() === 'expired' ? 'Reauthorize schedule' : 'Activate schedule'}
+              </button>
+            </Show>
+          </div>
+          <small>{status() === 'unconfirmed' ? 'Refresh installations to check the schedule.'
+            : !props.item.enabled ? 'Enable manual runs before activating this schedule.'
+            : !props.item.canActivateAutomaticRuns ? 'Scheduling requires permission and an approved automation policy.'
+            : status() === 'expired' ? 'Your previous authorization expired. Reauthorize to resume automatic runs.'
+            : status() === 'active' ? 'Runs without an open workspace until authorization expires.'
+            : 'Activation starts the first run shortly and repeats until authorization expires.'}</small>
+        </>}
+      </Show>
+    </Show>
     <Show when={error()}><p role="alert">{error()}</p></Show>
   </section>;
 };
@@ -240,7 +280,7 @@ const ManualRun: Component<Props & { item: InstalledOperator; back: () => void }
             onChange={setInvocation} disabled={attempted()} />
         </form>
         <p class="operator-effect-notice">{preview()?.description}</p>
-        <p>Automatic runs: {props.item.automaticRuns === true ? 'on' : props.item.automaticRuns === false ? 'off' : 'not configurable'} — unchanged by this run.</p>
+        <p>Automatic runs: {props.item.automaticRuns === true ? props.item.automaticRunStatus ?? 'unconfirmed' : props.item.automaticRuns === false ? 'off' : 'not configurable'} — unchanged by this run.</p>
         <p>The current installation permissions and revision are checked again at preparation and start.</p>
         <div class="operator-dropdown-actions"><button type="button" disabled={pending() || !!preparedId() && !observed()} onClick={props.back}>Cancel</button>
           <button type="button" class="operator-primary-action" disabled={attempted() || !valid()} onClick={() => void start()}>{pending() ? 'Starting…' : 'Start one run'}</button></div>
@@ -282,8 +322,11 @@ const OperatorInstalled: Component<Props> = props => {
   return <Show when={selected()} fallback={<Show when={!importing()} fallback={<OperatorImport
     github={!!current()?.canImportGithub && !error()} local={!!current()?.canImportLocal && !error()}
     pending={changePending} close={closeImport} />}><div class="operator-dropdown-body">
-    <Show when={!props.focusId} fallback={<button type="button" class="operator-back-action" disabled={pending()} onClick={props.back}>
-      <Icon path={mdiChevronLeft} size={16} aria-hidden="true" />My Operators</button>}>
+    <Show when={!props.focusId} fallback={<div class="operator-dropdown-heading">
+      <button type="button" class="operator-back-action" disabled={pending()} onClick={props.back}>
+        <Icon path={mdiChevronLeft} size={16} aria-hidden="true" />My Operators</button>
+      <button type="button" disabled={pending()} onClick={refresh}>Refresh installations</button>
+    </div>}>
     <div class="operator-dropdown-heading"><h3>My Operators</h3><button type="button" disabled={pending()} onClick={refresh}>Refresh installations</button></div>
     <p class="operator-dropdown-muted">Run once when needed. Automatic runs are optional and configured separately.</p>
     <label class="operator-run-search"><Icon path={mdiMagnify} size={18} aria-hidden="true" /><input type="search" disabled={pending()} aria-label="Find an installed operator" placeholder="Find an installed operator…" value={search()}

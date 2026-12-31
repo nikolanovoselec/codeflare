@@ -7,6 +7,12 @@ const unitFor = (seconds: number): Unit => seconds % 3600 === 0 ? 'hours' : seco
 export const validRunSeconds = (seconds: number) => Number.isSafeInteger(seconds) && seconds > 0
   && Number.isFinite(new Date(Date.now() + seconds * 1000).getTime());
 
+export function formatRunInterval(seconds: number): string {
+  const unit = unitFor(seconds);
+  const quantity = seconds / units[unit];
+  return `${quantity} ${quantity === 1 ? unit.slice(0, -1) : unit}`;
+}
+
 /** Keep exact seconds on the wire, including values not divisible by a larger unit. */
 export function createRunInterval(seconds = 3600) {
   const [quantity, setQuantity] = createSignal(seconds / units[unitFor(seconds)]);
@@ -34,12 +40,7 @@ export const RunIntervalField: Component<{ interval: ReturnType<typeof createRun
     props.interval.setSeconds(seconds);
     props.onChange?.(seconds);
   };
-  const defaultLabel = () => {
-    const seconds = props.defaultSeconds ?? 3600;
-    const unit = unitFor(seconds);
-    const quantity = seconds / units[unit];
-    return `${quantity} ${quantity === 1 ? unit.slice(0, -1) : unit}`;
-  };
+  const defaultLabel = () => formatRunInterval(props.defaultSeconds ?? 3600);
   return <div class="operator-run-interval">
     <div class="operator-interval">
       <label class="admin-form-field">{label()}<input ref={input} type="number" min="1" step="1" required

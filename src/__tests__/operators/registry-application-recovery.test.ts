@@ -238,6 +238,27 @@ describe('REQ-OPERATOR-043: personal installation boundaries', () => {
     expect((await registry.resolveManagementExecution(f.installation.id)).ok).toBe(false);
     expect((await registry.resolveManagementExecution(id, f.a.ownerKey)).ok).toBe(true);
   }));
+  it('REQ-OPERATOR-216: personal deactivation fences the old revision without disabling manual work or changing a different owner', () => headFixture(async f => {
+    const { registry, state } = f;
+    const controls = await registry.getManagementControls();
+    controls.permissions!.schedule = controls.permissions!.use;
+    controls.capabilityLimits!.private.automatic = true;
+    state.storage.sql.exec('UPDATE operator_management_controls SET data=? WHERE id=1', JSON.stringify(controls));
+    const id = 'scheduled-copy';
+    const pin = { ...f.installation, id, personalOwnerKey: f.a.ownerKey, name: id };
+    state.storage.sql.exec('INSERT INTO operator_installations VALUES(?,?,?,?,?)', id, pin.operatorId, id, 1, JSON.stringify(pin));
+    const stop = (human: typeof f.a.human) => registry.deactivatePersonalSchedule({ installationId: id, revision: pin.revision, human });
+    expect((await stop(f.b.human)).ok).toBe(false);
+    expect((await registry.deactivatePersonalSchedule({ installationId: f.installation.id, revision: 1, human: f.a.human })).ok).toBe(false);
+    expect(await stop(f.a.human)).toMatchObject({ ok: true, value: { revision: pin.revision + 1 } });
+    expect((await stop(f.a.human)).ok).toBe(false);
+    expect(await registry.resolveManagementExecution(id, f.a.ownerKey)).toMatchObject({ ok: true, value: { installation: {
+      enabled: true, configurationJson: pin.configurationJson, revision: pin.revision + 1 } } });
+    expect((await registry.resolveManagementExecution(f.installation.id)).ok).toBe(true);
+    expect((await registry.admitManagement({ installationId: id, activityId: 'stale-timer', intentDigest: 'b'.repeat(64),
+      expectedInstallationRevision: pin.revision, expectedOperatorRevision: 1, expectedControlsRevision: 1,
+      deadline: f.a.human.expiresAt * 1000 }, f.a.ownerKey)).ok).toBe(false);
+  }));
   it('REQ-OPERATOR-043: two verified owners independently configure one immutable pin without exposing either copy to management', () => headFixture(async f => {
     const { registry } = f;
     const create = (owner: typeof f.a) => registry.createPersonalInstallation({ human: owner.human,

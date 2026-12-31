@@ -155,6 +155,11 @@ const applicationActivationCommand = z.strictObject({
   installationId: z.string().regex(/^[A-Za-z0-9_-]{1,128}$/), revision: z.number().int().positive().safe(),
 });
 const applicationActivationResponse = z.strictObject({ activatedAt: z.string().datetime() });
+export function deactivateApplicationRuns(command: z.infer<typeof applicationActivationCommand>) {
+  return baseFetch(new URL('/api/operator-activities/automatic/deactivation', window.location.origin).href,
+    { method: 'POST', body: JSON.stringify(applicationActivationCommand.parse(command)) },
+    { credentials: 'same-origin', schema: z.strictObject({ revision: z.number().int().positive().safe() }) });
+}
 /** Explicit consent enables generic delivery; the application owns discovery and admission. */
 export function activateApplicationRuns(command: z.infer<typeof applicationActivationCommand>): Promise<z.infer<typeof applicationActivationResponse>> {
   return baseFetch(new URL('/api/operator-activities/automatic/activation', window.location.origin).href,

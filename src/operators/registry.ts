@@ -33,9 +33,9 @@ import { ApplicationStateStore, ApplicationStateError, applicationStateLocations
 import { hasApplicationWorkflow, sameApplicationValue, type RuntimeApplicationStateBinding, type ApplicationExecutionAuthority,
   type ApplicationCoordinationAuthority, type ApplicationCoordinationFacts, type ApplicationExecutionRequest, type ApplicationExecutionFacts, type ApplicationExecutionRetirement } from './application-workflow';
 import { applicationWriteRepositories } from './application-configuration';
-import { activateApplicationSchedule as activateSchedule, applicationScheduleStatus as scheduleStatus, runApplicationSchedules } from './application-schedule';
+import { activateApplicationSchedule as activateSchedule, applicationScheduleStatus as scheduleStatus, retirePersonalSchedule, runApplicationSchedules } from './application-schedule';
 import { canInvokeOperator, canManageOperator, inOperatorAudience, operatorRights, type OperatorAudience, type OperatorPermissions } from '../lib/access';
-import { operatorDeployment } from '../lib/operator-identity';
+import { activePersonalAccount, operatorDeployment } from '../lib/operator-identity';
 import { callApplicationRecovery, inspectRecoveryRecord, recoveryInventoryPage, applicationRecoveryPrefix,
   recoveryDigest, releaseApplicationState, recoveryEntries, parseRecoveryCursor, type RecoveryInspection, type RecoveryFactsRequest, type RecoveryFacts } from './application-recovery';
 import { createRawCapture, createOwnerRawCaptureStorage, type RawCaptureBinding, type RawCaptureReceipt } from './raw-capture-storage';
@@ -2012,6 +2012,8 @@ export class OperatorRegistry extends DurableObject<{ ENCRYPTION_KEY?: string; O
     const selected = this.managementExecution(binding.installationId, binding.ownerKey);
     if (!selected.ok) return false;
     const { installation, operator, release, controlsRevision, manifestJson } = selected.value;
+    if (binding.delegation && installation.personalOwnerKey !== undefined && (!selected.value.sourceLimits?.automatic
+      || !operator.scheduleAudience || !inOperatorAudience(binding.human, operator.scheduleAudience))) return false;
     if (!hasApplicationWorkflow(manifestJson) || operator.id !== binding.operatorId
       || operator.repositoryId !== binding.sourceRepositoryId || operator.revision !== binding.operatorRevision
       || installation.revision !== binding.installationRevision || release.id !== binding.releaseId
@@ -2045,6 +2047,15 @@ export class OperatorRegistry extends DurableObject<{ ENCRYPTION_KEY?: string; O
     }, installationId);
   }
 
+  private async stateDelegationCurrent(binding: RuntimeApplicationStateBinding, installation: ManagementInstallation): Promise<boolean> {
+    if (!binding.delegation) return true;
+    if (installation.personalOwnerKey !== undefined) {
+      return installation.personalOwnerKey === binding.ownerKey && activePersonalAccount(this.env as Env, binding.human.email);
+    }
+    const raw = await (this.env as Env).KV.get(`user:${binding.human.email.trim().toLowerCase()}`);
+    return !!raw && JSON.parse(raw)?.role === 'admin';
+  }
+
   private async applyCoordinationExecution(binding: RuntimeApplicationStateBinding,
     request: Extract<ApplicationExecutionRequest, { operation: 'read-coordination' | 'release-coordination' }>): Promise<unknown> {
     try {
@@ -2056,10 +2067,7 @@ export class OperatorRegistry extends DurableObject<{ ENCRYPTION_KEY?: string; O
       if (!scope || !this.applicationStateCurrent(binding) || binding.ownerKey !== await operatorOwnerKey(binding.human)) {
         return { status: 'unavailable' };
       }
-      if (binding.delegation) {
-        const raw = await (this.env as Env).KV.get(`user:${binding.human.email.trim().toLowerCase()}`);
-        if (!raw || JSON.parse(raw).role !== 'admin') return { status: 'unavailable' };
-      }
+      if (!selected.ok || !await this.stateDelegationCurrent(binding, selected.value.installation)) return { status: 'unavailable' };
       const inspect = async (storage: Pick<DurableObjectStorage, 'get'>) => {
         // Same live authorization and owner Activity fence as ordinary state.
         if (!this.applicationStateCurrent(binding) || binding.ownerKey !== await operatorOwnerKey(binding.human)) return null;
@@ -2157,12 +2165,7 @@ export class OperatorRegistry extends DurableObject<{ ENCRYPTION_KEY?: string; O
       const store = new ApplicationStateStore(this.ctx.storage, base, {
         authorize: async () => {
           if (binding.ownerKey !== await operatorOwnerKey(binding.human) || !this.applicationStateCurrent(binding)) return false;
-          if (binding.delegation) {
-            const raw = await (this.env as Env).KV.get(`user:${binding.human.email.trim().toLowerCase()}`);
-            const user: unknown = raw ? JSON.parse(raw) : null;
-            if (!user || typeof user !== 'object' || !('role' in user) || user.role !== 'admin') return false;
-          }
-          return true;
+          return this.stateDelegationCurrent(binding, selected.value.installation);
         },
         validateSnapshot: async tx => {
           if (!this.applicationStateCurrent(binding)) return false;
@@ -2642,12 +2645,34 @@ export class OperatorRegistry extends DurableObject<{ ENCRYPTION_KEY?: string; O
 
   private applicationScheduleContext(): Parameters<typeof runApplicationSchedules>[0] {
     return { storage: this.ctx.storage, env: this.env as Env,
-      resolve: installationId => this.resolveManagementExecution(installationId),
+      resolve: (installationId, ownerKey) => this.resolveManagementExecution(installationId, ownerKey),
       waitUntil: work => this.ctx.waitUntil(work), runtimeContext: this.ctx };
   }
 
   async activateApplicationSchedule(input: { installationId: string; revision: number; authority: OperatorExecutionAuthority }) {
     return activateSchedule(this.applicationScheduleContext(), input);
+  }
+
+  async deactivatePersonalSchedule(input: { installationId: string; revision: number; human: VerifiedHumanAccessClaims })
+    : Promise<OperatorRegistryResult<{ revision: number }>> {
+    const { installationId, revision, human } = input;
+    const ownerKey = await operatorOwnerKey(human);
+    this.managementSchema();
+    // Fence every handoff and callback first, even if updating the alarm loses its acknowledgement.
+    const result = this.ctx.storage.transactionSync((): OperatorRegistryResult<{ revision: number }> => {
+      const selected = this.managementExecution(installationId, ownerKey);
+      if (!selected.ok) return selected;
+      const { installation, operator, sourceLimits } = selected.value;
+      if (installation.personalOwnerKey !== ownerKey || !sourceLimits?.automatic || !operator.scheduleAudience
+        || !inOperatorAudience(human, operator.scheduleAudience) || !canInvokeOperator(human, operator)) {
+        return { ok: false, reason: 'not-found' };
+      }
+      if (installation.revision !== revision) return { ok: false, reason: 'revision-conflict' };
+      this.saveInstallation({ ...installation, revision: revision + 1 });
+      return { ok: true, value: { revision: revision + 1 } };
+    });
+    if (result.ok) await retirePersonalSchedule(this.applicationScheduleContext(), installationId, ownerKey, revision);
+    return result;
   }
 
   async applicationScheduleStatus(installationId: string, ownerKey: string) {
