@@ -19,9 +19,9 @@
   "devDependencies": {
     "@types/node": "^26.6.12",
     "@types/ws": "^8.18.2",
-    "fast-check": "^4.11.0",
+    "fast-check": "^4.11.1",
     "jsdom": "^31.3.0",
     "mermaid": "^12.4.1",
-    "typescript": "^7.0.2"
+    "typescript": "^7.1.2"
   }
 }
