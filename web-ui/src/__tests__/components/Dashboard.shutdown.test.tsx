@@ -712,7 +712,9 @@ it('REQ-TERM-013: Vibe and Code can share the two tablet slots', () => {
   expect(select).toHaveBeenCalledWith(vibe.id);
   select.mockClear();
 
-  fireEvent.click(screen.getByRole('button', { name: 'Start MultiView' }));
+  const start = screen.getByRole('button', { name: 'Start MultiView' });
+  expect(start).toHaveTextContent('Choose 2 sessions');
+  fireEvent.click(start);
   fireEvent.click(screen.getByRole('button', { name: 'Activate session Vibe' }));
   expect(screen.getByTestId('session-card-vibe')).toHaveAttribute('data-selected', 'true');
   expect(screen.getByRole('button', { name: 'Activate session Vibe', pressed: true })).toBeVisible();

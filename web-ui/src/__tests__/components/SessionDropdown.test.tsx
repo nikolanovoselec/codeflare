@@ -637,7 +637,9 @@ describe('SessionDropdown', () => {
         />
       ));
 
-      fireEvent.click(screen.getByRole('button', { name: 'Start MultiView' }));
+      const start = screen.getByRole('button', { name: 'Start MultiView' });
+      expect(start).toHaveTextContent('Choose 2–4 sessions');
+      fireEvent.click(start);
       expect(screen.getByTestId('session-dropdown')).toBeInTheDocument();
       expect(screen.getByText('1 of 4 selected')).toBeVisible();
       expect(screen.getByRole('button', { name: 'Open' })).toBeDisabled();
@@ -699,17 +701,27 @@ describe('SessionDropdown', () => {
       } finally { store.resetForTest(); }
     });
 
-    it('REQ-TERM-013: Escape cancels a valid selection and reopening does not retain a draft', () => {
+    it('REQ-TERM-013: Cancel and Escape discard a valid pair without launching or navigating', () => {
       const [open, setOpen] = createSignal(true);
       const launched: string[][] = [];
       render(() => <SessionDropdown {...defaultProps} isOpen={open()} sessions={choices}
         vibeLaunch={{ disabled: false, create: vi.fn() }} multiView={{ capacity: 2, existing: null,
           onLaunch: ids => { launched.push(ids); }, onOpen: vi.fn(), onClose: vi.fn() }} />);
       fireEvent.click(screen.getByRole('button', { name: 'Start MultiView' }));
-      fireEvent.click(screen.getByTestId('session-card-s3'));
-      fireEvent.keyDown(screen.getByRole('button', { name: 'Open' }), { key: 'Escape' });
-      expect(screen.getByRole('button', { name: 'Start MultiView' })).toHaveFocus();
-      fireEvent.click(screen.getByRole('button', { name: 'Start MultiView' }));
+      for (const action of ['Cancel', 'Escape']) {
+        expect(screen.getByText('1 of 2 selected')).toBeVisible();
+        fireEvent.click(screen.getByTestId('session-card-s3'));
+        const openButton = screen.getByRole('button', { name: 'Open' });
+        expect(openButton).toBeEnabled();
+        if (action === 'Cancel') fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+        else fireEvent.keyDown(openButton, { key: 'Escape' });
+        expect(screen.getByRole('button', { name: 'Start MultiView' })).toHaveFocus();
+        expect(screen.getByTestId('session-card-s3')).toHaveAttribute('data-selected', 'false');
+        expect(launched).toEqual([]);
+        expect(defaultProps.onClose).not.toHaveBeenCalled();
+        expect(defaultProps.onSelectSession).not.toHaveBeenCalled();
+        fireEvent.click(screen.getByRole('button', { name: 'Start MultiView' }));
+      }
       fireEvent.click(screen.getByTestId('session-card-s3'));
       setOpen(false);
       flush();

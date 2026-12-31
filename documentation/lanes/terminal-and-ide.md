@@ -1425,7 +1425,7 @@ AC6: While harmless output is pending, leave the visible terminal so its client 
 <a id="req-term-013-manual-qualification"></a>
 ### MultiView selected-row presentation (REQ-TERM-013)
 
-AC6: On tablet or desktop in either mode, use a browser workspace with no saved MultiView and three authorized running sessions that aren’t shutting down. Choose **Start MultiView** and toggle an initially unselected row on then off without launching. Pass only when its selected appearance uses the success visual variant, is distinct from the unselected row, and clears when deselected. Record the visible row states, not merely a DOM attribute. A selected attribute with the wrong visual variant fails.
+AC6: On tablet or desktop in either mode, start with no saved MultiView and three authorized, running Vibe or Code sessions eligible for MultiView. Don’t count VS Code sessions or sessions shutting down. Choose **Start MultiView** and toggle an initially unselected row on then off without launching. Pass only when its selected appearance uses the success visual variant, is distinct from the unselected row, and clears when deselected. Record the visible row states, not merely a DOM attribute. A selected attribute with the wrong visual variant fails.
 
 AC7 and [REQ-TERM-051](../../sdd/spec/terminal.md#req-term-051-session-switcher-cards): Check the **host session switcher** over Chat, terminal and IDE, with high-contrast content behind it. Repeat for the desktop and tablet popover and the phone sheet. This check is separate from [Chat’s own overlays](../../sdd/spec/agents.md#req-agent-297-readable-chat-overlays).
 
