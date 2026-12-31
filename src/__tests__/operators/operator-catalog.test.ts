@@ -252,6 +252,33 @@ describe('REQ-OPERATOR-043: catalog and independently configured installations',
     expect((await request('/operators?limit=50')).status).toBe(404);
   }));
 
+  it('REQ-OPERATOR-101: projects current policy from a Dispatcher catalog with retired limits', () => withManagementApi(async (request, ctx) => {
+    vi.stubGlobal('fetch', (await createOperatorGitHubFixture({ profile: 'dispatcher' })).fetcher);
+    await configureControls(request);
+    const created = await request('/operators', 'POST', { ...registration, profile: 'dispatcher' });
+    expect(created.status).toBe(201);
+    const { id, revision, source } = await created.json() as { id: string; revision: number; source: unknown };
+    const current = { ...policy, sourceResponseBytes: 65536, inferenceRequestBytes: 131072, submissionAttemptLimit: 2,
+      operationLimit: 512, loggingEnabled: false, inferenceMessageLimit: 40, assessmentBytes: 8192,
+      inference: { allowedSources: ['pi-native'], routeIds: [], defaultRouteId: null,
+        reasoningLevels: ['medium'], defaultReasoningLevel: 'medium', inheritUserDefaults: false } };
+    // Simulate a pre-upgrade catalog without permitting retired fields on the write path.
+    const stored = { ...current, inferenceAttemptLimit: 3, commentChars: 2000, guideBytes: 4096, completionObservationLimit: 4 };
+    ctx.storage.sql.exec("UPDATE operator_catalog SET data=json_set(data,'$.policy',json(?)) WHERE id=?", JSON.stringify(stored), id);
+
+    const path = `/operators/${id}`;
+    const detail = await request(path);
+    expect(detail.status).toBe(200);
+    const { operator } = await detail.json() as { operator: { policy: unknown } };
+    expect(operator).toMatchObject({ revision, source, managers: registration.managers, invokers: registration.invokers });
+    expect(operator.policy).toEqual(current);
+    const catalog = await (await request('/operators?limit=50')).json() as { items: Array<{ policy: unknown }> };
+    expect(catalog.items.map(item => item.policy)).toEqual([current]);
+    const saved = await request(`${path}/capabilities`, 'POST', { revision, capabilities: current.capabilities });
+    expect(saved.status).toBe(200);
+    expect(await saved.json()).toEqual(expect.objectContaining({ revision, policy: current }));
+  }));
+
   it('creates distinct operator and installation identities', async () => withManagementApi(async (request, ctx) => {
     vi.stubGlobal('fetch', (await createOperatorGitHubFixture()).fetcher);
     await configureControls(request);

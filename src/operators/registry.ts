@@ -214,10 +214,22 @@ export interface ManagementOperatorProjection {
 type ManagementAcquisition = ManagementOperatorState;
 
 function managementProjection(value: ManagementOperatorState, enabled = false): ManagementOperatorProjection {
+  // Older catalog rows retain retired limits. Project the current contract without rewriting stored grants.
+  const { capabilities, resourceProfileId, inference, sourceResponseBytes, inferenceRequestBytes,
+    submissionAttemptLimit, operationLimit, loggingEnabled } = value.policy;
   return {
     id: value.id, operatorId: value.id, revision: value.revision, repositoryUrl: value.repositoryUrl,
     repositoryId: value.repositoryId, profile: value.profile, realm: value.realm, enabled,
-    managers: structuredClone(value.managers), invokers: structuredClone(value.invokers), policy: { ...structuredClone(value.policy), loggingEnabled: value.policy.loggingEnabled ?? true },
+    managers: structuredClone(value.managers), invokers: structuredClone(value.invokers),
+    policy: structuredClone({
+      capabilities, resourceProfileId, loggingEnabled: loggingEnabled ?? true,
+      ...(inference !== undefined && { inference }),
+      ...(sourceResponseBytes !== undefined && { sourceResponseBytes }),
+      ...(inferenceRequestBytes !== undefined && { inferenceRequestBytes }),
+      ...(submissionAttemptLimit !== undefined && { submissionAttemptLimit }),
+      ...(operationLimit !== undefined && { operationLimit }),
+      ...pickDispatcherCapacities(value.policy),
+    }),
     source: { kind: 'github-release', repositoryUrl: value.repositoryUrl, repositoryId: value.repositoryId,
       credentialConfigured: Boolean(value.githubPatCiphertext), approvedWorkflow: value.approvedWorkflow && structuredClone(value.approvedWorkflow) },
   };
