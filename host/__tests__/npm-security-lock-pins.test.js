@@ -198,8 +198,33 @@ describe('REQ-OPS-003 AC5: bounded npm security lock pins', () => {
         assert.ok(minor > 0 || patch >= 25, `${label}: minimatch ${version} is below 11.0.25`);
         assert.match(integrity, /^sha512-[A-Za-z0-9+/]{86}==$/, label);
       }
-      assert.match(packages['node_modules/@isaacs/nonrecursive-glob-match'].version, /^1\.[1-9]\d*\.\d+$/);
+      const matchers = Object.entries(packages).filter(([path]) => /(?:^|\/)node_modules\/@isaacs\/nonrecursive-glob-match$/.test(path));
+      assert.ok(matchers.length > 0, tree);
+      for (const [path, { version }] of matchers) {
+        assert.match(version, /^1\./);
+        assert.ok(!strictSemverUpgrade(version, '1.1.11'), `${tree}${path}: ${version} is below 1.1.11`);
+      }
     }
+  });
+
+  function assertPatchedGlob(tree) {
+    const base = new URL(`../../${tree}`, import.meta.url);
+    const { packages } = JSON.parse(readFileSync(new URL('package-lock.json', base), 'utf8'));
+    const copies = Object.entries(packages).filter(([path]) => /(?:^|\/)node_modules\/glob$/.test(path));
+    assert.ok(copies.length > 0, 'missing audited glob dependency');
+    for (const [path, { version }] of copies) {
+      assert.ok(!strictSemverUpgrade(version, '14.0.9'), `${tree}${path}: glob ${version} is below 14.0.9`);
+    }
+  }
+
+  it('REQ-OPS-054: excludes vulnerable glob versions in the root override and lock', () => {
+    assertPatchedGlob('');
+    const { overrides } = JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8'));
+    assert.ok(!strictSemverUpgrade(overrides.glob, '14.0.9'));
+  });
+
+  it('REQ-OPS-054: excludes vulnerable glob versions in Pi Web', () => {
+    assertPatchedGlob('image/pi-web/');
   });
 
   it('REQ-OPS-054: excludes vulnerable semver range parsers from all six affected locks', () => {

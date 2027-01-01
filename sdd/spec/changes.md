@@ -6,6 +6,8 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 
 ## 2027-01-01
 
+- [REQ-OPS-054](operations.md#req-ops-054-committed-npm-runtime-lock-integrity): Require glob 14.0.9 or later in the root and Pi Web locks so absolute ignore patterns remain effective. Check the companion matcher floor in all four affected locks.
+
 - [REQ-OPERATOR-241](operators.md#req-operator-241-delegated-test-reconciliation), [REQ-OPERATOR-233](operators.md#req-operator-233-private-package-installation-and-correction): Distinguish safe output-schema failures from uncertain private tests. An external write anywhere in the run prevents definitive failure classification for a mismatched report. Retain the Activity without collecting invalid data; only a safe failure permits same-request correction and retest.
 - [REQ-OPERATOR-067](operators.md#req-operator-067-verified-catalog-identity-and-search), [REQ-OPERATOR-235](operators.md#req-operator-235-personal-catalog-activation): Filter eligible releases before counting or paging and validate cursors against the current result. Activation opens the exact disabled copy’s settings without starting work.
 - [REQ-OPERATOR-238](operators.md#req-operator-238-owner-delegation-to-a-coding-session): Failed or superseded panel requests cannot replay, and only a confirmed replacement displaces pending work. Conditional or owner-reserved steps do not authorize automatic testing; reporting empty results remains supported.
