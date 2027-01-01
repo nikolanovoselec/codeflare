@@ -23,10 +23,11 @@ it('REQ-AGENT-052: restricted sessions test and package the starter without Git'
       if (!path.startsWith('.github/')) writeFileSync(join(cwd, path), data);
     }
   }
+  const { NODE_TEST_CONTEXT: _runnerContext, ...env } = process.env;
   const run = (...args) => {
     const command = `node ~/.pi/agent/skills/safe-local-checks/scripts/safe-local-check.mjs ${args.join(' ')}`;
     assert.equal(localBuildBlockReason(command, { existsSync: () => false }, cwd), undefined);
-    const result = spawnSync(process.execPath, [WRAPPER, ...args], { cwd, encoding: 'utf8' });
+    const result = spawnSync(process.execPath, [WRAPPER, ...args], { cwd, env, encoding: 'utf8' });
     assert.equal(result.status, 0, `${result.stdout}\n${result.stderr}`);
     return result.stdout;
   };

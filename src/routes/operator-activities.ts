@@ -146,8 +146,9 @@ function canImportLocal(c: Context<ActivityRouteEnv>): boolean {
 
 app.post('/agent-requests/:sessionId', bodyLimit({ maxSize: 64 * 1024 }), async c => {
   const sessionId = c.req.param('sessionId');
-  if (!SESSION_ID_PATTERN.test(sessionId) || !canImportLocal(c)) return c.notFound();
+  if (!SESSION_ID_PATTERN.test(sessionId) || !canImportPrivate(c)) return c.notFound();
   const input = await parseJsonBody(c, requestGrant);
+  if (!input.scope.githubSource && !canImportLocal(c)) return c.notFound();
   const { bucketName, user } = await authenticateRequest(c.req.raw, c.env);
   const principal = await requireOperatorPrincipal(c.req.raw, c.env, user.email, true);
   if (await operatorOwnerKey(principal.human) !== c.get('ownerKey') || c.req.raw.signal.aborted) return c.notFound();

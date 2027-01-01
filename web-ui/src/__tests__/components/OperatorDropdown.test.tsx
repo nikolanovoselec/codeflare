@@ -377,6 +377,21 @@ describe('REQ-OPERATOR-086: dropdown Runs and Installed workspace', () => {
     expect(await screen.findByRole('button', { name: 'Import' })).toBeEnabled();
     expect(server.mutations).toEqual([]);
   });
+  it('REQ-OPERATOR-238: GitHub creation needs an explicit source when local builds are disabled', async () => {
+    server.canImportGithub = true;
+    await open('My Operators');
+    await fireEvent.click(await screen.findByRole('button', { name: 'Create with Codeflare' }));
+    activeSession.list([{ ...runningSession, agentType: 'pi', name: 'Pi #1', workspace: 'terminal', terminalMode: 'classic', piSurface: 'chat' }]);
+    const send = screen.getByRole('button', { name: 'Send to Codeflare' });
+    const input = screen.getByLabelText('Describe your Operator');
+    await fireEvent.input(input, { target: { value: 'Summarize releases for owner/project.' } });
+    expect(send).toBeDisabled();
+    await fireEvent.input(input, { target: { value: 'Summarize releases for owner/project.\nOperator source: acme/brief' } });
+    await waitFor(() => expect(send).toBeEnabled());
+    expect(screen.getByText(/Source: acme\/brief/)).toHaveTextContent('GitHub read: owner/project');
+    expect(screen.queryByText(/GitHub read: .*acme\/brief/)).toBeNull();
+    expect(server.mutations).toEqual([]);
+  });
   it('REQ-OPERATOR-044: the private import picker keeps GitHub separate from local trust, supports cancel and never starts a run', async () => {
     server.canImportGithub = true;
     await open('My Operators');

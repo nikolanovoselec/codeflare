@@ -81,8 +81,8 @@ export function publisherFiles(input: { manifest: object; bundle: object; proven
 }
 
 /** Keep the standard GitHub repository, tag, workflow and run. Supply the same bytes via both transports. */
-export async function releaseBriefGitHub(files: ReadonlyMap<string, Uint8Array>) {
-  const github = await createOperatorGitHubFixture({ repositoryName: 'release-brief', profile: 'dispatcher' });
+export async function releaseBriefGitHub(files: ReadonlyMap<string, Uint8Array>, revision?: { sourceCommit: string; runId: number; offset: number }) {
+  const github = await createOperatorGitHubFixture({ repositoryName: 'release-brief', profile: 'dispatcher', revision });
   const archive = zipSync(Object.fromEntries(files), { level: 0 });
   const assets = github.assets.map(asset => {
     const bytes = files.get(asset.name)!;

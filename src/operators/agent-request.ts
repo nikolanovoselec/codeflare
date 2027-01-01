@@ -5,7 +5,7 @@ import { getContainerId, getPersonalPiSession } from '../lib/container-helpers';
 import type { Env } from '../types';
 import { applicationSetting, applicationWriteRepositories } from './application-configuration';
 import { portalTool, type OperatorManifest } from './distribution';
-import type { ManagementControls } from './registry';
+import type { ManagementControls, ManagementExecutionSelection } from './registry';
 
 export const requestHash = z.string().regex(/^[a-f0-9]{64}$/);
 const generation = z.number().int().positive().safe();
@@ -13,7 +13,9 @@ const repository = z.string().max(201).regex(/^[a-z0-9_.-]+\/[a-z0-9_.-]+$/).ref
   name.split('/').every(part => part !== '.' && part !== '..'));
 const repositories = z.array(repository).max(128);
 const steps = ['install', 'configure', 'enable', 'test'] as const;
-const requestScope = z.strictObject({ through: z.enum(steps), inference: z.boolean(), repositories,
+const githubSource = z.string().regex(/^[a-z0-9][a-z0-9-]{0,38}\/[a-z0-9_.-]{1,100}$/)
+  .refine(value => !value.endsWith('.') && !value.endsWith('.git'));
+const requestScope = z.strictObject({ through: z.enum(steps), inference: z.boolean(), repositories, githubSource: githubSource.optional(),
   writeRepositories: repositories, portalTools: z.array(portalTool).max(32),
   httpHosts: z.array(z.string().max(253).regex(/^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+$/)).max(128),
 }).refine(value => value.writeRepositories.every(name => value.repositories.includes(name)));
@@ -38,6 +40,13 @@ export interface AgentRequest extends AgentBinding {
 }
 export function allowsStep(scope: AgentScope, step: AgentStep) {
   return steps.indexOf(scope.through) >= steps.indexOf(step);
+}
+export function matchesAgentSource(scope: AgentScope, { operator, release }: ManagementExecutionSelection) {
+  if (!scope.githubSource) return operator.source.kind === 'local-build' && 'origin' in release.provenance && release.provenance.origin === 'local-build';
+  return operator.source.kind === 'github-release' && operator.repositoryUrl === `https://github.com/${scope.githubSource}`
+    && typeof operator.repositoryId === 'number' && operator.repositoryId === release.repositoryId && !!release.githubReleaseId
+    && !('origin' in release.provenance) && !!operator.source.approvedWorkflow && operator.source.approvedWorkflow.id === release.provenance.workflowId
+    && operator.source.approvedWorkflow.ref === release.provenance.workflowRef;
 }
 export function allowsPackage(scope: AgentScope, manifest: OperatorManifest, controls: ManagementControls) {
   const limits = controls.capabilityLimits?.private;

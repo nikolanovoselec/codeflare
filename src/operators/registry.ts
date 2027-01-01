@@ -12,7 +12,7 @@ import { parseOperatorManifest, parsePinnedOperatorManifest, parseDispatcherAppl
   validateDispatcherData, validateOperatorEndpoint, type OperatorManifest } from './distribution';
 import { AppError, ValidationError } from '../lib/error-types';
 import { LOCAL_PACKAGE_ENDPOINT, type PrivatePackage } from './private-package';
-import { allowsPackage, allowsSettings, allowsStep, type AgentBinding, type AgentRequest, type AgentStep } from './agent-request';
+import { allowsPackage, allowsSettings, allowsStep, matchesAgentSource, type AgentBinding, type AgentRequest, type AgentStep } from './agent-request';
 import type { PrivateGithubPackage } from './github-release-management';
 import { catalogPermissions, packageAccess, packageFingerprint, packageHash, packageSource, submittedPackage, submissionChanges,
   type ReviewCommand, type SubmissionActor, type SubmissionCommand, type SubmissionRecord } from './catalog-submission';
@@ -1789,7 +1789,7 @@ export class OperatorRegistry extends DurableObject<{ ENCRYPTION_KEY?: string; O
       const controls = this.managementControls();
       const mode = operatorDeployment(this.env as Env);
       const rights = operatorRights(human, controls, mode === 'onboarding');
-      if (!mode || !rights.use || !rights.createPrivate || !controls.capabilityLimits || !controls.localCompilerCommit
+      if (!mode || !rights.use || !rights.createPrivate || !controls.capabilityLimits || (!value.scope.githubSource && !controls.localCompilerCommit)
         || controls.revision !== value.controlsRevision || owner !== value.ownerKey || value.revision !== 0
         || value.installationId || value.activityId || value.build || value.expiresAt !== human.expiresAt * 1000 || value.expiresAt <= Date.now()
         || existing && (existing.generation > value.generation || existing.ownerKey !== owner)
@@ -1838,7 +1838,7 @@ export class OperatorRegistry extends DurableObject<{ ENCRYPTION_KEY?: string; O
     if (!selected.ok) return false;
     const { installation, release } = selected.value;
     return !installation.catalog && installation.personalOwnerKey === ownerKey && installation.revision === current.revision
-      && current.build === `${release.manifestDigest}.${release.bundleDigest}` && 'origin' in release.provenance && release.provenance.origin === 'local-build'
+      && current.build === `${release.manifestDigest}.${release.bundleDigest}` && matchesAgentSource(current.scope, selected.value)
       && (step === 'install' || !current.activityId);
   }
 
@@ -1917,12 +1917,16 @@ export class OperatorRegistry extends DurableObject<{ ENCRYPTION_KEY?: string; O
       const policy = this.packagePolicy(capabilities, controls, mode, input.routes);
       if (!this.withinManagementCeiling(policy) || sourceRestriction(controls.capabilityLimits.private,
           capabilities, !!manifest.application?.githubWriteRepositoriesPath)) return { ok: false, reason: 'artifact-unapproved' };
-      if (agent && (github || !this.agentFence(agent, privateOwnerKey, 'install') || !allowsPackage(agent.scope, manifest, controls))) {
+      if (agent && (!this.agentFence(agent, privateOwnerKey, 'install') || !allowsPackage(agent.scope, manifest, controls)
+        || (agent.scope.githubSource ? github?.repositoryUrl !== `https://github.com/${agent.scope.githubSource}` : !!github))) {
         return { ok: false, reason: 'revision-conflict' };
       }
       const prior = agent?.installationId ? this.creatorPackage(agent.installationId, human, privateOwnerKey) : undefined;
       if (agent?.installationId && (!prior || prior.installation.operatorId !== id || prior.installation.name !== manifest.name
         || prior.installation.releaseId === releaseId || prior.release.bundleDigest === manifest.artifact.sha256
+        || github && (prior.source.repositoryId !== repositoryId || prior.source.repositoryUrl !== repositoryUrl
+          || !sameApplicationValue(prior.source.approvedWorkflow, github.approvedWorkflow)
+          || prior.release.githubReleaseId === github.release.githubReleaseId || prior.release.sourceCommit === github.release.sourceCommit)
         || !sameApplicationValue(prior.installation.policy, policy)
         || this.ctx.storage.sql.exec('SELECT 1 FROM operator_releases WHERE id=?', releaseId).toArray().length)) {
         return { ok: false, reason: 'revision-conflict' };

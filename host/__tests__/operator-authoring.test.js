@@ -44,6 +44,23 @@ for (const condition of ['After I approve,\ninstall it.', 'After v1.2 passes, in
   });
 }
 
+it('REQ-OPERATOR-238: separates the user-selected GitHub package from runtime access', () => {
+  const ask = 'Create a private Operator to report releases for owner/project. Read only.';
+  const source = 'Operator source: Acme/Brief';
+  const expected = { githubSource: 'acme/brief', repositories: ['owner/project'], through: 'test', writeRepositories: [],
+    inference: true, portalTools: [], httpHosts: [] };
+  assert.deepEqual(directOperatorRequest(`${ask} ${source}`), expected);
+  assert.deepEqual(operatorScope(`${ask}\nOperator source: https://github.com/acme/brief`), expected);
+  assert.deepEqual(directOperatorRequest('Create a private Operator from https://github.com/acme/brief to report releases for owner/project. Read only.'), expected);
+  assert.equal(directOperatorRequest(`${ask} Install only. ${source}`)?.through, 'install');
+  for (const invalid of ['acme/.', 'acme/..', 'a/b/c', 'a/b?key=x', 'a/b,other/app', 'a/b.git', 'https://other.invalid/a/b', 'a/b\nOperator source: a/c']) {
+    assert.equal(operatorScope(`${ask}\nOperator source: ${invalid}`), null, invalid);
+  }
+  for (const condition of ['Only build it.', 'Do not install.', 'Wait for review.', 'Install if checks pass.']) {
+    assert.equal(directOperatorRequest(`${ask} ${condition} ${source}`), null);
+  }
+});
+
 it('REQ-OPERATOR-238: a repo-free build does not delegate a repository or erase a lifecycle limit', () => {
   for (const phrase of ['without a Git repository', 'without a repo', 'with no repository', 'without a GitHub repo']) {
     const request = `Create a working private Operator ${phrase}.`;

@@ -19,7 +19,8 @@ import { requestGrant } from '../../operators/agent-request';
 import { operatorOwnerKey } from '../../operators/browser-activity';
 import { OperatorRegistry } from '../../operators/registry';
 import { createMockKV } from '../helpers/mock-kv';
-import { releaseBriefPackage } from './fixtures/release-brief';
+import { releaseBriefGitHub, releaseBriefPackage } from './fixtures/release-brief';
+import { storeGithubConnection } from '../../lib/github-token';
 
 const compiler = 'c'.repeat(40);
 const ref = { email: 'creator@example.test', bucket: 'creator-bucket', sessionId: 'ownersession' };
@@ -33,7 +34,7 @@ const controls = { managers: nobody, ceiling: { capabilities: ['fetch'], resourc
 
 afterEach(() => { vi.restoreAllMocks(); resetAuthConfigCache(); resetJWKSCache(); });
 
-async function login(env: Env, deployment: string) {
+async function login(env: Env, deployment: string, github?: (request: Request) => Promise<Response>) {
   const headers = new Headers();
   const domain = 'journey.cloudflareaccess.com', issuer = `https://${domain}`, audience = 'operators';
   const subject = 'creator-id', email = ref.email;
@@ -52,6 +53,7 @@ async function login(env: Env, deployment: string) {
     headers.set('cf-access-jwt-assertion', token);
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
       const request = new Request(input, init);
+      if (github && new URL(request.url).hostname === 'api.github.com') return github(request);
       if (request.url === `${issuer}/cdn-cgi/access/certs`) return Response.json({ keys: [jwk] });
       if (request.url === `${issuer}/cdn-cgi/access/get-identity` && request.headers.get('cookie') === `CF_Authorization=${token}`) {
         return Response.json({ user_uuid: subject, email, groups: [] });
@@ -59,7 +61,10 @@ async function login(env: Env, deployment: string) {
       throw Error('Unexpected upstream request');
     });
   } else {
-    vi.spyOn(globalThis, 'fetch').mockRejectedValue(Error('Unexpected upstream request'));
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      if (github) return github(new Request(input, init));
+      throw Error('Unexpected upstream request');
+    });
     const token = await signSessionJWT({ email, sub: '43', ghLogin: 'creator', aud: SESSION_JWT_AUD }, env.OAUTH_JWT_SECRET!);
     headers.set('cookie', `codeflare_session=${token}`);
   }
@@ -100,16 +105,24 @@ function workspace(surface: string, deployment: string) {
   return { env, registry, activities };
 }
 
-async function build(cwd: string, outcome: 'invalid' | 'interrupted' | 'corrected') {
-  const { manifest, bundle } = releaseBriefPackage();
+async function compileReport(outcome: 'invalid' | 'interrupted' | 'corrected', github = false) {
+  const { manifest, bundle, provenance } = releaseBriefPackage();
+  const corrected = outcome === 'corrected';
+  const sourceCommit = corrected ? 'b'.repeat(40) : bundle.sourceCommit;
   const js = `export default { async fetch(request) {
     const { initialData: { configuration } } = await request.json();
     ${outcome === 'interrupted' ? 'return new Response(null, { status: 503 });' : ''}
     return Response.json({ kind: 'complete', checkpoint: null, result: { ${outcome === 'corrected' ? 'repository' : 'wrongField'}: configuration.repository } });
   } };`;
-  const compiled = await compileOperatorPackage({ manifest: { ...manifest, name: 'Repository report', requiredCapabilities: ['fetch'],
+  return compileOperatorPackage({ manifest: { ...manifest, name: 'Repository report', requiredCapabilities: ['fetch'],
     outputSchema: { type: 'object', additionalProperties: false, required: ['repository'], properties: { repository: { type: 'string' } } } },
-    bundle: { ...bundle, modules: { 'brief.js': { js } } }, provenance: { origin: 'local', sourceCommit: bundle.sourceCommit, compilerCommit: compiler } });
+    bundle: { ...bundle, sourceCommit, modules: { 'brief.js': { js } } }, provenance: github
+      ? { ...provenance, sourceCommit, workflow: { ...provenance.workflow, runId: corrected ? 702 : 701 } }
+      : { origin: 'local', sourceCommit, compilerCommit: compiler } });
+}
+
+async function build(cwd: string, outcome: 'invalid' | 'interrupted' | 'corrected') {
+  const compiled = await compileReport(outcome);
   for (const [file, bytes] of compiled.files) await writeFile(`${cwd}/${file}`, bytes);
   return `${compiled.manifestDigest}.${compiled.bundleDigest}`;
 }
@@ -119,7 +132,7 @@ type PiContext = { cwd: string; hasUI: boolean; sessionManager: { getSessionId()
 type Handler = (event: { source?: string; text?: string }, ctx: PiContext) => Promise<unknown>;
 type Tool = { execute(id: string, input: object, signal: undefined, update: undefined, ctx: PiContext): Promise<{ content: { text: string }[] }> };
 
-async function conversation(env: Env, surface: string, submission: string, cwd: string) {
+async function conversation(env: Env, surface: string, submission: string, cwd: string, requestText = text) {
   const pending: Promise<unknown>[] = [];
   const runtime = { exports: { OperatorRuntimeCapability: () => { throw Error('Not a session Operator'); } },
     waitUntil: (work: Promise<unknown>) => pending.push(work) } as unknown as ExecutionContext;
@@ -140,18 +153,72 @@ async function conversation(env: Env, surface: string, submission: string, cwd: 
   await events.session_start({}, ctx);
   if (surface === 'Code') {
     expect(terminal(`\u001bPcodeflare;operator-input;${submission}\u001b\\`)).toEqual({ consume: true });
-    await events.input({ source: 'interactive', text }, ctx);
+    await events.input({ source: 'interactive', text: requestText }, ctx);
   } else {
-    expect(await events.input({ source: 'rpc', text: `${text}\n[codeflare-request:${submission}]` }, ctx)).toEqual({ action: 'transform', text });
+    expect(await events.input({ source: 'rpc', text: `${requestText}\n[codeflare-request:${submission}]` }, ctx)).toEqual({ action: 'transform', text: requestText });
   }
   return async (action: string, params = {}) => {
     const response = await tool.execute(action, { action, ...params }, undefined, undefined, ctx);
     await Promise.all(pending.splice(0));
     const value = response.content[0].text;
-    expect(value).not.toMatch(/accessJwt|sessionJwt|startCapability|ciphertext|wrongField/);
+    expect(value).not.toMatch(/accessJwt|sessionJwt|startCapability|ciphertext|wrongField|owner-test-connection/);
     return value.startsWith('{') ? JSON.parse(value) : value;
   };
 }
+
+it.each(['enterprise', 'onboarding'].flatMap(deployment => ['Vibe', 'Code'].map(surface => ({ deployment, surface }))))(
+  'REQ-OPERATOR-233: $deployment $surface delivers and corrects only the selected GitHub release', async ({ deployment, surface }) => {
+    const { env, registry, activities } = workspace(surface, deployment);
+    const token = 'owner-test-connection';
+    const first = await compileReport('invalid', true), second = await compileReport('corrected', true);
+    const initial = await releaseBriefGitHub(first.files);
+    const correction = await releaseBriefGitHub(second.files, { sourceCommit: 'b'.repeat(40), runId: 702, offset: 1 });
+    let source = initial;
+    const principal = await login(env, deployment, async request => {
+      const url = new URL(request.url);
+      if (request.headers.get('authorization') !== `Bearer ${token}` || url.hostname !== 'api.github.com') return new Response(null, { status: 403 });
+      if (url.pathname === '/repositories/417/contents/package.json') return Response.json({ operatorCompiler: {
+        repository: 'nikolanovoselec/codeflare', commit: compiler } });
+      return source.fetcher(request);
+    });
+    const admin = { email: 'admin@example.test', expiresAt: principal.human.expiresAt * 1000 };
+    expect(await registry.setManagementControls({ ...controls, localCompilerCommit: null, revision: 0 }, admin)).toMatchObject({ ok: true });
+    const request = `${text} Operator source: acme/release-brief`;
+    const scope = directOperatorRequest(request);
+    expect(scope).toMatchObject({ repositories: [repository], githubSource: 'acme/release-brief', writeRepositories: [] });
+    const submission = `7.${Date.now() * 1000}.${crypto.randomUUID()}`;
+    const input = { generation: 7, submission, requestHash: createHash('sha256').update(request).digest('hex') };
+    await expect(grantOperatorRequest(env, ref, principal, requestGrant.parse({ ...input, scope: directOperatorRequest(text) }))).rejects.toThrow();
+    const grant = await grantOperatorRequest(env, ref, principal, requestGrant.parse({ ...input, scope }));
+    const run = await conversation(env, surface, submission, '/no-local-build', request);
+    expect(await run('status')).toMatchObject({ id: grant.id, scope, revision: 0 });
+    expect(await run('inspect')).toContain('OPERATOR_GITHUB_READ_REQUIRED');
+    await storeGithubConnection(env, ref.bucket, { source: 'pat', accessToken: token });
+    const selected = await run('inspect');
+    expect(selected).toMatchObject({ version: 'v1', sourceCommit: 'a'.repeat(40), build: `${first.manifestDigest}.${first.bundleDigest}` });
+    const pin = { build: selected.build, release: selected.release };
+    source = correction;
+    expect(await run('install', pin)).toContain('CHECK_PRIVATE_REQUEST_STATUS');
+    expect(await run('status')).toMatchObject({ revision: 0 });
+    source = initial;
+    const installed = await run('install', pin);
+    expect(installed).toMatchObject({ enabled: false, trust: 'github-release', version: 'v1', revision: 1, build: selected.build });
+    const { installationId } = installed;
+    expect(await run('configure', { configuration: { repository } })).toMatchObject({ revision: 2 });
+    expect(await run('enable')).toMatchObject({ enabled: true });
+    const failed = await run('test', { invocation: {} });
+    expect(await run('result')).toMatchObject({ activityId: failed.activityId, executionStatus: 'failed', repairable: true });
+    source = correction;
+    const next = await run('inspect');
+    expect(next).toMatchObject({ version: 'v2', sourceCommit: 'b'.repeat(40), build: `${second.manifestDigest}.${second.bundleDigest}` });
+    expect(await run('repair', { build: next.build, release: pin.release })).toContain('CHECK_PRIVATE_REQUEST_STATUS');
+    expect(await run('status')).toMatchObject({ installationId, activityId: failed.activityId, build: selected.build });
+    expect(await run('repair', { build: next.build, release: next.release })).toMatchObject({ installationId, enabled: false, version: 'v2' });
+    expect(await run('enable')).toMatchObject({ enabled: true });
+    const passed = await run('test', { invocation: {} });
+    expect(await run('result')).toMatchObject({ activityId: passed.activityId, executionStatus: 'completed', result: { repository } });
+    expect([...activities.keys()]).toEqual([failed.activityId, passed.activityId]);
+  });
 
 const trials = ['enterprise', 'onboarding'].flatMap(deployment => [
   ...['Code', 'Vibe'].map(surface => ({ deployment, surface, outcome: 'invalid' })),

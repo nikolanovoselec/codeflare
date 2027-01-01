@@ -236,6 +236,34 @@ for (const source of ['interactive', 'rpc']) test(`REQ-OPERATOR-238: ${source} r
   assert.match(await status(), /No matching/);
 });
 
+test('REQ-OPERATOR-233: inspects a GitHub release without installing and reconciles a lost response', async () => {
+  const events = {}, ctx = { sessionManager: { getSessionId: () => 'owner' } };
+  const build = `${hash('manifest')}.${hash('bundle')}`, release = hash('v1');
+  const scope = { githubSource: 'owner/operator' };
+  let tool, installed = false;
+  registerOperatorLifecycle({ on(name, fn) { events[name] = fn; }, registerTool(definition) { tool = definition; } }, async (url, init) => {
+    const req = new Request(url, init);
+    if (url.endsWith('/status')) return Response.json({ id, scope, revision: installed ? 1 : 0, build: installed ? build : undefined });
+    if (url.endsWith('/inspect')) return Response.json({ release, build, version: 'v1' });
+    if (!url.endsWith('/install') || req.headers.get('x-codeflare-build') !== build) throw Error('Wrong pin');
+    assert.deepEqual(await req.json(), { release });
+    installed = true;
+    throw Error('reply lost');
+  });
+  const call = async (action, data = {}) => (await tool.execute('id', { action, ...data }, undefined, undefined, ctx)).content[0].text;
+  await events.input({ source: 'rpc', text: marked(prompt) }, ctx);
+  await call('status');
+  const selected = JSON.parse(await call('inspect'));
+  assert.equal(selected.release, release);
+  assert.equal(installed, false);
+  await call('install', { directory: '.', build, release });
+  assert.equal(installed, false);
+  await call('install', { build, release });
+  assert.equal(installed, true);
+  assert.match(await call('enable'), /status first/i);
+  assert.equal(JSON.parse(await call('status')).build, build);
+});
+
 test('REQ-OPERATOR-226: reject changed local bytes, reconcile the exact installed digests and revoke on Escape between calls', async t => {
   const cwd = await mkdtemp(join(tmpdir(), 'operator-lifecycle-'));
   t.after(() => rm(cwd, { force: true, recursive: true }));

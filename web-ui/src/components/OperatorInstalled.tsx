@@ -360,7 +360,7 @@ const OperatorInstalled: Component<Props> = props => {
   return <Show when={submitting()} fallback={<Show when={selected()} fallback={<Show when={!importing()} fallback={
     <Show when={importing() === 'create'} fallback={<OperatorImport github={!!current()?.canImportGithub && !error()}
       local={!!current()?.canImportLocal && !error()} pending={changePending} close={closeImport} />}>
-      <OperatorCreate pending={changePending} close={closeImport} />
+      <OperatorCreate local={!!current()?.canImportLocal && !error()} github={!!current()?.canImportGithub && !error()} pending={changePending} close={closeImport} />
     </Show>}><>
     <Show when={!props.focusId} fallback={<button type="button" class="operator-back-action" disabled={pending()} onClick={props.back}>
       <Icon path={mdiChevronLeft} size={16} aria-hidden="true" />My Operators</button>}>
@@ -369,8 +369,8 @@ const OperatorInstalled: Component<Props> = props => {
     <Show when={search() || cursor() || current()?.cursor}><small class="operator-dropdown-muted">Search applies to the current page.</small></Show>
     <Show when={(current()?.canImportGithub || current()?.canImportLocal) && !error()}>
       <div class="operator-import-actions">
-        <Show when={current()?.canImportLocal}><button type="button" class="operator-primary-action" ref={createTrigger} disabled={pending() || loading()}
-          onClick={() => { setNotice(''); setImporting('create'); }}><Icon path={mdiPlus} size={16} aria-hidden="true" />Create with Codeflare</button></Show>
+        <button type="button" class="operator-primary-action" ref={createTrigger} disabled={pending() || loading()}
+          onClick={() => { setNotice(''); setImporting('create'); }}><Icon path={mdiPlus} size={16} aria-hidden="true" />Create with Codeflare</button>
         <button type="button" ref={importTrigger} disabled={pending() || loading()}
           onClick={() => { setNotice(''); setImporting('import'); }}><Icon path={mdiChevronDown} size={16} aria-hidden="true" />Import</button></div>
     </Show>

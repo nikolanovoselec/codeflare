@@ -9,8 +9,20 @@ const explicit = (text: string, label: string) => text.split(/\r?\n/).flatMap(li
   return line.toLowerCase().startsWith(prefix) ? line.slice(prefix.length).trim().split(/[,\s]+/).filter(Boolean) : [];
 });
 export function operatorScope(input: string) {
-  const text = input.trim();
-  if (!text || text.length > 4096) return null;
+  const original = input.trim();
+  if (!original || original.length > 4096) return null;
+  // Package acquisition is not runtime egress. Only a separate, final source field or
+  // the explicit creation prefix selects a repository. Never infer it from the job.
+  const prefix = opening(original.toLowerCase()) ?? '';
+  const from = prefix ? /^(?:codeflare )?operator from https:\/\/github\.com\/(\S+)/i.exec(original.slice(prefix.length)) : null;
+  const field = /(?:^|\n|[.!] +)operator source:[ \t]*(?:https:\/\/github\.com\/)?(\S+)$/i.exec(original);
+  if ((original.match(/\boperator source\s*:/gi)?.length ?? 0) !== Number(!!field) || from && field) return null;
+  const githubSource = (field?.[1] ?? from?.[1])?.toLowerCase();
+  if (githubSource && (!/^[a-z0-9][a-z0-9-]{0,38}\/[a-z0-9_.-]{1,100}$/.test(githubSource)
+    || githubSource.endsWith('.') || githubSource.endsWith('.git'))) return null;
+  const text = field ? original.slice(0, field.index).trim() : from
+    ? `${prefix}operator${original.slice(prefix.length + from[0].length)}` : original;
+  if (!text) return null;
   // A condition can describe the report, never permission to install or run. Do not
   // infer which action it modifies if the same instruction also names a lifecycle step.
   const lifecycle = /\b(?:install\w*|configur\w*|enabl\w*|activat\w*|deploy\w*|start\w*|test\w*|run|runs|running|execut\w*)\b/i;
@@ -101,7 +113,7 @@ export function operatorScope(input: string) {
   for (const name of writeRepositories) destinations.add(name);
   const repositories = [...destinations];
   const through = bound === 'install' || bound === 'configure' ? bound : bound ? 'enable' : 'test';
-  return { through, repositories, writeRepositories, inference: !/\b(?:no|without) (?:ai|inference|model)\b/i.test(text),
+  return { through, repositories, writeRepositories, ...(githubSource && { githubSource }), inference: !/\b(?:no|without) (?:ai|inference|model)\b/i.test(text),
     httpHosts: explicit(text, 'https hosts').map(host => host.toLowerCase()), portalTools: explicit(text, 'portal tools') };
 }
 
