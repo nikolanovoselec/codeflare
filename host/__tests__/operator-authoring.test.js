@@ -6,7 +6,10 @@ import { bindOperatorSend, directOperatorRequest, newOperatorSubmission, operato
 import { registerOperatorLifecycle } from '../../preseed/agents/pi/extensions/operator-lifecycle.ts';
 import { createHash } from 'node:crypto';
 
-for (const condition of ['After I approve,\ninstall it.', 'After v1.2 passes, install it.', 'Test it after\nv1.2 passes.']) {
+for (const condition of ['After I approve,\ninstall it.', 'After v1.2 passes, install it.', 'Test it after\nv1.2 passes.',
+  'After I approve, download/install it.', 'After I approve, install/verify it.', 'After I approve acme/repo download/install it.',
+  'After I approve, put it in install/test mode.', 'After I approve, use this Operator for download/install.',
+  'After I approve the repo install/verify it.']) {
   it(`REQ-OPERATOR-238: preserve approval conditions in ${JSON.stringify(condition)}`, () => {
     const request = `Create a private Operator for acme/repo. ${condition}`;
     assert.equal(operatorScope(request), null);
@@ -22,8 +25,17 @@ it('REQ-OPERATOR-238: a repository name is not a lifecycle action or permission 
   for (const scope of [directOperatorRequest, operatorScope]) {
     const allowed = { through: 'test', inference: true, repositories: ['acme/test'], writeRepositories: [], httpHosts: [], portalTools: [] };
     assert.deepEqual(scope(request), allowed);
+    assert.deepEqual(scope(request.replace('Acme/Test', 'https://github.com/Acme/Test')), allowed);
+    assert.deepEqual(scope(request.replace('Acme/Test', 'the repository Acme/Test')), allowed);
+    assert.deepEqual(scope('Create a private Operator to report when there are no releases in Acme/Test.'), allowed);
+    assert.deepEqual(scope('Create a private Operator to report when there are no releases for Acme/Test.'), allowed);
+    assert.deepEqual(scope(request.replace('Acme/Test', 'https://github.com/install/verify')), { ...allowed, repositories: ['install/verify'] });
+    assert.equal(scope(request.replace('reports', 'will download/install it and report')), null);
+    assert.equal(scope(request.replace('reports', 'will install/verify it and report')), null);
     assert.deepEqual(scope('Create a private Operator for Acme/Test to report changes after a release.'), allowed);
     assert.deepEqual(scope('Create a private Operator for Acme/Test to send a report and notify me when there are no releases.'), allowed);
+    assert.equal(scope('Create a private Operator for download/install after I approve.'), null);
+    assert.equal(scope('Create a private Operator for install/verify after I approve.'), null);
     assert.equal(scope(`${request} After v1.2 passes, install it.`), null);
     assert.equal(scope(request.replace('reports', 'tests it and reports')), null);
     assert.equal(scope(request.replace('reports', 'will install/test it and report')), null);

@@ -14,15 +14,25 @@ export function operatorScope(input: string) {
   const report = /\b(?:reports?|(?:notify|alert|tell) me|let me know) (?:when|if)\b/i;
   const conditional = /\b(?:when|if|provided|as long as|subject to|after|until|once(?=\s+(?!and\b)\w))\b/i;
   const repositoryRef = /(?:^|[\s`(]|https:\/\/github\.com\/)([a-z0-9_-][a-z0-9_.-]*\/[a-z0-9_-][a-z0-9_.-]*)(?=$|[\s`,;:!?)])/gi;
+  const requestTarget = /(?:^|\s)(?:operator\s+for|repo(?:sitory)?|read|monitor)\s+[`(]?$/i;
+  const repositoryLabel = /(?:^|\s)(?:repo(?:sitory)?|github writes):\s+[`(]?$/i;
+  const reportTarget = /\b(?:releases?|issues?|pull requests?|updates?|changes?|results?)\s+(?:in|from|for|on)\s+(?:the\s+)?(?:repo(?:sitory)?\s+)?[`(]?$/i;
   // Wrapping and punctuation inside values such as v1.2 do not end a prerequisite.
   for (const instruction of text.split(/[.!](?=\s|$)/)) {
-    if (!conditional.test(instruction)) continue;
+    const condition = instruction.search(conditional);
+    if (condition < 0) continue;
     const conditions = instruction.match(/\b(?:when|if)\b/gi);
     if (conditions && (conditions.length !== 1 || !report.test(instruction))) return null;
-    // Keep ambiguous paired actions such as build/install, but not resource names like acme/test.
-    const actions = instruction.replace(repositoryRef, (span, name: string) => {
-      const pairedActions = name.split('/').every(part => lifecycle.test(part) || creationVerbs.includes(part.toLowerCase()));
-      return pairedActions ? span : ' ';
+    // A slash alone cannot distinguish a repository from an action like download/install.
+    // Mask only this occurrence when the surrounding request identifies a resource.
+    const actions = instruction.replace(repositoryRef, (span, name: string, offset: number) => {
+      const end = offset + span.length;
+      const prefix = instruction.slice(0, end - name.length);
+      if (/^https:\/\/github\.com\//i.test(span) || repositoryLabel.test(prefix) || reportTarget.test(prefix)) return ' ';
+      // “Operator for acme/test that reports when…” names the subject of a report.
+      // “Operator for download/install after…” does not establish a repository.
+      const description = instruction.slice(end, condition);
+      return requestTarget.test(prefix) && /\b(?:reports?|notify|alert|tell|let me know)\b/i.test(description) ? ' ' : span;
     });
     if (lifecycle.test(actions)) return null;
   }
