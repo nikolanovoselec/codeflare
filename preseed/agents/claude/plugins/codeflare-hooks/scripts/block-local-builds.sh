@@ -251,6 +251,12 @@ for pat in "${PATTERNS[@]}"; do
     # Consume escaped pairs together so only an unpaired backslash joins
     # lines. Preserve quoted hashes; a real comment ends at the newline.
     input=$(printf '%s\n' "$COMMAND_SOURCE" | LC_ALL=C awk '
+      # Keep commands inside a redirect expansion in separate grep records
+      # without splitting the surrounding interpreter and its entrypoint.
+      function emit(text) {
+        if (capture) commands[capture] = commands[capture] text
+        else printf "%s", text
+      }
       BEGIN { boundary = 1 }
       {
         for (i = 1; i <= length($0); i++) {
@@ -259,13 +265,25 @@ for pat in "${PATTERNS[@]}"; do
           escaped = c == "\\" && quote != "\047"
           if (escaped && i == length($0)) next
           # In 2>&1>out the 1 is the first target, not a new descriptor.
-          descriptor = boundary && !expectTarget && c ~ /[0-9]/
-          expectTarget = 0
-          opens = pendingDollar && c == "("
-          pendingDollar = quote == "\"" && c == "$"
+          descriptor = boundary && !target && c ~ /[0-9]/
+          opens = (pendingDollar && c == "(") || (target && quote != "\047" && c == "`")
+          pendingDollar = (quote == "\"" || (target && !quote)) && c == "$"
           if (escaped) {
-            printf "%s", substr($0, i, 2)
+            if (!params) emit(substr($0, i, 2))
             i++; boundary = 0
+            continue
+          }
+          # Reduce the whole parameter expansion to one word fragment. Its
+          # diagnostic may contain spaces, punctuation or nested expansions.
+          if (!quote && target && c == "$" && substr($0, i+1, 1) == "{") {
+            if (!params) emit("x")
+            params++; i++; boundary = pendingDollar = 0
+            continue
+          }
+          if (params && !opens) {
+            if (c == quote) quote = ""
+            else if (!quote && (c == "\047" || c == "\"")) quote = c
+            else if (!quote && c == "}") params--
             continue
           }
           if (!quote && boundary && c == "#") break
@@ -273,28 +291,45 @@ for pat in "${PATTERNS[@]}"; do
           # unquoted close ends it and resumes the outer quoted argument.
           if (opens) {
             outer[++depth] = quote
+            closer[depth] = c == "`" ? "`" : ")"
+            if (target) {
+              if (!params) emit("x")
+              suspended[depth] = params; params = target = 0; capture++
+            }
             quote = ""; boundary = 1
-            printf "(\n"
+            emit("(\n")
             continue
           }
-          if (!quote && depth && c == "(") outer[++depth] = ""
-          else if (!quote && depth && c == ")") {
-            quote = outer[depth--]
-            if (quote) printf "\n%s", quote
+          if (!quote && depth && c == "(") {
+            outer[++depth] = ""; closer[depth] = ")"
+          } else if (!quote && depth && c == closer[depth]) {
+            quote = outer[depth]
+            if (depth in suspended) {
+              emit(")\n"); capture--
+              params = suspended[depth]; delete suspended[depth]; depth--
+              target = 1; boundary = 0
+              continue
+            }
+            depth--
+            if (quote) emit("\n" quote)
           } else if (c == quote) quote = ""
           else if (!quote && (c == "\047" || c == "\"")) quote = c
           if (!quote && (c ~ /[<>&]/ || descriptor) &&
               match(substr($0, i), /^(&>>?|[0-9]*(>>|[<>]&|>\||<>|<<<|<<-?|[<>]))[ \t]*/)) {
-            printf " >"
-            i += RLENGTH - 1; boundary = 1; expectTarget = 1
+            emit(" >")
+            i += RLENGTH - 1; boundary = target = 1
             continue
           }
           boundary = !quote && c ~ /[[:space:];&|()<>]/
-          printf "%s", c
+          if (boundary) target = 0
+          emit(c)
         }
-        printf ";"
-        pendingDollar = 0; boundary = 1; expectTarget = 0
-      }')
+        pendingDollar = 0
+        if (params) next
+        emit(";")
+        boundary = 1; target = 0
+      }
+      END { for (level in commands) print "\n" commands[level] }')
   fi
   if echo "$input" | grep -qE "$pat"; then
     REASON="BLOCKED. Direct local builds, tests, type-checks, lints, and dev servers are prohibited. For bounded read-only lint or syntax checks, load the safe-local-checks skill and use its managed wrapper. Push and verify everything else with CI. USER bypass: touch /tmp/local-build-bypass (one-shot, USER-only; the assistant must never create this)."

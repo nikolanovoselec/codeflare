@@ -108,6 +108,7 @@ export function executableShellCommands(command: string, preserveEmptyOperands =
     let commandPosition = true;
     let prefix = false;
     let redirectTarget = false;
+    let parameterDepth = 0;
 
     const finishWord = () => {
       if (redirectTarget) {
@@ -196,9 +197,16 @@ export function executableShellCommands(command: string, preserveEmptyOperands =
         index = end;
         continue;
       }
-      // Braces in a redirect word (e.g. ${HOME}/out) do not start a command
-      // group. Keep scanning the word so substitutions still get checked.
-      if (redirectTarget && (char === "{" || char === "}")) { word += char; continue; }
+      // A diagnostic in ${name:?message} belongs to the redirect, not argv.
+      // Quotes, escapes and executable substitutions were handled above.
+      if (redirectTarget) {
+        if (char === "$" && source[index + 1] === "{") { parameterDepth++; index++; continue; }
+        if (parameterDepth) {
+          if (char === "}") parameterDepth--;
+          continue;
+        }
+        if (char === "{" || char === "}") continue;
+      }
       // Build checks need argv without redirections. Consume the target as one
       // shell word through the same quote, escape and substitution handling.
       if (redirects === "omit" && (char === "<" || char === ">" || (char === "&" && source[index + 1] === ">"))) {
