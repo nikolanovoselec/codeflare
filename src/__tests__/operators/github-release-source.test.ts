@@ -241,7 +241,29 @@ describe('private GitHub imports', () => {
       expect((await request(path, correction)).status).toBe(409);
       expect(await status()).toEqual(feedback);
       await storeGithubConnection(bindings, 'manager', { source: 'pat', accessToken: token });
+      // GitHub can revoke a credential without Codeflare receiving a disconnect.
+      vi.stubGlobal('fetch', async () => new Response('PRIVATE_TEST', { status: 401 }));
+      const denied = await request(path, correction);
+      expect(denied.status).toBe(409);
+      expect(await denied.text()).not.toContain('PRIVATE_TEST');
+      expect(await status()).toEqual(feedback);
+      const repository = { id: 417, full_name: 'acme/release-brief', html_url: repositoryUrl, default_branch: 'main' };
+      vi.stubGlobal('fetch', async () => Response.json({ ...repository, id: 418 }));
+      expect((await request(path, correction)).status).toBe(409);
+      expect(await status()).toEqual(feedback);
+      vi.stubGlobal('fetch', async () => {
+        await clearGithubConnection(bindings, 'manager');
+        return Response.json(repository);
+      });
+      expect((await request(path, correction)).status).toBe(409);
+      expect(await status()).toEqual(feedback);
+      await storeGithubConnection(bindings, 'manager', { source: 'pat', accessToken: token });
+      // Repository access is enough: release discovery and downloads are unavailable.
+      vi.stubGlobal('fetch', async (read: Request) => read.method === 'GET' && read.url === 'https://api.github.com/repos/acme/release-brief'
+        && read.headers.get('authorization') === `Bearer ${token}` ? Response.json(repository) : new Response(null, { status: 403 }));
       expect((await request(path, correction)).status).toBe(201);
+      expect(await status()).toMatchObject({ version: 'v2', releaseId: pending.releaseId, status: 'pending', submissionRevision: 3 });
+      vi.stubGlobal('fetch', verifiedSource);
       expect((await registry.reviewSubmission({ ...approve, ...version, revision: 3 }, admin)).ok).toBe(true);
       expect(await browse()).toEqual(catalogBefore);
       expect((await registry.setCatalogPublication(original.operatorId, { ...publish, releaseId: proposed.id,

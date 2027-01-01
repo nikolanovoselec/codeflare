@@ -6,8 +6,8 @@ import { parsePinnedOperatorManifest, validateDispatcherData } from '../operator
 import { checkDispatcherSetup, inspectDispatcherDefault } from '../operators/dispatcher-setup';
 import { sourceRestriction } from '../operators/policy';
 import { readPrivatePackage, type PrivatePackage } from '../operators/private-package';
-import { acquirePrivateGithubRelease, canonicalRepository, type PrivateGithubPackage } from '../operators/github-release-management';
-import { getValidGithubToken } from '../lib/github-token';
+import { acquirePrivateGithubRelease, canonicalRepository, verifyGithubProposalAccess, type PrivateGithubPackage } from '../operators/github-release-management';
+import { getValidGithubToken, GITHUB_REFRESH_UNAVAILABLE, resolveGithubToken } from '../lib/github-token';
 import { bodyLimit } from 'hono/body-limit';
 import { SETUP_KEYS } from '../lib/kv-keys';
 import { requireOwnerRawReader, type OwnerRawReadCredential, type OwnerRawReadRequest } from '../operators/raw-capture-read';
@@ -227,16 +227,23 @@ app.get('/installations/:installationId/submission', async c => {
   const { githubProposal: _githubProposal, ...draft } = current;
   return c.json(draft);
 });
+
+async function proposalGrant(c: Context<ActivityRouteEnv>, bucketName: string) {
+  const grant = await resolveGithubToken(c.env, bucketName, { signal: c.req.raw.signal });
+  if (!grant || grant === GITHUB_REFRESH_UNAVAILABLE) {
+    throw new AppError('OPERATOR_GITHUB_READ_REQUIRED', 409, 'Connect GitHub to resubmit this release');
+  }
+  return grant.connection;
+}
+
 app.post('/installations/:installationId/submission', bodyLimit({ maxSize: 64 * 1024 }), async c => {
   const installationId = c.req.param('installationId');
   if (!ID.test(installationId) || !canImportPrivate(c)) return c.notFound();
   const command = await parseJsonBody(c, submissionBody);
-  const authenticated = await authenticateRequest(c.req.raw, c.env);
-  const { human } = await requireOperatorPrincipal(c.req.raw, c.env, authenticated.user.email);
-  if (await operatorOwnerKey(human) !== c.get('ownerKey') || c.req.raw.signal.aborted) return c.notFound();
   const registry = c.get('registry');
-  let connectedProposalId: string | undefined;
+  let verified: { bucketName: string; token: string; grantRevision?: string; releaseId: string } | undefined;
   if (command.submissionRevision > 0) {
+    const { human } = c.get('operatorHuman');
     const current = await registry.privateSubmission(installationId, human);
     if (!current) return c.notFound();
     if (current.githubProposal) {
@@ -245,16 +252,24 @@ app.post('/installations/:installationId/submission', bodyLimit({ maxSize: 64 * 
         || current.revision !== command.revision || current.bundleDigest !== command.bundleDigest || current.manifestDigest !== command.manifestDigest) {
         throw new AppError('CONFLICT', 409, 'Refresh the submission before trying again');
       }
-      if (!authenticated.bucketName || authenticated.user.email.toLowerCase() !== human.email.toLowerCase()) return c.notFound();
-      // A description correction keeps the reviewed bytes, even if a newer release now exists.
-      if (!await getValidGithubToken(c.env, authenticated.bucketName)) {
-        throw new AppError('OPERATOR_GITHUB_READ_REQUIRED', 409, 'Connect GitHub to resubmit this release');
-      }
-      connectedProposalId = current.releaseId;
+      const { repositoryId, repositoryUrl } = current.githubProposal;
+      const { bucketName, user } = await authenticateRequest(c.req.raw, c.env);
+      if (typeof repositoryId !== 'number' || !bucketName || user.email.toLowerCase() !== human.email.toLowerCase()
+        || c.req.raw.signal.aborted) return c.notFound();
+      const grant = await proposalGrant(c, bucketName);
+      await verifyGithubProposalAccess(repositoryUrl, repositoryId, grant.accessToken, human, c.req.raw.signal);
+      verified = { bucketName, token: grant.accessToken, grantRevision: grant.grantRevision, releaseId: current.releaseId };
     }
   }
-  if (c.req.raw.signal.aborted) return c.notFound();
-  const submitted = await registry.submitPrivateRelease({ ...command, installationId }, human, connectedProposalId);
+  const authenticated = await authenticateRequest(c.req.raw, c.env);
+  const { human } = await requireOperatorPrincipal(c.req.raw, c.env, authenticated.user.email);
+  if (await operatorOwnerKey(human) !== c.get('ownerKey') || c.req.raw.signal.aborted) return c.notFound();
+  if (verified) {
+    if (authenticated.bucketName !== verified.bucketName) return c.notFound();
+    const latest = await proposalGrant(c, verified.bucketName);
+    if (latest.accessToken !== verified.token || latest.grantRevision !== verified.grantRevision || c.req.raw.signal.aborted) return c.notFound();
+  }
+  const submitted = await registry.submitPrivateRelease({ ...command, installationId }, human, verified?.releaseId);
   if (!submitted.ok) {
     if (submitted.reason === 'not-found') return c.notFound();
     throw new AppError('CONFLICT', 409, 'Refresh the submission before trying again');

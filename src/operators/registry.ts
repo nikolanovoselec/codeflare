@@ -1510,7 +1510,8 @@ export class OperatorRegistry extends DurableObject<{ ENCRYPTION_KEY?: string; O
     const facts = candidate.facts ?? previous?.facts;
     if (!facts) return null;
     const publication = previous && this.catalogPublication(previous.operatorId, previous.id);
-    return { ...facts, githubProposal: !!previous?.baseReleaseId, releaseId: release.id, revision: installation.revision, controlsRevision: controls.revision,
+    return { ...facts, githubProposal: previous?.baseReleaseId ? previous.source : null,
+      releaseId: release.id, revision: installation.revision, controlsRevision: controls.revision,
       submissionRevision: previous?.revision ?? 0, status: previous?.status ?? 'draft', feedback: previous?.feedback,
       published: !!publication && publication.audience.mode !== 'nobody', valid: !!candidate.facts };
   }

@@ -218,11 +218,28 @@ export function packageArchive(bytes: Uint8Array, localUpload = false): Map<stri
   return files;
 }
 
-async function resolveSource(repositoryUrl: string, pat: GithubRead, deadline: number) {
+async function resolveRepository(repositoryUrl: string, pat: GithubRead, deadline: number) {
   const repository = canonicalRepository(repositoryUrl);
   const resolved = repositorySchema.parse(await githubJson(`/repos/${repository.owner}/${repository.repository}`, pat, deadline));
   if (resolved.full_name.toLowerCase() !== `${repository.owner}/${repository.repository}`
     || resolved.html_url.toLowerCase() !== repository.repositoryUrl) throw new Error('GitHub repository mismatch');
+  return { repository, resolved };
+}
+
+/** A correction needs read access to the original repository, not a new release selection. */
+export async function verifyGithubProposalAccess(repositoryUrl: string, repositoryId: number, token: string,
+  human: VerifiedHumanAccessClaims, signal: AbortSignal): Promise<void> {
+  requireCurrentAuthority(human);
+  try {
+    const { resolved } = await resolveRepository(repositoryUrl, { token, signal }, deadlineFor(human));
+    if (resolved.id !== repositoryId) throw new Error('GitHub repository changed');
+  } catch {
+    throw new AppError('OPERATOR_GITHUB_READ_REQUIRED', 409, 'Could not verify access to the original GitHub repository');
+  }
+}
+
+async function resolveSource(repositoryUrl: string, pat: GithubRead, deadline: number) {
+  const { repository, resolved } = await resolveRepository(repositoryUrl, pat, deadline);
   const workflow = z.object({ id: positive, path: z.literal(workflowPath), state: z.literal('active') }).parse(
     await githubJson(`/repositories/${resolved.id}/actions/workflows/release.yml`, pat, deadline));
   // Registration is an explicit trust decision for this repository's release workflow,
