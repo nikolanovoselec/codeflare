@@ -75,7 +75,8 @@ it('REQ-OPERATOR-238: each real send carries its own submission, never an edited
     'Leave testing to me.', 'Avoid running it.', 'No tests.', 'Install it if there are no issues.',
     'Test it if there are no releases; otherwise build the source and end there.',
     'After I approve,\ninstall it.', 'After v1.2 passes, install it.',
-    'After I approve, download/install it.', 'After I approve, install/verify it.']) {
+    'After I approve, download/install it.', 'After I approve, install/verify it.',
+    'After I approve the repo: install/test it.', 'After I approve, put the results in install/test mode.']) {
     const narrow = `${prompt} ${limit}`;
     send(narrow);
     expect(sent[sent.length - 1]).toBe(narrow);

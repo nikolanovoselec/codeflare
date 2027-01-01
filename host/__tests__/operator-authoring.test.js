@@ -9,7 +9,10 @@ import { createHash } from 'node:crypto';
 for (const condition of ['After I approve,\ninstall it.', 'After v1.2 passes, install it.', 'Test it after\nv1.2 passes.',
   'After I approve, download/install it.', 'After I approve, install/verify it.', 'After I approve acme/repo download/install it.',
   'After I approve, put it in install/test mode.', 'After I approve, use this Operator for download/install.',
-  'After I approve the repo install/verify it.']) {
+  'After I approve the repo install/verify it.', 'After I approve the repo: install/test it.',
+  'After I approve the repository: install/verify it.', 'After I approve, put the results in install/test mode.',
+  'After I approve, report results in install/test mode.', 'After I approve,\nRepo: install/test it.',
+  'Report when there are no releases and put the results in install/test mode.']) {
   it(`REQ-OPERATOR-238: preserve approval conditions in ${JSON.stringify(condition)}`, () => {
     const request = `Create a private Operator for acme/repo. ${condition}`;
     assert.equal(operatorScope(request), null);
@@ -19,6 +22,23 @@ for (const condition of ['After I approve,\ninstall it.', 'After v1.2 passes, in
     assert.equal(line('\r'), undefined);
   });
 }
+
+it('REQ-OPERATOR-238: an explicit GitHub report destination grants only the named repository', () => {
+  const request = 'Create a private Operator to report when there are no releases in the GitHub repository Acme/Test.';
+  const allowed = { through: 'test', inference: true, repositories: ['acme/test'], writeRepositories: [], httpHosts: [], portalTools: [] };
+  const line = privateRequestLine();
+  line(request);
+  assert.equal(line('\r'), request);
+  for (const scope of [directOperatorRequest, operatorScope]) {
+    assert.deepEqual(scope(request), allowed);
+    assert.deepEqual(scope(request.replace('Acme/Test.', 'Acme/Test this week.')), allowed);
+    assert.deepEqual(scope(request.replace('the GitHub repository Acme/Test.', 'Acme/Test, read only.')), allowed);
+    assert.equal(scope(`${request} After I approve the repo: install/test it.`), null);
+    assert.equal(scope(`${request} After I approve, put the results in install/test mode.`), null);
+  }
+  assert.deepEqual(operatorScope('Report when there are no releases\nRepository: Acme/Test'), allowed);
+  assert.deepEqual(operatorScope('Report when there are no releases\nGitHub writes: Acme/Test'), { ...allowed, writeRepositories: ['acme/test'] });
+});
 
 it('REQ-OPERATOR-238: a repository name is not a lifecycle action or permission to ignore one', () => {
   const request = 'Create a private Operator for Acme/Test that reports when there are no releases.';

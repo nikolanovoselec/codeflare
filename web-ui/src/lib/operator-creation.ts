@@ -15,10 +15,14 @@ export function operatorScope(input: string) {
   const conditional = /\b(?:when|if|provided|as long as|subject to|after|until|once(?=\s+(?!and\b)\w))\b/i;
   const repositoryRef = /(?:^|[\s`(]|https:\/\/github\.com\/)([a-z0-9_-][a-z0-9_.-]*\/[a-z0-9_-][a-z0-9_.-]*)(?=$|[\s`,;:!?)])/gi;
   const requestTarget = /(?:^|\s)(?:operator\s+for|repo(?:sitory)?|read|monitor)\s+[`(]?$/i;
-  const repositoryLabel = /(?:^|\s)(?:repo(?:sitory)?|github writes):\s+[`(]?$/i;
-  const reportTarget = /\b(?:releases?|issues?|pull requests?|updates?|changes?|results?)\s+(?:in|from|for|on)\s+(?:the\s+)?(?:repo(?:sitory)?\s+)?[`(]?$/i;
+  const reportTarget = /\b(?:reports?|when|if)\s+(?:there\s+(?:are|is)\s+)?(?:no\s+)?(?:releases?|issues?|pull requests?|updates?|changes?|results?)\s+(?:in|from|for|on)\s+(?:the\s+)?((?:github\s+)?repo(?:sitory)?\s+)?[`(]?$/i;
+  // Only a whole, valid field is data. An inline “after I approve the repo:” is still prose.
+  const prose = text.replace(/^(repo(?:sitory)?|github writes):[ \t]+.+$/gim, (line, label: string) => {
+    const names = explicit(line, label.toLowerCase());
+    return names.length && names.every(name => repository.test(name.toLowerCase())) ? ' ' : line;
+  });
   // Wrapping and punctuation inside values such as v1.2 do not end a prerequisite.
-  for (const instruction of text.split(/[.!](?=\s|$)/)) {
+  for (const instruction of prose.split(/[.!](?=\s|$)/)) {
     const condition = instruction.search(conditional);
     if (condition < 0) continue;
     const conditions = instruction.match(/\b(?:when|if)\b/gi);
@@ -28,7 +32,10 @@ export function operatorScope(input: string) {
     const actions = instruction.replace(repositoryRef, (span, name: string, offset: number) => {
       const end = offset + span.length;
       const prefix = instruction.slice(0, end - name.length);
-      if (/^https:\/\/github\.com\//i.test(span) || repositoryLabel.test(prefix) || reportTarget.test(prefix)) return ' ';
+      if (/^https:\/\/github\.com\//i.test(span)) return ' ';
+      // A bare report target must end the clause; “results in install/test mode” is not a destination.
+      const target = reportTarget.exec(prefix);
+      if (target && (target[1] || /^[`)]?\s*(?:[,;]|$)/.test(instruction.slice(end)))) return ' ';
       // “Operator for acme/test that reports when…” names the subject of a report.
       // “Operator for download/install after…” does not establish a repository.
       const description = instruction.slice(end, condition);

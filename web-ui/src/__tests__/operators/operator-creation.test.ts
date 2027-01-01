@@ -23,7 +23,8 @@ describe('REQ-OPERATOR-226: private request scope', () => {
       'If there are no issues, install it.', 'Report when there are no releases and then run it.',
       'Test it when the checks pass.', 'Configure only if the release is stable.', 'Install and report if there are no issues.',
       'After I approve,\ninstall it.', 'After v1.2 passes, install it.', 'After I approve, install/test it.',
-      'After I approve, download/install it.', 'After I approve, install/verify it.']) {
+      'After I approve, download/install it.', 'After I approve, install/verify it.',
+      'After I approve the repo: install/test it.', 'After I approve, put the results in install/test mode.']) {
       const text = request + limit;
       expect(directOperatorRequest(text), limit).toBeNull();
       const line = privateRequestLine();
@@ -45,6 +46,9 @@ describe('REQ-OPERATOR-226: private request scope', () => {
       expect(scope(request)).toMatchObject({ through: 'test', inference: false, repositories: ['acme/test'], writeRepositories: [] });
       expect(scope(request.replace('acme/test', 'https://github.com/install/verify'))).toMatchObject({
         through: 'test', repositories: ['install/verify'], writeRepositories: [],
+      });
+      expect(scope('Create a private Operator to report when there are no releases in the GitHub repository Acme/Test.')).toEqual({
+        through: 'test', repositories: ['acme/test'], writeRepositories: [], inference: true, httpHosts: [], portalTools: [],
       });
       expect(scope(`${request} Test it after approval.`)).toBeNull();
       expect(scope('Create a private Operator for acme/repo. Report if there are no issues.')).toMatchObject({ through: 'test' });
