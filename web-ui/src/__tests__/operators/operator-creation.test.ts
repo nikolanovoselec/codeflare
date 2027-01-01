@@ -24,7 +24,8 @@ describe('REQ-OPERATOR-226: private request scope', () => {
       'Test it when the checks pass.', 'Configure only if the release is stable.', 'Install and report if there are no issues.',
       'After I approve,\ninstall it.', 'After v1.2 passes, install it.', 'After I approve, install/test it.',
       'After I approve, download/install it.', 'After I approve, install/verify it.',
-      'After I approve the repo: install/test it.', 'After I approve, put the results in install/test mode.']) {
+      'After I approve the repo: install/test it.', 'After I approve, put the results in install/test mode.',
+      'After I approve, report results in install/test.', 'After I approve the\nRepo: Acme/Service install/test\nit.']) {
       const text = request + limit;
       expect(directOperatorRequest(text), limit).toBeNull();
       const line = privateRequestLine();
@@ -51,6 +52,7 @@ describe('REQ-OPERATOR-226: private request scope', () => {
         through: 'test', repositories: ['acme/test'], writeRepositories: [], inference: true, httpHosts: [], portalTools: [],
       });
       expect(scope(`${request} Test it after approval.`)).toBeNull();
+      expect(scope(`${request} Use compact/verbose mode.`)?.repositories).toEqual(['acme/test']);
       expect(scope('Create a private Operator for acme/repo. Report if there are no issues.')).toMatchObject({ through: 'test' });
       expect(scope(`${request} No tests.`)).toBeNull();
       expect(scope(`${request} Avoid installing it.`)).toBeNull();

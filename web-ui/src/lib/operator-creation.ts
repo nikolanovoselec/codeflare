@@ -16,32 +16,46 @@ export function operatorScope(input: string) {
   const repositoryRef = /(?:^|[\s`(]|https:\/\/github\.com\/)([a-z0-9_-][a-z0-9_.-]*\/[a-z0-9_-][a-z0-9_.-]*)(?=$|[\s`,;:!?)])/gi;
   const requestTarget = /(?:^|\s)(?:operator\s+for|repo(?:sitory)?|read|monitor)\s+[`(]?$/i;
   const reportTarget = /\b(?:reports?|when|if)\s+(?:there\s+(?:are|is)\s+)?(?:no\s+)?(?:releases?|issues?|pull requests?|updates?|changes?|results?)\s+(?:in|from|for|on)\s+(?:the\s+)?((?:github\s+)?repo(?:sitory)?\s+)?[`(]?$/i;
-  // Only a whole, valid field is data. An inline “after I approve the repo:” is still prose.
-  const prose = text.replace(/^(repo(?:sitory)?|github writes):[ \t]+.+$/gim, (line, label: string) => {
-    const names = explicit(line, label.toLowerCase());
-    return names.length && names.every(name => repository.test(name.toLowerCase())) ? ' ' : line;
-  });
-  // Wrapping and punctuation inside values such as v1.2 do not end a prerequisite.
-  for (const instruction of prose.split(/[.!](?=\s|$)/)) {
+  // Line wrapping and punctuation inside values such as v1.2 do not end a prerequisite.
+  const destinations = new Set<string>();
+  for (const sentence of text.split(/[.!](?=\s|$)/)) {
+    const fields: string[] = [];
+    const prose = sentence.replace(/^(repo(?:sitory)?|github writes):[ \t]+.+$/gim, (line, label: string) => {
+      const names = explicit(line, label.toLowerCase()).map(name => name.toLowerCase());
+      if (!names.length || !names.every(name => repository.test(name))) return line;
+      fields.push(...names);
+      return ' ';
+    });
+    // A field embedded in a prerequisite may be part of the action, not an independent declaration.
+    const prerequisite = conditional.test(prose.replace(report, ''));
+    const instruction = prerequisite ? sentence : prose;
     const condition = instruction.search(conditional);
-    if (condition < 0) continue;
     const conditions = instruction.match(/\b(?:when|if)\b/gi);
     if (conditions && (conditions.length !== 1 || !report.test(instruction))) return null;
-    // A slash alone cannot distinguish a repository from an action like download/install.
-    // Mask only this occurrence when the surrounding request identifies a resource.
+    // Only collect the same occurrences we classify as resources. Modes and ambiguous
+    // actions stay visible to the lifecycle check and never become destinations.
     const actions = instruction.replace(repositoryRef, (span, name: string, offset: number) => {
       const end = offset + span.length;
       const prefix = instruction.slice(0, end - name.length);
-      if (/^https:\/\/github\.com\//i.test(span)) return ' ';
-      // A bare report target must end the clause; “results in install/test mode” is not a destination.
-      const target = reportTarget.exec(prefix);
-      if (target && (target[1] || /^[`)]?\s*(?:[,;]|$)/.test(instruction.slice(end)))) return ' ';
-      // “Operator for acme/test that reports when…” names the subject of a report.
-      // “Operator for download/install after…” does not establish a repository.
-      const description = instruction.slice(end, condition);
-      return requestTarget.test(prefix) && /\b(?:reports?|notify|alert|tell|let me know)\b/i.test(description) ? ' ' : span;
+      const suffix = instruction.slice(end);
+      const github = /^https:\/\/github\.com\//i.test(span);
+      const mode = /^[`)]?\s+(?:output\s+)?modes?\b/i.test(suffix) || /\bmodes?:?\s+[`(]?$/i.test(prefix);
+      if (!github && mode) return span;
+      const output = /\bresults?\s+in\s+[`(]?$/i.test(prefix);
+      if (!github && (output || (condition >= 0 && lifecycle.test(name)))) {
+        const target = reportTarget.exec(prefix);
+        const emptyReport = !prerequisite && report.test(prefix) && /^[`)]?\s*(?:[,;]|$)/.test(suffix);
+        const subject = condition > end && requestTarget.test(prefix)
+          && /\b(?:reports?|notify|alert|tell|let me know)\b/i.test(instruction.slice(end, condition));
+        if (!subject && !target?.[1] && !(target && emptyReport)) return span;
+      }
+      destinations.add(name.replace(/\.$/, '').toLowerCase());
+      return ' ';
     });
-    if (lifecycle.test(actions)) return null;
+    if (condition >= 0 && lifecycle.test(actions)) return null;
+    if (!prerequisite) {
+      for (const name of fields) destinations.add(name);
+    }
   }
   // Check surrounding clauses separately; never join fragments into a new instruction.
   const qualifiers = /\b(?:read[ -]only|(?:no|without) (?:ai|inference|model)|(?:when|if) there (?:are|is) no (?=releases?\b|issues?\b|pull requests?\b|updates?\b|changes?\b|results?\b))\b/i;
@@ -62,8 +76,8 @@ export function operatorScope(input: string) {
   }
   const writeRepositories = explicit(text, 'github writes').map(name => name.toLowerCase());
   if (writeRepositories.some(name => !repository.test(name)) || writeRepositories.length && /\bread[ -]only\b/i.test(text)) return null;
-  const repositories = [...new Set([...text.matchAll(repositoryRef)]
-    .map(match => match[1].replace(/\.$/, '').toLowerCase()).concat(writeRepositories))];
+  for (const name of writeRepositories) destinations.add(name);
+  const repositories = [...destinations];
   const through = bound === 'install' || bound === 'configure' ? bound : bound ? 'enable' : 'test';
   return { through, repositories, writeRepositories, inference: !/\b(?:no|without) (?:ai|inference|model)\b/i.test(text),
     httpHosts: explicit(text, 'https hosts').map(host => host.toLowerCase()), portalTools: explicit(text, 'portal tools') };

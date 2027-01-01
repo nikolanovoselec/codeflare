@@ -11,7 +11,12 @@ for (const condition of ['After I approve,\ninstall it.', 'After v1.2 passes, in
   'After I approve, put it in install/test mode.', 'After I approve, use this Operator for download/install.',
   'After I approve the repo install/verify it.', 'After I approve the repo: install/test it.',
   'After I approve the repository: install/verify it.', 'After I approve, put the results in install/test mode.',
-  'After I approve, report results in install/test mode.', 'After I approve,\nRepo: install/test it.',
+  'After I approve, report results in install/test mode.', 'After I approve, report results in install/test.',
+  'Report results in install/test after I approve.', 'After I approve,\nRepo: install/test it.',
+  'After I approve the\nRepo: Acme/Service install/test\nit.', 'After I approve the\nRepository: Acme/Service, install/test\nit.',
+  'After I approve the\nGitHub writes: Acme/Service install/test\nit.', 'After I approve, report results in install/test, please.',
+  'Use the\nRepo: Acme/Service install/test\nit after I approve.',
+  'Report when there are no releases and after I approve, report results in install/test.',
   'Report when there are no releases and put the results in install/test mode.']) {
   it(`REQ-OPERATOR-238: preserve approval conditions in ${JSON.stringify(condition)}`, () => {
     const request = `Create a private Operator for acme/repo. ${condition}`;
@@ -31,13 +36,34 @@ it('REQ-OPERATOR-238: an explicit GitHub report destination grants only the name
   assert.equal(line('\r'), request);
   for (const scope of [directOperatorRequest, operatorScope]) {
     assert.deepEqual(scope(request), allowed);
+    assert.deepEqual(scope(request.replace('Acme/Test.', 'Acme/Test and put the results in compact/verbose mode.')), allowed);
+    assert.deepEqual(scope(request.replace('Acme/Test.', 'Acme/Test and put the results in compact/verbose output mode.')), allowed);
+    assert.deepEqual(scope(request.replace('Acme/Test.', 'Acme/Test and put the results in compact/verbose.')), allowed);
+    assert.deepEqual(scope(request.replace('Acme/Test.', 'Acme/Test and put the results in compact/verbose display mode.')), allowed);
+    assert.deepEqual(scope(`${request} Use compact/verbose mode.`), allowed);
+    assert.deepEqual(scope(`${request} Output mode: compact/verbose.`), allowed);
+    assert.deepEqual(scope(`${request} Use mode compact/verbose.`), allowed);
+    assert.deepEqual(scope(request.replace('Acme/Test.', 'Acme/Test and use `short/long` mode.')), allowed);
     assert.deepEqual(scope(request.replace('Acme/Test.', 'Acme/Test this week.')), allowed);
+    assert.deepEqual(scope('Create a private Operator for acme/repo to list changes after a release.'), {
+      ...allowed, repositories: ['acme/repo'],
+    });
+    assert.deepEqual(scope('Create a private Operator for acme/one and acme/two that reports when there are no releases.'), {
+      ...allowed, repositories: ['acme/one', 'acme/two'],
+    });
     assert.deepEqual(scope(request.replace('the GitHub repository Acme/Test.', 'Acme/Test, read only.')), allowed);
     assert.equal(scope(`${request} After I approve the repo: install/test it.`), null);
     assert.equal(scope(`${request} After I approve, put the results in install/test mode.`), null);
   }
   assert.deepEqual(operatorScope('Report when there are no releases\nRepository: Acme/Test'), allowed);
   assert.deepEqual(operatorScope('Report when there are no releases\nGitHub writes: Acme/Test'), { ...allowed, writeRepositories: ['acme/test'] });
+  assert.deepEqual(operatorScope('Report when there are no releases\nRepo: Acme/Service Acme/Test'), {
+    ...allowed, repositories: ['acme/service', 'acme/test'],
+  });
+  assert.deepEqual(operatorScope('Read Acme/Service.\nGitHub writes: Acme/Test, Acme/Docs'), {
+    ...allowed, repositories: ['acme/service', 'acme/test', 'acme/docs'], writeRepositories: ['acme/test', 'acme/docs'],
+  });
+  assert.equal(operatorScope('Create a private Operator. After I approve the\nRepo: Acme/Service install/test\nit.'), null);
 });
 
 it('REQ-OPERATOR-238: a repository name is not a lifecycle action or permission to ignore one', () => {

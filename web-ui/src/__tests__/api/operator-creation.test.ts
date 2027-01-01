@@ -76,7 +76,8 @@ it('REQ-OPERATOR-238: each real send carries its own submission, never an edited
     'Test it if there are no releases; otherwise build the source and end there.',
     'After I approve,\ninstall it.', 'After v1.2 passes, install it.',
     'After I approve, download/install it.', 'After I approve, install/verify it.',
-    'After I approve the repo: install/test it.', 'After I approve, put the results in install/test mode.']) {
+    'After I approve the repo: install/test it.', 'After I approve, put the results in install/test mode.',
+    'After I approve, report results in install/test.', 'After I approve the\nRepo: Acme/Service install/test\nit.']) {
     const narrow = `${prompt} ${limit}`;
     send(narrow);
     expect(sent[sent.length - 1]).toBe(narrow);
@@ -92,6 +93,22 @@ it('REQ-OPERATOR-238: each real send carries its own submission, never an edited
   expect(sent.slice(-2)).toEqual(grants.map(grant => `${prompt}\n[codeflare-request:${grant.submission}]`));
   await editor.onSend(prompt);
   expect(sent[sent.length - 1]).toBe(prompt);
+});
+
+it('REQ-OPERATOR-238: direct and panel grants exclude output modes from repository access', async () => {
+  vi.stubGlobal('crypto', webcrypto);
+  const request = 'Create a private Operator to report when there are no releases in the GitHub repository Acme/Test and put the results in compact/verbose mode.';
+  const scopes: unknown[] = [];
+  vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
+    if (url.includes('_switch')) return Response.json({ phase: 'active', surface: 'terminal' });
+    if (url !== '/api/operator-activities/agent-requests/ownersession') throw Error('Unexpected request');
+    scopes.push(JSON.parse(String(init.body)).scope);
+    return Response.json({ id, expiresAt: Date.now() + 60000 });
+  });
+  await delegateDirectRequest(session.id, 3, request, newOperatorSubmission(3));
+  await createPrivateOperator({ ...session, piSurface: 'terminal' }, request, () => true);
+  const allowed = { through: 'test', repositories: ['acme/test'], writeRepositories: [], inference: true, httpHosts: [], portalTools: [] };
+  expect(scopes).toEqual([allowed, allowed]);
 });
 
 it('REQ-OPERATOR-226: a changed writer revokes the exact request without submitting or replaying it', async () => {
