@@ -196,6 +196,9 @@ export function executableShellCommands(command: string, preserveEmptyOperands =
         index = end;
         continue;
       }
+      // Braces in a redirect word (e.g. ${HOME}/out) do not start a command
+      // group. Keep scanning the word so substitutions still get checked.
+      if (redirectTarget && (char === "{" || char === "}")) { word += char; continue; }
       // Build checks need argv without redirections. Consume the target as one
       // shell word through the same quote, escape and substitution handling.
       if (redirects === "omit" && (char === "<" || char === ">" || (char === "&" && source[index + 1] === ">"))) {

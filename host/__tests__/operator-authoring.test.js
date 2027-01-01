@@ -68,7 +68,10 @@ it('REQ-OPERATOR-238: separates the user-selected GitHub package from runtime ac
     assert.deepEqual(parse(`${inline} and report releases for https://github.com/owner/project`), expected);
     assert.deepEqual(parse(`${inline} to report releases from owner/project`), expected);
     assert.deepEqual(parse(`${inline} for owner/project`), expected);
-    assert.deepEqual(parse(`${inline} to produce a weekly digest for owner/project`), expected);
+    for (const target of ['owner/project', 'the repository owner/project', 'the GitHub repository owner/project',
+      'GitHub repo https://github.com/owner/project']) {
+      assert.deepEqual(parse(`${inline} to produce a weekly digest for ${target}`), expected, target);
+    }
     assert.deepEqual(parse(`${inline} to monitor owner/project or owner/other`)?.repositories, ['owner/project', 'owner/other']);
     for (const invalid of ['Operator from acme/brief', 'Operator from https://github.com/ acme/brief',
       'Operator from https://github.com/acme/brief. Operator source: other/app', 'Operator  source acme/brief',

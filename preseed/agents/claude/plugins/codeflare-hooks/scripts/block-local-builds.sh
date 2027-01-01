@@ -258,6 +258,9 @@ for pat in "${PATTERNS[@]}"; do
           # A continuation contributes no character between $ and (.
           escaped = c == "\\" && quote != "\047"
           if (escaped && i == length($0)) next
+          # In 2>&1>out the 1 is the first target, not a new descriptor.
+          descriptor = boundary && !expectTarget && c ~ /[0-9]/
+          expectTarget = 0
           opens = pendingDollar && c == "("
           pendingDollar = quote == "\"" && c == "$"
           if (escaped) {
@@ -280,18 +283,17 @@ for pat in "${PATTERNS[@]}"; do
             if (quote) printf "\n%s", quote
           } else if (c == quote) quote = ""
           else if (!quote && (c == "\047" || c == "\"")) quote = c
-          # An adjacent descriptor belongs to the redirect only at a word boundary.
-          if (!quote && (c ~ /[<>&]/ || (boundary && c ~ /[0-9]/)) &&
+          if (!quote && (c ~ /[<>&]/ || descriptor) &&
               match(substr($0, i), /^(&>>?|[0-9]*(>>|[<>]&|>\||<>|<<<|<<-?|[<>]))[ \t]*/)) {
             printf " >"
-            i += RLENGTH - 1; boundary = 1
+            i += RLENGTH - 1; boundary = 1; expectTarget = 1
             continue
           }
           boundary = !quote && c ~ /[[:space:];&|()<>]/
           printf "%s", c
         }
         printf ";"
-        pendingDollar = 0; boundary = 1
+        pendingDollar = 0; boundary = 1; expectTarget = 0
       }')
   fi
   if echo "$input" | grep -qE "$pat"; then

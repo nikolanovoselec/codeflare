@@ -5,8 +5,8 @@ const reportAction = /(?:reports?|(?:notify|alert|tell) me|let me know)/;
 const report = new RegExp(String.raw`\b${reportAction.source} (?:when|if)\b`, 'i');
 const reportIntent = new RegExp(String.raw`(?:^|\s)${reportAction.source}\s`, 'i');
 const inlineJob = new RegExp(String.raw`^(?:and\s+)?(?:also\s+)?(?:(?:to|that|which)\s+)?(?:${reportAction.source}|reads?|monitors?|checks?|lists?|reviews?|summarizes?|watch(?:es)?)\b`, 'i');
-const inlineTarget = /^(?:for(?:\s+(?:the\s+)?(?:github\s+)?repo(?:sitory)?)?|repo(?:sitory)?:|github writes:)\s*[`(]?$/i;
-const purposeWithTarget = /^(?:to|that|which)\s+\S.*\s(?:for|in|on|to)\s*[`(]?$/i;
+const inlineTarget = /^(?:for|(?:to|that|which)\s+\S.*\s(?:for|in|on|to))(?:\s+(?:the\s+)?(?:github\s+)?repo(?:sitory)?)?\s*[`(]?$/i;
+const inlineField = /^(?:repo(?:sitory)?:|github writes:)\s*[`(]?$/i;
 const explicit = (text: string, label: string) => text.split(/\r?\n/).flatMap(line => {
   const prefix = `${label}:`;
   return line.toLowerCase().startsWith(prefix) ? line.slice(prefix.length).trim().split(/[,\s]+/).filter(Boolean) : [];
@@ -32,7 +32,7 @@ export function operatorScope(input: string) {
     const next = job.search(repositoryRef);
     if (next >= 0) {
       const lead = job.slice(0, next).trim();
-      if (!inlineJob.test(lead) && !inlineTarget.test(lead) && !purposeWithTarget.test(lead)) return null;
+      if (!inlineJob.test(lead) && !inlineTarget.test(lead) && !inlineField.test(lead)) return null;
     }
     text = `${prefix}operator${job}`;
   }
