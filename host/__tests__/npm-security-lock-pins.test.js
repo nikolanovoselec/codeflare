@@ -210,17 +210,17 @@ describe('REQ-OPS-003 AC5: bounded npm security lock pins', () => {
   function assertPatchedGlob(tree) {
     const base = new URL(`../../${tree}`, import.meta.url);
     const { packages } = JSON.parse(readFileSync(new URL('package-lock.json', base), 'utf8'));
+    const { overrides } = JSON.parse(readFileSync(new URL('package.json', base), 'utf8'));
     const copies = Object.entries(packages).filter(([path]) => /(?:^|\/)node_modules\/glob$/.test(path));
     assert.ok(copies.length > 0, 'missing audited glob dependency');
     for (const [path, { version }] of copies) {
-      assert.ok(!strictSemverUpgrade(version, '14.0.9'), `${tree}${path}: glob ${version} is below 14.0.9`);
+      assert.ok(!strictSemverUpgrade(version, '15.0.14'), `${tree}${path}: glob ${version} is below 15.0.14`);
+      assert.equal(version, overrides.glob, `${tree}${path}: glob override must match the lock`);
     }
   }
 
   it('REQ-OPS-054: excludes vulnerable glob versions in the root override and lock', () => {
     assertPatchedGlob('');
-    const { overrides } = JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8'));
-    assert.ok(!strictSemverUpgrade(overrides.glob, '14.0.9'));
   });
 
   it('REQ-OPS-054: excludes vulnerable glob versions in Pi Web', () => {

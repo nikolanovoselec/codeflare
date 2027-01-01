@@ -5,5 +5,8 @@
   "dependencies": {
     "@jmfederico/pi-web": "1.202612.6",
     "import-meta-resolve": "4.2.0"
+  },
+  "overrides": {
+    "glob": "15.0.21"
   }
 }

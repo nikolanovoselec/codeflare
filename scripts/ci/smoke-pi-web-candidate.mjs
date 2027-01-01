@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -37,8 +38,33 @@ const drifted = [
   pristine.replace('this.host=e,this.getPopup=t,', 'this.host=e,this.getPanel=t,'),
 ];
 for (const source of drifted) assert.ok(source !== pristine, 'the fixture must introduce actual source drift');
+// REQ-OPS-054: both packages request older glob majors. Exercise the installed
+// consumers in the services lane, where both locked trees are available.
+async function verifyGlobConsumers(root) {
+  mkdirSync(root);
+  writeFileSync(join(root, 'public.txt'), 'visible');
+  writeFileSync(join(root, 'ignored.txt'), 'excluded');
+  const ignore = ['ignored.txt'];
+  const archive = createRequire(import.meta.url)('archiver-utils');
+  assert.deepEqual(archive.file.expand({ cwd: root, ignore }, '*.txt'), ['public.txt']);
+
+  const web = createRequire(new URL('package.json', image));
+  const app = web('fastify')();
+  try {
+    await app.register(web('@fastify/static'), { root, wildcard: false, globIgnore: ignore });
+    const response = await app.inject('/public.txt');
+    assert.equal(response.statusCode, 200);
+    assert.equal(response.body, 'visible');
+    assert.equal((await app.inject('/ignored.txt')).statusCode, 404);
+  } finally {
+    await app.close();
+  }
+  console.log('Verified archive selection and Pi Web static route exclusions');
+}
+
 const fixture = mkdtempSync(join(tmpdir(), 'pi-web-candidate-'));
 try {
+  await verifyGlobConsumers(join(fixture, 'glob'));
   const sheet = 'codeflare-chrome/browser/footer.css';
   mkdirSync(dirname(join(fixture, sheet)), { recursive: true });
   copyFileSync(new URL(sheet, image), join(fixture, sheet));
