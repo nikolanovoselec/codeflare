@@ -5095,8 +5095,8 @@ async function verifyOperatorLayouts(page, send) {
         await new Promise(resolve => { viewport.onload = resolve; document.body.append(viewport); });
         viewport.contentWindow.focus();
       })()`);
-      for (step of ['runs', 'catalog', 'access', 'configure', 'installed', 'create', 'import', 'tested', 'submit', 'result', 'diagnostics', 'review', 'audience']) {
-        const key = step === 'catalog' ? 'ArrowRight' : step === 'review' ? 'Escape' : null;
+      for (step of ['runs', 'catalog-error', 'catalog', 'access', 'configure', 'installed', 'create', 'import', 'tested', 'submit', 'result', 'diagnostics', 'review', 'audience']) {
+        const key = step === 'catalog-error' ? 'ArrowRight' : step === 'review' ? 'Escape' : null;
         if (key) for (const type of ['rawKeyDown', 'keyUp']) {
           await send('Input.dispatchKeyEvent', { type, key, code: key, windowsVirtualKeyCode: key === 'Escape' ? 27 : 39 });
         }

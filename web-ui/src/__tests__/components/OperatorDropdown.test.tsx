@@ -19,7 +19,7 @@ const server = vi.hoisted(() => ({
   page: [] as Array<Record<string, unknown>>, older: [] as Array<Record<string, unknown>>,
   installations: [] as Array<Record<string, unknown>>, olderInstallations: [] as Array<Record<string, unknown>>,
   canImportLocal: false, canImportGithub: false,
-  catalog: [] as Array<Record<string, unknown>>, catalogConflict: false,
+  catalog: [] as Array<Record<string, unknown>>, catalogConflict: false, catalogError: null as Error | null,
   runPages: {} as Record<string, { items: Array<Record<string, unknown>>; nextCursor: string | null }>,
   installationPages: {} as Record<string, { items: Array<Record<string, unknown>>; cursor: string | null }>,
   detail: {} as Record<string, unknown>,
@@ -74,10 +74,13 @@ vi.mock('../../api/operator-management', () => ({
     server.mutations.push({ kind: 'submit', command: { id, ...command as object } });
     return { revision: 3 };
   },
-  listPublishedReleases: async (search: string, _cursor: string | null, release: string | null) => {
-    const items = server.catalog.filter(item => (!release || item.releaseId === release) && String(item.name).toLowerCase().includes(search.toLowerCase()));
-    if (release && !items.length) throw new ApiError('Not found', 404, 'Not found');
-    return { items, cursor: null, total: items.length };
+  listPublishedReleases: async (search: string, cursor: string | null, release: string | null) => {
+    if (server.catalogError) throw server.catalogError;
+    const matches = server.catalog.filter(item => release ? item.releaseId === release : String(item.name).toLowerCase().includes(search.toLowerCase()));
+    const start = cursor ? matches.findIndex(item => item.releaseId === cursor) + 1 : 0;
+    if ((release && !matches.length) || (cursor && !start)) throw new ApiError('Not found', 404, 'Not found');
+    const items = matches.slice(start, start + 5);
+    return { items, cursor: start + 5 < matches.length ? items[4].releaseId : null, total: matches.length };
   },
   activateCatalogRelease: async (releaseId: string, command: unknown) => {
     server.mutations.push({ kind: 'catalog', command: { releaseId, ...command as object } });
@@ -196,7 +199,7 @@ beforeEach(() => {
   server.sessionUnavailable = false; server.hosts = []; server.hostError = false; server.enableError = false;
   activeSession.list(undefined); activeSession.set(undefined); server.mutations = []; server.activateWait = null; server.activateError = null;
   server.page = [row('run-1')]; server.older = [row('older-run')]; server.installations = [installation()];
-  server.canImportLocal = false; server.canImportGithub = false; server.catalog = []; server.catalogConflict = false;
+  server.canImportLocal = false; server.canImportGithub = false; server.catalog = []; server.catalogConflict = false; server.catalogError = null;
   server.olderInstallations = []; server.runPages = {}; server.installationPages = {};
   server.detail = { ...row('run-1'), sdkCleanupReleased: true, checkpoint: null,
     result: { repository: 'acme/updates', results: [{ pullRequest: 42, decision: 'DO_NOT_MERGE', outcome: 'NOT_MERGED',
@@ -290,14 +293,70 @@ describe('REQ-OPERATOR-086: dropdown Runs and Installed workspace', () => {
     expect(await screen.findByText('No releases available.')).toBeVisible();
     expect(server.mutations).toHaveLength(1);
   });
+  it('REQ-OPERATOR-086: retries the same Catalog search page and recovers from an expired cursor', async () => {
+    server.catalog = [card, ...Array.from({ length: 6 }, (_, index) => ({ ...card, name: `Tool ${index}`, releaseId: `tool-${index}` }))];
+    await open('Catalog');
+    const search = await screen.findByRole('searchbox', { name: 'Search Catalog' });
+    await fireEvent.input(search, { target: { value: 'Tool' } });
+    await screen.findByRole('button', { name: 'Review Tool 4 v2' });
+    server.catalogError = new Error('private upstream details');
+    await fireEvent.click(screen.getByRole('button', { name: 'Load 5 more' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(/couldn’t load search results/i);
+    expect(screen.queryByText(/private upstream details/)).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Refresh Catalog' })).toBeNull();
+    server.catalogError = null;
+    await fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByRole('button', { name: 'Review Tool 5 v2' })).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Review Tool 0 v2' })).toBeNull();
+    await fireEvent.click(screen.getByRole('button', { name: 'Newer 5' }));
+    const next = await screen.findByRole('button', { name: 'Load 5 more' });
+    server.catalog = server.catalog.filter(item => item.releaseId !== 'tool-4');
+    await fireEvent.click(next);
+    await fireEvent.click(await screen.findByRole('button', { name: 'Back to first page' }));
+    expect(await screen.findByRole('button', { name: 'Review Tool 0 v2' })).toBeVisible();
+    expect(search).toHaveValue('Tool');
+    expect(screen.queryByRole('button', { name: 'Review Release brief v2' })).toBeNull();
+    expect(server.mutations).toEqual([]);
+  });
+  it('REQ-OPERATOR-086: retries a failed release read without changing the selection or activating it', async () => {
+    server.catalog = [card];
+    await open('Catalog');
+    const review = await screen.findByRole('button', { name: 'Review Release brief v2' });
+    server.catalogError = new ApiError('Private details', 503, 'Unavailable');
+    await fireEvent.click(review);
+    expect(await screen.findByRole('alert')).toHaveTextContent(/couldn’t load this release/i);
+    expect(screen.queryByRole('button', { name: 'Activate' })).toBeNull();
+    server.catalogError = null;
+    await fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByRole('heading', { name: card.name })).toHaveFocus();
+    expect(screen.getByRole('button', { name: 'Activate' })).toBeEnabled();
+    expect(server.mutations).toEqual([]);
+  });
+  it('REQ-OPERATOR-067: distinguishes an unavailable Catalog from an empty list without disclosing access details', async () => {
+    server.catalogError = new ApiError('Private access details', 404, 'Not found');
+    await open('Catalog');
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('Catalog unavailable');
+    expect(alert).toHaveTextContent(/administrator/);
+    expect(screen.queryByText(/Private access details|No releases available/)).toBeNull();
+    server.catalogError = null;
+    await fireEvent.click(screen.getByRole('button', { name: 'Check again' }));
+    expect(await screen.findByText('No releases available.')).toBeVisible();
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(server.mutations).toEqual([]);
+  });
   it('REQ-OPERATOR-067: an unavailable release link never substitutes another Catalog item', async () => {
     const original = window.location.href;
     try {
       window.history.replaceState({}, '', '/app?operatorRelease=hidden');
       server.catalog = [card];
       render(() => <OperatorActivityButton enabled compact />);
-      expect(await screen.findByRole('alert')).toHaveTextContent(/unavailable/i);
+      expect(await screen.findByRole('alert')).toHaveTextContent('This release is unavailable');
       expect(screen.queryByText('Release brief')).toBeNull();
+      expect(screen.queryByRole('button', { name: 'Activate' })).toBeNull();
+      await fireEvent.click(screen.getByRole('button', { name: 'Back to Catalog' }));
+      expect(await screen.findByRole('button', { name: 'Review Release brief v2' })).toBeVisible();
+      expect(screen.getByRole('searchbox', { name: 'Search Catalog' })).toHaveFocus();
       expect(server.mutations).toEqual([]);
     } finally { window.history.replaceState({}, '', original); }
   });

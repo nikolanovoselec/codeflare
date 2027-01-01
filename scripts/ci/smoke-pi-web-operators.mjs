@@ -27,6 +27,7 @@ const run = { activityId: 'run-1', operatorId: 'brief', operatorName: release.na
 const test = { ...run, operatorId: 'watch', operatorName: submission.name, version: submission.version, activityId: 'test-1' };
 const writes = [];
 let approved = false;
+let catalogOffline = true;
 window.fetch = async (input, init) => {
   const request = new Request(input, init);
   const url = new URL(request.url);
@@ -43,7 +44,9 @@ window.fetch = async (input, init) => {
         tag: 'v3.4.0', source: 'https://api.github.com/repos/acme/web/releases/latest', summary: 'The new release adds passkey sign-in.', quote: 'Added passkeys.' } });
       case '/api/operator-activities/run-1/diagnostics/v2': return Response.json({ error: 'Denied' }, { status: 403 });
       case '/api/operator-activities/test-1/result': return json({ ...test, checkpoint: null, result: { summary: 'Unit tests: missing fixture.' } });
-      case '/api/operator-activities/catalog': return json({ items: [release], total: 1, cursor: null });
+      case '/api/operator-activities/catalog': return catalogOffline
+        ? Response.json({ error: 'Service unavailable' }, { status: 503 })
+        : json({ items: [release], total: 1, cursor: null });
       case '/api/operator-activities/installations': return json({ items: url.searchParams.has('focus') ? [copy] : [privateCopy],
         cursor: null, canImportLocal: true, canImportGithub: true });
       case '/api/operator-activities/installations/copy-1/settings': return json({ revision: 1, configuration: { repository: 'acme/web', automatic: false } });
@@ -89,8 +92,22 @@ window.operators = async step => {
       tab('Runs').focus();
       break;
     }
-    case 'catalog':
+    case 'catalog-error': {
       check(tab('Catalog') === document.activeElement, 'ArrowRight must wrap from Runs to Catalog');
+      const message = await ui.findByRole('alert');
+      check(message.textContent.includes('Couldn’t load the Catalog'), 'Missing Catalog recovery message');
+      const retry = await button('Try again');
+      retry.focus();
+      check(document.activeElement === retry, 'Cannot focus the Catalog retry action');
+      const panel = ui.getByRole('dialog').getBoundingClientRect();
+      const box = retry.getBoundingClientRect();
+      check(message.getBoundingClientRect().top >= panel.top - 1 && box.bottom <= panel.bottom + 1, 'Catalog recovery clipped');
+      check(innerWidth > 640 || box.height >= 44, 'Catalog retry touch target too small');
+      break;
+    }
+    case 'catalog':
+      catalogOffline = false;
+      (await button('Try again')).click();
       await button('Review Release brief v1.2.0');
       break;
     case 'access': {

@@ -1,6 +1,7 @@
-import { For, Show, createEffect, createSignal, flush, onCleanup, type Component } from 'solid-js';
+import { For, Show, createEffect, createMemo, createSignal, flush, onCleanup, type Component } from 'solid-js';
 import { mdiArrowRight, mdiAutoFix, mdiCheckCircleOutline, mdiChevronLeft, mdiChevronRight, mdiCogOutline, mdiLockOutline, mdiMagnify,
   mdiPlus, mdiRefresh, mdiShieldCheckOutline, mdiShieldOutline, mdiTagOutline } from '@mdi/js';
+import { ApiError } from '../api/fetch-helper';
 import { activateCatalogRelease, listPublishedReleases, type CatalogCard } from '../api/operator-management';
 import { createRequest } from '../hooks/createRequest';
 import { formatOperatorTime } from '../lib/operator-time';
@@ -21,6 +22,7 @@ const OperatorCatalog: Component<{ initialRelease?: string; locked: (value: bool
   let heading: HTMLHeadingElement | undefined;
   let input: HTMLInputElement | undefined;
   let lastRelease: string | null = null;
+  let recoveryButton: HTMLButtonElement | undefined;
   let list: HTMLDivElement | undefined;
   createEffect(query, value => {
     if (!value && !search()) return;
@@ -30,8 +32,12 @@ const OperatorCatalog: Component<{ initialRelease?: string; locked: (value: bool
   onCleanup(() => { alive = false; });
   const { data: page, failed, loading, refetch } = createRequest(
     () => ({ search: search(), cursor: cursor(), release: selected() }),
-    value => listPublishedReleases(value.search, value.cursor, value.release),
-    () => { setUpdated(Date.now()); setReviewed(false); },
+    value => listPublishedReleases(value.search, value.cursor, value.release).catch((error: unknown) => {
+      // A 404 deliberately does not distinguish an absent release from a denied one.
+      if (error instanceof ApiError && error.status === 404) return null;
+      throw error;
+    }),
+    result => { if (result) setUpdated(Date.now()); setReviewed(false); },
   );
   const detail = () => page()?.items.find(item => item.releaseId === selected());
   createEffect(() => !loading() && page(), data => {
@@ -52,6 +58,26 @@ const OperatorCatalog: Component<{ initialRelease?: string; locked: (value: bool
     back(); setPrevious([]); setCursor(null);
     if (!reset) void refetch();
   };
+  const retry = () => {
+    if (pending() || loading()) return;
+    if (!selected()) input?.focus();
+    void refetch();
+  };
+  const recovery = createMemo(() => {
+    if (loading() || query().trim() !== search()) return;
+    if (failed()) {
+      const message = selected() ? 'Couldn’t load this release' : search() ? 'Couldn’t load search results' : 'Couldn’t load the Catalog';
+      return { message, label: 'Try again', action: retry, icon: mdiRefresh };
+    }
+    if (selected() && !detail()) return { message: 'This release is unavailable', label: 'Back to Catalog', action: back, icon: mdiChevronLeft };
+    if (page() !== null) return;
+    if (cursor()) return { message: 'This page is unavailable', label: 'Back to first page', action: () => { input?.focus(); refresh(); }, icon: mdiChevronLeft };
+    return { message: 'Catalog unavailable', hint: 'Ask your administrator about Catalog access.', label: 'Check again', action: retry, icon: mdiRefresh };
+  });
+  createEffect(recovery, state => {
+    // Restore focus after a page or release button disappears, not while typing or switching tabs.
+    if (state && document.activeElement === document.body) recoveryButton?.focus();
+  });
   const replacing = (item: CatalogCard) => !!item.installed && item.installed.releaseId !== item.releaseId;
   const activate = async (item: CatalogCard) => {
     if (pending() || conflict() || loading() || item !== detail()) return;
@@ -72,11 +98,22 @@ const OperatorCatalog: Component<{ initialRelease?: string; locked: (value: bool
     <Show when={!selected()}><label class="operator-run-search"><Icon path={mdiMagnify} size={18} aria-hidden="true" />
       <input ref={input} type="search" maxlength="256" aria-label="Search Catalog" placeholder="Search catalog…" value={query()}
         onInput={event => setQuery(event.currentTarget.value)} /></label></Show>
-    <Show when={selected()}><button type="button" class="operator-back-action" disabled={pending()} onClick={back}>
+    <Show when={selected() && (!recovery() || failed())}><button type="button" class="operator-back-action" disabled={pending()} onClick={back}>
       <Icon path={mdiChevronLeft} size={16} aria-hidden="true" />Catalog</button></Show>
     <div ref={list} class="operator-dropdown-body operator-catalog">
       <Show when={!loading() && query().trim() === search()} fallback={<p role="status">Loading Catalog…</p>}>
-        <Show when={!failed() && (!selected() || detail())} fallback={<p role="alert">Catalog or release unavailable. Refresh to see versions you can use.</p>}>
+        <Show when={recovery()}>{state =>
+          <div class="operator-catalog-recovery">
+            <Icon path={mdiTagOutline} class="operator-catalog-mark" size={21} aria-hidden="true" />
+            <div role="alert"><strong>{state().message}</strong>
+              <Show when={state().hint}>{hint => <p>{hint()}</p>}</Show>
+            </div>
+            <button ref={recoveryButton} type="button" onClick={() => state().action()}>
+              <Icon path={state().icon} size={16} aria-hidden="true" />{state().label}
+            </button>
+          </div>}
+        </Show>
+        <Show when={!recovery()}>
           <Show when={detail()} fallback={<>
             <div class="operator-dropdown-heading"><span class="operator-catalog-trust"><Icon path={mdiShieldCheckOutline} size={16} aria-hidden="true" />Approved by your administrator</span>
               <small>{page()?.total} {page()?.total === 1 ? 'release' : 'releases'}</small></div>
@@ -132,9 +169,9 @@ const OperatorCatalog: Component<{ initialRelease?: string; locked: (value: bool
         </Show>
       </Show>
     </div>
-    <div class="operator-dropdown-actions">
+    <Show when={!recovery()}><div class="operator-dropdown-actions">
       <small>{selected() ? 'No automatic runs' : updated() ? `Updated ${formatOperatorTime(updated()!)}` : 'Catalog'}</small>
-      <Show when={!selected() || failed() || conflict() || !loading() && !detail()}>
+      <Show when={!selected() || conflict()}>
         <button type="button" aria-label="Refresh Catalog" disabled={pending() || loading()} onClick={refresh}>
           <Icon path={mdiRefresh} size={16} aria-hidden="true" /> Refresh</button>
       </Show>
@@ -143,7 +180,7 @@ const OperatorCatalog: Component<{ initialRelease?: string; locked: (value: bool
         <Icon path={item().installed ? mdiCogOutline : mdiPlus} size={16} aria-hidden="true" />
         {item().installed ? replacing(item()) ? `Switch to ${item().version}` : 'Configure' : 'Activate'}
       </button>}</Show>
-    </div>
+    </div></Show>
   </>;
 };
 export default OperatorCatalog;
