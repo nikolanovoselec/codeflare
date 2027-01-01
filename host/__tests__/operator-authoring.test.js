@@ -6,6 +6,33 @@ import { bindOperatorSend, directOperatorRequest, newOperatorSubmission, operato
 import { registerOperatorLifecycle } from '../../preseed/agents/pi/extensions/operator-lifecycle.ts';
 import { createHash } from 'node:crypto';
 
+for (const condition of ['After I approve,\ninstall it.', 'After v1.2 passes, install it.', 'Test it after\nv1.2 passes.']) {
+  it(`REQ-OPERATOR-238: preserve approval conditions in ${JSON.stringify(condition)}`, () => {
+    const request = `Create a private Operator for acme/repo. ${condition}`;
+    assert.equal(operatorScope(request), null);
+    assert.equal(directOperatorRequest(request), null);
+    const line = privateRequestLine();
+    line(request);
+    assert.equal(line('\r'), undefined);
+  });
+}
+
+it('REQ-OPERATOR-238: a repository name is not a lifecycle action or permission to ignore one', () => {
+  const request = 'Create a private Operator for Acme/Test that reports when there are no releases.';
+  for (const scope of [directOperatorRequest, operatorScope]) {
+    const allowed = { through: 'test', inference: true, repositories: ['acme/test'], writeRepositories: [], httpHosts: [], portalTools: [] };
+    assert.deepEqual(scope(request), allowed);
+    assert.deepEqual(scope('Create a private Operator for Acme/Test to report changes after a release.'), allowed);
+    assert.deepEqual(scope('Create a private Operator for Acme/Test to send a report and notify me when there are no releases.'), allowed);
+    assert.equal(scope(`${request} After v1.2 passes, install it.`), null);
+    assert.equal(scope(request.replace('reports', 'tests it and reports')), null);
+    assert.equal(scope(request.replace('reports', 'will install/test it and report')), null);
+    assert.equal(scope(`${request} After I approve, install/test it.`), null);
+    assert.equal(scope(`${request} After I approve, build/install it.`), null);
+    assert.equal(scope(request.replace('reports', 'will build/install it and report')), null);
+  }
+});
+
 it('REQ-OPERATOR-226: Code and Vibe agree with the native agent on the submitted request and its ceiling', async () => {
   for (const source of ['interactive', 'rpc']) {
     const text = 'Create a working private Operator for Acme/Service. Read only. Test it once.';

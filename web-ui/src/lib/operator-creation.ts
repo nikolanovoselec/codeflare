@@ -1,5 +1,6 @@
 /** Scope comes from the owner's submission, never a package, URL query or tool call. */
 const repository = /^[a-z0-9_.-]+\/[a-z0-9_.-]+$/;
+const creationVerbs = ['create', 'make', 'build', 'implement'];
 const explicit = (text: string, label: string) => text.split(/\r?\n/).flatMap(line => {
   const prefix = `${label}:`;
   return line.toLowerCase().startsWith(prefix) ? line.slice(prefix.length).trim().split(/[,\s]+/).filter(Boolean) : [];
@@ -12,10 +13,18 @@ export function operatorScope(input: string) {
   const lifecycle = /\b(?:install\w*|configur\w*|enabl\w*|activat\w*|deploy\w*|start\w*|test\w*|run|runs|running|execut\w*)\b/i;
   const report = /\b(?:reports?|(?:notify|alert|tell) me|let me know) (?:when|if)\b/i;
   const conditional = /\b(?:when|if|provided|as long as|subject to|after|until|once(?=\s+(?!and\b)\w))\b/i;
-  for (const instruction of text.split(/[.!;\n]/)) {
-    if (conditional.test(instruction) && lifecycle.test(instruction)) return null;
+  const repositoryRef = /(?:^|[\s`(]|https:\/\/github\.com\/)([a-z0-9_-][a-z0-9_.-]*\/[a-z0-9_-][a-z0-9_.-]*)(?=$|[\s`,;:!?)])/gi;
+  // Wrapping and punctuation inside values such as v1.2 do not end a prerequisite.
+  for (const instruction of text.split(/[.!](?=\s|$)/)) {
+    if (!conditional.test(instruction)) continue;
     const conditions = instruction.match(/\b(?:when|if)\b/gi);
     if (conditions && (conditions.length !== 1 || !report.test(instruction))) return null;
+    // Keep ambiguous paired actions such as build/install, but not resource names like acme/test.
+    const actions = instruction.replace(repositoryRef, (span, name: string) => {
+      const pairedActions = name.split('/').every(part => lifecycle.test(part) || creationVerbs.includes(part.toLowerCase()));
+      return pairedActions ? span : ' ';
+    });
+    if (lifecycle.test(actions)) return null;
   }
   // Check surrounding clauses separately; never join fragments into a new instruction.
   const qualifiers = /\b(?:read[ -]only|(?:no|without) (?:ai|inference|model)|(?:when|if) there (?:are|is) no (?=releases?\b|issues?\b|pull requests?\b|updates?\b|changes?\b|results?\b))\b/i;
@@ -36,7 +45,7 @@ export function operatorScope(input: string) {
   }
   const writeRepositories = explicit(text, 'github writes').map(name => name.toLowerCase());
   if (writeRepositories.some(name => !repository.test(name)) || writeRepositories.length && /\bread[ -]only\b/i.test(text)) return null;
-  const repositories = [...new Set([...text.matchAll(/(?:^|[\s`(]|https:\/\/github\.com\/)([a-z0-9_-][a-z0-9_.-]*\/[a-z0-9_-][a-z0-9_.-]*)(?=$|[\s`,;:!?)])/gi)]
+  const repositories = [...new Set([...text.matchAll(repositoryRef)]
     .map(match => match[1].replace(/\.$/, '').toLowerCase()).concat(writeRepositories))];
   const through = bound === 'install' || bound === 'configure' ? bound : bound ? 'enable' : 'test';
   return { through, repositories, writeRepositories, inference: !/\b(?:no|without) (?:ai|inference|model)\b/i.test(text),
@@ -72,7 +81,7 @@ export function bindOperatorSend(editor: { onSend?: (text: string, ...args: unkn
 }
 
 // Use one opening vocabulary in both writers. Code can discard unrelated input as soon as the prefix differs.
-const prefixes = ['create', 'make', 'build', 'implement'].flatMap(verb => ['a ', 'an ', 'my ', ''].flatMap(article =>
+const prefixes = creationVerbs.flatMap(verb => ['a ', 'an ', 'my ', ''].flatMap(article =>
   ['', 'please '].flatMap(start => ['private ', 'working private ', 'working '].map(kind => `${start}${verb} ${article}${kind}`))));
 const opening = (lower: string) => prefixes.find(prefix => lower.startsWith(prefix));
 

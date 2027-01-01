@@ -94,14 +94,16 @@ export function registerOperatorLifecycle(pi: Pi, send: typeof fetch = fetch) {
     const [hash, submission, extra] = args.trim().split(' ');
     const session = ctx.sessionManager.getSessionId();
     const turn: Turn = { session, hash, submission, controller: new AbortController() };
-    const ready = () => !turn.controller.signal.aborted && ctx.isIdle() && ctx.sessionManager.getSessionId() === session
-      && !ctx.sessionManager.getHeader?.()?.parentSession && (!terminal || ctx.ui.getEditorText?.() === '');
+    const sameSession = () => ctx.sessionManager.getSessionId() === session && !ctx.sessionManager.getHeader?.()?.parentSession;
+    const ready = () => !turn.controller.signal.aborted && sameSession() && ctx.isIdle() && (!terminal || ctx.ui.getEditorText?.() === '');
     try {
-      if (!/^[a-f0-9]{64}$/.test(hash) || !validSubmission.test(submission) || extra !== undefined || !ready()) throw Error();
+      if (!/^[a-f0-9]{64}$/.test(hash) || !validSubmission.test(submission) || extra !== undefined || !sameSession()) throw Error();
       const key = handoffKey(session, submission, hash);
       if (active?.submission === submission || attempted.has(key)) return;
+      // A busy writer or draft rejects this submission permanently, even if cancellation is lost.
       attempted.add(key);
       lookups.add(turn);
+      if (!ready()) throw Error();
       const response = await send('https://operator.internal/v1/private/prompt', { method: 'POST', credentials: 'omit', redirect: 'error',
         headers: { 'x-codeflare-request': hash, 'x-codeflare-submission': submission },
         signal: AbortSignal.any([turn.controller.signal, AbortSignal.timeout(15000)]) });

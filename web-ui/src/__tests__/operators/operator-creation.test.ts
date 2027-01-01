@@ -21,7 +21,8 @@ describe('REQ-OPERATOR-226: private request scope', () => {
       'Only install. Leave activation to me.', 'Testing is up to me.', 'I will run it myself.',
       'Install it if there are no issues.', 'Test it if there are no releases; otherwise build the source and end there.',
       'If there are no issues, install it.', 'Report when there are no releases and then run it.',
-      'Test it when the checks pass.', 'Configure only if the release is stable.', 'Install and report if there are no issues.']) {
+      'Test it when the checks pass.', 'Configure only if the release is stable.', 'Install and report if there are no issues.',
+      'After I approve,\ninstall it.', 'After v1.2 passes, install it.', 'After I approve, install/test it.']) {
       const text = request + limit;
       expect(directOperatorRequest(text), limit).toBeNull();
       const line = privateRequestLine();
@@ -35,12 +36,13 @@ describe('REQ-OPERATOR-226: private request scope', () => {
     expect(directOperatorRequest(request + 'List releases. No AI.')).toMatchObject({ inference: false });
   });
   it('REQ-OPERATOR-238: both writers and the panel distinguish an empty data condition from a test restriction', () => {
-    const request = 'Create a private Operator for acme/repo that reports when there are no releases. Read-only. No AI.';
+    const request = 'Create a private Operator for acme/test that reports when there are no releases. Read-only. No AI.';
     const line = privateRequestLine();
     for (const char of request) line(char);
     expect(line('\r')).toBe(request);
     for (const scope of [directOperatorRequest, operatorScope]) {
-      expect(scope(request)).toMatchObject({ through: 'test', inference: false, repositories: ['acme/repo'], writeRepositories: [] });
+      expect(scope(request)).toMatchObject({ through: 'test', inference: false, repositories: ['acme/test'], writeRepositories: [] });
+      expect(scope(`${request} Test it after approval.`)).toBeNull();
       expect(scope('Create a private Operator for acme/repo. Report if there are no issues.')).toMatchObject({ through: 'test' });
       expect(scope(`${request} No tests.`)).toBeNull();
       expect(scope(`${request} Avoid installing it.`)).toBeNull();

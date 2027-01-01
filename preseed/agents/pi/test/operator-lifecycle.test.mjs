@@ -21,6 +21,8 @@ test('REQ-OPERATOR-226: the browser handoff sends only the matching original bus
   await command.handler(`${hash(prompt)} ${submission}`, { ...ctx, isIdle: () => false });
   assert.deepEqual(messages, []);
   await command.handler(`${hash(prompt)} ${submission}`, ctx);
+  assert.deepEqual(messages, []);
+  await command.handler(`${hash(prompt)} ${next}`, ctx);
   assert.equal(messages.length, 1);
   assert.ok(messages[0].includes(prompt));
 });
@@ -38,7 +40,10 @@ test('REQ-OPERATOR-226: Code handoff never submits a draft or injects shell text
   assert.deepEqual(messages, []);
   draft = '';
   assert.deepEqual(input(frame), { consume: true });
-  await new Promise(resolve => setImmediate(resolve));
+  await flush();
+  assert.deepEqual(messages, []);
+  assert.deepEqual(input(frame.replace(submission, next)), { consume: true });
+  await flush();
   assert.equal(messages.length, 1);
   assert.ok(messages[0].includes(prompt));
   await events.session_shutdown({}, ctx);
@@ -63,7 +68,7 @@ async function panel(surface, parent) {
     const headers = new Headers(init.headers);
     const token = headers.get('x-codeflare-submission');
     if (headers.get('x-codeflare-request') !== hash(prompt)) return Response.json({}, { status: 403 });
-    return parent(token, url.endsWith('/cancel'));
+    return parent(token, url.endsWith('/cancel'), init.body);
   });
   await events.session_start({}, ctx);
   const deliver = token => {
@@ -109,6 +114,33 @@ for (const surface of ['Code', 'Vibe']) test(`REQ-OPERATOR-238: ${surface} canno
 });
 
 for (const surface of ['Code', 'Vibe']) {
+  test(`REQ-OPERATOR-238: ${surface} declines only the unready handoff and preserves a pending request`, async () => {
+    const live = new Set([submission, next]);
+    let release;
+    const pending = new Promise(resolve => { release = resolve; });
+    const { deliver, ctx, messages } = await panel(surface, async (token, cancel, body) => {
+      if (cancel) {
+        if (JSON.parse(body).issuedOnly) live.delete(token);
+        return Response.json({ cancelled: true });
+      }
+      if (token === submission) await pending;
+      return Response.json({ id: token === submission ? id : laterId, text: prompt });
+    });
+    const first = deliver(submission);
+    ctx.isIdle = () => false;
+    await deliver(submission);
+    await deliver(next);
+    assert.deepEqual([...live], [submission]);
+    ctx.isIdle = () => true;
+    await deliver(next);
+    assert.deepEqual(messages, []);
+    release();
+    await first;
+    await flush();
+    assert.equal(messages.length, 1);
+    assert.ok(messages[0].includes(prompt));
+  });
+
   test(`REQ-OPERATOR-238: ${surface} rejects replay during and after a lost panel cancellation but accepts a fresh request`, async () => {
     let fail = true, started, finish;
     const cancelling = new Promise(resolve => { started = resolve; });
