@@ -46,12 +46,18 @@ describe('private GitHub imports', () => {
   const human = { subject: 'verified', email: 'creator@example.test', issuer: 'https://access.example.test',
     audiences: ['app'], issuedAt: 1, expiresAt: Math.floor(Date.now() / 1000) + 3600 };
   const token = 'fixture-read-only';
-  async function source(fault = '') {
+  async function source(fault = '', offset = 0) {
     const input = releaseBriefPackage();
+    const sourceCommit = ['a', 'b', 'd'][offset].repeat(40);
+    input.bundle.sourceCommit = sourceCommit;
+    input.provenance.sourceCommit = sourceCommit;
+    const runId = 701 + offset;
+    input.provenance.workflow.runId = runId;
+    if (fault === 'substitution') input.manifest.id = 'different-operator';
     const compiled = await compileOperatorPackage(input);
     const files = compiled.files;
     if (fault === 'incompatible') files.set('operator-bundle.json', new TextEncoder().encode('{"schemaVersion":1}'));
-    const github = await releaseBriefGitHub(files);
+    const github = await releaseBriefGitHub(files, { sourceCommit, runId, offset });
     const abort = new AbortController();
     const pin = { repository: 'nikolanovoselec/codeflare', commit: fault === 'compiler' ? 'd'.repeat(40) : input.provenance.compilerCommit };
     let discovered = false;
@@ -70,6 +76,7 @@ describe('private GitHub imports', () => {
         const [item] = await response.json() as Array<Record<string, unknown>>;
         if (fault === 'changed' && discovered) item.id = 782;
         if (fault === 'mutable') item.immutable = false;
+        if (offset && fault !== 'older') item.published_at = `2026-09-${21 + offset}T12:00:00Z`;
         discovered = true;
         return Response.json([item]);
       }
@@ -83,6 +90,124 @@ describe('private GitHub imports', () => {
       const { acquire } = await source(fault);
       await expect(acquire()).rejects.toThrow('GitHub release could not be verified');
     });
+  async function privateApi(state: DurableObjectState, deployment: string) {
+    const mode = deployment === 'enterprise' ? { ENTERPRISE_MODE: 'active' }
+      : { ONBOARDING_LANDING_PAGE: 'active', OAUTH_CLIENT_ID: 'app', OAUTH_JWT_SECRET: 'test-only' };
+    const registry = new OperatorRegistry(state, mode as Env);
+    const allowed = { mode: 'everyone' as const, users: [], groups: [] };
+    const nobody = { ...allowed, mode: 'nobody' as const };
+    const limits = { inference: true, githubRead: true, githubWrite: false, httpHosts: [], portalTools: [], r2: false, automatic: false };
+    const controls = { revision: 0, managers: nobody, ceiling: { capabilities: ['fetch', 'inference'], resourceProfileIds: [] },
+      permissions: { use: allowed, createPrivate: allowed, schedule: nobody, manageShared: nobody }, capabilityLimits: { private: limits, curated: limits } };
+    const actor = { email: human.email, expiresAt: human.expiresAt * 1000 };
+    await registry.setManagementControls(controls, actor);
+    const email = 'manager@example.test';
+    const kv = createMockKV();
+    const bindings = { ...mode, KV: kv, ENCRYPTION_KEY: btoa('k'.repeat(32)),
+      OPERATOR_REGISTRY: { getByName: () => registry }, OPERATOR_ACTIVITY: {} } as unknown as Env;
+    const headers = new Headers({ 'content-type': 'application/json', 'x-requested-with': 'XMLHttpRequest' });
+    if (deployment === 'onboarding') {
+      kv._set(`user:${email}`, { role: 'user', subscriptionTier: 'standard', onboardingComplete: true });
+      const session = await signSessionJWT({ email, sub: '17', ghLogin: 'manager', aud: SESSION_JWT_AUD }, bindings.OAUTH_JWT_SECRET!);
+      headers.set('cookie', `codeflare_session=${session}`);
+    } else headers.set('cf-access-authenticated-user-email', email);
+    await storeGithubConnection(bindings, 'manager', { source: 'pat', accessToken: token });
+    const request = (path: string, body?: unknown) => worker.fetch(new Request(`https://enterprise.example.test/api/operator-activities${path}`,
+      { method: body ? 'POST' : 'GET', headers, ...(body === undefined ? {} : { body: JSON.stringify(body) }) }),
+    bindings, { waitUntil: vi.fn(), passThroughOnException: vi.fn() } as unknown as ExecutionContext);
+    return { registry, allowed, nobody, controls, actor, request };
+  }
+  it.each(['enterprise', 'onboarding'])('REQ-OPERATOR-236: verifies and reviews a newer GitHub version without moving either pin (%s)', async deployment => {
+    const namespace = (env as unknown as { OPERATOR_REGISTRY: DurableObjectNamespace }).OPERATOR_REGISTRY;
+    await runInDurableObject(namespace.get(namespace.newUniqueId()), async (_, state) => {
+      const { registry, allowed, nobody, controls, actor, request } = await privateApi(state, deployment);
+      const admin = { platformAdmin: true, human };
+      const first = await source();
+      const repositoryUrl = 'https://github.com/acme/release-brief';
+      const { id } = await (await request('/packages/github', { repositoryUrl })).json() as { id: string };
+      const path = `/installations/${id}/submission`, github = `${path}/github`;
+      type Status = { releaseId: string; bundleDigest: string; manifestDigest: string; submissionRevision: number };
+      const status = async () => await (await request(path)).json() as Status;
+      const { releaseId, bundleDigest, manifestDigest } = await status();
+      const pin = { revision: 1, controlsRevision: 1, releaseId };
+      const check = { ...pin, submissionRevision: 2, action: 'check' };
+      expect((await request(github, check)).ok).toBe(false);
+      expect((await request(path, { ...pin, bundleDigest, manifestDigest, submissionRevision: 0, description: 'Report releases' })).status).toBe(201);
+      const reviews = async () => (await registry.listSubmissions(null, admin))!.items;
+      const original = (await reviews())[0];
+      const approve = { id: original.id, revision: 1, controlsRevision: 1, bundleDigest, manifestDigest, decision: 'approve' as const };
+      expect((await registry.reviewSubmission(approve, admin)).ok).toBe(true);
+      const publish = { releaseId: original.id, revision: 1, publicationRevision: 0, controlsRevision: 1, audience: allowed, bundleDigest, manifestDigest };
+      expect((await registry.setCatalogPublication(original.operatorId, publish, admin)).ok).toBe(true);
+      const browse = async () => (await registry.listPublishedReleases({ human, search: '', cursor: null, release: null }))!.items;
+      const installed = await registry.createPersonalInstallation({ ...(await browse())[0], human });
+      if (!installed.ok) throw new Error('Expected original Catalog installation');
+      const catalogBefore = await browse();
+      const ownerBefore = await (await request('/installations')).json();
+      const originalReview = await reviews();
+      expect(await (await request(github, check)).json()).toEqual({ candidate: null });
+      const other = { ...human, subject: 'other', email: 'other@example.test' };
+      const foreign = await registry.installPrivatePackage({ candidate: await first.acquire(), human: other, revision: 1, routes: [] });
+      if (!foreign.ok) throw new Error('Expected separate private owner');
+      expect((await request(`/installations/${foreign.value.id}/submission/github`, check)).status).toBe(404);
+      for (const fault of ['mutable', 'compiler', 'substitution', 'older']) {
+        await source(fault, 1);
+        expect((await request(github, check)).status).toBe(409);
+      }
+      const next = await source('', 1);
+      expect((await request(github, { ...check, repositoryUrl })).status).toBe(400);
+      const preview = await (await request(github, check)).json() as { candidate: { fingerprint: string } };
+      expect(preview.candidate).toMatchObject({ version: 'v2', repositoryUrl, permissions: ['GitHub read', 'Inference'],
+        fingerprint: expect.stringMatching(/^[0-9a-f]{64}$/), bundleDigest: next.compiled.bundleDigest });
+      expect(JSON.stringify(preview)).not.toContain(token);
+      const confirm = { ...check, action: 'submit', fingerprint: preview.candidate.fingerprint, description: 'Report newer releases' };
+      for (const stale of [{ revision: 2 }, { controlsRevision: 2 }, { submissionRevision: 1 }, { fingerprint: '0'.repeat(64) }]) {
+        expect((await request(github, { ...confirm, ...stale })).status).toBe(409);
+      }
+      const verifiedSource = globalThis.fetch;
+      await source('', 2);
+      expect((await request(github, confirm)).status).toBe(409);
+      expect(await reviews()).toEqual(originalReview);
+      vi.stubGlobal('fetch', verifiedSource);
+      expect((await request(github, confirm)).status).toBe(201);
+      expect((await request(github, confirm)).ok).toBe(false);
+      const pending = await status();
+      expect(pending).toMatchObject({ status: 'pending', version: 'v2', submissionRevision: 1, published: false });
+      expect((await request(github, { ...check, releaseId: pending.releaseId, submissionRevision: 1 })).status).toBe(409);
+      const items = await reviews();
+      expect(items).toHaveLength(2);
+      expect(items).toContainEqual(originalReview[0]);
+      const proposed = items.find(item => item.version === 'v2')!;
+      expect(proposed).toMatchObject({ operatorId: original.operatorId, status: 'pending', valid: true, publication: null,
+        changes: expect.arrayContaining(['Version', 'Build']), description: confirm.description });
+      expect(await browse()).toEqual(catalogBefore);
+      const version = { id: proposed.id, bundleDigest: proposed.bundleDigest, manifestDigest: proposed.manifestDigest };
+      expect((await registry.reviewSubmission({ ...approve, ...version, decision: 'changes', feedback: 'Explain the report' }, admin)).ok).toBe(true);
+      expect(await status()).toMatchObject({ version: 'v2', status: 'changes', feedback: 'Explain the report' });
+      expect((await request(path, { ...pin, releaseId: pending.releaseId, bundleDigest: pending.bundleDigest,
+        manifestDigest: pending.manifestDigest, submissionRevision: 2, description: 'List release tags' })).status).toBe(201);
+      expect((await registry.reviewSubmission({ ...approve, ...version, revision: 3 }, admin)).ok).toBe(true);
+      expect(await browse()).toEqual(catalogBefore);
+      expect((await registry.setCatalogPublication(original.operatorId, { ...publish, releaseId: proposed.id,
+        bundleDigest: proposed.bundleDigest, manifestDigest: proposed.manifestDigest }, admin)).ok).toBe(true);
+      expect(await browse()).toHaveLength(2);
+      expect(await status()).toMatchObject({ published: true, version: 'v2', status: 'approved' });
+      expect(await (await request('/installations')).json()).toEqual(ownerBefore);
+      expect(await registry.resolveManagementConfiguration(installed.value.id, await operatorOwnerKey(human)))
+        .toMatchObject({ ok: true, value: { installation: installed.value, release: { tagName: 'v1' } } });
+      const latest = { ...check, releaseId: pending.releaseId, submissionRevision: 4 };
+      expect(await (await request(github, latest)).json()).toEqual({ candidate: null });
+      await source('', 2);
+      const third = await (await request(github, latest)).json() as typeof preview;
+      expect(third.candidate).toMatchObject({ version: 'v3' });
+      const limits = { ...controls.capabilityLimits, curated: { ...controls.capabilityLimits.curated, inference: false } };
+      await registry.setManagementControls({ ...controls, revision: 1, capabilityLimits: limits }, actor);
+      expect((await request(github, { ...latest, controlsRevision: 2 })).status).toBe(409);
+      expect(await reviews()).toHaveLength(2);
+      await registry.setManagementControls({ ...controls, revision: 2, permissions: { ...controls.permissions, createPrivate: nobody } }, actor);
+      expect((await request(github, { ...latest, controlsRevision: 3 })).status).toBe(404);
+    });
+  });
   it.each([['package', 'enterprise'], ['config', 'enterprise'], ['package', 'onboarding'], ['config', 'onboarding']])(
     'REQ-OPERATOR-046: a verified %s compiler pin creates only the owner’s disabled immutable copy (%s)', async (kind, deployment) => {
     const { acquire, compiled } = await source(kind);
@@ -93,16 +218,7 @@ describe('private GitHub imports', () => {
         repositoryId: 417, tagName: 'v1', provenance: { compilerCommit: 'c'.repeat(40), workflowId: 9 } } });
     const namespace = (env as unknown as { OPERATOR_REGISTRY: DurableObjectNamespace }).OPERATOR_REGISTRY;
     await runInDurableObject(namespace.get(namespace.newUniqueId()), async (_, state) => {
-      const mode = deployment === 'enterprise' ? { ENTERPRISE_MODE: 'active' }
-        : { ONBOARDING_LANDING_PAGE: 'active', OAUTH_CLIENT_ID: 'app', OAUTH_JWT_SECRET: 'test-only' };
-      const registry = new OperatorRegistry(state, mode as Env);
-      const allowed = { mode: 'everyone' as const, users: [], groups: [] };
-      const nobody = { ...allowed, mode: 'nobody' as const };
-      const limits = { inference: true, githubRead: true, githubWrite: false, httpHosts: [], portalTools: [], r2: false, automatic: false };
-      const controls = { revision: 0, managers: nobody, ceiling: { capabilities: ['fetch', 'inference'], resourceProfileIds: [] },
-        permissions: { use: allowed, createPrivate: allowed, schedule: nobody, manageShared: nobody }, capabilityLimits: { private: limits, curated: limits } };
-      const actor = { email: human.email, expiresAt: human.expiresAt * 1000 };
-      await registry.setManagementControls(controls, actor);
+      const { registry, nobody, controls, actor, request } = await privateApi(state, deployment);
       const install = (owner = human) => registry.installPrivatePackage({ human: owner, revision: 1, candidate, routes: [] });
       const first = await install();
       if (!first.ok) throw new Error('Expected GitHub installation');
@@ -115,20 +231,6 @@ describe('private GitHub imports', () => {
       expect((await registry.getManagementAcquisition(first.value.operatorId)).ok).toBe(false);
       expect((await registry.getManagementOperator(first.value.operatorId)).ok).toBe(false);
       expect((await registry.resolveManagementConfiguration(first.value.id, await operatorOwnerKey(other))).ok).toBe(false);
-      const kv = createMockKV();
-      const bindings = { ...mode, KV: kv, ENCRYPTION_KEY: btoa('k'.repeat(32)),
-        OPERATOR_REGISTRY: { getByName: () => registry }, OPERATOR_ACTIVITY: {} } as unknown as Env;
-      const email = 'manager@example.test';
-      const headers = new Headers({ 'content-type': 'application/json', 'x-requested-with': 'XMLHttpRequest' });
-      if (deployment === 'onboarding') {
-        kv._set(`user:${email}`, { role: 'user', subscriptionTier: 'standard', onboardingComplete: true });
-        const session = await signSessionJWT({ email, sub: '17', ghLogin: 'manager', aud: SESSION_JWT_AUD }, bindings.OAUTH_JWT_SECRET!);
-        headers.set('cookie', `codeflare_session=${session}`);
-      } else headers.set('cf-access-authenticated-user-email', email);
-      await storeGithubConnection(bindings, 'manager', { source: 'pat', accessToken: token });
-      const request = (path: string, body?: unknown) => worker.fetch(new Request(`https://enterprise.example.test/api/operator-activities${path}`,
-        { method: body ? 'POST' : 'GET', headers, ...(body === undefined ? {} : { body: JSON.stringify(body) }) }),
-      bindings, { waitUntil: vi.fn(), passThroughOnException: vi.fn() } as unknown as ExecutionContext);
       const imported = await request('/packages/github', { repositoryUrl: candidate.repositoryUrl });
       expect(imported.status).toBe(201);
       expect(await imported.json()).toEqual({ id: expect.any(String), repositoryUrl: candidate.repositoryUrl, name: 'Release brief',

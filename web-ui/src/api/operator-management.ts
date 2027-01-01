@@ -212,6 +212,13 @@ type SubmissionPin = Pick<SubmissionReview, 'bundleDigest' | 'manifestDigest' | 
 export const getPrivateSubmission = (id: string) => activityRequest(`/installations/${segment(id)}/submission`, submission);
 export const submitPrivateRelease = (id: string, command: SubmissionPin & { releaseId: string; submissionRevision: number; description: string }) =>
   activityRequest(`/installations/${segment(id)}/submission`, z.strictObject({ revision }), command);
+type GithubSubmissionPin = Pick<z.infer<typeof submission>, 'releaseId' | 'revision' | 'controlsRevision' | 'submissionRevision'>;
+const githubCandidate = submissionFacts.omit({ controlsRevision: true, revision: true, valid: true, feedback: true })
+  .extend({ source: z.literal('github-release'), repositoryUrl: z.string().min(1).max(2048), fingerprint: digest });
+export const checkGithubSubmission = (id: string, pin: GithubSubmissionPin) =>
+  activityRequest(`/installations/${segment(id)}/submission/github`, z.strictObject({ candidate: githubCandidate.nullable() }), { ...pin, action: 'check' });
+export const submitGithubSubmission = (id: string, command: GithubSubmissionPin & { fingerprint: string; description: string }) =>
+  activityRequest(`/installations/${segment(id)}/submission/github`, z.strictObject({ revision: z.literal(1) }), { ...command, action: 'submit' });
 export const listSubmissions = (cursor: string | null) => request(`/submissions${cursor ? `?cursor=${segment(cursor)}` : ''}`,
   z.strictObject({ items: z.array(review).max(5), cursor: id.nullable() }));
 export const reviewSubmission = (id: string, command: SubmissionPin & ({ decision: 'approve' } | { decision: 'changes'; feedback: string })) =>

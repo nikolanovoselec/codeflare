@@ -74,6 +74,10 @@ it('REQ-OPERATOR-045: onboarding submissions separate creator and administrator,
   controls.permissions.createPrivate = controls.permissions.use;
   expect((await request(path)).status).toBe(200);
   expect((await request(path, '123', command, false)).status).toBe(403);
+  const check = { action: 'check', releaseId: 'private-release', revision: 2, submissionRevision: 2, controlsRevision: 1 };
+  expect((await request(`${path}/github`, '123', check, false)).status).toBe(403);
+  expect((await request(`${path}/github`, '123', { ...check, owner: email })).status).toBe(400);
+  expect((await request(`${path}/github`, '123', check)).status).toBe(404);
   expect((await request(path, '123', command)).status).toBe(201);
   expect((await request(inbox)).status).toBe(404);
   expect((await request(`${inbox}/one`, '123', decision)).status).toBe(404);

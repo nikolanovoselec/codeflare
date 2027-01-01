@@ -203,6 +203,10 @@ In **My Operators**, select **Submit to Catalog** on a private GitHub release or
 
 Open the same submission to check status. If the administrator requested changes, read the feedback, correct the description and submit it again. A different build requires a new review. After a lost response, refresh status before trying again.
 
+For a private GitHub copy, once the administrator approves the submission or requests changes, choose **Check for a newer release**. Codeflare checks the newest immutable release from the original repository using your current GitHub connection. It must come from the same repository, workflow and Operator ID and have a later publication time. Check the version, digest, access, destinations and setup. **Cancel** returns to the previous submission. **Submit for review** verifies the release again and sends that build and description for a separate decision. If the release or permissions changed, refresh and check again.
+
+The submission panel shows the latest review for your private copy. Neither the private copy nor any Catalog installation changes version. Earlier publications keep their audiences. An administrator must approve and publish the new version before anyone can choose it in the Catalog.
+
 In **Administration → Operators → Submissions**, a platform administrator reviews the source, version, digests, permissions, destinations, configuration requirements and changes. Local build verification checks the package against the allowed compiler, not the identity of its author. To return feedback, enter it and choose **Request changes**. To approve the exact version, leave feedback empty and choose **Approve**. Approval creates no installation, schedules no work and grants no user access. Use **Choose audience** on the approved version to publish separately using the controls below. An invalid version cannot be published; an existing publication can still be withdrawn.
 
 ### Publish one version to the Catalog

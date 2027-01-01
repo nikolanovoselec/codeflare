@@ -14,6 +14,8 @@ interface VersionFence { revision: number; controlsRevision: number; bundleDiges
 export interface SubmissionCommand extends VersionFence {
   installationId: string; releaseId: string; submissionRevision: number; description: string;
 }
+export type GithubSubmissionCommand = Pick<SubmissionCommand, 'installationId' | 'revision' | 'controlsRevision' | 'releaseId' | 'submissionRevision'>
+  & ({ action: 'check' } | { action: 'submit'; fingerprint: string; description: string });
 export type ReviewCommand = VersionFence & { id: string } & (
   { decision: 'changes'; feedback: string } | { decision: 'approve' }
 );
@@ -25,6 +27,8 @@ export interface SubmissionFacts {
 export interface SubmissionRecord {
   id: string; revision: number; operatorId: string; status: 'pending' | 'changes' | 'approved';
   source: SubmissionSource; originalId: string; originalReleaseId: string; fingerprint: string;
+  /** Follow-up reviews belong to this private pin, not a later delegated replacement. */
+  baseReleaseId?: string;
   facts: SubmissionFacts; changes: string[]; feedback?: string;
   approval?: { policy: ManagementPolicy; fingerprint: string };
 }

@@ -176,15 +176,20 @@ const githubImport = z.strictObject({ repositoryUrl: z.string().max(2048) });
 app.post('/packages/github', bodyLimit({ maxSize: 64 * 1024 }), async c => {
   if (!canImportPrivate(c)) return c.notFound();
   const input = await parseJsonBody(c, githubImport);
-  const { repositoryUrl } = canonicalRepository(input.repositoryUrl);
+  const acquired = await ownerGithubRelease(c, input.repositoryUrl);
+  return acquired ? installPrivate(c, acquired.candidate, acquired.connection) : c.notFound();
+});
+
+async function ownerGithubRelease(c: Context<ActivityRouteEnv>, url: string) {
+  const { repositoryUrl } = canonicalRepository(url);
   const { bucketName, user } = await authenticateRequest(c.req.raw, c.env);
   const { human } = c.get('operatorHuman');
-  if (!bucketName || user.email.toLowerCase() !== human.email.toLowerCase() || c.req.raw.signal.aborted) return c.notFound();
+  if (!bucketName || user.email.toLowerCase() !== human.email.toLowerCase() || c.req.raw.signal.aborted) return null;
   const token = await getValidGithubToken(c.env, bucketName);
   if (!token) throw new AppError('OPERATOR_GITHUB_READ_REQUIRED', 409, 'Connect GitHub to verify the release');
   const candidate = await acquirePrivateGithubRelease(repositoryUrl, token, human, c.req.raw.signal);
-  return installPrivate(c, candidate, { bucketName, token });
-});
+  return { candidate, connection: { bucketName, token } };
+}
 
 async function installPrivate(c: Context<ActivityRouteEnv>, candidate: PrivatePackage | PrivateGithubPackage,
   connection?: { bucketName: string; token: string }) {
@@ -234,6 +239,37 @@ app.post('/installations/:installationId/submission', bodyLimit({ maxSize: 64 * 
   }
   return c.json(submitted.value, 201);
 });
+
+const githubSubmissionPin = z.strictObject({ releaseId: identifier, revision: catalogRevision,
+  controlsRevision: catalogRevision, submissionRevision: catalogRevision });
+const githubSubmissionBody = z.discriminatedUnion('action', [githubSubmissionPin.extend({ action: z.literal('check') }),
+  githubSubmissionPin.extend({ action: z.literal('submit'), fingerprint: z.string().regex(/^[a-f0-9]{64}$/),
+    description: submissionBody.shape.description })]);
+app.post('/installations/:installationId/submission/github', bodyLimit({ maxSize: 64 * 1024 }), async c => {
+  const installationId = c.req.param('installationId');
+  if (!ID.test(installationId) || !canImportPrivate(c)) return c.notFound();
+  const command = await parseJsonBody(c, githubSubmissionBody);
+  const registry = c.get('registry');
+  const current = await registry.privateSubmission(installationId, c.get('operatorHuman').human);
+  if (!current || current.source !== 'github-release' || !current.repositoryUrl || current.status === 'draft') return c.notFound();
+  if (current.status === 'pending' || command.releaseId !== current.releaseId || command.revision !== current.revision
+    || command.controlsRevision !== current.controlsRevision || command.submissionRevision !== current.submissionRevision) {
+    throw new AppError('CONFLICT', 409, 'Refresh the submission before checking another version');
+  }
+  const acquired = await ownerGithubRelease(c, current.repositoryUrl);
+  if (!acquired) return c.notFound();
+  const authenticated = await authenticateRequest(c.req.raw, c.env);
+  const { human } = await requireOperatorPrincipal(c.req.raw, c.env, authenticated.user.email);
+  if (await operatorOwnerKey(human) !== c.get('ownerKey') || authenticated.bucketName !== acquired.connection.bucketName
+    || await getValidGithubToken(c.env, authenticated.bucketName) !== acquired.connection.token || c.req.raw.signal.aborted) return c.notFound();
+  const result = await registry.githubSubmission({ ...command, installationId }, human, acquired.candidate);
+  if (!result.ok) {
+    if (result.reason === 'not-found') return c.notFound();
+    throw new AppError('CONFLICT', 409, 'Check the release and current permissions before submitting');
+  }
+  return c.json(result.value, command.action === 'submit' ? 201 : 200);
+});
+
 const catalogActivation = z.strictObject({ operatorId: identifier, revision: catalogRevision, controlsRevision: catalogRevision,
   publicationRevision: catalogRevision, replace: z.strictObject({ id: identifier, revision: catalogRevision, reviewed: z.literal(true) }).optional() });
 

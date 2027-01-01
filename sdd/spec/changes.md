@@ -6,6 +6,8 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 
 ## 2027-01-01
 
+- [REQ-OPERATOR-236](operators.md#req-operator-236-private-creator-submission): Let the original creator preview and submit a newer verified GitHub release for separate Catalog review without reimporting, replacing either copy or carrying over approval.
+
 - [REQ-OPERATOR-209](operators.md#req-operator-209-installed-schema-and-scheduling-safeguards): Keep keyboard focus and the text caret in nested Operator settings while editing, including when a schedule has an optional interval.
 - REQ-OPS-003, REQ-OPS-051: Run both Pi MCP suites with the same build-only compiler in PR checks and deployment. Reject leftover compiler dependencies in session images.
 

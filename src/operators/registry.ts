@@ -15,7 +15,8 @@ import { LOCAL_PACKAGE_ENDPOINT, type PrivatePackage } from './private-package';
 import { allowsPackage, allowsSettings, allowsStep, matchesAgentSource, type AgentBinding, type AgentRequest, type AgentStep } from './agent-request';
 import type { PrivateGithubPackage } from './github-release-management';
 import { catalogPermissions, packageAccess, packageFingerprint, packageHash, packageSource, submittedPackage, submissionChanges,
-  type ReviewCommand, type SubmissionActor, type SubmissionCommand, type SubmissionRecord } from './catalog-submission';
+  type GithubSubmissionCommand, type ReviewCommand, type SubmissionActor, type SubmissionCommand, type SubmissionFacts,
+  type SubmissionRecord } from './catalog-submission';
 import { PI_REASONING_LEVELS, isPiReasoningLevel, type PiReasoningLevel } from '../lib/reasoning-profiles';
 import { createLogger } from '../lib/logger';
 import { capabilityLimitsSchema, inferencePolicySchema, limitsWithinEnvironment, parseOperatorPolicy,
@@ -1479,11 +1480,30 @@ export class OperatorRegistry extends DurableObject<{ ENCRYPTION_KEY?: string; O
     const manifest = parsePinnedOperatorManifest(manifestJson, state.repositoryUrl);
     if (sourceRestriction(controls.capabilityLimits.private, release.requestedCapabilities, !!manifest.application?.githubWriteRepositoriesPath)) return null;
     const facts = submittedPackage(state, release, manifestJson, controls, previous?.facts.description ?? manifest.description);
-    return { facts, previous, fingerprint, submissionId, source: packageSource(state), release, controls, installation };
+    return { facts, previous, fingerprint, submissionId, source: packageSource(state), release, controls, installation, manifestId: manifest.id };
+  }
+
+  /** A creator follows the latest review for this pin. Agent repair still sees only the installed package. */
+  private creatorSubmission(id: string, human: VerifiedHumanAccessClaims, ownerKey: string) {
+    const base = this.creatorPackage(id, human, ownerKey);
+    if (!base?.previous || typeof base.source.repositoryId !== 'number') return base;
+    const row = this.ctx.storage.sql.exec<{ data: string }>(`SELECT data FROM operator_submissions
+      WHERE operator_id=? AND json_extract(data,'$.baseReleaseId')=? ORDER BY rowid DESC LIMIT 1`,
+      base.previous.operatorId, base.release.id).toArray()[0];
+    if (!row) return base;
+    const previous = JSON.parse(row.data) as SubmissionRecord;
+    const stored = this.storedSubmission(previous);
+    if (!stored || previous.originalId !== base.release.operatorId || !sameApplicationValue(previous.source, base.source)) return null;
+    const { release, manifest } = stored;
+    const parsed = parsePinnedOperatorManifest(manifest, base.source.repositoryUrl);
+    if (parsed.id !== base.manifestId || !base.controls.capabilityLimits
+      || sourceRestriction(base.controls.capabilityLimits.private, release.requestedCapabilities, !!parsed.application?.githubWriteRepositoriesPath)) return null;
+    const facts = submittedPackage(base.source, release, manifest, base.controls, previous.facts.description);
+    return { ...base, previous, release, facts, fingerprint: previous.fingerprint, submissionId: previous.id };
   }
 
   async privateSubmission(id: string, human: VerifiedHumanAccessClaims) {
-    const candidate = this.creatorPackage(id, human, await operatorOwnerKey(human));
+    const candidate = this.creatorSubmission(id, human, await operatorOwnerKey(human));
     if (!candidate) return null;
     const { previous, release, controls, installation } = candidate;
     const facts = candidate.facts ?? previous?.facts;
@@ -1497,7 +1517,7 @@ export class OperatorRegistry extends DurableObject<{ ENCRYPTION_KEY?: string; O
   async submitPrivateRelease(command: SubmissionCommand, human: VerifiedHumanAccessClaims): Promise<OperatorRegistryResult<{ revision: number }>> {
     const ownerKey = await operatorOwnerKey(human);
     return this.ctx.storage.transactionSync(() => {
-      const candidate = this.creatorPackage(command.installationId, human, ownerKey);
+      const candidate = this.creatorSubmission(command.installationId, human, ownerKey);
       if (!candidate) return { ok: false, reason: 'not-found' };
       const { installation, release, controls, fingerprint, previous, submissionId, source } = candidate;
       if ((previous?.revision ?? 0) !== command.submissionRevision || previous && previous.status !== 'changes'
@@ -1512,22 +1532,78 @@ export class OperatorRegistry extends DurableObject<{ ENCRYPTION_KEY?: string; O
       const prior = sql.exec<{ data: string }>('SELECT data FROM operator_submissions WHERE operator_id=? ORDER BY rowid DESC LIMIT 1', operatorId).toArray()[0];
       const baseline = previous ?? (prior && JSON.parse(prior.data) as SubmissionRecord);
       const record: SubmissionRecord = { id: submissionId, operatorId, originalId: release.operatorId, originalReleaseId: release.id,
-        revision: command.submissionRevision + 1, status: 'pending', source, fingerprint, facts, changes: submissionChanges(baseline?.facts, facts) };
+        baseReleaseId: previous?.baseReleaseId, revision: command.submissionRevision + 1, status: 'pending', source, fingerprint, facts,
+        changes: submissionChanges(baseline?.facts, facts) };
       sql.exec('INSERT OR REPLACE INTO operator_submissions VALUES(?,?,?)', record.id, operatorId, JSON.stringify(record));
       return { ok: true, value: { revision: record.revision } };
     });
   }
 
+  /** Preview is read-only. Confirmation receives a fresh acquisition and fences the entire displayed build. */
+  async githubSubmission(command: GithubSubmissionCommand, human: VerifiedHumanAccessClaims, github: PrivateGithubPackage)
+    : Promise<OperatorRegistryResult<{ candidate: (SubmissionFacts & { fingerprint: string }) | null } | { revision: number }>> {
+    const ownerKey = await operatorOwnerKey(human);
+    return this.ctx.storage.transactionSync(() => {
+      const current = this.creatorSubmission(command.installationId, human, ownerKey);
+      if (!current?.previous || typeof current.source.repositoryId !== 'number') return { ok: false, reason: 'not-found' };
+      const { source, controls, previous, installation, release: prior } = current;
+      if (!installation.releaseId || previous.status === 'pending' || command.submissionRevision !== previous.revision || command.releaseId !== prior.id
+        || command.revision !== installation.revision || command.controlsRevision !== controls.revision) return { ok: false, reason: 'revision-conflict' };
+      const { manifestJson, bundleBytes } = github;
+      const manifest = parsePinnedOperatorManifest(manifestJson, source.repositoryUrl);
+      if (github.repositoryUrl !== source.repositoryUrl || github.release.repositoryId !== source.repositoryId
+        || !sameApplicationValue(github.approvedWorkflow, source.approvedWorkflow) || manifest.id !== current.manifestId
+        || !controls.capabilityLimits || sourceRestriction(controls.capabilityLimits.private, manifest.requiredCapabilities,
+          !!manifest.application?.githubWriteRepositoriesPath) || packageHash(bundleBytes) !== github.release.bundleDigest) {
+        return { ok: false, reason: 'artifact-unapproved' };
+      }
+      // Acquisition IDs are ephemeral. Normalize them before comparing the two independent reads.
+      const release: ManagementRelease = { ...github.release, operatorId: prior.operatorId, approved: true,
+        id: `proposal-${packageHash(JSON.stringify([prior.operatorId, source.repositoryId, github.release.assets]))}` };
+      const facts = submittedPackage(source, release, manifestJson, controls,
+        command.action === 'submit' ? command.description : manifest.description);
+      if (!facts || !release.githubReleaseId || !release.tagName || !release.publishedAt || !prior.publishedAt) {
+        return { ok: false, reason: 'artifact-unapproved' };
+      }
+      if (command.action === 'check' && packageFingerprint(source, { ...release, id: prior.id }, manifestJson) === current.fingerprint) {
+        return { ok: true, value: { candidate: null } };
+      }
+      const sql = this.ctx.storage.sql;
+      if (!(Date.parse(release.publishedAt) > Date.parse(prior.publishedAt)) || sql.exec(`SELECT 1 FROM operator_releases
+        WHERE operator_id=? AND (id=? OR json_extract(data,'$.githubReleaseId')=? OR json_extract(data,'$.tagName')=?
+          OR json_extract(data,'$.sourceCommit')=? OR json_extract(data,'$.bundleDigest')=?) LIMIT 1`, prior.operatorId,
+        release.id, release.githubReleaseId, release.tagName, release.sourceCommit, release.bundleDigest).toArray().length) {
+        return { ok: false, reason: 'revision-conflict' };
+      }
+      const fingerprint = packageFingerprint(source, release, manifestJson);
+      if (command.action === 'check') return { ok: true, value: { candidate: { ...facts, fingerprint } } };
+      if (command.fingerprint !== fingerprint) return { ok: false, reason: 'revision-conflict' };
+      const record: SubmissionRecord = { id: `submission-${packageHash(release.id)}`, operatorId: previous.operatorId,
+        originalId: prior.operatorId, originalReleaseId: release.id, baseReleaseId: installation.releaseId,
+        revision: 1, status: 'pending', source, fingerprint, facts, changes: submissionChanges(previous.facts, facts) };
+      sql.exec('INSERT INTO operator_releases VALUES(?,?,?,?)', release.id, prior.operatorId, JSON.stringify(release), manifestJson);
+      this.storeBundle(release.bundleDigest, bundleBytes);
+      if (!this.bundleMatches(release.bundleDigest)) throw new ValidationError('Stored package mismatch');
+      sql.exec('INSERT INTO operator_submissions VALUES(?,?,?)', record.id, record.operatorId, JSON.stringify(record));
+      return { ok: true, value: { revision: record.revision } };
+    });
+  }
+
   /** Re-open the immutable package, not the author's installation, credentials or latest build. */
-  private reviewPackage(record: SubmissionRecord, controls: ManagementControls) {
+  private storedSubmission(record: SubmissionRecord) {
     const row = this.ctx.storage.sql.exec<{ data: string; manifest: string }>(
       'SELECT data,manifest FROM operator_releases WHERE id=? AND operator_id=?', record.originalReleaseId, record.originalId).toArray()[0];
     if (!row) return null;
     const release = JSON.parse(row.data) as ManagementRelease;
     if (record.fingerprint !== packageFingerprint(record.source, release, row.manifest)) return null;
-    const facts = submittedPackage(record.source, release, row.manifest, controls, record.facts.description);
-    if (!facts || !sameApplicationValue(facts, record.facts)) return null;
     return { release, manifest: row.manifest };
+  }
+
+  private reviewPackage(record: SubmissionRecord, controls: ManagementControls) {
+    const stored = this.storedSubmission(record);
+    if (!stored) return null;
+    const facts = submittedPackage(record.source, stored.release, stored.manifest, controls, record.facts.description);
+    return facts && sameApplicationValue(facts, record.facts) ? stored : null;
   }
 
   async listSubmissions(cursor: string | null, actor: SubmissionActor) {
