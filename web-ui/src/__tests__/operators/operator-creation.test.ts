@@ -11,6 +11,23 @@ describe('REQ-OPERATOR-226: private request scope', () => {
       expect(directOperatorRequest(text)).toBeNull();
     }
   });
+  it('REQ-OPERATOR-238: neither writer upgrades limiting or ambiguous wording into authority to test', () => {
+    const request = 'Create a private Operator for acme/repo. ';
+    for (const limit of ['Leave it disabled.', 'Give me the source files only.', 'Keep it inactive.', 'Only provide the code.',
+      'Keep it switched off.', 'I will install it myself.', 'Leave it unconfigured.', 'Do not ever run it.',
+      'Install only. Enable only.', 'Ask me before activating it.', 'No tests.', 'Return the files and nothing else.']) {
+      const text = request + limit;
+      expect(directOperatorRequest(text), limit).toBeNull();
+      const line = privateRequestLine();
+      line(text);
+      expect(line('\r'), limit).toBeUndefined();
+      expect(operatorScope(text), limit).toBeNull();
+    }
+    expect(directOperatorRequest(request + 'Install only.')).toMatchObject({ through: 'install' });
+    expect(directOperatorRequest(request + 'Configure only.')).toMatchObject({ through: 'configure' });
+    expect(directOperatorRequest(request + 'Enable only.')).toMatchObject({ through: 'enable' });
+    expect(directOperatorRequest(request + 'List releases. No AI.')).toMatchObject({ inference: false });
+  });
   it('accepts a submitted plain Code request but discards shell commands, edited input, aborted lines and non-request pastes', () => {
     const line = privateRequestLine();
     const prompt = 'Create a private operator for owner/project';

@@ -93,7 +93,8 @@ vi.mock('../../api/operator-management', () => ({
     server.mutations.push({ kind: 'import', command: files.map(file => file.name) });
     return { id: 'my-copy', name: 'Release brief', version: 'local-123456789abc', requestedCapabilities: ['fetch'], trust: 'local-build' };
   },
-  getPersonalSettings: async () => ({ revision: 7, configuration: structuredClone(server.configuration) }),
+  getPersonalSettings: async (id: string) => ({ revision: server.installations.find(item => item.id === id)?.revision,
+    configuration: structuredClone(server.configuration) }),
   savePersonalSettings: async (id: string, revision: number, configuration: unknown) => {
     server.mutations.push({ kind: 'personal-settings', command: { id, revision, configuration } });
     if (server.saveError) throw new ApiError('Conflict', 409, 'Conflict');
@@ -103,8 +104,9 @@ vi.mock('../../api/operator-management', () => ({
     server.mutations.push({ kind: 'personal-enable', command: { id, revision, enabled } });
     return { revision: 8, enabled };
   },
-  listOperatorInstallations: async (cursor: string | null) => {
+  listOperatorInstallations: async (cursor: string | null, focus?: string) => {
     if (server.installError) throw new Error('Unavailable');
+    if (focus) return { items: server.installations.filter(item => item.id === focus), cursor: null };
     if (Object.keys(server.installationPages).length) {
       const page = server.installationPages[cursor ?? ''];
       if (!page) throw new Error('Unavailable page');
@@ -223,7 +225,7 @@ describe('REQ-OPERATOR-086: dropdown Runs and Installed workspace', () => {
     setup: ['repository'], limits: { automatic: false, sourceResponseBytes: 1048576, operationLimit: 100 }, installed: null };
   it('REQ-OPERATOR-099/226: reviews permissions by keyboard and activates once into the owner’s settings without running', async () => {
     server.catalog = [card];
-    server.installations = [installation({ origin: 'catalog', canManage: false, enabled: false })];
+    server.installations = [installation({ origin: 'catalog', canManage: false, enabled: false, revision: 1, version: card.version })];
     await open();
     await fireEvent.keyDown(screen.getByRole('tab', { name: 'Runs' }), { key: 'Home' });
     expect(document.activeElement).toBe(screen.getByRole('tab', { name: 'Catalog' }));
@@ -240,13 +242,34 @@ describe('REQ-OPERATOR-086: dropdown Runs and Installed workspace', () => {
     let release!: () => void;
     server.activateWait = new Promise<void>(resolve => { release = resolve; });
     const activate = screen.getByRole('button', { name: 'Activate' });
-    await fireEvent.click(activate); await fireEvent.click(activate);
+    // Native clicks share a turn; the test fireEvent wrapper flushes after every dispatch.
+    activate.click(); activate.click();
     expect(activate).toBeDisabled();
+    expect(screen.getByRole('tab', { name: 'My Operators' })).toBeDisabled();
+    await fireEvent.keyDown(document, { key: 'Escape' });
+    expect(screen.getByRole('tab', { name: 'Catalog' })).toHaveAttribute('aria-selected', 'true');
     expect(server.mutations).toEqual([{ kind: 'catalog', command: { releaseId: 'v2', revision: 3,
       controlsRevision: 4, publicationRevision: 5, operatorId: 'dispatcher' } }]);
     release();
     expect(await screen.findByDisplayValue('acme/updates')).toBeVisible();
     expect(screen.getByRole('tab', { name: 'My Operators' })).toHaveAttribute('aria-selected', 'true');
+    await waitFor(() => expect(screen.getByRole('tab', { name: 'My Operators' })).toHaveFocus());
+    expect(screen.getByRole('button', { name: 'Close operators' })).toBeEnabled();
+    expect(server.prepared).toEqual({});
+  });
+  it('REQ-OPERATOR-099: Configure reopens the same owner copy with fresh settings and no activation', async () => {
+    server.catalog = [{ ...card, installed: { id: 'install-1', revision: 7, releaseId: card.releaseId, version: card.version, permissions: card.permissions } }];
+    server.installations = [installation({ origin: 'catalog', canManage: false, version: card.version }), installation({ id: 'other', installationName: 'Other copy' })];
+    await open();
+    for (const repository of ['acme/updates', 'acme/current']) {
+      server.configuration.renovate.repository = repository;
+      await fireEvent.click(screen.getByRole('tab', { name: 'Catalog' }));
+      await fireEvent.click(await screen.findByRole('button', { name: 'Review Release brief v2' }));
+      await fireEvent.click(await screen.findByRole('button', { name: 'Configure' }));
+      expect(await screen.findByDisplayValue(repository)).toBeVisible();
+      expect(screen.queryByRole('article', { name: 'Other copy' })).toBeNull();
+    }
+    expect(server.mutations).toEqual([]);
     expect(server.prepared).toEqual({});
   });
   it('REQ-OPERATOR-073: requires permission change review and reconciles stale upgrades without retrying', async () => {
@@ -460,6 +483,23 @@ describe('REQ-OPERATOR-086: dropdown Runs and Installed workspace', () => {
       expect(await screen.findByText('Read only')).toBeVisible();
       expect(screen.queryByRole('link', { name: 'Open release notes' })).toBeNull();
     });
+  it.each(['Back to My Operators', 'Cancel'])('REQ-OPERATOR-099: %s restores keyboard focus to the selected installation without preparing a run', async action => {
+    server.installations = [installation(), installation({ id: 'second', installationName: 'Another workspace' })];
+    await open('My Operators');
+    const launcher = async () => within(await screen.findByRole('article', { name: 'Another workspace' })).getByRole('button', { name: 'Run once' });
+    const trigger = await launcher();
+    trigger.focus();
+    await fireEvent.click(trigger);
+    const back = await screen.findByRole('button', { name: 'Back to My Operators' });
+    await waitFor(() => expect(back).toHaveFocus());
+    await fireEvent.click(await screen.findByRole('button', { name: action }));
+    const restored = await launcher();
+    await waitFor(() => expect(restored).toHaveFocus());
+    expect(server.prepared).toEqual({});
+    expect(server.mutations).toEqual([]);
+    await fireEvent.keyDown(restored, { key: 'Escape' });
+    expect(screen.getByRole('button', { name: 'Operator activity' })).toHaveFocus();
+  });
   it('AC1/8: keeps segments and nested navigation in the existing dialog without preparing work on opening', async () => {
     await review();
     expect(screen.getByRole('tab', { name: 'My Operators' }).getAttribute('aria-selected')).toBe('true');

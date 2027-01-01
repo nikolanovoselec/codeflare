@@ -11,11 +11,6 @@ import { createOperatorGitHubFixture } from '../helpers/operator-github-fixture'
 import { compileOperatorPackage } from '../../../scripts/operator-package/compiler.mjs';
 import { invalidBriefPackages, publisherFiles, releaseBriefGitHub, releaseBriefPackage } from './fixtures/release-brief';
 
-vi.mock('../../middleware/auth', async importOriginal => ({
-  ...await importOriginal<typeof import('../../middleware/auth')>(),
-  authMiddleware: async (c: any, next: any) => { c.set('user', { email: 'manager@example.test', role: 'admin', authenticated: true }); return next(); },
-  requireAdmin: async (_c: any, next: any) => next(),
-}));
 vi.mock('../../lib/access', async importOriginal => ({
   ...await importOriginal<typeof import('../../lib/access')>(),
   authenticateRequest: async () => ({ user: { email: 'manager@example.test', role: 'admin', authenticated: true }, bucketName: 'manager' }),
@@ -238,7 +233,9 @@ describe('application-only Dispatcher releases', () => {
       const substituted = new TextEncoder().encode(JSON.stringify({ ...input.bundle, sourceCommit: 'b'.repeat(40) }));
       const transport = vi.spyOn(registry, 'getManagementBundle').mockResolvedValue(substituted);
       try {
-        expect((await enable()).status).toBe(409);
+        const conflict = await enable();
+        expect(conflict.status).toBe(409);
+        expect(await conflict.json()).toMatchObject({ code: 'CONFLICT' });
         expect(await registry.resolveManagementExecution(initial.id)).toMatchObject({ ok: false, reason: 'disabled' });
       } finally { transport.mockRestore(); }
       expect((await enable()).status).toBe(200);

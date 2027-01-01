@@ -598,10 +598,15 @@ export class OperatorRegistry extends DurableObject<{ ENCRYPTION_KEY?: string; O
       CREATE TABLE IF NOT EXISTS operator_agent_requests (bucket TEXT NOT NULL, session_id TEXT NOT NULL,
         data TEXT NOT NULL, PRIMARY KEY(bucket, session_id));
       CREATE INDEX IF NOT EXISTS operator_agent_installation ON operator_agent_requests(json_extract(data, '$.installationId'));
+      CREATE TABLE IF NOT EXISTS operator_agent_order (bucket TEXT NOT NULL, session_id TEXT NOT NULL,
+        generation INTEGER NOT NULL, submitted INTEGER NOT NULL, PRIMARY KEY(bucket, session_id));
       CREATE TABLE IF NOT EXISTS operator_submissions (id TEXT PRIMARY KEY, operator_id TEXT NOT NULL, data TEXT NOT NULL);
       CREATE INDEX IF NOT EXISTS operator_submissions_source ON operator_submissions(operator_id);
       CREATE TABLE IF NOT EXISTS operator_publications (operator_id TEXT NOT NULL, release_id TEXT NOT NULL,
         data TEXT NOT NULL, PRIMARY KEY(operator_id, release_id));
+      CREATE INDEX IF NOT EXISTS publication_order ON operator_publications(release_id);
+      CREATE TABLE IF NOT EXISTS operator_publication_search (release_id TEXT PRIMARY KEY, operator_revision INTEGER NOT NULL,
+        publication_revision INTEGER NOT NULL, controls_revision INTEGER NOT NULL, terms TEXT);
       CREATE TABLE IF NOT EXISTS operator_installations (id TEXT PRIMARY KEY, operator_id TEXT NOT NULL, name TEXT NOT NULL, enabled INTEGER NOT NULL, data TEXT NOT NULL, UNIQUE(operator_id,name));
       CREATE INDEX IF NOT EXISTS operator_installation_owner ON operator_installations(operator_id,id);
       CREATE TABLE IF NOT EXISTS operator_bytes (digest TEXT NOT NULL, part INTEGER NOT NULL, bytes BLOB NOT NULL, PRIMARY KEY(digest,part));
@@ -1596,9 +1601,9 @@ export class OperatorRegistry extends DurableObject<{ ENCRYPTION_KEY?: string; O
       operatorId).toArray().map(row => JSON.parse(row.data) as CatalogPublication);
   }
 
-  private publishable(state: ManagementOperatorState, release: ManagementRelease, manifestJson: string, controls: ManagementControls): boolean {
+  private publishable(state: ManagementOperatorState, release: ManagementRelease, manifestJson: string, controls: ManagementControls,
+    item = state.catalogOnly ? this.submission(release.id) : undefined): boolean {
     if (state.catalogOnly) {
-      const item = this.submission(release.id);
       return !!item && item.status === 'approved' && item.operatorId === state.id && release.operatorId === state.id
         && !!item.approval && item.approval.fingerprint === packageFingerprint(state, release, manifestJson)
         && this.withinManagementCeiling(item.approval.policy, controls)
@@ -1655,11 +1660,11 @@ export class OperatorRegistry extends DurableObject<{ ENCRYPTION_KEY?: string; O
   }
 
   private activePublication(state: ManagementOperatorState, release: ManagementRelease, manifestJson: string, controls: ManagementControls,
-    publication = this.catalogPublication(state.id, release.id)) {
+    publication = this.catalogPublication(state.id, release.id), submitted?: SubmissionRecord) {
     const mode = operatorDeployment(this.env as Env);
     if (!mode || !publication || publication.releaseId !== release.id || publication.audience.mode === 'nobody'
       || mode === 'onboarding' && publication.audience.groups.length || publication.bundleDigest !== release.bundleDigest
-      || publication.manifestDigest !== release.manifestDigest || !this.publishable(state, release, manifestJson, controls)) return null;
+      || publication.manifestDigest !== release.manifestDigest || !this.publishable(state, release, manifestJson, controls, submitted)) return null;
     return publication;
   }
 
@@ -1681,27 +1686,58 @@ export class OperatorRegistry extends DurableObject<{ ENCRYPTION_KEY?: string; O
     const limits = controls.capabilityLimits.curated;
     const sql = this.ctx.storage.sql;
     const items: CatalogCard[] = [];
-    let total = 0, after = input.cursor === null, more = false;
-    const rows = sql.exec<{ definition: string; data: string; manifest: string; publication: string }>(`SELECT c.data definition, r.data, r.manifest, p.data publication
-      FROM operator_publications p JOIN operator_releases r ON r.id=p.release_id AND r.operator_id=p.operator_id
-      JOIN operator_catalog c ON c.id=p.operator_id WHERE json_type(c.data, '$.privateOwnerKey') IS NULL
-        AND ${publicationAudience} AND (? IS NULL OR p.release_id=?) ORDER BY p.release_id`,
-      ...publicationPrincipals(input.human), input.release, input.release);
-    for (const row of rows) {
+    // Only immutable publication facts are indexed. Evaluate the live audience on every query;
+    // never index a principal, grant, installation or per-user decision.
+    const candidates = `FROM operator_publications p JOIN operator_catalog c ON c.id=p.operator_id
+      JOIN operator_releases r ON r.id=p.release_id AND r.operator_id=p.operator_id
+      LEFT JOIN operator_publication_search x ON x.release_id=p.release_id
+        AND x.operator_revision=json_extract(c.data,'$.revision') AND x.publication_revision=json_extract(p.data,'$.revision')
+        AND x.controls_revision=?
+      WHERE json_type(c.data, '$.privateOwnerKey') IS NULL AND ${publicationAudience}
+        AND (?='enterprise' OR json_array_length(p.data,'$.audience.groups')=0)
+        AND (? IS NULL OR p.release_id=?)`;
+    const params = [controls.revision, ...publicationPrincipals(input.human), mode, input.release, input.release];
+    const fields = 'c.data definition, r.data, r.manifest, p.data publication';
+    type Row = { definition: string; data: string; manifest: string; publication: string };
+    const read = (row: Row) => {
       const state = JSON.parse(row.definition) as ManagementOperatorState;
       const release = JSON.parse(row.data) as ManagementRelease;
-      const publication = this.activePublication(state, release, row.manifest, controls, JSON.parse(row.publication) as CatalogPublication);
-      if (!publication || !inOperatorAudience(input.human, publication.audience)) continue;
+      const publication = JSON.parse(row.publication) as CatalogPublication;
       const submitted = state.catalogOnly ? this.submission(release.id) : undefined;
-      if (submitted?.approval) state.policy = submitted.approval.policy;
-      const manifest = parsePinnedOperatorManifest(row.manifest, state.repositoryUrl);
-      const description = submitted?.facts.description ?? manifest.description;
+      const active = this.activePublication(state, release, row.manifest, controls, publication, submitted);
+      const manifest = active && parsePinnedOperatorManifest(row.manifest, state.repositoryUrl);
+      const description = submitted?.facts.description ?? manifest?.description ?? '';
       const version = release.tagName ?? `GitHub release #${release.githubReleaseId}`;
-      if (input.search && ![manifest.name, description, version, state.repositoryUrl]
-        .some(value => value.toLowerCase().includes(input.search.toLowerCase()))) continue;
-      total++;
-      if (!after) { after = release.id === input.cursor; continue; }
-      if (items.length >= 5) { more = true; continue; }
+      if (submitted?.approval) state.policy = submitted.approval.policy;
+      return { state, release, publication, manifest, description, version };
+    };
+    // Rebuild only missing or invalidated search entries, in bounded batches. A null entry
+    // records an ineligible pin until its operator, approval or policy changes again.
+    let after = '';
+    for (;;) {
+      const stale = sql.exec<Row & { id: string }>(`SELECT p.release_id id, ${fields} ${candidates}
+        AND x.release_id IS NULL AND p.release_id>? ORDER BY p.release_id LIMIT 8`, ...params, after).toArray();
+      for (const row of stale) {
+        const { state, publication, manifest, description, version } = read(row);
+        const terms = manifest && JSON.stringify([manifest.name, description, version, state.repositoryUrl].map(value => value.toLowerCase()));
+        sql.exec('INSERT OR REPLACE INTO operator_publication_search VALUES(?,?,?,?,?)',
+          row.id, state.revision, publication.revision, controls.revision, terms);
+        after = row.id;
+      }
+      if (stale.length < 8) break;
+    }
+    const filtered = `${candidates} AND x.terms IS NOT NULL
+      AND (?='' OR EXISTS (SELECT 1 FROM json_each(x.terms) WHERE instr(value,?)>0))`;
+    const args = [...params, input.search, input.search.toLowerCase()];
+    const { total, found } = sql.exec<{ total: number; found: number }>(`SELECT count(*) total,
+      count(*) FILTER (WHERE p.release_id=?) found ${filtered}`, input.cursor, ...args).one();
+    if (input.cursor && !found || input.release && !total) return null;
+    const rows = sql.exec<Row>(`SELECT ${fields} ${filtered} AND p.release_id>? ORDER BY p.release_id LIMIT 6`, ...args, input.cursor ?? '');
+    let more = false;
+    for (const row of rows) {
+      if (items.length === 5) { more = true; break; }
+      const { state, release, publication, manifest, description, version } = read(row);
+      if (!manifest || !inOperatorAudience(input.human, publication.audience)) return null;
       const pin = this.catalogPin(state.id, ownerKey);
       let installed: CatalogCard['installed'] = null;
       if (pin?.releaseId) {
@@ -1722,7 +1758,6 @@ export class OperatorRegistry extends DurableObject<{ ENCRYPTION_KEY?: string; O
           operationLimit: effectiveOperationLimit(state.policy), sourceResponseBytes: effectiveSourceResponseBytes(state.policy),
           ...(manifest.requiredCapabilities.includes('inference') && { inferenceRequestBytes: effectiveInferenceRequestBytes(state.policy) }) }, installed });
     }
-    if (!after || input.release && !items.length) return null;
     return { items, total, cursor: more ? items[items.length - 1].releaseId : null };
   }
 
@@ -1737,6 +1772,15 @@ export class OperatorRegistry extends DurableObject<{ ENCRYPTION_KEY?: string; O
     this.ctx.storage.sql.exec('INSERT OR REPLACE INTO operator_agent_requests VALUES(?,?,?)', value.bucket, value.sessionId, JSON.stringify(value));
   }
 
+  /** One high-water mark per workspace. Keep it after a grant is revoked, without retaining its secret. */
+  private advanceAgentOrder(ref: Pick<AgentRequest, 'bucket' | 'sessionId' | 'generation' | 'submission'>) {
+    const submitted = Number(ref.submission.split('.')[1]);
+    return this.ctx.storage.sql.exec(`INSERT INTO operator_agent_order VALUES(?,?,?,?)
+      ON CONFLICT(bucket,session_id) DO UPDATE SET generation=excluded.generation, submitted=excluded.submitted
+      WHERE excluded.generation > generation OR (excluded.generation = generation AND excluded.submitted > submitted)
+      RETURNING submitted`, ref.bucket, ref.sessionId, ref.generation, submitted).toArray().length === 1;
+  }
+
   /** Parent-only. A later browser request supersedes the previous grant, never its installation. */
   async bindAgentRequest(value: AgentRequest, human: VerifiedHumanAccessClaims) {
     const owner = await operatorOwnerKey(human);
@@ -1748,16 +1792,31 @@ export class OperatorRegistry extends DurableObject<{ ENCRYPTION_KEY?: string; O
       if (!mode || !rights.use || !rights.createPrivate || !controls.capabilityLimits || !controls.localCompilerCommit
         || controls.revision !== value.controlsRevision || owner !== value.ownerKey || value.revision !== 0
         || value.installationId || value.activityId || value.build || value.expiresAt !== human.expiresAt * 1000 || value.expiresAt <= Date.now()
-        || existing && (existing.generation > value.generation || existing.ownerKey !== owner)) return false;
+        || existing && (existing.generation > value.generation || existing.ownerKey !== owner)
+        || !this.advanceAgentOrder(value)) return false;
       this.saveAgentRequest(value);
       return true;
     });
   }
 
-  async readAgentRequest(ref: { bucket: string; sessionId: string; requestHash: string }) {
+  async readAgentRequest(ref: Pick<AgentRequest, 'bucket' | 'sessionId' | 'requestHash' | 'submission'>) {
     const current = this.agentRequest(ref);
-    return current && current.expiresAt > Date.now() && current.requestHash === ref.requestHash
+    return current && current.expiresAt > Date.now() && current.requestHash === ref.requestHash && current.submission === ref.submission
       && current.controlsRevision === this.managementControls().revision ? current : null;
+  }
+
+  /** A verified ordinary session may stop its exact input even before the first status response. */
+  async abortAgentSubmission(ref: Pick<AgentRequest, 'bucket' | 'sessionId' | 'generation' | 'requestHash' | 'submission'>) {
+    return this.ctx.storage.transactionSync(() => {
+      const current = this.agentRequest(ref);
+      if (current?.submission === ref.submission && current.generation === ref.generation && current.requestHash === ref.requestHash) {
+        this.ctx.storage.sql.exec('DELETE FROM operator_agent_requests WHERE bucket=? AND session_id=?', ref.bucket, ref.sessionId);
+        return { activityId: current.activityId };
+      }
+      // A late cancellation must never remove another live request, including identical prompt text.
+      this.advanceAgentOrder(ref);
+      return null;
+    });
   }
 
   async revokeAgentRequest(ref: AgentBinding, ownerKey: string) {

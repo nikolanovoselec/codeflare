@@ -6,10 +6,10 @@ import { readBoundedStream } from '../lib/bounded-stream';
 import { D1SessionRepository } from '../lib/session-repository';
 import { loadDispatcherRoutes, observePersonalDelegation, operatorDeployment, type OperatorPrincipal } from '../lib/operator-identity';
 import { isPiWebEligible } from '../container/pi-web';
-import { operatorOwnerKey } from './browser-activity';
+import { browserDetail, operatorOwnerKey } from './browser-activity';
 import { packageHash } from './catalog-submission';
 import { openOperatorSecret, sealOperatorSecret } from './protected-secrets';
-import { allowsPackage, allowsSettings, allowsStep, assertAgentSession, requestGrant, requestHash, type AgentRequest } from './agent-request';
+import { allowsPackage, allowsSettings, allowsStep, assertAgentSession, requestGrant, requestHash, submissionKey, type AgentRequest } from './agent-request';
 import { readPrivatePackage } from './private-package';
 import { checkDispatcherSetup, inspectDispatcherDefault } from './dispatcher-setup';
 import { parsePinnedOperatorManifest, validateDispatcherData } from './distribution';
@@ -30,7 +30,7 @@ async function sessionCurrent(env: Env, ref: Workspace, generation: number) {
 
 /** Called only after same-origin browser mutation checks. The request never supplies its principal or a grant ID. */
 export async function grantOperatorRequest(env: Env, ref: Workspace, principal: OperatorPrincipal, input: z.infer<typeof requestGrant>) {
-  const { generation, scope, requestHash, text } = requestGrant.parse(input);
+  const { generation, submission, scope, requestHash, text } = requestGrant.parse(input);
   if (text && packageHash(text) !== requestHash) return deny();
   if (!operatorDeployment(env) || !env.OPERATOR_REGISTRY || !env.OPERATOR_ACTIVITY || !principal.routingGroups
     || ref.email.toLowerCase() !== principal.human.email.toLowerCase()) return deny();
@@ -38,7 +38,7 @@ export async function grantOperatorRequest(env: Env, ref: Workspace, principal: 
   const controls = await registry.getManagementControls();
   const rights = operatorRights(principal.human, controls, principal.sessionJwt !== undefined);
   const limits = controls.capabilityLimits?.private;
-  if (!rights.use || !rights.createPrivate || !controls.localCompilerCommit || !limits || scope.inference && !limits.inference
+  if (!rights.use || !rights.createPrivate || !controls.localCompilerCommit || !limits
     || scope.repositories.length && !limits.githubRead || scope.writeRepositories.length && !limits.githubWrite
     || scope.httpHosts.some(host => !limits.httpHosts.includes(host)) || scope.portalTools.some(tool => !limits.portalTools.includes(tool))) return deny();
   const id = crypto.randomUUID();
@@ -46,16 +46,20 @@ export async function grantOperatorRequest(env: Env, ref: Workspace, principal: 
   const ciphertext = await sealOperatorSecret(JSON.stringify({ principal, text }), env, contextFor(id));
   await sessionCurrent(env, ref, generation);
   const expiresAt = principal.human.expiresAt * 1000;
+  // Optional inference is not a prerequisite for fetch-only work. The verified manifest
+  // must still fit this intersection before the pin or any protected effect is authorized.
+  const effective = { ...scope, inference: scope.inference && limits.inference };
   if (!await registry.bindAgentRequest({ id, bucket: ref.bucket, sessionId: ref.sessionId, generation, ownerKey, requestHash,
-    scope, controlsRevision: controls.revision, ciphertext, expiresAt, revision: 0 }, principal.human)) return deny();
+    submission, scope: effective, controlsRevision: controls.revision, ciphertext, expiresAt, revision: 0 }, principal.human)) return deny();
   return { id, expiresAt };
 }
 
-async function current(env: Env, ref: Workspace, hash: string, signal: AbortSignal) {
+async function current(env: Env, ref: Workspace, hash: string, submission: string, signal: AbortSignal) {
   signal.throwIfAborted();
   if (!operatorDeployment(env) || !env.OPERATOR_REGISTRY || !env.OPERATOR_ACTIVITY) return deny();
   const registry = env.OPERATOR_REGISTRY.getByName('registry');
-  const grant = await registry.readAgentRequest({ bucket: ref.bucket, sessionId: ref.sessionId, requestHash: hash }) as AgentRequest | null;
+  const identity = { bucket: ref.bucket, sessionId: ref.sessionId, requestHash: hash, submission };
+  const grant = await registry.readAgentRequest(identity) as AgentRequest | null;
   if (!grant || grant.bucket !== ref.bucket || grant.sessionId !== ref.sessionId) return deny();
   const { principal, text } = JSON.parse(await openOperatorSecret(grant.ciphertext, env, contextFor(grant.id))) as { principal: OperatorPrincipal; text?: string };
   if (principal.human.email.toLowerCase() !== ref.email.toLowerCase() || await operatorOwnerKey(principal.human) !== grant.ownerKey
@@ -79,7 +83,7 @@ async function current(env: Env, ref: Workspace, hash: string, signal: AbortSign
       || `${release.manifestDigest}.${release.bundleDigest}` !== grant.build || selection.controlsRevision !== grant.controlsRevision
       || !allowsPackage(grant.scope, parsePinnedOperatorManifest(manifestJson, operator.repositoryUrl), controls)) return deny();
   }
-  const latest = await registry.readAgentRequest({ bucket: ref.bucket, sessionId: ref.sessionId, requestHash: hash });
+  const latest = await registry.readAgentRequest(identity);
   signal.throwIfAborted();
   if (!latest || latest.id !== grant.id || latest.revision !== grant.revision || latest.activityId !== grant.activityId) return deny();
   return { registry, grant, selection, principal, human, routingGroups, text, compiler: controls.localCompilerCommit };
@@ -102,7 +106,21 @@ export async function handleAgentLifecycle(request: Request, env: Env, ref: Work
       || !url.pathname.startsWith('/v1/private/') || ['authorization', 'cookie', 'cf-access-jwt-assertion', 'x-service-auth'].some(key => request.headers.has(key))) return deny();
     const action = actionName.parse(url.pathname.slice('/v1/private/'.length));
     const hash = requestHash.parse(request.headers.get('x-codeflare-request'));
-    const check = () => current(env, ref, hash, request.signal);
+    const submission = submissionKey.parse(request.headers.get('x-codeflare-submission'));
+    if (action === 'cancel' && !request.headers.has('x-codeflare-grant')) {
+      // Direct input may be aborted before either the browser or the initial status call returns.
+      if (!operatorDeployment(env) || !env.OPERATOR_REGISTRY || !env.OPERATOR_ACTIVITY) return deny();
+      const generation = Number(submission.split('.')[0]);
+      const bytes = await readBoundedStream(request.body, 4096, 'Private request', request.signal);
+      commandBody.empty.parse(JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes)));
+      await sessionCurrent(env, ref, generation);
+      const revoked = await env.OPERATOR_REGISTRY.getByName('registry').abortAgentSubmission({
+        bucket: ref.bucket, sessionId: ref.sessionId, generation, requestHash: hash, submission,
+      });
+      if (revoked?.activityId) await env.OPERATOR_ACTIVITY.getByName(revoked.activityId).cancelDrive();
+      return json({ cancelled: true });
+    }
+    const check = () => current(env, ref, hash, submission, request.signal);
     const original = await check();
     const { grant, registry, selection, compiler } = original;
     const { id, revision, ownerKey, generation, bucket, sessionId, controlsRevision, expiresAt } = grant;
@@ -150,7 +168,7 @@ export async function handleAgentLifecycle(request: Request, env: Env, ref: Work
       const activity = env.OPERATOR_ACTIVITY!.getByName(grant.activityId);
       const summary = await activity.getBrowserSummary(ownerKey);
       if (summary?.activityId !== grant.activityId || await activity.getPreparedInstallationId() !== installation.id) return conflict();
-      const detail = await activity.getBrowserDetail();
+      const detail = await browserDetail(activity);
       if (!detail || detail.activityId !== grant.activityId) return conflict();
       const diagnostics = await activity.getDispatcherDiagnostics(ownerKey).catch(() => null);
       const stable = diagnostics?.activityId === grant.activityId && diagnostics.consistency === 'stable-binding';

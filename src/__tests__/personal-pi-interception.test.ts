@@ -468,7 +468,7 @@ it('REQ-ENTERPRISE-091 AC1: native Operator wire uses derived owner auth only wh
   expect(f.requests).toHaveLength(1);
 });
 
-it.each(['already-stopped', 'during-authorization', 'dispatcher-source'] as const)(
+it.each(['already-stopped', 'during-authorization', 'dispatcher-source', 'onboarding-credential'] as const)(
   'REQ-OPERATOR-058/047: actual Conductor parent grant refuses %s without broadening or retiring original authority', async when => {
     const f = fixture();
     const deadline = Date.now() + 60_000;
@@ -525,6 +525,12 @@ it.each(['already-stopped', 'during-authorization', 'dispatcher-source'] as cons
       expect(plan.authFailure).toBeUndefined();
       expect(f.requests).toEqual([]);
       expect(f.egressRequests).toEqual([]);
+      return;
+    }
+    if (when === 'onboarding-credential') {
+      vi.mocked(execution.openOperatorExecutionAccess).mockResolvedValueOnce({ human: f.human, sessionJwt: 'app-only' });
+      await expect(getPersonalPiSession(host, ref)).rejects.toMatchObject({ statusCode: 403 });
+      expect(await getPersonalPiSession(host, ref)).toEqual({ generation: 1, groups: ['Engineering'] });
       return;
     }
     if (when === 'already-stopped') plan.authFailure = failure;

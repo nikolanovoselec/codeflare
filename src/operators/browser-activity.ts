@@ -1,5 +1,6 @@
 /** Safe owner-bound projections shared by Activity, registry and authenticated browser routes. */
 import type { VerifiedHumanAccessClaims } from '../lib/jwt';
+import type { OperatorActivity } from './activity';
 import type { NativeOperatorInference } from './inference-selection';
 import type { SafePiAuthFailure } from './pi-auth-failure';
 import { z } from 'zod';
@@ -36,6 +37,11 @@ export interface OperatorBrowserSummary {
   sessionId: string | null;
   source: string | null;
   updatedAt: number;
+}
+/** Preserve Activity's detail contract at the RPC boundary, including opaque JSON results. */
+export async function browserDetail(stub: DurableObjectStub<OperatorActivity>,
+  options?: Parameters<OperatorActivity['getBrowserDetail']>[0]): ReturnType<OperatorActivity['getBrowserDetail']> {
+  return await stub.getBrowserDetail(options);
 }
 export async function operatorOwnerKey(human: Pick<VerifiedHumanAccessClaims,
   'subject' | 'email' | 'issuer' | 'audiences'>): Promise<string> {

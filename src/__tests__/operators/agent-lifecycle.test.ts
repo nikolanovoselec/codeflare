@@ -22,9 +22,9 @@ const controls = { managers: deny, ceiling: { capabilities: ['fetch'], resourceP
   permissions: { use: mode, createPrivate: mode, manageShared: deny, schedule: deny }, capabilityLimits: { private: limits, curated: limits } };
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
-async function build(fix = false) {
+async function build(fix = false, inference = false) {
   const { manifest, bundle } = releaseBriefPackage();
-  const compiled = await compileOperatorPackage({ manifest: { ...manifest, requiredCapabilities: ['fetch'] },
+  const compiled = await compileOperatorPackage({ manifest: { ...manifest, requiredCapabilities: inference ? ['fetch', 'inference'] : ['fetch'] },
     bundle: { ...bundle, modules: { 'brief.js': { js: bundle.modules['brief.js'].js + (fix ? '\n// corrected' : '') } } },
     provenance: { origin: 'local', sourceCommit: bundle.sourceCommit, compilerCommit: compiler } });
   const files = new FormData();
@@ -77,25 +77,58 @@ it.each(['enterprise', 'onboarding'])('REQ-OPERATOR-043/045/070/075/099: reconci
     grantOwner = await operatorOwnerKey(principal.human);
     const actor = { email: ref.email, expiresAt: human.expiresAt * 1000 };
     await registry.setManagementControls({ ...controls, revision: 0 }, actor);
-    const grant = async (through: 'install' | 'test' = 'test') => grantOperatorRequest(env, ref, principal, { generation: 7, requestHash, scope: { ...scope, through } });
+    let sequence = Date.now() * 1000;
+    const next = () => `7.${++sequence}.${crypto.randomUUID()}`;
+    let submission = next();
+    const grant = async (through: 'install' | 'test' = 'test', token = next()) => {
+      submission = token;
+      return grantOperatorRequest(env, ref, principal, { generation: 7, submission, requestHash, scope: { ...scope, inference: true, through } });
+    };
     const text = 'Summarize releases from owner/project';
     const hash = Buffer.from(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text))).toString('hex');
-    await expect(grantOperatorRequest(env, ref, principal, { generation: 7, requestHash, scope, text })).rejects.toThrow();
-    const panel = await grantOperatorRequest(env, ref, principal, { generation: 7, requestHash: hash, scope, text });
+    await expect(grantOperatorRequest(env, ref, principal, { generation: 7, submission, requestHash, scope, text })).rejects.toThrow();
+    const panel = await grantOperatorRequest(env, ref, principal, { generation: 7, submission, requestHash: hash, scope, text });
     const prompt = (key: string) => handleAgentLifecycle(new Request('https://operator.internal/v1/private/prompt', {
-      method: 'POST', headers: { 'x-codeflare-request': key },
+      method: 'POST', headers: { 'x-codeflare-request': key, 'x-codeflare-submission': submission },
     }), env, ref, {} as ExecutionContext);
     expect((await prompt(requestHash)).status).toBe(403);
     expect(await (await prompt(hash)).json()).toEqual({ id: panel.id, text });
     await expect(grantOperatorRequest(env, ref, { ...principal, human: { ...principal.human, expiresAt: 1 } },
-      { generation: 7, requestHash, scope })).rejects.toThrow();
+      { generation: 7, submission: next(), requestHash, scope })).rejects.toThrow();
+    const cancelEarly = (token: string) => handleAgentLifecycle(new Request('https://operator.internal/v1/private/cancel', {
+      method: 'POST', body: '{}', headers: { 'x-codeflare-request': requestHash, 'x-codeflare-submission': token },
+    }), env, ref, {} as ExecutionContext);
+    // One browser submission can be stopped before issuance. The same words are not the same turn.
+    const impossible = `7.${Number.MAX_SAFE_INTEGER}.${crypto.randomUUID()}`;
+    expect((await cancelEarly(impossible)).ok).toBe(false);
+    await expect(grant('test', impossible)).rejects.toThrow();
+    const aborted = next();
+    expect((await cancelEarly(aborted)).ok).toBe(true);
+    await expect(grant('test', aborted)).rejects.toThrow();
+    for (const cancelled of [false, true]) {
+      const earlier = next(), later = next();
+      let resume!: () => void;
+      const delayed = new Promise<void>(resolve => { resume = resolve; });
+      const controlsNow = await registry.getManagementControls();
+      vi.spyOn(registry, 'getManagementControls').mockImplementationOnce(async () => { await delayed; return controlsNow; });
+      const late = grant('test', earlier);
+      const newest = await grant('install', later);
+      if (cancelled) expect((await cancelEarly(later)).ok).toBe(true);
+      resume();
+      await expect(late).rejects.toThrow();
+      await expect(grant('test', later)).rejects.toThrow();
+      await cancelEarly(earlier);
+      const bound = await registry.readAgentRequest({ ...ref, requestHash, submission: later });
+      if (cancelled) expect(bound).toBeNull();
+      else expect(bound).toMatchObject({ id: newest.id, scope: { through: 'install', inference: false } });
+    }
     let id = (await grant('install')).id;
     const first = await build(), fix = await build(true);
     const context = { exports: { OperatorRuntimeCapability: () => ({}) }, waitUntil: (work: Promise<unknown>) => { void work; } } as unknown as ExecutionContext;
     const send = async (action: string, revision = 0, body: unknown = {}, digest = first.digest, owner = ref) => {
       const multipart = body instanceof FormData;
       const response = await handleAgentLifecycle(new Request(`https://operator.internal/v1/private/${action}`, { method: 'POST',
-        headers: { 'x-codeflare-request': requestHash, ...(action === 'status' ? {} : { 'x-codeflare-grant': id,
+        headers: { 'x-codeflare-request': requestHash, 'x-codeflare-submission': submission, ...(action === 'status' ? {} : { 'x-codeflare-grant': id,
           'x-codeflare-revision': String(revision), 'x-codeflare-build': digest }), ...(multipart ? {} : { 'content-type': 'application/json' }) },
         body: multipart ? body : JSON.stringify(body) }), env, owner, context);
       const text = await response.text();
@@ -103,7 +136,11 @@ it.each(['enterprise', 'onboarding'])('REQ-OPERATOR-043/045/070/075/099: reconci
       return { status: response.status, data: JSON.parse(text) };
     };
     expect((await prompt(hash)).status).toBe(403);
-    expect((await send('status')).data).toMatchObject({ id, revision: 0, compiler });
+    expect((await send('status')).data).toMatchObject({ id, revision: 0, compiler, scope: { inference: false } });
+    const active = submission;
+    submission = aborted;
+    expect((await send('status')).status).toBe(403);
+    submission = active;
     expect((await send('status', 0, {}, first.digest, { ...ref, email: 'other@example.test' })).status).toBe(403);
     expect((await send('status', 0, {}, first.digest, { ...ref, sessionId: 'othersession' })).status).toBe(403);
     expect((await send('test', 0, { invocation: {} })).status).not.toBe(200);
@@ -113,6 +150,9 @@ it.each(['enterprise', 'onboarding'])('REQ-OPERATOR-043/045/070/075/099: reconci
     const current = id; id = original;
     expect((await send('install', 0, first.files)).status).not.toBe(200);
     id = current;
+    const requiresModel = await build(false, true);
+    expect((await send('install', 0, requiresModel.files, requiresModel.digest)).status).not.toBe(200);
+    expect((await send('status')).data).toMatchObject({ id, revision: 0, scope: { inference: false } });
     expect((await send('install', 0, fix.files)).status).not.toBe(200);
     expect((await send('install', 0, first.files)).status).toBe(200);
     const installed = (await send('status')).data;
@@ -135,6 +175,8 @@ it.each(['enterprise', 'onboarding'])('REQ-OPERATOR-043/045/070/075/099: reconci
     expect((await send('test', 3, { invocation: {} })).status).not.toBe(200);
     expect((await send('result', 3)).data).toMatchObject({ activityId: run, executionStatus: 'failed', diagnostics: { unresolved: 1 } });
     expect((await send('repair', 3, fix.files, fix.digest)).status).not.toBe(200);
+    expect((await send('status')).data).toMatchObject({ installationId: installed.installationId, revision: 3, build: first.digest, activityId: run });
+    expect(started).toEqual([run]);
     repairable = true;
     expect((await send('repair', 3, fix.files, fix.digest)).data).toMatchObject({ installationId: installed.installationId, revision: 4, enabled: false, build: fix.digest });
     expect((await registry.getManagementInstallation(installed.installationId, grantOwner))).toMatchObject({ ok: true, value: { configurationJson: JSON.stringify(configuration) } });

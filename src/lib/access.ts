@@ -395,7 +395,7 @@ export function canManageOperator(
 }
 
 /** Registration may use global eligibility, but must not derive it from a submitted operator ACL. */
-export function hasOperatorManagementEligibility(human: VerifiedHumanAccessClaims, eligibility: OperatorGrant | null | undefined): boolean {
+function hasOperatorManagementEligibility(human: VerifiedHumanAccessClaims, eligibility: OperatorGrant | null | undefined): boolean {
   return eligibility && 'mode' in eligibility ? inOperatorAudience(human, eligibility as OperatorAudience)
     : resolveOperatorGrant(human, { managers: eligibility ?? undefined }, 'manager');
 }

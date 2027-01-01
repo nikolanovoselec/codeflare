@@ -1,4 +1,4 @@
-import { For, Show, createEffect, createSignal, onCleanup, type Component } from 'solid-js';
+import { For, Show, createEffect, createSignal, flush, onCleanup, type Component } from 'solid-js';
 import { mdiArrowRight, mdiAutoFix, mdiCheckCircleOutline, mdiChevronLeft, mdiChevronRight, mdiCogOutline, mdiLockOutline, mdiMagnify,
   mdiPlus, mdiRefresh, mdiShieldCheckOutline, mdiShieldOutline, mdiTagOutline } from '@mdi/js';
 import { activateCatalogRelease, listPublishedReleases, type CatalogCard } from '../api/operator-management';
@@ -58,12 +58,13 @@ const OperatorCatalog: Component<{ initialRelease?: string; locked: (value: bool
     const { installed, revision, publicationRevision, controlsRevision, operatorId } = item;
     if (installed && !replacing(item)) { props.configure(installed.id); return; }
     if (installed && !reviewed()) return;
-    setPending(true); props.locked(true);
+    // Publish both guards before another same-turn click or dismissal can run.
+    setPending(true); props.locked(true); flush();
     try {
       const result = await activateCatalogRelease(item.releaseId, { operatorId, revision, publicationRevision, controlsRevision,
         ...(installed && { replace: { id: installed.id, revision: installed.revision, reviewed: true as const } }) });
       if (result.revision !== (installed?.revision ?? 0) + 1 || installed && result.id !== installed.id) throw new Error('Unconfirmed change');
-      if (alive) { props.locked(false); props.configure(result.id); }
+      if (alive) props.configure(result.id);
     } catch { if (alive) setConflict(true); }
     finally { if (alive) { props.locked(false); setPending(false); } }
   };

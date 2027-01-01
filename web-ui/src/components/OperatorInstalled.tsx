@@ -132,9 +132,9 @@ type SettingsProps = { item: InstalledOperator; blocked: boolean; onPending: (pe
 const PersonalSettings: Component<SettingsProps & { configure?: boolean }> = props => {
   const id = createUniqueId();
   const [expanded, setExpanded] = createSignal(!!props.configure && !!props.item.application?.configurationSchema);
-  const { data: settings, loading, failed } = createRequest(() => expanded() ? props.item.id : null, getPersonalSettings);
   const [configuration, setConfiguration] = createSignal<Record<string, unknown>>({});
-  createEffect(settings, value => { setConfiguration(structuredClone(value?.configuration ?? {})); });
+  const { data: settings, loading, failed } = createRequest(() => expanded() ? props.item.id : null, getPersonalSettings,
+    value => setConfiguration(structuredClone(value.configuration)));
   const [error, setError] = createSignal('');
   const current = () => settings()?.revision === props.item.revision && !loading() && !failed();
   const locked = () => props.blocked || !!error();
@@ -234,6 +234,8 @@ const ManualRun: Component<Props & { item: InstalledOperator; back: () => void }
   const { data: preview, loading: previewLoading, failed: previewFailed } = createRequest(() => props.item.id, getInstallationActivityPreview);
   const [invocation, setInvocation] = createSignal<Record<string, unknown>>({});
   let inputForm: HTMLFormElement | undefined;
+  let back: HTMLButtonElement | undefined;
+  onSettled(() => { back?.focus(); });
   const [attempted, setAttempted] = createSignal(false);
   const [pending, setPending] = createSignal(false);
   const [message, setMessage] = createSignal('');
@@ -273,7 +275,7 @@ const ManualRun: Component<Props & { item: InstalledOperator; back: () => void }
     } finally { setPending(false); }
   };
   return <div class="operator-dropdown-body operator-manual-review">
-    <button type="button" class="operator-back-action" disabled={pending() || !!preparedId() && !observed()} onClick={props.back}><Icon path={mdiChevronLeft} size={18} aria-hidden="true" />Back to My Operators</button>
+    <button ref={back} type="button" class="operator-back-action" disabled={pending() || !!preparedId() && !observed()} onClick={props.back}><Icon path={mdiChevronLeft} size={18} aria-hidden="true" />Back to My Operators</button>
     <h3>Start a manual run</h3>
     <p>Review one invocation. Automatic scheduling is a separate setting.</p>
     <Show when={!previewLoading()} fallback={<p role="status">Loading invocation…</p>}>
@@ -411,7 +413,7 @@ const OperatorInstalled: Component<Props> = props => {
                 installationId={item.id} revision={item.revision} recovery={item.application!.recovery!}
                 blocked={pending()} onPending={changePending} /></Show>
               <Show when={item.application?.controlVersion === 1}>
-                <button type="button" class="operator-primary-action" disabled={pending() || !item.canInvoke || !item.enabled || !item.approved || !!item.restriction}
+                <button type="button" data-run-once={item.id} class="operator-primary-action" disabled={pending() || !item.canInvoke || !item.enabled || !item.approved || !!item.restriction}
                   onClick={() => { if (!pending() && item.canInvoke && item.enabled && item.approved && !item.restriction && item.application?.controlVersion === 1) setSelected(item); }}><Icon path={mdiPlay} size={16} aria-hidden="true" />Run once</button>
               </Show>
             </footer>
@@ -432,7 +434,11 @@ const OperatorInstalled: Component<Props> = props => {
     <div class="operator-dropdown-actions"><small>{error() ? 'Update unavailable' : loadedAt() ? `Updated ${formatOperatorTime(loadedAt()!)}` : 'Waiting for update'}</small>
       <button type="button" aria-label="Refresh installations" disabled={pending() || loading()} onClick={refresh}><Icon path={mdiRefresh} size={16} aria-hidden="true" />Refresh</button>
     </div></></Show>}>
-    {item => <ManualRun {...props} item={item()} opened={id => { setSelected(undefined); props.opened(id); }} back={() => setSelected(undefined)} />}
+    {item => <ManualRun {...props} item={item()} opened={id => { setSelected(undefined); props.opened(id); }} back={() => {
+      const id = item().id;
+      setSelected(undefined);
+      queueMicrotask(() => inventory?.querySelector<HTMLButtonElement>(`[data-run-once="${id}"]`)?.focus());
+    }} />}
   </Show>}>
     {item => <OperatorSubmission item={item()} pending={changePending} close={message => {
       const id = item().id;

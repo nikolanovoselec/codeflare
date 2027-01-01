@@ -144,7 +144,7 @@ describe('REQ-OPERATOR-067: administrator publication', () => {
     await waitFor(() => expect(disable()).toBeEnabled());
     await fireEvent.click(disable());
     await waitFor(() => expect(commands[2]).toMatchObject({ publicationRevision: 2, audience: { mode: 'nobody', users: [], groups: [] } }));
-    expect(await panel().findByRole('button', { name: 'Choose audience' })).toBeEnabled();
+    await waitFor(() => expect(panel().getByRole('button', { name: 'Choose audience' })).toBeEnabled());
   });
 });
 

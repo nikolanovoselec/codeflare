@@ -10,6 +10,7 @@ import PiWebSwitchControls from './PiWebSwitchControls';
 import VibeButtonLabels from './VibeButtonLabels';
 import { bindVibeEnter } from '../lib/vibe-enter';
 import { delegateDirectRequest } from '../api/operator-creation';
+import { bindOperatorSend } from '../lib/operator-creation';
 
 export type ChatPanelSize = { compactHeight?: number; expanding?: boolean };
 
@@ -259,7 +260,8 @@ function StockChatFrame(props: ConversationFeedback & {
     if (!shell) return;
     const submit = (event: Event) => {
       if (!event.isTrusted || !sessionStore.operatorsAvailable || document.hidden || !shell.host.isConnected) return;
-      const editor = shell.querySelector('main.chat-view > conversation-layout [slot="composer"] prompt-editor');
+      const editor = shell.querySelector<Element & Parameters<typeof bindOperatorSend>[0]>(
+        'main.chat-view > conversation-layout [slot="composer"] prompt-editor');
       if (!editor || !event.composedPath().includes(editor)) return;
       const button = editor.shadowRoot?.querySelector<HTMLButtonElement>('[data-composer-action="send"]');
       if (!button || button.disabled || button.getAttribute('aria-disabled') === 'true') return;
@@ -271,7 +273,12 @@ function StockChatFrame(props: ConversationFeedback & {
       }
       const editorBody = editor.shadowRoot?.querySelector<HTMLElement>('.cm-content[contenteditable="true"]');
       const text = editorBody?.innerText?.trim();
-      if (text) void delegateDirectRequest(props.sessionId, props.generation, text).catch(() => { /* No grant: the lifecycle stays closed. */ });
+      if (text && typeof editor.onSend === 'function') {
+        const { sessionId, generation } = props;
+        bindOperatorSend(editor, text, generation, submission => {
+          void delegateDirectRequest(sessionId, generation, text, submission).catch(() => { /* No grant: the lifecycle stays closed. */ });
+        }, event);
+      }
     };
     shell.addEventListener('keydown', submit, true);
     shell.addEventListener('click', submit, true);

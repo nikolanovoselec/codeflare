@@ -275,7 +275,7 @@ describe('generic execution binding and atomic retirement', () => {
       if (name === 'foreign-audiences') state.executionContext.owner.audiences = ['foreign'];
       if (name === 'foreign-installation') state.intent.installationId = 'foreign';
       if (name === 'foreign-operator') state.executionContext.operatorId = 'foreign';
-      if (name === 'foreign-source') f.authority.current.sourceRepositoryId++;
+      if (name === 'foreign-source') f.authority.current.sourceRepositoryId = 24;
       if (name === 'foreign-activity') f.authority.original.activityId = 'foreign';
       if (name === 'foreign-binding') await f.native.storage.put('prospective-admission', 'foreign');
       if (name === 'foreign-retirement') await f.native.storage.put('application:retirement', 'foreign');
@@ -447,7 +447,7 @@ async function applicationReport(f: Fixture, rows: string[], failedOrdinal: numb
     if (fault === 'revoked during completion') authorized = false;
     return Response.json(decision);
   } }) as unknown as Fetcher }) };
-  Object.assign(environment, { LOADER: loader,
+  Object.assign(environment, { LOADER: loader, ENTERPRISE_MODE: 'active',
     KV: { get: async (key: string) => authorized && key === `user:${human.email}` ? JSON.stringify({ role: 'admin' }) : null },
     OPERATOR_ACTIVITY: { getByName: () => f.activity, idFromName: environment.OPERATOR_ACTIVITY!.idFromName },
     OPERATOR_REGISTRY: { getByName: () => ({ getOwnedActivity: registry.getOwnedActivity,
@@ -763,7 +763,7 @@ describe('REQ-OPERATOR-230: recover the original private assessment', () => {
             : { kind: 'complete', checkpoint: null, result: { rows: ['A unavailable'] } });
         } }) as unknown as Fetcher };
       } };
-      Object.assign(environment, { LOADER: loader,
+      Object.assign(environment, { LOADER: loader, ENTERPRISE_MODE: 'active',
         KV: { get: async (key: string) => allowed && key === `user:${human.email}` ? JSON.stringify({ role: 'admin' }) : null },
         OPERATOR_REGISTRY: { getByName: () => ({ getOwnedActivity: registry.getOwnedActivity,
           upsertOwnedActivity: registry.upsertOwnedActivity, getManagementAdmission: registry.getManagementAdmission,

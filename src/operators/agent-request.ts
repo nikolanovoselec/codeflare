@@ -13,18 +13,27 @@ const repository = z.string().max(201).regex(/^[a-z0-9_.-]+\/[a-z0-9_.-]+$/).ref
   name.split('/').every(part => part !== '.' && part !== '..'));
 const repositories = z.array(repository).max(128);
 const steps = ['install', 'configure', 'enable', 'test'] as const;
-export const requestScope = z.strictObject({ through: z.enum(steps), inference: z.boolean(), repositories,
+const requestScope = z.strictObject({ through: z.enum(steps), inference: z.boolean(), repositories,
   writeRepositories: repositories, portalTools: z.array(portalTool).max(32),
   httpHosts: z.array(z.string().max(253).regex(/^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+$/)).max(128),
 }).refine(value => value.writeRepositories.every(name => value.repositories.includes(name)));
-export const requestGrant = z.strictObject({ generation, requestHash, scope: requestScope, text: z.string().trim().min(1).max(4096).optional() });
+// The browser's order is only a freshness fence. Identity, grant ID and expiry come from the parent.
+export const submissionKey = z.string().regex(/^[1-9]\d{0,15}\.\d{16}\.[a-f0-9-]{36}$/)
+  .refine(key => {
+    const [sessionGeneration, sequence, nonce] = key.split('.');
+    // A forged far-future cancellation must not fence this workspace for its entire lifetime.
+    return Number.isSafeInteger(Number(sessionGeneration)) && Number.isSafeInteger(Number(sequence))
+      && Number(sequence) <= (Date.now() + 60_000) * 1000 && z.uuid().safeParse(nonce).success;
+  });
+export const requestGrant = z.strictObject({ generation, requestHash, submission: submissionKey, scope: requestScope,
+  text: z.string().trim().min(1).max(4096).optional() }).refine(input => input.submission.startsWith(`${input.generation}.`));
 export const agentBinding = z.strictObject({ id: z.uuid(), sessionId: z.string().regex(SESSION_ID_PATTERN),
   generation, bucket: z.string().min(1).max(512) });
 export type AgentBinding = z.infer<typeof agentBinding>;
 export type AgentScope = z.infer<typeof requestScope>;
 export type AgentStep = typeof steps[number];
 export interface AgentRequest extends AgentBinding {
-  requestHash: string; scope: AgentScope; ciphertext: string; expiresAt: number; ownerKey: string; controlsRevision: number;
+  requestHash: string; submission: string; scope: AgentScope; ciphertext: string; expiresAt: number; ownerKey: string; controlsRevision: number;
   revision: number; installationId?: string; build?: string; activityId?: string;
 }
 export function allowsStep(scope: AgentScope, step: AgentStep) {

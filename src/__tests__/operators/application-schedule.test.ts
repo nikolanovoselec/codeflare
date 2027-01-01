@@ -8,6 +8,7 @@ import { env as pool, runInDurableObject } from 'cloudflare:test';
 import { OperatorActivity } from '../../operators/activity';
 import { parseOperatorManifest } from '../../operators/distribution';
 import type { OperatorLoaderBinding } from '../../operators/loader';
+import { clientSource } from '../../../scripts/operator-package/dispatcher-runtime.mjs';
 import { releaseBriefEntry, releaseBriefPackage } from './fixtures/release-brief';
 import type { Env } from '../../types';
 import { activateApplicationSchedule, applicationScheduleStatus, retirePersonalSchedule, runApplicationSchedules,
@@ -75,7 +76,8 @@ interface ActivityView {
   startCapability?: string;
 }
 
-function fixture(bundle: ReturnType<typeof normalDispatcherBundle> | ReturnType<typeof releaseBriefPackage>['bundle'] = releaseBriefPackage().bundle) {
+function fixture(bundle: ReturnType<typeof normalDispatcherBundle> | ReturnType<typeof releaseBriefPackage>['bundle'] = releaseBriefPackage().bundle,
+  kv?: ReturnType<typeof createMockKV>) {
   const storage = new Storage();
   const bytes = new TextEncoder().encode(JSON.stringify(bundle));
   const selection: ManagementExecutionSelection = {
@@ -114,7 +116,7 @@ function fixture(bundle: ReturnType<typeof normalDispatcherBundle> | ReturnType<
   const pending: Promise<unknown>[] = [];
   const resolve = async (): Promise<OperatorRegistryResult<ManagementExecutionSelection>> => ({ ok: true, value: structuredClone(selection) });
   const env: Env = { ENTERPRISE_MODE: 'active', ENCRYPTION_KEY: btoa('s'.repeat(32)), LOADER: {},
-    KV: { get: async (key: string) => {
+    KV: kv ?? { get: async (key: string) => {
       if (unavailable) throw new Error('KV transport unavailable');
       const role = roles.get(key.slice('user:'.length));
       afterRoleRead?.();
@@ -225,12 +227,11 @@ describe('application-only release brief', () => {
   });
   it.each(['group', 'account', 'schedule', 'use', 'automation', 'revision', 'owner', 'expiry', 'lost acknowledgment'])(
     'REQ-OPERATOR-061/216: a personal timer uses the owner without a workspace and fails closed on %s', async fault => {
-      const f = fixture();
+      const kv = createMockKV();
+      const f = fixture(undefined, kv);
       const consent = authority();
       const key = await operatorOwnerKey(consent.human);
-      const kv = createMockKV();
       kv._set(`user:${consent.human.email}`, { role: 'user', subscriptionTier: 'standard' });
-      f.context.env.KV = kv;
       let member = true;
       vi.stubGlobal('fetch', async () => Response.json({ user_uuid: consent.human.subject, email: consent.human.email,
         groups: member ? [{ id: 'verified-invokers' }, { id: 'never-delegated' }] : [] }));
@@ -407,7 +408,8 @@ describe('application-only release brief', () => {
         const decisions: unknown[] = [];
         const loader: OperatorLoaderBinding = { load: code => ({ getEntrypoint: () => ({ fetch: async (request: Request) => {
           received.push(await request.clone().json());
-          if (code.mainModule !== f.bundle.mainModule || hash(code.modules) !== hash(f.bundle.modules)) throw Error('Wrong application');
+          expect(code.mainModule).toBe(f.bundle.mainModule);
+          expect(code.modules).toEqual({ ...f.bundle.modules, 'codeflare-dispatcher-v1.js': { js: clientSource } });
           const decision = await releaseBriefEntry(request);
           decisions.push(await decision.clone().json());
           return decision;

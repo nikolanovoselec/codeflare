@@ -1105,7 +1105,7 @@ describe('native provider authorization and compat dispatch', () => {
         profile: 'dispatcher', application: { controlVersion: 1 }, inputSchema: { type: 'object' }, outputSchema: { type: 'object' },
         requiredCapabilities: ['inference', 'fetch'],
         artifact: { path: '/operator-bundle.json', sha256: 'a'.repeat(64) } }) };
-    const environment = { ENCRYPTION_KEY: encryption, AIG_GATEWAY_URL: GATEWAY, AIG_TOKEN,
+    const environment = { ENTERPRISE_MODE: 'active', ENCRYPTION_KEY: encryption, AIG_GATEWAY_URL: GATEWAY, AIG_TOKEN,
       KV: { get: async (key: string, type?: string) => type === 'json' && kv[key] ? JSON.parse(kv[key]) : kv[key] ?? null },
       OPERATOR_REGISTRY: { getByName: () => ({ resolveManagementExecution: async () => ({ ok: true, value: selection }) }) },
     } as unknown as Env;
@@ -1115,7 +1115,7 @@ describe('native provider authorization and compat dispatch', () => {
     vi.spyOn(access, 'loadEnterpriseRouteConfig').mockResolvedValue({ piDefaultSource: 'managed', allowPersonalPiProviders: true, routeCatalog: [fixture.handle], defaultRoute: fixture.handle, defaultReasoning: 'medium',
       routeContextWindows: {}, routeReasoningLevels: {}, modelDisplayNames: {} });
     const parentExports = { LlmInterceptor: ({ props }: { props: any }) => makeInterceptor(
-      { __kv: kv, ENCRYPTION_KEY: encryption, OPERATOR_ACTIVITY: { getByName: (id: string) => ({
+      { __kv: kv, ENTERPRISE_MODE: environment.ENTERPRISE_MODE, ENCRYPTION_KEY: encryption, OPERATOR_ACTIVITY: { getByName: (id: string) => ({
         dispatcherModelEgressCurrent: async () => id === props.operatorInference.activityId ? profile : null }) } } as unknown as Partial<Env>, props, (key, value) => { kv[key] = value; }),
     } as unknown as Parameters<typeof forwardDispatcherSdkHttp>[0]['exports'];
     const inference = async (activityId: string, messages: unknown[]) => {

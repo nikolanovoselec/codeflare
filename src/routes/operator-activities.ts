@@ -19,9 +19,9 @@ import { authenticateRequest, canInvokeOperator, canManageOperator, operatorRigh
   observeOperatorAccessIdentity, parseAccessGroups } from '../lib/access';
 import { loadDispatcherRoutes, operatorDeployment, requireOperatorPrincipal, recheckOperatorSession, type OperatorPrincipal } from '../lib/operator-identity';
 import { AppError, ValidationError } from '../lib/error-types';
-import { operatorOwnerKey, type OperatorBrowserSummary } from '../operators/browser-activity';
+import { browserDetail, operatorOwnerKey, type OperatorBrowserSummary } from '../operators/browser-activity';
 import type { ManagementControls, ManagementExecutionSelection, OperatorRegistry, OperatorRegistryResult } from '../operators/registry';
-import type { OperatorActivity, RetiredEffectReceipts } from '../operators/activity';
+import type { RetiredEffectReceipts } from '../operators/activity';
 import { parseJsonBody } from '../lib/request-helpers';
 import { bindOperatorRuntimeCapability, prepareOperatorActivity, runOperatorActivity } from '../operators/orchestrator';
 
@@ -519,10 +519,6 @@ app.post('/automatic/deactivation', async c => {
 async function owned(registry: DurableObjectStub<OperatorRegistry>, ownerKey: string, activityId: string) {
   if (!ID.test(activityId)) return null;
   return registry.getOwnedActivity(ownerKey, activityId);
-}
-async function browserDetail(stub: DurableObjectStub<OperatorActivity>,
-  options?: { effectReceipts: true; receiptAfter?: number }): Promise<BrowserDetail | null> {
-  return await stub.getBrowserDetail(options) as BrowserDetail | null;
 }
 
 async function handleBrowserDetail(c: Context<ActivityRouteEnv>, resultOnly: boolean) {

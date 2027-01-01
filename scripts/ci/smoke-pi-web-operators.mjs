@@ -47,6 +47,8 @@ window.fetch = async (input, init) => {
       case '/api/operator-activities/installations': return json({ items: url.searchParams.has('focus') ? [copy] : [privateCopy],
         cursor: null, canImportLocal: true, canImportGithub: true });
       case '/api/operator-activities/installations/copy-1/settings': return json({ revision: 1, configuration: { repository: 'acme/web', automatic: false } });
+      case '/api/operator-activities/installations/copy-2/preview': return json({ name: privateCopy.name, version: privateCopy.version,
+        revision: privateCopy.revision, guidedAssessment: false, guidedMode: null, application: privateCopy.application, description: submission.description });
       case '/api/operator-activities/installations/copy-2/submission': return json({ ...submission, releaseId: 'release-2', submissionRevision: 0, status: 'draft', published: false });
       case '/api/operator-management/options': return json({ users: [], groups: [{ issuer: 'https://access.example.test', id: 'Engineering' }],
         capabilities: submission.capabilities, resourceProfileIds: [], ceiling: { capabilities: submission.capabilities, resourceProfileIds: [] } });
@@ -106,10 +108,16 @@ window.operators = async step => {
       await button('Review test');
       break;
     case 'create': {
+      const launch = await button('Run once');
+      launch.focus();
+      launch.click();
+      await waitFor(() => check(document.activeElement === ui.getByRole('button', { name: 'Back to My Operators' }), 'Manual review lost focus'));
+      (await button('Cancel')).click();
+      await waitFor(() => check(document.activeElement === ui.getByRole('button', { name: 'Run once' }), 'Cancel lost the originating installation'));
       (await button('Create with Codeflare')).click();
       const field = await ui.findByLabelText('Describe your Operator');
       await fireEvent.input(field, { target: { value: 'Create a private CI watch for acme/api. Read only. Test it once.' } });
-      check(!(await button('Send to Codeflare')).disabled, 'Running Pi session not selectable');
+      await waitFor(() => check(!ui.getByRole('button', { name: 'Send to Codeflare' }).disabled, 'Running Pi session not selectable'));
       break;
     }
     case 'import':
@@ -151,9 +159,9 @@ window.operators = async step => {
       (await button('Approve local-123456789abc')).click();
       await waitFor(() => check(!ui.getByRole('button', { name: 'Choose audience' }).disabled, 'Missing choices'));
       (await button('Choose audience')).click();
-      ui.getByRole('radio', { name: 'Selected users or groups' }).click();
+      (await ui.findByRole('radio', { name: 'Selected users or groups' })).click();
       (await ui.findByRole('checkbox', { name: /Engineering/ })).click();
-      check(!(await button('Publish to Catalog')).disabled, 'Selected audience not accepted');
+      await waitFor(() => check(!ui.getByRole('button', { name: 'Publish to Catalog' }).disabled, 'Selected audience not accepted'));
       check(writes.join('|') === 'POST /api/operator-activities/catalog/release-1/activate|POST /api/operator-management/submissions/submission-1', 'Unexpected changes: ' + writes);
       break;
     default: throw Error('Unknown view');

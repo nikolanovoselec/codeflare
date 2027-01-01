@@ -6,16 +6,50 @@ const explicit = (text: string, label: string) => text.split(/\r?\n/).flatMap(li
 });
 export function operatorScope(input: string) {
   const text = input.trim();
-  if (!text || text.length > 4096 || /\b(?:build|code|plan|draft|design|source|implement|local)[ -]only\b|\bonly (?:build|plan|draft|implement|generate|write)\b|\bkeep (?:it|this) local\b/i.test(text)
-    || /\b(?:do not|don['’]t|never|without|skip|no) (?:install|activat|enabl|test|run|deploy|execut|configur)/i.test(text)) return null;
+  // Only an unambiguous single upper bound can narrow working delivery. Read-only and
+  // no-AI constrain resources, not the number of lifecycle steps.
+  const intent = text.replace(/\bread[ -]only\b|\b(?:no|without) (?:ai|inference|model)\b/gi, '');
+  const bounds = [...intent.matchAll(/\b(?:(install|configure|enable|activate) only|only (install|configure|enable|activate))\b/gi)];
+  const remaining = bounds.length ? intent.replace(bounds[0][0], '') : intent;
+  if (!text || text.length > 4096 || bounds.length > 1
+    || /\b(?:only|disabled|inactive|uninstalled|unconfigured|off|nothing else|just|except|unless|before|wait|stop|later|hold|ask me|not|never|without|skip|no|don['’]t)\b/i.test(remaining)
+    || /\b(?:keep (?:it|this) local|(?:i will|i['’]ll|let me) (?:install|configure|activate|enable|test|run))\b/i.test(remaining)) return null;
   const writeRepositories = explicit(text, 'github writes').map(name => name.toLowerCase());
   if (writeRepositories.some(name => !repository.test(name)) || writeRepositories.length && /\bread[ -]only\b/i.test(text)) return null;
   const repositories = [...new Set([...text.matchAll(/(?:^|[\s`(]|https:\/\/github\.com\/)([a-z0-9_-][a-z0-9_.-]*\/[a-z0-9_-][a-z0-9_.-]*)(?=$|[\s`,;:!?)])/gi)]
     .map(match => match[1].replace(/\.$/, '').toLowerCase()).concat(writeRepositories))];
-  const through = /\b(?:install only|only install)\b/i.test(text) ? 'install' : /\b(?:configure only|only configure)\b/i.test(text) ? 'configure'
-    : /\b(?:(?:activate|enable) only|only (?:activate|enable))\b/i.test(text) ? 'enable' : 'test';
+  const bound = (bounds[0]?.[1] ?? bounds[0]?.[2])?.toLowerCase();
+  const through = bound === 'install' || bound === 'configure' ? bound : bound ? 'enable' : 'test';
   return { through, repositories, writeRepositories, inference: !/\b(?:no|without) (?:ai|inference|model)\b/i.test(text),
     httpHosts: explicit(text, 'https hosts').map(host => host.toLowerCase()), portalTools: explicit(text, 'portal tools') };
+}
+
+// Freeze order at the user gesture, before hashing, network requests or session checks.
+let lastSubmission = 0;
+export function newOperatorSubmission(generation: number) {
+  lastSubmission = Math.max(lastSubmission + 1, Math.floor((performance.timeOrigin + performance.now()) * 1000));
+  return `${generation}.${lastSubmission}.${crypto.randomUUID()}`;
+}
+
+// A trusted click or key alone isn't a submission (e.g. completion selection). Bind only
+// the matching synchronous send; never edit a draft or attach to a later callback.
+export function bindOperatorSend(editor: { onSend?: (text: string, ...args: unknown[]) => unknown }, text: string,
+  generation: number, delegate: (submission: string) => void, gesture: Event) {
+  const original = editor.onSend;
+  if (!original || !directOperatorRequest(text)) return;
+  const restore = () => { if (editor.onSend === send) editor.onSend = original; };
+  function send(value: string, ...args: unknown[]) {
+    restore();
+    if (!gesture.eventPhase || value !== text || args.some(arg => arg !== undefined)) return original!.call(editor, value, ...args);
+    const submission = newOperatorSubmission(generation);
+    const result = original!.call(editor, `${text}\n[codeflare-request:${submission}]`, ...args);
+    // Pi Web returns false for a rejected or undispatched prompt. A receipt must refer to this send.
+    void Promise.resolve(result).then(accepted => { if (accepted === true) delegate(submission); }, () => {});
+    return result;
+  }
+  editor.onSend = send;
+  // Native dispatch may run microtasks between capture and the editor's target listener.
+  setTimeout(restore, 0);
 }
 
 // Use one opening vocabulary in both writers. Code can discard unrelated input as soon as the prefix differs.

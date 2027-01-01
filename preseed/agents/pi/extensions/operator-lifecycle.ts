@@ -13,11 +13,12 @@ type Context = { cwd: string; sessionManager: { getSessionId(): string; getHeade
 type CommandContext = Context & { isIdle(): boolean; sendUserMessage?(text: string): Promise<void>; hasUI?: boolean;
   ui: { notify(text: string, type: 'warning'): void; getEditorText?(): string;
     onTerminalInput?(listener: (chunk: string) => { consume: boolean } | undefined): () => void } };
-type Pi = { registerTool(tool: unknown): void; on(event: string, handler: (event: { source?: string; text?: string; aborted?: boolean }, ctx: CommandContext) => Promise<void>): void;
+type Pi = { registerTool(tool: unknown): void; on(event: string, handler: (event: { source?: string; text?: string; aborted?: boolean }, ctx: CommandContext) => Promise<void | { action: 'transform'; text: string }>): void;
   registerCommand?(name: string, command: { description: string; handler: (args: string, ctx: CommandContext) => Promise<void> }): void;
   sendUserMessage?(text: string): void };
 type Pin = { id: string; revision: number; build?: string; activityId?: string };
-type Turn = { hash: string; session: string; pin?: Pin; pendingBuild?: string; uncertain?: boolean; busy?: boolean; controller: AbortController };
+const validSubmission = /^[1-9]\d{0,15}\.\d{16}\.[a-f0-9-]{36}$/;
+type Turn = { hash: string; submission: string; session: string; pin?: Pin; pendingBuild?: string; uncertain?: boolean; busy?: boolean; controller: AbortController };
 const message = (text: string) => ({ content: [{ type: 'text' as const, text }], details: {} });
 
 async function upload(cwd: string, directory: string) {
@@ -47,8 +48,8 @@ async function upload(cwd: string, directory: string) {
 export function registerOperatorLifecycle(pi: Pi, send: typeof fetch = fetch) {
   let active: Turn | undefined;
   async function request(turn: Turn, action: Action, signal: AbortSignal, payload?: unknown, build?: string) {
-    const headers = new Headers({ 'x-codeflare-request': turn.hash });
-    if (action !== 'status') {
+    const headers = new Headers({ 'x-codeflare-request': turn.hash, 'x-codeflare-submission': turn.submission });
+    if (action !== 'status' && (action !== 'cancel' || turn.pin)) {
       if (!turn.pin) throw Error('No current pin');
       headers.set('x-codeflare-grant', turn.pin.id);
       headers.set('x-codeflare-revision', String(turn.pin.revision));
@@ -72,54 +73,68 @@ export function registerOperatorLifecycle(pi: Pi, send: typeof fetch = fetch) {
     const turn = active;
     active = undefined;
     turn?.controller.abort();
-    if (turn?.pin) await request(turn, 'cancel', AbortSignal.timeout(5000)).catch(() => undefined);
+    if (turn) await request(turn, 'cancel', AbortSignal.timeout(5000)).catch(() => undefined);
   };
   let detach: (() => void) | undefined;
   let handoff = 0;
   const deliver = async (args: string, ctx: CommandContext, terminal = false) => {
-    const hash = args.trim();
+    const [hash, submission, extra] = args.trim().split(' ');
     const session = ctx.sessionManager.getSessionId();
     const epoch = ++handoff;
     const ready = () => epoch === handoff && ctx.isIdle() && ctx.sessionManager.getSessionId() === session
       && !ctx.sessionManager.getHeader?.()?.parentSession && (!terminal || ctx.ui.getEditorText?.() === '');
     try {
-      if (!/^[a-f0-9]{64}$/.test(hash) || !ready()) throw Error();
+      if (!/^[a-f0-9]{64}$/.test(hash) || !validSubmission.test(submission) || extra !== undefined || !ready()) throw Error();
       const response = await send('https://operator.internal/v1/private/prompt', { method: 'POST', credentials: 'omit', redirect: 'error',
-        headers: { 'x-codeflare-request': hash }, signal: AbortSignal.timeout(15000) });
+        headers: { 'x-codeflare-request': hash, 'x-codeflare-submission': submission }, signal: AbortSignal.timeout(15000) });
       if (!response.ok) throw Error();
       const { id, text } = await response.json() as { id: string; text: string };
       if (sha(text) !== hash || !ready() || active?.pin?.id === id) throw Error();
       await revoke();
       if (!ready()) throw Error();
-      active = { session, hash, pin: { id, revision: 0 }, controller: new AbortController() };
+      active = { session, hash, submission, pin: { id, revision: 0 }, controller: new AbortController() };
       const prompt = `Create a private Codeflare Operator. Use operator-authoring and operator_lifecycle within this request only:\n\n${text}`;
       if (ctx.sendUserMessage) await ctx.sendUserMessage(prompt);
       else if (pi.sendUserMessage) pi.sendUserMessage(prompt);
       else throw Error();
     } catch {
       if (epoch !== handoff) return;
-      if (active?.hash === hash) await revoke();
+      if (active?.submission === submission) await revoke();
       ctx.ui.notify('Private request not confirmed. Check My Operators before resubmitting.', 'warning');
     }
   };
   pi.registerCommand?.('operator-request', { description: 'Open a private request from My Operators', handler: deliver });
+  let direct: string | undefined;
   pi.on('session_start', async (_event, ctx) => {
+    direct = undefined;
     detach?.();
     if (!ctx.hasUI || ctx.sessionManager.getHeader?.()?.parentSession) return;
     // Pi TUI buffers DCS frames across reads. Never type a command or submit a draft to a PTY.
     detach = ctx.ui.onTerminalInput?.(chunk => {
-      const match = /^\x1bPcodeflare;operator-request;([a-f0-9]{64})\x1b\\$/.exec(chunk);
+      const marker = /^\x1bPcodeflare;operator-input;([\da-f.-]+)\x1b\\$/.exec(chunk);
+      if (marker && validSubmission.test(marker[1])) {
+        direct = marker[1];
+        return { consume: true };
+      }
+      const match = /^\x1bPcodeflare;operator-request;([a-f0-9]{64} [\da-f.-]+)\x1b\\$/.exec(chunk);
       if (!match) return;
       void deliver(match[1], ctx, true);
       return { consume: true };
     });
   });
-  const stop = async () => { handoff++; await revoke(); };
+  const stop = async () => { direct = undefined; handoff++; await revoke(); };
   pi.on('input', async (event, ctx) => {
     if (event.source !== 'interactive' && event.source !== 'rpc') return;
-    await stop();
-    if (!event.text?.trim() || ctx.sessionManager.getHeader?.()?.parentSession) return;
-    active = { session: ctx.sessionManager.getSessionId(), hash: sha(event.text.trim()), controller: new AbortController() };
+    const raw = event.text?.trim() ?? '';
+    const marker = /\n\[codeflare-request:([\da-f.-]+)\]$/.exec(raw);
+    const submission = marker?.[1] ?? direct;
+    const text = marker ? raw.slice(0, marker.index) : raw;
+    const revokePrevious = stop();
+    if (text && submission && validSubmission.test(submission) && !ctx.sessionManager.getHeader?.()?.parentSession) {
+      active = { session: ctx.sessionManager.getSessionId(), hash: sha(text), submission, controller: new AbortController() };
+    }
+    await revokePrevious;
+    if (marker && validSubmission.test(marker[1])) return { action: 'transform' as const, text };
   });
   pi.on('agent_settled', async event => { if (event.aborted) await stop(); });
   pi.on('session_shutdown', async () => { detach?.(); detach = undefined; await stop(); });

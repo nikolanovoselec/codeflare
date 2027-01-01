@@ -164,6 +164,7 @@ async function getNativeOperatorPiSession(host: InterceptionHost, ref: {
     || current.value.controlsRevision !== pinned.controlsRevision
     || current.value.release.bundleDigest !== pinned.release.bundleDigest) throw new ForbiddenError('Native operator installation changed');
   const authority = await openOperatorExecutionAccess(plan.executionContext, host.env);
+  if (!authority.accessJwt) throw new ForbiddenError('Native operator requires Enterprise Access');
   const human = await resolveOperatorGroupIdentity(authority.human, authority.accessJwt);
   if (!canInvokeOperator(human, current.value.operator) || await operatorOwnerKey(human) !== binding.ownerKey
     || human.email.toLowerCase() !== ref.email.toLowerCase()

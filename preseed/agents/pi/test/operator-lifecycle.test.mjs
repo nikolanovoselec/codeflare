@@ -7,6 +7,8 @@ import { join } from 'node:path';
 import { registerOperatorLifecycle } from '../extensions/operator-lifecycle.ts';
 
 const hash = text => createHash('sha256').update(text).digest('hex');
+const submission = `3.${Date.now() * 1000}.26746e2b-f136-4392-be87-73d24831c0ce`;
+const marked = (text, stamp = submission) => `${text}\n[codeflare-request:${stamp}]`;
 
 test('REQ-OPERATOR-226: the browser handoff sends only the matching original business request to the selected Pi conversation', async () => {
   const messages = [];
@@ -15,10 +17,10 @@ test('REQ-OPERATOR-226: the browser handoff sends only the matching original bus
     async () => Response.json({ id, text: prompt }));
   const ctx = { sessionManager: { getSessionId: () => 'selected' }, isIdle: () => true,
     sendUserMessage: async text => messages.push(text), ui: { notify() {} } };
-  await command.handler('a'.repeat(64), ctx);
-  await command.handler(hash(prompt), { ...ctx, isIdle: () => false });
+  await command.handler(`${'a'.repeat(64)} ${submission}`, ctx);
+  await command.handler(`${hash(prompt)} ${submission}`, { ...ctx, isIdle: () => false });
   assert.deepEqual(messages, []);
-  await command.handler(hash(prompt), ctx);
+  await command.handler(`${hash(prompt)} ${submission}`, ctx);
   assert.equal(messages.length, 1);
   assert.ok(messages[0].includes(prompt));
 });
@@ -30,7 +32,7 @@ test('REQ-OPERATOR-226: Code handoff never submits a draft or injects shell text
   registerOperatorLifecycle({ registerTool() {}, on(key, fn) { events[key] = fn; }, sendUserMessage(text) { messages.push(text); } },
     async () => Response.json({ id, text: prompt }));
   await events.session_start({}, ctx);
-  const frame = `\u001bPcodeflare;operator-request;${hash(prompt)}\u001b\\`;
+  const frame = `\u001bPcodeflare;operator-request;${hash(prompt)} ${submission}\u001b\\`;
   assert.equal(input('unrelated'), undefined);
   assert.deepEqual(input(frame), { consume: true });
   assert.deepEqual(messages, []);
@@ -46,6 +48,43 @@ test('REQ-OPERATOR-226: Code handoff never submits a draft or injects shell text
 const prompt = 'Create and test a private release brief for owner/project.';
 const id = '537ca9c8-d615-4e51-95a0-f2fdc41b1ee2';
 const build = `${'a'.repeat(64)}.${'b'.repeat(64)}`;
+
+for (const source of ['interactive', 'rpc']) test(`REQ-OPERATOR-238: ${source} revokes before the first status response, even for repeated text`, async () => {
+  const events = {}, cancellations = [];
+  let input, tool, release;
+  const pending = new Promise(resolve => { release = resolve; });
+  const ctx = { hasUI: true, sessionManager: { getSessionId: () => 'owner' },
+    ui: { onTerminalInput(listener) { input = listener; return () => {}; } } };
+  registerOperatorLifecycle({ on(name, fn) { events[name] = fn; }, registerTool(definition) { tool = definition; } }, async (url, init) => {
+    assert.equal(init.headers.get('x-codeflare-request'), hash(prompt));
+    const token = init.headers.get('x-codeflare-submission');
+    if (url.endsWith('/cancel')) { cancellations.push(token); return Response.json({ cancelled: true }); }
+    if (token === submission) await pending;
+    return Response.json({ id, revision: 0 });
+  });
+  const status = async () => (await tool.execute('call', { action: 'status' }, undefined, undefined, ctx)).content[0].text;
+  const submit = async token => {
+    if (source === 'interactive') {
+      assert.deepEqual(input(`\u001bPcodeflare;operator-input;${token}\u001b\\`), { consume: true });
+      await events.input({ source, text: prompt }, ctx);
+    } else assert.deepEqual(await events.input({ source, text: marked(prompt, token) }, ctx), { action: 'transform', text: prompt });
+  };
+  await events.session_start({}, ctx);
+  await submit(submission);
+  const first = status();
+  await events.agent_settled({ aborted: true }, ctx);
+  assert.deepEqual(cancellations, [submission]);
+  assert.match(await status(), /No matching/);
+  const second = submission.replace('26746e2b', '26746e2c');
+  await submit(second);
+  release();
+  assert.match(await first, /changed/i);
+  assert.equal(JSON.parse(await status()).id, id);
+  await events.agent_settled({ aborted: true }, ctx);
+  assert.deepEqual(cancellations, [submission, second]);
+  await events.input({ source, text: prompt }, ctx);
+  assert.match(await status(), /No matching/);
+});
 
 test('REQ-OPERATOR-226: reject changed local bytes, reconcile the exact installed digests and revoke on Escape between calls', async t => {
   const cwd = await mkdtemp(join(tmpdir(), 'operator-lifecycle-'));
@@ -70,7 +109,7 @@ test('REQ-OPERATOR-226: reject changed local bytes, reconcile the exact installe
     return Response.json({ id, revision: installed ? 1 : 0, build: installed });
   });
   const call = async action => (await tool.execute('id', { action, directory: '.' }, undefined, undefined, ctx)).content[0].text;
-  await events.input({ source: 'interactive', text: prompt }, ctx);
+  await events.input({ source: 'interactive', text: marked(prompt) }, ctx);
   await call('status');
   await call('install');
   assert.deepEqual(uploads, []);
@@ -106,7 +145,7 @@ for (const source of ['interactive', 'rpc']) test(`REQ-OPERATOR-226: ${source} i
   };
   await events.input({ source: 'extension', text: prompt }, ctx);
   assert.match(await call('status'), /user request/i);
-  await events.input({ source, text: prompt }, ctx);
+  await events.input({ source, text: marked(prompt) }, ctx);
   assert.match(await call('status'), /enabled/);
   assert.doesNotMatch(await call('test', { invocation: {} }), /private response lost/);
   assert.match(await call('status'), /reserved/);

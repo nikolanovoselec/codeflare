@@ -6,17 +6,19 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 
 ## 2026-12-31
 
-- REQ-OPERATOR-043/045/046: Review an exact private GitHub or local package in Submissions. Keep creator feedback, administrator approval and audience publication distinct. Approved Catalog definitions are isolated from both personal installations and shared management.
+- [REQ-AGENT-368](agents.md#req-agent-368-delegated-private-operator-delivery), [REQ-OPERATOR-238](operators.md#req-operator-238-owner-delegation-to-a-coding-session), [REQ-OPERATOR-241](operators.md#req-operator-241-delegated-test-reconciliation): With Enterprise Access or onboarding GitHub sign-in, eligible owners can ask their Code or Vibe agent to implement a working private Operator, install it, save settings, enable it, run a real test and inspect the result. Only a confirmed safe failure permits correction and retesting on the same request and installation; build-only stops before installation, scheduling needs separate owner consent and publication requires an administrator.
 
-- REQ-OPERATOR-061/209/216: Allow personal schedule consent and explicit stop separately from manual enablement. Recheck the original owner, current membership and automation policy on timer delivery and protected effects. Shared activation remains administrator-only.
+- [REQ-OPERATOR-236](operators.md#req-operator-236-private-creator-submission), [REQ-OPERATOR-237](operators.md#req-operator-237-administrator-submission-review): Creators can submit an exact private GitHub or local package for administrator review and respond to feedback. Approval creates an isolated Catalog definition without publishing it, sharing the installation or granting management access.
 
-- REQ-OPERATOR-040/043/067/073/086/099/226: Add permission-filtered Catalog discovery, exact release links and explicit personal activation, upgrades and rollback. Reuse the owner settings form and keep manual and recurring execution separate.
+- REQ-OPERATOR-061/209/216, [REQ-OPERATOR-240](operators.md#req-operator-240-personal-schedule-consent): Eligible owners can start and stop personal schedules separately from manual enablement, while only administrators can activate central schedules. Timer delivery and protected actions recheck the original owner, current membership and automation policy.
 
-- REQ-OPERATOR-043/045/046/067: Make Catalog publication an administrator decision per approved, enabled Dispatcher version. Fence audience changes against personal starts without changing central runner grants or personal pins.
+- REQ-OPERATOR-040/043/067/073/086/099/226, [REQ-OPERATOR-235](operators.md#req-operator-235-personal-catalog-activation): Add permission-filtered Catalog discovery, exact release links and explicit personal activation, upgrades and rollback. Reuse the owner settings form and keep manual and recurring execution separate.
 
-- REQ-OPERATOR-044/046/220: Add the private import picker. Verify GitHub releases with the owner’s read connection, exact source compiler pin and approved workflow before creating a disabled personal copy. Uploaded builds remain a separate trust decision.
+- REQ-OPERATOR-067, [REQ-OPERATOR-234](operators.md#req-operator-234-administrator-catalog-publication): Administrators choose an audience for each approved Dispatcher version backed by an enabled central installation or an exact submission approval. Changes to the audience restrict personal starts without changing central runner grants or personal pins.
 
-- REQ-OPERATOR-043/044/220: Allow eligible creators to import reproducible Dispatcher builds as disabled personal copies under an administrator compiler policy. ZIPs and direct files have the same limits and never establish verified GitHub origin.
+- REQ-OPERATOR-044/220, [REQ-OPERATOR-233](operators.md#req-operator-233-private-package-installation-and-correction): The private import picker verifies GitHub releases with the owner’s read connection, exact source compiler pin and approved workflow before creating a disabled personal copy. Uploaded builds remain a separate trust decision.
+
+- REQ-OPERATOR-044/220/233: Allow eligible creators to import reproducible Dispatcher builds as disabled personal copies under an administrator compiler policy. ZIPs and direct files have the same limits and never establish verified GitHub origin.
 
 - REQ-OPERATOR-027/043/057/086/099/226: Separate owner-bound Dispatcher copies from shared installations in My Operators. Require the reviewed personal revision for manual preparation and protect settings, results and exports by owner.
 
@@ -26,12 +28,13 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 
 - REQ-OPERATOR-007/075/100/102/105: Onboarding Dispatcher uses the execution owner’s saved Pi-native login, model and reasoning without Gateway fallback. Check declared GitHub write targets with the separately connected owner grant before activation.
 
-- REQ-AUTH-021/025 and REQ-OPERATOR-001/003/013/027/040/045/049: Verify the original app-owned GitHub session for onboarding Dispatcher access. Keep Enterprise on Access and prevent cross-mode credentials, group or Conductor authority. Project navigation from verified access and recheck revocation during protected work.
+- REQ-AUTH-015/021 and REQ-OPERATOR-001/003/013/027/040/045/049: Guided Setup explains separate Operator permissions, with navigation based on verified access and revocation checks during protected work. Onboarding requires the original app-owned GitHub session for Dispatcher and grants no group or Conductor authority; Enterprise requires Access and neither mode accepts the other’s credential.
 
 - REQ-AGENT-366: Route recurring review requests to private application authoring, not one-off PR work. Link the same verified Dispatcher client in starter tests and ship only business logic for either deployment mode.
 
 - REQ-OPERATOR-062/220/230: Supply the versioned application client inside the private Worker. Reserve its module name, keep authority in the parent and journal exact owner-approved portal calls as effects.
-- REQ-OPERATOR-043/061: Separate owner-bound Dispatcher installations from central management, counts and admission. Keep private checkpoints installation-local while preserving explicit cross-run coordination and outstanding write protection.
+
+- REQ-OPERATOR-043/061, [REQ-OPERATOR-239](operators.md#req-operator-239-personal-installation-coordination): Separate owner-bound Dispatcher installations from central management, counts and admission. Keep private checkpoints installation-local while preserving explicit cross-run coordination and outstanding write protection.
 
 - REQ-TERM-013/018: Start the only eligible pair directly or choose sessions with separate Open and Cancel controls. The switcher shows the current grid and its members; restore the layout and focus in one tap or remove only the layout from MultiView options.
 

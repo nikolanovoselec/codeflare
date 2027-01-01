@@ -247,7 +247,14 @@ describe('REQ-OPERATOR-045: delegated management and invocation', () => {
     expect([...one.items, ...two.items].map(item => item.releaseId).sort()).toEqual(approved.filter((_, n) => n !== 2).map(item => item.id).sort());
     expect(JSON.stringify(one)).not.toMatch(/CENTRAL_ONLY|write-only-fixture-pat|manager@example|configurationJson|invokers|audience|githubPat/);
     expect(await page('?search=v3')).toEqual({ items: [], total: 0, cursor: null });
-    expect((await page('?search=REVIEW%20fixture')).total).toBe(6);
+    const searched = await page('?search=REVIEW%20fixture');
+    expect(searched).toEqual(one);
+    expect(await page(`?search=fixture&cursor=${searched.cursor}`)).toEqual(two);
+    expect((await request(`${catalog}?search=absent&cursor=${one.cursor}`)).status).toBe(404);
+    expect(await page('?search=%25')).toEqual({ items: [], total: 0, cursor: null });
+    actor.groups = ['operators'];
+    expect((await page()).total).toBe(7);
+    actor.groups = [];
     for (const key of ['release', 'cursor']) expect((await request(`${catalog}?${key}=${approved[2].id}`)).status).toBe(404);
     expect((await request(`${catalog}?release=one&release=two`)).status).toBe(400);
     const byVersion = async (index: number) => (await page(`?release=${approved[index].id}`)).items[0];
@@ -291,6 +298,8 @@ describe('REQ-OPERATOR-045: delegated management and invocation', () => {
       releaseId: next.releaseId, manifestDigest: approved[1].manifestDigest, bundleDigest: approved[1].bundleDigest, audience: group })).status).toBe(200);
     actor.role = 'user'; actor.email = 'alice@example.test'; actor.groups = [];
     expect((await request(`${catalog}?release=${next.releaseId}`)).status).toBe(404);
+    expect((await request(`${catalog}?cursor=${next.releaseId}`)).status).toBe(404);
+    expect(await page('?search=fixture')).toMatchObject({ total: 5, cursor: null });
     expect((await activate(next, { replace: { ...replace, revision: 4 } })).status).toBe(404);
   }));
 

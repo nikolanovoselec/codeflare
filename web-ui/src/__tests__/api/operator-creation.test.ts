@@ -1,6 +1,7 @@
 import { webcrypto } from 'node:crypto';
 import { afterEach, expect, it, vi } from 'vitest';
-import { createPrivateOperator } from '../../api/operator-creation';
+import { createPrivateOperator, delegateDirectRequest } from '../../api/operator-creation';
+import { newOperatorSubmission, bindOperatorSend } from '../../lib/operator-creation';
 import type { SessionWithStatus } from '../../types';
 
 const terminal = vi.hoisted(() => ({ commands: [] as string[] }));
@@ -18,7 +19,7 @@ const text = 'Read owner/project. Report check failures. Read only.';
 it.each(['chat', 'terminal'] as const)('REQ-OPERATOR-226: sends only a bound Pi command to the selected %s writer', async surface => {
   vi.stubGlobal('crypto', webcrypto);
   const commands: string[] = [];
-  let grant: { generation: number; requestHash: string; scope: unknown; text: string } | undefined;
+  let grant: { generation: number; requestHash: string; submission: string; scope: unknown; text: string } | undefined;
   vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
     if (url.startsWith('/api/pi-web/ownersession/_switch?generation=3')) return Response.json({ phase: 'active', surface,
       chatUrl: `/api/pi-web/ownersession/g/3/a/${id}/?session=active` });
@@ -35,10 +36,55 @@ it.each(['chat', 'terminal'] as const)('REQ-OPERATOR-226: sends only a bound Pi 
   await expect(createPrivateOperator({ ...session, piSurface: surface }, text, () => true)).resolves.toEqual({ id, sessionId: session.id, generation: 3 });
   expect(grant).toMatchObject({ generation: 3, text, scope: { through: 'test', repositories: ['owner/project'], writeRepositories: [] } });
   expect(grant?.requestHash).toMatch(/^[a-f0-9]{64}$/);
-  const command = `/operator-request ${grant?.requestHash}`;
+  expect(grant?.submission).toMatch(/^3\.\d{16}\.[a-f0-9-]{36}$/);
+  const command = `/operator-request ${grant?.requestHash} ${grant?.submission}`;
   expect(commands).toEqual(surface === 'chat' ? [command] : []);
-  expect(terminal.commands).toEqual(surface === 'terminal' ? [`\u001bPcodeflare;operator-request;${grant?.requestHash}\u001b\\`] : []);
+  expect(terminal.commands).toEqual(surface === 'terminal' ? [`\u001bPcodeflare;operator-request;${grant?.requestHash} ${grant?.submission}\u001b\\`] : []);
   expect(terminal.commands.join('')).not.toMatch(/[\r\n]/);
+});
+
+it('REQ-OPERATOR-238: each real send carries its own submission, never an edited draft or a source-only restriction', async () => {
+  vi.stubGlobal('crypto', webcrypto);
+  const grants: { submission: string; scope: { through: string; repositories: string[] } }[] = [];
+  vi.stubGlobal('fetch', async (_url: string, init: RequestInit) => {
+    grants.push(JSON.parse(String(init.body)));
+    return Response.json({ id, expiresAt: Date.now() + 60000 });
+  });
+  const prompt = 'Create a private Operator for acme/repo. List releases.';
+  const sent: string[] = [];
+  let accepted = false;
+  const editor = { async onSend(value: string) { sent.push(value); return accepted; } };
+  const pending: Promise<void>[] = [];
+  const send = (value: string, actual = value) => {
+    const button = document.createElement('button');
+    button.addEventListener('click', event => bindOperatorSend(editor, value, 3, token => {
+      pending.push(delegateDirectRequest(session.id, 3, value, token));
+    }, event), true);
+    if (actual) button.onclick = () => { void editor.onSend(actual); };
+    button.click();
+  };
+  send(prompt, 'different text');
+  send(prompt, '');
+  await editor.onSend(prompt);
+  expect(sent[1]).toBe(prompt);
+  send(prompt);
+  await Promise.resolve();
+  expect(pending).toEqual([]);
+  accepted = true;
+  for (const limit of ['Leave it disabled.', 'Give me the source files only.']) {
+    const narrow = `${prompt} ${limit}`;
+    send(narrow);
+    await delegateDirectRequest(session.id, 3, narrow, newOperatorSubmission(3));
+  }
+  expect(grants).toEqual([]);
+  expect(sent[0]).toBe('different text');
+  for (let count = 0; count < 2; count++) { send(prompt); await Promise.resolve(); await pending[count]; }
+  expect(grants).toHaveLength(2);
+  expect(grants[0].submission < grants[1].submission).toBe(true);
+  expect(grants[0].scope).toMatchObject({ through: 'test', repositories: ['acme/repo'] });
+  expect(sent.slice(-2)).toEqual(grants.map(grant => `${prompt}\n[codeflare-request:${grant.submission}]`));
+  await editor.onSend(prompt);
+  expect(sent.at(-1)).toBe(prompt);
 });
 
 it('REQ-OPERATOR-226: a changed writer revokes the exact request without submitting or replaying it', async () => {

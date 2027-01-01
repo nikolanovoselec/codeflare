@@ -2,6 +2,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { env, reset, runInDurableObject } from 'cloudflare:test';
 import { OperatorRegistry } from '../../operators/registry';
+import { clientSource } from '../../../scripts/operator-package/dispatcher-runtime.mjs';
 import { applicationRecoveryPrefix, recoveryDigest, type RecoveryFacts } from '../../operators/application-recovery';
 import { operatorOwnerKey } from '../../operators/browser-activity';
 import type { OperatorLoaderBinding } from '../../operators/loader';
@@ -105,7 +106,8 @@ async function seed(state: DurableObjectState) {
   };
   environment.LOADER = { load: code => {
     expect(code).toEqual({ compatibilityDate: bundle.compatibilityDate, compatibilityFlags: bundle.compatibilityFlags,
-      modules: bundle.modules, mainModule: bundle.mainModule, env: {}, globalOutbound: null });
+      modules: { ...bundle.modules, 'codeflare-dispatcher-v1.js': { js: clientSource } },
+      mainModule: bundle.mainModule, env: {}, globalOutbound: null });
     return { getEntrypoint: () => ({ fetch: reply } as unknown as Fetcher) };
   } } satisfies OperatorLoaderBinding;
   const base = { installationId: 'install', revision: 1, human, platformAdmin: false,

@@ -32,7 +32,8 @@ const OperatorActivityButton: Component<Props> = props => {
   let active = true;
   const [open, setOpen] = createSignal(false);
   const [segment, setSegment] = createSignal<Segment>('Runs');
-  const [focusCopy, setFocusCopy] = createSignal<string>();
+  // A new Catalog handoff must reload even when a version switch retains the copy ID.
+  const [focusCopy, setFocusCopy] = createSignal<{ id: string }>();
   const [directRelease, setDirectRelease] = createSignal<string>();
   const [installedVisited, setInstalledVisited] = createSignal(false);
   const [locked, setLocked] = createSignal(false);
@@ -152,10 +153,16 @@ const OperatorActivityButton: Component<Props> = props => {
     catch { if (active) setActionMessage('Cancellation not confirmed. Refresh before acting.'); }
     finally { if (active) setCancelling(undefined); }
   };
-  const changeSegment = (value: Segment) => {
-    if (locked()) return;
+  const showSegment = (value: Segment) => {
     if (value !== 'Catalog') setDirectRelease(undefined);
     setSegment(value); if (value === 'Installed') setInstalledVisited(true);
+  };
+  const configureCopy = (id: string) => {
+    // The confirmed handoff and unlock commit together. Only user navigation checks the lock.
+    setFocusCopy({ id }); showSegment('Installed');
+    queueMicrotask(() => {
+      if (open() && segment() === 'Installed') panel?.querySelector<HTMLButtonElement>('#operator-installed-tab')?.focus();
+    });
   };
   const copyId = async () => {
     const id = selected(); if (!id) return;
@@ -188,20 +195,17 @@ const OperatorActivityButton: Component<Props> = props => {
           <div class="operator-dropdown-segments" role="tablist" aria-label="Operator views">
             <For each={segments}>{name => <button type="button" role="tab" aria-selected={segment() === name ? 'true' : 'false'}
               aria-controls={`operator-${name.toLowerCase()}-panel`} id={`operator-${name.toLowerCase()}-tab`}
-              tabindex={segment() === name ? 0 : -1} disabled={locked()} onClick={() => changeSegment(name)}
+              tabindex={segment() === name ? 0 : -1} disabled={locked()} onClick={() => { if (!locked()) showSegment(name); }}
               onKeyDown={event => { if (!locked() && ['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) {
                 event.preventDefault();
                 const next = segments.indexOf(name) + (event.key === 'ArrowRight' ? 1 : -1);
                 const target = event.key === 'Home' ? segments[0] : event.key === 'End' ? segments[2]
                   : segments[(next + segments.length) % segments.length];
-                changeSegment(target); document.getElementById(`operator-${target.toLowerCase()}-tab`)?.focus();
+                showSegment(target); document.getElementById(`operator-${target.toLowerCase()}-tab`)?.focus();
               } }}>{name === 'Installed' ? 'My Operators' : name}</button>}</For>
           </div>
           <div id="operator-catalog-panel" role="tabpanel" aria-labelledby="operator-catalog-tab" hidden={segment() !== 'Catalog'} class="operator-dropdown-view">
-            <Show when={segment() === 'Catalog'}><OperatorCatalog initialRelease={directRelease()} locked={setLocked} configure={id => {
-              setFocusCopy(id); changeSegment('Installed');
-              queueMicrotask(() => document.getElementById('operator-installed-tab')?.focus());
-            }} /></Show>
+            <Show when={segment() === 'Catalog'}><OperatorCatalog initialRelease={directRelease()} locked={setLocked} configure={configureCopy} /></Show>
           </div>
           <div id="operator-runs-panel" role="tabpanel" aria-labelledby="operator-runs-tab" hidden={segment() !== 'Runs'} class="operator-dropdown-view">
             <Show when={selected() || directDiagnostics()} fallback={<>
@@ -257,7 +261,7 @@ const OperatorActivityButton: Component<Props> = props => {
           <div id="operator-installed-panel" role="tabpanel" aria-labelledby="operator-installed-tab" hidden={segment() !== 'Installed'} class="operator-dropdown-view">
             <Show when={installedVisited()}>
               <Show when={focusCopy()} keyed fallback={<OperatorInstalled locked={setLocked} opened={id => { select(id); setSegment('Runs'); void refetch(); }} />}>
-                {copy => <OperatorInstalled locked={setLocked} focusId={copy} back={() => setFocusCopy(undefined)}
+                {copy => <OperatorInstalled locked={setLocked} focusId={copy.id} back={() => setFocusCopy(undefined)}
                   opened={id => { select(id); setSegment('Runs'); void refetch(); }} />}
               </Show>
             </Show>

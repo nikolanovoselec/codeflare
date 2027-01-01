@@ -56,7 +56,7 @@ const OperatorCreate: Component<{ pending: (busy: boolean) => void; close: (mess
       </select></label>
       <Show when={text().trim() && !scope()}><p role="status">For a build only or a narrower request, ask directly in Pi. No installation has started.</p></Show>
       <Show when={scope()}>{value => <small>{value().through === 'test' ? 'Includes a test run' : `Through ${value().through}`}
-        {value().inference ? ' · Inference' : ''}{value().repositories.length ? ` · GitHub read: ${value().repositories.join(', ')}` : ''}
+        {value().inference ? ' · Inference if permitted' : ''}{value().repositories.length ? ` · GitHub read: ${value().repositories.join(', ')}` : ''}
         {value().writeRepositories.length ? ` · GitHub writes: ${value().writeRepositories.join(', ')}` : ''}
         {value().httpHosts.length ? ` · HTTPS: ${value().httpHosts.join(', ')}` : ''}{value().portalTools.length ? ` · Tools: ${value().portalTools.join(', ')}` : ''}</small>}</Show>
       <p class="operator-catalog-note"><Icon path={mdiLockOutline} size={16} aria-hidden="true" />Private to you. No recurring runs or Catalog submission. Keep credentials out of your request.</p>
