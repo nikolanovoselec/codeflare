@@ -31,7 +31,7 @@ afterEach(() => {
 });
 
 async function fixture(identityResponse: IdentityResponse, groupGrant = false, grantIssuer = issuer,
-  options: { onboarding?: boolean; scheduled?: boolean; sourceResponseBytes?: number; sourceBody?: string;
+  options: { onboarding?: boolean; scheduled?: boolean; agent?: { current: boolean; repositories: string[] }; sourceResponseBytes?: number; sourceBody?: string;
     personal?: 'own' | 'foreign'; routing?: string; inferencePolicies?: { operator?: OperatorPolicy['inference']; installation?: OperatorPolicy['inference'] } } = {}) {
   const now = Math.floor(Date.now() / 1000);
   const human: VerifiedHumanAccessClaims = { subject, email, issuer, audiences: ['operator-audience'],
@@ -66,9 +66,11 @@ async function fixture(identityResponse: IdentityResponse, groupGrant = false, g
   const environment = {
     ...(options.onboarding ? { ONBOARDING_LANDING_PAGE: 'active', OAUTH_CLIENT_ID: 'app', OAUTH_JWT_SECRET: 'fixture-only' } : { ENTERPRISE_MODE: 'active' }),
     ENCRYPTION_KEY: Buffer.alloc(32, 7).toString('base64'),
-    KV: options.onboarding || options.scheduled ? kv : { get: async () => options.routing ?? null },
-    OPERATOR_REGISTRY: { getByName: () => ({ resolveManagementExecution: async () => ({ ok: true, value: selection }) }) },
-    CONTAINER: { idFromName: (name: string) => name,
+    KV: options.onboarding || options.scheduled || options.agent ? kv : { get: async () => options.routing ?? null },
+    OPERATOR_REGISTRY: { getByName: () => ({ resolveManagementExecution: async () => ({ ok: true, value: selection }),
+      agentTestScope: async () => options.agent?.current ? { through: 'test', inference: false, repositories: options.agent.repositories,
+        writeRepositories: [], httpHosts: [], portalTools: [] } : null }) },
+    CONTAINER: { getByName: () => ({ getPersonalPiSession: async () => ({ generation: 7, groups: [] }) }), idFromName: (name: string) => name,
       get: () => ({ claimBucketOwner: async () => 'owned' }) },
   } as unknown as Env;
   const activityId = 'source-identity-activity';
@@ -87,7 +89,8 @@ async function fixture(identityResponse: IdentityResponse, groupGrant = false, g
   }
   const executionContext = await createOperatorExecutionContext({ activityId, operatorId: 'operator',
     artifactDigest: 'a'.repeat(64), policyDigest: 'b'.repeat(64), ...authority,
-    ...(options.scheduled && { delegation: { version: 1 as const, routingGroups: [] } }) }, environment);
+    ...(options.scheduled && { delegation: { version: 1 as const, routingGroups: [] } }),
+    ...(options.agent && { agentRequest: { id: '537ca9c8-d615-4e51-95a0-f2fdc41b1ee2', sessionId: 'ownersession', generation: 7, bucket: 'owner-bucket', routingGroups: [] } }) }, environment);
   const plan = { activityId, deadline: (now + 600) * 1000, executionContext,
     invocationJson: JSON.stringify({ repository: 'owner/project' }), receipt: { selection: structuredClone(selection) } } as unknown as OperatorRuntimePlan;
   const operation = await parseDispatcherOperation(new Request('https://operator.internal/v1/dispatcher/source', {
@@ -168,6 +171,22 @@ it.each([false, true])('REQ-OPERATOR-043: the execution identity must own the pe
   const other = await fixture(() => Response.json(documentedIdentity), false, issuer, { onboarding, personal: 'foreign' });
   await expect(other.prepare()).rejects.toThrow();
   expect(other.sourceRequests).toEqual([]);
+});
+
+it.each([true, false])('REQ-OPERATOR-075: delegated tests recheck destination and cancellation at source dispatch (onboarding=%s)', async onboarding => {
+  const agent = { current: true, repositories: ['other/project'] };
+  const f = await fixture(() => Response.json(documentedIdentity), false, issuer, { onboarding, agent, personal: 'own' });
+  await expect(f.prepare()).rejects.toThrow();
+  agent.repositories = ['owner/project'];
+  const send = await f.prepare();
+  agent.current = false;
+  await expect(send()).rejects.toThrow();
+  expect(f.sourceRequests).toEqual([]);
+  agent.current = true;
+  const afterBlock = await f.prepare();
+  f.block();
+  await expect(afterBlock()).rejects.toThrow();
+  expect(f.sourceRequests).toEqual([]);
 });
 
 it('REQ-OPERATOR-045: global Use revocation blocks a prepared operation despite an individual invocation grant', async () => {

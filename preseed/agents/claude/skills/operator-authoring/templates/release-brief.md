@@ -18,9 +18,9 @@ For a different job change the package identity, target selection, source valida
   },
   "operatorCompiler": {
     "repository": "nikolanovoselec/codeflare",
-    "commit": "d8d31af608cf8bc30a172f802a4a6dd319e9a56f",
+    "commit": "f22d2e131dad9ab933e256bed9ef144f8b2352b0",
     "files": {
-      "scripts/operator-package/compiler.mjs": "4b574269c71754254fed6ab416f3a6c118036d38d187c5159724ad1ad6253446",
+      "scripts/operator-package/compiler.mjs": "9b362ded97b9addb42a0ad2fb7c6ed9dc10a45caf12ee2049963271a4d4d2c2c",
       "scripts/operator-package/cli.mjs": "61640486ada027b318ba55ef67a71289672e04329549ef85eda871e547addfcd",
       "scripts/operator-package/dispatcher.ts": "2fd5a3c93ca795adae731be0f3aafe120ed7f4091b3a85b71ba9a9840c906712",
       "scripts/operator-package/dispatcher-runtime.mjs": "fdae6ba3b4ffbe462677d5d675595a25f3ad4feb80be91b9d51b37051db61455"
@@ -324,8 +324,16 @@ export async function pack(identity) {
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const head = dir => execFileSync('git', ['-C', dir, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
   const env = process.env;
-  if (head('.') !== env.GITHUB_SHA || head('compiler') !== pin.commit) throw Error('Unexpected checkout');
-  const result = await pack({ repositoryId: Number(env.GITHUB_REPOSITORY_ID), sourceCommit: env.GITHUB_SHA,
+  const local = process.argv[2] === '--private';
+  const sourceCommit = head('.');
+  if (head('compiler') !== pin.commit || !local && sourceCommit !== env.GITHUB_SHA) throw Error('Unexpected checkout');
+  if (local) {
+    const inputs = ['src/app.ts', 'dispatcher.ts', 'operator-package.json', 'package.mjs', 'package.json', 'test.mjs'];
+    execFileSync('git', ['ls-files', '--error-unmatch', '--', ...inputs]);
+    if (execFileSync('git', ['status', '--porcelain', '--', ...inputs], { encoding: 'utf8' }).trim()) throw Error('Verify the exact source first');
+  }
+  const result = await pack(local ? { origin: 'local', sourceCommit } : {
+    repositoryId: Number(env.GITHUB_REPOSITORY_ID), sourceCommit,
     workflow: { id: Number(env.WORKFLOW_ID), ref: env.GITHUB_REF, runId: Number(env.GITHUB_RUN_ID),
       runAttempt: Number(env.GITHUB_RUN_ATTEMPT) } });
   console.log({ bundleDigest: result.bundleDigest, manifestDigest: result.manifestDigest });
@@ -351,7 +359,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           repository: nikolanovoselec/codeflare
-          ref: d8d31af608cf8bc30a172f802a4a6dd319e9a56f
+          ref: f22d2e131dad9ab933e256bed9ef144f8b2352b0
           path: compiler
           sparse-checkout: scripts/operator-package
           persist-credentials: false

@@ -10,6 +10,7 @@ import { z } from 'zod';
 import { ForbiddenError, ValidationError } from '../lib/error-types';
 import type { VerifiedHumanAccessClaims } from '../lib/jwt';
 import type { OperatorCredential } from '../lib/operator-identity';
+import { agentBinding, type AgentBinding } from './agent-request';
 import { openOperatorSecret, sealOperatorSecret } from './protected-secrets';
 
 const idSchema = z.string().regex(/^[A-Za-z0-9_-]{1,128}$/);
@@ -27,10 +28,12 @@ export type OperatorDelegation = z.infer<typeof operatorDelegationSchema>;
 export type OperatorExecutionAuthority = OperatorCredential & {
   human: VerifiedHumanAccessClaims;
   delegation?: OperatorDelegation;
+  agentRequest?: AgentBinding & Pick<OperatorDelegation, 'routingGroups'>;
 };
 const protectedFields = {
   activityId: idSchema, operatorId: idSchema, artifactDigest: digestSchema, policyDigest: digestSchema,
   human: claimsSchema, delegation: operatorDelegationSchema.optional(),
+  agentRequest: agentBinding.extend({ routingGroups: operatorDelegationSchema.shape.routingGroups }).optional(),
 };
 const token = z.string().min(1).max(65536);
 const protectedPayloadSchema = z.union([
@@ -74,7 +77,7 @@ type ProtectedPayload = z.infer<typeof protectedPayloadSchema>;
 
 function parseCurrentPayload(input: unknown): ProtectedPayload {
   const parsed = protectedPayloadSchema.safeParse(input);
-  if (!parsed.success || parsed.data.delegation !== undefined && !Array.isArray(parsed.data.human.groups)
+  if (!parsed.success || parsed.data.delegation !== undefined && (parsed.data.agentRequest !== undefined || !Array.isArray(parsed.data.human.groups))
     || parsed.data.human.issuedAt > parsed.data.human.expiresAt
     || parsed.data.human.expiresAt * 1000 <= Date.now()
     || new TextEncoder().encode('accessJwt' in parsed.data ? parsed.data.accessJwt : parsed.data.sessionJwt).byteLength > 64 * 1024) {
@@ -125,7 +128,8 @@ export async function openOperatorExecutionAccess(context: OperatorExecutionCont
   const payload = await decryptPayload(context, env);
   if (payload.human.expiresAt * 1000 <= Date.now()) throw new ForbiddenError('Human authority expired');
   const credential: OperatorCredential = 'accessJwt' in payload ? { accessJwt: payload.accessJwt } : { sessionJwt: payload.sessionJwt };
-  return { human: payload.human, ...credential, ...(payload.delegation ? { delegation: payload.delegation } : {}) };
+  return { human: payload.human, ...credential, ...(payload.delegation ? { delegation: payload.delegation } : {}),
+    ...(payload.agentRequest ? { agentRequest: payload.agentRequest } : {}) };
 }
 
 /** Replace authority only when the same verified human and application reauthenticate. */
@@ -133,7 +137,7 @@ export async function reauthenticateOperatorExecution(context: OperatorExecution
   human: VerifiedHumanAccessClaims, accessJwt: string,
   env: { ENCRYPTION_KEY?: string }): Promise<OperatorExecutionContext> {
   const original = await decryptPayload(context, env);
-  if (!('accessJwt' in original) || !sameOwner(context, human)) throw new ForbiddenError('Operator activity owner mismatch');
+  if (original.agentRequest || !('accessJwt' in original) || !sameOwner(context, human)) throw new ForbiddenError('Operator activity owner mismatch');
   return createOperatorExecutionContext({ activityId: context.activityId, operatorId: context.operatorId,
     artifactDigest: context.artifactDigest, policyDigest: context.policyDigest, human, accessJwt }, env);
 }

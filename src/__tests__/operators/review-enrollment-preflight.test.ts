@@ -32,6 +32,19 @@ function fixture(read = async () => ({ boundaryActions: [] as unknown[] })) {
       headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }));
 }
 
+it('REQ-OPERATOR-045: private lifecycle refuses workspace self-grants, missing request binding and forged authority', async () => {
+  const endpoint = new OperatorOwnerInferenceAuthority({ props: { bucket: 'owner-bucket', sessionId: 'ownersession', email: 'owner@example.test' } } as unknown as ExecutionContext,
+    { ENTERPRISE_MODE: 'active' } as Env);
+  for (const action of ['grant', 'install', 'status', 'submit', 'publish', 'schedule']) {
+    const response = await endpoint.fetch(new Request(`https://operator.internal/v1/private/${action}`, {
+      method: 'POST', headers: { 'content-type': 'application/json', 'cf-access-jwt-assertion': 'forged' },
+      body: JSON.stringify({ human: { email: 'owner@example.test' }, through: 'test' }),
+    }));
+    expect(response.status).toBe(403);
+    expect(response.headers.get('cache-control')).toBe('no-store');
+  }
+});
+
 describe('REQ-OPERATOR-053: owner-bound Review enrollment preflight', () => {
   it('selects local without Activity, Conductor, browser authority or GitHub discovery', async () => {
     vi.spyOn(globalThis, 'fetch').mockImplementation(async () => { throw Error('GitHub unavailable'); });

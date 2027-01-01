@@ -9,6 +9,7 @@ import { WS_CONNECT_TIMEOUT_MS } from '../lib/constants';
 import PiWebSwitchControls from './PiWebSwitchControls';
 import VibeButtonLabels from './VibeButtonLabels';
 import { bindVibeEnter } from '../lib/vibe-enter';
+import { delegateDirectRequest } from '../api/operator-creation';
 
 export type ChatPanelSize = { compactHeight?: number; expanding?: boolean };
 
@@ -201,6 +202,7 @@ function waitForChatStyles(doc: Document, historyReady: () => boolean, ready: ()
 }
 
 function StockChatFrame(props: ConversationFeedback & {
+  sessionId: string; generation: number;
   vibeEnterSends?: boolean;
   watchShell: boolean;
   startupBudget?: ChatAttachmentBudget;
@@ -252,6 +254,28 @@ function StockChatFrame(props: ConversationFeedback & {
   createEffect(() => [props.vibeEnterSends, !props.workflowBlocked && !props.startupQuestion
     && !props.conversationAction && !props.showFailure && labelShell()] as const, ([enabled, shell]) => {
     if (shell && enabled !== undefined) return bindVibeEnter(shell, enabled);
+  });
+  createEffect(() => !props.workflowBlocked && !props.startupQuestion && !props.conversationAction && !props.showFailure && labelShell(), shell => {
+    if (!shell) return;
+    const submit = (event: Event) => {
+      if (!event.isTrusted || !sessionStore.operatorsAvailable || document.hidden || !shell.host.isConnected) return;
+      const editor = shell.querySelector('main.chat-view > conversation-layout [slot="composer"] prompt-editor');
+      if (!editor || !event.composedPath().includes(editor)) return;
+      const button = editor.shadowRoot?.querySelector<HTMLButtonElement>('[data-composer-action="send"]');
+      if (!button || button.disabled || button.getAttribute('aria-disabled') === 'true') return;
+      if (event.type === 'click') { if (!event.composedPath().includes(button)) return; }
+      else {
+        const key = event as KeyboardEvent;
+        if (key.key !== 'Enter' || key.isComposing || key.repeat || key.ctrlKey || key.altKey || key.metaKey
+          || key.shiftKey === (props.vibeEnterSends ?? true) || !event.composedPath().some(node => (node as Element).matches?.('.cm-content'))) return;
+      }
+      const editorBody = editor.shadowRoot?.querySelector<HTMLElement>('.cm-content[contenteditable="true"]');
+      const text = editorBody?.innerText?.trim();
+      if (text) void delegateDirectRequest(props.sessionId, props.generation, text).catch(() => { /* No grant: the lifecycle stays closed. */ });
+    };
+    shell.addEventListener('keydown', submit, true);
+    shell.addEventListener('click', submit, true);
+    return () => { shell.removeEventListener('keydown', submit, true); shell.removeEventListener('click', submit, true); };
   });
   let stopStyling: (() => void) | undefined;
   let brandingObserver: MutationObserver | undefined;
@@ -1220,7 +1244,7 @@ export default function PiWebChat(props: PiWebChatProps) {
       <div class="pi-web-chat__space">
         <Show when={frame()} keyed
           fallback={<p role="status">{props.status.chatUrl ? 'Chat could not be opened.' : 'Preparing Chat…'}</p>}>
-          {source => <StockChatFrame src={source.src} onActivate={props.onActivate} vibeEnterSends={props.vibeEnterSends}
+          {source => <StockChatFrame sessionId={props.sessionId} generation={props.generation} src={source.src} onActivate={props.onActivate} vibeEnterSends={props.vibeEnterSends}
             startupBudget={props.prepareChatStart && props.status.surface === null && !props.switchingTarget
               && !props.conversationAction ? source.budget : undefined}
             watchShell={props.status.phase === 'opening' && props.status.target === 'chat'

@@ -23,6 +23,7 @@ import type { OperatorAdmissionReceipt, ManagementAdmissionReceipt } from './reg
 import { hasApplicationWorkflow } from './application-workflow';
 import { operatorOwnerKey } from './browser-activity';
 import { applicationWriteRepositories } from './application-configuration';
+import { assertAgentSession, type AgentScope } from './agent-request';
 import type { OperatorSourceLimits } from './policy';
 import { decideOperatorNetwork } from './interception-policy';
 import { parsePinnedOperatorManifest } from './distribution';
@@ -207,7 +208,13 @@ export async function authorizeDispatcherPlan(plan: OperatorRuntimePlan, env: En
   const configured = capability === 'inference' && mode === 'enterprise'
     ? parseAccessGroups(await env.KV.get(SETUP_KEYS.ENTERPRISE_ACCESS_GROUP)) : undefined;
   let routingGroups: string[];
-  if (ownerKey !== undefined && authority.delegation) {
+  if (ownerKey !== undefined && authority.agentRequest) {
+    const observed = await observePersonalDelegation(authority, env, authority.agentRequest.routingGroups);
+    if (observed.status === 'unavailable') throw new DispatcherAuthorityUnavailable();
+    if (observed.status !== 'current') throw new Error('Private request revoked');
+    human = observed.human;
+    routingGroups = configured?.filter(group => observed.routingGroups.includes(group)) ?? [];
+  } else if (ownerKey !== undefined && authority.delegation) {
     if (!selected.value.operator.useAudience || !selected.value.operator.scheduleAudience) throw new Error('Personal delegation unavailable');
     const observed = await observePersonalDelegation(authority, env, authority.delegation.routingGroups);
     if (observed.status === 'unavailable') throw new DispatcherAuthorityUnavailable();
@@ -243,7 +250,18 @@ export async function authorizeDispatcherPlan(plan: OperatorRuntimePlan, env: En
   if (human.expiresAt * 1000 <= Date.now() || plan.deadline <= Date.now()
     || (delegation && schedule !== undefined && !inOperatorAudience(human, schedule))
     || !canInvokeOperator(human, selected.value.operator)) throw new Error('Dispatcher invoker denied');
-  return { authority: { ...authority, human }, routingGroups, delegation, parent, sourceLimits, policy: pinned.installation.policy,
+  let agentScope: AgentScope | undefined;
+  if (authority.agentRequest) {
+    if (!ownerKey || delegation) throw new Error('Invalid private request');
+    await assertAgentSession(env, authority.agentRequest, human.email);
+    const scope = await env.OPERATOR_REGISTRY.getByName('registry').agentTestScope(authority.agentRequest, plan.activityId,
+      human, pinned.installation.id, pinned.installation.revision);
+    if (!scope || capability === 'inference' && !scope.inference || capability?.startsWith('mcp:') && !scope.portalTools.includes(capability)) {
+      throw new DispatcherRefusal('policy-denied', 'Private request no longer authorizes this operation');
+    }
+    agentScope = scope;
+  }
+  return { authority: { ...authority, human }, routingGroups, delegation, parent, sourceLimits, agentScope, policy: pinned.installation.policy,
     inferencePolicies: policies };
 }
 
@@ -393,7 +411,7 @@ export async function createDispatcherOperation(input: {
 }): Promise<() => Promise<Response>> {
   const { plan, env, operation } = input;
   const limits = dispatcherCapacities(isManagementReceipt(plan.receipt) ? plan.receipt.selection.operator.policy : undefined);
-  const { authority, policy: installationPolicy, sourceLimits } = await authorizeDispatcherPlan(plan, env, 'fetch');
+  const { authority, policy: installationPolicy, sourceLimits, agentScope } = await authorizeDispatcherPlan(plan, env, 'fetch');
   const current = async () => {
     const latest = await authorizeDispatcherPlan(plan, env, 'fetch');
     if (!await input.current()) throw new DispatcherRefusal('execution-inactive', 'Dispatcher generation changed');
@@ -418,6 +436,12 @@ export async function createDispatcherOperation(input: {
     const url = new URL(source.url);
     const method = source.method ?? 'GET';
     const github = interceptedGithubHosts(env).includes(url.hostname);
+    if (agentScope) {
+      const repository = /^\/repos\/([a-z0-9_.-]+\/[a-z0-9_.-]+)(?:\/|$)/i.exec(url.pathname)?.[1]?.toLowerCase();
+      const allowed = method === 'GET' ? agentScope.repositories : agentScope.writeRepositories;
+      if (github ? publisher ? !allowed.length : !repository || !allowed.includes(repository)
+        : !agentScope.httpHosts.includes(url.hostname)) throw new DispatcherRefusal('policy-denied', 'Destination outside private request');
+    }
     if (method !== 'GET') {
       if (!github || url.origin !== dispatcherGithubApiOrigin(env) || !isManagementReceipt(plan.receipt)) {
         throw new DispatcherRefusal('policy-denied', 'Mutation transport denied');

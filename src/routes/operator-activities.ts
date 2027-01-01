@@ -1,4 +1,7 @@
 import { applicationSchedule } from '../operators/application-configuration';
+import { grantOperatorRequest } from '../operators/agent-lifecycle';
+import { requestGrant } from '../operators/agent-request';
+import { SESSION_ID_PATTERN } from '../lib/constants';
 import { parsePinnedOperatorManifest, validateDispatcherData } from '../operators/distribution';
 import { checkDispatcherSetup, inspectDispatcherDefault } from '../operators/dispatcher-setup';
 import { sourceRestriction } from '../operators/policy';
@@ -140,6 +143,28 @@ function canImportPrivate(c: Context<ActivityRouteEnv>): boolean {
 function canImportLocal(c: Context<ActivityRouteEnv>): boolean {
   return canImportPrivate(c) && !!c.get('controls').localCompilerCommit;
 }
+
+app.post('/agent-requests/:sessionId', bodyLimit({ maxSize: 64 * 1024 }), async c => {
+  const sessionId = c.req.param('sessionId');
+  if (!SESSION_ID_PATTERN.test(sessionId) || !canImportLocal(c)) return c.notFound();
+  const input = await parseJsonBody(c, requestGrant);
+  const { bucketName, user } = await authenticateRequest(c.req.raw, c.env);
+  const principal = await requireOperatorPrincipal(c.req.raw, c.env, user.email, true);
+  if (await operatorOwnerKey(principal.human) !== c.get('ownerKey') || c.req.raw.signal.aborted) return c.notFound();
+  try {
+    return c.json(await grantOperatorRequest(c.env, { bucket: bucketName, sessionId, email: user.email }, principal, input), 201);
+  } catch { return c.notFound(); }
+});
+app.post('/agent-requests/:sessionId/cancel', bodyLimit({ maxSize: 4096 }), async c => {
+  const sessionId = c.req.param('sessionId');
+  if (!SESSION_ID_PATTERN.test(sessionId)) return c.notFound();
+  const { id, generation } = await parseJsonBody(c, z.strictObject({ id: z.uuid(), generation: z.number().int().positive().safe() }));
+  const { bucketName } = await authenticateRequest(c.req.raw, c.env);
+  const removed = await c.get('registry').revokeAgentRequest({ bucket: bucketName, sessionId, id, generation }, c.get('ownerKey'));
+  if (!removed) return c.notFound();
+  if (removed.activityId) await c.env.OPERATOR_ACTIVITY!.getByName(removed.activityId).cancelDrive();
+  return c.json({ revoked: true });
+});
 
 app.post('/packages', async c => {
   if (!canImportLocal(c)) return c.notFound();

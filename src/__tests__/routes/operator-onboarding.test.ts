@@ -41,6 +41,23 @@ async function fixture() {
   return { request, env, account, controls, denied, registry };
 }
 
+it('REQ-OPERATOR-045: a workspace cannot mint an onboarding request, forge identity, delegate administration or bypass CSRF', async () => {
+  const { request, controls, account } = await fixture();
+  const path = '/activities/agent-requests/ownersession';
+  const body = { generation: 1, requestHash: 'a'.repeat(64), scope: { through: 'test', inference: false,
+    repositories: ['owner/project'], writeRepositories: [], httpHosts: [], portalTools: [] } };
+  expect((await request(path, '123', body)).status).toBe(404);
+  Object.assign(controls, { capabilityLimits: { private: {} }, localCompilerCommit: 'c'.repeat(40) });
+  controls.permissions.createPrivate = controls.permissions.use;
+  expect((await request(path, '123', body, false)).status).toBe(403);
+  for (const command of [{ ...body, email }, { ...body, sessionJwt: 'forged' }, { ...body, scope: { ...body.scope, through: 'publish' } },
+    { ...body, scope: { ...body.scope, writeRepositories: ['other/repo'] } }, { ...body, scope: { ...body.scope, schedule: true } }]) {
+    expect((await request(path, '123', command)).status).toBe(400);
+  }
+  account('blocked');
+  expect((await request(path, '123', body)).ok).toBe(false);
+});
+
 it('REQ-OPERATOR-045: onboarding submissions separate creator and administrator, enforce CSRF and reject stale privilege', async () => {
   const { request, controls, account, registry } = await fixture();
   const path = '/activities/installations/private/submission', inbox = '/management/submissions';

@@ -33,6 +33,7 @@ import { getEnterpriseBrowserCreds } from '../lib/browser-render-token';
 import { browserOwnerReference } from './container-browser';
 import { getOrImportKey } from '../lib/kv-crypto';
 import type { OperatorPolicy } from '../operators/policy';
+import { operatorDeployment } from '../lib/operator-identity';
 import type { OperatorContainerProfile } from './operator-context';
 import type { JwtStampingAuthority, JwtStampingPolicy } from '../operators/jwt-stamping';
 import { D1SessionRepository } from '../lib/session-repository';
@@ -447,7 +448,7 @@ async function resolveStrictEgress(
   };
 }
 
-/** Ordinary-session Review applicability only; no Dispatcher inference. */
+/** Ordinary-session private lifecycle and Enterprise Review applicability; no Dispatcher inference. */
 const ownerInferenceAuthority: InterceptorSpec = {
   mode: 'enterprise',
   resolve(host) {
@@ -456,7 +457,7 @@ const ownerInferenceAuthority: InterceptorSpec = {
     return { entrypoint: 'OperatorOwnerInferenceAuthority',
       props: { bucket: host._bucketName, sessionId: host._sessionId, email: host._userEmail },
       hosts: ['operator.internal'], mandatory: true,
-      wiredLog: 'Review applicability transport wired', failLog: 'Review applicability unavailable' };
+      wiredLog: 'Operator session transport wired', failLog: 'Operator session transport unavailable' };
   },
 };
 
@@ -527,7 +528,7 @@ export async function wireContainerInterception(host: InterceptionHost): Promise
   const enterprise = isEnterpriseMode(host.env);
   const registrations: InterceptorRegistration[] = [];
   for (const spec of CONTAINER_INTERCEPTION_REGISTRY) {
-    if ((spec.mode === 'enterprise') !== enterprise) continue;
+    if ((spec.mode === 'enterprise') !== enterprise && !(spec === ownerInferenceAuthority && operatorDeployment(host.env) === 'onboarding')) continue;
     const reg = await spec.resolve(host);
     if (reg) registrations.push(reg);
   }

@@ -1,0 +1,119 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { registerOperatorLifecycle } from '../extensions/operator-lifecycle.ts';
+
+const hash = text => createHash('sha256').update(text).digest('hex');
+
+test('REQ-OPERATOR-226: the browser handoff sends only the matching original business request to the selected Pi conversation', async () => {
+  const messages = [];
+  let command;
+  registerOperatorLifecycle({ registerCommand(name, value) { if (name === 'operator-request') command = value; }, on() {}, registerTool() {} },
+    async () => Response.json({ id, text: prompt }));
+  const ctx = { sessionManager: { getSessionId: () => 'selected' }, isIdle: () => true,
+    sendUserMessage: async text => messages.push(text), ui: { notify() {} } };
+  await command.handler('a'.repeat(64), ctx);
+  await command.handler(hash(prompt), { ...ctx, isIdle: () => false });
+  assert.deepEqual(messages, []);
+  await command.handler(hash(prompt), ctx);
+  assert.equal(messages.length, 1);
+  assert.ok(messages[0].includes(prompt));
+});
+test('REQ-OPERATOR-226: Code handoff never submits a draft or injects shell text and detaches on shutdown', async () => {
+  const messages = [], events = {};
+  let input, draft = 'do not submit';
+  const ctx = { hasUI: true, isIdle: () => true, sessionManager: { getSessionId: () => 'code' },
+    ui: { onTerminalInput(fn) { input = fn; return () => { input = undefined; }; }, getEditorText: () => draft, notify() {} } };
+  registerOperatorLifecycle({ registerTool() {}, on(key, fn) { events[key] = fn; }, sendUserMessage(text) { messages.push(text); } },
+    async () => Response.json({ id, text: prompt }));
+  await events.session_start({}, ctx);
+  const frame = `\u001bPcodeflare;operator-request;${hash(prompt)}\u001b\\`;
+  assert.equal(input('unrelated'), undefined);
+  assert.deepEqual(input(frame), { consume: true });
+  assert.deepEqual(messages, []);
+  draft = '';
+  assert.deepEqual(input(frame), { consume: true });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(messages.length, 1);
+  assert.ok(messages[0].includes(prompt));
+  await events.session_shutdown({}, ctx);
+  assert.equal(input, undefined);
+});
+
+const prompt = 'Create and test a private release brief for owner/project.';
+const id = '537ca9c8-d615-4e51-95a0-f2fdc41b1ee2';
+const build = `${'a'.repeat(64)}.${'b'.repeat(64)}`;
+
+test('REQ-OPERATOR-226: reject changed local bytes, reconcile the exact installed digests and revoke on Escape between calls', async t => {
+  const cwd = await mkdtemp(join(tmpdir(), 'operator-lifecycle-'));
+  t.after(() => rm(cwd, { force: true, recursive: true }));
+  const events = {}, uploads = [], revoked = [];
+  let tool, installed;
+  const ctx = { cwd, sessionManager: { getSessionId: () => 'owner' } };
+  const expected = `${hash('manifest')}.${hash('bundle')}`;
+  await writeFile(join(cwd, 'operator-manifest.json'), 'manifest');
+  await writeFile(join(cwd, 'operator-bundle.json'), 'altered');
+  await writeFile(join(cwd, 'operator-provenance.json'), JSON.stringify({ origin: 'local', manifestDigest: hash('manifest'), bundleDigest: hash('bundle') }));
+  registerOperatorLifecycle({ on(name, fn) { events[name] = fn; }, registerTool(definition) { tool = definition; } }, async (url, init) => {
+    const req = new Request(url, init);
+    const action = new URL(url).pathname.split('/').at(-1);
+    if (action === 'install') {
+      const files = await req.formData();
+      uploads.push([req.headers.get('x-codeflare-build'), await files.get('operator-bundle.json').text()]);
+      installed = expected;
+      throw Error('reply lost');
+    }
+    if (action === 'cancel') revoked.push(req.headers.get('x-codeflare-grant'));
+    return Response.json({ id, revision: installed ? 1 : 0, build: installed });
+  });
+  const call = async action => (await tool.execute('id', { action, directory: '.' }, undefined, undefined, ctx)).content[0].text;
+  await events.input({ source: 'interactive', text: prompt }, ctx);
+  await call('status');
+  await call('install');
+  assert.deepEqual(uploads, []);
+  await writeFile(join(cwd, 'operator-bundle.json'), 'bundle');
+  await call('status');
+  await call('install');
+  assert.deepEqual(uploads, [[expected, 'bundle']]);
+  assert.equal(JSON.parse(await call('status')).build, expected);
+  await events.agent_settled({ aborted: true }, ctx);
+  assert.deepEqual(revoked, [id]);
+  assert.match(await call('status'), /user request/i);
+});
+for (const source of ['interactive', 'rpc']) test(`REQ-OPERATOR-226: ${source} input scopes one private request and reconciles lost starts`, async () => {
+  const events = {}, effects = [];
+  let tool, activityId;
+  const ctx = { sessionManager: { getSessionId: () => 'pi-session' } };
+  registerOperatorLifecycle({ on(name, fn) { events[name] = fn; }, registerTool(definition) { tool = definition; } }, async (url, init) => {
+    const req = new Request(url, init);
+    assert.equal(req.headers.get('x-codeflare-request'), hash(prompt));
+    assert.equal(req.headers.get('cookie'), null);
+    assert.equal(req.headers.get('authorization'), null);
+    const action = new URL(url).pathname.split('/').at(-1);
+    if (action === 'status') return Response.json({ id, build, revision: 3, enabled: true, activityId });
+    assert.equal(req.headers.get('x-codeflare-grant'), id);
+    assert.equal(req.headers.get('x-codeflare-revision'), '3');
+    if (action === 'cancel') { effects.push('revoked'); return Response.json({ cancelled: true }); }
+    if (action === 'test') { activityId = 'reserved'; effects.push(activityId); throw Error('private response lost'); }
+    throw Error('Unexpected request');
+  });
+  const call = async (action, data = {}) => {
+    try { return (await tool.execute('call', { action, ...data }, undefined, undefined, ctx)).content[0].text; }
+    catch (error) { return error.message; }
+  };
+  await events.input({ source: 'extension', text: prompt }, ctx);
+  assert.match(await call('status'), /user request/i);
+  await events.input({ source, text: prompt }, ctx);
+  assert.match(await call('status'), /enabled/);
+  assert.doesNotMatch(await call('test', { invocation: {} }), /private response lost/);
+  assert.match(await call('status'), /reserved/);
+  await call('test', { invocation: {} });
+  assert.deepEqual(effects, ['reserved']);
+  await events.input({ source, text: 'Stop. Build only.' }, ctx);
+  assert.deepEqual(effects, ['reserved', 'revoked']);
+  await events.session_shutdown({}, ctx);
+  assert.match(await call('status'), /user request/i);
+});

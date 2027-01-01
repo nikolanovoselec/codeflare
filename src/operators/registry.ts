@@ -12,6 +12,7 @@ import { parseOperatorManifest, parsePinnedOperatorManifest, parseDispatcherAppl
   validateDispatcherData, validateOperatorEndpoint, type OperatorManifest } from './distribution';
 import { AppError, ValidationError } from '../lib/error-types';
 import { LOCAL_PACKAGE_ENDPOINT, type PrivatePackage } from './private-package';
+import { allowsPackage, allowsSettings, allowsStep, type AgentBinding, type AgentRequest, type AgentStep } from './agent-request';
 import type { PrivateGithubPackage } from './github-release-management';
 import { catalogPermissions, packageAccess, packageFingerprint, packageHash, packageSource, submittedPackage, submissionChanges,
   type ReviewCommand, type SubmissionActor, type SubmissionCommand, type SubmissionRecord } from './catalog-submission';
@@ -594,6 +595,8 @@ export class OperatorRegistry extends DurableObject<{ ENCRYPTION_KEY?: string; O
       CREATE TABLE IF NOT EXISTS operator_releases (id TEXT PRIMARY KEY, operator_id TEXT NOT NULL, data TEXT NOT NULL, manifest TEXT NOT NULL);
       CREATE INDEX IF NOT EXISTS operator_release_owner ON operator_releases(operator_id,id);
       CREATE TABLE IF NOT EXISTS operator_package_checks (release_id TEXT PRIMARY KEY, fingerprint TEXT NOT NULL);
+      CREATE TABLE IF NOT EXISTS operator_agent_requests (bucket TEXT NOT NULL, session_id TEXT NOT NULL,
+        data TEXT NOT NULL, PRIMARY KEY(bucket, session_id));
       CREATE TABLE IF NOT EXISTS operator_submissions (id TEXT PRIMARY KEY, operator_id TEXT NOT NULL, data TEXT NOT NULL);
       CREATE INDEX IF NOT EXISTS operator_submissions_source ON operator_submissions(operator_id);
       CREATE TABLE IF NOT EXISTS operator_publications (operator_id TEXT NOT NULL, release_id TEXT NOT NULL,
@@ -1709,6 +1712,85 @@ export class OperatorRegistry extends DurableObject<{ ENCRYPTION_KEY?: string; O
     return { items, total, cursor: more ? items[items.length - 1].releaseId : null };
   }
 
+  private agentRequest(ref: { bucket: string; sessionId: string }): AgentRequest | null {
+    this.managementSchema();
+    const row = this.ctx.storage.sql.exec<{ data: string }>('SELECT data FROM operator_agent_requests WHERE bucket=? AND session_id=?',
+      ref.bucket, ref.sessionId).toArray()[0];
+    return row ? JSON.parse(row.data) : null;
+  }
+
+  private saveAgentRequest(value: AgentRequest) {
+    this.ctx.storage.sql.exec('INSERT OR REPLACE INTO operator_agent_requests VALUES(?,?,?)', value.bucket, value.sessionId, JSON.stringify(value));
+  }
+
+  /** Parent-only. A later browser request supersedes the previous grant, never its installation. */
+  async bindAgentRequest(value: AgentRequest, human: VerifiedHumanAccessClaims) {
+    const owner = await operatorOwnerKey(human);
+    return this.ctx.storage.transactionSync(() => {
+      const existing = this.agentRequest(value);
+      const controls = this.managementControls();
+      const mode = operatorDeployment(this.env as Env);
+      const rights = operatorRights(human, controls, mode === 'onboarding');
+      if (!mode || !rights.use || !rights.createPrivate || !controls.capabilityLimits || !controls.localCompilerCommit
+        || controls.revision !== value.controlsRevision || owner !== value.ownerKey || value.revision !== 0
+        || value.installationId || value.activityId || value.build || value.expiresAt !== human.expiresAt * 1000 || value.expiresAt <= Date.now()
+        || existing && (existing.generation > value.generation || existing.ownerKey !== owner)) return false;
+      this.saveAgentRequest(value);
+      return true;
+    });
+  }
+
+  async readAgentRequest(ref: { bucket: string; sessionId: string; requestHash: string }) {
+    const current = this.agentRequest(ref);
+    return current && current.expiresAt > Date.now() && current.requestHash === ref.requestHash
+      && current.controlsRevision === this.managementControls().revision ? current : null;
+  }
+
+  async revokeAgentRequest(ref: AgentBinding, ownerKey: string) {
+    return this.ctx.storage.transactionSync(() => {
+      const current = this.agentRequest(ref);
+      if (!current || current.id !== ref.id || current.generation !== ref.generation || current.ownerKey !== ownerKey) return null;
+      this.ctx.storage.sql.exec('DELETE FROM operator_agent_requests WHERE bucket=? AND session_id=?', ref.bucket, ref.sessionId);
+      return { activityId: current.activityId };
+    });
+  }
+
+  /** Called inside the same transaction that changes the pin, including after asynchronous package verification. */
+  private agentFence(expected: AgentRequest, ownerKey: string, step: AgentStep) {
+    const current = this.agentRequest(expected);
+    if (!current || !sameApplicationValue(current, expected) || current.ownerKey !== ownerKey || current.expiresAt <= Date.now()
+      || !allowsStep(current.scope, step) || current.controlsRevision !== this.managementControls().revision) return false;
+    if (!current.installationId) return step === 'install' && current.revision === 0;
+    const selected = this.managementSelection(current.installationId, ownerKey);
+    if (!selected.ok) return false;
+    const { installation, release } = selected.value;
+    return !installation.catalog && installation.personalOwnerKey === ownerKey && installation.revision === current.revision
+      && current.build === `${release.manifestDigest}.${release.bundleDigest}` && 'origin' in release.provenance && release.provenance.origin === 'local-build'
+      && (step === 'install' || !current.activityId);
+  }
+
+  async reserveAgentTest(expected: AgentRequest, human: VerifiedHumanAccessClaims) {
+    const owner = await operatorOwnerKey(human);
+    return this.ctx.storage.transactionSync(() => {
+      if (!expected.installationId || !this.agentFence(expected, owner, 'test')) return null;
+      const target = this.creatorPackage(expected.installationId, human, owner);
+      if (!target?.installation.enabled) return null;
+      const activityId = crypto.randomUUID();
+      this.saveAgentRequest({ ...expected, activityId });
+      return activityId;
+    });
+  }
+
+  async agentTestScope(ref: AgentBinding, activityId: string, human: VerifiedHumanAccessClaims, installationId: string, revision: number) {
+    const owner = await operatorOwnerKey(human);
+    const current = this.agentRequest(ref);
+    if (!current || current.id !== ref.id || current.generation !== ref.generation || current.ownerKey !== owner
+      || current.installationId !== installationId || current.activityId !== activityId || current.revision !== revision
+      || !this.agentFence(current, owner, 'install') || current.scope.through !== 'test'
+      || !this.creatorPackage(installationId, human, owner)?.installation.enabled) return null;
+    return current.scope;
+  }
+
   private savePersonalPin(state: ManagementOperatorState, release: ManagementRelease, personalOwnerKey: string,
     name: string, policy: ManagementPolicy, catalog = false): ManagementInstallation {
     const value: ManagementInstallation = { id: crypto.randomUUID(), operatorId: state.id, personalOwnerKey, name, ...(catalog && { catalog: true }),
@@ -1730,7 +1812,7 @@ export class OperatorRegistry extends DurableObject<{ ENCRYPTION_KEY?: string; O
 
   /** Only the authenticated parent can submit a compiler-reproduced package. Supplied repository claims are not authority. */
   async installPrivatePackage(input: { human: VerifiedHumanAccessClaims; revision: number;
-    candidate: PrivatePackage | PrivateGithubPackage; routes: string[] }): Promise<OperatorRegistryResult<ManagementInstallation>> {
+    candidate: PrivatePackage | PrivateGithubPackage; routes: string[]; agent?: AgentRequest }): Promise<OperatorRegistryResult<ManagementInstallation>> {
     const { human, candidate } = input;
     const { manifestJson } = candidate;
     const github = candidate.origin === 'github-release' ? candidate : null;
@@ -1741,6 +1823,11 @@ export class OperatorRegistry extends DurableObject<{ ENCRYPTION_KEY?: string; O
     const identity = await recoveryDigest(JSON.stringify([privateOwnerKey, manifest.id]));
     const id = github ? `github-${identity}` : `local-${identity}`;
     const repositoryId: OperatorSourceId = github?.release.repositoryId ?? `local-${identity}`;
+    const agent = input.agent;
+    if (agent?.installationId && (!agent.activityId || !this.env.OPERATOR_ACTIVITY
+      || !await this.env.OPERATOR_ACTIVITY.getByName(agent.activityId).agentTestRepairable(privateOwnerKey, agent.installationId))) {
+      return { ok: false, reason: 'revision-conflict' };
+    }
     const releaseId = `build-${await recoveryDigest(JSON.stringify([id, repositoryId, candidate.origin === 'local-build'
       ? [candidate.manifestDigest, candidate.bundleDigest, candidate.compilerCommit] : candidate.release.assets]))}`;
     this.managementSchema();
@@ -1757,9 +1844,19 @@ export class OperatorRegistry extends DurableObject<{ ENCRYPTION_KEY?: string; O
       const policy = this.packagePolicy(capabilities, controls, mode, input.routes);
       if (!this.withinManagementCeiling(policy) || sourceRestriction(controls.capabilityLimits.private,
           capabilities, !!manifest.application?.githubWriteRepositoriesPath)) return { ok: false, reason: 'artifact-unapproved' };
-      if (this.managementState(`local-${identity}`, privateOwnerKey) || this.managementState(`github-${identity}`, privateOwnerKey)
+      if (agent && (github || !this.agentFence(agent, privateOwnerKey, 'install') || !allowsPackage(agent.scope, manifest, controls))) {
+        return { ok: false, reason: 'revision-conflict' };
+      }
+      const prior = agent?.installationId ? this.creatorPackage(agent.installationId, human, privateOwnerKey) : undefined;
+      if (agent?.installationId && (!prior || prior.installation.operatorId !== id || prior.installation.name !== manifest.name
+        || prior.installation.releaseId === releaseId || prior.release.bundleDigest === manifest.artifact.sha256
+        || !sameApplicationValue(prior.installation.policy, policy)
+        || this.ctx.storage.sql.exec('SELECT 1 FROM operator_releases WHERE id=?', releaseId).toArray().length)) {
+        return { ok: false, reason: 'revision-conflict' };
+      }
+      if (!prior && (this.managementState(`local-${identity}`, privateOwnerKey) || this.managementState(`github-${identity}`, privateOwnerKey)
         || this.ctx.storage.sql.exec(`SELECT id FROM operator_installations WHERE json_extract(data, '$.personalOwnerKey')=?
-          AND lower(json_extract(data, '$.name'))=lower(?) LIMIT 1`, privateOwnerKey, manifest.name).toArray().length) {
+          AND lower(json_extract(data, '$.name'))=lower(?) LIMIT 1`, privateOwnerKey, manifest.name).toArray().length)) {
         return { ok: false, reason: 'already-exists' };
       }
       const state: ManagementOperatorState = { id, privateOwnerKey, revision: 1, sourceRevision: 1, repositoryId,
@@ -1780,8 +1877,13 @@ export class OperatorRegistry extends DurableObject<{ ENCRYPTION_KEY?: string; O
       this.ctx.storage.sql.exec('INSERT INTO operator_releases VALUES(?,?,?,?)', release.id, id, JSON.stringify(release), manifestJson);
       this.storeBundle(release.bundleDigest, candidate.bundleBytes);
       this.ctx.storage.sql.exec('INSERT INTO operator_package_checks VALUES(?,?)', release.id, packageFingerprint(state, release, manifestJson));
-      this.saveManagement(state, true);
-      return { ok: true, value: this.savePersonalPin(state, release, privateOwnerKey, manifest.name, policy) };
+      if (!prior) this.saveManagement(state, true);
+      const value = prior ? { ...prior.installation, releaseId, enabled: false, revision: prior.installation.revision + 1 }
+        : this.savePersonalPin(state, release, privateOwnerKey, manifest.name, policy);
+      if (prior) this.saveInstallation(value);
+      if (agent) this.saveAgentRequest({ ...agent, installationId: value.id, revision: value.revision, activityId: undefined,
+        build: `${release.manifestDigest}.${release.bundleDigest}` });
+      return { ok: true, value };
     });
   }
 
@@ -1845,7 +1947,7 @@ export class OperatorRegistry extends DurableObject<{ ENCRYPTION_KEY?: string; O
   }
 
   async configurePersonalInstallation(id: string, human: VerifiedHumanAccessClaims, revision: number, configurationJson: string,
-    authority: ManagementAuthority): Promise<OperatorRegistryResult<ManagementInstallation>> {
+    authority: ManagementAuthority, agent?: AgentRequest): Promise<OperatorRegistryResult<ManagementInstallation>> {
     const ownerKey = await operatorOwnerKey(human);
     return this.ctx.storage.transactionSync(() => {
       const selected = this.managementSelection(id, ownerKey);
@@ -1858,6 +1960,11 @@ export class OperatorRegistry extends DurableObject<{ ENCRYPTION_KEY?: string; O
       const normalized = this.managementConfiguration(configurationJson);
       const schema = JSON.parse(manifestJson).application?.configurationSchema;
       if (schema) validateDispatcherData(schema, JSON.parse(normalized), 'configuration');
+      if (agent) {
+        if (agent.installationId !== id || !this.agentFence(agent, ownerKey, 'configure')
+          || !allowsSettings(agent.scope, JSON.parse(manifestJson), JSON.parse(normalized))) return { ok: false, reason: 'revision-conflict' };
+        this.saveAgentRequest({ ...agent, revision: revision + 1 });
+      }
       const value = { ...installation, configurationJson: normalized, enabled: false, revision: revision + 1 };
       this.saveInstallation(value);
       return { ok: true, value };
@@ -1911,7 +2018,7 @@ export class OperatorRegistry extends DurableObject<{ ENCRYPTION_KEY?: string; O
   }
 
   async setManagementInstallationEnabled(installationId: string, enabled: boolean, expectedRevision: number,
-    authority: ManagementAuthority, ownerKey?: string): Promise<OperatorRegistryResult<ManagementInstallation>> {
+    authority: ManagementAuthority, ownerKey?: string, agent?: AgentRequest): Promise<OperatorRegistryResult<ManagementInstallation>> {
     this.managementSchema();
     const before = this.managementInstallation(installationId, ownerKey);
     if (!before || before.personalOwnerKey !== ownerKey) return { ok: false, reason: 'not-found' };
@@ -1957,6 +2064,13 @@ export class OperatorRegistry extends DurableObject<{ ENCRYPTION_KEY?: string; O
         if (!this.ctx.storage.sql.exec('SELECT part FROM operator_bytes WHERE digest=? LIMIT 1', release.bundleDigest).toArray().length) {
           return { ok: false, reason: 'artifact-unapproved' };
         }
+      }
+      if (agent) {
+        if (!enabled || !verified || !ownerKey || agent.installationId !== installationId || !this.agentFence(agent, ownerKey, 'enable')
+          || !allowsSettings(agent.scope, JSON.parse(verified.manifestJson), JSON.parse(installation.configurationJson))) {
+          return { ok: false, reason: 'revision-conflict' };
+        }
+        this.saveAgentRequest({ ...agent, revision: installation.revision + 1 });
       }
       const value = { ...installation, revision: installation.revision + 1, enabled };
       this.saveInstallation(value);

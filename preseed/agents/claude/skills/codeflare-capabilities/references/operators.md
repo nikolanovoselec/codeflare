@@ -12,7 +12,9 @@ The job runs without starting a workspace container. Codeflare checks your ident
 
 ## From a local example to recurring work
 
-I start with the smallest permissions and test the behavior locally or in approved CI. Connecting it requires a verified release, a manager who can install and enable it, and an invoker with access to the source and configured inference. Managing an operator doesn't automatically let you run it.
+If you can create private Operators, ask in Vibe or Code: **Create a private Operator for owner/project that summarizes the latest stable release. Read only. Test it once.** You can also use **Operators → My Operators → Create with Codeflare** and choose a running Pi session. I implement and check the build, install it privately, configure it from your request and connections, enable it and inspect a real test. If the test fails safely, I can correct that copy and test the new build. I report the version, access, settings, result and anything I couldn't verify. Ask for a build only to stop before installation.
+
+A local build has integrity checks, not a verified publisher. Catalog access, submission and publication are separate. A centrally managed release needs a manager; managing an Operator doesn't automatically let you run it.
 
 I check a manual run and its collected result before setting up a requested schedule. You choose the interval, such as every hour. Automatic runs need separate activation and valid delegated access. An interval is not a guaranteed clock time. If a run stalls, I start with its ID and the retained evidence rather than running it again.
 

@@ -7,13 +7,14 @@ import { emitRaw, type RawLogContext } from '../../host/src/operator-raw-logging
 import { getContainerId, getPersonalPiSession } from '../lib/container-helpers';
 import { readBoundedStream } from '../lib/bounded-stream';
 import { resolveBucketName } from '../lib/access';
-import { loadDispatcherRoutes } from '../lib/operator-identity';
+import { loadDispatcherRoutes, operatorDeployment } from '../lib/operator-identity';
 import { authorizeDispatcherPlan } from './operator-runtime-capability';
 import { resolveDispatcherDefault } from './inference-selection';
 import { dispatcherNativeModel, readDispatcherSdkFiles } from './dispatcher-sdk-storage';
 import { hashDiagnostic } from './dispatcher-diagnostics-wire';
 import type { OperatorRuntimePlan } from './activity';
 import { selectReviewEnrollment } from './review-enrollment';
+import { handleAgentLifecycle } from './agent-lifecycle';
 
 const identity = z.string().min(1).max(512).refine(value => [...value].every(character =>
   character.charCodeAt(0) >= 0x20 && character.charCodeAt(0) !== 0x7f));
@@ -85,14 +86,15 @@ export async function discoverDispatcherOwnerProfile(input: Input, pinned = inpu
   return { owner, selection };
 }
 
-/** Shared entrypoint retained for ordinary workspace Review preflight only. */
+/** The ordinary workspace transport never opens a Dispatcher model or a browser credential. */
 export class OperatorOwnerInferenceAuthority extends WorkerEntrypoint<Env> {
   override async fetch(request: Request): Promise<Response> {
     try {
       const url = new URL(request.url);
-      if (request.method !== 'POST' || url.origin !== 'https://operator.internal'
-        || url.pathname !== '/v1/review/applicability' || url.search || url.hash) throw new Error('Denied');
+      if (request.method !== 'POST' || url.origin !== 'https://operator.internal' || url.search || url.hash) throw new Error('Denied');
       const props = z.strictObject({ bucket: identity, sessionId: identity, email: identity }).parse(this.ctx.props);
+      if (url.pathname.startsWith('/v1/private/')) return handleAgentLifecycle(request, this.env, props, this.ctx);
+      if (url.pathname !== '/v1/review/applicability' || operatorDeployment(this.env) === 'onboarding') throw new Error('Denied');
       const bytes = await readBoundedStream(request.body, 4096, 'Review enrollment', AbortSignal.timeout(5000));
       const input = z.strictObject({ repository: z.string().regex(/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/) })
         .parse(JSON.parse(new TextDecoder('utf-8', { fatal: true, ignoreBOM: false }).decode(bytes)));

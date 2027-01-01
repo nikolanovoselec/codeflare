@@ -2,6 +2,36 @@ import { it } from 'node:test';
 import assert from 'node:assert/strict';
 import { compileAgentSeed } from '../../scripts/agent-seed-core.mjs';
 import { materializeStarter } from '../../src/__tests__/operators/fixtures/operator-authoring.mjs';
+import { directOperatorRequest, privateRequestLine } from '../../web-ui/src/lib/operator-creation.ts';
+import { registerOperatorLifecycle } from '../../preseed/agents/pi/extensions/operator-lifecycle.ts';
+import { createHash } from 'node:crypto';
+
+it('REQ-OPERATOR-226: Code and Vibe agree with the native agent on the submitted request and its ceiling', async () => {
+  for (const source of ['interactive', 'rpc']) {
+    const text = 'Create a working private Operator for Acme/Service. Read only. Test it once.';
+    const line = privateRequestLine();
+    for (const char of text) line(char);
+    const submitted = source === 'interactive' ? line('\r') : text;
+    assert.equal(submitted, text);
+    const scope = directOperatorRequest(submitted);
+    assert.deepEqual(scope, { through: 'test', inference: true, repositories: ['acme/service'], writeRepositories: [], httpHosts: [], portalTools: [] });
+    for (const restricted of ['Build only.', 'Keep it local.', 'Do not install.', 'Do not run.', 'Just explain.', 'Only generate the source.']) {
+      assert.equal(directOperatorRequest(`${text} ${restricted}`), null, restricted);
+    }
+    const request = createHash('sha256').update(submitted).digest('hex');
+    const events = {};
+    let tool;
+    const ctx = { sessionManager: { getSessionId: () => 'selected' } };
+    registerOperatorLifecycle({ on(name, fn) { events[name] = fn; }, registerTool(definition) { tool = definition; } }, async (url, init) => {
+      const req = new Request(url, init);
+      if (req.headers.get('x-codeflare-request') !== request || req.headers.has('cookie')) return Response.json({}, { status: 403 });
+      return Response.json({ id: '537ca9c8-d615-4e51-95a0-f2fdc41b1ee2', scope, revision: 0 });
+    });
+    await events.input({ source, text }, ctx);
+    const status = await tool.execute('status', { action: 'status' }, undefined, undefined, ctx);
+    assert.deepEqual(JSON.parse(status.content[0].text).scope, scope);
+  }
+});
 
 it('REQ-AGENT-366: packages and exercises the projected brief and launch milestone without a host checkout', async () => {
   const { documents } = await compileAgentSeed();
@@ -27,6 +57,12 @@ it('REQ-AGENT-366: packages and exercises the projected brief and launch milesto
     assert.equal(refused.status, 403);
     assert.deepEqual(queries, [{ operationId: milestone ? 'milestone' : 'release', method: 'GET',
       url: `https://api.example.test/repos/acme/widget/${milestone ? 'milestones/1' : 'releases/latest'}` }]);
+  }
+  for (const mode of ['default', 'advanced']) {
+    const local = await materializeStarter(documents, mode, false, '', true);
+    assert.deepEqual(local.provenance, { origin: 'local', sourceCommit: 'a'.repeat(40),
+      compilerCommit: 'f22d2e131dad9ab933e256bed9ef144f8b2352b0', manifestDigest: local.manifestDigest, bundleDigest: local.bundleDigest });
+    assert.ok(documents.some(doc => doc.modes.includes(mode) && doc.key === '.pi/agent/extensions/operator-lifecycle.ts'));
   }
   for (const altered of ['compiler.mjs', 'dispatcher-runtime.mjs']) {
     await assert.rejects(materializeStarter(documents, 'advanced', false, altered), /Compiler mismatch/);

@@ -987,6 +987,19 @@ export class OperatorActivity extends Agent {
     return projectOperatorExecution(replacement);
   }
 
+  /** A corrected build may not sidestep a live, uncertain or externally effective run. */
+  async agentTestRepairable(ownerKey: string, installationId: string): Promise<boolean> {
+    return this.ctx.storage.transaction(async tx => {
+      const { state, entries } = await this.#applicationExecutionSnapshot(tx);
+      if (!state?.drive || state.drive.status !== 'failed' || state.ownerKey !== ownerKey || !state.receipt
+        || !isManagementReceipt(state.receipt) || state.receipt.installationId !== installationId
+        || state.receipt.selection.installation.personalOwnerKey !== ownerKey
+        || state.receipt.selection.release.requestedCapabilities.some(name => name.startsWith('mcp:'))) return false;
+      const accounting = applicationJournalAccounting(entries, state.drive.generation, state.intent.activityId, undefined, ownerKey);
+      return accounting.ok && accounting.noExternalWrites && !accounting.attention;
+    });
+  }
+
   /** Authorize the pre-index start gap from the durable owner binding, without exposing prepared state. */
   async ownsPrepared(ownerKey: string): Promise<boolean> {
     if (!syncDigest.safeParse(ownerKey).success) return false;

@@ -137,7 +137,12 @@ body:has(.header-profile-dismiss-surface, .header-user-dropdown-overlay) .operat
 .operator-scheduling-fields { display: grid; min-width: 0; gap: var(--space-2); }
 .operator-dropdown .operator-scheduling-fields fieldset { border: 0; }
 .operator-dropdown .operator-scheduling-fields input[type="file"] { max-width: 100%; min-width: 0; }
-.operator-import-actions { display: flex; justify-content: flex-end; gap: var(--space-2); }
+.operator-import-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-2); }
+.operator-import-actions .operator-primary-action { flex: 1 1 auto; }
+.operator-create h3 { display: flex; align-items: center; gap: var(--space-2); }
+.operator-create h3 svg { color: var(--color-accent); }
+.operator-create select { min-width: 0; width: 100%; }
+.operator-create .operator-dropdown-actions { flex-wrap: wrap; }
 .operator-import-actions > button { display: inline-flex; gap: var(--space-2); align-items: center; justify-content: center; }
 .operator-dropdown .operator-import { gap: var(--space-3); }
 .operator-dropdown .operator-import > h3 { color: var(--color-text-primary); font-size: var(--text-sm); }

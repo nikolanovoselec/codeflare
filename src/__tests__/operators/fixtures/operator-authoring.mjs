@@ -19,7 +19,7 @@ function adapt(text) {
 
 /** A clean directory with only portable material and four pinned Codeflare inputs.
  * No network, private repository, host checkout, install or spawned workflow. */
-export async function materializeStarter(documents, mode, milestone = false, corrupt = '') {
+export async function materializeStarter(documents, mode, milestone = false, corrupt = '', local = false) {
   const root = await mkdtemp(join(tmpdir(), 'operator-authoring-'));
   const file = path => join(root, path);
   const load = path => import(/* @vite-ignore */ pathToFileURL(file(path)).href);
@@ -47,7 +47,7 @@ export async function materializeStarter(documents, mode, milestone = false, cor
       await writeFile(file(`compiler/${compiler}${name}`), corrupt === name ? 'changed' : bytes);
     }
     const packager = await load('package.mjs');
-    const result = await packager.pack({ repositoryId: 417, sourceCommit: 'a'.repeat(40),
+    const result = await packager.pack(local ? { origin: 'local', sourceCommit: 'a'.repeat(40) } : { repositoryId: 417, sourceCommit: 'a'.repeat(40),
       workflow: { id: 9, ref: 'refs/heads/main', runId: 701, runAttempt: 1 } });
     const { mainModule, modules } = result.bundle;
     const { verify, link } = await load('test.mjs');

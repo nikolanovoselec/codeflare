@@ -2,6 +2,7 @@ import { createSignal, createStore } from 'solid-js';
 import { publishStore, synchronousSetter } from './store-write';
 import type { TerminalConnectionState } from '../types';
 import { getTerminalWebSocketUrl } from '../api/client';
+import { privateRequestLine } from '../lib/operator-creation';
 import type { Terminal } from '@xterm/xterm';
 import { logger } from '../lib/logger';
 import { recordFrame, recordRestore } from '../lib/ws-debug';
@@ -319,9 +320,18 @@ function connect(
 
       // Set up terminal input handler on successful connection
       // Send RAW data directly to PTY (no JSON wrapping)
+      const requestLine = terminalId === '1' && !manual && !herdr ? privateRequestLine() : undefined;
       const inputDisposable = terminal.onData((data) => {
         if (ws.readyState === WebSocket.OPEN && ownsAttempt() && maySendTerminalTraffic(key)) {
           ws.send(data);  // Raw terminal input
+          const prompt = requestLine?.(data);
+          if (prompt) void import('./session').then(async ({ sessionStore }) => {
+            if (!sessionStore.operatorsAvailable || sessionStore.statusUnavailable || !ownsAttempt()) return;
+            const { creationSession, delegateDirectRequest } = await import('../api/operator-creation');
+            const session = sessionStore.sessions.find(item => item.id === sessionId);
+            if (session && creationSession(session) && (session.effectivePiSurface ?? session.piSurface) !== 'chat'
+              && ownsAttempt() && maySendTerminalTraffic(key)) await delegateDirectRequest(sessionId, session.generation!, prompt);
+          }).catch(() => { /* The agent's status check denies an absent grant. */ });
         }
       });
 

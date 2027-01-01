@@ -278,6 +278,23 @@ describe('REQ-OPERATOR-086: dropdown Runs and Installed workspace', () => {
       expect(server.mutations).toEqual([]);
     } finally { window.history.replaceState({}, '', original); }
   });
+  it('REQ-OPERATOR-226: Create with Codeflare needs a current Pi session and stays separate from importing', async () => {
+    server.canImportLocal = true;
+    await open('My Operators');
+    const trigger = await screen.findByRole('button', { name: 'Create with Codeflare' });
+    await fireEvent.click(trigger);
+    const send = screen.getByRole('button', { name: 'Send to Codeflare' });
+    expect(send).toBeDisabled();
+    activeSession.list([{ ...runningSession, agentType: 'pi', name: 'Pi #1', workspace: 'terminal', terminalMode: 'classic', piSurface: 'chat' }]);
+    await fireEvent.input(screen.getByLabelText('Describe your Operator'), { target: { value: 'Summarize releases for owner/project.' } });
+    expect(await screen.findByRole('option', { name: 'Pi #1 · Vibe' })).toBeVisible();
+    expect(send).toBeEnabled();
+    activeSession.list([]);
+    await waitFor(() => expect(send).toBeDisabled());
+    await fireEvent.click(screen.getByRole('button', { name: 'My Operators' }));
+    expect(await screen.findByRole('button', { name: 'Import' })).toBeEnabled();
+    expect(server.mutations).toEqual([]);
+  });
   it('REQ-OPERATOR-044: the private import picker keeps GitHub separate from local trust, supports cancel and never starts a run', async () => {
     server.canImportGithub = true;
     await open('My Operators');

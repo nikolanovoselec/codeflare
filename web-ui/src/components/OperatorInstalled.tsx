@@ -1,8 +1,9 @@
 import { For, Show, createEffect, createSignal, createUniqueId, onCleanup, onSettled, type Component } from 'solid-js';
 import { createRequest } from '../hooks/createRequest';
 import OperatorImport from './OperatorImport';
+import OperatorCreate from './OperatorCreate';
 import OperatorSubmission from './OperatorSubmission';
-import { mdiChevronDown, mdiChevronLeft, mdiMagnify } from '@mdi/js';
+import { mdiAutoFix, mdiChevronDown, mdiChevronLeft, mdiMagnify } from '@mdi/js';
 import Icon from './Icon';
 import { formatRunInterval, runSettingsHelp, runSettingsSaved } from './OperatorRunSettings';
 import { activateApplicationRuns, deactivateApplicationRuns } from '../api/operator-activities';
@@ -311,20 +312,24 @@ const OperatorInstalled: Component<Props> = props => {
   const [selected, setSelected] = createSignal<InstalledOperator>();
   const [submitting, setSubmitting] = createSignal<InstalledOperator>();
   let inventory: HTMLDivElement | undefined;
-  const [importing, setImporting] = createSignal(false);
+  const [importing, setImporting] = createSignal<'create' | 'import'>();
   let importTrigger: HTMLButtonElement | undefined;
+  let createTrigger: HTMLButtonElement | undefined;
   const closeImport = (message?: string) => {
-    setImporting(false);
+    const creating = importing() === 'create';
+    setImporting(undefined);
     if (message) {
       setNotice(message); setSearch(''); setPrevious([]);
       if (cursor()) setCursor(null); else void refetch();
     }
-    queueMicrotask(() => importTrigger?.focus());
+    queueMicrotask(() => (creating ? createTrigger : importTrigger)?.focus());
   };
   onSettled(() => () => { props.locked(false); });
-  return <Show when={submitting()} fallback={<Show when={selected()} fallback={<Show when={!importing()} fallback={<OperatorImport
-    github={!!current()?.canImportGithub && !error()} local={!!current()?.canImportLocal && !error()}
-    pending={changePending} close={closeImport} />}><div ref={inventory} class="operator-dropdown-body">
+  return <Show when={submitting()} fallback={<Show when={selected()} fallback={<Show when={!importing()} fallback={
+    <Show when={importing() === 'create'} fallback={<OperatorImport github={!!current()?.canImportGithub && !error()}
+      local={!!current()?.canImportLocal && !error()} pending={changePending} close={closeImport} />}>
+      <OperatorCreate pending={changePending} close={closeImport} />
+    </Show>}><div ref={inventory} class="operator-dropdown-body">
     <Show when={!props.focusId} fallback={<div class="operator-dropdown-heading">
       <button type="button" class="operator-back-action" disabled={pending()} onClick={props.back}>
         <Icon path={mdiChevronLeft} size={16} aria-hidden="true" />My Operators</button>
@@ -336,8 +341,11 @@ const OperatorInstalled: Component<Props> = props => {
       onInput={event => setSearch(event.currentTarget.value)} /></label>
     <small class="operator-dropdown-muted">Search applies to the current page.</small>
     <Show when={(current()?.canImportGithub || current()?.canImportLocal) && !error()}>
-      <div class="operator-import-actions"><button type="button" ref={importTrigger} disabled={pending() || loading()}
-        onClick={() => { setNotice(''); setImporting(true); }}>Import <Icon path={mdiChevronDown} size={16} aria-hidden="true" /></button></div>
+      <div class="operator-import-actions">
+        <Show when={current()?.canImportLocal}><button type="button" class="operator-primary-action" ref={createTrigger} disabled={pending() || loading()}
+          onClick={() => { setNotice(''); setImporting('create'); }}><Icon path={mdiAutoFix} size={16} aria-hidden="true" />Create with Codeflare</button></Show>
+        <button type="button" ref={importTrigger} disabled={pending() || loading()}
+          onClick={() => { setNotice(''); setImporting('import'); }}>Import <Icon path={mdiChevronDown} size={16} aria-hidden="true" /></button></div>
     </Show>
     </Show>
     <Show when={notice()}><p role="status">{notice()}</p></Show>
