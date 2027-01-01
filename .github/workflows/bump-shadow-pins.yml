@@ -9,7 +9,7 @@ name: Bump Shadow Pins
 #   so no Dockerfile literal to bump)
 # - Herdr, zoxide, yazi, lazygit, silverbullet, code-server (GitHub release binaries pinned in Dockerfile; code-server also owns its embedded Code gitlink)
 # - Anthropic's official Claude Code Open VSX package (version + linux-x64 SHA-256 metadata)
-# - lock-backed image npm tools: agent CLIs, Bun, esbuild, context-mode,
+# - lock-backed image npm tools: agent CLIs, Bun, context-mode,
 #   and chrome-devtools-mcp
 # - uv versioned GitHub archive + authoritative SHA-256 digest
 # - browser-run-mcp: @modelcontextprotocol/sdk manifest + lock pin
@@ -1311,7 +1311,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        package: [bun, esbuild]
+        # The sidebar compiler is a build-only Dependabot pin, not a shared runtime tool.
+        package: [bun]
     env:
       PKG: ${{ matrix.package }}
     runs-on: ubuntu-24.04

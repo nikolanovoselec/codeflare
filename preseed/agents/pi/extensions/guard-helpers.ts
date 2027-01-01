@@ -108,7 +108,8 @@ export function executableShellCommands(command: string, preserveEmptyOperands =
     let commandPosition = true;
     let prefix = false;
     let redirectTarget = false;
-    let parameterDepth = 0;
+    let redirectQuoted = false;
+    const parameterQuotes: boolean[] = [];
 
     const finishWord = () => {
       if (redirectTarget) {
@@ -169,7 +170,14 @@ export function executableShellCommands(command: string, preserveEmptyOperands =
 
     for (let index = 0; index < source.length; index += 1) {
       const char = source[index] ?? "";
-      if (char === "'") {
+      // A quoted redirect can contain a default with its own quote pairs.
+      // Keep using the normal substitution scanner, but never split that word.
+      if (redirectTarget && char === '"') {
+        redirectQuoted = !redirectQuoted;
+        continue;
+      }
+      // Apostrophes in a double-quoted default are data, not shell quotes.
+      if (char === "'" && !redirectQuoted && !parameterQuotes.includes(true)) {
         quoted = true;
         for (index += 1; index < source.length && source[index] !== "'"; index += 1) word += source[index] ?? "";
         continue;
@@ -200,9 +208,15 @@ export function executableShellCommands(command: string, preserveEmptyOperands =
       // A diagnostic in ${name:?message} belongs to the redirect, not argv.
       // Quotes, escapes and executable substitutions were handled above.
       if (redirectTarget) {
-        if (char === "$" && source[index + 1] === "{") { parameterDepth++; index++; continue; }
-        if (parameterDepth) {
-          if (char === "}") parameterDepth--;
+        if (char === "$" && source[index + 1] === "{") {
+          parameterQuotes.push(redirectQuoted);
+          redirectQuoted = false;
+          index++;
+          continue;
+        }
+        if (redirectQuoted) continue;
+        if (parameterQuotes.length) {
+          if (char === "}") redirectQuoted = parameterQuotes.pop()!;
           continue;
         }
         if (char === "{" || char === "}") continue;

@@ -16,6 +16,7 @@ test('REQ-AGENT-052: both guards allow only managed Operator packaging', t => {
   const digest = 'a'.repeat(64);
   const managed = `node ~/.pi/agent/skills/safe-local-checks/scripts/safe-local-check.mjs operator-build ${digest}`;
   const fs = { existsSync: () => false, unlinkSync: () => assert.fail('unexpected bypass') };
+  const mismatches = [];
   for (const [command, allowed] of [[managed, true], [`cd brief && ${managed}`, true], [`${managed} | cat`, false],
     ['node package.mjs --private', false], ['node ./package.mjs', false], ['npm run package', false],
     ['cd brief && node package.mjs --private', false], ['cd brief && npm run package', false],
@@ -36,6 +37,17 @@ test('REQ-AGENT-052: both guards allow only managed Operator packaging', t => {
     ['node >${LOG:-`true; node package.mjs `} unrelated.mjs', false],
     ['node >${LOG:-$(printf "log path")} package.mjs', false],
     ['node >"${LOG:-$(printf log)}" package.mjs', false],
+    ['node >${LOG:-`printf log 2>errors`} package.mjs', false],
+    ['node >${LOG:-`printf log 2>errors`} unrelated.mjs package.mjs', true],
+    ['node >"${LOG:-"build log"}" package.mjs', false],
+    ['node >"${LOG:-"build log"}" unrelated.mjs package.mjs', true],
+    ['node >"${LOG:-operator\'s log}" package.mjs', false],
+    ['node >"${LOG:-\'$(node package.mjs)\'}" unrelated.mjs', false],
+    ['node >${LOG:-\'$(node package.mjs)\'} unrelated.mjs', true],
+    ['node >"${LOG:-"${DIR:-"build logs"}/out"}" ./package.mjs', false],
+    ['node >"${LOG:-"${DIR:-"build logs"}/out"}" unrelated.mjs', true],
+    ['node >"${LOG:-"build $(node package.mjs)"}" unrelated.mjs', false],
+    ['node >"${LOG:-"build $(printf log 2>${OUT:-"other log"})"}" package.mjs', false],
     ['node >${LOG:-$(node >${OUT:-$(printf path)} package.mjs)} unrelated.mjs', false],
     ['node >${LOG:?check "}" or \\} in the path} package.mjs', false],
     ['echo \'node 2>&1>${HOME}/build.log package.mjs\'', true], ['node 2>&1>build.log unrelated.mjs package.mjs', true],
@@ -53,8 +65,10 @@ test('REQ-AGENT-052: both guards allow only managed Operator packaging', t => {
     const result = spawnSync('bash', [hook], { cwd, encoding: 'utf8', env: { ...process.env, LOCAL_BUILD_BYPASS_FILE: join(cwd, 'absent') },
       input: JSON.stringify({ tool_name: 'Bash', cwd, tool_input: { command } }) });
     assert.equal(result.status, 0, result.stderr);
-    assert.deepEqual({ pi, claude: !result.stdout.trim() }, { pi: allowed, claude: allowed }, command);
+    const claude = !result.stdout.trim();
+    if (pi !== allowed || claude !== allowed) mismatches.push({ command, allowed, pi, claude });
   }
+  assert.deepEqual(mismatches, []);
   for (const args of [[], ['--help'], ['../compiler.mjs'], [digest, 'other.js']]) {
     const result = spawnSync(process.execPath, [wrapper, 'operator-build', ...args], { cwd, encoding: 'utf8' });
     assert.equal(result.status, 2);

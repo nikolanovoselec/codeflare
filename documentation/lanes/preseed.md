@@ -848,25 +848,23 @@ remain absent.
 
 In Pi, search for `skill:safe-local-checks` or a mode such as `shellcheck`, `actionlint`, `oxlint` or `pi-preseed`. Read the recommended skill. Search does not execute a check or grant permission ([REQ-AGENT-157](../../sdd/spec/agents.md#req-agent-157-managed-local-check-delivery-policy)).
 
-The default+advanced `safe-local-checks` skill supplies the operational policy and one
-managed wrapper for every repository. The image supplies Oxlint, Biome, Prettier
-and both parser dependencies; repository versions take precedence over the fixed image
-copies, without downloads or arbitrary `PATH` lookup. ESLint remains a repository-only
-mode: it requires an existing local installation and never substitutes another analyzer.
+The default+advanced [safe-local-checks skill](../../preseed/agents/claude/skills/safe-local-checks/SKILL.md) supplies one managed wrapper for all repositories. Prefer project tools. In Vibe or Code, activate `prepare_local_checks` for the owning package and check mode when dependencies are missing. Send its exact offer through `ask_user_question`; the first option is Yes after five minutes. Only a successful Yes permits the next matching preparation. The tool discloses package names, proposed project edits, peak MiB and available disk, rechecks project identity and storage, and reports automatic approval separately. No, cancellation, a changed plan, unsupported sources or insufficient capacity cannot install. Clients without the managed approval path use existing tools or CI.
+
+The image contains metadata for supported tools, not the binaries. The [provisioner](../../image/safe-checks/provision.mjs) reads npm v3 locks without evaluating project code. It can add missing Vitest declarations and a lock, and recognizes Workers and Solid test setup. It never replaces existing test configuration or silently changes conflicting pins. Registry archives must match the locked origin, version and SHA-512; native tools use fixed release checksums. No package scripts, general-purpose install command, project `node_modules` writes or persistent package cache. Prepared trees under disk-backed `/tmp` are separate from Pi’s RAM-backed `TMPDIR` and excluded from R2. [One container per session](../../sdd/spec/session-lifecycle.md#req-session-002-one-container-per-session-isolation) provides cleanup on stop, not on a terminal reconnect.
 
 The standalone wrapper's `operator-build` mode is the only session packaging exception. It accepts a single tested-source digest, not a script or output path. The image's fixed Dispatcher compiler reads the descriptor and TypeScript as data and emits three assets in a fresh directory. It needs no Git repository, executes no project script and grants no installation rights. An incompatible image or changed input stops delivery. See [private builds](operators.md#private-builds-and-zips).
 
-Use `shell-syntax` for Bash parsing and `shellcheck` for shell diagnostics. Use `yaml` for parsing and `actionlint` for GitHub workflows. The [image-only linters](../../sdd/spec/agents.md#req-agent-354-named-shell-and-workflow-checks) take explicit repository files, no flags, and run serially at low priority for up to 15 seconds per invocation. The workflow check uses the [CI syntax bridge](../../scripts/ci/actionlint-input.mjs) without optional external analyzers.
+Use `shell-syntax` for Bash parsing and `shellcheck` for shell diagnostics. Use `yaml` for parsing and `actionlint` for GitHub workflows. The [prepared linters](../../sdd/spec/agents.md#req-agent-354-named-shell-and-workflow-checks) take explicit repository files, no flags, and run serially at low priority for up to 15 seconds per invocation. The workflow check uses the [CI syntax bridge](../../scripts/ci/actionlint-input.mjs) without optional external analyzers.
 
 Full-project JavaScript analyzer checks have no file-count limit and run at low priority for
 at most three minutes. Node syntax checks and explicitly named Node test files use
-the same deadline. The [managed skill](../../preseed/agents/claude/skills/safe-local-checks/SKILL.md) also supports one exact file with one worker, serial tests, and no watch or coverage. It rejects invalid package manifests and prefers the config-owning package’s contained Vitest, including a contained hoist for a declared dependency. The pinned image runner is used only if no eligible local API is found; a selected runner’s failure is reported without retry. Bundled Vitest resolves missing `typebox` and `typebox/value` imports in config and tests from the image. Project copies take precedence. Workers and Solid checks still require project-installed tooling.
+the same deadline. The [managed skill](../../preseed/agents/claude/skills/safe-local-checks/SKILL.md) also supports one exact file with one worker, serial tests, and no watch or coverage. It rejects invalid package manifests and prefers the config-owning package’s contained Vitest, including a contained hoist for a declared dependency. A missing runner can use a matching temporary preparation; a selected runner’s failure is reported without retry. Standalone Vitest resolves missing `typebox` and `typebox/value` imports without overriding project copies. Workers and Solid use the selected package's dependencies.
 
 Run `--node-suite` from the repository root. Internal `--tail=N` avoids a shell pipe and returns `124` if output cannot drain by the deadline. Direct runners and broader suites remain CI-only under [REQ-AGENT-052](../../sdd/spec/agents.md#req-agent-052-pi-local-execution-guards-and-managed-checks).
 
 TypeScript and YAML parsing retain repository-first resolution
-and use available approved image copies when project dependencies are absent. This parser
-selection follows [REQ-AGENT-192](../../sdd/spec/agents.md#req-agent-192-image-baked-typescript-syntax-parser). <!-- @impl: preseed/agents/claude/skills/safe-local-checks/scripts/safe-local-check.mjs::syntaxParserRequire -->
+and use matching temporary packages when project dependencies are absent. This parser
+selection follows [REQ-AGENT-192](../../sdd/spec/agents.md#req-agent-192-on-demand-managed-check-dependencies). <!-- @impl: preseed/agents/claude/skills/safe-local-checks/scripts/safe-local-check.mjs::syntaxParserRequire -->
 
 Under [REQ-AGENT-157 AC3–AC4](../../sdd/spec/agents.md#req-agent-157-managed-local-check-delivery-policy),
 canonical guidance projects to both runtime skill paths. <!-- @impl: scripts/agent-seed-core.mjs::adaptSkillContent -->

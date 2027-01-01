@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
+import {
+  copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { it } from 'node:test';
 
 const WRAPPER = '/codeflare/preseed/agents/claude/skills/safe-local-checks/scripts/safe-local-check.mjs';
@@ -64,148 +65,147 @@ it('REQ-AGENT-052: restricted sessions test and package the starter without Git'
   }
 });
 
-// Absolute fallbacks are exercised only in the built container via CODEFLARE_IMAGE_TEST.
-it('uses image-baked Oxlint without dependencies, ignores ancestor/PATH tools, and stays read-only', {
-  skip: process.env.CODEFLARE_IMAGE_TEST !== '1',
-}, () => {
-  const parent = mkdtempSync(join(tmpdir(), 'safe-local-check-image-analyzer-'));
+// Only candidate-image CI has the provisioner, network and disk-backed /tmp.
+// A missing provisioner there is a failure, not a reason to skip qualification.
+const imageOnly = { skip: process.env.CODEFLARE_IMAGE_TEST !== '1' };
+
+function repository(t) {
+  const parent = mkdtempSync(join(tmpdir(), 'safe-local-image-'));
+  t.after(() => rmSync(parent, { recursive: true, force: true }));
   const root = join(parent, 'repository');
-  const bin = join(parent, 'node_modules', '.bin');
   mkdirSync(join(root, '.git'), { recursive: true });
-  mkdirSync(bin, { recursive: true });
-  writeFileSync(join(bin, 'oxlint'), '#!/bin/sh\nexit 23\n', { mode: 0o755 });
-  const source = 'export const value = 1;\n';
-  writeFileSync(join(root, 'valid.js'), source, 'utf8');
-  const before = readdirSync(root).sort();
-  const run = (args) => spawnSync(process.execPath, [WRAPPER, 'oxlint', ...args], {
-    cwd: root,
-    encoding: 'utf8',
-    env: { ...process.env, PATH: `${bin}:${process.env.PATH}` },
+  return root;
+}
+
+function check(root, args, status = 0, overrides = {}) {
+  const { NODE_TEST_CONTEXT: _runnerContext, ...env } = process.env;
+  const result = spawnSync(process.execPath, [WRAPPER, ...args], {
+    cwd: root, encoding: 'utf8', env: { ...env, ...overrides },
   });
+  const output = result.stdout + result.stderr;
+  assert.equal(result.status, status, `${args.join(' ')}: ${result.error ?? output}`);
+  return output;
+}
 
-  const result = run(['valid.js']);
-  assert.equal(result.status, 0, result.stderr);
-  assert.deepEqual(readdirSync(root).sort(), before, 'no dependencies, locks, caches, or output files');
-  assert.equal(readFileSync(join(root, 'valid.js'), 'utf8'), source);
+function expectReadOnly(root) {
+  const entries = () => readdirSync(root, { recursive: true }).sort();
+  const before = entries();
+  const files = readdirSync(root, { recursive: true, withFileTypes: true })
+    .filter(entry => entry.isFile()).map(entry => join(entry.parentPath, entry.name));
+  const contents = files.map(file => readFileSync(file, 'utf8'));
+  return () => {
+    assert.deepEqual(entries(), before, 'no repository dependencies, manifests, caches or outputs');
+    files.forEach((file, i) => assert.equal(readFileSync(file, 'utf8'), contents[i], file));
+  };
+}
 
-  for (const flag of ['--fix', '--fix-suggestions', '--write', '--watch', '--output-file=report.json', '--cache', '--concurrency=2']) {
-    const refused = run([flag, 'valid.js']);
-    assert.equal(refused.status, 2, refused.stderr);
-    assert.match(refused.stderr, /read-only|not allowed/i);
-    assert.deepEqual(readdirSync(root).sort(), before);
-    assert.equal(readFileSync(join(root, 'valid.js'), 'utf8'), source);
-  }
+async function prepare(root, args, { env, edits = [] } = {}) {
+  const { planChecks, prepareChecks, findPrepared } = await import('/opt/codeflare/safe-checks/provision.mjs');
+  const [mode] = args;
+  const unchanged = expectReadOnly(root);
+  const plan = await planChecks(root, mode);
+  assert.equal(plan.directory, root);
+  assert.equal(plan.mode, mode);
+  assert.equal(plan.ready, false);
+  assert.deepEqual([...plan.edits].sort(), edits);
+  assert.ok(plan.id && plan.tools.length, 'the plan identifies the missing tools');
+  assert.ok(plan.peakMiB > 0 && plan.freeMiB > 0, 'the plan reports disk requirements and capacity');
+  assert.equal(await findPrepared(root, mode), undefined);
+  assert.match(check(root, args, 2, env), /prepare_local_checks/);
+  assert.equal(await findPrepared(root, mode), undefined, 'the wrapper never installs on its own');
+  unchanged();
 
-  writeFileSync(join(root, 'invalid.js'), 'debugger;\n', 'utf8');
-  const diagnostic = run(['--deny', 'no-debugger', 'invalid.js']);
-  assert.equal(diagnostic.status, 1, diagnostic.stderr);
-  assert.match(diagnostic.stdout + diagnostic.stderr, /debugger/i);
-  assert.deepEqual(readdirSync(root).sort(), [...before, 'invalid.js'].sort());
-  assert.equal(readFileSync(join(root, 'invalid.js'), 'utf8'), 'debugger;\n');
-});
-it('REQ-AGENT-192 AC4: supported image analyzers work without project dependencies', {
-  skip: process.env.CODEFLARE_IMAGE_TEST !== '1',
-}, () => {
-  for (const name of ['oxlint', 'biome', 'prettier']) {
-    const parent = mkdtempSync(join(tmpdir(), 'safe-local-check-image-bin-'));
-    const root = join(parent, 'repository');
-    const bin = join(parent, 'node_modules', '.bin');
-    mkdirSync(join(root, '.git'), { recursive: true });
-    mkdirSync(bin, { recursive: true });
-    writeFileSync(join(bin, name), '#!/bin/sh\nexit 23\n', { mode: 0o755 });
-    writeFileSync(join(root, 'valid.js'), 'export const value = 1;\n', 'utf8');
-    const before = readdirSync(root).sort();
-    const args = name === 'biome' ? ['check', 'valid.js'] : name === 'prettier' ? ['--check', 'valid.js'] : ['valid.js'];
-    const result = spawnSync(process.execPath, [WRAPPER, name, ...args], {
-      cwd: root, encoding: 'utf8', env: { ...process.env, PATH: `${bin}:${process.env.PATH}` },
+  // Stand in for approval of this exact plan, never for the runner itself.
+  const prefix = await prepareChecks(plan);
+  const location = realpathSync(prefix);
+  assert.match(location, /^\/tmp\//);
+  assert.ok(location !== root && !location.startsWith(`${root}/`), 'the install is separate from the checkout');
+  assert.equal(await findPrepared(root, mode), prefix);
+  assert.equal((await planChecks(root, mode)).ready, true);
+  if (!edits.length) unchanged();
+  return plan;
+}
+
+it('REQ-AGENT-192 AC4: supported image analyzers work without project dependencies', imageOnly, async t => {
+  for (const [mode, flags] of [['oxlint', []], ['biome', ['check']], ['prettier', ['--check']]]) {
+    await t.test(`${mode} ignores ancestor/PATH tools and stays read-only`, async t => {
+      const root = repository(t);
+      const bin = join(dirname(root), 'node_modules', '.bin');
+      mkdirSync(bin, { recursive: true });
+      writeFileSync(join(bin, mode), '#!/bin/sh\nexit 23\n', { mode: 0o755 });
+      const env = { PATH: `${bin}:${process.env.PATH}` };
+      writeFileSync(join(root, 'valid.js'), 'export const value = 1;\n');
+      const unchanged = expectReadOnly(root);
+      const args = [mode, ...flags, 'valid.js'];
+      await prepare(root, args, { env });
+      check(root, args, 0, env);
+      unchanged();
+
+      for (const flag of ['--fix', '--fix-suggestions', '--write', '--watch', '--output-file=report.json', '--cache', '--concurrency=2']) {
+        assert.match(check(root, [mode, ...flags, flag, 'valid.js'], 2, env), /read-only|not allowed/i);
+        unchanged();
+      }
+      if (mode === 'biome') assert.match(check(root, [mode, 'format', 'valid.js'], 2, env), /check/i);
+      if (mode === 'prettier') assert.match(check(root, [mode, 'valid.js'], 2, env), /--check/i);
+      unchanged();
+      if (mode === 'oxlint') {
+        writeFileSync(join(root, 'invalid.js'), 'debugger;\n');
+        const afterAddingInvalid = expectReadOnly(root);
+        assert.match(check(root, [mode, '--deny', 'no-debugger', 'invalid.js'], 1, env), /debugger/i);
+        afterAddingInvalid();
+      }
     });
-
-    assert.equal(result.status, 0, result.stderr);
-    assert.deepEqual(readdirSync(root).sort(), before, 'no repository dependencies or outputs created');
-    assert.equal(readFileSync(join(root, 'valid.js'), 'utf8'), 'export const value = 1;\n');
   }
 });
 
-it('requires repository-installed ESLint without substituting an image analyzer', {
-  skip: process.env.CODEFLARE_IMAGE_TEST !== '1',
-}, () => {
-  const root = mkdtempSync(join(tmpdir(), 'safe-local-check-image-eslint-'));
-  mkdirSync(join(root, '.git'));
-  writeFileSync(join(root, 'valid.js'), 'export const value = 1;\n', 'utf8');
-  const before = readdirSync(root).sort();
-  const result = spawnSync(process.execPath, [WRAPPER, 'eslint', 'valid.js'], {
-    cwd: root, encoding: 'utf8',
-  });
-  assert.equal(result.status, 2, result.stderr);
-  assert.match(result.stderr, /repository-local eslint is not installed/i);
-  assert.deepEqual(readdirSync(root).sort(), before);
-  assert.equal(readFileSync(join(root, 'valid.js'), 'utf8'), 'export const value = 1;\n');
+it('requires repository-installed ESLint without substituting an image analyzer', imageOnly, t => {
+  const root = repository(t);
+  writeFileSync(join(root, 'valid.js'), 'export const value = 1;\n');
+  const unchanged = expectReadOnly(root);
+  assert.match(check(root, ['eslint', 'valid.js'], 2), /repository-local eslint is not installed/i);
+  unchanged();
 });
 
-it('runs image-provided Node and Bash syntax checks without repository dependencies', {
-  skip: process.env.CODEFLARE_IMAGE_TEST !== '1',
-}, () => {
-  const root = mkdtempSync(join(tmpdir(), 'safe-local-check-image-shell-'));
-  mkdirSync(join(root, '.git'));
-  writeFileSync(join(root, 'valid.js'), 'export const value = 1;\n', 'utf8');
-  writeFileSync(join(root, 'valid.sh'), 'echo ready\n', 'utf8');
-  const before = readdirSync(root).sort();
-  for (const args of [['syntax', 'valid.js'], ['shell-syntax', 'valid.sh']]) {
-    const result = spawnSync(process.execPath, [WRAPPER, ...args], { cwd: root, encoding: 'utf8' });
-    assert.equal(result.status, 0, result.stderr);
-    assert.deepEqual(readdirSync(root).sort(), before);
-  }
+it('runs image-provided Node and Bash syntax checks without repository dependencies', imageOnly, t => {
+  const root = repository(t);
+  writeFileSync(join(root, 'valid.js'), 'export const value = 1;\n');
+  writeFileSync(join(root, 'valid.sh'), 'echo ready\n');
+  writeFileSync(join(root, 'plain.test.mjs'), `import test from 'node:test';
+    test('plain Node', () => console.log('plain test executed'));`);
+  writeFileSync(join(root, 'other.test.mjs'), "throw new Error('unselected');\n");
+  const unchanged = expectReadOnly(root);
+  check(root, ['syntax', 'valid.js']);
+  check(root, ['shell-syntax', 'valid.sh']);
+  assert.match(check(root, ['node-test', '--tail=40', 'plain.test.mjs']), /plain test executed/);
+  unchanged();
 });
 
-it('parses YAML using the image library without dependencies or repository mutation', {
-  skip: process.env.CODEFLARE_IMAGE_TEST !== '1',
-}, () => {
-  const root = mkdtempSync(join(tmpdir(), 'safe-local-check-image-yaml-'));
-  mkdirSync(join(root, '.git'));
-  const valid = 'ok: true\n';
-  const invalid = 'ok: [\n';
-  writeFileSync(join(root, 'valid.yaml'), valid, 'utf8');
-  writeFileSync(join(root, 'invalid.yaml'), invalid, 'utf8');
-  const before = readdirSync(root).sort();
-  const run = (file) => spawnSync(process.execPath, [WRAPPER, 'yaml', file], { cwd: root, encoding: 'utf8' });
-
-  const result = run('valid.yaml');
-  assert.equal(result.status, 0, result.stderr);
-  const diagnostic = run('invalid.yaml');
-  assert.equal(diagnostic.status, 2, diagnostic.stderr);
-  assert.match(diagnostic.stderr, /invalid.yaml/);
-  assert.deepEqual(readdirSync(root).sort(), before);
-  assert.equal(readFileSync(join(root, 'valid.yaml'), 'utf8'), valid);
-  assert.equal(readFileSync(join(root, 'invalid.yaml'), 'utf8'), invalid);
+it('parses YAML using the temporary library without dependencies or repository mutation', imageOnly, async t => {
+  const root = repository(t);
+  writeFileSync(join(root, 'valid.yaml'), 'ok: true\n');
+  writeFileSync(join(root, 'invalid.yaml'), 'ok: [\n');
+  const unchanged = expectReadOnly(root);
+  const args = ['yaml', 'valid.yaml'];
+  await prepare(root, args);
+  check(root, args);
+  assert.match(check(root, ['yaml', 'invalid.yaml'], 2), /invalid.yaml/);
+  unchanged();
 });
 
-it('REQ-AGENT-192 AC2-AC3: parses TypeScript without project dependencies or repository writes', {
-  skip: process.env.CODEFLARE_IMAGE_TEST !== '1',
-}, () => {
-  const root = mkdtempSync(join(tmpdir(), 'safe-local-check-image-'));
-  mkdirSync(join(root, '.git'));
-  writeFileSync(join(root, 'valid.ts'), 'const value: number = 1;\n', 'utf8');
-  const before = readdirSync(root).sort();
-  assert.deepEqual(before, ['.git', 'valid.ts']);
-
-  const result = spawnSync(process.execPath, [
-    '/codeflare/preseed/agents/claude/skills/safe-local-checks/scripts/safe-local-check.mjs',
-    'ts-syntax',
-    'valid.ts',
-  ], { cwd: root, encoding: 'utf8' });
-
-  assert.equal(result.status, 0, result.stderr);
-  assert.deepEqual(readdirSync(root).sort(), before);
-  assert.equal(readFileSync(join(root, 'valid.ts'), 'utf8'), 'const value: number = 1;\n');
+it('REQ-AGENT-192 AC2-AC3: parses TypeScript without project dependencies or repository writes', imageOnly, async t => {
+  const root = repository(t);
+  writeFileSync(join(root, 'valid.ts'), 'const value: number = 1;\n');
+  writeFileSync(join(root, 'invalid.ts'), 'const value: number = ;\n');
+  const unchanged = expectReadOnly(root);
+  const args = ['ts-syntax', 'valid.ts'];
+  await prepare(root, args);
+  check(root, args);
+  assert.match(check(root, ['ts-syntax', 'invalid.ts'], 2), /invalid\.ts|unexpected/i);
+  unchanged();
 });
 
-it('REQ-AGENT-052 AC3: low-priority bundled Vitest resolves TypeBox in config and tests, preferring local exports', {
-  skip: process.env.CODEFLARE_IMAGE_TEST !== '1' && !existsSync('/opt/codeflare/npm-tools/node_modules/vitest'),
-}, t => {
-  const root = mkdtempSync(join(tmpdir(), 'safe-local-typebox-'));
-  t.after(() => rmSync(root, { recursive: true, force: true }));
-  mkdirSync(join(root, '.git'));
-  const wrapper = fileURLToPath(new URL('../../preseed/agents/claude/skills/safe-local-checks/scripts/safe-local-check.mjs', import.meta.url));
+it('REQ-AGENT-052 AC3: low-priority temporary Vitest resolves TypeBox in config and tests, preferring local exports', imageOnly, async t => {
+  const root = repository(t);
   const imports = `import { Type } from 'typebox'; import { Value } from 'typebox/value';`;
   writeFileSync(join(root, 'vitest.node.config.ts'), `
     ${imports}
@@ -223,75 +223,150 @@ it('REQ-AGENT-052 AC3: low-priority bundled Vitest resolves TypeBox in config an
       expect(Value.Check(Type.String(), 42)).toBe(false);
     });
   `);
-  const check = expected => {
-    const { NODE_TEST_CONTEXT: _runnerContext, ...env } = process.env;
-    const result = spawnSync(process.execPath, [wrapper, 'vitest', '--node-suite', 'check.test.ts'], {
-      cwd: root, encoding: 'utf8', env: { ...env, EXPECTED: expected },
-    });
-    assert.equal(result.status, 0, result.stdout + result.stderr);
-  };
-  check('true');
-  assert.equal(existsSync(join(root, 'node_modules')), false);
+  const args = ['vitest', '--node-suite', 'check.test.ts'];
+  const unchanged = expectReadOnly(root);
+  const plan = await prepare(root, args, { env: { EXPECTED: 'true' } });
+  const baseline = JSON.parse(readFileSync('/codeflare/package-lock.json', 'utf8'));
+  for (const name of ['vitest', 'typebox']) {
+    assert.ok(plan.tools.includes(`${name}@${baseline.packages[`node_modules/${name}`].version}`), name);
+  }
+  check(root, args, 0, { EXPECTED: 'true' });
+  unchanged();
+
   const local = join(root, 'node_modules', 'typebox');
   mkdirSync(local, { recursive: true });
   writeFileSync(join(local, 'package.json'), JSON.stringify({ exports: { '.': './index.mjs', './value': './index.mjs' } }));
   writeFileSync(join(local, 'index.mjs'), `export const Type = { String: () => 'local' };
     export const Value = { Check: (schema, input) => input === 'ok' ? schema : false };`);
-  check('local');
+  const withLocal = expectReadOnly(root);
+  check(root, args, 0, { EXPECTED: 'local' });
+  withLocal();
 });
 
-it('runs an exact file with image-bundled Vitest and no repo installation', {
-  skip: process.env.CODEFLARE_IMAGE_TEST !== '1',
-}, () => {
-  const repo = mkdtempSync(join(tmpdir(), 'safe-local-image-suite-'));
-  mkdirSync(join(repo, '.git'));
-  const incidental = join(repo, 'node_modules', 'vitest');
-  mkdirSync(incidental, { recursive: true });
-  writeFileSync(join(incidental, 'node.cjs'), "throw new Error('an incidental ancestor runner must not execute');\n");
+it('runs an exact file with temporary Vitest after approved manifest and lock setup', imageOnly, async t => {
+  const repo = repository(t);
   const root = join(repo, 'nested');
   mkdirSync(root);
   writeFileSync(join(root, 'package.json'), '{}');
-  writeFileSync(join(root, 'vitest.config.mjs'), "import { defineConfig } from 'vitest/config'; export default defineConfig({});\n");
-  const receipt = join(root, 'selected-ran.txt');
-  writeFileSync(join(root, 'selected.test.mjs'), `
+  const receipt = join(dirname(repo), 'selected-ran.txt');
+  const selected = `
     import { writeFileSync } from 'node:fs';
     import { test } from 'vitest';
-    test('bundled runner executes the selected test', () => writeFileSync(${JSON.stringify(receipt)}, 'selected'));
-  `);
-  writeFileSync(join(root, 'unselected.test.mjs'), "throw new Error('an unselected test must not execute');\n");
+    test('executes the selected test', () => writeFileSync(${JSON.stringify(receipt)}, 'selected'));
+  `;
+  const unselected = "throw new Error('an unselected test must not execute');\n";
+  writeFileSync(join(root, 'selected.test.mjs'), selected);
+  writeFileSync(join(root, 'unselected.test.mjs'), unselected);
+  const args = ['vitest', 'selected.test.mjs'];
+  const plan = await prepare(root, args, { edits: ['package-lock.json', 'package.json'] });
+  assert.deepEqual(readdirSync(repo).sort(), ['.git', 'nested']);
+  assert.deepEqual(readdirSync(root).sort(), ['package-lock.json', 'package.json', 'selected.test.mjs', 'unselected.test.mjs']);
+  assert.equal(readFileSync(join(root, 'selected.test.mjs'), 'utf8'), selected);
+  assert.equal(readFileSync(join(root, 'unselected.test.mjs'), 'utf8'), unselected);
+  const manifest = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));
+  const lock = JSON.parse(readFileSync(join(root, 'package-lock.json'), 'utf8'));
+  const version = lock.packages['node_modules/vitest'].version;
+  assert.ok(plan.tools.includes(`vitest@${version}`));
+  assert.deepEqual(manifest, { devDependencies: { vitest: version } });
+  assert.deepEqual(lock.packages[''].devDependencies, manifest.devDependencies);
+
+  const unchanged = expectReadOnly(repo);
+  const incidental = join(dirname(repo), 'node_modules', 'vitest');
+  mkdirSync(incidental, { recursive: true });
+  writeFileSync(join(incidental, 'node.cjs'), "throw new Error('an incidental ancestor runner must not execute');\n");
   for (const exports of [{ './node': './node.cjs' }, { '.': './node.cjs' }]) {
     writeFileSync(join(incidental, 'package.json'), JSON.stringify({ exports }));
     writeFileSync(receipt, 'not run');
-    const result = spawnSync(process.execPath, [WRAPPER, 'vitest', 'selected.test.mjs'], { cwd: root, encoding: 'utf8' });
-    assert.equal(result.status, 0, `${result.stdout}\n${result.stderr}`);
+    check(root, args);
     assert.equal(readFileSync(receipt, 'utf8'), 'selected');
+    unchanged();
   }
 });
 
-it('REQ-AGENT-354: image linters catch shell and workflow mistakes without rewriting files', {
-  skip: process.env.CODEFLARE_IMAGE_TEST !== '1',
-}, t => {
-  const cwd = mkdtempSync(join(tmpdir(), 'image-linters-'));
-  t.after(() => rmSync(cwd, { recursive: true, force: true }));
-  mkdirSync(join(cwd, '.git'));
-  mkdirSync(join(cwd, '.github/workflows'), { recursive: true });
+function project(t, source) {
+  const root = repository(t);
+  for (const file of ['package.json', 'package-lock.json']) copyFileSync(join(source, file), join(root, file));
+  return root;
+}
+
+async function runProject(root, file) {
+  writeFileSync(join(root, `un${file}`), "throw new Error('an unselected test must not execute');\n");
+  const unchanged = expectReadOnly(root);
+  const args = ['vitest', file];
+  await prepare(root, args);
+  check(root, args);
+  unchanged();
+}
+
+it('runs one Workers Vitest file using the root lock and a minimal Wrangler project', imageOnly, async t => {
+  const root = project(t, '/codeflare');
+  writeFileSync(join(root, 'vitest.config.ts'), `
+    import { defineConfig } from 'vitest/config';
+    import { cloudflareTest } from '@cloudflare/vitest-plugin';
+    export default defineConfig({ plugins: [cloudflareTest({ wrangler: { configPath: './wrangler.toml' } })] });
+  `);
+  writeFileSync(join(root, 'wrangler.toml'), `name = "safe-check-fixture"
+main = "worker.ts"
+compatibility_date = "2026-02-05"
+compatibility_flags = ["nodejs_compat"]
+[vars]
+MESSAGE = "from wrangler"
+`);
+  writeFileSync(join(root, 'worker.ts'), `export default { fetch(request, env) { return new Response(env.MESSAGE); } };`);
+  writeFileSync(join(root, 'selected.test.ts'), `
+    import { expect, test } from 'vitest';
+    import { env } from 'cloudflare:workers';
+    import worker from './worker';
+    test('receives the configured binding', async () => {
+      expect(await worker.fetch(new Request('https://example.test/'), env).text()).toBe('from wrangler');
+    });
+  `);
+  await runProject(root, 'selected.test.ts');
+});
+
+it('runs one Solid TSX Vitest file in jsdom using the web-ui lock', imageOnly, async t => {
+  const root = project(t, '/codeflare/web-ui');
+  writeFileSync(join(root, 'vitest.config.ts'), `
+    import { defineConfig } from 'vitest/config';
+    import solidPlugin from '@solidjs/vite-plugin';
+    export default defineConfig({ plugins: [solidPlugin()], test: { environment: 'jsdom' },
+      resolve: { conditions: ['development', 'browser'] } });
+  `);
+  writeFileSync(join(root, 'selected.test.tsx'), `
+    import { expect, test } from 'vitest';
+    import { render } from '@solidjs/web';
+    test('renders JSX in the document', () => {
+      const root = document.createElement('main');
+      render(() => <button>ready</button>, root);
+      expect(root.querySelector('button')?.textContent).toBe('ready');
+    });
+  `);
+  await runProject(root, 'selected.test.tsx');
+});
+
+it('REQ-AGENT-354: image linters catch shell and workflow mistakes without rewriting files', imageOnly, async t => {
   const workflow = 'on: push\njobs:\n  check:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo ok\n';
   for (const [mode, file, valid, invalid, diagnostic] of [
     ['shellcheck', 'check.sh', '#!/bin/sh\necho "$1"\n', '#!/bin/sh\necho $1\n', /SC2086/],
     ['actionlint', '.github/workflows/check.yml', workflow, workflow.replace('echo ok', 'echo ${{ bogus.value }}'), /bogus/],
   ]) {
-    const run = (...files) => spawnSync(process.execPath, [WRAPPER, mode, ...files], { cwd, encoding: 'utf8',
-      env: { ...process.env, SHELLCHECK_OPTS: '--exclude=SC2086' } });
-    writeFileSync(join(cwd, file), valid);
-    const clean = run(file);
-    assert.equal(clean.status, 0, clean.stdout + clean.stderr);
-    const other = file.replace('check.', 'bad.');
-    writeFileSync(join(cwd, other), invalid);
-    const bad = run(file, other);
-    assert.notEqual(bad.status, 0);
-    assert.match(bad.stdout + bad.stderr, diagnostic);
-    assert.equal(readFileSync(join(cwd, other), 'utf8'), invalid);
-    assert.equal(run('--fix', other).status, 2);
-    assert.equal(run(file).status, 0, 'unlisted invalid files are not checked');
+    await t.test(mode, async t => {
+      const root = repository(t);
+      mkdirSync(join(root, '.github/workflows'), { recursive: true });
+      const env = { SHELLCHECK_OPTS: '--exclude=SC2086' };
+      const other = file.replace('check.', 'bad.');
+      writeFileSync(join(root, file), valid);
+      writeFileSync(join(root, other), invalid);
+      const unchanged = expectReadOnly(root);
+      const plan = await prepare(root, [mode, file], { env });
+      const version = mode === 'shellcheck' ? '0.12.0'
+        : JSON.parse(readFileSync('/codeflare/.github/workflow-tool-pins.json', 'utf8')).actionlint.version;
+      assert.ok(plan.tools.includes(`${mode}@${version}`), `expected pinned ${mode} ${version}`);
+      check(root, [mode, file], 0, env);
+      assert.match(check(root, [mode, file, other], 1, env), diagnostic);
+      check(root, [mode, '--fix', other], 2, env);
+      check(root, [mode, file], 0, env);
+      unchanged();
+    });
   }
 });

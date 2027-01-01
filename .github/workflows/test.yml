@@ -218,6 +218,12 @@ jobs:
               - 'src/lib/design-ready.ts'
             pi:
               - 'Dockerfile'
+              - 'image/safe-checks/**'
+              - 'image/oxlint/**'
+              - 'web-ui/package-lock.json'
+              - 'scripts/operator-package/**'
+              - 'host/__tests__/safe-local-check-image.test.js'
+              - 'preseed/agents/claude/skills/safe-local-checks/**'
               # Chat and Terminal share Host startup, routing, and lifecycle ownership.
               - 'host/package.json'
               - 'host/package-lock.json'
@@ -292,6 +298,10 @@ jobs:
               - 'scripts/ci/smoke-openvscode-sidebar-image.mjs'
             host:
               - *shared
+              - 'image/safe-checks/**'
+              - 'image/oxlint/**'
+              - 'web-ui/package-lock.json'
+              - 'openvscode/agent-sidebar/package-lock.json'
               - 'image/impeccable-engine*.json'
               - 'image/r2-restore-quarantine.mjs'
               - 'scripts/patch-pi-hermes-live-index.mjs'
@@ -1323,7 +1333,7 @@ jobs:
           CODEFLARE_PI_WEB_SMOKE_CLI: ${{ github.workspace }}/preseed/agents/pi/node_modules/.bin/pi
         run: node scripts/ci/smoke-pi-web-handoff.mjs
 
-      - name: Qualify the shipped Classic Pi launcher
+      - name: Qualify the shipped Classic Pi launcher and on-demand checks
         if: >-
           (matrix.lane == 'services' && (needs.changes.outputs.full == 'true' || needs.changes.outputs.backend == 'true')) ||
           (matrix.lane == 'handoff-retry' && needs.changes.outputs.full != 'true' && needs.changes.outputs.backend != 'true')
@@ -1331,13 +1341,30 @@ jobs:
           set -euo pipefail
           node_image=$(awk '$1 == "FROM" && NF == 2 && $2 ~ /^mirror[.]gcr[.]io\/library\/node:/ { print $2 }' Dockerfile)
           [[ "$node_image" =~ ^mirror\.gcr\.io/library/node:[^@[:space:]]+@sha256:[0-9a-f]{64}$ ]]
-          # A disposable test image adds just the shipped launcher's jq dependency.
+          # Qualify the same checks before rollout without mounting the runner's
+          # credentials, Docker socket or checkout-local npm installations.
           fixture="pi-web-launcher-ci:$GITHUB_RUN_ID"
           trap 'docker image rm "$fixture" >/dev/null 2>&1 || true' EXIT
-          docker build --build-arg "BASE=$node_image" -t "$fixture" - <<'DOCKERFILE'
+          checks=$(mktemp -d "$RUNNER_TEMP/safe-checks.XXXXXXXX")
+          git archive HEAD package.json package-lock.json web-ui/package.json web-ui/package-lock.json \
+            image/safe-checks image/oxlint/package-lock.json .github/workflow-tool-pins.json \
+            scripts/ci/actionlint-input.mjs scripts/ci/workflow-tool-pins.mjs scripts/operator-package \
+            preseed/agents/claude/skills/safe-local-checks preseed/agents/claude/skills/operator-authoring \
+            preseed/agents/pi/extensions/guard-helpers.ts preseed/agents/pi/extensions/operator-lifecycle.ts \
+            web-ui/src/lib/operator-creation.ts host/__tests__/safe-local-check-image.test.js | tar -xC "$checks"
+          docker build --build-arg "BASE=$node_image" -t "$fixture" -f - "$checks" <<'DOCKERFILE'
           ARG BASE
           FROM $BASE
-          RUN apt-get update && apt-get install -y --no-install-recommends jq && rm -rf /var/lib/apt/lists/*
+          RUN apt-get update && apt-get install -y --no-install-recommends jq ca-certificates python3 && rm -rf /var/lib/apt/lists/*
+          COPY . /codeflare/
+          COPY image/safe-checks/ /opt/codeflare/safe-checks/
+          COPY package-lock.json /opt/codeflare/safe-checks/backend-lock.json
+          COPY web-ui/package-lock.json /opt/codeflare/safe-checks/ui-lock.json
+          COPY image/oxlint/package-lock.json /opt/codeflare/safe-checks/lint-lock.json
+          COPY .github/workflow-tool-pins.json /opt/codeflare/safe-checks/workflow-tool-pins.json
+          COPY .github/workflow-tool-pins.json /opt/codeflare/oxlint/.github/workflow-tool-pins.json
+          COPY scripts/ci/actionlint-input.mjs scripts/ci/workflow-tool-pins.mjs /opt/codeflare/oxlint/scripts/ci/
+          COPY scripts/operator-package/ /opt/codeflare/operator-package/
           DOCKERFILE
           host_dist=$(mktemp -d "$RUNNER_TEMP/pi-web-launchers.XXXXXXXX")
           chmod 0755 "$host_dist"
@@ -1359,6 +1386,11 @@ jobs:
               ln -s "$(readlink -f /opt/codeflare/npm-tools/node_modules/.bin/pi)" /usr/local/bin/pi
               exec node /qualification/scripts/ci/smoke-pi-web-launchers.mjs classic
             '
+          # Only this disposable, unprivileged container needs registry access.
+          docker run --rm --init --user node --cap-drop=ALL --security-opt=no-new-privileges \
+            --env CODEFLARE_IMAGE_TEST=1 \
+            --mount "type=bind,src=$GITHUB_WORKSPACE/preseed/agents/pi/node_modules/yaml,dst=/opt/codeflare/pi-agent/npm/node_modules/yaml,readonly" \
+            "$fixture" node --test /codeflare/host/__tests__/safe-local-check-image.test.js
 
   plan-mode-qualification:
     name: Qualify locked Plan Mode

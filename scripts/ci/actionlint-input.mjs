@@ -2,10 +2,17 @@
 // zizmor and GitHub consume the original files. Remove/requalify this bridge on a pin change.
 import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { isMap, isScalar, isSeq, parseDocument } from 'yaml';
 import { readWorkflowToolPin } from './workflow-tool-pins.mjs';
+
+// The standalone image parser is gone. The bridge can reuse Pi's locked YAML
+// dependency: prewarm is always installed, even when the Pi launcher is omitted.
+// Keep CI on the checkout dependency and never search the user's working tree.
+const { isMap, isScalar, isSeq, parseDocument } = import.meta.dirname === '/opt/codeflare/oxlint/scripts/ci'
+  ? createRequire(import.meta.url)('/opt/codeflare/pi-agent/npm/node_modules/yaml')
+  : await import('yaml');
 
 export function actionlintInput(source, version) {
   if (version !== '1.7.12') throw new Error('Requalify the actionlint syntax bridge for this version');

@@ -369,16 +369,22 @@ describe('REQ-AGENT-052 AC6: managed safe local checks', () => {
     assert.equal(existsSync(join(root, 'capture.txt')), false, 'Oxlint must not substitute for ESLint');
   });
 
-  it('fails closed for image-eligible analyzers absent from both approved locations', (t) => {
-    const name = ['oxlint', 'biome', 'prettier'].find((tool) =>
-      !existsSync(`/opt/codeflare/oxlint/node_modules/.bin/${tool}`));
-    if (!name) return t.skip('all image-eligible analyzers are installed in this image');
+  it('REQ-AGENT-192: missing tools point to approved setup, never download or accept an installation flag', t => {
     const root = mkdtempSync(join(tmpdir(), 'safe-local-check-missing-'));
-    const args = name === 'biome' ? ['check', '--help'] : name === 'prettier' ? ['--check', '--help'] : ['--help'];
-    const result = run(root, [name, ...args]);
-
-    assert.equal(result.status, 2);
-    assert.match(result.stderr, /not installed.*no approved image analyzer/i);
+    t.after(() => rmSync(root, { recursive: true, force: true }));
+    mkdirSync(join(root, '.git'));
+    writeFileSync(join(root, 'empty.test.ts'), 'throw Error("no runner")');
+    for (const args of [['biome', 'check', '.'], ['prettier', '--check', '.'], ['oxlint', '.'],
+      ['ts-syntax', 'empty.test.ts'], ['vitest', 'empty.test.ts'], ['yaml', 'empty.test.ts']]) {
+      const result = run(root, args);
+      assert.equal(result.status, 2, result.stderr);
+      assert.match(result.stderr, /prepare_local_checks/);
+    }
+    for (const args of [['install', 'vitest'], ['prepare', 'yaml', '--yes'], ['--install', 'oxlint']]) {
+      assert.equal(run(root, args).status, 2);
+    }
+    assert.equal(existsSync(join(root, 'node_modules')), false);
+    assert.equal(existsSync(join(root, 'package.json')), false);
   });
 
   it('does not expose arbitrary image tools as analyzer modes', () => {

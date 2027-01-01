@@ -249,25 +249,36 @@ export async function verifyPiClassicSessionStartup({
   }
 }
 
-export function verifyOxlintRuntime({
-  path = '/usr/local/bin/oxlint',
-  expectedVersion = '1.99.0',
-  run = execFileSync,
-} = {}) {
-  const output = run(path, ['--version'], { encoding: 'utf8', timeout: 10_000 }).trim();
-  assert.equal(output, `Version: ${expectedVersion}`, `Oxlint must report exact version ${expectedVersion}`);
-  return output;
+async function verifyOptionalChecksAbsent(runtimeRoot, nodeModulesPath) {
+  // Pi can hoist YAML and TypeBox into shared tools. Only the standalone
+  // installations, build tools and their launchers are forbidden here.
+  const commands = ['vitest', 'vite', 'esbuild', 'oxlint', 'biome', 'prettier', 'shellcheck', 'actionlint'];
+  for (const path of [
+    join(runtimeRoot, '/opt/codeflare/safe-checks/node_modules'),
+    join(runtimeRoot, '/opt/codeflare/oxlint/node_modules'),
+    join(runtimeRoot, '/opt/codeflare/oxlint/bin/shellcheck'),
+    join(runtimeRoot, '/opt/codeflare/oxlint/bin/actionlint'),
+    ...commands.map(name => join(runtimeRoot, '/usr/local/bin', name)),
+    ...commands.map(name => join(nodeModulesPath, '.bin', name)),
+    ...['vitest', '@vitest', 'vite', 'esbuild', '@esbuild', 'oxlint', '@oxlint', '@biomejs', 'prettier']
+      .map(name => join(nodeModulesPath, name)),
+  ]) {
+    // lstat also catches dangling links; inspection failures are not absence.
+    await assert.rejects(lstat(path), { code: 'ENOENT' }, `unexpected optional check payload: ${path}`);
+  }
 }
 
 export async function verifySelectedAgentPackages(
   selection,
   {
     hasCodingAgent,
-    nodeModulesPath = NPM_TOOLS_NODE_MODULES,
-    piNodeModulesPath = PI_NPM_NODE_MODULES,
+    runtimeRoot = '',
+    nodeModulesPath = join(runtimeRoot, NPM_TOOLS_NODE_MODULES),
+    piNodeModulesPath = join(runtimeRoot, PI_NPM_NODE_MODULES),
     readDirectory = readdir,
   },
 ) {
+  await verifyOptionalChecksAbsent(runtimeRoot, nodeModulesPath);
   const inventories = {};
   for (const family of AGENT_PACKAGE_FAMILIES) {
     let entries;
@@ -283,9 +294,7 @@ export async function verifySelectedAgentPackages(
     inventories[family.agent] = actual;
   }
   if (hasCodingAgent(selection, 'pi')) {
-    const sharedEsbuild = (await readDirectory(join(nodeModulesPath, '@esbuild'))).sort();
-    assert.deepEqual(sharedEsbuild, ['linux-x64'], 'shared esbuild package inventory must contain only Linux x64');
-    // Pi 1.3 no longer depends on esbuild; validate optional scopes only when present.
+    // Preserve platform checks for any agent-owned transitive copies.
     for (const [label, root] of [
       ['shared nested', join(nodeModulesPath, '@earendil-works', 'pi-coding-agent', 'node_modules')],
       ['Pi prewarm', piNodeModulesPath],
@@ -514,7 +523,6 @@ async function main() {
   const nodeTarRuntimes = await verifyNodeTarRuntimes();
   const pacoteRuntime = await verifyPacoteRuntime();
   await verifyBundledSecurityRuntimes();
-  const oxlintVersion = verifyOxlintRuntime();
   const welcomeRoot = join(CODE_SERVER_ROOT, 'lib', 'vscode', 'extensions', WELCOME_EXTENSION_NAME);
   const welcomeManifest = JSON.parse(await readFile(join(welcomeRoot, 'package.json'), 'utf8'));
   assert.equal(welcomeManifest.name, WELCOME_EXTENSION_NAME);
@@ -625,7 +633,6 @@ async function main() {
     jsYamlRuntime,
     nodeTarRuntimes,
     pacoteRuntime,
-    oxlintVersion,
     agentPackages,
     agentVersions,
     claudeVersion,

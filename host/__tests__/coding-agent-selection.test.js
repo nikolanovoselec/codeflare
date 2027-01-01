@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -13,7 +13,6 @@ import {
   verifyShellQuoteRuntime,
   verifyNodeTarRuntimes,
   verifyPacoteRuntime,
-  verifyOxlintRuntime,
   verifyPiClassicSessionStartup,
   verifySelectedAgentLaunchers,
   verifySelectedAgentPackages,
@@ -131,7 +130,8 @@ describe('REQ-OPS-038: deployment coding-agent selection', () => {
     assert.equal(selected.dependencies['@earendil-works/pi-coding-agent'], manifest.dependencies['@earendil-works/pi-coding-agent']);
     assert.equal(selected.dependencies.bun, manifest.dependencies.bun);
     assert.equal(selected.dependencies['context-mode'], manifest.dependencies['context-mode']);
-    assert.equal(selected.dependencies.esbuild, manifest.dependencies.esbuild);
+    assert.equal(selected.dependencies.esbuild, undefined);
+    assert.equal(selected.dependencies.vitest, undefined);
     assert.equal(selected.dependencies['chrome-devtools-mcp'], manifest.dependencies['chrome-devtools-mcp']);
     assert.equal(selected.dependencies['@github/copilot'], undefined);
     assert.equal(selected.dependencies['opencode-ai'], undefined);
@@ -315,18 +315,41 @@ describe('REQ-OPS-038: deployment coding-agent selection', () => {
     }
   });
 
-  it('REQ-OPS-051 AC3: packaged-image smoke executes exact image-owned Oxlint', () => {
-    // Intentional image-owned pin contract: exercise the production default.
-    const version = JSON.parse(readFileSync(join(ROOT, 'image/oxlint/package.json'), 'utf8')).dependencies.oxlint;
-    const expected = `Version: ${version}`;
-    assert.equal(verifyOxlintRuntime({ run: () => `${expected}\n` }), expected);
-    for (const reported of [
-      'Version: 1.81.0\n', 'Version: 1.85.0\n', 'Version: 1.87.0\n',
-      'Version: 1.87.0-beta.1\n', 'Version: 1.87.0.1\n',
-      `${expected}-beta.1\n`, `${expected}.1\n`,
-    ]) {
-      assert.throws(() => verifyOxlintRuntime({ run: () => reported }), /must report exact version/);
+  it('REQ-OPS-051 AC3: packaged-image smoke rejects optional check payloads even without Pi', async t => {
+    const runtimeRoot = mkdtempSync(join(tmpdir(), 'optional-check-inventory-'));
+    t.after(() => rmSync(runtimeRoot, { recursive: true, force: true }));
+    const { hasCodingAgent } = await selector();
+    const codeflare = join(runtimeRoot, 'opt/codeflare');
+    const nodeModulesPath = join(codeflare, 'npm-tools/node_modules');
+    const verify = () => verifySelectedAgentPackages('antigravity', { hasCodingAgent, runtimeRoot, nodeModulesPath });
+    // Agent dependencies may be hoisted; neither these nor the bridge are standalone check installs.
+    for (const path of ['npm-tools/node_modules/yaml', 'npm-tools/node_modules/typebox', 'oxlint/scripts/ci', 'safe-checks']) {
+      mkdirSync(join(codeflare, path), { recursive: true });
     }
+    await verify();
+    for (const [base, packages] of [
+      [nodeModulesPath, ['vitest', '@vitest/runner', 'vite', 'esbuild', '@esbuild/linux-x64', 'oxlint', '@biomejs/biome', 'prettier']],
+      [join(codeflare, 'oxlint'), ['node_modules/yaml', 'node_modules/oxlint', 'node_modules/@biomejs/biome', 'node_modules/prettier']],
+      [join(codeflare, 'safe-checks'), ['node_modules/vitest']],
+    ]) {
+      for (const name of packages) {
+        const path = join(base, name);
+        mkdirSync(path, { recursive: true });
+        await assert.rejects(verify(), { code: 'ERR_ASSERTION' }, path);
+        rmSync(join(base, name.split('/')[0]), { recursive: true });
+      }
+    }
+    for (const path of [
+      ...['oxlint', 'biome', 'prettier'].map(name => join(runtimeRoot, 'usr/local/bin', name)),
+      ...['shellcheck', 'actionlint'].map(name => join(codeflare, 'oxlint/bin', name)),
+      ...['esbuild', 'vite', 'vitest'].map(name => join(nodeModulesPath, '.bin', name)),
+    ]) {
+      mkdirSync(dirname(path), { recursive: true });
+      symlinkSync('missing-target', path);
+      await assert.rejects(verify(), { code: 'ERR_ASSERTION' }, `dangling launcher: ${path}`);
+      rmSync(path);
+    }
+    await verify();
   });
 
   it('the packaged-image smoke starts selected launchers and requires omitted launchers to be absent', async () => {
@@ -434,11 +457,12 @@ describe('REQ-OPS-038: deployment coding-agent selection', () => {
 
   it('the complete-image smoke rejects alternate platform packages after pruning', async () => {
     const directory = mkdtempSync(join(tmpdir(), 'packaged-agent-inventory-'));
-    const nodeModulesPath = join(directory, 'npm');
-    const piNodeModulesPath = join(directory, 'pi-npm');
+    const nodeModulesPath = join(directory, 'opt/codeflare/npm-tools/node_modules');
+    const piNodeModulesPath = join(directory, 'opt/codeflare/pi-agent/npm/node_modules');
     const selection = 'claude-code,codex,opencode,pi';
     const options = {
       hasCodingAgent: (selected, agent) => selected.split(',').includes(agent),
+      runtimeRoot: directory,
       nodeModulesPath,
       piNodeModulesPath,
     };
@@ -449,7 +473,6 @@ describe('REQ-OPS-038: deployment coding-agent selection', () => {
       opencode: ['opencode-ai', 'opencode-linux-x64'],
     };
     const esbuildDirectories = [
-      join(nodeModulesPath, '@esbuild'),
       join(nodeModulesPath, '@earendil-works', 'pi-coding-agent', 'node_modules', '@esbuild'),
       join(piNodeModulesPath, '@esbuild'),
       join(piNodeModulesPath, '@earendil-works', 'pi-coding-agent', 'node_modules', '@esbuild'),
@@ -464,12 +487,14 @@ describe('REQ-OPS-038: deployment coding-agent selection', () => {
         'opencode-ai',
         'opencode-linux-x64',
         '@earendil-works/pi-coding-agent',
-        '@esbuild/linux-x64',
       ]) mkdirSync(join(nodeModulesPath, name), { recursive: true });
       mkdirSync(join(piNodeModulesPath, '@earendil-works', 'pi-coding-agent'), { recursive: true });
 
-      // Pi 1.3 has no esbuild dependency; only the shared image-owned copy is required.
+      // Chrome ships compiled; even the canonical builder binary must not leak into shared tools.
       assert.deepEqual(await verifySelectedAgentPackages(selection, options), expected);
+      mkdirSync(join(nodeModulesPath, '@esbuild/linux-x64'), { recursive: true });
+      await assert.rejects(verifySelectedAgentPackages(selection, options), { code: 'ERR_ASSERTION' });
+      rmSync(join(nodeModulesPath, '@esbuild'), { recursive: true });
 
       const musl = join(nodeModulesPath, '@anthropic-ai', 'claude-code-linux-x64-musl');
       mkdirSync(musl);
@@ -479,7 +504,6 @@ describe('REQ-OPS-038: deployment coding-agent selection', () => {
       // The canonical Linux-x64 payload allowlist applies to every present scope.
       for (const esbuildDirectory of esbuildDirectories) {
         mkdirSync(esbuildDirectory, { recursive: true });
-        rmSync(join(esbuildDirectory, 'linux-x64'), { recursive: true, force: true });
         await assert.rejects(verifySelectedAgentPackages(selection, options), /esbuild package inventory/i);
         mkdirSync(join(esbuildDirectory, 'linux-x64'));
         assert.deepEqual(await verifySelectedAgentPackages(selection, options), expected);
@@ -500,9 +524,6 @@ describe('REQ-OPS-038: deployment coding-agent selection', () => {
           return readdirSync(path);
         },
       }), { code: 'EACCES' });
-
-      rmSync(join(nodeModulesPath, '@esbuild'), { recursive: true });
-      await assert.rejects(verifySelectedAgentPackages(selection, options), { code: 'ENOENT' });
     } finally {
       rmSync(directory, { recursive: true, force: true });
     }

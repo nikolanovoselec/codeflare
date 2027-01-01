@@ -7,9 +7,7 @@
     "bun": "1.5.0",
     "chrome-devtools-mcp": "1.17.0",
     "context-mode": "2.2.24",
-    "esbuild": "0.28.2",
-    "opencode-ai": "1.19.6",
-    "vitest": "5.1.2"
+    "opencode-ai": "1.19.6"
   },
   "devDependencies": {
     "@earendil-works/pi-agent-core": "1.12.0",

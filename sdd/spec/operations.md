@@ -1694,7 +1694,7 @@ CI/CD pipeline, testing strategy, deployment workflow, container sizing, and cos
 
 ### REQ-OPS-051: Image-owned Oxlint lifecycle
 
-**Intent:** Every session image provides one exact-pinned Oxlint installation without coupling it to managed runtime compatibility.
+**Intent:** Keep the fallback Oxlint version reviewed and reproducible without installing it in every session image.
 
 **Applies To:** Operator
 
@@ -1702,7 +1702,7 @@ CI/CD pipeline, testing strategy, deployment workflow, container sizing, and cos
 
 1. The image-owned Oxlint manifest contains one exact pin. <!-- @impl: image/oxlint/package.json::oxlint --> <!-- @test: host/__tests__/dockerfile-dependency-integrity.test.js (image-owned Oxlint has an exact pin and complete committed integrity tree) -->
 2. The dedicated Oxlint lock matches that manifest and contains a complete integrity tree. <!-- @impl: image/oxlint/package-lock.json::packages --> <!-- @test: host/__tests__/dockerfile-dependency-integrity.test.js (image-owned Oxlint has an exact pin and complete committed integrity tree) -->
-3. Packaged-image smoke executes Oxlint and verifies its exact version. <!-- @impl: scripts/ci/smoke-openvscode-sidebar-image.mjs::verifyOxlintRuntime --> <!-- @test: host/__tests__/coding-agent-selection.test.js (REQ-OPS-051 AC3: packaged-image smoke executes exact image-owned Oxlint) -->
+3. Packaged-image smoke rejects preinstalled optional check payloads. Validate analyzer operation separately after approved setup. <!-- @impl: scripts/ci/smoke-openvscode-sidebar-image.mjs::verifyOptionalChecksAbsent --> <!-- @test: host/__tests__/coding-agent-selection.test.js (REQ-OPS-051 AC3: packaged-image smoke rejects optional check payloads even without Pi) --> <!-- @test: host/__tests__/safe-local-check-image.test.js (REQ-AGENT-192 AC4: supported image analyzers work without project dependencies) -->
 4. Oxlint remains outside managed and shared runtime manifests. <!-- @impl: scripts/agent-seed-core.mjs::MANAGED_RUNTIME_LOCK_PATHS --> <!-- @impl: preseed/npm-tools/package.json::dependencies --> <!-- @impl: preseed/agents/pi/package.json::dependencies --> <!-- @test: host/__tests__/dockerfile-dependency-integrity.test.js (image-owned Oxlint stays outside managed and shared runtime manifests) -->
 5. The dedicated Oxlint lock receives cooldown-backed weekly dependency updates. <!-- @impl: .github/dependabot.yml::/image/oxlint --> <!-- @test: host/__tests__/dockerfile-dependency-integrity.test.js (image-owned Oxlint has dedicated weekly dependency automation) -->
 

@@ -289,6 +289,12 @@
       "advanced"
     ]
   },
+  "extensions/safe-check-approval.ts": {
+    "modes": [
+      "default",
+      "advanced"
+    ]
+  },
   "extensions/sdd-helpers.ts": {
     "modes": [
       "advanced"

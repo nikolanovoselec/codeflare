@@ -93,20 +93,6 @@ RUN LAZYGIT_VERSION="0.69.0" && \
     go version -m /out/lazygit | grep -E '^/out/lazygit: go1\.27\.5$' && \
     /out/lazygit --version
 
-# ---- Offline local lint tools: use the CI actionlint version with our patched Go ----
-FROM rclone-builder AS local-linters
-WORKDIR /src/local-linters
-COPY .github/workflow-tool-pins.json .github/workflow-tool-pins.json
-COPY scripts/ci/workflow-tool-pins.mjs scripts/ci/workflow-tool-pins.mjs
-RUN version=$(node scripts/ci/workflow-tool-pins.mjs get actionlint version) && \
-    GOBIN=/out go install -trimpath -ldflags='-s -w' "github.com/rhysd/actionlint/cmd/actionlint@v${version}" && \
-    /out/actionlint -version 2>&1 | grep -F "$version"
-RUN curl -fsSL --retry 3 https://github.com/koalaman/shellcheck/releases/download/v0.12.0/shellcheck-v0.12.0.linux.x86_64.tar.xz -o /tmp/shellcheck.tar.xz && \
-    echo "28827970d4166f58329182a0593f506ea54b40e34f18414ff43392baff9dc754  /tmp/shellcheck.tar.xz" | sha256sum -c - && \
-    python3 -m tarfile -e /tmp/shellcheck.tar.xz /tmp && \
-    install -m 0755 /tmp/shellcheck-v0.12.0/shellcheck /out/shellcheck && \
-    /out/shellcheck --version | grep -F 'version: 0.12.0'
-
 # ---- Image-owned Impeccable engine with configured question idle grace ----
 FROM mirror.gcr.io/library/node:26-bookworm-slim@sha256:4a5807762790d6e489c993634938788d597859e636be4c5219f4f3690119ba2f AS impeccable-builder
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl xz-utils build-essential pkg-config libssl-dev python3 && rm -rf /var/lib/apt/lists/*
@@ -171,6 +157,12 @@ RUN mkdir -p /out/extension /out/welcome/dist && \
     cp dist/welcome-extension.cjs /out/welcome/dist/welcome-extension.cjs
 COPY openvscode/agent-sidebar/media/ /out/extension/media/
 COPY openvscode/agent-sidebar/media/ /out/welcome/media/
+
+# Use the sidebar's locked compiler for Pi Web too. Only the plugin assets cross into runtime.
+COPY image/pi-web/codeflare-chrome/ /out/codeflare-chrome/
+RUN --network=none ./node_modules/.bin/esbuild /out/codeflare-chrome/browser/index.js \
+    --bundle --format=esm --outfile=/tmp/codeflare-chrome.js && \
+    mv /tmp/codeflare-chrome.js /out/codeflare-chrome/browser/index.js
 
 # ---- Official Claude Code Open VSX extension ----
 # Owner-accepted license risk: install Anthropic's pinned linux-x64 extension
@@ -605,20 +597,7 @@ RUN gh --version | grep -F "gh version 2.108.0-codeflare-xnet1"
 ARG CODEFLARE_CODING_AGENTS=claude-code,codex,copilot,antigravity,opencode,pi
 ENV CODEFLARE_CODING_AGENTS=${CODEFLARE_CODING_AGENTS}
 COPY preseed/npm-tools/package.json preseed/npm-tools/package-lock.json /opt/codeflare/npm-tools/
-COPY image/oxlint/package.json image/oxlint/package-lock.json /opt/codeflare/oxlint/
 COPY scripts/ci/coding-agent-selection-core.mjs scripts/ci/coding-agent-selection.mjs scripts/ci/prune-npm-platform-artifacts.mjs scripts/ci/prune-selected-npm-tools.sh scripts/patch-chrome-devtools-timeouts.mjs scripts/rclone-conflict-cleanup.sh scripts/browser-run-attach.mjs /opt/codeflare/scripts/
-RUN cd /opt/codeflare/oxlint && \
-    npm ci --omit=dev --ignore-scripts --no-audit --no-fund && \
-    node /opt/codeflare/scripts/prune-npm-platform-artifacts.mjs node_modules && \
-    for tool in oxlint biome prettier; do \
-      [ -e "node_modules/.bin/$tool" ] || exit 1; \
-      ln -sf "$(readlink -f "node_modules/.bin/$tool")" "/usr/local/bin/$tool"; \
-      "$tool" --version || exit 1; \
-    done && \
-    node -e "require('yaml').parse('ready: true')"
-COPY --from=local-linters /out/shellcheck /out/actionlint /opt/codeflare/oxlint/bin/
-COPY --from=local-linters /src/local-linters/.github/workflow-tool-pins.json /opt/codeflare/oxlint/.github/workflow-tool-pins.json
-COPY scripts/ci/actionlint-input.mjs scripts/ci/workflow-tool-pins.mjs /opt/codeflare/oxlint/scripts/ci/
 COPY scripts/operator-package/ /opt/codeflare/operator-package/
 # npm ci already installs the locked production tree for the full agent selection.
 # For reduced selections, remove omitted agent roots without re-resolving the
@@ -661,8 +640,6 @@ RUN --mount=from=openvscode-official-claude-extension,source=/out,target=/codefl
     fi && \
     rm -rf node_modules/@oven && \
     bun --version && \
-    node -e 'require("esbuild").transformSync("const value: number = 1", { loader: "ts" })' && \
-    node -e 'import("vitest/node").then(({ createVitest }) => { if (typeof createVitest !== "function") process.exit(1); })' && \
     chrome-devtools-mcp --help >/dev/null && \
     rm -f /tmp/.cache-bust && \
     npm cache clean --force && \
@@ -1158,7 +1135,7 @@ COPY --from=builder /app/host/node_modules /app/host/node_modules
 COPY --from=builder /app/host/dist /app/host/dist
 COPY host/package.json /app/host/
 COPY --from=builder /opt/codeflare/pi-web /opt/codeflare/pi-web
-COPY --chmod=0555 image/pi-web/codeflare-chrome/ /opt/codeflare/pi-web/codeflare-chrome/
+COPY --from=openvscode-agent-sidebar-builder --chmod=0555 /out/codeflare-chrome/ /opt/codeflare/pi-web/codeflare-chrome/
 COPY --chmod=0555 image/pi-web/codeflare-pi /usr/local/bin/codeflare-terminal-writer
 COPY --chmod=0444 image/pi-web/interactive-priority.sh image/pi-web/native-preflight.mjs image/pi-web/warm-compile-cache.mjs scripts/ci/smoke-pi-web-handoff.mjs /opt/codeflare/pi-web/
 # The read-only file COPY above also sets the destination directory mode.
@@ -1166,11 +1143,19 @@ COPY --chmod=0444 image/pi-web/interactive-priority.sh image/pi-web/native-prefl
 # Bake the installed stock services at their runtime paths, without a user profile or writer.
 RUN --network=none chmod 0755 /opt/codeflare/pi-web && \
     if node /opt/codeflare/scripts/coding-agent-selection.mjs has "$CODEFLARE_CODING_AGENTS" pi; then \
-      chrome=/opt/codeflare/pi-web/codeflare-chrome/browser && \
-      /opt/codeflare/npm-tools/node_modules/.bin/esbuild "$chrome/index.js" --bundle --format=esm --outfile=/tmp/codeflare-chrome.js && \
-      install -m 0555 /tmp/codeflare-chrome.js "$chrome/index.js" && rm /tmp/codeflare-chrome.js && \
       node /opt/codeflare/pi-web/warm-compile-cache.mjs; \
     fi
+
+# Safe checks provision optional tools on demand. Keep only the helpers and their
+# independent integrity sources, after the expensive installation and warmup layers.
+COPY image/safe-checks/ /opt/codeflare/safe-checks/
+COPY package-lock.json /opt/codeflare/safe-checks/backend-lock.json
+COPY web-ui/package-lock.json /opt/codeflare/safe-checks/ui-lock.json
+COPY image/oxlint/package-lock.json /opt/codeflare/safe-checks/lint-lock.json
+COPY .github/workflow-tool-pins.json /opt/codeflare/safe-checks/workflow-tool-pins.json
+# The actionlint input bridge resolves its pin relative to its original location.
+COPY .github/workflow-tool-pins.json /opt/codeflare/oxlint/.github/workflow-tool-pins.json
+COPY scripts/ci/actionlint-input.mjs scripts/ci/workflow-tool-pins.mjs /opt/codeflare/oxlint/scripts/ci/
 
 # Copy entrypoint script and its phase-oriented Vault compaction helper.
 COPY entrypoint.sh /entrypoint.sh

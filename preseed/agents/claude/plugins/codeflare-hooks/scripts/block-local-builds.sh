@@ -257,7 +257,7 @@ for pat in "${PATTERNS[@]}"; do
         if (capture) commands[capture] = commands[capture] text
         else printf "%s", text
       }
-      BEGIN { boundary = 1 }
+      BEGIN { boundary = 1; depth = 0 }
       {
         for (i = 1; i <= length($0); i++) {
           c = substr($0, i, 1)
@@ -266,7 +266,9 @@ for pat in "${PATTERNS[@]}"; do
           if (escaped && i == length($0)) next
           # In 2>&1>out the 1 is the first target, not a new descriptor.
           descriptor = boundary && !target && c ~ /[0-9]/
-          opens = (pendingDollar && c == "(") || (target && quote != "\047" && c == "`")
+          # An inner redirect can run right up to a closing backtick.
+          closes = !quote && depth && c == closer[depth]
+          opens = (pendingDollar && c == "(") || (target && quote != "\047" && c == "`" && !closes)
           pendingDollar = (quote == "\"" || (target && !quote)) && c == "$"
           if (escaped) {
             if (!params) emit(substr($0, i, 2))
@@ -275,15 +277,23 @@ for pat in "${PATTERNS[@]}"; do
           }
           # Reduce the whole parameter expansion to one word fragment. Its
           # diagnostic may contain spaces, punctuation or nested expansions.
-          if (!quote && target && c == "$" && substr($0, i+1, 1) == "{") {
+          if (quote != "\047" && target && c == "$" && substr($0, i+1, 1) == "{") {
             if (!params) emit("x")
-            params++; i++; boundary = pendingDollar = 0
+            # Nested commands may have their own redirected defaults.
+            params++; paramQuote[depth, params] = quote
+            if (quote) quotedParams[depth]++
+            quote = ""
+            i++; boundary = pendingDollar = 0
             continue
           }
           if (params && !opens) {
             if (c == quote) quote = ""
-            else if (!quote && (c == "\047" || c == "\"")) quote = c
-            else if (!quote && c == "}") params--
+            else if (!quote && (c == "\"" || (c == "\047" && !quotedParams[depth]))) quote = c
+            else if (!quote && c == "}") {
+              quote = paramQuote[depth, params]
+              if (quote) quotedParams[depth]--
+              delete paramQuote[depth, params]; params--
+            }
             continue
           }
           if (!quote && boundary && c == "#") break
@@ -302,7 +312,7 @@ for pat in "${PATTERNS[@]}"; do
           }
           if (!quote && depth && c == "(") {
             outer[++depth] = ""; closer[depth] = ")"
-          } else if (!quote && depth && c == closer[depth]) {
+          } else if (closes) {
             quote = outer[depth]
             if (depth in suspended) {
               emit(")\n"); capture--

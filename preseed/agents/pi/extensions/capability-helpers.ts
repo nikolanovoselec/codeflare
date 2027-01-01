@@ -313,7 +313,7 @@ export function searchCapabilities(input: {
     ["deploy-credentials", "credentials"],
     ["execution-graph", taskGraph ? "execution graph" : "execution"],
     // Distinctive mode terms that do not fit in the compact skill description.
-    ["safe-local-checks", "safe-local-checks oxlint eslint biome prettier yaml json typebox consistency preseed"],
+    ["safe-local-checks", "safe-local-checks oxlint eslint biome prettier yaml json typebox consistency preseed" + (terms.includes("test") || terms.includes("tests") ? " missing test dependencies setup" : "")],
   ]);
   const prepared = candidates.filter(candidate => candidate.kind !== "skill"
     || candidate.name !== "operator-authoring" || dispatcher || operator).map((candidate) => ({

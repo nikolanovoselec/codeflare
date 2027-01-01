@@ -71,7 +71,6 @@ describe('REQ-OPS-033: build dependencies have committed integrity', () => {
       'bun',
       'chrome-devtools-mcp',
       'context-mode',
-      'esbuild',
       'opencode-ai',
     ];
 
@@ -79,8 +78,40 @@ describe('REQ-OPS-033: build dependencies have committed integrity', () => {
       assert.match(npmToolsPackage.dependencies[tool], /^\d+\.\d+\.\d+$/, `${tool} must have an exact image pin`);
     }
     assert.deepEqual(npmToolsLock.packages[''].dependencies, npmToolsPackage.dependencies);
-    assert.equal(npmToolsPackage.dependencies.esbuild, rootPackage.devDependencies.esbuild);
+    for (const name of shadowPins.jobs.bun.strategy.matrix.package) {
+      assert.ok(Object.hasOwn(npmToolsPackage.dependencies, name), `${name} has no shared shadow pin to update`);
+    }
     assertCompleteIntegrityTree(npmToolsLock);
+  });
+
+  it('keeps optional check payloads out of the production npm-tools lock', () => {
+    // Pi itself needs YAML and TypeBox; those transitive packages are not standalone checks.
+    for (const name of ['yaml', 'typebox', 'esbuild', 'vite', 'vitest', 'oxlint', '@biomejs/biome', 'prettier']) {
+      assert.equal(npmToolsPackage.dependencies[name], undefined, `${name} must not be a shared runtime dependency`);
+    }
+    const payloads = Object.keys(npmToolsLock.packages).filter(path =>
+      /^node_modules\/(?:esbuild|vite|vitest|oxlint|prettier|@(?:esbuild|vitest|oxlint|biomejs)\/[^/]+)$/.test(path));
+    assert.deepEqual(payloads, [], 'the shared lock must not reinstall optional tools or native bindings');
+  });
+
+  it('retains the integrity-pinned esbuild compiler and separate backend, UI and lint check metadata', () => {
+    const uiLock = readJson('web-ui/package-lock.json');
+    for (const [lock, names] of [
+      [sidebarLock, ['esbuild']],
+      [rootLock, ['esbuild', 'vitest', 'vite', 'typebox']],
+      [uiLock, ['vitest', 'vite']],
+      [oxlintLock, ['oxlint', '@biomejs/biome', 'prettier', 'yaml']],
+    ]) {
+      for (const name of names) {
+        const entry = lock.packages[`node_modules/${name}`];
+        assert.match(entry.version, /^\d+\.\d+\.\d+$/, name);
+        assert.match(entry.integrity, /^sha512-/, name);
+      }
+    }
+    // Dependabot updates each compiler against its own manifest, not the shared shadow-pin job.
+    assert.equal(sidebarLock.packages['node_modules/esbuild'].version, readJson('openvscode/agent-sidebar/package.json').devDependencies.esbuild);
+    assert.equal(rootLock.packages['node_modules/esbuild'].version, rootPackage.devDependencies.esbuild);
+    assert.deepEqual(Object.keys(oxlintPackage.dependencies).sort(), ['@biomejs/biome', 'oxlint', 'prettier', 'yaml']);
   });
 
   it('locks every Claude platform package at the exact CLI release', () => {

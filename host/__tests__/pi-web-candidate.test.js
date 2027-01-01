@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import test from 'node:test';
+import { parse } from '../__fixtures__/workflow-yaml.mjs';
 
 const read = path => readFileSync(new URL('../../' + path, import.meta.url), 'utf8');
 
@@ -114,9 +114,6 @@ for (const [input, expected] of [['drift', /source drift/], ['stock jump', /hand
 }
 
 test('REQ-OPS-020: read-only Shadow Pins runs mounted qualification only for newer eligible Pi Web', t => {
-  const require = createRequire(import.meta.url);
-  const { parse } = require(require.resolve.paths('yaml').some(dir => existsSync(join(dir, 'yaml/package.json')))
-    ? 'yaml' : '/opt/codeflare/oxlint/node_modules/yaml');
   const workflow = parse(readFileSync(new URL('../../.github/workflows/bump-shadow-pins.yml', import.meta.url), 'utf8'));
   const job = workflow.jobs['pi-web'];
   assert.deepEqual(job.permissions ?? workflow.permissions, { contents: 'read' });
