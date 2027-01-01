@@ -61,7 +61,14 @@ it('REQ-OPERATOR-238: separates the user-selected GitHub package from runtime ac
       'and other/app', 'other/app', '| https://github.com/other/app', 'or `other/app` to report releases for owner/project']) {
       assert.equal(parse(`${inline} ${alternative}`), null, alternative);
     }
+    for (const second of ['and also from https://github.com/other/app', 'plus the release from other/app', 'or alternatively from other/app']) {
+      assert.equal(parse(`${inline} ${second}`), null, second);
+      assert.equal(parse(`${inline} ${second} to report releases for owner/project`), null, second);
+    }
     assert.deepEqual(parse(`${inline} and report releases for https://github.com/owner/project`), expected);
+    assert.deepEqual(parse(`${inline} to report releases from owner/project`), expected);
+    assert.deepEqual(parse(`${inline} for owner/project`), expected);
+    assert.deepEqual(parse(`${inline} to produce a weekly digest for owner/project`), expected);
     assert.deepEqual(parse(`${inline} to monitor owner/project or owner/other`)?.repositories, ['owner/project', 'owner/other']);
     for (const invalid of ['Operator from acme/brief', 'Operator from https://github.com/ acme/brief',
       'Operator from https://github.com/acme/brief. Operator source: other/app', 'Operator  source acme/brief',

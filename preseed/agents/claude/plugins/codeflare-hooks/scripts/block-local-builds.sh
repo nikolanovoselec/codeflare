@@ -188,9 +188,13 @@ CMD_BOUNDARY="^(([^\"'\\\\]|\\\\.|'[^']*'|\"${CMD_DOUBLE}\")*[;&|()])?"
 CMD_OPTION='(-n[[:space:]]+[-+]?[0-9]+|(-u|--unset)[[:space:]]+[A-Za-z_][A-Za-z0-9_]*|-[^[:space:];&|()]*)'
 CMD_PREFIX="([A-Za-z_][A-Za-z0-9_]*=[^[:space:];&|()]*|command([[:space:]]+(-p|--))*|([^[:space:];&|()]*/)?(exec|env|time|sudo|builtin|nice)([[:space:]]+${CMD_OPTION})*)"
 # Neither the starter script nor the image packager is a direct shell entry point.
-CMD_PATH="[\"']?([^[:space:];&|()]*/)?"
-NODE_PACKAGE="node[\"']?[[:space:]]+${CMD_PATH}(package|private-build)\\.mjs"
-PROJECT_PACKAGE="(npm|pnpm|yarn|bun)[\"']?[[:space:]]+(run[[:space:]]+)?[\"']?package"
+CMD_PATH="[\"']?([^[:space:];&|()<>]*/)?"
+# The scanner normalizes each unquoted redirection to > followed by its
+# target. Skip only those words, never a different script and its arguments.
+REDIRECT_WORD="([^[:space:];&|()<>\"'\\\\]|\\\\.|'[^']*'|\"${CMD_DOUBLE}\")+"
+PACKAGE_GAP="[[:space:]]+(>${REDIRECT_WORD}[[:space:]]+)*"
+NODE_PACKAGE="node[\"']?${PACKAGE_GAP}${CMD_PATH}(package|private-build)\\.mjs"
+PROJECT_PACKAGE="(npm|pnpm|yarn|bun)[\"']?${PACKAGE_GAP}(run${PACKAGE_GAP})?[\"']?package"
 DIRECT_PATTERN="${CMD_BOUNDARY}[[:space:]]*(${CMD_PREFIX}[[:space:]]+)*${CMD_PATH}(shellcheck|actionlint|${NODE_PACKAGE}|${PROJECT_PACKAGE})[\"']?([[:space:];&|)]|$)"
 
 PATTERNS=(
@@ -276,9 +280,14 @@ for pat in "${PATTERNS[@]}"; do
             if (quote) printf "\n%s", quote
           } else if (c == quote) quote = ""
           else if (!quote && (c == "\047" || c == "\"")) quote = c
+          # An adjacent descriptor belongs to the redirect only at a word boundary.
+          if (!quote && (c ~ /[<>&]/ || (boundary && c ~ /[0-9]/)) &&
+              match(substr($0, i), /^(&>>?|[0-9]*(>>|[<>]&|>\||<>|<<<|<<-?|[<>]))[ \t]*/)) {
+            printf " >"
+            i += RLENGTH - 1; boundary = 1
+            continue
+          }
           boundary = !quote && c ~ /[[:space:];&|()<>]/
-          # An unquoted redirect ends the preceding argument even without a space.
-          if (!quote && c ~ /[<>]/) printf " "
           printf "%s", c
         }
         printf ";"
