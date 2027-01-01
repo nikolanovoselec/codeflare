@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import fs from 'node:fs/promises';
 import { syncBuiltinESMExports } from 'node:module';
-import { join } from 'node:path';
+import { dirname, join, relative } from 'node:path';
 import { test } from 'node:test';
 import { planChecks, prepareChecks, findPrepared } from '../../image/safe-checks/provision.mjs';
 
@@ -573,6 +573,34 @@ async function duringLockRemoval(t, dir, action, run, afterMove) {
   }
 }
 
+for (const when of ['published lock', 'published manifest', 'lock during rollback']) {
+  test(`REQ-AGENT-369: cancellation preserves an identical in-place save of the ${when}`, async t => {
+    const { dir, original, plan } = await manifestAndLockEdits(t);
+    const manifest = join(dir, 'package.json'), lock = join(dir, 'package-lock.json');
+    const path = when === 'published manifest' ? manifest : lock;
+    let contents, saved;
+    const save = () => {
+      contents = readFileSync(path);
+      const before = statSync(path, { bigint: true });
+      writeFileSync(path, contents);
+      // Make the rewrite observable even on filesystems with coarse timestamps.
+      utimesSync(path, 1700000000, 1700000000);
+      saved = statSync(path, { bigint: true });
+      assert.equal(saved.ino, before.ino);
+      assert.notEqual(saved.mtimeNs, before.mtimeNs);
+    };
+    if (when === 'lock during rollback') {
+      await duringLockRemoval(t, dir, save, () => cancelOnWrite(t, dir, 'package-lock.json', plan, offline));
+    } else await cancelOnWrite(t, dir, 'package-lock.json', plan, offline, save);
+    const current = statSync(path, { bigint: true });
+    assert.equal(current.ino, saved.ino);
+    assert.equal(current.mtimeNs, saved.mtimeNs);
+    assert.deepEqual(readFileSync(path), contents);
+    if (path === lock) assert.equal(readFileSync(manifest, 'utf8'), original);
+    else assert.equal(existsSync(lock), false);
+  });
+}
+
 test('REQ-AGENT-369: a lock swapped during rollback survives at its original path', async t => {
   const { dir, original, plan } = await manifestAndLockEdits(t);
   const contents = 'concurrent editor change';
@@ -607,6 +635,39 @@ async function failingWriterClose(t, name, run) {
     syncBuiltinESMExports();
   }
 }
+
+for (const probeFails of [false, true]) test(`REQ-AGENT-369: a partial write keeps its cause and independent rollback (probe failure=${probeFails})`, async t => {
+  const { dir, original, plan } = await manifestAndLockEdits(t);
+  const write = fs.writeFile, failure = Error('lock write failed');
+  let staged, prefix;
+  const hook = t.mock.method(fs, 'writeFile', async (file, value) => {
+    const path = await fs.realpath(`/proc/self/fd/${file.fd}`);
+    if (!path.endsWith('/package-lock.json')) return write(file, value);
+    staged = path;
+    prefix = value.subarray(0, 12);
+    await write(file, prefix);
+    if (probeFails) t.mock.method(file, 'stat', async () => { throw Error('size unavailable'); });
+    throw failure;
+  });
+  syncBuiltinESMExports();
+  try {
+    await assert.rejects(prepareChecks(plan, undefined, offline), error => {
+      if (probeFails) {
+        assert.equal(error.cause, failure);
+        assert.match(error.message, /size unavailable/);
+        assert.ok(error.message.includes(staged), 'locate the unverified partial file');
+      } else assert.equal(error, failure);
+      return true;
+    });
+  } finally {
+    hook.mock.restore();
+    syncBuiltinESMExports();
+  }
+  assert.equal(readFileSync(join(dir, 'package.json'), 'utf8'), original);
+  assert.equal(existsSync(join(dir, 'package-lock.json')), false);
+  if (probeFails) assert.deepEqual(readFileSync(staged), prefix);
+  else assert.deepEqual(readdirSync(dir).sort(), ['node_modules', 'package.json']);
+});
 
 test('REQ-AGENT-369: a writer close failure undoes otherwise successful edits', async t => {
   const { dir, original, plan } = await manifestAndLockEdits(t);
@@ -648,7 +709,7 @@ test('REQ-AGENT-369: cancellation reports cleanup failures after restoring other
   assert.ok(existsSync(join(dir, 'package-lock.json')));
 });
 
-for (const partial of [false, true]) test(`REQ-AGENT-369: configuration only uses available Workers tools without downloads (partial=${partial})`, async t => {
+async function workersSetup(t, partial) {
   const dir = project(t);
   const versions = { vitest: '5.1.2', wrangler: '4.177.0', '@cloudflare/vitest-plugin': '1.13.2' };
   const manifest = { devDependencies: versions };
@@ -672,7 +733,38 @@ for (const partial of [false, true]) test(`REQ-AGENT-369: configuration only use
     assert.equal(url, missing?.entry.resolved, 'only a missing plugin can be downloaded');
     return missing.bytes;
   };
-  const config = join(dir, 'vitest.config.mjs');
+  return { dir, plan, download, config: join(dir, 'vitest.config.mjs') };
+}
+
+for (const operation of ['unlink', 'rmdir']) test(`REQ-AGENT-369: post-commit cleanup warns without discarding prepared tools (${operation})`, async t => {
+  const { dir, plan, download, config } = await workersSetup(t, true);
+  const warnings = [];
+  t.mock.method(console, 'warn', message => warnings.push(message));
+  const remove = fs[operation];
+  let retained;
+  const hook = t.mock.method(fs, operation, async (path, ...args) => {
+    if (!path.startsWith(`${dir}/`)) return remove(path, ...args);
+    retained = operation === 'unlink' ? dirname(path) : path;
+    throw Error('cannot remove staging entry');
+  });
+  syncBuiltinESMExports();
+  let prefix;
+  try { prefix = await prepareChecks(plan, undefined, download); }
+  finally {
+    hook.mock.restore();
+    syncBuiltinESMExports();
+  }
+  assert.ok(prefix);
+  t.after(() => rmSync(prefix, { recursive: true, force: true }));
+  assert.ok(existsSync(config));
+  assert.equal(await findPrepared(dir, 'vitest'), prefix);
+  assert.equal((await planChecks(dir, 'vitest')).ready, true);
+  assert.ok(existsSync(retained));
+  assert.ok(warnings.some(message => /cleanup/i.test(message) && message.includes(relative(dir, retained))), 'identify the remaining staging directory');
+});
+
+for (const partial of [false, true]) test(`REQ-AGENT-369: configuration only uses available Workers tools without downloads (partial=${partial})`, async t => {
+  const { dir, plan, download, config } = await workersSetup(t, partial);
   await cancelOnWrite(t, dir, 'vitest.config.mjs', plan, download);
   assert.equal(existsSync(config), false);
   assert.equal(await findPrepared(dir, 'vitest'), undefined);

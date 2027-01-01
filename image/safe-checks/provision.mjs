@@ -318,8 +318,9 @@ export async function planChecks(directory, mode) {
 // infer ownership from a filename and matching text, or reuse a closed handle.
 async function ownsEdit(identity, path, value, links = 1n) {
   const current = await lstat(path, { bigint: true }).catch(optional);
+  // Linking and renaming change ctime, not the last content write (mtime).
   return current?.isFile() && current.dev === identity.dev && current.ino === identity.ino
-    && current.nlink === links && current.size === BigInt(value.length)
+    && current.mtimeNs === identity.mtimeNs && current.nlink === links && current.size === BigInt(value.length)
     && (await input(dirname(path), basename(path), true))?.equals(value);
 }
 
@@ -379,12 +380,15 @@ async function apply(directory, files, edits, signal) {
       const { path, staged, value, prior, original } = edit;
       const file = await open(staged, 'wx+', prior ? 0o600 : 0o666);
       handles.push(file);
-      edit.identity = await file.stat({ bigint: true });
       try { await writeFile(file, value); }
-      catch (cause) {
-        // Only a matching prefix of a failed write belongs to setup.
-        edit.value = value.subarray(0, (await file.stat()).size);
-        throw cause;
+      catch (cause) { failures.push(cause); }
+      // Snapshot the descriptor after writing, before exposing the file. If
+      // the probe fails, leave the unverified entry and keep any write error first.
+      try { edit.identity = await file.stat({ bigint: true }); }
+      catch (cause) { throw Error(`Cannot verify file retained at ${staged}: ${cause.message}`, { cause }); }
+      if (failures.length) {
+        edit.value = value.subarray(0, Number(edit.identity.size));
+        break;
       }
       signal.throwIfAborted();
       if (!await ownsEdit(edit.identity, staged, value)) throw Error('Project changed during setup');
@@ -420,13 +424,15 @@ async function apply(directory, files, edits, signal) {
       signal.throwIfAborted();
     } catch (cause) { failures.push(cause); }
   }
-  const rollback = failures.length > 0;
+  // Commit only after every close, ownership check and cancellation check.
+  // Removing private links below can discard the last rollback material.
+  const committed = failures.length === 0;
   for (const edit of changes.reverse()) {
     if (!edit.identity) continue;
     try {
-      if (rollback) await undoEdit(edit);
+      if (!committed) await undoEdit(edit);
       if (edit.saved) {
-        if (rollback && !await ownsEdit(edit.prior, edit.saved, edit.original)) throw Error('Original changed');
+        if (!await ownsEdit(edit.prior, edit.saved, edit.original)) throw Error('Original changed');
         await unlink(edit.saved);
       }
     } catch (cause) {
@@ -440,12 +446,15 @@ async function apply(directory, files, edits, signal) {
     } catch (cause) { failures.push(cause); }
   }
   try { await rmdir(work); }
-  catch (cause) { if (cause.code !== 'ENOTEMPTY') failures.push(cause); }
-  if (failures.length === 1) throw failures[0];
-  if (failures.length) {
-    const details = failures.map(e => e?.message ?? String(e)).join('; ');
-    throw new AggregateError(failures, `Setup failed: ${details}`, { cause: failures[0] });
+  catch (cause) { if (committed || cause.code !== 'ENOTEMPTY') failures.push(cause); }
+  if (committed) {
+    // Do not reject and remove the tools after their project edits committed.
+    if (failures.length) console.warn(`[safe-checks] Setup completed, but cleanup was incomplete. Inspect ${basename(work)} in the project directory.`);
+    return;
   }
+  if (failures.length === 1) throw failures[0];
+  const details = failures.map(e => e?.message ?? String(e)).join('; ');
+  throw new AggregateError(failures, `Setup failed: ${details}`, { cause: failures[0] });
 }
 
 export async function prepareChecks(approved, signal, fetchArchive = download) {
