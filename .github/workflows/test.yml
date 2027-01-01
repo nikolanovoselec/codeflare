@@ -218,6 +218,7 @@ jobs:
               - 'src/lib/design-ready.ts'
             pi:
               - 'Dockerfile'
+              - '.dockerignore'
               - 'image/safe-checks/**'
               - 'image/oxlint/**'
               - 'web-ui/package-lock.json'
@@ -245,6 +246,9 @@ jobs:
               - 'preseed/npm-tools/package.json'
               - 'scripts/qualify-pi-mcp.mjs'
               - 'host/__tests__/pi-mcp-stock.test.js'
+              - 'host/__fixtures__/pi-mcp-extension-server.mjs'
+              - 'openvscode/agent-sidebar/package.json'
+              - 'openvscode/agent-sidebar/package-lock.json'
               - 'scripts/patch-rpiv-advisor-picker.mjs'
               - 'scripts/patch-rpiv-todo-completion.mjs'
               - 'scripts/patch-rpiv-question-timeout.mjs'
@@ -1319,7 +1323,20 @@ jobs:
 
       - name: Qualify the real stock MCP extension and public client
         if: matrix.lane == 'handoff-retry'
-        run: node scripts/qualify-pi-mcp.mjs
+        run: |
+          set -euo pipefail
+          # Exercise the deployment fixture, not the session image. The checkout's
+          # root devDependencies must not mask a missing build-only compiler.
+          fixture="pi-mcp-ci:$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          trap 'docker image rm "$fixture" >/dev/null 2>&1 || true' EXIT
+          git archive HEAD Dockerfile .dockerignore openvscode/agent-sidebar/package{,-lock}.json \
+            scripts/qualify-pi-mcp.mjs host/__tests__/pi-mcp-stock.test.js host/__fixtures__/pi-mcp-extension-server.mjs \
+            preseed/agents/pi/package{,-lock}.json preseed/agents/pi/test/adapter-proxy.test.mjs |
+            docker build --target pi-mcp-qualification -t "$fixture" -
+          docker run --rm --init --user node --cap-drop=ALL --security-opt=no-new-privileges \
+            --mount "type=bind,src=$GITHUB_WORKSPACE/preseed/agents/pi/node_modules,dst=/opt/codeflare/pi-agent/npm/node_modules,readonly" \
+            --mount "type=bind,src=$GITHUB_WORKSPACE/preseed/agents/pi/extensions,dst=/opt/codeflare/pi-agent/extensions,readonly" \
+            "$fixture" node scripts/qualify-pi-mcp.mjs
 
       - name: Prepare Pi display and tool priorities for interoperability and Classic launcher checks
         if: matrix.lane == 'services' || matrix.lane == 'handoff-retry'

@@ -137,6 +137,20 @@ WORKDIR /app/openvscode/agent-sidebar
 COPY openvscode/agent-sidebar/package.json openvscode/agent-sidebar/package-lock.json ./
 RUN node -e 'require("node:assert/strict").equal(process.versions.node, "22.21.1")' && npm ci
 
+# PR checks and deployment run the same isolated MCP suites against the supplied
+# Pi installation. Reuse the sidebar's locked compiler only inside this fixture.
+FROM mirror.gcr.io/library/node:26-bookworm-slim@sha256:4a5807762790d6e489c993634938788d597859e636be4c5219f4f3690119ba2f AS pi-mcp-qualification
+WORKDIR /opt/codeflare/mcp-qualification
+COPY --from=openvscode-agent-sidebar-dependencies /app/openvscode/agent-sidebar/node_modules/esbuild ./node_modules/esbuild/
+COPY --from=openvscode-agent-sidebar-dependencies /app/openvscode/agent-sidebar/node_modules/@esbuild ./node_modules/@esbuild/
+COPY scripts/qualify-pi-mcp.mjs ./scripts/
+COPY preseed/agents/pi/package.json preseed/agents/pi/package-lock.json ./preseed/agents/pi/
+COPY preseed/agents/pi/test/adapter-proxy.test.mjs ./preseed/agents/pi/test/
+COPY host/__tests__/pi-mcp-stock.test.js ./host/__tests__/
+COPY host/__fixtures__/pi-mcp-extension-server.mjs ./host/__fixtures__/
+RUN ln -s /opt/codeflare/pi-agent/npm/node_modules preseed/agents/pi/node_modules && \
+    ln -s /opt/codeflare/pi-agent/extensions preseed/agents/pi/extensions
+
 # ---- Node 26 compiler host; emitted extensions still target Node 22 ----
 # Only build tools cross this boundary. No node_modules ship with the extension.
 FROM mirror.gcr.io/library/node:26.15.0-bookworm-slim@sha256:4a5807762790d6e489c993634938788d597859e636be4c5219f4f3690119ba2f AS openvscode-agent-sidebar-builder
@@ -923,17 +937,9 @@ RUN --network=none --mount=type=bind,source=image/scripts,target=/goal-packaging
 # containers through the R2 seed verbatim, preserving warm-cache content keys.
 COPY preseed/agents/pi/extensions/ /opt/codeflare/pi-agent/extensions/
 
-# Qualify the unmodified stock client/tool owner against synthetic MCP and OAuth.
-COPY scripts/qualify-pi-mcp.mjs /opt/codeflare/mcp-qualification/scripts/
-COPY preseed/agents/pi/package.json preseed/agents/pi/package-lock.json /opt/codeflare/mcp-qualification/preseed/agents/pi/
-COPY preseed/agents/pi/test/adapter-proxy.test.mjs /opt/codeflare/mcp-qualification/preseed/agents/pi/test/
-COPY host/__tests__/pi-mcp-stock.test.js /opt/codeflare/mcp-qualification/host/__tests__/
-COPY host/__fixtures__/pi-mcp-extension-server.mjs /opt/codeflare/mcp-qualification/host/__fixtures__/
-RUN ln -s /opt/codeflare/pi-agent/npm/node_modules /opt/codeflare/mcp-qualification/preseed/agents/pi/node_modules && \
-    ln -s /opt/codeflare/pi-agent/extensions /opt/codeflare/mcp-qualification/preseed/agents/pi/extensions && \
-    ln -s /opt/codeflare/npm-tools/node_modules /opt/codeflare/mcp-qualification/node_modules && \
-    node /opt/codeflare/mcp-qualification/scripts/qualify-pi-mcp.mjs && \
-    rm -rf /opt/codeflare/mcp-qualification
+# Qualify the installed stock client without adding test files or compiler bytes to a runtime layer.
+RUN --mount=from=pi-mcp-qualification,source=/opt/codeflare/mcp-qualification,target=/opt/codeflare/mcp-qualification,readonly \
+    NODE_DISABLE_COMPILE_CACHE=1 node /opt/codeflare/mcp-qualification/scripts/qualify-pi-mcp.mjs
 COPY scripts/merge-pi-mcp-portals.mjs /opt/codeflare/merge-pi-mcp-portals.mjs
 
 # Pi extension warm-up: pre-transpile the full Pi extension set (npm packages +

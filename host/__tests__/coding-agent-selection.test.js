@@ -331,6 +331,7 @@ describe('REQ-OPS-038: deployment coding-agent selection', () => {
       [nodeModulesPath, ['vitest', '@vitest/runner', 'vite', 'esbuild', '@esbuild/linux-x64', 'oxlint', '@biomejs/biome', 'prettier']],
       [join(codeflare, 'oxlint'), ['node_modules/yaml', 'node_modules/oxlint', 'node_modules/@biomejs/biome', 'node_modules/prettier']],
       [join(codeflare, 'safe-checks'), ['node_modules/vitest']],
+      [join(codeflare, 'mcp-qualification'), ['node_modules/esbuild', 'node_modules/@esbuild/linux-x64']],
     ]) {
       for (const name of packages) {
         const path = join(base, name);

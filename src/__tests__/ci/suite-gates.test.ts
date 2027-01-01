@@ -277,6 +277,14 @@ describe('REQ-OPS-003 AC6: Browser IDE extension suite ownership', () => {
     const filters = parseYaml(source!) as Record<string, unknown[]>;
     const piPatterns = flattenPatterns(filters.pi);
     for (const path of [
+      'Dockerfile',
+      '.dockerignore',
+      'openvscode/agent-sidebar/package.json',
+      'openvscode/agent-sidebar/package-lock.json',
+      'scripts/qualify-pi-mcp.mjs',
+      'host/__tests__/pi-mcp-stock.test.js',
+      'host/__fixtures__/pi-mcp-extension-server.mjs',
+      'preseed/agents/pi/test/adapter-proxy.test.mjs',
       'preseed/agents/pi/package-lock.json',
       'preseed/agents/pi/test/runtime-projection.test.mjs',
       'src/lib/agent-seed.generated.ts',

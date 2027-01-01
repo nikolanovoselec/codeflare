@@ -254,6 +254,7 @@ async function verifyOptionalChecksAbsent(runtimeRoot, nodeModulesPath) {
   // installations, build tools and their launchers are forbidden here.
   const commands = ['vitest', 'vite', 'esbuild', 'oxlint', 'biome', 'prettier', 'shellcheck', 'actionlint'];
   for (const path of [
+    join(runtimeRoot, '/opt/codeflare/mcp-qualification/node_modules'),
     join(runtimeRoot, '/opt/codeflare/safe-checks/node_modules'),
     join(runtimeRoot, '/opt/codeflare/oxlint/node_modules'),
     join(runtimeRoot, '/opt/codeflare/oxlint/bin/shellcheck'),
