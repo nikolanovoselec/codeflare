@@ -27,7 +27,7 @@ import { abortAssessment, assessmentRefused, dispatchAssessment, prepareAssessme
   type AssessmentReceipt, type PreparedAssessment } from './dispatcher-assessment';
 import { assessmentOutcome, validDelivery, verifiedDeliveries } from './dispatcher-result';
 import type { Env as AppEnv } from '../types';
-import { parseDispatcherApplication, parsePinnedOperatorManifest, validateDispatcherData, type DispatcherApplication } from './distribution';
+import { parseDispatcherApplication, parsePinnedOperatorManifest, matchesDispatcherData, type DispatcherApplication } from './distribution';
 import { invokeDispatcherChild } from './dispatcher-child';
 import type { AssessmentBinding } from './dispatcher-agent-services';
 import type { TranscriptContext } from '@earendil-works/pi-ai';
@@ -2412,9 +2412,9 @@ export class OperatorActivity extends Agent {
       || !hasApplicationWorkflow(plan.receipt.selection.manifestJson)
       || await createOperatorIntentDigest(plan.executionContext.operatorId, plan.activityId, plan.invocationJson) !== lease.inputDigest
       || !sameApplicationValue(plan.configuredSelection, lease.configuredSelection)) throw new Error('Application authority changed');
-    await authorizeDispatcherPlan(plan, this.#appEnv);
+    const { agentScope } = await authorizeDispatcherPlan(plan, this.#appEnv);
     const state = await this.ctx.storage.transaction(tx => this.#applicationFence(tx, lease));
-    return { plan, state, selection: plan.receipt.selection };
+    return { plan, state, selection: plan.receipt.selection, delegatedTest: !!agentScope };
   }
 
   async #applicationFence(tx: DurableObjectTransaction, lease: DispatcherLease) {
@@ -2466,7 +2466,8 @@ export class OperatorActivity extends Agent {
           if (!next) return; // A still-unknown write retains the existing wake and original deadline.
           lease = next;
           if (lease.status === 'settled') {
-            this.#observeSteps(generation, 'continuation', assessmentScope(lease))({ name: 'collection' }, 'completed');
+            this.#observeSteps(generation, 'continuation', assessmentScope(lease))({ name: 'collection' },
+              lease.application.completed ? 'completed' : 'failed');
             await this.publishBrowserSummary();
             return;
           }
@@ -2698,11 +2699,9 @@ export class OperatorActivity extends Agent {
     if (decision.kind === 'dispatch') {
       if (decision.tools.length + 1 > capacity.inferenceToolLimit) throw new Error('Too many assessment tools');
       configuredSelection = await this.#resolveApplicationProfile(revoked, plan);
-    } else {
-      // Check the pinned declarative schema but retain the application's exact JSON, not a coerced projection.
-      validateDispatcherData(manifest.outputSchema!, decision.result, 'result');
     }
-    await this.#currentApplication(revoked).catch(async error => {
+    const invalidResult = decision.kind === 'complete' && !matchesDispatcherData(manifest.outputSchema!, decision.result);
+    const { delegatedTest } = await this.#currentApplication(revoked).catch(async error => {
       await this.#assessmentFailure(revoked, { generation, boundary: 'admission', code: 'authority-denied', correlation });
       throw error;
     });
@@ -2717,6 +2716,20 @@ export class OperatorActivity extends Agent {
         await tx.put(key, { ...proof, noExternalWrites: false });
       }
       if (live.expiresAt <= Date.now()) throw new Error('Application authority expired');
+      if (invalidResult) {
+        // Only a fully received terminal decision can establish a bad output. Keep the original
+        // generation for repair accounting; do not collect the rejected result or checkpoint.
+        if (!delegatedTest || !accounting.noExternalWrites || accounting.attention || live.functionalFailure) {
+          throw new Error('Invalid Dispatcher result');
+        }
+        const failed: DispatcherLease = { ...live, status: 'settled', terminalAt: Date.now(), functionalFailure: {
+          generation, boundary: 'continuation', code: 'response-unusable', step: { name: 'collection' },
+          correlation, previousSuccess: live.lastHandoff } };
+        await tx.put(DISPATCHER_LEASE, failed);
+        await tx.put<AdmissionState>('admission', { ...record, updatedAt: Date.now(),
+          drive: { ...record.drive!, status: 'failed', result: null } });
+        return failed;
+      }
       const application: ApplicationWorkflow = { version: 1, delivery: app.delivery,
         checkpointDigest: hashDiagnostic(JSON.stringify(decision.checkpoint)), context: decision.kind === 'dispatch' ? decision.context : null };
       const drive = { ...record.drive!, checkpoint: decision.checkpoint };

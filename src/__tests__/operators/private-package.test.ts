@@ -86,23 +86,29 @@ describe('Private Dispatcher builds', () => {
       await expect(readPrivatePackage(archive(bytes), compiler)).rejects.toThrow('Invalid private Operator package');
     });
 
-  it('REQ-OPERATOR-043/045/046: reviews only the submitted local package, then separately publishes an isolated copy', async () => {
+  it.each(['enterprise', 'onboarding'])('REQ-OPERATOR-043/045/046: reviews only the submitted local package, then separately publishes an isolated copy (%s)', async deployment => {
     const namespace = (env as unknown as { OPERATOR_REGISTRY: DurableObjectNamespace }).OPERATOR_REGISTRY;
     await runInDurableObject(namespace.get(namespace.newUniqueId()), async (_, state) => {
-      const registry = new OperatorRegistry(state, { ENTERPRISE_MODE: 'active' } as Env);
-      const human = { email: 'creator@example.test', subject: 'verified', issuer: 'https://access.example.test', audiences: ['app'],
-        issuedAt: 1, expiresAt: Math.floor(Date.now() / 1000) + 3600 };
-      const other = { ...human, subject: 'consumer', email: 'consumer@example.test' };
-      const actor = { email: human.email, expiresAt: human.expiresAt * 1000 };
-      const admin = { platformAdmin: true, human: other };
+      const enterprise = deployment === 'enterprise';
+      const registry = new OperatorRegistry(state, (enterprise ? { ENTERPRISE_MODE: 'active' }
+        : { ONBOARDING_LANDING_PAGE: 'active', OAUTH_CLIENT_ID: 'app', OAUTH_JWT_SECRET: 'test-only' }) as Env);
+      const identity = (name: string, id: number, groups: string[] = []) => ({ email: `${name}@example.test`, groups,
+        subject: enterprise ? name : `github:${id}`, issuer: enterprise ? 'https://access.example.test' : 'https://github.com',
+        audiences: [enterprise ? 'app' : 'onboarding:app'], issuedAt: 1, expiresAt: Math.floor(Date.now() / 1000) + 3600 });
+      const human = identity('creator', 1), other = identity('second-creator', 2);
+      const consumer = identity('consumer', 3, enterprise ? ['engineering'] : []);
+      const admin = { platformAdmin: true, human: identity('admin', 4, consumer.groups) };
+      const actor = { email: admin.human.email, expiresAt: admin.human.expiresAt * 1000 };
       const everyone = { mode: 'everyone' as const, users: [], groups: [] };
       const nobody = { ...everyone, mode: 'nobody' as const };
       const limits = { inference: true, githubRead: true, githubWrite: false, httpHosts: [], portalTools: [], r2: false, automatic: false };
       const controls = { revision: 0, managers: nobody, ceiling: { capabilities: ['fetch', 'inference'], resourceProfileIds: [] },
-        localCompilerCommit: compiler, permissions: { use: everyone, createPrivate: everyone, schedule: nobody, manageShared: nobody },
+        localCompilerCommit: compiler, permissions: { use: everyone, schedule: nobody, manageShared: nobody,
+          createPrivate: { mode: 'selected' as const, users: [human.email, other.email], groups: [] } },
         capabilityLimits: { private: limits, curated: limits } };
       await registry.setManagementControls(controls, actor);
-      const candidate = await readPrivatePackage(direct((await build()).files), compiler);
+      const candidate = await readPrivatePackage(archive(zipSync(Object.fromEntries((await build()).files))), compiler);
+      expect((await registry.installPrivatePackage({ human: consumer, revision: 1, candidate, routes: [] })).ok).toBe(false);
       const installed = await registry.installPrivatePackage({ human, revision: 1, candidate, routes: [] });
       if (!installed.ok) throw new Error('Private install failed');
       const id = installed.value.id;
@@ -147,22 +153,30 @@ describe('Private Dispatcher builds', () => {
       const approved = reviewed.find(item => item.id === first.id)!;
       expect(reviewed.find(item => item.id !== first.id)).toMatchObject({ status: 'pending', publication: null, manifestDigest: another.manifestDigest });
       expect(approved).toMatchObject({ status: 'approved', publication: null, revision: 4 });
-      const browse = () => registry.listPublishedReleases({ human: other, search: '', cursor: null, release: null });
+      const browse = (viewer = consumer) => registry.listPublishedReleases({ human: viewer, search: '', cursor: null, release: null });
       expect((await browse())?.total).toBe(0);
       expect(await registry.getManagementInstallations(approved.operatorId)).toEqual([]);
       expect((await registry.getManagementOperator(approved.operatorId)).ok).toBe(false);
+      const group = { issuer: admin.human.issuer, id: 'engineering' };
+      const audience = { mode: 'selected' as const, users: enterprise ? [] : [consumer.email], groups: enterprise ? [group] : [] };
       const publication = { releaseId: approved.id, revision: approved.operatorRevision, controlsRevision: 1, publicationRevision: 0,
-        audience: everyone, bundleDigest: first.bundleDigest, manifestDigest: first.manifestDigest };
+        audience, bundleDigest: first.bundleDigest, manifestDigest: first.manifestDigest };
+      if (!enterprise) expect((await registry.setCatalogPublication(approved.operatorId,
+        { ...publication, audience: { ...audience, groups: [group] } }, admin)).ok).toBe(false);
       expect((await registry.setCatalogPublication(approved.operatorId, publication, admin)).ok).toBe(true);
+      expect((await browse(other))?.total).toBe(0);
       const card = (await browse())!.items[0];
       expect(card).toMatchObject({ description: 'List the new release tags', installed: null, bundleDigest: candidate.bundleDigest });
-      const search = (term: string) => registry.listPublishedReleases({ human: other, search: term, cursor: null, release: null });
+      const search = (term: string) => registry.listPublishedReleases({ human: consumer, search: term, cursor: null, release: null });
       expect(await search('NEW release tags')).toEqual({ total: 1, items: [card], cursor: null });
       expect(await search('Different package metadata')).toEqual({ total: 0, items: [], cursor: null });
-      const activated = await registry.createPersonalInstallation({ ...card, human: other });
+      expect((await registry.createPersonalInstallation({ ...card, human: other })).ok).toBe(false);
+      const activated = await registry.createPersonalInstallation({ ...card, human: consumer });
       if (!activated.ok) throw new Error('Catalog copy unavailable');
-      expect(activated.value).toMatchObject({ enabled: false, configurationJson: '{}', personalOwnerKey: await operatorOwnerKey(other) });
-      expect((await registry.resolveManagementConfiguration(activated.value.id, await operatorOwnerKey(other))).ok).toBe(true);
+      expect(activated.value).toMatchObject({ enabled: false, configurationJson: '{}', personalOwnerKey: await operatorOwnerKey(consumer) });
+      expect((await registry.resolveManagementConfiguration(activated.value.id, await operatorOwnerKey(consumer))).ok).toBe(true);
+      expect((await registry.resolveManagementConfiguration(id, await operatorOwnerKey(consumer))).ok).toBe(false);
+      expect((await registry.resolveManagementConfiguration(activated.value.id, await operatorOwnerKey(human))).ok).toBe(false);
       expect((await registry.resolveManagementConfiguration(id, await operatorOwnerKey(human))).ok).toBe(true);
       await registry.setManagementControls({ ...controls, revision: 1, localCompilerCommit: null }, actor);
       expect(await browse()).toEqual({ total: 0, items: [], cursor: null });

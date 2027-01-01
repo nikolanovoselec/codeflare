@@ -6,6 +6,7 @@ import { OperatorRegistry } from '../../operators/registry';
 import { acquirePrivateGithubRelease } from '../../operators/github-release-management';
 import { operatorOwnerKey } from '../../operators/browser-activity';
 import { storeGithubConnection } from '../../lib/github-token';
+import { SESSION_JWT_AUD, signSessionJWT } from '../../lib/session-jwt';
 import { createMockKV } from '../helpers/mock-kv';
 import { createOperatorGitHubFixture } from '../helpers/operator-github-fixture';
 import { compileOperatorPackage } from '../../../scripts/operator-package/compiler.mjs';
@@ -82,7 +83,8 @@ describe('private GitHub imports', () => {
       const { acquire } = await source(fault);
       await expect(acquire()).rejects.toThrow('GitHub release could not be verified');
     });
-  it.each(['package', 'config'])('REQ-OPERATOR-046: a verified %s compiler pin creates only the owner’s disabled immutable copy', async kind => {
+  it.each([['package', 'enterprise'], ['config', 'enterprise'], ['package', 'onboarding'], ['config', 'onboarding']])(
+    'REQ-OPERATOR-046: a verified %s compiler pin creates only the owner’s disabled immutable copy (%s)', async (kind, deployment) => {
     const { acquire, compiled } = await source(kind);
     const candidate = await acquire();
     expect(JSON.stringify(candidate)).not.toContain(token);
@@ -91,7 +93,9 @@ describe('private GitHub imports', () => {
         repositoryId: 417, tagName: 'v1', provenance: { compilerCommit: 'c'.repeat(40), workflowId: 9 } } });
     const namespace = (env as unknown as { OPERATOR_REGISTRY: DurableObjectNamespace }).OPERATOR_REGISTRY;
     await runInDurableObject(namespace.get(namespace.newUniqueId()), async (_, state) => {
-      const registry = new OperatorRegistry(state, { ENTERPRISE_MODE: 'active' } as Env);
+      const mode = deployment === 'enterprise' ? { ENTERPRISE_MODE: 'active' }
+        : { ONBOARDING_LANDING_PAGE: 'active', OAUTH_CLIENT_ID: 'app', OAUTH_JWT_SECRET: 'test-only' };
+      const registry = new OperatorRegistry(state, mode as Env);
       const allowed = { mode: 'everyone' as const, users: [], groups: [] };
       const nobody = { ...allowed, mode: 'nobody' as const };
       const limits = { inference: true, githubRead: true, githubWrite: false, httpHosts: [], portalTools: [], r2: false, automatic: false };
@@ -111,12 +115,19 @@ describe('private GitHub imports', () => {
       expect((await registry.getManagementAcquisition(first.value.operatorId)).ok).toBe(false);
       expect((await registry.getManagementOperator(first.value.operatorId)).ok).toBe(false);
       expect((await registry.resolveManagementConfiguration(first.value.id, await operatorOwnerKey(other))).ok).toBe(false);
-      const bindings = { KV: createMockKV(), ENCRYPTION_KEY: btoa('k'.repeat(32)), ENTERPRISE_MODE: 'active',
+      const kv = createMockKV();
+      const bindings = { ...mode, KV: kv, ENCRYPTION_KEY: btoa('k'.repeat(32)),
         OPERATOR_REGISTRY: { getByName: () => registry }, OPERATOR_ACTIVITY: {} } as unknown as Env;
+      const email = 'manager@example.test';
+      const headers = new Headers({ 'content-type': 'application/json', 'x-requested-with': 'XMLHttpRequest' });
+      if (deployment === 'onboarding') {
+        kv._set(`user:${email}`, { role: 'user', subscriptionTier: 'standard', onboardingComplete: true });
+        const session = await signSessionJWT({ email, sub: '17', ghLogin: 'manager', aud: SESSION_JWT_AUD }, bindings.OAUTH_JWT_SECRET!);
+        headers.set('cookie', `codeflare_session=${session}`);
+      } else headers.set('cf-access-authenticated-user-email', email);
       await storeGithubConnection(bindings, 'manager', { source: 'pat', accessToken: token });
       const request = (path: string, body?: unknown) => worker.fetch(new Request(`https://enterprise.example.test/api/operator-activities${path}`,
-        { method: body ? 'POST' : 'GET', headers: { 'content-type': 'application/json', 'x-requested-with': 'XMLHttpRequest',
-          'cf-access-authenticated-user-email': 'manager@example.test' }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) }),
+        { method: body ? 'POST' : 'GET', headers, ...(body === undefined ? {} : { body: JSON.stringify(body) }) }),
       bindings, { waitUntil: vi.fn(), passThroughOnException: vi.fn() } as unknown as ExecutionContext);
       const imported = await request('/packages/github', { repositoryUrl: candidate.repositoryUrl });
       expect(imported.status).toBe(201);

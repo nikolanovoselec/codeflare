@@ -223,10 +223,15 @@ export function validateDispatcherManifest(manifest: OperatorManifest) {
   }
 }
 
-/** Validate without replacing the original JSON with a parsed or defaulted projection. */
+/** A rejected value is distinct from a schema/validator exception. Never replace the original JSON with a defaulted projection. */
+export function matchesDispatcherData(schema: Record<string, unknown>, value: unknown) {
+  return z.fromJSONSchema(schema).safeParse(value).success;
+}
+
 export function validateDispatcherData(schema: Record<string, unknown>, value: unknown, kind: 'input' | 'configuration' | 'result') {
-  try { z.fromJSONSchema(schema).parse(value); }
-  catch { throw new ValidationError(`Invalid Dispatcher ${kind}`); }
+  try { if (matchesDispatcherData(schema, value)) return; }
+  catch { /* Invalid schemas and invalid values have the same public request error. */ }
+  throw new ValidationError(`Invalid Dispatcher ${kind}`);
 }
 
 export async function parseDispatcherApplication(bytes: Uint8Array, digest: string, commit: string): Promise<DispatcherApplication> {

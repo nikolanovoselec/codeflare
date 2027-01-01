@@ -1,0 +1,207 @@
+/// <reference types="@cloudflare/vitest-plugin/types" />
+/** Compile and execute both pins. Only the identity provider, session lookup, Pi UI and agent's tool choices are fixtures. */
+import { createHash } from 'node:crypto';
+import { mkdir, rm, writeFile } from 'node:fs/promises';
+import { env as pool, runInDurableObject } from 'cloudflare:test';
+import { afterEach, expect, it, vi } from 'vitest';
+import { compileOperatorPackage } from '../../../scripts/operator-package/compiler.mjs';
+import { directOperatorRequest } from '../../../web-ui/src/lib/operator-creation';
+import type { Env } from '../../types';
+import { resetAuthConfigCache } from '../../lib/access';
+import { resetJWKSCache } from '../../lib/jwt';
+import { SETUP_KEYS } from '../../lib/kv-keys';
+import { requireOperatorPrincipal } from '../../lib/operator-identity';
+import { D1SessionRepository, type D1Session } from '../../lib/session-repository';
+import { SESSION_JWT_AUD, signSessionJWT } from '../../lib/session-jwt';
+import { OperatorActivity } from '../../operators/activity';
+import { grantOperatorRequest, handleAgentLifecycle } from '../../operators/agent-lifecycle';
+import { requestGrant } from '../../operators/agent-request';
+import { operatorOwnerKey } from '../../operators/browser-activity';
+import { OperatorRegistry } from '../../operators/registry';
+import { createMockKV } from '../helpers/mock-kv';
+import { releaseBriefPackage } from './fixtures/release-brief';
+
+const compiler = 'c'.repeat(40);
+const ref = { email: 'creator@example.test', bucket: 'creator-bucket', sessionId: 'ownersession' };
+const repository = 'owner/project';
+const text = `Create a private Operator to report the configured repository ${repository}. Read only. No inference. Test it and repair errors.`;
+const everyone = { mode: 'everyone' as const, users: [], groups: [] };
+const nobody = { ...everyone, mode: 'nobody' as const };
+const limits = { inference: false, githubRead: true, githubWrite: false, httpHosts: [], portalTools: [], r2: false, automatic: false };
+const controls = { managers: nobody, ceiling: { capabilities: ['fetch'], resourceProfileIds: [] }, localCompilerCommit: compiler,
+  permissions: { use: everyone, createPrivate: everyone, manageShared: nobody, schedule: nobody }, capabilityLimits: { private: limits, curated: limits } };
+
+afterEach(() => { vi.restoreAllMocks(); resetAuthConfigCache(); resetJWKSCache(); });
+
+async function login(env: Env, deployment: string) {
+  const headers = new Headers();
+  const domain = 'journey.cloudflareaccess.com', issuer = `https://${domain}`, audience = 'operators';
+  const subject = 'creator-id', email = ref.email;
+  if (deployment === 'enterprise') {
+    await env.KV.put(SETUP_KEYS.AUTH_DOMAIN, domain);
+    await env.KV.put(SETUP_KEYS.ACCESS_AUD, audience);
+    const keys = await crypto.subtle.generateKey({ name: 'RSASSA-PKCS1-v1_5', modulusLength: 2048,
+      publicExponent: new Uint8Array([1, 0, 1]), hash: 'SHA-256' }, true, ['sign', 'verify']) as CryptoKeyPair;
+    const jwk = { ...await crypto.subtle.exportKey('jwk', keys.publicKey) as JsonWebKey, kid: 'journey', alg: 'RS256', use: 'sig' };
+    const now = Math.floor(Date.now() / 1000);
+    const encode = (data: object) => Buffer.from(JSON.stringify(data)).toString('base64url');
+    const data = `${encode({ alg: 'RS256', typ: 'JWT', kid: jwk.kid })}.${encode({ type: 'app', sub: subject, email,
+      iss: issuer, aud: [audience], iat: now - 1, exp: now + 600 })}`;
+    const signature = await crypto.subtle.sign('RSASSA-PKCS1-v1_5', keys.privateKey, new TextEncoder().encode(data));
+    const token = `${data}.${Buffer.from(signature).toString('base64url')}`;
+    headers.set('cf-access-jwt-assertion', token);
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const request = new Request(input, init);
+      if (request.url === `${issuer}/cdn-cgi/access/certs`) return Response.json({ keys: [jwk] });
+      if (request.url === `${issuer}/cdn-cgi/access/get-identity` && request.headers.get('cookie') === `CF_Authorization=${token}`) {
+        return Response.json({ user_uuid: subject, email, groups: [] });
+      }
+      throw Error('Unexpected upstream request');
+    });
+  } else {
+    vi.spyOn(globalThis, 'fetch').mockRejectedValue(Error('Unexpected upstream request'));
+    const token = await signSessionJWT({ email, sub: '43', ghLogin: 'creator', aud: SESSION_JWT_AUD }, env.OAUTH_JWT_SECRET!);
+    headers.set('cookie', `codeflare_session=${token}`);
+  }
+  return requireOperatorPrincipal(new Request('https://app.example.test/', { headers }), env, email, true);
+}
+
+// Forward each RPC into its own durable storage context, including the repair-time callback from Registry to Activity.
+function owner<T extends object>(namespace: DurableObjectNamespace, name: string, create: (ctx: DurableObjectState) => T) {
+  const stub = namespace.getByName(name);
+  let instance: T | undefined;
+  return new Proxy({} as T, { get: (_, method) => (...args: unknown[]) => runInDurableObject(stub, async (_pool, ctx) => {
+    instance ??= create(ctx);
+    const handler = Reflect.get(instance, method);
+    if (typeof handler !== 'function') throw Error('Unknown RPC');
+    return Reflect.apply(handler, instance, args);
+  }) });
+}
+
+function workspace(surface: string, deployment: string) {
+  const kv = createMockKV();
+  kv._set(`user:${ref.email}`, { role: 'user', subscriptionTier: 'standard' });
+  const session = { ownerKey: ref.bucket, sessionId: ref.sessionId, agentType: 'pi', workspace: 'terminal', terminalMode: 'classic',
+    piSurface: surface === 'Code' ? 'terminal' : 'chat', lifecycleState: 'running', lifecycleGeneration: 7 } as D1Session;
+  vi.spyOn(D1SessionRepository.prototype, 'getSession').mockImplementation(async (bucket, id) =>
+    bucket === ref.bucket && id === ref.sessionId ? session : null);
+  const bindings = pool as unknown as { LOADER: Env['LOADER']; OPERATOR_ACTIVITY: DurableObjectNamespace; OPERATOR_REGISTRY: DurableObjectNamespace };
+  const activities = new Map<string, OperatorActivity>();
+  const activity = (id: string) => {
+    if (!activities.has(id)) activities.set(id, owner(bindings.OPERATOR_ACTIVITY, id, ctx => new OperatorActivity(ctx, env)));
+    return activities.get(id)!;
+  };
+  const env = { ...(deployment === 'enterprise' ? { ENTERPRISE_MODE: 'active' } : { ONBOARDING_LANDING_PAGE: 'active', OAUTH_CLIENT_ID: 'app', OAUTH_JWT_SECRET: 'test-only' }),
+    KV: kv, USAGE_DB: {}, ENCRYPTION_KEY: btoa('k'.repeat(32)), LOADER: bindings.LOADER,
+    CONTAINER: { getByName: () => ({ getPersonalPiSession: async () => ({ generation: 7, groups: [] }) }) },
+    OPERATOR_ACTIVITY: { getByName: activity, idFromName: (id: string) => bindings.OPERATOR_ACTIVITY.idFromName(id) },
+    OPERATOR_REGISTRY: { getByName: () => registry } } as unknown as Env;
+  const registry = owner(bindings.OPERATOR_REGISTRY, crypto.randomUUID(), ctx => new OperatorRegistry(ctx, env));
+  return { env, registry, activities };
+}
+
+async function build(cwd: string, outcome: 'invalid' | 'interrupted' | 'corrected') {
+  const { manifest, bundle } = releaseBriefPackage();
+  const js = `export default { async fetch(request) {
+    const { initialData: { configuration } } = await request.json();
+    ${outcome === 'interrupted' ? 'return new Response(null, { status: 503 });' : ''}
+    return Response.json({ kind: 'complete', checkpoint: null, result: { ${outcome === 'corrected' ? 'repository' : 'wrongField'}: configuration.repository } });
+  } };`;
+  const compiled = await compileOperatorPackage({ manifest: { ...manifest, name: 'Repository report', requiredCapabilities: ['fetch'],
+    outputSchema: { type: 'object', additionalProperties: false, required: ['repository'], properties: { repository: { type: 'string' } } } },
+    bundle: { ...bundle, modules: { 'brief.js': { js } } }, provenance: { origin: 'local', sourceCommit: bundle.sourceCommit, compilerCommit: compiler } });
+  for (const [file, bytes] of compiled.files) await writeFile(`${cwd}/${file}`, bytes);
+  return `${compiled.manifestDigest}.${compiled.bundleDigest}`;
+}
+
+type PiContext = { cwd: string; hasUI: boolean; sessionManager: { getSessionId(): string }; ui: {
+  onTerminalInput(listener: (frame: string) => unknown): () => void } };
+type Handler = (event: { source?: string; text?: string }, ctx: PiContext) => Promise<unknown>;
+type Tool = { execute(id: string, input: object, signal: undefined, update: undefined, ctx: PiContext): Promise<{ content: { text: string }[] }> };
+
+async function conversation(env: Env, surface: string, submission: string, cwd: string) {
+  const pending: Promise<unknown>[] = [];
+  const runtime = { exports: { OperatorRuntimeCapability: () => { throw Error('Not a session Operator'); } },
+    waitUntil: (work: Promise<unknown>) => pending.push(work) } as unknown as ExecutionContext;
+  const events: Record<string, Handler> = {};
+  let tool!: Tool, terminal!: (frame: string) => unknown;
+  const ctx = { cwd, hasUI: true, sessionManager: { getSessionId: () => 'selected' },
+    ui: { onTerminalInput(listener: typeof terminal) { terminal = listener; return () => {}; } } };
+  // Load the shipped Node extension, not a reconstruction of its request headers or pin tracking.
+  const { registerOperatorLifecycle } = await vi.importActual<{ registerOperatorLifecycle(pi: {
+    on(name: string, handler: Handler): void; registerTool(definition: Tool): void;
+  }, send: typeof fetch): void }>('../../../preseed/agents/pi/extensions/operator-lifecycle.ts');
+  registerOperatorLifecycle({ on(name, handler) { events[name] = handler; }, registerTool(definition) { tool = definition; } },
+    (input, init) => handleAgentLifecycle(new Request(input, init), env, ref, runtime));
+  await events.session_start({}, ctx);
+  if (surface === 'Code') {
+    expect(terminal(`\u001bPcodeflare;operator-input;${submission}\u001b\\`)).toEqual({ consume: true });
+    await events.input({ source: 'interactive', text }, ctx);
+  } else {
+    expect(await events.input({ source: 'rpc', text: `${text}\n[codeflare-request:${submission}]` }, ctx)).toEqual({ action: 'transform', text });
+  }
+  return async (action: string, params = {}) => {
+    const response = await tool.execute(action, { action, ...params }, undefined, undefined, ctx);
+    await Promise.all(pending.splice(0));
+    const value = response.content[0].text;
+    expect(value).not.toMatch(/accessJwt|sessionJwt|startCapability|ciphertext|wrongField/);
+    return value.startsWith('{') ? JSON.parse(value) : value;
+  };
+}
+
+const trials = ['enterprise', 'onboarding'].flatMap(deployment => ['Code', 'Vibe'].map(surface => ({ deployment, surface, interrupted: false })));
+it.each([...trials, { deployment: 'enterprise', surface: 'Code', interrupted: true }])(
+  'REQ-OPERATOR-241: $deployment $surface executes and repairs only a confirmed private failure (interrupted=$interrupted)',
+  async ({ deployment, surface, interrupted }) => {
+    const { env, registry, activities } = workspace(surface, deployment);
+    const principal = await login(env, deployment);
+    const ownerKey = await operatorOwnerKey(principal.human);
+    await registry.setManagementControls({ ...controls, revision: 0 }, { email: ref.email, expiresAt: principal.human.expiresAt * 1000 });
+    const submission = `7.${Date.now() * 1000}.${crypto.randomUUID()}`;
+    const scope = directOperatorRequest(text);
+    expect(scope).toMatchObject({ through: 'test', repositories: [repository], inference: false, writeRepositories: [] });
+    const grant = await grantOperatorRequest(env, ref, principal, requestGrant.parse({ generation: 7, submission, scope,
+      requestHash: createHash('sha256').update(text).digest('hex') }));
+    const cwd = `/tmp/${crypto.randomUUID()}`;
+    await mkdir(cwd);
+    try {
+      const run = await conversation(env, surface, submission, cwd);
+      expect(await run('status')).toMatchObject({ id: grant.id, revision: 0, scope });
+      const first = await build(cwd, interrupted ? 'interrupted' : 'invalid');
+      const installed = await run('install', { directory: '.' });
+      expect(installed).toMatchObject({ revision: 1, enabled: false, build: first });
+      const { installationId } = installed;
+      expect(await run('configure', { configuration: { repository } })).toMatchObject({ revision: 2, enabled: false });
+      expect(await run('enable')).toMatchObject({ revision: 3, enabled: true });
+      const failed = await run('test', { invocation: {} });
+      expect(failed).toMatchObject({ installationId, activityId: expect.any(String) });
+      const inspection = await run('result');
+      if (interrupted) {
+        expect(inspection).toMatchObject({ activityId: failed.activityId, executionStatus: 'unknown', repairable: false, result: null });
+        await build(cwd, 'corrected');
+        expect(await run('repair', { directory: '.' })).toContain('CHECK_PRIVATE_REQUEST_STATUS');
+        expect(await run('status')).toMatchObject({ installationId, revision: 3, activityId: failed.activityId, build: first });
+        expect(await run('test', { invocation: {} })).toContain('Do not repeat');
+        expect([...activities.keys()]).toEqual([failed.activityId]);
+        return;
+      }
+      expect(inspection).toMatchObject({ activityId: failed.activityId, executionStatus: 'failed', repairable: true,
+        result: null, diagnostics: { operations: 0, unresolved: 0 } });
+      const corrected = await build(cwd, 'corrected');
+      expect(corrected).not.toBe(first);
+      expect(await run('repair', { directory: '.' })).toMatchObject({ installationId, enabled: false, revision: 4, build: corrected });
+      expect(await run('enable')).toMatchObject({ installationId, revision: 5, enabled: true });
+      const second = await run('test', { invocation: {} });
+      expect(second.activityId).not.toBe(failed.activityId);
+      const result = await run('result');
+      expect(result).toMatchObject({ activityId: second.activityId, executionStatus: 'completed', result: { repository }, repairable: false,
+        diagnostics: { operations: 0, unresolved: 0 } });
+      expect(await run('result')).toEqual(result);
+      expect(await run('test', { invocation: {} })).toContain('Do not repeat');
+      expect(await run('cancel')).toMatchObject({ cancelled: true });
+      expect(await run('result')).toContain('No matching user request');
+      expect(await activities.get(failed.activityId)!.getBrowserSummary(ownerKey)).toMatchObject({ executionStatus: 'failed' });
+      expect(await activities.get(second.activityId)!.getBrowserSummary('f'.repeat(64))).toBeNull();
+      expect([...activities.keys()]).toEqual([failed.activityId, second.activityId]);
+    } finally { await rm(cwd, { force: true, recursive: true }); }
+  });

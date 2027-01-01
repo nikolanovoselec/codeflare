@@ -6,6 +6,7 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 
 ## 2027-01-01
 
+- [REQ-OPERATOR-241](operators.md#req-operator-241-delegated-test-reconciliation), [REQ-OPERATOR-233](operators.md#req-operator-233-private-package-installation-and-correction): Distinguish a confirmed output-schema failure from an interrupted private test. Preserve the failed Activity without collecting invalid data; only a safe failure permits same-request correction and retest.
 - [REQ-OPERATOR-067](operators.md#req-operator-067-verified-catalog-identity-and-search), [REQ-OPERATOR-235](operators.md#req-operator-235-personal-catalog-activation): Filter eligible releases before counting or paging and validate cursors against the current result. Activation opens the exact disabled copy’s settings without starting work.
 - [REQ-OPERATOR-238](operators.md#req-operator-238-owner-delegation-to-a-coding-session): Failed or superseded panel requests cannot replay, and only a confirmed replacement displaces pending work. Conditional or owner-reserved steps do not authorize automatic testing; reporting empty results remains supported.
 
