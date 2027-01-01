@@ -97,12 +97,13 @@ const OperatorCatalog: Component<{ initialRelease?: string; locked: (value: bool
           </>}>
             {item => <>
               <div class="operator-catalog-title"><Icon path={mdiTagOutline} class="operator-catalog-mark" size={21} aria-hidden="true" />
-                <div><h3 ref={heading} tabindex="-1">{item().name}</h3><small>{item().repositoryUrl.replace('https://github.com/', '')}</small></div>
+                <div><h3 ref={heading} tabindex="-1">{item().name}</h3><small>{item().repositoryUrl === 'https://local-build.invalid/'
+                  ? 'Local build · Publisher not verified' : item().repositoryUrl.replace('https://github.com/', '')}</small></div>
                 <span>{item().version}</span></div>
               <p>{item().description}</p>
               <h4>Source and access</h4>
               <dl class="operator-catalog-access">
-                <dt>GitHub release</dt><dd class="operator-catalog-allowed">Admin approved</dd>
+                <dt>{item().repositoryUrl === 'https://local-build.invalid/' ? 'Local build' : 'GitHub release'}</dt><dd class="operator-catalog-allowed">Admin approved</dd>
                 <dt>Actions</dt><dd>{item().permissions.join(' · ') || 'None'}</dd>
                 <dt>Allowed destinations</dt><dd>{item().destinations.join(', ') || 'None'}</dd>
                 <Show when={item().permissions.includes('Inference')}><dt>Inference</dt><dd>Your default model</dd></Show>

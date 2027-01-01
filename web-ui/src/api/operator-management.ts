@@ -199,6 +199,23 @@ const installedOperatorSchema = z.strictObject({ id, operatorId: id, name: z.str
   automaticRuns: z.boolean().nullable(), repetitionIntervalSeconds: z.number().int().positive().safe().nullable(),
   application: applicationDefinitionSchema.nullable().optional() });
 export type InstalledOperator = z.infer<typeof installedOperatorSchema>;
+const submissionFacts = z.strictObject({ version: z.string().max(256), name: z.string().max(256), description: z.string().max(4096),
+  source: z.enum(['local-build', 'github-release']), repositoryUrl: z.string().max(2048).nullable(), bundleDigest: digest, manifestDigest: digest,
+  permissions: z.array(z.string()), capabilities: z.array(z.string()), setup: z.array(z.string()), destinations: z.array(z.string()),
+  controlsRevision: revision, revision, valid: z.boolean(), feedback: z.string().max(2048).optional() });
+const submission = submissionFacts.extend({ releaseId: id, submissionRevision: z.number().int().nonnegative(),
+  status: z.enum(['draft', 'pending', 'changes', 'approved']), published: z.boolean() });
+const review = submissionFacts.extend({ id, operatorId: id, operatorRevision: revision, changes: z.array(z.string()),
+  status: z.enum(['pending', 'changes', 'approved']), publication: publicationSchema.nullable() });
+export type SubmissionReview = z.infer<typeof review>;
+type SubmissionPin = Pick<SubmissionReview, 'bundleDigest' | 'manifestDigest' | 'revision' | 'controlsRevision'>;
+export const getPrivateSubmission = (id: string) => activityRequest(`/installations/${segment(id)}/submission`, submission);
+export const submitPrivateRelease = (id: string, command: SubmissionPin & { releaseId: string; submissionRevision: number; description: string }) =>
+  activityRequest(`/installations/${segment(id)}/submission`, z.strictObject({ revision }), command);
+export const listSubmissions = (cursor: string | null) => request(`/submissions${cursor ? `?cursor=${segment(cursor)}` : ''}`,
+  z.strictObject({ items: z.array(review).max(5), cursor: id.nullable() }));
+export const reviewSubmission = (id: string, command: SubmissionPin & ({ decision: 'approve' } | { decision: 'changes'; feedback: string })) =>
+  request(`/submissions/${segment(id)}`, z.strictObject({ revision }), command);
 const catalogCard = z.strictObject({ operatorId: id, releaseId: id, revision, controlsRevision: revision, publicationRevision: revision,
   name: z.string().max(256), description: z.string().max(4096), version: z.string().max(256), bundleDigest: digest,
   repositoryUrl: z.string().max(2048), permissions: z.array(z.string()), destinations: z.array(z.string()), setup: z.array(z.string()),

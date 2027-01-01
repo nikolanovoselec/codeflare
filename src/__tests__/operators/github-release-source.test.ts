@@ -131,6 +131,27 @@ describe('private GitHub imports', () => {
       expect(page).toMatchObject({ canImportGithub: true, items: [{ trust: 'github-release', repositoryUrl: candidate.repositoryUrl,
         version: 'v1', enabled: false, approved: true, canInvoke: true, canManage: false, canActivateAutomaticRuns: false }] });
       expect(JSON.stringify(page)).not.toContain(token);
+      const { items } = page as { items: { id: string }[] };
+      const path = `/installations/${items[0].id}/submission`;
+      const draft = await (await request(path)).json() as { releaseId: string; bundleDigest: string; manifestDigest: string };
+      expect(draft).toMatchObject({ source: 'github-release', repositoryUrl: candidate.repositoryUrl, status: 'draft', version: 'v1' });
+      const command = { releaseId: draft.releaseId, bundleDigest: draft.bundleDigest, manifestDigest: draft.manifestDigest,
+        revision: 1, controlsRevision: 1, submissionRevision: 0, description: 'Report the newest release.' };
+      expect((await request(`/installations/${first.value.id}/submission`)).status).toBe(404);
+      expect((await request(path, { ...command, owner: 'forged' })).status).toBe(400);
+      expect((await request(path, command)).status).toBe(201);
+      const pending = await (await request(path)).json();
+      expect(pending).toMatchObject({ status: 'pending', submissionRevision: 1 });
+      expect(JSON.stringify(pending)).not.toContain(token);
+      const reviewer = { human, platformAdmin: true };
+      const review = (await registry.listSubmissions(null, reviewer))!.items[0];
+      expect(review).toMatchObject({ version: 'v1', repositoryUrl: candidate.repositoryUrl, source: 'github-release', valid: true });
+      expect(JSON.stringify(review)).not.toContain(token);
+      const decision = { id: review.id, revision: 1, controlsRevision: 1, bundleDigest: draft.bundleDigest,
+        manifestDigest: draft.manifestDigest, decision: 'approve' as const };
+      state.storage.sql.exec(`UPDATE operator_releases SET data=json_set(data,'$.tagName','v2') WHERE id=?`, draft.releaseId);
+      expect((await registry.reviewSubmission(decision, reviewer)).ok).toBe(false);
+      expect((await registry.listSubmissions(null, reviewer))!.items[0].valid).toBe(false);
       expect(await registry.resolveManagementConfiguration(first.value.id, await operatorOwnerKey(human))).toMatchObject({ ok: true,
         value: { operator: { source: { kind: 'github-release', credentialConfigured: false }, invokers: { users: [human.email] } },
           release: { bundleDigest: compiled.bundleDigest, tagName: 'v1', approved: true } } });

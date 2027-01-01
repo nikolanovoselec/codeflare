@@ -86,6 +86,89 @@ describe('Private Dispatcher builds', () => {
       await expect(readPrivatePackage(archive(bytes), compiler)).rejects.toThrow('Invalid private Operator package');
     });
 
+  it('REQ-OPERATOR-043/045/046: reviews only the submitted local package, then separately publishes an isolated copy', async () => {
+    const namespace = (env as unknown as { OPERATOR_REGISTRY: DurableObjectNamespace }).OPERATOR_REGISTRY;
+    await runInDurableObject(namespace.get(namespace.newUniqueId()), async (_, state) => {
+      const registry = new OperatorRegistry(state, { ENTERPRISE_MODE: 'active' } as Env);
+      const human = { email: 'creator@example.test', subject: 'verified', issuer: 'https://access.example.test', audiences: ['app'],
+        issuedAt: 1, expiresAt: Math.floor(Date.now() / 1000) + 3600 };
+      const other = { ...human, subject: 'consumer', email: 'consumer@example.test' };
+      const actor = { email: human.email, expiresAt: human.expiresAt * 1000 };
+      const admin = { platformAdmin: true, human: other };
+      const everyone = { mode: 'everyone' as const, users: [], groups: [] };
+      const nobody = { ...everyone, mode: 'nobody' as const };
+      const limits = { inference: true, githubRead: true, githubWrite: false, httpHosts: [], portalTools: [], r2: false, automatic: false };
+      const controls = { revision: 0, managers: nobody, ceiling: { capabilities: ['fetch', 'inference'], resourceProfileIds: [] },
+        localCompilerCommit: compiler, permissions: { use: everyone, createPrivate: everyone, schedule: nobody, manageShared: nobody },
+        capabilityLimits: { private: limits, curated: limits } };
+      await registry.setManagementControls(controls, actor);
+      const candidate = await readPrivatePackage(direct((await build()).files), compiler);
+      const installed = await registry.installPrivatePackage({ human, revision: 1, candidate, routes: [] });
+      if (!installed.ok) throw new Error('Private install failed');
+      const id = installed.value.id;
+      await registry.configurePersonalInstallation(id, human, 1, '{"repository":"private/never-share"}',
+        { operatorRevision: 1, controlsRevision: 1, expiresAt: actor.expiresAt });
+      const pin = { releaseId: installed.value.releaseId!, bundleDigest: candidate.bundleDigest, manifestDigest: candidate.manifestDigest };
+      const send = { ...pin, installationId: id, revision: 2, controlsRevision: 1, submissionRevision: 0, description: 'Report releases' };
+      expect(await registry.privateSubmission(id, other)).toBeNull();
+      expect((await registry.submitPrivateRelease(send, other)).ok).toBe(false);
+      expect((await registry.submitPrivateRelease({ ...send, bundleDigest: 'a'.repeat(64) }, human)).ok).toBe(false);
+      expect((await registry.submitPrivateRelease(send, human)).ok).toBe(true);
+      expect((await registry.submitPrivateRelease(send, human)).ok).toBe(false);
+      const list = async () => (await registry.listSubmissions(null, admin))!.items;
+      const first = (await list())[0];
+      expect(first).toMatchObject({ status: 'pending', revision: 1, source: 'local-build', valid: true, repositoryUrl: null,
+        description: send.description, bundleDigest: candidate.bundleDigest, destinations: ['api.github.com'] });
+      for (const secret of [id, human.email, await operatorOwnerKey(human), 'private/never-share', 'configurationJson', 'githubPatCiphertext']) {
+        expect(JSON.stringify(first)).not.toContain(secret);
+      }
+      const decision = { id: first.id, controlsRevision: 1, revision: 1, bundleDigest: first.bundleDigest, manifestDigest: first.manifestDigest,
+        decision: 'approve' as const };
+      expect((await registry.reviewSubmission(decision, { ...admin, platformAdmin: false })).ok).toBe(false);
+      expect((await registry.reviewSubmission({ ...decision, decision: 'changes', feedback: 'Describe the output' }, admin)).ok).toBe(true);
+      expect((await registry.reviewSubmission(decision, admin)).ok).toBe(false);
+      expect(await registry.privateSubmission(id, human)).toMatchObject({ status: 'changes', feedback: 'Describe the output', submissionRevision: 2 });
+      expect((await registry.submitPrivateRelease({ ...send, submissionRevision: 2, description: 'List the new release tags' }, human)).ok).toBe(true);
+      expect((await list())[0].changes).toContain('Description');
+      const approve = { ...decision, revision: 3 };
+      const competing = releaseBriefPackage();
+      const next = await compileOperatorPackage({ ...competing, manifest: { ...competing.manifest, description: 'Different package metadata' },
+        provenance: { origin: 'local', sourceCommit: competing.provenance.sourceCommit, compilerCommit: compiler } });
+      const another = await readPrivatePackage(direct(next.files), compiler);
+      const second = await registry.installPrivatePackage({ human: other, revision: 1, candidate: another, routes: [] });
+      if (!second.ok) throw new Error('Second installation unavailable');
+      expect((await registry.submitPrivateRelease({ ...send, installationId: second.value.id, revision: 1, releaseId: second.value.releaseId!,
+        bundleDigest: another.bundleDigest, manifestDigest: another.manifestDigest }, other)).ok).toBe(true);
+      expect((await registry.reviewSubmission({ ...approve, manifestDigest: another.manifestDigest }, admin)).ok).toBe(false);
+      expect((await registry.reviewSubmission({ ...approve, controlsRevision: 2 }, admin)).ok).toBe(false);
+      const decisions = await Promise.all([registry.reviewSubmission(approve, admin), registry.reviewSubmission(approve, admin)]);
+      expect(decisions.filter(result => result.ok)).toHaveLength(1);
+      const reviewed = await list();
+      const approved = reviewed.find(item => item.id === first.id)!;
+      expect(reviewed.find(item => item.id !== first.id)).toMatchObject({ status: 'pending', publication: null, manifestDigest: another.manifestDigest });
+      expect(approved).toMatchObject({ status: 'approved', publication: null, revision: 4 });
+      const browse = () => registry.listPublishedReleases({ human: other, search: '', cursor: null, release: null });
+      expect((await browse())?.total).toBe(0);
+      expect(await registry.getManagementInstallations(approved.operatorId)).toEqual([]);
+      expect((await registry.getManagementOperator(approved.operatorId)).ok).toBe(false);
+      const publication = { releaseId: approved.id, revision: approved.operatorRevision, controlsRevision: 1, publicationRevision: 0,
+        audience: everyone, bundleDigest: first.bundleDigest, manifestDigest: first.manifestDigest };
+      expect((await registry.setCatalogPublication(approved.operatorId, publication, admin)).ok).toBe(true);
+      const card = (await browse())!.items[0];
+      expect(card).toMatchObject({ description: 'List the new release tags', installed: null, bundleDigest: candidate.bundleDigest });
+      const activated = await registry.createPersonalInstallation({ ...card, human: other });
+      if (!activated.ok) throw new Error('Catalog copy unavailable');
+      expect(activated.value).toMatchObject({ enabled: false, configurationJson: '{}', personalOwnerKey: await operatorOwnerKey(other) });
+      expect((await registry.resolveManagementConfiguration(activated.value.id, await operatorOwnerKey(other))).ok).toBe(true);
+      expect((await registry.resolveManagementConfiguration(id, await operatorOwnerKey(human))).ok).toBe(true);
+      await registry.setManagementControls({ ...controls, revision: 1, localCompilerCommit: null }, actor);
+      expect((await browse())?.items).toEqual([]);
+      expect((await registry.setCatalogPublication(approved.operatorId, { ...publication, publicationRevision: 1, controlsRevision: 2 }, admin)).ok).toBe(false);
+      await registry.setManagementControls({ ...controls, revision: 2 }, actor);
+      state.storage.sql.exec('UPDATE operator_bytes SET bytes=? WHERE digest=? AND part=0', new Uint8Array([0]), candidate.bundleDigest);
+      expect((await registry.setCatalogPublication(approved.operatorId, { ...publication, publicationRevision: 1, controlsRevision: 3 }, admin)).ok).toBe(false);
+    });
+  });
   it('REQ-OPERATOR-043: private intake commits only a policy-approved disabled pin and never exposes a shared registration', async () => {
     const namespace = (env as unknown as { OPERATOR_REGISTRY: DurableObjectNamespace }).OPERATOR_REGISTRY;
     await runInDurableObject(namespace.get(namespace.newUniqueId()), async (_, state) => {

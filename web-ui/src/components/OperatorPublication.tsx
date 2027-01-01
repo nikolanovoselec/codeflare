@@ -9,8 +9,11 @@ type Group = Audience['groups'][number];
 const sameGroup = (a: Group, b: Group) => a.issuer === b.issuer && a.id === b.id;
 const empty = (): Audience => ({ mode: 'nobody', users: [], groups: [] });
 
+type PublicationRelease = Pick<ManagementDetail['releases'][number], 'id' | 'name' | 'version' | 'tagName' | 'githubReleaseId' | 'bundleDigest' | 'manifestDigest'>;
+type PublicationDetail = { operator: Pick<ManagementDetail['operator'], 'id' | 'revision' | 'name' | 'repositoryUrl'>;
+  catalog: ManagementDetail['catalog']; releases: PublicationRelease[] };
 const OperatorPublication: Component<{
-  detail: ManagementDetail; choices?: ManagementChoices; locked: boolean; children?: JSX.Element;
+  detail: PublicationDetail; choices?: ManagementChoices; locked: boolean; children?: JSX.Element;
   perform: (action: () => Promise<unknown>, message: string, section: string) => Promise<void>;
 }> = props => {
   const id = createUniqueId();
@@ -18,8 +21,7 @@ const OperatorPublication: Component<{
   const [editing, setEditing] = createSignal(false);
   const [draft, setDraft] = createSignal<Audience>(empty());
   const [query, setQuery] = createSignal('');
-  const versions = () => props.detail.releases.filter(release => release.approved && props.detail.installations.some(pin =>
-    pin.enabled && pin.releaseId === release.id));
+  const versions = () => props.detail.releases;
   const release = () => versions().find(item => item.id === selected()) ?? versions()[0];
   const publication = () => props.detail.catalog?.publications.find(item => item.releaseId === release()?.id);
   const published = () => !!publication() && publication()?.audience.mode !== 'nobody';

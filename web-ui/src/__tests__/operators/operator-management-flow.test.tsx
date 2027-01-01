@@ -39,12 +39,41 @@ describe('REQ-OPERATOR-067: administrator publication', () => {
   const approved = { ...release, name: 'CI watch', tagName: 'v1', approved: true };
   const pin = { ...installation, releaseId: release.id, enabled: true };
   const current = { ...detail(), operator: dispatcher, releases: [approved, { ...release, id: 'release-2', tagName: 'v2' }], installations: [pin] };
+  it('REQ-OPERATOR-045/046: reviews submissions separately from audience publication', async () => {
+    const decisions: unknown[] = [];
+    const item = { id: 'submission-1', operatorId: 'catalog-1', operatorRevision: 1, controlsRevision: 7,
+      name: 'CI watch', version: 'v1', description: 'Report failing checks.', source: 'local-build', repositoryUrl: null,
+      bundleDigest: release.bundleDigest, manifestDigest: release.manifestDigest, valid: true, permissions: ['GitHub read'],
+      capabilities: ['fetch'], destinations: ['api.github.com'], setup: ['repository'], changes: ['Description'], publication: null };
+    serve = (url, init) => {
+      if (url.pathname.endsWith('/submissions/submission-1')) {
+        decisions.push(JSON.parse(String(init?.body)));
+        return json({ revision: 2 });
+      }
+      if (url.pathname.endsWith('/submissions')) return json({ items: [{ ...item, revision: decisions.length + 1,
+        status: decisions.length ? 'approved' : 'pending' }], cursor: null });
+      if (url.pathname.endsWith('/publication')) throw new Error('Review must not publish');
+      return json({ items: [], cursor: null });
+    };
+    render(() => <OperatorManagement isAdmin />);
+    await fireEvent.click(await screen.findByRole('button', { name: 'Submissions' }));
+    expect(await screen.findByText('Report failing checks.')).toBeVisible();
+    expect(screen.getByText('api.github.com')).toBeVisible();
+    expect(screen.getByText('Package and capability checks passed')).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Request changes' })).toBeDisabled();
+    await fireEvent.click(screen.getByRole('button', { name: 'Approve v1' }));
+    await fireEvent.click(await screen.findByRole('button', { name: 'Choose audience' }));
+    expect(await screen.findByRole('button', { name: 'Publish to Catalog' })).toBeDisabled();
+    expect(decisions).toEqual([{ revision: 1, controlsRevision: 7, bundleDigest: release.bundleDigest,
+      manifestDigest: release.manifestDigest, decision: 'approve' }]);
+  });
   it('keeps publication out of delegated management', async () => {
     serve = url => url.pathname.endsWith('/operator-1') ? json(current) : json({ items: [dispatcher], cursor: null });
     render(() => <OperatorManagement />);
     await fireEvent.click(await screen.findByRole('button', { name: `Manage ${operator.repositoryUrl}` }));
     await screen.findByRole('region', { name: 'Operator overview' });
     expect(screen.queryByRole('region', { name: 'Catalog availability' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Submissions' })).toBeNull();
   });
   it('publishes the selected version to explicit identities, changes audience and disables without changing a shared pin', async () => {
     const commands: Array<Record<string, unknown>> = [];

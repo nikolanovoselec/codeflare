@@ -41,6 +41,34 @@ async function fixture() {
   return { request, env, account, controls, denied, registry };
 }
 
+it('REQ-OPERATOR-045: onboarding submissions separate creator and administrator, enforce CSRF and reject stale privilege', async () => {
+  const { request, controls, account, registry } = await fixture();
+  const path = '/activities/installations/private/submission', inbox = '/management/submissions';
+  const digests = { manifestDigest: 'b'.repeat(64), bundleDigest: 'a'.repeat(64) };
+  const command = { ...digests, releaseId: 'private-release', revision: 2, submissionRevision: 0, controlsRevision: 1, description: 'Report changes.' };
+  const decision = { ...digests, revision: 1, controlsRevision: 1, decision: 'approve' };
+  Object.assign(registry, { privateSubmission: async () => ({ status: 'draft' }),
+    submitPrivateRelease: async () => ({ ok: true, value: { revision: 1 } }),
+    listSubmissions: async () => ({ items: [], cursor: null }),
+    reviewSubmission: async () => ({ ok: true, value: { revision: 2 } }) });
+  expect((await request(path)).status).toBe(404);
+  Object.assign(controls, { capabilityLimits: { private: {} } });
+  controls.permissions.createPrivate = controls.permissions.use;
+  expect((await request(path)).status).toBe(200);
+  expect((await request(path, '123', command, false)).status).toBe(403);
+  expect((await request(path, '123', command)).status).toBe(201);
+  expect((await request(inbox)).status).toBe(404);
+  expect((await request(`${inbox}/one`, '123', decision)).status).toBe(404);
+  account('standard', 'admin');
+  expect((await request(inbox)).status).toBe(200);
+  expect((await request(`${inbox}/one`, '123', decision, false)).status).toBe(403);
+  expect((await request(`${inbox}/one`, '123', { ...decision, decision: 'changes' })).status).toBe(400);
+  expect((await request(`${inbox}/one`, '123', { ...decision, audience: 'everyone' })).status).toBe(400);
+  expect((await request(`${inbox}/one`, '123', decision)).status).toBe(200);
+  account('blocked');
+  expect((await request(path, '123', command)).ok).toBe(false);
+});
+
 it('REQ-OPERATOR-067: onboarding Catalog discovery and activation require the current eligible owner and CSRF', async () => {
   const { request, registry, controls, denied, account } = await fixture();
   Object.assign(registry, {

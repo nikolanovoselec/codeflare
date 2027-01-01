@@ -7,6 +7,7 @@ import { capabilityTitle, denied, failure } from '../lib/operator-presentation';
 import { ApiError } from '../api/fetch-helper';
 import OperatorManagementActivity from './OperatorManagementActivity';
 import OperatorPublication from './OperatorPublication';
+import OperatorSubmissions from './OperatorSubmissions';
 import { activateApplicationRuns } from '../api/operator-activities';
 import { runSettingsHelp, runSettingsSaved } from './OperatorRunSettings';
 import OperatorApplicationFields from './OperatorApplicationFields';
@@ -79,6 +80,7 @@ const OperatorManagement: Component<OperatorManagementProps> = (props) => {
   const [invocationId, setInvocationId] = createSignal(initialInvocation);
   const [activityView, setActivityView] = createSignal(props.canUse !== false && (params.get('view') === 'activity' || !!initialInvocation));
   const [accessOpen, setAccessOpen] = createSignal(params.get('view') === 'permissions');
+  const [submissions, setSubmissions] = createSignal(props.isAdmin && params.get('view') === 'submissions');
   const initialQuery = { query: params.get('query') ?? '',
     cursor: params.get('cursor') ?? '', profile: params.get('profile') ?? '', state: params.get('state') ?? '' };
   const [query, setQuery] = createSignal<api.CatalogQuery>(initialQuery);
@@ -146,6 +148,7 @@ const OperatorManagement: Component<OperatorManagementProps> = (props) => {
     setSelected(url.searchParams.get('operator') ?? '');
     const invoke = url.searchParams.get('invoke') ?? '';
     setInvocationId(invoke);
+    setSubmissions(props.isAdmin && url.searchParams.get('view') === 'submissions');
     setActivityView(url.searchParams.get('view') === 'activity' || !!invoke);
     const filters = { query: url.searchParams.get('query') ?? '', cursor: url.searchParams.get('cursor') ?? '',
       profile: url.searchParams.get('profile') ?? '', state: url.searchParams.get('state') ?? '' };
@@ -186,8 +189,8 @@ const OperatorManagement: Component<OperatorManagementProps> = (props) => {
     try { const value = await api.getManagementChoices(); if (active) { setChoices(value); setChoicesError(false); } }
     catch { if (active) { setChoices(undefined); setChoicesError(true); } }
   }
-  createEffect(() => activityView() ? null : query(), filters => { if (filters) void loadCatalog({ ...filters }); });
-  createEffect(() => activityView() ? null : selected(), id => { if (id !== null) void loadDetail(id, true); });
+  createEffect(() => activityView() || submissions() ? null : query(), filters => { if (filters) void loadCatalog({ ...filters }); });
+  createEffect(() => activityView() || submissions() ? null : selected(), id => { if (id !== null) void loadDetail(id, true); });
   async function refresh() {
     const [catalog, current] = await Promise.all([loadCatalog(query()), loadDetail(selected()), loadChoices()]);
     if (active && catalog && current) { setStale(false); setError(''); }
@@ -235,17 +238,17 @@ const OperatorManagement: Component<OperatorManagementProps> = (props) => {
     window.history.pushState({}, '', url);
     setInvocationId(id); setActivityView(true); setSelected('');
   };
-  const showSection = (event: MouseEvent, activity: boolean) => {
-    if (recoveryPending()) { event.preventDefault(); return; }
+  const showSection = (event: MouseEvent, activity: boolean, reviews = false) => {
+    if (recoveryPending() || busy()) { event.preventDefault(); return; }
     if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     event.preventDefault();
-    cancelSearch(); setActivityView(activity); setSelected(''); setInvocationId(''); setRegistering(false); setPat('');
-    if (!activity) {
+    cancelSearch(); setActivityView(activity); setSubmissions(reviews); setSelected(''); setInvocationId(''); setRegistering(false); setPat('');
+    if (!activity && !reviews) {
       setQuery({ query: '', cursor: '', profile: '', state: '' });
       setSearch('');
     }
     const url = new URL(window.location.href);
-    url.search = activity ? '?view=activity' : '';
+    url.search = activity ? '?view=activity' : reviews ? '?view=submissions' : '';
     window.history.pushState({}, '', url);
   };
 
@@ -253,8 +256,13 @@ const OperatorManagement: Component<OperatorManagementProps> = (props) => {
     <div class="admin-page">
       <header class="admin-page-header"><div><h1 ref={heading} tabindex="-1">Operators</h1>
         <p class="admin-help-text">Choose a verified operator. Installing a version does not enable new runs.</p></div>
-        <nav class="operator-actions" aria-label="Operators navigation"><Show when={!props.isAdmin}><a href="/app">Back to workspace</a></Show><a href="/operators" aria-current={!activityView() ? 'page' : undefined} onClick={event => showSection(event, false)}>Catalog</a><Show when={props.canUse !== false}><a href="/operators?view=activity" aria-current={activityView() ? 'page' : undefined} onClick={event => showSection(event, true)}>My activity</a></Show></nav>
+        <nav class="operator-actions" aria-label="Operators navigation"><Show when={!props.isAdmin}><a href="/app">Back to workspace</a></Show>
+          <a href="/operators" aria-current={!activityView() && !submissions() ? 'page' : undefined} onClick={event => showSection(event, false)}>Catalog</a>
+          <Show when={props.isAdmin}><button type="button" class="admin-secondary-button" aria-pressed={submissions() ? 'true' : 'false'} disabled={busy() || recoveryPending()}
+            onClick={event => showSection(event, false, true)}>Submissions</button></Show>
+          <Show when={props.canUse !== false}><a href="/operators?view=activity" aria-current={activityView() ? 'page' : undefined} onClick={event => showSection(event, true)}>My activity</a></Show></nav>
       </header>
+      <Show when={!props.isAdmin || !submissions()} fallback={<OperatorSubmissions choices={choices()} busy={busy()} setBusy={setBusy} />}>
       <Show when={!activityView()} fallback={<OperatorManagementActivity installationId={invocationId() || undefined} onBackToCatalog={event => showSection(event, false)} />}>
       {feedback('')}
       <Show when={props.isAdmin && !selected()}>
@@ -335,6 +343,7 @@ const OperatorManagement: Component<OperatorManagementProps> = (props) => {
           </section>
         </Show>
 
+      </Show>
       </Show>
       </Show>
     </div>
@@ -669,7 +678,9 @@ const OperatorDetail: Component<{ detail: api.ManagementDetail; choices?: api.Ma
       <div class="admin-routing-intro"><p class="admin-help-text">{purpose()}</p></div>
     </section>
     <Show when={props.isAdmin && props.detail.catalog && operator().profile === 'dispatcher'}>
-      <OperatorPublication detail={props.detail} choices={props.choices} locked={props.locked} perform={props.perform}>
+      <OperatorPublication detail={{ operator: props.detail.operator, catalog: props.detail.catalog,
+        releases: props.detail.releases.filter(release => release.approved && props.detail.installations.some(pin => pin.enabled && pin.releaseId === release.id)) }}
+        choices={props.choices} locked={props.locked} perform={props.perform}>
         {props.feedback('publication')}
       </OperatorPublication>
     </Show>

@@ -67,6 +67,13 @@ vi.mock('../../api/operator-activities', () => ({
   exportOperatorActivityDiagnostics: async () => { throw new Error('Diagnostics unavailable'); },
 }));
 vi.mock('../../api/operator-management', () => ({
+  getPrivateSubmission: async () => ({ releaseId: 'draft-1', revision: 7, controlsRevision: 4, submissionRevision: 2, valid: true, published: false,
+    source: 'local-build', repositoryUrl: null, bundleDigest: 'a'.repeat(64), manifestDigest: 'b'.repeat(64), version: 'v1',
+    name: 'CI watch', description: 'Report CI runs.', permissions: ['GitHub read'], status: 'changes', feedback: 'Describe the output.' }),
+  submitPrivateRelease: async (id: string, command: unknown) => {
+    server.mutations.push({ kind: 'submit', command: { id, ...command as object } });
+    return { revision: 3 };
+  },
   listPublishedReleases: async (search: string, _cursor: string | null, release: string | null) => {
     const items = server.catalog.filter(item => (!release || item.releaseId === release) && String(item.name).toLowerCase().includes(search.toLowerCase()));
     if (release && !items.length) throw new ApiError('Not found', 404, 'Not found');
@@ -299,6 +306,21 @@ describe('REQ-OPERATOR-086: dropdown Runs and Installed workspace', () => {
     await fireEvent.click(screen.getByRole('button', { name: 'Install private copy' }));
     expect(await screen.findByText(/Release brief.*local-123456789abc.*disabled.*Mediated requests/i)).toBeVisible();
     expect(server.mutations).toEqual([{ kind: 'import', command: ['release.zip'] }]);
+    expect(server.prepared).toEqual({});
+  });
+  it('REQ-OPERATOR-043: shows owner feedback and resubmits only the reviewed version and description', async () => {
+    server.canImportLocal = true;
+    server.installations = [installation({ origin: 'private', canManage: false, trust: 'local-build' })];
+    await open('My Operators');
+    await fireEvent.click(await screen.findByRole('button', { name: 'Submit to Catalog' }));
+    expect(await screen.findByText('Describe the output.')).toBeVisible();
+    expect(screen.getByText('GitHub read')).toBeVisible();
+    expect(server.mutations).toEqual([]);
+    await fireEvent.input(screen.getByRole('textbox', { name: 'Description for the Catalog' }), { target: { value: 'Describe failed checks.' } });
+    await fireEvent.click(screen.getByRole('button', { name: 'Submit for review' }));
+    expect(await screen.findByText('Submitted for review. Your copy stays private.')).toBeVisible();
+    expect(server.mutations).toEqual([{ kind: 'submit', command: { id: 'install-1', releaseId: 'draft-1', revision: 7,
+      controlsRevision: 4, submissionRevision: 2, bundleDigest: 'a'.repeat(64), manifestDigest: 'b'.repeat(64), description: 'Describe failed checks.' } }]);
     expect(server.prepared).toEqual({});
   });
   it('REQ-OPERATOR-209/216: expired personal consent requires reauthorization and an uncertain response needs refresh before stopping', async () => {

@@ -92,7 +92,7 @@ type RouteEnv = { Bindings: Env; Variables: Variables };
 const app = new Hono<RouteEnv>();
 
 app.use('*', async (c, next) => {
-  if (new URL(c.req.url).pathname.endsWith('/options')) c.header('Cache-Control', 'no-store');
+  if (c.req.path.endsWith('/options') || /\/submissions(?:\/|$)/.test(c.req.path)) c.header('Cache-Control', 'no-store');
   return next();
 });
 app.use('*', async (c, next) => operatorDeployment(c.env) ? next() : c.notFound());
@@ -143,7 +143,7 @@ async function managementContext(c: Context<RouteEnv>, fresh = false): Promise<H
   // New management authority uses the authenticated platform role or stable,
   // issuer-bound management grants. Legacy display-name admin groups do not
   // confer authority on this surface.
-  const setup = c.req.path.endsWith('/options') || c.req.path.endsWith('/enable');
+  const setup = c.req.path.endsWith('/options') || c.req.path.endsWith('/enable') || c.req.path.includes('/submissions/');
   const authenticated = fresh ? await authenticateRequest(c.req.raw, c.env) : undefined;
   if (setup && authenticated && authenticated.bucketName !== c.get('bucketName')) denied();
   const user = authenticated?.user ?? c.get('user');
@@ -411,6 +411,35 @@ app.get('/operators/:operatorId', async c => {
     ...(publications && { catalog: { controlsRevision: context.controls.revision, publications } }),
     releases: releases.map(presentRelease),
     installations: installations.map(presentInstallation), grants: { managers: current.managers, invokers: current.invokers } });
+});
+
+const reviewVersion = z.strictObject({ revision, controlsRevision: revision,
+  bundleDigest: z.string().regex(/^[a-f0-9]{64}$/), manifestDigest: z.string().regex(/^[a-f0-9]{64}$/) });
+const reviewBody = z.discriminatedUnion('decision', [reviewVersion.extend({ decision: z.literal('approve') }),
+  reviewVersion.extend({ decision: z.literal('changes'), feedback: z.string().trim().min(1).max(2048) })]);
+app.get('/submissions', async c => {
+  const context = c.get('operatorHuman');
+  if (!context.platformAdmin) denied();
+  const params = new URL(c.req.url).searchParams;
+  const cursor = params.get('cursor');
+  if ([...params.keys()].some(key => key !== 'cursor') || params.getAll('cursor').length > 1 || cursor !== null && !ID.test(cursor)) {
+    return c.json({ error: 'Invalid submission cursor' }, 400);
+  }
+  const page = await c.get('registry').listSubmissions(cursor, { human: context.human, platformAdmin: true });
+  if (!page) denied();
+  return c.json(page);
+});
+app.post('/submissions/:submissionId', async c => {
+  const original = c.get('operatorHuman');
+  const id = c.req.param('submissionId');
+  if (!original.platformAdmin || !ID.test(id)) denied();
+  const command = await parseJsonBody(c, reviewBody);
+  const routes = command.decision === 'approve' ? (await dispatcherRoutes(c, original)).routeCatalog : [];
+  const fresh = await managementContext(c, true);
+  if (!fresh.platformAdmin || fresh.human.subject !== original.human.subject || fresh.human.issuer !== original.human.issuer
+    || fresh.human.email !== original.human.email || JSON.stringify(fresh.routingGroups) !== JSON.stringify(original.routingGroups)
+    || c.req.raw.signal.aborted) denied();
+  return c.json(result(await c.get('registry').reviewSubmission({ ...command, id }, { human: fresh.human, platformAdmin: true }, routes)));
 });
 
 app.post('/operators/:operatorId/publication', async c => {

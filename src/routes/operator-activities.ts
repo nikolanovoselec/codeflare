@@ -185,6 +185,29 @@ async function installPrivate(c: Context<ActivityRouteEnv>, candidate: PrivatePa
 }
 
 const catalogRevision = z.number().int().positive().safe();
+const submissionBody = z.strictObject({ releaseId: identifier, revision: catalogRevision, controlsRevision: catalogRevision,
+  submissionRevision: z.number().int().nonnegative().safe(), description: z.string().trim().min(1).max(4096),
+  bundleDigest: z.string().regex(/^[a-f0-9]{64}$/), manifestDigest: z.string().regex(/^[a-f0-9]{64}$/) });
+app.get('/installations/:installationId/submission', async c => {
+  const id = c.req.param('installationId');
+  if (!ID.test(id) || !canImportPrivate(c)) return c.notFound();
+  const draft = await c.get('registry').privateSubmission(id, c.get('operatorHuman').human);
+  return draft ? c.json(draft) : c.notFound();
+});
+app.post('/installations/:installationId/submission', bodyLimit({ maxSize: 64 * 1024 }), async c => {
+  const installationId = c.req.param('installationId');
+  if (!ID.test(installationId) || !canImportPrivate(c)) return c.notFound();
+  const command = await parseJsonBody(c, submissionBody);
+  const authenticated = await authenticateRequest(c.req.raw, c.env);
+  const { human } = await requireOperatorPrincipal(c.req.raw, c.env, authenticated.user.email);
+  if (await operatorOwnerKey(human) !== c.get('ownerKey') || c.req.raw.signal.aborted) return c.notFound();
+  const submitted = await c.get('registry').submitPrivateRelease({ ...command, installationId }, human);
+  if (!submitted.ok) {
+    if (submitted.reason === 'not-found') return c.notFound();
+    throw new AppError('CONFLICT', 409, 'Refresh the submission before trying again');
+  }
+  return c.json(submitted.value, 201);
+});
 const catalogActivation = z.strictObject({ operatorId: identifier, revision: catalogRevision, controlsRevision: catalogRevision,
   publicationRevision: catalogRevision, replace: z.strictObject({ id: identifier, revision: catalogRevision, reviewed: z.literal(true) }).optional() });
 

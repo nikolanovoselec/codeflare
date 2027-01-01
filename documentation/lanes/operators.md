@@ -195,6 +195,14 @@ Select a card to check its purpose, repository, version, actions, possible desti
 
 To upgrade or roll back, open another available version of the same Operator. Compare the changes, confirm review, then choose **Switch to** the displayed version. Your copy retains its own settings but is disabled until you review them and enable it again. A new version never inherits schedule consent. If the result is uncertain, refresh the Catalog and inspect your copy before retrying.
 
+### Submit a private release for review
+
+In **My Operators**, select **Submit to Catalog** on a private GitHub release or a verified local build. Check the version and SHA-256 digest, describe the purpose and choose **Submit for review**. Include no credentials, private settings or personal data in the package or description. Your installation, connections, settings, schedule, state and run history stay private. The submitter needs current **Use** and **Create private** access.
+
+Open the same submission to check status. If the administrator requested changes, read the feedback, correct the description and submit it again. A different build requires a new review. After a lost response, refresh status before trying again.
+
+In **Administration → Operators → Submissions**, a platform administrator reviews the source, version, digests, permissions, destinations, configuration requirements and changes. Local build verification checks the package against the allowed compiler, not the identity of its author. To return feedback, enter it and choose **Request changes**. To approve the exact version, leave feedback empty and choose **Approve**. Approval creates no installation, schedules no work and grants no user access. Use **Choose audience** on the approved version to publish separately using the controls below. An invalid version cannot be published; an existing publication can still be withdrawn.
+
 ### Publish one version to the Catalog
 
 In **Administration → Operators → Catalog**, open the Dispatcher and check **Catalog availability**. For a registered GitHub source, first install and enable the approved version in a shared configuration. This checks the package but does not publish it. Only an administrator can publish, even if a manager is also a runner.

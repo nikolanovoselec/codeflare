@@ -1,6 +1,7 @@
 import { For, Show, createEffect, createSignal, createUniqueId, onCleanup, onSettled, type Component } from 'solid-js';
 import { createRequest } from '../hooks/createRequest';
 import OperatorImport from './OperatorImport';
+import OperatorSubmission from './OperatorSubmission';
 import { mdiChevronDown, mdiChevronLeft, mdiMagnify } from '@mdi/js';
 import Icon from './Icon';
 import { formatRunInterval, runSettingsHelp, runSettingsSaved } from './OperatorRunSettings';
@@ -308,6 +309,8 @@ const OperatorInstalled: Component<Props> = props => {
   const refresh = () => { if (!pending()) void refetch(); };
   const [notice, setNotice] = createSignal('');
   const [selected, setSelected] = createSignal<InstalledOperator>();
+  const [submitting, setSubmitting] = createSignal<InstalledOperator>();
+  let inventory: HTMLDivElement | undefined;
   const [importing, setImporting] = createSignal(false);
   let importTrigger: HTMLButtonElement | undefined;
   const closeImport = (message?: string) => {
@@ -319,9 +322,9 @@ const OperatorInstalled: Component<Props> = props => {
     queueMicrotask(() => importTrigger?.focus());
   };
   onSettled(() => () => { props.locked(false); });
-  return <Show when={selected()} fallback={<Show when={!importing()} fallback={<OperatorImport
+  return <Show when={submitting()} fallback={<Show when={selected()} fallback={<Show when={!importing()} fallback={<OperatorImport
     github={!!current()?.canImportGithub && !error()} local={!!current()?.canImportLocal && !error()}
-    pending={changePending} close={closeImport} />}><div class="operator-dropdown-body">
+    pending={changePending} close={closeImport} />}><div ref={inventory} class="operator-dropdown-body">
     <Show when={!props.focusId} fallback={<div class="operator-dropdown-heading">
       <button type="button" class="operator-back-action" disabled={pending()} onClick={props.back}>
         <Icon path={mdiChevronLeft} size={16} aria-hidden="true" />My Operators</button>
@@ -356,6 +359,10 @@ const OperatorInstalled: Component<Props> = props => {
             <Show when={item.origin === 'private' || item.origin === 'catalog'} fallback={<InstalledSettings item={item} blocked={pending()} onPending={changePending} saved={message => { setNotice(message); void refetch(); }} />}>
               <PersonalSettings item={item} configure={props.focusId === item.id && !notice()} blocked={pending()} onPending={changePending} saved={message => { setNotice(message); void refetch(); }} />
             </Show>
+            <Show when={item.origin === 'private' && item.approved && !item.restriction
+              && (item.trust === 'local-build' ? current()?.canImportLocal : current()?.canImportGithub)}>
+              <button type="button" disabled={pending()} data-submit={item.id} onClick={() => { setNotice(''); setSubmitting(item); }}>Submit to Catalog</button>
+            </Show>
             <footer class="operator-installed-manual" role="group" aria-label="Installed actions">
               <span>{item.application?.controlVersion === 1 ? 'Review one invocation' : 'Install a compatible release before starting.'}</span>
               <Show when={item.canManage && item.application?.recovery}><OperatorRecovery
@@ -380,6 +387,12 @@ const OperatorInstalled: Component<Props> = props => {
     </Show>
   </div></Show>}>
     {item => <ManualRun {...props} item={item()} opened={id => { setSelected(undefined); props.opened(id); }} back={() => setSelected(undefined)} />}
+  </Show>}>
+    {item => <OperatorSubmission item={item()} pending={changePending} close={message => {
+      const id = item().id;
+      setSubmitting(undefined); setNotice(message ?? '');
+      queueMicrotask(() => inventory?.querySelector<HTMLButtonElement>(`[data-submit="${id}"]`)?.focus());
+    }} />}
   </Show>;
 };
 export default OperatorInstalled;
