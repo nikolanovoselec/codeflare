@@ -18,7 +18,10 @@ describe('REQ-OPERATOR-226: private request scope', () => {
       'Install only. Enable only.', 'Ask me before activating it.', 'No tests.', 'Return the files and nothing else.',
       'Avoid running it.', 'Leave testing to me.', 'Avoid installing or running it.', 'Leave the test run to me.',
       'I will handle installation.', 'I’ll take care of testing.', 'Read only. No AI. Skip testing.',
-      'Only install. Leave activation to me.', 'Testing is up to me.', 'I will run it myself.']) {
+      'Only install. Leave activation to me.', 'Testing is up to me.', 'I will run it myself.',
+      'Install it if there are no issues.', 'Test it if there are no releases; otherwise build the source and end there.',
+      'If there are no issues, install it.', 'Report when there are no releases and then run it.',
+      'Test it when the checks pass.', 'Configure only if the release is stable.', 'Install and report if there are no issues.']) {
       const text = request + limit;
       expect(directOperatorRequest(text), limit).toBeNull();
       const line = privateRequestLine();
@@ -38,6 +41,7 @@ describe('REQ-OPERATOR-226: private request scope', () => {
     expect(line('\r')).toBe(request);
     for (const scope of [directOperatorRequest, operatorScope]) {
       expect(scope(request)).toMatchObject({ through: 'test', inference: false, repositories: ['acme/repo'], writeRepositories: [] });
+      expect(scope('Create a private Operator for acme/repo. Report if there are no issues.')).toMatchObject({ through: 'test' });
       expect(scope(`${request} No tests.`)).toBeNull();
       expect(scope(`${request} Avoid installing it.`)).toBeNull();
     }

@@ -69,10 +69,15 @@ export function registerOperatorLifecycle(pi: Pi, send: typeof fetch = fetch) {
     }
     return message(JSON.stringify(value));
   }
+  // Reserve each exact panel handoff once, including while its cancellation is unconfirmed.
+  const attempted = new Set<string>();
+  const handoffKey = (session: string, submission: string, hash: string) => `${session}:${submission}:${hash}`;
+  const lookups = new Set<Turn>();
   const cancel = async (turn?: Turn) => {
     if (!turn || turn.controller.signal.aborted) return;
     turn.controller.abort();
-    await request(turn, 'cancel', AbortSignal.timeout(5000)).catch(() => undefined);
+    const body = lookups.delete(turn) ? { issuedOnly: true } : {};
+    await request(turn, 'cancel', AbortSignal.timeout(5000), body).catch(() => undefined);
   };
   const revoke = () => {
     const turn = active;
@@ -80,8 +85,11 @@ export function registerOperatorLifecycle(pi: Pi, send: typeof fetch = fetch) {
     return cancel(turn);
   };
   let detach: (() => void) | undefined;
-  // The browser has already issued this grant. Keep it cancellable, but never expose it to the tool during lookup.
-  let lookup: Turn | undefined;
+  const older = (candidate: Turn, confirmed: Turn) => {
+    const [generation, timestamp] = candidate.submission.split('.').map(Number);
+    const [currentGeneration, currentTime] = confirmed.submission.split('.').map(Number);
+    return generation < currentGeneration || (generation === currentGeneration && timestamp < currentTime);
+  };
   const deliver = async (args: string, ctx: CommandContext, terminal = false) => {
     const [hash, submission, extra] = args.trim().split(' ');
     const session = ctx.sessionManager.getSessionId();
@@ -90,24 +98,23 @@ export function registerOperatorLifecycle(pi: Pi, send: typeof fetch = fetch) {
       && !ctx.sessionManager.getHeader?.()?.parentSession && (!terminal || ctx.ui.getEditorText?.() === '');
     try {
       if (!/^[a-f0-9]{64}$/.test(hash) || !validSubmission.test(submission) || extra !== undefined || !ready()) throw Error();
-      if (active?.submission === submission) return;
-      if (lookup?.session === session) {
-        // A replay must not displace a newer lookup, even while the parent is processing cancellation.
-        const [generation, timestamp] = submission.split('.').map(Number);
-        const [previousGeneration, previousTime] = lookup.submission.split('.').map(Number);
-        if (generation < previousGeneration || (generation === previousGeneration && timestamp <= previousTime)) return;
-      }
-      void cancel(lookup);
-      lookup = turn;
+      const key = handoffKey(session, submission, hash);
+      if (active?.submission === submission || attempted.has(key)) return;
+      attempted.add(key);
+      lookups.add(turn);
       const response = await send('https://operator.internal/v1/private/prompt', { method: 'POST', credentials: 'omit', redirect: 'error',
         headers: { 'x-codeflare-request': hash, 'x-codeflare-submission': submission },
         signal: AbortSignal.any([turn.controller.signal, AbortSignal.timeout(15000)]) });
       if (!response.ok) throw Error();
       const { id, text } = await response.json() as { id: string; text: string };
-      if (sha(text) !== hash || !ready() || active?.pin?.id === id) throw Error();
+      if (!id || sha(text) !== hash || !ready() || active?.pin?.id === id) throw Error();
+      // Only a parent-confirmed grant supersedes older candidates, never a later-looking frame alone.
+      for (const candidate of lookups) {
+        if (candidate.session === session && older(candidate, turn)) void cancel(candidate);
+      }
       await revoke();
       if (!ready()) throw Error();
-      lookup = undefined;
+      lookups.delete(turn);
       turn.pin = { id, revision: 0 };
       active = turn;
       const prompt = `Create a private Codeflare Operator. Use operator-authoring and operator_lifecycle within this request only:\n\n${text}`;
@@ -116,7 +123,7 @@ export function registerOperatorLifecycle(pi: Pi, send: typeof fetch = fetch) {
       else throw Error();
     } catch {
       if (turn.controller.signal.aborted) return;
-      if (lookup === turn) { lookup = undefined; await cancel(turn); }
+      if (lookups.has(turn)) await cancel(turn);
       if (active === turn) await revoke();
       ctx.ui.notify('Private request not confirmed. Check My Operators before resubmitting.', 'warning');
     }
@@ -142,7 +149,7 @@ export function registerOperatorLifecycle(pi: Pi, send: typeof fetch = fetch) {
   });
   const stop = async () => {
     direct = undefined;
-    await Promise.all([cancel(lookup), revoke()]);
+    await Promise.all([...Array.from(lookups, cancel), revoke()]);
   };
   pi.on('input', async (event, ctx) => {
     if (event.source !== 'interactive' && event.source !== 'rpc') return;
@@ -152,7 +159,10 @@ export function registerOperatorLifecycle(pi: Pi, send: typeof fetch = fetch) {
     const text = marker ? raw.slice(0, marker.index) : raw;
     const revokePrevious = stop();
     if (text && submission && validSubmission.test(submission) && !ctx.sessionManager.getHeader?.()?.parentSession) {
-      active = { session: ctx.sessionManager.getSessionId(), hash: sha(text), submission, controller: new AbortController() };
+      const session = ctx.sessionManager.getSessionId(), hash = sha(text);
+      if (!attempted.has(handoffKey(session, submission, hash))) {
+        active = { session, hash, submission, controller: new AbortController() };
+      }
     }
     await revokePrevious;
     if (marker && validSubmission.test(marker[1])) return { action: 'transform' as const, text };

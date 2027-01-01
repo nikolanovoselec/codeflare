@@ -96,7 +96,8 @@ function status({ grant, selection, compiler }: Current) {
       capabilities: selection.release.requestedCapabilities }) });
 }
 const commandBody = { configure: z.strictObject({ configuration: z.record(z.string(), z.json()) }),
-  test: z.strictObject({ invocation: z.json() }), empty: z.strictObject({}) };
+  test: z.strictObject({ invocation: z.json() }), cancelBeforePin: z.strictObject({ issuedOnly: z.literal(true).optional() }),
+  empty: z.strictObject({}) };
 const actionName = z.enum(['prompt', 'status', 'install', 'repair', 'configure', 'enable', 'test', 'result', 'cancel']);
 
 export async function handleAgentLifecycle(request: Request, env: Env, ref: Workspace, ctx: ExecutionContext) {
@@ -112,10 +113,10 @@ export async function handleAgentLifecycle(request: Request, env: Env, ref: Work
       if (!operatorDeployment(env) || !env.OPERATOR_REGISTRY || !env.OPERATOR_ACTIVITY) return deny();
       const generation = Number(submission.split('.')[0]);
       const bytes = await readBoundedStream(request.body, 4096, 'Private request', request.signal);
-      commandBody.empty.parse(JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes)));
+      const { issuedOnly } = commandBody.cancelBeforePin.parse(JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes)));
       await sessionCurrent(env, ref, generation);
       const revoked = await env.OPERATOR_REGISTRY.getByName('registry').abortAgentSubmission({
-        bucket: ref.bucket, sessionId: ref.sessionId, generation, requestHash: hash, submission,
+        bucket: ref.bucket, sessionId: ref.sessionId, generation, requestHash: hash, submission, issuedOnly,
       });
       if (revoked?.activityId) await env.OPERATOR_ACTIVITY.getByName(revoked.activityId).cancelDrive();
       return json({ cancelled: true });

@@ -72,7 +72,8 @@ it('REQ-OPERATOR-238: each real send carries its own submission, never an edited
   expect(pending).toEqual([]);
   accepted = true;
   for (const limit of ['Leave it disabled.', 'Give me the source files only.', 'Avoid installing or running it.',
-    'Leave testing to me.', 'Avoid running it.', 'No tests.']) {
+    'Leave testing to me.', 'Avoid running it.', 'No tests.', 'Install it if there are no issues.',
+    'Test it if there are no releases; otherwise build the source and end there.']) {
     const narrow = `${prompt} ${limit}`;
     send(narrow);
     expect(sent[sent.length - 1]).toBe(narrow);

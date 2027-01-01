@@ -7,7 +7,7 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 ## 2027-01-01
 
 - [REQ-OPERATOR-067](operators.md#req-operator-067-verified-catalog-identity-and-search), [REQ-OPERATOR-235](operators.md#req-operator-235-personal-catalog-activation): Filter eligible releases before counting or paging and validate cursors against the current result. Activation opens the exact disabled copy’s settings without starting work.
-- [REQ-OPERATOR-238](operators.md#req-operator-238-owner-delegation-to-a-coding-session): A superseded panel lookup cannot deliver a later prompt. Owner-reserved steps limit delegation; an empty search result condition does not.
+- [REQ-OPERATOR-238](operators.md#req-operator-238-owner-delegation-to-a-coding-session): Failed or superseded panel handoffs cannot replay. A replacement needs parent confirmation before it displaces pending work. Conditional or owner-reserved lifecycle steps do not authorize an automatic test; reporting empty results remains supported.
 
 ## 2026-12-31
 

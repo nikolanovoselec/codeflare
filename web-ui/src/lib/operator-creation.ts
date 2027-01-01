@@ -7,11 +7,20 @@ const explicit = (text: string, label: string) => text.split(/\r?\n/).flatMap(li
 export function operatorScope(input: string) {
   const text = input.trim();
   if (!text || text.length > 4096) return null;
-  // Resource qualifiers and empty-result conditions do not limit delivery. Check the
-  // surrounding clauses separately; never join fragments into a new instruction.
+  // A condition can describe the report, never permission to install or run. Do not
+  // infer which action it modifies if the same instruction also names a lifecycle step.
+  const lifecycle = /\b(?:install\w*|configur\w*|enabl\w*|activat\w*|deploy\w*|start\w*|test\w*|run|runs|running|execut\w*)\b/i;
+  const report = /\b(?:reports?|(?:notify|alert|tell) me|let me know) (?:when|if)\b/i;
+  const conditional = /\b(?:when|if|provided|as long as|subject to|after|until|once(?=\s+(?!and\b)\w))\b/i;
+  for (const instruction of text.split(/[.!;\n]/)) {
+    if (conditional.test(instruction) && lifecycle.test(instruction)) return null;
+    const conditions = instruction.match(/\b(?:when|if)\b/gi);
+    if (conditions && (conditions.length !== 1 || !report.test(instruction))) return null;
+  }
+  // Check surrounding clauses separately; never join fragments into a new instruction.
   const qualifiers = /\b(?:read[ -]only|(?:no|without) (?:ai|inference|model)|(?:when|if) there (?:are|is) no (?=releases?\b|issues?\b|pull requests?\b|updates?\b|changes?\b|results?\b))\b/i;
   const ceiling = /\b(?:(install|configure|enable|activate) only|only (install|configure|enable|activate))\b/gi;
-  const restriction = /\b(?:only|disabled|inactive|uninstalled|unconfigured|off|nothing else|just|except|unless|before|wait|stop|later|hold|ask me|not|never|without|skip|no|don['’]t|avoid|leave|defer|refrain)\b/i;
+  const restriction = /\b(?:only|disabled|inactive|uninstalled|unconfigured|off|nothing else|just|except|unless|otherwise|before|wait|stop|later|hold|ask me|not|never|without|skip|no|don['’]t|avoid|leave|defer|refrain)\b/i;
   const reserved = /\b(?:keep (?:it|this) local|(?:i will|i['’]ll|let me|i want to) (?:handle|do|take care of|install|configure|activate|enable|test|run)|myself|up to me)\b/i;
   if (reserved.test(text)) return null;
   let bound: string | undefined;

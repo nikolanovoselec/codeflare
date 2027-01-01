@@ -49,12 +49,12 @@ const prompt = 'Create and test a private release brief for owner/project.';
 const id = '537ca9c8-d615-4e51-95a0-f2fdc41b1ee2';
 const build = `${'a'.repeat(64)}.${'b'.repeat(64)}`;
 
-for (const surface of ['Code', 'Vibe']) test(`REQ-OPERATOR-238: ${surface} cannot replay a superseded panel lookup or revoke its successor`, async () => {
-  const events = {}, messages = [], live = new Set([submission]);
-  const next = `3.${Number(submission.split('.')[1]) + 1}.a41d1fc2-d4df-4f4f-9658-645f3e414d09`;
-  let input, command, release, confirmNext;
-  const pending = new Promise(resolve => { release = resolve; });
-  const successor = new Promise(resolve => { confirmNext = resolve; });
+const next = `3.${Number(submission.split('.')[1]) + 1}.a41d1fc2-d4df-4f4f-9658-645f3e414d09`;
+const laterId = 'dfaa8c2b-a62b-4e8e-a5a2-5328466b3618';
+const flush = () => new Promise(resolve => setImmediate(resolve));
+async function panel(surface, parent) {
+  const events = {}, messages = [];
+  let input, command;
   const ctx = { hasUI: true, isIdle: () => true, sessionManager: { getSessionId: () => 'selected' },
     ui: { onTerminalInput(listener) { input = listener; return () => {}; }, getEditorText: () => '', notify() {} },
     sendUserMessage: async text => messages.push(text) };
@@ -62,21 +62,33 @@ for (const surface of ['Code', 'Vibe']) test(`REQ-OPERATOR-238: ${surface} canno
     registerCommand(name, value) { if (name === 'operator-request') command = value; } }, async (url, init) => {
     const headers = new Headers(init.headers);
     const token = headers.get('x-codeflare-submission');
-    if (!live.has(token) || headers.get('x-codeflare-request') !== hash(prompt)) return Response.json({}, { status: 403 });
-    if (url.endsWith('/cancel')) {
-      live.delete(token);
-      return Response.json({ cancelled: true });
-    }
-    await (token === submission ? pending : successor);
-    return Response.json({ id: token === submission ? id : 'dfaa8c2b-a62b-4e8e-a5a2-5328466b3618', text: prompt });
+    if (headers.get('x-codeflare-request') !== hash(prompt)) return Response.json({}, { status: 403 });
+    return parent(token, url.endsWith('/cancel'));
   });
   await events.session_start({}, ctx);
   const deliver = token => {
     const args = `${hash(prompt)} ${token}`;
     if (surface === 'Vibe') return command.handler(args, ctx);
     assert.deepEqual(input(`\u001bPcodeflare;operator-request;${args}\u001b\\`), { consume: true });
-    return new Promise(resolve => setImmediate(resolve));
+    return flush();
   };
+  return { deliver, events, ctx, messages };
+}
+
+for (const surface of ['Code', 'Vibe']) test(`REQ-OPERATOR-238: ${surface} cannot replay a superseded panel lookup or revoke its successor`, async () => {
+  const live = new Set([submission]);
+  let release, confirmNext;
+  const pending = new Promise(resolve => { release = resolve; });
+  const successor = new Promise(resolve => { confirmNext = resolve; });
+  const { deliver, events, ctx, messages } = await panel(surface, async (token, cancel) => {
+    if (!live.has(token)) return Response.json({}, { status: 403 });
+    if (cancel) {
+      live.delete(token);
+      return Response.json({ cancelled: true });
+    }
+    await (token === submission ? pending : successor);
+    return Response.json({ id: token === submission ? id : laterId, text: prompt });
+  });
   const first = deliver(submission);
   if (surface === 'Code') await events.input({ source: 'interactive', text: 'Different request' }, ctx);
   else await events.agent_settled({ aborted: true }, ctx);
@@ -95,6 +107,65 @@ for (const surface of ['Code', 'Vibe']) test(`REQ-OPERATOR-238: ${surface} canno
   assert.equal(messages.length, 1);
   assert.ok(messages[0].includes(prompt));
 });
+
+for (const surface of ['Code', 'Vibe']) {
+  test(`REQ-OPERATOR-238: ${surface} rejects replay during and after a lost panel cancellation but accepts a fresh request`, async () => {
+    let fail = true, started, finish;
+    const cancelling = new Promise(resolve => { started = resolve; });
+    const delayed = new Promise(resolve => { finish = resolve; });
+    const { deliver, messages } = await panel(surface, async (token, cancel) => {
+      if (cancel) { started(); await delayed; throw Error('Cancellation lost'); }
+      if (fail) { fail = false; throw Error('Lookup interrupted'); }
+      return Response.json({ id: token === submission ? id : laterId, text: prompt });
+    });
+    const first = deliver(submission);
+    await cancelling;
+    await deliver(submission);
+    assert.deepEqual(messages, []);
+    finish();
+    await first;
+    await flush();
+    await deliver(submission);
+    assert.deepEqual(messages, []);
+    await deliver(next);
+    assert.equal(messages.length, 1);
+    assert.ok(messages[0].includes(prompt));
+  });
+
+  for (const outcome of ['denied', 'confirmed', 'stopped']) test(`REQ-OPERATOR-238: ${surface} preserves pending delivery until verified supersession or stop (${outcome})`, async () => {
+    const live = new Set([submission]);
+    let release, answer;
+    const firstReply = new Promise(resolve => { release = resolve; });
+    const secondReply = new Promise(resolve => { answer = resolve; });
+    const { deliver, messages, events, ctx } = await panel(surface, async (token, cancel) => {
+      if (cancel) {
+        live.delete(token);
+        return Response.json({ cancelled: true });
+      }
+      if (token === submission) {
+        await firstReply;
+        return Response.json({ id, text: prompt });
+      }
+      await secondReply;
+      if (outcome === 'denied') return Response.json({}, { status: 403 });
+      return Response.json({ id: laterId, text: prompt });
+    });
+    const first = deliver(submission);
+    const second = deliver(next);
+    assert.deepEqual([...live], [submission]);
+    if (outcome !== 'denied') { live.clear(); live.add(next); }
+    if (outcome === 'stopped') await events.agent_settled({ aborted: true }, ctx);
+    answer();
+    await second;
+    await flush();
+    assert.equal(messages.length, outcome === 'confirmed' ? 1 : 0);
+    release();
+    await first;
+    await flush();
+    assert.deepEqual([...live], outcome === 'stopped' ? [] : [outcome === 'denied' ? submission : next]);
+    assert.equal(messages.length, outcome === 'stopped' ? 0 : 1);
+  });
+}
 
 for (const source of ['interactive', 'rpc']) test(`REQ-OPERATOR-238: ${source} revokes before the first status response, even for repeated text`, async () => {
   const events = {}, cancellations = [];

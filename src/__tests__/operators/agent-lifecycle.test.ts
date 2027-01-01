@@ -98,6 +98,17 @@ it.each(['enterprise', 'onboarding'])('REQ-OPERATOR-043/045/070/075/099: reconci
     const cancelEarly = (token: string) => handleAgentLifecycle(new Request('https://operator.internal/v1/private/cancel', {
       method: 'POST', body: '{}', headers: { 'x-codeflare-request': requestHash, 'x-codeflare-submission': token },
     }), env, ref, {} as ExecutionContext);
+    // A panel lookup starts after issuance. An unverified later frame cannot fence an intervening valid submission.
+    const cancelLookup = (token: string) => handleAgentLifecycle(new Request('https://operator.internal/v1/private/cancel', {
+      method: 'POST', body: JSON.stringify({ issuedOnly: true }), headers: { 'x-codeflare-request': hash, 'x-codeflare-submission': token },
+    }), env, ref, {} as ExecutionContext);
+    const fresh = next(), unverified = next();
+    expect((await cancelLookup(unverified)).ok).toBe(true);
+    expect(await (await prompt(hash)).json()).toEqual({ id: panel.id, text });
+    expect((await cancelLookup(submission)).ok).toBe(true);
+    expect((await prompt(hash)).status).toBe(403);
+    await grant('install', fresh);
+    expect(await registry.readAgentRequest({ ...ref, requestHash, submission: fresh })).toMatchObject({ submission: fresh });
     // One browser submission can be stopped before issuance. The same words are not the same turn.
     const impossible = `7.${Number.MAX_SAFE_INTEGER}.${crypto.randomUUID()}`;
     expect((await cancelEarly(impossible)).ok).toBe(false);

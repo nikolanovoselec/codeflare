@@ -1806,15 +1806,15 @@ export class OperatorRegistry extends DurableObject<{ ENCRYPTION_KEY?: string; O
   }
 
   /** A verified ordinary session may stop its exact input even before the first status response. */
-  async abortAgentSubmission(ref: Pick<AgentRequest, 'bucket' | 'sessionId' | 'generation' | 'requestHash' | 'submission'>) {
+  async abortAgentSubmission(ref: Pick<AgentRequest, 'bucket' | 'sessionId' | 'generation' | 'requestHash' | 'submission'> & { issuedOnly?: boolean }) {
     return this.ctx.storage.transactionSync(() => {
       const current = this.agentRequest(ref);
       if (current?.submission === ref.submission && current.generation === ref.generation && current.requestHash === ref.requestHash) {
         this.ctx.storage.sql.exec('DELETE FROM operator_agent_requests WHERE bucket=? AND session_id=?', ref.bucket, ref.sessionId);
         return { activityId: current.activityId };
       }
-      // A late cancellation must never remove another live request, including identical prompt text.
-      this.advanceAgentOrder(ref);
+      // Only direct input can precede issuance. An unverified panel token cannot advance the session's order.
+      if (!ref.issuedOnly) this.advanceAgentOrder(ref);
       return null;
     });
   }

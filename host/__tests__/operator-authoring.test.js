@@ -2,7 +2,7 @@ import { it } from 'node:test';
 import assert from 'node:assert/strict';
 import { compileAgentSeed } from '../../scripts/agent-seed-core.mjs';
 import { materializeStarter } from '../../src/__tests__/operators/fixtures/operator-authoring.mjs';
-import { bindOperatorSend, directOperatorRequest, newOperatorSubmission, privateRequestLine } from '../../web-ui/src/lib/operator-creation.ts';
+import { bindOperatorSend, directOperatorRequest, newOperatorSubmission, operatorScope, privateRequestLine } from '../../web-ui/src/lib/operator-creation.ts';
 import { registerOperatorLifecycle } from '../../preseed/agents/pi/extensions/operator-lifecycle.ts';
 import { createHash } from 'node:crypto';
 
@@ -15,12 +15,23 @@ it('REQ-OPERATOR-226: Code and Vibe agree with the native agent on the submitted
     assert.equal(submitted, text);
     const scope = directOperatorRequest(submitted);
     assert.deepEqual(scope, { through: 'test', inference: true, repositories: ['acme/service'], writeRepositories: [], httpHosts: [], portalTools: [] });
-    for (const condition of ['that reports when there are no releases.', 'to let me know if there are no releases.']) {
-      assert.deepEqual(directOperatorRequest(`Create a private Operator for Acme/Service ${condition}`), scope);
+    for (const condition of ['that reports when there are no releases.', 'to let me know if there are no releases.',
+      'to notify me when a release ships.', 'that reports if there are no issues.', 'to report changes after a release.',
+      'to list releases. Test it once and inspect the result.']) {
+      const report = `Create a private Operator for Acme/Service ${condition}`;
+      assert.deepEqual(directOperatorRequest(report), scope);
+      assert.deepEqual(operatorScope(report), scope);
     }
     for (const restricted of ['Build only.', 'Keep it local.', 'Do not install.', 'Do not run.', 'Just explain.', 'Only generate the source.',
-      'Avoid installing or running it.', 'Leave testing to me.', 'No tests.']) {
-      assert.equal(directOperatorRequest(`${text} ${restricted}`), null, restricted);
+      'Avoid installing or running it.', 'Leave testing to me.', 'No tests.', 'Install it if there are no issues.',
+      'Test it if there are no releases; otherwise build the source and end there.', 'If there are no issues, install it.',
+      'Test it when the checks pass.', 'Install and report if there are no issues.', 'Install it provided the build passes.',
+      'Test it once the release ships.', 'Install only after I approve.', 'When there are no issues, test it.']) {
+      const limited = `${text} ${restricted}`;
+      assert.equal(directOperatorRequest(limited), null, restricted);
+      assert.equal(operatorScope(limited), null, restricted);
+      line(limited);
+      assert.equal(line('\r'), undefined, restricted);
     }
     const request = createHash('sha256').update(submitted).digest('hex');
     const events = {};
