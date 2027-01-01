@@ -1,6 +1,9 @@
 /** Scope comes from the owner's submission, never a package, URL query or tool call. */
 const repository = /^[a-z0-9_.-]+\/[a-z0-9_.-]+$/;
 const creationVerbs = ['create', 'make', 'build', 'implement'];
+const reportAction = /(?:reports?|(?:notify|alert|tell) me|let me know)/;
+const report = new RegExp(String.raw`\b${reportAction.source} (?:when|if)\b`, 'i');
+const reportIntent = new RegExp(String.raw`(?:^|\s)${reportAction.source}\s`, 'i');
 const explicit = (text: string, label: string) => text.split(/\r?\n/).flatMap(line => {
   const prefix = `${label}:`;
   return line.toLowerCase().startsWith(prefix) ? line.slice(prefix.length).trim().split(/[,\s]+/).filter(Boolean) : [];
@@ -11,11 +14,13 @@ export function operatorScope(input: string) {
   // A condition can describe the report, never permission to install or run. Do not
   // infer which action it modifies if the same instruction also names a lifecycle step.
   const lifecycle = /\b(?:install\w*|configur\w*|enabl\w*|activat\w*|deploy\w*|start\w*|test\w*|run|runs|running|execut\w*)\b/i;
-  const report = /\b(?:reports?|(?:notify|alert|tell) me|let me know) (?:when|if)\b/i;
+  const fieldVerb = /^(?:(?:build|download|install|deploy|start|test)(?:s|ing)?|(?:configur|enabl|activat|execut)(?:es?|ing)|run(?:s|ning)?|verify(?:ing)?)$/;
   const conditional = /\b(?:when|if|provided|as long as|subject to|after|until|once(?=\s+(?!and\b)\w))\b/i;
   const repositoryRef = /(?:^|[\s`(]|https:\/\/github\.com\/)([a-z0-9_-][a-z0-9_.-]*\/[a-z0-9_-][a-z0-9_.-]*)(?=$|[\s`,;:!?)])/gi;
   const requestTarget = /(?:^|\s)(?:operator\s+for|repo(?:sitory)?|read|monitor)\s+[`(]?$/i;
   const reportTarget = /\b(?:reports?|when|if)\s+(?:there\s+(?:are|is)\s+)?(?:no\s+)?(?:releases?|issues?|pull requests?|updates?|changes?|results?)\s+(?:in|from|for|on)\s+(?:the\s+)?((?:github\s+)?repo(?:sitory)?\s+)?[`(]?$/i;
+  // Stay within the labeled options, not a subsequent instruction such as “and read owner/repo”.
+  const modeList = /\bmodes?:?\s+(?:[`(]?[\w.-]+(?:\/[\w.-]+[`)]?[\s,;]+|[`)]?\s*[,;]\s*)(?:(?:and|or)\s+)?)*[`(]?$/i;
   // Line wrapping and punctuation inside values such as v1.2 do not end a prerequisite.
   const destinations = new Set<string>();
   for (const sentence of text.split(/[.!](?=\s|$)/)) {
@@ -30,9 +35,12 @@ export function operatorScope(input: string) {
     // changes the middle of the instruction, keep it visible to the approval check.
     const prerequisite = conditional.test(prose.replace(report, ''));
     const timing = prose.search(conditional);
+    // A name like Acme/Test is clear, but two action words like install/test are not.
+    if (timing >= 0 && fields.some(name => lifecycle.test(name)
+      && name.split('/').every(word => fieldVerb.test(word)))) return null;
     const trailingReportFields = fields.length > 0 && timing > 0 && sentence.startsWith(prose.trimEnd())
-      && /(?:^|\s)reports?\s/i.test(prose.slice(0, timing))
-      && /^after\s+(?:(?:a|each|every|the)\s+)?releases?\s*$/i.test(prose.slice(timing));
+      && reportIntent.test(prose.slice(0, timing))
+      && /^after\s+(?:(?:a|each|every|the)\s+)?releases?:?\s*$/i.test(prose.slice(timing));
     const independentFields = !prerequisite || trailingReportFields;
     const instruction = independentFields ? prose : sentence;
     const condition = instruction.search(conditional);
@@ -45,7 +53,7 @@ export function operatorScope(input: string) {
       const prefix = instruction.slice(0, end - name.length);
       const suffix = instruction.slice(end);
       const github = /^https:\/\/github\.com\//i.test(span);
-      const mode = /^[`)]?\s+(?:(?:output|display)\s+)?modes?\b/i.test(suffix) || /\bmodes?:?\s+[`(]?$/i.test(prefix);
+      const mode = /^[`)]?\s+(?:(?:output|display)\s+)?modes?\b/i.test(suffix) || modeList.test(prefix);
       if (!github && mode) return span;
       const output = /\bresults?\s+in\s+[`(]?$/i.test(prefix);
       if (!github && (output || (condition >= 0 && lifecycle.test(name)))) {

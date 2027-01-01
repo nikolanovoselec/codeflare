@@ -77,7 +77,8 @@ it('REQ-OPERATOR-238: each real send carries its own submission, never an edited
     'After I approve,\ninstall it.', 'After v1.2 passes, install it.',
     'After I approve, download/install it.', 'After I approve, install/verify it.',
     'After I approve the repo: install/test it.', 'After I approve, put the results in install/test mode.',
-    'After I approve, report results in install/test.', 'After I approve the\nRepo: Acme/Service install/test\nit.']) {
+    'After I approve, report results in install/test.', 'After I approve the\nRepo: Acme/Service install/test\nit.',
+    'Report changes after a release\nRepo: Acme/Service install/test']) {
     const narrow = `${prompt} ${limit}`;
     send(narrow);
     expect(sent[sent.length - 1]).toBe(narrow);
@@ -96,9 +97,12 @@ it('REQ-OPERATOR-238: each real send carries its own submission, never an edited
 });
 
 it.each([
-  ['acme/test', 'Create a private Operator to report when there are no releases in the GitHub repository Acme/Test and put the results in compact/verbose mode.'],
-  ['acme/service', 'Create a private Operator for Acme/Service. Use compact/verbose display mode.'],
-])('REQ-OPERATOR-238: direct and panel grants exclude output modes from repository access for %s', async (repository, request) => {
+  { repository: 'acme/test', direct: true, request: 'Create a private Operator to report when there are no releases in the GitHub repository Acme/Test and put the results in compact/verbose mode.' },
+  { repository: 'acme/service', direct: true, request: 'Create a private Operator for Acme/Service. Use compact/verbose display mode.' },
+  { repository: 'acme/service', direct: true, request: 'Create a private Operator for Acme/Service. Display modes: compact/verbose, short/long.' },
+  { repository: 'acme/test', direct: false, request: 'Create a private Operator to notify me after a release\nRepo: Acme/Test' },
+  { repository: 'acme/test', direct: false, request: 'Create a private Operator to report changes after a release:\nRepo: Acme/Test' },
+])('REQ-OPERATOR-238: exact direct and panel grants for $request', async ({ repository, direct, request }) => {
   vi.stubGlobal('crypto', webcrypto);
   const scopes: unknown[] = [];
   vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
@@ -107,10 +111,11 @@ it.each([
     scopes.push(JSON.parse(String(init.body)).scope);
     return Response.json({ id, expiresAt: Date.now() + 60000 });
   });
-  await delegateDirectRequest(session.id, 3, request, newOperatorSubmission(3));
-  await createPrivateOperator({ ...session, piSurface: 'terminal' }, request, () => true);
   const allowed = { through: 'test', repositories: [repository], writeRepositories: [], inference: true, httpHosts: [], portalTools: [] };
-  expect(scopes).toEqual([allowed, allowed]);
+  await delegateDirectRequest(session.id, 3, request, newOperatorSubmission(3));
+  expect(scopes).toEqual(direct ? [allowed] : []);
+  await createPrivateOperator({ ...session, piSurface: 'terminal' }, request, () => true);
+  expect(scopes).toEqual(direct ? [allowed, allowed] : [allowed]);
 });
 
 it('REQ-OPERATOR-226: a changed writer revokes the exact request without submitting or replaying it', async () => {

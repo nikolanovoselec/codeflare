@@ -18,6 +18,14 @@ for (const condition of ['After I approve,\ninstall it.', 'After v1.2 passes, in
   'Use the\nRepo: Acme/Service install/test\nit after I approve.',
   'Report changes after a release and after I approve the\nRepo: Acme/Service install/test\nit.',
   'Report changes after a release\nRepo: Acme/Service install/test\nit.',
+  'Report changes after a release\nRepo: Acme/Service install/test',
+  'Notify me after a release:\nRepo: Acme/Service install/test',
+  'Report changes after a release:\nRepo: Acme/Service installing/testing',
+  'Report changes after a release:\nRepository: Acme/Service download/install',
+  'Report changes after a release\nRepo: Acme/Service install/verify',
+  'Alert me after a release:\nGitHub writes: Acme/Service, configure/enable',
+  'Report changes after a release:\nRepo: Acme/Service install/test\nit.',
+  'After I approve, display modes: compact/verbose, install/test.',
   'Use acme/report after a release\nRepo: Acme/Service install/test',
   'After I approve, use install/test display mode.',
   'Report when there are no releases and after I approve, report results in install/test.',
@@ -41,13 +49,42 @@ it('REQ-OPERATOR-238: a standalone display mode is not a second repository', () 
   }
 });
 
+for (const timing of ['report changes after a release:', 'notify me after a release', 'alert me after each release:',
+  'tell me after the release', 'let me know after every release:']) {
+  it(`REQ-OPERATOR-238: a separate panel destination is valid for “${timing}”`, () => {
+    const request = `Create a private Operator to ${timing}\nRepo: Acme/Test`;
+    assert.deepEqual(operatorScope(request), {
+      through: 'test', inference: true, repositories: ['acme/test'], writeRepositories: [], httpHosts: [], portalTools: [],
+    });
+    assert.equal(directOperatorRequest(request), null);
+  });
+}
+
 it('REQ-OPERATOR-238: report timing leaves independent repository declarations intact', () => {
   const request = 'Create a private Operator to report changes after a release';
   const allowed = { through: 'test', inference: true, repositories: ['acme/test'], writeRepositories: [], httpHosts: [], portalTools: [] };
   assert.deepEqual(operatorScope(`${request}\nRepo: Acme/Test`), allowed);
+  assert.equal(operatorScope(`${request}\nRepo: Acme/Service install/test`), null);
+  assert.deepEqual(operatorScope(`${request}:\nRepo: Test-Org/Test TestOrg/Test`), { ...allowed, repositories: ['test-org/test', 'testorg/test'] });
+  assert.deepEqual(operatorScope(`${request}:\nRepo: Acme/Service Acme/Test`), {
+    ...allowed, repositories: ['acme/service', 'acme/test'],
+  });
   assert.deepEqual(operatorScope(`${request}\r\nRepository: Acme/Test Acme/Service`), {
     ...allowed, repositories: ['acme/test', 'acme/service'],
   });
+});
+
+it('REQ-OPERATOR-238: a labeled mode list excludes every option without hiding later repositories', () => {
+  const request = 'Create a private Operator for Acme/Service. Display modes: compact/verbose, short/long';
+  for (const scope of [directOperatorRequest, operatorScope]) {
+    assert.deepEqual(scope(`${request}.`)?.repositories, ['acme/service']);
+    assert.deepEqual(scope(`${request}; light/dark.`)?.repositories, ['acme/service']);
+    assert.deepEqual(scope(`${request} or light/dark, wide/narrow.`)?.repositories, ['acme/service']);
+    assert.deepEqual(scope(request.replace(', short/long', ' short/long'))?.repositories, ['acme/service']);
+    assert.deepEqual(scope(`${request}, and \`light/dark\`; read Acme/Docs.`)?.repositories, ['acme/service', 'acme/docs']);
+    assert.deepEqual(scope(`${request}, and monitor Acme/Docs.`)?.repositories, ['acme/service', 'acme/docs']);
+    assert.deepEqual(scope('Create a private Operator for Acme/Service. Display modes: plain, compact/verbose or short/long.')?.repositories, ['acme/service']);
+  }
 });
 
 it('REQ-OPERATOR-238: an explicit GitHub report destination grants only the named repository', () => {
