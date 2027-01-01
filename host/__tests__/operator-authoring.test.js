@@ -2,7 +2,7 @@ import { it } from 'node:test';
 import assert from 'node:assert/strict';
 import { compileAgentSeed } from '../../scripts/agent-seed-core.mjs';
 import { materializeStarter } from '../../src/__tests__/operators/fixtures/operator-authoring.mjs';
-import { directOperatorRequest, privateRequestLine } from '../../web-ui/src/lib/operator-creation.ts';
+import { bindOperatorSend, directOperatorRequest, newOperatorSubmission, privateRequestLine } from '../../web-ui/src/lib/operator-creation.ts';
 import { registerOperatorLifecycle } from '../../preseed/agents/pi/extensions/operator-lifecycle.ts';
 import { createHash } from 'node:crypto';
 
@@ -15,21 +15,46 @@ it('REQ-OPERATOR-226: Code and Vibe agree with the native agent on the submitted
     assert.equal(submitted, text);
     const scope = directOperatorRequest(submitted);
     assert.deepEqual(scope, { through: 'test', inference: true, repositories: ['acme/service'], writeRepositories: [], httpHosts: [], portalTools: [] });
-    for (const restricted of ['Build only.', 'Keep it local.', 'Do not install.', 'Do not run.', 'Just explain.', 'Only generate the source.']) {
+    for (const condition of ['that reports when there are no releases.', 'to let me know if there are no releases.']) {
+      assert.deepEqual(directOperatorRequest(`Create a private Operator for Acme/Service ${condition}`), scope);
+    }
+    for (const restricted of ['Build only.', 'Keep it local.', 'Do not install.', 'Do not run.', 'Just explain.', 'Only generate the source.',
+      'Avoid installing or running it.', 'Leave testing to me.', 'No tests.']) {
       assert.equal(directOperatorRequest(`${text} ${restricted}`), null, restricted);
     }
     const request = createHash('sha256').update(submitted).digest('hex');
     const events = {};
-    let tool;
-    const ctx = { sessionManager: { getSessionId: () => 'selected' } };
+    let tool, terminalInput, submission;
+    const ctx = { hasUI: true, sessionManager: { getSessionId: () => 'selected' },
+      ui: { onTerminalInput(listener) { terminalInput = listener; return () => {}; } } };
     registerOperatorLifecycle({ on(name, fn) { events[name] = fn; }, registerTool(definition) { tool = definition; } }, async (url, init) => {
       const req = new Request(url, init);
-      if (req.headers.get('x-codeflare-request') !== request || req.headers.has('cookie')) return Response.json({}, { status: 403 });
+      if (!submission || req.headers.get('x-codeflare-submission') !== submission || req.headers.get('x-codeflare-request') !== request
+        || req.headers.has('cookie')) return Response.json({}, { status: 403 });
       return Response.json({ id: '537ca9c8-d615-4e51-95a0-f2fdc41b1ee2', scope, revision: 0 });
     });
+    const status = async () => (await tool.execute('status', { action: 'status' }, undefined, undefined, ctx)).content[0].text;
+    await events.session_start({}, ctx);
     await events.input({ source, text }, ctx);
-    const status = await tool.execute('status', { action: 'status' }, undefined, undefined, ctx);
-    assert.deepEqual(JSON.parse(status.content[0].text).scope, scope);
+    assert.match(await status(), /No matching user request/);
+    if (source === 'interactive') {
+      submission = newOperatorSubmission(3);
+      assert.deepEqual(terminalInput(`\u001bPcodeflare;operator-input;${submission}\u001b\\`), { consume: true });
+      await events.input({ source, text: submitted }, ctx);
+    } else {
+      let sent;
+      const editor = { onSend(value) { sent = value; return true; } };
+      const button = new EventTarget();
+      button.addEventListener('click', event => {
+        bindOperatorSend(editor, submitted, 3, token => { submission = token; }, event);
+        editor.onSend(submitted);
+      });
+      button.dispatchEvent(new Event('click'));
+      await Promise.resolve();
+      assert.deepEqual(await events.input({ source, text: sent }, ctx), { action: 'transform', text });
+    }
+    assert.match(submission, /^3\.\d{16}\.[a-f0-9-]{36}$/);
+    assert.deepEqual(JSON.parse(await status()).scope, scope);
   }
 });
 

@@ -240,13 +240,15 @@ A confirmed failure with no unresolved operations or external writes can be fixe
 <a id="operator-delegated-delivery-acceptance"></a>
 #### Observe delegated delivery in a Pi session
 
+[REQ-AGENT-368: Delegated private Operator delivery](../../sdd/spec/agents.md#req-agent-368-delegated-private-operator-delivery)
+
 Repeat this manual check in both **Vibe** and **Code** with Enterprise Access, then in both modes with an approved onboarding account using the app-signed GitHub session. Use an authorized test workspace and a read-only repository fixture with a known result. Record each combination separately; leave unobserved steps unverified.
 
 1. In separate trials, ask directly and through **Create with Codeflare** for a working private Operator that summarizes the repository’s latest stable release. Include testing and safe correction. Verify the request reaches the selected session.
 2. Observe the same agent implement and qualify the package with the pinned compiler, install it privately, configure only the requested repository with automatic runs off and enable the verified copy. A handoff is not delivery.
 3. Follow the real isolated test in **Runs**. Match the installation, build and Activity to the session. Verify the agent reads the result and compares it with the fixture, rather than reporting success from a reservation or start.
 4. For a repair trial, use a fixture that exposes a correctable failure on the first test. Require a failed Activity, `repairable: true`, no unresolved operations and no external writes. Otherwise stop, preserve the pin and report the gap.
-5. On that same request and installation, observe the agent fix and requalify the build, verify the new immutable pin and settings, re-enable, retest once and inspect the new Activity’s result. Confirm the original run remains visible.
+5. Before correction, confirm the original grant is still valid, unexpired and covers the repair and retest. Stop if any check fails. For the same request and installation, observe the agent fix and requalify the build, verify the new pin and settings, re-enable, retest once and inspect the result. Confirm the original run remains visible.
 6. Interrupt a response. Require the agent to check the original request and Activity rather than repeat an uncertain action.
 7. In separate trials, request a build only, stop after installation, narrow a pending request, cancel it or revoke permission. Verify the agent stops at each boundary and reports what remains undone.
 

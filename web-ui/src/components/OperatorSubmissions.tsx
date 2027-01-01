@@ -79,7 +79,7 @@ const OperatorSubmissions: Component<{ choices?: ManagementChoices; busy: boolea
           </article>;
         }}</For>
         <Show when={!locked()}><OperatorActivityPages label="Submission pages" hasNewer={previous().length > 0} hasNext={!!page()?.cursor}
-          onNewer={() => { setNotice(''); setCursor(previous().at(-1) ?? null); setPrevious(values => values.slice(0, -1)); }}
+          onNewer={() => { setNotice(''); setCursor(previous()[previous().length - 1] ?? null); setPrevious(values => values.slice(0, -1)); }}
           onNext={() => { setNotice(''); setPrevious(values => [...values, cursor()]); setCursor(page()!.cursor); }} /></Show>
       </Show>
     </Show>

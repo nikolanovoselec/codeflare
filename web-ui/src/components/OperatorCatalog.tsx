@@ -93,7 +93,7 @@ const OperatorCatalog: Component<{ initialRelease?: string; locked: (value: bool
               </button>}
             </For>
             <OperatorActivityPages label="Catalog pages" hasNewer={previous().length > 0} hasNext={!!page()?.cursor}
-              onNewer={() => { setCursor(previous().at(-1) ?? null); setPrevious(values => values.slice(0, -1)); }}
+              onNewer={() => { setCursor(previous()[previous().length - 1] ?? null); setPrevious(values => values.slice(0, -1)); }}
               onNext={() => { setPrevious(values => [...values, cursor()]); setCursor(page()!.cursor); }} />
           </>}>
             {item => <>

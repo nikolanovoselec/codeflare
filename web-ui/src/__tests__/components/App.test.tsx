@@ -90,7 +90,9 @@ vi.mock('../../components/admin/AnalyticsPage', () => ({
 }));
 
 vi.mock('../../components/OperatorManagement', () => ({
-  default: () => <div data-testid="operator-catalog" />,
+  default: (props: { canUse?: boolean }) => <div data-testid="operator-catalog">
+    {props.canUse !== false && <a href="/operators?view=activity">My activity</a>}
+  </div>,
 }));
 
 vi.mock('../../components/admin/ReportsPage', () => ({
@@ -206,6 +208,7 @@ describe('App setup routing', () => {
       onboardingActive: true, operatorsAvailable: false, operatorManagementEligible: true });
     render(() => <App />);
     expect(await screen.findByTestId('operator-catalog')).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'My activity' })).not.toBeInTheDocument();
   });
 
   it('replaces a legacy Operators bookmark with the authorized catalog', async () => {
@@ -215,6 +218,7 @@ describe('App setup routing', () => {
     getUserMock.mockResolvedValue({ email: 'admin@example.com', role: 'admin', enterpriseMode: true, operatorsAvailable: true, operatorManagementEligible: true });
     render(() => <App />);
     expect(await screen.findByTestId('operator-catalog')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'My activity' })).toBeVisible();
     expect(location.pathname).toBe('/operators');
     expect(history.length).toBe(entries);
   });

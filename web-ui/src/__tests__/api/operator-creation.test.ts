@@ -14,7 +14,7 @@ afterEach(() => { vi.unstubAllGlobals(); terminal.commands.length = 0; });
 const id = '537ca9c8-d615-4e51-95a0-f2fdc41b1ee2';
 const session = { id: 'ownersession', agentType: 'pi', workspace: 'terminal', terminalMode: 'classic',
   status: 'running', generation: 3 } as SessionWithStatus;
-const text = 'Read owner/project. Report check failures. Read only.';
+const text = 'Read owner/project. Report when there are no releases. Read only.';
 
 it.each(['chat', 'terminal'] as const)('REQ-OPERATOR-226: sends only a bound Pi command to the selected %s writer', async surface => {
   vi.stubGlobal('crypto', webcrypto);
@@ -71,10 +71,13 @@ it('REQ-OPERATOR-238: each real send carries its own submission, never an edited
   await Promise.resolve();
   expect(pending).toEqual([]);
   accepted = true;
-  for (const limit of ['Leave it disabled.', 'Give me the source files only.']) {
+  for (const limit of ['Leave it disabled.', 'Give me the source files only.', 'Avoid installing or running it.',
+    'Leave testing to me.', 'Avoid running it.', 'No tests.']) {
     const narrow = `${prompt} ${limit}`;
     send(narrow);
+    expect(sent[sent.length - 1]).toBe(narrow);
     await delegateDirectRequest(session.id, 3, narrow, newOperatorSubmission(3));
+    await expect(createPrivateOperator(session, narrow, () => true)).rejects.toThrow('Unavailable');
   }
   expect(grants).toEqual([]);
   expect(sent[0]).toBe('different text');
@@ -84,7 +87,7 @@ it('REQ-OPERATOR-238: each real send carries its own submission, never an edited
   expect(grants[0].scope).toMatchObject({ through: 'test', repositories: ['acme/repo'] });
   expect(sent.slice(-2)).toEqual(grants.map(grant => `${prompt}\n[codeflare-request:${grant.submission}]`));
   await editor.onSend(prompt);
-  expect(sent.at(-1)).toBe(prompt);
+  expect(sent[sent.length - 1]).toBe(prompt);
 });
 
 it('REQ-OPERATOR-226: a changed writer revokes the exact request without submitting or replaying it', async () => {

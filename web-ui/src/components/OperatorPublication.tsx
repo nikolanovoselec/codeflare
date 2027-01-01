@@ -9,7 +9,8 @@ type Group = Audience['groups'][number];
 const sameGroup = (a: Group, b: Group) => a.issuer === b.issuer && a.id === b.id;
 const empty = (): Audience => ({ mode: 'nobody', users: [], groups: [] });
 
-type PublicationRelease = Pick<ManagementDetail['releases'][number], 'id' | 'name' | 'version' | 'tagName' | 'githubReleaseId' | 'bundleDigest' | 'manifestDigest'>;
+type PublicationRelease = Pick<ManagementDetail['releases'][number], 'id' | 'name' | 'tagName' | 'bundleDigest' | 'manifestDigest'>
+  & ({ version: string; githubReleaseId?: never } | Pick<ManagementDetail['releases'][number], 'version' | 'githubReleaseId'>);
 type PublicationDetail = { operator: Pick<ManagementDetail['operator'], 'id' | 'revision' | 'name' | 'repositoryUrl'>;
   catalog: ManagementDetail['catalog']; releases: PublicationRelease[] };
 const OperatorPublication: Component<{

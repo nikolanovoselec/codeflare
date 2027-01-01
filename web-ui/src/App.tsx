@@ -1,6 +1,6 @@
 import { type Component, createEffect, createSignal, Errored, getOwner, isDisposed, lazy, Loading, onCleanup, onSettled, Show } from 'solid-js';
 import type { JSX } from '@solidjs/web';
-import type { SubscriptionTier } from './types';
+import type { SubscriptionTier, UserInfo } from './types';
 import { createRouter, useLocation, useNavigate } from '@solidjs/router';
 import Layout from './components/Layout';
 import SetupWizard from './components/setup/SetupWizard';
@@ -419,7 +419,7 @@ const AdministrationSubscriptions: Component = () => (
 );
 
 const OperatorManagementRoute: Component = () => {
-  const [user, setUser] = createSignal<{ email: string; role?: 'admin' | 'user' }>();
+  const [user, setUser] = createSignal<Pick<UserInfo, 'email' | 'role' | 'operatorsAvailable'>>();
   const owner = getOwner()!;
   const [loadError, setLoadError] = createSignal(false);
   const load = async () => {
@@ -431,7 +431,7 @@ const OperatorManagementRoute: Component = () => {
         window.location.href = '/app/';
         return;
       }
-      setUser({ email: current.email, role: current.role });
+      setUser({ email: current.email, role: current.role, operatorsAvailable: current.operatorsAvailable === true });
     } catch (error) {
       if (isDisposed(owner)) return;
       if (error instanceof ApiError && (error.authRedirect || error.status === 401)) {

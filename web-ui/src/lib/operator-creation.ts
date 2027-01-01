@@ -6,19 +6,29 @@ const explicit = (text: string, label: string) => text.split(/\r?\n/).flatMap(li
 });
 export function operatorScope(input: string) {
   const text = input.trim();
-  // Only an unambiguous single upper bound can narrow working delivery. Read-only and
-  // no-AI constrain resources, not the number of lifecycle steps.
-  const intent = text.replace(/\bread[ -]only\b|\b(?:no|without) (?:ai|inference|model)\b/gi, '');
-  const bounds = [...intent.matchAll(/\b(?:(install|configure|enable|activate) only|only (install|configure|enable|activate))\b/gi)];
-  const remaining = bounds.length ? intent.replace(bounds[0][0], '') : intent;
-  if (!text || text.length > 4096 || bounds.length > 1
-    || /\b(?:only|disabled|inactive|uninstalled|unconfigured|off|nothing else|just|except|unless|before|wait|stop|later|hold|ask me|not|never|without|skip|no|don['’]t)\b/i.test(remaining)
-    || /\b(?:keep (?:it|this) local|(?:i will|i['’]ll|let me) (?:install|configure|activate|enable|test|run))\b/i.test(remaining)) return null;
+  if (!text || text.length > 4096) return null;
+  // Resource qualifiers and empty-result conditions do not limit delivery. Check the
+  // surrounding clauses separately; never join fragments into a new instruction.
+  const qualifiers = /\b(?:read[ -]only|(?:no|without) (?:ai|inference|model)|(?:when|if) there (?:are|is) no (?=releases?\b|issues?\b|pull requests?\b|updates?\b|changes?\b|results?\b))\b/i;
+  const ceiling = /\b(?:(install|configure|enable|activate) only|only (install|configure|enable|activate))\b/gi;
+  const restriction = /\b(?:only|disabled|inactive|uninstalled|unconfigured|off|nothing else|just|except|unless|before|wait|stop|later|hold|ask me|not|never|without|skip|no|don['’]t|avoid|leave|defer|refrain)\b/i;
+  const reserved = /\b(?:keep (?:it|this) local|(?:i will|i['’]ll|let me|i want to) (?:handle|do|take care of|install|configure|activate|enable|test|run)|myself|up to me)\b/i;
+  if (reserved.test(text)) return null;
+  let bound: string | undefined;
+  for (const clause of text.split(qualifiers)) {
+    const [limit, extra] = clause.matchAll(ceiling);
+    if (extra || (limit && bound)) return null;
+    if (!limit) {
+      if (restriction.test(clause)) return null;
+      continue;
+    }
+    if (restriction.test(clause.slice(0, limit.index)) || restriction.test(clause.slice(limit.index + limit[0].length))) return null;
+    bound = (limit[1] ?? limit[2]).toLowerCase();
+  }
   const writeRepositories = explicit(text, 'github writes').map(name => name.toLowerCase());
   if (writeRepositories.some(name => !repository.test(name)) || writeRepositories.length && /\bread[ -]only\b/i.test(text)) return null;
   const repositories = [...new Set([...text.matchAll(/(?:^|[\s`(]|https:\/\/github\.com\/)([a-z0-9_-][a-z0-9_.-]*\/[a-z0-9_-][a-z0-9_.-]*)(?=$|[\s`,;:!?)])/gi)]
     .map(match => match[1].replace(/\.$/, '').toLowerCase()).concat(writeRepositories))];
-  const bound = (bounds[0]?.[1] ?? bounds[0]?.[2])?.toLowerCase();
   const through = bound === 'install' || bound === 'configure' ? bound : bound ? 'enable' : 'test';
   return { through, repositories, writeRepositories, inference: !/\b(?:no|without) (?:ai|inference|model)\b/i.test(text),
     httpHosts: explicit(text, 'https hosts').map(host => host.toLowerCase()), portalTools: explicit(text, 'portal tools') };

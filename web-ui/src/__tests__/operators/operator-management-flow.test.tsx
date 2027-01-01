@@ -106,7 +106,7 @@ describe('REQ-OPERATOR-067: administrator publication', () => {
         commands.push(JSON.parse(String(init.body)));
         return json({ revision: commands.length });
       }
-      const publications = commands.length ? [{ releaseId: release.id, revision: commands.length, audience: commands.at(-1)?.audience }] : [];
+      const publications = commands.length ? [{ releaseId: release.id, revision: commands.length, audience: commands[commands.length - 1].audience }] : [];
       return url.pathname.endsWith('/operator-1') ? json({ ...current, catalog: { controlsRevision: 7, publications } })
         : json({ items: [dispatcher], cursor: null });
     };

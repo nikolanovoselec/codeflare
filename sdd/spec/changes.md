@@ -4,6 +4,11 @@ Semantic changes to the specification. Git history captures diffs; this file cap
 
 Earlier history is retained in the [November archive](changes-archive-2026-11.md).
 
+## 2027-01-01
+
+- [REQ-OPERATOR-067](operators.md#req-operator-067-verified-catalog-identity-and-search), [REQ-OPERATOR-235](operators.md#req-operator-235-personal-catalog-activation): Filter eligible releases before counting or paging and validate cursors against the current result. Activation opens the exact disabled copy’s settings without starting work.
+- [REQ-OPERATOR-238](operators.md#req-operator-238-owner-delegation-to-a-coding-session): A superseded panel lookup cannot deliver a later prompt. Owner-reserved steps limit delegation; an empty search result condition does not.
+
 ## 2026-12-31
 
 - [REQ-AGENT-368](agents.md#req-agent-368-delegated-private-operator-delivery), [REQ-OPERATOR-238](operators.md#req-operator-238-owner-delegation-to-a-coding-session), [REQ-OPERATOR-241](operators.md#req-operator-241-delegated-test-reconciliation): With Enterprise Access or onboarding GitHub sign-in, eligible owners can ask their Code or Vibe agent to implement a working private Operator, install it, save settings, enable it, run a real test and inspect the result. Only a confirmed safe failure permits correction and retesting on the same request and installation; build-only stops before installation, scheduling needs separate owner consent and publication requires an administrator.

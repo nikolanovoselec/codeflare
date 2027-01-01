@@ -103,7 +103,7 @@ const dispatcherApplicationSchema = z.strictObject({
   compatibilityDate: z.literal('2026-09-10'), compatibilityFlags: z.tuple([z.literal('nodejs_compat')]),
   mainModule: relativePath, modules: modulesSchema,
 }).refine(bundle => Object.prototype.hasOwnProperty.call(bundle.modules, bundle.mainModule)
-  && !Object.hasOwn(bundle.modules, 'codeflare-dispatcher-v1.js') && 'js' in bundle.modules[bundle.mainModule]);
+  && !Object.prototype.hasOwnProperty.call(bundle.modules, 'codeflare-dispatcher-v1.js') && 'js' in bundle.modules[bundle.mainModule]);
 export type DispatcherApplication = z.infer<typeof dispatcherApplicationSchema>;
 
 /** Validated discovery data; artifact URL is derived, never supplied as authority. */

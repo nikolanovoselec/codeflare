@@ -93,11 +93,27 @@ window.operators = async step => {
       check(tab('Catalog') === document.activeElement, 'ArrowRight must wrap from Runs to Catalog');
       await button('Review Release brief v1.2.0');
       break;
-    case 'access':
+    case 'access': {
       (await button('Review Release brief v1.2.0')).click();
-      await button('Activate');
+      const activate = await button('Activate');
       await ui.findByText('api.github.com');
+      const heading = ui.getByRole('heading', { name: release.name });
+      await waitFor(() => check(document.activeElement === heading, 'Review did not focus the selected release'));
+      const notice = ui.getByText(/creates your own disabled copy/i);
+      if (innerWidth > 640) {
+        const body = notice.closest('.operator-dropdown-body').getBoundingClientRect();
+        check(heading.getBoundingClientRect().top >= body.top - 1 && notice.getBoundingClientRect().bottom <= body.bottom + 1,
+          'Release review clips the disabled-copy notice before Activate');
+      } else {
+        notice.scrollIntoView({ block: 'nearest' });
+        const panel = ui.getByRole('dialog').getBoundingClientRect();
+        const box = notice.getBoundingClientRect();
+        check(box.top >= panel.top - 1 && box.bottom <= panel.bottom + 1, 'Cannot reach the disabled-copy notice');
+        activate.focus();
+        check(document.activeElement === activate, 'Cannot focus Activate after reading the notice');
+      }
       break;
+    }
     case 'configure':
       (await button('Activate')).click();
       await ui.findByDisplayValue('acme/web');

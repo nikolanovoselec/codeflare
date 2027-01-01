@@ -15,7 +15,10 @@ describe('REQ-OPERATOR-226: private request scope', () => {
     const request = 'Create a private Operator for acme/repo. ';
     for (const limit of ['Leave it disabled.', 'Give me the source files only.', 'Keep it inactive.', 'Only provide the code.',
       'Keep it switched off.', 'I will install it myself.', 'Leave it unconfigured.', 'Do not ever run it.',
-      'Install only. Enable only.', 'Ask me before activating it.', 'No tests.', 'Return the files and nothing else.']) {
+      'Install only. Enable only.', 'Ask me before activating it.', 'No tests.', 'Return the files and nothing else.',
+      'Avoid running it.', 'Leave testing to me.', 'Avoid installing or running it.', 'Leave the test run to me.',
+      'I will handle installation.', 'I’ll take care of testing.', 'Read only. No AI. Skip testing.',
+      'Only install. Leave activation to me.', 'Testing is up to me.', 'I will run it myself.']) {
       const text = request + limit;
       expect(directOperatorRequest(text), limit).toBeNull();
       const line = privateRequestLine();
@@ -27,6 +30,17 @@ describe('REQ-OPERATOR-226: private request scope', () => {
     expect(directOperatorRequest(request + 'Configure only.')).toMatchObject({ through: 'configure' });
     expect(directOperatorRequest(request + 'Enable only.')).toMatchObject({ through: 'enable' });
     expect(directOperatorRequest(request + 'List releases. No AI.')).toMatchObject({ inference: false });
+  });
+  it('REQ-OPERATOR-238: both writers and the panel distinguish an empty data condition from a test restriction', () => {
+    const request = 'Create a private Operator for acme/repo that reports when there are no releases. Read-only. No AI.';
+    const line = privateRequestLine();
+    for (const char of request) line(char);
+    expect(line('\r')).toBe(request);
+    for (const scope of [directOperatorRequest, operatorScope]) {
+      expect(scope(request)).toMatchObject({ through: 'test', inference: false, repositories: ['acme/repo'], writeRepositories: [] });
+      expect(scope(`${request} No tests.`)).toBeNull();
+      expect(scope(`${request} Avoid installing it.`)).toBeNull();
+    }
   });
   it('accepts a submitted plain Code request but discards shell commands, edited input, aborted lines and non-request pastes', () => {
     const line = privateRequestLine();

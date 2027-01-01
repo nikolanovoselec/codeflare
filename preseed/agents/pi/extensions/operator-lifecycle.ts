@@ -69,37 +69,55 @@ export function registerOperatorLifecycle(pi: Pi, send: typeof fetch = fetch) {
     }
     return message(JSON.stringify(value));
   }
-  const revoke = async () => {
+  const cancel = async (turn?: Turn) => {
+    if (!turn || turn.controller.signal.aborted) return;
+    turn.controller.abort();
+    await request(turn, 'cancel', AbortSignal.timeout(5000)).catch(() => undefined);
+  };
+  const revoke = () => {
     const turn = active;
     active = undefined;
-    turn?.controller.abort();
-    if (turn) await request(turn, 'cancel', AbortSignal.timeout(5000)).catch(() => undefined);
+    return cancel(turn);
   };
   let detach: (() => void) | undefined;
-  let handoff = 0;
+  // The browser has already issued this grant. Keep it cancellable, but never expose it to the tool during lookup.
+  let lookup: Turn | undefined;
   const deliver = async (args: string, ctx: CommandContext, terminal = false) => {
     const [hash, submission, extra] = args.trim().split(' ');
     const session = ctx.sessionManager.getSessionId();
-    const epoch = ++handoff;
-    const ready = () => epoch === handoff && ctx.isIdle() && ctx.sessionManager.getSessionId() === session
+    const turn: Turn = { session, hash, submission, controller: new AbortController() };
+    const ready = () => !turn.controller.signal.aborted && ctx.isIdle() && ctx.sessionManager.getSessionId() === session
       && !ctx.sessionManager.getHeader?.()?.parentSession && (!terminal || ctx.ui.getEditorText?.() === '');
     try {
       if (!/^[a-f0-9]{64}$/.test(hash) || !validSubmission.test(submission) || extra !== undefined || !ready()) throw Error();
+      if (active?.submission === submission) return;
+      if (lookup?.session === session) {
+        // A replay must not displace a newer lookup, even while the parent is processing cancellation.
+        const [generation, timestamp] = submission.split('.').map(Number);
+        const [previousGeneration, previousTime] = lookup.submission.split('.').map(Number);
+        if (generation < previousGeneration || (generation === previousGeneration && timestamp <= previousTime)) return;
+      }
+      void cancel(lookup);
+      lookup = turn;
       const response = await send('https://operator.internal/v1/private/prompt', { method: 'POST', credentials: 'omit', redirect: 'error',
-        headers: { 'x-codeflare-request': hash, 'x-codeflare-submission': submission }, signal: AbortSignal.timeout(15000) });
+        headers: { 'x-codeflare-request': hash, 'x-codeflare-submission': submission },
+        signal: AbortSignal.any([turn.controller.signal, AbortSignal.timeout(15000)]) });
       if (!response.ok) throw Error();
       const { id, text } = await response.json() as { id: string; text: string };
       if (sha(text) !== hash || !ready() || active?.pin?.id === id) throw Error();
       await revoke();
       if (!ready()) throw Error();
-      active = { session, hash, submission, pin: { id, revision: 0 }, controller: new AbortController() };
+      lookup = undefined;
+      turn.pin = { id, revision: 0 };
+      active = turn;
       const prompt = `Create a private Codeflare Operator. Use operator-authoring and operator_lifecycle within this request only:\n\n${text}`;
       if (ctx.sendUserMessage) await ctx.sendUserMessage(prompt);
       else if (pi.sendUserMessage) pi.sendUserMessage(prompt);
       else throw Error();
     } catch {
-      if (epoch !== handoff) return;
-      if (active?.submission === submission) await revoke();
+      if (turn.controller.signal.aborted) return;
+      if (lookup === turn) { lookup = undefined; await cancel(turn); }
+      if (active === turn) await revoke();
       ctx.ui.notify('Private request not confirmed. Check My Operators before resubmitting.', 'warning');
     }
   };
@@ -122,7 +140,10 @@ export function registerOperatorLifecycle(pi: Pi, send: typeof fetch = fetch) {
       return { consume: true };
     });
   });
-  const stop = async () => { direct = undefined; handoff++; await revoke(); };
+  const stop = async () => {
+    direct = undefined;
+    await Promise.all([cancel(lookup), revoke()]);
+  };
   pi.on('input', async (event, ctx) => {
     if (event.source !== 'interactive' && event.source !== 'rpc') return;
     const raw = event.text?.trim() ?? '';
