@@ -132,7 +132,11 @@ async function conversation(env: Env, surface: string, submission: string, cwd: 
     on(name: string, handler: Handler): void; registerTool(definition: Tool): void;
   }, send: typeof fetch): void }>('../../../preseed/agents/pi/extensions/operator-lifecycle.ts');
   registerOperatorLifecycle({ on(name, handler) { events[name] = handler; }, registerTool(definition) { tool = definition; } },
-    (input, init) => handleAgentLifecycle(new Request(input, init), env, ref, runtime));
+    (input, { method, headers, body, signal } = {}) => {
+      // In-process transport never follows redirects. This Workers compatibility date
+      // rejects Node's redirect: 'error' when constructing a Request.
+      return handleAgentLifecycle(new Request(input, { method, headers, body, signal, redirect: 'manual' }), env, ref, runtime);
+    });
   await events.session_start({}, ctx);
   if (surface === 'Code') {
     expect(terminal(`\u001bPcodeflare;operator-input;${submission}\u001b\\`)).toEqual({ consume: true });
@@ -149,14 +153,19 @@ async function conversation(env: Env, surface: string, submission: string, cwd: 
   };
 }
 
-const trials = ['enterprise', 'onboarding'].flatMap(deployment => ['Code', 'Vibe'].map(surface => ({ deployment, surface, interrupted: false })));
-it.each([...trials, { deployment: 'enterprise', surface: 'Code', interrupted: true }])(
-  'REQ-OPERATOR-241: $deployment $surface executes and repairs only a confirmed private failure (interrupted=$interrupted)',
-  async ({ deployment, surface, interrupted }) => {
+const trials = ['enterprise', 'onboarding'].flatMap(deployment => [
+  ...['Code', 'Vibe'].map(surface => ({ deployment, surface, outcome: 'invalid' })),
+  { deployment, surface: 'Code', outcome: 'cancelled' },
+  { deployment, surface: 'Vibe', outcome: 'revoked' },
+]);
+it.each([...trials, { deployment: 'enterprise', surface: 'Code', outcome: 'interrupted' }])(
+  'REQ-OPERATOR-241: $deployment $surface executes and repairs only a confirmed private failure ($outcome)',
+  async ({ deployment, surface, outcome }) => {
     const { env, registry, activities } = workspace(surface, deployment);
     const principal = await login(env, deployment);
     const ownerKey = await operatorOwnerKey(principal.human);
-    await registry.setManagementControls({ ...controls, revision: 0 }, { email: ref.email, expiresAt: principal.human.expiresAt * 1000 });
+    const admin = { email: 'admin@example.test', expiresAt: principal.human.expiresAt * 1000 };
+    expect(await registry.setManagementControls({ ...controls, revision: 0 }, admin)).toMatchObject({ ok: true });
     const submission = `7.${Date.now() * 1000}.${crypto.randomUUID()}`;
     const scope = directOperatorRequest(text);
     expect(scope).toMatchObject({ through: 'test', repositories: [repository], inference: false, writeRepositories: [] });
@@ -167,16 +176,30 @@ it.each([...trials, { deployment: 'enterprise', surface: 'Code', interrupted: tr
     try {
       const run = await conversation(env, surface, submission, cwd);
       expect(await run('status')).toMatchObject({ id: grant.id, revision: 0, scope });
-      const first = await build(cwd, interrupted ? 'interrupted' : 'invalid');
+      const first = await build(cwd, outcome === 'interrupted' ? 'interrupted' : 'invalid');
       const installed = await run('install', { directory: '.' });
       expect(installed).toMatchObject({ revision: 1, enabled: false, build: first });
       const { installationId } = installed;
       expect(await run('configure', { configuration: { repository } })).toMatchObject({ revision: 2, enabled: false });
       expect(await run('enable')).toMatchObject({ revision: 3, enabled: true });
+      if (outcome === 'cancelled' || outcome === 'revoked') {
+        // The Pi turn still has its original pin. A stop in the browser or a change of
+        // permissions must prevent even the first test from being admitted.
+        if (outcome === 'cancelled') {
+          expect(await registry.revokeAgentRequest({ ...ref, generation: 7, id: grant.id }, ownerKey)).not.toBeNull();
+        } else {
+          expect(await registry.setManagementControls({ ...controls, revision: 1,
+            permissions: { ...controls.permissions, createPrivate: nobody } }, admin)).toMatchObject({ ok: true });
+        }
+        expect(await run('test', { invocation: {} })).toContain('PRIVATE_REQUEST_UNAVAILABLE');
+        expect(await run('status')).toContain('PRIVATE_REQUEST_UNAVAILABLE');
+        expect(activities.size).toBe(0);
+        return;
+      }
       const failed = await run('test', { invocation: {} });
       expect(failed).toMatchObject({ installationId, activityId: expect.any(String) });
       const inspection = await run('result');
-      if (interrupted) {
+      if (outcome === 'interrupted') {
         expect(inspection).toMatchObject({ activityId: failed.activityId, executionStatus: 'unknown', repairable: false, result: null });
         await build(cwd, 'corrected');
         expect(await run('repair', { directory: '.' })).toContain('CHECK_PRIVATE_REQUEST_STATUS');

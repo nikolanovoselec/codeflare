@@ -266,7 +266,8 @@ function journalValid(journal: DispatcherJournal | undefined, generation: number
 /** Each logical operation consumes exactly one ordinal. Recovery and settlement
  * check the same facts, without retaining response bodies or reconstructing SDK retries. */
 function applicationJournalAccounting(entries: Map<string, unknown>, generation: number, activityId: string, delivery: string | undefined, ownerKey: string | undefined, allowReadback = false):
-  { ok: true; noExternalWrites: boolean; attention: boolean; evidence: { operationId: string; taskId: number }[] } | { ok: false; reason: string } {
+  { ok: true; noExternalWrites: boolean; generationHasWrites: boolean; attention: boolean;
+    evidence: { operationId: string; taskId: number }[] } | { ok: false; reason: string } {
   const fail = (reason: string) => ({ ok: false as const, reason });
   const digest = (value: unknown) => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);
   const journal = entries.get(DISPATCHER_JOURNAL) as DispatcherJournal | undefined;
@@ -391,7 +392,7 @@ function applicationJournalAccounting(entries: Map<string, unknown>, generation:
   }
   // Journal keys sort by digest. Restore original read order, not transport
   // completion order, and expose neither stored bodies nor SDK coordinates.
-  return { ok: true, noExternalWrites, attention: coverage.attention,
+  return { ok: true, noExternalWrites, generationHasWrites: writes.size > 0, attention: coverage.attention,
     evidence: evidence.sort((a, b) => a.ordinal - b.ordinal).map(({ operationId, taskId }) => ({ operationId, taskId })) };
 }
 
@@ -2719,7 +2720,7 @@ export class OperatorActivity extends Agent {
       if (invalidResult) {
         // Only a fully received terminal decision can establish a bad output. Keep the original
         // generation for repair accounting; do not collect the rejected result or checkpoint.
-        if (!delegatedTest || !accounting.noExternalWrites || accounting.attention || live.functionalFailure) {
+        if (!delegatedTest || accounting.generationHasWrites || accounting.attention || live.functionalFailure) {
           throw new Error('Invalid Dispatcher result');
         }
         const failed: DispatcherLease = { ...live, status: 'settled', terminalAt: Date.now(), functionalFailure: {

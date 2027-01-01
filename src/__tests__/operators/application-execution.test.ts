@@ -9,6 +9,8 @@ import { OperatorActivity, OperatorDispatcherCapability, createOperatorIntentDig
 import { OperatorRegistry, type ManagementAdmissionReceipt, type ManagementExecutionSelection } from '../../operators/registry';
 import { createOperatorExecutionContext } from '../../operators/execution-context';
 import { operatorOwnerKey } from '../../operators/browser-activity';
+import { receiptCorrelation } from '../../operators/dispatcher-public-diagnostics';
+import { createMockKV } from '../helpers/mock-kv';
 import type { ApplicationExecutionAuthority, RuntimeApplicationStateBinding } from '../../operators/application-workflow';
 import { parseOperatorManifest } from '../../operators/distribution';
 import type { OperatorLoaderBinding } from '../../operators/loader';
@@ -328,14 +330,14 @@ describe('generic execution binding and atomic retirement', () => {
 // Application-only Dispatcher: resume at the durable handoff to the child, not
 // through the generated Worker, historical phase controller or a simulated SDK.
 const digestText = (text: string) => createHash('sha256').update(text).digest('hex');
-async function prepareApplication(f: Fixture, decision: unknown, writable = false) {
+async function prepareApplication(f: Fixture, decision: unknown, options: { writable?: boolean; privateTest?: boolean } = {}) {
   const { activityId, environment, native } = f;
   const brief = releaseBriefPackage();
   const bundle = { ...brief.bundle, modules: { [brief.bundle.mainModule]: {
     js: `export default { fetch: () => Response.json(${JSON.stringify(decision)}) }` } } };
   const artifactDigest = hash(bundle);
   const manifest = { ...brief.manifest, id: 'dispatcher',
-    application: { ...brief.manifest.application, ...(writable ? { githubWriteRepositoriesPath: '/repository' } : {}) },
+    application: { ...brief.manifest.application, ...(options.writable ? { githubWriteRepositoriesPath: '/repository' } : {}) },
     outputSchema: { type: 'object', required: ['rows'],
     properties: { rows: { type: 'array', items: { type: 'string' } } } },
     artifact: { path: '/operator-bundle.json', sha256: artifactDigest } };
@@ -350,9 +352,14 @@ async function prepareApplication(f: Fixture, decision: unknown, writable = fals
   selection.release = { ...selection.release, bundleDigest: artifactDigest, sourceCommit: bundle.sourceCommit,
     intentVersion: manifest.intentVersion, manifestDigest: hash(manifest), requestedCapabilities: manifest.requiredCapabilities };
   const human = { ...f.authority.current.human, groups: [] };
+  if (options.privateTest) {
+    selection.installation.personalOwnerKey = f.state.ownerKey;
+    selection.sourceLimits = { githubRead: true, githubWrite: true, inference: true, automatic: false, r2: false, httpHosts: [], portalTools: [] };
+  }
   const executionContext = await createOperatorExecutionContext({ activityId, operatorId: 'dispatcher', artifactDigest,
     policyDigest: hash(selection.installation.policy), human, accessJwt: 'original-assertion',
-    delegation: { version: 1, routingGroups: [] } }, environment);
+    ...(options.privateTest ? { agentRequest: { id: crypto.randomUUID(), sessionId: 'ownersession', generation: 7, bucket: 'owner-bucket', routingGroups: [] } }
+      : { delegation: { version: 1 as const, routingGroups: [] } }) }, environment);
   await f.setLedger(receipt);
   const admission = { intent: { ...f.state.intent, startVerifier: '' }, phase: 'queued', receipt, executionContext,
     ownerKey: f.state.ownerKey, invocationJson: f.invocationJson };
@@ -436,8 +443,11 @@ async function applicationReport(f: Fixture, rows: string[], failedOrdinal: numb
   const { activityId, environment, native, registry } = f;
   const result = { rows };
   const checkpoint = { cursor: 'finished' };
-  const decision = { kind: 'complete', checkpoint, result: fault === 'invalid result' ? { rows: 1 } : result };
-  const { admission, human, selection, artifactDigest, inputDigest, deadline, bundle } = await prepareApplication(f, decision);
+  const earlierWrite = fault === 'private invalid result after write';
+  const privateTest = earlierWrite || fault === 'private invalid result';
+  const decision = { kind: 'complete', checkpoint, result: privateTest || fault === 'invalid result' ? { rows: 1 } : result };
+  const { admission, human, selection, artifactDigest, inputDigest, deadline, bundle } = await prepareApplication(f, decision,
+    { writable: privateTest, privateTest });
   // Static application response. The parent must decide whether it can be
   // collected; no inference provider, agent namespace or network is available.
   const received: unknown[] = [];
@@ -453,7 +463,20 @@ async function applicationReport(f: Fixture, rows: string[], failedOrdinal: numb
     OPERATOR_REGISTRY: { getByName: () => ({ getOwnedActivity: registry.getOwnedActivity,
       upsertOwnedActivity: registry.upsertOwnedActivity, getManagementAdmission: registry.getManagementAdmission,
       resolveManagementExecution: async () => ({ ok: true, value: structuredClone(selection) }),
+      agentTestScope: async () => privateTest ? { through: 'test', inference: true, repositories: ['acme/updates'],
+        writeRepositories: ['acme/updates'], httpHosts: [], portalTools: [] } : null,
       getManagementBundle: async () => new TextEncoder().encode(JSON.stringify(bundle)) }) } });
+  if (privateTest) {
+    const kv = createMockKV();
+    kv._set(`user:${human.email}`, { role: 'user', subscriptionTier: 'standard' });
+    vi.mocked(globalThis.fetch).mockImplementation(async (input, init) => {
+      const request = new Request(input, init);
+      if (request.url !== `${human.issuer}/cdn-cgi/access/get-identity`) throw Error('Unexpected public request');
+      return Response.json({ user_uuid: human.subject, email: human.email, groups: [] });
+    });
+    Object.assign(environment, { KV: kv,
+      CONTAINER: { getByName: () => ({ getPersonalPiSession: async () => ({ generation: 7, groups: [] }) }) } });
+  }
   if (!rows.length) {
     await native.storage.put('admission', admission);
     await runOperatorActivity(activityId, environment, () => ({ fetch: async () => {
@@ -489,9 +512,19 @@ async function applicationReport(f: Fixture, rows: string[], failedOrdinal: numb
   if (fault === 'foreign generation') proofs[0].generation++;
   if (fault === 'duplicate delivery') proofs[1].delivery = proofs[0].delivery;
   if (fault === 'missing proof') proofs.shift();
-  if (fault === 'unmatched write proof') proofs[0].noExternalWrites = false;
+  if (fault === 'unmatched write proof' || earlierWrite) proofs[0].noExternalWrites = false;
   const write = fault === 'unknown write';
-  const count = write || fault === 'missing operation' ? 1 : 0;
+  const count = write || earlierWrite || fault === 'missing operation' ? 1 : 0;
+  // The second delivery published the first assessment before requesting another one.
+  // The final delivery consumes the second assessment without an operation of its own.
+  if (earlierWrite) {
+    const request = { method: 'POST', url: 'https://api.github.com/repos/acme/updates/issues/1/comments' };
+    const response = { status: 200, contentType: 'application/json', body: '{"id":17}' };
+    await native.storage.put({ 'dispatcher:operation:1:publish': { generation: 1, ordinal: 0, phase: 'completed',
+      request, requestDigest: hash(request), responseDigest: digestText(response.body),
+      step: { scope: 'application', generation: 1, activityId, artifactDigest, inputDigest, delivery: proofs[1].receipt.requestId },
+      consumed: receiptCorrelation(proofs[0].receipt, proofs[0].receipt) }, 'dispatcher:response:publish': response });
+  }
   await native.storage.put({ admission: { ...admission, drive: { status: 'running', generation: 1, checkpoint: previous, result: null } },
     'dispatcher:lease': lease, 'dispatcher:journal': { generation: 1, count, nextOrdinal: count, unresolved: write ? 1 : 0 },
     ...(write ? { 'dispatcher:operation:1:publish': { generation: 1, ordinal: 0, phase: 'unknown', requestDigest: hash('write'),
@@ -514,7 +547,7 @@ describe('REQ-OPERATOR-230: recover the original private assessment', () => {
     const lost = outcome !== 'confirmed';
     const failed = outcome === 'model_error' || outcome === 'faulted';
     const { native, environment, registry } = f;
-    const { admission, human, selection, artifactDigest, bundle } = await prepareApplication(f, {}, true);
+    const { admission, human, selection, artifactDigest, bundle } = await prepareApplication(f, {}, { writable: true });
     let activity = f.activity;
     const claims: RuntimeApplicationStateBinding[] = [];
     const sends: string[] = [];
@@ -848,6 +881,18 @@ describe('REQ-OPERATOR-230: recover the original private assessment', () => {
 });
 
 describe('application-only Dispatcher collection', () => {
+  it.each(['private invalid result', 'private invalid result after write'])(
+    'REQ-OPERATOR-241: checks earlier deliveries before classifying a delegated schema failure (%s)', fault => fixture(async f => {
+      const { received } = await applicationReport(f, ['first', 'second'], null, fault);
+      expect(received).toMatchObject([{ kind: 'settled', checkpoint: { cursor: 'awaiting report' } }]);
+      const wrote = fault === 'private invalid result after write';
+      expect(await f.activity.getBrowserDetail()).toMatchObject({ executionStatus: wrote ? 'unknown' : 'failed', result: null });
+      expect(await f.activity.agentTestRepairable(f.state.ownerKey, f.receipt.installationId)).toBe(!wrote);
+      expect(await f.activity.getDispatcherDiagnostics(f.state.ownerKey)).toMatchObject({
+        parent: { journal: { count: wrote ? 1 : 0, unresolved: 0 } } });
+      expect(f.unsafe).toEqual([]);
+    }));
+
   it.each([
     { position: 'first', failedOrdinal: 1, rows: ['A unavailable', 'B', 'C'] },
     { position: 'middle', failedOrdinal: 2, rows: ['B', 'A unavailable', 'C'] },
