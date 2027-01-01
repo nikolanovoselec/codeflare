@@ -68,9 +68,9 @@ async function login(env: Env, deployment: string) {
 
 // Forward each RPC into its own durable storage context, including the repair-time callback from Registry to Activity.
 function owner<T extends object>(namespace: DurableObjectNamespace, name: string, create: (ctx: DurableObjectState) => T) {
-  const stub = namespace.getByName(name);
   let instance: T | undefined;
-  return new Proxy({} as T, { get: (_, method) => (...args: unknown[]) => runInDurableObject(stub, async (_pool, ctx) => {
+  // Stubs belong to the calling I/O context, which changes on nested RPCs.
+  return new Proxy({} as T, { get: (_, method) => (...args: unknown[]) => runInDurableObject(namespace.getByName(name), async (_pool, ctx) => {
     instance ??= create(ctx);
     const handler = Reflect.get(instance, method);
     if (typeof handler !== 'function') throw Error('Unknown RPC');
