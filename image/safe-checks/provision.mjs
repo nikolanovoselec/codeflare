@@ -441,9 +441,14 @@ async function apply(directory, files, edits, signal) {
     }
     try {
       const current = await lstat(edit.staged, { bigint: true }).catch(optional);
-      if (current?.dev !== edit.identity.dev || current.ino !== edit.identity.ino) continue;
-      if (current.nlink > 1n || await ownsEdit(edit.identity, edit.staged, edit.value)) await unlink(edit.staged);
-    } catch (cause) { failures.push(cause); }
+      if (!current) continue;
+      const pinned = current.dev === edit.identity.dev && current.ino === edit.identity.ino;
+      // An editor can still write through an open descriptor after rollback
+      // removes the public name. The private link may now be its only copy.
+      if (pinned && (current.nlink > 1n || await ownsEdit(edit.identity, edit.staged, edit.value))) {
+        await unlink(edit.staged);
+      } else failures.push(Error(`File retained at ${edit.staged}`));
+    } catch (cause) { failures.push(Error(`Cannot clean up ${edit.staged}: ${cause.message}`, { cause })); }
   }
   try { await rmdir(work); }
   catch (cause) { if (committed || cause.code !== 'ENOTEMPTY') failures.push(cause); }

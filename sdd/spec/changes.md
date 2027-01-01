@@ -6,6 +6,7 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 
 ## 2027-01-01
 
+- [REQ-AGENT-369](agents.md#req-agent-369-approved-local-check-setup): Failed or cancelled local check setup reports where to recover retained editor saves. A cleanup warning after successful setup leaves the project edits and tools usable.
 - REQ-AGENT-052, REQ-AGENT-157, REQ-AGENT-192, REQ-AGENT-354, [REQ-AGENT-369](agents.md#req-agent-369-approved-local-check-setup), REQ-OPS-051: Move optional safe-check tooling from the session image to project-aware preparation. Separate setup approval from tool selection, reuse compatible packages and allow configuration-only repairs without downloads. Disclose disk space and repository changes, default the managed questionnaire to Yes at five minutes, and keep downloads on the container’s ephemeral disk.
 
 - [REQ-AGENT-368](agents.md#req-agent-368-delegated-private-operator-delivery), [REQ-OPERATOR-238](operators.md#req-operator-238-owner-delegation-to-a-coding-session), [REQ-OPERATOR-233](operators.md#req-operator-233-private-package-installation-and-correction): Let Codeflare verify, register, install and safely correct an explicitly selected GitHub release without a local compiler grant or implicit runtime access to its repository.

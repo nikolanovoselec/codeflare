@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
+import {
+  closeSync, existsSync, fstatSync, futimesSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync,
+  renameSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync,
+} from 'node:fs';
 import fs from 'node:fs/promises';
 import { syncBuiltinESMExports } from 'node:module';
 import { dirname, join, relative } from 'node:path';
@@ -549,6 +552,10 @@ for (const save of [replaceFile, writeFileSync]) test(`REQ-AGENT-369: cancellati
   await cancelOnWrite(t, dir, undefined, plan, offline, path => {
     staged = path;
     save(path, 'editor data');
+  }, error => {
+    assert.ok(error.message.includes(staged), 'locate the retained editor data');
+    assert.equal(error.cause?.name, 'AbortError');
+    return true;
   });
   assert.equal(readFileSync(staged, 'utf8'), 'editor data');
   assert.equal(readFileSync(join(dir, 'package.json'), 'utf8'), original);
@@ -600,6 +607,40 @@ for (const when of ['published lock', 'published manifest', 'lock during rollbac
     else assert.equal(existsSync(lock), false);
   });
 }
+
+test('REQ-AGENT-369: cancellation locates a save through an open descriptor after rollback removes the lock', async t => {
+  const { dir, original, plan } = await manifestAndLockEdits(t);
+  const lock = join(dir, 'package-lock.json');
+  let editor, contents, retained;
+  const unlink = fs.unlink;
+  const hook = t.mock.method(fs, 'unlink', async path => {
+    await unlink(path);
+    // The editor still has the published file open, but only the private link remains.
+    if (editor === undefined || retained || fstatSync(editor).nlink !== 1) return;
+    writeFileSync(editor, contents);
+    futimesSync(editor, 1700000000, 1700000000);
+    retained = join(dirname(path), 'package-lock.json');
+  });
+  syncBuiltinESMExports();
+  try {
+    await cancelOnWrite(t, dir, 'package-lock.json', plan, offline, path => {
+      editor = openSync(path, 'r+');
+      contents = readFileSync(path);
+    }, error => {
+      assert.ok(retained && error.message.includes(retained), 'locate the only copy of the saved lock');
+      assert.equal(error.cause?.name, 'AbortError');
+      return true;
+    });
+  } finally {
+    hook.mock.restore();
+    syncBuiltinESMExports();
+    if (editor !== undefined) closeSync(editor);
+  }
+  assert.deepEqual(readFileSync(retained), contents);
+  assert.equal(statSync(retained).mtimeMs, 1700000000000);
+  assert.equal(existsSync(lock), false);
+  assert.equal(readFileSync(join(dir, 'package.json'), 'utf8'), original);
+});
 
 test('REQ-AGENT-369: a lock swapped during rollback survives at its original path', async t => {
   const { dir, original, plan } = await manifestAndLockEdits(t);
