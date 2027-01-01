@@ -26,9 +26,15 @@ export function operatorScope(input: string) {
       fields.push(...names);
       return ' ';
     });
-    // A field embedded in a prerequisite may be part of the action, not an independent declaration.
+    // A complete release report can end with separate fields. If removing a field
+    // changes the middle of the instruction, keep it visible to the approval check.
     const prerequisite = conditional.test(prose.replace(report, ''));
-    const instruction = prerequisite ? sentence : prose;
+    const timing = prose.search(conditional);
+    const trailingReportFields = fields.length > 0 && timing > 0 && sentence.startsWith(prose.trimEnd())
+      && /(?:^|\s)reports?\s/i.test(prose.slice(0, timing))
+      && /^after\s+(?:(?:a|each|every|the)\s+)?releases?\s*$/i.test(prose.slice(timing));
+    const independentFields = !prerequisite || trailingReportFields;
+    const instruction = independentFields ? prose : sentence;
     const condition = instruction.search(conditional);
     const conditions = instruction.match(/\b(?:when|if)\b/gi);
     if (conditions && (conditions.length !== 1 || !report.test(instruction))) return null;
@@ -39,7 +45,7 @@ export function operatorScope(input: string) {
       const prefix = instruction.slice(0, end - name.length);
       const suffix = instruction.slice(end);
       const github = /^https:\/\/github\.com\//i.test(span);
-      const mode = /^[`)]?\s+(?:output\s+)?modes?\b/i.test(suffix) || /\bmodes?:?\s+[`(]?$/i.test(prefix);
+      const mode = /^[`)]?\s+(?:(?:output|display)\s+)?modes?\b/i.test(suffix) || /\bmodes?:?\s+[`(]?$/i.test(prefix);
       if (!github && mode) return span;
       const output = /\bresults?\s+in\s+[`(]?$/i.test(prefix);
       if (!github && (output || (condition >= 0 && lifecycle.test(name)))) {
@@ -53,7 +59,7 @@ export function operatorScope(input: string) {
       return ' ';
     });
     if (condition >= 0 && lifecycle.test(actions)) return null;
-    if (!prerequisite) {
+    if (independentFields) {
       for (const name of fields) destinations.add(name);
     }
   }

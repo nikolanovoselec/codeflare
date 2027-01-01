@@ -95,9 +95,11 @@ it('REQ-OPERATOR-238: each real send carries its own submission, never an edited
   expect(sent[sent.length - 1]).toBe(prompt);
 });
 
-it('REQ-OPERATOR-238: direct and panel grants exclude output modes from repository access', async () => {
+it.each([
+  ['acme/test', 'Create a private Operator to report when there are no releases in the GitHub repository Acme/Test and put the results in compact/verbose mode.'],
+  ['acme/service', 'Create a private Operator for Acme/Service. Use compact/verbose display mode.'],
+])('REQ-OPERATOR-238: direct and panel grants exclude output modes from repository access for %s', async (repository, request) => {
   vi.stubGlobal('crypto', webcrypto);
-  const request = 'Create a private Operator to report when there are no releases in the GitHub repository Acme/Test and put the results in compact/verbose mode.';
   const scopes: unknown[] = [];
   vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
     if (url.includes('_switch')) return Response.json({ phase: 'active', surface: 'terminal' });
@@ -107,7 +109,7 @@ it('REQ-OPERATOR-238: direct and panel grants exclude output modes from reposito
   });
   await delegateDirectRequest(session.id, 3, request, newOperatorSubmission(3));
   await createPrivateOperator({ ...session, piSurface: 'terminal' }, request, () => true);
-  const allowed = { through: 'test', repositories: ['acme/test'], writeRepositories: [], inference: true, httpHosts: [], portalTools: [] };
+  const allowed = { through: 'test', repositories: [repository], writeRepositories: [], inference: true, httpHosts: [], portalTools: [] };
   expect(scopes).toEqual([allowed, allowed]);
 });
 

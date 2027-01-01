@@ -16,6 +16,10 @@ for (const condition of ['After I approve,\ninstall it.', 'After v1.2 passes, in
   'After I approve the\nRepo: Acme/Service install/test\nit.', 'After I approve the\nRepository: Acme/Service, install/test\nit.',
   'After I approve the\nGitHub writes: Acme/Service install/test\nit.', 'After I approve, report results in install/test, please.',
   'Use the\nRepo: Acme/Service install/test\nit after I approve.',
+  'Report changes after a release and after I approve the\nRepo: Acme/Service install/test\nit.',
+  'Report changes after a release\nRepo: Acme/Service install/test\nit.',
+  'Use acme/report after a release\nRepo: Acme/Service install/test',
+  'After I approve, use install/test display mode.',
   'Report when there are no releases and after I approve, report results in install/test.',
   'Report when there are no releases and put the results in install/test mode.']) {
   it(`REQ-OPERATOR-238: preserve approval conditions in ${JSON.stringify(condition)}`, () => {
@@ -27,6 +31,24 @@ for (const condition of ['After I approve,\ninstall it.', 'After v1.2 passes, in
     assert.equal(line('\r'), undefined);
   });
 }
+
+it('REQ-OPERATOR-238: a standalone display mode is not a second repository', () => {
+  const request = 'Create a private Operator for Acme/Service. Use compact/verbose display mode.';
+  for (const scope of [directOperatorRequest, operatorScope]) {
+    assert.deepEqual(scope(request), {
+      through: 'test', inference: true, repositories: ['acme/service'], writeRepositories: [], httpHosts: [], portalTools: [],
+    });
+  }
+});
+
+it('REQ-OPERATOR-238: report timing leaves independent repository declarations intact', () => {
+  const request = 'Create a private Operator to report changes after a release';
+  const allowed = { through: 'test', inference: true, repositories: ['acme/test'], writeRepositories: [], httpHosts: [], portalTools: [] };
+  assert.deepEqual(operatorScope(`${request}\nRepo: Acme/Test`), allowed);
+  assert.deepEqual(operatorScope(`${request}\r\nRepository: Acme/Test Acme/Service`), {
+    ...allowed, repositories: ['acme/test', 'acme/service'],
+  });
+});
 
 it('REQ-OPERATOR-238: an explicit GitHub report destination grants only the named repository', () => {
   const request = 'Create a private Operator to report when there are no releases in the GitHub repository Acme/Test.';
