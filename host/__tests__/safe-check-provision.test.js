@@ -608,18 +608,33 @@ for (const when of ['published lock', 'published manifest', 'lock during rollbac
   });
 }
 
-test('REQ-AGENT-369: cancellation locates a save through an open descriptor after rollback removes the lock', async t => {
+for (const timing of ['before read', 'during read']) test(`REQ-AGENT-369: cancellation locates a save through an open descriptor after rollback removes the lock (${timing})`, async t => {
   const { dir, original, plan } = await manifestAndLockEdits(t);
   const lock = join(dir, 'package-lock.json');
   let editor, contents, retained;
-  const unlink = fs.unlink;
-  const hook = t.mock.method(fs, 'unlink', async path => {
+  const save = () => {
+    writeFileSync(editor, contents);
+    futimesSync(editor, 1700000000, 1700000000);
+  };
+  const { unlink, open } = fs;
+  const unlinkHook = t.mock.method(fs, 'unlink', async path => {
     await unlink(path);
     // The editor still has the published file open, but only the private link remains.
     if (editor === undefined || retained || fstatSync(editor).nlink !== 1) return;
-    writeFileSync(editor, contents);
-    futimesSync(editor, 1700000000, 1700000000);
     retained = join(dirname(path), 'package-lock.json');
+    if (timing === 'before read') save();
+  });
+  const openHook = t.mock.method(fs, 'open', async (path, ...args) => {
+    const file = await open(path, ...args);
+    if (timing === 'during read' && path === retained) {
+      const read = file.read.bind(file);
+      t.mock.method(file, 'read', async (...params) => {
+        const result = await read(...params);
+        save(); // The bytes are already buffered, but verification has not resumed.
+        return result;
+      });
+    }
+    return file;
   });
   syncBuiltinESMExports();
   try {
@@ -632,7 +647,8 @@ test('REQ-AGENT-369: cancellation locates a save through an open descriptor afte
       return true;
     });
   } finally {
-    hook.mock.restore();
+    openHook.mock.restore();
+    unlinkHook.mock.restore();
     syncBuiltinESMExports();
     if (editor !== undefined) closeSync(editor);
   }

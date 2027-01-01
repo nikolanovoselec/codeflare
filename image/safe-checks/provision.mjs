@@ -317,11 +317,16 @@ export async function planChecks(directory, mode) {
 // A private hard link pins each published inode through writer close. Never
 // infer ownership from a filename and matching text, or reuse a closed handle.
 async function ownsEdit(identity, path, value, links = 1n) {
-  const current = await lstat(path, { bigint: true }).catch(optional);
-  // Linking and renaming change ctime, not the last content write (mtime).
-  return current?.isFile() && current.dev === identity.dev && current.ino === identity.ino
-    && current.mtimeNs === identity.mtimeNs && current.nlink === links && current.size === BigInt(value.length)
-    && (await input(dirname(path), basename(path), true))?.equals(value);
+  const matches = async () => {
+    const current = await lstat(path, { bigint: true }).catch(optional);
+    // Linking and renaming change ctime, not the last content write (mtime).
+    return current?.isFile() && current.dev === identity.dev && current.ino === identity.ino
+      && current.mtimeNs === identity.mtimeNs && current.nlink === links && current.size === BigInt(value.length);
+  };
+  if (!await matches()) return false;
+  const contents = await input(dirname(path), basename(path), true);
+  // An editor can save identical bytes while the read is in flight.
+  return contents?.equals(value) && matches();
 }
 
 async function restore(saved, path) {
