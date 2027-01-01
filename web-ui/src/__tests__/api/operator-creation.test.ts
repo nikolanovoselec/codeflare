@@ -85,6 +85,8 @@ it('REQ-OPERATOR-238: each real send carries its own submission, never an edited
     await delegateDirectRequest(session.id, 3, narrow, newOperatorSubmission(3));
     await expect(createPrivateOperator(session, narrow, () => true)).rejects.toThrow('Unavailable');
   }
+  const ambiguous = 'Create a private Operator to notify me after a release:\nGitHub writes: Acme/Service, install/validate';
+  await expect(createPrivateOperator(session, ambiguous, () => true)).rejects.toThrow('Unavailable');
   expect(grants).toEqual([]);
   expect(sent[0]).toBe('different text');
   for (let count = 0; count < 2; count++) { send(prompt); await Promise.resolve(); await pending[count]; }
@@ -100,6 +102,7 @@ it.each([
   { repository: 'acme/test', direct: true, request: 'Create a private Operator to report when there are no releases in the GitHub repository Acme/Test and put the results in compact/verbose mode.' },
   { repository: 'acme/service', direct: true, request: 'Create a private Operator for Acme/Service. Use compact/verbose display mode.' },
   { repository: 'acme/service', direct: true, request: 'Create a private Operator for Acme/Service. Display modes: compact/verbose, short/long.' },
+  { repository: 'acme/service', direct: true, request: 'Create a private Operator for Acme/Service. Display modes: plain or compact/verbose.' },
   { repository: 'acme/test', direct: false, request: 'Create a private Operator to notify me after a release\nRepo: Acme/Test' },
   { repository: 'acme/test', direct: false, request: 'Create a private Operator to report changes after a release:\nRepo: Acme/Test' },
 ])('REQ-OPERATOR-238: exact direct and panel grants for $request', async ({ repository, direct, request }) => {

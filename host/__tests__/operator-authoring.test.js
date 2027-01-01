@@ -26,6 +26,7 @@ for (const condition of ['After I approve,\ninstall it.', 'After v1.2 passes, in
   'Alert me after a release:\nGitHub writes: Acme/Service, configure/enable',
   'Report changes after a release:\nRepo: Acme/Service install/test\nit.',
   'After I approve, display modes: compact/verbose, install/test.',
+  'After I approve, display modes: plain or install/validate.',
   'Use acme/report after a release\nRepo: Acme/Service install/test',
   'After I approve, use install/test display mode.',
   'Report when there are no releases and after I approve, report results in install/test.',
@@ -74,6 +75,16 @@ it('REQ-OPERATOR-238: report timing leaves independent repository declarations i
   });
 });
 
+it('REQ-OPERATOR-238: a conditional field cannot turn a leading lifecycle action into write authority', () => {
+  const request = 'Create a private Operator to notify me after a release:\nGitHub writes: Acme/Service, ';
+  assert.equal(operatorScope(`${request}install/validate`), null);
+  assert.equal(operatorScope(`${request}configure/check`), null);
+  const names = ['acme/service', 'acme/test', 'install-tools/validate', 'build/test-fixtures'];
+  assert.deepEqual(operatorScope(`${request}Acme/Test, Install-Tools/Validate, Build/Test-Fixtures`), {
+    through: 'test', inference: true, repositories: names, writeRepositories: names, httpHosts: [], portalTools: [],
+  });
+});
+
 it('REQ-OPERATOR-238: a labeled mode list excludes every option without hiding later repositories', () => {
   const request = 'Create a private Operator for Acme/Service. Display modes: compact/verbose, short/long';
   for (const scope of [directOperatorRequest, operatorScope]) {
@@ -84,6 +95,10 @@ it('REQ-OPERATOR-238: a labeled mode list excludes every option without hiding l
     assert.deepEqual(scope(`${request}, and \`light/dark\`; read Acme/Docs.`)?.repositories, ['acme/service', 'acme/docs']);
     assert.deepEqual(scope(`${request}, and monitor Acme/Docs.`)?.repositories, ['acme/service', 'acme/docs']);
     assert.deepEqual(scope('Create a private Operator for Acme/Service. Display modes: plain, compact/verbose or short/long.')?.repositories, ['acme/service']);
+    const options = 'Create a private Operator for Acme/Service. Display modes: plain or compact/verbose';
+    assert.deepEqual(scope(`${options}.`)?.repositories, ['acme/service']);
+    assert.deepEqual(scope(`${options} and simple and short/long; read Acme/Docs.`)?.repositories, ['acme/service', 'acme/docs']);
+    assert.deepEqual(scope(`${options} and monitor Acme/Docs.`)?.repositories, ['acme/service', 'acme/docs']);
   }
 });
 

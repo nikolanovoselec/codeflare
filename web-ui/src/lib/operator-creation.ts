@@ -19,8 +19,10 @@ export function operatorScope(input: string) {
   const repositoryRef = /(?:^|[\s`(]|https:\/\/github\.com\/)([a-z0-9_-][a-z0-9_.-]*\/[a-z0-9_-][a-z0-9_.-]*)(?=$|[\s`,;:!?)])/gi;
   const requestTarget = /(?:^|\s)(?:operator\s+for|repo(?:sitory)?|read|monitor)\s+[`(]?$/i;
   const reportTarget = /\b(?:reports?|when|if)\s+(?:there\s+(?:are|is)\s+)?(?:no\s+)?(?:releases?|issues?|pull requests?|updates?|changes?|results?)\s+(?:in|from|for|on)\s+(?:the\s+)?((?:github\s+)?repo(?:sitory)?\s+)?[`(]?$/i;
-  // Stay within the labeled options, not a subsequent instruction such as “and read owner/repo”.
-  const modeList = /\bmodes?:?\s+(?:[`(]?[\w.-]+(?:\/[\w.-]+[`)]?[\s,;]+|[`)]?\s*[,;]\s*)(?:(?:and|or)\s+)?)*[`(]?$/i;
+  // Treat conjunctions as list separators. A following instruction like “read owner/repo”
+  // still ends the list because “read” is not followed by a separator.
+  const modeList = /\bmodes?:?\s+(?:[`(]?[\w.-]+(?:\/[\w.-]+[`)]?[\s,;]+|[`)]?\s*[,;]\s*))*[`(]?$/i;
+  const conjunction = /(?:[,;]\s*|\s)(?:and|or)\s+/gi;
   // Line wrapping and punctuation inside values such as v1.2 do not end a prerequisite.
   const destinations = new Set<string>();
   for (const sentence of text.split(/[.!](?=\s|$)/)) {
@@ -35,9 +37,12 @@ export function operatorScope(input: string) {
     // changes the middle of the instruction, keep it visible to the approval check.
     const prerequisite = conditional.test(prose.replace(report, ''));
     const timing = prose.search(conditional);
-    // A name like Acme/Test is clear, but two action words like install/test are not.
-    if (timing >= 0 && fields.some(name => lifecycle.test(name)
-      && name.split('/').every(word => fieldVerb.test(word)))) return null;
+    // A leading lifecycle verb is ambiguous even with an unknown second word.
+    // Keep rejecting download/install without treating Acme/Test as an action.
+    if (timing >= 0 && fields.some(name => {
+      const [first, second] = name.split('/');
+      return fieldVerb.test(first) && (lifecycle.test(first) || (fieldVerb.test(second) && lifecycle.test(second)));
+    })) return null;
     const trailingReportFields = fields.length > 0 && timing > 0 && sentence.startsWith(prose.trimEnd())
       && reportIntent.test(prose.slice(0, timing))
       && /^after\s+(?:(?:a|each|every|the)\s+)?releases?:?\s*$/i.test(prose.slice(timing));
@@ -53,7 +58,8 @@ export function operatorScope(input: string) {
       const prefix = instruction.slice(0, end - name.length);
       const suffix = instruction.slice(end);
       const github = /^https:\/\/github\.com\//i.test(span);
-      const mode = /^[`)]?\s+(?:(?:output|display)\s+)?modes?\b/i.test(suffix) || modeList.test(prefix);
+      const mode = /^[`)]?\s+(?:(?:output|display)\s+)?modes?\b/i.test(suffix)
+        || modeList.test(prefix.replace(conjunction, ', '));
       if (!github && mode) return span;
       const output = /\bresults?\s+in\s+[`(]?$/i.test(prefix);
       if (!github && (output || (condition >= 0 && lifecycle.test(name)))) {
