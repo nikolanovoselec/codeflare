@@ -56,6 +56,13 @@ it('REQ-OPERATOR-238: separates the user-selected GitHub package from runtime ac
       assert.deepEqual(parse(`Create a private ${clause}https://github.com/acme/brief to report releases for owner/project. Read only.`), expected, clause);
     }
     assert.deepEqual(parse(`${ask} Operator  source:\tAcme/Brief`), expected);
+    const inline = 'Create a private Codeflare  Operator from https://github.com/acme/brief';
+    for (const alternative of ['or https://github.com/other/app', 'OR other/app', 'or from other/app', 'or use other/app',
+      'and other/app', 'other/app', '| https://github.com/other/app', 'or `other/app` to report releases for owner/project']) {
+      assert.equal(parse(`${inline} ${alternative}`), null, alternative);
+    }
+    assert.deepEqual(parse(`${inline} and report releases for https://github.com/owner/project`), expected);
+    assert.deepEqual(parse(`${inline} to monitor owner/project or owner/other`)?.repositories, ['owner/project', 'owner/other']);
     for (const invalid of ['Operator from acme/brief', 'Operator from https://github.com/ acme/brief',
       'Operator from https://github.com/acme/brief. Operator source: other/app', 'Operator  source acme/brief',
       'Operator  source: acme/brief. Operator source: other/app']) {
@@ -270,7 +277,7 @@ it('REQ-OPERATOR-226: Code and Vibe agree with the native agent on the submitted
   }
 });
 
-it('REQ-OPERATOR-233: packages tested local sources without Git or project execution and rejects changed inputs', async t => {
+it('REQ-OPERATOR-220: packages tested local sources without Git or project execution and rejects changed inputs', async t => {
   const { buildPrivateOperator } = await import('../../scripts/operator-package/private-build.mjs');
   const root = await mkdtemp(join(tmpdir(), 'private-operator-'));
   t.after(() => rm(root, { force: true, recursive: true }));

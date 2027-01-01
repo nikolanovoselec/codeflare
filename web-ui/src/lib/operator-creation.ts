@@ -19,8 +19,20 @@ export function operatorScope(input: string) {
   const githubSource = (field?.[1] ?? from?.[1])?.toLowerCase();
   if (githubSource && (!/^[a-z0-9][a-z0-9-]{0,38}\/[a-z0-9_.-]{1,100}$/.test(githubSource)
     || githubSource.endsWith('.') || githubSource.endsWith('.git'))) return null;
-  const text = field ? original.slice(0, field.index).trim() : from
-    ? `${prefix}operator${original.slice(prefix.length + from[0].length)}` : original;
+  const repositoryRef = /(?:^|[\s`(]|https:\/\/github\.com\/)([a-z0-9_-][a-z0-9_.-]*\/[a-z0-9_-][a-z0-9_.-]*)(?=$|[\s`,;:!?)])/gi;
+  let text = field ? original.slice(0, field.index).trim() : original;
+  if (from) {
+    if (field) return null;
+    const job = original.slice(prefix.length + from[0].length);
+    // A second repository separated only by punctuation or a conjunction is
+    // another package choice, not a job like “report releases for owner/repo”.
+    const next = job.search(repositoryRef);
+    if (next >= 0) {
+      const lead = job.slice(0, next);
+      if (/^\W*or\b/i.test(lead) || /^\W*(?:(?:and|or|from)\b\W*)*$/i.test(lead)) return null;
+    }
+    text = `${prefix}operator${job}`;
+  }
   // Any source clause left after consuming one is malformed or ambiguous. Never
   // let the destination collector turn an unconsumed source into runtime access.
   if (!text || /\boperator\s+(?:from|source)\b/i.test(text)) return null;
@@ -29,7 +41,6 @@ export function operatorScope(input: string) {
   const lifecycle = /\b(?:install\w*|configur\w*|enabl\w*|activat\w*|deploy\w*|start\w*|test\w*|run|runs|running|execut\w*)\b/i;
   const fieldVerb = /^(?:(?:build|download|install|deploy|start|test)(?:s|ing)?|(?:configur|enabl|activat|execut)(?:es?|ing)|run(?:s|ning)?|verify(?:ing)?)$/;
   const conditional = /\b(?:when|if|provided|as long as|subject to|after|until|once(?=\s+(?!and\b)\w))\b/i;
-  const repositoryRef = /(?:^|[\s`(]|https:\/\/github\.com\/)([a-z0-9_-][a-z0-9_.-]*\/[a-z0-9_-][a-z0-9_.-]*)(?=$|[\s`,;:!?)])/gi;
   const requestTarget = /(?:^|\s)(?:operator\s+for|repo(?:sitory)?|read|monitor)\s+[`(]?$/i;
   const reportTarget = /\b(?:reports?|when|if)\s+(?:there\s+(?:are|is)\s+)?(?:no\s+)?(?:releases?|issues?|pull requests?|updates?|changes?|results?)\s+(?:in|from|for|on)\s+(?:the\s+)?((?:github\s+)?repo(?:sitory)?\s+)?[`(]?$/i;
   // Treat conjunctions as list separators. A following instruction like “read owner/repo”

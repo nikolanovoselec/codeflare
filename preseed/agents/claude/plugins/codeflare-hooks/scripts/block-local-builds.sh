@@ -277,6 +277,8 @@ for pat in "${PATTERNS[@]}"; do
           } else if (c == quote) quote = ""
           else if (!quote && (c == "\047" || c == "\"")) quote = c
           boundary = !quote && c ~ /[[:space:];&|()<>]/
+          # An unquoted redirect ends the preceding argument even without a space.
+          if (!quote && c ~ /[<>]/) printf " "
           printf "%s", c
         }
         printf ";"

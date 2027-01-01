@@ -20,15 +20,20 @@ test('REQ-AGENT-052: both guards allow only managed Operator packaging', t => {
     ['node package.mjs --private', false], ['node ./package.mjs', false], ['npm run package', false],
     ['cd brief && node package.mjs --private', false], ['cd brief && npm run package', false],
     ['cd brief; node "./package.mjs"', false], ['cd brief && pnpm run package && echo done', false],
+    ['node "./package.mjs">build.log', false], ['cd brief && node "./package.mjs">build.log', false],
+    ['node package.mjs<input', false], ['cd brief && npm run package>>build.log', false],
+    ['cd brief && node /opt/codeflare/operator-package/private-build.mjs>/tmp/build.log', false],
+    ['echo \'cd brief && node "./package.mjs">build.log\'', true], ['node "./package.mjs>literal"', true],
+    ['node unrelated.mjs "./package.mjs">build.log', true],
     [`cd brief && node /opt/codeflare/operator-package/private-build.mjs ${digest}`, false],
     ['echo "cd brief && node package.mjs --private"', true], ["echo 'cd brief; npm run package'", true],
     [`node /opt/codeflare/operator-package/private-build.mjs ${digest}`, false], ['npm run build', false],
     ['node --test test.mjs', false], ['node unrelated.mjs', true]]) {
-    assert.equal(!localBuildBlockReason(command, fs, cwd), allowed, command);
+    const pi = !localBuildBlockReason(command, fs, cwd);
     const result = spawnSync('bash', [hook], { cwd, encoding: 'utf8', env: { ...process.env, LOCAL_BUILD_BYPASS_FILE: join(cwd, 'absent') },
       input: JSON.stringify({ tool_name: 'Bash', cwd, tool_input: { command } }) });
     assert.equal(result.status, 0, result.stderr);
-    assert.equal(!result.stdout.trim(), allowed, command);
+    assert.deepEqual({ pi, claude: !result.stdout.trim() }, { pi: allowed, claude: allowed }, command);
   }
   for (const args of [[], ['--help'], ['../compiler.mjs'], [digest, 'other.js']]) {
     const result = spawnSync(process.execPath, [wrapper, 'operator-build', ...args], { cwd, encoding: 'utf8' });

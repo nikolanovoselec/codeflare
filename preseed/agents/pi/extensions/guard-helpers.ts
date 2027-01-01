@@ -98,7 +98,7 @@ const CONTROL_WORDS = new Set(["if", "then", "elif", "else", "fi", "while", "unt
  * This is intentionally a boundary parser, not a shell evaluator: authoritative
  * repository and PR state still decide whether a parsed candidate matters.
  */
-export function executableShellCommands(command: string, preserveEmptyOperands = false): string[][] {
+export function executableShellCommands(command: string, preserveEmptyOperands = false, splitBeforeRedirect?: RegExp): string[][] {
   const commands: string[][] = [];
 
   const scan = (source: string): void => {
@@ -189,6 +189,9 @@ export function executableShellCommands(command: string, preserveEmptyOperands =
         index = end;
         continue;
       }
+      // Only the build guard needs the entrypoint separate from an attached
+      // redirect. Quoted and escaped characters were consumed above.
+      if ((char === "<" || char === ">") && splitBeforeRedirect?.test(word)) finishWord();
       // `&` is control syntax on its own, but is part of a descriptor
       // duplication when immediately preceded by `<` or `>` (for example
       // `2>&1`). Keep that form in one token so downstream policy can discard
@@ -363,6 +366,7 @@ function isDirectManagedCheck(words: string[]): boolean {
 }
 
 const LOCAL_CHECK_RUNNER = /^(?:pytest|vitest|tsc|eslint|oxlint|prettier|shellcheck|actionlint)(?:\.(?:[cm]?js|py))?$/u;
+const OPERATOR_PACKAGE_SCRIPT = /(?:^|\/)(?:package|private-build)\.mjs$/u;
 
 export function isLocalBuildCommand(command: string): boolean {
   // Non-shell ctx_* programs can launch subprocesses too. Preserve conservative
@@ -371,7 +375,7 @@ export function isLocalBuildCommand(command: string): boolean {
   if (/\b(?:exec|execSync|execFile|execFileSync|spawn|spawnSync|system|Popen)\s*\(/u.test(command)
     && (/\b(npm|pnpm|yarn|bun)\s+(run\s+)?(build|test|lint|typecheck|dev)\b/u.test(command)
       || /\b(pytest|vitest|go\s+test|swift\s+test|cargo\s+test|tsc|eslint|oxlint|prettier|shellcheck|actionlint|wrangler\s+dev)\b/u.test(command))) return true;
-  return executableShellCommands(command).some((words) => {
+  return executableShellCommands(command, false, OPERATOR_PACKAGE_SCRIPT).some((words) => {
     if (isDirectManagedCheck(words)) return true;
     const executable = shellCommandExecutable(words);
     if (!executable) return false;
@@ -430,7 +434,7 @@ export function isLocalBuildCommand(command: string): boolean {
         if (valueOptions.includes(option ?? "")) entrypointIndex += 1;
       }
       const entry = args[entrypointIndex]?.split("/").at(-1) ?? "";
-      return LOCAL_CHECK_RUNNER.test(entry) || (binary === "node" && ["package.mjs", "private-build.mjs"].includes(entry));
+      return LOCAL_CHECK_RUNNER.test(entry) || (binary === "node" && OPERATOR_PACKAGE_SCRIPT.test(entry));
     }
     // Metadata/data arguments are inert; substitutions were already parsed as
     // their own commands. Do not grant the same exemption to unknown wrappers.
