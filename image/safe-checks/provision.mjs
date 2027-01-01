@@ -2,7 +2,7 @@
 // no install CLI, command string, project script, registry or path override.
 import { createHash, randomUUID } from 'node:crypto';
 import { constants } from 'node:fs';
-import { chmod, lstat, mkdir, mkdtemp, open, readFile, readdir, realpath, rename, rm, statfs, writeFile } from 'node:fs/promises';
+import { link, lstat, mkdir, mkdtemp, open, readFile, readdir, realpath, rename, rm, rmdir, statfs, unlink, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
@@ -314,7 +314,52 @@ export async function planChecks(directory, mode) {
   return (await inspect(directory, mode)).plan;
 }
 
-// Stage all content first. On error roll back only our own unchanged writes.
+// Keep the creating descriptor open until settlement: the inode cannot be
+// recycled even if an editor saves identical bytes by replacing the file.
+async function ownsEdit(file, path, value) {
+  const current = await lstat(path, { bigint: true }).catch(optional);
+  if (!current?.isFile() || current.nlink !== 1n || current.size !== BigInt(value.length)) return false;
+  const owned = await file.stat({ bigint: true });
+  if (owned.dev !== current.dev || owned.ino !== current.ino) return false;
+  const bytes = Buffer.alloc(value.length + 1);
+  const { bytesRead } = await file.read(bytes, 0, bytes.length, 0);
+  return bytesRead === value.length && bytes.subarray(0, bytesRead).equals(value);
+}
+
+async function undoEdit({ file, path, value, original }) {
+  if (!await ownsEdit(file, path, value)) return;
+  if (original !== undefined) {
+    // Never reopen the public path for truncation after checking ownership.
+    const bytes = Buffer.from(original);
+    for (let offset = 0; offset < bytes.length;) {
+      const { bytesWritten } = await file.write(bytes, offset, bytes.length - offset, offset);
+      if (!bytesWritten) throw Error('Short write restoring project file');
+      offset += bytesWritten;
+    }
+    await file.truncate(bytes.length);
+    return;
+  }
+
+  // There is no conditional unlink by descriptor. Move the current entry
+  // aside on the same filesystem and recheck the file we actually captured.
+  const holding = await mkdtemp(`${path}.rollback-`);
+  const saved = join(holding, 'entry');
+  try { await rename(path, saved); }
+  catch (error) {
+    await rmdir(holding);
+    if (error.code !== 'ENOENT') throw error;
+    return;
+  }
+  try {
+    // link restores a raced replacement without overwriting a newer save.
+    if (!await ownsEdit(file, saved, value)) await link(saved, path);
+    await unlink(saved);
+  } catch (cause) {
+    throw Error(`File retained at ${saved}`, { cause });
+  }
+  await rmdir(holding);
+}
+
 async function apply(directory, files, edits, signal) {
   const written = [];
   try {
@@ -323,38 +368,39 @@ async function apply(directory, files, edits, signal) {
       const path = join(directory, name);
       if (await input(directory, name) !== files[name]) throw Error('Project changed during setup');
       signal.throwIfAborted();
-      if (files[name] === undefined) await writeFile(path, value, { flag: 'wx' });
-      else {
-        const temp = `${path}.${randomUUID()}.tmp`;
-        await writeFile(temp, value, { flag: 'wx', mode: 0o600 });
-        try {
-          await chmod(temp, (await lstat(path)).mode & 0o777);
-          if (await input(directory, name) !== files[name]) throw Error('Project changed during setup');
-          signal.throwIfAborted();
-          await rename(temp, path);
-        } finally { await rm(temp, { force: true }); }
+      const target = files[name] === undefined ? path : `${path}.${randomUUID()}.tmp`;
+      const file = await open(target, 'wx+', target === path ? 0o666 : 0o600);
+      const edit = { name, file, path: target, value: Buffer.from(value), original: undefined };
+      written.push(edit);
+      try { await writeFile(file, edit.value); }
+      catch (error) {
+        // A failed write can leave just a prefix in the exclusively created file.
+        edit.value = edit.value.subarray(0, (await file.stat()).size);
+        throw error;
       }
-      written.push(name);
       signal.throwIfAborted();
+      if (target !== path) {
+        await file.chmod((await lstat(path)).mode & 0o777);
+        if (!await ownsEdit(file, target, edit.value) || await input(directory, name) !== files[name]) throw Error('Project changed during setup');
+        signal.throwIfAborted();
+        await rename(target, path);
+        edit.path = path;
+        edit.original = files[name];
+        signal.throwIfAborted();
+      }
     }
   } catch (error) {
     const failures = [];
-    for (const name of written.reverse()) {
-      try {
-        const path = join(directory, name);
-        const current = await lstat(path).catch(optional);
-        if (!current?.isFile() || current.nlink !== 1 || current.size !== Buffer.byteLength(edits[name])) continue;
-        if (await input(directory, name) !== edits[name]) continue;
-        if (files[name] === undefined) await rm(path);
-        else await writeFile(path, files[name], { flag: constants.O_WRONLY | constants.O_TRUNC | constants.O_NOFOLLOW });
-      } catch (cause) {
-        failures.push(new Error(name, { cause }));
-      }
+    for (const edit of written.reverse()) {
+      try { await undoEdit(edit); }
+      catch (cause) { failures.push(new Error(`${edit.name}: ${cause.message}`, { cause })); }
     }
     if (failures.length) {
       throw new AggregateError(failures, `Could not roll back ${failures.map(e => e.message).join(', ')}`, { cause: error });
     }
     throw error;
+  } finally {
+    await Promise.all(written.map(edit => edit.file.close()));
   }
 }
 
