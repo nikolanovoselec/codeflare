@@ -1,9 +1,9 @@
 // Image-owned setup, separate from the bounded wrapper. There is deliberately
 // no install CLI, command string, project script, registry or path override.
-import { createHash, randomUUID } from 'node:crypto';
+import { createHash } from 'node:crypto';
 import { constants } from 'node:fs';
 import { link, lstat, mkdir, mkdtemp, open, readFile, readdir, realpath, rename, rm, rmdir, statfs, unlink, writeFile } from 'node:fs/promises';
-import { dirname, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { diskBudget, download, matchesPin, selectPackages, unpackPackages } from './packages.mjs';
@@ -19,7 +19,7 @@ const single = new Map([['ts-syntax', 'esbuild'], ['yaml', 'yaml'], ['oxlint', '
   ['prettier', 'prettier'], ['eslint', 'eslint']]);
 const testLibraries = /^(?:@testing-library\/|@solidjs\/(?:vite-plugin|testing-library)$|@cloudflare\/vitest-plugin$|@vitejs\/plugin-|vite-plugin-|@vitest\/(?:ui|browser)|vitest-|jsdom$|happy-dom$|typebox$|fast-check$|wrangler$|vite$|esbuild$|yaml$|sinon$|chai$|msw$)/u;
 
-async function input(dir, name) {
+async function input(dir, name, raw = false) {
   const path = join(dir, name);
   const file = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK).catch(optional);
   if (!file) return;
@@ -28,7 +28,7 @@ async function input(dir, name) {
     if (!info.isFile() || info.size > 8 * 1024 ** 2 || await realpath(`/proc/self/fd/${file.fd}`) !== path) throw Error(`Invalid ${name}`);
     const bytes = Buffer.alloc(info.size + 1);
     if ((await file.read(bytes)).bytesRead !== info.size) throw Error(`Changed ${name}`);
-    return bytes.toString('utf8', 0, info.size);
+    return raw ? bytes.subarray(0, info.size) : bytes.toString('utf8', 0, info.size);
   } finally { await file.close(); }
 }
 
@@ -314,93 +314,137 @@ export async function planChecks(directory, mode) {
   return (await inspect(directory, mode)).plan;
 }
 
-// Keep the creating descriptor open until settlement: the inode cannot be
-// recycled even if an editor saves identical bytes by replacing the file.
-async function ownsEdit(file, path, value) {
+// A private hard link pins each published inode through writer close. Never
+// infer ownership from a filename and matching text, or reuse a closed handle.
+async function ownsEdit(identity, path, value, links = 1n) {
   const current = await lstat(path, { bigint: true }).catch(optional);
-  if (!current?.isFile() || current.nlink !== 1n || current.size !== BigInt(value.length)) return false;
-  const owned = await file.stat({ bigint: true });
-  if (owned.dev !== current.dev || owned.ino !== current.ino) return false;
-  const bytes = Buffer.alloc(value.length + 1);
-  const { bytesRead } = await file.read(bytes, 0, bytes.length, 0);
-  return bytesRead === value.length && bytes.subarray(0, bytesRead).equals(value);
+  return current?.isFile() && current.dev === identity.dev && current.ino === identity.ino
+    && current.nlink === links && current.size === BigInt(value.length)
+    && (await input(dirname(path), basename(path), true))?.equals(value);
 }
 
-async function undoEdit({ file, path, value, original }) {
-  if (!await ownsEdit(file, path, value)) return;
-  if (original !== undefined) {
-    // Never reopen the public path for truncation after checking ownership.
-    const bytes = Buffer.from(original);
-    for (let offset = 0; offset < bytes.length;) {
-      const { bytesWritten } = await file.write(bytes, offset, bytes.length - offset, offset);
-      if (!bytesWritten) throw Error('Short write restoring project file');
-      offset += bytesWritten;
-    }
-    await file.truncate(bytes.length);
-    return;
-  }
-
-  // There is no conditional unlink by descriptor. Move the current entry
-  // aside on the same filesystem and recheck the file we actually captured.
-  const holding = await mkdtemp(`${path}.rollback-`);
-  const saved = join(holding, 'entry');
-  try { await rename(path, saved); }
-  catch (error) {
-    await rmdir(holding);
-    if (error.code !== 'ENOENT') throw error;
-    return;
-  }
+async function restore(saved, path) {
+  // An editor may already have saved again. Never truncate or rename over it.
   try {
-    // link restores a raced replacement without overwriting a newer save.
-    if (!await ownsEdit(file, saved, value)) await link(saved, path);
+    await link(saved, path);
     await unlink(saved);
   } catch (cause) {
-    throw Error(`File retained at ${saved}`, { cause });
+    throw Error(`File retained at ${saved}: ${cause.message}`, { cause });
   }
-  await rmdir(holding);
+}
+
+async function undoEdit(edit) {
+  const { identity, path, staged, value } = edit;
+  if (edit.published) {
+    if (!await ownsEdit(identity, path, value, 2n)) return;
+    // There is no conditional unlink. Check the entry actually displaced.
+    const moved = `${staged}.rollback`;
+    try { await rename(path, moved); }
+    catch (error) { return optional(error); }
+    try {
+      if (!await ownsEdit(identity, moved, value, 2n)) return restore(moved, path);
+      await unlink(moved);
+    } catch (cause) { throw Error(`File retained at ${moved}: ${cause.message}`, { cause }); }
+  }
+  if (!edit.saved) return;
+  // A concurrent save won publication. Only discard a verified, unchanged
+  // original; a different displaced entry must be restored or reported.
+  if (edit.verified && await lstat(path).catch(optional)) return;
+  const saved = edit.saved;
+  edit.saved = undefined;
+  await restore(saved, path);
 }
 
 async function apply(directory, files, edits, signal) {
-  const written = [];
+  signal.throwIfAborted();
+  if (!Object.keys(edits).length) return;
+  const work = await mkdtemp(join(directory, '.check-setup-'));
+  const changes = Object.entries(edits).map(([name, value]) => ({
+    path: join(directory, name), staged: join(work, name), value: Buffer.from(value),
+    original: files[name] === undefined ? undefined : Buffer.from(files[name]),
+  }));
+  const handles = [], failures = [];
   try {
-    signal.throwIfAborted();
-    for (const [name, value] of Object.entries(edits)) {
-      const path = join(directory, name);
-      if (await input(directory, name) !== files[name]) throw Error('Project changed during setup');
+    // Pin every destination before the first write. A lock can be replaced
+    // while the preceding manifest is still being staged.
+    for (const edit of changes) {
+      if (!edit.original) continue;
+      const source = await open(edit.path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+      handles.push(source);
+      edit.prior = await source.stat({ bigint: true });
+      if (!await ownsEdit(edit.prior, edit.path, edit.original)) throw Error('Project changed during setup');
+    }
+    for (const edit of changes) {
       signal.throwIfAborted();
-      const target = files[name] === undefined ? path : `${path}.${randomUUID()}.tmp`;
-      const file = await open(target, 'wx+', target === path ? 0o666 : 0o600);
-      const edit = { name, file, path: target, value: Buffer.from(value), original: undefined };
-      written.push(edit);
-      try { await writeFile(file, edit.value); }
-      catch (error) {
-        // A failed write can leave just a prefix in the exclusively created file.
-        edit.value = edit.value.subarray(0, (await file.stat()).size);
-        throw error;
+      const { path, staged, value, prior, original } = edit;
+      const file = await open(staged, 'wx+', prior ? 0o600 : 0o666);
+      handles.push(file);
+      edit.identity = await file.stat({ bigint: true });
+      try { await writeFile(file, value); }
+      catch (cause) {
+        // Only a matching prefix of a failed write belongs to setup.
+        edit.value = value.subarray(0, (await file.stat()).size);
+        throw cause;
       }
       signal.throwIfAborted();
-      if (target !== path) {
-        await file.chmod((await lstat(path)).mode & 0o777);
-        if (!await ownsEdit(file, target, edit.value) || await input(directory, name) !== files[name]) throw Error('Project changed during setup');
+      if (!await ownsEdit(edit.identity, staged, value)) throw Error('Project changed during setup');
+      if (prior) {
+        await file.chmod(Number(prior.mode & 0o777n));
+        if (!await ownsEdit(prior, path, original)) throw Error('Project changed during setup');
         signal.throwIfAborted();
-        await rename(target, path);
-        edit.path = path;
-        edit.original = files[name];
-        signal.throwIfAborted();
+        const saved = `${staged}.original`;
+        await rename(path, saved);
+        edit.saved = saved;
+        if (!await ownsEdit(prior, saved, original)) throw Error('Project changed during setup');
+        edit.verified = true;
       }
+      signal.throwIfAborted();
+      await link(staged, path);
+      edit.published = true;
+      signal.throwIfAborted();
     }
-  } catch (error) {
-    const failures = [];
-    for (const edit of written.reverse()) {
-      try { await undoEdit(edit); }
-      catch (cause) { failures.push(new Error(`${edit.name}: ${cause.message}`, { cause })); }
+  } catch (cause) { failures.push(cause); }
+
+  // Finish all writers before committing any edit. A delayed write failure
+  // still needs the originals, and must not hide an earlier cancellation.
+  for (const file of handles) {
+    try { await file.close(); }
+    catch (cause) { failures.push(cause); }
+  }
+  if (!failures.length) {
+    try {
+      for (const edit of changes) {
+        if (!await ownsEdit(edit.identity, edit.path, edit.value, 2n)
+          || (edit.saved && !await ownsEdit(edit.prior, edit.saved, edit.original))) throw Error('Project changed during setup');
+      }
+      signal.throwIfAborted();
+    } catch (cause) { failures.push(cause); }
+  }
+  const rollback = failures.length > 0;
+  for (const edit of changes.reverse()) {
+    if (!edit.identity) continue;
+    try {
+      if (rollback) await undoEdit(edit);
+      if (edit.saved) {
+        if (rollback && !await ownsEdit(edit.prior, edit.saved, edit.original)) throw Error('Original changed');
+        await unlink(edit.saved);
+      }
+    } catch (cause) {
+      const recovery = edit.saved ? `; original retained at ${edit.saved}` : '';
+      failures.push(new Error(`${edit.path}: ${cause.message}${recovery}`, { cause }));
     }
-    if (failures.length) {
-      throw new AggregateError(failures, `Could not roll back ${failures.map(e => e.message).join(', ')}`, { cause: error });
-    }
-    throw error;
-  } finally {
-    await Promise.all(written.map(edit => edit.file.close()));
+    try {
+      const current = await lstat(edit.staged, { bigint: true }).catch(optional);
+      if (current?.dev !== edit.identity.dev || current.ino !== edit.identity.ino) continue;
+      if (current.nlink > 1n || await ownsEdit(edit.identity, edit.staged, edit.value)) await unlink(edit.staged);
+    } catch (cause) { failures.push(cause); }
+  }
+  try { await rmdir(work); }
+  catch (cause) { if (cause.code !== 'ENOTEMPTY') failures.push(cause); }
+  if (failures.length === 1) throw failures[0];
+  if (failures.length) {
+    const details = failures.map(e => e?.message ?? String(e)).join('; ');
+    throw new AggregateError(failures, `Setup failed: ${details}`, { cause: failures[0] });
   }
 }
 
@@ -418,14 +462,21 @@ export async function prepareChecks(approved, signal, fetchArchive = download) {
   }
   await sessionDirectory(cache, true);
   const stage = await mkdtemp(join(cache, 'partial-'));
+  let owned = stage;
   try {
     if (pin) await unpackNative(stage, mode, pin, signal, fetchArchive);
     else await unpackPackages(stage, entries, plan.peakMiB, signal, fetchArchive);
     if ((await planChecks(directory, mode)).id !== id) throw Error('Project changed during download');
     signal.throwIfAborted();
     await rename(stage, destination);
-    try { await apply(directory, files, edits, signal); }
-    catch (error) { await rm(destination, { recursive: true, force: true }); throw error; }
+    owned = destination;
+    await apply(directory, files, edits, signal);
     return destination;
-  } finally { await rm(stage, { recursive: true, force: true }); }
+  } catch (error) {
+    try { await rm(owned, { recursive: true, force: true }); }
+    catch (cleanup) {
+      throw new AggregateError([error, cleanup], `${error?.message ?? error}; ${cleanup.message}`, { cause: error });
+    }
+    throw error;
+  }
 }

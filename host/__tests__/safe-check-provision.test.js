@@ -419,18 +419,17 @@ test('REQ-AGENT-369: a prepared plugin no longer qualifies if its shared project
   assert.equal(await findPrepared(dir, 'node-test'), prefix);
 });
 
-// Abort after the filesystem has accepted a real write, before the next await
-// in the transaction. No timers or races with the filesystem watcher.
+// Abort after the real staged write or the named file's publication, before
+// control returns to setup. No timers or races with the filesystem watcher.
 async function cancelOnWrite(t, dir, file, plan, fetchArchive, beforeAbort, expected = { name: 'AbortError' }) {
   const controller = new AbortController();
-  const write = fs.writeFile;
-  const hook = t.mock.method(fs, 'writeFile', async (destination, ...args) => {
-    await write(destination, ...args);
-    const path = typeof destination === 'string' ? destination : await fs.realpath(`/proc/self/fd/${destination.fd}`);
-    if (file === undefined ? path.startsWith(`${dir}/`) : path === join(dir, file)) {
-      beforeAbort?.(path);
-      controller.abort();
-    }
+  const operation = file ? 'link' : 'writeFile';
+  const perform = fs[operation];
+  const hook = t.mock.method(fs, operation, async (source, destination, ...args) => {
+    await perform(source, destination, ...args);
+    if (controller.signal.aborted || (file && destination !== join(dir, file))) return;
+    beforeAbort?.(file ? destination : await fs.realpath(`/proc/self/fd/${source.fd}`));
+    controller.abort();
   });
   syncBuiltinESMExports();
   try {
@@ -505,12 +504,51 @@ for (const name of ['package-lock.json', 'package.json']) {
   });
 }
 
-test('REQ-AGENT-369: cancellation cannot delete a replacement of the staged manifest', async t => {
+for (const timing of ['staging', 'staging an earlier file', 'displacement', 'publication']) {
+  test(`REQ-AGENT-369: an editor save of the destination survives ${timing}`, async t => {
+    const { dir, original } = await manifestAndLockEdits(t);
+    const existingLock = timing === 'staging an earlier file';
+    if (existingLock) json(dir, 'package-lock.json', { lockfileVersion: 3, packages: { '': { name: 'existing' } } });
+    const plan = await planChecks(dir, 'vitest');
+    const before = readdirSync(dir).sort();
+    const path = join(dir, existingLock ? 'package-lock.json' : 'package.json');
+    const contents = timing === 'publication' ? '{"name":"later save"}' : readFileSync(path, 'utf8');
+    let identity;
+    const save = () => { identity ??= replaceFile(path, contents); };
+    const { writeFile, rename, link } = fs;
+    const hooks = [
+      t.mock.method(fs, 'writeFile', async (...args) => {
+        await writeFile(...args);
+        if (timing === 'staging' || existingLock) save();
+      }),
+      t.mock.method(fs, 'rename', (from, to) => {
+        if (timing === 'displacement' && from === path) save();
+        return rename(from, to);
+      }),
+      t.mock.method(fs, 'link', (from, to) => {
+        if (timing === 'publication' && to === path) save();
+        return link(from, to);
+      }),
+    ];
+    syncBuiltinESMExports();
+    try { await assert.rejects(prepareChecks(plan, undefined, offline), /changed|EEXIST/i); }
+    finally {
+      for (const hook of hooks) hook.mock.restore();
+      syncBuiltinESMExports();
+    }
+    assert.equal(statSync(path, { bigint: true }).ino, identity);
+    assert.equal(readFileSync(path, 'utf8'), contents);
+    if (existingLock) assert.equal(readFileSync(join(dir, 'package.json'), 'utf8'), original);
+    assert.deepEqual(readdirSync(dir).sort(), before);
+  });
+}
+
+for (const save of [replaceFile, writeFileSync]) test(`REQ-AGENT-369: cancellation cannot delete a replacement of the staged manifest (${save.name})`, async t => {
   const { dir, original, plan } = await manifestAndLockEdits(t);
   let staged;
   await cancelOnWrite(t, dir, undefined, plan, offline, path => {
     staged = path;
-    replaceFile(path, 'editor data');
+    save(path, 'editor data');
   });
   assert.equal(readFileSync(staged, 'utf8'), 'editor data');
   assert.equal(readFileSync(join(dir, 'package.json'), 'utf8'), original);
@@ -519,18 +557,18 @@ test('REQ-AGENT-369: cancellation cannot delete a replacement of the staged mani
 
 // Race an editor with the first operation that would remove the lock from
 // the project, after any preflight reads, without depending on timer ordering.
-async function duringLockRemoval(t, dir, action, run) {
-  const hooks = ['rm', 'rename'].map(operation => {
-    const perform = fs[operation];
-    return t.mock.method(fs, operation, (path, ...args) => {
-      if (path === join(dir, 'package-lock.json')) action(path);
-      return perform(path, ...args);
-    });
+async function duringLockRemoval(t, dir, action, run, afterMove) {
+  const rename = fs.rename;
+  const hook = t.mock.method(fs, 'rename', async (from, to) => {
+    if (from !== join(dir, 'package-lock.json')) return rename(from, to);
+    action(from);
+    await rename(from, to);
+    afterMove?.(to);
   });
   syncBuiltinESMExports();
   try { await run(); }
   finally {
-    for (const hook of hooks) hook.mock.restore();
+    hook.mock.restore();
     syncBuiltinESMExports();
   }
 }
@@ -548,29 +586,51 @@ test('REQ-AGENT-369: a lock swapped during rollback survives at its original pat
   assert.deepEqual(readdirSync(dir).sort(), ['node_modules', 'package-lock.json', 'package.json']);
 });
 
-test('REQ-AGENT-369: rollback never overwrites a second editor save while recovering a swapped lock', async t => {
-  const { dir, original, plan } = await manifestAndLockEdits(t);
-  const lock = join(dir, 'package-lock.json');
-  let saved;
-  const link = fs.link;
-  const hook = t.mock.method(fs, 'link', (from, to) => {
-    if (to === lock) {
-      saved = from;
-      writeFileSync(lock, 'second save', { flag: 'wx' });
+// Report a delayed write error only after the actual descriptor is closed.
+async function failingWriterClose(t, name, run) {
+  const open = fs.open;
+  const hook = t.mock.method(fs, 'open', async (path, flags, ...args) => {
+    const file = await open(path, flags, ...args);
+    if (path.endsWith(`/${name}`) && String(flags).includes('w')) {
+      const close = file.close.bind(file);
+      t.mock.method(file, 'close', async () => {
+        await close();
+        throw Error(`delayed write failure: ${name}`);
+      });
     }
-    return link(from, to);
+    return file;
   });
-  try {
-    await duringLockRemoval(t, dir, path => replaceFile(path, 'first save'),
-      () => cancelOnWrite(t, dir, 'package-lock.json', plan, offline, undefined, error => {
-        assert.equal(error.cause?.name, 'AbortError');
-        assert.ok(saved && error.message.includes(saved), 'report where the displaced edit can be recovered');
-        return true;
-      }));
-  } finally {
+  syncBuiltinESMExports();
+  try { await run(); }
+  finally {
     hook.mock.restore();
     syncBuiltinESMExports();
   }
+}
+
+test('REQ-AGENT-369: a writer close failure undoes otherwise successful edits', async t => {
+  const { dir, original, plan } = await manifestAndLockEdits(t);
+  await failingWriterClose(t, 'package-lock.json', () => assert.rejects(prepareChecks(plan, undefined, offline), /delayed write failure/));
+  assert.equal(readFileSync(join(dir, 'package.json'), 'utf8'), original);
+  assert.deepEqual(readdirSync(dir).sort(), ['node_modules', 'package.json']);
+});
+
+for (const closeFails of [false, true]) test(`REQ-AGENT-369: rollback never overwrites a second editor save while recovering a swapped lock (close failure=${closeFails})`, async t => {
+  const { dir, original, plan } = await manifestAndLockEdits(t);
+  const lock = join(dir, 'package-lock.json');
+  let saved;
+  const recover = () => duringLockRemoval(t, dir, path => replaceFile(path, 'first save'),
+    () => cancelOnWrite(t, dir, 'package-lock.json', plan, offline, undefined, error => {
+      assert.equal(error.cause?.name, 'AbortError');
+      assert.ok(saved && error.message.includes(saved), 'report where the displaced edit can be recovered');
+      if (closeFails) assert.match(error.message, /delayed write failure/);
+      return true;
+    }), displaced => {
+      saved = displaced;
+      writeFileSync(lock, 'second save', { flag: 'wx' });
+    });
+  if (closeFails) await failingWriterClose(t, 'package-lock.json', recover);
+  else await recover();
   assert.equal(readFileSync(lock, 'utf8'), 'second save');
   assert.equal(readFileSync(join(dir, 'package.json'), 'utf8'), original);
   assert.equal(readFileSync(saved, 'utf8'), 'first save');
@@ -616,6 +676,26 @@ for (const partial of [false, true]) test(`REQ-AGENT-369: configuration only use
   await cancelOnWrite(t, dir, 'vitest.config.mjs', plan, download);
   assert.equal(existsSync(config), false);
   assert.equal(await findPrepared(dir, 'vitest'), undefined);
+  if (partial) {
+    // A second cleanup error must not mask the failed configuration write.
+    const remove = fs.rm;
+    const hook = t.mock.method(fs, 'rm', async (path, options) => {
+      await remove(path, options);
+      if (options?.recursive && !path.includes('/partial-')) throw Error('tool cleanup failure');
+    });
+    try {
+      await failingWriterClose(t, 'vitest.config.mjs', () => assert.rejects(prepareChecks(plan, undefined, download), error => {
+        assert.match(error.cause?.message, /delayed write failure/);
+        assert.match(error.message, /tool cleanup failure/);
+        return true;
+      }));
+    } finally {
+      hook.mock.restore();
+      syncBuiltinESMExports();
+    }
+    assert.equal(existsSync(config), false);
+    assert.equal(await findPrepared(dir, 'vitest'), undefined);
+  }
   const prefix = await prepareChecks(plan, undefined, download);
   if (prefix) t.after(() => rmSync(prefix, { recursive: true, force: true }));
   assert.equal(Boolean(prefix), partial);
