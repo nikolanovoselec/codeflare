@@ -3,7 +3,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { constants } from 'node:fs';
 import { chmod, lstat, mkdir, mkdtemp, open, readFile, readdir, realpath, rename, rm, statfs, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { diskBudget, download, matchesPin, selectPackages, unpackPackages } from './packages.mjs';
@@ -86,37 +86,46 @@ async function defaults(name) {
   return metadata('lint-lock.json', 'image/oxlint/package-lock.json');
 }
 
-function declare(manifest, lock, name, pins) {
-  const spec = pins.packages[`node_modules/${name}`].version;
+function addPin(lock, name, pins, development) {
   // Preserve all platform variants in the repository lock. Only Linux/glibc
   // packages will be provisioned. Don't rewrite an existing dependency graph.
   for (const [path, entry] of selectPackages(pins, [name], true)) {
     const existing = lock.packages[path];
     if (existing && existing.integrity !== entry.integrity) throw Error(`Resolve conflicting ${name} lock versions in CI`);
-    if (!existing) lock.packages[path] = { ...entry, dev: true };
+    if (!existing) lock.packages[path] = { ...entry, dev: development || undefined };
   }
-  manifest.devDependencies = { ...manifest.devDependencies, [name]: spec };
-  lock.packages[''].devDependencies = { ...manifest.devDependencies };
 }
 
-async function testSetup(directory, manifest, lock, declared, edits) {
-  const files = await readdir(directory);
-  const workers = declared['@cloudflare/vitest-plugin'] || files.some(f => /^wrangler\.(?:toml|jsonc?)$/u.test(f));
+async function testSetup(files, manifest, lock, declared, edits, missingLock, wrangler) {
+  const workers = declared['@cloudflare/vitest-plugin'] || wrangler;
   const solid = declared['@solidjs/vite-plugin'] || declared['solid-js'];
   const config = files.some(f => /^(?:vite|vitest)\.config\.[cm]?[jt]s$/u.test(f));
   if (workers && solid && !config) throw Error('Select the package owning the Workers or Solid checks');
   const pins = await defaults(solid ? '@solidjs/vite-plugin' : 'vitest');
+  if (missingLock) {
+    // Reconstruct only from reviewed pins, never from an installed version or
+    // a registry range lookup. Runtime dependencies win for shared packages.
+    for (const field of ['dependencies', 'devDependencies']) {
+      if (!manifest[field]) continue;
+      for (const [name, spec] of Object.entries(manifest[field])) {
+        if (!matchesPin(pins.packages[`node_modules/${name}`], spec)) throw Error(`No compatible reviewed pin for ${name}; resolve in CI`);
+        addPin(lock, name, pins, field === 'devDependencies');
+      }
+      lock.packages[''][field] = manifest[field];
+    }
+  }
   const required = ['vitest'];
   if (workers) required.push('@cloudflare/vitest-plugin', 'wrangler');
   if (solid) required.push('@solidjs/vite-plugin', 'jsdom');
   for (const name of required) {
-    if (declared[name]) continue;
-    declare(manifest, lock, name, pins);
+    if (Object.hasOwn(declared, name)) continue;
+    addPin(lock, name, pins, true);
+    manifest.devDependencies = { ...manifest.devDependencies, [name]: pins.packages[`node_modules/${name}`].version };
+    lock.packages[''].devDependencies = manifest.devDependencies;
     edits['package.json'] = encode(manifest);
-    edits['package-lock.json'] = encode(lock);
   }
+  if (missingLock || edits['package.json']) edits['package-lock.json'] = encode(lock);
   if (!config && (workers || solid)) {
-    const wrangler = files.find(f => /^wrangler\.(?:toml|jsonc?)$/u.test(f));
     const options = wrangler ? `{ wrangler: { configPath: './${wrangler}' } }` : '{}';
     edits['vitest.config.mjs'] = workers
       ? `import { cloudflareTest } from '@cloudflare/vitest-plugin';\nexport default { plugins: [cloudflareTest(${options})] };\n`
@@ -133,11 +142,12 @@ async function packagePlan(directory, mode, files, edits) {
   if (!object(manifest) || ['devDependencies', 'dependencies', 'optionalDependencies', 'peerDependencies']
     .some(field => Object.hasOwn(manifest, field) && !object(manifest[field]))) throw Error('Invalid npm manifest');
   const declared = { ...manifest.devDependencies, ...manifest.dependencies };
-  const lock = files['package-lock.json'] === undefined
+  const missingLock = files['package-lock.json'] === undefined;
+  const lock = missingLock
     ? { name: manifest.name, version: manifest.version, lockfileVersion: 3, requires: true,
       packages: { '': { name: manifest.name, version: manifest.version } } } : JSON.parse(files['package-lock.json']);
   const local = single.get(mode);
-  if (local && !files['package-lock.json']) {
+  if (local && missingLock) {
     // A compatible installation is usable offline. Never turn its version into
     // a download pin or evaluate its entry point while checking availability.
     const path = `node_modules/${local}/package.json`;
@@ -150,25 +160,68 @@ async function packagePlan(directory, mode, files, edits) {
     if (mode === 'eslint') throw Error('ESLint requires a declared project dependency and lock');
     return { roots: [local], lock: await defaults(local) };
   }
-  if (mode === 'vitest' && !files['package.json']) return { roots: ['vitest', 'typebox'], lock: await defaults('vitest') };
   if (lock?.lockfileVersion !== 3 || !object(lock.packages) || !object(lock.packages[''])) throw Error('A matching npm v3 lock is required');
-  const locked = { ...lock.packages[''].devDependencies, ...lock.packages[''].dependencies };
-  for (const [name, spec] of Object.entries(declared)) {
-    if (spec !== locked[name] || !matchesPin(lock.packages[`node_modules/${name}`], spec)) throw Error('Missing or inconsistent project lock; resolve in CI');
+  if (!missingLock || mode !== 'vitest') {
+    const locked = { ...lock.packages[''].devDependencies, ...lock.packages[''].dependencies };
+    for (const [name, spec] of Object.entries(declared)) {
+      if (spec !== locked[name] || !matchesPin(lock.packages[`node_modules/${name}`], spec)) throw Error('Missing or inconsistent project lock; resolve in CI');
+    }
   }
   if (local) return { roots: [local], lock };
   if (mode === 'vitest') {
-    if (!files['package-lock.json'] && (manifest.peerDependencies || manifest.optionalDependencies)) {
+    const names = await readdir(directory);
+    const wrangler = names.find(f => /^wrangler\.(?:toml|jsonc?)$/u.test(f));
+    if (!files['package.json'] && !wrangler) return { roots: ['vitest', 'typebox'], lock: await defaults('vitest') };
+    if (missingLock && (manifest.peerDependencies || manifest.optionalDependencies)) {
       throw Error('Resolve existing optional or peer dependencies in the project lock first');
     }
-    if (!files['package-lock.json'] && (manifest.workspaces || manifest.packageManager && !manifest.packageManager.startsWith('npm@')
-      || (await readdir(directory)).some(f => ['bun.lock', 'bun.lockb', 'pnpm-lock.yaml', 'yarn.lock'].includes(f)))) {
+    if (missingLock && (manifest.workspaces || manifest.packageManager && !manifest.packageManager.startsWith('npm@')
+      || names.some(f => ['bun.lock', 'bun.lockb', 'pnpm-lock.yaml', 'yarn.lock', 'npm-shrinkwrap.json', 'package-lock.json'].includes(f)))) {
       throw Error('Do not introduce a second package manager; use project CI');
     }
-    await testSetup(directory, manifest, lock, declared, edits);
+    await testSetup(names, manifest, lock, declared, edits, missingLock, wrangler);
   }
   return { roots: [...new Set([...(mode === 'vitest' ? ['vitest'] : []), ...Object.keys(manifest.dependencies ?? {}),
     ...Object.keys(manifest.devDependencies ?? {}).filter(name => testLibraries.test(name))])], lock };
+}
+
+// Use only the hoists the wrapper can select. A package that would shadow
+// preparation with an incompatible copy is a conflict, not a missing tool.
+async function projectPackages(directory, mode, roots, lock) {
+  const selected = selectPackages(lock, roots);
+  if (!selected.size) return { entries: selected };
+  const locations = [directory];
+  for (let dir = directory; ; dir = dirname(dir)) {
+    if (await lstat(join(dir, '.git')).catch(optional)) break;
+    if (dirname(dir) === dir) { locations.length = 1; break; }
+    locations.push(dirname(dir));
+  }
+  const provided = new Map();
+  const analyzer = single.has(mode) && !['yaml', 'ts-syntax'].includes(mode);
+  for (const dir of locations) {
+    const modules = join(dir, 'node_modules');
+    if (!await lstat(modules).catch(optional)) continue;
+    if (await realpath(modules) !== modules) throw Error('Unsafe project dependencies');
+    for (const [path, entry] of selected) {
+      const name = path.slice('node_modules/'.length);
+      if (provided.has(path) || name.includes('/node_modules/')) continue;
+      if (single.has(mode) && name !== single.get(mode)) continue;
+      if (name === 'vitest' && dir !== directory && !lock.packages[''].devDependencies?.vitest && !lock.packages[''].dependencies?.vitest) continue;
+      const installed = await lstat(join(dir, path)).catch(optional);
+      const bin = analyzer && await lstat(join(modules, '.bin', mode)).catch(optional);
+      if (!installed && !bin) continue;
+      const raw = installed?.isDirectory() && await input(dir, `${path}/package.json`);
+      const pkg = raw && JSON.parse(raw);
+      if (!pkg || pkg.name !== (entry.name ?? name) || pkg.version !== entry.version || (analyzer && !bin)) {
+        throw Error(`Conflicting project installation of ${name}; resolve in CI`);
+      }
+      provided.set(path, dir);
+    }
+  }
+  // An installed package supplies its own subtree. A missing plugin may also
+  // share a compatible dependency with it, so prune at each supplied edge.
+  const entries = provided.size ? selectPackages(lock, roots, false, provided) : selected;
+  return { entries, provided };
 }
 
 async function inspect(directory, mode) {
@@ -178,23 +231,33 @@ async function inspect(directory, mode) {
   const edits = {};
   const pin = ['shellcheck', 'actionlint'].includes(mode) ? await nativeTool(mode) : undefined;
   const { roots, lock } = pin ? { roots: [] } : await packagePlan(directory, mode, files, edits);
-  const entries = pin ? new Map() : selectPackages(lock, roots);
-  const tools = pin ? [`${mode}@${pin.version}`] : roots.map(name => `${name}@${entries.get(`node_modules/${name}`).version}`);
-  let installed = !pin;
-  for (const name of roots) {
-    const path = join(directory, 'node_modules', name, 'package.json');
-    if (await realpath(path).catch(optional) !== path) { installed = false; break; }
-    const manifest = JSON.parse(await input(directory, `node_modules/${name}/package.json`));
-    const entry = entries.get(`node_modules/${name}`);
-    if (manifest.name !== (entry.name ?? name) || manifest.version !== entry.version) { installed = false; break; }
+  const { entries, provided } = pin ? { entries: new Map() } : await projectPackages(directory, mode, roots, lock);
+  const final = { ...files };
+  for (const name of ['package.json', 'package-lock.json']) if (edits[name]) final[name] = edits[name];
+  const destination = prefix(directory, mode, final);
+  const prepared = await sessionDirectory(cache) && await sessionDirectory(destination);
+  if (prepared) {
+    // A mixed preparation may have relied on a shared project dependency
+    // which has since been removed. Do not approve a repair on a partial tree.
+    for (const [path, entry] of entries) {
+      const raw = await input(destination, `${path}/package.json`);
+      const pkg = raw && JSON.parse(raw);
+      if (pkg?.name !== (entry.name ?? path.split('node_modules/').at(-1)) || pkg.version !== entry.version) {
+        throw Error('Project installation changed or preparation incomplete; resolve in CI');
+      }
+    }
+    entries.clear();
   }
-  const ready = !Object.keys(edits).length && (installed || Boolean(await findPrepared(directory, mode)));
-  const peakMiB = ready ? 0 : pin ? 40 : diskBudget(entries);
+  const tools = prepared ? [] : pin ? [`${mode}@${pin.version}`] : roots
+    .filter(name => entries.has(`node_modules/${name}`)).map(name => `${name}@${entries.get(`node_modules/${name}`).version}`);
+  const ready = !Object.keys(edits).length && !tools.length;
+  const peakMiB = !tools.length ? 0 : pin ? 40 : diskBudget(entries);
   const disk = await statfs('/tmp');
   const freeMiB = Math.floor(disk.bsize * disk.bavail / 1024 ** 2);
   if (!ready && (peakMiB > freeMiB || disk.ffree < entries.size * 16)) throw Error(`Insufficient disk space: ${peakMiB} MiB required, ${freeMiB} MiB free or too few inodes`);
-  const id = hash([directory, mode, files, edits, pin, [...entries], peakMiB]);
-  return { files, edits, entries, pin, plan: { directory, mode, id, ready, tools, edits: Object.keys(edits), peakMiB, freeMiB } };
+  const id = hash([directory, mode, files, edits, pin, [...entries], provided && [...provided], prepared, peakMiB]);
+  return { files, edits, entries, pin, prepared, destination,
+    plan: { directory, mode, id, ready, tools, edits: Object.keys(edits), peakMiB, freeMiB } };
 }
 
 export async function planChecks(directory, mode) {
@@ -235,8 +298,13 @@ export async function prepareChecks(approved, signal, fetchArchive = download) {
   signal = signal ? AbortSignal.any([signal, deadline]) : deadline;
   signal.throwIfAborted();
   const { directory, mode, id } = approved;
-  const { plan, entries, files, edits, pin } = await inspect(directory, mode);
+  const { plan, entries, files, edits, pin, prepared, destination } = await inspect(directory, mode);
   if (plan.id !== id || plan.ready) throw Error('Plan changed; check the current requirements');
+  signal.throwIfAborted();
+  if (!plan.tools.length) {
+    await apply(directory, files, edits);
+    return prepared ? destination : undefined;
+  }
   await sessionDirectory(cache, true);
   const stage = await mkdtemp(join(cache, 'partial-'));
   try {
@@ -244,9 +312,6 @@ export async function prepareChecks(approved, signal, fetchArchive = download) {
     else await unpackPackages(stage, entries, plan.peakMiB, signal, fetchArchive);
     if ((await planChecks(directory, mode)).id !== id) throw Error('Project changed during download');
     signal.throwIfAborted();
-    const final = { ...files };
-    for (const name of ['package.json', 'package-lock.json']) if (edits[name]) final[name] = edits[name];
-    const destination = prefix(directory, mode, final);
     await rename(stage, destination);
     try { await apply(directory, files, edits); }
     catch (error) { await rm(destination, { recursive: true, force: true }); throw error; }

@@ -34,7 +34,7 @@ function lockedFixture(t) {
   return { dir, bytes, marker };
 }
 
-test('REQ-AGENT-192: detects Workers and Solid test packages without loading project code or requesting unrelated tools', async t => {
+test('REQ-AGENT-369: detects Workers and Solid test packages without loading project code or requesting unrelated tools', async t => {
   for (const [name, required, excluded] of [
     ['.', ['vitest', 'wrangler', '@cloudflare/vitest-plugin'], ['jsdom', 'knip', 'oxlint']],
     ['web-ui', ['vitest', '@solidjs/vite-plugin', 'jsdom', 'vitest-jest-dom'], ['wrangler', 'knip', 'oxlint']],
@@ -53,7 +53,7 @@ test('REQ-AGENT-192: detects Workers and Solid test packages without loading pro
   }
 });
 
-test('REQ-AGENT-192: proposes missing repository declarations and locks without changing tracked files before consent', async t => {
+test('REQ-AGENT-369: proposes missing repository declarations and locks without changing tracked files before consent', async t => {
   const dir = project(t);
   json(dir, 'package.json', { name: 'tiny', private: true, scripts: { start: 'existing' } });
   const plan = await planChecks(dir, 'vitest');
@@ -65,7 +65,7 @@ test('REQ-AGENT-192: proposes missing repository declarations and locks without 
   assert.deepEqual(readdirSync(dir), ['package.json']);
 });
 
-test('REQ-AGENT-192: standalone checks need no repository writes and reject unspecified tools', async t => {
+test('REQ-AGENT-369: standalone checks need no repository writes and reject unspecified tools', async t => {
   const dir = project(t);
   for (const mode of ['shellcheck', 'actionlint', 'oxlint', 'biome', 'prettier', 'yaml', 'ts-syntax', 'vitest']) {
     const plan = await planChecks(dir, mode);
@@ -78,7 +78,7 @@ test('REQ-AGENT-192: standalone checks need no repository writes and reject unsp
   assert.deepEqual(readdirSync(dir), []);
 });
 
-test('REQ-AGENT-192: prepared tools are project-bound, script-free, reusable and confined to disk-backed /tmp', async t => {
+test('REQ-AGENT-369: prepared tools are project-bound, script-free, reusable and confined to disk-backed /tmp', async t => {
   const { dir, bytes, marker } = lockedFixture(t);
   const plan = await planChecks(dir, 'yaml');
   const prefix = await prepareChecks(plan, undefined, async () => bytes);
@@ -94,7 +94,7 @@ test('REQ-AGENT-192: prepared tools are project-bound, script-free, reusable and
   assert.equal(await findPrepared(dir, 'yaml'), undefined);
 });
 
-test('REQ-AGENT-192: Node test imports use approved packages, prefer local exports and reject outside links', async t => {
+test('REQ-AGENT-369: Node test imports use approved packages, prefer local exports and reject outside links', async t => {
   const { dir, bytes } = lockedFixture(t);
   const plan = await planChecks(dir, 'node-test');
   const prefix = await prepareChecks(plan, undefined, async () => bytes);
@@ -120,7 +120,7 @@ test('REQ-AGENT-192: Node test imports use approved packages, prefer local expor
   assert.throws(run, /outside the repository/);
 });
 
-test('REQ-AGENT-192: stale or cancelled approval and corrupt archives never publish a tool', async t => {
+test('REQ-AGENT-369: stale or cancelled approval and corrupt archives never publish a tool', async t => {
   const { dir } = lockedFixture(t);
   const plan = await planChecks(dir, 'yaml');
   await assert.rejects(prepareChecks(plan, AbortSignal.abort(), async () => { throw Error('unexpected download'); }), /abort/i);
@@ -131,7 +131,7 @@ test('REQ-AGENT-192: stale or cancelled approval and corrupt archives never publ
   assert.equal(await findPrepared(dir, 'yaml'), undefined);
 });
 
-test('REQ-AGENT-192: rejects unsafe sources, lock escapes, symlinked project inputs and incompatible pins before provisioning', async t => {
+test('REQ-AGENT-369: rejects unsafe sources, lock escapes, symlinked project inputs and incompatible pins before provisioning', async t => {
   const { dir } = lockedFixture(t);
   const lock = read(dir, 'package-lock.json');
   const data = lock.packages['node_modules/yaml'];
@@ -146,7 +146,7 @@ test('REQ-AGENT-192: rejects unsafe sources, lock escapes, symlinked project inp
   await assert.rejects(planChecks(dir, 'yaml'));
 });
 
-test('REQ-AGENT-192: a matching project installation is reused and does not request space', async t => {
+test('REQ-AGENT-369: a matching project installation is reused and does not request space', async t => {
   const { dir } = lockedFixture(t);
   mkdirSync(join(dir, 'node_modules/yaml'), { recursive: true });
   json(dir, 'node_modules/yaml/package.json', { name: 'yaml', version: '2.9.1' });
@@ -157,7 +157,7 @@ test('REQ-AGENT-192: a matching project installation is reused and does not requ
   assert.deepEqual(plan.edits, []);
 });
 
-test('REQ-AGENT-192: missing Workers and Solid test configuration is disclosed; ordinary Node needs no tools', async t => {
+test('REQ-AGENT-369: missing Workers and Solid test configuration is disclosed; ordinary Node needs no tools', async t => {
   for (const [name, want] of [['.', '@cloudflare/vitest-plugin'], ['web-ui', '@solidjs/vite-plugin']]) {
     const dir = project(t, name);
     const plan = await planChecks(dir, 'vitest');
@@ -171,7 +171,7 @@ test('REQ-AGENT-192: missing Workers and Solid test configuration is disclosed; 
   assert.equal(plan.peakMiB, 0);
 });
 
-test('REQ-AGENT-192: a changed lock during extraction cannot publish stale tools', async t => {
+test('REQ-AGENT-369: a changed lock during extraction cannot publish stale tools', async t => {
   const { dir, bytes } = lockedFixture(t);
   const plan = await planChecks(dir, 'yaml');
   await assert.rejects(prepareChecks(plan, undefined, async () => {
@@ -182,7 +182,7 @@ test('REQ-AGENT-192: a changed lock during extraction cannot publish stale tools
   assert.equal(await findPrepared(dir, 'yaml'), undefined);
 });
 
-test('REQ-AGENT-192: refuses links in a correctly pinned archive and leaves existing files untouched', async t => {
+test('REQ-AGENT-369: refuses links in a correctly pinned archive and leaves existing files untouched', async t => {
   const { dir } = lockedFixture(t);
   const src = project(t);
   mkdirSync(join(src, 'package'));
@@ -199,7 +199,7 @@ test('REQ-AGENT-192: refuses links in a correctly pinned archive and leaves exis
   assert.equal(await findPrepared(dir, 'yaml'), undefined);
 });
 
-test('REQ-AGENT-192: rejects mismatched declarations and never treats package manager overrides as downloads', async t => {
+test('REQ-AGENT-369: rejects mismatched declarations and never treats package manager overrides as downloads', async t => {
   const { dir } = lockedFixture(t);
   for (const spec of ['^1.0.0', 'git+https://example.com/a.git', 'https://example.com/archive.tgz', 'file:../project']) {
     json(dir, 'package.json', { devDependencies: { yaml: spec } });
@@ -207,7 +207,7 @@ test('REQ-AGENT-192: rejects mismatched declarations and never treats package ma
   }
 });
 
-test('REQ-AGENT-192: rejects substituted identities and does not add npm setup to another package manager', async t => {
+test('REQ-AGENT-369: rejects substituted identities and does not add npm setup to another package manager', async t => {
   const { dir } = lockedFixture(t);
   const lock = read(dir, 'package-lock.json');
   Object.assign(lock.packages['node_modules/yaml'], { name: 'other', resolved: 'https://registry.npmjs.org/other/-/other-2.9.1.tgz' });
@@ -220,7 +220,7 @@ test('REQ-AGENT-192: rejects substituted identities and does not add npm setup t
   assert.deepEqual(readdirSync(other).sort(), ['package.json', 'pnpm-lock.yaml']);
 });
 
-test('REQ-AGENT-192: rejects partial manifest input instead of replacing existing metadata', async t => {
+test('REQ-AGENT-369: rejects partial manifest input instead of replacing existing metadata', async t => {
   const dir = project(t);
   for (const invalid of [[], null, 'package', { devDependencies: [] }, { optionalDependencies: { keep: '1.0.0' } }]) {
     json(dir, 'package.json', invalid);
@@ -229,7 +229,7 @@ test('REQ-AGENT-192: rejects partial manifest input instead of replacing existin
   }
 });
 
-test('REQ-AGENT-192: an existing compatible parser is used even without a lock, but no unpinned download is offered', async t => {
+test('REQ-AGENT-369: an existing compatible parser is used even without a lock, but no unpinned download is offered', async t => {
   const dir = project(t);
   json(dir, 'package.json', { devDependencies: { yaml: '^2.9.0' } });
   await assert.rejects(planChecks(dir, 'yaml'));
@@ -238,3 +238,200 @@ test('REQ-AGENT-192: an existing compatible parser is used even without a lock, 
   writeFileSync(join(dir, 'node_modules/yaml/index.js'), 'module.exports = {};');
   assert.equal((await planChecks(dir, 'yaml')).ready, true);
 });
+
+function archive(t, name, version, source = '', root = 'package', extraRoot) {
+  const dir = project(t);
+  mkdirSync(join(dir, root));
+  json(dir, `${root}/package.json`, { name, version });
+  writeFileSync(join(dir, root, 'index.js'), source);
+  if (extraRoot) {
+    mkdirSync(join(dir, extraRoot));
+    writeFileSync(join(dir, extraRoot, 'extra.js'), '');
+  }
+  const bytes = execFileSync('tar', ['-czf', '-', root, ...(extraRoot ? [extraRoot] : [])], { cwd: dir });
+  const entry = { version, resolved: `https://registry.npmjs.org/${name}/-/${name.split('/').at(-1)}-${version}.tgz`,
+    integrity: `sha512-${createHash('sha512').update(bytes).digest('base64')}` };
+  return { bytes, entry };
+}
+
+function installedPackage(dir, name, version, source = '') {
+  mkdirSync(join(dir, 'node_modules', name), { recursive: true });
+  json(dir, `node_modules/${name}/package.json`, { name, version });
+  writeFileSync(join(dir, 'node_modules', name, 'index.js'), source);
+}
+
+const offline = async () => assert.fail('unexpected download');
+
+function sharedDependency(t, direct) {
+  const { dir } = lockedFixture(t);
+  const plugin = archive(t, 'vite-plugin-example', '1.0.0', 'module.exports = require("yaml") + " plugin";');
+  const manifest = { devDependencies: { 'vite-plugin-example': '1.0.0' } };
+  if (direct) manifest.devDependencies.yaml = '2.9.1';
+  const lock = read(dir, 'package-lock.json');
+  lock.packages[''] = manifest;
+  lock.packages['node_modules/vite-plugin-example'] = { ...plugin.entry, dependencies: { yaml: '^2.0.0' } };
+  json(dir, 'package.json', manifest);
+  json(dir, 'package-lock.json', lock);
+  return { dir, plugin };
+}
+
+test('REQ-AGENT-369: a mixed project downloads and budgets only missing packages, including shared dependencies', async t => {
+  const { dir, plugin } = sharedDependency(t, true);
+  const empty = await planChecks(dir, 'node-test');
+  installedPackage(dir, 'yaml', '2.9.1', 'module.exports = "local";');
+  const plan = await planChecks(dir, 'node-test');
+  assert.deepEqual(plan.tools, ['vite-plugin-example@1.0.0']);
+  assert.ok(plan.peakMiB > 0 && plan.peakMiB < empty.peakMiB);
+  await assert.rejects(prepareChecks(empty, undefined, offline), /changed/i);
+  const prefix = await prepareChecks(plan, undefined, async url => {
+    assert.equal(url, plugin.entry.resolved);
+    return plugin.bytes;
+  });
+  t.after(() => rmSync(prefix, { recursive: true, force: true }));
+  const loader = new URL('../../image/safe-checks/node-imports.mjs', import.meta.url);
+  loader.searchParams.set('root', dir);
+  loader.searchParams.set('prefix', prefix);
+  writeFileSync(join(dir, 'mixed.mjs'), 'import value from "vite-plugin-example"; console.log(value);');
+  assert.equal(execFileSync(process.execPath, ['--import', loader.href, 'mixed.mjs'], { cwd: dir, encoding: 'utf8' }).trim(), 'local plugin');
+  assert.deepEqual(readdirSync(join(dir, 'node_modules')), ['yaml']);
+  assert.equal((await planChecks(dir, 'node-test')).ready, true);
+});
+
+test('REQ-AGENT-369: a prepared plugin no longer qualifies if its shared project dependency disappears', async t => {
+  const { dir, plugin } = sharedDependency(t, false);
+  installedPackage(dir, 'yaml', '2.9.1');
+  const plan = await planChecks(dir, 'node-test');
+  const prefix = await prepareChecks(plan, undefined, async () => plugin.bytes);
+  t.after(() => rmSync(prefix, { recursive: true, force: true }));
+  rmSync(join(dir, 'node_modules/yaml'), { recursive: true });
+  await assert.rejects(planChecks(dir, 'node-test'), /changed|incomplete/i);
+});
+
+for (const partial of [false, true]) test(`REQ-AGENT-369: configuration only uses available Workers tools without downloads (partial=${partial})`, async t => {
+  const dir = project(t);
+  const versions = { vitest: '5.1.2', wrangler: '4.177.0', '@cloudflare/vitest-plugin': '1.13.2' };
+  const manifest = { devDependencies: versions };
+  const packages = { '': manifest };
+  const plugin = '@cloudflare/vitest-plugin';
+  let missing;
+  for (const [name, version] of Object.entries(versions)) {
+    const fixture = archive(t, name, version, 'module.exports = {};');
+    packages[`node_modules/${name}`] = fixture.entry;
+    if (partial && name === plugin) missing = fixture;
+    else installedPackage(dir, name, version);
+  }
+  json(dir, 'package.json', manifest);
+  json(dir, 'package-lock.json', { lockfileVersion: 3, packages });
+  writeFileSync(join(dir, 'wrangler.toml'), 'name = "example"');
+  const plan = await planChecks(dir, 'vitest');
+  assert.deepEqual(plan.edits, ['vitest.config.mjs']);
+  assert.deepEqual(plan.tools, partial ? [`${plugin}@${versions[plugin]}`] : []);
+  assert.equal(plan.peakMiB > 0, partial);
+  const prefix = await prepareChecks(plan, undefined, async url => {
+    assert.equal(url, missing?.entry.resolved, 'only a missing plugin can be downloaded');
+    return missing.bytes;
+  });
+  if (prefix) t.after(() => rmSync(prefix, { recursive: true, force: true }));
+  assert.equal(Boolean(prefix), partial);
+  assert.equal((await planChecks(dir, 'vitest')).ready, true);
+  const config = join(dir, 'vitest.config.mjs');
+  assert.ok(existsSync(config));
+  rmSync(config);
+  const repair = await planChecks(dir, 'vitest');
+  assert.deepEqual(repair.tools, []);
+  assert.deepEqual(repair.edits, ['vitest.config.mjs']);
+  assert.equal(repair.peakMiB, 0);
+  await prepareChecks(repair, undefined, offline);
+  assert.equal(await findPrepared(dir, 'vitest'), prefix);
+  assert.equal((await planChecks(dir, 'vitest')).ready, true);
+  assert.ok(existsSync(config));
+});
+
+for (const [mode, name] of [['vitest', 'vitest'], ['yaml', 'yaml'], ['prettier', 'prettier']]) {
+  test(`REQ-AGENT-369: a conflicting ${mode} installation cannot shadow an approved download`, async t => {
+    const dir = project(t);
+    const manifest = { devDependencies: { [name]: '5.1.2' } };
+    const { entry } = archive(t, name, '5.1.2');
+    json(dir, 'package.json', manifest);
+    json(dir, 'package-lock.json', { lockfileVersion: 3, packages: { '': manifest, [`node_modules/${name}`]: entry } });
+    installedPackage(dir, name, '4.0.0', 'throw Error("never evaluate");');
+    await assert.rejects(planChecks(dir, mode), /conflict|incompatible/i);
+    assert.equal(await findPrepared(dir, mode), undefined);
+  });
+}
+
+test('REQ-AGENT-369: check the repository hoist a nested package would run and ignore incidental ancestors', async t => {
+  const root = project(t);
+  mkdirSync(join(root, '.git'));
+  const dir = join(root, 'ui');
+  mkdirSync(dir);
+  const manifest = { devDependencies: { vitest: '5.1.2' } };
+  const { entry } = archive(t, 'vitest', '5.1.2');
+  json(dir, 'package.json', manifest);
+  json(dir, 'package-lock.json', { lockfileVersion: 3, packages: { '': manifest, 'node_modules/vitest': entry } });
+  installedPackage(root, 'vitest', '4.0.0');
+  await assert.rejects(planChecks(dir, 'vitest'), /conflict|incompatible/i);
+  installedPackage(root, 'vitest', '5.1.2');
+  assert.equal((await planChecks(dir, 'vitest')).ready, true);
+  mkdirSync(join(dir, '.git'));
+  assert.deepEqual((await planChecks(dir, 'vitest')).tools, ['vitest@5.1.2']);
+});
+
+test('REQ-AGENT-369: a compatible existing Vitest declaration gets only its missing lock', async t => {
+  const dir = project(t);
+  const defaults = read(project(t, '.'), 'package-lock.json').packages;
+  const pinned = defaults['node_modules/vitest'].version;
+  const manifest = { private: true, scripts: { start: 'existing' }, devDependencies: { vitest: `^${pinned}` } };
+  json(dir, 'package.json', manifest);
+  installedPackage(dir, 'vitest', pinned);
+  const before = readFileSync(join(dir, 'package.json'));
+  const plan = await planChecks(dir, 'vitest');
+  assert.deepEqual(plan.edits, ['package-lock.json']);
+  assert.deepEqual(plan.tools, []);
+  assert.equal(existsSync(join(dir, 'package-lock.json')), false);
+  await prepareChecks(plan, undefined, offline);
+  assert.deepEqual(readFileSync(join(dir, 'package.json')), before);
+  const lock = read(dir, 'package-lock.json');
+  assert.deepEqual(lock.packages[''].devDependencies, manifest.devDependencies);
+  assert.equal(lock.packages['node_modules/vitest'].integrity, defaults['node_modules/vitest'].integrity);
+  assert.equal((await planChecks(dir, 'vitest')).ready, true);
+  for (const devDependencies of [{ vitest: '0.1.0' }, { unrelated: '9.9.9' }, { vitest: 'file:other' }]) {
+    const other = project(t);
+    json(other, 'package.json', { devDependencies });
+    await assert.rejects(planChecks(other, 'vitest'));
+    assert.deepEqual(readdirSync(other), ['package.json']);
+  }
+});
+
+test('REQ-AGENT-369: Wrangler without a manifest offers the project setup, never replaces other package managers', async t => {
+  for (const file of ['wrangler.toml', 'wrangler.json', 'wrangler.jsonc']) {
+    const dir = project(t);
+    writeFileSync(join(dir, file), '');
+    const plan = await planChecks(dir, 'vitest');
+    assert.deepEqual(plan.edits.sort(), ['package-lock.json', 'package.json', 'vitest.config.mjs']);
+    for (const name of ['vitest', 'wrangler', '@cloudflare/vitest-plugin']) assert.ok(plan.tools.some(x => x.startsWith(`${name}@`)));
+    assert.deepEqual(readdirSync(dir), [file]);
+    writeFileSync(join(dir, 'yarn.lock'), '');
+    await assert.rejects(planChecks(dir, 'vitest'), /package manager/i);
+  }
+});
+
+for (const [name, root, extra] of [['@types/chai', 'chai'], ['@types/chai', 'other'], ['@types/chai', 'chai', 'package'], ['yaml', 'yaml']]) {
+  test(`REQ-AGENT-369: verify a single npm archive root for ${name} (${root}, ${extra ?? 'only'})`, async t => {
+    const dir = project(t);
+    const { bytes, entry } = archive(t, name, '1.0.0', '', root, extra);
+    const manifest = { dependencies: { [name]: '1.0.0' } };
+    json(dir, 'package.json', manifest);
+    json(dir, 'package-lock.json', { lockfileVersion: 3, packages: { '': manifest, [`node_modules/${name}`]: entry } });
+    const plan = await planChecks(dir, 'node-test');
+    const attempt = prepareChecks(plan, undefined, async () => bytes);
+    if (name === '@types/chai' && root === 'chai' && !extra) {
+      const prefix = await attempt;
+      t.after(() => rmSync(prefix, { recursive: true, force: true }));
+      assert.deepEqual(read(prefix, `node_modules/${name}/package.json`), { name, version: '1.0.0' });
+    } else {
+      await assert.rejects(attempt, /archive/i);
+      assert.equal(await findPrepared(dir, 'node-test'), undefined);
+    }
+  });
+}

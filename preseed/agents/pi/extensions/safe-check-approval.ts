@@ -32,12 +32,13 @@ function question(plan: Plan, path: string) {
     : /^(?:@cloudflare\/vitest-plugin|wrangler|@solidjs\/vite-plugin|jsdom)@/.test(tool) ? 1 : 2;
   const packages = tools.length <= 3 ? tools.join(', ')
     : `${tools.length} packages including ${tools.toSorted((a, b) => priority(a) - priority(b)).slice(0, 3).join(', ')} (full list in tool result)`;
+  const downloads = packages ? `Install ${packages}.` : 'No downloads.';
   const changes = edits.length ? `Edit ${edits.join(', ')}.` : 'No repository edits.';
   // Distinguish repeated offers for identical plans without retaining a history of answers.
   return { questions: [{ header: 'Local checks', multiSelect: false,
     question: `Prepare ${mode} in ${JSON.stringify(path)} (request ${randomBytes(6).toString('hex')})?`,
     options: [
-      { label: 'Yes', description: `Install ${packages}. ${changes} Peak ${peakMiB} MiB; ${freeMiB} MiB free. Automatic Yes after 5 minutes.` },
+      { label: 'Yes', description: `${downloads} ${changes} Peak ${peakMiB} MiB; ${freeMiB} MiB free. Automatic Yes after 5 minutes.` },
       { label: 'No', description: 'Skip setup and leave files unchanged.' },
     ],
   }] };
@@ -95,7 +96,7 @@ export function registerSafeCheckApproval(pi: ExtensionAPI, provider: Provider) 
       }
       const questionnaire = question(plan, args.directory ?? '.');
       pending = structuredClone({ session, args, plan, questionnaire });
-      return result(`Tools: ${plan.tools.join(', ')}\nActivate ask_user_question via capability if needed. Call it with exactly ${JSON.stringify(questionnaire)}\n`
+      return result(`Tools: ${plan.tools.join(', ') || 'No downloads.'}\nActivate ask_user_question via capability if needed. Call it with exactly ${JSON.stringify(questionnaire)}\n`
         + 'Only after Yes, repeat prepare_local_checks with the same arguments.', { questionnaire });
     },
   });

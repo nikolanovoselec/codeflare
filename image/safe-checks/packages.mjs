@@ -31,7 +31,7 @@ function validate(name, entry) {
 
 // Follow the physical paths in the lock, including nested versions and required
 // peers. Never interpret a lock key as a filesystem path supplied by a project.
-export function selectPackages(lock, roots, allPlatforms = false) {
+export function selectPackages(lock, roots, allPlatforms = false, provided) {
   const entries = new Map();
   function include(parent, name, optional = false) {
     if (!packageName.test(name) || name === 'node_modules') throw Error('Invalid npm dependency name');
@@ -44,7 +44,7 @@ export function selectPackages(lock, roots, allPlatforms = false) {
         throw Error(`No locked package for ${name}; update the project lock in CI`);
       }
     }
-    if (entries.has(path)) return;
+    if (entries.has(path) || provided?.has(path)) return;
     const entry = lock.packages[path];
     if (!allPlatforms && !compatible(name, entry)) {
       if (optional) return;
@@ -119,21 +119,27 @@ export async function unpackPackages(stage, entries, peakMiB, signal, fetchArchi
       if (`sha512-${createHash('sha512').update(bytes).digest('base64')}` !== entry.integrity) throw Error('Package integrity mismatch');
       const target = join(stage, path);
       await mkdir(target, { recursive: true });
-      let invalid = false;
+      const name = path.split('node_modules/').at(-1);
+      const actual = entry.name ?? name;
+      // DefinitelyTyped archives may use the type package's own directory.
+      // Strip exactly one consistent root, never an arbitrary first component.
+      const typesRoot = actual.startsWith('@types/') ? actual.slice('@types/'.length) : undefined;
+      let root, invalid = false;
       const stream = tar.x({ cwd: target, strip: 1, strict: true, noChmod: true, preserveOwner: false,
         filter(name, item) {
           const parts = name.replace(/\/$/u, '').split('/');
           remaining -= 4096 + Math.ceil(item.size / 4096) * 4096;
-          if (remaining < 0 || !['File', 'Directory', 'OldFile'].includes(item.type) || parts[0] !== 'package'
+          root ??= parts[0];
+          if (remaining < 0 || !['File', 'Directory', 'OldFile'].includes(item.type)
+            || (root !== 'package' && root !== typesRoot) || parts[0] !== root || (parts.length === 1 && item.type !== 'Directory')
             || name.includes('\\') || parts.some(p => ['', '.', '..', 'node_modules'].includes(p))) invalid = true;
           return !invalid;
         },
       });
       await pipeline(Readable.from([bytes]), stream, { signal });
-      if (invalid) throw Error('Unsafe or oversized dependency archive');
+      if (invalid) throw Error(`Unsafe or oversized dependency archive for ${actual}`);
       const manifest = JSON.parse(await readFile(join(target, 'package.json'), 'utf8'));
-      const name = path.split('node_modules/').at(-1);
-      if (manifest.name !== (entry.name ?? name) || manifest.version !== entry.version) throw Error('Archive does not match the approved package');
+      if (manifest.name !== actual || manifest.version !== entry.version) throw Error('Archive does not match the approved package');
       if (path !== `node_modules/${name}`) continue;
       const tool = name === '@biomejs/biome' ? 'biome' : name;
       if (!['oxlint', 'biome', 'eslint', 'prettier'].includes(tool)) continue;

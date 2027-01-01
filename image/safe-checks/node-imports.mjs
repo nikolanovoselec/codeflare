@@ -30,12 +30,18 @@ function checkPath(file) {
 function resolutionBase(name, importer) {
   // Prepared plugins must share the selected Vitest, even when it is local.
   if (runner && name === 'vitest') return runner;
-  if (!inside(root, importer) || !existsSync(join(modules, name))) return;
-  for (let dir = dirname(importer); dir === root || inside(root, dir); dir = dirname(dir)) {
+  // Preserve the importer's own nested versions first. A prepared plugin can
+  // share an installed project dependency just as project code can use a
+  // missing dependency from the prepared tree. Never search outside either.
+  const prepared = inside(modules, importer);
+  const boundary = prepared ? prefix : root;
+  for (let dir = dirname(importer); dir === boundary || inside(boundary, dir); dir = dirname(dir)) {
     if (existsSync(join(dir, 'node_modules', name))) return;
   }
-  // An existing synthetic importer whose dirname is the approved prefix.
-  return modules;
+  if (!prepared) return existsSync(join(modules, name)) ? modules : undefined;
+  for (let dir = process.cwd(); dir === root || inside(root, dir); dir = dirname(dir)) {
+    if (existsSync(join(dir, 'node_modules', name))) return join(dir, 'package.json');
+  }
 }
 
 registerHooks({ resolve(id, context, next) {

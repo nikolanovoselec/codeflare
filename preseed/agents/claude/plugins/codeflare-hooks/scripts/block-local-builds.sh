@@ -195,7 +195,8 @@ REDIRECT_WORD="([^[:space:];&|()<>\"'\\\\]|\\\\.|'[^']*'|\"${CMD_DOUBLE}\")+"
 PACKAGE_GAP="[[:space:]]+(>${REDIRECT_WORD}[[:space:]]+)*"
 NODE_PACKAGE="node[\"']?${PACKAGE_GAP}${CMD_PATH}(package|private-build)\\.mjs"
 PROJECT_PACKAGE="(npm|pnpm|yarn|bun)[\"']?${PACKAGE_GAP}(run${PACKAGE_GAP})?[\"']?package"
-DIRECT_PATTERN="${CMD_BOUNDARY}[[:space:]]*(${CMD_PREFIX}[[:space:]]+)*${CMD_PATH}(shellcheck|actionlint|${NODE_PACKAGE}|${PROJECT_PACKAGE})[\"']?([[:space:];&|)]|$)"
+# A captured command may redirect before the interpreter or between prefixes.
+DIRECT_PATTERN="${CMD_BOUNDARY}[[:space:]]*((${CMD_PREFIX}|>${REDIRECT_WORD})[[:space:]]+)*${CMD_PATH}(shellcheck|actionlint|${NODE_PACKAGE}|${PROJECT_PACKAGE})[\"']?([[:space:];&|)]|$)"
 
 PATTERNS=(
   # Test runners (binaries that are the first word of a command).

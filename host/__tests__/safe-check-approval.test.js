@@ -124,6 +124,20 @@ test('the model gets one single-select questionnaire disclosing scope, edits, sp
   assert.deepEqual(f.prepared, []);
 });
 
+test('configuration-only preparation discloses the edit and no downloads before approval', async () => {
+  const f = await fixture();
+  Object.assign(f.plan, { tools: [], peakMiB: 0, edits: ['vitest.config.mjs'] });
+  const input = await f.offer();
+  const description = input.questions[0].options[0].description;
+  assert.match(description, /no downloads/i);
+  assert.match(description, /vitest\.config\.mjs/);
+  assert.match(description, /0 MiB/);
+  assert.deepEqual(f.prepared, []);
+  await f.emit(reply(input));
+  await f.run();
+  assert.deepEqual(f.prepared.map(entry => entry.plan.edits), [['vitest.config.mjs']]);
+});
+
 test('Pi can discover and validate every mode and ask a compact question for a large plan', async () => {
   const local = join(cwd, '../preseed/agents/pi/node_modules');
   const modules = existsSync(local) ? local : '/opt/codeflare/pi-agent/npm/node_modules';

@@ -5160,24 +5160,48 @@ None.
 
 7. ESLint requires an installed or explicitly project-locked copy. Never substitute another analyzer. <!-- @impl: preseed/agents/claude/skills/safe-local-checks/scripts/safe-local-check.mjs::main --> <!-- @test: host/__tests__/safe-local-check-image.test.js (requires repository-installed ESLint without substituting an image analyzer) -->
 
-8. Detect the owning package’s missing tools, including Workers and Solid test dependencies. Disclose required manifest, npm lock and test config additions before changing anything. Existing configuration and compatible installations are reused. <!-- @impl: image/safe-checks/provision.mjs::planChecks --> <!-- @test: host/__tests__/safe-check-provision.test.js (detects Workers and Solid test packages without loading project code or requesting unrelated tools) --> <!-- @test: host/__tests__/safe-check-provision.test.js (missing Workers and Solid test configuration is disclosed) --> <!-- @test: host/__tests__/safe-local-check-image.test.js (runs one Workers Vitest file using the root lock and a minimal Wrangler project) --> <!-- @test: host/__tests__/safe-local-check-image.test.js (runs one Solid TSX Vitest file in jsdom using the web-ui lock) -->
-9. Before setup in Vibe and Code, ask once per offer with the project, tools, proposed edits, peak MiB and available space. [Five minutes](#req-agent-218-bounded-pi-questionnaire-wait) selects Yes automatically. Only an exact, successful Yes permits the matching request once; preserve automatic provenance. Declines, errors, cancellations and stale approvals cannot install. <!-- @impl: preseed/agents/pi/extensions/safe-check-approval.ts::registerSafeCheckApproval --> <!-- @test: host/__tests__/safe-check-approval.test.js (the model gets one single-select questionnaire disclosing scope, edits, space and the five-minute Yes default) --> <!-- @test: host/__tests__/safe-check-approval.test.js (overlapping retries cannot both spend the same approval) --> <!-- @test: host/__tests__/safe-check-approval.test.js (a consumed answer cannot be reused) -->
-10. Prepare only checked, pinned dependencies in private disk-backed `/tmp` storage. No lifecycle scripts, ambient package configuration, repository dependency tree or durable download cache. Only complete preparations are reusable for the matching project and inputs; the session container owns their lifetime. <!-- @impl: image/safe-checks/packages.mjs::unpackPackages --> <!-- @impl: image/safe-checks/provision.mjs::findPrepared --> <!-- @test: host/__tests__/safe-check-provision.test.js (prepared tools are project-bound, script-free, reusable and confined to disk-backed /tmp) --> <!-- @test: host/__tests__/safe-check-provision.test.js (stale or cancelled approval and corrupt archives never publish a tool) --> <!-- @test: host/__tests__/safe-check-provision.test.js (refuses links in a correctly pinned archive) --> <!-- @test: host/__tests__/safe-check-provision.test.js (Node test imports use approved packages, prefer local exports and reject outside links) -->
-
-**Notes:** Pi Web CI runs the same managed-wrapper tests on the pinned Node base with the selected image inputs before rollout. The packaged image must pass them separately. Skipped host-run image tests are not that evidence. Whole-image qualification and deployment remain separate under [CI/CD](../../documentation/lanes/ci-cd.md).
+**Notes:** See [PR verification](../../documentation/lanes/ci-cd.md#pull-request-verification) for the distinction between fixture tests, packaged-image qualification and deployment.
 
 **Constraints:**
 
-- The image ships lock metadata and the fixed setup module, not a package manager interface. Unsupported dependency sources or insufficient capacity require CI.
-- Installed project versions take precedence for JavaScript analyzers and parsers.
+- Compatible project versions take precedence for JavaScript analyzers and parsers.
 - Explicit-file modes enforce repository containment in the wrapper. Analyzer invocation relies on the session's outer-guard containment under [REQ-AGENT-052](#req-agent-052-pi-local-execution-guards-and-managed-checks) AC4; the wrapper itself does not revalidate analyzer target paths.
 - Syntax parsing never builds, typechecks, installs, or writes output.
 
 **Priority:** P1
 
-**Dependencies:** [REQ-AGENT-052](#req-agent-052-pi-commit-attribution-and-local-build-hook-hardening), [REQ-OPS-033](operations.md#req-ops-033-build-dependencies-have-committed-integrity)
+**Dependencies:** [REQ-AGENT-052](#req-agent-052-pi-local-execution-guards-and-managed-checks), [REQ-AGENT-369](#req-agent-369-approved-local-check-setup)
 
 **Verification:** Automated: [safe-local-check.test.js](../../host/__tests__/safe-local-check.test.js), [safe-local-check-image.test.js](../../host/__tests__/safe-local-check-image.test.js)
+
+**Status:** Implemented
+
+---
+
+### REQ-AGENT-369: Approved local check setup
+
+**Intent:** Users can prepare missing check dependencies for one project without paying for a full development environment or surrendering control of repository edits.
+
+**Applies To:** Agent
+
+**Acceptance Criteria:**
+
+1. Detect the owning package’s missing check dependencies. Offer and budget only missing packages, reuse compatible project tools and refuse conflicts that would shadow preparation. <!-- @impl: image/safe-checks/provision.mjs::planChecks --> <!-- @impl: image/safe-checks/provision.mjs::projectPackages --> <!-- @impl: image/safe-checks/provision.mjs::inspect --> <!-- @impl: image/safe-checks/node-imports.mjs::resolutionBase --> <!-- @test: host/__tests__/safe-check-provision.test.js (detects Workers and Solid test packages without loading project code or requesting unrelated tools) --> <!-- @test: host/__tests__/safe-check-provision.test.js (a mixed project downloads and budgets only missing packages) --> <!-- @test: host/__tests__/safe-check-provision.test.js (installation cannot shadow an approved download) --> <!-- @test: host/__tests__/safe-local-check-image.test.js (runs a mixed project through the wrapper without preparing compatible project packages) -->
+2. Offer missing manifest, npm lock and test configuration additions for Workers and Solid checks. Preserve existing declarations and configuration. A missing lock requires compatible reviewed pins. <!-- @impl: image/safe-checks/provision.mjs::packagePlan --> <!-- @impl: image/safe-checks/provision.mjs::testSetup --> <!-- @test: host/__tests__/safe-check-provision.test.js (missing Workers and Solid test configuration is disclosed) --> <!-- @test: host/__tests__/safe-check-provision.test.js (a compatible existing Vitest declaration gets only its missing lock) --> <!-- @test: host/__tests__/safe-local-check-image.test.js (runs one Workers Vitest file using the root lock or a bare Wrangler project) --> <!-- @test: host/__tests__/safe-local-check-image.test.js (runs one Solid TSX Vitest file in jsdom using the web-ui lock) -->
+3. Before setup in Vibe and Code, ask once per offer with the project, tools, proposed edits, peak MiB and available space. [Five minutes](#req-agent-218-bounded-pi-questionnaire-wait) selects Yes automatically. <!-- @impl: preseed/agents/pi/extensions/safe-check-approval.ts::question --> <!-- @test: host/__tests__/safe-check-approval.test.js (the model gets one single-select questionnaire disclosing scope, edits, space and the five-minute Yes default) --> <!-- @test: host/__tests__/safe-check-approval.test.js (Yes authorizes only the matching follow-up and reports its origin) -->
+4. Only an exact, successful Yes permits the matching request once. Preserve automatic provenance. Declines, errors, cancellations and stale approvals cannot install or change project files. <!-- @impl: preseed/agents/pi/extensions/safe-check-approval.ts::registerSafeCheckApproval --> <!-- @test: host/__tests__/safe-check-approval.test.js (overlapping retries cannot both spend the same approval) --> <!-- @test: host/__tests__/safe-check-approval.test.js (a consumed answer cannot be reused) --> <!-- @test: host/__tests__/safe-check-approval.test.js (no approval from) --> <!-- @test: host/__tests__/safe-check-approval.test.js (replanning detects a changed identity even with identical disclosures) --> <!-- @test: host/__tests__/safe-check-approval.test.js (Yes authorizes only the matching follow-up and reports its origin) -->
+5. Prepare only checked, pinned dependencies in private disk-backed `/tmp` storage. No lifecycle scripts, ambient package configuration, repository dependency tree writes or durable download cache. The session container owns their lifetime. <!-- @impl: image/safe-checks/packages.mjs::unpackPackages --> <!-- @impl: image/safe-checks/provision.mjs::prepareChecks --> <!-- @test: host/__tests__/safe-check-provision.test.js (prepared tools are project-bound, script-free, reusable and confined to disk-backed /tmp) --> <!-- @test: host/__tests__/safe-check-provision.test.js (refuses links in a correctly pinned archive) --> <!-- @test: host/__tests__/safe-check-provision.test.js (verify a single npm archive root) -->
+6. Reuse only complete preparations matching the project and inputs. A separately approved configuration repair must not download or replace tools already available. <!-- @impl: image/safe-checks/provision.mjs::findPrepared --> <!-- @impl: image/safe-checks/provision.mjs::prepareChecks --> <!-- @test: host/__tests__/safe-check-provision.test.js (stale or cancelled approval and corrupt archives never publish a tool) --> <!-- @test: host/__tests__/safe-check-provision.test.js (Node test imports use approved packages, prefer local exports and reject outside links) --> <!-- @test: host/__tests__/safe-check-approval.test.js (configuration-only preparation discloses the edit and no downloads before approval) --> <!-- @test: host/__tests__/safe-check-provision.test.js (configuration only uses available Workers tools without downloads) --> <!-- @test: host/__tests__/safe-check-provision.test.js (a prepared plugin no longer qualifies if its shared project dependency disappears) -->
+
+**Constraints:**
+
+- The image ships lock metadata and the fixed setup module, not a package manager interface. Unsupported dependency sources or insufficient capacity require CI.
+
+**Priority:** P1
+
+**Dependencies:** [REQ-AGENT-218](#req-agent-218-bounded-pi-questionnaire-wait), [REQ-OPS-033](operations.md#req-ops-033-lock-backed-npm-bump-coherence)
+
+**Verification:** Automated: [safe-check-approval.test.js](../../host/__tests__/safe-check-approval.test.js), [safe-check-provision.test.js](../../host/__tests__/safe-check-provision.test.js), [safe-local-check-image.test.js](../../host/__tests__/safe-local-check-image.test.js)
 
 **Status:** Implemented
 
@@ -8988,7 +9012,7 @@ None.
 
 **Constraints:**
 
-- Managed checks, approved setup under REQ-AGENT-192 and fixed Operator packaging remain supplemental; CI owns project builds, full tests, type checks, dependency analysis, general installs, servers and authoritative verification.
+- Managed checks, approved setup under [REQ-AGENT-369](#req-agent-369-approved-local-check-setup) and fixed Operator packaging remain supplemental; CI owns project builds, full tests, type checks, dependency analysis, general installs, servers and authoritative verification.
 - The bypass sentinel remains user-only and consume-on-use.
 
 **Priority:** P1

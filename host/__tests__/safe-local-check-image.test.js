@@ -180,6 +180,33 @@ it('runs image-provided Node and Bash syntax checks without repository dependenc
   unchanged();
 });
 
+it('runs a mixed project through the wrapper without preparing compatible project packages', imageOnly, async t => {
+  const root = repository(t);
+  const pins = JSON.parse(readFileSync('/codeflare/package-lock.json', 'utf8')).packages;
+  const dependencies = { yaml: pins['node_modules/yaml'].version, typebox: pins['node_modules/typebox'].version };
+  const packages = { '': { dependencies } };
+  for (const name of Object.keys(dependencies)) packages[`node_modules/${name}`] = pins[`node_modules/${name}`];
+  writeFileSync(join(root, 'package.json'), JSON.stringify({ dependencies }));
+  writeFileSync(join(root, 'package-lock.json'), JSON.stringify({ lockfileVersion: 3, packages }));
+  const local = join(root, 'node_modules', 'yaml');
+  mkdirSync(local, { recursive: true });
+  writeFileSync(join(local, 'package.json'), JSON.stringify({ name: 'yaml', version: dependencies.yaml }));
+  writeFileSync(join(local, 'index.js'), 'module.exports = "project";');
+  writeFileSync(join(root, 'mixed.test.mjs'), `import { test } from 'node:test';
+    import assert from 'node:assert/strict';
+    import local from 'yaml';
+    import { Type } from 'typebox';
+    test('both sources', () => { assert.equal(local, 'project'); assert.equal(Type.String().type, 'string'); });`);
+  const args = ['node-test', 'mixed.test.mjs'];
+  const { planChecks, prepareChecks } = await import('/opt/codeflare/safe-checks/provision.mjs');
+  const unchanged = expectReadOnly(root);
+  const plan = await planChecks(root, 'node-test');
+  assert.deepEqual(plan.tools, [`typebox@${dependencies.typebox}`]);
+  await prepareChecks(plan);
+  check(root, args);
+  unchanged();
+});
+
 it('parses YAML using the temporary library without dependencies or repository mutation', imageOnly, async t => {
   const root = repository(t);
   writeFileSync(join(root, 'valid.yaml'), 'ok: true\n');
@@ -289,18 +316,18 @@ function project(t, source) {
   return root;
 }
 
-async function runProject(root, file) {
+async function runProject(root, file, edits = []) {
   writeFileSync(join(root, `un${file}`), "throw new Error('an unselected test must not execute');\n");
-  const unchanged = expectReadOnly(root);
   const args = ['vitest', file];
-  await prepare(root, args);
+  await prepare(root, args, { edits });
+  const unchanged = expectReadOnly(root);
   check(root, args);
   unchanged();
 }
 
-it('runs one Workers Vitest file using the root lock and a minimal Wrangler project', imageOnly, async t => {
-  const root = project(t, '/codeflare');
-  writeFileSync(join(root, 'vitest.config.ts'), `
+for (const bare of [false, true]) it(`runs one Workers Vitest file using the root lock or a bare Wrangler project (bare=${bare})`, imageOnly, async t => {
+  const root = bare ? repository(t) : project(t, '/codeflare');
+  if (!bare) writeFileSync(join(root, 'vitest.config.ts'), `
     import { defineConfig } from 'vitest/config';
     import { cloudflareTest } from '@cloudflare/vitest-plugin';
     export default defineConfig({ plugins: [cloudflareTest({ wrangler: { configPath: './wrangler.toml' } })] });
@@ -321,10 +348,10 @@ MESSAGE = "from wrangler"
       expect(await worker.fetch(new Request('https://example.test/'), env).text()).toBe('from wrangler');
     });
   `);
-  await runProject(root, 'selected.test.ts');
+  await runProject(root, 'selected.test.ts', bare ? ['package-lock.json', 'package.json', 'vitest.config.mjs'] : []);
 });
 
-it('runs one Solid TSX Vitest file in jsdom using the web-ui lock', imageOnly, async t => {
+it('runs one Solid TSX Vitest file in jsdom using the web-ui lock and restores missing configuration offline', imageOnly, async t => {
   const root = project(t, '/codeflare/web-ui');
   writeFileSync(join(root, 'vitest.config.ts'), `
     import { defineConfig } from 'vitest/config';
@@ -342,6 +369,18 @@ it('runs one Solid TSX Vitest file in jsdom using the web-ui lock', imageOnly, a
     });
   `);
   await runProject(root, 'selected.test.tsx');
+  const { planChecks, prepareChecks, findPrepared } = await import('/opt/codeflare/safe-checks/provision.mjs');
+  const prefix = await findPrepared(root, 'vitest');
+  rmSync(join(root, 'vitest.config.ts'));
+  const repair = await planChecks(root, 'vitest');
+  assert.deepEqual(repair.edits, ['vitest.config.mjs']);
+  assert.deepEqual(repair.tools, []);
+  assert.equal(repair.peakMiB, 0);
+  await prepareChecks(repair, undefined, async () => assert.fail('configuration repair must not download packages'));
+  assert.equal(await findPrepared(root, 'vitest'), prefix);
+  const unchanged = expectReadOnly(root);
+  check(root, ['vitest', 'selected.test.tsx']);
+  unchanged();
 });
 
 it('REQ-AGENT-354: image linters catch shell and workflow mistakes without rewriting files', imageOnly, async t => {
