@@ -1839,7 +1839,7 @@ export default function (pi) {
           }
         }
       }
-      await restoredRuntime('chat', generation + 1, async (resumed, get, boot, _dir, resumedProxy) => {
+      await restoredRuntime('chat', generation + 1, async (resumed, get, boot, dir, resumedProxy) => {
         const url = await until('fresh generation restores exact Chat deep link', async () => {
           const state = resumed.status();
           if (state.phase === 'failed') await boot;
@@ -1851,6 +1851,13 @@ export default function (pi) {
         const restored = await get(`${dest.pathname.slice(0, -1)}${ref}/transcript-snapshot?${query}`);
         assert.ok(restored.page.messages.some(message => text(message.content) === reply));
         await boot;
+        // REQ-AGENT-311 AC6: this restored Host has no primary PTY. The same
+        // attachment must still service native commands after a refused switch.
+        const requestId = randomUUID();
+        await get(`${prefix}/_switch`, 202, { generation: generation + 1, requestId, target: 'terminal' });
+        const refused = await get(`${prefix}/_switch?generation=${generation + 1}`);
+        assert.deepEqual(refused, { phase: 'failed', surface: 'chat', target: 'terminal', requestId, chatUrl: url });
+        assert.equal(json(join(dir, 'owner.json')).terminalTicket, undefined);
         const restoredTree = await get(`${dest.pathname.slice(0, -1)}${ref}/commands/run`, 200, { cwd, text: '/tree' });
         assert.equal(restoredTree.type, 'tree');
         assert.equal(restoredTree.tree.activeLeafId, selected.leaf, 'fresh Chat restores the exact released leaf');

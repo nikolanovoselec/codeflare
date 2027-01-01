@@ -52,7 +52,6 @@ interface HeaderProps {
   onDeleteSession: (id: string, discardMemory?: string) => void;
   onCreateSession: (name: string, agentType?: AgentType, tabConfig?: TabConfig[]) => void;
   vibeLaunch?: VibeSessionLaunch;
-  disableMultiView?: boolean;
   onOpenMultiView?: () => void;
   onCloseMultiView?: () => void;
   // Note: logout goes through /auth/logout which routes to OIDC or CF Access as appropriate
@@ -126,7 +125,7 @@ const Header: Component<HeaderProps> = (props) => {
     }
     const eligible: OverflowHeaderAction[] = [];
     if (props.onVscodeOpen) eligible.push('vscode');
-    if (sessionStore.enterpriseMode) eligible.push('operators');
+    if (sessionStore.operatorsAvailable) eligible.push('operators');
     if (props.onVaultOpen) eligible.push('vault');
     const next = measureHeaderActions(headerRef, actionsRef, eligible);
     setOverflow(previous => previous.join() === next.overflow.join() ? previous : next.overflow);
@@ -305,7 +304,6 @@ const Header: Component<HeaderProps> = (props) => {
         onDeleteSession={props.onDeleteSession}
         onCreateSession={props.onCreateSession}
         vibeLaunch={props.vibeLaunch}
-        disableMultiView={props.disableMultiView}
         onOpenMultiView={props.onOpenMultiView}
         onCloseMultiView={props.onCloseMultiView}
       />
@@ -425,7 +423,7 @@ const Header: Component<HeaderProps> = (props) => {
           )}
         </Show>
 
-        <Show when={sessionStore.enterpriseMode}>
+        <Show when={sessionStore.operatorsAvailable}>
           <div data-overflow-action="operators" hidden={inProfile('operators')}>
             <OperatorActivityButton enabled compact={isMobile()} inProfile={inProfile('operators')}
               profileMount={() => showUserMenu() ? operatorProfileMount() : undefined}

@@ -37,8 +37,8 @@ interface SessionStatCardProps {
   vaultAction?: JSX.Element;
   isActive: boolean;
   resumeDisabled?: boolean;
-  selectionDisabled?: boolean;
   activationDisabled?: boolean;
+  multiViewSelected?: boolean;
   onSelect: () => void;
   onStop: () => void;
   onDelete: () => void;
@@ -61,8 +61,8 @@ const SessionStatCard: Component<SessionStatCardProps> = (props) => {
   const presenceSource = useContext(SessionPresence);
   const connected = () => {
     const source = presenceSource(props.session);
-    if (source !== 'terminal') return props.isActive && source === 'chat-connected';
-    // MultiView and Dashboard may own a connected socket without card selection.
+    // Layout already checks Chat visibility. MultiView has no selected card.
+    if (source !== 'terminal') return source === 'chat-connected';
     return terminalStore.getConnectionState(props.session.id, terminalIdForSession(props.session)) === 'connected';
   };
   const indicator = createMemo(() => sessionCardIndicator(props.session, connected));
@@ -78,10 +78,10 @@ const SessionStatCard: Component<SessionStatCardProps> = (props) => {
   const resumeBlocked = () => seedBlocksResume(props.session, sessionStore);
   const canRecoverMemory = () => memoryNotMerged() && cardStatus() === 'stopped'
     && !sessionStore.isMemoryRetryPending(props.session.id) && !resumeBlocked();
-  const isSelectionEnabled = () => !props.selectionDisabled && (memoryNotMerged()
+  const isSelectionEnabled = () => memoryNotMerged()
     ? canRecoverMemory() && !props.resumeDisabled
-    : !props.activationDisabled && isActionable() && !phase() && !resumeBlocked());
-  const muted = () => props.selectionDisabled || (resumeBlocked() && !shutdownInProgress());
+    : !props.activationDisabled && isActionable() && !phase() && !resumeBlocked();
+  const muted = () => resumeBlocked() && !shutdownInProgress();
   const select = () => {
     if (!isSelectionEnabled()) return;
     props.onSelect();
@@ -121,6 +121,7 @@ const SessionStatCard: Component<SessionStatCardProps> = (props) => {
           class="session-stat-card__selector"
           data-testid={`session-stat-card-${props.session.id}-select`}
           aria-label={`${memoryNotMerged() ? 'Resume' : 'Activate'} session ${props.session.name}`}
+          aria-pressed={props.multiViewSelected === undefined ? undefined : props.multiViewSelected ? 'true' : 'false'}
           onClick={select}
         />
       </Show>
@@ -145,7 +146,6 @@ const SessionStatCard: Component<SessionStatCardProps> = (props) => {
                 type="button"
                 class={`session-stat-card__timer session-stat-card__timer--${info().severity}`}
                 data-testid={`session-stat-card-${props.session.id}-timer`}
-                disabled={props.selectionDisabled}
                 title={info().bucket}
                 onClick={(e) => {
                   e.stopPropagation();
@@ -169,7 +169,6 @@ const SessionStatCard: Component<SessionStatCardProps> = (props) => {
           type="button"
           data-tour="session-actions" class="session-stat-card__menu-trigger"
           data-testid={`session-stat-card-${props.session.id}-menu`}
-          disabled={props.selectionDisabled}
           title="Session actions"
           aria-label="Session actions"
           onClick={(e) => {
@@ -231,7 +230,7 @@ const SessionStatCard: Component<SessionStatCardProps> = (props) => {
         <button
           type="button"
           class="session-stat-card__retry"
-          disabled={props.selectionDisabled || !canRecoverMemory()}
+          disabled={!canRecoverMemory()}
           onClick={() => void sessionStore.retryMemoryConsolidation(props.session.id)}
         >
           Retry

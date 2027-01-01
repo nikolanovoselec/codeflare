@@ -83,6 +83,7 @@ it('selects Pi qualification for shared Host and container lifecycle changes', (
     'src/routes/container/lifecycle.ts',
     'src/routes/session/shutdown.ts',
     'scripts/ci/smoke-pi-web-services.mjs',
+    'scripts/pi-session-preview.mjs',
     'scripts/patch-pi-tool-priority.mjs',
     'scripts/patch-pi-goal-review-control.mjs',
     'scripts/patch-pi-plan-mode-tool-policy.mjs',
@@ -102,11 +103,18 @@ describe('deployment container image input hash', () => {
 
     // The workflow hashes committed blobs; exercise the real COPY inventory in the fixture repo.
     write('Dockerfile', readFileSync(join(ROOT, 'Dockerfile'), 'utf8'));
+    const checkInputs = [
+      'package-lock.json', 'web-ui/package-lock.json', 'image/oxlint/package-lock.json', 'image/safe-checks/provision.mjs',
+      'host/__tests__/safe-local-check-image.test.js', 'host/__tests__/basic-image-tooling.test.js',
+    ];
     for (const path of [
+      ...checkInputs,
       '.github/workflows/container-image.yml',
       '.github/workflow-tool-pins.json',
       'scripts/ci/workflow-tool-pins.mjs',
       'scripts/ci/actionlint-input.mjs',
+      'scripts/operator-package/private-build.mjs',
+      'scripts/operator-package/compiler.mjs',
       '.dockerignore',
       '.trivyignore',
       'entrypoint.sh',
@@ -149,6 +157,7 @@ describe('deployment container image input hash', () => {
       'scripts/patch-pi-plan-mode-tool-policy.mjs',
       'scripts/patch-pi-todo-loop-default-pause.mjs',
       'scripts/patch-pi-native-model-display.mjs',
+      'scripts/pi-session-preview.mjs',
       'scripts/patch-pi-tool-priority.mjs',
       'scripts/patch-pi-subagents-notifications.mjs',
       'scripts/patch-rpiv-host-peers.mjs',
@@ -319,9 +328,10 @@ describe('deployment container image input hash', () => {
     commit('deployment workflow change');
     assert.notEqual(imageHashResult().tag, sharingTag);
 
-    for (const path of ['scripts/ci/actionlint-input.mjs', 'scripts/patch-impeccable-engine.py', 'scripts/ci/impeccable-engine.py', 'scripts/prepare-rclone-s3-fixture.py']) {
+    for (const path of [...checkInputs, 'scripts/operator-package/private-build.mjs', 'scripts/operator-package/compiler.mjs',
+      'scripts/ci/actionlint-input.mjs', 'scripts/patch-impeccable-engine.py', 'scripts/ci/impeccable-engine.py', 'scripts/prepare-rclone-s3-fixture.py']) {
       const before = imageHashResult().tag;
-      write(path, 'native engine input change\n');
+      write(path, 'image input change\n');
       commit(`change ${path}`);
       assert.notEqual(imageHashResult().tag, before, path);
     }

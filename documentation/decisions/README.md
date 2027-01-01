@@ -1240,6 +1240,8 @@ The original justification considered was per-PTY RAM cleanup when one tab in a 
 
 **Amendment (2026-11-20):** The five presets and 1h default now apply to Free, paid, and Enterprise. Guided Setup retains the selector; saved values still take precedence and the separate PTY floor and fail-safe are unchanged. The original 24h SDK sentinel and input-based idle authority remain unchanged. <!-- @impl: host/src/session.ts::Session --> <!-- @impl: src/container/container-metrics.ts::collectMetrics -->
 
+**Amendment (2026-12-31):** A detached [Classic Pi primary](../../sdd/spec/agents.md#req-agent-311-vibe-to-code-switch-recovery) is not an orphan: Vibe accepts input without a terminal connection and needs the original launcher to return to Code. Its lifetime follows the workspace, including idle and manual Stop. The disconnect timer still applies to other PTYs. <!-- @impl: host/src/session.ts::Session -->
+
 **Alternatives considered:**
 
 1. **Remove the reaper entirely.** Rejected: leaves no recourse if `collectMetrics` ever silently fails to stop a container with a stuck `lastInputAt`. The cost of keeping the reaper is one `setTimeout` per orphaned session.

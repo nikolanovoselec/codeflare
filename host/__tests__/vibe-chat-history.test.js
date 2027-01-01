@@ -18,7 +18,7 @@ function fixture(start = 1966, pending = {}) {
     requestUpdate() { button.disabled = host.loadMoreRequested; } };
   const chat = { clientHeight: 640, scrollHeight: 640, children: [],
     querySelectorAll: () => chat.children.flatMap(row => row.parts) };
-  const doc = { documentElement: { hasAttribute: () => hidden }, defaultView: { getComputedStyle: () => ({ lineHeight: '20px', paddingTop: '0px', paddingBottom: '0px' }) } };
+  const doc = Object.assign(new EventTarget(), { hidden: false, documentElement: { hasAttribute: () => hidden }, defaultView: new EventTarget() });
   const button = { disabled: false, click() {
     if (this.disabled) return;
     root.dispatchEvent(Object.assign(new Event('click'), { button: 0 }));
@@ -27,7 +27,7 @@ function fixture(start = 1966, pending = {}) {
   const root = Object.assign(new EventTarget(), { host, ownerDocument: doc,
     closest: selector => selector === '.history-load-button' ? button : null,
     querySelector: s => s === '.chat' ? chat : s.includes(':enabled') && button.disabled ? null : button });
-  const fill = historyBackfill(root);
+  const fill = historyBackfill(root, () => fill());
   const update = () => { for (const controller of controllers) controller.hostUpdate?.(); };
   function nativeRequest(loading) {
     host.loadMoreRequested = true;
@@ -51,8 +51,87 @@ function fixture(start = 1966, pending = {}) {
     // The disabled attribute change wakes the next layout pass, without user input.
     if (stale && !button.disabled) fill();
   }
-  return { host, chat, button, requests, fill, render, nativeRequest, showEvents(value) { hidden = !value; } };
+  function background(value) {
+    doc.hidden = value;
+    doc.dispatchEvent(new Event('visibilitychange'));
+  }
+  return { host, chat, button, requests, fill, render, nativeRequest, background, window: doc.defaultView, showEvents(value) { hidden = !value; } };
 }
+
+test('REQ-AGENT-323 AC5: a suspended read cannot strand a sparse foreground tail at the same cursor', () => {
+  for (const settleHidden of [true, false]) {
+    const h = fixture(301);
+    h.render(301, 3);
+    h.background(true);
+    if (settleHidden) h.render(301, 3, { stale: true });
+    assert.deepEqual(h.requests, [301], 'no work in a hidden tab');
+    h.background(false);
+    if (!settleHidden) {
+      assert.deepEqual(h.requests, [301], 'do not race an earlier request');
+      h.render(301, 3, { stale: true });
+    }
+    assert.deepEqual(h.requests, [301, 301], 'same layout, no gesture or further render');
+    h.render(201, 3, { records: 200, replies: 3 });
+    h.render(101, 3, { records: 300, replies: 3 });
+    h.render(1, 50, { records: 400 });
+    assert.deepEqual(h.requests, [301, 301, 201, 101]);
+    assert.ok(h.chat.scrollHeight > h.chat.clientHeight);
+  }
+});
+
+test('REQ-AGENT-323 AC5: a refreshed bounded tail can reuse a previously successful cursor', () => {
+  const h = fixture(301);
+  h.render(301, 3);
+  h.render(201, 60); // A prepend filled the viewport; no further request.
+  h.background(true);
+  h.render(301, 3); // A replacement snapshot discarded the older range.
+  h.background(false);
+  assert.deepEqual(h.requests, [301, 301]);
+  h.render(201, 60);
+  h.fill();
+  assert.equal(h.requests.length, 2);
+});
+
+test('REQ-AGENT-323 AC5: visibility and page restoration remeasure the settled scrollport without retrying a real stall', () => {
+  for (const restore of ['visibility', 'pageshow']) {
+    const h = fixture();
+    h.render(1966, 48);
+    if (restore === 'visibility') h.background(true);
+    h.chat.scrollHeight = h.chat.clientHeight;
+    const resume = () => restore === 'visibility' ? h.background(false)
+      : h.window.dispatchEvent(Object.assign(new Event('pageshow'), { persisted: true }));
+    resume();
+    assert.deepEqual(h.requests, [1966]);
+    h.render(1966, 3, { stale: true });
+    h.background(true); resume(); h.background(false); h.fill();
+    assert.deepEqual(h.requests, [1966], 'a settled failed page still needs manual retry');
+    h.button.click();
+    assert.deepEqual(h.requests, [1966, 1966]);
+    h.fill.dispose();
+    h.host.sessionId = 'other';
+    h.host.loadingMore = h.host.loadMoreRequested = false;
+    resume();
+    assert.equal(h.requests.length, 2);
+  }
+});
+
+test('REQ-AGENT-323 AC5: pre-ready or hidden native paging cannot consume the visible cursor', () => {
+  for (const hidden of [true, false]) {
+    const h = fixture();
+    if (hidden) h.background(true);
+    else h.host.historyReady = false;
+    h.nativeRequest(true);
+    h.render(1966, 4, { stale: true });
+    assert.deepEqual(h.requests, []);
+    h.host.historyReady = true;
+    if (hidden) h.background(false);
+    h.fill();
+    assert.deepEqual(h.requests, [1966]);
+    h.render(1966, 4, { stale: true });
+    h.fill();
+    assert.deepEqual(h.requests, [1966]);
+  }
+});
 
 test('REQ-AGENT-323 AC5: a settled sparse page starts the next read on its first fill frame', () => {
   const h = fixture();
@@ -191,7 +270,7 @@ test('REQ-AGENT-323 AC5: native paging can start and settle between fill frames'
 test('REQ-AGENT-323 AC5: prepend retains the current prompt and partial reply outside the raw history cache', async () => {
   const { clientFragment } = await import('../__fixtures__/pi-web-patches.mjs');
   const merge = clientFragment(`(function(a,r){try{let i=this.transcripts.mergeHistory(a,r);this.setState(i)}catch(e){this.reportSessionError(t,n,e,r)}})`,
-    { location: { pathname: '/api/pi-web/fixture/' }, Uf: messages => messages });
+    { location: { pathname: '/api/pi-web/fixture/' }, Kf: messages => messages });
   const messages = ['loaded reply', 'new prompt', 'streaming reply'];
   const current = { messagePageStart: 10, messagePageEnd: 11, messages };
   let result;

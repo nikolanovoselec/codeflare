@@ -172,6 +172,8 @@ When **VS Code** is the effective workspace, Dashboard **New Session** starts Pi
 - [Forced recovery](../../sdd/spec/agents.md#req-agent-311-vibe-to-code-switch-recovery) opens the last saved branch of the same transcript after Chat exits, without replay. The [packaged smoke](../../scripts/ci/smoke-pi-web-host-handoff.mjs) checks this with an older live selection.
 - Record matching identities as equality results. Do not record actual transcript IDs, paths, or content.
 - Start Chat-first and switch after prewarm orphan expiry without previously opening Terminal. The healthy primary is still available without counting as user activity. A secondary Classic Pi tab owns a different conversation.
+- Open Code, switch to Vibe and use Chat past the disconnect deadline. Return to Code without Stop or Resume. Expect the same session and conversation. The [Host test](../../host/__tests__/session-idle-timeout.test.js) simulates 12 hours.
+- If the primary terminal is missing, expect a switch error. [Chat must stay usable](../../sdd/spec/agents.md#req-agent-311-vibe-to-code-switch-recovery) with the current turn, draft, Enter preference and workflow labels intact.
 - Check the [workspace switch shade](../../sdd/spec/agents.md#req-agent-312-workspace-switch-shade) during streaming or a queued follow-up.
 - Expect a 50% black shade over the workspace only, with centered, stacked **LOADING VIBES** or **LOADING TERMINAL** on solid black labels. The words shuffle unless reduced motion is requested.
 - At 1920px and default text size, check for 54px text. At 320px, both words should fit without clipping.
@@ -224,7 +226,7 @@ Hosted R2 restore qualification is blocked until an authorized method can establ
 
 #### Switch between two running Chats
 
-For [REQ-AGENT-277](../../sdd/spec/agents.md#req-agent-277-retained-chat-on-dashboard-return), open two disposable Vibe sessions and wait for both Chats to finish loading. Alternate between them using the session selector and again via Dashboard. After each session has first opened, verify that selecting it shows the original iframe without a startup screen or a new `POST` to `/_switch`. Only the selected Chat should be visible. Stop one session and verify its frame disappears without replacing the other.
+For [REQ-AGENT-277](../../sdd/spec/agents.md#req-agent-277-retained-chat-on-dashboard-return), open two disposable Vibe sessions and wait for both Chats to finish loading. Alternate between them using the session selector and again via Dashboard. After each session has first opened, verify that selecting it shows the original iframe without a startup screen or a new `POST` to `/_switch`. Outside MultiView, only the selected Chat should be visible. Stop one session and verify its frame disappears without replacing the other.
 
 #### Quit and reopen native Pi
 
@@ -250,7 +252,9 @@ For [REQ-AGENT-282](../../sdd/spec/agents.md#req-agent-282-stock-pi-chat-navigat
 
 Use these checks for the handoff header in [REQ-AGENT-272](../../sdd/spec/agents.md#req-agent-272-pi-chat-and-terminal-transcript-handoff) and panel sizing in [REQ-AGENT-287](../../sdd/spec/agents.md#req-agent-287-empty-and-restored-vibe-layout).
 
-Check centering without an active [repository restore notice](#repository-restore-notice). Close the keyboard above the phone breakpoint; for keyboard-open placement, follow [Check tablet Chat keyboard fit](#check-tablet-chat-keyboard-fit).
+**Settings → Appearance → Full-screen sessions** removes the outer margins in Vibe and Code on tablets and desktops. It starts off and remembers your choice in this browser. Phones, tiling and MultiView already fill the window. <!-- @impl: web-ui/src/components/settings/AppearanceSection.tsx::AppearanceSection --> <!-- @impl: web-ui/src/components/Layout.tsx::Layout -->
+
+Check default centering with the switch off and without an active [repository restore notice](#repository-restore-notice). Close the keyboard above the phone breakpoint; for keyboard-open placement, follow [Check tablet Chat keyboard fit](#check-tablet-chat-keyboard-fit).
 
 - Above the phone breakpoint, compare the outer iframe and the single Codeflare session header. Their left and right edges match, the header sits immediately above the frame, and the pair is centered in the workspace.
 - For a full-height conversation at 1200 CSS px wide with 900 CSS px left below the header, expect an 800 × 720 CSS px frame. At 900 px wide with 1600 px left below the header, expect 720 × 1200 CSS px.
@@ -291,7 +295,9 @@ Check centering without an active [repository restore notice](#repository-restor
 - Choose another theme and restart Pi. Confirm your choice persists, then select **Codeflare** to restore the tints.
 - Open the tablet keyboard in populated Vibe and single Code. Compare reduced top gutters and usable height above the keyboard, allowing for safe areas and the frame cap. Close the keyboard and verify centering returns.
 - On tablet and desktop add a Classic tab and open the layout picker. Neither should expand Code.
-- Activate tiling, return to tabs, open MultiView and return to a single untiled session. Only active grids fill the workspace.
+- Turn on [Full-screen sessions](../../sdd/spec/terminal.md#req-term-064-full-screen-sessions) in a populated Vibe conversation and then in untiled Code. Verify immediate expansion without losing a draft or reconnecting. Toggle it off to restore the frame.
+- Check the tablet keyboard in full-screen Vibe and Code. The composer or terminal should sit above it without extra space. Empty Chat stays compact.
+- Activate tiling and MultiView separately. Both fill the workspace even with the switch off. Leaving a grid restores your chosen size.
 - Check the terminal refits without font scaling, input reaches the focused pane, and passive refits preserve scroll position and resize ownership.
 - For [Vibe resume](../../sdd/spec/agents.md#req-agent-319-embedded-chat-skips-background-terminal-reads), background Vibe with DevTools Network open and return to it. First observe the bound Chat transcript refresh in Network. Then confirm there are no `terminal.list-runs` requests. <!-- @impl: image/pi-web/prepare-client.mjs::patchPiWebStartupReads -->
 - If [**Stop**](../../sdd/spec/agents.md#req-agent-318-chat-stop-failure-diagnostics) returns 503, record its UTC time, `cf-ray`, and any `X-Request-ID` and `Server-Timing` response headers. Do not replay an unconfirmed Stop.
@@ -332,7 +338,9 @@ Check centering without an active [repository restore notice](#repository-restor
 - Repeat with separate tagged localized select and input cases, as in [verifyQuestionnaireInputLayout](../../scripts/ci/smoke-pi-web-system-rows.mjs). Question text, previews, and instructions stay regular.
 - Choose **Cancel** on an ordinary Vibe questionnaire without answering. After confirmation, the card disappears with no countdown or saved answer ([REQ-AGENT-297 AC7](../../sdd/spec/agents.md#req-agent-297-readable-chat-overlays)). This check does not apply to expiry or review consent.
 - After answering a direct questionnaire and one from a nested tool call, verify each question and final answer appears once, live and after reload and resume ([REQ-AGENT-297 AC6](../../sdd/spec/agents.md#req-agent-297-readable-chat-overlays)).
-- Ordinary and launch-only review consent share the [questionnaire layout](../../sdd/spec/agents.md#req-agent-327-vibe-active-questionnaire-input). Check the target and reason in regular weight. Expiry records no answer, completion or reviewer launch. Only verified missed delivery can wake root for [one recovery push](troubleshooting.md#resetting-review-spawn-checkpoints).
+- Ordinary and launch-only review consent share the [questionnaire layout](../../sdd/spec/agents.md#req-agent-327-vibe-active-questionnaire-input). Check the target and reason in regular weight.
+- Leave each review prompt unanswered for [five minutes](../../sdd/spec/agents.md#req-agent-171-user-scoped-review-completion-and-common-consent). After successful revalidation, verify **Launch review** starts the required lanes without recording a user answer or marking review complete.
+- Cancel one fresh review prompt and abort another. Verify neither launches review nor marks it complete. Only verified missed delivery can wake root for [one recovery push](troubleshooting.md#resetting-review-spawn-checkpoints).
 - Let an unanswered questionnaire reach the five-minute deadline. Verify the default is labeled **Automatic answer**, live and after reopening.
 - Submit a multi-select with no choices. Verify **No options selected** appears once, live and after reopening.
 - Enter a custom draft without submitting, then cancel the questionnaire. Verify the cancelled questionnaire leaves no answer summary at all, live or after reopening. The draft must not appear as an answer.
@@ -393,7 +401,7 @@ The [Chromium fixture](../../scripts/ci/smoke-pi-web-system-rows.mjs) checks the
 - Send the first message with the keyboard closed. Verify Chat grows up and down without replacing the frame or losing composer focus.
 - Repeat in fresh Chat with the phone keyboard open. History should grow above the composer and the same header should stay at the top.
 - Open a saved populated conversation and verify it starts full-size. Enable reduced motion and verify empty Chat expands instantly after the first message.
-- In a Vibe workspace narrower than 1440 CSS px, open Files and return before sending a message. Files gets the full panel. An early native question remains reachable without typing a message.
+- With Full-screen sessions off in a Vibe workspace narrower than 1440 CSS px, open Files and return before sending a message. Files gets the full panel. An early native question remains reachable without typing a message.
 - At 1440 CSS px in a fresh browser profile, verify the Files pane is closed. Use **Expand workspace panel**, choose Files, and preview a file beside empty Chat. The open pane uses the normal frame height ([REQ-AGENT-305](../../sdd/spec/agents.md#req-agent-305-side-by-side-files-in-vibe)).
 - In empty Vibe, open the model and reasoning pickers and submit `/model`, `/login`, and `/advisor`. Each picker expands the frame without clipping or a second click.
 - For [Vibe Todo and composer fit](../../sdd/spec/agents.md#req-agent-320-vibe-todo-access-and-composer-fit), **Todo** stays highlighted for pending or in-progress tasks and for completed tasks marked **Checking** or **Unverified**. <!-- @impl: image/pi-web/handoff-extension.ts::readTodoState -->
@@ -462,6 +470,9 @@ The [Chromium fixture](../../scripts/ci/smoke-pi-web-system-rows.mjs) checks the
 - With no current goal or only a completed goal, **Goal** focuses the composer. It prefills `/goal execute open tasks without scope expansion, update and close finished tasks as you progress` into an empty draft without sending, and leaves a nonempty draft unchanged.
 - During handoff or before the new conversation reports state, workflow actions are unavailable. Rejected commands are announced without changing their confirmed state.
 - Interrupt the workflow connection while Chat stays visible. After several failed connections, restore the network. Verify the controls and any running agent count return with fresh state and the same draft, without switching tabs, reloading Chat or resending a command.
+- With tasks, Validator, Loop and Goal active, leave an unsent draft and background the app. Have the test proxy drop updates without closing the connection and hold the next `_attention` connection’s first `workflow-state` message.
+- Return to the same Chat. Verify one new `_attention` connection for that attachment and no document reload. All four actions must remain unavailable while the message is held.
+- Release the message before the connection times out. Verify all four buttons show their confirmed state, **Tasks & Graphs** opens the current list and the draft is intact. Repeat the test using Dashboard instead of backgrounding the app.
 - With empty Vibe visibly compact and Sessions and Files closed, type `/codex` without submitting. Verify the frame expands to normal height and the suggestions are readable and selectable ([REQ-AGENT-310 AC2](../../sdd/spec/agents.md#req-agent-310-empty-vibe-picker-sizing)).
 - Close the suggestions without selecting a command. The same frame returns to compact height.
 - For [REQ-AGENT-310 AC3](../../sdd/spec/agents.md#req-agent-310-empty-vibe-picker-sizing), open a new Vibe conversation with disposable Pi settings. Start with compact Chat, Sessions and Files closed, and no notification tray header.
@@ -545,6 +556,8 @@ The manual procedure checks exact file contents and absence from the visible con
 For bounded history, open DevTools Network in a conversation with a turn longer than one page. Check that the message count in `transcript-snapshot` (`page.messages`) and earlier `messages` responses is at most the requested `limit`. Across a split turn, verify that `earlier.start + earlier.messages.length` equals `later.start`, with no duplicate entries. Reload the same idle conversation and verify it restores the bounded tail. Confirm each older entry appears once, before the tail. This does not check Events disclosure persistence.
 
 With Events hidden, open and reload a conversation where the last 100 records show only three replies and the preceding page contains only Events. The range counts records, not readable lines. Check the embedded snapshot and earlier page requests use `limit=100`. A fast page can finish before the loading state paints; the next page must still start. Without a swipe, Chat should keep loading earlier pages only until it can scroll or reaches the beginning. Open a busy chat too: if the first page already scrolls, there should be no automatic prepend. Check that the latest reply stays at the bottom, including when you show or hide Events ([REQ-AGENT-357 AC2](../../sdd/spec/agents.md#req-agent-357-vibe-reading-position-during-history-loading)).
+
+Repeat with an earlier `messages` request in flight. Background the tab, interrupt that read, then return at the same window size. Without scrolling, check that Chat waits for the old request to settle, continues from the first missing record, and stops when the viewport can scroll. Let a tall row finish rendering shorter and check again. A request that already failed while Chat was visible must still wait for **Load earlier messages**, even after a tab switch.
 
 Scroll up and pick a line of text **before** the next load starts. With the viewport fixed, it should stay within 1 px of its original position while the loading label appears, the page arrives and Events above it appear or disappear. Repeat while scrolling: only the gesture should move the text. Reaching the beginning or end can limit how far Chat can compensate ([REQ-AGENT-357 AC1](../../sdd/spec/agents.md#req-agent-357-vibe-reading-position-during-history-loading)).
 
@@ -691,6 +704,8 @@ Supplemental automated coverage remains in [container index](../../src/__tests__
 ### MultiView focus continuity acceptance
 
 Use two already-authorized connected MultiView panes and existing browser network inspection. Record connection identity and open/close counts, not headers or terminal payloads. Switch focus by click and touch; confirm both panes continue receiving output and benign input reaches only the focused pane. Pass only when the same pane surfaces and connections remain live without a new handshake or close. Missing authorized browser observations are unavailable evidence; this method does not authorize creating sessions or running a new harness.
+
+Repeat with two Vibe sessions and a mixed pair. Type a different draft in each Chat, alternate focus and verify each draft stays in its own session. Check that the terminal buttons appear only for Code when normally available. Select a Chat to leave the grid and verify its draft survives. Opening the grid must not send a writer-switch request or connect a terminal for Chat. <!-- @impl: web-ui/src/components/Layout.tsx::multiViewChats --> <!-- @impl: web-ui/src/components/TerminalArea.tsx::TerminalArea -->
 
 ### Herdr clipboard compatibility boundary
 
@@ -975,7 +990,7 @@ Both menus also offer **Kill** for starting, running, unreachable, and stopping 
 
 On Dashboard and switcher cards, a running Terminal workspace shows bright green ACTIVE with a dark rim for a local connection to the current surface and blue IDLE otherwise. Classic checks the selected outer tab and Herdr checks terminal `1`, even in MultiView or while Dashboard retains a connected pane. A hidden tab cannot supply presence. Neither label is persisted or inferred for another device. <!-- @impl: web-ui/src/components/SessionStatCard.tsx::SessionStatCard --> <!-- @impl: web-ui/src/lib/session-presentation.ts::terminalPresentation -->
 
-For Pi Web, verify ACTIVE on the selected open Chat after the current conversation connects. Check IDLE during preload, while parked on Dashboard, on disconnection and after generation replacement until the new conversation connects. A terminal socket, iframe load or notification channel alone cannot establish Chat presence. <!-- @impl: web-ui/src/components/Layout.tsx::presenceSource --> <!-- @impl: web-ui/src/components/PiWebChat.tsx::StockChatFrame --> <!-- @test: web-ui/src/__tests__/components/Layout.test.tsx (REQ-TERM-045 AC1/AC2: only the selected open Chat and current generation can supply live presence) -->
+For Pi Web, verify ACTIVE on each visible Chat after its current conversation connects. Check IDLE during preload, while parked on Dashboard, on disconnection and after generation replacement until the new conversation connects. A terminal socket, iframe load or notification channel alone cannot establish Chat presence. <!-- @impl: web-ui/src/components/Layout.tsx::presenceSource --> <!-- @impl: web-ui/src/components/PiWebChat.tsx::StockChatFrame --> <!-- @test: web-ui/src/__tests__/components/Layout.test.tsx (REQ-TERM-045 AC1/AC2: only the selected open Chat and current generation can supply live presence) -->
 
 For Terminal workspaces, initialization, starting, unreachable, stopping and shutdown use amber; stopped is gray. Errors and failed memory consolidation are red. The accessible status follows the dot, with the phase subtitle supplying the shutdown announcement. <!-- @impl: web-ui/src/lib/session-presentation.ts::sessionCardIndicator --> The Dashboard and session dropdown can show an ordered STOPPED state without dismissing the terminal’s pending Ready screen. ([REQ-SESSION-043 AC5](../../sdd/spec/session-lifecycle.md#req-session-043-queued-graceful-shutdown-and-memory-recovery)) Countdown expiry cannot establish stopped or dispose workspace state; there is no separate recovery-countdown requirement. <!-- @impl: web-ui/src/lib/session-presentation.ts::terminalPresentation -->
 
@@ -1075,9 +1090,13 @@ Use authorized disposable Integration sessions on the selected image. These are 
 <a id="multiview-availability"></a>
 ### MultiView Availability
 
-MultiView is available in Code on tablet (two panes) and desktop (two to four). It is hidden on phones and in Vibe. Vibe preserves saved membership; in Code, reopen `MultiView #1` if two eligible terminal members remain. Saved membership includes initializing or mounted Code sessions: starting, running, unreachable or stopping. Stopped, errored, Vibe and VS Code sessions are excluded. [REQ-TERM-012](../../sdd/spec/terminal.md#req-term-012-multiview-virtual-session-workspace), [REQ-TERM-013](../../sdd/spec/terminal.md#req-term-013-multiview-selection-flow).
+On a tablet, choose two sessions. On desktop, choose two to four. MultiView is unavailable on phones. You can combine Vibe and Code or use just one mode. [REQ-TERM-012](../../sdd/spec/terminal.md#req-term-012-multiview-virtual-session-workspace), [REQ-TERM-013](../../sdd/spec/terminal.md#req-term-013-multiview-selection-flow).
 
-New selection requires two running or initializing Code sessions. Vibe rows stay visible but use Dashboard’s managed-update disabled style. Exit selection or use Dashboard to access their session actions. <!-- @impl: web-ui/src/components/SessionStatCard.tsx::SessionStatCard --> <!-- @impl: web-ui/src/components/SessionDropdown.tsx::SessionDropdown -->
+Choose **Start MultiView** in the session switcher. With exactly two eligible sessions, their names appear together and both open immediately. With more, the switcher preselects your current session if eligible. Select running or initializing sessions and check the count, then choose **Open**. **Cancel** or Escape leaves your view unchanged. The grid fills the window regardless of your Appearance setting. <!-- @impl: web-ui/src/components/SessionDropdown.tsx::SessionDropdown --> <!-- @impl: web-ui/src/components/Layout.tsx::handleOpenMultiView -->
+
+The switcher marks **MultiView #1** as **Current** and lists the members. Select a session to view it alone without losing the layout. To restore the split and focus, tap **MultiView** beside the session name (split icon on narrower tablets) or choose **Return to MultiView** in the switcher. To clear the layout, open the grid and choose **MultiView options (⋮) → Remove layout**. This returns to Dashboard without stopping any sessions. <!-- @impl: web-ui/src/components/SessionSwitcher.tsx::SessionSwitcher --> <!-- @impl: web-ui/src/components/MultiViewActionRow.tsx::MultiViewActionRow -->
+
+You can also reopen the saved layout from Dashboard in either mode. Saved membership can include initializing, starting, running, unreachable or stopping sessions. Stopped, errored and VS Code sessions are excluded. <!-- @impl: web-ui/src/stores/terminal-workspace.ts::reconcileMultiView --> <!-- @impl: web-ui/src/components/Dashboard.tsx::Dashboard -->
 
 Active shutdown makes a session ineligible even if it still reports running. A selected session entering shutdown frees its slot; Cancel remains available if too few choices remain. Resume for unmerged memory is disabled while choosing panes. Resizing to a viewport without MultiView exits selection without launching. These picker rules do not change saved workspace membership. <!-- @impl: web-ui/src/components/SessionDropdown.tsx::SessionDropdown --> <!-- @impl: web-ui/src/components/SelectableSessionCard.tsx::SelectableSessionCard -->
 
@@ -1406,7 +1425,7 @@ AC6: While harmless output is pending, leave the visible terminal so its client 
 <a id="req-term-013-manual-qualification"></a>
 ### MultiView selected-row presentation (REQ-TERM-013)
 
-AC6: On tablet or desktop in Code, use a browser workspace with no saved MultiView and two authorized running Code sessions that aren’t shutting down. Enter MultiView selection and toggle an initially unselected row on then off without launching. Pass only when its selected appearance uses the success visual variant, is distinct from the unselected row, and clears when deselected. Record the visible row states, not merely a DOM attribute. A selected attribute with the wrong visual variant fails.
+AC6: On tablet or desktop in either mode, start with no saved MultiView and three authorized, running Vibe or Code sessions eligible for MultiView. Don’t count VS Code sessions or sessions shutting down. Choose **Start MultiView** and toggle an initially unselected row on then off without launching. Pass only when its selected appearance uses the success visual variant, is distinct from the unselected row, and clears when deselected. Record the visible row states, not merely a DOM attribute. A selected attribute with the wrong visual variant fails.
 
 AC7 and [REQ-TERM-051](../../sdd/spec/terminal.md#req-term-051-session-switcher-cards): Check the **host session switcher** over Chat, terminal and IDE, with high-contrast content behind it. Repeat for the desktop and tablet popover and the phone sheet. This check is separate from [Chat’s own overlays](../../sdd/spec/agents.md#req-agent-297-readable-chat-overlays).
 

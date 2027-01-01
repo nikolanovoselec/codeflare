@@ -61,6 +61,7 @@ function fixture(selection?: ManagementExecutionSelection) {
     },
   };
   const registry = {
+    getManagementControls: async () => ({ revision: 1, managers: { users: [], groups: [] } }),
     resolveManagementExecution: async (installationId: string) => selection && installationId === selection.installation.id
       ? { ok: true as const, value: structuredClone(selection) }
       : { ok: false as const, reason: 'not-found' as const },

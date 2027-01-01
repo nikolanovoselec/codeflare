@@ -54,8 +54,8 @@ esac
 
 [ -z "$CMD" ] && exit 0
 
-# The multiline linter matcher needs quotes intact across physical lines.
-LINT_SOURCE=$CMD
+# Lint and packaging commands need quotes intact across physical lines.
+COMMAND_SOURCE=$CMD
 
 # Strip shell comments before pattern matching. A comment like
 # "# typecheck via tsc has been my CI failure" mentions a build-tool
@@ -68,9 +68,9 @@ CMD=$(printf '%s\n' "$CMD" | awk '{ sub(/[[:space:]]+#.*$/, ""); sub(/^#.*$/, ""
 [ -z "$CMD" ] && exit 0
 
 # The managed safe-local-check wrapper is the sole assistant-usable exception.
-# It enforces its own read-only analyzer allowlist, low priority, and deadline. Accept one standalone invocation, optionally after one `cd`; shell
+# It enforces its own analyzer allowlist, fixed Operator packager and deadlines. Accept one standalone invocation, optionally after one `cd`; shell
 # composition stays blocked so the wrapper cannot hide a later unrestricted command.
-SAFE_WRAPPER='(~|\$HOME|/home/[^/]+)/\.(claude/skills|pi/agent/skills)/safe-local-checks/scripts/safe-local-check\.mjs'
+SAFE_WRAPPER='(~|[$]HOME|/home/[^/]+)/\.(claude/skills|pi/agent/skills)/safe-local-checks/scripts/safe-local-check\.mjs'
 if [[ "$CMD" != *$'\n'* ]] \
   && printf '%s' "$CMD" | grep -qE "^[[:space:]]*(cd[[:space:]]+[^;&|<>(){}\`]+[[:space:]]*&&[[:space:]]*)?node[[:space:]]+[\"']?${SAFE_WRAPPER}[\"']?([[:space:]][^;&|<>(){}\`]*)?$"; then
   # The tuned wrapper's analyzer modes pass argv through unchanged. Contain
@@ -165,8 +165,8 @@ if [ "${CONTAINMENT_FAILED:-false}" = true ]; then
   exit 0
 fi
 
-# Pattern table. Each ERE pattern matches a local-build/test/lint
-# binary AT START-OF-LINE (after optional leading whitespace). This
+# Most patterns match a local-build/test/lint binary at start of line.
+# Direct lint and packaging commands also check shell boundaries. This
 # is a heuristic — TRUE command-position detection requires a shell
 # parser to distinguish `cd /foo && npm test` (real invocation) from
 # `echo "cd /foo && npm test"` (string literal). The line-start anchor
@@ -183,11 +183,20 @@ fi
 CMDPOS='(^|\n)[[:space:]]*'
 # Skip complete quoted arguments before a separator. Double-quoted command
 # substitutions still execute; command -v/-V only look up names.
-LINT_DOUBLE='([^"\\]|\\.)*'
-LINT_BOUNDARY="^(([^\"'\\\\]|\\\\.|'[^']*'|\"${LINT_DOUBLE}\")*[;&|()])?"
-LINT_OPTION='(-n[[:space:]]+[-+]?[0-9]+|(-u|--unset)[[:space:]]+[A-Za-z_][A-Za-z0-9_]*|-[^[:space:];&|()]*)'
-LINT_PREFIX="([A-Za-z_][A-Za-z0-9_]*=[^[:space:];&|()]*|command([[:space:]]+(-p|--))*|([^[:space:];&|()]*/)?(exec|env|time|sudo|builtin|nice)([[:space:]]+${LINT_OPTION})*)"
-LINT_PATTERN="${LINT_BOUNDARY}[[:space:]]*(${LINT_PREFIX}[[:space:]]+)*[\"']?([^[:space:];&|()]*/)?(shellcheck|actionlint)[\"']?([[:space:];&|)]|$)"
+CMD_DOUBLE='([^"\\]|\\.)*'
+CMD_BOUNDARY="^(([^\"'\\\\]|\\\\.|'[^']*'|\"${CMD_DOUBLE}\")*[;&|()])?"
+CMD_OPTION='(-n[[:space:]]+[-+]?[0-9]+|(-u|--unset)[[:space:]]+[A-Za-z_][A-Za-z0-9_]*|-[^[:space:];&|()]*)'
+CMD_PREFIX="([A-Za-z_][A-Za-z0-9_]*=[^[:space:];&|()]*|command([[:space:]]+(-p|--))*|([^[:space:];&|()]*/)?(exec|env|time|sudo|builtin|nice)([[:space:]]+${CMD_OPTION})*)"
+# Neither the starter script nor the image packager is a direct shell entry point.
+CMD_PATH="[\"']?([^[:space:];&|()<>]*/)?"
+# The scanner normalizes each unquoted redirection to > followed by its
+# target. Skip only those words, never a different script and its arguments.
+REDIRECT_WORD="([^[:space:];&|()<>\"'\\\\]|\\\\.|'[^']*'|\"${CMD_DOUBLE}\")+"
+PACKAGE_GAP="[[:space:]]+(>${REDIRECT_WORD}[[:space:]]+)*"
+NODE_PACKAGE="node[\"']?${PACKAGE_GAP}${CMD_PATH}(package|private-build)\\.mjs"
+PROJECT_PACKAGE="(npm|pnpm|yarn|bun)[\"']?${PACKAGE_GAP}(run${PACKAGE_GAP})?[\"']?package"
+# A captured command may redirect before the interpreter or between prefixes.
+DIRECT_PATTERN="${CMD_BOUNDARY}[[:space:]]*((${CMD_PREFIX}|>${REDIRECT_WORD})[[:space:]]+)*${CMD_PATH}(shellcheck|actionlint|${NODE_PACKAGE}|${PROJECT_PACKAGE})[\"']?([[:space:];&|)]|$)"
 
 PATTERNS=(
   # Test runners (binaries that are the first word of a command).
@@ -226,7 +235,7 @@ PATTERNS=(
   # Direct compiler / linter / formatter binaries
   "${CMDPOS}tsc([[:space:]]|$)"
   "${CMDPOS}oxlint([[:space:]]|$)"
-  "$LINT_PATTERN"
+  "$DIRECT_PATTERN"
   "${CMDPOS}eslint([[:space:]]|$)"
   "${CMDPOS}biome([[:space:]]|$)"
   "${CMDPOS}prettier([[:space:]]|$)"
@@ -239,22 +248,53 @@ PATTERNS=(
 
 for pat in "${PATTERNS[@]}"; do
   input=$CMD
-  if [[ $pat == "$LINT_PATTERN" ]]; then
+  if [[ $pat == "$DIRECT_PATTERN" ]]; then
     # Consume escaped pairs together so only an unpaired backslash joins
     # lines. Preserve quoted hashes; a real comment ends at the newline.
-    input=$(printf '%s\n' "$LINT_SOURCE" | LC_ALL=C awk '
-      BEGIN { boundary = 1 }
+    input=$(printf '%s\n' "$COMMAND_SOURCE" | LC_ALL=C awk '
+      # Keep commands inside a redirect expansion in separate grep records
+      # without splitting the surrounding interpreter and its entrypoint.
+      function emit(text) {
+        if (capture) commands[capture] = commands[capture] text
+        else printf "%s", text
+      }
+      BEGIN { boundary = 1; depth = 0 }
       {
         for (i = 1; i <= length($0); i++) {
           c = substr($0, i, 1)
           # A continuation contributes no character between $ and (.
           escaped = c == "\\" && quote != "\047"
           if (escaped && i == length($0)) next
-          opens = pendingDollar && c == "("
-          pendingDollar = quote == "\"" && c == "$"
+          # In 2>&1>out the 1 is the first target, not a new descriptor.
+          descriptor = boundary && !target && c ~ /[0-9]/
+          # An inner redirect can run right up to a closing backtick.
+          closes = !quote && depth && c == closer[depth]
+          opens = (pendingDollar && c == "(") || (target && quote != "\047" && c == "`" && !closes)
+          pendingDollar = (quote == "\"" || (target && !quote)) && c == "$"
           if (escaped) {
-            printf "%s", substr($0, i, 2)
+            if (!params) emit(substr($0, i, 2))
             i++; boundary = 0
+            continue
+          }
+          # Reduce the whole parameter expansion to one word fragment. Its
+          # diagnostic may contain spaces, punctuation or nested expansions.
+          if (quote != "\047" && target && c == "$" && substr($0, i+1, 1) == "{") {
+            if (!params) emit("x")
+            # Nested commands may have their own redirected defaults.
+            params++; paramQuote[depth, params] = quote
+            if (quote) quotedParams[depth]++
+            quote = ""
+            i++; boundary = pendingDollar = 0
+            continue
+          }
+          if (params && !opens) {
+            if (c == quote) quote = ""
+            else if (!quote && (c == "\"" || (c == "\047" && !quotedParams[depth]))) quote = c
+            else if (!quote && c == "}") {
+              quote = paramQuote[depth, params]
+              if (quote) quotedParams[depth]--
+              delete paramQuote[depth, params]; params--
+            }
             continue
           }
           if (!quote && boundary && c == "#") break
@@ -262,22 +302,45 @@ for pat in "${PATTERNS[@]}"; do
           # unquoted close ends it and resumes the outer quoted argument.
           if (opens) {
             outer[++depth] = quote
+            closer[depth] = c == "`" ? "`" : ")"
+            if (target) {
+              if (!params) emit("x")
+              suspended[depth] = params; params = target = 0; capture++
+            }
             quote = ""; boundary = 1
-            printf "(\n"
+            emit("(\n")
             continue
           }
-          if (!quote && depth && c == "(") outer[++depth] = ""
-          else if (!quote && depth && c == ")") {
-            quote = outer[depth--]
-            if (quote) printf "\n%s", quote
+          if (!quote && depth && c == "(") {
+            outer[++depth] = ""; closer[depth] = ")"
+          } else if (closes) {
+            quote = outer[depth]
+            if (depth in suspended) {
+              emit(")\n"); capture--
+              params = suspended[depth]; delete suspended[depth]; depth--
+              target = 1; boundary = 0
+              continue
+            }
+            depth--
+            if (quote) emit("\n" quote)
           } else if (c == quote) quote = ""
           else if (!quote && (c == "\047" || c == "\"")) quote = c
+          if (!quote && (c ~ /[<>&]/ || descriptor) &&
+              match(substr($0, i), /^(&>>?|[0-9]*(>>|[<>]&|>\||<>|<<<|<<-?|[<>]))[ \t]*/)) {
+            emit(" >")
+            i += RLENGTH - 1; boundary = target = 1
+            continue
+          }
           boundary = !quote && c ~ /[[:space:];&|()<>]/
-          printf "%s", c
+          if (boundary) target = 0
+          emit(c)
         }
-        printf ";"
-        pendingDollar = 0; boundary = 1
-      }')
+        pendingDollar = 0
+        if (params) next
+        emit(";")
+        boundary = 1; target = 0
+      }
+      END { for (level in commands) print "\n" commands[level] }')
   fi
   if echo "$input" | grep -qE "$pat"; then
     REASON="BLOCKED. Direct local builds, tests, type-checks, lints, and dev servers are prohibited. For bounded read-only lint or syntax checks, load the safe-local-checks skill and use its managed wrapper. Push and verify everything else with CI. USER bypass: touch /tmp/local-build-bypass (one-shot, USER-only; the assistant must never create this)."

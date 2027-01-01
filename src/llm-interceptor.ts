@@ -45,6 +45,7 @@
  */
 import { WorkerEntrypoint } from 'cloudflare:workers';
 import { forwardPersonalPi, type PersonalPiProps } from './lib/personal-pi-forwarding';
+import { operatorDeployment } from './lib/operator-identity';
 import { ForbiddenError } from './lib/error-types';
 import type { Env } from './types';
 import { resolveRouteCatalog } from './lib/access';
@@ -151,7 +152,8 @@ interface InterceptorProps extends PersonalPiProps {
   jwtAuthority?: JwtStampingAuthority;
   /** Parent-owned selection; child payload cannot widen or replace it. */
   operatorInference?: { activityId: string; operatorId: string; policy: OperatorPolicy;
-    trusted: { routeId: string; reasoningLevel: string | null }; diagnosticContext?: InferenceDiagnosticWireContext };
+    trusted: { routeId: string; reasoningLevel: string | null }; diagnosticContext?: InferenceDiagnosticWireContext;
+    dispatcher?: PersonalPiProps['operatorDispatcherNative'] };
 }
 
 /**
@@ -351,6 +353,9 @@ export class LlmInterceptor extends WorkerEntrypoint<Env> {
     // AI Gateway URL/token come from the DO props (wizard-first KV with deploy-secret env
     // fallback — REQ-ENTERPRISE-017); fall back to env directly when a prop is absent.
     const props = (this.ctx as unknown as { props?: InterceptorProps }).props;
+    if (props?.operatorInference?.dispatcher && operatorDeployment(this.env) !== 'enterprise') {
+      return Response.json({ code: 'OPERATOR_INFERENCE_DENIED' }, { status: 403 });
+    }
     const personal = await forwardPersonalPi(request, this.env, props);
     if (personal) return personal;
     const aigToken = props?.token ?? this.env.AIG_TOKEN;
@@ -681,7 +686,17 @@ export class LlmInterceptor extends WorkerEntrypoint<Env> {
     // to one surfaces the masked "Model execution failed", also 404). A 404 is a
     // complete error body — not a stream — so the replay never double-bills or
     // truncates a partial response. Genuine non-404 errors are returned as-is.
-    const sendTo = (target: string, h: Headers, body: BodyInit | null | undefined = outboundBody): Promise<Response> => {
+    const sendTo = async (target: string, h: Headers, body: BodyInit | null | undefined = outboundBody, fallback = false): Promise<Response> => {
+      const grant = props?.operatorInference;
+      if (grant?.dispatcher) {
+        const { activityId, generation, profileDigest, operationId } = grant.dispatcher;
+        const live = activityId === grant.activityId ? await this.env.OPERATOR_ACTIVITY?.getByName(activityId)
+          .dispatcherModelEgressCurrent(generation, profileDigest, operationId, fallback ? 'fallback' : target === restUrl ? 'rest' : 'compat') : null;
+        if (request.signal.aborted || live?.source !== 'managed' || live.profileDigest !== profileDigest
+          || live.routeId !== grant.trusted.routeId || live.reasoningLevel !== grant.trusted.reasoningLevel) {
+          return new Response(null, { status: 403 });
+        }
+      }
       let forward = new Request(target, {
         method: request.method,
         headers: h,
@@ -709,7 +724,8 @@ export class LlmInterceptor extends WorkerEntrypoint<Env> {
         // Compat reaches non-OpenAI providers (e.g. google-ai-studio) that reject
         // OpenAI-only fields (store, prompt_cache_key) with a 400; strip them on
         // THIS leg only, so the REST/OpenAI leg above keeps prompt caching intact.
-        upstream = await sendTo(compatUrl, compatHeaders, stripOpenAiOnlyFields(outboundBody));
+        void upstream.body?.cancel().catch(() => undefined);
+        upstream = await sendTo(compatUrl, compatHeaders, stripOpenAiOnlyFields(outboundBody), true);
       }
     } catch (err) {
       inferenceDiagnostic(diagnosticContext, { stage: 'gateway-fetch', outcome: 'failed', failureClass: 'gateway-fetch', elapsedMs: performance.now() - fetchBegan }, () => err);

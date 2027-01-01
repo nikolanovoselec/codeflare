@@ -65,6 +65,7 @@ const sessionStoreState = vi.hoisted(() => ({
   error: null as string | null,
   saasMode: false as boolean,
   enterpriseMode: false as boolean,
+  operatorsAvailable: false,
   sleepAfter: '30m' as SleepAfterOption,
 }));
 
@@ -88,6 +89,7 @@ vi.mock('../../stores/session', () => ({
     get enterpriseMode() {
       return sessionStoreState.enterpriseMode;
     },
+    get operatorsAvailable() { return sessionStoreState.operatorsAvailable || sessionStoreState.enterpriseMode; },
     preferences: {
       get sleepAfter() {
         return sessionStoreState.sleepAfter;
@@ -587,6 +589,14 @@ describe('Header Component / REQ-VAULT-012 (vault button render and readiness ga
       actionWidth.mockRestore();
       vi.unstubAllGlobals();
     }
+  });
+
+  it('REQ-OPERATOR-040: shows the operator control for eligible onboarding users without Enterprise mode', () => {
+    sessionStoreState.operatorsAvailable = true;
+    try {
+      render(() => <Header {...defaultSessionProps} />);
+      expect(screen.getByRole('button', { name: 'Operator activity' })).toBeVisible();
+    } finally { sessionStoreState.operatorsAvailable = false; }
   });
 
   describe('REQ-OPERATOR-040: Enterprise operator placement', () => {

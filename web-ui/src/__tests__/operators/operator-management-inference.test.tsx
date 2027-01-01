@@ -27,12 +27,13 @@ const managed: ManualInference = { source: 'managed', status: 'selected', provid
 let context: (id: string) => Promise<ManualInference | undefined>;
 let installations = [installation];
 let writes: unknown[];
+let rejection: string;
 beforeEach(() => {
   window.history.replaceState({}, '', '/operators?operator=operator-1');
-  context = async () => native; installations = [installation]; writes = [];
+  context = async () => native; installations = [installation]; writes = []; rejection = 'CONFLICT';
   vi.stubGlobal('fetch', vi.fn(async (input: string, init?: RequestInit) => {
     const url = new URL(input, window.location.origin);
-    if (init?.method === 'POST') { writes.push(JSON.parse(String(init.body))); return Response.json({ error: 'No mutation expected' }, { status: 409 }); }
+    if (init?.method === 'POST') { writes.push(JSON.parse(String(init.body))); return Response.json({ error: 'PRIVATE_SERVER_TEXT', code: rejection }, { status: 409 }); }
     if (url.pathname.endsWith('/options')) return Response.json({ ...choices,
       inference: url.searchParams.has('installationId') ? await context(url.searchParams.get('installationId')!) : undefined });
     if (url.pathname.endsWith('/operator-1')) return Response.json({ operator, releases: [release], installations,
@@ -42,7 +43,10 @@ beforeEach(() => {
 });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 const status = () => screen.getByRole('status', { name: 'Effective inference' });
-const gatewayDetails = () => screen.getByText(/Gateway settings — inactive/, { selector: 'summary' }).parentElement as HTMLDetailsElement;
+function noPicker() {
+  expect(screen.queryByRole('combobox', { name: /Managed Gateway|Managed reasoning|Pi reasoning|Native reasoning/i, hidden: true })).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Save model settings', hidden: true })).not.toBeInTheDocument();
+}
 
 describe('REQ-OPERATOR-096 AC4/5/6/7: effective inference for your next manual run', () => {
   it('REQ-OPERATOR-096: an unapproved Native source is distinguished from a provider restriction', async () => {
@@ -61,12 +65,11 @@ describe('REQ-OPERATOR-096 AC4/5/6/7: effective inference for your next manual r
     expect(screen.queryByRole('combobox', { name: /Pi reasoning|Native reasoning/ })).not.toBeInTheDocument();
     expect(status()).toHaveTextContent('openai-codex');
     expect(status()).toHaveTextContent('Reasoning: medium');
-    expect(screen.getByText(/Gateway settings — inactive/, { selector: 'summary' })).toBeInTheDocument();
-    expect(status()).toHaveTextContent('Reasoning: medium');
+    noPicker();
     expect(writes).toEqual([]);
   });
 
-  it('labels saved Native provider/model/reasoning as selection, not OAuth success, and preserves one collapsed inactive Gateway pair', async () => {
+  it('labels saved Native provider/model/reasoning as selection, not OAuth success, without a second picker or login', async () => {
     render(() => <OperatorManagement userEmail="viewer@example.test" />);
     await waitFor(() => expect(status()).toHaveTextContent('saved-provider'));
     const region = screen.getByRole('region', { name: 'Your next manual run' });
@@ -78,51 +81,61 @@ describe('REQ-OPERATOR-096 AC4/5/6/7: effective inference for your next manual r
     expect(region).toHaveTextContent('not proof of OAuth');
     expect(region).toHaveTextContent('not the operator creator or another account');
     expect(region).toHaveTextContent('not an automatic fallback');
-    expect(gatewayDetails().open).toBe(false);
-    // Native details stay in the document, collapsed and inactive until disclosure.
-    expect(within(gatewayDetails()).getByRole('combobox', { name: 'default Managed Gateway route', hidden: true })).toBeDisabled();
-    fireEvent.click(within(gatewayDetails()).getByText(/Gateway settings — inactive/, { selector: 'summary' }));
-    expect(screen.getByRole('combobox', { name: 'default Managed Gateway route' })).toHaveValue('saved-route');
-    expect(screen.getByRole('combobox', { name: 'default Managed reasoning' })).toHaveValue('low');
-    expect(screen.getByRole('combobox', { name: 'default Managed Gateway route' })).toBeDisabled();
-    expect(screen.getByRole('button', { name: 'Save model settings' })).toBeDisabled();
-    expect(screen.queryByRole('combobox', { name: /Pi reasoning override/ })).not.toBeInTheDocument();
+    noPicker();
     expect(writes).toEqual([]);
   });
-  it('keeps managed controls normal and shows the saved installation pair rather than unsaved drafts', async () => {
-    context = async () => managed; render(() => <OperatorManagement />);
+  it('reports the configured Gateway default without a Dispatcher model form', async () => {
+    context = async () => ({ ...managed, model: 'owner-default', routeId: 'owner-default' });
+    render(() => <OperatorManagement />);
     await waitFor(() => expect(status()).toHaveTextContent('Managed selection'));
-    expect(within(status()).getByText('Saved for this installation')).toBeVisible();
-    expect(status()).not.toHaveTextContent('Managed selection —');
-    const route = screen.getByRole('combobox', { name: 'default Managed Gateway route' });
-    expect(route).toBeEnabled();
-    fireEvent.change(route, { target: { value: 'draft-route' } });
-    fireEvent.change(screen.getByRole('combobox', { name: 'default Managed reasoning' }), { target: { value: 'high' } });
-    expect(status()).toHaveTextContent('saved-route'); expect(status()).toHaveTextContent('Reasoning: low');
-    expect(status()).not.toHaveTextContent('draft-route'); expect(screen.getByRole('button', { name: 'Save model settings' })).toBeEnabled();
+    expect(status()).toHaveTextContent('Codeflare default');
+    expect(status()).toHaveTextContent('owner-default');
+    expect(status()).not.toHaveTextContent('saved-route');
+    noPicker();
     expect(writes).toEqual([]);
   });
-  it('REQ-OPERATOR-075 AC5: a late Native status response collapses Gateway without resetting Gateway or Advanced drafts', async () => {
+  it.each([['PI_MODEL_REQUIRED', '/model'], ['PI_LOGIN_REQUIRED', '/login'],
+    ['DISPATCHER_GITHUB_REQUIRED', 'Connect GitHub'], ['DISPATCHER_GITHUB_UNAVAILABLE', 'could not be verified'],
+    ['DISPATCHER_DEFAULT_REQUIRED', 'Gateway'], ['DISPATCHER_INFERENCE_DENIED', 'restrictions'],
+    ['DISPATCHER_SETUP_UNAVAILABLE', 'could not be verified']])('reports %s after one Activate without retry or private text', async (code, message) => {
+    rejection = code;
+    installations = [{ ...installation, enabled: false }];
+    render(() => <OperatorManagement />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Activate' }));
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent(message);
+    expect(alert).not.toHaveTextContent(/PRIVATE_|stale/);
+    expect(writes).toEqual([{ enabled: true, revision: 2 }]);
+    noPicker();
+  });
+  it('REQ-OPERATOR-075 AC3: a late profile response preserves Advanced drafts', async () => {
     let finish!: (value: ManualInference) => void;
     context = () => new Promise(resolve => { finish = resolve; });
     render(() => <OperatorManagement />);
-    const route = await screen.findByRole('combobox', { name: 'default Managed Gateway route' });
-    await waitFor(() => expect(route).toBeEnabled());
-    fireEvent.change(route, { target: { value: 'draft-route' } });
-    fireEvent.change(screen.getByRole('combobox', { name: 'default Managed reasoning' }), { target: { value: 'high' } });
+    await waitFor(() => expect(status()).toHaveTextContent('Loading'));
     fireEvent.click(screen.getByText('Advanced settings', { selector: 'summary' }));
     const limit = screen.getByRole('spinbutton', { name: 'Inference limit (bytes)' });
     fireEvent.input(limit, { target: { value: '2048' } });
     finish(native);
     await waitFor(() => expect(status()).toHaveTextContent('Native selection'));
     expect(limit).toHaveValue(2048);
-    fireEvent.click(within(gatewayDetails()).getByText(/Gateway settings — inactive/, { selector: 'summary' }));
-    expect(screen.getByRole('combobox', { name: 'default Managed Gateway route' })).toHaveValue('draft-route');
-    expect(screen.getByRole('combobox', { name: 'default Managed reasoning' })).toHaveValue('high');
+    noPicker();
     fireEvent.click(screen.getByText('Advanced settings', { selector: 'summary' }));
     fireEvent.click(screen.getByText('Advanced settings', { selector: 'summary' }));
     expect(screen.getByRole('spinbutton', { name: 'Inference limit (bytes)' })).toHaveValue(2048);
     expect(writes).toEqual([]);
+  });
+  it('saves an explicit Gateway restriction without choosing a model or editing the operator', async () => {
+    context = async () => managed;
+    render(() => <OperatorManagement />);
+    await waitFor(() => expect(status()).toHaveTextContent('Managed selection'));
+    fireEvent.click(screen.getByText('Advanced settings', { selector: 'summary' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'default allow Gateway route Draft Gateway' }));
+    expect(status()).toHaveTextContent('saved-route');
+    fireEvent.click(screen.getByRole('button', { name: 'Save restrictions for default' }));
+    await waitFor(() => expect(writes).toEqual([{ revision: 2, configuration: installation.configuration,
+      policy: { ...policy, inference: { ...inference, routeIds: ['saved-route'] } } }]));
+    noPicker();
   });
   it('ignores a previous installation response after the invoking context changes', async () => {
     let finishFirst!: (value: ManualInference) => void;
@@ -137,13 +150,13 @@ describe('REQ-OPERATOR-096 AC4/5/6/7: effective inference for your next manual r
     finishFirst(native);
     await waitFor(() => expect(status()).not.toHaveTextContent('saved-provider'));
     expect(status()).toHaveTextContent('saved-route');
-    expect(screen.getByRole('combobox', { name: 'second Managed Gateway route' })).toBeEnabled();
+    noPicker();
   });
   it.each([
     { value: { source: 'pi-native', status: 'blocked', reason: 'invocation-denied' }, copy: 'does not have invocation permission' },
     { value: { ...native, status: 'blocked', reason: 'policy-denied' }, copy: 'not approved by current restrictions' },
     { value: { source: 'managed', status: 'unconfigured' }, copy: 'Not configured' },
-    { value: { source: 'pi-native', status: 'unconfigured' }, copy: 'save a provider and model in your R2 Pi profile' },
+    { value: { source: 'pi-native', status: 'unconfigured' }, copy: '/model' },
     { value: { source: 'pi-native', status: 'unavailable' }, copy: 'Selection unavailable' },
     { value: { ...native, reasoningLevel: null }, copy: 'Reasoning: Provider default' },
   ])('shows truthful selection state: $copy', async ({ value, copy }) => {

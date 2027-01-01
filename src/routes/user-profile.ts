@@ -11,7 +11,8 @@ import { getGuidedSetupKey, SETUP_KEYS } from '../lib/kv-keys';
 import { guidedSetupMarker, hasCompletedSetup } from '../lib/guided-setup';
 import { isDownloadsDisabled } from '../lib/downloads-policy';
 import { allowedAgents } from '../lib/agent-allowlist';
-import { hasOperatorManagementEligibility, requireOperatorHumanContext } from '../lib/access';
+import { operatorRights } from '../lib/access';
+import { operatorDeployment, requireOperatorPrincipal } from '../lib/operator-identity';
 
 /**
  * Rate limiter for ensure-r2-token
@@ -57,16 +58,18 @@ app.get('/', async (c) => {
     ? getEffectiveTierForUser(user, await getTierConfig(c.env.KV), c.env).allowedModes
     : undefined;
   let operatorManagementEligible = false;
-  if (isEnterpriseMode(c.env) && c.env.OPERATOR_REGISTRY) {
-    if (user.role === 'admin') operatorManagementEligible = true;
-    else {
-      try {
-        const { human } = await requireOperatorHumanContext(c.req.raw, c.env, user.email);
-        const controls = await c.env.OPERATOR_REGISTRY.getByName('registry').getManagementControls();
-        operatorManagementEligible = hasOperatorManagementEligibility(human, controls.managers);
-      } catch {
-        // Management visibility fails closed; other user-profile fields remain available.
-      }
+  let operatorsAvailable = false;
+  let operatorPermissions: Omit<ReturnType<typeof operatorRights>, 'sharedUse'> | undefined;
+  if (c.env.OPERATOR_REGISTRY && operatorDeployment(c.env)) {
+    try {
+      const { human } = await requireOperatorPrincipal(c.req.raw, c.env, user.email);
+      const controls = await c.env.OPERATOR_REGISTRY.getByName('registry').getManagementControls();
+      const { sharedUse, ...permissions } = operatorRights(human, controls, operatorDeployment(c.env) === 'onboarding');
+      operatorManagementEligible = user.role === 'admin' || permissions.manageShared;
+      operatorPermissions = permissions;
+      operatorsAvailable = sharedUse;
+    } catch {
+      // A failed Operator authorization must not prevent ordinary use of the app.
     }
   }
 
@@ -86,6 +89,7 @@ app.get('/', async (c) => {
     subscribedMode,
     enterpriseMode: isEnterpriseMode(c.env),
     operatorManagementEligible,
+    ...(c.env.OPERATOR_REGISTRY && { operatorsAvailable, operatorPermissions }),
     // View-only storage (enterprise anti-exfil): tells the client to hide the Download
     // action in the Storage Panel. Server-side download.ts is the actual enforcement.
     downloadsDisabled: await isDownloadsDisabled(c.env),

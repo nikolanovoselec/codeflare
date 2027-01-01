@@ -287,19 +287,36 @@ export function searchCapabilities(input: {
       : { action: "read-skill", path: candidate.filePath! },
   });
   if (exact.length > 0) return exact.sort(order).slice(0, limit).map(result);
+  // The exact managed mode is a wrapper lookup; natural Operator requests still go to authoring.
+  if (query.toLowerCase() === "operator-build") {
+    return candidates.filter(candidate => candidate.kind === "skill" && candidate.name === "safe-local-checks").slice(0, limit).map(result);
+  }
 
   const terms = tokens(query);
   if (terms.length === 0) return [];
   // Exact names won above. A shared word alone should not route deployment
   // to credentials or repository graph queries to the Todo execution graph.
   const taskGraph = terms.some(term => term === "task" || term === "tasks");
+  // A Dispatcher is distinct from a Kubernetes controller or an existing
+  // Review invocation. Generic verbs like “create” do not select an operator.
+  const recurringReview = terms.includes("renovate") && terms.some(term => ["review", "reviewer", "assess"].includes(term))
+    && (terms.some(term => ["hourly", "daily", "scheduled"].includes(term))
+      || (terms.includes("every") && terms.some(term => ["hour", "hours", "day", "days"].includes(term))))
+    && !terms.some(term => ["configure", "configuration"].includes(term));
+  const dispatcher = terms.some(term => term === "dispatcher" || term === "dispatchers") || recurringReview;
+  const operator = terms.some(term => term === "operator" || term === "operators")
+    && !terms.some(term => term === "kubernetes" || term === "k8s")
+    && !(terms.includes("review") && (terms.includes("run") || terms.includes("existing")));
   const skillTerms = new Map([
+    ["operator-authoring", recurringReview ? "renovate reviewer review assess hourly daily scheduled every"
+      : "operator authoring dispatcher" + (operator && terms.includes("portal") ? " mcp portal" : "")],
     ["deploy-credentials", "credentials"],
     ["execution-graph", taskGraph ? "execution graph" : "execution"],
     // Distinctive mode terms that do not fit in the compact skill description.
-    ["safe-local-checks", "safe-local-checks oxlint eslint biome prettier yaml json typebox consistency preseed"],
+    ["safe-local-checks", "safe-local-checks oxlint eslint biome prettier yaml json typebox consistency preseed" + (terms.includes("test") || terms.includes("tests") ? " missing test dependencies setup" : "")],
   ]);
-  const prepared = candidates.map((candidate) => ({
+  const prepared = candidates.filter(candidate => candidate.kind !== "skill"
+    || candidate.name !== "operator-authoring" || dispatcher || operator).map((candidate) => ({
     candidate,
     name: tokens(candidate.kind === "skill" ? skillTerms.get(candidate.name) ?? candidate.name : candidate.name),
     summary: tokens(purpose(candidate.description)),

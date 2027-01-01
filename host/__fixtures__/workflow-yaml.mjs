@@ -3,10 +3,20 @@ import { createRequire } from 'node:module';
 import { join, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-// CI installs the root dependency. Only a missing checkout copy permits the
-// image parser; a broken installation must still fail the workflow tests.
-const local = fileURLToPath(new URL('../../node_modules/yaml', import.meta.url));
-const root = lstatSync(local, { throwIfNoEntry: false }) ? local : '/opt/codeflare/oxlint/node_modules/yaml';
+// CI installs the root dependency. Never retry a broken project installation.
+const project = fileURLToPath(new URL('../../', import.meta.url));
+const local = join(project, 'node_modules/yaml');
+let root = local;
+if (!lstatSync(local, { throwIfNoEntry: false })) {
+  const provider = '/opt/codeflare/safe-checks/provision.mjs';
+  if (lstatSync(provider, { throwIfNoEntry: false })) {
+    const prefix = await (await import(provider)).findPrepared(project, 'node-test');
+    if (!prefix) throw Error('Prepare the project node-test dependencies with prepare_local_checks');
+    root = join(prefix, 'node_modules/yaml');
+  } else {
+    root = '/opt/codeflare/oxlint/node_modules/yaml'; // Pre-migration session image.
+  }
+}
 const require = createRequire(import.meta.url);
 const entry = realpathSync(require.resolve(root));
 if (!entry.startsWith(root + sep)) throw new Error('YAML parser resolved outside its package');

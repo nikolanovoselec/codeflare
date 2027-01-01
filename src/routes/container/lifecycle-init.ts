@@ -52,6 +52,7 @@ function buildSetBucketNameBody(params: ContainerConfigPayload): string {
     workspaceSyncEnabled: params.workspaceSyncEnabled,
     syncPolicyMode: parseStoredSyncPolicyMode(params.syncPolicyMode),
     fastStartEnabled: params.fastStartEnabled,
+    strictGraphValidation: params.strictGraphValidation,
     // REQ-AGENT-029 AC2: this start-time payload is an authoritative snapshot.
     // Send absent deploy credentials as explicit null so a restart clears stale
     // in-memory values in the container DO. The receiver reserves omission for

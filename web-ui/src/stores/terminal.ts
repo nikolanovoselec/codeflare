@@ -2,6 +2,7 @@ import { createSignal, createStore } from 'solid-js';
 import { publishStore, synchronousSetter } from './store-write';
 import type { TerminalConnectionState } from '../types';
 import { getTerminalWebSocketUrl } from '../api/client';
+import { newOperatorSubmission, privateRequestLine } from '../lib/operator-creation';
 import type { Terminal } from '@xterm/xterm';
 import { logger } from '../lib/logger';
 import { recordFrame, recordRestore } from '../lib/ws-debug';
@@ -319,9 +320,26 @@ function connect(
 
       // Set up terminal input handler on successful connection
       // Send RAW data directly to PTY (no JSON wrapping)
+      const requestLine = terminalId === '1' && !manual && !herdr ? privateRequestLine() : undefined;
+      let bindInput: ((prompt: string) => (() => Promise<void>) | undefined) | undefined;
+      if (requestLine) void Promise.all([import('./session'), import('../api/operator-creation')]).then(([{ sessionStore }, api]) => {
+        bindInput = prompt => {
+          if (!sessionStore.operatorsAvailable || sessionStore.statusUnavailable) return;
+          const session = sessionStore.sessions.find(item => item.id === sessionId);
+          if (!session || !api.creationSession(session) || (session.effectivePiSurface ?? session.piSurface) === 'chat') return;
+          const generation = session.generation!;
+          const submission = newOperatorSubmission(generation);
+          // Correlate this Enter only. The DCS frame contains neither text nor an execution grant.
+          ws.send(`\u001bPcodeflare;operator-input;${submission}\u001b\\`);
+          return () => api.delegateDirectRequest(sessionId, generation, prompt, submission);
+        };
+      }).catch(() => { /* Terminal input is independent of Operator eligibility. */ });
       const inputDisposable = terminal.onData((data) => {
         if (ws.readyState === WebSocket.OPEN && ownsAttempt() && maySendTerminalTraffic(key)) {
-          ws.send(data);  // Raw terminal input
+          const prompt = requestLine?.(data);
+          const submitted = prompt && bindInput?.(prompt);
+          ws.send(data);
+          if (submitted) void submitted().catch(() => { /* No grant. */ });
         }
       });
 

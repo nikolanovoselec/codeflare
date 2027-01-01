@@ -31,6 +31,7 @@ interface Options {
   stopWork(surface: PiSurface): Promise<void>;
   waitForIdle(surface: PiSurface, signal: AbortSignal): Promise<void>;
   canRetryStop?(error: unknown): boolean;
+  terminalAvailable?(): boolean;
   // Resolve only after the owned Chat services exit with a verified saved transcript.
   terminateChat?(): Promise<PiTranscript>;
   // Undefined proves release never began and the source needs to settle again.
@@ -120,6 +121,12 @@ export function createPiWebHandoff(options: Options) {
     if (!rebind && !retire && state.surface === target && !(restartTerminal && target === 'terminal')) return status();
     if (!state.surface && (state.requestId !== requestId || !released)) throw new Error('Retry the previous Pi switch');
     const source = state.surface;
+    // Check before Abort, not after giving up a usable Chat writer. A live
+    // primary is necessary but never substitutes for the exact launch receipt.
+    if (explicit && source === 'chat' && target === 'terminal' && options.terminalAvailable?.() === false) {
+      set({ requestId, target, phase: 'failed', surface: source });
+      return status();
+    }
     if (!source && rebind && !rebind.destination) throw new Error('The requested Pi transcript is unavailable');
     if (source) {
       forcedRelease = false;

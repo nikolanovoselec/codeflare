@@ -508,6 +508,11 @@ export function createPiWebRuntime(options: {
   }
 
   const handoff = createPiWebHandoff({ generation, initialSurface,
+    terminalAvailable: () => {
+      if (!options.terminalPtyPid || options.terminalPtyPid()) return true;
+      console.warn('[pi-web] Code switch refused before Chat release: primary PTY unavailable');
+      return false;
+    },
     canRetryStop: error => !webRequestUnconfirmed && isTransientPiWebRequest(error),
     // The HTTP fence closes now, but do not tell the Chat extension to anchor
     // its branch until all admitted answers and reads have actually drained.

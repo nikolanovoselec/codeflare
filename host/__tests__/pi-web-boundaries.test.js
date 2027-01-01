@@ -8,6 +8,36 @@ const { parseHTML } = await import(existsSync(local) ? local.href : '/opt/codefl
 const location = new URL('https://example.test/api/pi-web/chat/g/7/a/00000000-0000-4000-8000-000000000001/');
 const preview = new URL('api/machines/local/projects/one/workspaces/two/file/preview?path=image.png', location).href;
 
+test('REQ-ENTERPRISE-324: Gateway names reach both picker tabs and the accessible composer without changing route keys', () => {
+  const picker = clientFragment([
+    'function mw(e){return`${e.provider}/${e.id}`}',
+    'new class {',
+    'enabled(e){let t=this.selectedValue,n=e.provider??``,r=e.id??``,i=`${n}/${r}`;return{value:i,get label(){return i===t?S.t(`currentModel`,{model:r}):r},description:n}}',
+    'all(e){let n=mw(e);return l`<span>${n===this.selectedValue?S.t(`currentModel`,{model:e.id}):e.id}</span>${this.renderDefaultPin(n,e.name??e.id,e.enabled)}`}',
+    'renderDefaultPin(value,label){return {value,label}}',
+    'status(e){let t=e.model?.id??mC.t(`noModel`),n=e.model?.provider??``,r=n===``?t:`${n}/${t}`;return l`<button data-composer-action="model" aria-label=${r} title=${`${mC.t(`selectModel`)}: ${r}`}><bdi>${t}</bdi></button>`}',
+    '}',
+  ].join('\n'), { l: (_, ...values) => values, S: { t: (_, { model }) => `Current: ${model}` }, mC: { t: key => key } });
+  for (const [provider, name] of [['codeflare-gateway', 'Native Route - Safe'], ['codeflare-gateway', 'Dynamic Route - Public'],
+    ['codeflare-gateway', ''], ['another', 'Other name']]) {
+    const model = { provider, id: 'opaque-42', name, enabled: true };
+    const value = `${provider}/${model.id}`;
+    const label = provider === 'codeflare-gateway' && name || model.id;
+    for (const selected of [true, false]) {
+      picker.selectedValue = selected ? value : undefined;
+      const enabled = picker.enabled(model);
+      const [catalog, pin] = picker.all(model);
+      assert.equal(enabled.value, value);
+      assert.equal(pin.value, value);
+      assert.equal(pin.label, provider === 'codeflare-gateway' ? label : name);
+      assert.equal(enabled.label, selected ? `Current: ${label}` : label);
+      assert.equal(catalog, enabled.label);
+    }
+    assert.deepEqual(picker.status({ model }), [`${provider}/${label}`, `selectModel: ${provider}/${label}`, label]);
+  }
+  assert.deepEqual(picker.status({}), ['noModel', 'selectModel: noModel', 'noModel']);
+});
+
 test('REQ-AGENT-305 AC6: Files Open is scoped, opens only an image and keeps the preview when a tab is blocked', () => {
   const { document } = parseHTML('<html><head></head><body></body></html>');
   const popup = { opener: {}, document };
@@ -43,8 +73,8 @@ test('Navigation diagnostics preserve the original failure, omit private data an
   const reports = [];
   const error = new Error('private value', { cause: new TypeError('Failed to fetch') });
   let recovering = false;
-  const port = clientFragment('var _f={load:e=>v(mf(e),hf,{cache:`no-store`})};_f', {
-    location, TypeError, AbortSignal, crypto, mf: path => path, hf: {},
+  const port = clientFragment('var bf={load:e=>v(_f(e),vf,{cache:`no-store`})};bf', {
+    location, TypeError, AbortSignal, crypto, _f: path => path, vf: {},
     v: async () => { if (!recovering) throw error; return 'ready'; },
     fetch: async (url, init) => { reports.push([url, JSON.parse(init.body)]); throw Error('diagnostic offline'); },
   });
@@ -136,8 +166,8 @@ test('REQ-AGENT-315: transient snapshot reconnect stays bounded and cannot follo
   const delays = [];
   let selected = true, switchDuringDelay = false;
   const retry = clientFragment([
-    'var $h=[500,1500,3e3];async function eg(e,t){if(!t())return;let n=0;for(;;){let r;try{r=await e()}catch(e){if(!t())return;let r=$h[n];if(!(e instanceof ie)||r===void 0)throw e;if(await new Promise(e=>{setTimeout(e,r)}),!t())return;n+=1;continue}return t()?r:void 0}}',
-    'eg',
+    'var ng=[500,1500,3e3];async function rg(e,t){if(!t())return;let n=0;for(;;){let r;try{r=await e()}catch(e){if(!t())return;let r=ng[n];if(!(e instanceof ie)||r===void 0)throw e;if(await new Promise(e=>{setTimeout(e,r)}),!t())return;n+=1;continue}return t()?r:void 0}}',
+    'rg',
   ].join('\n'), { ie: class extends Error {}, setTimeout(fn, ms) { delays.push(ms); if (switchDuringDelay) selected = false; fn(); } });
   const transient = Object.assign(new Error('unavailable'), { name: 'HttpRequestError', status: 503 });
   const current = () => selected;

@@ -59,6 +59,51 @@ test('REQ-AGENT-348 AC1: a locked correction directs the agent to stop, not queu
   assert.deepEqual(await h.list(), [{ ...before[0], subject: correction.subject }]);
 });
 
+for (const mode of ['tui', 'rpc']) test(`REQ-AGENT-353 AC5: strict graph freezes mutations but permits validation and retry in ${mode}`, async t => {
+  const key = 'CODEFLARE_STRICT_GRAPH_VALIDATION';
+  const previous = process.env[key];
+  t.after(() => { if (previous === undefined) delete process.env[key]; else process.env[key] = previous; });
+  process.env[key] = 'true';
+  const h = await fixture(t, { mode: mode === 'tui' ? 'default' : 'advanced' });
+  h.ctx.mode = mode;
+  delete process.env[key]; // A running session retains its startup choice.
+  await h.call(create);
+  await h.call({ ...create, subject: 'Independent' });
+  await h.call({ ...done, id: 2 });
+  await h.control('resume');
+  const start = { ...done, status: 'in_progress' };
+  const link = { action: 'update', id: 1, addBlockedBy: [2] };
+  for (const nested of [false, true]) {
+    for (const mutation of [create, { action: 'create', tasks: [{ subject: 'Extra' }] }, link,
+      { ...start, subject: 'Replacement' }, { ...start, activeForm: 'Rename' }, { ...done, metadata: { extra: true } },
+      { action: 'delete', id: 2 }, { ...done, id: 2, status: 'deleted' }]) {
+      await denied(h, mutation, nested);
+    }
+  }
+  assert.match(await h.call({ action: 'get', id: 1 }, { readText: true }), /Phone layout/);
+  await h.call(start);
+  await denied(h, { ...start, status: 'pending' });
+  await h.file('result.md', 'First pass');
+  await h.call(done, { nested: true });
+  await h.settle(0, false);
+  assert.equal((await h.list())[0].status, 'pending');
+  await h.call(start, { nested: true });
+  await h.file('result.md', 'Send stays visible');
+  await h.call(done);
+  await h.settle(1, true);
+  assert.equal((await h.list())[0].status, 'completed');
+  await h.emit('session_compact');
+  await denied(h, { action: 'delete', id: 1 });
+  await denied(h, { action: 'clear' }, true);
+  await h.control('pause');
+  await h.call({ action: 'clear' });
+  await h.call({ action: 'create', tasks: [{ subject: 'First' }, { subject: 'Second' }] });
+  await h.call(link);
+  await h.control('resume');
+  await denied(h, { action: 'update', id: 1, removeBlockedBy: [2] });
+  assert.deepEqual((await h.list())[0].blockedBy, [2]);
+});
+
 test('REQ-AGENT-353 AC1: lock definitions without blocking intake or remediation', async t => {
   const h = await fixture(t);
   await h.prepare();

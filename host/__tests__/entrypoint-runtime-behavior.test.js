@@ -792,13 +792,16 @@ describe('entrypoint production helpers', () => {
         '1.7.0': ['Q6QBNASS', 'B54DADY4'],
         '1.8.0': ['F5RK6SS3', 'NM5HSETG'],
         '1.10.0': ['A6IMDCBN', 'QDGDHVR3'],
+        '1.11.0': ['MQWENWES', 'JK6J5WHU'],
+        '1.12.0': ['I52WLI6L', 'Q5PFL2F6'],
       };
       assert.ok(Object.hasOwn(reviewedChunks, version), 'qualified display admission contract');
       const [displayChunk, codexChunk] = reviewedChunks[version];
       writeFileSync(join(source, 'package.json'), JSON.stringify({ name: '@earendil-works/pi-coding-agent', version, type: 'module' }));
       const displayPaths = ['dist/modes/interactive/components/model-selector.js',
         'dist/modes/interactive/components/settings-selector.js', 'dist/modes/interactive/interactive-mode.js',
-        `dist/bundle/chunks/chunk-${displayChunk}.js`, ...(['1.7.0', '1.8.0', '1.10.0'].includes(version) ? ['dist/core/agent-session.js'] : [])];
+        `dist/bundle/chunks/chunk-${displayChunk}.js`, ...(['1.7.0', '1.8.0', '1.10.0', '1.11.0', '1.12.0'].includes(version) ? ['dist/core/agent-session.js'] : [])];
+      if (version === '1.12.0') displayPaths.push('dist/core/session-manager.js');
       displayPaths.push('dist/core/exec.js', 'dist/core/tools/bash.js', 'dist/core/tools/find.js', 'dist/core/tools/grep.js');
       const codexArtifacts = [
         [aiSource, 'dist/api/openai-codex-responses.js'],

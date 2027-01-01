@@ -64,6 +64,7 @@ const GeneralPreferencesBody = z.object({
   herdrEnabled: z.boolean().optional(),
   workspaceSyncEnabled: z.boolean().optional(),
   fastStartEnabled: z.boolean().optional(),
+  strictGraphValidation: z.boolean().optional(),
   showTips: z.boolean().optional(),
   sessionMode: SessionModeSchema.optional(),
   defaultWorkspace: SessionWorkspaceSchema.optional(),

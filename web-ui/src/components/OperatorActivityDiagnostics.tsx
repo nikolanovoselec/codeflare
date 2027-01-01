@@ -20,13 +20,18 @@ const reasons: Record<DiagnosticSummary['diagnosis']['code'], string> = {
   'settlement-failed': 'The runtime did not finish with a confirmed final result.', 'continuation-not-ready': 'The run was not ready to continue.',
   cancelled: 'Cancellation was observed.', 'deadline-expired': 'The activity deadline expired.',
   'cleanup-failed': 'The execution runtime could not finish cleanup.', 'capacity-exhausted': 'The admitted capacity was exhausted.',
+  'tool-json-invalid': 'The tool result was rejected at the JSON handoff to Pi.',
+  'model-input-invalid': 'The model input failed validation before dispatch.',
+  'profile-unavailable': 'The admitted model settings could not be verified.',
+  'journal-read-denied': 'The parent could not return a verified journal entry.',
   'recorder-unavailable': 'The diagnostic recorder is unavailable.',
   'platform-evidence-required': 'Correlated platform evidence is required; the JavaScript cause is not known.',
 };
 const nextChecks: Record<DiagnosticSummary['diagnosis']['nextCheck'], string> = {
   'inspect-failure': 'Check the failure record in the timeline to see what was recorded.',
   'inspect-sdk-import': 'Check the technical details for records that have not been confirmed as saved by the host.',
-  'inspect-platform-events': 'Inspect independently correlated platform events and evidence.',
+  'inspect-provider-login': 'Check the saved provider login or API key in Pi and confirm that it synced to R2.',
+  'inspect-platform-events': 'Ask an authorized operator to match the service, revision and request or trace in platform events.',
   'inspect-retention-gap': 'Check the retention gaps in technical details for missing records before drawing conclusions.',
   'inspect-original-binding': 'Check the original activity binding in technical details to check any recorded reason for stopping this run.',
   'inspect-pending-handoff': 'Check the pending handoff in the timeline; receiving a response does not confirm that it was saved or the work finished.',
@@ -217,6 +222,36 @@ const OperatorActivityDiagnostics: Component<{ activityId: string; openOnMount?:
       <Show when={summary()}>{value => <>
         <div class="operator-diagnostic-diagnosis">
           <h4>Evidence summary</h4>
+          <Show when={value().diagnosis.firstFailure}>{first => <>
+            <Show when={first().previousSuccess}>{previous => <p>Last confirmed before failure: {diagnosticWords(previous().boundary)}{previous().replayed ? ' (journal replay)' : ''}{previous().id ? ` (${previous().id})` : ''}.</p>}</Show>
+            <p>First failure: {diagnosticWords(first().boundary)}{first().correlation.logicalOrdinal == null ? '' : ` · operation ${first().correlation.logicalOrdinal}`}
+              {first().correlation.taskId == null ? '' : ` · Pi task ${first().correlation.taskId}`}. {first().reason ?? (first().code === value().diagnosis.code ? '' : reasons[first().code])}</p>
+            <Show when={first().step}>{step => <p>Failed check: {diagnosticWords(step().name)}{step().reason ? ` · ${diagnosticWords(step().reason!)}` : ''}
+              {step().status ? ` · HTTP ${step().status}` : ''}{step().durationMs == null ? '' : ` · ${step().durationMs} ms`}{step().elapsedMs == null ? '' : ` · ${step().elapsedMs} ms aggregate`}.</p>}</Show>
+            <Show when={first().transportStatus}>{status => <p>Original refusal: HTTP {status()}.</p>}</Show>
+            <Show when={first().disposition}>{status => <p>{status() === 'recovered' ? 'The original operation was reconciled.'
+              : status() === 'continued' ? 'Work continued on this assessment. Recovery is not confirmed.'
+                : status() === 'unrelated' ? 'Later progress belongs to a different attempt.' : 'No recovery is confirmed.'}</p>}</Show>
+          </>}</Show>
+          <Show when={value().diagnosis.missingHandoff}>{gap => <p>Missing handoff: {diagnosticWords(gap().boundary)}.
+            <Show when={gap().previousSuccess}>{before => <> Last confirmed before the gap: {diagnosticWords(before().boundary)}{before().replayed ? ' (journal replay)' : ''}.</>}</Show> No outcome is inferred.</p>}</Show>
+          <Show when={value().diagnosis.platform}>{platform => {
+            const evidence = platform();
+            return evidence.status === 'matched' ? <p>{evidence.actor}: {evidence.outcome === 'exceededMemory' ? 'memory limit exceeded'
+              : evidence.outcome === 'exceededCpu' ? 'CPU limit exceeded' : 'isolate reset'} ({evidence.eventId}).</p>
+              : <p>Platform evidence: {diagnosticWords(evidence.gap)}. A crash is not confirmed.</p>;
+          }}</Show>
+          <Show when={value().diagnosis.lastHandoff}>{last => <p>Latest confirmed handoff: {diagnosticWords(last().boundary)}{last().replayed ? ' (journal replay)' : ''}
+            {last().correlation?.logicalOrdinal == null ? '' : ` · operation ${last().correlation?.logicalOrdinal}`}.</p>}</Show>
+          <Show when={value().diagnosis.collection}>{status => <p>Report: {status()}. Cleanup: {value().diagnosis.cleanup === 'aborted'
+            ? 'assessment abort confirmed; physical stop unconfirmed' : 'unconfirmed'}.</p>}</Show>
+          <Show when={value().diagnosis.settlement}>{status => <p>Assessment settlement: {diagnosticWords(status())}.</p>}</Show>
+          <Show when={value().diagnosis.authFailure}>{auth => <p>Provider authentication {auth().reason} · {auth().provider}</p>}</Show>
+          <Show when={value().diagnosis.unresolvedCount || value().diagnosis.unresolvedEffects?.length}>
+            <p>Unresolved operations: {value().diagnosis.unresolvedCount ?? 'count unavailable'}. Do not replay uncertain work.</p>
+            <For each={value().diagnosis.unresolvedEffects}>{effect => <p>{diagnosticWords(effect.operationKind ?? 'effect')}
+              {effect.correlation.logicalOrdinal == null ? '' : ` · operation ${effect.correlation.logicalOrdinal}`} · {effect.id}</p>}</For>
+          </Show>
           <Show when={value().diagnosis.sdkService} fallback={<Show when={value().diagnosis.code !== 'none'}><p>{value().diagnosis.continuedId || value().diagnosis.state === 'recovered-failure' ? 'Earlier attempt: ' : ''}{value().diagnosis.transportStatus === 409 && value().diagnosis.transportReason === 'operation-conflict'
             ? 'The platform refused an inference request with HTTP 409 (operation-conflict). No additional vendor send was authorized for that refusal; the exact conflict condition is not retained.'
             : value().diagnosis.code === 'tool-failed' && value().diagnosis.publicCode === 'citation-provenance' ? 'A citation did not match retained source evidence.' : reasons[value().diagnosis.code]}</p></Show>}>
@@ -227,12 +262,14 @@ const OperatorActivityDiagnostics: Component<{ activityId: string; openOnMount?:
           <p class="operator-state">{value().fence ? 'The run stopped at an execution fence.'
             : value().diagnosis.state === 'recovered-failure' ? 'An earlier failed attempt recovered; the final run outcome is not established here.'
             : value().diagnosis.continuedId ? 'Work continued after a failed attempt. Full recovery is not confirmed.'
+            : value().diagnosis.collection === 'collected' ? 'The report was collected. Check individual assessment outcomes separately.'
             : value().diagnosis.state === 'observed-failure' ? 'No later work is confirmed after the retained failed attempt.'
             : value().diagnosis.state === 'evidence-incomplete' ? 'Evidence is incomplete; the run outcome is unconfirmed.'
             : 'No failure is retained; this does not confirm success.'}</p>
           <Show when={value().fence && value().diagnosis.sdkService}><p>{reasons[value().diagnosis.code]}</p></Show>
           <Show when={value().fence && value().diagnosis.continuedId}><p>Later work was recorded after the failed attempt; full recovery is not confirmed.</p></Show>
-          <p>Next: {value().fence?.uncertain ? 'Inspect the execution fence and reconcile uncertain effects before considering another run. Do not replay uncertain work.' : value().diagnosis.sdkService && !value().diagnosis.continuedId && value().diagnosis.state !== 'recovered-failure'
+          <p>Next: {['inspect-provider-login', 'inspect-platform-events', 'inspect-pending-handoff'].includes(value().diagnosis.nextCheck)
+            ? nextChecks[value().diagnosis.nextCheck] : value().fence?.uncertain ? 'Inspect the execution fence and reconcile uncertain effects before considering another run. Do not replay uncertain work.' : value().diagnosis.sdkService && !value().diagnosis.continuedId && value().diagnosis.state !== 'recovered-failure'
             ? sdkServiceNext(value().diagnosis.sdkService!) : value().diagnosis.continuedId || value().diagnosis.state === 'recovered-failure'
               ? 'Inspect the later evidence and final result before deciding whether another run is needed.'
               : value().diagnosis.transportStatus === 409 && value().diagnosis.transportReason === 'operation-conflict'
@@ -245,6 +282,15 @@ const OperatorActivityDiagnostics: Component<{ activityId: string; openOnMount?:
             : value().capture === 'disabled' ? 'Logging was off. Optional errors and timeline records were not captured.'
             : 'Diagnostic capture is unavailable.'}</p></Show>
           <Show when={value().fence?.uncertain}><p>Earlier effects are uncertain. Do not replay uncertain work.</p></Show>
+          <Show when={value().rawCapture}>{raw => <p>Protected capture: {raw().status}.
+            <Show when={raw().status !== 'disabled' && raw().status !== 'unavailable'}> Verified: {quantity(raw().verified)} · Pending: {quantity(raw().pending)} · Unacknowledged: {quantity(raw().unacknowledged)} · Missing: {quantity(raw().missing)}</Show>
+          </p>}</Show>
+          <Show when={value().diagnosis.stages?.length}><details><summary>Recorded stages</summary>
+            <ol aria-label="Recorded stages"><For each={value().diagnosis.stages}>{step => <li>{diagnosticWords(step.name)} · {step.outcome}
+              {step.reason ? ` · ${diagnosticWords(step.reason)}` : ''}{step.status ? ` · HTTP ${step.status}` : ''}
+              {step.durationMs === null ? ' · duration unknown' : ` · ${step.durationMs} ms`}
+              {step.elapsedMs === undefined ? '' : ` · ${step.elapsedMs} ms aggregate`} ({step.id})</li>}</For></ol>
+          </details></Show>
           <details><summary>Summary technical details</summary>
           <p>Capture status: {value().capture}</p>
           <p>Last confirmed evidence: {value().diagnosis.lastConfirmedId ?? 'Unavailable; no last success is inferred.'}</p>
@@ -253,7 +299,7 @@ const OperatorActivityDiagnostics: Component<{ activityId: string; openOnMount?:
           <p>Snapshot captured <time datetime={new Date(value().capturedAt).toISOString()}>{formatOperatorTimestamp(value().capturedAt)}</time>. No automatic refresh or polling.</p>
           <p>Current original-lease binding generation: {value().binding.generation}</p>
           <Show when={value().fence}>{fence => <p>Essential fence: {diagnosticWords(fence().boundary)} · {fence().code === value().diagnosis.code ? 'Reason shown above' : reasons[fence().code]} · Fence generation: {fence().generation} · {formatOperatorTimestamp(fence().timestamp)}{fence().uncertain ? ' · Prior effects uncertain.' : ''}</p>}</Show>
-          <p>SDK import: {diagnosticWords(value().health.sdkImport)}</p>
+          <p>SDK evidence: {value().health.sdkImport === 'host-persisted' ? 'retained by the Activity' : diagnosticWords(value().health.sdkImport)}</p>
           <Show when={value().health.sdkImport === 'pending' || value().health.gaps.includes('sdk-import-incomplete')}>
             <p>Some runtime records have not been imported into this metadata view. This does not establish whether their original runtime logs are available.</p>
           </Show>

@@ -18,6 +18,8 @@ type PrState = {
 type Handler = (event: any, ctx: TestContext) => unknown | Promise<unknown>;
 type TestContext = {
   cwd: string;
+  mode?: 'tui' | 'rpc';
+  signal?: AbortSignal;
   hasUI: boolean;
   sessionManager: {
     getSessionFile(): string;
@@ -25,7 +27,10 @@ type TestContext = {
     getBranch?(): Record<string, unknown>[];
     getHeader(): { parentSession?: string };
   };
-  ui: { select(title: string, options: string[]): Promise<string | undefined>; notify(message: string): void };
+  ui: {
+    select(title: string, options: string[], opts?: { signal?: AbortSignal; timeout?: number; onCodeflareReviewTimeout?(): void }): Promise<string | undefined>;
+    notify(message: string): void;
+  };
 };
 
 const roots: string[] = [];
@@ -94,6 +99,18 @@ function fixture(options: { child?: boolean; sdd?: boolean; docsCi?: boolean } =
     head,
   };
   return { home, repo, base, head, sessionFile, pr, identity };
+}
+
+function generatedOnlyFixture() {
+  const input = fixture();
+  writeCompletion(input.identity, { root: join(input.home, '.codeflare/review-state/v1') });
+  write(input.repo, 'graphify-out/graph.json', '{}\n');
+  git(input.repo, 'add', 'graphify-out/graph.json');
+  git(input.repo, 'commit', '-m', 'refresh graph');
+  input.head = git(input.repo, 'rev-parse', 'HEAD');
+  input.pr.headRefOid = input.head;
+  input.identity.head = input.head;
+  return input;
 }
 
 function append(file: string, ...entries: Record<string, unknown>[]): void {
@@ -389,6 +406,68 @@ describe('Pi marker-or-dialog review ingress', () => {
     }]);
     expect(app.prompts[0]?.title).not.toContain(input.head);
     expect(app.sent).toHaveLength(0);
+  });
+
+  describe.each(['tui', 'rpc'] as const)('review consent in %s', mode => {
+    it.each(['expiry', 'recovery', 'generated', 'generated recovery', 'dirty', 'cancel', 'abort', 'shutdown', 'mark', 'launch'])(
+      'REQ-AGENT-171 AC5: only unanswered consent launches automatically at five minutes (%s)', async scenario => {
+        const { PR_LOOKUP_FAILED } = await import('../../../preseed/agents/pi/extensions/review-enforcement');
+        const generated = scenario === 'generated' || scenario === 'generated recovery';
+        const recovery = scenario === 'recovery' || scenario === 'generated recovery';
+        const input = generated ? generatedOnlyFixture() : fixture();
+        let offline = recovery;
+        let clean = true;
+        const app = await harness(input, [], {
+          queryPr: async () => offline ? PR_LOOKUP_FAILED : { ...input.pr,
+            url: 'https://github.com/owner/repo/pull/42', headRepository: { nameWithOwner: 'owner/repo' } },
+          checkoutClean: async () => clean,
+        });
+        if (offline) {
+          await app.emit('tool_result', boundary('git push origin feature', 'outage',
+            `To https://github.com/owner/repo.git\n   1234567..${input.head.slice(0, 7)}  feature -> feature\n`));
+          offline = false;
+        }
+        const turn = new AbortController();
+        app.ctx.mode = mode;
+        app.ctx.signal = turn.signal;
+        let answer: ((choice?: string) => void) | undefined;
+        // Both selectors dismiss on abort. Only Pi Web reports why its own timer closed the dialog.
+        app.ctx.ui.select = async (_title, choices, opts) => new Promise(resolve => {
+          expect(choices).toEqual(recovery ? ['Launch review'] : ['Mark review complete', 'Launch review']);
+          const timer = opts?.timeout && setTimeout(() => {
+            if (mode === 'rpc') opts.onCodeflareReviewTimeout?.();
+            answer?.();
+          }, opts.timeout);
+          answer = choice => {
+            if (timer) clearTimeout(timer);
+            answer = undefined;
+            resolve(choice);
+          };
+          opts?.signal?.addEventListener('abort', () => answer?.(), { once: true });
+        });
+        vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+        try {
+          const pending = app.emit('session_start');
+          await vi.advanceTimersByTimeAsync(299_999);
+          expect(answer).toBeDefined();
+          expect(app.sent).toEqual([]);
+          if (scenario === 'cancel') answer?.();
+          if (scenario === 'abort') turn.abort();
+          if (scenario === 'shutdown') await app.emit('session_shutdown');
+          if (scenario === 'mark') answer?.('Mark review complete');
+          if (scenario === 'launch') answer?.('Launch review');
+          if (scenario === 'dirty') clean = false;
+          if (['cancel', 'abort', 'shutdown', 'mark', 'launch'].includes(scenario)) expect(answer).toBeUndefined();
+          await vi.advanceTimersByTimeAsync(1);
+          expect(answer).toBeUndefined();
+          await pending;
+          const launch = recovery || scenario === 'expiry' || scenario === 'launch';
+          expect(app.sent.map(message => message.customType)).toEqual(launch ? ['pr-boundary-launch-plan'] : []);
+          expect(app.sent[0]?.details?.ciEvent).toBe(recovery ? 'push' : undefined);
+          if (generated && recovery) expect(app.sent[0]?.details?.requiredLanes).toEqual([]);
+          expect(readCompletion(input.identity).status).toBe(generated ? 'changed' : scenario === 'mark' ? 'complete' : 'missing');
+        } finally { vi.useRealTimers(); }
+      });
   });
 
   it('asks on non-delivery exposures but keeps inert commands silent', async () => {
@@ -1490,16 +1569,7 @@ describe('Pi marker-or-dialog review ingress', () => {
   });
 
   it('acknowledges a valid zero-lane delta and emits only independent CI', async () => {
-    const input = fixture();
-    writeCompletion(input.identity, {
-      root: join(input.home, '.codeflare/review-state/v1'),
-    });
-    write(input.repo, 'graphify-out/graph.json', '{}\n');
-    git(input.repo, 'add', 'graphify-out/graph.json');
-    git(input.repo, 'commit', '-m', 'refresh graph');
-    input.head = git(input.repo, 'rev-parse', 'HEAD');
-    input.pr.headRefOid = input.head;
-    input.identity.head = input.head;
+    const input = generatedOnlyFixture();
     const app = await harness(input, []);
     await app.emit('tool_result', boundary('git push origin feature', 'push-generated'));
 

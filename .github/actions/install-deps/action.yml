@@ -58,6 +58,13 @@ runs:
         echo "::error::npm ci failed or hung three times in $DIR"
         exit 1
 
+    # The cache contains dependencies only. Rebuild the checkout-local OAuth
+    # module even if only the transport composition (not the lock) changed.
+    - name: Materialize scoped Pi OAuth for a restored Worker install
+      if: steps.cache.outputs.cache-hit == 'true' && inputs.directory == '.' && inputs.ignore-scripts != 'true'
+      shell: bash
+      run: node scripts/bundle-dispatcher-oauth.mjs
+
     - name: Save pristine ${{ inputs.key-prefix }} dependencies
       if: inputs.save-cache == 'true' && steps.cache.outputs.cache-hit != 'true' && steps.cache.outputs.cache-primary-key != ''
       uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0

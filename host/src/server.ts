@@ -42,7 +42,6 @@ import { createCloneHandoverInbox, createPiWebTranscriptHandover, prepareNativeH
 import { createHermesShutdownRuntime } from './hermes-shutdown-runtime.js';
 import { SYNC_RUNTIME_DIR } from './runtime-paths.js';
 import { createOperatorPiService } from './operator-pi-service.js';
-import { createOperatorInferenceOwnerResolver } from './operator-inference-owner.js';
 import { createOperatorSyncService } from './operator-sync-service.js';
 import { runApprovedPacket } from './operator-approved-packet.js';
 import { AGENT_EVENT_LIMITS } from './agent-events.js';
@@ -300,13 +299,6 @@ const operatorPacket = process.env.ENTERPRISE_MODE === 'active' && !process.env.
       signal: options.signal }) }
   : null;
 
-// Ordinary owner Hosts resolve current Activity authority through their
-// container-bound parent egress. Startup captures paths, never run authority.
-const operatorInference = !process.env.CODEFLARE_OPERATOR_SESSION
-  ? createOperatorInferenceOwnerResolver({ cwd: WORKSPACE_DEFAULT,
-    agentDir: process.env.PI_CODING_AGENT_DIR ?? '/home/user/.pi/agent' })
-  : null;
-
 const headlessHermesRetry = (process.env.ENTERPRISE_MODE === 'active' || process.env.CODEFLARE_HERMES_CONSOLIDATION === 'active')
   && !!(process.env.CODEFLARE_HERMES_RETRY_SOURCE_GENERATION || process.env.CODEFLARE_HERMES_RETRY_SNAPSHOT);
 if (headlessHermesRetry) sessionManager.quiesceForHermesMerge();
@@ -376,7 +368,6 @@ const server = http.createServer(createRequestHandler({
       home: process.env.HOME ?? '/home/user', cwd: WORKSPACE_DEFAULT, sessionId: piSessionId,
       mode: TERMINAL_MODE, agent: primaryAgent,
     } : undefined,
-  ...(operatorInference ? { operatorInference } : {}),
   ...(operatorPacket ? { operatorPacket } : {}),
   ...(operatorPi ? { operatorPi } : {}),
   ...(operatorSync ? { operatorSync } : {}),
@@ -522,7 +513,9 @@ server.listen(PORT, '0.0.0.0', async () => {
   let prewarmSession: Session | undefined;
   while (!prewarmSession) {
     const startup = await startWorkspaceServices(SESSION_WORKSPACE, {
-      createTerminalSession: () => new Session(state.prewarmSessionId, 'Terminal', false, state.sessionOptions),
+      createTerminalSession: () => new Session(state.prewarmSessionId, 'Terminal', false, {
+        ...state.sessionOptions, managedPiPrimary: !!piWebRuntime,
+      }),
       insertTerminalSession: (session) => sessionManager.sessions.set(state.prewarmSessionId, session),
       startTerminalSession: (session) => {
         prewarmStartTime = Date.now();
@@ -640,7 +633,7 @@ server.listen(PORT, '0.0.0.0', async () => {
       const bootstrapDone = !requiresHerdrBootstrap || fs.existsSync(herdrBootstrapDone);
       // Chat intentionally has no terminal browser to adopt the managed
       // primary. Keep its live ticket consumer without recording activity.
-      const retainManagedPrimary = !!piWebRuntime && !piWebRuntime.legacyHerdr && prewarmSession.isPtyAlive();
+      const retainManagedPrimary = prewarmSession.managedPiPrimary && prewarmSession.isPtyAlive();
       if (requiresHerdrBootstrap && !bootstrapDone) {
         log('error', 'Expired Herdr pre-warm never completed bootstrap; terminating terminal server');
       }

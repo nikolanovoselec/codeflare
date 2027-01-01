@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import test from 'node:test';
 import { runInNewContext } from 'node:vm';
-import chrome, { changeEventsVisibility, observeHistoryPosition } from '../../image/pi-web/codeflare-chrome/browser/index.js';
+import chrome, { changeEventsVisibility, historyBackfill, observeHistoryPosition } from '../../image/pi-web/codeflare-chrome/browser/index.js';
 
 // Model the scrollport, not a particular font or a fixed-height loading label.
 // The mounted Chromium cases exercise the pinned Lit view and scroll controller.
@@ -334,18 +334,50 @@ test('REQ-AGENT-297 AC4: a delayed next question never clamps the reader or boun
   }
 });
 
-// The image has the real Pi Web 1.202612.4 client. Its controller is not an
+// The image has the real pinned Pi Web client. Its controller is not an
 // exported module. Load just that isolated class group, never the app entry or
 // a user session. On bare Host runners the mounted client lives in Chromium CI.
 const assets = '/opt/codeflare/pi-web/node_modules/@jmfederico/pi-web/dist/client/assets/';
 function pinnedScrollOwner() {
   const bundle = readFileSync(assets + readdirSync(assets).find(name => /^main-.*\.js$/.test(name)), 'utf8');
-  const start = bundle.indexOf('var g9=`pi-web:chat-scroll:');
-  const end = bundle.indexOf(',z9=class{constructor(){this.previous=', start);
+  const start = bundle.indexOf('var _9=`pi-web:chat-scroll:');
+  const end = bundle.indexOf(',B9=class{constructor(){this.previous=', start);
   if (start < 0 || end < 0) throw Error('Review the pinned Pi Web scroll fixture');
-  return runInNewContext(bundle.slice(start, end) + ';R9', {}, { timeout: 500 });
+  return runInNewContext(bundle.slice(start, end) + ';z9', {}, { timeout: 500 });
 }
 if (existsSync(assets)) {
+  test('REQ-AGENT-323 AC5: stock top paging cannot rearm on a short resumed page without embedded fill', () => {
+    const Native = pinnedScrollOwner();
+    const frames = new Set();
+    const schedule = callback => { frames.add(callback); return callback; };
+    const flush = () => {
+      const current = [...frames];
+      for (const callback of current) if (frames.delete(callback)) callback();
+    };
+    const chat = { scrollHeight: 640, clientHeight: 640, scrollTop: 0 };
+    const doc = Object.assign(new EventTarget(), { defaultView: new EventTarget(), documentElement: { hasAttribute: () => true } });
+    const reads = [];
+    const host = { sessionId: 'foreground', machineId: 'local', historyReady: true, messageStart: 301, hasMore: true,
+      addController() {}, removeController() {}, onLoadMore() {}, requestLoadMore() { reads.push(host.messageStart); host.loadingMore = true; } };
+    const root = Object.assign(new EventTarget(), { host, ownerDocument: doc, querySelector: s => s === '.chat' ? chat : {} });
+    const flow = new Native({ getScroller: () => chat, getBehaviors: () => ({ automaticHistory: true }), getScopeKey: () => host.sessionId,
+      isLoadingMore: () => host.loadingMore, hasMore: () => host.hasMore, canRequestEarlier: () => true,
+      requestEarlier: () => host.requestLoadMore() }, { request: schedule, cancel: frame => frames.delete(frame) });
+    flow.afterRender({ sessionChanged: true }); flush();
+    assert.deepEqual(reads, [301]);
+    const fill = historyBackfill(root, () => schedule(fill));
+    doc.hidden = true;
+    doc.dispatchEvent(new Event('visibilitychange'));
+    host.loadingMore = false;
+    flow.afterRender({ historyChanged: true }); flow.onViewportResize(); flush();
+    assert.deepEqual(reads, [301], 'native rendering and resizing alone did not request another page');
+    doc.hidden = false;
+    doc.dispatchEvent(new Event('visibilitychange'));
+    flush();
+    assert.deepEqual(reads, [301, 301]);
+    fill.dispose(); flow.dispose();
+  });
+
   test('REQ-AGENT-357 AC1: embedded plugin and installed Pi Web scroll owner honor input, live turns, navigation and disposal', async t => {
     const Native = pinnedScrollOwner();
     // Label the comparison with the current reading contracts; the assertions
@@ -1263,37 +1295,37 @@ if (existsSync(assets)) {
   test('REQ-AGENT-357 AC1: pinned page merge keeps the growing live turn distinct from identical history', async () => {
     const { clientFragment } = await import('../__fixtures__/pi-web-patches.mjs');
     const bundle = readFileSync(assets + readdirSync(assets).find(name => /^main-.*\.js$/.test(name)), 'utf8');
-    const from = bundle.indexOf('function Uf(e){let t=[];');
-    const to = bundle.indexOf('var Cp={forkCancelled:', from);
-    const events = bundle.indexOf('function mm(e,t){', to);
-    const end = bundle.indexOf('function gm(e,t){', events);
+    const from = bundle.indexOf('function Kf(e){let t=[];');
+    const to = bundle.indexOf('var Ep={forkCancelled:', from);
+    const events = bundle.indexOf('function _m(e,t){', to);
+    const end = bundle.indexOf('function ym(e,t){', events);
     if (from < 0 || to < 0 || events < 0 || end < 0) throw Error('Review the pinned Pi Web projection fixture');
     const location = { pathname: '/api/pi-web/fixture/' };
-    const { Uf, Kf, mm } = runInNewContext(bundle.slice(from, to) + bundle.slice(events, end) + ';({ Uf, Kf, mm })',
+    const { Kf, Yf, _m } = runInNewContext(bundle.slice(from, to) + bundle.slice(events, end) + ';({ Kf, Yf, _m })',
       { location }, { timeout: 500 });
     const merge = clientFragment('(function(a,r){try{let i=this.transcripts.mergeHistory(a,r);this.setState(i)}catch(e){this.reportSessionError(t,n,e,r)}})',
-      { location, Uf, t: 0, n: 0 });
+      { location, Kf, t: 0, n: 0 });
     // Identical plain text alone cannot tell an older duplicate from a new
     // prompt. Use the actual streaming and projection path, not a fabricated
     // identity hint. Neither turn has an entry ID, stream ID or timestamp.
-    const previous = Uf(turn('partial'));
-    const live = Kf(previous, 'assistant', ' reply');
+    const previous = Kf(turn('partial'));
+    const live = Yf(previous, 'assistant', ' reply');
     // Project the assistant record with the installed client as well. A
     // tool-only reply still separates two distinct user messages.
     const call = { type: 'toolCall', toolName: 'read', toolCallId: 'one' };
-    const split = Uf([{ role: 'assistant', streamId: 'live', parts: [
+    const split = Kf([{ role: 'assistant', streamId: 'live', parts: [
       ...textRow('first').parts, call, ...textRow('last').parts,
     ] }]);
-    const expanded = Kf(structuredClone(split), 'assistant', ' segment');
-    await checkReprojection(split, Uf([textRow('earlier'), ...expanded]), 2, 1, 1);
-    const interrupted = mm(split, { type: 'command.output', level: 'error', message: 'notice' });
-    const continued = mm(interrupted, { type: 'assistant.delta', streamId: 'live', text: ' segment' });
+    const expanded = Yf(structuredClone(split), 'assistant', ' segment');
+    await checkReprojection(split, Kf([textRow('earlier'), ...expanded]), 2, 1, 1);
+    const interrupted = _m(split, { type: 'command.output', level: 'error', message: 'notice' });
+    const continued = _m(interrupted, { type: 'assistant.delta', streamId: 'live', text: ' segment' });
     assert.equal(continued[2].parts[0].text, 'last segment');
     assert.equal(continued[3].role, 'system');
-    await checkReprojection(interrupted, Uf([textRow('earlier'), ...continued]), 2, 1, 1);
+    await checkReprojection(interrupted, Kf([textRow('earlier'), ...continued]), 2, 1, 1);
     for (const parts of [[call], [call, { ...call, toolCallId: 'two' }], [call, ...textRow('done').parts]]) {
       const page = [textRow('earlier'), { role: 'assistant', parts }];
-      const projection = Uf([...page, ...structuredClone(live), ...turn('partial')]);
+      const projection = Kf([...page, ...structuredClone(live), ...turn('partial')]);
       assert.equal(projection[1].role, 'tool');
       for (const slot of [0, 1]) await checkReprojection(previous, projection, slot, 1 + parts.length, page.length);
     }

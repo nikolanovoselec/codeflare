@@ -265,6 +265,7 @@ app.post('/start', containerStartRateLimiter, async (c) => {
     const workspaceSyncEnabled = preferences.workspaceSyncEnabled === true;
     const syncPolicyMode = await readSyncPolicyMode(c.env.KV);
     const fastStartEnabled = preferences.fastStartEnabled !== false;
+    const strictGraphValidation = preferences.strictGraphValidation === true;
     const effectiveTier = getEffectiveTier(user.subscriptionTier, user.accessTier, user.billingStatus, user.billingPeriodEnd, c.env);
     const sleepAfter = resolveEffectiveSleepAfter(preferences.sleepAfter);
     // context-mode preseed plugin: hard-gated to the unlimited (Custom) tier
@@ -405,6 +406,7 @@ app.post('/start', containerStartRateLimiter, async (c) => {
       workspaceSyncEnabled,
       syncPolicyMode,
       fastStartEnabled,
+      strictGraphValidation,
       sessionMode,
       sessionWorkspace: resolveSessionWorkspace(sessionData.workspace),
       surface,

@@ -14,6 +14,12 @@ const trackedVersion = JSON.parse(readFileSync(new URL(
   '../../preseed/agents/claude/plugins/graphify/.claude-plugin/plugin.json', import.meta.url,
 ), 'utf8')).version;
 
+it('REQ-AGENT-023 AC1: the compatibility wheel targets the same Graphify release as the image', () => {
+  const fixture = JSON.parse(readFileSync(new URL('../__fixtures__/graphify-compatibility.json', import.meta.url), 'utf8'));
+  assert.equal(fixture.version, trackedVersion);
+  assert.equal(new URL(fixture.wheel).pathname.split('/').at(-1), `graphifyy-${trackedVersion}-py3-none-any.whl`);
+});
+
 const offlineGuard = `
 import sys
 # Offline checks must fail rather than silently contact a provider.

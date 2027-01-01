@@ -27,10 +27,13 @@
  * ENTERPRISE_MODE=active, so this class is never instantiated otherwise.
  */
 import { WorkerEntrypoint } from 'cloudflare:workers';
+import { Tokenizer, TokenType } from '@streamparser/json';
 import { forwardPersonalPi, type PersonalPiProps } from './lib/personal-pi-forwarding';
 import type { Env } from './types';
 import { isEnterpriseMode } from './lib/subscription';
 import { getValidGithubToken } from './lib/github-token';
+import { operatorDeployment } from './lib/operator-identity';
+import { hasStrictGatewayEgress } from './lib/controller-egress';
 import { decideOperatorGithub } from './operators/interception-policy';
 import type { OperatorPolicy } from './operators/policy';
 import { prepareJwtStampedRequest, type JwtStampingAuthority, type JwtStampingPolicy } from './operators/jwt-stamping';
@@ -133,6 +136,7 @@ interface GithubInterceptorProps extends PersonalPiProps {
   strict?: boolean;
   /** Parent-bound narrowing profile. Absence preserves ordinary human behavior. */
   operatorPolicy?: OperatorPolicy;
+  dispatcher?: { activityId: string; generation: number; operationId: string; responseBytes: number };
   jwtStamping?: JwtStampingPolicy;
   jwtAuthority?: JwtStampingAuthority;
   /** Parent-bound ordinary Enterprise session reference, never human credentials. */
@@ -180,6 +184,56 @@ function jsonError(status: number, code: string, error: string): Response {
   });
 }
 
+/** JSON.parse validates the document but keeps only the last duplicate value.
+ * In valid JSON, the string before a depth-one colon is a decoded root key. */
+function safeProtectionFields(text: string, credential: string): boolean {
+  const tokenizer = new Tokenizer();
+  let reflected = false;
+  let depth = 0;
+  let previous: unknown;
+  let messages = 0;
+  let statuses = 0;
+  tokenizer.onError = error => { throw error; };
+  tokenizer.onToken = ({ token, value }) => {
+    // Escapes can hide a reflected credential in any decoded key or value.
+    if (typeof value === 'string' && value.includes(credential)) reflected = true;
+    if (token === TokenType.LEFT_BRACE || token === TokenType.LEFT_BRACKET) depth++;
+    else if (token === TokenType.RIGHT_BRACE || token === TokenType.RIGHT_BRACKET) depth--;
+    else if (depth === 1 && token === TokenType.COLON) {
+      if (previous === 'message') messages++;
+      if (previous === 'status') statuses++;
+    }
+    previous = value;
+  };
+  tokenizer.write(text);
+  tokenizer.end();
+  return !reflected && messages === 1 && statuses <= 1;
+}
+
+/** A generic 404 can also mean access was denied. Preserve only GitHub's explicit
+ * absence signal, never the upstream error body, headers or a merge decision. */
+async function dispatcherGithubError(request: Request, url: URL, apiHost: string, upstream: Response,
+  limit: number, token: string): Promise<Response> {
+  const opaque = () => new Response(null, { status: upstream.status });
+  if (upstream.status !== 404 || request.method !== 'GET' || url.origin !== `https://${apiHost}` || url.search
+    || !/^\/repos\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+\/branches\/[^/]+\/protection$/.test(url.pathname)
+    || upstream.headers.has('link') || upstream.headers.get('content-type')?.split(';')[0].trim().toLowerCase() !== 'application/json') {
+    void upstream.body?.cancel().catch(() => undefined);
+    return opaque();
+  }
+  try {
+    const bytes = await readBoundedResponse(upstream, limit, 'GitHub response', request.signal);
+    const text = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+    if (text.includes(token)) return opaque();
+    const error = JSON.parse(text);
+    if (error?.message === 'Branch not protected' && (error.status === undefined || error.status === '404')
+      && safeProtectionFields(text, token)) {
+      return Response.json({ message: 'Branch not protected' }, { status: 404 });
+    }
+  } catch { /* Missing, malformed or oversized evidence cannot establish absence. */ }
+  return opaque();
+}
+
 export class GitHubInterceptor extends WorkerEntrypoint<Env> {
   override async fetch(request: Request): Promise<Response> {
     const url = new URL(request.url);
@@ -213,14 +267,30 @@ export class GitHubInterceptor extends WorkerEntrypoint<Env> {
     if (strict && !this.env.EGRESS) {
       return jsonError(503, 'EGRESS_UNAVAILABLE', 'Strict gateway egress unavailable');
     }
-    const send = strict ? this.env.EGRESS!.fetch.bind(this.env.EGRESS) : fetch;
+    const upstreamFetch = strict ? this.env.EGRESS!.fetch.bind(this.env.EGRESS) : fetch;
+    const dispatcher = props.dispatcher;
+    if (dispatcher && (!operatorDeployment(this.env) || url.origin !== `https://${apiHost}` || url.username || url.password)) {
+      return jsonError(403, 'OPERATOR_GITHUB_DENIED', 'GitHub operation is not permitted');
+    }
+    const authorize = async () => {
+      if (!dispatcher || request.signal.aborted || await hasStrictGatewayEgress(this.env) !== strict
+        || !await this.env.OPERATOR_ACTIVITY?.getByName(dispatcher.activityId)
+          .dispatcherSourceCurrent(dispatcher.generation, dispatcher.operationId, request.method, request.url, bucket)
+        || request.signal.aborted) throw new Error('Dispatcher authority changed');
+    };
+    const send = !dispatcher ? upstreamFetch : async (outbound: Request) => {
+      await authorize();
+      outbound.signal.throwIfAborted();
+      return upstreamFetch(outbound);
+    };
 
     let token: string | null;
     try {
-      token = await getValidGithubToken(this.env, bucket);
+      if (dispatcher) await authorize();
+      token = await getValidGithubToken(this.env, bucket, dispatcher ? { send, authorize } : undefined);
     } catch (err) {
       console.error('GitHubInterceptor: token lookup failed', {
-        error: err instanceof Error ? err.message : String(err),
+        error: dispatcher ? 'Dispatcher credential unavailable' : err instanceof Error ? err.message : String(err),
       });
       return jsonError(502, 'GITHUB_TOKEN_LOOKUP_FAILED', 'GitHub credential lookup failed');
     }
@@ -328,9 +398,25 @@ export class GitHubInterceptor extends WorkerEntrypoint<Env> {
     } catch (err) {
       observedPush?.abort();
       console.error('GitHubInterceptor: upstream fetch failed', {
-        error: err instanceof Error ? err.message : String(err),
+        error: dispatcher ? 'Dispatcher upstream unavailable' : err instanceof Error ? err.message : String(err),
       });
       return jsonError(502, 'GITHUB_FETCH_FAILED', 'Failed to reach GitHub');
+    }
+
+    if (dispatcher) {
+      // Only this boundary knows the injected token. Do not let a reflected
+      // credential reach the journal, raw capture, headers or application.
+      if (!upstream.ok) return dispatcherGithubError(request, url, apiHost, upstream, dispatcher.responseBytes, token);
+      const allowed = new Headers();
+      for (const name of ['content-type', 'etag', 'last-modified', 'date', 'link']) {
+        const value = upstream.headers.get(name);
+        if (value !== null && !value.includes(token)) allowed.set(name, value);
+      }
+      const bytes = await readBoundedResponse(upstream, dispatcher.responseBytes, 'GitHub response', request.signal);
+      if (new TextDecoder('utf-8', { fatal: true }).decode(bytes).includes(token)) {
+        return jsonError(502, 'GITHUB_RESPONSE_DENIED', 'Unsafe GitHub response');
+      }
+      return new Response(bytes.length ? bytes : null, { status: upstream.status, headers: allowed });
     }
 
     // A bounded session-bound Pi evidence submission rides only a successful

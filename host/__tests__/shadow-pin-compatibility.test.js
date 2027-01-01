@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { parse } from 'yaml';
+import { parse } from '../__fixtures__/workflow-yaml.mjs';
 
 const root = fileURLToPath(new URL('../..', import.meta.url));
 const { jobs } = parse(readFileSync(join(root, '.github/workflows/bump-shadow-pins.yml'), 'utf8'));
@@ -68,6 +68,49 @@ for (const name of ['context-mode', 'chrome-devtools-mcp']) {
     }
   });
 }
+
+test('REQ-OPS-020 AC6: Pi preparation and preview failures block the candidate before branch reuse', t => {
+  const steps = jobs['agent-clis'].steps;
+  const gate = steps.find(step => step.name === 'Qualify Pi session previews');
+  assert.ok(gate, 'missing Pi runtime candidate qualification');
+  assert.ok(steps.indexOf(gate) < steps.findIndex(step => step.id === 'branch'));
+  const cwd = mkdtempSync(join(tmpdir(), 'shadow-pi-runtime-'));
+  t.after(() => rmSync(cwd, { recursive: true, force: true }));
+  mkdirSync(join(cwd, 'scripts'));
+  copyFileSync(join(root, 'Dockerfile'), join(cwd, 'Dockerfile'));
+  // Use the real preparation admission on an unsupported version. A separate
+  // fixture models admitted bytes whose offline behavior no longer qualifies.
+  for (const name of ['patch-pi-tool-priority.mjs', 'patch-pi-native-model-display.mjs', 'pi-session-preview.mjs']) {
+    copyFileSync(join(root, 'scripts', name), join(cwd, 'scripts', name));
+  }
+  writeFileSync(join(cwd, 'scripts/update-pi-runtime-artifacts.mjs'), `
+    import { writeFileSync } from 'node:fs';
+    import { patchPiToolPriority } from './patch-pi-tool-priority.mjs';
+    if (process.argv[3] === '999.0.0') {
+      writeFileSync('package.json', JSON.stringify({name:'@earendil-works/pi-coding-agent', version:process.argv[3]}));
+      patchPiToolPriority('.');
+    }
+  `);
+  writeFileSync(join(cwd, 'docker'), `#!/bin/sh
+    printf '::error::untrusted candidate output'
+    exit "$RESULT"
+  `, { mode: 0o755 });
+  const check = (LAT, RESULT) => run(gate.run, cwd, { GITHUB_WORKSPACE: cwd, CUR: '1.12.0', LAT, RESULT });
+  const unsupported = check('999.0.0', '0');
+  assert.notEqual(unsupported.status, 0);
+  assert.match(unsupported.stderr + unsupported.stdout, /reviewed Pi version/);
+  assert.match(unsupported.stdout, /::error .*999\.0\.0.*pi-session-preview\.mjs/);
+  const broken = check('999.0.1', '1');
+  assert.notEqual(broken.status, 0);
+  const marker = broken.stdout.match(/::stop-commands::([^\n]+)/)?.[1];
+  assert.ok(marker);
+  const [muted, restored] = broken.stdout.split(`\n::${marker}::\n`);
+  assert.match(muted, /untrusted candidate output/);
+  assert.match(restored, /::error .*999\.0\.1.*session-preview\.test\.mjs/);
+  const accepted = check('999.0.1', '0');
+  assert.equal(accepted.status, 0, accepted.stderr);
+  assert.doesNotMatch(accepted.stdout, /::error title=/);
+});
 
 test('REQ-OPS-020: an unreviewed rclone bump must not qualify against the previous source', () => {
   const steps = jobs['image-ci-pins'].steps;

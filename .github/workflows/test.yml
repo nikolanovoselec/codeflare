@@ -203,6 +203,7 @@ jobs:
               - 'scripts/**'
               - 'preseed/**'
               - 'wrangler.toml'
+              - 'vite.config.ts'
               - 'vitest.config.ts'
               - 'tsconfig.json'
             webui:
@@ -217,6 +218,13 @@ jobs:
               - 'src/lib/design-ready.ts'
             pi:
               - 'Dockerfile'
+              - '.dockerignore'
+              - 'image/safe-checks/**'
+              - 'image/oxlint/**'
+              - 'web-ui/package-lock.json'
+              - 'scripts/operator-package/**'
+              - 'host/__tests__/safe-local-check-image.test.js'
+              - 'preseed/agents/claude/skills/safe-local-checks/**'
               # Chat and Terminal share Host startup, routing, and lifecycle ownership.
               - 'host/package.json'
               - 'host/package-lock.json'
@@ -238,6 +246,9 @@ jobs:
               - 'preseed/npm-tools/package.json'
               - 'scripts/qualify-pi-mcp.mjs'
               - 'host/__tests__/pi-mcp-stock.test.js'
+              - 'host/__fixtures__/pi-mcp-extension-server.mjs'
+              - 'openvscode/agent-sidebar/package.json'
+              - 'openvscode/agent-sidebar/package-lock.json'
               - 'scripts/patch-rpiv-advisor-picker.mjs'
               - 'scripts/patch-rpiv-todo-completion.mjs'
               - 'scripts/patch-rpiv-question-timeout.mjs'
@@ -254,6 +265,7 @@ jobs:
               - 'scripts/patch-pi-plan-mode-tool-policy.mjs'
               - 'scripts/patch-pi-todo-loop-default-pause.mjs'
               - 'scripts/patch-pi-native-model-display.mjs'
+              - 'scripts/pi-session-preview.mjs'
               - 'scripts/patch-pi-tool-priority.mjs'
               - 'scripts/patch-pi-subagents-notifications.mjs'
               - 'scripts/verify-pi-lockstep.mjs'
@@ -290,6 +302,10 @@ jobs:
               - 'scripts/ci/smoke-openvscode-sidebar-image.mjs'
             host:
               - *shared
+              - 'image/safe-checks/**'
+              - 'image/oxlint/**'
+              - 'web-ui/package-lock.json'
+              - 'openvscode/agent-sidebar/package-lock.json'
               - 'image/impeccable-engine*.json'
               - 'image/r2-restore-quarantine.mjs'
               - 'scripts/patch-pi-hermes-live-index.mjs'
@@ -302,6 +318,7 @@ jobs:
               - 'scripts/patch-pi-plan-mode-tool-policy.mjs'
               - 'scripts/patch-pi-todo-loop-default-pause.mjs'
               - 'scripts/patch-pi-native-model-display.mjs'
+              - 'scripts/pi-session-preview.mjs'
               - 'scripts/patch-pi-tool-priority.mjs'
               - 'scripts/patch-pi-subagents-notifications.mjs'
               - 'scripts/patch-rpiv-todo-completion.mjs'
@@ -556,30 +573,6 @@ jobs:
     name: Backend tests (node-${{ matrix.slug }})
     needs: changes
     env:
-      DISPATCHER_NATIVE_ARTIFACT: ${{ github.workspace }}/src/__tests__/operators/fixtures/dispatcher-native.generated.json
-      DISPATCHER_NATIVE_SHA256: eba1de279d506003d897e4dd8a82a90e2fb659c5f66b0061c61c0862b765e266
-      DISPATCHER_NATIVE_SOURCE_SHA: 5d57fe2fcce9cd8768fc44f2d2c9ed4256f7b0e7
-      DISPATCHER_JOURNEY_NATIVE_ARTIFACT: ${{ github.workspace }}/src/__tests__/operators/fixtures/dispatcher-journey-native.generated.json
-      DISPATCHER_JOURNEY_NATIVE_SHA256: 20654d7932132e08dd12907700d8f17e98adc6a5b0abd5bc1fd4880f1b43dcef
-      DISPATCHER_JOURNEY_NATIVE_SOURCE_SHA: f1a0beccb0c305e418e441d93924adf49b0c39e6
-      DISPATCHER_STEERING_NATIVE_ARTIFACT: ${{ github.workspace }}/src/__tests__/operators/fixtures/dispatcher-steering-native.generated.json
-      DISPATCHER_STEERING_NATIVE_SHA256: 4b53733af033472d9f63700d584150e8720d97614bc27dba04705d0114432eb5
-      DISPATCHER_STEERING_NATIVE_SOURCE_SHA: fc2f9f7482ea59dcf887e56c332bfa4a4de2ec14
-      DISPATCHER_INTENT4_NATIVE_ARTIFACT: ${{ github.workspace }}/src/__tests__/operators/fixtures/dispatcher-v024-native.generated.json
-      DISPATCHER_INTENT4_NATIVE_SHA256: 2659d01cba80d2d86d12919e080bc3a94d4cff1b723effb133337786149e2006
-      DISPATCHER_INTENT4_NATIVE_SOURCE_SHA: 987af47fb295147d445436b428a410b90cb09be0
-      # Supplemental CI-only packages from exact-source operator push run38669886010.
-      # Original v24/historical controls above remain required and unchanged.
-      DISPATCHER_DIAGNOSTICS_QUALIFICATION_REQUIRED: '1'
-      DISPATCHER_DIAGNOSTICS_NATIVE_PACKAGE: ${{ github.workspace }}/src/__tests__/operators/fixtures/dispatcher-diagnostics-native
-      DISPATCHER_DIAGNOSTICS_NATIVE_SOURCE_SHA: b9e382814f2d88421156c927b39b3bb97c243e59
-      DISPATCHER_DIAGNOSTICS_NATIVE_BUNDLE_SHA256: 9313c443a48dd1907b19a7f026fe7a02a78422e0c15f4bbe3483124329c4cbad
-      DISPATCHER_DIAGNOSTICS_NATIVE_MANIFEST_SHA256: 8b5bb7ccf914f505d7a0a3ba0931b5bf1c7502a99f607fbb352d117c369f7c0a
-      DISPATCHER_DIAGNOSTICS_NATIVE_PROVENANCE_SHA256: 90745714d4e41b5fd1a92368ef7c9012d5d9c24862deeaaa1a4301e30df30946
-      DISPATCHER_RELEASE_BRIEF_PACKAGE: ${{ github.workspace }}/src/__tests__/operators/fixtures/dispatcher-release-brief
-      DISPATCHER_RELEASE_BRIEF_BUNDLE_SHA256: 6e1613e8bd2eb707ed66ca13283abdca7c4c2e8171b51a1cb06dbfa85ee0cf20
-      DISPATCHER_RELEASE_BRIEF_MANIFEST_SHA256: dbc87254189e2317d8c5e1c3032f46a49e652d8a0221d3d94a85461470fe1630
-      DISPATCHER_RELEASE_BRIEF_PROVENANCE_SHA256: 9d7473fa99f09d509c13e0a0da62bde7bf91fa4cda09acd1e0b2f89cd726e803
       VITEST_NODE_SUITE_GROUP: ${{ matrix.group }}
     if: >-
       needs.changes.outputs.full == 'true' ||
@@ -601,28 +594,6 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '22'
-
-      - name: Verify exact compiler-produced Dispatcher fixture
-        if: matrix.group != 'rest'
-        run: |
-          echo 'eba1de279d506003d897e4dd8a82a90e2fb659c5f66b0061c61c0862b765e266  src/__tests__/operators/fixtures/dispatcher-native.generated.json' | sha256sum --check --strict
-          grep -qF '"sourceCommit":"5d57fe2fcce9cd8768fc44f2d2c9ed4256f7b0e7"' src/__tests__/operators/fixtures/dispatcher-native.generated.json
-          echo '4b53733af033472d9f63700d584150e8720d97614bc27dba04705d0114432eb5  src/__tests__/operators/fixtures/dispatcher-steering-native.generated.json' | sha256sum --check --strict
-          grep -qF '"sourceCommit":"fc2f9f7482ea59dcf887e56c332bfa4a4de2ec14"' src/__tests__/operators/fixtures/dispatcher-steering-native.generated.json
-          echo '2659d01cba80d2d86d12919e080bc3a94d4cff1b723effb133337786149e2006  src/__tests__/operators/fixtures/dispatcher-v024-native.generated.json' | sha256sum --check --strict
-          grep -qF '"sourceCommit":"987af47fb295147d445436b428a410b90cb09be0"' src/__tests__/operators/fixtures/dispatcher-v024-native.generated.json
-          echo '6195b14d9e914ebae28f98f1f1470cacbb57893a9009f0a8dd12bb3db18be32a  src/__tests__/operators/fixtures/dispatcher-v024-native.manifest.json' | sha256sum --check --strict
-          echo '6e29f86a41f4d202ada319f04b523bcb794d2da5a9942307567285d622d6ae6e  src/__tests__/operators/fixtures/dispatcher-v024-native.provenance.json' | sha256sum --check --strict
-
-      - name: Verify supplemental derived SDK package bytes
-        if: matrix.group != 'rest'
-        run: |
-          echo '9313c443a48dd1907b19a7f026fe7a02a78422e0c15f4bbe3483124329c4cbad  src/__tests__/operators/fixtures/dispatcher-diagnostics-native/operator-bundle.json' | sha256sum --check --strict
-          echo '8b5bb7ccf914f505d7a0a3ba0931b5bf1c7502a99f607fbb352d117c369f7c0a  src/__tests__/operators/fixtures/dispatcher-diagnostics-native/operator-manifest.json' | sha256sum --check --strict
-          echo '90745714d4e41b5fd1a92368ef7c9012d5d9c24862deeaaa1a4301e30df30946  src/__tests__/operators/fixtures/dispatcher-diagnostics-native/operator-provenance.json' | sha256sum --check --strict
-          echo '6e1613e8bd2eb707ed66ca13283abdca7c4c2e8171b51a1cb06dbfa85ee0cf20  src/__tests__/operators/fixtures/dispatcher-release-brief/operator-bundle.json' | sha256sum --check --strict
-          echo 'dbc87254189e2317d8c5e1c3032f46a49e652d8a0221d3d94a85461470fe1630  src/__tests__/operators/fixtures/dispatcher-release-brief/operator-manifest.json' | sha256sum --check --strict
-          echo '9d7473fa99f09d509c13e0a0da62bde7bf91fa4cda09acd1e0b2f89cd726e803  src/__tests__/operators/fixtures/dispatcher-release-brief/operator-provenance.json' | sha256sum --check --strict
 
       - uses: $/.github/actions/install-deps
         with:
@@ -814,32 +785,20 @@ jobs:
         # only has to exist for wrangler to resolve its config.
         run: mkdir -p web-ui/dist
 
-      - name: Measure the Worker bundle
-        # --dry-run needs no credentials and no network: it bundles exactly what
-        # a real deploy would upload and prints the size Cloudflare enforces.
-        #
-        # But `image = "./Dockerfile"` makes wrangler BUILD the container image
-        # as part of the dry run — pulling a 50MB base layer and burning ~3
-        # minutes to produce something container-image.yml already builds, scans,
-        # and content-addresses. The size line is printed before that starts and
-        # does not depend on it, so point the image at a registry reference for
-        # the measurement. The config lives in the repo root because wrangler
-        # resolves `main` and the assets dir relative to the config file.
+      - name: Verify the shared Worker package and original SDK inputs
         run: |
           set -euo pipefail
+          # Avoid rebuilding the container image while retaining its binding and all Worker inputs.
           sed 's|^image = "\./Dockerfile"$|image = "registry.example.invalid/size-check:latest"|' \
             wrangler.toml > wrangler.size-check.toml
-          if ! grep -q 'registry.example.invalid/size-check' wrangler.size-check.toml; then
-            echo "::error::the containers image line in wrangler.toml no longer matches the size-check patch — it would rebuild the image (slow) instead of measuring. Update the sed in test.yml."
-            exit 1
-          fi
-          npx wrangler deploy --dry-run --outdir /tmp/worker-bundle \
-            --config wrangler.size-check.toml 2>&1 | tee /tmp/wrangler-dry-run.log
-        env:
-          NO_COLOR: '1'
+          grep -q 'registry.example.invalid/size-check' wrangler.size-check.toml
+          node --test scripts/ci/dispatcher-package.test.mjs scripts/ci/dispatcher-client.test.mjs scripts/ci/dispatcher-upload.test.mjs scripts/ci/dispatcher-recovery.test.mjs
+          bash scripts/ci/package-dispatcher-worker.sh wrangler.size-check.toml
 
-      - name: Check against the budget
-        run: node scripts/ci/check-bundle-size.mjs /tmp/wrangler-dry-run.log
+      - name: Check cold recovery with the synthetic entry after upload verification
+        run: |
+          DISPATCHER_RESUME_TEST=1 node_modules/.bin/vite build --config vite.config.ts
+          node scripts/ci/verify-dispatcher-worker.mjs resume
 
       # Use the bundle job’s headroom instead of waiting for the Node suite.
       - name: Prepare locked Pi Web artifacts for Chromium
@@ -1170,8 +1129,11 @@ jobs:
       - name: Prepare the locked Todo extension for Pi runtime checks
         run: node scripts/patch-rpiv-todo-completion.mjs preseed/agents/pi/node_modules/@juicesharp/rpiv-todo
 
-      - name: Apply pinned Pi native display patch
+      - name: Prepare pinned Pi native display and session previews
         run: node scripts/patch-pi-native-model-display.mjs preseed/agents/pi/node_modules/@earendil-works/pi-coding-agent
+
+      - name: Verify Pi SDK and CLI session previews
+        run: node --test preseed/agents/pi/test/session-preview.test.mjs
 
       - name: Verify installed Pi dependencies and image processing
         run: node scripts/verify-pi-lockstep.mjs --verify-runtime "$GITHUB_WORKSPACE/preseed/agents/pi/node_modules/@earendil-works/pi-coding-agent/package.json"
@@ -1361,7 +1323,20 @@ jobs:
 
       - name: Qualify the real stock MCP extension and public client
         if: matrix.lane == 'handoff-retry'
-        run: node scripts/qualify-pi-mcp.mjs
+        run: |
+          set -euo pipefail
+          # Exercise the deployment fixture, not the session image. The checkout's
+          # root devDependencies must not mask a missing build-only compiler.
+          fixture="pi-mcp-ci:$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          trap 'docker image rm "$fixture" >/dev/null 2>&1 || true' EXIT
+          git archive HEAD Dockerfile .dockerignore openvscode/agent-sidebar/package{,-lock}.json \
+            scripts/qualify-pi-mcp.mjs host/__tests__/pi-mcp-stock.test.js host/__fixtures__/pi-mcp-extension-server.mjs \
+            preseed/agents/pi/package{,-lock}.json preseed/agents/pi/test/adapter-proxy.test.mjs |
+            docker build --target pi-mcp-qualification -t "$fixture" -
+          docker run --rm --init --user node --cap-drop=ALL --security-opt=no-new-privileges \
+            --mount "type=bind,src=$GITHUB_WORKSPACE/preseed/agents/pi/node_modules,dst=/opt/codeflare/pi-agent/npm/node_modules,readonly" \
+            --mount "type=bind,src=$GITHUB_WORKSPACE/preseed/agents/pi/extensions,dst=/opt/codeflare/pi-agent/extensions,readonly" \
+            "$fixture" node scripts/qualify-pi-mcp.mjs
 
       - name: Prepare Pi display and tool priorities for interoperability and Classic launcher checks
         if: matrix.lane == 'services' || matrix.lane == 'handoff-retry'
@@ -1375,7 +1350,7 @@ jobs:
           CODEFLARE_PI_WEB_SMOKE_CLI: ${{ github.workspace }}/preseed/agents/pi/node_modules/.bin/pi
         run: node scripts/ci/smoke-pi-web-handoff.mjs
 
-      - name: Qualify the shipped Classic Pi launcher
+      - name: Qualify the shipped Classic Pi launcher and on-demand checks
         if: >-
           (matrix.lane == 'services' && (needs.changes.outputs.full == 'true' || needs.changes.outputs.backend == 'true')) ||
           (matrix.lane == 'handoff-retry' && needs.changes.outputs.full != 'true' && needs.changes.outputs.backend != 'true')
@@ -1383,13 +1358,30 @@ jobs:
           set -euo pipefail
           node_image=$(awk '$1 == "FROM" && NF == 2 && $2 ~ /^mirror[.]gcr[.]io\/library\/node:/ { print $2 }' Dockerfile)
           [[ "$node_image" =~ ^mirror\.gcr\.io/library/node:[^@[:space:]]+@sha256:[0-9a-f]{64}$ ]]
-          # A disposable test image adds just the shipped launcher's jq dependency.
+          # Qualify the same checks before rollout without mounting the runner's
+          # credentials, Docker socket or checkout-local npm installations.
           fixture="pi-web-launcher-ci:$GITHUB_RUN_ID"
           trap 'docker image rm "$fixture" >/dev/null 2>&1 || true' EXIT
-          docker build --build-arg "BASE=$node_image" -t "$fixture" - <<'DOCKERFILE'
+          checks=$(mktemp -d "$RUNNER_TEMP/safe-checks.XXXXXXXX")
+          git archive HEAD package.json package-lock.json web-ui/package.json web-ui/package-lock.json \
+            image/safe-checks image/oxlint/package-lock.json .github/workflow-tool-pins.json \
+            scripts/ci/actionlint-input.mjs scripts/ci/workflow-tool-pins.mjs scripts/operator-package \
+            preseed/agents/claude/skills/safe-local-checks preseed/agents/claude/skills/operator-authoring \
+            preseed/agents/pi/extensions/guard-helpers.ts preseed/agents/pi/extensions/operator-lifecycle.ts \
+            web-ui/src/lib/operator-creation.ts host/__tests__/safe-local-check-image.test.js | tar -xC "$checks"
+          docker build --build-arg "BASE=$node_image" -t "$fixture" -f - "$checks" <<'DOCKERFILE'
           ARG BASE
           FROM $BASE
-          RUN apt-get update && apt-get install -y --no-install-recommends jq && rm -rf /var/lib/apt/lists/*
+          RUN apt-get update && apt-get install -y --no-install-recommends jq ca-certificates python3 && rm -rf /var/lib/apt/lists/*
+          COPY . /codeflare/
+          COPY image/safe-checks/ /opt/codeflare/safe-checks/
+          COPY package-lock.json /opt/codeflare/safe-checks/backend-lock.json
+          COPY web-ui/package-lock.json /opt/codeflare/safe-checks/ui-lock.json
+          COPY image/oxlint/package-lock.json /opt/codeflare/safe-checks/lint-lock.json
+          COPY .github/workflow-tool-pins.json /opt/codeflare/safe-checks/workflow-tool-pins.json
+          COPY .github/workflow-tool-pins.json /opt/codeflare/oxlint/.github/workflow-tool-pins.json
+          COPY scripts/ci/actionlint-input.mjs scripts/ci/workflow-tool-pins.mjs /opt/codeflare/oxlint/scripts/ci/
+          COPY scripts/operator-package/ /opt/codeflare/operator-package/
           DOCKERFILE
           host_dist=$(mktemp -d "$RUNNER_TEMP/pi-web-launchers.XXXXXXXX")
           chmod 0755 "$host_dist"
@@ -1411,6 +1403,11 @@ jobs:
               ln -s "$(readlink -f /opt/codeflare/npm-tools/node_modules/.bin/pi)" /usr/local/bin/pi
               exec node /qualification/scripts/ci/smoke-pi-web-launchers.mjs classic
             '
+          # Only this disposable, unprivileged container needs registry access.
+          docker run --rm --init --user node --cap-drop=ALL --security-opt=no-new-privileges \
+            --env CODEFLARE_IMAGE_TEST=1 \
+            --mount "type=bind,src=$GITHUB_WORKSPACE/preseed/agents/pi/node_modules/yaml,dst=/opt/codeflare/pi-agent/npm/node_modules/yaml,readonly" \
+            "$fixture" node --test /codeflare/host/__tests__/safe-local-check-image.test.js
 
   plan-mode-qualification:
     name: Qualify locked Plan Mode

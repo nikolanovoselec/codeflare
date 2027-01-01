@@ -41,6 +41,8 @@ function renderSection(overrides: {
     defaultWorkspace: () => overrides.defaultWorkspace ?? 'terminal',
     canUseAdvanced: () => overrides.canUseAdvanced ?? true,
     fastStartEnabled: () => true,
+    strictGraphValidation: () => false,
+    onStrictGraphToggle: () => {},
     herdrEnabled: () => overrides.herdrEnabled ?? false,
     workspaceSyncEnabled: () => false,
     clipboardAccess: () => false,

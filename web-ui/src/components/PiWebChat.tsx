@@ -9,12 +9,15 @@ import { WS_CONNECT_TIMEOUT_MS } from '../lib/constants';
 import PiWebSwitchControls from './PiWebSwitchControls';
 import VibeButtonLabels from './VibeButtonLabels';
 import { bindVibeEnter } from '../lib/vibe-enter';
+import { delegateDirectRequest } from '../api/operator-creation';
+import { bindOperatorSend } from '../lib/operator-creation';
 
 export type ChatPanelSize = { compactHeight?: number; expanding?: boolean };
 
 export type ChatConversationAction = 'new' | 'select';
 type ChatConversationPhase = 'start' | 'accepted' | 'rejected' | 'unchanged';
 type ConversationFeedback = {
+  onActivate?: () => void;
   conversationAction?: ChatConversationAction;
   onConversationChange?: (action: ChatConversationAction, phase: ChatConversationPhase) => void;
 };
@@ -200,6 +203,7 @@ function waitForChatStyles(doc: Document, historyReady: () => boolean, ready: ()
 }
 
 function StockChatFrame(props: ConversationFeedback & {
+  sessionId: string; generation: number;
   vibeEnterSends?: boolean;
   watchShell: boolean;
   startupBudget?: ChatAttachmentBudget;
@@ -252,6 +256,34 @@ function StockChatFrame(props: ConversationFeedback & {
     && !props.conversationAction && !props.showFailure && labelShell()] as const, ([enabled, shell]) => {
     if (shell && enabled !== undefined) return bindVibeEnter(shell, enabled);
   });
+  createEffect(() => !props.workflowBlocked && !props.startupQuestion && !props.conversationAction && !props.showFailure && labelShell(), shell => {
+    if (!shell) return;
+    const submit = (event: Event) => {
+      if (!event.isTrusted || !sessionStore.operatorsAvailable || document.hidden || !shell.host.isConnected) return;
+      const editor = shell.querySelector<Element & Parameters<typeof bindOperatorSend>[0]>(
+        'main.chat-view > conversation-layout [slot="composer"] prompt-editor');
+      if (!editor || !event.composedPath().includes(editor)) return;
+      const button = editor.shadowRoot?.querySelector<HTMLButtonElement>('[data-composer-action="send"]');
+      if (!button || button.disabled || button.getAttribute('aria-disabled') === 'true') return;
+      if (event.type === 'click') { if (!event.composedPath().includes(button)) return; }
+      else {
+        const key = event as KeyboardEvent;
+        if (key.key !== 'Enter' || key.isComposing || key.repeat || key.ctrlKey || key.altKey || key.metaKey
+          || key.shiftKey === (props.vibeEnterSends ?? true) || !event.composedPath().some(node => (node as Element).matches?.('.cm-content'))) return;
+      }
+      const editorBody = editor.shadowRoot?.querySelector<HTMLElement>('.cm-content[contenteditable="true"]');
+      const text = editorBody?.innerText?.trim();
+      if (text && typeof editor.onSend === 'function') {
+        const { sessionId, generation } = props;
+        bindOperatorSend(editor, text, generation, submission => {
+          void delegateDirectRequest(sessionId, generation, text, submission).catch(() => { /* No grant: the lifecycle stays closed. */ });
+        }, event);
+      }
+    };
+    shell.addEventListener('keydown', submit, true);
+    shell.addEventListener('click', submit, true);
+    return () => { shell.removeEventListener('keydown', submit, true); shell.removeEventListener('click', submit, true); };
+  });
   let stopStyling: (() => void) | undefined;
   let brandingObserver: MutationObserver | undefined;
   let stopBootstrapWatch: (() => void) | undefined;
@@ -290,6 +322,13 @@ function StockChatFrame(props: ConversationFeedback & {
   const [feedbackDocument, setFeedbackDocument] = createSignal<Document>();
   createEffect(feedbackDocument, doc => {
     if (!doc) return;
+    // A same-origin iframe is a separate event tree. Only its current,
+    // validated document can claim focus for this MultiView member.
+    const activate = () => {
+      if (loadedFrame?.contentDocument === doc && loadedFrame.isConnected) props.onActivate?.();
+    };
+    doc.addEventListener('pointerdown', activate, true);
+    doc.addEventListener('focusin', activate, true);
     // Tapping an already focused editor can reopen the keyboard without a
     // new focus or resize event. Input also covers keyboard height changes.
     const refit = (event: Event) => {
@@ -305,6 +344,8 @@ function StockChatFrame(props: ConversationFeedback & {
     const events = ['focusin', 'focusout', 'click', 'input'];
     for (const type of events) doc.addEventListener(type, refit, true);
     return () => {
+      doc.removeEventListener('pointerdown', activate, true);
+      doc.removeEventListener('focusin', activate, true);
       for (const type of events) doc.removeEventListener(type, refit, true);
     };
   });
@@ -967,9 +1008,7 @@ export default function PiWebChat(props: PiWebChatProps) {
   let chatSection: HTMLElement | undefined;
   let todoIntent: ((frame: HTMLIFrameElement, doc: Document, type: 'todo-open' | 'todo-close', requestId: string, allowReconnect?: boolean) => void) | undefined;
   let recoverAttention: (() => void) | undefined;
-  createEffect(() => props.recoveryEnabled, (enabled, previous) => {
-    if (enabled && !previous) recoverAttention?.();
-  }, { defer: true });
+  createEffect(() => props.recoveryEnabled, () => recoverAttention?.(), { defer: true });
   createEffect(attentionSource, source => {
     if (!source) return;
     const url = new URL('_attention', source);
@@ -1028,18 +1067,24 @@ export default function PiWebChat(props: PiWebChatProps) {
           }
           // Retire the dead read and its connection's state. The popup may
           // observe the current branch anew once a fresh snapshot arrives.
-          const stale = socket;
-          socket = undefined;
-          revokeTodo(true);
-          setWorkflowSnapshot(undefined);
-          stale?.close();
-          attempts = 0;
-          connect();
+          reconnect(true);
         }, todoReplyTimeoutMs);
       }
       if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ type, requestId }));
     };
     let attempts = 0;
+    const reconnect = (retryingTodo = false) => {
+      clearTimeout(retry);
+      clearTimeout(startup);
+      const stale = socket;
+      socket = undefined; // Fence messages and even synchronous close delivery before retiring the transport.
+      validationAvailable = false;
+      revokeTodo(retryingTodo);
+      setWorkflowSnapshot(undefined);
+      stale?.close();
+      attempts = 0;
+      connect();
+    };
     const active = () => document.visibilityState === 'visible' && document.hasFocus() && !!chatSection
       && !chatSection.closest('[inert]') && chatSection.getClientRects().length > 0
       && getComputedStyle(chatSection).visibility === 'visible';
@@ -1056,7 +1101,7 @@ export default function PiWebChat(props: PiWebChatProps) {
       validationAvailable = false;
       const cancelled = new Set<string>();
       const send = (payload: object) => {
-        if (!disposed && client.readyState === WebSocket.OPEN) client.send(JSON.stringify(payload));
+        if (!disposed && client === socket && client.readyState === WebSocket.OPEN) client.send(JSON.stringify(payload));
       };
       const disposition = (eventId: string) => send({ type: 'agent-event-disposition', eventId,
         disposition: active() ? 'suppress' : 'display-request' });
@@ -1121,16 +1166,23 @@ export default function PiWebChat(props: PiWebChatProps) {
         }
       };
     };
+    // A mobile browser can preserve OPEN across suspension without delivering
+    // close. After the first flags there is no idle timer, and the Host sends
+    // only changes. Renew once on return, not on every visible notification.
+    const foregroundChat = () => document.visibilityState === 'visible' && props.recoveryEnabled !== false;
+    let suspended = !foregroundChat();
+    const suspend = () => { suspended = true; };
     const recover = () => {
-      attempts = 0;
-      if (socket && socket.readyState !== WebSocket.CLOSED) return;
-      clearTimeout(retry);
-      connect();
+      if (!foregroundChat()) return suspend();
+      if (!suspended && socket && socket.readyState !== WebSocket.CLOSED && socket.readyState !== WebSocket.CLOSING) return;
+      suspended = false;
+      reconnect();
     };
-    const recoverWhenVisible = () => { if (document.visibilityState === 'visible') recover(); };
+    window.addEventListener('pagehide', suspend);
+    window.addEventListener('pageshow', recover);
     window.addEventListener('online', recover);
-    document.addEventListener('visibilitychange', recoverWhenVisible);
-    recoverAttention = recoverWhenVisible;
+    document.addEventListener('visibilitychange', recover);
+    recoverAttention = recover;
     connect();
     return () => {
       disposed = true;
@@ -1140,8 +1192,10 @@ export default function PiWebChat(props: PiWebChatProps) {
       setWorkflowSnapshot(undefined);
       clearTimeout(retry);
       clearTimeout(startup);
+      window.removeEventListener('pagehide', suspend);
+      window.removeEventListener('pageshow', recover);
       window.removeEventListener('online', recover);
-      document.removeEventListener('visibilitychange', recoverWhenVisible);
+      document.removeEventListener('visibilitychange', recover);
       socket?.close();
     };
   });
@@ -1197,14 +1251,15 @@ export default function PiWebChat(props: PiWebChatProps) {
       <div class="pi-web-chat__space">
         <Show when={frame()} keyed
           fallback={<p role="status">{props.status.chatUrl ? 'Chat could not be opened.' : 'Preparing Chat…'}</p>}>
-          {source => <StockChatFrame src={source.src} vibeEnterSends={props.vibeEnterSends}
+          {source => <StockChatFrame sessionId={props.sessionId} generation={props.generation} src={source.src} onActivate={props.onActivate} vibeEnterSends={props.vibeEnterSends}
             startupBudget={props.prepareChatStart && props.status.surface === null && !props.switchingTarget
               && !props.conversationAction ? source.budget : undefined}
             watchShell={props.status.phase === 'opening' && props.status.target === 'chat'
               && foreground() && props.recoveryEnabled !== false && !frameFailed()}
             onShellTimeout={() => retryFrame(source)}
             onComposerViewport={focused => viewport?.settle(focused)}
-            showFailure={!!props.problem || props.status.phase === 'failed' || props.status.phase === 'uncertain'}
+            showFailure={!!props.problem || props.status.phase === 'uncertain'
+              || (props.status.phase === 'failed' && !(props.status.surface === 'chat' && props.status.target === 'terminal'))}
             onConnectionChange={props.onConnectionChange} workflowState={workflowSnapshot()?.source === source.src ? workflowSnapshot()?.state : undefined}
             workflowBlocked={!!props.switchingTarget || props.status.surface !== 'chat'
               || !['active', 'complete', 'cancelled', 'failed'].includes(props.status.phase)}

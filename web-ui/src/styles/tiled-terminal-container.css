@@ -1,5 +1,6 @@
 .tiled-terminal-container {
   display: grid;
+  min-height: 0;
   width: 100%;
   height: 100%;
   gap: 2px;
@@ -15,7 +16,7 @@
   grid-template-rows: 1fr 1fr;
 }
 
-.tiled--3-split > :first-child {
+.tiled--3-split .tiled-terminal-slot[data-slot="0"] {
   grid-row: span 2;
 }
 
@@ -26,6 +27,7 @@
 
 .tiled-terminal-slot {
   position: relative;
+  min-width: 0;
   border: 2px solid transparent;
   border-radius: var(--radius-md);
   overflow: hidden;

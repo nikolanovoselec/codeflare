@@ -26,7 +26,7 @@ function matchesHost(rule: string, host: string): boolean {
 }
 
 /** General Internet decision; specialized GitHub/storage/inference destinations never fall through. */
-export function decideOperatorNetwork(policy: OperatorPolicy, hostname: string,
+export function decideOperatorNetwork(policy: Pick<OperatorPolicy, 'networkHosts'>, hostname: string,
   specializedHosts: readonly string[] = [...STANDARD_SPECIALIZED_HOSTS]): OperatorPolicyDecision {
   const host = canonicalHostname(hostname);
   if (!host) return deny('invalid-host');

@@ -6,7 +6,7 @@
  * See sdd/spec/operators.md and documentation/lanes/operators.md for acceptance boundaries.
  */
 import type { OperatorActivity, OperatorDriveResult } from './activity';
-import type { DispatcherBundle, OperatorBundle } from './distribution';
+import type { DispatcherApplication, OperatorBundle } from './distribution';
 import { loadOperatorWorker, type OperatorLoaderBinding } from './loader';
 import { dispatcherCapacities, type DispatcherCapacityPolicy } from './dispatcher-capacity-limits';
 
@@ -27,7 +27,7 @@ interface OperatorRuntimeOptions {
 /** REQ-OPERATOR-048: reserve once; asynchronous admission never manufactures a checkpoint. */
 export async function driveDispatcherRuntime(options: {
   activity: Pick<OperatorActivity, 'beginDrive' | 'admitDispatcher' | 'interruptDrive'>;
-  deadline: number; bundle: DispatcherBundle; artifactDigest: string; invocation: unknown;
+  deadline: number; bundle: DispatcherApplication; artifactDigest: string; invocation: unknown;
   expectedGeneration?: number;
 }): Promise<OperatorDriveResult> {
   if (!Number.isFinite(options.deadline) || Date.now() >= options.deadline) {

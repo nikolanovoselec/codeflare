@@ -61,6 +61,13 @@ describe('AgentTypeSchema', () => {
   });
 });
 
+it('REQ-AGENT-019 AC4: preserves strict graph choices on preference load and update', () => {
+  for (const strictGraphValidation of [false, true]) {
+    expect(UserPreferencesSchema.parse({ strictGraphValidation })).toEqual({ strictGraphValidation });
+  }
+  expect(UserPreferencesSchema.safeParse({ strictGraphValidation: 'true' }).success).toBe(false);
+});
+
 describe('default workspace preference schema', () => {
   it.each(['terminal', 'vscode'] as const)('accepts %s as a session workspace', (workspace) => {
     expect(SessionWorkspaceSchema.parse(workspace)).toBe(workspace);

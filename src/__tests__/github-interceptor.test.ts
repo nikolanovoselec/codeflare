@@ -49,7 +49,8 @@ function makeEnv(over: Partial<Env> = {}): Env {
 function makeInterceptor(
   env: Env = makeEnv(),
   props: { user: string; bucket: string; strict?: boolean; operatorPolicy?: OperatorPolicy;
-    jwtStamping?: JwtStampingPolicy; jwtAuthority?: JwtStampingAuthority } | undefined = { user: SESSION_USER, bucket: BUCKET },
+    jwtStamping?: JwtStampingPolicy; jwtAuthority?: JwtStampingAuthority;
+    dispatcher?: { activityId: string; generation: number; operationId: string; responseBytes: number } } | undefined = { user: SESSION_USER, bucket: BUCKET },
 ): GitHubInterceptor {
   const ctx = { props } as unknown as ExecutionContext;
   return new GitHubInterceptor(ctx, env);
@@ -57,6 +58,25 @@ function makeInterceptor(
 
 /** A captured record of the last upstream fetch the interceptor made. */
 let lastFetch: { url: string; method: string; headers: Headers } | null;
+
+it.each(['onboarding', 'other owner', 'revoked', 'cancelled', 'saas', 'default'])(
+  'REQ-OPERATOR-100: Dispatcher only uses the current connected repository owner: %s', async kind => {
+    const stop = new AbortController();
+    const env = makeEnv({ ONBOARDING_LANDING_PAGE: kind === 'default' ? undefined : 'active',
+      SAAS_MODE: kind === 'saas' ? 'active' : undefined, OAUTH_CLIENT_ID: 'app', OAUTH_JWT_SECRET: 'fixture-only',
+      OPERATOR_ACTIVITY: { getByName: () => ({ dispatcherSourceCurrent: async () => {
+        if (kind === 'cancelled') stop.abort();
+        return kind !== 'revoked';
+      } }) } as never });
+    await storeGithubConnection(env, kind === 'other owner' ? 'someone-else' : BUCKET, { source: 'pat', accessToken: 'bound-token' });
+    const interceptor = makeInterceptor(env, { bucket: BUCKET, user: SESSION_USER,
+      dispatcher: { activityId: 'a', generation: 1, operationId: 'read', responseBytes: 4096 } });
+    const result = await interceptor.fetch(new Request('https://api.github.com/repos/octo/project', { signal: stop.signal }));
+    expect(result.ok).toBe(kind === 'onboarding');
+    if (kind === 'onboarding') expect(lastFetch?.headers.get('authorization')).toBe('Bearer bound-token');
+    else expect(lastFetch).toBeNull();
+    expect(await result.text()).not.toContain('bound-token');
+  });
 
 beforeEach(() => {
   mockKV = createMockKV();

@@ -1,20 +1,13 @@
 /// <reference types="@cloudflare/vitest-plugin/types" />
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { env, reset, runInDurableObject } from 'cloudflare:test';
-import { OperatorRegistry, type ProspectiveAdmission } from '../../operators/registry';
+import { OperatorRegistry } from '../../operators/registry';
+import { clientSource } from '../../../scripts/operator-package/dispatcher-runtime.mjs';
 import { applicationRecoveryPrefix, recoveryDigest, type RecoveryFacts } from '../../operators/application-recovery';
 import { operatorOwnerKey } from '../../operators/browser-activity';
-import { sealOperatorSecret } from '../../operators/protected-secrets';
+import type { OperatorLoaderBinding } from '../../operators/loader';
 import type { Env } from '../../types';
-import { getBucketName } from '../../lib/access';
 import type { RuntimeApplicationStateBinding } from '../../operators/application-workflow';
-
-// Additive internal proof contract under test; old manually recoverable facts
-// may omit closure time. Production types are updated only in GREEN.
-type TestRecoveryFacts = Exclude<RecoveryFacts, { resettable: true }>
-  | (Omit<Extract<RecoveryFacts, { resettable: true }>, 'origin'> & {
-    origin: { generation: number; deadline: number; terminalAt?: number };
-  });
 
 afterEach(async () => { vi.restoreAllMocks(); await reset(); });
 async function fixture(run: (f: Awaited<ReturnType<typeof seed>>) => Promise<void>) {
@@ -27,28 +20,27 @@ async function seed(state: DurableObjectState) {
   const ownerKey = await operatorOwnerKey(human);
   const grant = { users: [human.email], groups: [] };
   const policy = { capabilities: ['fetch'], resourceProfileId: null };
-  const connection = { installationId: 'install', releaseId: 'release', connectionRevision: 1, workerName: 'worker',
-    workerVersionId: 'version', sourceCommit: 'a'.repeat(40), compilerCommit: 'b'.repeat(40),
-    manifestDigest: 'c'.repeat(64), bundleDigest: 'd'.repeat(64) };
+  const sourceCommit = 'a'.repeat(40);
+  const bundle = { schemaVersion: 3, sourceCommit, compatibilityDate: '2026-09-10', compatibilityFlags: ['nodejs_compat'],
+    mainModule: 'application.js', modules: { 'application.js': { js: 'export default {}' } } };
+  const bundleDigest = await recoveryDigest(JSON.stringify(bundle));
   const operator = { id: 'operator', operatorId: 'operator', revision: 1, repositoryId: 23, sourceRevision: 1,
     profile: 'dispatcher', realm: 'internal', policy, managers: grant, invokers: grant, githubPatCiphertext: 'not-used',
     repositoryUrl: 'https://github.com/example/operator', approvedWorkflow: { id: 1, ref: 'refs/heads/main' } };
   const installation = { id: 'install', operatorId: 'operator', revision: 1, name: 'installation', enabled: false,
-    releaseId: 'release', approvedSourceRevision: 1, policy, configurationJson: JSON.stringify({ repository: 'acme/project', automaticRuns: false }),
-    dispatcherConnection: connection, dispatcherConnectionVerification: { ...connection, controlOrigin: 'https://worker.example.test' },
-    dispatcherConnectionSecretCiphertext: '' };
-  const release = { id: 'release', operatorId: 'operator', approved: true, ...connection,
-    provenance: { compilerCommit: connection.compilerCommit } };
+    releaseId: 'release', approvedSourceRevision: 1, policy, configurationJson: JSON.stringify({ repository: 'acme/project', automaticRuns: false }) };
+  const release = { id: 'release', operatorId: 'operator', approved: true, sourceCommit, applicationVersion: 3, repositoryId: 23, sourceRevision: 1,
+    bundleDigest, requestedCapabilities: ['fetch'], manifestDigest: 'c'.repeat(64), provenance: { compilerCommit: 'b'.repeat(40) } };
   const controls = { revision: 1, managers: grant, ceiling: { capabilities: ['fetch'], resourceProfileIds: [] } };
   const unsafe: string[] = [];
   // Models the actual original diagnosticFence.timestamp, not an admission
   // time, deadline or time of this read.
   const terminalAt = Date.now() - 30_000;
-  const facts: { value: TestRecoveryFacts } = { value: { resettable: true, reason: 'fenced-no-write', proofDigest: 'e'.repeat(64),
+  const facts: { value: RecoveryFacts } = { value: { resettable: true, reason: 'fenced-no-write', proofDigest: 'e'.repeat(64),
     origin: { generation: 1, deadline: 1, terminalAt } } };
   const deliveryFacts = { value: { status: 'delivery', activityId: 'old', generation: 1,
-    releaseDigest: 'd'.repeat(64), inputDigest: 'f'.repeat(64), terminalAt: Date.now() - 1,
-    sdkSubmissionId: 'PRIVATE_SUBMISSION', settled: true, fenced: true,
+    releaseDigest: bundleDigest, inputDigest: 'f'.repeat(64), terminalAt: Date.now() - 1,
+    settled: true, fenced: true,
     noExternalWrites: true, outcome: 'failed' } };
   const environment = { ENCRYPTION_KEY: btoa('k'.repeat(32)), KV: { get: async () => JSON.stringify({ role: 'admin' }) },
     CONTAINER: { idFromName: (name: string) => name, get: () => ({ claimBucketOwner: async () => 'owned' }) },
@@ -72,29 +64,34 @@ async function seed(state: DurableObjectState) {
   } as unknown as Env;
   const registry = new OperatorRegistry(state, environment);
   await registry.getManagementControls();
-  installation.dispatcherConnectionSecretCiphertext = await sealOperatorSecret('fixture-secret', environment, { purpose: 'connection', recordId: 'install' });
+  state.storage.sql.exec('INSERT INTO operator_bytes VALUES(?,?,?)', bundleDigest, 0, new TextEncoder().encode(JSON.stringify(bundle)));
   const saveOperator = () => state.storage.sql.exec('INSERT OR REPLACE INTO operator_catalog VALUES(?,?,?,?,?,?)', 'operator', 'dispatcher', 'internal', 1, '', JSON.stringify(operator));
   saveOperator();
   state.storage.sql.exec('INSERT INTO operator_installations VALUES(?,?,?,?,?)', 'install', 'operator', 'installation', 0, JSON.stringify(installation));
   state.storage.sql.exec('INSERT INTO operator_management_controls VALUES(1,?)', JSON.stringify(controls));
   const manifest = { schemaVersion: 1, interfaceVersion: 1, id: 'operator', name: 'Operator', description: '', coreVersion: '1', intentVersion: '1',
-    inputSchema: {}, requiredCapabilities: ['fetch'], artifact: { path: '/bundle', sha256: connection.bundleDigest },
+    profile: 'dispatcher', inputSchema: { type: 'object' }, outputSchema: { type: 'object' }, requiredCapabilities: ['fetch'],
+    artifact: { path: '/operator-bundle.json', sha256: bundleDigest, url: 'https://github.com/operator-bundle.json' },
     application: { controlVersion: 1, recovery: { label: 'Recover', description: 'Recover old work', prefix: 'opaque:' } } };
   state.storage.sql.exec('INSERT INTO operator_releases VALUES(?,?,?,?)', 'release', 'operator', JSON.stringify(release), JSON.stringify(manifest));
   const prefix = await applicationRecoveryPrefix('23');
   const key = 'opaque:scope:one';
   const storageKey = `${prefix}${await recoveryDigest(key)}`;
   const original = { schemaVersion: 1, sourceId: '23', ownerKey, installationId: 'install', activityId: 'old', generation: 1, deadline: 1,
-    key, legacy: null, value: { original: 'PRIVATE_HISTORY' } };
+    key, value: { original: 'PRIVATE_HISTORY' } };
   const ledger = structuredClone({ installationId: 'install', activityId: 'old', expectedOperatorRevision: 1, expectedInstallationRevision: 1,
     expectedControlsRevision: 1, selection: { operator, installation, release } });
   await state.storage.put(storageKey, original);
   state.storage.sql.exec('INSERT INTO operator_admissions VALUES(?,?)', 'old', JSON.stringify(ledger));
   const callback: { alter?: () => Promise<void>; malformed?: boolean; declineKey?: string;
     scopeAnchor?: string | null; scopePrefix?: string; resetValue?: unknown; records: unknown[] } = { records: [] };
-  vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, init) => {
-    if (String(url) !== 'https://worker.example.test/control/recovery') { unsafe.push('SDK-runtime'); throw Error('Forbidden endpoint'); }
-    const body = JSON.parse(String(init?.body));
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async () => { unsafe.push('network'); throw Error('Forbidden endpoint'); });
+  const reply = async (request: Request) => {
+    expect(request.url).toBe('https://operator.internal/step');
+    expect(request.headers.has('authorization')).toBe(false);
+    const body = JSON.parse(await request.text());
+    expect(body.kind).toBe('recovery');
+    expect(body).not.toHaveProperty('installationId');
     callback.records.push(...body.records);
     expect(body.records.length).toBeLessThanOrEqual(64);
     if (callback.alter) { const action = callback.alter; callback.alter = undefined; await action(); }
@@ -106,7 +103,13 @@ async function seed(state: DurableObjectState) {
       : { items: body.records.map((record: { key: string }) => record.key === callback.declineKey
         ? { key: record.key, label: 'Preserved record', disposition: 'skip', reason: 'Already processed' }
         : { key: record.key, label: 'Owned record', disposition: 'reset', reason: 'owner-reset', value: callback.resetValue === undefined ? { reset: true } : callback.resetValue }) });
-  });
+  };
+  environment.LOADER = { load: code => {
+    expect(code).toEqual({ compatibilityDate: bundle.compatibilityDate, compatibilityFlags: bundle.compatibilityFlags,
+      modules: { ...bundle.modules, 'codeflare-dispatcher-v1.js': { js: clientSource } },
+      mainModule: bundle.mainModule, env: {}, globalOutbound: null });
+    return { getEntrypoint: () => ({ fetch: reply } as unknown as Fetcher) };
+  } } satisfies OperatorLoaderBinding;
   const base = { installationId: 'install', revision: 1, human, platformAdmin: false,
     authority: { operatorRevision: 1, controlsRevision: 1, expiresAt: human.expiresAt * 1000 } };
   const preview = (after?: string) => registry.recoverApplication({ ...base, operation: 'preview', after }) as Promise<{
@@ -129,7 +132,7 @@ type StateEntry = { key: string; status: 'absent'; version: null }
 
 // Use the actual Registry recovery transaction and state adapter. Only the
 // established functional-facts service is stubbed: it proves fenced no-write,
-// not owner permission. In particular, the old owner's alias remains present.
+// not owner permission.
 async function headFixture(run: (f: Awaited<ReturnType<typeof seedHead>>) => Promise<void>) {
   return fixture(async base => run(await seedHead(base)));
 }
@@ -138,8 +141,16 @@ async function seedHead(f: Awaited<ReturnType<typeof seed>>) {
   const third = { ...f.base.human, subject: 'third-owner', email: 'third@example.test' };
   f.operator.invokers = { users: [f.base.human.email, other.email, third.email], groups: [] };
   f.operator.managers = { users: [...f.operator.invokers.users], groups: [] };
+  for (const user of f.operator.invokers.users) {
+    f.state.storage.sql.exec('INSERT OR IGNORE INTO operator_invoker_acl VALUES(?,?)', `u:${user}`, f.operator.id);
+  }
   // Management requires both deployment eligibility and the operator grant.
   f.controls.managers = { users: [...f.operator.managers.users], groups: [] };
+  const selected = { ...f.controls.managers, mode: 'selected' };
+  const denied = { mode: 'nobody', users: [], groups: [] };
+  const limits = { inference: false, githubRead: true, githubWrite: true, httpHosts: [], portalTools: [], r2: false, automatic: false };
+  Object.assign(f.controls, { permissions: { use: selected, createPrivate: selected, schedule: denied, manageShared: selected },
+    capabilityLimits: { private: limits, curated: limits } });
   f.state.storage.sql.exec('UPDATE operator_management_controls SET data=? WHERE id=1', JSON.stringify(f.controls));
   f.saveOperator();
   f.installation.enabled = true;
@@ -153,31 +164,19 @@ async function seedHead(f: Awaited<ReturnType<typeof seed>>) {
   f.callback.resetValue = { state: 'reset', activityId: 'old', private: 'PRIVATE_RESET' };
   await f.state.storage.delete(f.storageKey);
   const head = 'b'.repeat(40), key = `renovate:head:44:17:${head}`;
-  const aliasKey = `renovate-admission:44:17:${head}`;
-  const legacy = { activityId: 'old', installationId: 'install', ownerKey: f.original.ownerKey,
-    repositoryId: 44, repository: 'acme/project', baseBranch: 'main', pullRequest: 17, head,
-    createdAt: '2026-11-01T00:00:00Z', activatedAt: '2026-11-01T00:00:00Z',
-    operatorRevision: 1, installationRevision: 1, controlsRevision: 1,
-    releaseId: 'release', bundleDigest: 'd'.repeat(64), private: 'PRIVATE_HISTORY',
-    actor: { registrationId: 'old-registration', bucket: getBucketName(f.base.human.email),
-      sessionId: 'old-session', sessionGeneration: 1, subject: f.base.human.subject,
-      issuer: f.base.human.issuer, email: f.base.human.email, audiences: f.base.human.audiences } } satisfies ProspectiveAdmission & { private: string };
-  const legacyCoordination = { kind: 'legacy-admission', repositoryId: 44, pullRequest: 17, head,
-    createdAt: legacy.createdAt, activatedAt: legacy.activatedAt, repository: legacy.repository, baseBranch: legacy.baseBranch };
-  const original = { ...f.original, key, value: legacy,
-    legacy: { storageKey: aliasKey, version: await recoveryDigest(JSON.stringify(legacy)) } };
+  const original = { ...f.original, key, value: { activityId: 'old', head, private: 'PRIVATE_HISTORY' } };
   const storageKey = `${f.prefix}${await recoveryDigest(key)}`;
-  await f.state.storage.put({ [storageKey]: original, [aliasKey]: legacy, 'renovate-activity:old': legacy });
-  const live = async (human: RuntimeApplicationStateBinding['human'], activityId: string): Promise<RuntimeApplicationStateBinding> => {
-    const deadline = Math.floor(Date.now() / 1000) * 1000 + 60_000;
+  await f.state.storage.put(storageKey, original);
+  const live = async (human: RuntimeApplicationStateBinding['human'], activityId: string, installationId = 'install'): Promise<RuntimeApplicationStateBinding> => {
+    const deadline = Math.floor(Date.now() / 1000) * 1000 + 60_157;
     const intentDigest = await recoveryDigest(activityId);
-    expect(await f.registry.admitManagement({ installationId: 'install', activityId, intentDigest, deadline,
-      expectedInstallationRevision: f.installation.revision, expectedOperatorRevision: 1, expectedControlsRevision: 1 })).toMatchObject({ ok: true });
     const ownerKey = await operatorOwnerKey(human);
+    expect(await f.registry.admitManagement({ installationId, activityId, intentDigest, deadline,
+      expectedInstallationRevision: f.installation.revision, expectedOperatorRevision: 1, expectedControlsRevision: 1 }, ownerKey)).toMatchObject({ ok: true });
     await f.state.storage.put(`owner-activity:${ownerKey}:${activityId}`, { operatorId: 'operator', executionStatus: 'running' });
-    return { principal: 'operator', sourceId: '23', sourceRepositoryId: 23, installationId: 'install',
+    return { principal: 'operator', sourceId: '23', sourceRepositoryId: 23, installationId,
       ownerKey, human, activityId, generation: 2, deadline, operatorId: 'operator', releaseId: 'release',
-      bundleDigest: 'd'.repeat(64), installationRevision: f.installation.revision, operatorRevision: 1, controlsRevision: 1,
+      bundleDigest: f.ledger.selection.release.bundleDigest, installationRevision: f.installation.revision, operatorRevision: 1, controlsRevision: 1,
       intentDigest, deliveryToken: `delivery-${activityId}` };
   };
   const a = await live(f.base.human, 'new-a'), b = await live(other, 'new-b'), c = await live(third, 'new-c');
@@ -204,12 +203,11 @@ async function seedHead(f: Awaited<ReturnType<typeof seed>>) {
   };
   const stateRecord = () => f.state.storage.get<Record<string, unknown>>(storageKey);
   const history = async () => ({
-    alias: await f.state.storage.get(aliasKey), activity: await f.state.storage.get('renovate-activity:old'),
     ledger: await f.registry.getManagementAdmission('old'), facts: structuredClone(f.facts.value),
     originals: await f.state.storage.list({ prefix: `${f.prefix}original:` }),
     audits: await f.state.storage.list({ prefix: `${f.prefix}audit:` }),
   });
-  return { ...f, original, storageKey, key, aliasKey, legacy, legacyCoordination, a, b, c, live, read, cas, execution, publish, history };
+  return { ...f, original, storageKey, key, head, a, b, c, live, read, cas, execution, publish, history };
 }
 
 async function refusedState(response: unknown, key: string) {
@@ -221,6 +219,185 @@ async function refusedState(response: unknown, key: string) {
     JSON.stringify({ error: { status: 403, code: 'application-state-denied' } }),
   ]).toContain(JSON.stringify(response));
 }
+
+describe('REQ-OPERATOR-043: personal installation boundaries', () => {
+  it('REQ-OPERATOR-014: private pins cannot claim curated trust and reductions stop already-enabled installations', () => headFixture(async f => {
+    const { registry, state } = f;
+    const id = 'private-installation';
+    const personal = { ...f.installation, id, personalOwnerKey: f.a.ownerKey, source: 'curated', trust: 'curated' };
+    state.storage.sql.exec('INSERT INTO operator_installations VALUES(?,?,?,?,?)', id, f.operator.id, id, 1, JSON.stringify(personal));
+    const controls = await registry.getManagementControls();
+    const allowed = controls.capabilityLimits!.curated;
+    const reduced = { ...allowed, githubWrite: false };
+    const actor = { email: f.a.human.email, expiresAt: f.a.deadline };
+    expect((await registry.resolveManagementExecution(id, f.a.ownerKey)).ok).toBe(true);
+    expect((await registry.setManagementControls({ ...controls, capabilityLimits: { private: reduced, curated: allowed } }, actor)).ok).toBe(true);
+    expect((await registry.resolveManagementExecution(id, f.a.ownerKey)).ok).toBe(false);
+    expect((await registry.resolveManagementExecution(f.installation.id)).ok).toBe(true);
+    expect((await registry.setManagementControls(controls, actor)).ok).toBe(false);
+    const next = await registry.getManagementControls();
+    expect((await registry.setManagementControls({ ...next, capabilityLimits: { private: allowed, curated: reduced } }, actor)).ok).toBe(true);
+    expect((await registry.resolveManagementExecution(f.installation.id)).ok).toBe(false);
+    expect((await registry.resolveManagementExecution(id, f.a.ownerKey)).ok).toBe(true);
+  }));
+  it('REQ-OPERATOR-216: personal deactivation fences the old revision without disabling manual work or changing a different owner', () => headFixture(async f => {
+    const { registry, state } = f;
+    const controls = await registry.getManagementControls();
+    controls.permissions!.schedule = controls.permissions!.use;
+    controls.capabilityLimits!.private.automatic = true;
+    state.storage.sql.exec('UPDATE operator_management_controls SET data=? WHERE id=1', JSON.stringify(controls));
+    const id = 'scheduled-copy';
+    const pin = { ...f.installation, id, personalOwnerKey: f.a.ownerKey, name: id };
+    state.storage.sql.exec('INSERT INTO operator_installations VALUES(?,?,?,?,?)', id, pin.operatorId, id, 1, JSON.stringify(pin));
+    const stop = (human: typeof f.a.human) => registry.deactivatePersonalSchedule({ installationId: id, revision: pin.revision, human });
+    expect((await stop(f.b.human)).ok).toBe(false);
+    expect((await registry.deactivatePersonalSchedule({ installationId: f.installation.id, revision: 1, human: f.a.human })).ok).toBe(false);
+    expect(await stop(f.a.human)).toMatchObject({ ok: true, value: { revision: pin.revision + 1 } });
+    expect((await stop(f.a.human)).ok).toBe(false);
+    expect(await registry.resolveManagementExecution(id, f.a.ownerKey)).toMatchObject({ ok: true, value: { installation: {
+      enabled: true, configurationJson: pin.configurationJson, revision: pin.revision + 1 } } });
+    expect((await registry.resolveManagementExecution(f.installation.id)).ok).toBe(true);
+    expect((await registry.admitManagement({ installationId: id, activityId: 'stale-timer', intentDigest: 'b'.repeat(64),
+      expectedInstallationRevision: pin.revision, expectedOperatorRevision: 1, expectedControlsRevision: 1,
+      deadline: f.a.human.expiresAt * 1000 }, f.a.ownerKey)).ok).toBe(false);
+  }));
+  it('REQ-OPERATOR-043: two verified owners independently configure one immutable pin without exposing either copy to management', () => headFixture(async f => {
+    const { registry } = f;
+    const create = (owner: typeof f.a) => registry.createPersonalInstallation({ human: owner.human,
+      operatorId: f.operator.id, releaseId: 'release', revision: 1, controlsRevision: 1, name: 'My updates' });
+    const a = await create(f.a), b = await create(f.b);
+    if (!a.ok || !b.ok) throw new Error('Personal pins unavailable');
+    expect(a.value.id).not.toBe(b.value.id);
+    expect(a.value.enabled).toBe(false);
+    expect(a.value.releaseId).toBe(b.value.releaseId);
+    const query = { email: f.a.human.email, issuer: f.a.human.issuer, groups: [], platformAdmin: true,
+      cursor: null, ownerKey: f.a.ownerKey, useEligible: true };
+    const list = await registry.listManagementInstallationPage(query);
+    expect(list.items.map(item => item.id).sort()).toEqual([a.value.id, f.installation.id].sort());
+    expect((await registry.listManagementInstallationPage({ ...query, ownerKey: undefined })).items.map(item => item.id)).toEqual([f.installation.id]);
+    expect((await registry.resolveManagementConfiguration(a.value.id, f.b.ownerKey)).ok).toBe(false);
+    expect((await registry.configurePersonalInstallation(a.value.id, f.b.human, 1, '{}', f.base.authority)).ok).toBe(false);
+    const configuration = JSON.stringify({ repository: 'owner/private-one' });
+    expect(await registry.configurePersonalInstallation(a.value.id, f.a.human, 1, configuration, f.base.authority))
+      .toMatchObject({ ok: true, value: { enabled: false, revision: 2, configurationJson: configuration } });
+    expect((await registry.configurePersonalInstallation(a.value.id, f.a.human, 1, '{}', f.base.authority)).ok).toBe(false);
+    expect((await registry.setManagementInstallationEnabled(a.value.id, false, 2, f.base.authority, f.b.ownerKey)).ok).toBe(false);
+    expect((await registry.setManagementInstallationEnabled(f.installation.id, false, 1, f.base.authority, f.a.ownerKey)).ok).toBe(false);
+    expect(await registry.getManagementInstallation(b.value.id, f.b.ownerKey)).toMatchObject({ ok: true,
+      value: { revision: 1, configurationJson: '{}', enabled: false } });
+    expect(await registry.getManagementConfigurationHistory(a.value.id, 2, f.b.ownerKey)).toBeNull();
+    expect(await registry.getManagementInstallation(a.value.id)).toEqual({ ok: false, reason: 'not-found' });
+    expect(await registry.setManagementInstallationEnabled(a.value.id, true, 2, f.base.authority, f.a.ownerKey))
+      .toMatchObject({ ok: true, value: { enabled: true, revision: 3 } });
+    expect(await registry.resolveManagementExecution(a.value.id, f.a.ownerKey))
+      .toMatchObject({ ok: true, value: { installation: { configurationJson: configuration } } });
+    expect((await registry.resolveManagementExecution(a.value.id, f.b.ownerKey)).ok).toBe(false);
+    expect((await registry.resolveManagementExecution(b.value.id, f.b.ownerKey)).ok).toBe(false);
+    expect(await registry.setManagementInstallationEnabled(a.value.id, false, 3, f.base.authority, f.a.ownerKey))
+      .toMatchObject({ ok: true, value: { enabled: false, revision: 4 } });
+    expect((await registry.resolveManagementExecution(a.value.id, f.a.ownerKey)).ok).toBe(false);
+  }));
+  it('keeps owner pins private through configuration, admission and receipt replay', () => headFixture(async f => {
+    const { registry, state } = f;
+    const pin = await registry.getManagementReleases(f.operator.id);
+    const authority = f.base.authority;
+    for (const owner of [f.a, f.b]) {
+      const id = `personal-${owner.activityId}`;
+      const configurationJson = JSON.stringify({ repository: 'acme/project', note: `private-${id}` });
+      const personal = { ...f.installation, id, name: id, personalOwnerKey: owner.ownerKey, configurationJson };
+      state.storage.sql.exec('INSERT INTO operator_installations VALUES(?,?,?,?,?)', id, f.operator.id, id, 1, JSON.stringify(personal));
+      state.storage.sql.exec('INSERT INTO operator_configuration_history VALUES(?,?,?)', id, 1, JSON.stringify(personal));
+      const absent = { ok: false, reason: 'not-found' };
+      expect(await registry.getManagementInstallation(id)).toEqual(absent);
+      expect(await registry.getManagementConfigurationHistory(id, 1)).toBeNull();
+      expect(await registry.resolveManagementConfiguration(id)).toEqual(absent);
+      expect(await registry.configureManagementInstallation(id, { revision: 1, configurationJson: '{}', policy: personal.policy }, authority)).toEqual(absent);
+      expect(await registry.setManagementInstallationEnabled(id, false, 1, authority)).toEqual(absent);
+      expect(await registry.promoteManagementInstallation(id, 'release', 1, authority)).toEqual(absent);
+      expect(await registry.resolveManagementExecution(id, f.c.ownerKey)).toEqual(absent);
+      const admission = { installationId: id, activityId: `run-${id}`, expectedInstallationRevision: 1,
+        expectedOperatorRevision: 1, expectedControlsRevision: 1, deadline: owner.deadline, intentDigest: owner.intentDigest };
+      expect(await registry.admitManagement(admission)).toEqual(absent);
+      expect(await registry.admitManagement(admission, f.c.ownerKey)).toEqual(absent);
+      const receipt = await registry.admitManagement(admission, owner.ownerKey);
+      expect(receipt).toMatchObject({ ok: true, value: { selection: { installation: { id, configurationJson }, release: { id: 'release' } } } });
+      expect(await registry.admitManagement(admission, f.c.ownerKey)).toEqual(absent);
+      expect(await registry.admitManagement(admission, owner.ownerKey)).toEqual(receipt);
+      expect(await registry.getManagementAdmission(admission.activityId)).toBeNull();
+      expect(await registry.getManagementAdmission(admission.activityId, f.c.ownerKey)).toBeNull();
+      expect(await registry.getManagementAdmission(admission.activityId, owner.ownerKey)).toMatchObject({ installationId: id });
+      expect(await registry.applyApplicationState({ ...owner, installationId: id, activityId: admission.activityId,
+        human: f.c.human, ownerKey: f.c.ownerKey }, { operation: 'read', keys: [f.key] })).toMatchObject({ error: { status: 403 } });
+    }
+    expect(await registry.resolveManagementExecution('install')).toMatchObject({ ok: true, value: { installation: f.installation } });
+    expect(await registry.getManagementReleases(f.operator.id)).toEqual(pin);
+    expect(await registry.getManagementInstallations(f.operator.id)).toEqual([f.installation]);
+    expect(f.unsafe).toEqual([]);
+  }));
+
+  it('excludes personal and malformed bindings before central page limits and catalog facts', () => fixture(async f => {
+    const { registry, state } = f;
+    await registry.setManagementGrants(f.operator.id, f.operator.managers, f.operator.invokers, f.base.authority);
+    const before = await registry.getManagementOperator(f.operator.id);
+    for (const [index, personalOwnerKey] of [null, '', 'not-a-key', 1, ...Array<string>(6).fill(f.original.ownerKey)].entries()) {
+      const id = `a-${index}`;
+      const installation = { ...f.installation, id, name: id, enabled: true, personalOwnerKey };
+      state.storage.sql.exec('INSERT INTO operator_installations VALUES(?,?,?,?,?)', id, f.operator.id, id, 1, JSON.stringify(installation));
+      expect(await registry.getManagementInstallation(id)).toEqual({ ok: false, reason: 'not-found' });
+      expect(await registry.resolveManagementExecution(id, 'not-a-key')).toEqual({ ok: false, reason: 'not-found' });
+    }
+    const reopened = new OperatorRegistry(state, f.environment);
+    expect(await reopened.getManagementOperator(f.operator.id)).toEqual(before);
+    for (const platformAdmin of [false, true]) {
+      expect(await reopened.listManagementInstallationPage({ ...f.base.human, groups: [], platformAdmin,
+        managersEligible: true, cursor: null })).toEqual({ items: [f.installation], cursor: null });
+    }
+  }));
+});
+
+describe('REQ-OPERATOR-061: private state and shared work', () => {
+  it('isolates personal values but retains the original coordinated write fence across installations', () => headFixture(async f => {
+    const install = async (actor: typeof f.a, id: string) => {
+      const personal = { ...f.installation, id, name: id, personalOwnerKey: actor.ownerKey };
+      f.state.storage.sql.exec('INSERT INTO operator_installations VALUES(?,?,?,?,?)', id, f.operator.id, id, 1, JSON.stringify(personal));
+      return f.live(actor.human, `run-${id}`, id);
+    };
+    const first = await install(f.a, 'first'), second = await install(f.b, 'second'), sameOwner = await install(f.a, 'third');
+    const localKey = 'last-position';
+    for (const binding of [first, second, sameOwner]) {
+      expect(await f.registry.applyApplicationState(binding, { operation: 'compare-exchange', expected: [{ key: localKey, version: null }],
+        writes: [{ key: localKey, value: binding.activityId }] })).toEqual({ status: 'committed' });
+    }
+    const reopened = new OperatorRegistry(f.state, f.environment);
+    for (const binding of [first, second, sameOwner]) {
+      const later = await f.live(binding.human, `later-${binding.installationId}`, binding.installationId);
+      expect(await reopened.applyApplicationState(later, { operation: 'read', keys: [localKey] }))
+        .toMatchObject({ entries: [{ status: 'value', value: binding.activityId }] });
+    }
+    const newKey = 'shared-work';
+    const claims = await Promise.all([first, second].map(binding => reopened.applyApplicationState(binding, {
+      operation: 'compare-exchange', expected: [{ key: newKey, version: null }],
+      writes: [{ key: newKey, value: binding.activityId, coordination: 'held' }],
+    })));
+    expect(claims).toContainEqual({ status: 'committed' });
+    expect(claims).toContainEqual({ status: 'conflict' });
+    expect(await reopened.applyApplicationState(sameOwner, { operation: 'read', keys: [newKey] }))
+      .toEqual({ entries: [{ key: newKey, status: 'coordination', version: expect.any(String), coordination: 'held' }] });
+    // The existing central claim and its private history cannot be adopted even by the same human.
+    expect(await f.read(first)).toEqual({ key: f.key, status: 'conflict' });
+    const origin = await f.publish({ state: 'active' });
+    f.facts.value = { resettable: false, reason: 'source-write' };
+    for (const binding of [first, second, sameOwner]) {
+      const shared = await f.read(binding);
+      expect(shared).toEqual({ key: f.key, status: 'coordination', version: expect.any(String), coordination: { state: 'active' } });
+      if (shared.status !== 'coordination') throw Error('Expected only the coordination projection');
+      expect(await f.cas(binding, shared.version, 'replace')).toEqual({ status: 'conflict' });
+      expect(await f.execution(binding, 'release-coordination', shared.version)).toMatchObject({ status: 'held' });
+    }
+    expect(await f.state.storage.get(f.storageKey)).toEqual(origin);
+    expect(f.unsafe).toEqual([]);
+  }));
+});
 
 describe('real Registry recovery transaction', () => {
   it('resets a disabled approved installation, preserves origin/settings/ledger and replays without rewriting', () => fixture(async f => {
@@ -240,19 +417,19 @@ describe('real Registry recovery transaction', () => {
     await expect(f.registry.recoverApplication({ ...request, entries: [{ key: f.original.key, version: 'f'.repeat(64) }] })).rejects.toThrow('conflict');
     expect(f.unsafe).toEqual([]);
   }));
-  it('older same-owner audit without originalOwnerHash still verifies its retained vacancy', () => headFixture(async f => {
+  it('a release audit missing the original owner cannot authorize a fresh claim', () => headFixture(async f => {
     await f.registry.recoverApplication(await f.resetRequest());
+    const vacancy = await f.read(f.b);
+    if (vacancy.status !== 'vacant') throw Error('Expected verified vacancy');
     const audits = await f.state.storage.list<Record<string, unknown>>({ prefix: `${f.prefix}audit:` });
     for (const [key, audit] of audits) {
-      const { originalOwnerHash: _newField, ...oldAudit } = audit;
-      await f.state.storage.put(key, oldAudit);
+      const { originalOwnerHash: _owner, ...incomplete } = audit;
+      await f.state.storage.put(key, incomplete);
     }
-    const vacancy = await f.read(f.b);
-    expect(vacancy).toEqual({ key: f.key, status: 'vacant', version: expect.stringMatching(/^[a-f0-9]{64}$/) });
-    if (vacancy.status !== 'vacant') throw Error('Expected old audit compatibility');
-    const before = await f.history();
-    expect(await f.cas(f.b, vacancy.version, { state: 'active' })).toEqual({ status: 'committed' });
-    expect(await f.history()).toEqual(before);
+    const before = await f.state.storage.list();
+    await refusedState(await f.registry.applyApplicationState(f.b, { operation: 'read', keys: [f.key] }), f.key);
+    expect(await f.cas(f.b, vacancy.version, { state: 'active' })).toMatchObject({ error: { status: 503 } });
+    expect(await f.state.storage.list()).toEqual(before);
   }));
 
   it('reconciles an applied reset after revision changes without resetting a newer claim', () => fixture(async f => {
@@ -409,7 +586,7 @@ describe('Root-authenticated exact-head vacancy', () => {
     const vacancy = await f.read(f.b);
     expect(vacancy).toEqual({ key: f.key, status: 'vacant', version: expect.stringMatching(/^[a-f0-9]{64}$/) });
     const after = await f.history();
-    expect(after).toMatchObject({ alias: before.alias, activity: before.activity, ledger: before.ledger, facts: before.facts });
+    expect(after).toMatchObject({ ledger: before.ledger, facts: before.facts });
     expect([...after.originals.values()]).toContainEqual(published);
     expect([...after.audits.values()]).toEqual([expect.objectContaining({ actorHash: f.b.ownerKey,
       originalOwnerHash: f.a.ownerKey, originalVersion: request.entries[0].version })]);
@@ -420,18 +597,18 @@ describe('Root-authenticated exact-head vacancy', () => {
     expect(f.unsafe).toEqual([]);
   }));
 
-  it('exposes only a non-null versioned vacancy to B, then supports B claim assertion and result CAS over A’s retained alias', () => headFixture(async f => {
+  it('exposes only a non-null versioned vacancy to B, then supports B claim assertion and result CAS without changing retained history', () => headFixture(async f => {
     const before = await f.history();
     const request = await f.resetRequest();
     const result = await f.registry.recoverApplication(request);
     expect(result).toEqual({ requestId: request.requestId, reset: 1, skipped: [] });
     const releasedHistory = await f.history();
-    expect(releasedHistory).toMatchObject({ alias: before.alias, activity: before.activity, ledger: before.ledger, facts: before.facts });
+    expect(releasedHistory).toMatchObject({ ledger: before.ledger, facts: before.facts });
     expect([...releasedHistory.originals.values()]).toContainEqual(f.original);
     expect(releasedHistory.audits.size).toBe(1);
     const vacancy = await f.read(f.b);
     // This exact public wire contract also excludes old payload, activity,
-    // identity, legacy mapping and Root's private release provenance.
+    // identity and Root's private release provenance.
     expect(vacancy).toEqual({ key: f.key, status: 'vacant', version: expect.stringMatching(/^[a-f0-9]{64}$/) });
     if (vacancy.status !== 'vacant') throw Error('Released head must be versioned vacant');
     const own = await f.read(f.a);
@@ -512,24 +689,15 @@ describe('Root-authenticated exact-head vacancy', () => {
     expect(await f.history()).toEqual(history);
   }));
 
-  it.each(['vacant', 'claimed'] as const)('legacy alias drift after release while %s stays refused and never rewrites history', phase => headFixture(async f => {
+  it.each(['vacant', 'claimed'] as const)('a changed private release audit while %s stays refused', phase => headFixture(async f => {
     await f.registry.recoverApplication(await f.resetRequest());
     const vacancy = await f.read(f.b);
-    expect(vacancy).toMatchObject({ status: 'vacant' });
-    if (vacancy.status !== 'vacant') throw Error('Expected authenticated vacancy');
-    let version = vacancy.version;
-    if (phase === 'claimed') {
-      expect(await f.cas(f.b, version, { state: 'active', activityId: f.b.activityId })).toEqual({ status: 'committed' });
-      const active = await f.read(f.b);
-      if (active.status !== 'value') throw Error('Expected own active state');
-      version = active.version;
-    }
-    await f.state.storage.put(f.aliasKey, { ...f.legacy, private: 'CHANGED_PRIVATE_HISTORY' });
+    if (vacancy.status !== 'vacant') throw Error('Expected vacancy');
+    if (phase === 'claimed') expect(await f.cas(f.b, vacancy.version, { state: 'active' })).toEqual({ status: 'committed' });
+    const [[key, record]] = [...(await f.history()).originals];
+    await f.state.storage.put(key, { ...record as object, value: 'PRIVATE_CHANGED' });
     const before = await f.state.storage.list();
     await refusedState(await f.registry.applyApplicationState(f.b, { operation: 'read', keys: [f.key] }), f.key);
-    const exchange = await f.cas(f.b, version, { state: 'active', activityId: f.b.activityId });
-    expect(exchange).not.toEqual({ status: 'committed' });
-    expect([JSON.stringify({ status: 'conflict' }), JSON.stringify({ error: { status: 503, code: 'application-state-unavailable' } })]).toContain(JSON.stringify(exchange));
     expect(await f.state.storage.list()).toEqual(before);
   }));
 
@@ -551,9 +719,8 @@ describe('Root-authenticated exact-head vacancy', () => {
 // transactions; external original facts remain controlled by the established
 // recovery fixture. Exact equality below is the public privacy wire contract.
 describe('owner-neutral explicitly nonprivate coordination', () => {
-  it.each(['modern', 'legacy'] as const)('%s shared null reset exposes vacancy to a fresh same-human Activity', kind => headFixture(async f => {
-    if (kind === 'modern') await f.publish();
-    else await f.state.storage.delete(f.storageKey);
+  it('shared null reset exposes vacancy to a fresh same-human Activity', () => headFixture(async f => {
+    await f.publish();
     f.callback.resetValue = null;
     // The package intentionally returns JSON null, not a private reset object.
     const request = await f.resetRequest();
@@ -569,45 +736,24 @@ describe('owner-neutral explicitly nonprivate coordination', () => {
     if (own.status !== 'value') throw Error('Fresh claimant lost its value');
     expect(own.value).toEqual(claim);
     expect(await f.read(f.b)).toEqual({ key: f.key, status: 'coordination', version: own.version, coordination: { state: 'active' } });
-    expect(await f.state.storage.get(f.aliasKey)).toEqual(f.legacy);
+  }));
+
+  it('keeps the original millisecond deadline and denies its rounded predecessor', () => headFixture(async f => {
+    await f.read(f.a);
+    const rounded = { ...f.a, deadline: Math.floor(f.a.deadline / 1000) * 1000 };
+    const result = await f.registry.applyApplicationState(rounded, { operation: 'read', keys: [f.key] });
+    expect(result).toMatchObject({ error: { status: 403, code: 'application-state-denied' } });
   }));
 
   it.each([true, false])('B management uses exact per-delivery proof while the parent remains active, noWrites=%s', noExternalWrites => headFixture(async f => {
-    await f.publish(undefined, { submissionId: 'PRIVATE_SUBMISSION', uid: 'PRIVATE_UID', deliveryDigest: 'f'.repeat(64) });
+    await f.publish(undefined, { deliveryDigest: 'f'.repeat(64) });
     f.facts.value = { resettable: false, reason: 'drive-generation-current' };
     f.deliveryFacts.value.noExternalWrites = noExternalWrites;
     const request = await f.resetRequest();
     expect(await f.registry.recoverApplication({ ...request, human: f.b.human })).toMatchObject(noExternalWrites
       ? { reset: 1, skipped: [] } : { reset: 0, skipped: [{ key: f.key, reason: 'source-write' }] });
     expect(JSON.stringify(f.callback.records)).not.toMatch(/PRIVATE_|new-a|owner@example/);
-    expect(await f.state.storage.get(f.aliasKey)).toEqual(f.legacy);
     expect(f.unsafe).toEqual([]);
-  }));
-
-  it.each([false, true])('a Root-stamped modern projection over unprojectable legacy bytes is shared without adopting private identity, drift=%s', drift => headFixture(async f => {
-    // An older owner-readable alias has no repository/pins. Publish the modern
-    // projection through real CAS; the unchanged alias remains private history.
-    const { repository: _repository, baseBranch: _baseBranch, operatorRevision: _operatorRevision,
-      installationRevision: _installationRevision, controlsRevision: _controlsRevision,
-      releaseId: _releaseId, bundleDigest: _bundleDigest, ...legacy } = f.legacy;
-    await f.state.storage.put({ [f.aliasKey]: legacy, 'renovate-activity:old': legacy,
-      [f.storageKey]: { ...f.original, legacy: { storageKey: f.aliasKey, version: await recoveryDigest(JSON.stringify(legacy)) } } });
-    await f.publish(undefined, { submissionId: 'PRIVATE_SUBMISSION', uid: 'PRIVATE_UID', deliveryDigest: 'f'.repeat(64) });
-    const own = await f.read(f.a);
-    if (own.status !== 'value') throw Error('Expected modern owner value');
-    if (drift) await f.state.storage.put(f.aliasKey, { ...legacy, private: 'CHANGED_PRIVATE_HISTORY' });
-    const before = await f.state.storage.list();
-    if (drift) {
-      await refusedState(await f.registry.applyApplicationState(f.b, { operation: 'read', keys: [f.key] }), f.key);
-      expect(await f.execution(f.b, 'release-coordination', own.version)).not.toMatchObject({ status: 'vacant' });
-      expect(await f.state.storage.list()).toEqual(before);
-    } else {
-      expect(await f.read(f.b)).toEqual({ key: f.key, status: 'coordination', version: own.version, coordination: { state: 'active' } });
-      const request = await f.resetRequest();
-      expect(await f.registry.recoverApplication({ ...request, human: f.b.human })).toMatchObject({ reset: 1, skipped: [] });
-      expect(await f.read(f.b)).toMatchObject({ key: f.key, status: 'vacant' });
-      expect(await f.state.storage.get(f.aliasKey)).toEqual(legacy);
-    }
   }));
 
   it.each([null, false, 0, 'opaque', ['opaque', 7], { phase: 'opaque' }].map(coordination => ({ coordination })))(
@@ -621,7 +767,7 @@ describe('owner-neutral explicitly nonprivate coordination', () => {
   it.each(['MERGED', 'NOT_MERGED'] as const)('A publishes %s and B reads only the processed projection, including after reconstruction', outcome => headFixture(async f => {
     const [entry] = (await f.registry.applyApplicationState(f.a, { operation: 'read', keys: [f.key] }) as { entries: StateEntry[] }).entries;
     if (entry.status !== 'value') throw Error('Expected original owned state');
-    const coordination = { state: 'processed', target: { repositoryId: 44, pullRequest: 17, head: f.legacy.head }, outcome };
+    const coordination = { state: 'processed', target: { repositoryId: 44, pullRequest: 17, head: f.head }, outcome };
     const value = { state: 'result', result: { outcome, assessment: 'PRIVATE_ASSESSMENT' },
       owner: f.a.ownerKey, activityId: 'PRIVATE_ACTIVITY', token: 'PRIVATE_TOKEN' };
     expect(await f.cas(f.a, entry.version, value, coordination)).toEqual({ status: 'committed' });
@@ -632,13 +778,12 @@ describe('owner-neutral explicitly nonprivate coordination', () => {
     expect(await f.read(f.b)).toEqual(shared);
     const cold = new OperatorRegistry(f.state, f.environment);
     expect(await cold.applyApplicationState(f.b, { operation: 'read', keys: [f.key] })).toEqual({ entries: [shared] });
-    expect(await f.state.storage.get(f.aliasKey)).toEqual(f.legacy);
     expect(await f.registry.getManagementAdmission('old')).toEqual(f.ledger);
     expect(f.unsafe).toEqual([]);
   }));
 
   it.each(['completed', 'failed'] as const)('read-coordination returns only safe %s facts, not the original delivery identifiers', outcome => headFixture(async f => {
-    await f.publish(undefined, { submissionId: 'PRIVATE_SUBMISSION', uid: 'PRIVATE_UID', deliveryDigest: 'f'.repeat(64) });
+    await f.publish(undefined, { deliveryDigest: 'f'.repeat(64) });
     f.deliveryFacts.value.outcome = outcome;
     const shared = await f.read(f.b);
     if (shared.status !== 'coordination') throw Error('Expected shared state');
@@ -663,7 +808,7 @@ describe('owner-neutral explicitly nonprivate coordination', () => {
 
   it('B inspects safe failed original facts, releases and claims without disclosing or rewriting A history', () => headFixture(async f => {
     const coordination = { state: 'active' };
-    const original = await f.publish(coordination, { submissionId: 'PRIVATE_SUBMISSION', uid: 'PRIVATE_UID', deliveryDigest: 'f'.repeat(64) });
+    const original = await f.publish(coordination, { deliveryDigest: 'f'.repeat(64) });
     const shared = await f.read(f.b);
     if (shared.status !== 'coordination') throw Error('Expected shared state');
     const history = await f.history();
@@ -675,7 +820,7 @@ describe('owner-neutral explicitly nonprivate coordination', () => {
     if (vacant.status !== 'vacant') throw Error('Expected verified release');
     expect(await f.read(f.b)).toEqual(vacant);
     const released = await f.history();
-    expect(released).toMatchObject({ alias: history.alias, activity: history.activity, ledger: history.ledger, facts: history.facts });
+    expect(released).toMatchObject({ ledger: history.ledger, facts: history.facts });
     expect([...released.originals.values()]).toContainEqual(original);
     expect([...released.audits.values()]).toEqual([expect.objectContaining({ actorHash: f.b.ownerKey,
       originalOwnerHash: f.a.ownerKey, originalVersion: shared.version })]);
@@ -710,7 +855,7 @@ describe('owner-neutral explicitly nonprivate coordination', () => {
   }));
 
   it.each(['B-first', 'C-first'] as const)('%s contenders have one CAS winner after owner-neutral release', order => headFixture(async f => {
-    await f.publish(undefined, { submissionId: 'PRIVATE_SUBMISSION', uid: 'PRIVATE_UID', deliveryDigest: 'f'.repeat(64) });
+    await f.publish(undefined, { deliveryDigest: 'f'.repeat(64) });
     const shared = await f.read(f.b);
     if (shared.status !== 'coordination') throw Error('Expected shared claim');
     const vacancy = await f.execution(f.b, 'release-coordination', shared.version) as StateEntry;
@@ -735,7 +880,7 @@ describe('owner-neutral explicitly nonprivate coordination', () => {
   }));
 
   it('release rechecks changed original facts rather than consuming a previously safe inspection', () => headFixture(async f => {
-    await f.publish(undefined, { submissionId: 'PRIVATE_SUBMISSION', uid: 'PRIVATE_UID', deliveryDigest: 'f'.repeat(64) });
+    await f.publish(undefined, { deliveryDigest: 'f'.repeat(64) });
     const shared = await f.read(f.b);
     if (shared.status !== 'coordination') throw Error('Expected shared claim');
     expect(await f.execution(f.b, 'read-coordination', shared.version)).toMatchObject({ status: 'safe' });
@@ -760,17 +905,6 @@ describe('owner-neutral explicitly nonprivate coordination', () => {
     expect(current.version).not.toBe(shared.version);
     const before = await f.state.storage.list();
     expect(await f.execution(f.b, 'release-coordination', shared.version)).toEqual({ status: 'conflict' });
-    expect(await f.state.storage.list()).toEqual(before);
-  }));
-
-  it('legacy alias drift invalidates an observed shared version without replacing either original', () => headFixture(async f => {
-    await f.publish();
-    const shared = await f.read(f.b);
-    if (shared.status !== 'coordination') throw Error('Expected shared claim');
-    await f.state.storage.put(f.aliasKey, { ...f.legacy, private: 'CHANGED_PRIVATE_HISTORY' });
-    const before = await f.state.storage.list();
-    await refusedState(await f.registry.applyApplicationState(f.b, { operation: 'read', keys: [f.key] }), f.key);
-    expect(await f.execution(f.b, 'release-coordination', shared.version)).not.toMatchObject({ status: 'vacant' });
     expect(await f.state.storage.list()).toEqual(before);
   }));
 
@@ -819,303 +953,6 @@ describe('owner-neutral explicitly nonprivate coordination', () => {
     expect(result).not.toMatchObject({ status: 'delivery' });
     expect(result).not.toMatchObject({ status: 'retired' });
     expect(JSON.stringify(result)).not.toMatch(/PRIVATE_|owner@example|old-registration/);
-    expect(await f.state.storage.list()).toEqual(before);
-  }));
-});
-
-type HeadFixture = Awaited<ReturnType<typeof seedHead>>;
-async function legacyOnlyFixture(run: (f: HeadFixture) => Promise<void>) {
-  return headFixture(async f => {
-    await f.state.storage.delete(f.storageKey);
-    // A separate owned scope anchor keeps blocked legacy rows discoverable;
-    // its ownership is never used as authority over the selected claim.
-    const key = `renovate:head:44:99:${'b'.repeat(40)}`;
-    await f.state.storage.put(`${f.prefix}${await recoveryDigest(key)}`, { ...f.original, key,
-      legacy: { storageKey: `renovate-admission:44:99:${'b'.repeat(40)}`, version: null }, value: { scope: true } });
-    f.callback.scopeAnchor = key;
-    await run(f);
-  });
-}
-// ProspectiveAdmission is admission-only: no processed/completed flag exists.
-// This tests exactly that retained layout rather than inventing legacy outcomes.
-describe('recognized legacy different-login coordination', () => {
-  it.each([true, false])('unpinned legacy scope requires an actual immutable configured repository, proven=%s', proven => legacyOnlyFixture(async f => {
-    const { repository: _repository, baseBranch: _baseBranch, operatorRevision: _operatorRevision,
-      installationRevision: _installationRevision, controlsRevision: _controlsRevision,
-      releaseId: _releaseId, bundleDigest: _bundleDigest, ...legacy } = f.legacy;
-    const key = `renovate:head:973175879:17:${legacy.head}`;
-    const aliasKey = `renovate-admission:973175879:17:${legacy.head}`;
-    const retained = { ...legacy, repositoryId: 973175879, actor: { ...legacy.actor, sessionId: 'oldsession01' } };
-    await f.state.storage.put({ [aliasKey]: retained, 'renovate-activity:old': retained });
-    if (proven) f.state.storage.sql.exec('UPDATE operator_admissions SET data=? WHERE activity_id=?',
-      JSON.stringify({ ...f.ledger, selection: { ...f.ledger.selection, manifestJson: JSON.stringify(f.manifest) } }), 'old');
-    else f.state.storage.sql.exec('DELETE FROM operator_admissions WHERE activity_id=?', 'old');
-    const before = await f.state.storage.list();
-    const response = await f.registry.applyApplicationState(f.b, { operation: 'read', keys: [key] });
-    if (proven) expect(response).toEqual({ entries: [{ key, status: 'coordination', version: expect.stringMatching(/^[a-f0-9]{64}$/),
-      coordination: { kind: 'legacy-admission', repositoryId: 973175879, pullRequest: 17, head: retained.head,
-        createdAt: retained.createdAt, activatedAt: retained.activatedAt } }] });
-    else {
-      await refusedState(response, key);
-      const version = await recoveryDigest(JSON.stringify(['legacy', '23', key,
-        { storageKey: aliasKey, version: await recoveryDigest(JSON.stringify(retained)) }]));
-      expect(await f.registry.applyApplicationExecution(f.b, { operation: 'read-coordination', key, version }))
-        .toEqual({ status: 'held', reason: 'scope-unavailable' });
-    }
-    expect(await f.state.storage.list()).toEqual(before);
-  }));
-
-  it('B management discovers and releases a legacy head without a previous-owner scope anchor or private callback payload', () => legacyOnlyFixture(async f => {
-    const anchor = `renovate:head:44:99:${'b'.repeat(40)}`;
-    await f.state.storage.delete(`${f.prefix}${await recoveryDigest(anchor)}`);
-    f.callback.scopeAnchor = f.key;
-    const before = await f.history();
-    const base = { ...f.base, human: f.b.human };
-    type Page = { items: Array<{ key: string; version: string; status: string }>; nextCursor: string | null; scopeCursor?: string };
-    let page = await f.registry.recoverApplication({ ...base, operation: 'preview' }) as Page;
-    const pages = [page];
-    while (!page.items.some(item => item.key === f.key) && page.nextCursor) {
-      page = await f.registry.recoverApplication({ ...base, operation: 'preview', after: page.nextCursor }) as Page;
-      pages.push(page);
-    }
-    const item = page.items.find(item => item.key === f.key);
-    expect(item).toMatchObject({ key: f.key, status: 'resettable' });
-    if (!item) throw Error('Legacy scope not discovered');
-    opaqueLegacy(f, pages, [f.a.ownerKey, f.legacy.actor.email, f.legacy.actor.registrationId]);
-    const requestId = crypto.randomUUID();
-    expect(await f.registry.recoverApplication({ ...base, operation: 'reset', requestId,
-      scopeCursor: page.scopeCursor, entries: [{ key: item.key, version: item.version }] }))
-      .toEqual({ requestId, reset: 1, skipped: [] });
-    const after = await f.history();
-    expect(after).toMatchObject({ alias: before.alias, activity: before.activity, ledger: before.ledger, facts: before.facts });
-    expect([...after.audits.values()]).toEqual([expect.objectContaining({ actorHash: f.b.ownerKey, originalOwnerHash: f.a.ownerKey })]);
-    expect(f.unsafe).toEqual([]);
-  }));
-
-  it.each([
-    ['legacy', 'fenced-no-write'], ['modern', 'fenced-no-write'], ['legacy', 'never-started'],
-  ] as const)('%s %s proof separates automatic recovery from B explicit release and fresh claim', (kind, reason) => legacyOnlyFixture(async f => {
-    f.facts.value = { resettable: true, reason, proofDigest: 'e'.repeat(64), origin: { generation: 1, deadline: 1, terminalAt: f.terminalAt } };
-    const original = kind === 'modern' ? await f.publish() : f.legacy;
-    Object.assign(f.deliveryFacts.value, { status: 'unavailable' });
-    const before = await f.history();
-    const shared = await f.read(f.b);
-    expect(shared).toEqual({ key: f.key, status: 'coordination', version: expect.stringMatching(/^[a-f0-9]{64}$/),
-      coordination: kind === 'modern' ? { state: 'active' } : f.legacyCoordination });
-    if (shared.status !== 'coordination') throw Error('Expected shared projection');
-    expect(JSON.stringify(shared)).not.toMatch(/PRIVATE_|owner@example|old-registration|old-session/);
-    let vacancy: StateEntry;
-    if (reason === 'fenced-no-write') {
-      const unchanged = await f.state.storage.list();
-      for (const operation of ['read-coordination', 'release-coordination'] as const) {
-        expect(await f.execution(f.b, operation, shared.version))
-          .toEqual({ status: 'held', reason: 'explicit-recovery-required' });
-      }
-      expect(await f.cas(f.b, shared.version, { state: 'active' }, { state: 'active' })).toEqual({ status: 'conflict' });
-      expect(await f.state.storage.list()).toEqual(unchanged);
-      f.callback.scopeAnchor = f.key;
-      const requestId = crypto.randomUUID();
-      expect(await f.registry.recoverApplication({ ...f.base, human: f.b.human, operation: 'reset', requestId,
-        entries: [{ key: f.key, version: shared.version }] })).toEqual({ requestId, reset: 1, skipped: [] });
-      vacancy = await f.read(f.b);
-    } else {
-      expect(await f.execution(f.b, 'read-coordination', shared.version)).toEqual({ status: 'safe', outcome: 'never-started',
-        terminalAt: f.terminalAt, fenced: true, noExternalWrites: true });
-      vacancy = await f.execution(f.b, 'release-coordination', shared.version) as StateEntry;
-    }
-    expect(vacancy).toEqual({ key: f.key, status: 'vacant', version: expect.stringMatching(/^[a-f0-9]{64}$/) });
-    if (vacancy.status !== 'vacant') throw Error('Expected verified release');
-    expect(await f.cas(f.b, vacancy.version, { state: 'active', private: 'B_PRIVATE' }, { state: 'active' }))
-      .toEqual({ status: 'committed' });
-    const own = await f.read(f.b);
-    expect(own).toMatchObject({ status: 'value', value: { state: 'active', private: 'B_PRIVATE' } });
-    const after = await f.history();
-    expect(after).toMatchObject({ alias: before.alias, activity: before.activity, ledger: before.ledger, facts: before.facts });
-    expect([...after.originals.values()]).toContainEqual(original);
-    expect([...after.audits.values()]).toEqual([expect.objectContaining({ actorHash: f.b.ownerKey,
-      originalOwnerHash: f.a.ownerKey, originalKind: kind === 'modern' ? 'record' : 'legacy', originalVersion: shared.version })]);
-    expect(f.unsafe).toEqual([]);
-  }));
-
-  it('legacy projection copies only present allowlisted fields, never private identity or processing policy', () => legacyOnlyFixture(async f => {
-    const legacy = { ...f.legacy, admittedAt: 1_700_000_000_000, attempt: 2,
-      previousActivityId: 'PRIVATE_PREVIOUS_ACTIVITY' };
-    await f.state.storage.put({ [f.aliasKey]: legacy, 'renovate-activity:old': legacy });
-    const before = await f.state.storage.list();
-    expect(await f.read(f.b)).toEqual({ key: f.key, status: 'coordination', version: expect.stringMatching(/^[a-f0-9]{64}$/),
-      coordination: { ...f.legacyCoordination, admittedAt: legacy.admittedAt, attempt: legacy.attempt } });
-    expect(await f.state.storage.list()).toEqual(before);
-  }));
-
-  it.each(['fenced-no-write', 'never-started'] as const)(
-    'legacy %s automatic recovery requires a real closure time even when manual proof qualifies', reason => legacyOnlyFixture(async f => {
-      f.facts.value = { resettable: true, reason, proofDigest: 'e'.repeat(64), origin: { generation: 1, deadline: 1 } };
-      Object.assign(f.deliveryFacts.value, { status: 'unavailable' });
-      const shared = await f.read(f.b);
-      if (shared.status !== 'coordination') throw Error('Expected legacy coordination');
-      const before = await f.state.storage.list();
-      for (const operation of ['read-coordination', 'release-coordination'] as const) {
-        expect(await f.execution(f.b, operation, shared.version)).toEqual({ status: 'held', reason: expect.any(String) });
-      }
-      expect(await f.state.storage.list()).toEqual(before);
-      // B's verified shared key/version is a direct scope witness; A's
-      // private preview anchor cannot authorize B's explicit recovery.
-      f.callback.scopeAnchor = f.key;
-      const request = { ...f.base, operation: 'reset' as const, requestId: crypto.randomUUID(),
-        human: f.b.human, entries: [{ key: f.key, version: shared.version }] };
-      expect(await f.registry.recoverApplication(request))
-        .toEqual({ requestId: request.requestId, reset: 1, skipped: [] });
-      expect(await f.state.storage.get(f.aliasKey)).toEqual(f.legacy);
-      expect(await f.registry.getManagementAdmission('old')).toEqual(f.ledger);
-      expect(f.unsafe).toEqual([]);
-    }));
-
-  it.each([0, -1, '1700000000000', null, 1.5, Number.MAX_SAFE_INTEGER].map(terminalAt => ({ terminalAt })))(
-    'invalid legacy closure time $terminalAt cannot authorize automatic release', ({ terminalAt }) => legacyOnlyFixture(async f => {
-      const raw = { resettable: true, reason: 'never-started', proofDigest: 'e'.repeat(64),
-        origin: { generation: 1, deadline: 1, terminalAt } };
-      f.facts.value = raw as unknown as TestRecoveryFacts;
-      Object.assign(f.deliveryFacts.value, { status: 'unavailable' });
-      const shared = await f.read(f.b);
-      if (shared.status !== 'coordination') throw Error('Expected legacy coordination');
-      const before = await f.state.storage.list();
-      for (const operation of ['read-coordination', 'release-coordination'] as const) {
-        expect(await f.execution(f.b, operation, shared.version)).toEqual({ status: 'held', reason: 'closure-time-unavailable' });
-      }
-      expect(await f.state.storage.list()).toEqual(before);
-      expect(f.unsafe).toEqual([]);
-    }));
-
-  it.each(['repository', 'pull-request', 'head'] as const)(
-    'legacy %s mismatch cannot supply another exact target’s coordination or release', kind => legacyOnlyFixture(async f => {
-      const legacy = { ...f.legacy,
-        ...(kind === 'repository' ? { repositoryId: 45, repository: 'acme/elsewhere' }
-          : kind === 'pull-request' ? { pullRequest: 18 } : { head: 'c'.repeat(40) }) };
-      await f.state.storage.put(f.aliasKey, legacy);
-      const before = await f.state.storage.list();
-      await refusedState(await f.registry.applyApplicationState(f.b, { operation: 'read', keys: [f.key] }), f.key);
-      const version = await recoveryDigest(JSON.stringify(['legacy', '23', f.key,
-        { storageKey: f.aliasKey, version: await recoveryDigest(JSON.stringify(legacy)) }]));
-      expect(await f.execution(f.b, 'release-coordination', version)).not.toMatchObject({ status: 'vacant' });
-      expect(await f.state.storage.list()).toEqual(before);
-    }));
-
-  it.each(['active-or-unfenced', 'journal-missing', 'source-write', 'journal-unaccounted'] as const)(
-    'legacy %s holds for original evidence, not the current login', reason => legacyOnlyFixture(async f => {
-      f.facts.value = { resettable: false, reason };
-      Object.assign(f.deliveryFacts.value, { status: 'unavailable' });
-      const shared = await f.read(f.b);
-      if (shared.status !== 'coordination') throw Error('Expected legacy coordination');
-      const before = await f.state.storage.list();
-      for (const operation of ['read-coordination', 'release-coordination'] as const) {
-        const result = await f.execution(f.b, operation, shared.version);
-        expect(result).toEqual({ status: 'held', reason: expect.any(String) });
-        expect(JSON.stringify(result)).not.toMatch(/owner|identity|PRIVATE_|old-registration/);
-      }
-      expect(await f.state.storage.list()).toEqual(before);
-      expect(f.unsafe).toEqual([]);
-    }));
-});
-
-async function legacyPreview(f: HeadFixture) {
-  let page = await f.preview();
-  const pages = [page];
-  while (!page.items.some(item => item.key === f.key) && page.nextCursor) {
-    page = await f.preview(page.nextCursor); pages.push(page);
-  }
-  const item = page.items.find(item => item.key === f.key);
-  expect(item).toBeDefined();
-  if (!item) throw Error('Configured legacy head was omitted from recovery preview');
-  return { item, pages, scopeCursor: page.scopeCursor };
-}
-function opaqueLegacy(f: HeadFixture, pages: unknown, forbidden: string[] = []) {
-  const records = f.callback.records.filter(record => (record as { key?: string }).key === f.key);
-  expect(records).toContainEqual(expect.objectContaining({ key: f.key }));
-  for (const record of records) {
-    expect(record).not.toHaveProperty('value');
-    expect(record).not.toHaveProperty('activityId');
-    expect(record).not.toHaveProperty('invocation');
-  }
-  for (const value of ['PRIVATE_HISTORY', ...forbidden]) {
-    expect(JSON.stringify(pages)).not.toContain(value);
-    expect(JSON.stringify(records)).not.toContain(value);
-  }
-}
-// REQ-OPERATOR-210 AC2–5: corrupt original identity stays protected;
-// differences from the current requester are exercised separately below.
-describe('privacy-safe recovery ownership classifications', () => {
-  it('B preview classifies unprovable legacy scope as evidence unavailable without authorizing its release', () => legacyOnlyFixture(async f => {
-    // A recognized older record has a repository but incomplete historical pins;
-    // that is not proof that it belongs to today's configured work scope.
-    const { baseBranch: _baseBranch, ...legacy } = f.legacy;
-    await f.state.storage.put({ [f.aliasKey]: legacy, 'renovate-activity:old': legacy });
-    const anchor = f.callback.scopeAnchor!;
-    await f.state.storage.put(`${f.prefix}${await recoveryDigest(anchor)}`, { ...f.original, key: anchor,
-      ownerKey: f.b.ownerKey, legacy: { storageKey: `renovate-admission:${anchor.slice('renovate:head:'.length)}`, version: null },
-      value: { scope: true } });
-    const base = { ...f.base, human: f.b.human };
-    const preview = (after?: string) => f.registry.recoverApplication({ ...base, operation: 'preview', after }) as Promise<{
-      items: Array<{ key: string; version: string; status: string; reason: string }>;
-      nextCursor: string | null; scopeCursor?: string;
-    }>;
-    const before = await f.state.storage.list();
-    let page = await preview();
-    const pages = [page];
-    while (!page.items.some(item => item.key === f.key) && page.nextCursor) {
-      page = await preview(page.nextCursor); pages.push(page);
-    }
-    const item = page.items.find(item => item.key === f.key);
-    expect(item).toMatchObject({ key: f.key, status: 'blocked', reason: 'scope-unavailable' });
-    if (!item) throw Error('Unproven legacy record omitted');
-    opaqueLegacy(f, pages, [f.a.ownerKey, legacy.actor.email, legacy.actor.registrationId]);
-    await refusedState(await f.registry.applyApplicationState(f.b, { operation: 'read', keys: [f.key] }), f.key);
-    for (const operation of ['read-coordination', 'release-coordination'] as const) {
-      expect(await f.execution(f.b, operation, item.version)).toEqual({ status: 'held', reason: 'scope-unavailable' });
-    }
-    expect(await f.cas(f.b, item.version, { state: 'active' }, { state: 'active' })).not.toEqual({ status: 'committed' });
-    expect(await f.state.storage.list()).toEqual(before);
-    expect(await f.registry.recoverApplication({ ...base, operation: 'reset', requestId: crypto.randomUUID(),
-      scopeCursor: page.scopeCursor, entries: [{ key: item.key, version: item.version }] })).toMatchObject({ reset: 0,
-      skipped: [{ key: f.key, reason: 'version-or-owner-changed' }] });
-    expect(await f.state.storage.get(f.aliasKey)).toEqual(legacy);
-    expect(await f.state.storage.get(f.storageKey)).toBeUndefined();
-    expect((await f.state.storage.list({ prefix: `${f.prefix}audit:` })).size).toBe(0);
-    expect(await f.registry.getManagementAdmission('old')).toEqual(f.ledger);
-    expect(f.unsafe).toEqual([]);
-  }));
-
-  it.each([
-    ['overlay-owner', 'record-owner-mismatch'],
-    ['legacy-key', 'legacy-owner-key-inconsistent'],
-    ['subject', 'legacy-owner-key-inconsistent'],
-    ['issuer', 'legacy-owner-key-inconsistent'],
-    ['email', 'legacy-owner-key-inconsistent'],
-    ['audiences', 'legacy-owner-key-inconsistent'],
-    ['bucket', 'legacy-owner-bucket-mismatch'],
-    ['source', 'source-mismatch'],
-    ['alias-drift', 'legacy-version-drift'],
-    ['malformed', 'malformed'],
-  ] as const)('%s returns only the required %s category, never private evidence', (kind, reason) => legacyOnlyFixture(async f => {
-    await f.state.storage.delete('renovate-activity:old');
-    const record = structuredClone(f.legacy);
-    const privateIdentity = `PRIVATE_CLASSIFIED_${kind}`;
-    if (kind === 'legacy-key') record.ownerKey = 'f'.repeat(64);
-    if (kind === 'subject' || kind === 'issuer' || kind === 'email' || kind === 'bucket') record.actor[kind] = privateIdentity;
-    if (kind === 'audiences') record.actor.audiences = [privateIdentity];
-    // Deliberately leave the stored owner hash unchanged: this is corrupt
-    // original evidence, not a legitimate other login.
-    if (kind === 'source') record.installationId = privateIdentity;
-    await f.state.storage.put(f.aliasKey, kind === 'malformed' ? { ...record, actor: null } : record);
-    if (kind === 'overlay-owner' || kind === 'alias-drift') {
-      await f.state.storage.put(f.storageKey, { ...f.original,
-        ownerKey: kind === 'overlay-owner' ? 'f'.repeat(64) : f.a.ownerKey,
-        legacy: { storageKey: f.aliasKey, version: kind === 'alias-drift' ? 'e'.repeat(64) : await recoveryDigest(JSON.stringify(record)) } });
-    }
-    const before = await f.state.storage.list();
-    const preview = await legacyPreview(f);
-    expect(preview.item).toMatchObject({ key: f.key, status: 'blocked', reason });
-    opaqueLegacy(f, preview.pages, [privateIdentity, ...(kind === 'overlay-owner' ? ['f'.repeat(64)] : []),
-      ...(record.ownerKey === f.a.ownerKey ? [] : [record.ownerKey])]);
     expect(await f.state.storage.list()).toEqual(before);
   }));
 });

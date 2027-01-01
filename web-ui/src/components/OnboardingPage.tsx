@@ -270,7 +270,7 @@ const OnboardingPage: Component = () => {
                   <h2>Start coding in the public demo</h2>
                   <p>Open Vibe or Code and run <code>/login</code> to use your own AI subscription or API key.
                     GitHub and Cloudflare connections are optional and do not sign you in to your AI account.</p>
-                  <p>Operators are not available in the public demo.</p>
+                  <p>Operators require separate permission. Signing in with GitHub does not grant access to your repositories.</p>
                 </div>
               </Show>
               <Show when={timeoutAvailable()} fallback={<p role="status">Session idle timeout could not be loaded.</p>}>

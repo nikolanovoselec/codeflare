@@ -34,6 +34,10 @@ enforce_tdd: true
 test_globs:
   - "image/scripts/precompile-pi-goal.test.mjs"
   - "src/__tests__/operators/fixtures/flue-native-cases.ts"
+  - "src/__tests__/operators/fixtures/dispatcher-resume.mjs"
+  - "scripts/ci/dispatcher-client.test.mjs"
+  - "scripts/ci/dispatcher-recovery.test.mjs"
+  - "scripts/ci/verify-dispatcher-worker.mjs"
   - "scripts/verify-bedrock-pi-prompt-cache.mjs"
   - "scripts/ci/chrome-devtools-timeouts.test.mjs"
   - "scripts/ci/smoke-pi-web-candidate.mjs"

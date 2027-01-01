@@ -125,6 +125,7 @@ function notifyVerdict(ctx: ExtensionContext, task: Task, verdict: 'Accepted' | 
 
 function session(pi: ExtensionAPI, ctx: ExtensionContext, register: Register | undefined) {
   const { sessionManager: manager, cwd } = ctx;
+  const strictGraph = process.env.CODEFLARE_STRICT_GRAPH_VALIDATION === 'true';
   // Replay opt-ins on the same live branch across compaction, never across
   // session_start. Findings and task locations survive reentry.
   const activation = randomUUID();
@@ -399,6 +400,11 @@ function session(pi: ExtensionAPI, ctx: ExtensionContext, register: Register | u
 
   function taskPolicy(input: Record<string, unknown>, callId: string, nested: boolean) {
     const { action, status, id } = input;
+    // Reads bypass this gate. Validator reopens through the native completion guard.
+    if (strictGraph && (action !== 'update' || (status !== 'in_progress' && status !== 'completed')
+      || Object.keys(input).some(key => !['action', 'id', 'status'].includes(key)))) {
+      return 'Codeflare policy: Strict Graph & Validation locks tasks and dependencies. Only start or complete existing tasks. For a requested change, stop and ask the user to run /validator pause.';
+    }
     const { tasks } = current(manager);
     if (action === 'create') {
       const proposals = Array.isArray(input.tasks) ? input.tasks : [input];
@@ -613,7 +619,10 @@ function session(pi: ExtensionAPI, ctx: ExtensionContext, register: Register | u
     hint(systemPrompt: string) {
       if (ready !== available()) activate();
       if (enabled && ready) return {
-        systemPrompt: systemPrompt + '\nValidator checks only the locked task for drift, scope expansion and overengineering. Write self-contained tasks. Plans guide execution only. No evidence declarations. Add independent work separately. Try requested corrections on the original ID. Ask once for /validator pause only on an explicit Validator lock. Add prerequisites via standalone addBlockedBy. Verify the outcome normally. Do not reread private files for Validator. Complete one task at a time. Fix concrete deviations on that task before advancing.',
+        systemPrompt: systemPrompt + '\nValidator checks only the locked task for drift, scope expansion and overengineering. Write self-contained tasks. Plans guide execution only. No evidence declarations. '
+          + (strictGraph ? 'Strict Graph & Validation: only read tasks and update status to in_progress or completed. '
+            : 'Add independent work separately. Add prerequisites via standalone addBlockedBy. ')
+          + 'Try requested corrections on the original ID. Ask once for /validator pause only on an explicit Validator lock. Verify the outcome normally. Do not reread private files for Validator. Complete one task at a time. Fix concrete deviations on that task before advancing.',
       };
     },
     control(args: string) {

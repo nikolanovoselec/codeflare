@@ -1,14 +1,14 @@
 import { z } from 'zod';
 import type { Env } from '../types';
 import { ForbiddenError } from '../lib/error-types';
-import { isEnterpriseMode } from '../lib/subscription';
+import { operatorDeployment, requireOperatorPrincipal, recheckOperatorSession, type OperatorCredential } from '../lib/operator-identity';
 import { SETUP_KEYS } from '../lib/kv-keys';
 import { requireOperatorHumanContext, operatorAccessSessionCurrent, resolveUserFromKV,
   resolveAdminAccessGroup, parseAccessGroups } from '../lib/access';
 import { operatorOwnerKey } from './browser-activity';
 import { discoverRawCaptures, exportRawCapture, type RawCaptureBinding, type RawCaptureStorage } from './raw-capture-storage';
 
-export type OwnerRawReadCredential = { email: string; accessJwt: string };
+export type OwnerRawReadCredential = { email: string } & OperatorCredential;
 export type OwnerRawReadRequest = { view: 'discover' | 'export'; scope: RawCaptureBinding['scope']; cursor?: string; captureId?: string };
 
 const identity = z.string().regex(/^[A-Za-z0-9_-]{1,128}$/);
@@ -21,7 +21,11 @@ const requestSchema = z.discriminatedUnion('view', [
   z.strictObject({ view: z.literal('discover'), scope, cursor }),
   z.strictObject({ view: z.literal('export'), scope, cursor, captureId: identity }),
 ]);
-const credentialSchema = z.strictObject({ email: z.string().email().max(320), accessJwt: z.string().min(1).max(65536) });
+const email = z.string().email().max(320);
+const credentialSchema = z.union([
+  z.strictObject({ email, accessJwt: z.string().min(1).max(65536) }),
+  z.strictObject({ email, sessionJwt: z.string().regex(/^[A-Za-z0-9._-]+$/).max(65536) }),
+]);
 
 export function parseOwnerRawReadRequest(input: OwnerRawReadRequest): OwnerRawReadRequest {
   return requestSchema.parse(input);
@@ -32,8 +36,19 @@ export async function requireOwnerRawReader(env: Env, credential: OwnerRawReadCr
   ownerKey: string; authorize: () => Promise<void>; guard: () => Promise<void>;
 }> {
   try {
-    if (!isEnterpriseMode(env)) throw new ForbiddenError();
     const parsed = credentialSchema.parse(credential);
+    if ('sessionJwt' in parsed) {
+      if (operatorDeployment(env) !== 'onboarding') throw new ForbiddenError();
+      const verified = await requireOperatorPrincipal(new Request('https://codeflare.invalid/', {
+        headers: { cookie: `codeflare_session=${parsed.sessionJwt}` },
+      }), env, parsed.email);
+      const guard = async () => {
+        if (await recheckOperatorSession(verified, env) !== 'admin') throw new ForbiddenError();
+      };
+      await guard();
+      return { ownerKey: await operatorOwnerKey(verified.human), authorize: guard, guard };
+    }
+    if (operatorDeployment(env) !== 'enterprise') throw new ForbiddenError();
     const request = new Request('https://codeflare.invalid/', {
       headers: { 'cf-access-jwt-assertion': parsed.accessJwt },
     });

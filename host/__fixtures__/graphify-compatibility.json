@@ -1,6 +1,6 @@
 {
-  "version": "0.9.137",
-  "upstreamCommit": "1ecd1cd3829bd02332ef0f11e3ea66ded9602560",
-  "wheel": "https://files.pythonhosted.org/packages/a1/58/7e810bb247ec05d3549215d880f179443908c26250e744bd7e3c1aa213c0/graphifyy-0.9.137-py3-none-any.whl",
-  "sha256": "29480176e69f2002207f772ab022d1b898634518f740f24dbb9256d6f697fc4c"
+  "version": "0.9.139",
+  "upstreamCommit": "ceb04c798b4043608bfa890b1eb2483cd0abc16f",
+  "wheel": "https://files.pythonhosted.org/packages/33/66/4b33d65057e42a76ef419828215b77c90fa26ea55ef86fcb97154513a5fd/graphifyy-0.9.139-py3-none-any.whl",
+  "sha256": "2a541b79018847b98474f3b9fb4dbdb748a18e84f9f24f14449c9d6abcf09fcf"
 }

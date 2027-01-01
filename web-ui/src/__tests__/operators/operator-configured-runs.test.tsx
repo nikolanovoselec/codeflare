@@ -615,7 +615,7 @@ async function recoverySurface(surface: 'settings' | 'dropdown', declared = true
   if (surface === 'settings') return open();
   render(() => <OperatorActivityButton enabled />);
   fireEvent.click(await screen.findByRole('button', { name: 'Operator activity' }));
-  fireEvent.click(screen.getByRole('tab', { name: 'Installed' }));
+  fireEvent.click(screen.getByRole('tab', { name: 'My Operators' }));
   return screen.findByRole('article', { name: 'Primary' });
 }
 const previewPath = '/api/operator-management/installations/installation-1/recovery/preview';

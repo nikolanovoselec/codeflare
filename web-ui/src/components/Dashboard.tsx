@@ -73,7 +73,7 @@ const Dashboard: Component<DashboardProps> = (props) => {
   const vibe = () => props.workspaceMode?.value === 'chat';
   const [multiViewWorkspace, setMultiViewWorkspace] = createSignal<MultiViewWorkspace | null>(null);
   createTrackedEffect(() => {
-    setMultiViewWorkspace(vibe() ? null : terminalWorkspaceStore.reconcileMultiView(props.sessions, viewport()));
+    setMultiViewWorkspace(terminalWorkspaceStore.reconcileMultiView(props.sessions, viewport()));
   });
   const directPiLaunch = () => vibe() || (sessionStore.preferences.sessionMode === 'advanced'
     && sessionStore.preferences.defaultWorkspace === 'vscode' && sessionStore.allowedAgents?.includes('pi') === true);
@@ -190,7 +190,7 @@ const Dashboard: Component<DashboardProps> = (props) => {
   let headerActions!: HTMLDivElement;
   const [operatorInProfile, setOperatorInProfile] = createSignal(false);
   const [operatorProfileMount, setOperatorProfileMount] = createSignal<HTMLDivElement>();
-  createEffect(() => props.workspaceMode && sessionStore.enterpriseMode, enabled => {
+  createEffect(() => props.workspaceMode && sessionStore.operatorsAvailable, enabled => {
     if (!enabled || typeof ResizeObserver === 'undefined') {
       setOperatorInProfile(false);
       return;
@@ -553,7 +553,7 @@ const Dashboard: Component<DashboardProps> = (props) => {
             {/* Dashboard: enterprise operator activity stays adjacent to account identity,
                 before Settings (REQ-OPERATOR-040 AC1). The dashboard draws its own header,
                 so Header.tsx's dashboard branch never renders here. */}
-            <Show when={sessionStore.enterpriseMode}>
+            <Show when={sessionStore.operatorsAvailable}>
               <div data-overflow-action="operators" hidden={operatorInProfile()}>
                 <OperatorActivityButton enabled compact={viewport() === 'mobile'} inProfile={operatorInProfile()}
                   profileMount={() => showUserMenu() ? operatorProfileMount() : undefined}

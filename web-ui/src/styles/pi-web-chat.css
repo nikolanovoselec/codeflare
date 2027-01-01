@@ -274,6 +274,33 @@
   }
 }
 
+/* Full-screen Code uses the ordinary unframed terminal. Keep Chat's outer
+   box measurable for tablet keyboards, with the header at the top. */
+.layout-workspace--full.layout-workspace--chat {
+  display: flex;
+  flex: 1;
+  min-block-size: 0;
+  flex-direction: column;
+  justify-content: flex-start;
+}
+
+.layout-workspace--full.layout-workspace--chat > .layout-middle {
+  margin-block: auto;
+  max-block-size: var(--chat-compact-height, none);
+}
+
+.layout-workspace--full.layout-workspace--chat[data-workspace-keyboard='open'] > .layout-middle {
+  margin-block-end: var(--workspace-keyboard-inset);
+}
+
+.tiled-terminal-slot .pi-web-chat__frame,
+.layout-workspace--full .pi-web-chat__frame {
+  inline-size: 100%;
+  block-size: 100%;
+  border: 0;
+  border-radius: 0;
+}
+
 /* A decorative layer outside the clipped iframe. Keep the Terminal subtitle
    treatment and let lines recede as they pass over the editor and tab bar. */
 .vibe-button-labels {

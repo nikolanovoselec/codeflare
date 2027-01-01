@@ -254,6 +254,12 @@
       "advanced"
     ]
   },
+  "extensions/operator-lifecycle.ts": {
+    "modes": [
+      "default",
+      "advanced"
+    ]
+  },
   "extensions/operator-review-remote.ts": {
     "modes": [
       "default",
@@ -280,6 +286,12 @@
   },
   "extensions/review-tool-guard.ts": {
     "modes": [
+      "advanced"
+    ]
+  },
+  "extensions/safe-check-approval.ts": {
+    "modes": [
+      "default",
       "advanced"
     ]
   },

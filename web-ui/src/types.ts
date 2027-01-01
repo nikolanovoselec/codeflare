@@ -277,6 +277,7 @@ export interface UserPreferences {
   herdrEnabled?: boolean;
   workspaceSyncEnabled?: boolean;
   fastStartEnabled?: boolean;
+  strictGraphValidation?: boolean;
   showTips?: boolean;
   tipsDefault?: boolean;
   tipsRevision?: number;
@@ -461,6 +462,8 @@ export interface UserInfo {
   hasSubscribed?: boolean;
   subscribedMode?: 'default' | 'advanced';
   enterpriseMode?: boolean;
+  operatorsAvailable?: boolean;
+  operatorPermissions?: { use: boolean; createPrivate: boolean; schedule: boolean; manageShared: boolean };
   operatorManagementEligible?: boolean;
   /** Canonical billing-effective SaaS modes; absence does not grant Pro access. */
   allowedModes?: SessionMode[];

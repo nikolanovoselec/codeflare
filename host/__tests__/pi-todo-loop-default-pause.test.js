@@ -19,9 +19,9 @@ function fixture(t) {
   t.after(() => rmSync(home, { recursive: true, force: true }));
   const imageModules = join(home, 'image', 'node_modules');
   const pkg = join(imageModules, name);
-  const archive = fileURLToPath(new URL('../__fixtures__/dumbmice-pi-todo-loop-0.4.2.tgz', import.meta.url));
+  const archive = fileURLToPath(new URL('../__fixtures__/dumbmice-pi-todo-loop-0.4.4.tgz', import.meta.url));
   assert.equal(`sha512-${createHash('sha512').update(readFileSync(archive)).digest('base64')}`,
-    'sha512-iLJvv8ZrqFJ06BXqRaChdJwqOcYaifChIk1JCL4GmjpJE78d8alxexVyZUrOuruq0StdJkLXjoVAbCiJ9uw3DA==');
+    'sha512-nd1xXr7HwqDPqO0hMbzx+KwRCy0poZeE7m5EzhDqT2ay3+lvCRC7l7xhbzd8g1jv/SK7X8c6qc3pmIqW4VYZiw==');
   mkdirSync(pkg, { recursive: true });
   execFileSync('tar', ['-xzf', archive, '-C', pkg, '--strip-components=1', '--no-same-owner']);
   return { home, imageModules, pkg };
@@ -49,6 +49,11 @@ test('REQ-AGENT-111: Pi registers Todo Loop paused for startup, new and resumed 
   t.after(() => { delete globalThis[workflow]; });
   mkdirSync(extensionDir, { recursive: true });
   writeFileSync(join(extensionDir, 'observe.ts'), `export default function(pi) {
+    // Codeflare exposes capability, but leaves todo registered and inactive until requested.
+    for (const name of ['capability', 'todo']) pi.registerTool({
+      name, label: name, description: name, defaultActive: name !== 'todo', parameters: { type: 'object', properties: {} },
+      execute: async () => { throw new Error('Loop must not invoke tools'); },
+    });
     pi.events.on('codeflare:workflow:loop', ({ session, state }) => {
       globalThis[Symbol.for('fixture.workflow-state')].push({ session, state });
     });
@@ -65,7 +70,7 @@ test('REQ-AGENT-111: Pi registers Todo Loop paused for startup, new and resumed 
   // Same resolver path as a restored profile: settings are synced, npm modules are image-owned.
   symlinkSync(imageModules, join(npmDir, 'node_modules'), 'dir');
   writeFileSync(join(agentDir, 'settings.json'), JSON.stringify({
-    packages: [`npm:${name}@0.4.2`], retry: { enabled: false }, compaction: { enabled: false },
+    packages: [`npm:${name}@0.4.4`], retry: { enabled: false }, compaction: { enabled: false },
   }));
   writeFileSync(join(agentDir, 'todo-loop.json'), '{"maxRounds":1}');
   for (const [key, value] of Object.entries({ HOME: home, PI_CODING_AGENT_DIR: agentDir, PI_OFFLINE: '1', TMPDIR: home })) {
@@ -142,6 +147,7 @@ test('REQ-AGENT-111: Pi registers Todo Loop paused for startup, new and resumed 
     await runtime.session.prompt('/loop resume');
     await status(runtime.session, 'active');
     await prompt(runtime.session, 2);
+    assert.ok(!runtime.session.getActiveToolNames().includes('todo'), 'Loop must not widen the active tool set');
     assert.ok(deliveredContinuations.size > 0);
     for (const body of deliveredContinuations) {
       assert.match(body, /If the human's latest instruction says to stop or limits what to do, do that instead/);
@@ -240,7 +246,7 @@ test('REQ-AGENT-111: Pi registers Todo Loop paused for startup, new and resumed 
   }
 });
 
-async function preparedLoop(t, entries) {
+async function preparedLoop(t, entries, toolAccess = {}) {
   const { home, pkg } = fixture(t);
   const result = transform(pkg);
   assert.equal(result.status, 0, result.stderr);
@@ -250,7 +256,7 @@ async function preparedLoop(t, entries) {
   const tools = new Map();
   const commands = new Map();
   const handlers = new Map();
-  register({ on: (name, handler) => handlers.set(name, handler), registerTool: tool => tools.set(tool.name, tool),
+  register({ ...toolAccess, on: (name, handler) => handlers.set(name, handler), registerTool: tool => tools.set(tool.name, tool),
     registerCommand: (name, command) => commands.set(name, command) }, {
     configPath: join(home, 'config.json'), killSwitchGlobal: join(home, 'loop-off'),
   });
@@ -270,6 +276,33 @@ async function preparedLoop(t, entries) {
 const nativeTodo = status => ({ type: 'custom', customType: 'rpiv-todo-state', data: {
   tasks: [{ id: 1, subject: 'Check layout', status }], nextId: 2,
 } });
+
+test('REQ-AGENT-111 AC5: inactive Todo needs foreground capability access; restricted sessions stay inert', async t => {
+  const entries = [nativeTodo('pending'), { type: 'message', id: 'request', message: { role: 'user', content: 'Continue.' } }];
+  let active = ['read'];
+  let registered = ['todo'];
+  const loop = await preparedLoop(t, entries, {
+    getActiveTools: () => active,
+    getAllTools: () => registered.map(name => ({ name })),
+  });
+  await loop.status();
+  assert.match(loop.notices.at(-1)[0], /^todo-loop PAUSED/);
+  await loop.resume();
+  for (const [tools, available] of [
+    [['read'], ['todo']],
+    [['capability'], ['read']],
+    [['capability'], ['todo', 'ask_parent']],
+  ]) {
+    active = tools;
+    registered = available;
+    assert.equal((await loop.settle())?.continue, undefined);
+    await loop.status();
+    assert.match(loop.notices.at(-1)[0], /^todo-loop inert .*\nasked to continue: 0/);
+  }
+  active = ['todo'];
+  assert.equal((await loop.settle())?.continue, true, 'restoring the native tool allows a continuation');
+});
+
 const legacyTodo = status => ({ type: 'message', message: {
   role: 'toolResult', toolName: 'todo', details: nativeTodo(status).data,
 } });

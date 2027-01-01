@@ -93,20 +93,6 @@ RUN LAZYGIT_VERSION="0.69.0" && \
     go version -m /out/lazygit | grep -E '^/out/lazygit: go1\.27\.5$' && \
     /out/lazygit --version
 
-# ---- Offline local lint tools: use the CI actionlint version with our patched Go ----
-FROM rclone-builder AS local-linters
-WORKDIR /src/local-linters
-COPY .github/workflow-tool-pins.json .github/workflow-tool-pins.json
-COPY scripts/ci/workflow-tool-pins.mjs scripts/ci/workflow-tool-pins.mjs
-RUN version=$(node scripts/ci/workflow-tool-pins.mjs get actionlint version) && \
-    GOBIN=/out go install -trimpath -ldflags='-s -w' "github.com/rhysd/actionlint/cmd/actionlint@v${version}" && \
-    /out/actionlint -version 2>&1 | grep -F "$version"
-RUN curl -fsSL --retry 3 https://github.com/koalaman/shellcheck/releases/download/v0.12.0/shellcheck-v0.12.0.linux.x86_64.tar.xz -o /tmp/shellcheck.tar.xz && \
-    echo "28827970d4166f58329182a0593f506ea54b40e34f18414ff43392baff9dc754  /tmp/shellcheck.tar.xz" | sha256sum -c - && \
-    python3 -m tarfile -e /tmp/shellcheck.tar.xz /tmp && \
-    install -m 0755 /tmp/shellcheck-v0.12.0/shellcheck /out/shellcheck && \
-    /out/shellcheck --version | grep -F 'version: 0.12.0'
-
 # ---- Image-owned Impeccable engine with configured question idle grace ----
 FROM mirror.gcr.io/library/node:26-bookworm-slim@sha256:4a5807762790d6e489c993634938788d597859e636be4c5219f4f3690119ba2f AS impeccable-builder
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl xz-utils build-essential pkg-config libssl-dev python3 && rm -rf /var/lib/apt/lists/*
@@ -151,6 +137,20 @@ WORKDIR /app/openvscode/agent-sidebar
 COPY openvscode/agent-sidebar/package.json openvscode/agent-sidebar/package-lock.json ./
 RUN node -e 'require("node:assert/strict").equal(process.versions.node, "22.21.1")' && npm ci
 
+# PR checks and deployment run the same isolated MCP suites against the supplied
+# Pi installation. Reuse the sidebar's locked compiler only inside this fixture.
+FROM mirror.gcr.io/library/node:26-bookworm-slim@sha256:4a5807762790d6e489c993634938788d597859e636be4c5219f4f3690119ba2f AS pi-mcp-qualification
+WORKDIR /opt/codeflare/mcp-qualification
+COPY --from=openvscode-agent-sidebar-dependencies /app/openvscode/agent-sidebar/node_modules/esbuild ./node_modules/esbuild/
+COPY --from=openvscode-agent-sidebar-dependencies /app/openvscode/agent-sidebar/node_modules/@esbuild ./node_modules/@esbuild/
+COPY scripts/qualify-pi-mcp.mjs ./scripts/
+COPY preseed/agents/pi/package.json preseed/agents/pi/package-lock.json ./preseed/agents/pi/
+COPY preseed/agents/pi/test/adapter-proxy.test.mjs ./preseed/agents/pi/test/
+COPY host/__tests__/pi-mcp-stock.test.js ./host/__tests__/
+COPY host/__fixtures__/pi-mcp-extension-server.mjs ./host/__fixtures__/
+RUN ln -s /opt/codeflare/pi-agent/npm/node_modules preseed/agents/pi/node_modules && \
+    ln -s /opt/codeflare/pi-agent/extensions preseed/agents/pi/extensions
+
 # ---- Node 26 compiler host; emitted extensions still target Node 22 ----
 # Only build tools cross this boundary. No node_modules ship with the extension.
 FROM mirror.gcr.io/library/node:26.15.0-bookworm-slim@sha256:4a5807762790d6e489c993634938788d597859e636be4c5219f4f3690119ba2f AS openvscode-agent-sidebar-builder
@@ -171,6 +171,12 @@ RUN mkdir -p /out/extension /out/welcome/dist && \
     cp dist/welcome-extension.cjs /out/welcome/dist/welcome-extension.cjs
 COPY openvscode/agent-sidebar/media/ /out/extension/media/
 COPY openvscode/agent-sidebar/media/ /out/welcome/media/
+
+# Use the sidebar's locked compiler for Pi Web too. Only the plugin assets cross into runtime.
+COPY image/pi-web/codeflare-chrome/ /out/codeflare-chrome/
+RUN --network=none ./node_modules/.bin/esbuild /out/codeflare-chrome/browser/index.js \
+    --bundle --format=esm --outfile=/tmp/codeflare-chrome.js && \
+    mv /tmp/codeflare-chrome.js /out/codeflare-chrome/browser/index.js
 
 # ---- Official Claude Code Open VSX extension ----
 # Owner-accepted license risk: install Anthropic's pinned linux-x64 extension
@@ -363,7 +369,7 @@ RUN sed -i 's|http://deb.debian.org|https://deb.debian.org|g' /etc/apt/sources.l
 # The pinned code-server archive supplies js-yaml 5.5.0 in its upstream 5.x
 # range; do not downgrade it with the former 4.x overlay. Retain the independent
 # tar and pacote overlays pending their separate runtime verification.
-# Replace the IDE's bundled tar and ws with integrity-pinned artifacts.
+# Replace the IDE's tar and both code-server and embedded Code copies of ws.
 # npm's tar is pinned separately because its consumers use the 7.x stream API.
 # The Node image's bundled npm also carries pacote
 # 21.5.0 affected by CVE-2026-9496; an integrity-pinned 21.5.2 artifact replaces
@@ -381,8 +387,8 @@ RUN CODE_SERVER_VERSION="4.151.0" && \
     CODE_SERVER_IDE_TAR_VERSION="7.5.24" && \
     NODE_TAR_VERSION="7.5.24" && \
     NODE_TAR_SHA512="b68fcec6e0a4e4379538d7238ce0d3eda7a846ae4d20f3e57cf734b4d30bfb02e59dfeaee41709cfded4ba4bf7a53de3ce8ae416151ebf296402206bf99995db" && \
-    IDE_TAR_OVERLAY_VERSION="8.0.5" && \
-    IDE_TAR_OVERLAY_SHA512="898ae8487bff895b3905fcbbb97099553c9eeb8a1e72a1044cfde3bf192c0dc2657fc13786b787632853f90bbb6fe2609e2762b4b6906e4e19ba33409cf117f7" && \
+    IDE_TAR_OVERLAY_VERSION="8.2.3" && \
+    IDE_TAR_OVERLAY_SHA512="c1ef8a97d09ec16ed429f5b2b9c6c6d11693335f6902ba3257b9dbd7efe75b7f6bbf4e2b8f745ed3c20076c4800b11836d02d66f04c3b93a164f49d65491c179" && \
     CODE_SERVER_WS_VERSION="8.23.4" && \
     CODE_SERVER_WS_SHA512="7c2bc15bde74b023d0771b7d867c4cbc135f12ea155feca85f8ec07c557596b3641f65156b9d5e93d338e0c6cd62a27cc8be9a901dc935dcd26068de0efdc333" && \
     BRACE_EXPANSION_VERSION="5.1.6" && \
@@ -457,6 +463,7 @@ RUN CODE_SERVER_VERSION="4.151.0" && \
     echo "${IDE_TAR_OVERLAY_SHA512}  /tmp/code-server-tar.tgz" | sha512sum -c - && \
     for SECURITY_PAIR in \
       '/tmp/code-server-tar.tgz:/opt/code-server/lib/vscode/node_modules/tar' \
+      '/tmp/code-server-ws.tgz:/opt/code-server/node_modules/ws' \
       '/tmp/code-server-ws.tgz:/opt/code-server/lib/vscode/node_modules/ws' \
       '/tmp/cross-spawn.tgz:/opt/code-server/node_modules/cross-spawn' \
       '/tmp/basic-ftp.tgz:/opt/code-server/node_modules/basic-ftp' \
@@ -470,6 +477,7 @@ RUN CODE_SERVER_VERSION="4.151.0" && \
       rm -rf "$SECURITY_DIR" && mkdir -p "$SECURITY_DIR" && \
       tar -xzf "$SECURITY_ARCHIVE" -C "$SECURITY_DIR" --strip-components=1 || exit 1; \
     done && \
+    test "$(jq -r .version /opt/code-server/node_modules/ws/package.json)" = "$CODE_SERVER_WS_VERSION" && \
     test "$(jq -r .version /opt/code-server/lib/vscode/node_modules/ws/package.json)" = "$CODE_SERVER_WS_VERSION" && \
     test "$(jq -r .version /opt/code-server/lib/vscode/node_modules/tar/package.json)" = "$IDE_TAR_OVERLAY_VERSION" && \
     rm -f /tmp/code-server-ws.tgz /tmp/code-server-tar.tgz && \
@@ -603,20 +611,8 @@ RUN gh --version | grep -F "gh version 2.108.0-codeflare-xnet1"
 ARG CODEFLARE_CODING_AGENTS=claude-code,codex,copilot,antigravity,opencode,pi
 ENV CODEFLARE_CODING_AGENTS=${CODEFLARE_CODING_AGENTS}
 COPY preseed/npm-tools/package.json preseed/npm-tools/package-lock.json /opt/codeflare/npm-tools/
-COPY image/oxlint/package.json image/oxlint/package-lock.json /opt/codeflare/oxlint/
 COPY scripts/ci/coding-agent-selection-core.mjs scripts/ci/coding-agent-selection.mjs scripts/ci/prune-npm-platform-artifacts.mjs scripts/ci/prune-selected-npm-tools.sh scripts/patch-chrome-devtools-timeouts.mjs scripts/rclone-conflict-cleanup.sh scripts/browser-run-attach.mjs /opt/codeflare/scripts/
-RUN cd /opt/codeflare/oxlint && \
-    npm ci --omit=dev --ignore-scripts --no-audit --no-fund && \
-    node /opt/codeflare/scripts/prune-npm-platform-artifacts.mjs node_modules && \
-    for tool in oxlint biome prettier; do \
-      [ -e "node_modules/.bin/$tool" ] || exit 1; \
-      ln -sf "$(readlink -f "node_modules/.bin/$tool")" "/usr/local/bin/$tool"; \
-      "$tool" --version || exit 1; \
-    done && \
-    node -e "require('yaml').parse('ready: true')"
-COPY --from=local-linters /out/shellcheck /out/actionlint /opt/codeflare/oxlint/bin/
-COPY --from=local-linters /src/local-linters/.github/workflow-tool-pins.json /opt/codeflare/oxlint/.github/workflow-tool-pins.json
-COPY scripts/ci/actionlint-input.mjs scripts/ci/workflow-tool-pins.mjs /opt/codeflare/oxlint/scripts/ci/
+COPY scripts/operator-package/ /opt/codeflare/operator-package/
 # npm ci already installs the locked production tree for the full agent selection.
 # For reduced selections, remove omitted agent roots without re-resolving the
 # already integrity-checked tree; npm prune fails on the Pi-only image.
@@ -658,8 +654,6 @@ RUN --mount=from=openvscode-official-claude-extension,source=/out,target=/codefl
     fi && \
     rm -rf node_modules/@oven && \
     bun --version && \
-    node -e 'require("esbuild").transformSync("const value: number = 1", { loader: "ts" })' && \
-    node -e 'import("vitest/node").then(({ createVitest }) => { if (typeof createVitest !== "function") process.exit(1); })' && \
     chrome-devtools-mcp --help >/dev/null && \
     rm -f /tmp/.cache-bust && \
     npm cache clean --force && \
@@ -675,9 +669,9 @@ RUN --mount=from=openvscode-official-claude-extension,source=/out,target=/codefl
 # only in bump-shadow-pins.yml; image builds consume this committed identity,
 # never the mutable manifest or installer. Verify before reading archive members.
 # The 512 MiB extraction ceiling is a resource bound, not a per-release size pin.
-ARG ANTIGRAVITY_VERSION=1.6.4
-ARG ANTIGRAVITY_URL=https://storage.googleapis.com/antigravity-public/antigravity-cli/1.6.4-4620199824064512/linux-x64/cli_linux_x64.tar.gz
-ARG ANTIGRAVITY_SHA512=ec5844c3130cd78b9ccdb10ec9bf6f6ec960933b4cc3efe7c23c6a80b4635591d2a4b3cc9d8e25c5afe0b60adddca3452cbea67112bade42f09240ad5e1d3272
+ARG ANTIGRAVITY_VERSION=1.6.7
+ARG ANTIGRAVITY_URL=https://storage.googleapis.com/antigravity-public/antigravity-cli/1.6.7-6098544143237120/linux-x64/cli_linux_x64.tar.gz
+ARG ANTIGRAVITY_SHA512=2de21550d8eebf98b21e7c5bbb430dadece3dc66a1ae021cab3feeab2fe42b76fc5729f446f4d7158f645225034b78465dcbdbcda4b7cab20500744de58fba6b
 RUN if node /opt/codeflare/scripts/coding-agent-selection.mjs has "$CODEFLARE_CODING_AGENTS" antigravity; then \
       curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --connect-timeout 30 --max-time 300 --max-filesize 268435456 "$ANTIGRAVITY_URL" -o /tmp/agy.tar.gz && \
       printf '%s  %s\n' "$ANTIGRAVITY_SHA512" /tmp/agy.tar.gz | sha512sum -c - && \
@@ -695,7 +689,7 @@ RUN if node /opt/codeflare/scripts/coding-agent-selection.mjs has "$CODEFLARE_CO
 # symlinks node_modules to this cache (instant, zero-copy).
 COPY preseed/agents/pi/package.json preseed/agents/pi/package-lock.json /opt/codeflare/pi-agent/npm/
 COPY scripts/patch-pi-hermes-live-index.mjs scripts/hermes-live-index.mjs scripts/hermes-live-index-worker.mjs scripts/patch-pi-smart-compact-repair.mjs /opt/codeflare/scripts/
-COPY scripts/verify-pi-lockstep.mjs scripts/patch-pi-goal-review-control.mjs scripts/patch-pi-plan-mode-tool-policy.mjs scripts/patch-pi-todo-loop-default-pause.mjs scripts/patch-pi-native-model-display.mjs scripts/patch-pi-tool-priority.mjs scripts/patch-pi-subagents-notifications.mjs scripts/patch-rpiv-host-peers.mjs scripts/patch-rpiv-todo-completion.mjs scripts/patch-rpiv-advisor-picker.mjs scripts/patch-rpiv-question-timeout.mjs scripts/rpiv-question-timeout.mjs /opt/codeflare/scripts/
+COPY scripts/verify-pi-lockstep.mjs scripts/patch-pi-goal-review-control.mjs scripts/patch-pi-plan-mode-tool-policy.mjs scripts/patch-pi-todo-loop-default-pause.mjs scripts/patch-pi-native-model-display.mjs scripts/pi-session-preview.mjs scripts/patch-pi-tool-priority.mjs scripts/patch-pi-subagents-notifications.mjs scripts/patch-rpiv-host-peers.mjs scripts/patch-rpiv-todo-completion.mjs scripts/patch-rpiv-advisor-picker.mjs scripts/patch-rpiv-question-timeout.mjs scripts/rpiv-question-timeout.mjs /opt/codeflare/scripts/
 # bufferutil / utf-8-validate are native (node-gyp) modules. Their
 # prebuilt-binary fetch is best-effort and falls back to a source compile, which needs
 # make + a C/C++ toolchain. stage-1 ships python3 but not make/gcc/g++ (those live only
@@ -943,17 +937,9 @@ RUN --network=none --mount=type=bind,source=image/scripts,target=/goal-packaging
 # containers through the R2 seed verbatim, preserving warm-cache content keys.
 COPY preseed/agents/pi/extensions/ /opt/codeflare/pi-agent/extensions/
 
-# Qualify the unmodified stock client/tool owner against synthetic MCP and OAuth.
-COPY scripts/qualify-pi-mcp.mjs /opt/codeflare/mcp-qualification/scripts/
-COPY preseed/agents/pi/package.json preseed/agents/pi/package-lock.json /opt/codeflare/mcp-qualification/preseed/agents/pi/
-COPY preseed/agents/pi/test/adapter-proxy.test.mjs /opt/codeflare/mcp-qualification/preseed/agents/pi/test/
-COPY host/__tests__/pi-mcp-stock.test.js /opt/codeflare/mcp-qualification/host/__tests__/
-COPY host/__fixtures__/pi-mcp-extension-server.mjs /opt/codeflare/mcp-qualification/host/__fixtures__/
-RUN ln -s /opt/codeflare/pi-agent/npm/node_modules /opt/codeflare/mcp-qualification/preseed/agents/pi/node_modules && \
-    ln -s /opt/codeflare/pi-agent/extensions /opt/codeflare/mcp-qualification/preseed/agents/pi/extensions && \
-    ln -s /opt/codeflare/npm-tools/node_modules /opt/codeflare/mcp-qualification/node_modules && \
-    node /opt/codeflare/mcp-qualification/scripts/qualify-pi-mcp.mjs && \
-    rm -rf /opt/codeflare/mcp-qualification
+# Qualify the installed stock client without adding test files or compiler bytes to a runtime layer.
+RUN --mount=from=pi-mcp-qualification,source=/opt/codeflare/mcp-qualification,target=/opt/codeflare/mcp-qualification,readonly \
+    NODE_DISABLE_COMPILE_CACHE=1 node /opt/codeflare/mcp-qualification/scripts/qualify-pi-mcp.mjs
 COPY scripts/merge-pi-mcp-portals.mjs /opt/codeflare/merge-pi-mcp-portals.mjs
 
 # Pi extension warm-up: pre-transpile the full Pi extension set (npm packages +
@@ -1155,7 +1141,7 @@ COPY --from=builder /app/host/node_modules /app/host/node_modules
 COPY --from=builder /app/host/dist /app/host/dist
 COPY host/package.json /app/host/
 COPY --from=builder /opt/codeflare/pi-web /opt/codeflare/pi-web
-COPY --chmod=0555 image/pi-web/codeflare-chrome/ /opt/codeflare/pi-web/codeflare-chrome/
+COPY --from=openvscode-agent-sidebar-builder --chmod=0555 /out/codeflare-chrome/ /opt/codeflare/pi-web/codeflare-chrome/
 COPY --chmod=0555 image/pi-web/codeflare-pi /usr/local/bin/codeflare-terminal-writer
 COPY --chmod=0444 image/pi-web/interactive-priority.sh image/pi-web/native-preflight.mjs image/pi-web/warm-compile-cache.mjs scripts/ci/smoke-pi-web-handoff.mjs /opt/codeflare/pi-web/
 # The read-only file COPY above also sets the destination directory mode.
@@ -1163,11 +1149,19 @@ COPY --chmod=0444 image/pi-web/interactive-priority.sh image/pi-web/native-prefl
 # Bake the installed stock services at their runtime paths, without a user profile or writer.
 RUN --network=none chmod 0755 /opt/codeflare/pi-web && \
     if node /opt/codeflare/scripts/coding-agent-selection.mjs has "$CODEFLARE_CODING_AGENTS" pi; then \
-      chrome=/opt/codeflare/pi-web/codeflare-chrome/browser && \
-      /opt/codeflare/npm-tools/node_modules/.bin/esbuild "$chrome/index.js" --bundle --format=esm --outfile=/tmp/codeflare-chrome.js && \
-      install -m 0555 /tmp/codeflare-chrome.js "$chrome/index.js" && rm /tmp/codeflare-chrome.js && \
       node /opt/codeflare/pi-web/warm-compile-cache.mjs; \
     fi
+
+# Safe checks provision optional tools on demand. Keep only the helpers and their
+# independent integrity sources, after the expensive installation and warmup layers.
+COPY image/safe-checks/ /opt/codeflare/safe-checks/
+COPY package-lock.json /opt/codeflare/safe-checks/backend-lock.json
+COPY web-ui/package-lock.json /opt/codeflare/safe-checks/ui-lock.json
+COPY image/oxlint/package-lock.json /opt/codeflare/safe-checks/lint-lock.json
+COPY .github/workflow-tool-pins.json /opt/codeflare/safe-checks/workflow-tool-pins.json
+# The actionlint input bridge resolves its pin relative to its original location.
+COPY .github/workflow-tool-pins.json /opt/codeflare/oxlint/.github/workflow-tool-pins.json
+COPY scripts/ci/actionlint-input.mjs scripts/ci/workflow-tool-pins.mjs /opt/codeflare/oxlint/scripts/ci/
 
 # Copy entrypoint script and its phase-oriented Vault compaction helper.
 COPY entrypoint.sh /entrypoint.sh

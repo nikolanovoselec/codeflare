@@ -145,7 +145,7 @@ async function scenario(options: { ordinary?: boolean; fault?: Fault; holdPublis
   const loader: OperatorLoaderBinding = { load: code => ({ getEntrypoint: () => ({ fetch: async (request: Request) => {
     wires.push(await request.json() as Wire);
     // Controlled child admits an external task only after receiving the real parent wire.
-    const response = await code.env.OPERATOR.fetch(new Request('https://operator.internal/v1/pi/tasks', {
+    const response = await code.env.OPERATOR!.fetch(new Request('https://operator.internal/v1/pi/tasks', {
       method: 'POST', headers: { 'content-type': 'application/json' }, body: '{"taskId":"claimed-task"}',
     }));
     if (!response.ok) throw Error('Task denied');

@@ -1,5 +1,6 @@
 import { closeSync, constants, fstatSync, openSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { setImmediate as yieldToTerminal } from "node:timers/promises";
 import { getAgentDir, VERSION, type ExtensionAPI, type ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { sliceByColumn, stripTerminalSequences, truncateToWidth, type Component } from "@earendil-works/pi-tui";
 // Runtime layout: the managed agent's npm directory links to the image inventory.
@@ -136,8 +137,16 @@ export default function (pi: ExtensionAPI): void {
 						reportClassicTheme(false);
 					}
 					if (!prepared) return;
-					try { return await handler(data, terminalContext(ctx)); }
-					finally { if (event === "session_shutdown") prepared = false; }
+					try {
+						const result = await handler(data, terminalContext(ctx));
+						// Pi rebuilds the preview after each turn_end handler. Use this existing
+						// callback to service pending input before the next synchronous rebuild.
+						if (event === "turn_end" && record(data) && data.outcome === "completed"
+							&& Array.isArray(data.toolResults) && data.toolResults.length > 0) {
+							await yieldToTerminal();
+						}
+						return result;
+					} finally { if (event === "session_shutdown") prepared = false; }
 				}]);
 			if (key === "registerCommand") return (name: string, command: Parameters<ExtensionAPI["registerCommand"]>[1]) =>
 				target.registerCommand(name, { ...command, async handler(args, ctx) {

@@ -38,7 +38,7 @@ import { createNativeTarget, nativeTargetHandle, serializeNativeAiTargets } from
 import { routingInventoryFixtures, verifiedRoutingConfiguration } from './helpers/verified-routing';
 import type { JwtStampingAuthority, JwtStampingPolicy } from '../operators/jwt-stamping';
 import type { OperatorPolicy } from '../operators/policy';
-import { createDispatcherOperation, parseDispatcherOperation } from '../operators/operator-runtime-capability';
+import { forwardDispatcherSdkHttp } from '../operators/dispatcher-sdk-services';
 import { createOperatorExecutionContext } from '../operators/execution-context';
 import type { OperatorRuntimePlan } from '../operators/activity';
 import * as access from '../lib/access';
@@ -1088,40 +1088,49 @@ describe('native provider authorization and compat dispatch', () => {
       transport: 'aig-bedrock-anthropic-eventstream', region: 'eu-central-1', adapterVersion: 'bedrock-anthropic-native-v5' });
     const kv = fixture.kv as Record<string, string>;
     const encryption = Buffer.alloc(32, 7).toString('base64');
-    const installationPolicy = { capabilities: ['inference', 'fetch'], resourceProfileId: null };
+    const installationPolicy = { capabilities: ['inference', 'fetch'], resourceProfileId: null,
+      inference: { allowedSources: ['managed'], routeIds: [fixture.handle], defaultRouteId: null,
+        reasoningLevels: ['medium'], defaultReasoningLevel: null, inheritUserDefaults: false } };
+    const profile = { source: 'managed' as const, provider: 'codeflare-gateway', routeId: fixture.handle, model: fixture.handle,
+      api: 'openai-completions', reasoningLevel: 'medium' as const, profileDigest: 'c'.repeat(64) };
     const selection = { controlsRevision: 1,
       installation: { id: 'installation', operatorId: 'operator', releaseId: 'release', revision: 1,
         configurationJson: '{}', policy: installationPolicy },
       operator: { id: 'operator', operatorId: 'operator', repositoryId: 417, profile: 'dispatcher', revision: 1,
         policy: installationPolicy, invokers: { users: [SESSION_USER], groups: [] } },
-      release: { id: 'release', operatorId: 'operator', bundleDigest: 'a'.repeat(64) },
+      release: { id: 'release', operatorId: 'operator', applicationVersion: 3,
+        requestedCapabilities: installationPolicy.capabilities, bundleDigest: 'a'.repeat(64) },
       manifestJson: JSON.stringify({ schemaVersion: 1, interfaceVersion: 1, id: 'operator', name: 'Inference fixture',
         description: 'Signed replay through managed Dispatcher authority', coreVersion: '1', intentVersion: '1',
-        profile: 'dispatcher', inputSchema: { type: 'object' }, requiredCapabilities: ['inference', 'fetch'],
+        profile: 'dispatcher', application: { controlVersion: 1 }, inputSchema: { type: 'object' }, outputSchema: { type: 'object' },
+        requiredCapabilities: ['inference', 'fetch'],
         artifact: { path: '/operator-bundle.json', sha256: 'a'.repeat(64) } }) };
-    const environment = { ENCRYPTION_KEY: encryption, AIG_GATEWAY_URL: GATEWAY, AIG_TOKEN,
+    const environment = { ENTERPRISE_MODE: 'active', ENCRYPTION_KEY: encryption, AIG_GATEWAY_URL: GATEWAY, AIG_TOKEN,
       KV: { get: async (key: string, type?: string) => type === 'json' && kv[key] ? JSON.parse(kv[key]) : kv[key] ?? null },
       OPERATOR_REGISTRY: { getByName: () => ({ resolveManagementExecution: async () => ({ ok: true, value: selection }) }) },
     } as unknown as Env;
     vi.spyOn(access, 'resolveOperatorGroupIdentity').mockImplementation(async human => human);
-    vi.spyOn(access, 'observeOperatorAccessIdentity').mockImplementation(async human => ({ status: 'current', groups: [...(human.groups ?? [])] }));
-    vi.spyOn(access, 'resolveSessionAccessGroup').mockResolvedValue(['engineering']);
-    vi.spyOn(access, 'loadEnterpriseRouteConfig').mockResolvedValue({ routeCatalog: [fixture.handle], defaultRoute: fixture.handle, defaultReasoning: 'medium',
+    vi.spyOn(access, 'observeOperatorAccessIdentity').mockImplementation(async human => ({ status: 'current', groups: [...(human.groups ?? [])], routingGroups: ['engineering'] }));
+    vi.spyOn(access, 'resolveBucketName').mockResolvedValue('owner-bucket');
+    vi.spyOn(access, 'loadEnterpriseRouteConfig').mockResolvedValue({ piDefaultSource: 'managed', allowPersonalPiProviders: true, routeCatalog: [fixture.handle], defaultRoute: fixture.handle, defaultReasoning: 'medium',
       routeContextWindows: {}, routeReasoningLevels: {}, modelDisplayNames: {} });
     const parentExports = { LlmInterceptor: ({ props }: { props: any }) => makeInterceptor(
-      { __kv: kv, ENCRYPTION_KEY: encryption } as Partial<Env>, props, (key, value) => { kv[key] = value; }),
-    } as unknown as Parameters<typeof createDispatcherOperation>[0]['exports'];
+      { __kv: kv, ENTERPRISE_MODE: environment.ENTERPRISE_MODE, ENCRYPTION_KEY: encryption, OPERATOR_ACTIVITY: { getByName: (id: string) => ({
+        dispatcherModelEgressCurrent: async () => id === props.operatorInference.activityId ? profile : null }) } } as unknown as Partial<Env>, props, (key, value) => { kv[key] = value; }),
+    } as unknown as Parameters<typeof forwardDispatcherSdkHttp>[0]['exports'];
     const inference = async (activityId: string, messages: unknown[]) => {
       const now = Math.floor(Date.now() / 1000);
       const executionContext = await createOperatorExecutionContext({ activityId, operatorId: 'operator', artifactDigest: 'a'.repeat(64),
         policyDigest: 'b'.repeat(64), human: { ...jwtAuthority.human, issuedAt: now - 1, expiresAt: now + 300 }, accessJwt: jwtAuthority.accessJwt }, environment);
       const plan = { activityId, deadline: (now + 300) * 1000, invocationJson: JSON.stringify({ repository: 'authorized/project' }),
-        executionContext, receipt: { selection } } as unknown as OperatorRuntimePlan;
-      const operation = await parseDispatcherOperation(new Request('https://operator.internal/v1/dispatcher/inference', {
-        method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ operationId: crypto.randomUUID(),
-          input: { stream: true, messages, tools: [{ type: 'function', function: { name: 'lookup', parameters: { type: 'object' } } }] } }),
-      }));
-      return (await createDispatcherOperation({ plan, env: environment, operation, exports: parentExports, current: async () => true }))();
+        executionContext, configuredSelection: profile, receipt: { selection } } as unknown as OperatorRuntimePlan;
+      const request = new Request('https://api.openai.com/v1/chat/completions', {
+        method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ model: profile.model, stream: true,
+          messages, tools: [{ type: 'function', function: { name: 'lookup', parameters: { type: 'object' } } }] }),
+      });
+      return (await forwardDispatcherSdkHttp({ plan, env: environment, request, exports: parentExports, current: async () => true,
+        ownerScope: { email: SESSION_USER.toLowerCase(), bucket: 'owner-bucket' }, generation: 1, selection: profile,
+        operationId: `model-${'d'.repeat(64)}` })).response;
     };
     (globalThis.fetch as ReturnType<typeof vi.fn>).mockImplementationOnce(async () => bedrockToolResponse([
       { type: 'thinking', thinking: 'Plan', signature: 'signed-native-replay' },

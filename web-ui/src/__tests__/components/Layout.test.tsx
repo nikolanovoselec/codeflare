@@ -71,7 +71,8 @@ vi.mock('../../components/TerminalTabs', async importOriginal => {
   return { default: (props: Parameters<typeof ActualTabs>[0]) => navigationRendering.realTerminalTabs
     ? <ActualTabs {...props} /> : <div role="tablist" aria-label="Terminals" /> };
 });
-vi.mock('../../components/FloatingTerminalButtons', () => ({ default: () => <div /> }));
+vi.mock('../../components/FloatingTerminalButtons', () => ({ default: (props: { showTerminal: boolean }) =>
+  <Show when={props.showTerminal}><button>Send terminal key</button></Show> }));
 
 // Existing isolated tests keep their lightweight child; navigation regressions
 // opt into the actual TerminalArea to exercise its dashboard render boundary.
@@ -191,6 +192,7 @@ let mockMigrationHalt: string | null = null;
 let mockSessionError: string | null = null;
 let mockActiveSessionId: string | null = null;
 let mockPhone = false;
+let mockFocusedPane: string | null = null;
 let mockKeyboardHeight: (() => number) | undefined;
 let mockFreshChatStart: { id: string; generation: number } | undefined;
 let mockPreferences: Record<string, any> = {};
@@ -293,7 +295,8 @@ vi.mock('../../stores/terminal-workspace', () => ({
           source: mockActiveWorkspace.kind === 'multiview' ? 'multiview' : 'session' }))
         : mockVisiblePanes;
     }),
-    getFocusedPaneId: vi.fn(() => null),
+    getFocusedPaneId: vi.fn(() => { readSessionStoreVersion(); return mockFocusedPane; }),
+    setFocusedPane: vi.fn((id: string) => { mockFocusedPane = id; bumpSessionStoreVersion(); }),
     getLayout: vi.fn(() => mockActiveWorkspace.kind === 'multiview' ? '2-split' : 'tabbed'),
     isTerminalSession: vi.fn((session: SessionWithStatus | undefined) => !!session && session.workspace !== 'vscode'),
     setDashboardWorkspace: vi.fn(() => { mockActiveWorkspace = { kind: 'dashboard' }; mockVisiblePanes = []; bumpSessionStoreVersion(); }),
@@ -371,6 +374,7 @@ describe('Layout Component / REQ-AUTH-014 (session expiry handling on 401)', () 
     mockRepositoryNotices = {};
     mockActiveSessionId = null;
     mockPhone = false;
+    mockFocusedPane = null;
     mockKeyboardHeight = undefined;
     mockFreshChatStart = undefined;
     mockPreferences = {};
@@ -901,6 +905,32 @@ describe('Layout Component / REQ-AUTH-014 (session expiry handling on 401)', () 
     } finally { vi.mocked(terminalStore.getConnectionState).mockReturnValue('disconnected'); }
   });
 
+  const expectPresence = (sid: string, label: 'ACTIVE' | 'IDLE') => {
+    const card = within(screen.getByTestId(`session-stat-card-${sid}`));
+    expect(card.getByRole('status', { name: label })).toHaveClass(`session-stat-card__dot--${label === 'ACTIVE' ? 'success' : 'idle'}`);
+  };
+  const loadChatPresence = (frame: HTMLIFrameElement) => {
+    const doc = document.implementation.createHTMLDocument();
+    Object.defineProperty(doc, 'URL', { value: frame.src });
+    doc.documentElement.setAttribute('data-codeflare-transcript-readiness', '');
+    const state = { selectedSession: { id: 'native' }, conversationSync: 'checked' };
+    type Controller = { hostUpdated(): void };
+    const controllers = new Set<Controller>();
+    const app = Object.assign(doc.createElement('pi-web-app'), { state,
+      addController: (value: Controller) => controllers.add(value), removeController: (value: Controller) => controllers.delete(value) });
+    doc.body.append(app);
+    const shell = app.attachShadow({ mode: 'open' });
+    shell.innerHTML = '<main class="chat-view"><conversation-layout><chat-view></chat-view></conversation-layout></main>';
+    Object.assign(shell.querySelector('chat-view')!, { sessionId: 'native', historyReady: true });
+    Object.defineProperty(frame, 'contentDocument', { value: doc });
+    fireEvent.load(frame);
+    return (sync: string, selectedId = 'native') => {
+      state.conversationSync = sync;
+      state.selectedSession.id = selectedId;
+      flush(() => controllers.forEach(controller => controller.hostUpdated()));
+    };
+  };
+
   it('REQ-TERM-045 AC1/AC2: only the selected open Chat and current generation can supply live presence', async () => {
     navigationRendering.realHeader = navigationRendering.realTerminalArea = navigationRendering.realDashboard = true;
     const id = 'abcdef0123456789';
@@ -920,35 +950,10 @@ describe('Layout Component / REQ-AUTH-014 (session expiry handling on 401)', () 
         chatUrl: `/api/pi-web/${id}/g/${generation}/a/00000000-0000-4000-8000-000000000001/?session=native&view=chat` } : {});
     });
     const toggle = () => fireEvent.click(screen.getByTestId('session-switcher'));
-    const expectPresence = (sid: string, label: 'ACTIVE' | 'IDLE') => {
-      const card = within(screen.getByTestId(`session-stat-card-${sid}`));
-      expect(card.getByRole('status', { name: label })).toHaveClass(`session-stat-card__dot--${label === 'ACTIVE' ? 'success' : 'idle'}`);
-    };
-    const load = (frame: HTMLIFrameElement) => {
-      const doc = document.implementation.createHTMLDocument();
-      Object.defineProperty(doc, 'URL', { value: frame.src });
-      doc.documentElement.setAttribute('data-codeflare-transcript-readiness', '');
-      const state = { selectedSession: { id: 'native' }, conversationSync: 'checked' };
-      type Controller = { hostUpdated(): void };
-      const controllers = new Set<Controller>();
-      const app = Object.assign(doc.createElement('pi-web-app'), { state,
-        addController: (value: Controller) => controllers.add(value), removeController: (value: Controller) => controllers.delete(value) });
-      doc.body.append(app);
-      const shell = app.attachShadow({ mode: 'open' });
-      shell.innerHTML = '<main class="chat-view"><conversation-layout><chat-view></chat-view></conversation-layout></main>';
-      Object.assign(shell.querySelector('chat-view')!, { sessionId: 'native', historyReady: true });
-      Object.defineProperty(frame, 'contentDocument', { value: doc });
-      fireEvent.load(frame);
-      return (sync: string, selectedId = 'native') => {
-        state.conversationSync = sync;
-        state.selectedSession.id = selectedId;
-        flush(() => controllers.forEach(controller => controller.hostUpdated()));
-      };
-    };
     try {
       render(() => <Layout />);
       const frame = await screen.findByTitle('Pi Chat') as HTMLIFrameElement;
-      const update = load(frame);
+      const update = loadChatPresence(frame);
       toggle();
       expect(frame).not.toBeVisible();
       expectPresence(id, 'IDLE');
@@ -979,7 +984,7 @@ describe('Layout Component / REQ-AUTH-014 (session expiry handling on 401)', () 
       expect(next).not.toBe(frame);
       update('checked');
       expectPresence(id, 'IDLE');
-      load(next);
+      loadChatPresence(next);
       expectPresence(id, 'ACTIVE');
     } finally {
       cleanup(); vi.unstubAllGlobals();
@@ -1425,6 +1430,34 @@ describe('Layout Component / REQ-AUTH-014 (session expiry handling on 401)', () 
         vi.mocked(sessionStore.dismissInitProgressForSession).mockReset();
       }
     }
+  });
+
+  it('REQ-TERM-064: resizes the same Vibe conversation live without losing its draft', async () => {
+    navigationRendering.realTerminalArea = true;
+    const id = 'abcdef0123456789';
+    mockSessions = [createMockSession({ id, workspace: 'terminal', agentType: 'pi', generation: 7 })];
+    window.history.replaceState(null, '', `/app/session/${id}`);
+    vi.stubGlobal('fetch', async (url: string) => Response.json(url.endsWith('/_switch?generation=7')
+      ? { phase: 'active', surface: 'chat', chatUrl: `/api/pi-web/${id}/g/7/a/00000000-0000-4000-8000-000000000001/?view=chat` }
+      : {}));
+    const style = document.createElement('style');
+    style.textContent = readFileSync('src/styles/pi-web-chat.css', 'utf8');
+    document.head.append(style);
+    try {
+      render(() => <Layout />);
+      const frame = loadChatFrame(await screen.findByTitle('Pi Chat'));
+      const draft = frame.contentDocument!.body.appendChild(frame.contentDocument!.createElement('textarea'));
+      draft.value = 'unsent';
+      const workspace = screen.getByRole('group', { name: 'Vibe Chat' });
+      expect(getComputedStyle(workspace).justifyContent).toBe('center');
+      for (const enabled of [true, false]) {
+        flush(() => (window as any).__settingsPanelProps.onFullScreenChange(enabled));
+        expect(getComputedStyle(workspace).justifyContent).toBe(enabled ? 'flex-start' : 'center');
+        expect(screen.getByTitle('Pi Chat')).toBe(frame);
+        expect(frame.contentDocument?.querySelector('textarea')).toBe(draft);
+        expect(draft.value).toBe('unsent');
+      }
+    } finally { style.remove(); cleanup(); vi.unstubAllGlobals(); }
   });
 
   it('applies the tablet Enter preference only while the retained Vibe frame is active', async () => {
@@ -2565,6 +2598,133 @@ describe('Layout Component / REQ-AUTH-014 (session expiry handling on 401)', () 
     }
   });
 
+  const firstPane = 'abcdef0123456789', secondPane = 'abcdef0123456780';
+  function openGridFixture(second: 'chat' | 'terminal', beforeConfirmation?: Promise<void>) {
+    navigationRendering.realTerminalArea = true;
+    mockSessions = [firstPane, secondPane].map(id => createMockSession({
+      id, name: id, agentType: 'pi', generation: 7, effectivePiSurface: 'chat',
+    }));
+    const writes: string[] = [];
+    vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+      if (!url.endsWith('/_switch?generation=7')) {
+        if (url.endsWith('/_switch')) writes.push(init?.method ?? 'GET');
+        return Response.json({});
+      }
+      const id = url.includes(firstPane) ? firstPane : secondPane;
+      if (id === secondPane && beforeConfirmation) await beforeConfirmation;
+      return Response.json(id === secondPane && second === 'terminal'
+        ? { phase: 'active', surface: 'terminal' }
+        : { phase: 'active', surface: 'chat', chatUrl: `/api/pi-web/${id}/g/7/a/00000000-0000-4000-8000-000000000001/?session=native&view=chat` });
+    });
+    vi.mocked(terminalWorkspaceStore.openMultiView).mockImplementationOnce(() => {
+      mockActiveWorkspace = { kind: 'multiview', id: 'multiview:1' };
+      mockVisiblePanes = [firstPane, secondPane].map(sessionId => ({ sessionId, terminalId: '1' }));
+      mockFocusedPane = `${firstPane}:1`;
+      bumpSessionStoreVersion();
+      return true;
+    });
+    window.history.replaceState(null, '', `/app/session/${firstPane}`);
+    render(() => <Layout />);
+    return writes;
+  }
+
+  it('REQ-TERM-045 AC1: MultiView reports each visible Chat connection independently', async () => {
+    navigationRendering.realHeader = true;
+    vi.mocked(terminalWorkspaceStore.getMultiViewCapacity).mockReturnValue(2);
+    vi.mocked(terminalWorkspaceStore.reconcileMultiView).mockReturnValue({ id: 'multiview:1', name: 'MultiView #1',
+      memberSessionIds: [firstPane, secondPane], focusedSessionId: firstPane, layout: '2-split' });
+    try {
+      openGridFixture('chat');
+      const first = await screen.findByTitle('Pi Chat') as HTMLIFrameElement;
+      const updateFirst = loadChatPresence(first);
+      fireEvent.click(screen.getByTestId('session-switcher'));
+      fireEvent.click(within(screen.getByTestId('session-dropdown')).getByRole('button', { name: 'Return to MultiView' }));
+      const grid = await screen.findByTestId('terminal-grid');
+      await waitFor(() => expect(within(grid).getAllByTitle('Pi Chat')).toHaveLength(2));
+      const second = within(grid).getAllByTitle('Pi Chat').find(frame => frame !== first) as HTMLIFrameElement;
+      const updateSecond = loadChatPresence(second);
+      expect(first).toBeVisible();
+      expect(second).toBeVisible();
+      fireEvent.click(screen.getByTestId('session-switcher'));
+      expectPresence(firstPane, 'ACTIVE');
+      expectPresence(secondPane, 'ACTIVE');
+      updateFirst('stale');
+      expectPresence(firstPane, 'IDLE');
+      expectPresence(secondPane, 'ACTIVE');
+      updateFirst('checked');
+      updateSecond('stale');
+      expectPresence(firstPane, 'ACTIVE');
+      expectPresence(secondPane, 'IDLE');
+    } finally {
+      cleanup(); vi.unstubAllGlobals();
+      vi.mocked(terminalWorkspaceStore.getMultiViewCapacity).mockReturnValue(0);
+      vi.mocked(terminalWorkspaceStore.reconcileMultiView).mockReturnValue(null);
+    }
+  });
+
+  it('REQ-TERM-012: MultiView preserves Chat across mixed panes and return to a single session', async () => {
+    let confirm!: () => void;
+    const writes = openGridFixture('terminal', new Promise<void>(resolve => { confirm = resolve; }));
+    try {
+      const first = loadChatFrame(await screen.findByTitle('Pi Chat'));
+      const draft = first.contentDocument!.body.appendChild(first.contentDocument!.createElement('textarea'));
+      draft.value = 'unsubmitted';
+      flush(() => (window as any).__headerProps.onOpenMultiView());
+      const grid = await screen.findByTestId('terminal-grid');
+      expect(within(grid).getByText('Preparing session…')).toBeVisible();
+      expect(within(grid).queryByText('Workspace')).not.toBeInTheDocument();
+      confirm();
+      const terminal = await within(grid).findByText('Workspace');
+      expect(within(grid).getByTitle('Pi Chat')).toBe(first);
+      expect(screen.queryByText('Send terminal key')).not.toBeInTheDocument();
+      fireEvent.click(terminal);
+      expect(terminal).toHaveAttribute('data-focused', 'true');
+      expect(screen.getByText('Send terminal key')).toBeVisible();
+      flush(() => { draft.dispatchEvent(new Event('pointerdown', { bubbles: true })); });
+      expect(terminal).toHaveAttribute('data-focused', 'false');
+      expect(screen.queryByText('Send terminal key')).not.toBeInTheDocument();
+      fireEvent(document, new Event('visibilitychange'));
+      expect(reconnectOnVisibilityReturn).toHaveBeenLastCalledWith(undefined, [`${secondPane}:1`]);
+      flush(() => (window as any).__headerProps.onSelectSession(firstPane));
+      expect(screen.queryByTestId('terminal-grid')).not.toBeInTheDocument();
+      expect(screen.getByRole('group', { name: 'Vibe Chat' })).toContainElement(first);
+      expect(first.contentDocument?.querySelector('textarea')?.value).toBe('unsubmitted');
+      expect(writes).toEqual([]);
+    } finally { cleanup(); vi.unstubAllGlobals(); }
+  });
+
+  it('REQ-TERM-017: Vibe panes keep separate drafts and focus without terminal reconnects', async () => {
+    const writes = openGridFixture('chat');
+    try {
+      const first = loadChatFrame(await screen.findByTitle('Pi Chat'));
+      flush(() => (window as any).__headerProps.onOpenMultiView());
+      const grid = await screen.findByTestId('terminal-grid');
+      await waitFor(() => expect(within(grid).getAllByTitle('Pi Chat')).toHaveLength(2));
+      const second = loadChatFrame(within(grid).getAllByTitle('Pi Chat').find(frame => frame !== first)!);
+      const drafts = [first, second].map((frame, i) => {
+        const doc = frame.contentDocument!;
+        const draft = doc.body.appendChild(doc.createElement('textarea'));
+        draft.value = `pane ${i}`;
+        return draft;
+      });
+      expect(second.src).toContain(`/api/pi-web/${secondPane}/g/7/`);
+      for (const index of [1, 0, 1]) {
+        flush(() => { drafts[index]!.dispatchEvent(new Event('focusin', { bubbles: true })); });
+        expect(terminalWorkspaceStore.getFocusedPaneId()).toBe(`${index ? secondPane : firstPane}:1`);
+        expect(within(grid).queryByText('Workspace')).not.toBeInTheDocument();
+        expect([first, second].map(frame => frame.contentDocument?.querySelector('textarea')?.value)).toEqual(['pane 0', 'pane 1']);
+      }
+      fireEvent(document, new Event('visibilitychange'));
+      expect(reconnectOnVisibilityReturn).toHaveBeenLastCalledWith(undefined, []);
+      flush(() => (window as any).__headerProps.onSelectSession(secondPane));
+      expect(screen.getByRole('group', { name: 'Vibe Chat' })).toContainElement(second);
+      expect(second).toBeVisible();
+      expect(first).not.toBeVisible();
+      expect(second.contentDocument?.querySelector('textarea')?.value).toBe('pane 1');
+      expect(writes).toEqual([]);
+    } finally { cleanup(); vi.unstubAllGlobals(); }
+  });
+
   it('REQ-TERM-012: Code can open and close MultiView with Vibe saved for Dashboard', async () => {
     navigationRendering.realHeader = true;
     const id = 'abcdef0123456789';
@@ -2579,10 +2739,12 @@ describe('Layout Component / REQ-AUTH-014 (session expiry handling on 401)', () 
       render(() => <Layout />);
       const switcher = await screen.findByTestId('session-switcher');
       fireEvent.click(switcher);
-      fireEvent.click(screen.getByRole('button', { name: 'Launch MultiView' }));
+      fireEvent.click(within(screen.getByTestId('session-dropdown')).getByRole('button', { name: 'Return to MultiView' }));
       expect(screen.getByTestId('session-switcher-name')).toHaveTextContent('MultiView #1');
-      if (!screen.queryByRole('button', { name: 'Close MultiView' })) fireEvent.click(switcher);
-      fireEvent.click(screen.getByRole('button', { name: 'Close MultiView' }));
+      fireEvent.click(screen.getByTestId('session-switcher'));
+      expect(screen.getByText('Current')).toBeVisible();
+      fireEvent.click(screen.getByRole('button', { name: 'MultiView options' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Remove layout' }));
       await waitFor(() => expect(screen.queryByTestId('session-switcher')).not.toBeInTheDocument());
     } finally {
       vi.mocked(terminalWorkspaceStore.getMultiViewCapacity).mockReturnValue(0);
@@ -4073,22 +4235,35 @@ describe('Layout Component / REQ-AUTH-014 (session expiry handling on 401)', () 
         render(() => <Layout />);
         const toggle = () => fireEvent.click(screen.getByRole('button', { name: 'Toggle terminal tiling layout' }));
         const workspace = (await screen.findByTestId('header')).parentElement!;
-        const checkFrame = (framed: boolean) => {
+        const checkFrame = (framed: boolean, panes = framed ? 1 : 2) => {
           expect(workspace).toContainElement(screen.getByRole('main'));
           expect(getComputedStyle(workspace).display).toBe(framed ? 'flex' : 'contents');
-          expect(screen.getAllByText('Workspace')).toHaveLength(framed ? 1 : 2);
+          expect(screen.getAllByText('Workspace')).toHaveLength(panes);
         };
+        const fullScreen = (enabled: boolean) => flush(() => (window as any).__settingsPanelProps.onFullScreenChange(enabled));
+        checkFrame(true);
+        const terminal = screen.getByText('Workspace');
+        fullScreen(true);
+        checkFrame(false, 1);
+        expect(screen.getByText('Workspace')).toBe(terminal);
+        fullScreen(false);
         checkFrame(true);
         toggle();
         checkFrame(true);
         fireEvent.click(screen.getByRole('menuitem', { name: '2 Split layout' }));
+        checkFrame(false);
+        fullScreen(true);
+        fullScreen(false);
         checkFrame(false);
         toggle();
         fireEvent.click(screen.getByRole('menuitem', { name: 'Tabbed layout' }));
         checkFrame(true);
         flush(() => (window as any).__headerProps.onOpenMultiView());
         checkFrame(false);
+        fullScreen(true);
         flush(() => (window as any).__headerProps.onSelectSession('sess1'));
+        checkFrame(false, 1);
+        fullScreen(false);
         checkFrame(true);
       } finally {
         style.remove();

@@ -43,6 +43,7 @@ interface SettingsPanelProps {
   cloudflareReturn?: CloudflareReturnOutcome;
   splashCursorPreference?: SplashCursorPreference;
   onVibeEnterChange?: (enabled: boolean | undefined) => void;
+  onFullScreenChange?: (enabled: boolean) => void;
   currentUserRole?: 'admin' | 'user';
   enterpriseMode?: boolean;
 }
@@ -208,6 +209,7 @@ const SettingsPanel: Component<SettingsPanelProps> = (props) => {
   };
   const workspaceSyncEnabled = () => sessionStore.preferences.workspaceSyncEnabled === true;
   const fastStartEnabled = () => sessionStore.preferences.fastStartEnabled !== false;
+  const strictGraphValidation = () => sessionStore.preferences.strictGraphValidation === true;
   const herdrEnabled = () => sessionStore.preferences.herdrEnabled === true;
   const currentSessionMode = () => sessionStore.preferences.sessionMode ?? 'default';
   const defaultWorkspace = () => sessionStore.preferences.defaultWorkspace ?? 'terminal';
@@ -215,6 +217,8 @@ const SettingsPanel: Component<SettingsPanelProps> = (props) => {
   const [userHasSubscribed, setUserHasSubscribed] = createSignal(false);
   const canChangeSleepAfter = () => isAdmin() || userHasSubscribed();
 
+  const fullScreenSessions = () => settings().fullScreenSessions === true;
+  createEffect(fullScreenSessions, enabled => { props.onFullScreenChange?.(enabled); });
   const showButtonLabels = () => settings().showButtonLabels !== false;
   const showTips = () => dashboardTipsEnabled(sessionStore.preferences);
   const [tipsError, setTipsError] = createSignal(false);
@@ -435,6 +439,7 @@ const SettingsPanel: Component<SettingsPanelProps> = (props) => {
               tipsBusy={tipsBusy}
               tipsError={tipsError}
               splashCursorPreference={props.splashCursorPreference}
+              fullScreenSessions={fullScreenSessions}
               showButtonLabels={showButtonLabels}
               samsungAddressBarTop={samsungAddressBarTop}
               updateSetting={updateSetting}
@@ -456,6 +461,8 @@ const SettingsPanel: Component<SettingsPanelProps> = (props) => {
               defaultWorkspace={defaultWorkspace}
               canUseAdvanced={canUseAdvanced}
               fastStartEnabled={fastStartEnabled}
+              strictGraphValidation={strictGraphValidation}
+              onStrictGraphToggle={() => void sessionStore.updatePreferences({ strictGraphValidation: !strictGraphValidation() })}
               herdrEnabled={herdrEnabled}
               workspaceSyncEnabled={workspaceSyncEnabled}
               clipboardAccess={clipboardAccess}

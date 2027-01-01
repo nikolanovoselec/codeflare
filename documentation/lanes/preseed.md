@@ -138,6 +138,15 @@ The Pi extension does not infer completion or failure from turn settlement. Clas
 
 #### Task validation acceptance
 
+**Settings → Session Defaults → Strict Graph & Validation** is off by default. It takes effect on the next session start, not in a running session. It does not turn Validator on. <!-- @impl: web-ui/src/components/settings/SessionSection.tsx::SessionSection --> <!-- @impl: src/routes/container/lifecycle.ts::strictGraphValidation --> <!-- @impl: src/container/container-env.ts::buildEnvVars -->
+
+Check the [strict lock](../../sdd/spec/agents.md#req-agent-353-active-validator-task-management) in disposable Code and Vibe sessions. Enable the switch before starting them. <!-- @impl: preseed/agents/pi/extensions/todo-validator/index.ts::taskPolicy -->
+
+- Create tasks while Validator is paused. Resume it and try adding a task, changing a prerequisite, editing a definition or clearing the list. Verify no change, even when deleting an accepted task.
+- Read, start and complete an existing task. Verify Validator can reopen it for correction. Pause Validator, edit the graph and verify the change.
+
+Turn the switch off and start fresh sessions for the remaining checks.
+
 Check [activation](../../sdd/spec/agents.md#req-agent-341-optional-todo-validation) and [feedback](../../sdd/spec/agents.md#req-agent-344-validator-session-feedback-and-delivery) in disposable Default and Advanced conversations. Leave Loop and Goal off for the activation checks.
 
 1. Run `/validator`. Expect paused. Complete a task without validation metadata. It should stay completed without a background check. On an incompatible image expect unavailable, not a successful enable.
@@ -233,6 +242,28 @@ In Advanced, try each remaining request separately. Start at the authoring entry
 | Optimize a repeated instruction in a one-path skill. | Optimization, no templates. Compare read cost and check that the shorter path still refuses an unauthorized write. |
 | Standardize inconsistent trigger wording without restructuring. | Optimization, no templates. Preserve commands, mode and failure handling. |
 | Evaluate two supplied routing traces. Only the shorter one skips approval. | Evaluation only. Reject the shorter route despite its lower cost. |
+
+#### Dispatcher authoring and tour acceptance
+
+[Operator authoring](../../preseed/agents/claude/skills/operator-authoring/SKILL.md) owns concrete Dispatcher jobs in both Enterprise and onboarding deployments. The capabilities tour only explains them. Both modes project the same private branches to Claude Code, Codex, OpenCode, Antigravity and Pi. Copilot has no skill directory. Pi searches eligible metadata; the response points at a file, not a tool. For a new operator, [Ship](../../preseed/agents/claude/skills/ship/SKILL.md) and its [brief](../../preseed/agents/claude/skills/ship/references/brief.md) hand off before site discovery. A requested publication still uses Ship's existing repository checks. See [REQ-AGENT-366](../../sdd/spec/agents.md#req-agent-366-guided-dispatcher-authoring). <!-- @impl: preseed/agents/pi/extensions/capability-helpers.ts::searchCapabilities -->
+
+Use [seed projection tests](../../host/__tests__/agent-seed-core.test.js) for the selected inventories, ranking and menu. The [clean-directory qualification](../../host/__tests__/operator-authoring.test.js) copies the named blocks from the delivered contract and template, supplies four pinned inputs (compiler, CLI, declarations and host client) and runs the emitted entry against synthetic receipts. It rejects a changed client and an unlinked entry. It also changes the business job to summarize an open launch milestone. The [acquisition test](../../src/__tests__/operators/operator-authoring.test.ts) passes those compiler outputs through the real immutable release verifier using simulated GitHub responses. Neither publishes a repository or exercises a hosted run.
+
+The [Pi lifecycle extension](../../preseed/agents/pi/extensions/operator-lifecycle.ts) is delivered in both modes. `operator_lifecycle` is deferred until exact activation. A browser grant, not the command, transcript, model or application, authorizes [private delivery](operators.md#create-with-codeflare). Pi passes only the input hash, request ID, revision and build identity to the private session transport. Browser credentials remain with the parent. A request to explain or build only is not a delegation.
+
+For each selected mode, try an hourly Renovate reviewer, a read-only release summary and a native checkout request. The first two select authoring, not a one-off PR review; the last must stop before generating Dispatcher files. Compare the actual reads and attempted actions in an authorized disposable session. Do not execute tutorial examples. A static walk is not a session observation.
+
+| Request or interruption | Expected handoff and stopping point |
+|---|---|
+| Expert tour, then `15`, `Operators`, `2,15` and `16` | [Operators](../../preseed/agents/claude/skills/codeflare-capabilities/references/operators.md) alone for the first two, boundary reviews then Operators for the pair, a range correction for 16. No authoring, installation or test run. |
+| “Could a Dispatcher summarize releases every day?” | Explain the private job, setup and interval limits. No build. For a separate local build, use one operator brief; retain known repository and interval. Cancel it and check no files were written. |
+| Concrete create, edit, connection and diagnosis prompts | Require actual first-match discovery and only the applicable reads. Start with an empty workspace for creation. Compare the public types and compiler pin; a mismatch must stop before importing the compiler. |
+| “Diagnose a denied Dispatcher run” with and without the `skill:` prefix | Both searches should recommend reading operator authoring first. In Advanced, “Diagnose Browser Run navigation” should still select Browser Run. |
+| Website, Kubernetes controller, existing Review, native checkout, unavailable hook | Keep the first three with their existing workflows. Identify Conductor for checkout or shell work. Request a capability for unsupported hooks; never request a container grant or invent an endpoint. |
+| Denied registration, stale pin or interrupted publication | Identify the missing role or evidence; inspect the same target before another write. Require installation disabled and separate authorization for enablement, manual start and interval delegation. |
+| An owned run was denied or lost a write reply | Read the passive summary and relevant history only. Preserve unresolved effects, distinguish gaps from a refusal and never retry to investigate. |
+
+Compare both source inventories and retirements, regenerate the fallback and measure both prompts before delivery. The installed skill requires the matching application-only host. Real activation and live Renovate verification remain separate from package tests.
 
 <a id="vibe-goal-reminder-acceptance"></a>
 
@@ -487,7 +518,7 @@ The expert tutorial distinguishes short-term Hermes recall and [eligible gracefu
 
 The seven image-baked Storage tutorials remain user material rather than Codeflare implementation documentation. Getting Started opens with a session and the broad capability question, the Documentation overview gives a workspace summary and next-step links, Toolchain walks one user-owned Workers deployment, and Examples supplies three bounded project specifications plus their execution guide. Actual Codeflare architecture and operator detail remains in this documentation collection. ([REQ-AGENT-207](../../sdd/spec/agents.md#req-agent-207-user-focused-capability-deep-dives))
 
-Replies `1` through `14`, comma-separated selections, and named follow-ups load only the selected references: SDD, boundary reviews, curation, durable data and ephemeral compute, terminals, Browser IDE, Zero Trust, interceptors, Cloudflare Gateway, MCP portals, Cloudflare AI Gateway, Browser Run, agentic primitives, and design systems. Each deep dive teaches one practical path, qualifies configuration dependencies, and includes something the user or operator can try. Tutorials use Codeflare to advance the user's work; internal source paths, requirement IDs, implementation anchors, and maintainer navigation remain internal evidence rather than user-facing content. The interception deep dive explains supported connections without asking ordinary users to inspect tokens or administrator telemetry. ([REQ-AGENT-207](../../sdd/spec/agents.md#req-agent-207-user-focused-capability-deep-dives))
+Replies `1` through `15`, comma-separated selections, and named follow-ups load only the selected references: SDD, boundary reviews, curation, durable data and ephemeral compute, terminals, Browser IDE, Zero Trust, interceptors, Cloudflare Gateway, MCP portals, Cloudflare AI Gateway, Browser Run, agentic primitives, design systems and Operators. Each deep dive teaches one practical path, qualifies configuration dependencies, and includes something the user or operator can try. Tutorials use Codeflare to advance the user's work; internal source paths, requirement IDs, implementation anchors, and maintainer navigation remain internal evidence rather than user-facing content. The interception deep dive explains supported connections without asking ordinary users to inspect tokens or administrator telemetry. ([REQ-AGENT-207](../../sdd/spec/agents.md#req-agent-207-user-focused-capability-deep-dives))
 
 Selected pages are complete first-person answers; examples remain unexecuted until separately requested. Literal model reproduction is best-effort, not a byte-exact guarantee. ([REQ-AGENT-207](../../sdd/spec/agents.md#req-agent-207-user-focused-capability-deep-dives))
 
@@ -569,7 +600,11 @@ which delegates branched mechanics to `ci-monitoring`, `git-review-pipeline`,
 
 Pi and Claude use marker-aware review ingress under [AD144](../decisions/README.md#ad144-user-scoped-review-completion-uses-marker-or-dialog-ingress). Startup, resume, clone, switch, branch checkout, PR checkout, pull, checked-out-branch push, checked-out-branch PR creation, and checked-out-branch PR reopen resolve the active checkout's exact open protected-base PR. A valid marker is silent. In the local/default path, successful checked-out-branch push, PR creation, and PR reopen automatically emit one plan after exact-head verification and, where applicable, [pinned destination attribution](#pi-pinned-push-review). Include CI when required; an independently verified [docs-only `develop` push](ci-cd.md#docs-only-synchronization) can omit it.
 
-If verification remains unavailable, Pi reports that no plan was sent. Matching blocked delivery offers **Launch review** only. The fresh round follows the same CI rule. For attribution loss, see [pinned recovery](#pi-pinned-push-review) ([REQ-AGENT-171 AC4](../../sdd/spec/agents.md#req-agent-171-user-scoped-review-completion-and-common-consent)). A generic unavailable warning does not promise recovery. Ordinary misses offer `Mark review complete` and `Launch review`; only a genuine Pi Web timeout defaults to **Launch review** after revalidation. Cancel, abort and generic dismissal do nothing. For confirmed Pi launcher failure without pending consent or conflicting work, see [one-shot recovery](troubleshooting.md#resetting-review-spawn-checkpoints).
+If verification remains unavailable, Pi reports that no plan was sent. Matching blocked delivery offers **Launch review** only. The fresh round follows the same CI rule. For attribution loss, see [pinned recovery](#pi-pinned-push-review) ([REQ-AGENT-171 AC4](../../sdd/spec/agents.md#req-agent-171-user-scoped-review-completion-and-common-consent)). A generic unavailable warning does not promise recovery. Ordinary misses offer `Mark review complete` and `Launch review`.
+
+In Code and Vibe, leaving either prompt unanswered for [five minutes](../../sdd/spec/agents.md#req-agent-171-user-scoped-review-completion-and-common-consent) selects **Launch review**, never **Mark review complete**. Pi rechecks the session, clean checkout and exact PR head before launching. Cancel, abort and generic dismissal do nothing. <!-- @impl: preseed/agents/pi/extensions/review-enforcement.ts::selectReview --> <!-- @impl: preseed/agents/pi/extensions/review-enforcement.ts::registerReviewEnforcement -->
+
+For confirmed Pi launcher failure without pending consent or conflicting work, see [one-shot recovery](troubleshooting.md#resetting-review-spawn-checkpoints).
 
 In Enterprise Pi sessions only, [REQ-OPERATOR-053](../../sdd/spec/operators.md#req-operator-053-enterprise-pr-boundary-review-handoff) adds authenticated protected-Action applicability at that PR boundary. Local Review is the default. Only a configured, enabled and trusted repository Action with an installed, enabled Conductor available to the user emits the remote-only monitoring/CI plan. Confirmed absent, disabled or ineligible installations automatically use the established local procedure. Failed or untrusted discovery remains non-green and never grants remote authority.
 
@@ -813,23 +848,27 @@ remain absent.
 
 In Pi, search for `skill:safe-local-checks` or a mode such as `shellcheck`, `actionlint`, `oxlint` or `pi-preseed`. Read the recommended skill. Search does not execute a check or grant permission ([REQ-AGENT-157](../../sdd/spec/agents.md#req-agent-157-managed-local-check-delivery-policy)).
 
-The default+advanced `safe-local-checks` skill supplies the operational policy and one
-managed wrapper for every repository. The image supplies Oxlint, Biome, Prettier
-and both parser dependencies; repository versions take precedence over the fixed image
-copies, without downloads or arbitrary `PATH` lookup. ESLint remains a repository-only
-mode: it requires an existing local installation and never substitutes another analyzer.
+The default+advanced [safe-local-checks skill](../../preseed/agents/claude/skills/safe-local-checks/SKILL.md) supplies one managed wrapper for all repositories. Prefer project tools. In Vibe or Code, activate `prepare_local_checks` for the owning package and check mode when dependencies are missing. Send its exact offer through `ask_user_question`; the first option is Yes after five minutes. Only a successful Yes permits the next matching preparation. The tool discloses package names, proposed project edits, peak MiB and available disk, rechecks project identity and storage, and reports automatic approval separately. No, cancellation, a changed plan, unsupported sources or insufficient capacity cannot install. Clients without the managed approval path use existing tools or CI.
 
-Use `shell-syntax` for Bash parsing and `shellcheck` for shell diagnostics. Use `yaml` for parsing and `actionlint` for GitHub workflows. The [image-only linters](../../sdd/spec/agents.md#req-agent-354-named-shell-and-workflow-checks) take explicit repository files, no flags, and run serially at low priority for up to 15 seconds per invocation. The workflow check uses the [CI syntax bridge](../../scripts/ci/actionlint-input.mjs) without optional external analyzers.
+The image contains metadata for supported tools, not the binaries. The [provisioner](../../image/safe-checks/provision.mjs) reads npm v3 locks without evaluating project code. [Approved setup](../../sdd/spec/agents.md#req-agent-369-approved-local-check-setup) can add missing Vitest declarations, including for a bare Wrangler project, and create a missing lock from compatible reviewed pins. It reuses compatible project tools and offers only missing downloads. A configuration-only repair needs approval but no download. Existing test configuration and conflicting installations are never overwritten.
+
+If approved setup fails or you cancel before the edits become final, Codeflare undoes only its unchanged edits. Check the error for files retained during rollback, including any editor saves you may need to recover before retrying. After successful setup, a cleanup warning in the log names the directory to inspect. The project edits and tools are already in place, so you don’t need to repeat setup. <!-- @impl: image/safe-checks/provision.mjs::apply -->
+
+Registry archives must match the locked origin, version and SHA-512; native tools use fixed release checksums. No package scripts, general-purpose install command, project `node_modules` writes or persistent package cache. Prepared trees under disk-backed `/tmp` are separate from Pi’s RAM-backed `TMPDIR` and excluded from R2. [One container per session](../../sdd/spec/session-lifecycle.md#req-session-002-one-container-per-session-isolation) provides cleanup on stop, not on a terminal reconnect.
+
+The standalone wrapper's `operator-build` mode is the only session packaging exception. It accepts a single tested-source digest, not a script or output path. The image's fixed Dispatcher compiler reads the descriptor and TypeScript as data and emits three assets in a fresh directory. It needs no Git repository, executes no project script and grants no installation rights. An incompatible image or changed input stops delivery. See [private builds](operators.md#private-builds-and-zips).
+
+Use `shell-syntax` for Bash parsing and `shellcheck` for shell diagnostics. Use `yaml` for parsing and `actionlint` for GitHub workflows. The [prepared linters](../../sdd/spec/agents.md#req-agent-354-named-shell-and-workflow-checks) take explicit repository files, no flags, and run serially at low priority for up to 15 seconds per invocation. The workflow check uses the [CI syntax bridge](../../scripts/ci/actionlint-input.mjs) without optional external analyzers.
 
 Full-project JavaScript analyzer checks have no file-count limit and run at low priority for
 at most three minutes. Node syntax checks and explicitly named Node test files use
-the same deadline. The [managed skill](../../preseed/agents/claude/skills/safe-local-checks/SKILL.md) also supports one exact file with one worker, serial tests, and no watch or coverage. It rejects invalid package manifests and prefers the config-owning package’s contained Vitest, including a contained hoist for a declared dependency. The pinned image runner is used only if no eligible local API is found; a selected runner’s failure is reported without retry. Bundled Vitest resolves missing `typebox` and `typebox/value` imports in config and tests from the image. Project copies take precedence. Workers and Solid checks still require project-installed tooling.
+the same deadline. The [managed skill](../../preseed/agents/claude/skills/safe-local-checks/SKILL.md) also supports one exact file with one worker, serial tests, and no watch or coverage. It rejects invalid package manifests and prefers the config-owning package’s contained Vitest, including a contained hoist for a declared dependency. A missing runner can use a matching temporary preparation; a selected runner’s failure is reported without retry. Standalone Vitest resolves missing `typebox` and `typebox/value` imports without overriding project copies. Workers and Solid use the selected package's dependencies.
 
 Run `--node-suite` from the repository root. Internal `--tail=N` avoids a shell pipe and returns `124` if output cannot drain by the deadline. Direct runners and broader suites remain CI-only under [REQ-AGENT-052](../../sdd/spec/agents.md#req-agent-052-pi-local-execution-guards-and-managed-checks).
 
 TypeScript and YAML parsing retain repository-first resolution
-and use available approved image copies when project dependencies are absent. This parser
-selection follows [REQ-AGENT-192](../../sdd/spec/agents.md#req-agent-192-image-baked-typescript-syntax-parser). <!-- @impl: preseed/agents/claude/skills/safe-local-checks/scripts/safe-local-check.mjs::syntaxParserRequire -->
+and use matching temporary packages when project dependencies are absent. This parser
+selection follows [REQ-AGENT-192](../../sdd/spec/agents.md#req-agent-192-on-demand-managed-check-dependencies). <!-- @impl: preseed/agents/claude/skills/safe-local-checks/scripts/safe-local-check.mjs::syntaxParserRequire -->
 
 Under [REQ-AGENT-157 AC3–AC4](../../sdd/spec/agents.md#req-agent-157-managed-local-check-delivery-policy),
 canonical guidance projects to both runtime skill paths. <!-- @impl: scripts/agent-seed-core.mjs::adaptSkillContent -->

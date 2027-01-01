@@ -26,6 +26,8 @@ interface SessionSectionProps {
   defaultWorkspace: Accessor<SessionWorkspace>;
   canUseAdvanced: Accessor<boolean>;
   fastStartEnabled: Accessor<boolean>;
+  strictGraphValidation: Accessor<boolean>;
+  onStrictGraphToggle: () => void;
   herdrEnabled: Accessor<boolean>;
   workspaceSyncEnabled: Accessor<boolean>;
   clipboardAccess: Accessor<boolean>;
@@ -259,6 +261,20 @@ const SessionSection: Component<SessionSectionProps> = (props) => {
         <div class="setting-row setting-row--column-gap">
           <span class="settings-hint type-hint" data-testid="settings-fast-start-hint">
             Launch pre-installed CLI versions for instant startup. Turn off to allow tools to auto-update on launch (slower startup, latest features).
+          </span>
+        </div>
+        <label class="setting-row setting-row--clickable" for="settings-strict-graph">
+          <span class="type-label">Strict Graph &amp; Validation</span>
+          <button type="button" id="settings-strict-graph" role="switch"
+            class={`toggle ${props.strictGraphValidation() ? 'toggle-on' : ''}`}
+            aria-checked={props.strictGraphValidation() ? 'true' : 'false'} aria-describedby="settings-strict-graph-hint"
+            onClick={props.onStrictGraphToggle}>
+            <span class="toggle-thumb" />
+          </button>
+        </label>
+        <div class="setting-row setting-row--column-gap">
+          <span id="settings-strict-graph-hint" class="settings-hint type-hint">
+            Applies on the next session start. While Validator is active, you can’t add, edit or delete tasks or change dependencies. You can still start and finish tasks.
           </span>
         </div>
       </section>

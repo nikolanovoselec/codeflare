@@ -88,7 +88,7 @@ export interface SessionStopRequest {
 export const SESSION_LAUNCH_GENERATION_KEY = 'sessionLaunchGeneration';
 
 const OPERATIONAL_STORAGE_KEYS = [
-  SESSION_ID_KEY, 'bucketName', 'workspaceSyncEnabled', 'syncPolicyMode', 'fastStartEnabled',
+  SESSION_ID_KEY, 'bucketName', 'workspaceSyncEnabled', 'syncPolicyMode', 'fastStartEnabled', 'strictGraphValidation',
   'tabConfig', 'sessionWorkspace', 'sleepAfter', TRANSPORT_FAILURE_STREAK_KEY,
   'containerAuthToken', 'vaultKey', 'review:session-human', 'review:session-principal',
   'review:boundary-input', 'review:push-evidence', 'review:pr-creation', BROWSER_REFERENCE_KEY,
@@ -111,6 +111,7 @@ function clearOperationalMemory(host: LifecycleHost): void {
   host._remoteCurationReleaseDigest = null;
   host._remoteCurationManifestDigest = null;
   host._sessionMode = 'default';
+  host._strictGraphValidation = false;
   host._sessionWorkspace = 'terminal';
   host.envVars = {};
 }

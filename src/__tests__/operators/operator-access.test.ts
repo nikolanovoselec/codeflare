@@ -4,7 +4,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { env, runInDurableObject } from 'cloudflare:test';
 import worker from '../../index';
 import type { Env } from '../../types';
-import { OperatorRegistry, type ManagementPolicy, type ManagementInstallation } from '../../operators/registry';
+import { OperatorRegistry, type ManagementPolicy, type ManagementInstallation, type ManagementRelease } from '../../operators/registry';
+import { canInvokeOperator } from '../../lib/access';
+import { operatorOwnerKey } from '../../operators/browser-activity';
 import { MAX_SOURCE_RESPONSE_BYTES } from '../../operators/dispatcher-source-limits';
 import { dispatcherCapacityFields, dispatcherCapacityKeys } from '../../operators/dispatcher-capacity-limits';
 import { createMockKV } from '../helpers/mock-kv';
@@ -18,16 +20,17 @@ vi.mock('../../middleware/auth', async importOriginal => ({
   ...await importOriginal<typeof import('../../middleware/auth')>(),
   authMiddleware: async (c: any, next: any) => {
     c.set('user', { email: actor.email, role: actor.role, authenticated: true });
+    c.set('bucketName', actor.email);
     return next();
   },
 }));
 vi.mock('../../lib/access', async importOriginal => ({
   ...await importOriginal<typeof import('../../lib/access')>(),
   authenticateRequest: async () => ({ user: { email: actor.email, role: actor.role, authenticated: true }, bucketName: actor.email }),
-  requireOperatorHumanContext: async () => ({
+  requireOperatorHumanContext: async (_request: Request, _env: Env, _email: string, includeRoutingGroups = false) => ({
     human: { subject: actor.email, email: actor.email, issuer: 'https://issuer.example.test', audiences: ['operator-management'],
       groups: actor.groups, issuedAt: Math.floor(Date.now() / 1000) - 10, expiresAt: Math.floor(Date.now() / 1000) + 300 },
-    accessJwt: `verified-${actor.email}`,
+    accessJwt: `verified-${actor.email}`, ...(includeRoutingGroups && { routingGroups: actor.groups ?? [] }),
   }),
 }));
 
@@ -42,7 +45,7 @@ const registration = {
 async function withApi(test: (request: RequestApi, registry: OperatorRegistry) => Promise<void>, configureKv?: (kv: ReturnType<typeof createMockKV>) => Promise<void>) {
   const namespace = (env as unknown as { OPERATOR_REGISTRY: DurableObjectNamespace }).OPERATOR_REGISTRY;
   await runInDurableObject(namespace.get(namespace.newUniqueId()), async (_instance, ctx) => {
-    const registry = new OperatorRegistry(ctx, { ENCRYPTION_KEY: btoa('k'.repeat(32)) });
+    const registry = new OperatorRegistry(ctx, { ENCRYPTION_KEY: btoa('k'.repeat(32)), ENTERPRISE_MODE: 'active' } as Env);
     const kv = createMockKV();
     await configureKv?.(kv);
     const request: RequestApi = (path, method = 'GET', body, csrf = true) => worker.fetch(new Request(`https://operators.example.test${path}`, {
@@ -96,11 +99,255 @@ async function enabledInstallation(request: RequestApi, operator: { id: string; 
   return installation.id;
 }
 
+async function catalogFixture(request: RequestApi) {
+  actor.role = 'admin';
+  const base = '/api/operator-management';
+  const nobody = { mode: 'nobody' as const, users: [], groups: [] };
+  const everyone = { ...nobody, mode: 'everyone' as const };
+  const group = { ...nobody, mode: 'selected' as const, groups: registration.managers.groups };
+  const limits = { inference: false, githubRead: false, githubWrite: false, httpHosts: [], portalTools: [], r2: false, automatic: false };
+  const controls = { revision: 0, managers: registration.managers, ceiling: { capabilities: [], resourceProfileIds: [] },
+    permissions: { use: everyone, createPrivate: nobody, schedule: nobody, manageShared: { ...group, users: [actor.email], groups: [] } },
+    capabilityLimits: { private: limits, curated: limits } };
+  expect((await request(`${base}/access`, 'POST', controls)).status).toBe(200);
+  const github = await createOperatorGitHubFixture({ repositoryName: 'release-operator', profile: 'dispatcher' });
+  vi.stubGlobal('fetch', github.fetcher);
+  const created = await (await request(`${base}/operators`, 'POST', { ...registration, profile: 'dispatcher',
+    invokers: { users: [actor.email], groups: [] } })).json() as { id: string; revision: number };
+  const path = `${base}/operators/${created.id}`;
+  const read = async () => await (await request(path)).json() as { operator: { revision: number }; releases: ManagementRelease[];
+    installations: ManagementInstallation[]; catalog: { controlsRevision: number; publications: unknown[] } };
+  const central = await enabledInstallation(request, created);
+  // Dispatcher discovery intentionally checks only the newest release each time.
+  const discover = async (version: number) => {
+    github.setReleaseCount(version);
+    const revision = (await read()).operator.revision;
+    expect((await request(`${path}/releases/refresh`, 'POST', { revision })).status).toBe(200);
+    const detail = await read();
+    return { release: detail.releases.find(item => item.tagName === `v${version}`)!, revision: detail.operator.revision };
+  };
+  await discover(2);
+  return { base, nobody, everyone, group, controls, created, path, read, central, discover };
+}
+
 beforeEach(() => { actor.email = 'manager@example.test'; actor.role = 'user'; actor.groups = ['operators']; });
 afterEach(() => vi.unstubAllGlobals());
 
 // REQ-OPERATOR-101: Operator budget policy.
 describe('REQ-OPERATOR-045: delegated management and invocation', () => {
+  it('REQ-OPERATOR-043/045/046: publishes only an enabled approved version and fences Catalog copies separately from central workflows', async () => withApi(async (request, registry) => {
+    const { base, nobody, everyone, group, controls, created, path, read, central } = await catalogFixture(request);
+    const before = await read();
+    const release = before.releases.find(item => item.id === before.installations[0].releaseId)!;
+    const other = before.releases.find(item => item.id !== release.id)!;
+    const body = { revision: before.operator.revision, controlsRevision: 1, publicationRevision: 0, releaseId: release.id,
+      bundleDigest: release.bundleDigest, manifestDigest: release.manifestDigest, audience: group };
+    const publish = (changes: object = {}, csrf = true) => request(`${path}/publication`, 'POST', { ...body, ...changes }, csrf);
+    expect(before.catalog).toEqual({ controlsRevision: 1, publications: [] });
+    expect((await publish({}, false)).status).toBe(403);
+    expect((await publish({ platformAdmin: true })).status).toBe(400);
+    expect((await publish({ audience: { ...group, groups: [] } })).status).toBe(400);
+    expect((await publish({ audience: { ...group, groups: [{ issuer: 'https://other.example.test', id: 'operators' }] } })).status).toBe(404);
+    expect((await publish({ releaseId: other.id, manifestDigest: other.manifestDigest, bundleDigest: other.bundleDigest })).status).toBe(409);
+    for (const change of [{ revision: body.revision + 1 }, { controlsRevision: 2 }, { manifestDigest: 'f'.repeat(64) }, { bundleDigest: 'f'.repeat(64) }]) {
+      expect((await publish(change)).status).toBe(409);
+    }
+    actor.role = 'user';
+    expect((await read()).catalog).toBeUndefined();
+    expect((await publish()).status).toBe(404);
+    actor.role = 'admin';
+    const human = { subject: 'consumer@example.test', email: 'consumer@example.test', groups: ['operators'],
+      issuer: 'https://issuer.example.test', audiences: ['operator-management'], issuedAt: 1, expiresAt: Math.floor(Date.now() / 1000) + 3600 };
+    const ownerKey = await operatorOwnerKey(human);
+    const activate = (publicationRevision: number, owner = human) => registry.createPersonalInstallation({ human: owner,
+      operatorId: created.id, releaseId: release.id, controlsRevision: 1, revision: body.revision, name: 'My review', publicationRevision });
+    expect((await activate(0)).ok).toBe(false);
+    expect((await publish()).status).toBe(200);
+    expect((await publish()).status).toBe(409);
+    expect((await read()).catalog.publications).toMatchObject([{ releaseId: release.id, revision: 1, audience: group }]);
+    expect((await read()).installations).toEqual(before.installations);
+    expect((await activate(1, { ...human, groups: [] })).ok).toBe(false);
+    expect((await activate(1, { ...human, issuer: 'https://other.example.test' })).ok).toBe(false);
+    const copy = await activate(1);
+    if (!copy.ok) throw new Error('Expected personal activation');
+    expect(copy.value).toMatchObject({ enabled: false, configurationJson: '{}', releaseId: release.id });
+    const selected = await registry.resolveManagementConfiguration(copy.value.id, ownerKey);
+    if (!selected.ok) throw new Error('Expected published release');
+    expect(canInvokeOperator(human, selected.value.operator)).toBe(true);
+    expect(canInvokeOperator({ ...human, groups: [] }, selected.value.operator)).toBe(false);
+    const enabled = await registry.setManagementInstallationEnabled(copy.value.id, true, 1, { controlsRevision: 1,
+      operatorRevision: selected.value.operator.revision, expiresAt: human.expiresAt * 1000 }, ownerKey);
+    if (!enabled.ok) throw new Error('Expected personal enable');
+    actor.role = 'user'; actor.email = human.email;
+    const list = async () => await (await request('/api/operator-activities/installations')).json() as { items: unknown[] };
+    expect((await list()).items).toMatchObject([{ id: copy.value.id, canManage: false, canInvoke: true }]);
+    const preview = `/api/operator-activities/installations/${copy.value.id}/preview`;
+    actor.groups = [];
+    expect((await list()).items).toEqual([]);
+    expect((await request(preview)).status).toBe(404);
+    expect((await publish({ publicationRevision: 1 })).status).toBe(404);
+    actor.role = 'admin'; actor.email = 'manager@example.test'; actor.groups = ['operators'];
+    expect((await publish({ audience: everyone, publicationRevision: 1 })).status).toBe(200);
+    expect((await activate(1, { ...human, subject: 'later' })).ok).toBe(false);
+    const personal = await registry.resolveManagementExecution(copy.value.id, ownerKey);
+    if (!personal.ok) throw new Error('Expected active personal release');
+    expect(canInvokeOperator({ ...human, groups: [] }, personal.value.operator)).toBe(true);
+    expect((await publish({ audience: { ...group, groups: [], users: [actor.email] }, publicationRevision: 2 })).status).toBe(200);
+    const narrowed = await registry.resolveManagementExecution(copy.value.id, ownerKey);
+    expect(narrowed.ok && canInvokeOperator(human, narrowed.value.operator)).toBe(false);
+    expect((await registry.admitManagement({ installationId: copy.value.id, activityId: 'stale-consent', intentDigest: 'b'.repeat(64),
+      expectedInstallationRevision: enabled.value.revision, expectedOperatorRevision: personal.value.operator.revision,
+      expectedControlsRevision: 1, deadline: human.expiresAt * 1000 }, ownerKey)).ok).toBe(false);
+    expect((await publish({ audience: nobody, publicationRevision: 3 })).status).toBe(200);
+    expect((await registry.resolveManagementExecution(copy.value.id, ownerKey)).ok).toBe(false);
+    expect(await registry.getManagementInstallation(copy.value.id, ownerKey)).toEqual(enabled);
+    expect((await registry.resolveManagementExecution(central)).ok).toBe(true);
+    expect((await read()).installations).toEqual(before.installations);
+    expect((await publish({ audience: everyone, publicationRevision: 4 })).status).toBe(200);
+    const disabled = await request(`${base}/installations/${central}/enable`, 'POST', { revision: before.installations[0].revision, enabled: false });
+    expect(disabled.status).toBe(200);
+    expect((await registry.resolveManagementExecution(copy.value.id, ownerKey)).ok).toBe(false);
+    expect((await publish({ audience: everyone, publicationRevision: 6 })).status).toBe(409);
+    expect((await request(`${base}/installations/${central}/enable`, 'POST', { revision: before.installations[0].revision + 1, enabled: true })).status).toBe(200);
+    expect((await registry.resolveManagementExecution(copy.value.id, ownerKey)).ok).toBe(false);
+    expect((await publish({ audience: everyone, publicationRevision: 6 })).status).toBe(200);
+    expect((await request(`${base}/access`, 'POST', { ...controls, revision: 1, permissions: { ...controls.permissions, use: nobody } })).status).toBe(200);
+    const revoked = await registry.resolveManagementExecution(copy.value.id, ownerKey);
+    expect(revoked.ok && canInvokeOperator(human, revoked.value.operator)).toBe(false);
+  }));
+
+  it('REQ-OPERATOR-067/073: filters Catalog links and pages before counts and binds explicit version changes to the owner', async () => withApi(async request => {
+    const { path, base, read, created, discover, everyone, group } = await catalogFixture(request);
+    const approved: ManagementRelease[] = [];
+    for (let n = 1; n <= 7; n++) {
+      const detail = await read();
+      const { revision, release } = n > 2 ? await discover(n) : { revision: detail.operator.revision,
+        release: detail.releases.find(item => item.tagName === `v${n}`)! };
+      if (n > 1) {
+        const installed = await (await request(`${path}/installations`, 'POST', { revision, name: `shared-${n}`,
+          configuration: { sensitive: 'CENTRAL_ONLY' }, policy: registration.policy })).json() as ManagementInstallation;
+        const promoted = await request(`${base}/installations/${installed.id}/promote`, 'POST', { releaseId: release.id, revision: installed.revision });
+        expect(promoted.status).toBe(200);
+        expect((await request(`${base}/installations/${installed.id}/enable`, 'POST', { revision: installed.revision + 1, enabled: true })).status).toBe(200);
+      }
+      expect((await request(`${path}/publication`, 'POST', { revision, controlsRevision: 1, publicationRevision: 0,
+        releaseId: release.id, manifestDigest: release.manifestDigest, bundleDigest: release.bundleDigest, audience: n === 3 ? group : everyone })).status).toBe(200);
+      approved.push(release);
+    }
+    actor.role = 'user'; actor.email = 'alice@example.test'; actor.groups = [];
+    const catalog = '/api/operator-activities/catalog';
+    const inventory = '/api/operator-activities/installations';
+    type Card = { operatorId: string; releaseId: string; revision: number; publicationRevision: number; controlsRevision: number;
+      installed: null | { id: string; revision: number; version: string } };
+    const page = async (suffix = '') => await (await request(catalog + suffix)).json() as { items: Card[]; total: number; cursor: string | null };
+    const one = await page();
+    expect(one.total).toBe(6); expect(one.items).toHaveLength(5);
+    const two = await page(`?cursor=${one.cursor}`);
+    expect(two).toMatchObject({ total: 6, cursor: null });
+    expect([...one.items, ...two.items].map(item => item.releaseId).sort()).toEqual(approved.filter((_, n) => n !== 2).map(item => item.id).sort());
+    expect(JSON.stringify(one)).not.toMatch(/CENTRAL_ONLY|write-only-fixture-pat|manager@example|configurationJson|invokers|audience|githubPat/);
+    expect(await page('?search=v3')).toEqual({ items: [], total: 0, cursor: null });
+    const searched = await page('?search=REVIEW%20fixture');
+    expect(searched).toEqual(one);
+    expect(await page(`?search=fixture&cursor=${searched.cursor}`)).toEqual(two);
+    expect((await request(`${catalog}?search=absent&cursor=${one.cursor}`)).status).toBe(404);
+    expect(await page('?search=%25')).toEqual({ items: [], total: 0, cursor: null });
+    actor.groups = ['operators'];
+    expect((await page()).total).toBe(7);
+    actor.groups = [];
+    for (const key of ['release', 'cursor']) expect((await request(`${catalog}?${key}=${approved[2].id}`)).status).toBe(404);
+    expect((await request(`${catalog}?release=one&release=two`)).status).toBe(400);
+    const byVersion = async (index: number) => (await page(`?release=${approved[index].id}`)).items[0];
+    const first = await byVersion(0), next = await byVersion(1);
+    expect(first).toMatchObject({ name: 'Review operator', description: 'Review fixture', version: 'v1', installed: null,
+      repositoryUrl: registration.repositoryUrl, permissions: [], destinations: [], limits: { automatic: false } });
+    const activate = (item: Card, extra: object = {}) => request(`${catalog}/${item.releaseId}/activate`, 'POST', {
+      operatorId: created.id, revision: item.revision, publicationRevision: item.publicationRevision, controlsRevision: item.controlsRevision, ...extra });
+    expect((await activate(first, { ownerKey: 'foreign' })).status).toBe(400);
+    expect((await activate(first, { publicationRevision: 20 })).status).toBe(409);
+    expect((await activate({ ...first, releaseId: approved[2].id })).status).toBe(404);
+    const [a, b] = await Promise.all([activate(first), activate(first)]);
+    expect([a.status, b.status].sort()).toEqual([201, 409]);
+    const saved = await (a.ok ? a : b).json() as { id: string; revision: number };
+    expect(saved).toEqual({ id: expect.any(String), enabled: false, revision: 1 });
+    expect((await activate(next)).status).toBe(409);
+    const settings = `${inventory}/${saved.id}/settings`;
+    expect(await (await request(settings)).json()).toEqual({ configuration: {}, revision: 1 });
+    expect((await request(`${inventory}/${saved.id}/configure`, 'POST', { configuration: { note: 'ALICE_ONLY' }, revision: 1 })).status).toBe(200);
+    actor.email = 'bob@example.test';
+    expect((await byVersion(0)).installed).toBeNull();
+    expect((await request(`${inventory}?focus=${saved.id}`)).status).toBe(404);
+    expect((await request(settings)).status).toBe(404);
+    const bob = await (await activate(next)).json() as { id: string };
+    expect(bob.id).not.toBe(saved.id);
+    expect(await (await request(`${inventory}/${bob.id}/settings`)).json()).toEqual({ configuration: {}, revision: 1 });
+    const replace = { id: saved.id, revision: 2, reviewed: true };
+    expect((await activate(first, { replace })).status).toBe(404);
+    actor.email = 'alice@example.test';
+    expect((await byVersion(1)).installed).toMatchObject({ id: saved.id, version: 'v1', revision: 2 });
+    expect((await activate(next, { replace: { ...replace, reviewed: false } })).status).toBe(400);
+    expect((await activate(next, { replace: { ...replace, revision: 1 } })).status).toBe(409);
+    expect(await (await activate(next, { replace })).json()).toEqual({ id: saved.id, revision: 3, enabled: false });
+    expect((await byVersion(0)).installed).toMatchObject({ id: saved.id, version: 'v2', revision: 3 });
+    expect(await (await activate(first, { replace: { ...replace, revision: 3 } })).json()).toEqual({ id: saved.id, revision: 4, enabled: false });
+    expect(await (await request(settings)).json()).toEqual({ configuration: { note: 'ALICE_ONLY' }, revision: 4 });
+    expect(await (await request(`${inventory}?focus=${saved.id}`)).json()).toMatchObject({ cursor: null,
+      items: [{ id: saved.id, version: 'v1', enabled: false, origin: 'catalog' }] });
+    actor.role = 'admin'; actor.email = 'manager@example.test'; actor.groups = ['operators'];
+    expect((await request(`${path}/publication`, 'POST', { revision: next.revision, controlsRevision: 1, publicationRevision: 1,
+      releaseId: next.releaseId, manifestDigest: approved[1].manifestDigest, bundleDigest: approved[1].bundleDigest, audience: group })).status).toBe(200);
+    actor.role = 'user'; actor.email = 'alice@example.test'; actor.groups = [];
+    expect((await request(`${catalog}?release=${next.releaseId}`)).status).toBe(404);
+    expect((await request(`${catalog}?cursor=${next.releaseId}`)).status).toBe(404);
+    expect(await page('?search=fixture')).toMatchObject({ total: 5, cursor: null });
+    expect((await activate(next, { replace: { ...replace, revision: 4 } })).status).toBe(404);
+  }));
+
+  it('REQ-OPERATOR-068: source limits reject unsupported capabilities, authority escalation and malformed hosts', async () => withApi(async request => {
+    actor.role = 'admin';
+    const path = '/api/operator-management/access';
+    const limits = { inference: false, githubRead: true, githubWrite: false, httpHosts: ['example.test'], portalTools: [], r2: false, automatic: false };
+    const controls = { revision: 0, managers: registration.managers, ceiling: { capabilities: ['fetch'], resourceProfileIds: [] },
+      capabilityLimits: { private: limits, curated: { ...limits, githubWrite: true } } };
+    for (const change of [{ inference: true }, { r2: true }, { githubRead: false, githubWrite: true },
+      { httpHosts: ['*'] }, { httpHosts: ['file:///tmp'] }, { portalTools: ['mcp:research:lookup'] }, { trust: 'curated' }]) {
+      expect((await request(path, 'POST', { ...controls, capabilityLimits: { ...controls.capabilityLimits,
+        private: { ...limits, ...change } } })).ok).toBe(false);
+    }
+    expect((await request(path, 'POST', controls)).status).toBe(200);
+    expect(await (await request(path)).json()).toMatchObject({ revision: 1, capabilityLimits: controls.capabilityLimits });
+    expect((await request('/api/operator-management/operators', 'POST', { ...registration, sourceLimits: limits })).status).toBe(400);
+    actor.role = 'user';
+    expect((await request(path, 'POST', { ...controls, revision: 1 })).status).toBe(404);
+  }));
+  it('REQ-OPERATOR-013: only administrators set independent audiences; saved permissions survive older writes', async () => withApi(async (request, registry) => {
+    const nobody = { mode: 'nobody', users: [], groups: [] };
+    const everyone = { ...nobody, mode: 'everyone' };
+    const permissions = { use: nobody, createPrivate: everyone, schedule: nobody, manageShared: { ...nobody, mode: 'selected', groups: registration.managers.groups } };
+    const access = '/api/operator-management/access';
+    const catalog = '/api/operator-management/operators';
+    await delegate(request);
+    const created = await (await request(catalog, 'POST', registration)).json() as { id: string; revision: number };
+    const installationId = await enabledInstallation(request, created);
+    actor.role = 'admin';
+    const before = await (await request(access)).json() as { revision: number; permissions: typeof permissions };
+    expect(before.permissions.use).toMatchObject({ mode: 'selected', users: registration.invokers.users });
+    const next = { revision: before.revision, managers: registration.managers, ceiling: { capabilities: [], resourceProfileIds: [] }, permissions };
+    expect((await request(access, 'POST', { ...next, permissions: { ...permissions, use: { ...everyone, users: ['x@example.test'] } } })).status).toBe(400);
+    expect((await request(access, 'POST', { ...next, permissions: { ...permissions,
+      use: { ...nobody, mode: 'selected', groups: [{ issuer: 'https://other.example.test', id: 'operators' }] } } })).status).toBe(404);
+    expect((await request(access, 'POST', next)).status).toBe(200);
+    expect((await request(access, 'POST', { revision: next.revision + 1, managers: registration.managers, ceiling: next.ceiling })).ok).toBe(false);
+    expect((await registry.getManagementControls()).permissions).toEqual(permissions);
+    actor.role = 'user';
+    expect((await request(access, 'POST', next)).status).toBe(404);
+    expect((await request(`${catalog}/${created.id}`)).status).toBe(200);
+    actor.groups = undefined;
+    expect((await request(`${catalog}?query=release`)).status).toBe(404);
+    actor.email = 'invoker@example.test';
+    expect((await request(`/api/operator-activities/installations/${installationId}/preview`)).status).toBe(404);
+    expect((await request('/api/operator-activities', 'POST', { installationId, invocation: conductorInvocation(created.id) })).status).toBe(404);
+  }));
   it.each(['conductor', 'dispatcher'] as const)('persists %s execution logging independently of installation restrictions and Environment limits', async profile => withApi(async request => {
     vi.stubGlobal('fetch', (await createOperatorGitHubFixture({ repositoryName: 'release-operator', profile })).fetcher);
     await delegate(request);
@@ -243,7 +490,7 @@ describe('REQ-OPERATOR-045: delegated management and invocation', () => {
     expect(await (await request(detailPath)).json()).toEqual(enabled);
   }));
 
-  it('REQ-OPERATOR-045: persists operator inference attempt limit with revision fencing and unchanged installation policy', async () => withApi(async request => {
+  it('REQ-OPERATOR-045: refuses retired model retries, observation and business settings without changing the admitted policy', async () => withApi(async request => {
     vi.stubGlobal('fetch', (await createOperatorGitHubFixture({ repositoryName: 'release-operator', profile: 'dispatcher' })).fetcher);
     await delegate(request);
     const created = await request('/api/operator-management/operators', 'POST', { ...registration, profile: 'dispatcher' });
@@ -260,40 +507,11 @@ describe('REQ-OPERATOR-045: delegated management and invocation', () => {
       revision: before.installations[0]!.revision, configuration: {},
       policy: { ...before.installations[0]!.policy, inferenceAttemptLimit: 1 },
     })).status).toBe(400);
-    const noOp = await request(path, 'POST', { revision, capabilities: [], inferenceAttemptLimit: 4 });
-    expect(noOp.status).toBe(200);
-    expect(await noOp.json()).toMatchObject({ revision, policy: registration.policy });
-    expect((await (await request(detailPath)).json() as Detail).installations).toEqual(before.installations);
-    for (const inferenceAttemptLimit of [0, -1, 1.5, null, '4', Number.MAX_SAFE_INTEGER + 1]) {
-      expect((await request(path, 'POST', { revision, capabilities: [], inferenceAttemptLimit })).status).toBe(400);
+    for (const setting of ['inferenceAttemptLimit', 'inferenceRetryBaseMs', 'readinessBytes', 'completionObservationLimit',
+      'guideBytes', 'commentChars', 'checkRunPageSize', 'updatePageBytes']) {
+      expect((await request(path, 'POST', { revision, capabilities: [], [setting]: 4 })).status).toBe(400);
     }
-    expect((await request(path, 'POST', { revision, capabilities: [], inferenceAttemptLimit: 8 }, false)).status).toBe(403);
-    expect((await request(path, 'POST', { revision: revision + 1, capabilities: [], inferenceAttemptLimit: 8 })).status).toBe(409);
-    actor.email = 'other@example.test'; actor.groups = [];
-    expect((await request(path, 'POST', { revision, capabilities: [], inferenceAttemptLimit: 8 })).status).toBe(404);
-    actor.email = 'manager@example.test'; actor.groups = ['operators'];
     expect(await (await request(detailPath)).json()).toEqual(before);
-    const changed = await request(path, 'POST', { revision, capabilities: [], inferenceAttemptLimit: Number.MAX_SAFE_INTEGER });
-    expect(changed.status).toBe(200);
-    expect(await changed.json()).toMatchObject({ revision: revision + 1,
-      policy: { ...registration.policy, inferenceAttemptLimit: Number.MAX_SAFE_INTEGER } });
-    const after = await (await request(detailPath)).json() as Detail;
-    expect(after.grants).toEqual(before.grants);
-    expect(after.installations[0]).toMatchObject({ id, releaseId: before.installations[0]!.releaseId,
-      approvedSourceRevision: before.installations[0]!.approvedSourceRevision,
-      policy: before.installations[0]!.policy, enabled: false, revision: before.installations[0]!.revision + 1 });
-    const omitted = await request(path, 'POST', { revision: revision + 1, capabilities: [] });
-    expect(omitted.status).toBe(200);
-    expect(await omitted.json()).toMatchObject({ revision: revision + 1, policy: { inferenceAttemptLimit: Number.MAX_SAFE_INTEGER } });
-    expect((await request(`/api/operator-management/installations/${id}/enable`, 'POST', {
-      revision: after.installations[0]!.revision, enabled: true,
-    })).status).toBe(200);
-    const enabled = await (await request(detailPath)).json() as Detail;
-    expect((await request(path, 'POST', { revision: revision + 1, capabilities: [], inferenceAttemptLimit: Number.MAX_SAFE_INTEGER })).status).toBe(200);
-    expect(await (await request(detailPath)).json()).toEqual(enabled);
-    const initialOnly = await request(path, 'POST', { revision: revision + 1, capabilities: [], inferenceAttemptLimit: 1 });
-    expect(initialOnly.status).toBe(200);
-    expect(await initialOnly.json()).toMatchObject({ revision: revision + 2, policy: { inferenceAttemptLimit: 1 } });
   }));
 
   it.each(dispatcherCapacityKeys)('REQ-OPERATOR-045: capacity %s is operator-only revision-fenced and preserves independent settings', async key => withApi(async request => {
@@ -343,7 +561,7 @@ describe('REQ-OPERATOR-045: delegated management and invocation', () => {
     const path = `${detailPath}/capabilities`;
     const before = await (await request(detailPath)).json();
     for (const policy of [{ inferenceTokenLimit: 1 }, { inferenceDefaultTokens: 32769 },
-      { inferenceRetryBaseMs: 8001 }, { inferenceRetryMaxMs: 1 }, { checkRunPageSize: 101 }]) {
+      { inferenceTokenLimit: 8000, inferenceDefaultTokens: 8001 }]) {
       expect((await request(path, 'POST', { revision: operator.revision, capabilities: [], ...policy })).status).toBe(400);
     }
     expect(await (await request(detailPath)).json()).toEqual(before);
@@ -1042,7 +1260,7 @@ describe('REQ-OPERATOR-007/047: production management inference approval', () =>
       configurationJson: JSON.stringify(configuration),
     }, authority)).rejects.toBeDefined();
     await expect(registry.setManagementCapabilities(operator.id, [], authority, undefined, undefined, undefined, undefined,
-      undefined, undefined, {}, { ...inference, allowedSources: ['pi-native', 'pi-native'] })).rejects.toBeDefined();
+      undefined, {}, { ...inference, allowedSources: ['pi-native', 'pi-native'] })).rejects.toBeDefined();
     expect(await read()).toEqual(beforeInvalid);
   }));
 
@@ -1094,202 +1312,31 @@ describe('REQ-OPERATOR-007/047: production management inference approval', () =>
 });
 
 
-describe('REQ-OPERATOR-075/045/068/070: atomic bounded Gateway approval', () => {
-  const initialInference: NonNullable<ManagementPolicy['inference']> = {
-    allowedSources: ['pi-native'], routeIds: ['retained-route'], defaultRouteId: 'retained-route',
-    reasoningLevels: ['low'], defaultReasoningLevel: 'low', inheritUserDefaults: true,
-  };
-  const initialPolicy = { ...registration.policy, inference: initialInference };
-  async function routing(kv: ReturnType<typeof createMockKV>) {
-    const token = 'gateway-approval-fixture';
-    await kv.put(SETUP_KEYS.AIG_GATEWAY_URL, routingGatewayUrl);
-    kv._set(SETUP_KEYS.AIG_TOKEN, { token });
-    kv._set(SETUP_KEYS.DYNAMIC_ROUTES, ['tools-off', 'unverified-route']);
-    kv._set(SETUP_KEYS.REASONING_CONFIGURATION, verifiedRoutingConfiguration({ schemaVersion: 1,
-      customProfileRevisions: [], routeAssignments: {
-        'tools-off': { activeProfile: getBuiltInProfileRef('openai-gpt-chat-tools-off') },
-        'unverified-route': { activeProfile: getBuiltInProfileRef('openai-gpt-chat-tools-off') },
-      }, fallbackRouting: { enabled: false } }, { gatewayUrl: routingGatewayUrl, token }));
-    await kv.put(SETUP_KEYS.ENTERPRISE_ACCESS_GROUP, 'review-team,unverified-group');
-    kv._set(SETUP_KEYS.GROUP_ROUTING, {
-      'review-team': { routes: ['tools-off'], defaultRoute: 'tools-off', reasoning: 'off' },
-      'unverified-group': { routes: ['unverified-route'], defaultRoute: 'unverified-route', reasoning: 'off' },
-    });
-  }
-  async function setup(request: RequestApi) {
+describe('REQ-OPERATOR-075/045/068/070: Dispatcher defaults are not configuration grants', () => {
+  it('rejects the retired Gateway selection without changing either policy, configuration, revision or enablement', () => withApi(async (request, registry) => {
     vi.stubGlobal('fetch', (await createOperatorGitHubFixture({ repositoryName: 'release-operator', profile: 'dispatcher' })).fetcher);
     await delegate(request);
-    actor.groups = ['operators', 'review-team'];
-    const response = await request('/api/operator-management/operators', 'POST', {
-      ...registration, profile: 'dispatcher', policy: initialPolicy });
+    const response = await request('/api/operator-management/operators', 'POST', { ...registration, profile: 'dispatcher' });
     expect(response.status).toBe(201);
     const operator = await response.json() as { id: string; revision: number };
-    const budgets = await request(`/api/operator-management/operators/${operator.id}/capabilities`, 'POST', {
-      revision: operator.revision, capabilities: [], operationLimit: 4096, loggingEnabled: false });
-    expect(budgets.status).toBe(200);
-    operator.revision = (await budgets.json() as { revision: number }).revision;
-    const id = await enabledInstallation(request, operator, initialPolicy);
-    const path = `/api/operator-management/operators/${operator.id}`;
+    const id = await enabledInstallation(request, operator);
+    const read = async () => await (await request(`/api/operator-management/operators/${operator.id}`)).json() as {
+      operator: { revision: number }; installations: ManagementInstallation[] };
+    const before = await read();
+    const revision = before.installations[0].revision;
+    const gatewaySelection = { operatorRevision: before.operator.revision, routeId: 'arbitrary', reasoningLevel: 'off' };
     const configure = `/api/operator-management/installations/${id}/configure`;
-    const read = async () => await (await request(path)).json() as {
-      operator: { revision: number; policy: ManagementPolicy }; grants: unknown;
-      releases: Array<{ id: string }>; installations: Array<ManagementInstallation & { configuration: unknown }>;
-    };
-    return { operator, id, path, configure, read };
-  }
-
-  it('unions only explicit choices atomically, retains native approval and unrelated settings, and disables at the original scopes', () => withApi(async request => {
-    const { id, path, configure, read } = await setup(request);
-    const first = await read();
-    const otherConfiguration = { unrelated: { nested: ['keep'] } };
-    const otherResponse = await request(`${path}/installations`, 'POST', {
-      name: 'independent', revision: first.operator.revision, policy: initialPolicy, configuration: otherConfiguration });
-    expect(otherResponse.status).toBe(201);
-    const other = await otherResponse.json() as { id: string; revision: number };
-    const promoted = await request(`/api/operator-management/installations/${other.id}/promote`, 'POST', {
-      revision: other.revision, releaseId: first.releases[0].id });
-    expect(promoted.status).toBe(200);
-    const pinned = await promoted.json() as { revision: number };
-    expect((await request(`/api/operator-management/installations/${other.id}/enable`, 'POST', {
-      revision: pinned.revision, enabled: true })).status).toBe(200);
-    const disabledResponse = await request(`${path}/installations`, 'POST', {
-      name: 'disabled-independent', revision: first.operator.revision, policy: initialPolicy, configuration: otherConfiguration });
-    expect(disabledResponse.status).toBe(201);
-    const untouched = await disabledResponse.json();
-    const before = await read();
-    const installed = before.installations.find(value => value.id === id)!;
-    // Submitted inference permissions cannot be smuggled into either approval scope.
-    const suppliedPolicy = { ...initialPolicy, inference: { ...initialInference,
-      routeIds: ['retained-route', 'smuggled-route'], reasoningLevels: ['low', 'high'] } };
-    const saved = await request(configure, 'POST', { revision: installed.revision, policy: suppliedPolicy,
-      configuration: installed.configuration, gatewaySelection: {
-        operatorRevision: before.operator.revision, routeId: 'tools-off', reasoningLevel: 'off' } });
-    expect(saved.status).toBe(200);
-    const selectedInference = { ...initialInference, allowedSources: ['pi-native', 'managed'],
-      routeIds: ['retained-route', 'tools-off'], reasoningLevels: ['low', 'off'],
-      defaultRouteId: 'tools-off', defaultReasoningLevel: 'off', inheritUserDefaults: false };
-    const after = await read();
-    expect(after.operator).toEqual({ ...before.operator, revision: before.operator.revision + 1, enabled: false,
-      policy: { ...before.operator.policy, inference: { ...selectedInference,
-        defaultRouteId: 'retained-route', defaultReasoningLevel: 'low', inheritUserDefaults: true } } });
-    expect(after.grants).toEqual(before.grants);
-    expect(after.releases).toEqual(before.releases);
-    expect(after.installations).toEqual(expect.arrayContaining([
-      { ...installed, revision: installed.revision + 1, enabled: false, policy: { ...initialPolicy, inference: selectedInference } },
-      { ...before.installations.find(value => value.id === other.id), revision: pinned.revision + 2, enabled: false }, untouched,
-    ]));
-    const selected = after.installations.find(value => value.id === id)!;
-    const enable = `/api/operator-management/installations/${id}/enable`;
-    expect((await request(enable, 'POST', { revision: installed.revision, enabled: true })).status).toBe(409);
-    expect((await request(enable, 'POST', { revision: selected.revision, enabled: true })).status).toBe(200);
-    const otherAfter = after.installations.find(value => value.id === other.id)!;
-    expect((await request(`/api/operator-management/installations/${other.id}/enable`, 'POST', {
-      revision: otherAfter.revision, enabled: true })).status).toBe(200);
-    const enabled = await read();
-    const current = enabled.installations.find(value => value.id === id)!;
-    expect((await request(configure, 'POST', { revision: current.revision, policy: current.policy,
-      configuration: current.configuration, gatewaySelection: {
-        operatorRevision: enabled.operator.revision, routeId: null, reasoningLevel: null } })).status).toBe(200);
-    const cleared = await read();
-    expect(cleared.operator).toMatchObject({ revision: enabled.operator.revision, policy: enabled.operator.policy, enabled: true });
-    expect(cleared.installations.find(value => value.id === id)).toEqual({ ...current,
-      revision: current.revision + 1, enabled: false, policy: { ...current.policy,
-        inference: { ...selectedInference, defaultRouteId: null, defaultReasoningLevel: null } } });
-    expect(cleared.installations.find(value => value.id === other.id)).toEqual(enabled.installations.find(value => value.id === other.id));
-    const clearedInstallation = cleared.installations.find(value => value.id === id)!;
-    expect((await request(configure, 'POST', { revision: clearedInstallation.revision, policy: clearedInstallation.policy,
-      configuration: clearedInstallation.configuration, gatewaySelection: {
-        operatorRevision: cleared.operator.revision, routeId: 'tools-off', reasoningLevel: null } })).status).toBe(200);
-    const providerDefault = await read();
-    expect(providerDefault.operator).toEqual(cleared.operator);
-    expect(providerDefault.installations.find(value => value.id === id)?.policy.inference).toEqual({
-      ...selectedInference, defaultRouteId: 'tools-off', defaultReasoningLevel: null });
-  }, routing));
-
-  it('clears defaults without adding managed source approval to a native-only policy', () => withApi(async request => {
-    const { id, configure, read } = await setup(request);
-    const before = await read();
-    const installed = before.installations[0];
-    expect((await request(configure, 'POST', { revision: installed.revision, policy: installed.policy,
-      configuration: installed.configuration, gatewaySelection: {
-        operatorRevision: before.operator.revision, routeId: null, reasoningLevel: null } })).status).toBe(200);
-    const after = await read();
-    expect(after.operator).toEqual({ ...before.operator, enabled: false });
-    expect(after.installations).toEqual([{ ...installed, revision: installed.revision + 1, enabled: false,
-      policy: { ...installed.policy, inference: { ...initialInference,
-        defaultRouteId: null, defaultReasoningLevel: null, inheritUserDefaults: false } } }]);
-    expect(after.grants).toEqual(before.grants);
-    expect(after.installations[0].id).toBe(id);
-  }, routing));
-
-  it('honors the current Environment ceiling at HTTP and transaction boundaries without partial approvals', () => withApi(async (request, registry) => {
-    const { id, configure, read } = await setup(request);
-    const before = await read();
-    const installed = before.installations[0];
-    expect(await registry.setManagementControls({ revision: 1, managers: registration.managers,
-      ceiling: { capabilities: [], resourceProfileIds: [], sourceResponseBytes: 65536 } }, {
-      email: actor.email, expiresAt: Date.now() + 60000 })).toMatchObject({ ok: true });
-    const gatewaySelection = { operatorRevision: before.operator.revision, routeId: 'tools-off', reasoningLevel: 'off' as const };
-    expect((await request(configure, 'POST', { revision: installed.revision, policy: initialPolicy,
-      configuration: {}, gatewaySelection })).status).toBe(404);
-    await expect(registry.configureManagementInstallation(id, { revision: installed.revision,
-      policy: { ...initialPolicy, sourceResponseBytes: 65536 }, configurationJson: '{}', gatewaySelection }, {
-      operatorRevision: before.operator.revision, controlsRevision: 2, expiresAt: Date.now() + 60000 })).rejects.toBeDefined();
-    expect(await read()).toEqual(before);
-  }, routing));
-
-  it('rejects missing or stale revisions, unavailable choices and cross-scope authority with no partial policy or configuration changes', () => withApi(async (request, registry) => {
-    const { id, operator, path, configure, read } = await setup(request);
-    const before = await read();
-    const installed = before.installations[0];
-    const selection = { operatorRevision: before.operator.revision, routeId: 'tools-off', reasoningLevel: 'off' };
-    const body = { revision: installed.revision, policy: initialPolicy, configuration: { unrelated: 'must-not-write' }, gatewaySelection: selection };
-    for (const [patch, status] of [
-      [{ revision: undefined }, 400], [{ revision: installed.revision - 1 }, 409],
-      [{ gatewaySelection: { routeId: 'tools-off', reasoningLevel: 'off' } }, 400],
-      [{ gatewaySelection: { ...selection, operatorRevision: selection.operatorRevision - 1 } }, 409],
-      [{ gatewaySelection: { ...selection, routeId: 'unverified-route' } }, 400],
-      [{ gatewaySelection: { ...selection, routeId: 'unavailable-route' } }, 400],
-      [{ gatewaySelection: { ...selection, reasoningLevel: 'high' } }, 400],
-      [{ gatewaySelection: { ...selection, reasoningLevel: undefined } }, 400],
-      [{ gatewaySelection: { ...selection, routeId: null } }, 400],
-    ] as const) {
-      expect((await request(configure, 'POST', { ...body, ...patch })).status).toBe(status);
-      expect(await read()).toEqual(before);
-    }
-    expect((await request(configure, 'POST', body, false)).status).toBe(403);
-    actor.groups = ['operators'];
-    expect((await request(configure, 'POST', body)).status).toBe(400);
-    actor.email = 'invoker@example.test'; actor.groups = [];
-    expect((await request(configure, 'POST', body)).status).toBe(404);
-    actor.email = 'manager@example.test'; actor.groups = ['operators', 'review-team'];
-    expect(await read()).toEqual(before);
+    expect((await request(configure, 'POST', { revision, policy: registration.policy, configuration: {}, gatewaySelection })).status).toBe(400);
     const authority = { operatorRevision: before.operator.revision, controlsRevision: 1, expiresAt: Date.now() + 60000 };
-    const rpcBody = { revision: installed.revision, policy: initialPolicy, configurationJson: '{}',
-      gatewaySelection: { ...selection, reasoningLevel: 'off' as const } };
+    const input = { revision, policy: registration.policy, configurationJson: '{}' };
     for (const fence of [{ ...authority, operatorRevision: authority.operatorRevision + 1 },
       { ...authority, controlsRevision: 2 }, { ...authority, expiresAt: Date.now() - 1 }]) {
-      expect(await registry.configureManagementInstallation(id, rpcBody, fence)).toMatchObject({ ok: false });
-      expect(await read()).toEqual(before);
+      expect(await registry.configureManagementInstallation(id, input, fence)).toMatchObject({ ok: false });
     }
-    await expect(registry.configureManagementInstallation(id, { ...rpcBody, configurationJson: '[]' }, authority)).rejects.toBeDefined();
+    await expect(registry.configureManagementInstallation(id, { ...input, configurationJson: '[]' }, authority)).rejects.toBeDefined();
+    actor.email = 'foreign@example.test'; actor.groups = [];
+    expect((await request(configure, 'POST', { revision, policy: registration.policy, configuration: {} })).status).toBe(404);
+    actor.email = 'manager@example.test'; actor.groups = ['operators'];
     expect(await read()).toEqual(before);
-    // Global eligibility alone cannot confer ownership of an unrelated operator.
-    actor.role = 'admin';
-    const foreign = await request('/api/operator-management/operators', 'POST', {
-      ...registration, managers: { users: ['foreign@example.test'], groups: [] } });
-    expect(foreign.status).toBe(201);
-    const foreignOperator = await foreign.json() as { id: string; revision: number };
-    const foreignCreated = await request(`/api/operator-management/operators/${foreignOperator.id}/installations`, 'POST', {
-      name: 'foreign', revision: foreignOperator.revision, policy: registration.policy });
-    expect(foreignCreated.status).toBe(201);
-    const foreignInstallation = await foreignCreated.json() as { id: string; revision: number };
-    const foreignBefore = await registry.getManagementInstallation(foreignInstallation.id);
-    actor.role = 'user';
-    expect((await request(`/api/operator-management/installations/${foreignInstallation.id}/configure`, 'POST', {
-      ...body, revision: foreignInstallation.revision, gatewaySelection: { ...selection, operatorRevision: foreignOperator.revision } })).status).toBe(404);
-    expect(await registry.getManagementInstallation(foreignInstallation.id)).toEqual(foreignBefore);
-    expect(await registry.getManagementOperator(operator.id)).toMatchObject({ ok: true, value: before.operator });
-    expect(await (await request(path)).json()).toEqual(before);
-  }, routing));
+  }));
 });

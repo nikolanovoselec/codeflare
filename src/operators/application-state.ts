@@ -2,8 +2,7 @@ export type ApplicationStateValue = null | boolean | number | string | Applicati
   | { [key: string]: ApplicationStateValue };
 
 interface ApplicationStateOriginDelivery {
-  submissionId: string;
-  uid: string;
+  /** The parent allocates this step before its child can claim work or request an assessment. */
   deliveryDigest: string;
 }
 
@@ -41,15 +40,6 @@ export type ApplicationStateExchangeResult = { status: 'committed' } | { status:
 export type ApplicationStateRequest = { operation: 'read'; keys: string[] }
   | ({ operation: 'compare-exchange' } & ApplicationStateExchange);
 
-interface ApplicationStateLegacyAlias {
-  storageKey: string;
-  /** Local, synchronous inspection of the ACTUAL record. Root must validate its
-   * complete layout and prove source/installation plus private ownership or
-   * authorized coordination scope. Unknown layouts remain unavailable. No RPC
-   * or application-supplied code. */
-  validate(record: unknown, binding: Readonly<ApplicationStateBinding>): 'owned' | 'conflict' | 'unavailable';
-  coordination?(record: unknown): ApplicationStateValue | undefined;
-}
 export interface ApplicationStateAuthority {
   /** Live authorization (including remote checks if needed), outside transactions. */
   authorize(binding: Readonly<ApplicationStateBinding>): Promise<void | boolean>;
@@ -58,8 +48,6 @@ export interface ApplicationStateAuthority {
    * Never call another actor or perform network I/O from this callback. */
   validateSnapshot(storage: Pick<DurableObjectTransaction, 'get'>,
     binding: Readonly<ApplicationStateBinding>): boolean | Promise<boolean>;
-  /** Trusted mechanical compatibility mapping; no caller-controlled prefixes. */
-  resolveLegacy?(key: string, binding: Readonly<ApplicationStateBinding>): ApplicationStateLegacyAlias | null;
 }
 export class ApplicationStateError extends Error {
   readonly status: number;
@@ -75,7 +63,8 @@ const BATCH_BYTES = 1024 * 1024;
 const MAX_KEYS = 64;
 const encoder = new TextEncoder();
 const versionPattern = /^[a-f0-9]{64}$/;
-const PREFIX = 'application-state:v1:';
+// A new application cannot address pre-cutover overlays, admissions or release audits.
+export const statePrefix = async (sourceId: string) => `application-state:v3:${await digest(sourceId)}:`;
 type Failure = ApplicationStateError['code'];
 function fail(code: Failure): never { throw new ApplicationStateError(code); }
 const bytes = (value: string) => encoder.encode(value).byteLength;
@@ -95,8 +84,7 @@ function optionalFields(value: unknown, required: string[], optional: string[]):
     && Object.keys(value).every(name => required.includes(name) || optional.includes(name));
 }
 function originDeliveryValid(value: unknown): value is ApplicationStateOriginDelivery {
-  return fields(value, ['submissionId', 'uid', 'deliveryDigest']) && identity(value.submissionId)
-    && identity(value.uid) && typeof value.deliveryDigest === 'string' && versionPattern.test(value.deliveryDigest);
+  return fields(value, ['deliveryDigest']) && typeof value.deliveryDigest === 'string' && versionPattern.test(value.deliveryDigest);
 }
 function coordinationScopeValid(value: unknown): value is ApplicationCoordinationScope {
   return fields(value, ['operatorId', 'repositories']) && identity(value.operatorId)
@@ -147,11 +135,9 @@ function keysValid(keys: unknown): asserts keys is string[] {
   if (!Array.isArray(keys) || keys.length < 1 || keys.length > MAX_KEYS
     || !keys.every(identity) || new Set(keys).size !== keys.length) fail('invalid-request');
 }
-interface LegacySnapshot { storageKey: string; version: string | null }
 export interface StateRecord extends ApplicationStateBinding {
   schemaVersion: 1;
   key: string;
-  legacy: LegacySnapshot | null;
   value: ApplicationStateValue;
   coordination?: ApplicationStateValue;
   /** Root-authored reference, never copied from application JSON. */
@@ -160,27 +146,35 @@ export interface StateRecord extends ApplicationStateBinding {
 export interface ApplicationStateRecoveryAudit {
   sourceId: string;
   key: string;
-  originalKind: 'record' | 'legacy';
   originalVersion: string;
   originalKey: string;
   requestId: string;
   actorHash: string;
-  originalOwnerHash?: string;
+  originalOwnerHash: string;
   time: number;
   proofDigest: string;
   releasedVersion: string;
-  legacy: StateRecord['legacy'];
 }
-interface LocatedKey { key: string; storageKey: string; alias: ApplicationStateLegacyAlias | null }
+/** Personal checkpoints never occupy the shared claim slot for the source.
+ * The scope comes from the authenticated registry, not the application key. */
+export async function applicationStateLocations(sourceId: string, keys: string[],
+  personal?: Pick<ApplicationStateBinding, 'installationId' | 'ownerKey'>): Promise<LocatedKey[]> {
+  const prefix = await statePrefix(sourceId);
+  const scope = personal && await digest(JSON.stringify([personal.installationId, personal.ownerKey]));
+  return Promise.all(keys.map(async key => {
+    const storageKey = `${prefix}${await digest(key)}`;
+    return { key, storageKey, ...(scope && { privateKey: `${storageKey}:personal:${scope}` }) };
+  }));
+}
+interface LocatedKey { key: string; storageKey: string; privateKey?: string }
 interface ObservedKey {
   entry: ApplicationStateEntry;
-  legacy: LegacySnapshot | null;
   size: number;
   record?: StateRecord;
 }
 export function applicationStateRecordValid(value: unknown): value is StateRecord {
   if (!optionalFields(value, ['schemaVersion', 'sourceId', 'installationId', 'ownerKey', 'activityId',
-    'generation', 'deadline', 'key', 'legacy', 'value'], ['originDelivery', 'recovery', 'coordination', 'coordinationScope']) || value.schemaVersion !== 1 || !identity(value.key)) return false;
+    'generation', 'deadline', 'key', 'value'], ['originDelivery', 'recovery', 'coordination', 'coordinationScope']) || value.schemaVersion !== 1 || !identity(value.key)) return false;
   const { sourceId, installationId, ownerKey, activityId, generation, deadline } = value;
   if (!bindingValid({ sourceId, installationId, ownerKey, activityId, generation, deadline,
     ...(Object.hasOwn(value, 'originDelivery') ? { originDelivery: value.originDelivery } : {}),
@@ -188,59 +182,39 @@ export function applicationStateRecordValid(value: unknown): value is StateRecor
   if (Object.hasOwn(value, 'recovery') && (!fields(value.recovery, ['auditId', 'phase'])
     || typeof value.recovery.auditId !== 'string' || !versionPattern.test(value.recovery.auditId)
     || !['vacant', 'claimed'].includes(value.recovery.phase as string))) return false;
-  return value.legacy === null || fields(value.legacy, ['storageKey', 'version'])
-    && typeof value.legacy.storageKey === 'string' && bytes(value.legacy.storageKey) > 0
-    && bytes(value.legacy.storageKey) <= 2048 && !value.legacy.storageKey.startsWith(PREFIX)
-    && (value.legacy.version === null || typeof value.legacy.version === 'string' && versionPattern.test(value.legacy.version));
+  return true;
 }
 
 /** Verify Root's retained release evidence, not an application reset marker or
  * the mere presence of an audit reference. Reads stay inside the CAS transaction. */
 export async function verifyApplicationStateRecovery(storage: Pick<DurableObjectStorage, 'get'>,
-  record: StateRecord, legacy: StateRecord['legacy']): Promise<{ size: number } | null> {
+  record: StateRecord): Promise<{ size: number } | null> {
   if (!record.recovery) return null;
-  const sameLegacy = (a: StateRecord['legacy'], b: StateRecord['legacy']) =>
-    a?.storageKey === b?.storageKey && a?.version === b?.version;
-  if (!sameLegacy(record.legacy, legacy)) return null;
-  const prefix = `${PREFIX}${await digest(record.sourceId)}:`;
+  const prefix = await statePrefix(record.sourceId);
   const auditId = record.recovery.auditId;
   const raw = await storage.get<unknown>(`${prefix}audit:${auditId}`);
-  if (!optionalFields(raw, ['sourceId', 'key', 'originalKind', 'originalVersion', 'originalKey', 'requestId',
-    'actorHash', 'time', 'proofDigest', 'releasedVersion', 'legacy'], ['originalOwnerHash'])) return null;
+  if (!fields(raw, ['sourceId', 'key', 'originalVersion', 'originalKey', 'requestId',
+    'actorHash', 'time', 'proofDigest', 'releasedVersion', 'originalOwnerHash'])) return null;
   const encodedAudit = json(raw, RECORD_BYTES, 'unavailable');
   if (raw.sourceId !== record.sourceId || raw.key !== record.key
-    || !['record', 'legacy'].includes(raw.originalKind as string)
     || typeof raw.requestId !== 'string' || !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(raw.requestId)
-    || !['originalVersion', 'actorHash', 'proofDigest', 'releasedVersion'].every(name =>
+    || !['originalVersion', 'actorHash', 'proofDigest', 'releasedVersion', 'originalOwnerHash'].every(name =>
       typeof raw[name] === 'string' && versionPattern.test(raw[name] as string))
-    || Object.hasOwn(raw, 'originalOwnerHash') && (typeof raw.originalOwnerHash !== 'string' || !versionPattern.test(raw.originalOwnerHash))
     || !Number.isSafeInteger(raw.time) || (raw.time as number) <= 0
     || raw.originalKey !== `${prefix}original:${auditId}`
     || auditId !== await digest(JSON.stringify([raw.actorHash, raw.requestId, record.key]))) return null;
-  // Validate the snapshot shape before using it as trusted lineage.
-  if (!(raw.legacy === null || fields(raw.legacy, ['storageKey', 'version'])
-    && typeof raw.legacy.storageKey === 'string'
-    && (raw.legacy.version === null || typeof raw.legacy.version === 'string' && versionPattern.test(raw.legacy.version)))) return null;
   const audit = raw as unknown as ApplicationStateRecoveryAudit;
-  if (!sameLegacy(audit.legacy, legacy)) return null;
   const original = await storage.get<unknown>(audit.originalKey);
   if (!object(original)) return null;
   const encodedOriginal = json(original, RECORD_BYTES, 'unavailable');
-  if (original.ownerKey !== (audit.originalOwnerHash ?? audit.actorHash) || !identity(original.activityId) || !identity(original.installationId)) return null;
-  if (audit.originalKind === 'record') {
-    if (!applicationStateRecordValid(original) || original.sourceId !== record.sourceId || original.key !== record.key
-      || !sameLegacy(original.legacy, legacy)
-      || await digest(`record:${encodedOriginal}`) !== audit.originalVersion) return null;
-  } else {
-    if (!legacy || legacy.version !== await digest(encodedOriginal)
-      || record.key !== `renovate:head:${original.repositoryId}:${original.pullRequest}:${original.head}`
-      || await digest(JSON.stringify(['legacy', record.sourceId, record.key, legacy])) !== audit.originalVersion) return null;
-  }
+  if (original.ownerKey !== audit.originalOwnerHash || !identity(original.activityId) || !identity(original.installationId)) return null;
+  if (!applicationStateRecordValid(original) || original.sourceId !== record.sourceId || original.key !== record.key
+    || await digest(`record:${encodedOriginal}`) !== audit.originalVersion) return null;
   if (record.recovery.phase === 'vacant') {
     if (record.ownerKey !== original.ownerKey || record.activityId !== original.activityId
       || record.installationId !== original.installationId
-      || audit.originalKind === 'record' && (record.generation !== original.generation || record.deadline !== original.deadline
-        || JSON.stringify(record.originDelivery) !== JSON.stringify(original.originDelivery))
+      || record.generation !== original.generation || record.deadline !== original.deadline
+      || JSON.stringify(record.originDelivery) !== JSON.stringify(original.originDelivery)
       || await digest(`record:${json(record, RECORD_BYTES, 'unavailable')}`) !== audit.releasedVersion) return null;
   }
   return { size: bytes(encodedAudit) + bytes(encodedOriginal) };
@@ -252,7 +226,7 @@ export class ApplicationStateStore {
   private readonly binding: Readonly<ApplicationStateBinding>;
   private readonly authority: ApplicationStateAuthority;
   constructor(private readonly storage: Pick<DurableObjectStorage, 'transaction'>,
-    binding: ApplicationStateBinding, authority: ApplicationStateAuthority) {
+    binding: ApplicationStateBinding, authority: ApplicationStateAuthority, private readonly personal = false) {
     if (!bindingValid(binding)) fail('denied');
     this.binding = Object.freeze({ ...binding,
       ...(binding.coordinationScope ? { coordinationScope: { operatorId: binding.coordinationScope.operatorId,
@@ -275,83 +249,40 @@ export class ApplicationStateStore {
     this.active();
   }
   private async locate(keys: string[]): Promise<LocatedKey[]> {
-    const prefix = `${PREFIX}${await digest(this.binding.sourceId)}:`;
-    const result = await Promise.all(keys.map(async key => {
-      const alias = this.authority.resolveLegacy?.(key, this.binding) ?? null;
-      if (alias && (typeof alias.storageKey !== 'string' || !alias.storageKey
-        || bytes(alias.storageKey) > 2048 || alias.storageKey.startsWith(PREFIX)
-        || typeof alias.validate !== 'function')) fail('unavailable');
-      return { key, storageKey: `${prefix}${await digest(key)}`,
-        alias: alias ? { storageKey: alias.storageKey, validate: alias.validate, coordination: alias.coordination } : null };
-    }));
-    const aliases = result.flatMap(item => item.alias ? [item.alias.storageKey] : []);
-    if (new Set(aliases).size !== aliases.length) fail('unavailable');
-    return result;
+    return applicationStateLocations(this.binding.sourceId, keys, this.personal ? this.binding : undefined);
   }
   private async observe(tx: DurableObjectTransaction, located: LocatedKey): Promise<ObservedKey> {
-    const { key, storageKey, alias } = located;
-    const raw = await tx.get<unknown>(storageKey);
-    let legacy: LegacySnapshot | null = alias ? { storageKey: alias.storageKey, version: null } : null;
-    let legacyValue: ApplicationStateValue | undefined;
-    let legacyCoordination: ApplicationStateValue | undefined;
-    let size = 0;
-    let encodedRecord: string | undefined;
-    if (raw !== undefined) {
-      encodedRecord = json(raw, RECORD_BYTES, 'unavailable');
-      size += bytes(encodedRecord);
-      if (!applicationStateRecordValid(raw) || raw.key !== key || raw.sourceId !== this.binding.sourceId) fail('unavailable');
-      if (raw.ownerKey !== this.binding.ownerKey && raw.recovery?.phase !== 'vacant'
-        && !(Object.hasOwn(raw, 'coordination') && sameCoordinationScope(raw.coordinationScope, this.binding.coordinationScope))) {
-        return { entry: { key, status: 'conflict' }, legacy, size };
-      }
+    const { key, storageKey, privateKey } = located;
+    // Always observe existing coordination and uncertain effects first. New
+    // installations cannot shadow an outstanding claim with a private value.
+    const shared = await tx.get<unknown>(storageKey);
+    const record = shared === undefined && privateKey ? await tx.get<unknown>(privateKey) : shared;
+    if (record === undefined) return { entry: { key, status: 'absent', version: null }, size: 0 };
+    const encodedRecord = json(record, RECORD_BYTES, 'unavailable');
+    let size = bytes(encodedRecord);
+    if (!applicationStateRecordValid(record) || record.key !== key || record.sourceId !== this.binding.sourceId) fail('unavailable');
+    const owned = record.ownerKey === this.binding.ownerKey && record.installationId === this.binding.installationId;
+    if (!owned && record.recovery?.phase !== 'vacant'
+      && !(Object.hasOwn(record, 'coordination') && sameCoordinationScope(record.coordinationScope, this.binding.coordinationScope))) {
+      return { entry: { key, status: 'conflict' }, size };
     }
-    const record = encodedRecord === undefined ? undefined : JSON.parse(encodedRecord) as StateRecord;
-    if (alias) {
-      const prior = await tx.get<unknown>(alias.storageKey);
-      if (prior !== undefined) {
-        const encoded = json(prior, RECORD_BYTES, 'unavailable');
-        size += bytes(encoded);
-        legacy = { storageKey: alias.storageKey, version: await digest(encoded) };
-        // A verified Root release carries the unchanged alias as history, not
-        // as the fresh claimant's identity. Ordinary records retain every gate.
-        const sharedRecord = record && Object.hasOwn(record, 'coordination')
-          && sameCoordinationScope(record.coordinationScope, this.binding.coordinationScope);
-        if (!record?.recovery && !sharedRecord) {
-          const permission = alias.validate(prior, this.binding);
-          if (permission === 'conflict') return { entry: { key, status: 'conflict' }, legacy, size };
-          if (permission !== 'owned') fail('unavailable');
-          legacyValue = JSON.parse(encoded) as ApplicationStateValue;
-          legacyCoordination = alias.coordination?.(prior);
-        }
-      }
+    if (record.recovery) {
+      const proof = await verifyApplicationStateRecovery(tx, record);
+      if (!proof) fail('unavailable');
+      size += proof.size;
     }
-    if (record) {
-      // Once an overlay records an alias, losing/changing its mapping is not absence.
-      if (record.legacy?.storageKey !== legacy?.storageKey) fail('unavailable');
-      if (record.legacy?.version !== legacy?.version) return { entry: { key, status: 'conflict' }, legacy, size };
-      if (record.recovery) {
-        const proof = await verifyApplicationStateRecovery(tx, record, legacy);
-        if (!proof) fail('unavailable');
-        size += proof.size;
-      }
-      const version = await digest(`record:${encodedRecord}`);
-      if (record.coordinationScope && !sameCoordinationScope(record.coordinationScope, this.binding.coordinationScope)) {
-        return { entry: { key, status: 'conflict' }, legacy, size };
-      }
-      if (record.recovery?.phase === 'vacant' && (record.ownerKey !== this.binding.ownerKey
-        || Object.hasOwn(record, 'coordination') && sameCoordinationScope(record.coordinationScope, this.binding.coordinationScope))) {
-        return { entry: { key, status: 'vacant', version }, legacy, size, record };
-      }
-      if (record.ownerKey !== this.binding.ownerKey) {
-        return { entry: { key, status: 'coordination', version, coordination: record.coordination! }, legacy, size, record };
-      }
-      return { entry: { key, status: 'value', version, value: record.value }, legacy, size, record };
+    const version = await digest(`record:${encodedRecord}`);
+    if (record.coordinationScope && !sameCoordinationScope(record.coordinationScope, this.binding.coordinationScope)) {
+      return { entry: { key, status: 'conflict' }, size };
     }
-    if (legacyCoordination !== undefined) return { entry: { key, status: 'coordination',
-      version: await digest(JSON.stringify(['legacy', this.binding.sourceId, key, legacy])), coordination: legacyCoordination }, legacy, size };
-    if (legacyValue !== undefined) return { entry: { key, status: 'value',
-      version: await digest(JSON.stringify(['legacy', this.binding.sourceId, key, legacy])), value: legacyValue }, legacy, size };
-    return { entry: { key, status: 'absent', version: null }, legacy, size };
+    if (record.recovery?.phase === 'vacant' && (!owned
+      || Object.hasOwn(record, 'coordination') && sameCoordinationScope(record.coordinationScope, this.binding.coordinationScope))) {
+      return { entry: { key, status: 'vacant', version }, size, record };
+    }
+    if (!owned) {
+      return { entry: { key, status: 'coordination', version, coordination: record.coordination! }, size, record };
+    }
+    return { entry: { key, status: 'value', version, value: record.value }, size, record };
   }
   private async run<T>(work: () => Promise<T>): Promise<T> {
     try { return await work(); }
@@ -423,14 +354,19 @@ export class ApplicationStateStore {
           const originDelivery = sameAttempt && prior?.originDelivery ? prior.originDelivery : this.binding.originDelivery;
           const { coordinationScope, ...binding } = this.binding;
           const record: StateRecord = { schemaVersion: 1, ...binding, key: write.key,
-            ...(coordinationScope && (Object.hasOwn(write, 'coordination') || prior?.recovery) ? { coordinationScope } : {}),
-            legacy: observed.legacy, value: write.value,
+            ...(coordinationScope && (Object.hasOwn(write, 'coordination') || prior?.recovery || prior?.coordinationScope)
+              ? { coordinationScope } : {}),
+            value: write.value,
             ...(Object.hasOwn(write, 'coordination') ? { coordination: write.coordination! } : {}),
             ...(originDelivery ? { originDelivery } : {}),
             ...(prior?.recovery ? { recovery: { auditId: prior.recovery.auditId, phase: 'claimed' } } : {}) };
           writeSize += bytes(json(record, RECORD_BYTES, 'invalid-request'));
           if (writeSize > BATCH_BYTES) fail('invalid-request');
-          records[located.find(item => item.key === write.key)!.storageKey] = record;
+          const location = located.find(item => item.key === write.key)!;
+          const shared = Object.hasOwn(write, 'coordination') || prior?.recovery || prior?.coordinationScope;
+          if (location.privateKey && shared && !coordinationScope) fail('denied');
+          const destination = shared ? location.storageKey : location.privateKey ?? location.storageKey;
+          records[destination] = record;
         }
         await this.validate(tx);
         await tx.put(records);

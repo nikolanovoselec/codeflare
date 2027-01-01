@@ -51,7 +51,10 @@ async function mountClassic(t, dir, pane, theme) {
     process.env[key] = value;
   }
   writeFileSync(join(dir, 'open-tui.json'), '{}');
-  const stub = `export default pi => pi.on('session_start', (_, ctx) => ctx.ui.setHeader(() => ({ render: () => [] })))`;
+  const stub = `export default pi => {
+    pi.on('session_start', (_, ctx) => ctx.ui.setHeader(() => ({ render: () => [] })));
+    pi.on('turn_end', event => event.proposal);
+  }`;
   const hooks = registerHooks({ resolve(specifier, context, next) {
     if (context.parentURL?.endsWith('/startup-header.ts')) {
       if (specifier.includes('pi-open-tui/')) return { shortCircuit: true, url: 'data:text/javascript,' + encodeURIComponent(stub) };
@@ -60,8 +63,9 @@ async function mountClassic(t, dir, pane, theme) {
     return next(specifier, context);
   } });
   const { default: start } = await import('../../preseed/agents/pi/extensions/startup-header.ts').finally(() => hooks.deregister());
-  let open, header, observer;
-  start({ on(_, handle) { open = handle; } });
+  const events = new Map();
+  let header, observer;
+  start({ on(name, handle) { events.set(name, handle); } });
   const write = process.stdout.write.bind(process.stdout);
   t.mock.method(process.stdout, 'write', (chunk, ...args) => {
     const signal = typeof chunk === 'string' && /^\x1b\](\d+);([01])\x07$/.exec(chunk);
@@ -70,18 +74,44 @@ async function mountClassic(t, dir, pane, theme) {
   });
   async function mount() {
     header = observer = undefined;
-    await open({}, { mode: 'tui', hasUI: true, ui: {
+    await events.get('session_start')({}, { mode: 'tui', hasUI: true, ui: {
       theme, notify() {}, setHeader(factory) { header = factory(); },
       setWidget(_, factory) { observer = factory?.({}, theme); },
     } });
     return header;
   }
   assert.ok(await mount());
-  return { mount, redraw() {
+  const turnEnd = (event, mode = 'tui') => events.get('turn_end')(event, { mode, hasUI: true, ui: { theme } });
+  return { mount, turnEnd, redraw() {
     header?.render(80);
     if (observer) assert.deepEqual(observer.render(80), []);
   } };
 }
+
+test('REQ-AGENT-367 AC5: queued input reaches the terminal before tool-turn dispatch continues', async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'classic-input-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const { turnEnd } = await mountClassic(t, dir, { toggleAttribute() {} }, { name: 'dark' });
+  const { Editor, TuiMainScreen, stripTerminalSequences } = await import(join(modules, '@earendil-works/pi-tui/dist/index.js'));
+  let input, screen = '';
+  const tui = new TuiMainScreen({
+    columns: 80, rows: 24, start(receive) { input = receive; }, stop() {}, hideCursor() {}, showCursor() {},
+    write(text) { screen += stripTerminalSequences(text); },
+  });
+  const editor = new Editor(tui, { borderColor: text => text, selectList: {} });
+  tui.addChild(editor);
+  tui.setFocus(editor);
+  tui.start();
+  t.after(() => tui.stop());
+  const proposal = { entries: [{ type: 'custom', customType: 'fixture', data: 1 }], continue: true };
+  const event = { type: 'turn_end', outcome: 'completed', toolResults: [{ role: 'toolResult' }], proposal };
+  const queued = setImmediate(() => input('q'));
+  t.after(() => clearImmediate(queued));
+  assert.deepEqual(await turnEnd(event), proposal);
+  assert.equal(editor.getText(), 'q');
+  assert.ok(screen.includes('q'), 'the editor must paint the key before the next extension runs');
+  assert.equal(await turnEnd(event, 'rpc'), undefined);
+});
 
 test('REQ-TERM-054: Pi loads four distinct Classic fills and keeps the remaining system colors', async t => {
   const { classicTheme, terminalColors } = await import('../../image/pi-classic-theme.mjs');

@@ -30,7 +30,7 @@ const chromeBundle = await build({ entryPoints: [fileURLToPath(new URL('index.js
   bundle: true, format: 'esm', write: false });
 const css = await readFile(new URL('footer.css', chromePlugin), 'utf8');
 const palette = await readFile(new URL('graphite.css', chromePlugin), 'utf8');
-const workspaceCss = await Promise.all(['layout', 'header', 'animations', 'floating-terminal-buttons', 'pi-web-chat', 'dashboard', 'dashboard-card', 'storage-browser', 'storage-panel'].map(file =>
+const workspaceCss = await Promise.all(['layout', 'header', 'animations', 'floating-terminal-buttons', 'pi-web-chat', 'tiled-terminal-container', 'dashboard', 'dashboard-card', 'storage-browser', 'storage-panel'].map(file =>
   readFile(new URL(`../../web-ui/src/styles/${file}.css`, import.meta.url), 'utf8')));
 const bootStyle = (await readFile(new URL('../../web-ui/index.html', import.meta.url), 'utf8'))
   .match(/<style id="boot-style">([\s\S]*?)<\/style>/)?.[1];
@@ -398,7 +398,7 @@ async function verifyRows() {
       spacing = observeUserRowSpacing(root);
       const chat = root.querySelector('.chat');
       view.scrollIntoView();
-      view.handleJumpEnd();
+      view.jumpToEnd();
       const formatted = () => root.querySelector('article.msg.assistant formatted-text')?.shadowRoot?.querySelector('p + p strong')?.checkVisibility();
       const safeReply = (label, expected) => {
         const body = root.querySelector('article.msg.assistant formatted-text')?.shadowRoot;
@@ -573,7 +573,7 @@ async function verifyRows() {
           await update('image group', [...view.messages, image, image]);
         }
       }
-      view.handleJumpEnd();
+      view.jumpToEnd();
       paused = undefined;
       await update('resume', [...view.messages, line('assistant', 'text', 'Latest reply')]);
       if (!report()) throw Error('Prepends removed the shared file link');
@@ -812,7 +812,7 @@ async function verifyRows() {
         return part.shadowRoot.querySelector('.formatted').getBoundingClientRect().top - scroller.getBoundingClientRect().top;
       };
       await frame(); await frame();
-      view.handleJumpEnd();
+      view.jumpToEnd();
       events(true);
       if (!scroller.querySelector('details.event-group')?.offsetHeight || Math.abs(gap()) > 1) throw Error('Showing Events lost the live tail');
       events(false);
@@ -878,7 +878,7 @@ async function verifyRows() {
       const moved = scroller.scrollTop;
       await resize(420);
       if (Math.abs(scroller.scrollTop - moved) > 1) throw Error('Keyboard reopen undid scrolling');
-      view.handleJumpEnd();
+      view.jumpToEnd();
       for (let i = 0; i < 4; i++) {
         await resize(730); await resize(420);
         if (Math.abs(gap()) > 1 || !view.followingLive) throw Error('Keyboard resize lost deliberate live follow: ' + gap());
@@ -910,7 +910,7 @@ async function verifyRows() {
       const chat = root.querySelector('.chat');
       stop = observeHistoryPosition(root);
       await settle();
-      view.handleJumpEnd();
+      view.jumpToEnd();
       await settle();
       chat.dispatchEvent(new WheelEvent('wheel', { deltaY: -130 }));
       chat.scrollTop -= 130;
@@ -997,7 +997,7 @@ async function verifyRows() {
       spacing = observeUserRowSpacing(root, schedule);
       const tick = () => new Promise(requestAnimationFrame);
       for (let i = 0; i < 5; i++) await tick();
-      view.handleJumpEnd();
+      view.jumpToEnd();
       scroller.dispatchEvent(new WheelEvent('wheel', { deltaY: -25 }));
       scroller.scrollTop += offset() - 385;
       for (let i = 0; i < 4; i++) await tick();
@@ -1056,6 +1056,72 @@ async function verifyRows() {
   }
   checkpoint('sparse history');
   await verifySparseHistoryPaging();
+  await exercise('foreground-history', verifyForegroundHistory);
+  async function verifyForegroundHistory() {
+    // Leave stock automatic paging ON. It can ask once at the top, then
+    // needs a scroll away from that edge before it will ask again.
+    const view = document.createElement('chat-view');
+    view.style.cssText = 'height:720px;width:390px';
+    view.behaviors = { ...view.behaviors, automaticHistory: true, rememberPosition: false };
+    view.sessionId = 'foreground-history';
+    view.historyReady = view.hasMore = true;
+    view.messageTotal = view.messageEnd = 401;
+    view.messageStart = 301;
+    const hidden = () => line('assistant', 'thinking', 'Hidden event');
+    view.messages = [...Array.from({ length: 97 }, hidden), ...['First', 'Second', 'Third'].map(t => line('assistant', 'text', t))];
+    const cursors = [];
+    view.onLoadMore = () => { cursors.push(view.messageStart); view.loadingMore = true; };
+    document.documentElement.setAttribute('data-codeflare-events-hidden', '');
+    document.body.append(view);
+    let stop, spacing, frame, fill;
+    const schedule = () => {
+      if (frame === undefined) frame = requestAnimationFrame(() => { frame = undefined; fill(); });
+    };
+    const settle = async () => { for (let i = 0; i < 4; i++) await new Promise(requestAnimationFrame); };
+    try {
+      await view.updateComplete;
+      const root = view.shadowRoot;
+      root.adoptedStyleSheets = [...root.adoptedStyleSheets, theme, sheet];
+      const chat = root.querySelector('.chat');
+      fill = historyBackfill(root, schedule);
+      stop = observeHistoryPosition(root, schedule);
+      await settle();
+      if (cursors.join() !== '301') throw Error('Expected the native top read: ' + cursors);
+      window.dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true }));
+      view.loadingMore = false; // The suspended request settled without changing the saved range.
+      await view.updateComplete;
+      window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }));
+      spacing = observeUserRowSpacing(root, schedule);
+      await settle();
+      if (cursors.join() !== '301,301' || chat.scrollHeight !== chat.clientHeight) {
+        throw Error('Foreground stranded the native top cursor: ' + [cursors, chat.scrollHeight, chat.clientHeight]);
+      }
+      for (const cursor of [301, 201, 101]) {
+        if (!view.loadingMore || cursors.at(-1) !== cursor) throw Error('Hidden page stalled: ' + cursors);
+        const page = cursor === 101 ? Array.from({ length: 100 }, (_, i) => line('user', 'text', 'Older ' + i))
+          : Array.from({ length: 100 }, hidden);
+        view.messages = [...page, ...view.messages];
+        view.messageStart -= page.length;
+        view.loadingMore = false;
+        await settle();
+      }
+      const visible = () => [...chat.querySelectorAll('formatted-text')].filter(el => el.offsetHeight).map(el => el.text);
+      if (cursors.join() !== '301,301,201,101' || chat.scrollHeight <= chat.clientHeight
+          || Math.abs(chat.scrollHeight - chat.clientHeight - chat.scrollTop) > 1
+          || visible().join() !== [...Array.from({ length: 100 }, (_, i) => 'Older ' + i), 'First', 'Second', 'Third'].join()) {
+        throw Error('Resumed pages must restore one ordered scrollable tail: ' + [cursors, visible().length, chat.scrollTop]);
+      }
+      // A late child layout can remove overflow without changing the host
+      // size, the cursor or the classes watched by the spacing observer.
+      for (const row of chat.querySelectorAll('article[data-speaker="user"]')) row.style.display = 'none';
+      await settle();
+      if (cursors.at(-1) !== 1 || cursors.length !== 5) throw Error('Lost overflow did not restart paging: ' + cursors);
+    } finally {
+      spacing?.(); stop?.(); fill?.dispose(); cancelAnimationFrame(frame);
+      view.remove();
+      document.documentElement.removeAttribute('data-codeflare-events-hidden');
+    }
+  }
   if (${qualifying}) {
     // Reuse the packaged scenarios without testing unrelated dashboard layouts.
     await exercise('questionnaire-entrance', verifyQuestionnaireEntrance);
@@ -2021,7 +2087,7 @@ async function verifyRows() {
       try {
         const long = { ...managed.select, dialogId: 'long-select', options: Array.from({ length: 14 }, (_, i) =>
           String(i + 1) + '. A long choice that wraps at phone width ' + i) };
-        view.handleJumpEnd();
+        view.jumpToEnd();
         const tall = await present(long);
         await frame(); await frame();
         const choicesPanel = tall.shadowRoot.querySelector('.open-card');
@@ -2052,14 +2118,14 @@ async function verifyRows() {
         scroller.scrollTop -= 90;
         await frame(); await frame();
         if (scroller.scrollTop >= stationary || open() !== tall) throw Error('Cannot read history with the same question open');
-        view.handleJumpEnd();
+        view.jumpToEnd();
         await frame();
         choicesPanel.scrollTop = choicesPanel.scrollHeight;
         const next = await present({ ...long, dialogId: 'next-select' });
         await frame();
         if (!visible(next.shadowRoot.querySelector('h2'))) throw Error('The next question inherited the last scroll offset');
         for (const following of [true, false]) {
-          view.handleJumpEnd();
+          view.jumpToEnd();
           const select = await present(managed.select);
           await frame(); await frame();
           if (!following) {
@@ -2431,6 +2497,22 @@ async function verifyRows() {
     const fullHeader = header.getBoundingClientRect();
     const fullFrame = frame.getBoundingClientRect();
     const innerWidth = frame.contentWindow.innerWidth;
+    if (width > 640) {
+      workspace.classList.replace('layout-workspace--framed', 'layout-workspace--full');
+      for (const inset of [0, 320, 0]) {
+        workspace.style.setProperty('--workspace-keyboard-inset', inset + 'px');
+        if (inset) workspace.setAttribute('data-workspace-keyboard', 'open');
+        else workspace.removeAttribute('data-workspace-keyboard');
+        const head = header.getBoundingClientRect(), chat = frame.getBoundingClientRect();
+        if (head.left || head.top || head.right !== width || chat.left || chat.right !== width
+            || chat.top !== head.bottom || chat.bottom !== 844 - inset || frame.contentWindow.innerWidth !== width) {
+          throw Error(width + ': full-screen Vibe should fill the window above the keyboard once');
+        }
+      }
+      workspace.style.removeProperty('--workspace-keyboard-inset');
+      workspace.classList.replace('layout-workspace--full', 'layout-workspace--framed');
+      if (frame.getBoundingClientRect().width !== fullFrame.width) throw Error(width + ': Vibe frame did not restore');
+    }
     if ((width === 1440 && (fullFrame.width !== 1200 || innerWidth !== 1198)) ||
         (width === 1024 && (fullFrame.width !== 800 || innerWidth !== 798))) {
       throw Error(width + ': unexpected Pi Web frame/viewport widths: ' + fullFrame.width + '/' + innerWidth);
@@ -3272,6 +3354,42 @@ async function verifyRows() {
         if (Math.abs(header.getBoundingClientRect().top - top) > 1 || Math.abs(fitted.bottom - bottom) > 1
             || Math.abs(fitted.top - (pane.top - head.top + top)) > 1 || fitted.width !== pane.width) {
           throw Error(width + ': Code must reserve keyboard space exactly once and restore on close, inset=' + inset + ', grid=' + grid);
+        }
+      }
+    }
+    if (phone) return;
+    workspace.classList.remove('layout-workspace--framed');
+    const main = middle.querySelector('main');
+    for (const count of (width < 1024 ? [2] : [2, 3, 4])) {
+      const grid = doc.createElement('div');
+      grid.className = 'tiled-terminal-container tiled--' + (count === 4 ? '4-grid' : count + '-split');
+      main.replaceChildren(grid);
+      // Chat DOM order stays stable as selection changes. The selected order
+      // determines the visible slots, even for the three-pane spanning tile.
+      const chats = doc.createElement('div');
+      chats.style.display = 'contents';
+      grid.append(chats);
+      const slots = [];
+      for (let i = count - 1; i >= 0; i--) {
+        const slot = doc.createElement('div');
+        slot.className = 'tiled-terminal-slot';
+        slot.dataset.slot = i;
+        slot.style.order = i;
+        if (i !== 1) {
+          slot.classList.add('pi-web-chat');
+          slot.innerHTML = '<div class="pi-web-chat__space"><iframe class="pi-web-chat__frame"></iframe></div>';
+          chats.append(slot);
+        } else grid.append(slot);
+        slots[i] = slot;
+      }
+      const first = slots[0].getBoundingClientRect(), second = slots[1].getBoundingClientRect();
+      if (first.left || first.top !== header.getBoundingClientRect().bottom || second.right !== width
+          || first.right + 2 !== second.left || slots[count - 1].getBoundingClientRect().bottom !== layout.getBoundingClientRect().bottom
+          || (count === 3 && first.height !== 2 * second.height + 2)) throw Error(width + ': mixed grid does not fill the workspace');
+      for (const frame of grid.querySelectorAll('iframe')) {
+        const slot = frame.closest('.tiled-terminal-slot');
+        if (frame.offsetWidth !== slot.clientWidth || frame.offsetHeight !== slot.clientHeight || frame.clientLeft) {
+          throw Error(width + ': Vibe must fill its own tile without an inner frame');
         }
       }
     }
@@ -4483,7 +4601,7 @@ const fontPaths = new Set((await readdir(new URL('../../web-ui/public/fonts/', i
   .filter(name => name === 'mono.css' || /\.(ttf|woff2)$/.test(name)).map(name => '/fonts/' + name));
 
 // Bundle the real frontend with the locked UI toolchain before the browser watchdog starts.
-async function analyticsAssets() {
+async function dashboardAssets() {
   const ui = new URL('../../web-ui/', import.meta.url);
   const { build } = await import(resolveImport('vite', new URL('package.json', ui).href));
   const base = '/analytics-fixture/';
@@ -4491,19 +4609,24 @@ async function analyticsAssets() {
     root: fileURLToPath(ui), base, logLevel: 'warn',
     // The test entry lives outside web-ui, but uses its existing DOM queries.
     resolve: { dedupe: ['@solidjs/testing-library'] },
-    build: { write: false, rolldownOptions: { input: fileURLToPath(new URL('./smoke-pi-web-analytics.mjs', import.meta.url)) } },
+    build: { write: false, rolldownOptions: { input: {
+      analytics: fileURLToPath(new URL('./smoke-pi-web-analytics.mjs', import.meta.url)),
+      operators: fileURLToPath(new URL('./smoke-pi-web-operators.mjs', import.meta.url)),
+    } } },
   });
-  const entry = output.find(file => file.type === 'chunk' && file.isEntry);
-  assert.ok(entry, 'Analytics browser test entry');
   const files = new Map(output.map(file => [base + file.fileName, file.type === 'chunk' ? file.code : file.source]));
-  files.set('/admin/analytics', `<!doctype html><html lang="en"><meta charset="utf-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
-    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'none'; style-src 'self' 'unsafe-inline'">
-    <link rel="stylesheet" href="/fonts/mono.css"><div id="root"></div>
-    <script type="module" src="${base}${entry.fileName}"></script></html>`);
+  for (const [name, path] of [['analytics', '/admin/analytics'], ['operators', '/operators']]) {
+    const entry = output.find(file => file.type === 'chunk' && file.isEntry && file.name === name);
+    assert.ok(entry, `${name} browser test entry`);
+    files.set(path, `<!doctype html><html lang="en"><meta charset="utf-8">
+      <meta name="viewport" content="width=device-width, initial-scale=1">
+      <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'none'; style-src 'self' 'unsafe-inline'">
+      <link rel="stylesheet" href="/fonts/mono.css"><div id="root"></div>
+      <script type="module" src="${base}${entry.fileName}"></script></html>`);
+  }
   return files;
 }
-const analyticsFiles = qualifying ? new Map() : await analyticsAssets();
+const dashboardFiles = qualifying ? new Map() : await dashboardAssets();
 
 let reportResult;
 const browserResult = new Promise(resolve => { reportResult = resolve; });
@@ -4548,9 +4671,9 @@ const server = createServer(async (req, res) => {
     return;
   }
   const { pathname, searchParams } = new URL(req.url, 'http://fixture');
-  if (req.method === 'GET' && analyticsFiles.has(pathname)) {
-    const type = pathname === '/admin/analytics' ? 'text/html; charset=utf-8' : mime[extname(pathname)];
-    res.writeHead(200, { 'content-type': type ?? 'application/octet-stream' }).end(analyticsFiles.get(pathname));
+  if (req.method === 'GET' && dashboardFiles.has(pathname)) {
+    const type = pathname === '/admin/analytics' || pathname === '/operators' ? 'text/html; charset=utf-8' : mime[extname(pathname)];
+    res.writeHead(200, { 'content-type': type ?? 'application/octet-stream' }).end(dashboardFiles.get(pathname));
     return;
   }
   const prefix = pathname.startsWith(attachment) ? attachment : undefined;
@@ -4956,6 +5079,44 @@ async function verifyAnalyticsLayout(page, send) {
   }
 }
 
+async function verifyOperatorLayouts(page, send) {
+  const frame = `document.getElementById('operator-check')`;
+  const directory = process.env.CI_PI_WEB_COMPOSER_SCREENSHOTS;
+  if (directory) await mkdir(join(directory, 'operators'), { recursive: true });
+  for (const [width, height] of [[1024, 940], [390, 844], [320, 540]]) {
+    let step = 'mount';
+    try {
+      await send('Emulation.setTouchEmulationEnabled', { enabled: width <= 640 });
+      await page(`(async () => {
+        const viewport = document.createElement('iframe');
+        viewport.id = 'operator-check';
+        viewport.style.cssText = 'position:fixed;inset:0;border:0;width:${width}px;height:${height}px;z-index:2147483647';
+        viewport.src = '/operators';
+        await new Promise(resolve => { viewport.onload = resolve; document.body.append(viewport); });
+        viewport.contentWindow.focus();
+      })()`);
+      for (step of ['runs', 'catalog-error', 'catalog', 'access', 'configure', 'installed', 'create', 'import', 'tested', 'submit', 'result', 'diagnostics', 'review', 'audience']) {
+        const key = step === 'catalog-error' ? 'ArrowRight' : step === 'review' ? 'Escape' : null;
+        if (key) for (const type of ['rawKeyDown', 'keyUp']) {
+          await send('Input.dispatchKeyEvent', { type, key, code: key, windowsVirtualKeyCode: key === 'Escape' ? 27 : 39 });
+        }
+        await page(`${frame}.contentWindow.operators('${step}')`);
+        if (directory && width > 320) {
+          const { data } = await send('Page.captureScreenshot', { format: 'png', captureBeyondViewport: true,
+            clip: { x: 0, y: 0, width, height, scale: 1 } });
+          await writeFile(join(directory, 'operators', `${width}-${step}.png`), Buffer.from(data, 'base64'));
+        }
+      }
+      console.log(`Operators ${width}×${height}: Catalog, activation, private copies, Runs, review and audience passed`);
+    } catch (error) {
+      throw Error(`Operators ${width}×${height} ${step}: ${error.message}`, { cause: error });
+    } finally {
+      await page(`${frame}?.remove()`);
+      await send('Emulation.setTouchEmulationEnabled', { enabled: false });
+    }
+  }
+}
+
 // Exercise Pi's actual SGR backgrounds through the pinned xterm DOM renderer.
 async function verifyClassicTheme(page) {
   const { classicTheme } = await import('../../image/pi-classic-theme.mjs');
@@ -5101,7 +5262,10 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
     await send('Emulation.setTouchEmulationEnabled', { enabled: false });
     await send('Emulation.clearDeviceMetricsOverride');
   }
-  if (!qualifying) await runSeparately('Analytics report layout', () => verifyAnalyticsLayout(page, send), 25_000);
+  if (!qualifying) {
+    await runSeparately('Analytics report layout', () => verifyAnalyticsLayout(page, send), 25_000);
+    await runSeparately('Operator layouts', () => verifyOperatorLayouts(page, send), 25_000);
+  }
   const until = async (label, read, accepts, timeoutMs = 6000) => {
     const expires = Date.now() + timeoutMs;
     let last;
@@ -5374,6 +5538,20 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
   }
   progress.step = 'composer workflow controls';
   await waitForWorkflowButtons();
+  // Exercise the real plugin's withdrawal and fresh publication without
+  // remounting the composer. The wrapper tests own socket replacement.
+  const activeFlags = { codeflareTodoState: 'active', codeflareValidatorState: 'enabled', codeflareLoopState: 'enabled', codeflareGoalState: 'active' };
+  for (const available of [true, false, true]) {
+    await page(`(() => {
+      const flags = ${JSON.stringify(activeFlags)};
+      const state = document.documentElement.dataset;
+      if (${available}) Object.assign(state, flags);
+      else for (const key of Object.keys(flags)) delete state[key];
+    })()`);
+    await until('all four controls follow current workflow confirmation: ' + available, () => page(`[
+      ${workflowButton('Tasks & Graphs')}, ${validatorButton}, ${workflowButton('Loop')}, ${workflowButton('Goal')}
+    ].every(button => button && button.disabled === ${!available} && button.ariaPressed === '${available}')`), Boolean);
+  }
   await page(`(() => {
     const root = document.documentElement;
     root.style.setProperty('--codeflare-prompt-focus', '#123456');
@@ -6442,7 +6620,11 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
       const root = editor.shadowRoot;
       const model = root.querySelector('[data-composer-action="model"]');
       const controls = [${workflowButton('Tasks & Graphs')}, ${validatorButton}, ${workflowButton('Loop')}, ${workflowButton('Goal')}];
-      return model.scrollWidth > model.clientWidth && model.clientWidth > 0
+      const label = model.querySelector('.model-id');
+      const provider = model.querySelector('.model-provider');
+      return label.getBoundingClientRect().top === provider.getBoundingClientRect().top
+        && getComputedStyle(provider).fontSize === getComputedStyle(model).fontSize
+        && model.scrollWidth > model.clientWidth && model.clientWidth > 0
         && getComputedStyle(model).direction === 'rtl' && getComputedStyle(model).textOverflow === 'ellipsis'
         && controls.every(button => button.checkVisibility() && button.getBoundingClientRect().right <= innerWidth);
     } finally { editor.status = saved; }
@@ -7716,7 +7898,7 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
       // The next fixture reuses this session ID with a different transcript.
       milestone = 'restoring live follow before questionnaire replay';
       // Mounted Chat delegates the navigation buttons to the editor. Use the same handler.
-      await page(`(${transcript}).host.handleJumpEnd()`);
+      await page(`(${transcript}).host.jumpToEnd()`);
       await afterRender();
       await until(milestone, readingPosition, pos => pos.bottomGap <= 1 && pos.following === true);
     } catch (cause) {
@@ -8512,6 +8694,9 @@ async function verifyGatewayModelLabels(page, until) {
   await until('select original gateway model ID', () => modelWrites[1], Boolean);
   await until('composer shows selected gateway name', () => page(`${button}?.textContent?.trim()`),
     value => value?.includes('Native Route - Approved native model') && !value.includes('cf-native-0001'));
+  const accessible = await page(`({ label: ${button}.getAttribute('aria-label'), title: ${button}.title })`);
+  assert.equal(accessible.label, `codeflare-gateway/${expected[0]}`);
+  assert.ok(accessible.title.endsWith(accessible.label) && !accessible.title.includes('cf-native-0001'));
   assert.deepEqual(modelWrites, [
     { kind: 'defaults', provider: 'codeflare-gateway', modelId: 'dynamic-0002' },
     { kind: 'model', provider: 'codeflare-gateway', modelId: 'cf-native-0001' },

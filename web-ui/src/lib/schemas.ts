@@ -220,6 +220,7 @@ export const UserPreferencesSchema = z.object({
   herdrEnabled: z.boolean().optional(),
   workspaceSyncEnabled: z.boolean().optional(),
   fastStartEnabled: z.boolean().optional(),
+  strictGraphValidation: z.boolean().optional(),
   showTips: z.boolean().optional(),
   tipsDefault: z.boolean().optional(),
   tipsRevision: z.number().int().nonnegative().optional(),
@@ -293,6 +294,8 @@ export const UserResponseSchema = z.object({
   subscribedMode: z.enum(['default', 'advanced']).optional(),
   enterpriseMode: z.boolean().optional(),
   allowedModes: z.array(SessionModeSchema).optional(),
+  operatorsAvailable: z.boolean().optional(),
+  operatorPermissions: z.object({ use: z.boolean(), createPrivate: z.boolean(), schedule: z.boolean(), manageShared: z.boolean() }).optional(),
   operatorManagementEligible: z.boolean().optional(),
   // REQ-ENTERPRISE-019: view-only storage. Without this field the strict schema
   // strips the server's `downloadsDisabled` on parse, leaving the client flag

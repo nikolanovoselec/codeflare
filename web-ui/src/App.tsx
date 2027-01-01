@@ -1,6 +1,6 @@
 import { type Component, createEffect, createSignal, Errored, getOwner, isDisposed, lazy, Loading, onCleanup, onSettled, Show } from 'solid-js';
 import type { JSX } from '@solidjs/web';
-import type { SubscriptionTier } from './types';
+import type { SubscriptionTier, UserInfo } from './types';
 import { createRouter, useLocation, useNavigate } from '@solidjs/router';
 import Layout from './components/Layout';
 import SetupWizard from './components/setup/SetupWizard';
@@ -181,7 +181,7 @@ const AppContent: Component = () => {
       setUserSubscriptionTier(user.subscriptionTier);
       setOnboardingActive(user.onboardingActive);
       setEnterpriseMode(user.enterpriseMode);
-      sessionStore.setEnterpriseMode(user.enterpriseMode === true);
+      sessionStore.setEnterpriseMode(user.enterpriseMode === true, user.operatorsAvailable === true);
       sessionStore.setSaasMode(user.saasMode === true);
       sessionStore.setAllowedAgents(user.allowedAgents
         ?? (user.enterpriseMode ? ENTERPRISE_AGENT_TYPES : AGENT_OPTIONS.map((agent) => agent.type)));
@@ -419,7 +419,7 @@ const AdministrationSubscriptions: Component = () => (
 );
 
 const OperatorManagementRoute: Component = () => {
-  const [user, setUser] = createSignal<{ email: string; role?: 'admin' | 'user' }>();
+  const [user, setUser] = createSignal<Pick<UserInfo, 'email' | 'role' | 'operatorsAvailable'>>();
   const owner = getOwner()!;
   const [loadError, setLoadError] = createSignal(false);
   const load = async () => {
@@ -427,11 +427,11 @@ const OperatorManagementRoute: Component = () => {
     try {
       const current = await getUser();
       if (isDisposed(owner)) return;
-      if (current.enterpriseMode !== true || (current.role !== 'admin' && current.operatorManagementEligible !== true)) {
+      if (current.operatorManagementEligible !== true || !(current.enterpriseMode || current.onboardingActive) || current.saasMode) {
         window.location.href = '/app/';
         return;
       }
-      setUser({ email: current.email, role: current.role });
+      setUser({ email: current.email, role: current.role, operatorsAvailable: current.operatorsAvailable === true });
     } catch (error) {
       if (isDisposed(owner)) return;
       if (error instanceof ApiError && (error.authRedirect || error.status === 401)) {
@@ -449,8 +449,8 @@ const OperatorManagementRoute: Component = () => {
     }>
       <Show when={user()} fallback={<PendingPage label="Loading operators..." />}>
         {(current) => <Show when={current().role === 'admin'}
-          fallback={<OperatorManagement userEmail={current().email} />}>
-          <AdministrationLayout><OperatorManagement userEmail={current().email} isAdmin /></AdministrationLayout>
+          fallback={<OperatorManagement userEmail={current().email} canUse={current().operatorsAvailable} />}>
+          <AdministrationLayout><OperatorManagement userEmail={current().email} canUse={current().operatorsAvailable} isAdmin /></AdministrationLayout>
         </Show>}
       </Show>
     </Show>

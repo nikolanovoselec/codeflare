@@ -25,7 +25,7 @@ const inferencePolicySchema = z.strictObject({
 
 // Use this package's Zod instance; shared metadata stays independent of backend dependencies.
 const dispatcherCapacityShape = Object.fromEntries(dispatcherCapacityKeys.map(key => [key,
-  (key === 'checkRunPageSize' ? z.number().int().positive().max(100) : z.number().int().positive().safe()).optional(),
+  z.number().int().positive().safe().optional(),
 ])) as { [K in DispatcherCapacityKey]: z.ZodOptional<z.ZodNumber> };
 const id = z.string().regex(/^[A-Za-z0-9_-]{1,128}$/);
 const revision = z.number().int().positive();
@@ -35,7 +35,6 @@ export const grantSchema = z.object({ users: z.array(z.string()).max(128),
 export const DEFAULT_DISPATCHER_OPERATION_LIMIT = 1024;
 export const MAX_DISPATCHER_OPERATION_LIMIT = Number.MAX_SAFE_INTEGER;
 export const DEFAULT_INFERENCE_REQUEST_BYTES = 1_048_576;
-export const DEFAULT_INFERENCE_ATTEMPT_LIMIT = 4;
 export const DEFAULT_SUBMISSION_ATTEMPT_LIMIT = 1024;
 export const MAX_INFERENCE_REQUEST_BYTES = Number.MAX_SAFE_INTEGER;
 export const DEFAULT_SOURCE_RESPONSE_BYTES = 1_048_576;
@@ -52,7 +51,6 @@ const summarySchema = z.object({ id, name: z.string().optional(), description: z
 const operatorSchema = summarySchema.extend({ revision, repositoryId: z.number().int().positive(),
   repositoryUrl: z.string(), managers: grantSchema, invokers: grantSchema,
   policy: policySchema.extend({ ...dispatcherCapacityShape, inferenceRequestBytes: z.number().int().positive().max(MAX_INFERENCE_REQUEST_BYTES).optional(),
-    inferenceAttemptLimit: z.number().int().positive().safe().optional(),
     submissionAttemptLimit: z.number().int().positive().safe().optional(),
     operationLimit: z.number().int().positive().max(MAX_DISPATCHER_OPERATION_LIMIT).optional(), loggingEnabled: z.boolean().optional() }),
   source: z.object({ kind: z.literal('github-release'), repositoryUrl: z.string(), repositoryId: z.number().int().positive(),
@@ -81,7 +79,10 @@ const releaseSchema = z.object({ id, operatorId: id, githubReleaseId: z.number()
 const installationSchema = z.object({ id, operatorId: id, name: z.string(), releaseId: id.nullable(), revision,
   enabled: z.boolean(), policy: policySchema.strip(), configuration: z.record(z.string(), z.json()).optional(),
   piReasoningOverride: z.enum(piReasoningLevels).optional() });
+const audienceSchema = grantSchema.extend({ mode: z.enum(['nobody', 'everyone', 'selected']) });
+const publicationSchema = z.object({ releaseId: id, revision, audience: audienceSchema });
 const detailSchema = z.object({ operator: operatorSchema, releases: z.array(releaseSchema),
+  catalog: z.object({ controlsRevision: z.number().int().nonnegative(), publications: z.array(publicationSchema).max(100) }).optional(),
   installations: z.array(installationSchema), grants: z.object({ managers: grantSchema, invokers: grantSchema }) });
 export type ManagementSummary = z.infer<typeof summarySchema>;
 export type ManagementRelease = z.infer<typeof releaseSchema>;
@@ -109,7 +110,7 @@ const manualInferenceSchema = z.strictObject({ source: z.enum(['pi-native', 'man
   .refine(value => value.status !== 'selected' || !!value.provider && !!value.model && value.reasoningLevel !== undefined
     && (value.source === 'pi-native' || !!value.routeId));
 export type ManualInference = z.infer<typeof manualInferenceSchema>;
-const choicesSchema = z.object({ inference: manualInferenceSchema.optional(), users: z.array(z.string()), groups: z.array(z.object({ issuer: z.string(), id: z.string() })),
+const choicesSchema = z.object({ allowGroups: z.boolean().optional(), canRegister: z.boolean().optional(), inference: manualInferenceSchema.optional(), users: z.array(z.string()), groups: z.array(z.object({ issuer: z.string(), id: z.string() })),
   unresolvedGroups: z.array(z.string()).default([]), capabilities: z.array(z.string()), resourceProfileIds: z.array(z.string()),
   ceiling: z.object({ capabilities: z.array(z.string()), resourceProfileIds: z.array(z.string()), sourceResponseBytes }),
   managedRoutes: z.array(z.strictObject({ id: policyRouteId, label: z.string().min(1).max(256),
@@ -118,16 +119,26 @@ const choicesSchema = z.object({ inference: manualInferenceSchema.optional(), us
 export type ManagementChoices = z.infer<typeof choicesSchema>;
 export const getManagementChoices = (installationId?: string) => request(
   `/options${installationId ? `?${new URLSearchParams({ installationId })}` : ''}`, choicesSchema);
-const accessSchema = z.object({ revision: z.number().int().nonnegative(), managers: grantSchema,
+const permissionsSchema = z.object({ use: audienceSchema, createPrivate: audienceSchema, schedule: audienceSchema, manageShared: audienceSchema });
+export type OperatorPermissions = z.infer<typeof permissionsSchema>;
+const sourceLimitsSchema = z.strictObject({ inference: z.boolean(), githubRead: z.boolean(), githubWrite: z.boolean(),
+  httpHosts: z.array(z.string()).max(128), portalTools: z.array(z.string()).max(32), r2: z.boolean(), automatic: z.boolean() });
+const capabilityLimitsSchema = z.strictObject({ private: sourceLimitsSchema, curated: sourceLimitsSchema });
+export type OperatorCapabilityLimits = z.infer<typeof capabilityLimitsSchema>;
+const accessSchema = z.object({ revision: z.number().int().nonnegative(), managers: grantSchema, permissions: permissionsSchema.optional(),
+  capabilityLimits: capabilityLimitsSchema.optional(), localCompilerCommit: z.string().regex(/^[a-f0-9]{40}$/).nullable().optional(),
   ceiling: z.object({ capabilities: z.array(z.string()).max(32), resourceProfileIds: z.array(z.string()).max(128), sourceResponseBytes }) });
 export type ManagementAccess = z.infer<typeof accessSchema>;
 export const getManagementAccess = () => request('/access', accessSchema);
 export const saveManagementAccess = (input: ManagementAccess) => request('/access', accessSchema, input);
 export const getManagedOperator = (operatorId: string) => request(`/operators/${segment(operatorId)}`, detailSchema);
+export const setCatalogPublication = (operatorId: string, command: {
+  revision: number; controlsRevision: number; publicationRevision: number; releaseId: string;
+  bundleDigest: string; manifestDigest: string; audience: OperatorPermissions['use'];
+}) => request(`/operators/${segment(operatorId)}/publication`, z.strictObject({ revision }), command);
 export const replaceOperatorSource = (operatorId: string, input: { revision: number; repositoryUrl: string; githubPat: string }) =>
   request(`/operators/${segment(operatorId)}/source`, operatorSchema, input);
-export interface GatewaySelection { operatorRevision: number; routeId: string | null; reasoningLevel: PiReasoningLevel | null }
-export const configureInstallation = (installationId: string, input: { revision: number; policy: ManagementPolicy; configuration: unknown; piReasoningOverride?: PiReasoningLevel; gatewaySelection?: GatewaySelection }) =>
+export const configureInstallation = (installationId: string, input: { revision: number; policy: ManagementPolicy; configuration: unknown; piReasoningOverride?: PiReasoningLevel }) =>
   request(`/installations/${segment(installationId)}/configure`, installationSchema, input);
 export const APPLICATION_RECOVERY_BATCH_SIZE = 64;
 const recoveryEntrySchema = z.strictObject({ key: z.string().min(1).max(1024), version: digest });
@@ -166,7 +177,7 @@ export const enableInstallation = (installationId: string, enabled: boolean, rev
   request(`/installations/${segment(installationId)}/enable`, installationSchema, { enabled, revision });
 export const saveOperatorGrants = (operatorId: string, input: { managers: ManagementGrant; invokers: ManagementGrant; revision: number }) =>
   request(`/operators/${segment(operatorId)}/grants`, operatorSchema, input);
-export const saveOperatorCapabilities = (operatorId: string, input: DispatcherCapacityPolicy & { capabilities: string[]; revision: number; inference?: ManagementPolicy['inference']; sourceResponseBytes?: number; inferenceRequestBytes?: number; operationLimit?: number; loggingEnabled?: boolean; inferenceAttemptLimit?: number; submissionAttemptLimit?: number }) =>
+export const saveOperatorCapabilities = (operatorId: string, input: DispatcherCapacityPolicy & { capabilities: string[]; revision: number; inference?: ManagementPolicy['inference']; sourceResponseBytes?: number; inferenceRequestBytes?: number; operationLimit?: number; loggingEnabled?: boolean; submissionAttemptLimit?: number }) =>
   request(`/operators/${segment(operatorId)}/capabilities`, operatorSchema, input);
 
 // Directed execution stays under the existing owner-scoped activity API.
@@ -176,7 +187,10 @@ function activityRequest<T>(suffix: string, schema: z.ZodType<T>, body?: unknown
     { credentials: 'same-origin', schema });
 }
 export const getOwnedActivities = () => activityRequest('', z.object({ items: z.array(operatorActivitySummarySchema).max(100) }));
-const installedOperatorSchema = z.strictObject({ id, operatorId: id, name: z.string().max(256),
+const installedOperatorSchema = z.strictObject({ id, operatorId: id, name: z.string().max(256), testActivityId: id.optional(),
+  origin: z.enum(['private', 'shared', 'catalog']).optional(), requestedCapabilities: z.array(z.string().max(128)).max(32).optional(),
+  trust: z.enum(['local-build', 'github-release']).optional(), repositoryUrl: z.string().max(2048).optional(),
+  restriction: z.enum(['inference', 'R2 storage', 'GitHub writes', 'MCP Portal tools', 'network requests']).optional(),
   installationName: z.string().max(256), version: z.string().max(256).nullable(), revision,
   enabled: z.boolean(), approved: z.boolean(), canInvoke: z.boolean(), canManage: z.boolean(),
   profile: z.enum(['conductor', 'dispatcher']), canActivateAutomaticRuns: z.boolean(),
@@ -185,16 +199,76 @@ const installedOperatorSchema = z.strictObject({ id, operatorId: id, name: z.str
   automaticRuns: z.boolean().nullable(), repetitionIntervalSeconds: z.number().int().positive().safe().nullable(),
   application: applicationDefinitionSchema.nullable().optional() });
 export type InstalledOperator = z.infer<typeof installedOperatorSchema>;
-export const listOperatorInstallations = (cursor: string | null = null) => activityRequest(
-  `/installations${cursor ? `?cursor=${segment(cursor)}` : ''}`,
-  z.strictObject({ items: z.array(installedOperatorSchema).max(5), cursor: id.nullable() }));
+const submissionFacts = z.strictObject({ version: z.string().max(256), name: z.string().max(256), description: z.string().max(4096),
+  source: z.enum(['local-build', 'github-release']), repositoryUrl: z.string().max(2048).nullable(), bundleDigest: digest, manifestDigest: digest,
+  permissions: z.array(z.string()), capabilities: z.array(z.string()), setup: z.array(z.string()), destinations: z.array(z.string()),
+  controlsRevision: revision, revision, valid: z.boolean(), feedback: z.string().max(2048).optional() });
+const submission = submissionFacts.extend({ releaseId: id, submissionRevision: z.number().int().nonnegative(),
+  status: z.enum(['draft', 'pending', 'changes', 'approved']), published: z.boolean() });
+const review = submissionFacts.extend({ id, operatorId: id, operatorRevision: revision, changes: z.array(z.string()),
+  status: z.enum(['pending', 'changes', 'approved']), publication: publicationSchema.nullable() });
+export type SubmissionReview = z.infer<typeof review>;
+type SubmissionPin = Pick<SubmissionReview, 'bundleDigest' | 'manifestDigest' | 'revision' | 'controlsRevision'>;
+export const getPrivateSubmission = (id: string) => activityRequest(`/installations/${segment(id)}/submission`, submission);
+export const submitPrivateRelease = (id: string, command: SubmissionPin & { releaseId: string; submissionRevision: number; description: string }) =>
+  activityRequest(`/installations/${segment(id)}/submission`, z.strictObject({ revision }), command);
+type GithubSubmissionPin = Pick<z.infer<typeof submission>, 'releaseId' | 'revision' | 'controlsRevision' | 'submissionRevision'>;
+const githubCandidate = submissionFacts.omit({ controlsRevision: true, revision: true, valid: true, feedback: true })
+  .extend({ source: z.literal('github-release'), repositoryUrl: z.string().min(1).max(2048), fingerprint: digest });
+export const checkGithubSubmission = (id: string, pin: GithubSubmissionPin) =>
+  activityRequest(`/installations/${segment(id)}/submission/github`, z.strictObject({ candidate: githubCandidate.nullable() }), { ...pin, action: 'check' });
+export const submitGithubSubmission = (id: string, command: GithubSubmissionPin & { fingerprint: string; description: string }) =>
+  activityRequest(`/installations/${segment(id)}/submission/github`, z.strictObject({ revision: z.literal(1) }), { ...command, action: 'submit' });
+export const listSubmissions = (cursor: string | null) => request(`/submissions${cursor ? `?cursor=${segment(cursor)}` : ''}`,
+  z.strictObject({ items: z.array(review).max(5), cursor: id.nullable() }));
+export const reviewSubmission = (id: string, command: SubmissionPin & ({ decision: 'approve' } | { decision: 'changes'; feedback: string })) =>
+  request(`/submissions/${segment(id)}`, z.strictObject({ revision }), command);
+const catalogCard = z.strictObject({ operatorId: id, releaseId: id, revision, controlsRevision: revision, publicationRevision: revision,
+  name: z.string().max(256), description: z.string().max(4096), version: z.string().max(256), bundleDigest: digest,
+  repositoryUrl: z.string().max(2048), permissions: z.array(z.string()), destinations: z.array(z.string()), setup: z.array(z.string()),
+  limits: z.strictObject({ automatic: z.boolean(), sourceResponseBytes: revision, operationLimit: revision, inferenceRequestBytes: revision.optional() }),
+  installed: z.strictObject({ id, revision, releaseId: z.union([id, z.literal('')]), version: z.string().max(256), permissions: z.array(z.string()) }).nullable() });
+export type CatalogCard = z.infer<typeof catalogCard>;
+export const listPublishedReleases = (search: string, cursor: string | null, release: string | null) => {
+  const params = new URLSearchParams(release ? { release } : { ...(search && { search }), ...(cursor && { cursor }) });
+  return activityRequest(`/catalog${params.size ? `?${params}` : ''}`,
+    z.strictObject({ items: z.array(catalogCard).max(5), cursor: id.nullable(), total: z.number().int().nonnegative() }));
+};
+export const activateCatalogRelease = (releaseId: string, command: Pick<CatalogCard, 'operatorId' | 'revision' | 'controlsRevision' | 'publicationRevision'>
+  & { replace?: { id: string; revision: number; reviewed: true } }) => activityRequest(`/catalog/${segment(releaseId)}/activate`,
+    z.strictObject({ id, revision, enabled: z.literal(false) }), command);
+export const listOperatorInstallations = (cursor: string | null = null, focus?: string) => activityRequest(
+  `/installations${focus ? `?focus=${segment(focus)}` : cursor ? `?cursor=${segment(cursor)}` : ''}`,
+  z.strictObject({ items: z.array(installedOperatorSchema).max(5), cursor: id.nullable(),
+    canImportGithub: z.boolean().optional(), canImportLocal: z.boolean().optional() }));
+const privateImportSchema = z.strictObject({ id, name: z.string().max(256), version: z.string().max(256),
+  trust: z.literal('local-build'), requestedCapabilities: z.array(z.string().max(128)).max(5) });
+const githubImportSchema = privateImportSchema.extend({ trust: z.literal('github-release'), repositoryUrl: z.string().max(2048) });
+export const importPrivateGithub = (repositoryUrl: string, signal: AbortSignal) =>
+  baseFetch<z.infer<typeof githubImportSchema>>(new URL('/api/operator-activities/packages/github', window.location.origin).href,
+    { method: 'POST', body: JSON.stringify({ repositoryUrl }), signal }, { credentials: 'same-origin', schema: githubImportSchema });
+export const installPrivatePackage = (files: File[], signal: AbortSignal) => {
+  const zip = files.length === 1 && files[0].name.toLowerCase().endsWith('.zip');
+  const form = new FormData();
+  if (!zip) for (const file of files) form.append(file.name, file, file.name);
+  return baseFetch<z.infer<typeof privateImportSchema>>(new URL('/api/operator-activities/packages', window.location.origin).href,
+    { method: 'POST', signal, body: zip ? files[0] : form, headers: zip ? { 'Content-Type': 'application/zip' } : {} },
+    { credentials: 'same-origin', schema: privateImportSchema });
+};
+const personalUpdate = z.strictObject({ revision, enabled: z.boolean() });
+export const getPersonalSettings = (installationId: string) => activityRequest(`/installations/${segment(installationId)}/settings`,
+  z.strictObject({ revision, configuration: z.record(z.string(), z.json()) }));
+export const savePersonalSettings = (installationId: string, revision: number, configuration: Record<string, unknown>) =>
+  activityRequest(`/installations/${segment(installationId)}/configure`, personalUpdate, { revision, configuration });
+export const enablePersonalInstallation = (installationId: string, revision: number, enabled: boolean) =>
+  activityRequest(`/installations/${segment(installationId)}/enable`, personalUpdate, { revision, enabled });
 export const getInstallationActivityPreview = (installationId: string) => activityRequest(`/installations/${segment(installationId)}/preview`,
-  z.object({ name: z.string(), description: z.string().optional(), version: z.string(), guidedAssessment: z.boolean(), requiresSourceHost: z.boolean(),
+  z.object({ name: z.string(), description: z.string().optional(), version: z.string(), revision: revision.optional(), guidedAssessment: z.boolean(),
     guidedMode: z.enum(['repository', 'legacy-pull-request']).nullable(), configuredRepository: z.string().max(201).optional(),
     inputSchema: z.record(z.string(), z.json()).optional(), application: applicationDefinitionSchema.nullable().optional() }));
-export const prepareInstallationActivity = (installationId: string, invocation: unknown, sourceSession?: { sessionId: string; sessionGeneration: number }) => activityRequest('',
+export const prepareInstallationActivity = (installationId: string, invocation: unknown, revision?: number) => activityRequest('',
   z.object({ activityId: id, startCapability: z.string().min(43).max(128), startExpiresAt: z.number() }),
-  { installationId, invocation, ...(sourceSession ? { sourceSession } : {}) });
+  { installationId, invocation, revision });
 export const startInstallationActivity = (activityId: string, capability: string) =>
   activityRequest(`/${segment(activityId)}/start`, z.object({ ok: z.literal(true) }), { capability });
 const activityDetailSchema = operatorActivitySummarySchema.strip().extend({ checkpoint: z.unknown(), result: z.unknown(),

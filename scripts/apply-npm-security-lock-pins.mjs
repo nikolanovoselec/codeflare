@@ -24,23 +24,23 @@ const DOMPURIFY_3_5_1 = Object.freeze({
   optionalDependencies: { "@types/trusted-types": "^2.0.7" }
 });
 
-const MINIMATCH_11_0_10 = Object.freeze({
-  version: "11.0.10",
-  resolved: "https://registry.npmjs.org/minimatch/-/minimatch-11.0.10.tgz",
-  integrity: "sha512-L3/cjhQ5E6lft0VCp/2mO3Ic74RnutKy3rz7iGwp/6w1hKcO262g2rbfacFyw6eBig5OdI0nu5PpuA0/WQs9Tw==",
+const MINIMATCH_11_0_31 = Object.freeze({
+  version: "11.0.31",
+  resolved: "https://registry.npmjs.org/minimatch/-/minimatch-11.0.31.tgz",
+  integrity: "sha512-0VVQGntbs5RFfnaw6ANgBB/l2Vxwxah4TK+yhXnTkpSpnQiBksd+msHqiZj3qhn3iTwZpFWTXZPfnOQCMTtcfA==",
   license: "BlueOak-1.0.0",
   dependencies: {
-    "@isaacs/nonrecursive-glob-match": "^1.1.0",
-    "brace-expansion": "^5.0.12"
+    "@isaacs/nonrecursive-glob-match": "^1.1.14",
+    "brace-expansion": "^5.1.6"
   },
   engines: { node: "20 || >=22" },
   funding: { url: "https://github.com/sponsors/isaacs" }
 });
 
-const NONRECURSIVE_GLOB_MATCH_1_1_0 = Object.freeze({
-  version: "1.1.0",
-  resolved: "https://registry.npmjs.org/@isaacs/nonrecursive-glob-match/-/nonrecursive-glob-match-1.1.0.tgz",
-  integrity: "sha512-GPm/Dbvk5RLmhRnxXIa7nTpK0xtl4E0wj0MslsuNiJ1FIROU+2+9lgUC/dgF7Ey4QCWhfEsgxilMRMCdHPfDfw==",
+const NONRECURSIVE_GLOB_MATCH_1_1_14 = Object.freeze({
+  version: "1.1.14",
+  resolved: "https://registry.npmjs.org/@isaacs/nonrecursive-glob-match/-/nonrecursive-glob-match-1.1.14.tgz",
+  integrity: "sha512-eqjzNmPw1AyLqUOgS+CPLPCYk05vmZ1yXZeUg+Mv0Fg2YTCtPWVT87/Mf9Ybmhdvp4MSpUQofsme45w6pj+p9Q==",
   license: "BlueOak-1.0.0"
 });
 
@@ -64,10 +64,10 @@ const UNDICI_8_14_1 = Object.freeze({
   }
 });
 
-const IP_ADDRESS_10_7_7 = Object.freeze({
-  version: "10.7.7",
-  resolved: "https://registry.npmjs.org/ip-address/-/ip-address-10.7.7.tgz",
-  integrity: "sha512-He15rAs4jip5AEAz7XM9L+S6Y8LBMIDj6YewbYuJfmDnOCKWb+3TLOGnHFBTAIW7wpm5ohtZ+Xyo5PEaG+O2vQ==",
+const IP_ADDRESS_10_7_8 = Object.freeze({
+  version: "10.7.8",
+  resolved: "https://registry.npmjs.org/ip-address/-/ip-address-10.7.8.tgz",
+  integrity: "sha512-+8FnKCMojco38ZaIPeXH3tuGvPugGeu9qn3047/yst8m7wfd4B9H4rXTi9rD3hRTIQqYEj8EAea0MpBHR0m6Lg==",
   license: "MIT",
   engines: {
     node: ">= 12"
@@ -111,14 +111,14 @@ function main() {
     } else if (/(?:^|\/)node_modules\/dompurify$/.test(packagePath) && metadata.version.startsWith('3.')) {
       securityPin = DOMPURIFY_3_5_1;
     } else if (/(?:^|\/)node_modules\/minimatch$/.test(packagePath) && metadata.version.startsWith('11.')) {
-      securityPin = MINIMATCH_11_0_10;
+      securityPin = MINIMATCH_11_0_31;
     } else if (hasMinimatch11 && /(?:^|\/)node_modules\/@isaacs\/nonrecursive-glob-match$/.test(packagePath) && metadata.version.startsWith('1.')) {
-      securityPin = NONRECURSIVE_GLOB_MATCH_1_1_0;
+      securityPin = NONRECURSIVE_GLOB_MATCH_1_1_14;
     } else if (packagePath === 'node_modules/undici' || packagePath.endsWith('/node_modules/undici')) {
       if (metadata.version.startsWith('7.')) securityPin = UNDICI_7_30_5;
       if (metadata.version.startsWith('8.')) securityPin = UNDICI_8_14_1;
     } else if (packagePath === 'node_modules/ip-address' || packagePath.endsWith('/node_modules/ip-address')) {
-      if (metadata.version.startsWith('10.')) securityPin = IP_ADDRESS_10_7_7;
+      if (metadata.version.startsWith('10.')) securityPin = IP_ADDRESS_10_7_8;
     }
 
     if (!securityPin || compareVersions(metadata.version, securityPin.version) >= 0) continue;

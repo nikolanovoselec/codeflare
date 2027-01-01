@@ -9,7 +9,7 @@ name: Bump Shadow Pins
 #   so no Dockerfile literal to bump)
 # - Herdr, zoxide, yazi, lazygit, silverbullet, code-server (GitHub release binaries pinned in Dockerfile; code-server also owns its embedded Code gitlink)
 # - Anthropic's official Claude Code Open VSX package (version + linux-x64 SHA-256 metadata)
-# - lock-backed image npm tools: agent CLIs, Bun, esbuild, context-mode,
+# - lock-backed image npm tools: agent CLIs, Bun, context-mode,
 #   and chrome-devtools-mcp
 # - uv versioned GitHub archive + authoritative SHA-256 digest
 # - browser-run-mcp: @modelcontextprotocol/sdk manifest + lock pin
@@ -1311,7 +1311,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        package: [bun, esbuild]
+        # The sidebar compiler is a build-only Dependabot pin, not a shared runtime tool.
+        package: [bun]
     env:
       PKG: ${{ matrix.package }}
     runs-on: ubuntu-24.04
@@ -2327,6 +2328,41 @@ jobs:
             exit 2
           fi
 
+      # Existing bump branches suppress publication, not compatibility checks.
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        if: matrix.pkg == '@earendil-works/pi-coding-agent' && steps.ver.outputs.skip != 'true'
+        with:
+          node-version: '22'
+
+      - name: Qualify Pi session previews
+        id: pi-preview
+        if: matrix.pkg == '@earendil-works/pi-coding-agent' && steps.ver.outputs.skip != 'true'
+        env:
+          CUR: ${{ steps.ver.outputs.current }}
+          LAT: ${{ steps.ver.outputs.latest }}
+        run: |
+          set -euo pipefail
+          phase='runtime preparation'
+          marker=$(cat /proc/sys/kernel/random/uuid)
+          finish_preview() {
+            local status=$?
+            printf '\n::%s::\n' "$marker"
+            if [[ "$status" != 0 ]]; then
+              printf '::error title=Pi CPU patch qualification failed::Pi %s blocked during %s. Check scripts/pi-session-preview.mjs, reviewed SDK and CLI hashes, and session-preview.test.mjs before updating the pin.\n' "$LAT" "$phase"
+            fi
+            exit "$status"
+          }
+          trap finish_preview EXIT
+          echo "::stop-commands::$marker"
+          node scripts/update-pi-runtime-artifacts.mjs "$CUR" "$LAT" 2>&1
+          phase='offline SDK and CLI preview tests'
+          image=$(awk '$1 == "FROM" && NF == 2 && $2 ~ /^mirror[.]gcr[.]io\/library\/node:/ { print $2 }' Dockerfile)
+          [[ "$image" =~ ^mirror\.gcr\.io/library/node:[^@[:space:]]+@sha256:[0-9a-f]{64}$ ]]
+          docker run --rm --init --network none --cap-drop=ALL --security-opt=no-new-privileges \
+            --user 1000:1000 --env HOME=/tmp --env PI_OFFLINE=1 \
+            --mount "type=bind,src=$GITHUB_WORKSPACE/preseed/agents/pi,dst=/pi,readonly" \
+            "$image" node --test /pi/test/session-preview.test.mjs 2>&1
+
       - name: Skip if a branch for this version already exists
         if: steps.ver.outputs.skip != 'true'
         id: branch
@@ -2357,9 +2393,7 @@ jobs:
           git config user.name "github-actions[bot]"
           git checkout -B "$BRANCH"
 
-          if [ "$PKG" = '@earendil-works/pi-coding-agent' ]; then
-            node scripts/update-pi-runtime-artifacts.mjs "$CUR" "$LAT"
-          else
+          if [ "$PKG" != '@earendil-works/pi-coding-agent' ]; then
             node scripts/update-npm-tool-manifests.mjs \
               preseed/npm-tools/package.json "$PKG" "$CUR" "$LAT"
             node scripts/regenerate-npm-package-lock.mjs preseed/npm-tools
@@ -2444,7 +2478,7 @@ jobs:
             --body "$BODY"
 
       - name: Report failed shadow pin
-        if: failure() && job.status == 'failure'
+        if: failure() && steps.pi-preview.outcome != 'failure'
         env:
           COMPONENT: ${{ matrix.pkg }}
           VERSION: ${{ steps.ver.outputs.latest }}

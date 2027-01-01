@@ -196,9 +196,14 @@ export const catalogue: Record<TourId, Tour> = {
       { id: 'new', target: 'switcher-new', title: 'Start another session', body: button => button.hasAttribute('aria-expanded')
         ? 'Open the choices, then choose an agent or shell to start its session.' : 'This starts a new Vibe Mode session immediately, without an agent picker.' },
       { id: 'choices', target: 'switcher-choices', title: 'Choose how to start', body: 'Select an available option to start the new session. The last-used label marks your previous choice.' },
-      { id: 'multiview', target: 'switcher-multiview', title: 'MultiView', body: button => button.parentElement?.querySelector('.session-dropdown__multiview-close')
-        ? 'Open the existing session grid. Use the adjacent close button to leave MultiView.'
-        : 'Select at least two eligible Code sessions, then launch MultiView to see them together. While selecting, a card changes the selection instead of switching sessions.' },
+      { id: 'multiview', target: 'switcher-multiview', title: 'MultiView', body: row => {
+        switch (row.dataset.mode) {
+          case 'current': return 'Choose a session to view it alone. The layout stays available until you choose Remove layout in MultiView options.';
+          case 'return': return 'Return to your saved layout here or use the MultiView shortcut beside the session name.';
+          case 'selecting': return 'Select at least two sessions, then choose Open. Cancel keeps your current view.';
+          default: return 'Start MultiView opens the two available sessions together. If more are available, choose which to show, then select Open.';
+        }
+      } },
       { id: 'card', target: 'switcher-card', title: 'Open a session', body: 'Choose a card to open a running workspace or resume a stopped one. The status dot helps distinguish them.' },
       { id: 'actions', target: 'session-actions', title: 'Manage this session', body: 'Open the three-dot menu to rename the session or review available stop and delete actions. Options depend on session status.' },
     ],
@@ -230,6 +235,8 @@ export const catalogue: Record<TourId, Tour> = {
         'Herdr manages terminal panes, splits and agent status instead of Codeflare tabs. Enabling it disables Vibe Mode. The terminal choice applies to newly started sessions.'),
       setting('session', 'fast-start', '#settings-fast-start', 'Fast Start',
         'Use preinstalled command-line tools for a faster start. Turn this off to allow updates during launch.'),
+      setting('session', 'strict-graph', '#settings-strict-graph', 'Strict Graph & Validation',
+        'From the next session start, keep tasks and dependencies fixed while Pi’s Validator is active. Pause Validator to change the task list.'),
       setting('session', 'notify', '#settings-agent-notifications', 'Agent notifications',
         'Get alerts on this device when an agent needs your attention. Your browser may ask for permission.'),
       setting('session', 'sync', '#settings-workspace-sync', 'Sync workspace files',

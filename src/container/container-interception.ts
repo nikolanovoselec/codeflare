@@ -33,6 +33,7 @@ import { getEnterpriseBrowserCreds } from '../lib/browser-render-token';
 import { browserOwnerReference } from './container-browser';
 import { getOrImportKey } from '../lib/kv-crypto';
 import type { OperatorPolicy } from '../operators/policy';
+import { operatorDeployment } from '../lib/operator-identity';
 import type { OperatorContainerProfile } from './operator-context';
 import type { JwtStampingAuthority, JwtStampingPolicy } from '../operators/jwt-stamping';
 import { D1SessionRepository } from '../lib/session-repository';
@@ -163,6 +164,7 @@ async function getNativeOperatorPiSession(host: InterceptionHost, ref: {
     || current.value.controlsRevision !== pinned.controlsRevision
     || current.value.release.bundleDigest !== pinned.release.bundleDigest) throw new ForbiddenError('Native operator installation changed');
   const authority = await openOperatorExecutionAccess(plan.executionContext, host.env);
+  if (!authority.accessJwt) throw new ForbiddenError('Native operator requires Enterprise Access');
   const human = await resolveOperatorGroupIdentity(authority.human, authority.accessJwt);
   if (!canInvokeOperator(human, current.value.operator) || await operatorOwnerKey(human) !== binding.ownerKey
     || human.email.toLowerCase() !== ref.email.toLowerCase()
@@ -447,7 +449,7 @@ async function resolveStrictEgress(
   };
 }
 
-/** Fixed parent authority lookup for configured services in an ordinary owner Host. */
+/** Ordinary-session private lifecycle and Enterprise Review applicability; no Dispatcher inference. */
 const ownerInferenceAuthority: InterceptorSpec = {
   mode: 'enterprise',
   resolve(host) {
@@ -456,7 +458,7 @@ const ownerInferenceAuthority: InterceptorSpec = {
     return { entrypoint: 'OperatorOwnerInferenceAuthority',
       props: { bucket: host._bucketName, sessionId: host._sessionId, email: host._userEmail },
       hosts: ['operator.internal'], mandatory: true,
-      wiredLog: 'Owner inference authority transport wired', failLog: 'Owner inference authority unavailable' };
+      wiredLog: 'Operator session transport wired', failLog: 'Operator session transport unavailable' };
   },
 };
 
@@ -527,7 +529,7 @@ export async function wireContainerInterception(host: InterceptionHost): Promise
   const enterprise = isEnterpriseMode(host.env);
   const registrations: InterceptorRegistration[] = [];
   for (const spec of CONTAINER_INTERCEPTION_REGISTRY) {
-    if ((spec.mode === 'enterprise') !== enterprise) continue;
+    if ((spec.mode === 'enterprise') !== enterprise && !(spec === ownerInferenceAuthority && operatorDeployment(host.env) === 'onboarding')) continue;
     const reg = await spec.resolve(host);
     if (reg) registrations.push(reg);
   }

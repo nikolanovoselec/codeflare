@@ -63,13 +63,19 @@ describe('terminalWorkspaceStore visible pane ownership', () => {
     expect(terminalWorkspaceStore.getMultiView()?.memberSessionIds).toEqual(['a', 'b', 'c', 'd']);
   });
 
-  it('REQ-TERM-012: MultiView excludes Vibe during creation and reconciliation', () => {
-    const code = [session('a'), session('b')];
-    const third = { ...session('c'), piSurface: 'chat' as const, effectivePiSurface: 'terminal' as const };
-    const vibe = { ...third, effectivePiSurface: 'chat' as const };
-    expect(terminalWorkspaceStore.createOrUpdateMultiView(['a', 'c'], [...code, vibe], 'desktop')).toBe(false);
-    expect(terminalWorkspaceStore.createOrUpdateMultiView(['a', 'b', 'c'], [...code, third], 'desktop')).toBe(true);
-    expect(terminalWorkspaceStore.reconcileMultiView([...code, vibe], 'desktop')?.memberSessionIds).toEqual(['a', 'b']);
+  it('REQ-TERM-012: MultiView retains Vibe and mixed members across surface changes', () => {
+    const chats = ['a', 'b', 'c', 'd'].map(id => ({ ...session(id), effectivePiSurface: 'chat' as const }));
+    const members = chats.map(row => row.id);
+    expect(terminalWorkspaceStore.createOrUpdateMultiView(['a', 'b'], chats, 'mobile')).toBe(false);
+    expect(terminalWorkspaceStore.createOrUpdateMultiView(members, chats, 'tablet')).toBe(false);
+    expect(terminalWorkspaceStore.createOrUpdateMultiView(['a', 'b'], chats, 'tablet')).toBe(true);
+    expect(terminalWorkspaceStore.createOrUpdateMultiView(members, chats, 'desktop')).toBe(true);
+    expect(terminalWorkspaceStore.openMultiView(chats)).toBe(true);
+    const mixed = [session('a'), ...chats.slice(1)];
+    expect(terminalWorkspaceStore.reconcileMultiView(mixed, 'desktop')?.memberSessionIds).toEqual(members);
+    expect(terminalWorkspaceStore.reconcileMultiView(chats, 'tablet')?.memberSessionIds).toEqual(['a', 'b']);
+    expect(terminalWorkspaceStore.reconcileMultiView(chats, 'mobile')).toBeNull();
+    expect(terminalWorkspaceStore.getVisiblePanes()).toEqual([]);
   });
 
   it('resolves mixed MultiView members by immutable terminal mode', () => {

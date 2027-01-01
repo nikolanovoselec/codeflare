@@ -1,8 +1,10 @@
 import { z } from 'zod';
+import type { ApplicationDecision, AssessmentOutcome } from '../../scripts/operator-package/dispatcher';
+export type { ApplicationDecision } from '../../scripts/operator-package/dispatcher';
 import type { ApplicationStateBinding } from './application-state';
 import type { VerifiedHumanAccessClaims } from '../lib/jwt';
 import type { OperatorDelegation, OperatorExecutionContext } from './execution-context';
-import type { ManagementAdmissionReceipt } from './registry';
+import type { ManagementAdmissionReceipt, OperatorSourceId } from './registry';
 
 /** The approved manifest selects the adapter, never a package ID or intent version. */
 export function hasApplicationWorkflow(manifestJson: string): boolean {
@@ -12,32 +14,26 @@ export function hasApplicationWorkflow(manifestJson: string): boolean {
     && 'controlVersion' in manifest.application && manifest.application.controlVersion === 1;
 }
 
-const message = z.union([
-  z.strictObject({ kind: z.literal('user'), body: z.string() }),
-  z.strictObject({ kind: z.literal('signal'), type: z.string().min(1), body: z.string(),
-    attributes: z.record(z.string(), z.string()).optional(), tagName: z.string().optional() }),
-]);
+const text = z.string().refine(value => value.trim().length > 0);
+const tools = z.array(z.strictObject({ name: z.string().regex(/^[a-zA-Z0-9_-]+$/).refine(name => name !== 'finish'),
+  description: text, input: z.literal('query').optional() })).refine(list => new Set(list.map(tool => tool.name)).size === list.length);
 const decision = z.discriminatedUnion('kind', [
-  z.strictObject({ kind: z.literal('dispatch'), checkpoint: z.json(), message, context: z.json() }),
+  z.strictObject({ kind: z.literal('dispatch'), checkpoint: z.json(), message: text, instructions: text, tools, context: z.json() }),
   z.strictObject({ kind: z.literal('complete'), checkpoint: z.json(), result: z.json() }),
 ]);
-export type ApplicationDecision = z.infer<typeof decision>;
-export type ApplicationValue = z.infer<ReturnType<typeof z.json>>;
-export type ApplicationSettlement = {
-  receipt: { submissionId: string; uid: string; acceptedAt: string; deduplicated?: true };
-} & ({ reply: { text: string; data: Record<string, ApplicationValue[]>;
-  metadata?: Record<string, ApplicationValue>; uid: string; submissionId: string } }
-  | { status: 'failed'; data: Record<string, ApplicationValue[]> });
+type ApplicationValue = z.infer<ReturnType<typeof z.json>>;
+/** Original input and configuration live in admission, the checkpoint in drive.
+ * Retain a proposal only until the next business decision consumes it. */
 export interface ApplicationWorkflow {
   version: 1;
-  /** Original public input, configuration and runtime settings, not refreshed on continuation. */
-  initialData: ApplicationValue;
-  checkpoint: ApplicationValue;
   delivery: { token: string; ordinal: number };
+  checkpointDigest: string;
   context: ApplicationValue;
-  /** Prepared before invoking the planner, and committed with its exact opaque response. */
-  idempotencyKey: string;
-  planned: boolean;
+  settlement?: AssessmentOutcome;
+  settlementDigest?: string;
+  completed?: true;
+  resultDigest?: string;
+  attention?: boolean;
 }
 
 export function parseApplicationDecision(value: unknown, byteLimit: number): ApplicationDecision {
@@ -46,7 +42,7 @@ export function parseApplicationDecision(value: unknown, byteLimit: number): App
   if (bytes(parsed.checkpoint) > byteLimit
     || bytes(parsed) > byteLimit + 64 * 1024
     || (parsed.kind === 'complete' ? bytes(parsed.result) > byteLimit
-      : bytes({ message: parsed.message, context: parsed.context }) > byteLimit)) {
+      : bytes({ message: parsed.message, instructions: parsed.instructions, tools: parsed.tools, context: parsed.context }) > byteLimit)) {
     throw new Error('Application decision exceeds admitted capacity');
   }
   return parsed;
@@ -59,7 +55,7 @@ export interface RuntimeApplicationStateBinding extends ApplicationStateBinding 
   human: VerifiedHumanAccessClaims;
   delegation?: OperatorDelegation;
   operatorId: string;
-  sourceRepositoryId: number;
+  sourceRepositoryId: OperatorSourceId;
   releaseId: string;
   bundleDigest: string;
   installationRevision: number;
@@ -70,7 +66,7 @@ export interface RuntimeApplicationStateBinding extends ApplicationStateBinding 
 }
 
 /** Registry-only target authority. Original input/layout comes from the actual
- * immutable admission record/legacy codec, never the requesting application. */
+ * immutable admission record, never the requesting application. */
 export interface ApplicationExecutionAuthority {
   version: 1;
   current: RuntimeApplicationStateBinding;
@@ -78,16 +74,14 @@ export interface ApplicationExecutionAuthority {
     activityId: string;
     installationId: string;
     operatorId: string;
-    sourceRepositoryId: number;
+    sourceRepositoryId: OperatorSourceId;
     ownerKey: string;
     owner: OperatorExecutionContext['owner'];
     invocationJson?: string;
-    /** Only the historical codec may select legacy binding/absent release pins. */
-    binding: 'legacy' | 'activity';
     /** Private Root claim origin, selected from the stored envelope, never its JSON value. */
-    delivery?: { submissionId: string; uid: string; deliveryDigest: string };
+    delivery?: ApplicationStateBinding['originDelivery'];
     generation?: number;
-    pins: null | { operatorRevision: number; installationRevision: number; controlsRevision: number;
+    pins: { operatorRevision: number; installationRevision: number; controlsRevision: number;
       releaseId: string; bundleDigest: string };
   };
   /** A successful null is proven absence. Errors/malformed records are not null. */
@@ -106,11 +100,11 @@ export type ApplicationCoordinationFacts = { status: 'safe'; outcome: 'completed
   | { status: 'held'; reason: string } | { status: 'unavailable' };
 export type ApplicationExecutionFacts = { status: 'unavailable' }
   | { status: 'delivery'; activityId: string; generation: number; releaseDigest: string; inputDigest: string;
-    terminalAt: number; sdkSubmissionId: string; settled: true; fenced: true;
+    terminalAt: number; settled: true; fenced: true;
     noExternalWrites: boolean; outcome: 'completed' | 'failed' }
   | { status: 'never-started'; activityId: string; proofVersion: string; retired: boolean }
   | { status: 'value'; activityId: string; generation: number; releaseDigest: string; inputDigest: string;
-    terminalAt: number; collected: true; settled: true; sdkSubmissionId: string; unknownEffects: false;
+    terminalAt: number; collected: true; settled: true; unknownEffects: false;
     /** Validated JSON, deliberately opaque across the native RPC boundary. */
     result: unknown; checkpoint: unknown };
 export type ApplicationExecutionRetirement = { status: 'retired'; activityId: string; proofVersion: string }

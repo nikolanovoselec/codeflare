@@ -4,6 +4,113 @@ Semantic changes to the specification. Git history captures diffs; this file cap
 
 Earlier history is retained in the [November archive](changes-archive-2026-11.md).
 
+## 2027-01-01
+
+- [REQ-OPERATOR-236](operators.md#req-operator-236-private-creator-submission): Let the original creator preview and submit a newer verified GitHub release for separate Catalog review without reimporting, replacing either copy or carrying over approval. Codeflare verifies the owner’s access to the original repository before each follow-up resubmission and preserves feedback if GitHub denies access or policy blocks the proposal but allows a replacement.
+
+- [REQ-OPERATOR-209](operators.md#req-operator-209-installed-schema-and-scheduling-safeguards): Keep keyboard focus and the text caret in nested Operator settings while editing, including when a schedule has an optional interval.
+- REQ-OPS-003, REQ-OPS-051: Run both Pi MCP suites with the same build-only compiler in PR checks and deployment. Reject leftover compiler dependencies in session images.
+
+- [REQ-AGENT-369](agents.md#req-agent-369-approved-local-check-setup): Failed or cancelled local check setup reports where to recover retained editor saves. A cleanup warning after successful setup leaves the project edits and tools usable.
+- REQ-AGENT-052, REQ-AGENT-157, REQ-AGENT-192, REQ-AGENT-354, [REQ-AGENT-369](agents.md#req-agent-369-approved-local-check-setup), REQ-OPS-051: Move optional safe-check tooling from the session image to project-aware preparation. Separate setup approval from tool selection, reuse compatible packages and allow configuration-only repairs without downloads. Disclose disk space and repository changes, default the managed questionnaire to Yes at five minutes, and keep downloads on the container’s ephemeral disk.
+
+- [REQ-AGENT-368](agents.md#req-agent-368-delegated-private-operator-delivery), [REQ-OPERATOR-238](operators.md#req-operator-238-owner-delegation-to-a-coding-session), [REQ-OPERATOR-233](operators.md#req-operator-233-private-package-installation-and-correction): Let Codeflare verify, register, install and safely correct an explicitly selected GitHub release without a local compiler grant or implicit runtime access to its repository.
+- [REQ-AGENT-052](agents.md#req-agent-052-pi-commit-attribution-and-local-build-hook-hardening), [REQ-AGENT-157](agents.md#req-agent-157-managed-local-check-delivery-policy), [REQ-AGENT-366](agents.md#req-agent-366-guided-dispatcher-authoring), [REQ-OPERATOR-220](operators.md#req-operator-220-deterministic-operator-package-compilation), [REQ-OPERATOR-233](operators.md#req-operator-233-private-package-installation-and-correction): Build and test a private Operator without Git in Vibe and Code. The managed compiler packages the tested source without executing project scripts; installation and repair check the selected digests.
+- [REQ-OPERATOR-086](operators.md#req-operator-086-dropdown-runs-and-installed-workspace), [REQ-OPERATOR-067](operators.md#req-operator-067-verified-catalog-identity-and-search): Retry a failed Catalog request without losing your search, page or selected release. If a release or page is unavailable, return to the list without activating anything.
+- [REQ-OPS-054](operations.md#req-ops-054-committed-npm-runtime-lock-integrity): Require `glob` ≥15.0.14 in the root and Pi Web locks so absolute ignore patterns work in roots containing literal backslashes and exclusions cover child paths (GHSA-hp5p-9wvv-f553, GHSA-c2rc-mfgr-7g6v, GHSA-ph72-6qx5-m2gq, GHSA-w4g8-mp59-hhc3). Check `minimatch` and its companion matcher in all four affected locks (GHSA-3924-r96c-gp9w, GHSA-p9q2-3w37-w9wr, GHSA-69rp-mmxg-f33g).
+
+- [REQ-OPERATOR-241](operators.md#req-operator-241-delegated-test-reconciliation), [REQ-OPERATOR-233](operators.md#req-operator-233-private-package-installation-and-correction): Distinguish safe output-schema failures from uncertain private tests. An external write anywhere in the run prevents definitive failure classification for a mismatched report. Retain the Activity without collecting invalid data; only a safe failure permits same-request correction and retest.
+- [REQ-OPERATOR-067](operators.md#req-operator-067-verified-catalog-identity-and-search), [REQ-OPERATOR-235](operators.md#req-operator-235-personal-catalog-activation): Filter eligible releases before counting or paging and validate cursors against the current result. Activation opens the exact disabled copy’s settings without starting work.
+- [REQ-OPERATOR-238](operators.md#req-operator-238-owner-delegation-to-a-coding-session): Failed or superseded panel requests cannot replay, and only a confirmed replacement displaces pending work. Conditional or owner-reserved steps do not authorize automatic testing; reporting empty results remains supported.
+
+## 2026-12-31
+
+- [REQ-AGENT-368](agents.md#req-agent-368-delegated-private-operator-delivery), [REQ-OPERATOR-238](operators.md#req-operator-238-owner-delegation-to-a-coding-session), [REQ-OPERATOR-241](operators.md#req-operator-241-delegated-test-reconciliation): With Enterprise Access or onboarding GitHub sign-in, eligible owners can ask their Code or Vibe agent to implement a working private Operator, install it, save settings, enable it, run a real test and inspect the result. Only a confirmed safe failure permits correction and retesting on the same request and installation; build-only stops before installation, scheduling needs separate owner consent and publication requires an administrator.
+
+- [REQ-OPERATOR-236](operators.md#req-operator-236-private-creator-submission), [REQ-OPERATOR-237](operators.md#req-operator-237-administrator-submission-review): Creators can submit an exact private GitHub or local package for administrator review and respond to feedback. Approval creates an isolated Catalog definition without publishing it, sharing the installation or granting management access.
+
+- REQ-OPERATOR-061/209/216, [REQ-OPERATOR-240](operators.md#req-operator-240-personal-schedule-consent): Eligible owners can start and stop personal schedules separately from manual enablement, while only administrators can activate central schedules. Timer delivery and protected actions recheck the original owner, current membership and automation policy.
+
+- REQ-OPERATOR-040/043/067/073/086/099/226, [REQ-OPERATOR-235](operators.md#req-operator-235-personal-catalog-activation): Add permission-filtered Catalog discovery, exact release links and explicit personal activation, upgrades and rollback. Reuse the owner settings form and keep manual and recurring execution separate.
+
+- REQ-OPERATOR-067, [REQ-OPERATOR-234](operators.md#req-operator-234-administrator-catalog-publication): Administrators choose an audience for each approved Dispatcher version backed by an enabled central installation or an exact submission approval. Changes to the audience restrict personal starts without changing central runner grants or personal pins.
+
+- REQ-OPERATOR-044/220, [REQ-OPERATOR-233](operators.md#req-operator-233-private-package-installation-and-correction): The private import picker verifies GitHub releases with the owner’s read connection, exact source compiler pin and approved workflow before creating a disabled personal copy. Uploaded builds remain a separate trust decision.
+
+- REQ-OPERATOR-044/220/233: Allow eligible creators to import reproducible Dispatcher builds as disabled personal copies under an administrator compiler policy. ZIPs and direct files have the same limits and never establish verified GitHub origin.
+
+- REQ-OPERATOR-027/043/057/086/099/226: Separate owner-bound Dispatcher copies from shared installations in My Operators. Require the reviewed personal revision for manual preparation and protect settings, results and exports by owner.
+
+- REQ-OPERATOR-014/068/101/224: Apply administrator-defined private and curated limits to package admission, protected operations, retained reads and schedules. Keep existing shared policies and transport restrictions intact.
+
+- REQ-OPERATOR-008/013/045/049: Separate Use, Create private, Schedule and Manage shared audiences under Administration → Operators → Access & Permissions. Check current permissions before owner reads, catalog pagination, scheduling and execution.
+
+- REQ-OPERATOR-007/075/100/102/105: Onboarding Dispatcher uses the execution owner’s saved Pi-native login, model and reasoning without Gateway fallback. Check declared GitHub write targets with the separately connected owner grant before activation.
+
+- REQ-AUTH-015/021 and REQ-OPERATOR-001/003/013/027/040/045/049: Guided Setup explains separate Operator permissions, with navigation based on verified access and revocation checks during protected work. Onboarding requires the original app-owned GitHub session for Dispatcher and grants no group or Conductor authority; Enterprise requires Access and neither mode accepts the other’s credential.
+
+- REQ-AGENT-366: Route recurring review requests to private application authoring, not one-off PR work. Link the same verified Dispatcher client in starter tests and ship only business logic for either deployment mode.
+
+- REQ-OPERATOR-062/220/230: Supply the versioned application client inside the private Worker. Reserve its module name, keep authority in the parent and journal exact owner-approved portal calls as effects.
+
+- REQ-OPERATOR-043/061, [REQ-OPERATOR-239](operators.md#req-operator-239-personal-installation-coordination): Separate owner-bound Dispatcher installations from central management, counts and admission. Keep private checkpoints installation-local while preserving explicit cross-run coordination and outstanding write protection.
+
+- REQ-TERM-013/018: Start the only eligible pair directly or choose sessions with separate Open and Cancel controls. The switcher shows the current grid and its members; restore the layout and focus in one tap or remove only the layout from MultiView options.
+
+- REQ-OPERATOR-232 AC1–4: Preserve only GitHub’s explicit branch-protection absence signal for authorized Dispatcher reads. Repeated message or status fields and reflected credentials remain opaque on the original read and replay, including JSON-escaped keys and values.
+- REQ-OPS-020 AC6: Bump Shadow Pins rejects newer Pi releases that fail runtime preparation or the offline SDK and CLI preview checks, even when a bump branch already exists.
+- REQ-AGENT-367 AC1–5: Avoid repeated history walks for unchanged Pi 1.12.0 tool-turn previews in the SDK and CLI, including trimmed histories. Reject unreviewed runtime bytes and let queued Code input render without adding a handler or changing extension decisions.
+
+- REQ-AGENT-019/353, REQ-SESSION-008: Strict Graph & Validation is an opt-in default applied at the next Code or Vibe session start. While Validator is active, lock the task list and dependencies without blocking start, completion or Validator reopening.
+
+- REQ-AGENT-132/171: After five unanswered minutes, Code and Vibe revalidate the review target and launch review, never mark it complete. Cancellation and abort still take no action.
+
+- REQ-ENTERPRISE-324, REQ-AGENT-274/320: Preserve Gateway names and route identity in Pi Web’s split composer, keep narrow labels on one line and suppress the optional Relays beta panel after restore.
+
+- REQ-AGENT-111/355: Keep Loop available with deferred foreground task access and preserve review pauses across failed Goal edits.
+- REQ-AGENT-335/336: Keep compaction repairs on the authorized route and preserve historical anchor deltas after reload.
+
+- REQ-OPS-054: Raise the minimatch security floor to 11.0.25 in the root, Pi, shared tools and Pi Web locks to prevent excessive CPU use during pattern compilation.
+
+- REQ-TERM-012/013/017: MultiView now accepts Vibe sessions alone or alongside Code. It uses each session’s own surface and fills the workspace with the existing tablet and desktop limits.
+
+- REQ-TERM-064: Settings → Appearance can expand Vibe and Code to the full window immediately. The switch starts off; phones, tiling and MultiView still fill the workspace.
+
+- REQ-AGENT-311/REQ-SESSION-004: switching back to Code still works after more than twelve hours in Vibe. If the primary terminal is already gone, Chat stays open with the current turn, draft, Enter preference and workflow labels intact.
+
+- REQ-AGENT-366: Pi recommends operator authoring rather than Browser Run for a denied Dispatcher run, including when it searches skills alone.
+
+## 2026-12-30
+
+- REQ-OPERATOR-016/085/231: the Activity list shows a confirmed abort without requiring the owner to open the run. Failed assessments remain visible after a write is reconciled, even with logging off.
+
+- REQ-OPERATOR-047: Pi streams new content without resending the growing answer or showing tool arguments before they arrive. Credential checks span fragments.
+
+- REQ-AGENT-316: on return to Vibe, Tasks & Graphs, Validator, Loop and Goal get fresh state even if the old connection never reported a disconnect. Chat stays open with its unsent draft.
+
+- REQ-AGENT-323: returning to a short Vibe transcript resumes earlier pages after an interrupted read, even at the same viewport size. A settled foreground failure still needs a manual retry.
+
+- REQ-OPERATOR-097/102: retained GET evidence requires current destination restrictions and a fresh owner or delegated administrator check after the lookup. Only a Pi-native default requires a saved built-in model; managed defaults still use the configured Gateway route.
+
+- REQ-AGENT-095/189/190/207/295/366: deliver one portable Dispatcher authoring route and a copyable, read-only release brief. Separate the Operators tutorial from concrete work, delegate the operator brief before website questions, and exercise an independent adaptation and immutable acquisition without live writes.
+
+- REQ-OPERATOR-090/091/213/231: move the encrypted Dispatcher staging queue to the Activity. One drain verifies matching owner archive bytes and the locator before deleting staging. Passive summaries read the staged, missing and acknowledgement counts directly; a later verification cannot erase an earlier gap. The journal alone controls execution and retries.
+
+- REQ-OPERATOR-030/044/046/061/107/210/213/220/225/230: admit only application-only Dispatcher v3 packages. Save, enablement and schedule activation are separate. Remove connection setup, installed callbacks, publication, alias recovery and per-install provisioning. Preserve the existing shared migration history, release pins, current-owner checks, protected archive verification and unresolved-effect fences. Live retirement is separate.
+
+- REQ-OPERATOR-007/047/058/075/096/102/209: use the execution owner’s exact Codeflare default, with separate stable-ID grants and verified routing labels. Check setup before enabling without inference or OAuth refresh. Remove the installation picker, approval-expanding save and Host execution/observation fallback. Preserve Conductor and ordinary Pi.
+
+- REQ-OPERATOR-063/076–084/095/108/223/231: explain the original run from Activity transitions, verified Flue receipts and the operation journal. Retire installed producer, seal and readiness observers, private facet SQL and offsets. Keep a first failure and its predecessor with logging off. Separate settlement, unresolved effects, collection, platform evidence and protected archive acknowledgements.
+
+- REQ-OPERATOR-048/062/092/104/106: one Activity continuation owns business decisions. Reattach to the exact Flue 3 assessment; a lost acknowledgement and an interrupted read have distinct recovery rules. Cancellation fences before withdrawal.
+- REQ-OPERATOR-098/211/227/230: commit one validated report after complete accounting, including failed-final and no-work cases. Attribute a consumer’s writes to the original claim. Owner GETs cannot resume work. Remove retired intent4 receipt reconstruction (041); 085 no longer infers release from successful completion.
+
+- REQ-OPERATOR-229 supersedes trusted per-installation hosting for new Dispatchers. Customer code runs only in fresh private Workers; Codeflare owns stock Flue 3 and binds each assessment to one named object, request and local submission. REQ-OPERATOR-004, REQ-ENTERPRISE-016 and REQ-AGENT-229 retain attributed routing and denial boundaries.
+- REQ-OPERATOR-230 specifies application-only acquisition, explicit repeat scheduling and immutable reporting even on final assessment failure. Old callbacks and timers cannot restart work. REQ-OPERATOR-231 requires one-action passive diagnosis even with capture off, including tool transport failures after a successful read.
+- REQ-OPERATOR-047/094/100/102/218/222: bind each generation to the original delivery and profile in the Activity journal. Distinguish zero-send failures from uncertain sends, return terminal Pi events rather than vendor bytes, and reject installed credential callbacks. Only the owner’s metadata object can rotate credentials under current egress policy.
+- REQ-OPERATOR-004/007/229: the parent authorizes and records external operations once, keeps credentials out of application code and enforces the same egress policy during token renewal and model calls. Multiple reads remain separately verifiable after recovery.
+- REQ-AGENT-189/207/366 add guided operator authoring, a portable release-brief starter and Operators discovery.
+
 ## 2026-12-29
 
 - REQ-AGENT-365 AC1–2: Offer Terminal choices as soon as the user types `/loop` or `/validator`, without changing bare status commands.

@@ -7,18 +7,42 @@ import { dirname, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { patchPiNativeModelDisplay } from './patch-pi-native-model-display.mjs';
 
-// Both reviewed archives have identical SDK dispatch bytes. Limit the bundle
-// changes to those same four calls, not e.g. completion, clipboard or installs.
-const chunks = { '1.8.0': 'F5RK6SS3', '1.10.0': 'A6IMDCBN' };
+// Pi 1.11 changes shell discovery and file lookup, not the four spawn sites.
+// Admit each release's exact SDK bytes, never a mix of reviewed versions.
+const sharedHashes = {
+  'exec.js': '7301c1656cc47bcadc9211c757cec2268940d9f250e51e50935795835469646b',
+  'tools/bash.js': '5ab52ebac7060b2cd239de12830f1dd882a55771846f2e397b424458762645e1',
+  'tools/find.js': '97dd507d15d0cb6b789ff1edfa792a672213015af3ebf56b9e7cc6fc39571190',
+  'tools/grep.js': '99187a58f9aeae86c70889f7beeb0e8a516d831c87fe7068def84dc068ead922',
+};
+const reviewedVersions = {
+  '1.8.0': { chunk: 'F5RK6SS3', hashes: sharedHashes },
+  '1.10.0': { chunk: 'A6IMDCBN', hashes: sharedHashes },
+  '1.11.0': {
+    chunk: 'MQWENWES',
+    hashes: {
+      'exec.js': sharedHashes['exec.js'],
+      'tools/bash.js': '08a167b0602cdce1d8b4f48bf4581ec7ca1e2fc019fb0846ad86e74f7989a54d',
+      'tools/find.js': 'bf8105047a9b47c6b8fb991507031069ba49f379b8fa85fb7ba4b75dd81b3f8e',
+      'tools/grep.js': '0b6c32476d121e7c04a61e329578bcca1aaded7ac7ce2334fc697aaa31216925',
+    },
+  },
+  '1.12.0': {
+    chunk: 'I52WLI6L',
+    hashes: {
+      'exec.js': sharedHashes['exec.js'],
+      'tools/bash.js': '07c0e2c592f3509dfe5a401395e5bf081a4a7ceb6ff8b6e2fbffe0be6b19117d',
+      'tools/find.js': 'bf8105047a9b47c6b8fb991507031069ba49f379b8fa85fb7ba4b75dd81b3f8e',
+      'tools/grep.js': '0b6c32476d121e7c04a61e329578bcca1aaded7ac7ce2334fc697aaa31216925',
+    },
+  },
+};
+// Limit the bundle changes to these calls, not completion, clipboard or installs.
 const tools = [
-  ['exec.js', '7301c1656cc47bcadc9211c757cec2268940d9f250e51e50935795835469646b',
-    'command, args', 'spawn'],
-  ['tools/bash.js', '5ab52ebac7060b2cd239de12830f1dd882a55771846f2e397b424458762645e1',
-    'shellConfig.shell, transport === "argv" ? [...shellConfig.args, command] : shellConfig.args', 'spawn2'],
-  ['tools/find.js', '97dd507d15d0cb6b789ff1edfa792a672213015af3ebf56b9e7cc6fc39571190',
-    'fdPath, args', 'spawn3'],
-  ['tools/grep.js', '99187a58f9aeae86c70889f7beeb0e8a516d831c87fe7068def84dc068ead922',
-    'rgPath, args', 'spawn4'],
+  ['exec.js', 'command, args', 'spawn'],
+  ['tools/bash.js', 'shellConfig.shell, transport === "argv" ? [...shellConfig.args, command] : shellConfig.args', 'spawn2'],
+  ['tools/find.js', 'fdPath, args', 'spawn3'],
+  ['tools/grep.js', 'rgPath, args', 'spawn4'],
 ];
 
 // GNU nice execs in place: keep the child's PID, group, stdio and cancellation
@@ -55,10 +79,11 @@ export function patchPiToolPriority(root) {
   };
   const manifest = read('package.json');
   const { name, version } = JSON.parse(manifest);
-  if (name !== '@earendil-works/pi-coding-agent' || !Object.hasOwn(chunks, version)) {
+  if (name !== '@earendil-works/pi-coding-agent' || !Object.hasOwn(reviewedVersions, version)) {
     throw new Error('Pi tool priority requires a reviewed Pi version');
   }
-  const bundle = `dist/bundle/chunks/chunk-${chunks[version]}.js`;
+  const { chunk, hashes } = reviewedVersions[version];
+  const bundle = `dist/bundle/chunks/chunk-${chunk}.js`;
   const bundled = read(bundle);
   const prepared = bundled.startsWith(helper);
   const pending = new Map();
@@ -66,11 +91,11 @@ export function patchPiToolPriority(root) {
     if (prepared !== source.startsWith(helper)) throw new Error(`Partial Pi tool priority patch: ${path}`);
     return prepared ? transform(source.slice(helper.length), anchors, true, path) : source;
   }
-  for (const [file, hash, args] of tools) {
+  for (const [file, args] of tools) {
     const path = `dist/core/${file}`;
     const anchors = [invocation('spawn', args)];
     const source = original(read(path), anchors, path);
-    if (createHash('sha256').update(source).digest('hex') !== hash) throw new Error(`Pi SDK source drift: ${path}`);
+    if (createHash('sha256').update(source).digest('hex') !== hashes[file]) throw new Error(`Pi SDK source drift: ${path}`);
     pending.set(path, helper + transform(source, anchors, false, path));
   }
 
@@ -79,8 +104,9 @@ export function patchPiToolPriority(root) {
   // the live package, or write one target before all have passed admission.
   const stage = mkdtempSync(join(tmpdir(), 'pi-priority-'));
   try {
-    const anchors = tools.map(([, , args, spawn]) => invocation(spawn, args.replaceAll(' ', '')));
-    const display = [bundle, 'dist/core/agent-session.js', 'dist/modes/interactive/interactive-mode.js',
+    const anchors = tools.map(([, args, spawn]) => invocation(spawn, args.replaceAll(' ', '')));
+    const display = [bundle, 'dist/core/agent-session.js', ...(version === '1.12.0' ? ['dist/core/session-manager.js'] : []),
+      'dist/modes/interactive/interactive-mode.js',
       'dist/modes/interactive/components/model-selector.js', 'dist/modes/interactive/components/settings-selector.js'];
     writeFileSync(join(stage, 'package.json'), manifest);
     for (const path of display) {

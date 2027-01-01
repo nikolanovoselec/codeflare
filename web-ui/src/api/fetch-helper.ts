@@ -66,7 +66,7 @@ export async function baseFetch<T>(
     redirect: 'manual',
     headers: {
       'X-Requested-With': 'XMLHttpRequest',
-      ...(init.body !== undefined ? { 'Content-Type': 'application/json' } : {}),
+      ...(init.body !== undefined && !(init.body instanceof FormData) ? { 'Content-Type': 'application/json' } : {}),
       ...init.headers,
     },
   });

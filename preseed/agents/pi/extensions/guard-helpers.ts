@@ -98,7 +98,7 @@ const CONTROL_WORDS = new Set(["if", "then", "elif", "else", "fi", "while", "unt
  * This is intentionally a boundary parser, not a shell evaluator: authoritative
  * repository and PR state still decide whether a parsed candidate matters.
  */
-export function executableShellCommands(command: string, preserveEmptyOperands = false): string[][] {
+export function executableShellCommands(command: string, preserveEmptyOperands = false, redirects: "keep" | "omit" = "keep"): string[][] {
   const commands: string[][] = [];
 
   const scan = (source: string): void => {
@@ -107,8 +107,17 @@ export function executableShellCommands(command: string, preserveEmptyOperands =
     let quoted = false;
     let commandPosition = true;
     let prefix = false;
+    let redirectTarget = false;
+    let redirectQuoted = false;
+    const parameterQuotes: boolean[] = [];
 
     const finishWord = () => {
+      if (redirectTarget) {
+        redirectTarget = false;
+        word = "";
+        quoted = false;
+        return;
+      }
       if (!word && !(preserveEmptyOperands && quoted && !commandPosition)) {
         quoted = false;
         return;
@@ -161,7 +170,14 @@ export function executableShellCommands(command: string, preserveEmptyOperands =
 
     for (let index = 0; index < source.length; index += 1) {
       const char = source[index] ?? "";
-      if (char === "'") {
+      // A quoted redirect can contain a default with its own quote pairs.
+      // Keep using the normal substitution scanner, but never split that word.
+      if (redirectTarget && char === '"') {
+        redirectQuoted = !redirectQuoted;
+        continue;
+      }
+      // Apostrophes in a double-quoted default are data, not shell quotes.
+      if (char === "'" && !redirectQuoted && !parameterQuotes.includes(true)) {
         quoted = true;
         for (index += 1; index < source.length && source[index] !== "'"; index += 1) word += source[index] ?? "";
         continue;
@@ -187,6 +203,32 @@ export function executableShellCommands(command: string, preserveEmptyOperands =
         if (end === -1) break;
         scan(source.slice(index + 1, end));
         index = end;
+        continue;
+      }
+      // A diagnostic in ${name:?message} belongs to the redirect, not argv.
+      // Quotes, escapes and executable substitutions were handled above.
+      if (redirectTarget) {
+        if (char === "$" && source[index + 1] === "{") {
+          parameterQuotes.push(redirectQuoted);
+          redirectQuoted = false;
+          index++;
+          continue;
+        }
+        if (redirectQuoted) continue;
+        if (parameterQuotes.length) {
+          if (char === "}") redirectQuoted = parameterQuotes.pop()!;
+          continue;
+        }
+        if (char === "{" || char === "}") continue;
+      }
+      // Build checks need argv without redirections. Consume the target as one
+      // shell word through the same quote, escape and substitution handling.
+      if (redirects === "omit" && (char === "<" || char === ">" || (char === "&" && source[index + 1] === ">"))) {
+        if (char !== "&" && !quoted && /^\d+$/u.test(word)) word = "";
+        finishWord();
+        const operator = /^(?:&>>?|>>|[<>]&|>\||<>|<<<|<<-?|[<>])[ \t]*/u.exec(source.slice(index))!;
+        index += operator[0].length - 1;
+        redirectTarget = true;
         continue;
       }
       // `&` is control syntax on its own, but is part of a descriptor
@@ -371,7 +413,7 @@ export function isLocalBuildCommand(command: string): boolean {
   if (/\b(?:exec|execSync|execFile|execFileSync|spawn|spawnSync|system|Popen)\s*\(/u.test(command)
     && (/\b(npm|pnpm|yarn|bun)\s+(run\s+)?(build|test|lint|typecheck|dev)\b/u.test(command)
       || /\b(pytest|vitest|go\s+test|swift\s+test|cargo\s+test|tsc|eslint|oxlint|prettier|shellcheck|actionlint|wrangler\s+dev)\b/u.test(command))) return true;
-  return executableShellCommands(command).some((words) => {
+  return executableShellCommands(command, false, "omit").some((words) => {
     if (isDirectManagedCheck(words)) return true;
     const executable = shellCommandExecutable(words);
     if (!executable) return false;
@@ -385,7 +427,7 @@ export function isLocalBuildCommand(command: string): boolean {
     if (["pytest", "vitest", "tsc", "eslint", "oxlint", "prettier"].includes(binary)) return true;
     if (["npm", "pnpm", "yarn", "bun"].includes(binary)) {
       const operation = args[0] === "run" ? args[1] : args[0];
-      return /^(?:build|test|lint|typecheck|dev)\b/u.test(operation ?? "")
+      return /^(?:build|test|lint|typecheck|dev|package)\b/u.test(operation ?? "")
         || LOCAL_CHECK_RUNNER.test(operation ?? "")
         || (["exec", "dlx", "x"].includes(args[0] ?? "") && isLocalBuildCommand(args.slice(1).join(" ")));
     }
@@ -429,7 +471,8 @@ export function isLocalBuildCommand(command: string): boolean {
         }
         if (valueOptions.includes(option ?? "")) entrypointIndex += 1;
       }
-      return LOCAL_CHECK_RUNNER.test(args[entrypointIndex]?.split("/").at(-1) ?? "");
+      const entry = args[entrypointIndex]?.split("/").at(-1) ?? "";
+      return LOCAL_CHECK_RUNNER.test(entry) || (binary === "node" && ["package.mjs", "private-build.mjs"].includes(entry));
     }
     // Metadata/data arguments are inert; substitutions were already parsed as
     // their own commands. Do not grant the same exemption to unknown wrappers.

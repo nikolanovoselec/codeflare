@@ -837,18 +837,21 @@ Security requirements for authentication enforcement, credential isolation, encr
 
 **Constraints:**
 
-- Read deployment-wide policy directly from KV, never session configuration; [REQ-ENTERPRISE-310](setup.md#req-enterprise-310-configure-strict-gateway-egress) owns Setup writes and prefill.
-- [Hermes uploads](memory.md#req-mem-042-retain-ten-recent-session-memory-stores) use their own write fence regardless of strict mode. <!-- @impl: src/container/container-interception.ts::wireContainerInterception --> <!-- @test: src/__tests__/container/session-stop.test.ts (REQ-MEM-042 AC6: a fresh Advanced launch writes through its configured R2 transport (strict %s)) -->
-- Per-host LLM/GitHub precede the transparent catch-all; SDK denied/allowed-host precedence stays unchanged.
-- Customer Gateway policies remain authoritative and unmodified.
-- Own R2 and eligible own-account APIs bypass `EGRESS`; Browser namespace descendants require Gateway or refuse, but bare namespace roots are not excluded by the selector ([AD86](../../documentation/decisions/README.md#ad86-platform-native-cloudflare-primitives-bypass-strict-gateway-egress-only-direct-internet-egress-takes-cf1network)). <!-- @impl: src/lib/controller-egress.ts::isAccountScopedDestination -->
-- Browser namespace exclusion grants no administrator authority.
+- Read deployment policy directly from KV, not sessions; [REQ-ENTERPRISE-310](setup.md#req-enterprise-310-configure-strict-gateway-egress) owns Setup writes/prefill.
+- [Hermes uploads](memory.md#req-mem-042-retain-ten-recent-session-memory-stores) always retain independent write fencing. <!-- @impl: src/container/container-interception.ts::wireContainerInterception --> <!-- @test: src/__tests__/container/session-stop.test.ts (REQ-MEM-042 AC6: a fresh Advanced launch writes through its configured R2 transport (strict %s)) -->
+- LLM/GitHub interceptors precede catch-all; preserve SDK deny/allow precedence.
+- Customer Gateway policies remain authoritative and unchanged.
+- Dispatcher children never have direct outbound.
+- Authorized parents reuse Codeflare’s destination selector, host-specific credentials and exemptions through retries and refreshes.
+- Exemptions grant no permissions. <!-- @test: src/__tests__/operators/dispatcher-protected-tools.test.ts (REQ-OPERATOR-004/062: Dispatcher caller authority and routing) -->
+- Own R2 and eligible own-account APIs bypass `EGRESS`; Browser namespace descendants, unlike bare roots, require Gateway or refusal ([AD86](../../documentation/decisions/README.md#ad86-platform-native-cloudflare-primitives-bypass-strict-gateway-egress-only-direct-internet-egress-takes-cf1network)). <!-- @impl: src/lib/controller-egress.ts::isAccountScopedDestination -->
+- Browser exclusions grant no administrator authority.
 - Unknown/other accounts use Gateway.
-- LLM remains direct; GitHub/other external destinations require `EGRESS`.
-- Commit Workers VPC `EGRESS` commented out; inject through `deploy.yml` only when `ENTERPRISE_MODE=active`; default/fork/test deployments remain unaffected; unavailable egress fails closed.
-- Strict-mode platform egress permits only mediated HTTP/HTTPS on ports 80/443 and platform-controlled DNS.
-- Strict-mode raw TCP/UDP internet egress is denied beyond container control.
-- `EGRESS` carries HTTP, HTTPS and WebSockets; retain the fresh-socket bridge ([REQ-ENTERPRISE-023](#req-enterprise-023-strict-gateway-egress-controller-transport)).
+- LLM stays direct; GitHub/other external destinations require `EGRESS`.
+- Keep VPC `EGRESS` commented; only `deploy.yml` injects for `ENTERPRISE_MODE=active`, preserving default/fork/test deployments and failing closed when unavailable.
+- Strict mode allows only mediated HTTP/HTTPS (80/443) and platform DNS.
+- Platform controls block strict-mode raw TCP/UDP internet egress beyond containers.
+- Preserve `EGRESS` HTTP/HTTPS/WebSockets and fresh-socket bridging ([REQ-ENTERPRISE-023](#req-enterprise-023-strict-gateway-egress-controller-transport)).
 
 **Priority:** P2
 
@@ -856,7 +859,7 @@ Security requirements for authentication enforcement, credential isolation, encr
 
 **Verification:** Automated: [controller-egress.test.ts](../../src/__tests__/lib/controller-egress.test.ts), [enterprise-llm.test.ts](../../src/__tests__/container/enterprise-llm.test.ts), [github-interceptor.test.ts](../../src/__tests__/github-interceptor.test.ts)
 
-**Status:** Implemented
+**Status:** Planned
 
 ---
 

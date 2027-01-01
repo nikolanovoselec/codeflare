@@ -140,7 +140,8 @@ describe('shared agent seed compiler', () => {
           assert.ok(!skills.some(skill => skill.name === 'hermes-memory'));
         }
         for (const query of ['shellcheck', 'ShellCheck', 'actionlint', 'lint GitHub Actions workflows', 'local lint', 'Vitest', 'Node tests', 'syntax check',
-          'parse YAML', 'parse JSON', 'shell-syntax', 'ts-syntax', 'oxlint', 'eslint', 'prettier', 'biome check', 'lock-consistency', 'pi-preseed', 'node-test']) {
+          'parse YAML', 'parse JSON', 'shell-syntax', 'ts-syntax', 'oxlint', 'eslint', 'prettier', 'biome check', 'lock-consistency', 'pi-preseed', 'node-test', 'operator-build',
+          'missing test dependencies', 'safe local test setup']) {
           assert.deepEqual(recommend(query)?.nextAction, {
             action: 'read-skill', path: join(root, 'skills/safe-local-checks/SKILL.md'),
           }, `${mode}: ${query}`);
@@ -159,9 +160,72 @@ describe('shared agent seed compiler', () => {
         assert.equal(recommend('watch CI checks')?.name, 'ci-monitoring');
         assert.equal(recommend('open pull request')?.name, 'pr-workflow');
         assert.equal(recommend('tool:actionlint'), undefined);
+
+        for (const query of [
+          'skill:operator-authoring',
+          'Build a Codeflare operator for invoice triage',
+          'Create an hourly Renovate PR reviewer for my repository',
+          'Build a private Dispatcher for an onboarding user',
+          'Can my Enterprise operator use a connected MCP portal?',
+          'Update my Dispatcher to skip prereleases',
+          'Connect an existing operator to Codeflare',
+          'Diagnose a denied Dispatcher run',
+          'Could a Dispatcher give me a digest of stable releases every 24 hours?',
+        ]) {
+          for (const match of [recommend(query), search(query.replace(/^skill:/, ''))[0]]) {
+            assert.deepEqual(match?.nextAction, {
+              action: 'read-skill', path: join(root, 'skills/operator-authoring/SKILL.md'),
+            }, `${mode}: ${query}`);
+          }
+        }
+        // Skill-only search excludes registered tools from term frequencies.
+        assert.deepEqual(search('Diagnose a denied Dispatcher run')[0]?.nextAction, {
+          action: 'read-skill', path: join(root, 'skills/operator-authoring/SKILL.md'),
+        }, mode);
+        if (mode === 'advanced') assert.equal(search('Diagnose Browser Run navigation')[0]?.name, 'browser-run');
+        assert.equal(recommend('Create a website for my bakery')?.name, 'ship', mode);
+        for (const query of ['Build a Kubernetes operator for my cluster', 'Run the existing Review operator on this PR',
+          'Review this Renovate PR', 'Configure Renovate to open PRs every hour']) {
+          assert.notEqual(recommend(query)?.name, 'operator-authoring', `${mode}: ${query}`);
+        }
       }
     } finally {
       await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('projects one operator router and its private branches in both modes', async () => {
+    const { compileAgentSeed } = await import(coreUrl);
+    const { documents } = await compileAgentSeed({ rootDir: repoRoot });
+    const roots = ['.claude', '.codex', '.config/opencode', '.gemini', '.pi/agent'];
+    const paths = ['SKILL.md', 'references/brief.md', 'references/contract.md', 'templates/release-brief.md',
+      'references/verify.md', 'references/connect.md', 'references/diagnose.md'];
+    const expected = roots.flatMap(root => paths.map(path => `${root}/skills/operator-authoring/${path}`)).sort();
+    const pi = JSON.parse(await readFile(join(repoRoot, 'preseed/agents/pi/manifest.json'), 'utf8'));
+    assert.deepEqual(Object.keys(pi).filter(key => key.startsWith('skills/operator-authoring/')), []);
+    for (const mode of ['default', 'advanced']) {
+      const delivered = documents.filter(doc => doc.modes.includes(mode) && doc.key.includes('/skills/operator-authoring/'));
+      assert.deepEqual(delivered.map(doc => doc.key).sort(), expected, mode);
+      for (const doc of delivered) assert.ok(doc.content.trim(), `${mode}: ${doc.key}`);
+    }
+  });
+
+  it('preserves the first fourteen tour destinations and appends Operators', async () => {
+    const { compileAgentSeed } = await import(coreUrl);
+    const { documents } = await compileAgentSeed({ rootDir: repoRoot });
+    const destinations = ['sdd', 'boundary-reviews', 'curation', 'durable-ephemeral', 'terminals', 'browser-ide',
+      'zero-trust', 'interceptors', 'secure-web-gateway', 'mcp-portals', 'ai-gateway', 'browser-run',
+      'agentic-primitives', 'design', 'operators'];
+    // The published menu is a content contract. Only a Pi session can establish which pages a reply loads.
+    for (const mode of ['default', 'advanced']) {
+      const pages = new Map(documents.filter(doc => doc.modes.includes(mode)).map(doc => [doc.key, doc.content]));
+      for (const root of ['.claude', '.codex', '.config/opencode', '.gemini', '.pi/agent']) {
+        const tour = `${root}/skills/codeflare-capabilities/`;
+        const routes = pages.get(`${tour}SKILL.md`).match(/^\d+\. `references\/[^`]+\.md`$/gm);
+        assert.deepEqual(routes, destinations.map((name, i) => `${i + 1}. \`references/${name}.md\``), `${mode}: ${root}`);
+        assert.match(pages.get(`${tour}references/overview.md`), /^15\. Operators$/m);
+        for (const name of destinations) assert.ok(pages.get(`${tour}references/${name}.md`)?.trim(), `${mode}: ${root}/${name}`);
+      }
     }
   });
 

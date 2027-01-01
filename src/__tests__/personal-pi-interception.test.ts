@@ -14,6 +14,30 @@ import { prepareOperatorActivity } from '../operators/orchestrator';
 const owner = { bucket: 'owner-bucket', sessionId: 'ownersession1', user: 'owner@example.test', generation: 1 };
 const issuer = 'https://personal-pi.cloudflareaccess.com';
 afterEach(() => vi.restoreAllMocks());
+
+it.each(['onboarding', 'cancelled', 'expired', 'default', 'saas', 'managed'])(
+  'REQ-OPERATOR-007: private Dispatcher forwarding enforces native-only ownership: %s', async kind => {
+    const scope = { activityId: 'app-run', generation: 1, operationId: `model-${'a'.repeat(64)}`, profileDigest: 'b'.repeat(64) };
+    const stop = new AbortController();
+    const sent: string[] = [];
+    const env = { ONBOARDING_LANDING_PAGE: kind === 'default' ? undefined : 'active', SAAS_MODE: kind === 'saas' ? 'active' : undefined,
+      OAUTH_CLIENT_ID: 'app', OAUTH_JWT_SECRET: 'fixture-only', KV: createMockKV(),
+      OPERATOR_ACTIVITY: { getByName: () => ({ dispatcherModelEgressCurrent: async () => {
+        if (kind === 'cancelled') stop.abort();
+        return kind === 'expired' ? null : { source: 'pi-native', profileDigest: scope.profileDigest };
+      } }) }, EGRESS: { fetch: async (req: Request) => {
+        sent.push(req.url); expect(req.headers.get('authorization')).toBe('Bearer owner-pi');
+        expect(req.headers.has('cf-access-jwt-assertion')).toBe(false);
+        return new Response('native');
+      } } } as unknown as Env;
+    const props = kind === 'managed' ? { operatorInference: { dispatcher: scope } } : { strict: true, operatorDispatcherNative: scope };
+    const llm = new LlmInterceptor({ props } as unknown as ExecutionContext, env);
+    const url = 'https://api.openai.com/v1/responses';
+    const response = await llm.fetch(new Request(url, { method: 'POST', body: '{}', signal: stop.signal,
+      headers: { authorization: 'Bearer owner-pi', 'cf-access-jwt-assertion': 'must-strip' } }));
+    expect(response.status).toBe(kind === 'onboarding' ? 200 : 403);
+    expect(sent).toEqual(kind === 'onboarding' ? [url] : []);
+  });
 function fixture(strict = false, operator = false) {
   const kv = createMockKV();
   const policy = (permission: boolean) => kv._set(SETUP_KEYS.GROUP_ROUTING, { Engineering: { routes: [], defaultRoute: '', reasoning: 'off', allowPersonalPiProviders: permission } });
@@ -356,8 +380,8 @@ it('REQ-ENTERPRISE-088 AC5: an unbound native request cannot borrow the legacy g
 
 
 it('REQ-OPERATOR-007: native Responses accepts only the admitted provider-specific Astra effort', async () => {
-  const model = 'gpt-6.3-astra';
-  const accepts = (provider: string, reasoningLevel: string, effort: string) => {
+  // This catalog model maps Codex minimal → low, while OpenAI disallows minimal.
+  const accepts = (provider: string, reasoningLevel: string, effort: string, model = 'gpt-6.2-astra') => {
     const url = provider === 'openai-codex' ? 'https://chatgpt.com/backend-api/codex/responses' : 'https://api.openai.com/v1/responses';
     const request = new Request(url, { method: 'POST', body: JSON.stringify({ model, reasoning: { effort } }) });
     return validateNativePiEgress(request, { provider, model, reasoningLevel }, 1024);
@@ -368,6 +392,7 @@ it('REQ-OPERATOR-007: native Responses accepts only the admitted provider-specif
   expect(await accepts('openai-codex', 'off', 'none')).toBe(false);
   expect(await accepts('openai', 'minimal', 'low')).toBe(false);
   expect(await accepts('openai', 'low', 'low')).toBe(true);
+  expect(await accepts('openai-codex', 'minimal', 'low', 'not-an-available-model')).toBe(false);
 });
 
 it('REQ-ENTERPRISE-091 AC1: native Operator wire uses derived owner auth only while its parent generation and owner are current', async () => {
@@ -443,7 +468,7 @@ it('REQ-ENTERPRISE-091 AC1: native Operator wire uses derived owner auth only wh
   expect(f.requests).toHaveLength(1);
 });
 
-it.each(['already-stopped', 'during-authorization', 'dispatcher-source'] as const)(
+it.each(['already-stopped', 'during-authorization', 'dispatcher-source', 'onboarding-credential'] as const)(
   'REQ-OPERATOR-058/047: actual Conductor parent grant refuses %s without broadening or retiring original authority', async when => {
     const f = fixture();
     const deadline = Date.now() + 60_000;
@@ -500,6 +525,12 @@ it.each(['already-stopped', 'during-authorization', 'dispatcher-source'] as cons
       expect(plan.authFailure).toBeUndefined();
       expect(f.requests).toEqual([]);
       expect(f.egressRequests).toEqual([]);
+      return;
+    }
+    if (when === 'onboarding-credential') {
+      vi.mocked(execution.openOperatorExecutionAccess).mockResolvedValueOnce({ human: f.human, sessionJwt: 'app-only' });
+      await expect(getPersonalPiSession(host, ref)).rejects.toMatchObject({ statusCode: 403 });
+      expect(await getPersonalPiSession(host, ref)).toEqual({ generation: 1, groups: ['Engineering'] });
       return;
     }
     if (when === 'already-stopped') plan.authFailure = failure;
@@ -770,8 +801,12 @@ function dispatcherSourcePreparation(f: ReturnType<typeof fixture>, host = f.hos
       invokers: { users: [owner.user], groups: [] }, policy: { capabilities: ['fetch', 'inference'] } },
     installation: { id: 'source-install', revision: 1, enabled: true, releaseId: 'source-release',
       configurationJson: '{}', policy: { capabilities: ['fetch', 'inference'], resourceProfileId: null } },
-    release: { id: 'source-release', bundleDigest: 'a'.repeat(64) },
-    manifestJson: JSON.stringify({ id: 'renovate-dispatcher', profile: 'dispatcher', intentVersion: '2' }) };
+    release: { id: 'source-release', applicationVersion: 3, bundleDigest: 'a'.repeat(64) },
+    manifestJson: JSON.stringify({ id: 'renovate-dispatcher', profile: 'dispatcher', intentVersion: '2',
+      application: { controlVersion: 1 }, outputSchema: { type: 'object' }, inputSchema: {
+        type: 'object', additionalProperties: false, required: ['repository', 'pullRequest'],
+        properties: { repository: { type: 'string' }, pullRequest: { type: 'integer', minimum: 1 } },
+      } }) };
   f.env.ENCRYPTION_KEY = btoa('s'.repeat(32));
   vi.spyOn(access, 'resolveBucketName').mockResolvedValue(owner.bucket);
   f.env.CONTAINER = { getByName: () => ({
@@ -787,8 +822,8 @@ function dispatcherSourcePreparation(f: ReturnType<typeof fixture>, host = f.hos
       },
     } } as unknown as NonNullable<Env['OPERATOR_ACTIVITY']>;
   const sourceSession = { sessionId: owner.sessionId, sessionGeneration: 1 };
-  const prepare = () => prepareOperatorActivity({ installationId: 'source-install',
-    invocation: { repository: 'owner/repo', pullRequest: 17 }, sourceSession },
+  const prepare = (withSession = false) => prepareOperatorActivity({ installationId: 'source-install',
+    invocation: { repository: 'owner/repo', pullRequest: 17 }, ...(withSession ? { sourceSession } : {}) },
   { human: f.human, accessJwt: 'synthetic-sealed-assertion' }, f.env);
   return { prepare, prepared, sourceSession };
 }
@@ -840,7 +875,7 @@ it.each([0, -1, 1.5, Number.MAX_SAFE_INTEGER + 1])(
     const f = fixture();
     const source = dispatcherSourcePreparation(f);
     source.sourceSession.sessionGeneration = generation;
-    await expect(source.prepare()).rejects.toMatchObject({ statusCode: 400 });
+    await expect(source.prepare(true)).rejects.toMatchObject({ statusCode: 400 });
     expect(source.prepared).toEqual([]);
   });
 
@@ -848,6 +883,7 @@ it('REQ-OPERATOR-058/047: AC1 caller source generation cannot bind or broaden in
   const f = fixture();
   const source = dispatcherSourcePreparation(f);
   source.sourceSession.sessionGeneration = 2;
+  await expect(source.prepare(true)).rejects.toMatchObject({ statusCode: 400 });
   expect(await getPersonalPiSession(f.host, { bucket: owner.bucket, sessionId: owner.sessionId, email: owner.user }, true))
     .toEqual({ generation: 1, groups: ['Engineering'] });
   const result = await source.prepare();

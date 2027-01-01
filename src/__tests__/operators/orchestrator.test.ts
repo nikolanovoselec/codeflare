@@ -241,7 +241,7 @@ describe('REQ-OPERATOR-016/061: opaque application preparation', () => {
         invokers: { users: [claims.email], groups: [] } }, release: { id: 'release', bundleDigest: 'a'.repeat(64) },
       manifestJson: JSON.stringify({ schemaVersion: 1, interfaceVersion: 1, id: 'renovate-dispatcher',
         name: 'Opaque application', description: 'Application-owned input and configuration',
-        coreVersion: '1', profile: 'dispatcher', intentVersion, inputSchema: { type: 'object' },
+        coreVersion: '1', profile: 'dispatcher', intentVersion, inputSchema: {}, outputSchema: { type: 'object' },
         application: { controlVersion: 1 }, requiredCapabilities: ['fetch'],
         artifact: { path: '/operator-bundle.json', sha256: 'a'.repeat(64) } }) };
     const host = { ...encryption, OPERATOR_REGISTRY: { getByName: () => ({
@@ -251,18 +251,34 @@ describe('REQ-OPERATOR-016/061: opaque application preparation', () => {
     } as unknown as Env;
     return { prepared, host, selection };
   }
-  it('REQ-OPERATOR-016 AC2 /061 AC3/7: shared preparation carries the exact prospective reservation and current management pins', async () => {
+  it('REQ-OPERATOR-099: a private manual run cannot use a different owner or changed configuration after review', async () => {
+    const f = configured();
+    const { operatorOwnerKey } = await import('../../operators/browser-activity');
+    const personalOwnerKey = await operatorOwnerKey(claims);
+    Object.assign(f.selection.installation, { personalOwnerKey, revision: 3 });
+    const start = (revision?: number) => prepareOperatorActivity({ installationId: 'configured-install', invocation: {}, revision },
+      { human: claims, accessJwt: 'private.jwt' }, f.host);
+    await expect(start()).rejects.toMatchObject({ statusCode: 409 });
+    await expect(start(2)).rejects.toMatchObject({ statusCode: 409 });
+    Object.assign(f.selection.installation, { personalOwnerKey: 'b'.repeat(64) });
+    await expect(start(3)).rejects.toMatchObject({ statusCode: 404 });
+    expect(f.prepared).toEqual([]);
+    Object.assign(f.selection.installation, { personalOwnerKey });
+    await start(3);
+    expect(f.prepared).toMatchObject([{ intent: { expectedInstallationRevision: 3 } }]);
+  });
+  it('REQ-OPERATOR-016 AC2 /061 AC3/7: shared preparation carries the exact scheduler reservation and current management pins', async () => {
     const f = configured();
     f.selection.controlsRevision = 13;
     f.selection.installation.revision = 7;
     f.selection.operator.revision = 11;
-    const reserved = 'reserved-prospective-activity';
+    const reserved = 'reserved-timer-activity';
     const accepted: Array<{ intent: OperatorActivityPreparation; executionContext: OperatorExecutionContext;
       invocationJson: string; boundary: BoundaryActivityBinding | undefined; prospectiveAdmissionId: string | undefined }> = [];
     f.host.OPERATOR_ACTIVITY = { getByName: (id: string) => ({ prepareAuthorized: async (
       intent: OperatorActivityPreparation, executionContext: OperatorExecutionContext, invocationJson: string,
       boundary?: BoundaryActivityBinding, prospectiveAdmissionId?: string) => {
-      if (id !== reserved || intent.activityId !== reserved || prospectiveAdmissionId !== reserved) {
+      if (id !== reserved || intent.activityId !== reserved) {
         return { ok: false, reason: 'admission-denied' };
       }
       accepted.push({ intent, executionContext, invocationJson, boundary, prospectiveAdmissionId });
@@ -270,7 +286,7 @@ describe('REQ-OPERATOR-016/061: opaque application preparation', () => {
     } }) } as never;
     const result = await prepareOperatorActivity({ installationId: 'configured-install', invocation: {} },
       { human: claims, accessJwt: 'private.jwt' }, f.host, { activityId: reserved,
-        prospectiveAdmissionId: reserved, expectedManagement: { controlsRevision: 13, installationRevision: 7,
+        expectedManagement: { controlsRevision: 13, installationRevision: 7,
           operatorRevision: 11, releaseId: 'release', bundleDigest: 'a'.repeat(64) } });
     expect(result.activityId).toBe(reserved);
     expect(accepted).toEqual([{ intent: expect.objectContaining({ activityId: reserved,
@@ -279,7 +295,7 @@ describe('REQ-OPERATOR-016/061: opaque application preparation', () => {
       intentDigest: await createOperatorIntentDigest('renovate-dispatcher', reserved, '{}') }),
     executionContext: expect.objectContaining({ activityId: reserved, operatorId: 'renovate-dispatcher',
       artifactDigest: 'a'.repeat(64), expiresAt: claims.expiresAt }), invocationJson: '{}',
-    boundary: undefined, prospectiveAdmissionId: reserved }]);
+    boundary: undefined, prospectiveAdmissionId: undefined }]);
     expect(result.startExpiresAt).toBeLessThanOrEqual(claims.expiresAt * 1000);
   });
 
@@ -318,6 +334,17 @@ describe('REQ-OPERATOR-016/061: opaque application preparation', () => {
         expect(f.prepared).toEqual([]);
       }
     });
+
+  it('refuses inputs outside the approved application schema before reserving an Activity', async () => {
+    const f = configured();
+    f.selection.manifestJson = JSON.stringify({ ...JSON.parse(f.selection.manifestJson),
+      inputSchema: { type: 'object', additionalProperties: false, properties: { ticket: { type: 'integer' } } } });
+    for (const invocation of [{ ticket: '9' }, { ticket: 9, owner: 'forged' }]) {
+      await expect(prepareOperatorActivity({ installationId: 'configured-install', invocation },
+        { human: claims, accessJwt: 'private.jwt' }, f.host)).rejects.toMatchObject({ statusCode: 400 });
+    }
+    expect(f.prepared).toEqual([]);
+  });
 
   it.each([{}, { repository: 'acme/updates' }, { repository: 'other/repo' },
     { repository: '' }, { repository: 'https://github.com/acme/updates' },
@@ -373,7 +400,8 @@ describe('REQ-OPERATOR-058: session-independent managed Dispatcher preparation',
       installation: { id: 'source-install', revision: 1, releaseId: 'release', enabled: true,
         configurationJson: '{}', policy: { capabilities: installationCapabilities, resourceProfileId: null } },
       release: { id: 'release', bundleDigest: 'a'.repeat(64) },
-      manifestJson: JSON.stringify({ id: 'renovate-dispatcher', profile: 'dispatcher', intentVersion: '2' }) };
+      manifestJson: JSON.stringify({ id: 'renovate-dispatcher', profile: 'dispatcher', intentVersion: '2',
+        application: { controlVersion: 1 }, inputSchema: { type: 'object' }, outputSchema: { type: 'object' } }) };
     const host = { ...encryption,
       OPERATOR_REGISTRY: { getByName: () => ({ resolveManagementExecution: async () => ({ ok: true, value: selection }) }) },
       OPERATOR_ACTIVITY: { getByName: () => ({ prepareAuthorized: async (intent: { activityId: string }, _context: unknown, invocation: string) => {
@@ -383,9 +411,9 @@ describe('REQ-OPERATOR-058: session-independent managed Dispatcher preparation',
     return { host, prepared, selection };
   }
 
-  it.each([{}, { sourceSession: undefined }])('REQ-OPERATOR-058: AC1 absent source %j permits independent managed inference preparation', async source => {
+  it('REQ-OPERATOR-058: AC1 absent source permits independent managed inference preparation', async () => {
     const f = managed();
-    const result = await prepareOperatorActivity({ installationId: 'source-install', invocation: { repository: 'owner/repo', pullRequest: 17 }, ...source },
+    const result = await prepareOperatorActivity({ installationId: 'source-install', invocation: { repository: 'owner/repo', pullRequest: 17 } },
       { human: claims, accessJwt: 'private.jwt' }, f.host);
     expect(f.prepared).toEqual([{ activityId: result.activityId, invocation: { repository: 'owner/repo', pullRequest: 17 } }]);
     expect(result.startCapability).toMatch(/^[A-Za-z0-9_-]{43}$/);
@@ -400,9 +428,11 @@ describe('REQ-OPERATOR-058: session-independent managed Dispatcher preparation',
     expect(f.prepared).toEqual([{ activityId: result.activityId, invocation }]);
     expect(result.startCapability).toMatch(/^[A-Za-z0-9_-]{43}$/);
     const original = structuredClone(f.prepared);
-    f.selection.operator.invokers.users = [];
     await expect(prepareOperatorActivity({ installationId: 'source-install', invocation,
       sourceSession: invocation.sourceSession }, { human: claims, accessJwt: 'private.jwt' }, f.host))
+      .rejects.toMatchObject({ statusCode: 400 });
+    f.selection.operator.invokers.users = [];
+    await expect(prepareOperatorActivity({ installationId: 'source-install', invocation }, { human: claims, accessJwt: 'private.jwt' }, f.host))
       .rejects.toMatchObject({ statusCode: 404 });
     expect(f.prepared).toEqual(original);
   });

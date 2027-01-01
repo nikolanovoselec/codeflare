@@ -38,7 +38,7 @@ import { PiSurfaceSchema, type Env, type ManagedResourcePolicy, type PiSurface, 
 import { PI_WEB_REQUEST_ID, piWebDiagnosticId, piWebDiagnosticKind, piWebDiagnosticOperation, piWebTransportEvidence } from './pi-web-diagnostics';
 import { isPiWebEligible, isPiWebPath, isPiWebStopRequest, matchesPiWebGeneration, PI_WEB_FAILURE_HEADER, PI_WEB_GENERATION_HEADER, PI_MODE_RECEIPT_PATH, PiModeReceiptSchema, piWebAppPrefix, piWebSessionId } from './pi-web';
 import type { PiDefaultSource } from '../lib/personal-pi-policy';
-import { getContainerId, type OperatorLoggingContext, type PiWebReadAuthority } from '../lib/container-helpers';
+import { getContainerId, type PiWebReadAuthority } from '../lib/container-helpers';
 import { readBoundedResponse } from '../lib/bounded-stream';
 import { getR2Config } from '../lib/r2-config';
 import { readCachedScopedR2Token } from '../lib/r2-admin';
@@ -233,6 +233,7 @@ export class container extends Container<Env> implements ContainerEnvState {
   _workspaceSyncEnabled: boolean = false;
   _syncPolicyMode: import('../lib/sync-policy').SyncPolicyMode = 'exclude';
   _fastStartEnabled: boolean = true;
+  _strictGraphValidation = false;
   _tabConfig: TabConfig[] | null = null;
   _githubToken: string | null = null;
   _cloudflareApiToken: string | null = null;
@@ -762,6 +763,7 @@ export class container extends Container<Env> implements ContainerEnvState {
       if (typeof storedFastStartEnabled === 'boolean') {
         this._fastStartEnabled = storedFastStartEnabled;
       }
+      this._strictGraphValidation = await this.ctx.storage.get<boolean>('strictGraphValidation') === true;
       this._tabConfig = await this.ctx.storage.get<TabConfig[]>('tabConfig') || null;
       const storedSessionWorkspace = await this.ctx.storage.get<SessionWorkspace>('sessionWorkspace');
       this._sessionWorkspace = storedSessionWorkspace === 'vscode' ? 'vscode' : 'terminal';
@@ -1280,7 +1282,7 @@ export class container extends Container<Env> implements ContainerEnvState {
   }
 
   /** Owner metadata only: request-owned Root authority; never starts a container. */
-  async dispatcherSdkCredentials(scope: SdkStorageScope, body: unknown,
+  async dispatcherSdkCredentials(scope: SdkStorageScope,
     authority: SdkCredentialAuthority): Promise<DispatcherSdkCredentialResult> {
     try {
       if (!scope || typeof scope.bucket !== 'string' || !/^[a-z0-9][a-z0-9.-]{1,62}$/.test(scope.bucket)
@@ -1289,7 +1291,8 @@ export class container extends Container<Env> implements ContainerEnvState {
         || await this.ctx.storage.get<string>('bucketOwnerEmail') !== scope.email) {
         throw new DispatcherSdkStorageError(403);
       }
-      const provider = body && typeof body === 'object' && 'providerId' in body ? String(body.providerId) : '';
+      const provider = scope.provider;
+      if (typeof provider !== 'string' || !provider || provider.length > 512) throw new DispatcherSdkStorageError(403);
       const prior = this.#sdkCredentialQueues.get(provider) ?? Promise.resolve();
       let release!: () => void;
       const pending = new Promise<void>(resolve => { release = resolve; });
@@ -1297,7 +1300,7 @@ export class container extends Container<Env> implements ContainerEnvState {
       let modification: Promise<unknown> = Promise.resolve();
       try {
         await prior;
-        return { ok: true, value: await handleDispatcherSdkCredentials(this.ctx.storage, this.env, scope, body, authority,
+        return { ok: true, value: await handleDispatcherSdkCredentials(this.ctx.storage, this.env, scope, authority,
           pending => { modification = pending; }) };
       } finally {
         // getAuth may return on abort while SDK's 15s refresh still runs.
@@ -1364,11 +1367,11 @@ export class container extends Container<Env> implements ContainerEnvState {
     if (!stillOwned() || currentGeneration !== generation || shutdown != null || row?.lifecycleGeneration !== generation
       || row.lifecycleState !== 'running' || row.boundaryActivityId || row.terminationIntentId || terminalFenced(row.shutdown)) return denied();
     return this.#forwardPrivatePort(new Request('http://container/internal/workspace-ready', { method: 'POST' }),
-      undefined, undefined, () => { if (!stillOwned()) throw new Error('Workspace no longer owned'); });
+      undefined, () => { if (!stillOwned()) throw new Error('Workspace no longer owned'); });
   }
 
   /** Ordinary forwarding cannot invoke the private shutdown protocol. */
-  async forwardExisting(request: Request, loggingContext?: OperatorLoggingContext): Promise<Response> {
+  async forwardExisting(request: Request): Promise<Response> {
     const path = new URL(request.url).pathname;
     if (path === '/internal/workspace-ready' || path === '/internal/startup-clone-complete' || path === PI_MODE_RECEIPT_PATH
         || path === '/internal/hermes-merge' || path === '/internal/hermes-saved-snapshot' || request.headers.has('x-codeflare-hermes-merge')) {
@@ -1377,7 +1380,7 @@ export class container extends Container<Env> implements ContainerEnvState {
     const canWrite = !['/health', '/activity', '/internal/runtime-observation'].includes(path)
       && !(path === '/sessions' && request.method === 'GET');
     if (canWrite && await this.workspaceFenced()) return new Response('Session is shutting down', { status: 409 });
-    return this.#forwardPrivatePort(request, loggingContext);
+    return this.#forwardPrivatePort(request);
   }
 
   private async admitsPiWeb(url: URL, headers: Headers): Promise<boolean> {
@@ -1422,11 +1425,11 @@ export class container extends Container<Env> implements ContainerEnvState {
     // The path and generation header are bound to this owner above. Use the
     // stricter running-session check in admitsPiWeb on both sides of the port
     // instead of also fetching the same D1 row before loading the port token.
-    return this.#forwardPrivatePort(request, undefined, stillOwned);
+    return this.#forwardPrivatePort(request, stillOwned);
   }
 
   /** Low-level port forwarding cannot start a replacement or trust stale SDK state. */
-  async #forwardPrivatePort(request: Request, loggingContext?: OperatorLoggingContext,
+  async #forwardPrivatePort(request: Request,
     stillOwned?: () => boolean, onDispatch?: () => void): Promise<Response> {
     const url = new URL(request.url);
     const stop = isPiWebStopRequest(url.pathname, request.method);
@@ -1471,18 +1474,6 @@ export class container extends Container<Env> implements ContainerEnvState {
       privateUrl.search = syncObservation ? '?inventory=defer' : url.search;
       const forwarded = new Request(privateUrl, request);
       forwarded.headers.delete('x-codeflare-operator-logging');
-      if (loggingContext && typeof loggingContext === 'object'
-        && Object.keys(loggingContext).length === 3
-        && Object.keys(loggingContext).every(key => ['activityId', 'generation', 'loggingEnabled'].includes(key))
-        && typeof loggingContext.activityId === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(loggingContext.activityId)
-        && Number.isSafeInteger(loggingContext.generation) && loggingContext.generation > 0
-        && typeof loggingContext.loggingEnabled === 'boolean' && request.method === 'POST'
-        && (url.pathname === '/operator-inference' || url.pathname === '/operator-inference/profile')
-        && !url.search && !url.hash
-        && request.headers.get('x-codeflare-operator-activity') === loggingContext.activityId
-        && request.headers.get('x-codeflare-operator-generation') === String(loggingContext.generation)) {
-        forwarded.headers.set('x-codeflare-operator-logging', loggingContext.loggingEnabled ? 'on' : 'off');
-      }
       forwarded.headers.set('Authorization', `Bearer ${token}`);
       // `running` can itself transiently read false after DO reconstruction.
       // Only an answer from the existing private port proves it survived.
@@ -2297,7 +2288,7 @@ export class container extends Container<Env> implements ContainerEnvState {
     const result = await raceAbort(requestSignal, async () => {
       const response = await this.#forwardPrivatePort(new Request('http://localhost/internal/hermes-merge', {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: requestSignal, body,
-      }), undefined, undefined, () => {
+      }), undefined, () => {
         signal.throwIfAborted();
         if (Date.now() >= deadline) throw new DOMException('Merge dispatch deadline expired', 'TimeoutError');
         dispatched = true;

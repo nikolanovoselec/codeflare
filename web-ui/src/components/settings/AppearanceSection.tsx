@@ -22,6 +22,7 @@ interface AppearanceSectionProps {
   toggleTips: () => void;
   tipsBusy: Accessor<boolean>;
   tipsError: Accessor<boolean>;
+  fullScreenSessions: Accessor<boolean>;
   showButtonLabels: Accessor<boolean>;
   samsungAddressBarTop: Accessor<boolean>;
   updateSetting: <K extends keyof Settings>(key: K, value: Settings[K]) => void;
@@ -124,6 +125,25 @@ const AppearanceSection: Component<AppearanceSectionProps> = (props) => {
           </div>
         </section>
       )}</Show>
+
+      <section class="settings-section">
+        <div class="setting-row setting-row--clickable" onClick={(e) => {
+          if (!(e.target as HTMLElement).closest('.toggle, label')) props.updateSetting('fullScreenSessions', !props.fullScreenSessions());
+        }}>
+          <label class="type-label" for="settings-full-screen">Full-screen sessions</label>
+          <button type="button" id="settings-full-screen" role="switch"
+            class={`toggle ${props.fullScreenSessions() ? 'toggle-on' : ''}`}
+            aria-checked={props.fullScreenSessions() ? 'true' : 'false'} aria-describedby="settings-full-screen-hint"
+            onClick={() => props.updateSetting('fullScreenSessions', !props.fullScreenSessions())}>
+            <span class="toggle-thumb" />
+          </button>
+        </div>
+        <div class="setting-row setting-row--column-gap">
+          <span class="settings-hint type-hint" id="settings-full-screen-hint">
+            Use the full window for Vibe and Code on tablets and desktops.
+          </span>
+        </div>
+      </section>
 
       <section class="settings-section">
         <div class="setting-row setting-row--clickable" onClick={(e) => {

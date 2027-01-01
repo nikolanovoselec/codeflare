@@ -1,0 +1,216 @@
+// Chromium only. Render the real Operator components, styles, session store and HTTP decoders.
+// This isolated frame never contacts a service. Only the listed fixture transitions are valid.
+import { fireEvent, render, waitFor, within } from '@solidjs/testing-library';
+
+const now = '2026-12-15T12:00:00.000Z';
+const session = { id: 'ownersession1', agentType: 'pi', name: 'Pi #1', piSurface: 'chat', generation: 1,
+  status: 'running', lifecycle: 'running', createdAt: now, lastAccessedAt: now };
+const release = { operatorId: 'brief', releaseId: 'release-1', revision: 1, controlsRevision: 1, publicationRevision: 1,
+  name: 'Release brief', version: 'v1.2.0', description: 'Summarize a release and highlight breaking changes.',
+  repositoryUrl: 'https://github.com/acme/release-brief', bundleDigest: 'a'.repeat(64), permissions: ['GitHub read', 'Inference'],
+  destinations: ['api.github.com'], setup: ['repository'], limits: { automatic: true, sourceResponseBytes: 1048576, operationLimit: 100 }, installed: null };
+const copy = { id: 'copy-1', operatorId: release.operatorId, name: release.name, installationName: release.name, version: release.version,
+  origin: 'catalog', profile: 'dispatcher', enabled: false, approved: true, canInvoke: true, canManage: false, revision: 1,
+  canActivateAutomaticRuns: false, automaticRuns: false, automaticRunStatus: 'inactive', repetitionIntervalSeconds: null,
+  guidedMode: null, repository: null, application: { controlVersion: 1, configurationSchema: { type: 'object', properties: {
+    repository: { title: 'GitHub repository', type: 'string' }, automatic: { title: 'Automatic runs', type: 'boolean' },
+    interval: { title: 'Interval', type: 'integer', format: 'duration-seconds' } } },
+    schedule: { enabledPath: '/automatic', intervalSecondsPath: '/interval' } } };
+const submission = { version: 'local-123456789abc', revision: 1, controlsRevision: 1, name: 'CI watch',
+  description: 'Find the latest failed check and explain what broke without changing code.', source: 'local-build', repositoryUrl: null,
+  permissions: release.permissions, capabilities: ['fetch', 'inference'], destinations: release.destinations, setup: release.setup,
+  bundleDigest: 'b'.repeat(64), manifestDigest: 'c'.repeat(64), valid: true };
+const privateCopy = { ...copy, id: 'copy-2', operatorId: 'watch', origin: 'private', trust: 'local-build', version: submission.version,
+  enabled: true, name: submission.name, installationName: submission.name, requestedCapabilities: submission.capabilities, testActivityId: 'test-1' };
+const run = { activityId: 'run-1', operatorId: 'brief', operatorName: release.name, version: release.version, executionStatus: 'completed',
+  context: 'acme/web', source: null, attention: false, sessionId: null, cleanupStatus: 'unknown', collectionStatus: 'ready', updatedAt: now };
+const test = { ...run, operatorId: 'watch', operatorName: submission.name, version: submission.version, activityId: 'test-1' };
+const writes = [];
+let approved = false;
+let catalogOffline = true;
+window.fetch = async (input, init) => {
+  const request = new Request(input, init);
+  const url = new URL(request.url);
+  const path = url.pathname;
+  if (url.origin !== location.origin) throw Error('Unexpected origin');
+  const json = value => Response.json(value);
+  if (request.method === 'GET') {
+    switch (path) {
+      case '/api/sessions': return json({ sessions: [session] });
+      case '/api/sessions/batch-status': return json({ statuses: { [session.id]: session } });
+      case '/api/sessions/ancillary-status': return json({ maxSessions: 4 });
+      case '/api/operator-activities': return json({ items: [run, test], nextCursor: null, workingCount: 0, unreadCount: 0, latestSequence: 2 });
+      case '/api/operator-activities/run-1/result': return json({ ...run, checkpoint: null, result: { status: 'brief', repository: 'acme/web',
+        tag: 'v3.4.0', source: 'https://api.github.com/repos/acme/web/releases/latest', summary: 'The new release adds passkey sign-in.', quote: 'Added passkeys.' } });
+      case '/api/operator-activities/run-1/diagnostics/v2': return Response.json({ error: 'Denied' }, { status: 403 });
+      case '/api/operator-activities/test-1/result': return json({ ...test, checkpoint: null, result: { summary: 'Unit tests: missing fixture.' } });
+      case '/api/operator-activities/catalog': return catalogOffline
+        ? Response.json({ error: 'Service unavailable' }, { status: 503 })
+        : json({ items: [release], total: 1, cursor: null });
+      case '/api/operator-activities/installations': return json({ items: url.searchParams.has('focus') ? [copy] : [privateCopy],
+        cursor: null, canImportLocal: true, canImportGithub: true });
+      case '/api/operator-activities/installations/copy-1/settings': return json({ revision: 1, configuration: { repository: 'acme/web', automatic: false } });
+      case '/api/operator-activities/installations/copy-2/preview': return json({ name: privateCopy.name, version: privateCopy.version,
+        revision: privateCopy.revision, guidedAssessment: false, guidedMode: null, application: privateCopy.application, description: submission.description });
+      case '/api/operator-activities/installations/copy-2/submission': return json({ ...submission, releaseId: 'release-2', submissionRevision: 0, status: 'draft', published: false });
+      case '/api/operator-management/options': return json({ users: [], groups: [{ issuer: 'https://access.example.test', id: 'Engineering' }],
+        capabilities: submission.capabilities, resourceProfileIds: [], ceiling: { capabilities: submission.capabilities, resourceProfileIds: [] } });
+      case '/api/operator-management/submissions': return json({ items: [{ ...submission, id: 'submission-1', operatorId: 'watch', operatorRevision: 1,
+        revision: approved ? 2 : 1, changes: [], status: approved ? 'approved' : 'pending', publication: null }], cursor: null });
+    }
+  } else {
+    writes.push(`${request.method} ${path}`);
+    if (path === '/api/operator-activities/catalog/release-1/activate') return json({ id: copy.id, revision: 1, enabled: false });
+    if (path === '/api/operator-management/submissions/submission-1' && (await request.json()).decision === 'approve') {
+      approved = true;
+      return json({ revision: 2 });
+    }
+  }
+  throw Error(`Unexpected ${request.method} ${path}`);
+};
+
+const ui = within(document.body);
+const button = name => ui.findByRole('button', { name });
+const tab = name => ui.getByRole('tab', { name });
+const check = (condition, message) => { if (!condition) throw Error(message); };
+let view;
+window.operators = async step => {
+  switch (step) {
+    case 'runs': {
+      await import('../../web-ui/src/index.css');
+      await import('../../web-ui/src/styles/header.css');
+      const { applyAppearance } = await import('../../web-ui/src/lib/brand.ts');
+      applyAppearance();
+      const { sessionStore } = await import('../../web-ui/src/stores/session.ts');
+      await sessionStore.loadSessions();
+      const { default: Activity } = await import('../../web-ui/src/components/OperatorActivityButton.tsx');
+      const host = document.getElementById('root');
+      host.style.cssText = 'display:flex;justify-content:flex-end;align-items:flex-start;padding:12px 24px';
+      view = render(() => Activity({ enabled: true }), { container: host });
+      (await button('Operator activity')).click();
+      await button('View run-1');
+      tab('Runs').focus();
+      break;
+    }
+    case 'catalog-error': {
+      check(tab('Catalog') === document.activeElement, 'ArrowRight must wrap from Runs to Catalog');
+      const message = await ui.findByRole('alert');
+      check(message.textContent.includes('Couldn’t load the Catalog'), 'Missing Catalog recovery message');
+      const retry = await button('Try again');
+      retry.focus();
+      check(document.activeElement === retry, 'Cannot focus the Catalog retry action');
+      const panel = ui.getByRole('dialog').getBoundingClientRect();
+      const box = retry.getBoundingClientRect();
+      check(message.getBoundingClientRect().top >= panel.top - 1 && box.bottom <= panel.bottom + 1, 'Catalog recovery clipped');
+      check(innerWidth > 640 || box.height >= 44, 'Catalog retry touch target too small');
+      break;
+    }
+    case 'catalog':
+      catalogOffline = false;
+      (await button('Try again')).click();
+      await button('Review Release brief v1.2.0');
+      break;
+    case 'access': {
+      (await button('Review Release brief v1.2.0')).click();
+      const activate = await button('Activate');
+      await ui.findByText('api.github.com');
+      const heading = ui.getByRole('heading', { name: release.name });
+      await waitFor(() => check(document.activeElement === heading, 'Review did not focus the selected release'));
+      const notice = ui.getByText(/creates your own disabled copy/i);
+      if (innerWidth > 640) {
+        const body = notice.closest('.operator-dropdown-body').getBoundingClientRect();
+        check(heading.getBoundingClientRect().top >= body.top - 1 && notice.getBoundingClientRect().bottom <= body.bottom + 1,
+          'Release review clips the disabled-copy notice before Activate');
+      } else {
+        notice.scrollIntoView({ block: 'nearest' });
+        const panel = ui.getByRole('dialog').getBoundingClientRect();
+        const box = notice.getBoundingClientRect();
+        check(box.top >= panel.top - 1 && box.bottom <= panel.bottom + 1, 'Cannot reach the disabled-copy notice');
+        activate.focus();
+        check(document.activeElement === activate, 'Cannot focus Activate after reading the notice');
+      }
+      break;
+    }
+    case 'configure':
+      (await button('Activate')).click();
+      await ui.findByDisplayValue('acme/web');
+      check(!ui.getByRole('checkbox', { name: 'Automatic runs' }).checked, 'Activation armed a schedule');
+      break;
+    case 'installed':
+      (await button('My Operators')).click();
+      await button('Review test');
+      break;
+    case 'create': {
+      const launch = await button('Run once');
+      launch.focus();
+      launch.click();
+      await waitFor(() => check(document.activeElement === ui.getByRole('button', { name: 'Back to My Operators' }), 'Manual review lost focus'));
+      (await button('Cancel')).click();
+      await waitFor(() => check(document.activeElement === ui.getByRole('button', { name: 'Run once' }), 'Cancel lost the originating installation'));
+      (await button('Create with Codeflare')).click();
+      const field = await ui.findByLabelText('Describe your Operator');
+      await fireEvent.input(field, { target: { value: 'Create a private CI watch for acme/api. Read only. Test it once.' } });
+      await waitFor(() => check(!ui.getByRole('button', { name: 'Send to Codeflare' }).disabled, 'Running Pi session not selectable'));
+      break;
+    }
+    case 'import':
+      (await button('My Operators')).click();
+      (await button('Import')).click();
+      await button('Import build or ZIP'); await button('Import from GitHub');
+      break;
+    case 'tested':
+      (await button('Cancel')).click();
+      (await button('Review test')).click();
+      await ui.findByText('Unit tests: missing fixture.');
+      break;
+    case 'submit':
+      (await button('Submit to Catalog')).click();
+      await button('Submit for review');
+      break;
+    case 'result':
+      tab('Runs').click();
+      (await button('View run-1')).click();
+      await ui.findByRole('link', { name: 'Open release notes' });
+      break;
+    case 'diagnostics':
+      (await button('View diagnostics')).click();
+      await ui.findByText(/Diagnostics are not available: access or permission could not be confirmed/);
+      break;
+    case 'review': {
+      await waitFor(() => check(!ui.queryByRole('dialog') && document.activeElement === ui.getByRole('button', { name: 'Operator activity' }), 'Escape must restore focus'));
+      view.unmount();
+      history.replaceState({}, '', '/operators?view=submissions');
+      const { default: Management } = await import('../../web-ui/src/components/OperatorManagement.tsx');
+      const shell = document.createElement('main');
+      shell.className = 'admin-shell';
+      document.body.append(shell);
+      view = render(() => Management({ isAdmin: true }), { container: shell });
+      await button('Approve local-123456789abc');
+      break;
+    }
+    case 'audience':
+      (await button('Approve local-123456789abc')).click();
+      await waitFor(() => check(!ui.getByRole('button', { name: 'Choose audience' }).disabled, 'Missing choices'));
+      (await button('Choose audience')).click();
+      (await ui.findByRole('radio', { name: 'Selected users or groups' })).click();
+      (await ui.findByRole('checkbox', { name: /Engineering/ })).click();
+      await waitFor(() => check(!ui.getByRole('button', { name: 'Publish to Catalog' }).disabled, 'Selected audience not accepted'));
+      check(writes.join('|') === 'POST /api/operator-activities/catalog/release-1/activate|POST /api/operator-management/submissions/submission-1', 'Unexpected changes: ' + writes);
+      break;
+    default: throw Error('Unknown view');
+  }
+  await document.fonts.ready;
+  await new Promise(requestAnimationFrame);
+  const panel = ui.queryByRole('dialog');
+  const surface = panel ?? ui.getByRole('navigation', { name: 'Operators navigation' }).closest('.admin-shell');
+  const box = surface.getBoundingClientRect();
+  check(box.left >= -1 && box.right <= innerWidth + 1 && box.top >= -1 && box.bottom <= innerHeight + 1, `${step} outside viewport`);
+  if (panel) {
+    check(innerWidth <= 640 ? Math.abs(box.bottom - innerHeight) <= 1 : box.top >= ui.getByRole('button', { name: 'Operator activity' }).getBoundingClientRect().bottom,
+      `Wrong panel anchor: ${step}`);
+    check(box.height <= innerHeight * 0.6 + 1, `${step} too tall`);
+  }
+  for (const node of [surface, ...surface.querySelectorAll('[role="tabpanel"], .operator-dropdown-body, .operator-activity-list, .operator-panel')]) {
+    check(node.scrollWidth <= node.clientWidth + 1, `Horizontal overflow: ${step} ${node.className}`);
+  }
+};

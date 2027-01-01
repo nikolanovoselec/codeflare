@@ -48,6 +48,25 @@ it('observes passively and sends only one switch with the exact pending request 
   } finally { f.dispose(); }
 });
 
+it('REQ-AGENT-311 AC6: a refused Code switch unblocks the current Chat without a second request', async () => {
+  const chatUrl = `${base}g/7/a/00000000-0000-4000-8000-000000000001/?view=chat`;
+  const f = fixture((_, body): Response => f.status({ phase: 'failed', surface: 'chat', target: 'terminal',
+    requestId: body.requestId as string, chatUrl }));
+  const { observer, mutations } = f;
+  try {
+    f.status({ phase: 'active', surface: 'chat', chatUrl });
+    await observer.refresh();
+    await vi.waitFor(() => expect(observer.status()?.surface).toBe('chat'));
+    observer.select('terminal');
+    await vi.waitFor(() => expect(observer.status()?.phase).toBe('failed'));
+    expect(observer.switchingTarget()).toBeUndefined();
+    expect(observer.status()?.chatUrl).toBe(chatUrl);
+    expect(observer.status()?.surface).toBe('chat');
+    await observer.refresh();
+    expect(mutations).toHaveLength(1);
+  } finally { f.dispose(); }
+});
+
 it('retries a failed opening of Chat with the original target and request, then observes the confirmed writer', async () => {
   const f = fixture((_, body): Response => f.status({ surface: f.mutations.length === 1 ? null : 'chat', target: 'chat',
     phase: f.mutations.length === 1 ? 'failed' : 'complete', requestId: body.requestId as string }));

@@ -118,6 +118,8 @@ type Dependencies = {
 
 type ReviewContext = {
   cwd: string;
+  mode?: string;
+  signal?: AbortSignal;
   hasUI: boolean;
   sessionManager: {
     getSessionFile(): string | undefined;
@@ -164,6 +166,7 @@ const CI_FINDING = "Exact-head CI";
 
 const MARK_COMPLETE = "Mark review complete";
 const LAUNCH_REVIEW = "Launch review";
+const REVIEW_CONSENT_TIMEOUT_MS = 300_000;
 let globalPrunePerformed = false;
 
 function fullSha(value: string | undefined): value is string {
@@ -808,6 +811,25 @@ function statusReason(status: ReturnType<typeof readCompletion>["status"]): stri
   return "no saved completion";
 }
 
+// Pi Web reports a real expiry. The terminal returns undefined for both Escape
+// and timeout, so own its single deadline and dismiss the native picker by signal.
+async function selectReview(ui: NonNullable<ReviewContext["ui"]>, terminal: boolean, title: string,
+  choices: string[], signal: AbortSignal) {
+  const deadline = terminal ? new AbortController() : undefined;
+  const timer = deadline && setTimeout(() => deadline.abort(), REVIEW_CONSENT_TIMEOUT_MS);
+  let expired = false;
+  try {
+    const choice = await ui.select(terminal ? `${title}\nUnanswered prompts launch review after 5 minutes.` : title, choices, {
+      signal: deadline ? AbortSignal.any([signal, deadline.signal]) : signal,
+      timeout: terminal ? undefined : REVIEW_CONSENT_TIMEOUT_MS,
+      onCodeflareReviewTimeout: () => { expired = true; },
+    });
+    return { choice, expired: deadline?.signal.aborted ?? expired };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 // A reviewed feature merge can advance an already-open promotion PR without a
 // local push. Keep only the exact, SHA-pinned GitHub receipt in this session.
 function promotionReceipt(event: any, ctx: ReviewContext) {
@@ -850,7 +872,12 @@ export function registerReviewEnforcement(pi: ReviewPi, dependencies: Dependenci
     await reviewerService;
   };
   const dialogsInFlight = new Set<string>();
-  let generation = 0;
+  let session = new AbortController();
+  const resetDialogs = () => {
+    session.abort();
+    session = new AbortController();
+    dialogsInFlight.clear();
+  };
   let autonomyOverride = false;
   const mergeBefore = new Map<string, Promise<{
     repo: string;
@@ -1112,8 +1139,10 @@ export function registerReviewEnforcement(pi: ReviewPi, dependencies: Dependenci
     isCurrent = () => true,
     delivery?: { checkout?: { branch: string; head: string }; pushResult?: string },
   ): Promise<void> => {
-    const epoch = generation;
-    const current = () => isCurrent() && generation === epoch;
+    const epoch = session.signal;
+    const turn = !ciEvent && ctx.signal;
+    const signal = turn ? AbortSignal.any([epoch, turn]) : epoch;
+    const current = () => isCurrent() && !signal.aborted;
     if (!current()) return;
     let deliveryCheckout: { branch: string; head: string } | undefined;
     const expectedCheckout = delivery?.checkout;
@@ -1193,16 +1222,11 @@ export function registerReviewEnforcement(pi: ReviewPi, dependencies: Dependenci
       } else {
         if (!ctx.hasUI || !ctx.ui) return;
         const initial = readCompletion(review.identity);
-        let expired = false;
-        decision = await ctx.ui.select(
+        const { choice, expired } = await selectReview(ctx.ui, ctx.mode === "tui",
           `Review completion is missing for ${review.repository.split("/").at(-1)}:${review.pr.headRefName}.\nReason: ${statusReason(initial.status)}.`,
-          recovery ? [LAUNCH_REVIEW] : [MARK_COMPLETE, LAUNCH_REVIEW],
-          { onCodeflareReviewTimeout: () => { expired = true; } },
-        );
-        if (expired && decision === undefined) {
-          automatic = true;
-          decision = LAUNCH_REVIEW;
-        }
+          recovery ? [LAUNCH_REVIEW] : [MARK_COMPLETE, LAUNCH_REVIEW], signal);
+        automatic = expired && choice === undefined;
+        decision = automatic ? LAUNCH_REVIEW : choice;
         if (decision !== LAUNCH_REVIEW && (recovery || decision !== MARK_COMPLETE)) return;
       }
       if (!current()) return;
@@ -1283,7 +1307,7 @@ export function registerReviewEnforcement(pi: ReviewPi, dependencies: Dependenci
       });
       if (reviewers.length === 0) {
         try {
-          writeCompletion(refreshed.identity);
+          if (!automatic) writeCompletion(refreshed.identity);
         } catch {
           // Exact-head CI remains independent of completion persistence.
         }
@@ -1337,7 +1361,7 @@ export function registerReviewEnforcement(pi: ReviewPi, dependencies: Dependenci
         roundLimitEvidence,
       });
     } finally {
-      if (consentRequired && generation === epoch) dialogsInFlight.delete(key);
+      if (consentRequired && !epoch.aborted) dialogsInFlight.delete(key);
     }
   };
 
@@ -1403,8 +1427,7 @@ export function registerReviewEnforcement(pi: ReviewPi, dependencies: Dependenci
   });
 
   pi.on("session_start", async (_event, ctx) => {
-    generation += 1;
-    dialogsInFlight.clear();
+    resetDialogs();
     promotion = undefined;
     beforeCreation.clear();
     autonomyOverride = false;
@@ -1419,7 +1442,7 @@ export function registerReviewEnforcement(pi: ReviewPi, dependencies: Dependenci
   });
 
   pi.on("session_shutdown", () => {
-    generation += 1;
+    resetDialogs();
     reviewerService = undefined;
     clearReviewerDeadlines(activeRound);
     activeRound = undefined;

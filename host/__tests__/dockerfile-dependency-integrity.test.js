@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, it } from 'node:test';
-import { parse as parseYaml } from 'yaml';
+import { parse as parseYaml } from '../__fixtures__/workflow-yaml.mjs';
 
 import { MANAGED_RUNTIME_LOCK_PATHS } from '../../scripts/agent-seed-core.mjs';
 
@@ -71,7 +71,6 @@ describe('REQ-OPS-033: build dependencies have committed integrity', () => {
       'bun',
       'chrome-devtools-mcp',
       'context-mode',
-      'esbuild',
       'opencode-ai',
     ];
 
@@ -79,8 +78,40 @@ describe('REQ-OPS-033: build dependencies have committed integrity', () => {
       assert.match(npmToolsPackage.dependencies[tool], /^\d+\.\d+\.\d+$/, `${tool} must have an exact image pin`);
     }
     assert.deepEqual(npmToolsLock.packages[''].dependencies, npmToolsPackage.dependencies);
-    assert.equal(npmToolsPackage.dependencies.esbuild, rootPackage.devDependencies.esbuild);
+    for (const name of shadowPins.jobs.bun.strategy.matrix.package) {
+      assert.ok(Object.hasOwn(npmToolsPackage.dependencies, name), `${name} has no shared shadow pin to update`);
+    }
     assertCompleteIntegrityTree(npmToolsLock);
+  });
+
+  it('keeps optional check payloads out of the production npm-tools lock', () => {
+    // Pi itself needs YAML and TypeBox; those transitive packages are not standalone checks.
+    for (const name of ['yaml', 'typebox', 'esbuild', 'vite', 'vitest', 'oxlint', '@biomejs/biome', 'prettier']) {
+      assert.equal(npmToolsPackage.dependencies[name], undefined, `${name} must not be a shared runtime dependency`);
+    }
+    const payloads = Object.keys(npmToolsLock.packages).filter(path =>
+      /^node_modules\/(?:esbuild|vite|vitest|oxlint|prettier|@(?:esbuild|vitest|oxlint|biomejs)\/[^/]+)$/.test(path));
+    assert.deepEqual(payloads, [], 'the shared lock must not reinstall optional tools or native bindings');
+  });
+
+  it('retains the integrity-pinned esbuild compiler and separate backend, UI and lint check metadata', () => {
+    const uiLock = readJson('web-ui/package-lock.json');
+    for (const [lock, names] of [
+      [sidebarLock, ['esbuild']],
+      [rootLock, ['esbuild', 'vitest', 'vite', 'typebox']],
+      [uiLock, ['vitest', 'vite']],
+      [oxlintLock, ['oxlint', '@biomejs/biome', 'prettier', 'yaml']],
+    ]) {
+      for (const name of names) {
+        const entry = lock.packages[`node_modules/${name}`];
+        assert.match(entry.version, /^\d+\.\d+\.\d+$/, name);
+        assert.match(entry.integrity, /^sha512-/, name);
+      }
+    }
+    // Dependabot updates each compiler against its own manifest, not the shared shadow-pin job.
+    assert.equal(sidebarLock.packages['node_modules/esbuild'].version, readJson('openvscode/agent-sidebar/package.json').devDependencies.esbuild);
+    assert.equal(rootLock.packages['node_modules/esbuild'].version, rootPackage.devDependencies.esbuild);
+    assert.deepEqual(Object.keys(oxlintPackage.dependencies).sort(), ['@biomejs/biome', 'oxlint', 'prettier', 'yaml']);
   });
 
   it('locks every Claude platform package at the exact CLI release', () => {
@@ -125,7 +156,7 @@ describe('REQ-OPS-033: build dependencies have committed integrity', () => {
   });
 
   it('image-owned Oxlint has an exact pin and complete committed integrity tree', () => {
-    assert.equal(oxlintPackage.dependencies.oxlint, '1.98.0');
+    assert.equal(oxlintPackage.dependencies.oxlint, '1.99.0');
     assert.deepEqual(oxlintLock.packages[''].dependencies, oxlintPackage.dependencies);
     assertCompleteIntegrityTree(oxlintLock);
   });
@@ -282,7 +313,7 @@ describe('REQ-OPS-033: build dependencies have committed integrity', () => {
         versions.every((version) => version.startsWith('10.') && atLeast(version, '10.5.1')),
         `ip-address versions ${versions.join(', ')} must all be patched for NAT64 local-use classification`,
       );
-      assert.equal(manifest.overrides['ip-address'], '10.7.7',
+      assert.equal(manifest.overrides['ip-address'], '10.7.8',
         'the reviewed runtime version pin must survive lock regeneration');
       assert.ok(versions.every(version => version === manifest.overrides['ip-address']),
         'committed runtime packages must agree with the regeneration override');

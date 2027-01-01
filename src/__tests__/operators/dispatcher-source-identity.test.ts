@@ -2,11 +2,17 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Buffer } from 'node:buffer';
 import { operatorAccessSessionCurrent, resolveOperatorGroupIdentity } from '../../lib/access';
 import * as access from '../../lib/access';
+import { requireOperatorPrincipal } from '../../lib/operator-identity';
+import { operatorOwnerKey } from '../../operators/browser-activity';
+import { signSessionJWT, SESSION_JWT_AUD } from '../../lib/session-jwt';
+import { createMockKV } from '../helpers/mock-kv';
 import * as aig from '../../lib/aig-config';
 import type { OperatorPolicy } from '../../operators/policy';
 import type { VerifiedHumanAccessClaims } from '../../lib/jwt';
 import { createOperatorExecutionContext } from '../../operators/execution-context';
-import { DispatcherAuthorityUnavailable, authorizeDispatcherPlan, createDispatcherOperation, parseDispatcherOperation, prepareDispatcherNative } from '../../operators/operator-runtime-capability';
+import { DispatcherAuthorityUnavailable, authorizeDispatcherPlan, createDispatcherOperation, parseDispatcherOperation } from '../../operators/operator-runtime-capability';
+import { dispatcherSdkOwnerContext } from '../../operators/dispatcher-owner-inference';
+import { forwardDispatcherSdkHttp } from '../../operators/dispatcher-sdk-services';
 import type { OperatorRuntimePlan } from '../../operators/activity';
 import type { Env } from '../../types';
 
@@ -25,8 +31,8 @@ afterEach(() => {
 });
 
 async function fixture(identityResponse: IdentityResponse, groupGrant = false, grantIssuer = issuer,
-  options: { sourceResponseBytes?: number; sourceBody?: string;
-    inferencePolicies?: { operator?: OperatorPolicy['inference']; installation?: OperatorPolicy['inference'] } } = {}) {
+  options: { onboarding?: boolean; scheduled?: boolean; agent?: { current: boolean; repositories: string[] }; sourceResponseBytes?: number; sourceBody?: string;
+    personal?: 'own' | 'foreign'; routing?: string; inferencePolicies?: { operator?: OperatorPolicy['inference']; installation?: OperatorPolicy['inference'] } } = {}) {
   const now = Math.floor(Date.now() / 1000);
   const human: VerifiedHumanAccessClaims = { subject, email, issuer, audiences: ['operator-audience'],
     issuedAt: now - 1, expiresAt: now + 300, groups: [stableGroup.id] };
@@ -50,20 +56,41 @@ async function fixture(identityResponse: IdentityResponse, groupGrant = false, g
     operator: { id: 'operator', operatorId: 'operator', repositoryId: 417, profile: 'dispatcher', revision: 1,
       policy: { ...policy, inference: options.inferencePolicies?.operator }, invokers: {
       users: groupGrant ? [] : [email], groups: groupGrant ? [{ ...stableGroup, issuer: grantIssuer }] : [],
-    } }, release: { id: 'release', operatorId: 'operator', bundleDigest: 'a'.repeat(64) },
+    } }, release: { id: 'release', operatorId: 'operator', applicationVersion: 3, bundleDigest: 'a'.repeat(64), requestedCapabilities: policy.capabilities },
     manifestJson: JSON.stringify({ schemaVersion: 1, interfaceVersion: 1, id: 'operator',
-      name: 'Source identity fixture', description: 'Current Access identity contract',
+      application: { controlVersion: 1 }, outputSchema: { type: 'object' }, name: 'Source identity fixture', description: 'Current Access identity contract',
       coreVersion: '1', intentVersion: '1', profile: 'dispatcher', inputSchema: { type: 'object' },
       requiredCapabilities: policy.capabilities, artifact: { path: '/operator-bundle.json', sha256: 'a'.repeat(64) } }) };
+  const kv = createMockKV();
+  kv._set(`user:${email}`, { role: 'user', subscriptionTier: 'standard' });
   const environment = {
+    ...(options.onboarding ? { ONBOARDING_LANDING_PAGE: 'active', OAUTH_CLIENT_ID: 'app', OAUTH_JWT_SECRET: 'fixture-only' } : { ENTERPRISE_MODE: 'active' }),
     ENCRYPTION_KEY: Buffer.alloc(32, 7).toString('base64'),
-    OPERATOR_REGISTRY: { getByName: () => ({ resolveManagementExecution: async () => ({ ok: true, value: selection }) }) },
-    CONTAINER: { idFromName: (name: string) => name,
+    KV: options.onboarding || options.scheduled || options.agent ? kv : { get: async () => options.routing ?? null },
+    OPERATOR_REGISTRY: { getByName: () => ({ resolveManagementExecution: async () => ({ ok: true, value: selection }),
+      agentTestScope: async () => options.agent?.current ? { through: 'test', inference: false, repositories: options.agent.repositories,
+        writeRepositories: [], httpHosts: [], portalTools: [] } : null }) },
+    CONTAINER: { getByName: () => ({ getPersonalPiSession: async () => ({ generation: 7, groups: [] }) }), idFromName: (name: string) => name,
       get: () => ({ claimBucketOwner: async () => 'owned' }) },
   } as unknown as Env;
   const activityId = 'source-identity-activity';
+  const authority = options.onboarding ? await requireOperatorPrincipal(new Request('https://app.example.test/', { headers: {
+    cookie: `codeflare_session=${await signSessionJWT({ email, sub: '43', ghLogin: 'login', aud: SESSION_JWT_AUD }, 'fixture-only')}`,
+  } }), environment) : { human, accessJwt };
+  if (options.personal) {
+    const owner = options.personal === 'own' ? authority.human : { ...authority.human, subject: 'different-user' };
+    Object.assign(selection.installation, { personalOwnerKey: await operatorOwnerKey(owner) });
+    Object.assign(selection, { sourceLimits: { githubRead: true, githubWrite: false, inference: true, r2: false,
+      automatic: !!options.scheduled, httpHosts: [new URL(sourceUrl).hostname], portalTools: [] } });
+    if (options.scheduled) {
+      const everyone = { mode: 'everyone', users: [], groups: [] };
+      Object.assign(selection.operator, { useAudience: everyone, scheduleAudience: everyone });
+    }
+  }
   const executionContext = await createOperatorExecutionContext({ activityId, operatorId: 'operator',
-    artifactDigest: 'a'.repeat(64), policyDigest: 'b'.repeat(64), human, accessJwt }, environment);
+    artifactDigest: 'a'.repeat(64), policyDigest: 'b'.repeat(64), ...authority,
+    ...(options.scheduled && { delegation: { version: 1 as const, routingGroups: [] } }),
+    ...(options.agent && { agentRequest: { id: '537ca9c8-d615-4e51-95a0-f2fdc41b1ee2', sessionId: 'ownersession', generation: 7, bucket: 'owner-bucket', routingGroups: [] } }) }, environment);
   const plan = { activityId, deadline: (now + 600) * 1000, executionContext,
     invocationJson: JSON.stringify({ repository: 'owner/project' }), receipt: { selection: structuredClone(selection) } } as unknown as OperatorRuntimePlan;
   const operation = await parseDispatcherOperation(new Request('https://operator.internal/v1/dispatcher/source', {
@@ -74,6 +101,8 @@ async function fixture(identityResponse: IdentityResponse, groupGrant = false, g
   const inferenceRequests: Array<{ body: unknown; inference: unknown }> = [];
   const exports = { GitHubInterceptor: () => ({ fetch: async (request: Request) => {
     expect(request.url).toBe(sourceUrl);
+    expect(request.headers.has('cookie')).toBe(false);
+    expect(request.headers.has('cf-access-jwt-assertion')).toBe(false);
     expect(request.method).toBe('GET');
     sourceRequests.push({ url: request.url, method: request.method });
     afterSourceRead?.();
@@ -88,27 +117,34 @@ async function fixture(identityResponse: IdentityResponse, groupGrant = false, g
     return true;
   } });
   const prepareNative = async (afterConfigRead: () => void) => {
-    vi.spyOn(access, 'resolveSessionAccessGroup').mockResolvedValue([]);
+    vi.spyOn(access, 'resolveBucketName').mockResolvedValue('owner-bucket');
     vi.spyOn(access, 'loadEnterpriseRouteConfig').mockImplementation(async () => {
       afterConfigRead();
       return { routeCatalog: [], defaultRoute: '', defaultReasoning: '', routeContextWindows: {},
         routeReasoningLevels: {}, modelDisplayNames: {}, piDefaultSource: 'pi-native', allowPersonalPiProviders: true };
     });
-    return prepareDispatcherNative({ plan, env: environment, current: async () => true });
+    return dispatcherSdkOwnerContext({ plan, generation: 1, env: environment, current: async () => true });
   };
   const prepareInference = async () => {
-    vi.spyOn(access, 'resolveSessionAccessGroup').mockResolvedValue([]);
-    vi.spyOn(access, 'loadEnterpriseRouteConfig').mockResolvedValue({ routeCatalog: ['approved', 'other-route'],
-      defaultRoute: 'approved', defaultReasoning: 'off', routeContextWindows: {}, routeReasoningLevels: {}, modelDisplayNames: {} });
+    vi.spyOn(access, 'resolveBucketName').mockResolvedValue('owner-bucket');
+    vi.spyOn(access, 'loadEnterpriseRouteConfig').mockImplementation(async (_env, groups) => ({
+      routeCatalog: ['approved', 'other-route'], defaultRoute: !options.routing || groups?.[0] === 'Engineering' ? 'approved' : 'other-route',
+      defaultReasoning: 'off', routeContextWindows: {}, routeReasoningLevels: {}, modelDisplayNames: {} }));
     vi.spyOn(aig, 'getAigConfig').mockResolvedValue({ gatewayUrl: 'https://gateway.example.test',
       gatewayId: undefined, token: 'synthetic-parent-only' });
-    const inferenceOperation = await parseDispatcherOperation(new Request('https://operator.internal/v1/dispatcher/inference', {
-      method: 'POST', headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ operationId: 'managed-inference', input: { messages: [{ role: 'user', content: 'approved input' }] } }),
-    }));
-    return createDispatcherOperation({ plan, env: environment, operation: inferenceOperation, exports, current: async () => true });
+    const profile = { source: 'managed' as const, provider: 'codeflare-gateway', routeId: 'approved', model: 'approved',
+      api: 'openai-completions', reasoningLevel: 'off' as const, profileDigest: 'a'.repeat(64) };
+    const input = { plan: { ...plan, configuredSelection: profile }, env: environment, generation: 1, current: async () => true };
+    const ownerScope = await dispatcherSdkOwnerContext(input, profile);
+    return async () => (await forwardDispatcherSdkHttp({ ...input, ownerScope, selection: profile, exports,
+      operationId: `model-${'b'.repeat(64)}`, request: new Request('https://api.openai.com/v1/chat/completions', {
+        method: 'POST', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ model: profile.model, messages: [{ role: 'user', content: 'approved input' }] }),
+      }) })).response;
   };
   return { human, prepare, prepareNative, prepareInference, sourceRequests, inferenceRequests,
+    revokeUse: () => Object.assign(selection.operator, { useAudience: { mode: 'nobody', users: [], groups: [] } }),
+    block: () => kv._set(`user:${email}`, { role: 'user', subscriptionTier: 'blocked' }),
     afterSourceCurrent: (action: () => void) => { afterSourceCurrent = action; },
     afterSourceRead: (action: () => void) => { afterSourceRead = action; },
     restrictInference: (role: 'operator' | 'installation', inference: OperatorPolicy['inference']) => {
@@ -118,6 +154,70 @@ async function fixture(identityResponse: IdentityResponse, groupGrant = false, g
     execute: async () => (await prepare())(),
     replaceIdentity: (value: IdentityResponse) => { identity = value; } };
 }
+
+it.each(['enterprise', 'onboarding', 'lost group'])('REQ-OPERATOR-061: rechecks a personal delegation before protected effects (%s)', async fault => {
+  const f = await fixture(() => Response.json({ ...documentedIdentity, groups: [{ id: stableGroup.id }] }), fault === 'lost group', issuer,
+    { onboarding: fault === 'onboarding', personal: 'own', scheduled: true });
+  const send = await f.prepare();
+  if (fault === 'lost group') f.replaceIdentity(() => Response.json(documentedIdentity));
+  else f.block();
+  await expect(send()).rejects.toThrow();
+  expect(f.sourceRequests).toEqual([]);
+});
+
+it.each([false, true])('REQ-OPERATOR-043: the execution identity must own the personal pin even with the same email (onboarding=%s)', async onboarding => {
+  const own = await fixture(() => Response.json(documentedIdentity), false, issuer, { onboarding, personal: 'own' });
+  await expect(own.authorize()).resolves.toMatchObject({ authority: { human: { email } } });
+  const other = await fixture(() => Response.json(documentedIdentity), false, issuer, { onboarding, personal: 'foreign' });
+  await expect(other.prepare()).rejects.toThrow();
+  expect(other.sourceRequests).toEqual([]);
+});
+
+it.each([true, false])('REQ-OPERATOR-075: delegated tests recheck destination and cancellation at source dispatch (onboarding=%s)', async onboarding => {
+  const agent = { current: true, repositories: ['other/project'] };
+  const f = await fixture(() => Response.json(documentedIdentity), false, issuer, { onboarding, agent, personal: 'own' });
+  await expect(f.prepare()).rejects.toThrow();
+  agent.repositories = ['owner/project'];
+  const send = await f.prepare();
+  agent.current = false;
+  await expect(send()).rejects.toThrow();
+  expect(f.sourceRequests).toEqual([]);
+  agent.current = true;
+  const afterBlock = await f.prepare();
+  f.block();
+  await expect(afterBlock()).rejects.toThrow();
+  expect(f.sourceRequests).toEqual([]);
+});
+
+it('REQ-OPERATOR-045: global Use revocation blocks a prepared operation despite an individual invocation grant', async () => {
+  const f = await fixture(() => Response.json(documentedIdentity));
+  const perform = await f.prepare();
+  f.revokeUse();
+  await expect(perform()).rejects.toThrow();
+  expect(f.sourceRequests).toEqual([]);
+});
+
+it('REQ-OPERATOR-102: onboarding pins native inference and rejects managed substitution or revoked ownership', async () => {
+  const policy: OperatorPolicy['inference'] = { allowedSources: ['managed', 'pi-native'], routeIds: ['approved'],
+    defaultRouteId: 'approved', reasoningLevels: ['off'], defaultReasoningLevel: 'off', inheritUserDefaults: false };
+  const f = await fixture(() => { throw Error('Must not contact Access'); }, false, issuer,
+    { onboarding: true, inferencePolicies: { operator: policy, installation: policy } });
+  expect(await f.prepareNative(() => { throw Error('Must not load Enterprise routing'); })).toMatchObject({
+    source: 'pi-native', email, bucket: 'owner-bucket', groups: [] });
+  await expect(f.prepareInference()).rejects.toThrow();
+  f.block();
+  await expect(f.prepareNative(() => {})).rejects.toThrow();
+  expect(f.inferenceRequests).toEqual([]);
+});
+
+it('REQ-OPERATOR-003: blocking an onboarding owner after preparation stops the next source read', async () => {
+  const f = await fixture(() => { throw Error('Must not contact Access'); }, false, issuer, { onboarding: true });
+  await expectSourceReceipt(await f.execute());
+  const prepared = await f.prepare();
+  f.block();
+  await expect(prepared()).rejects.toThrow();
+  expect(f.sourceRequests).toHaveLength(1);
+});
 
 async function expectSourceReceipt(response: Response) {
   expect(response.status).toBe(200);
@@ -236,7 +336,7 @@ describe('REQ-OPERATOR-045/047: current Access identity gates Dispatcher GET sou
     ['503', () => new Response(null, { status: 503 })],
     ['timeout', () => { throw new DOMException('Timed out', 'TimeoutError'); }],
   ])('REQ-OPERATOR-045/047: %s withholds source and model work as unavailable, not revocation', async (_name, identity) => {
-    const f = await fixture(identity);
+    const f = await fixture(identity, false, issuer, { inferencePolicies: {} });
     await expect(f.authorize()).rejects.toBeInstanceOf(DispatcherAuthorityUnavailable);
     await expect(f.prepare()).rejects.toBeInstanceOf(DispatcherAuthorityUnavailable);
     await expect(f.prepareInference()).rejects.toBeInstanceOf(DispatcherAuthorityUnavailable);
@@ -251,7 +351,10 @@ describe('REQ-OPERATOR-045/047: current Access identity gates Dispatcher GET sou
       ['timeout', () => { throw new DOMException('Timed out', 'TimeoutError'); }],
       ['revoked', () => new Response(null, { status: 401 })],
     ])(`REQ-OPERATOR-047: %s after ${boundary} withholds work without misclassifying unavailable evidence as expiry`, async (fault, identity) => {
-      const f = await fixture(() => Response.json(documentedIdentity));
+      const native: OperatorPolicy['inference'] = { allowedSources: ['pi-native'], routeIds: [], defaultRouteId: null,
+        reasoningLevels: [], defaultReasoningLevel: null, inheritUserDefaults: false };
+      const f = await fixture(() => Response.json(documentedIdentity), false, issuer,
+        { inferencePolicies: { installation: native, operator: native } });
       const changeIdentity = () => f.replaceIdentity(identity);
       let attempt: Promise<unknown>;
       if (boundary === 'source-local-check') {
@@ -358,7 +461,7 @@ describe('REQ-OPERATOR-007/047: managed Dispatcher installed inference intersect
   for (const role of ['operator', 'installation'] as const) {
     it.each(restrictions)(`${role} %s refuses preparation without a substituted upstream request`, async (_name, restriction) => {
       const f = await fixture(() => Response.json(documentedIdentity), false, issuer,
-        { inferencePolicies: { [role]: restriction } });
+        { inferencePolicies: { operator: approved, installation: approved, [role]: restriction } });
       await expect(f.prepareInference()).rejects.toThrow();
       expect(f.inferenceRequests).toEqual([]);
     });
@@ -373,9 +476,22 @@ describe('REQ-OPERATOR-007/047: managed Dispatcher installed inference intersect
     });
   }
 
-  it.each([false, true])('retains the exact human selection for allowed managed policies; legacy omission=%s', async legacy => {
+  it('uses verified routing labels for the default but not as stable-ID invocation grants', async () => {
+    const labels = () => Response.json({ ...documentedIdentity, groups: ['Engineering'] });
+    const options = { routing: 'Engineering,Finance', inferencePolicies: { operator: approved, installation: approved } };
+    const f = await fixture(labels, false, issuer, options);
+    expect((await (await f.prepareInference())()).status).toBe(200);
+    f.replaceIdentity(() => Response.json(documentedIdentity));
+    await expect(f.prepareInference()).rejects.toThrow();
+    expect(f.inferenceRequests).toHaveLength(1);
+    const denied = await fixture(labels, true, issuer, options);
+    await expect(denied.prepareInference()).rejects.toThrow();
+    expect(denied.inferenceRequests).toEqual([]);
+  });
+
+  it.each([false, true])('retains the exact human selection for allowed managed policies; operator omission=%s', async legacy => {
     const f = await fixture(() => Response.json(documentedIdentity), false, issuer,
-      { inferencePolicies: legacy ? {} : { operator: approved, installation: approved } });
+      { inferencePolicies: { ...(legacy ? {} : { operator: approved }), installation: approved } });
     const response = await (await f.prepareInference())();
     expect(response.status).toBe(200);
     expect(f.inferenceRequests).toEqual([{ body: expect.objectContaining({ model: 'approved' }),

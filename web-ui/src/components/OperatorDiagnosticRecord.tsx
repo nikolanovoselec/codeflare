@@ -27,13 +27,13 @@ const boundaryLabels: Record<DiagnosticEvent['boundary'], string> = {
 };
 const available = (value: number | string | null | undefined) => value == null ? 'Unavailable' : String(value);
 const coordinates: Record<keyof DiagnosticEvent['correlation'], string> = {
-  logicalOrdinal: 'Logical ordinal', hostAttemptIndex: 'Host attempt index', chargedOrdinal: 'Charged ordinal',
+  taskId: 'Pi task', toolCallDigest: 'Tool call digest', logicalOrdinal: 'Logical ordinal', hostAttemptIndex: 'Host attempt index', chargedOrdinal: 'Charged ordinal',
   sdkAttemptDigest: 'SDK attempt digest', submissionDigest: 'Submission digest', deliveryDigest: 'Delivery digest',
   requestDigest: 'Request digest', responseDigest: 'Host response digest', rootDigest: 'SDK root digest',
   streamIncarnationDigest: 'Stream incarnation digest', sdkBatchSequence: 'SDK batch sequence',
   sdkProducerEpoch: 'SDK producer epoch', sdkProducerSequence: 'SDK producer sequence', sdkRecordIndex: 'SDK record index',
 };
-const Correlation: Component<{ event: DiagnosticEvent }> = props => <dl class="operator-diagnostic-facts">
+const Correlation: Component<{ event: Pick<DiagnosticEvent, 'correlation'> }> = props => <dl class="operator-diagnostic-facts">
   <For each={Object.entries(coordinates)}>{([key, label]) => <Show when={props.event.correlation[key as keyof DiagnosticEvent['correlation']] != null}>
     <div><dt>{label}</dt><dd>{available(props.event.correlation[key as keyof DiagnosticEvent['correlation']])}</dd></div>
   </Show>}</For>
@@ -62,6 +62,7 @@ export const DiagnosticRecordMetadata: Component<{ record: DiagnosticRecord; sou
       <p>Operation kind: {diagnosticWords(operation().operationKind ?? 'unknown')}. This class does not prove an external effect.</p>
       <Show when={operation().sdkHttp}>{permit => <p>Root model permit: {diagnosticWords(permit().state)} · Claimed sends: {permit().attempts}. A claim is not proof of delivery.</p>}</Show>
       <details><summary>Operation technical details</summary>
+      <Show when={operation().correlation}>{value => <Correlation event={{ correlation: value() }} />}</Show>
       <p>Logical ordinal: {available(operation().ordinal)} · Journal status: {operation().status} · Record generation: {operation().generation}</p>
       <p>Availability: {operation().availability} · Association: {diagnosticWords(operation().association)}</p>
       <p>Operation digest: <span class="operator-diagnostic-digest">{operation().operationDigest}</span></p>
@@ -82,6 +83,8 @@ export const DiagnosticRecordMetadata: Component<{ record: DiagnosticRecord; sou
       </details>
     </>}</Show>;
   })()}>{event => <>
+    <Show when={event().step}>{step => <p>{diagnosticWords(step().name)}{step().durationMs == null ? '' : ` · ${step().durationMs} ms`}
+      {step().elapsedMs == null ? '' : ` · ${step().elapsedMs} ms aggregate`}{step().status ? ` · HTTP ${step().status}` : ''}</p>}</Show>
     <p><strong>{boundaryLabels[event().boundary]}</strong> · {diagnosticWords(event().outcome)}</p>
     <Show when={event().evidence === 'unavailable' || ['failed', 'recovered', 'unknown'].includes(event().outcome)}>
       <p>{event().evidence === 'unavailable' ? 'Evidence for this step is unavailable.'

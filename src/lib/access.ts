@@ -159,8 +159,8 @@ function extractAccessJwt(request: Request): string | null {
  * Never serialize this result into public projections or child bindings.
  */
 export async function requireOperatorHumanContext(
-  request: Request, env: Env, authenticatedEmail: string,
-): Promise<{ human: VerifiedHumanAccessClaims; accessJwt: string }> {
+  request: Request, env: Env, authenticatedEmail: string, includeRoutingGroups = false,
+): Promise<{ human: VerifiedHumanAccessClaims; accessJwt: string; routingGroups?: string[] }> {
   if (!isEnterpriseMode(env)) throw new ForbiddenError();
   const accessJwt = extractAccessJwt(request);
   if (!accessJwt) {
@@ -185,9 +185,13 @@ export async function requireOperatorHumanContext(
       stage = 'principal'; reason = 'expired';
       continue;
     }
-    const groups = await currentOperatorIdentity(human, accessJwt);
-    if (groups === null) throw new ForbiddenError('Human Access authentication required');
-    return { human: { ...human, groups }, accessJwt };
+    // Routing labels and stable IDs must come from the same observation. Only
+    // stable IDs enter the human's grants, never a display name or email label.
+    const configured = includeRoutingGroups ? parseAccessGroups(await env.KV.get(SETUP_KEYS.ENTERPRISE_ACCESS_GROUP)) : undefined;
+    const observed = await observeOperatorAccessIdentity(human, accessJwt, configured);
+    if (observed.status !== 'current') throw new ForbiddenError('Human Access authentication required');
+    return { human: { ...human, groups: observed.groups }, accessJwt,
+      ...(includeRoutingGroups && { routingGroups: observed.routingGroups }) };
   }
   operatorHumanDenied(stage, reason);
   throw new ForbiddenError('Human Access authentication required');
@@ -318,9 +322,17 @@ export interface OperatorGrant {
   groups: Array<{ issuer: string; id: string }>;
 }
 
+export type OperatorAudience = OperatorGrant & { mode: 'nobody' | 'everyone' | 'selected' };
+export type OperatorPermissions = Record<'use' | 'createPrivate' | 'schedule' | 'manageShared', OperatorAudience>;
+
 export interface OperatorGrants {
   managers: OperatorGrant;
   invokers: OperatorGrant;
+  /** Parent-only gates on an execution selection, never an assignment from an operator. */
+  useAudience?: OperatorAudience;
+  scheduleAudience?: OperatorAudience;
+  /** Only the registry may replace the central runner ACL on a personal Catalog pin. */
+  catalogAudience?: OperatorAudience;
 }
 
 type OperatorGrantKind = 'manager' | 'invoker';
@@ -355,22 +367,45 @@ function resolveOperatorGrant(
     && memberships.has(group.id));
 }
 
+export function inOperatorAudience(human: VerifiedHumanAccessClaims, audience: OperatorAudience): boolean {
+  if (!human.subject || !human.email.trim() || !(human.expiresAt * 1000 > Date.now())) return false;
+  if (audience?.mode === 'everyone') return true;
+  return audience?.mode === 'selected' && resolveOperatorGrant(human, { managers: audience }, 'manager');
+}
+
+/** Only pre-upgrade central Enterprise assignments can operate without global grants. */
+export function operatorRights(human: VerifiedHumanAccessClaims, controls: { permissions?: OperatorPermissions; managers: OperatorGrant },
+  onboarding: boolean) {
+  const grants = controls.permissions;
+  const use = !!grants && inOperatorAudience(human, grants.use);
+  const legacy = grants === undefined && !onboarding;
+  return { use, sharedUse: use || legacy,
+    createPrivate: !!grants && inOperatorAudience(human, grants.createPrivate),
+    schedule: legacy || !!grants && inOperatorAudience(human, grants.schedule),
+    manageShared: legacy ? hasOperatorManagementEligibility(human, controls.managers)
+      : !!grants && inOperatorAudience(human, grants.manageShared) };
+}
+
 /** Both independent gates must pass. Platform-admin bypass belongs to the route's verified admin boundary. */
 export function canManageOperator(
   human: VerifiedHumanAccessClaims, grants: Partial<OperatorGrants> | null | undefined,
   eligibility: OperatorGrant | null | undefined,
 ): boolean {
-  return resolveOperatorGrant(human, { managers: eligibility ?? undefined }, 'manager')
-    && resolveOperatorGrant(human, grants, 'manager');
+  return hasOperatorManagementEligibility(human, eligibility) && resolveOperatorGrant(human, grants, 'manager');
 }
 
 /** Registration may use global eligibility, but must not derive it from a submitted operator ACL. */
-export function hasOperatorManagementEligibility(human: VerifiedHumanAccessClaims, eligibility: OperatorGrant | null | undefined): boolean {
-  return resolveOperatorGrant(human, { managers: eligibility ?? undefined }, 'manager');
+function hasOperatorManagementEligibility(human: VerifiedHumanAccessClaims, eligibility: OperatorGrant | null | undefined): boolean {
+  return eligibility && 'mode' in eligibility ? inOperatorAudience(human, eligibility as OperatorAudience)
+    : resolveOperatorGrant(human, { managers: eligibility ?? undefined }, 'manager');
 }
 
 export function canInvokeOperator(human: VerifiedHumanAccessClaims, grants: Partial<OperatorGrants> | null | undefined): boolean {
-  return resolveOperatorGrant(human, grants, 'invoker');
+  if (grants?.catalogAudience !== undefined) {
+    return !!grants.useAudience && inOperatorAudience(human, grants.useAudience) && inOperatorAudience(human, grants.catalogAudience);
+  }
+  return (grants?.useAudience === undefined || inOperatorAudience(human, grants.useAudience))
+    && resolveOperatorGrant(human, grants, 'invoker');
 }
 
 /** Complete auth configuration owned by a request or a completed cache entry. */

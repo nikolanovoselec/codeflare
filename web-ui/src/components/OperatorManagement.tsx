@@ -3,8 +3,11 @@ import { For, Show, createEffect, createSignal, createUniqueId, onCleanup, onSet
 import { createRequest } from '../hooks/createRequest';
 import { mdiAutorenew, mdiLayersSearch } from '@mdi/js';
 import * as api from '../api/operator-management';
-import { ApiError, apiErrorMessage } from '../api/fetch-helper';
+import { capabilityTitle, denied, failure } from '../lib/operator-presentation';
+import { ApiError } from '../api/fetch-helper';
 import OperatorManagementActivity from './OperatorManagementActivity';
+import OperatorPublication from './OperatorPublication';
+import OperatorSubmissions from './OperatorSubmissions';
 import { activateApplicationRuns } from '../api/operator-activities';
 import { runSettingsHelp, runSettingsSaved } from './OperatorRunSettings';
 import OperatorApplicationFields from './OperatorApplicationFields';
@@ -15,7 +18,7 @@ import '../styles/ai-routing-workspace.css';
 import '../styles/settings-panel.css';
 import '../styles/operator-management.css';
 
-export interface OperatorManagementProps { userEmail?: string; isAdmin?: boolean }
+export interface OperatorManagementProps { userEmail?: string; isAdmin?: boolean; canUse?: boolean }
 const emptyGrant = (): api.ManagementGrant => ({ users: [], groups: [] });
 const emptyPolicy = (): api.ManagementPolicy => ({ capabilities: [], resourceProfileId: null });
 const sourceBytes = (value?: number) => value ?? api.DEFAULT_SOURCE_RESPONSE_BYTES;
@@ -23,8 +26,6 @@ const inferenceBytes = (value?: number) => value ?? api.DEFAULT_INFERENCE_REQUES
 const validInferenceBytes = (value?: number) => Number.isSafeInteger(inferenceBytes(value)) && inferenceBytes(value) >= 1;
 const operationLimit = (value?: number) => value ?? api.DEFAULT_DISPATCHER_OPERATION_LIMIT;
 const validOperationLimit = (value?: number) => Number.isSafeInteger(operationLimit(value)) && operationLimit(value) >= 1;
-const inferenceAttemptLimit = (value?: number) => value ?? api.DEFAULT_INFERENCE_ATTEMPT_LIMIT;
-const validInferenceAttemptLimit = (value?: number) => Number.isSafeInteger(inferenceAttemptLimit(value)) && inferenceAttemptLimit(value) >= 1;
 const submissionAttemptLimit = (value?: number) => value ?? api.DEFAULT_SUBMISSION_ATTEMPT_LIMIT;
 const validSubmissionAttemptLimit = (value?: number) => Number.isSafeInteger(submissionAttemptLimit(value)) && submissionAttemptLimit(value) >= 1;
 const DefaultReset: Component<{ label: string; onReset: () => void }> = props =>
@@ -70,16 +71,6 @@ const ReleaseChoices: Component<{ label: string; releases: api.ManagementRelease
       <span class="admin-form-field"><strong>{releaseLabel(item)}</strong><small class="admin-help-text">{!item.tagName && !item.version ? 'Version unavailable · ' : ''}{item.publishedAt ? `Published ${published(item.publishedAt)}` : 'Publication time unavailable'} · {item.approved ? 'Approved' : 'Requires approval'}</small><Show when={item.description}><small class="admin-help-text">{item.description}</small></Show></span>
     </label>
   }</For></fieldset>;
-const denied = (error: unknown) => error instanceof ApiError && [401, 403, 404].includes(error.status);
-function failure(error: unknown, mutation = false): string {
-  if (denied(error)) return 'Access denied. Sign in with an authorized account or ask your administrator for access.';
-  if (error instanceof ApiError && error.status === 409) return 'This revision is stale. Refresh current state and review it before trying again.';
-  if (mutation) return error instanceof ApiError && error.status === 400
-    ? 'Invalid source, package or configuration. Check the fields and refresh before trying again.'
-    : 'The operation was not confirmed. Refresh current state before retrying; do not assume it succeeded.';
-  return apiErrorMessage(error, 'Operators could not be loaded. Retry when the service is available.');
-}
-
 /** One bounded catalog/detail flow. Authorization is exclusively enforced by the server. */
 const OperatorManagement: Component<OperatorManagementProps> = (props) => {
   const initial = () => new URL(window.location.href);
@@ -87,7 +78,9 @@ const OperatorManagement: Component<OperatorManagementProps> = (props) => {
   const [selected, setSelected] = createSignal(params.get('operator') ?? '');
   const initialInvocation = params.get('invoke') ?? '';
   const [invocationId, setInvocationId] = createSignal(initialInvocation);
-  const [activityView, setActivityView] = createSignal(params.get('view') === 'activity' || !!initialInvocation);
+  const [activityView, setActivityView] = createSignal(props.canUse !== false && (params.get('view') === 'activity' || !!initialInvocation));
+  const [accessOpen, setAccessOpen] = createSignal(!!props.isAdmin && params.get('view') === 'permissions');
+  const [submissions, setSubmissions] = createSignal(props.isAdmin && params.get('view') === 'submissions');
   const initialQuery = { query: params.get('query') ?? '',
     cursor: params.get('cursor') ?? '', profile: params.get('profile') ?? '', state: params.get('state') ?? '' };
   const [query, setQuery] = createSignal<api.CatalogQuery>(initialQuery);
@@ -155,7 +148,9 @@ const OperatorManagement: Component<OperatorManagementProps> = (props) => {
     setSelected(url.searchParams.get('operator') ?? '');
     const invoke = url.searchParams.get('invoke') ?? '';
     setInvocationId(invoke);
-    setActivityView(url.searchParams.get('view') === 'activity' || !!invoke);
+    setAccessOpen(!!props.isAdmin && url.searchParams.get('view') === 'permissions');
+    setSubmissions(props.isAdmin && url.searchParams.get('view') === 'submissions');
+    setActivityView(props.canUse !== false && (url.searchParams.get('view') === 'activity' || !!invoke));
     const filters = { query: url.searchParams.get('query') ?? '', cursor: url.searchParams.get('cursor') ?? '',
       profile: url.searchParams.get('profile') ?? '', state: url.searchParams.get('state') ?? '' };
     setQuery(filters);
@@ -195,8 +190,9 @@ const OperatorManagement: Component<OperatorManagementProps> = (props) => {
     try { const value = await api.getManagementChoices(); if (active) { setChoices(value); setChoicesError(false); } }
     catch { if (active) { setChoices(undefined); setChoicesError(true); } }
   }
-  createEffect(() => activityView() ? null : query(), filters => { if (filters) void loadCatalog({ ...filters }); });
-  createEffect(() => activityView() ? null : selected(), id => { if (id !== null) void loadDetail(id, true); });
+  const catalogVisible = () => !activityView() && !submissions() && !accessOpen();
+  createEffect(() => catalogVisible() ? query() : null, filters => { if (filters) void loadCatalog({ ...filters }); });
+  createEffect(() => catalogVisible() ? selected() : null, id => { if (id !== null) void loadDetail(id, true); });
   async function refresh() {
     const [catalog, current] = await Promise.all([loadCatalog(query()), loadDetail(selected()), loadChoices()]);
     if (active && catalog && current) { setStale(false); setError(''); }
@@ -244,27 +240,36 @@ const OperatorManagement: Component<OperatorManagementProps> = (props) => {
     window.history.pushState({}, '', url);
     setInvocationId(id); setActivityView(true); setSelected('');
   };
-  const showSection = (event: MouseEvent, activity: boolean) => {
-    if (recoveryPending()) { event.preventDefault(); return; }
+  const showSection = (event: MouseEvent, view: 'activity' | 'permissions' | 'submissions' | 'catalog') => {
+    if (recoveryPending() || busy()) { event.preventDefault(); return; }
     if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     event.preventDefault();
-    cancelSearch(); setActivityView(activity); setSelected(''); setInvocationId(''); setRegistering(false); setPat('');
-    if (!activity) {
+    cancelSearch(); setActivityView(view === 'activity'); setSubmissions(view === 'submissions'); setAccessOpen(view === 'permissions');
+    setSelected(''); setInvocationId(''); setRegistering(false); setPat('');
+    if (view === 'catalog') {
       setQuery({ query: '', cursor: '', profile: '', state: '' });
       setSearch('');
     }
     const url = new URL(window.location.href);
-    url.search = activity ? '?view=activity' : '';
+    url.search = view === 'catalog' ? '' : `?view=${view}`;
     window.history.pushState({}, '', url);
   };
 
   return <div class={['operator-management', { 'is-embedded': props.isAdmin }]} role={props.isAdmin ? undefined : 'main'}>
     <div class="admin-page">
       <header class="admin-page-header"><div><h1 ref={heading} tabindex="-1">Operators</h1>
-        <p class="admin-help-text">Choose a verified operator. Installing a version does not enable new runs.</p></div>
-        <nav class="operator-actions" aria-label="Operators navigation"><Show when={!props.isAdmin}><a href="/app">Back to workspace</a></Show><a href="/operators" aria-current={!activityView() ? 'page' : undefined} onClick={event => showSection(event, false)}>Catalog</a><a href="/operators?view=activity" aria-current={activityView() ? 'page' : undefined} onClick={event => showSection(event, true)}>My activity</a></nav>
+        <Show when={catalogVisible()}><p class="admin-help-text">Choose a verified operator. Installing a version does not enable new runs.</p></Show></div>
+        <nav class="operator-sections" aria-label="Operators navigation"><Show when={!props.isAdmin}><a href="/app">Back to workspace</a></Show>
+          <Show when={props.isAdmin}><button type="button" aria-pressed={accessOpen() ? 'true' : 'false'} disabled={busy() || recoveryPending()}
+            onClick={event => showSection(event, 'permissions')}>Access &amp; Permissions</button></Show>
+          <a href="/operators" aria-current={catalogVisible() ? 'page' : undefined} onClick={event => showSection(event, 'catalog')}>Catalog</a>
+          <Show when={props.isAdmin}><button type="button" aria-pressed={submissions() ? 'true' : 'false'} disabled={busy() || recoveryPending()}
+            onClick={event => showSection(event, 'submissions')}>Submissions</button></Show>
+          <Show when={props.canUse !== false}><a href="/operators?view=activity" aria-current={activityView() ? 'page' : undefined} onClick={event => showSection(event, 'activity')}>My activity</a></Show></nav>
       </header>
-      <Show when={!activityView()} fallback={<OperatorManagementActivity installationId={invocationId() || undefined} onBackToCatalog={event => showSection(event, false)} />}>
+      <Show when={!props.isAdmin || !accessOpen()} fallback={<section class="admin-panel operator-panel"><ManagementAccessPanel pending={setBusy} /></section>}>
+      <Show when={!props.isAdmin || !submissions()} fallback={<OperatorSubmissions choices={choices()} busy={busy()} setBusy={setBusy} />}>
+      <Show when={!activityView()} fallback={<OperatorManagementActivity installationId={invocationId() || undefined} onBackToCatalog={event => showSection(event, 'catalog')} />}>
       {feedback('')}
       <Show when={choicesError() && !catalogError()}><p role="alert" class="operator-message">Identity choices and limits are unavailable. <a href="/admin/environment/access">Manage identities in Environment</a> or <button type="button" class="admin-secondary-button" onClick={() => void loadChoices()}>Retry choices</button>.</p></Show>
       <Show when={!selected()} fallback={<>
@@ -278,7 +283,7 @@ const OperatorManagement: Component<OperatorManagementProps> = (props) => {
           <div class="operator-section-heading"><h2>Available operators</h2><div class="operator-actions">
             <button type="button" class="admin-icon-button" aria-label="Search operators" title="Search operators" aria-controls="operator-search" aria-expanded={searchOpen() ? 'true' : 'false'} onClick={toggleSearch}>
               <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d={mdiLayersSearch} /></svg></button>
-            <Show when={!denied(catalogError())}><button ref={registerButton} class="admin-primary-button" disabled={busy()} onClick={register}>Register operator</button></Show>
+            <Show when={!denied(catalogError()) && choices()?.canRegister !== false}><button ref={registerButton} class="admin-primary-button" disabled={busy()} onClick={register}>Register operator</button></Show>
           </div></div>
           <Show when={searchOpen()}><div id="operator-search" class="admin-form-grid">
             <label class="admin-form-field"><span>Search operators</span><input ref={searchInput} type="search" maxlength="256" value={search()} onInput={event => typeSearch(event.currentTarget.value)} /></label>
@@ -328,7 +333,7 @@ const OperatorManagement: Component<OperatorManagementProps> = (props) => {
               <Show when={choices()?.unresolvedGroups.length}><p class="admin-status-text" role="status">Unverified configured groups cannot be assigned: {choices()!.unresolvedGroups.join(', ')}. Saved assignments remain until removed.</p></Show>
               <GrantFields title="Initial manager" value={registrationManagers()} choices={choices()} onChange={setRegistrationManagers} />
               <GrantFields title="Initial invoker" value={registrationInvokers()} choices={choices()} onChange={setRegistrationInvokers} />
-              <PolicyFields title="Operator" profile={profile()} value={registrationPolicy()} sourceResponseMax={sourceBytes(choices()?.ceiling.sourceResponseBytes)} capabilities={choices()?.ceiling.capabilities ?? []} profiles={profile() === 'dispatcher' ? [] : choices()?.ceiling.resourceProfileIds ?? []} onChange={setRegistrationPolicy} />
+              <PolicyFields title="Operator" profile={profile()} routes={choices()?.managedRoutes} value={registrationPolicy()} sourceResponseMax={sourceBytes(choices()?.ceiling.sourceResponseBytes)} capabilities={choices()?.ceiling.capabilities ?? []} profiles={profile() === 'dispatcher' ? [] : choices()?.ceiling.resourceProfileIds ?? []} onChange={setRegistrationPolicy} />
               <p class="admin-help-text">Select initial capabilities and scope within Environment limits. Operator capabilities can be edited later; changing them disables enabled installations until explicitly re-enabled.</p>
               <div class="operator-actions"><button class="admin-primary-button" type="submit" disabled={!canRegister()}>Register source</button></div>
               </fieldset>
@@ -337,6 +342,8 @@ const OperatorManagement: Component<OperatorManagementProps> = (props) => {
           </section>
         </Show>
 
+      </Show>
+      </Show>
       </Show>
       </Show>
     </div>
@@ -359,7 +366,6 @@ function hasUnavailablePolicy(value: api.ManagementPolicy, capabilities: string[
   return value.capabilities.some(capability => !capabilities.includes(capability))
     || (value.resourceProfileId !== null && !profiles.includes(value.resourceProfileId));
 }
-const capabilityTitle: Record<string, string> = { session: 'Session access', pi: 'Coding agent', storage: 'Scoped storage', inference: 'Inference', fetch: 'Mediated requests' };
 const capabilityHelp: Record<string, string> = {
   session: 'Use an authorized session within its selected scope.',
   pi: 'Run the installed coding-agent interface within an authorized session.',
@@ -378,16 +384,16 @@ const GrantFields: Component<{ title: string; value: api.ManagementGrant; choice
         users: event.currentTarget.checked ? [...props.value.users, user] : props.value.users.filter(value => value !== user) })} /><span>{user}</span></label>
     }</For><For each={unavailableUsers()}>{user => <label class="admin-toggle-field"><input type="checkbox" checked onChange={() => props.onChange({ ...props.value, users: props.value.users.filter(value => value !== user) })} />
       <span>{user} · not listed in this session, retained until removed</span></label>}</For></div></div>
-    <div class="admin-form-field"><span>Groups</span><div class="admin-checkbox-list">
+    <Show when={props.choices?.allowGroups !== false}><div class="admin-form-field"><span>Groups</span><div class="admin-checkbox-list">
       <Show when={!props.choices?.groups.length && !unavailableGroups().length}><p class="admin-help-text">No verified groups available.</p></Show>
       <For each={props.choices?.groups ?? []}>{group =>
       <label class="admin-toggle-field"><input type="checkbox" checked={props.value.groups.some(value => sameGroup(value, group))} onChange={event => props.onChange({ ...props.value,
         groups: event.currentTarget.checked ? [...props.value.groups, group] : props.value.groups.filter(value => !sameGroup(value, group)) })} /><span>{group.id}</span></label>
     }</For><For each={unavailableGroups()}>{group => <label class="admin-toggle-field"><input type="checkbox" checked onChange={() => props.onChange({ ...props.value, groups: props.value.groups.filter(value => !sameGroup(value, group)) })} />
-      <span>{group.id} · not listed in this session, retained until removed</span></label>}</For></div></div></div>
+      <span>{group.id} · not listed in this session, retained until removed</span></label>}</For></div></div></Show></div>
   </fieldset>;
 };
-const InferencePolicyFields: Component<{ title: string; value: api.ManagementPolicy['inference']; ceiling?: api.ManagementPolicy; sourcesOnly?: boolean;
+const InferencePolicyFields: Component<{ title: string; value: api.ManagementPolicy['inference']; ceiling?: api.ManagementPolicy; dispatcher?: boolean;
   routes?: api.ManagementChoices['managedRoutes']; onChange: (value: NonNullable<api.ManagementPolicy['inference']>) => void }> = props => {
   const current = (): NonNullable<api.ManagementPolicy['inference']> => props.value ?? {
     allowedSources: ['managed'], routeIds: [], defaultRouteId: null, reasoningLevels: [], defaultReasoningLevel: null, inheritUserDefaults: false,
@@ -403,11 +409,11 @@ const InferencePolicyFields: Component<{ title: string; value: api.ManagementPol
           ? [...sources(), source] : sources().filter(value => value !== source) })} />
         <span>{source === 'pi-native' ? 'Approve Pi-native owner profile' : 'Allow managed inference'}</span></label>
     }</For></div>
-    <Show when={!props.sourcesOnly && sources().includes('managed')}><div class="admin-form-field"><span>Allowed Gateway routes</span>
-      <small class="admin-help-text">Approve routes explicitly before choosing an installation default. Approval alone does not select a model or enable runs.</small>
+    <Show when={sources().includes('managed')}><div class="admin-form-field"><span>Allowed Gateway routes</span>
+      <small class="admin-help-text">{props.dispatcher ? 'Without custom restrictions, managed inference uses the owner’s eligible default. With restrictions, an empty route list denies all Gateway routes. Approval never selects a model.' : 'Approve routes explicitly before choosing an installation default. Approval alone does not select a model or enable runs.'}</small>
       <div class="admin-checkbox-list"><For each={props.routes ?? []}>{route => <label class="admin-toggle-field">
         <input type="checkbox" aria-label={`${props.title} allow Gateway route ${route.label}`} checked={current().routeIds.includes(route.id)}
-          disabled={!!props.ceiling && !props.ceiling.inference?.routeIds.includes(route.id) && !current().routeIds.includes(route.id)}
+          disabled={!!props.ceiling && (!props.dispatcher || !!props.ceiling.inference) && !props.ceiling.inference?.routeIds.includes(route.id) && !current().routeIds.includes(route.id)}
           onChange={event => props.onChange({ ...current(), routeIds: event.currentTarget.checked
             ? [...current().routeIds, route.id] : current().routeIds.filter(id => id !== route.id),
             defaultRouteId: !event.currentTarget.checked && current().defaultRouteId === route.id ? null : current().defaultRouteId })} />
@@ -419,8 +425,8 @@ const InferencePolicyFields: Component<{ title: string; value: api.ManagementPol
           <span>{id} · unavailable, retained</span></label>
       }</For></div>
     </div></Show>
-    <Show when={!props.sourcesOnly && props.value}><div class="admin-form-field"><span>Allowed reasoning levels</span>
-      <small class="admin-help-text">Choose explicitly; an empty list permits no native reasoning level. Provider/model support is checked before execution. Existing managed routes, defaults and inheritance are retained.</small>
+    <Show when={props.value && (!props.dispatcher || sources().includes('managed'))}><div class="admin-form-field"><span>Allowed reasoning levels</span>
+      <small class="admin-help-text">{props.dispatcher ? 'These restrictions apply only to explicit AI Gateway reasoning levels. Provider default is distinct from Off. Native Pi uses your synced reasoning.' : 'Choose explicitly; an empty list permits no native reasoning level. Provider/model support is checked before execution. Existing managed routes, defaults and inheritance are retained.'}</small>
       <div class="admin-checkbox-list"><For each={api.piReasoningLevels}>{level => <label class="admin-toggle-field">
         <input type="checkbox" aria-label={`${props.title} allow ${level} reasoning`} checked={current().reasoningLevels.includes(level)}
           disabled={!!props.ceiling?.inference && !props.ceiling.inference.reasoningLevels.includes(level) && !current().reasoningLevels.includes(level)}
@@ -433,7 +439,7 @@ const InferencePolicyFields: Component<{ title: string; value: api.ManagementPol
   </fieldset>;
 };
 const PolicyFields: Component<{ title: string; profile: 'conductor' | 'dispatcher'; value: api.ManagementPolicy; capabilities: string[]; profiles: string[]; sourceResponseMax: number;
-  inferenceCeiling?: api.ManagementPolicy; routes?: api.ManagementChoices['managedRoutes']; inferenceSourcesOnly?: boolean; onChange: (value: api.ManagementPolicy) => void }> = props => <fieldset class="operator-fields"><legend>{props.title === 'Operator' ? 'Operator actions and scope' : 'Installation restrictions'}</legend>
+  inferenceCeiling?: api.ManagementPolicy; routes?: api.ManagementChoices['managedRoutes']; onChange: (value: api.ManagementPolicy) => void }> = props => <fieldset class="operator-fields"><legend>{props.title === 'Operator' ? 'Operator actions and scope' : 'Installation restrictions'}</legend>
   <div class="admin-form-grid"><div class="admin-form-field"><span>Allowed actions</span><div class="admin-checkbox-list"><For each={props.capabilities}>{capability =>
     <label class="admin-toggle-field"><input type="checkbox" checked={props.value.capabilities.includes(capability)} onChange={event => props.onChange({ ...props.value,
       capabilities: event.currentTarget.checked ? [...props.value.capabilities, capability] : props.value.capabilities.filter(value => value !== capability) })} />
@@ -458,7 +464,7 @@ const PolicyFields: Component<{ title: string; profile: 'conductor' | 'dispatche
       </select><small class="admin-help-text">The <a href="/admin/environment/access">Environment allowlist</a> permits scope IDs; this installation narrows access to the selected ID. Runtime constructs the restricted session. Adding an ID does not provision a profile.</small>
       <Show when={!props.profiles.length}><small class="admin-help-text">No scope ID is eligible under current Environment and operator limits. A saved unavailable value is retained unless explicitly changed.</small></Show></label>
     </Show></div>
-  <InferencePolicyFields title={props.title} value={props.value.inference} ceiling={props.inferenceCeiling} routes={props.routes} sourcesOnly={props.inferenceSourcesOnly}
+  <InferencePolicyFields title={props.title} value={props.value.inference} ceiling={props.inferenceCeiling} routes={props.routes} dispatcher={props.profile === 'dispatcher'}
     onChange={inference => props.onChange({ ...props.value, inference })} />
 </fieldset>;
 
@@ -488,20 +494,17 @@ const OperatorDetail: Component<{ detail: api.ManagementDetail; choices?: api.Ma
   let inferenceActive = true;
   onCleanup(() => { inferenceActive = false; });
   const [managedSelectionEdited, setManagedSelectionEdited] = createSignal(false);
-  const [gatewayPolicy, setGatewayPolicy] = createSignal(emptyPolicy());
   const [operatorCapabilities, setOperatorCapabilities] = createSignal<string[]>([]);
   const [operatorInference, setOperatorInference] = createSignal<api.ManagementPolicy['inference']>();
   const [operatorSourceResponseBytes, setOperatorSourceResponseBytes] = createSignal<number>();
   const [operatorInferenceRequestBytes, setOperatorInferenceRequestBytes] = createSignal<number>();
   const [operatorOperationLimit, setOperatorOperationLimit] = createSignal<number>();
-  const [operatorInferenceAttemptLimit, setOperatorInferenceAttemptLimit] = createSignal<number>();
   const [operatorSubmissionAttemptLimit, setOperatorSubmissionAttemptLimit] = createSignal<number>();
   const [operatorCapacities, setOperatorCapacities] = createSignal<api.DispatcherCapacityPolicy>({});
   const [operatorLoggingEnabled, setOperatorLoggingEnabled] = createSignal(true);
   const [piReasoningOverride, setPiReasoningOverride] = createSignal<api.PiReasoningLevel | undefined>();
   const inferenceFieldId = createUniqueId();
   const operationFieldId = createUniqueId();
-  const inferenceAttemptFieldId = createUniqueId();
   const submissionAttemptFieldId = createUniqueId();
   const [sourceUrl, setSourceUrl] = createSignal('');
   const [sourcePat, setSourcePat] = createSignal('');
@@ -513,7 +516,6 @@ const OperatorDetail: Component<{ detail: api.ManagementDetail; choices?: api.Ma
     setOperatorSourceResponseBytes(detail.operator.policy.sourceResponseBytes);
     setOperatorInferenceRequestBytes(detail.operator.policy.inferenceRequestBytes);
     setOperatorOperationLimit(detail.operator.policy.operationLimit);
-    setOperatorInferenceAttemptLimit(detail.operator.policy.inferenceAttemptLimit);
     setOperatorSubmissionAttemptLimit(detail.operator.policy.submissionAttemptLimit);
     setOperatorCapacities(api.pickDispatcherCapacities(detail.operator.policy));
     setOperatorLoggingEnabled(detail.operator.policy.loggingEnabled ?? true);
@@ -545,7 +547,7 @@ const OperatorDetail: Component<{ detail: api.ManagementDetail; choices?: api.Ma
     const value = manualInference();
     if (!value || value.status === 'unavailable') return 'Selection unavailable: no fallback assumed.';
     if (value.status === 'unconfigured') return value.source === 'pi-native'
-      ? 'Not configured: save a provider and model in your R2 Pi profile.' : 'Not configured: choose a Gateway route for this installation.';
+      ? 'Not configured: use /model in a Pi session, then wait for sync.' : 'Not configured: ask an administrator to set an eligible AI Gateway default.';
     if (value.status === 'profile') return 'Saved profile only: next-run eligibility is not established.';
     if (value.status === 'blocked' && value.reason === 'policy-denied' && value.source === 'pi-native') {
       const policies = [operator().policy, installation()?.policy];
@@ -615,36 +617,21 @@ const OperatorDetail: Component<{ detail: api.ManagementDetail; choices?: api.Ma
   const installationSourceMax = () => Math.min(sourceBytes(operator().policy.sourceResponseBytes), environmentSourceMax());
   const validOperatorSource = () => operator().profile !== 'dispatcher'
     || (validSourceBytes(operatorSourceResponseBytes(), environmentSourceMax()) && validInferenceBytes(operatorInferenceRequestBytes())
-      && validOperationLimit(operatorOperationLimit()) && validInferenceAttemptLimit(operatorInferenceAttemptLimit())
+      && validOperationLimit(operatorOperationLimit())
       && validSubmissionAttemptLimit(operatorSubmissionAttemptLimit()) && api.validDispatcherCapacities(operatorCapacities()));
-  const managedPolicy = () => operator().profile === 'dispatcher' ? gatewayPolicy() : policy();
-  const managedRoutes = () => (props.choices?.managedRoutes ?? []).filter(route => operator().profile === 'dispatcher'
-    || (managedPolicy().inference?.routeIds.includes(route.id) && operator().policy.inference?.routeIds.includes(route.id)));
-  const managedRoute = () => managedRoutes().find(route => route.id === managedPolicy().inference?.defaultRouteId);
-  const managedLevels = () => (managedRoute()?.reasoningLevels ?? []).filter(level => operator().profile === 'dispatcher'
-    || (managedPolicy().inference?.reasoningLevels.includes(level) && operator().policy.inference?.reasoningLevels.includes(level)));
-  const validManagedSelection = () => (!managedPolicy().inference?.defaultRouteId || !!managedRoute())
-    && (managedPolicy().inference?.defaultReasoningLevel == null || managedLevels().includes(managedPolicy().inference!.defaultReasoningLevel!));
+  // Conductor keeps its own installation preferences. Dispatcher only shows restrictions.
+  const managedRoutes = () => (props.choices?.managedRoutes ?? []).filter(route =>
+    policy().inference?.routeIds.includes(route.id) && operator().policy.inference?.routeIds.includes(route.id));
+  const managedRoute = () => managedRoutes().find(route => route.id === policy().inference?.defaultRouteId);
+  const managedLevels = () => (managedRoute()?.reasoningLevels ?? []).filter(level =>
+    policy().inference?.reasoningLevels.includes(level) && operator().policy.inference?.reasoningLevels.includes(level));
+  const validManagedSelection = () => (!policy().inference?.defaultRouteId || !!managedRoute())
+    && (policy().inference?.defaultReasoningLevel == null || managedLevels().includes(policy().inference!.defaultReasoningLevel!));
   const changeManagedSelection = (selection: { defaultRouteId?: string | null; defaultReasoningLevel?: api.PiReasoningLevel | null }) => {
-    const current = managedPolicy();
-    const inference = current.inference ?? { allowedSources: ['managed'] as Array<'managed' | 'pi-native'>,
-      routeIds: [], defaultRouteId: null, reasoningLevels: [], defaultReasoningLevel: null, inheritUserDefaults: false };
+    const current = policy();
+    if (!current.inference || operator().profile !== 'conductor') return;
     setManagedSelectionEdited(true);
-    const next = { ...current, inference: { ...inference, ...selection, inheritUserDefaults: false } };
-    if (operator().profile === 'dispatcher') setGatewayPolicy(next);
-    else setPolicy(next);
-  };
-  const gatewaySavePolicy = (): api.ManagementPolicy => {
-    const saved = installation()?.policy ?? emptyPolicy();
-    const selected = gatewayPolicy().inference;
-    if (!selected) return saved;
-    const previous = saved.inference;
-    return { ...saved, inference: { ...selected,
-      allowedSources: [...new Set([...(previous?.allowedSources ?? ['managed'] as const), ...(selected.defaultRouteId ? ['managed'] as const : [])])],
-      routeIds: [...new Set([...(previous?.routeIds ?? []), ...(selected.defaultRouteId ? [selected.defaultRouteId] : [])])],
-      reasoningLevels: [...new Set([...(previous?.reasoningLevels ?? []), ...(selected.defaultReasoningLevel == null ? [] : [selected.defaultReasoningLevel])])],
-      inheritUserDefaults: false,
-    } };
+    setPolicy({ ...current, inference: { ...current.inference, ...selection, inheritUserDefaults: false } });
   };
   const validInstallationSource = () => operator().profile === 'dispatcher'
     ? validSourceBytes(policy().sourceResponseBytes, installationSourceMax())
@@ -654,7 +641,6 @@ const OperatorDetail: Component<{ detail: api.ManagementDetail; choices?: api.Ma
     ? [operator().policy.resourceProfileId!] : [];
   createEffect(installation, item => {
     setPolicy(item?.policy ?? emptyPolicy());
-    setGatewayPolicy(item?.policy ?? emptyPolicy());
     setManagedSelectionEdited(false);
     setPiReasoningOverride(item?.piReasoningOverride);
   });
@@ -691,6 +677,13 @@ const OperatorDetail: Component<{ detail: api.ManagementDetail; choices?: api.Ma
         <p class="operator-state">{installation()?.enabled ? 'Enabled for new runs' : installation()?.releaseId ? 'Installed — not enabled' : props.detail.installations.length > 1 && !installation() ? 'Choose an installed configuration' : 'No version installed'}</p></div></div>
       <div class="admin-routing-intro"><p class="admin-help-text">{purpose()}</p></div>
     </section>
+    <Show when={props.isAdmin && props.detail.catalog && operator().profile === 'dispatcher'}>
+      <OperatorPublication detail={{ operator: props.detail.operator, catalog: props.detail.catalog,
+        releases: props.detail.releases.filter(release => release.approved && props.detail.installations.some(pin => pin.enabled && pin.releaseId === release.id)) }}
+        choices={props.choices} locked={props.locked} perform={props.perform}>
+        {props.feedback('publication')}
+      </OperatorPublication>
+    </Show>
     <nav class="admin-routing-nav operator-section-nav" aria-label="Operator sections">
       <button type="button" aria-pressed={section() === 'installed' ? 'true' : 'false'} onClick={() => openSection('installed')}>Installed version</button>
       <button type="button" aria-pressed={section() === 'versions' ? 'true' : 'false'} onClick={() => openSection('versions')}>Versions &amp; updates</button>
@@ -753,7 +746,7 @@ const OperatorDetail: Component<{ detail: api.ManagementDetail; choices?: api.Ma
   <button class="admin-secondary-button" type="submit" disabled={!props.choices || !validRunSettings()}>Save run settings</button>
 </fieldset>{props.feedback('run-settings')}</form></Show>
 
-      <Show when={operator().profile === 'dispatcher' && installation()}>{item => <>
+      <Show when={operator().profile === 'dispatcher' && installation()}>
       <section class="operator-inference-status" aria-label="Your next manual run">
         <h3 class="type-label">Your next manual run</h3>
         <div class="admin-connection-status" data-state={manualInference()?.status === 'selected' ? 'passed' : 'unclear'}>
@@ -762,7 +755,7 @@ const OperatorDetail: Component<{ detail: api.ManagementDetail; choices?: api.Ma
             <div class="operator-inference-heading">
               <strong>{inferenceStatus()}</strong>
               <Show when={manualInference()?.status === 'selected'}>
-                <span class="operator-selection-pill">{nativeInference() ? 'Saved in your R2 profile' : 'Saved for this installation'}</span>
+                <span class="operator-selection-pill">{nativeInference() ? 'Saved in your R2 profile' : 'Codeflare default'}</span>
               </Show>
             </div>
             <Show when={manualInference()?.provider && manualInference()?.model}>
@@ -771,47 +764,10 @@ const OperatorDetail: Component<{ detail: api.ManagementDetail; choices?: api.Ma
           </div>
         </div>
         <p class="admin-help-text">For you as the invoking execution owner, not the operator creator or another account. Saved settings only; this is not proof of OAuth, credentials or a successful model request. Execution rechecks authority and SDK model support.</p>
-        <Show when={nativeInference()}><p class="admin-help-text">Native uses your saved R2 provider, model and reasoning. Gateway settings below are not used for your next manual run and are not an automatic fallback.</p></Show>
-      </section>
-      <details class="admin-route-details" open={!nativeInference()}>
-        <summary>{nativeInference() ? 'Gateway settings — inactive, not used for your run' : 'Gateway model settings'}</summary>
-      <form aria-label="Gateway model settings" onSubmit={event => {
-        event.preventDefault();
-        if (!canChoose() || !managedSelectionEdited() || !validManagedSelection() || !operator().policy.capabilities.includes('inference')) return;
-        void props.perform(() => api.configureInstallation(item().id, {
-          revision: item().revision, policy: gatewaySavePolicy(), configuration: item().configuration ?? {},
-          gatewaySelection: { operatorRevision: operator().revision, routeId: gatewayPolicy().inference?.defaultRouteId ?? null,
-            reasoningLevel: gatewayPolicy().inference?.defaultReasoningLevel ?? null },
-        }), 'Gateway settings saved. New runs are disabled; enable them separately when ready.', 'gateway-settings');
-      }}><fieldset disabled={props.locked || nativeInference()}><legend>Gateway model</legend>
-          <div class="admin-form-grid">
-            <label class="admin-form-field"><span>Gateway route</span>
-              <select aria-label={`${item().name} Managed Gateway route`} value={gatewayPolicy().inference?.defaultRouteId ?? ''}
-                ref={syncSelection(() => gatewayPolicy().inference?.defaultRouteId ?? '', managedRoutes)}
-                disabled={!canChoose() || !operator().policy.capabilities.includes('inference')} onChange={event => changeManagedSelection({ defaultRouteId: event.currentTarget.value || null })}>
-                <option value="" selected={!gatewayPolicy().inference?.defaultRouteId}>Not configured</option><For each={managedRoutes()}>{route => <option value={route.id} selected={gatewayPolicy().inference?.defaultRouteId === route.id}>{route.label}</option>}</For>
-                <Show when={gatewayPolicy().inference?.defaultRouteId && !managedRoute()}>
-                  <option value={gatewayPolicy().inference?.defaultRouteId ?? ''} selected disabled>{gatewayPolicy().inference?.defaultRouteId} · unavailable, retained</option>
-                </Show>
-              </select>
-              <small class="admin-help-text">Choose a verified Gateway route for this installation, independent of account defaults. Saving explicitly approves the selection; execution still checks the invoking owner's authority.</small>
-            </label>
-            <label class="admin-form-field"><span>Gateway reasoning</span>
-              <select aria-label={`${item().name} Managed reasoning`} value={gatewayPolicy().inference?.defaultReasoningLevel ?? ''}
-                ref={syncSelection(() => gatewayPolicy().inference?.defaultReasoningLevel ?? '', managedLevels)}
-                disabled={!canChoose() || !operator().policy.capabilities.includes('inference')} onChange={event => changeManagedSelection({ defaultReasoningLevel: event.currentTarget.value ? event.currentTarget.value as api.PiReasoningLevel : null })}>
-                <option value="" selected={gatewayPolicy().inference?.defaultReasoningLevel == null}>Provider default</option><For each={managedLevels()}>{level => <option value={level} selected={gatewayPolicy().inference?.defaultReasoningLevel === level}>{level.charAt(0).toUpperCase() + level.slice(1)}</option>}</For>
-                <Show when={gatewayPolicy().inference?.defaultReasoningLevel != null && !managedLevels().includes(gatewayPolicy().inference!.defaultReasoningLevel!)}>
-                  <option value={gatewayPolicy().inference?.defaultReasoningLevel ?? ''} selected disabled>{gatewayPolicy().inference?.defaultReasoningLevel} · unavailable, retained</option>
-                </Show>
-              </select>
-              <small class="admin-help-text">Provider default is distinct from Off. Changing routes never substitutes reasoning. Native Pi uses the provider, model and reasoning saved by the execution owner in R2; these Gateway settings do not override it.</small>
-            </label>
-          </div>
-          <Show when={!validManagedSelection()}><p class="admin-status-text" role="status">The saved Gateway route or reasoning is unavailable in the current verified catalog. Retained without substitution; {managedSelectionEdited() ? 'choose a compatible reasoning level and route, or clear them, before saving.' : 'unchanged choices can be retained when saving unrelated fields.'}</p></Show>
-        <p class="admin-help-text">Save stores the selected Gateway route and reasoning. Gateway configuration does not restrict Native Pi reasoning, which comes from R2. Existing unrelated configuration is retained. Saving disables new runs and never starts a run.</p>
-        <button class="admin-secondary-button" type="submit" disabled={!canChoose() || !managedSelectionEdited() || !validManagedSelection() || !operator().policy.capabilities.includes('inference')}>Save model settings</button>
-      </fieldset>{props.feedback('gateway-settings')}</form></details></>}</Show>
+        <Show when={nativeInference()} fallback={<p class="admin-help-text">Each new run uses your Codeflare default. Operator and installation restrictions can block it, but cannot select a different model.</p>}>
+          <p class="admin-help-text">Native Pi uses your synced provider, model, reasoning and login. Set these in a Pi session with /model and /login. The session can then close. AI Gateway is not an automatic fallback.</p>
+        </Show>
+      </section></Show>
       <details class="admin-route-details"><summary>Advanced settings</summary>
       <section class="admin-profile-editor" aria-label="Runtime permissions">
         <h3 class="type-label">Runtime permissions</h3>
@@ -821,7 +777,6 @@ const OperatorDetail: Component<{ detail: api.ManagementDetail; choices?: api.Ma
           ...(operator().profile === 'dispatcher' && operatorSourceResponseBytes() !== undefined ? { sourceResponseBytes: operatorSourceResponseBytes() } : {}),
           ...(operator().profile === 'dispatcher' && operatorInferenceRequestBytes() !== undefined ? { inferenceRequestBytes: operatorInferenceRequestBytes() } : {}),
           ...(operator().profile === 'dispatcher' && operatorOperationLimit() !== undefined ? { operationLimit: operatorOperationLimit() } : {}),
-          ...(operator().profile === 'dispatcher' && operatorInferenceAttemptLimit() !== undefined ? { inferenceAttemptLimit: operatorInferenceAttemptLimit() } : {}),
           ...(operator().profile === 'dispatcher' && operatorSubmissionAttemptLimit() !== undefined ? { submissionAttemptLimit: operatorSubmissionAttemptLimit() } : {}),
           ...(operator().profile === 'dispatcher' ? api.pickDispatcherCapacities(operatorCapacities()) : {}),
         }), 'Operator capabilities saved. A change disables installed runs until you explicitly re-enable them.', 'operator-capabilities'); }}><fieldset disabled={props.locked}>
@@ -850,13 +805,6 @@ const OperatorDetail: Component<{ detail: api.ManagementDetail; choices?: api.Ma
               <DefaultReset label="Operation limit per run" onReset={() => setOperatorOperationLimit(api.DEFAULT_DISPATCHER_OPERATION_LIMIT)} /></div>
               <small class="admin-help-text" id={operationFieldId + '-help'}>Maximum charged operations per run, shared by discovery, research, inference attempts and repository effects. Cached responses and receipt checks add no charge. Default: 1,024. Exhaustion blocks new work; authority and deadlines still apply.</small>
             </div>
-            <div class="admin-form-field"><label for={inferenceAttemptFieldId}>Max inference attempts</label><div class="operator-value-input">
-              <input id={inferenceAttemptFieldId} aria-describedby={inferenceAttemptFieldId + '-help'} type="number" required min="1" step="1" max={Number.MAX_SAFE_INTEGER}
-                value={Number.isFinite(inferenceAttemptLimit(operatorInferenceAttemptLimit())) ? inferenceAttemptLimit(operatorInferenceAttemptLimit()) : ''}
-                onInput={event => setOperatorInferenceAttemptLimit(event.currentTarget.valueAsNumber)} />
-              <DefaultReset label="Max inference attempts" onReset={() => setOperatorInferenceAttemptLimit(api.DEFAULT_INFERENCE_ATTEMPT_LIMIT)} /></div>
-              <small class="admin-help-text" id={inferenceAttemptFieldId + '-help'}>Maximum attempts for one inference, including the initial request. Default: 4; use 1 to disable retries. Each attempt consumes the run's operation budget and may incur model cost. Repository writes are never retried.</small>
-            </div>
             <div class="admin-form-field"><label for={submissionAttemptFieldId}>Submission attempt limit</label><div class="operator-value-input">
               <input id={submissionAttemptFieldId} aria-describedby={submissionAttemptFieldId + '-help'} type="number" required min="1" step="1" max={Number.MAX_SAFE_INTEGER}
                 value={Number.isFinite(submissionAttemptLimit(operatorSubmissionAttemptLimit())) ? submissionAttemptLimit(operatorSubmissionAttemptLimit()) : ''}
@@ -870,7 +818,7 @@ const OperatorDetail: Component<{ detail: api.ManagementDetail; choices?: api.Ma
               const value = () => operatorCapacities()[key] ?? field.default;
               return <div class="admin-form-field"><label for={id}>{field.label}</label><div class="operator-value-input">
                 <input id={id} aria-describedby={id + '-help'} type="number" required min="1" step="1"
-                  max={key === 'checkRunPageSize' ? 100 : Number.MAX_SAFE_INTEGER}
+                  max={Number.MAX_SAFE_INTEGER}
                   value={Number.isFinite(value()) ? value() : ''}
                   onInput={event => setOperatorCapacities(values => ({ ...values, [key]: event.currentTarget.valueAsNumber }))} />
                 <DefaultReset label={field.label} onReset={() => setOperatorCapacities(values => ({ ...values, [key]: field.default }))} /></div>
@@ -878,7 +826,7 @@ const OperatorDetail: Component<{ detail: api.ManagementDetail; choices?: api.Ma
               </div>;
             }}</For></div>
           </Show>
-          <InferencePolicyFields title="Operator" value={operatorInference()} routes={props.choices?.managedRoutes} sourcesOnly={operator().profile === 'dispatcher'} onChange={setOperatorInference} />
+          <InferencePolicyFields title="Operator" value={operatorInference()} routes={props.choices?.managedRoutes} dispatcher={operator().profile === 'dispatcher'} onChange={setOperatorInference} />
           <label class="admin-toggle-field operator-logging-toggle"><input type="checkbox" checked={operatorLoggingEnabled()} onChange={event => setOperatorLoggingEnabled(event.currentTarget.checked)} /><span class="admin-form-field"><strong>Enable logging</strong><small class="admin-help-text">Operator execution diagnostics only. Privacy and security audits remain unchanged.</small></span></label>
           <button class="admin-secondary-button" type="submit" disabled={!props.choices || !validOperatorSource() || operatorCapabilities().some(value => !props.choices?.ceiling.capabilities.includes(value))}>Save operator capabilities</button>
         </fieldset>{props.feedback('operator-capabilities')}</form>
@@ -886,7 +834,7 @@ const OperatorDetail: Component<{ detail: api.ManagementDetail; choices?: api.Ma
           revision: item().revision, policy: policy(), configuration: item().configuration ?? {},
           ...(operator().profile === 'conductor' && piReasoningOverride() !== undefined ? { piReasoningOverride: piReasoningOverride() } : {}),
         }), 'Restrictions saved. Enable new runs separately when ready.', 'installed-restrictions'); }}><fieldset disabled={props.locked}>
-          <PolicyFields title={item().name} profile={operator().profile} value={policy()} sourceResponseMax={installationSourceMax()} capabilities={allowedCapabilities()} profiles={allowedProfiles()} inferenceCeiling={operator().policy} routes={props.choices?.managedRoutes} inferenceSourcesOnly={operator().profile === 'dispatcher'} onChange={setPolicy} />
+          <PolicyFields title={item().name} profile={operator().profile} value={policy()} sourceResponseMax={installationSourceMax()} capabilities={allowedCapabilities()} profiles={allowedProfiles()} inferenceCeiling={operator().policy} routes={props.choices?.managedRoutes} onChange={setPolicy} />
           <Show when={operator().profile === 'conductor'}>
           <div class="admin-form-grid">
             <label class="admin-form-field"><span>Managed Gateway route</span>
@@ -974,11 +922,64 @@ const OperatorDetail: Component<{ detail: api.ManagementDetail; choices?: api.Ma
   </>;
 };
 
-export const ManagementAccessPanel: Component = () => {
+const emptySourceLimits = (): api.OperatorCapabilityLimits['private'] => ({ inference: false, githubRead: false,
+  githubWrite: false, r2: false, automatic: false, httpHosts: [], portalTools: [] });
+const limitActions = [
+  ['inference', 'Inference'], ['githubRead', 'GitHub reads'], ['githubWrite', 'GitHub writes'],
+  ['r2', 'R2 storage'], ['automatic', 'Automatic runs'],
+] as const;
+const CapabilityLimits: Component<{ value: api.OperatorCapabilityLimits; capabilities: string[];
+  onChange: (limits: api.OperatorCapabilityLimits) => void }> = props => {
+  const allowed = (name: string) => props.capabilities.includes(name);
+  return <For each={['private', 'curated'] as const}>{source => {
+    const rule = () => props.value[source];
+    const patch = (change: Partial<api.OperatorCapabilityLimits['private']>) =>
+      props.onChange({ ...props.value, [source]: { ...rule(), ...change } });
+    const available = (action: typeof limitActions[number][0]) => {
+      if (action === 'inference') return allowed('inference');
+      if (action === 'r2') return source === 'curated' && allowed('storage');
+      if (action === 'automatic') return true;
+      return allowed('fetch') && (action !== 'githubWrite' || rule().githubRead);
+    };
+    return <fieldset class="operator-fields"><legend>{source === 'private' ? 'Private operators' : 'Curated operators'}</legend>
+      <div class="admin-checkbox-list operator-choice-list"><For each={limitActions}>{([action, label]) =>
+        <label class="admin-toggle-field"><input type="checkbox" checked={rule()[action]} disabled={!available(action) && !rule()[action]}
+          onChange={event => patch({ [action]: event.currentTarget.checked,
+            ...(action === 'githubRead' && !event.currentTarget.checked && { githubWrite: false }) })} /><span>{label}</span></label>
+      }</For></div>
+      <p class="admin-help-text">GitHub writes require reads and a connected account. R2 is available only for supported Conductor storage. Automatic runs also require Schedule permission and consent.</p>
+      <fieldset disabled={!allowed('fetch') && !rule().httpHosts.length}>
+        <LineField label="Allowed HTTPS hosts" values={rule().httpHosts} onChange={httpHosts => patch({ httpHosts })}
+          hint="One hostname per line. *.example.com allows subdomains only. Leave empty to block general requests." />
+      </fieldset>
+      <For each={Array.from(new Set([...props.capabilities.filter(value => value.startsWith('mcp:')), ...rule().portalTools]))}>{tool =>
+        <label class="admin-toggle-field"><input type="checkbox" checked={rule().portalTools.includes(tool)}
+          disabled={!(allowed('fetch') && allowed(tool)) && !rule().portalTools.includes(tool)}
+          onChange={event => patch({ portalTools: event.currentTarget.checked ? [...rule().portalTools, tool] : rule().portalTools.filter(item => item !== tool) })} />
+          <span>{tool}{!allowed(tool) ? ' · unavailable — deselect to remove' : ''}</span></label>
+      }</For>
+    </fieldset>;
+  }}</For>;
+};
+
+const permissionFields = [
+  ['use', 'Use operators', 'Activate and run permitted operators. Each shared operator still needs a runner grant.'],
+  ['createPrivate', 'Create private operators', 'Create or import an operator for your own account. Running it also requires Use operators.'],
+  ['schedule', 'Schedule operators', 'Allow automatic runs with explicit consent and permission to run the operator.'],
+  ['manageShared', 'Manage shared operators', 'Manage only assigned operators. This does not grant permission to run or publish them.'],
+] as const;
+
+export const ManagementAccessPanel: Component<{ pending?: (saving: boolean) => void }> = props => {
   const [choices, setChoices] = createSignal<api.ManagementChoices>();
   const [current, setCurrent] = createSignal<api.ManagementAccess>();
+  const [permissions, setPermissions] = createSignal<api.OperatorPermissions>();
   const [managers, setManagers] = createSignal(emptyGrant());
   const [capabilities, setCapabilities] = createSignal<string[]>([]);
+  const [limits, setLimits] = createSignal<api.OperatorCapabilityLimits>();
+  const [localCompiler, setLocalCompiler] = createSignal('');
+  const validCompiler = () => !localCompiler() || !!limits() && /^[a-f0-9]{40}$/.test(localCompiler());
+  const portals = () => capabilities().filter(name => name.startsWith('mcp:'));
+  const unavailable = (name: string) => !name.startsWith('mcp:') && !choices()?.capabilities.includes(name);
   const [resources, setResources] = createSignal('');
   const [sourceResponseBytes, setSourceResponseBytes] = createSignal<number>();
   const [loading, setLoading] = createSignal(true);
@@ -989,8 +990,9 @@ export const ManagementAccessPanel: Component = () => {
   let active = true;
   onCleanup(() => { active = false; });
   function populate(value: api.ManagementAccess) {
-    setCurrent(value); setManagers(value.managers); setCapabilities(value.ceiling.capabilities); setResources(value.ceiling.resourceProfileIds.join('\n'));
-    setSourceResponseBytes(value.ceiling.sourceResponseBytes);
+    setCurrent(value); setPermissions(value.permissions); setManagers(value.managers); setCapabilities(value.ceiling.capabilities); setResources(value.ceiling.resourceProfileIds.join('\n'));
+    setSourceResponseBytes(value.ceiling.sourceResponseBytes); setLimits(value.capabilityLimits);
+    setLocalCompiler(value.localCompilerCommit ?? '');
   }
   async function load() {
     setLoading(true); setError('');
@@ -1003,33 +1005,61 @@ export const ManagementAccessPanel: Component = () => {
   }
   onSettled(() => { void load(); });
   async function save() {
-    if (busy() || stale() || !current() || !validSourceBytes(sourceResponseBytes(), api.MAX_SOURCE_RESPONSE_BYTES)) return;
-    setBusy(true); setError(''); setNotice('');
+    if (busy() || stale() || !current() || !validCompiler() || !validSourceBytes(sourceResponseBytes(), api.MAX_SOURCE_RESPONSE_BYTES)) return;
+    setBusy(true); props.pending?.(true); setError(''); setNotice('');
     try {
-      const value = await api.saveManagementAccess({ revision: current()!.revision, managers: managers(),
+      const shared = permissions()?.manageShared;
+      const value = await api.saveManagementAccess({ revision: current()!.revision, permissions: permissions(), capabilityLimits: limits(),
+        ...(localCompiler() || current()!.localCompilerCommit ? { localCompilerCommit: localCompiler() || null } : {}),
+        managers: shared ? { users: shared.users, groups: shared.groups } : managers(),
         ceiling: { ...current()!.ceiling, capabilities: capabilities(), resourceProfileIds: lines(resources()),
           ...(sourceResponseBytes() !== undefined ? { sourceResponseBytes: sourceResponseBytes() } : {}) } });
       if (active) { populate(value); setNotice('Management access saved. Operator ownership and invocation grants remain separate.'); }
     } catch (cause) { if (active) { setError(failure(cause, true)); setStale(true); } }
-    finally { if (active) setBusy(false); }
+    finally { props.pending?.(false); if (active) setBusy(false); }
   }
   return <section class="operator-access-content" aria-label="Operator eligibility and limits">
-    <p class="admin-help-text">Select existing Environment identities who may be eligible to manage operators. An operator must also grant them management; neither permission lets them run it.</p>
+    <p class="admin-help-text">Everyone means eligible signed-in users. Each permission is independent. Administrators can always manage shared operators.</p>
     <Show when={loading()}><p class="admin-status-text" role="status">Loading management access…</p></Show>
     <Show when={error()}><div role="alert" class="operator-message"><p class="admin-help-text">{error()}</p><button class="admin-secondary-button" disabled={busy()} onClick={() => void load()}>Refresh management access</button></div></Show>
     <Show when={notice()}><p class="admin-status-text" role="status">{notice()}</p></Show>
     <Show when={current()}><form onSubmit={event => { event.preventDefault(); void save(); }}><fieldset disabled={busy() || loading() || stale()}>
-      <GrantFields title="Eligible manager" value={managers()} choices={choices()} onChange={setManagers} />
+      <Show when={permissions()} fallback={<GrantFields title="Eligible manager" value={managers()} choices={choices()} onChange={setManagers} />}>
+        <For each={permissionFields}>{([key, label, help]) => {
+          const rule = () => permissions()![key];
+          const update = (value: api.OperatorPermissions[typeof key]) => setPermissions(previous => ({ ...previous!, [key]: value }));
+          return <fieldset class="operator-fields"><label class="admin-form-field"><span>{label}</span>
+            <select aria-label={label} value={rule().mode} onChange={event => update({ ...emptyGrant(), mode: event.currentTarget.value as 'nobody' | 'everyone' | 'selected' })}>
+              <option value="nobody">Nobody</option><option value="everyone">Everyone eligible</option>
+              <option value="selected">{choices()?.allowGroups === false ? 'Selected users' : 'Selected users or groups'}</option>
+            </select></label><p class="admin-help-text">{help}</p>
+            <Show when={rule().mode === 'selected'}><GrantFields title={label} value={rule()} choices={choices()}
+              onChange={grant => update({ ...grant, mode: 'selected' })} /></Show>
+          </fieldset>;
+        }}</For>
+      </Show>
+      <h3>Capability Limits</h3>
       <fieldset class="operator-fields"><legend>Maximum allowed actions</legend><p class="admin-help-text">These are upper limits, not permission to run an operator. Each operator and installation may narrow them; the person starting a run must also be authorized.</p>
-        <div class="admin-checkbox-list operator-choice-list"><For each={choices()?.capabilities ?? []}>{capability => <label class="admin-toggle-field"><input type="checkbox" checked={capabilities().includes(capability)} onChange={event => setCapabilities(values => event.currentTarget.checked ? [...values, capability] : values.filter(value => value !== capability))} /><span class="admin-form-field"><strong>{capabilityTitle[capability] ?? capability}</strong><small class="admin-help-text">{capabilityHelp[capability] ?? 'Restricted operator action'}</small></span></label>}</For>
-          <For each={capabilities().filter(value => !choices()?.capabilities.includes(value))}>{item => <label class="admin-toggle-field"><input type="checkbox" checked onChange={() => setCapabilities(values => values.filter(value => value !== item))} /><span>{item} · unavailable — deselect to remove</span></label>}</For></div>
+        <div class="admin-checkbox-list operator-choice-list"><For each={choices()?.capabilities.filter(name => !name.startsWith('mcp:')) ?? []}>{capability => <label class="admin-toggle-field"><input type="checkbox" checked={capabilities().includes(capability)} onChange={event => setCapabilities(values => event.currentTarget.checked ? [...values, capability] : values.filter(value => value !== capability))} /><span class="admin-form-field"><strong>{capabilityTitle[capability] ?? capability}</strong><small class="admin-help-text">{capabilityHelp[capability] ?? 'Restricted operator action'}</small></span></label>}</For>
+          <For each={capabilities().filter(unavailable)}>{item => <label class="admin-toggle-field"><input type="checkbox" checked onChange={() => setCapabilities(values => values.filter(value => value !== item))} /><span>{item} · unavailable — deselect to remove</span></label>}</For></div>
       </fieldset>
       <SourceResponseField label="Largest Dispatcher source response (bytes)" value={sourceResponseBytes()} max={api.MAX_SOURCE_RESPONSE_BYTES} onChange={setSourceResponseBytes} />
-      <details class="operator-scope-details"><summary>Conductor request IDs (advanced)</summary>
+      <LineField label="Allowed MCP Portal tools" values={portals()} onChange={values => setCapabilities(previous => [...previous.filter(item => !item.startsWith('mcp:')), ...values])}
+        hint="One exact mcp:portal:tool per line. Requires mediated requests, package approval and the owner’s connection." />
+      <p class="admin-help-text">Private installations start blocked. Separate limits also apply to existing shared operators. Saving a reduction can stop their next run. These rules cannot grant access beyond the environment, package or installation.</p>
+      <Show when={limits()} fallback={<button type="button" class="admin-secondary-button" onClick={() => setLimits({ private: emptySourceLimits(), curated: emptySourceLimits() })}>Set separate capability limits</button>}>
+        <CapabilityLimits value={limits()!} capabilities={capabilities()} onChange={setLimits} />
+        <label class="admin-form-field"><span>Trusted local compiler commit</span>
+          <input type="text" aria-label="Trusted local compiler commit" value={localCompiler()} maxlength="40" pattern="[0-9a-f]{40}"
+            spellcheck={false} onInput={event => setLocalCompiler(event.currentTarget.value.trim().toLowerCase())} />
+          <small class="admin-help-text">Leave blank to block local builds and ZIPs. Enter the approved 40-character compiler commit to allow reproducible private builds. This does not verify who wrote them. Removing or changing the commit blocks existing builds that no longer match.</small>
+        </label>
+      </Show>
+      <Show when={choices()?.allowGroups !== false}><details class="operator-scope-details"><summary>Conductor request IDs (advanced)</summary>
         <p class="admin-help-text">These are allowed names for Conductor requests, not profiles you create. At installation, an administrator selects one allowed ID. On every run, the requested session and storage must both name that same allowed ID or the run is denied. This does not create a session or configure storage; Codeflare builds those resources under its existing permissions. Dispatcher does not use these IDs.</p>
         <LineField label="Allowed request IDs" values={lines(resources())} onChange={values => setResources(values.join('\n'))} hint="One ID per line. Keep review-profile unless the package contract requires a different name; removing an ID can prevent installed runs." />
-      </details>
-      <div class="operator-actions"><button type="submit" class="admin-primary-button" disabled={!choices() || !validSourceBytes(sourceResponseBytes(), api.MAX_SOURCE_RESPONSE_BYTES) || capabilities().some(value => !choices()?.capabilities.includes(value))}>Save management access</button></div>
+      </details></Show>
+      <div class="operator-actions"><button type="submit" class="admin-primary-button" disabled={!choices() || !validCompiler() || !validSourceBytes(sourceResponseBytes(), api.MAX_SOURCE_RESPONSE_BYTES) || capabilities().some(unavailable) || portals().some(name => !/^mcp:[a-z][a-z0-9_-]{0,63}:[A-Za-z0-9_.-]+$/.test(name))}>Save management access</button></div>
     </fieldset></form></Show>
   </section>;
 };

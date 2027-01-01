@@ -3,7 +3,6 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { env, runInDurableObject } from 'cloudflare:test';
 import type { Env } from '../../types';
 import { createMockKV } from '../helpers/mock-kv';
-import { forwardExisting } from '../../lib/container-helpers';
 
 // Reuse the existing container test's external Containers SDK seam, but keep a
 // genuine native DurableObjectState/SQLite owner. This fixture never starts a
@@ -19,7 +18,7 @@ import { container as Container } from '../../container/index';
 
 afterEach(() => { vi.restoreAllMocks(); });
 // Intentional private transport contract: this header is reserved, stripped on
-// ordinary HTTP input, and encoded as on/off only from the separate trusted RPC argument.
+// ordinary HTTP input and never restored by a retired RPC argument.
 const reserved = 'x-codeflare-operator-logging';
 const binding = { activityId: 'trusted-activity', generation: 7, loggingEnabled: true };
 const token = 'synthetic-existing-container-token';
@@ -59,17 +58,11 @@ async function forwarded(response: Response) {
   return response.json() as Promise<{ path: string; method: string; authorization: string; loggingContext: string | null; body: string | null }>;
 }
 
-describe('trusted prelookup logging context on existing authenticated owner port', () => {
+describe('ordinary authenticated owner port', () => {
   it.each(['/operator-inference', '/operator-inference/profile'])(
-    'REQ-OPERATOR-003/007/047: %s trusted RPC logging context crosses the helper and replaces forged headers without changing body', path => fixture(async f => {
-      const source = request(path);
-      const expectedBody = await source.clone().text();
-      // Existing helper must carry the optional RPC argument, not synthesize it from HTTP.
-      const response: Response = await Reflect.apply(forwardExisting, undefined, [f.instance, source, binding]);
-      const wire = await forwarded(response);
-      expect(wire).toMatchObject({ path, method: 'POST', authorization: `Bearer ${token}`, body: expectedBody });
-      expect(wire.loggingContext).toBe('on');
-      expect(await f.native.storage.get('lifecycleGeneration')).toBe(11);
+    'REQ-OPERATOR-003/007/047: %s cannot reactivate logging through an old RPC argument', path => fixture(async f => {
+      const response: Response = await Reflect.apply(f.instance.forwardExisting, f.instance, [request(path), binding]);
+      expect(await forwarded(response)).toMatchObject({ path, authorization: `Bearer ${token}`, loggingContext: null });
       expect(f.started()).toBe(false);
     }));
 
@@ -81,14 +74,6 @@ describe('trusted prelookup logging context on existing authenticated owner port
         loggingContext: null, body: expectedBody });
       expect(f.started()).toBe(false); expect(await f.native.storage.get('lifecycleGeneration')).toBe(11);
     }));
-
-  it('REQ-OPERATOR-079: AC4 authenticated RPC carries explicit original OFF rather than trusting a forged ON header or body', () => fixture(async f => {
-    const response: Response = await Reflect.apply(f.instance.forwardExisting, f.instance, [request(), { ...binding, loggingEnabled: false }]);
-    const wire = await forwarded(response);
-    expect(wire.loggingContext).toBe('off');
-    expect(wire.authorization).toBe(`Bearer ${token}`);
-    expect(wire.body).toBe(JSON.stringify({ loggingEnabled: true, payload: 'ORIGINAL_BODY_é🦊' }));
-  }));
 
   const invalidLoggingContexts: Array<{ name: string; path: string; method: string; headers: Record<string, string>; context: unknown }> = [
     { name: 'wrong Activity header', path: '/operator-inference', method: 'POST', headers: { 'x-codeflare-operator-activity': 'foreign-activity' }, context: binding },

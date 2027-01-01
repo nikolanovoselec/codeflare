@@ -4,9 +4,9 @@ import { createHash } from 'node:crypto';
 import { lstatSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-const compactDigest = '64c375e09d740327d6471ea18fe47446393ae88841f74aa381625250b6257307';
+const compactDigest = '9a71af8361602298f2ab0ed8b01e1f640bc60345b6ae29ec18b2389091ffc07f';
 const memoryDigest = '58611e0f9011db86d4fd37f8193f8e4b8000ac41765b43ea3f53a0125b275674';
-const sessionDigest = 'cc9505775cccf64cf22012fbb5d0b6ad6150a0fac900bcc3966860fab2a5917a';
+const sessionDigest = '2b9049f575cdbf9422bb8671e792f480f99a79f743c15610acc85ddf90ed5d78';
 
 function readBundle(directory, name, version, entrypoint, digest) {
   const manifest = JSON.parse(readFileSync(join(directory, 'package.json'), 'utf8'));
@@ -58,9 +58,9 @@ function managedSettings(source) {
 }
 
 function patchSmartCompact(expected, directory) {
-  if (expected !== '11.1.0' || !directory) throw new Error(`Unsupported Smart Compact candidate ${expected ?? '(missing version)'}; review the repair-budget transform before bumping`);
+  if (expected !== '11.2.0' || !directory) throw new Error(`Unsupported Smart Compact candidate ${expected ?? '(missing version)'}; review the repair-budget transform before bumping`);
   const compact = readBundle(directory, 'pi-smart-compact', expected, './dist/index.js', compactDigest);
-  const session = readBundle(join(directory, '../pi-smart-session'), 'pi-smart-session', '0.1.1', './dist/extension.js', sessionDigest);
+  const session = readBundle(join(directory, '../pi-smart-session'), 'pi-smart-session', '0.1.2', './dist/extension.js', sessionDigest);
   const memory = readBundle(join(directory, '../pi-smart-memory'), 'pi-smart-memory', '0.1.1', './dist/extension.js', memoryDigest);
   const navigation = managedSettings(session.source);
   let source = managedSettings(compact.source);
@@ -68,13 +68,13 @@ function patchSmartCompact(expected, directory) {
 
   // v11 composes the provider client for each run. Its minified identifiers are
   // private to the digest above. Keep the clock and budget owned by prepareRun.
-  replace('let a=sm(n,e.mode,e);', `let a=sm(n,e.mode,e);
+  replace('let a=Sp(n,e.mode,e);', `let a=Sp(n,e.mode,e);
     const limit = n.codexMaxCallMs;
     if (Number.isSafeInteger(limit) && limit >= 5000 && limit <= 3600000) e.services.codexWatchdogMs = limit;
     e.services.codeflareAutomatic = e.flags.autoTriggered && !e.flags.skipCompact;`);
   // cacheOpts already resolves per-call overrides ahead of the run watchdog.
   // Only automatic reduction gets a different default and a fallback reserve.
-  replace('async function Ba(e,t,n,o,r){', `
+  replace('async function Lc(e,t,n,o,r){', `
 const CODEFLARE_FINAL_CALL_MS = 150000;
 const CODEFLARE_FINAL_RESERVE_MS = 10000;
 function codeflareDispatchOptions(phase, services, options) {
@@ -83,34 +83,34 @@ function codeflareDispatchOptions(phase, services, options) {
   const remaining = budget.maxLatencyMs > 0
     ? budget.maxLatencyMs - (budget.clock.now() - budget.startedAt) - CODEFLARE_FINAL_RESERVE_MS
     : Infinity;
-  if (remaining <= 0) throw new to("latency");
+  if (remaining <= 0) throw new Po("latency");
   const timeout = options.codexWatchdogMs || CODEFLARE_FINAL_CALL_MS;
   return { ...options, codexWatchdogMs: Math.min(timeout, remaining) };
 }
-async function Ba(e,t,n,o,r){`);
+async function Lc(e,t,n,o,r){`);
   // Finish request preparation before charging calls or tokens. A refusal here
   // is a budget decision, not a failed provider attempt in the metrics sink.
-  replace('let m=s.budget.reserveCall(u,c??0),d=Date.now(),f=s.isUsingOAuth?.(t)??!1;try{let b=',
-    'let f=s.isUsingOAuth?.(t)??!1,b=');
-  replace('p=Ub(h,t.provider,e,s),x=await s.llm.complete(t,i,p)', `p=codeflareDispatchOptions(e,s,Ub(h,t.provider,e,s));
-    const m=s.budget.reserveCall(u,c??0),d=Date.now();
-    try{let x=await s.llm.complete(t,i,p)`);
+  replace('let d=s.budget.reserveCall(c,u??0),p=Date.now(),g=s.isUsingOAuth?.(t)??!1;try{let h=',
+    'let g=s.isUsingOAuth?.(t)??!1,h=');
+  replace('x=bk(f,t.provider,e,s),b=await s.llm.complete(t,i,x)', `x=codeflareDispatchOptions(e,s,bk(f,t.provider,e,s));
+    const d=s.budget.reserveCall(c,u??0),p=Date.now();
+    try{let b=await s.llm.complete(t,i,x)`);
 
-  // The reducer ladder already validates each attempt. Keep the native second
-  // route when configured; only repair malformed drafts on the inherited model.
-  replace('t.allowRung2(),f);t.signal?.throwIfAborted()', 't.allowRung2(),f,e);t.signal?.throwIfAborted()');
-  replace('async function If(e,t,n,o,r,s,i){', 'async function If(e,t,n,o,r,s,i,run){');
-  replace('let l=n&&(n.id!==t.id||n.provider!==t.provider)?await u(n):null;', `
-    let l = null;
-    if (n && (n.id !== t.id || n.provider !== t.provider)) l = await u(n);
+  // Keep the native lazy map-credential gate and validation of every attempt.
+  // Repair only on the inherited route, never after a distinct map model.
+  replace('withheld:D.withheld});t.signal?.throwIfAborted()', 'withheld:D.withheld},e);t.signal?.throwIfAborted()');
+  replace('async function rh(e,t,n,o,r,s,i){', 'async function rh(e,t,n,o,r,s,i,run){');
+  replace('let u=n&&(n.id!==t.id||n.provider!==t.provider)?await l(n):null;', `
+    let u = null;
+    if (n && (n.id !== t.id || n.provider !== t.provider)) u = await l(n);
     else if (run.services.codeflareAutomatic) {
       const budget = run.services.budget;
       const repairs = run.mode === "thorough" ? 2 : 1;
       for (let retry = 0; retry < repairs && budget.remainingCalls() && !budget.reason(); retry++) {
-        const failure = (l ?? c).failure;
+        const failure = (u ?? c).failure;
         if (failure !== "reducer output invalid" && failure !== "truncated") break;
         run.cancellation.signal.throwIfAborted();
-        l = await u(t);
+        u = await l(t);
       }
     }`);
 

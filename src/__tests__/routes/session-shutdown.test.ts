@@ -948,8 +948,11 @@ it.each([true, 'onboarding', 'saas'] as const)('REQ-SESSION-043: Retry launches 
   await vi.waitFor(() => expect(f.trace.filter(event => event === `${a}:merge`)).toHaveLength(2));
   expect(A.mergeRequest).toMatchObject({ intent: first?.intent, snapshotId });
   A.retryResult.release('merged');
-  await vi.waitFor(async () => expect((await f.batch())[a]).toMatchObject({ status: 'stopped', generation: 2 }));
-  expect((await f.batch())[a]?.shutdownPhase).toBeUndefined();
+  await vi.waitFor(async () => {
+    const settled = (await f.batch())[a];
+    expect(settled).toMatchObject({ status: 'stopped', generation: 2 });
+    expect(settled?.shutdownPhase).toBeUndefined();
+  });
   expect(f.trace.filter(event => event === `${a}:save`)).toHaveLength(1);
   expect(f.audit(a)).toMatchObject({ outcome: 'not-applicable', lifecycleGeneration: 2 });
 });

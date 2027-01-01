@@ -2,6 +2,9 @@
   "$schema": "https://unpkg.com/knip@5/schema.json",
   "entry": [
     "src/lib/usage-rate.ts",
+    "src/cloudflare.config.ts",
+    "src/dispatcher-worker.mjs",
+    "src/__tests__/operators/fixtures/dispatcher-resume.mjs",
     "scripts/operator-boundary-action.mjs"
   ],
   "project": [
@@ -19,7 +22,8 @@
   "ignoreIssues": {
     "image/pi-web/static-client.mjs": ["unlisted"],
     "host/src/pi-web-proxy.ts": ["unlisted"],
-    "scripts/ci/smoke-pi-web-analytics.mjs": ["unlisted"]
+    "scripts/ci/smoke-pi-web-analytics.mjs": ["unlisted"],
+    "scripts/ci/smoke-pi-web-operators.mjs": ["unlisted"]
   },
   "ignoreDependencies": [
     "cloudflare",

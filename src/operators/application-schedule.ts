@@ -1,20 +1,22 @@
-/** Registry-owned timer delivery. Application policy and execution stay in the normal SDK path. */
+/** Registry-owned timer delivery. Manual and timer work share the same private application entry. */
 import type { Env } from '../types';
-import { canInvokeOperator } from '../lib/access';
+import { ForbiddenError } from '../lib/error-types';
+import { canInvokeOperator, inOperatorAudience } from '../lib/access';
+import { observePersonalDelegation, operatorDeployment, recheckOperatorSession } from '../lib/operator-identity';
 import { applicationSchedule } from './application-configuration';
 import type { OperatorApplicationDefinition } from './distribution';
 import { operatorOwnerKey } from './browser-activity';
 import { createOperatorExecutionContext, openOperatorExecutionAccess,
   type OperatorExecutionAuthority, type OperatorExecutionContext } from './execution-context';
 import { bindOperatorRuntimeCapability, prepareOperatorActivity, runOperatorActivity } from './orchestrator';
-import type { ManagementExecutionSelection, OperatorRegistryResult } from './registry';
+import type { ManagementExecutionSelection, OperatorRegistryResult, OperatorSourceId } from './registry';
 import { createRawCapture, createOwnerRawCaptureStorage, captureRawInteraction } from './raw-capture-storage';
 
 export interface ApplicationScheduleContext {
   storage: DurableObjectStorage;
   env: Env;
   /** Local Registry selection only: this callback must not perform external I/O. */
-  resolve: (installationId: string) => Promise<OperatorRegistryResult<ManagementExecutionSelection>>;
+  resolve: (installationId: string, ownerKey?: string) => Promise<OperatorRegistryResult<ManagementExecutionSelection>>;
   waitUntil: (work: Promise<unknown>) => void;
   runtimeContext: unknown;
 }
@@ -23,7 +25,7 @@ interface ScheduleRecord extends Pins {
   scheduleId: string;
   installationId: string;
   ownerKey: string;
-  source: { repositoryId: number; sourceRevision: number; sourceCommit: string };
+  source: { repositoryId: OperatorSourceId; sourceRevision: number; sourceCommit: string };
   selectionDigest: string;
   intervalSeconds: number;
   activatedAt: string;
@@ -49,7 +51,11 @@ function pins(selection: ManagementExecutionSelection): Pins {
     operatorRevision: selection.operator.revision, releaseId: selection.release.id, bundleDigest: selection.release.bundleDigest };
 }
 function settings(selection: ManagementExecutionSelection) {
-  if (!selection.installation.enabled || !selection.release.approved
+  if (selection.sourceLimits && !selection.sourceLimits.automatic) return null;
+  if (selection.installation.personalOwnerKey !== undefined && (!selection.sourceLimits?.automatic
+    || !selection.operator.useAudience || !selection.operator.scheduleAudience)) return null;
+  if (selection.operator.profile !== 'dispatcher' || selection.release.applicationVersion !== 3
+    || !selection.installation.enabled || !selection.release.approved
     || selection.installation.releaseId !== selection.release.id) return null;
   try {
     // These are the Registry's already-approved manifest bytes, not a browser descriptor.
@@ -60,20 +66,29 @@ function settings(selection: ManagementExecutionSelection) {
   } catch { return null; }
 }
 async function selectionDigest(selection: ManagementExecutionSelection): Promise<string> {
-  return digest([pins(selection), selection.installation.id, selection.operator.operatorId,
+  // Old installation-Worker consents did not authorize this execution mechanism.
+  return digest(['dispatcher-application-v3', pins(selection), selection.installation.id, selection.operator.operatorId,
     selection.operator.source, selection.installation.approvedSourceRevision, selection.release.repositoryId,
     selection.release.sourceRevision, selection.release.sourceCommit, selection.release.manifestDigest,
-    selection.installation.configurationJson, selection.installation.policy, selection.manifestJson]);
+    selection.installation.configurationJson, selection.installation.policy, selection.manifestJson,
+    ...(selection.installation.personalOwnerKey === undefined ? [] : [selection.installation.personalOwnerKey, selection.sourceLimits])]);
 }
 async function selectionCurrent(context: ApplicationScheduleContext, record: ScheduleRecord): Promise<boolean> {
-  const selected = await context.resolve(record.installationId);
-  return selected.ok && settings(selected.value)?.repetitionIntervalSeconds === record.intervalSeconds
+  const selected = await context.resolve(record.installationId, record.ownerKey);
+  return selected.ok && (selected.value.installation.personalOwnerKey === undefined || selected.value.installation.personalOwnerKey === record.ownerKey)
+    && settings(selected.value)?.repetitionIntervalSeconds === record.intervalSeconds
     && record.context.operatorId === selected.value.operator.operatorId
     && record.selectionDigest === await selectionDigest(selected.value)
     && record.context.expiresAt * 1000 > Date.now();
 }
 async function administrator(context: ApplicationScheduleContext, authority: OperatorExecutionAuthority): Promise<boolean> {
   if (!context.env.KV) return false;
+  if (authority.sessionJwt !== undefined) {
+    if (authority.delegation?.routingGroups.length) return false;
+    try { return await recheckOperatorSession(authority, context.env) === 'admin'; }
+    catch (error) { if (error instanceof ForbiddenError) return false; throw error; }
+  }
+  if (operatorDeployment(context.env) !== 'enterprise') return false;
   const raw = await context.env.KV.get(`user:${authority.human.email.toLowerCase()}`);
   if (!raw) return false;
   try { return (JSON.parse(raw) as { role?: unknown } | null)?.role === 'admin'; }
@@ -87,11 +102,19 @@ async function observe(context: ApplicationScheduleContext, record: ScheduleReco
   if (!authority.delegation || !Array.isArray(authority.human.groups)
     || record.ownerKey !== await operatorOwnerKey(authority.human)) return { status: 'denied' };
   try {
-    if (!await administrator(context, authority)) return { status: 'denied' };
-    const selected = await context.resolve(record.installationId);
-    if (!selected.ok || !canInvokeOperator(authority.human, selected.value.operator)
+    const selected = await context.resolve(record.installationId, record.ownerKey);
+    if (!selected.ok) return { status: 'denied' };
+    const personal = selected.value.installation.personalOwnerKey !== undefined;
+    if (personal) {
+      if (selected.value.installation.personalOwnerKey !== record.ownerKey) return { status: 'denied' };
+      const observed = await observePersonalDelegation(authority, context.env, authority.delegation.routingGroups);
+      if (observed.status !== 'current') return observed;
+      authority = { ...authority, human: observed.human, delegation: { version: 1, routingGroups: observed.routingGroups } };
+    } else if (!await administrator(context, authority)) return { status: 'denied' };
+    if (!canInvokeOperator(authority.human, selected.value.operator)
+      || (selected.value.operator.scheduleAudience !== undefined && !inOperatorAudience(authority.human, selected.value.operator.scheduleAudience))
       || !await selectionCurrent(context, record)
-      || !await administrator(context, authority)
+      || (!personal && !await administrator(context, authority))
       || record.context.expiresAt * 1000 <= Date.now()) return { status: 'denied' };
     return { status: 'current', authority };
   } catch { return { status: 'unavailable' }; }
@@ -154,11 +177,11 @@ export async function activateApplicationSchedule(context: ApplicationScheduleCo
     || !input.authority.delegation || !Array.isArray(input.authority.human.groups)
     || input.authority.human.expiresAt * 1000 <= Date.now()) return { ok: false, reason: 'not-authorized' };
   try {
-    const selected = await context.resolve(input.installationId);
+    const ownerKey = await operatorOwnerKey(input.authority.human);
+    const selected = await context.resolve(input.installationId, ownerKey);
     if (!selected.ok || selected.value.installation.revision !== input.revision) return { ok: false, reason: 'stale-selection' };
     const configured = settings(selected.value);
     if (!configured) return { ok: false, reason: 'configuration-unavailable' };
-    const ownerKey = await operatorOwnerKey(input.authority.human);
     const selectedDigest = await selectionDigest(selected.value);
     const scheduleId = `schedule-${await digest([input.installationId, ownerKey, selectedDigest,
       configured.repetitionIntervalSeconds, input.authority])}`;
@@ -198,6 +221,19 @@ export async function activateApplicationSchedule(context: ApplicationScheduleCo
       return { ok: true, activatedAt: record.activatedAt } as const;
     });
   } catch { return { ok: false, reason: 'unavailable' }; }
+}
+
+/** The installation revision has already been fenced. Never remove a newer consent racing this cleanup. */
+export async function retirePersonalSchedule(context: ApplicationScheduleContext, installationId: string,
+  ownerKey: string, revision: number): Promise<void> {
+  const key = `${prefix}${ownerKey}:${installationId}`;
+  await context.storage.transaction(async tx => {
+    const record = await tx.get<ScheduleRecord>(key);
+    if (!record || record.installationRevision !== revision || keyOf(record) !== key) return;
+    await tx.put(historyKey(record.scheduleId), { ...record, nextDue: undefined });
+    await tx.delete(key);
+    await resetAlarm(tx);
+  });
 }
 
 /** Owner-safe projection; saved configuration alone is never evidence of activation. */

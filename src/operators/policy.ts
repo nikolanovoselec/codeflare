@@ -7,6 +7,7 @@
  */
 import { z } from 'zod';
 import { ValidationError } from '../lib/error-types';
+import { portalTool } from './distribution';
 import { isPiReasoningLevel, type PiReasoningLevel } from '../lib/reasoning-profiles';
 
 /** Registration restrictions only; never an identity, bucket selection or permission grant. */
@@ -39,6 +40,33 @@ const unique = <T extends z.ZodType<string>>(item: T, max = 128) => z.array(item
 const reasoning = z.custom<PiReasoningLevel>(isPiReasoningLevel);
 const routeId = z.string().min(1).max(128).refine(value => value.trim() === value);
 /** Canonical inference restrictions shared by registration and management boundaries. */
+const sourceLimits = z.strictObject({
+  inference: z.boolean(), githubRead: z.boolean(), githubWrite: z.boolean(),
+  httpHosts: unique(hostname), portalTools: unique(portalTool, 32), r2: z.boolean(), automatic: z.boolean(),
+}).refine(value => !value.githubWrite || value.githubRead);
+export type OperatorSourceLimits = z.infer<typeof sourceLimits>;
+export const capabilityLimitsSchema = z.strictObject({ private: sourceLimits, curated: sourceLimits });
+export type OperatorCapabilityLimits = z.infer<typeof capabilityLimitsSchema>;
+
+/** A ceiling can only narrow existing capabilities. Dispatcher has no direct R2 binding. */
+export function limitsWithinEnvironment(limits: OperatorCapabilityLimits, capabilities: string[], enterprise: boolean): boolean {
+  return !limits.private.r2 && Object.values(limits).every(value =>
+    (!value.inference || capabilities.includes('inference'))
+    && (!value.r2 || enterprise && capabilities.includes('storage'))
+    && (!(value.githubRead || value.httpHosts.length || value.portalTools.length) || capabilities.includes('fetch'))
+    && value.portalTools.every(tool => capabilities.includes(tool)));
+}
+
+/** Returns only public capability names. The parent chooses the applicable limits, never the application. */
+export function sourceRestriction(limits: OperatorSourceLimits | undefined, requested: string[], writes: boolean): string | undefined {
+  if (!limits) return;
+  if (requested.includes('inference') && !limits.inference) return 'inference';
+  if (requested.includes('storage') && !limits.r2) return 'R2 storage';
+  if (writes && !limits.githubWrite) return 'GitHub writes';
+  if (requested.some(name => name.startsWith('mcp:') && !limits.portalTools.includes(name))) return 'MCP Portal tools';
+  if (requested.includes('fetch') && !limits.githubRead && !limits.httpHosts.length && !limits.portalTools.length) return 'network requests';
+}
+
 export const inferencePolicySchema = z.strictObject({
   allowedSources: unique(z.enum(['managed', 'pi-native']), 2).optional(),
   routeIds: unique(routeId), defaultRouteId: routeId.nullable(),

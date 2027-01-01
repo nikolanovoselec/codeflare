@@ -129,6 +129,24 @@ describe('REQ-SESSION-014 / REQ-VAULT-033 / REQ-IDE-003: HTTP preference hydrati
     } finally { applyBranding(original); }
   });
 
+  it('REQ-AGENT-019 AC4: strict graph persists across remounts without following the next owner', async () => {
+    const view = mount();
+    await openSettings();
+    const toggle = () => screen.getByRole('switch', { name: 'Strict Graph & Validation' });
+    expect(toggle()).toHaveAttribute('aria-checked', 'false');
+    expect(toggle()).toHaveAccessibleDescription(/next session start.*Validator.*tasks.*dependencies/i);
+    fireEvent.click(toggle());
+    await waitFor(() => expect(toggle()).toHaveAttribute('aria-checked', 'true'));
+    expect(saved.strictGraphValidation).toBe(true);
+    view.unmount();
+    mount();
+    await openSettings();
+    expect(toggle()).toHaveAttribute('aria-checked', 'true');
+    saved = {};
+    await sessionStore.loadPreferences('other-owner');
+    expect(toggle()).toHaveAttribute('aria-checked', 'false');
+  });
+
   it('saves individual appearance edits and resets all three to current admin defaults', async () => {
     const original = branding();
     try {

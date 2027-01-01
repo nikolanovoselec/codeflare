@@ -8,7 +8,8 @@ import { pathToFileURL } from 'node:url';
 
 const DEFAULT_TIMEOUT_MS = 180_000;
 const ANALYZERS = new Set(['oxlint', 'eslint', 'biome', 'prettier']);
-const IMAGE_ANALYZERS = new Set(['oxlint', 'biome', 'prettier']);
+const PROVISIONER = '/opt/codeflare/safe-checks/provision.mjs';
+const NODE_IMPORTS = '/opt/codeflare/safe-checks/node-imports.mjs';
 const FORBIDDEN_ARGUMENTS = [
   /^--fix(?:$|=|-)/u,
   /^--write(?:$|=)/u,
@@ -43,6 +44,7 @@ function usage() {
     '  safe-local-check.mjs shellcheck <file...>',
     '  safe-local-check.mjs actionlint <workflow...>',
     '  safe-local-check.mjs node-test [--tail=N] <file...>',
+    '  safe-local-check.mjs operator-build <tested-source-sha256>',
     '  safe-local-check.mjs vitest [--tail=N] [--node-suite] <file>',
     '  safe-local-check.mjs lock-consistency [package-lock.json...]',
     '  safe-local-check.mjs pi-preseed',
@@ -88,47 +90,93 @@ async function repositoryRoot(cwd) {
   }
 }
 
+function unavailable(mode) {
+  const reason = mode === 'eslint' ? 'repository-local eslint is not installed; eslint is repository-only and has no image fallback'
+    : `${mode} unavailable`;
+  return new Error(`${reason}; use prepare_local_checks for approved setup, otherwise use CI`);
+}
+
+async function preparedPrefix(mode, optional = false) {
+  if (!await readable(PROVISIONER)) return;
+  const { findPrepared } = await import(PROVISIONER);
+  let prefix;
+  try { prefix = await findPrepared(process.cwd(), mode); }
+  catch (error) {
+    // Unreadable setup metadata must not disable plain Node or an existing
+    // runner. Never retry resolution or execution of a selected installation.
+    if (optional) return;
+    throw error;
+  }
+  if (prefix === undefined) return;
+  const root = await repositoryRoot(process.cwd());
+  if (!isContained('/tmp', prefix) || await realpath(prefix) !== prefix
+    || prefix === root || isContained(root, prefix) || isContained(prefix, root)) throw unavailable(mode);
+  return prefix;
+}
+
+function importLoader(root, prefix, runner) {
+  const loader = pathToFileURL(NODE_IMPORTS);
+  loader.searchParams.set('root', root);
+  loader.searchParams.set('prefix', prefix);
+  if (runner) loader.searchParams.set('runner', runner);
+  return loader.href;
+}
+
+async function installed(path) {
+  try { await lstat(path); return true; }
+  catch (error) {
+    if (error.code !== 'ENOENT') throw error;
+    return false;
+  }
+}
+
+async function checkedBinary(directory, name, native = false) {
+  const base = native ? join(directory, 'bin') : join(directory, 'node_modules');
+  const candidate = native ? join(base, name) : join(base, '.bin', name);
+  if (!await installed(candidate)) return;
+  const target = await realpath(candidate);
+  if (!isContained(base, target) || !(await stat(target)).isFile() || !await executable(target)) throw unavailable(name);
+  return target;
+}
+
 async function repositoryBinary(name, cwd) {
   let directory = resolve(cwd);
   const boundary = await repositoryRoot(directory);
   while (true) {
-    const candidate = join(directory, 'node_modules', '.bin', name);
-    if (await executable(candidate)) return candidate;
-    if (directory === boundary) return undefined;
+    const binary = await checkedBinary(directory, name);
+    if (binary || directory === boundary) return binary;
     directory = dirname(directory);
   }
 }
 
-async function repositoryRequire(cwd, packageName) {
-  const root = await realpath(await repositoryRoot(cwd));
-  try {
-    const require = createRequire(join(root, 'package.json'));
-    const resolved = await realpath(require.resolve(packageName));
-    const rel = relative(join(root, 'node_modules'), resolved);
-    if (rel.startsWith('..') || rel === '' || parse(rel).root) throw new Error('outside repository');
-    return require(resolved);
-  } catch {
-    throw new Error(`repository-local ${packageName} is not installed`);
+// Probe only an eligible installation. A broken package or export is an error,
+// not permission to search another tree or retry a failed local check.
+async function packageEntry(directory, name, id = name) {
+  const modules = join(directory, 'node_modules');
+  if (!await installed(join(modules, name))) return;
+  const require = createRequire(join(directory, 'package.json'));
+  const entry = await realpath(require.resolve(id));
+  if (!isContained(modules, entry)) throw new Error(`${name} resolved outside its node_modules`);
+  return entry;
+}
+
+async function localEntry(start, boundary, name, id) {
+  for (let directory = start; ; directory = dirname(directory)) {
+    const entry = await packageEntry(directory, name, id);
+    if (entry || directory === boundary) return entry;
   }
 }
 
 async function syntaxParserRequire(cwd, packageName = 'esbuild') {
   if (packageName !== 'esbuild' && packageName !== 'yaml') throw new Error('unsupported syntax parser');
-  try {
-    return await repositoryRequire(cwd, packageName);
-  } catch (repositoryError) {
-    try {
-      const imageTools = packageName === 'yaml' ? '/opt/codeflare/oxlint' : '/opt/codeflare/npm-tools';
-      const imageRoot = await realpath(join(imageTools, 'node_modules'));
-      const require = createRequire(join(imageTools, 'package.json'));
-      const resolved = await realpath(require.resolve(packageName));
-      const rel = relative(imageRoot, resolved);
-      if (rel.startsWith('..') || rel === '' || parse(rel).root) throw new Error('outside image tools');
-      return require(resolved);
-    } catch {
-      throw repositoryError;
-    }
+  const mode = packageName === 'yaml' ? 'yaml' : 'ts-syntax';
+  let entry = await localEntry(resolve(cwd), await repositoryRoot(cwd), packageName);
+  if (!entry) {
+    const prefix = await preparedPrefix(mode);
+    if (prefix) entry = await packageEntry(prefix, packageName);
   }
+  if (!entry) throw unavailable(mode);
+  return createRequire(import.meta.url)(entry);
 }
 
 function isContained(root, target) {
@@ -265,12 +313,11 @@ async function checkTsSyntax(args) {
 async function lintNamedFiles(mode, args) {
   if (args.some(arg => arg.startsWith('-'))) throw new Error(`${mode} only accepts file paths`);
   const { files } = await repositoryFiles(args, mode);
-  const binary = `/opt/codeflare/oxlint/bin/${mode}`;
+  const prefix = await preparedPrefix(mode);
+  const binary = prefix && await checkedBinary(prefix, mode, true);
   const workflow = mode === 'actionlint';
   const bridge = '/opt/codeflare/oxlint/scripts/ci/actionlint-input.mjs';
-  if (!await executable(binary) || (workflow && !await readable(bridge))) {
-    throw new Error(`${mode} unavailable in this image; use CI`);
-  }
+  if (!binary || (workflow && !await readable(bridge))) throw unavailable(mode);
   // No user flags, shell rc files, or optional linters discovered through PATH.
   const env = { PATH: '/dev/null', GOMAXPROCS: '1' };
   const deadline = Date.now() + Math.min(managedTimeout(), 15_000);
@@ -379,7 +426,6 @@ async function checkVitest(args, tail) {
   const configName = 'vitest.node.config.ts';
   if (nodeSuite && (resolve(process.cwd()) !== root || await realpath(join(root, configName)) !== join(root, configName)
     || !(await stat(join(root, configName))).isFile())) throw new Error('--node-suite requires the repository-root Vitest Node config');
-  const image = '/opt/codeflare/npm-tools';
   let owner = await realpath(process.cwd());
   let manifest = {};
   for (;;) {
@@ -408,29 +454,13 @@ async function checkVitest(args, tail) {
     if (owner === root) break;
     owner = dirname(owner);
   }
-  const manifestPath = join(owner, 'package.json');
   const declared = ['dependencies', 'devDependencies', 'peerDependencies', 'optionalDependencies']
     .some(field => typeof manifest[field]?.vitest === 'string');
-  const resolveApi = async (require, boundary, packageDir, allowHoist) => {
-    let candidate;
-    try { candidate = require.resolve('vitest/node'); }
-    catch (error) {
-      if (error.code === 'MODULE_NOT_FOUND' || error.code === 'ERR_PACKAGE_PATH_NOT_EXPORTED') return;
-      throw error;
-    }
-    const api = await realpath(candidate);
-    for (let directory = dirname(candidate); ; directory = dirname(directory)) {
-      if (directory === boundary) break;
-      if (directory === dirname(directory)) return;
-      if (directory === join(packageDir, 'node_modules')
-        || (allowHoist && directory.endsWith('/node_modules') && packageDir.startsWith(`${dirname(directory)}/`))) {
-        if (isContained(directory, api) && isContained(boundary, directory)) return api;
-      }
-    }
-  };
-  const localApi = await resolveApi(createRequire(manifestPath), root, owner, declared);
-  const api = localApi ?? await resolveApi(createRequire(join(image, 'package.json')), image, image, false);
-  if (!api) throw new Error('no repository-local or image-bundled Vitest is installed; no runtime download');
+  const localApi = await localEntry(owner, declared ? root : owner, 'vitest', 'vitest/node');
+  const prefix = await preparedPrefix('vitest', Boolean(localApi));
+  const api = localApi ?? (prefix && await packageEntry(prefix, 'vitest', 'vitest/node'));
+  if (!api) throw unavailable('vitest');
+  const loader = prefix && importLoader(root, prefix, api);
   // Vitest CLI filters are substring matches. Select one exact physical file
   // and refuse ambiguous multi-project matches instead of running more tests.
   // Do not force an input type: Miniflare's CommonJS eval worker inherits Node flags.
@@ -444,37 +474,22 @@ async function checkVitest(args, tail) {
   (async () => {
     // Miniflare's implicit Request.cf fetch writes a metadata cache in the checkout.
     process.env.CLOUDFLARE_CF_FETCH_ENABLED = 'false';
-    const [url, file, config, bundled] = process.argv.slice(1);
+    const [url, file, config, loader] = process.argv.slice(1);
     const { realpath } = await import('node:fs/promises');
-    const { createVitest } = await import(url);
     const vite = {};
-    if (bundled === 'yes') {
-      // Make the same bundled Vitest exports visible to native config loading
-      // and to Vite's test transform without attaching node_modules to the repo.
-      const { createRequire, registerHooks } = await import('node:module');
-      const image = createRequire(url);
-      const typebox = id => id === 'typebox' || id.startsWith('typebox/');
-      registerHooks({ resolve(specifier, context, next) {
-        if (specifier === 'vitest' || specifier.startsWith('vitest/')) {
-          return next(specifier, { ...context, parentURL: url });
-        }
-        if (!typebox(specifier)) return next(specifier, context);
-        try { return next(specifier, context); }
-        catch (error) {
-          if (error.code !== 'ERR_MODULE_NOT_FOUND') throw error;
-          return next(specifier, { ...context, parentURL: url });
-        }
-      } });
-      // Let Vite resolve project dependencies first, then use Pi's bundled TypeBox.
-      vite.plugins = [{ name: 'image-typebox', enforce: 'post', resolveId(id) {
-        if (typebox(id)) return image.resolve(id);
-      } }];
+    const packageInstaller = { ensureInstalled: async () => { throw new Error('managed Vitest does not install dependencies'); } };
+    if (loader) {
+      const { preparedImports, ensureInstalled } = await import(loader);
+      packageInstaller.ensureInstalled = ensureInstalled;
+      vite.plugins = [preparedImports];
       vite.configLoader = 'native';
       vite.resolve = { alias: [{ find: /^vitest$/, replacement: new URL('./index.js', url).pathname }] };
     }
+    const { createVitest } = await import(url);
     const ctx = await createVitest('test', { root: process.cwd(), ...(config && { config }), watch: false, maxWorkers: 1,
+      ...(loader && { execArgv: ['--import', loader] }),
       fileParallelism: false, maxConcurrency: 1, cache: false, fsModuleCache: false, coverage: { enabled: false } }, vite,
-      { packageInstaller: { ensureInstalled: async () => { throw new Error('managed Vitest does not install dependencies'); } } });
+      { packageInstaller });
     try {
       if (typeof ctx.standalone === 'function') await ctx.standalone();
       else await ctx.init();
@@ -489,7 +504,7 @@ async function checkVitest(args, tail) {
     } finally { await ctx.close(); }
   })().catch(error => { console.error(error); process.exitCode = 1; })
     .finally(() => process.removeListener('exit', unfinished));`,
-    pathToFileURL(api).href, file, nodeSuite ? join(root, configName) : '', localApi ? 'no' : 'yes'], managedTimeout(), tail);
+    pathToFileURL(api).href, file, nodeSuite ? join(root, configName) : '', loader ?? ''], managedTimeout(), tail);
 }
 
 async function main() {
@@ -514,6 +529,12 @@ async function main() {
   if (mode === 'ts-syntax') return checkTsSyntax(args);
   if (mode === 'shell-syntax') return checkShellSyntax(args);
   if (mode === 'shellcheck' || mode === 'actionlint') return lintNamedFiles(mode, args);
+  if (mode === 'operator-build') {
+    if (args.length !== 1 || !/^[0-9a-f]{64}$/u.test(args[0])) throw new Error('operator-build requires one tested source digest');
+    const builder = '/opt/codeflare/operator-package/private-build.mjs';
+    if (!await readable(builder)) throw new Error('Managed Operator compiler unavailable in this image. Do not install.');
+    return runBounded(process.execPath, [builder, args[0]], 15000, undefined, {});
+  }
   if (mode === 'node-test' || mode === 'vitest') {
     let tail;
     if (args[0]?.startsWith('--tail=')) {
@@ -522,21 +543,21 @@ async function main() {
       tail = Number(option.slice(7));
     }
     if (mode === 'vitest') return checkVitest(args, tail);
-    const { files } = await repositoryFiles(args, 'node-test');
-    return runBounded(process.execPath, ['--test', '--test-concurrency=1', ...files], managedTimeout(), tail);
+    const { root, files } = await repositoryFiles(args, 'node-test');
+    const prefix = await preparedPrefix(mode, true);
+    const preload = prefix ? ['--import', importLoader(root, prefix)] : [];
+    return runBounded(process.execPath, [...preload, '--test', '--test-concurrency=1', ...files], managedTimeout(), tail);
   }
   if (mode === 'lock-consistency') return checkLockConsistency(args);
   if (mode === 'pi-preseed') return checkPiPreseed();
   if (!ANALYZERS.has(mode)) throw new Error(`unsupported analyzer ${JSON.stringify(mode)}`);
   validateReadOnly(mode, args);
-  let binary = await repositoryBinary(mode, process.cwd());
-  if (!binary && !IMAGE_ANALYZERS.has(mode)) {
-    throw new Error(`repository-local ${mode} is not installed; ${mode} is repository-only and has no image fallback`);
-  }
-  const imageBinary = join('/opt/codeflare/oxlint/node_modules/.bin', mode);
-  if (!binary && await executable(imageBinary)) binary = imageBinary;
-  if (!binary) throw new Error(`repository-local ${mode} is not installed and no approved image analyzer is available`);
-  return runBounded(binary, args, managedTimeout());
+  const local = await repositoryBinary(mode, process.cwd());
+  if (local) return runBounded(local, args, managedTimeout());
+  const prefix = await preparedPrefix(mode);
+  const binary = prefix && await checkedBinary(prefix, mode);
+  if (!binary) throw unavailable(mode);
+  return runBounded(binary, args, managedTimeout(), undefined, { ...process.env, PATH: dirname(process.execPath) });
 }
 
 try {

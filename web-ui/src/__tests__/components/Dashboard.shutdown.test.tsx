@@ -677,33 +677,34 @@ it.each(['queued', 'consolidating'] as const)('REQ-TERM-013: an active %s sessio
   project(phase === 'queued' ? 'running' : 'stopping', 10, phase);
   await sessionStore.loadSessions();
   const shuttingDown = sessionStore.sessions[0]!;
-  const running = ['one', 'two'].map(id => ({ ...shuttingDown, id, name: id, status: 'running' as const, shutdownPhase: undefined }));
+  const running = ['one', 'two', 'three'].map(id => ({ ...shuttingDown, id, name: id, status: 'running' as const, shutdownPhase: undefined }));
   const stopped = { ...shuttingDown, id: 'stopped', name: 'stopped', status: 'stopped' as const, shutdownPhase: undefined };
   const launch = vi.fn();
   render(() => <SessionDropdown isOpen sessions={[shuttingDown, stopped, ...running]} activeSessionId={id}
     onSelectSession={() => {}} onStopSession={() => {}} onDeleteSession={() => {}}
     onCreateSession={() => {}} onClose={() => {}} isMobileView={false}
     multiView={{ capacity: 2, existing: null, onLaunch: launch, onOpen: () => {}, onClose: () => {} }} />);
-  fireEvent.click(screen.getByRole('button', { name: 'Launch MultiView' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Start MultiView' }));
   expect(card().queryByRole('button', { name: /activate session/i })).not.toBeInTheDocument();
-  fireEvent.click(screen.getByRole('button', { name: 'Activate session stopped' }));
-  expect(screen.getByRole('button', { name: 'Cancel MultiView' })).toBeVisible();
+  expect(screen.queryByRole('button', { name: 'Activate session stopped' })).not.toBeInTheDocument();
+  expect(screen.getByText('0 of 2 selected')).toBeVisible();
+  expect(screen.getByRole('button', { name: 'Cancel' })).toBeVisible();
   fireEvent.click(screen.getByRole('button', { name: 'Activate session one' }));
-  expect(screen.getByRole('button', { name: 'Cancel MultiView' })).toBeVisible();
+  expect(screen.getByRole('button', { name: 'Cancel' })).toBeVisible();
   fireEvent.click(screen.getByRole('button', { name: 'Activate session two' }));
-  fireEvent.click(screen.getByRole('button', { name: 'Launch MultiView' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Open' }));
   expect(launch).toHaveBeenCalledWith(['one', 'two']);
 });
 
-it('REQ-TERM-013: Vibe is visible but cannot take a MultiView slot', () => {
+it('REQ-TERM-013: Vibe and Code can share the two tablet slots', () => {
   const code = { id: 'code-one', name: 'Code one', status: 'running' as const,
     createdAt: stamp, lastAccessedAt: stamp };
   const second = { ...code, id: 'code-two', name: 'Code two' };
   const vibe = { ...code, id: 'vibe', name: 'Vibe', piSurface: 'terminal' as const, effectivePiSurface: 'chat' as const };
-  const [sessions, setSessions] = createSignal<SessionWithStatus[]>([code, vibe]);
+  const sessions = [code, second, vibe];
   const select = vi.fn();
   const launch = vi.fn();
-  render(() => <SessionDropdown isOpen sessions={sessions()} activeSessionId={code.id}
+  render(() => <SessionDropdown isOpen sessions={sessions} activeSessionId={code.id}
     onSelectSession={select} onStopSession={() => {}} onDeleteSession={() => {}}
     onCreateSession={() => {}} onClose={() => {}} isMobileView={false} multiView={{ capacity: 2, existing: null,
       onLaunch: launch, onOpen: () => {}, onClose: () => {} }} />);
@@ -711,30 +712,27 @@ it('REQ-TERM-013: Vibe is visible but cannot take a MultiView slot', () => {
   expect(select).toHaveBeenCalledWith(vibe.id);
   select.mockClear();
 
-  expect(screen.queryByRole('button', { name: 'Launch MultiView' })).not.toBeInTheDocument();
-  setSessions([code, second, vibe]);
-  flush();
-  expect(screen.getByRole('button', { name: 'Launch MultiView' })).toBeEnabled();
-  fireEvent.click(screen.getByRole('button', { name: 'Launch MultiView' }));
-  expect(screen.getByText('Vibe')).toBeVisible();
-  const vibeCard = screen.getByTestId('session-stat-card-vibe');
-  expect(vibeCard).toHaveStyle({ opacity: '0.6', 'pointer-events': 'none' });
-  expect(within(vibeCard).getByRole('button', { name: 'Session actions' })).toBeDisabled();
-  expect(screen.queryByRole('button', { name: 'Activate session Vibe' })).not.toBeInTheDocument();
-  fireEvent.click(screen.getByTestId('session-card-vibe'));
-  expect(screen.getByRole('button', { name: 'Cancel MultiView' })).toBeVisible();
-  expect(select).not.toHaveBeenCalled();
+  const start = screen.getByRole('button', { name: 'Start MultiView' });
+  expect(start).toHaveTextContent('Choose 2 sessions');
+  fireEvent.click(start);
+  fireEvent.click(screen.getByRole('button', { name: 'Activate session Vibe' }));
+  expect(screen.getByTestId('session-card-vibe')).toHaveAttribute('data-selected', 'true');
+  expect(screen.getByRole('button', { name: 'Activate session Vibe', pressed: true })).toBeVisible();
+  expect(screen.getByText('2 of 2 selected')).toBeVisible();
   fireEvent.click(screen.getByRole('button', { name: 'Activate session Code two' }));
-  fireEvent.click(screen.getByRole('button', { name: 'Launch MultiView' }));
-  expect(launch).toHaveBeenCalledWith([code.id, second.id]);
+  expect(screen.getByTestId('session-card-code-two')).toHaveAttribute('data-selected', 'false');
+  expect(select).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: 'Open' }));
+  expect(launch).toHaveBeenCalledWith([code.id, vibe.id]);
 });
 
-it('REQ-TERM-013: MultiView dismisses a row menu on switching to Vibe but preserves VS Code actions', () => {
+it('REQ-TERM-013: MultiView preserves Vibe and VS Code actions without selecting the IDE', () => {
   const code = { id: 'code-one', name: 'Code one', status: 'running' as const,
     createdAt: stamp, lastAccessedAt: stamp };
   const other = { ...code, id: 'code-two', name: 'Code two' };
   const editor = { ...code, id: 'editor', name: 'Editor', workspace: 'vscode' as const, editorReady: true };
-  const [sessions, setSessions] = createSignal<SessionWithStatus[]>([code, other, editor]);
+  const third = { ...code, id: 'third', name: 'Third' };
+  const [sessions, setSessions] = createSignal<SessionWithStatus[]>([code, other, third, editor]);
   render(() => <SessionDropdown isOpen sessions={sessions()} activeSessionId={code.id}
     onSelectSession={() => {}} onStopSession={() => {}} onDeleteSession={() => {}}
     onCreateSession={() => {}} onClose={() => {}} isMobileView={false} multiView={{ capacity: 2, existing: null,
@@ -742,31 +740,31 @@ it('REQ-TERM-013: MultiView dismisses a row menu on switching to Vibe but preser
   const actions = (id: string) => within(screen.getByTestId(`session-stat-card-${id}`))
     .getByRole('button', { name: 'Session actions' });
   expect(screen.getByRole('button', { name: 'Activate session Editor' })).toBeEnabled();
-  fireEvent.click(screen.getByRole('button', { name: 'Launch MultiView' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Start MultiView' }));
   expect(screen.queryByRole('button', { name: 'Activate session Editor' })).not.toBeInTheDocument();
   fireEvent.click(actions(editor.id));
   expect(screen.getByRole('button', { name: 'Stop' })).toBeVisible();
   fireEvent.click(actions(other.id));
   expect(screen.getByRole('button', { name: 'Stop' })).toBeVisible();
-  setSessions([code, { ...other, effectivePiSurface: 'chat' }, editor]);
+  setSessions([code, { ...other, effectivePiSurface: 'chat' }, third, editor]);
   flush();
-  expect(actions(other.id)).toBeDisabled();
-  expect(screen.queryByRole('button', { name: 'Stop' })).not.toBeInTheDocument();
+  expect(actions(other.id)).toBeEnabled();
+  expect(screen.getByRole('button', { name: 'Stop' })).toBeVisible();
 });
 
 it('REQ-TERM-013: recovery Resume is disabled while selecting MultiView panes', async () => {
   project('stopped', 10, 'memory-not-merged');
   await sessionStore.loadSessions();
-  const running = ['one', 'two'].map(id => ({ ...sessionStore.sessions[0]!, id, status: 'running' as const, shutdownPhase: undefined }));
+  const running = ['one', 'two', 'three'].map(id => ({ ...sessionStore.sessions[0]!, id, status: 'running' as const, shutdownPhase: undefined }));
   const select = vi.fn();
   render(() => <SessionDropdown isOpen sessions={[...sessionStore.sessions, ...running]} activeSessionId="one"
     onSelectSession={select} onStopSession={() => {}} onDeleteSession={() => {}} onCreateSession={() => {}}
     onClose={() => {}} isMobileView={false} multiView={{ capacity: 2, existing: null,
       onLaunch: () => {}, onOpen: () => {}, onClose: () => {} }} />);
   expect(resume()).toBeEnabled();
-  fireEvent.click(screen.getByRole('button', { name: 'Launch MultiView' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Start MultiView' }));
   expect(card().queryByRole('button', { name: `Resume session ${name}` })).not.toBeInTheDocument();
-  fireEvent.click(screen.getByRole('button', { name: 'Cancel MultiView' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
   fireEvent.click(resume());
   expect(select).toHaveBeenCalledWith(id);
 });

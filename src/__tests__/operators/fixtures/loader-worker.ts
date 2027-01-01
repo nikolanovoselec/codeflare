@@ -4,12 +4,11 @@
  * authorization logic. The adjacent Wrangler file is isolated from deployment configuration.
  */
 import { WorkerEntrypoint } from 'cloudflare:workers';
+import { briefBundle } from './brief-child';
+export { FixtureBriefSource } from './brief-child';
 import { bundledDispatcherOAuth } from './dispatcher-bundled-oauth';
-import { ownerRpcFixture, type FixtureOwnerRpc } from './dispatcher-owner-rpc';
-export { FixtureOwnerRpc } from './dispatcher-owner-rpc';
-import { flueFixture, type FixtureTailInbox } from './flue-native-fixture';
-export { FixtureFlueRoot, FixtureFlueTransport, FixtureTailProbe, FixtureTailInbox } from './flue-native-fixture';
 import { loadOperatorWorker, type OperatorLoaderBinding } from '../../../operators/loader';
+import { invokeDispatcherChild } from '../../../operators/dispatcher-child';
 import { parseOperatorBundle, type OperatorBundle } from '../../../operators/distribution';
 import { driveOperatorRuntime } from '../../../operators/runtime';
 import type { DispatcherCapacityPolicy } from '../../../operators/dispatcher-capacity-limits';
@@ -17,38 +16,10 @@ import conductorBundle from './conductor-review.generated.json';
 
 import { OperatorRegistry, type OperatorAdmissionRequest } from '../../../operators/registry';
 import { OperatorActivity as ProductionActivity, type OperatorActivityPreparation } from '../../../operators/activity';
-import { OperatorDispatcherTail as ProductionDispatcherTail } from '../../../operators/activity';
-import { composedFixture, fixtureObservationId, observeBoundary, fixtureOperatorDispatcherTail, fixtureSubmissionRunning, fixtureFiberLifecycle, type RecoveryServices } from './dispatcher-composed-fixture';
-
-/** Capture closed fixture evidence in its external DO, not a shared-isolate assumption. */
-export class OperatorDispatcherTail extends ProductionDispatcherTail {
-  override async tail(events: unknown): Promise<void> {
-    const props = this.ctx.props as { activityId?: unknown; generation?: unknown };
-    if (typeof props?.activityId === 'string' && typeof props.generation === 'number') {
-      const env = this.env as unknown as { RECOVERY_SERVICES: DurableObjectNamespace<RecoveryServices> };
-      await env.RECOVERY_SERVICES.getByName('services').recordTail(props.activityId, props.generation,
-        fixtureOperatorDispatcherTail(events), fixtureSubmissionRunning(events), await fixtureFiberLifecycle(events));
-    }
-    await super.tail(events);
-  }
-}
-export { OperatorActivity, OperatorDispatcherCapability, RecoveryServices, LlmInterceptor, GitHubInterceptor, EgressController } from './dispatcher-composed-fixture';
 /** Native eviction fixture proves state survives a new DO instance, not isolate memory. */
 export class FixtureActivity extends ProductionActivity {
   private readonly instanceId = crypto.randomUUID();
   getInstanceId(): string { return this.instanceId; }
-  /** Fixture-private owner read; this capability is never bound into the child. */
-  async facetBridgeBinding(): Promise<{ generation: number; status: string; deadline: number } | null> {
-    const record = await this.ctx.storage.get<unknown>('admission') as {
-      intent?: { deadline?: unknown }; drive?: { generation?: unknown; status?: unknown };
-    } | undefined;
-    const generation = record?.drive?.generation;
-    const status = record?.drive?.status;
-    const deadline = record?.intent?.deadline;
-    if (!record || typeof generation !== 'number' || !Number.isSafeInteger(generation) || generation < 1
-      || typeof status !== 'string' || typeof deadline !== 'number' || !Number.isFinite(deadline)) return null;
-    return { generation, status, deadline };
-  }
   /** Fixture-owner read avoids transporting opaque checkpoint/result values over RPC. */
   async journeySession(): Promise<{ sessionId: string | null } | null> {
     const detail = await this.getBrowserDetail();
@@ -97,8 +68,6 @@ interface FixtureEnv {
   PARENT_SECRET: string;
   OPERATOR_REGISTRY: DurableObjectNamespace<OperatorRegistry>;
   ACTIVITY: DurableObjectNamespace<FixtureActivity>;
-  TAIL_INBOX: DurableObjectNamespace<FixtureTailInbox>;
-  OWNER_RPC: DurableObjectNamespace<FixtureOwnerRpc>;
 }
 
 /** Test-only RPC capability. Identity comes from the parent binding, not arguments. */
@@ -188,8 +157,6 @@ async function loadConductorBundle(env: FixtureEnv, capability: Fetcher): Promis
 
 export default {
   async fetch(request: Request, env: FixtureEnv, ctx: ExecutionContext): Promise<Response> {
-    const observationId = fixtureObservationId(request);
-    observeBoundary(observationId, 'worker-entered');
     const entrypoints = (ctx as unknown as { exports: Record<string,
       (options: { props: { principal: string; generation?: number } }) => Fetcher> }).exports;
     const props = { principal: 'fixture-owner' };
@@ -197,24 +164,15 @@ export default {
       const url = new URL(request.url);
       // Ordinary Wrangler-packaged public SDK auth only; no Flue/Activity execution.
       if (url.pathname === '/dispatcher-bundled-oauth') return await bundledDispatcherOAuth();
-      // This route exercises owner/send RPC only; it never enters Flue/Activity.
-      if (url.pathname === '/dispatcher-owner-rpc') return ownerRpcFixture(request, env);
-      if (url.pathname === '/dispatcher-composed') {
-        try { return await composedFixture(request, env as unknown as Parameters<typeof composedFixture>[1]); }
-        catch {
-          // Retain a closed asynchronous failure boundary, never its raw exception.
-          observeBoundary(observationId, 'worker-rejected');
-          console.warn('Native composed fixture failed', { category: 'composed-fixture-rejected', status: 500 });
-          return Response.json({ category: 'composed-fixture-rejected' }, { status: 500 });
+      if (url.pathname === '/brief' && request.method === 'POST') {
+        const { repository, generation, input } = await request.json<{ repository: string; generation: number; input: unknown }>();
+        const owner = repository === 'other/c' ? 'two' : 'one';
+        if (request.headers.get('authorization') !== `synthetic-parent-only:${owner}`
+          || request.headers.get('cf-access-jwt-assertion') !== `synthetic-assertion:${owner}`) {
+          return new Response(null, { status: 403 });
         }
-      }
-      if (url.pathname === '/flue') {
-        return await flueFixture(request, env as unknown as Parameters<typeof flueFixture>[1]);
-      }
-      if (url.pathname === '/flue-tail' && request.method === 'GET') {
-        const activityId = url.searchParams.get('activity');
-        if (!activityId || !/^[A-Za-z0-9_-]{1,128}$/.test(activityId)) return new Response('Invalid activity', { status: 400 });
-        return Response.json(await env.TAIL_INBOX.getByName(activityId).snapshot());
+        const capability = entrypoints.FixtureBriefSource({ props: { principal: repository, generation } });
+        return invokeDispatcherChild(env.LOADER, briefBundle, capability, input);
       }
       if (url.pathname === '/activity') {
         const activity = env.ACTIVITY.getByName(url.searchParams.get('activity') ?? 'default');

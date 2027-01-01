@@ -1,6 +1,13 @@
-import { createModels, ModelsError, type Credential, type CredentialStore } from '@earendil-works/pi-ai';
+import { measuredStep, type StepObserver } from './dispatcher-diagnosis';
+import { OperatorInferenceSelectionError } from './inference-selection';
+import { createModels, ModelsError, getSupportedThinkingLevels, type ModelThinkingLevel, type AuthResult, type Credential, type CredentialStore, type OAuthAuth } from '@earendil-works/pi-ai';
 import { builtinProviders } from '@earendil-works/pi-ai/providers/all';
 import { registerBunOAuthFlows } from '@earendil-works/pi-ai/bun-oauth';
+import { refresh } from './dispatcher-oauth.generated.mjs';
+import { awaitModelResponse } from './dispatcher-model-stream';
+import { personalTransportStrict } from '../lib/personal-pi-forwarding';
+import { isPersonalPiDestination } from '../lib/personal-pi-destinations';
+import { controllerFetch } from '../lib/controller-egress';
 import type { Env } from '../types';
 import { createR2Client, getR2Url } from '../lib/r2-client';
 import { getRegimeState } from '../lib/r2-regime-state';
@@ -9,7 +16,7 @@ import { SETUP_KEYS } from '../lib/kv-keys';
 import type { SafePiAuthFailure } from './pi-auth-failure';
 
 // The SDK's opaque OAuth imports are not discovered by Worker bundling.
-// Its public static-flow registration preserves SDK-owned resolution and refresh.
+// Keep shared, side-effect-free toAuth derivation available. Refresh uses the scoped module below.
 registerBunOAuthFlows();
 
 export interface SdkStorageScope {
@@ -18,7 +25,9 @@ export interface SdkStorageScope {
   activityId: string;
   generation: number;
   deadline: number;
-  model?: string;
+  provider: string;
+  model: string;
+  reasoningLevel: string | null;
 }
 export class DispatcherSdkStorageError extends Error {
   declare authFailure?: SafePiAuthFailure;
@@ -26,9 +35,9 @@ export class DispatcherSdkStorageError extends Error {
 }
 /** A missing saved selection is distinct from a denied or unavailable storage read. */
 export class DispatcherSdkSettingsUnconfiguredError extends DispatcherSdkStorageError {
-  constructor() { super(403, 'Saved Dispatcher selection is not configured'); }
+  constructor(readonly missing: 'model' | 'login' = 'model') { super(403, 'Saved Dispatcher selection is not configured'); }
 }
-export type DispatcherSdkCredentialResult = { ok: true; value: unknown | null }
+export type DispatcherSdkCredentialResult = { ok: true; value: AuthResult }
   | { ok: false; status: 403 | 409 | 413; message: string; stack?: string; cause?: unknown; authFailure?: SafePiAuthFailure };
 type JsonObject = Record<string, unknown>;
 const LIMIT = 1024 * 1024;
@@ -47,7 +56,7 @@ function settingsScopeValid(scope: SavedSettingsScope): void {
 function scopeValid(scope: SdkStorageScope): void {
   settingsScopeValid(scope);
   if (typeof scope.activityId !== 'string' || !scope.activityId || scope.activityId.length > 256
-    || scope.model !== undefined && (typeof scope.model !== 'string' || !scope.model || scope.model.length > 512 || /[\x00-\x20\x7f]/.test(scope.model))
+    || [scope.provider, scope.model].some(id => typeof id !== 'string' || !id || id.length > 512 || /[\x00-\x20\x7f]/.test(id))
     || !Number.isSafeInteger(scope.generation) || scope.generation < 0 || !Number.isSafeInteger(scope.deadline)) deny();
 }
 function active(scope: SavedSettingsScope): void { if (Date.now() >= scope.deadline) deny(); }
@@ -142,17 +151,9 @@ async function transport(env: Env, scope: SavedSettingsScope, authorize: () => P
   const request = async (url: string, init?: RequestInit) => {
     await guard();
     const pending = client.fetch(new Request(url, { ...init, headers: { ...headers, ...Object.fromEntries(new Headers(init?.headers)) }, redirect: 'manual', signal }));
-    let abort: (() => void) | undefined;
-    const cancelled = new Promise<never>((_, reject) => {
-      abort = () => { try { check('response-body'); } catch (error) { reject(error); } };
-      signal.addEventListener('abort', abort, { once: true });
-      if (signal.aborted) abort();
-    });
-    void pending.then(response => { if (signal.aborted) void response.body?.cancel().catch(() => undefined); }, () => {});
     let response: Response;
-    try { response = await Promise.race([pending, cancelled]); }
+    try { response = await awaitModelResponse(pending, signal); }
     catch (error) { check('response-body'); throw error; }
-    finally { if (abort) signal.removeEventListener('abort', abort); }
     // Only read/write consume this response; both revalidate after handling it,
     // before returning bytes or confirming persistence.
     try { if (response.redirected || response.status >= 300 && response.status < 400) deny(); }
@@ -189,17 +190,56 @@ async function transport(env: Env, scope: SavedSettingsScope, authorize: () => P
   return { guard, read, write, signal };
 }
 
-function savedDefaults(bytes: Uint8Array | null): { defaultProvider: string; defaultModel: string } {
-  const settings = bytes ? json(bytes) : {};
+/** One decoder for both profile selection and every credential release/refresh fence. */
+function savedDefaults(bytes: Uint8Array | null) {
+  const saved = bytes ? json(bytes) : {};
+  const { defaultProvider, defaultModel, modelThinkingLevels } = saved;
+  if (defaultProvider === undefined || defaultModel === undefined || defaultProvider === '' || defaultModel === '') throw new DispatcherSdkSettingsUnconfiguredError();
   const valid = (value: unknown): value is string => typeof value === 'string' && value.length > 0
     && value.length <= 512 && !/[\x00-\x20\x7f]/.test(value);
-  if (!valid(settings.defaultProvider) || !valid(settings.defaultModel)) deny();
-  return { defaultProvider: settings.defaultProvider, defaultModel: settings.defaultModel };
+  if (!valid(defaultProvider) || !valid(defaultModel) || modelThinkingLevels !== undefined && !object(modelThinkingLevels)) deny();
+  const reasoning = modelThinkingLevels?.[`${defaultProvider}/${defaultModel}`] ?? saved.defaultThinkingLevel ?? null;
+  if (reasoning !== null && (typeof reasoning !== 'string'
+    || !['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'].includes(reasoning))) deny();
+  return { settings: { defaultProvider, defaultModel }, reasoning };
 }
 
-/** Read saved identifiers and selected reasoning only, never Pi resources or executable configuration. */
+/** Restrict inference to built-in HTTP adapters with a per-request fetch hook.
+ * Do this before opening credentials, for initial selection and on every wake. */
+export function dispatcherNativeModel(providerId: string, modelId: string, level: string | null) {
+  const provider = builtinProviders().find(item => item.id === providerId);
+  const model = provider?.getModels().find(item => item.id === modelId);
+  if (!provider || !model || model.provider !== providerId
+    || !['openai-responses', 'openai-completions', 'openai-codex-responses', 'anthropic-messages'].includes(model.api)) {
+    throw new OperatorInferenceSelectionError('SOURCE_NOT_ELIGIBLE', 'Unsupported private Pi transport');
+  }
+  if (level !== null && !getSupportedThinkingLevels(model).includes(level as ModelThinkingLevel)) {
+    throw new OperatorInferenceSelectionError('REASONING_NOT_ELIGIBLE', 'Unsupported private Pi reasoning');
+  }
+  return { provider, model };
+}
+
+/** Shared by the read-only setup check and the SDK credential store. Never
+ * execute a credential command, probe a vendor, or rotate during setup. */
+function selectedCredential(id: string, raw: JsonObject) {
+  const provider = builtinProviders().find(item => item.id === id);
+  if (!provider) deny();
+  let credential: Credential;
+  if (raw.type === 'api_key') {
+    const { key, env } = raw;
+    if (!provider.auth.apiKey || typeof key !== 'string' || !key.trim() || key.trimStart().startsWith('!') || /[\r\n\x00]/.test(key)) deny();
+    if (env !== undefined && (!object(env) || Object.values(env).some(value => typeof value !== 'string'))) deny();
+    credential = { type: 'api_key', key, ...(env === undefined ? {} : { env: env as Record<string, string> }) };
+  } else {
+    if (!provider.auth.oauth) deny();
+    credential = oauthCredential(raw);
+  }
+  return { provider, credential };
+}
+
+/** Return only saved identifiers and reasoning. Enablement may validate the selected login locally. */
 export async function readDispatcherSdkFiles(input: SavedSettingsScope & {
-  env: Env; signal?: AbortSignal; current: () => Promise<boolean>;
+  env: Env; signal?: AbortSignal; current: () => Promise<boolean>; observeStep?: StepObserver; checkLogin?: boolean;
 }): Promise<{ settings: { defaultProvider: string; defaultModel: string }; reasoningOverride?: string }> {
   return privateOperation(async () => {
     settingsScopeValid(input);
@@ -213,20 +253,30 @@ export async function readDispatcherSdkFiles(input: SavedSettingsScope & {
       active(input);
     };
     const io = await transport(input.env, input, authorize, input.deadline, input.signal);
-    const bytes = (await io.read(SETTINGS)).bytes;
-    const saved = bytes ? json(bytes) : {};
-    if (saved.defaultProvider === undefined || saved.defaultModel === undefined) throw new DispatcherSdkSettingsUnconfiguredError();
-    const settings = savedDefaults(bytes);
-    if (saved.modelThinkingLevels !== undefined && !object(saved.modelThinkingLevels)) deny();
-    const reasoning = (object(saved.modelThinkingLevels)
-      ? saved.modelThinkingLevels[`${settings.defaultProvider}/${settings.defaultModel}`] : undefined)
-      ?? saved.defaultThinkingLevel ?? undefined;
-    if (reasoning !== undefined && (typeof reasoning !== 'string'
-      || !['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'].includes(reasoning))) deny();
-    await io.guard();
-    // Preserve the installed App's configuration wire, but only owner R2 may supply it.
+    const body = await measuredStep(input.observeStep, 'settings-read', () => io.read(SETTINGS));
+    const { settings, reasoning } = await measuredStep(input.observeStep, 'settings-parse', () => savedDefaults(body.bytes));
+    if (input.checkLogin) {
+      try { dispatcherNativeModel(settings.defaultProvider, settings.defaultModel, reasoning); }
+      catch (error) {
+        if (error instanceof OperatorInferenceSelectionError) throw new DispatcherSdkSettingsUnconfiguredError('model');
+        throw error;
+      }
+      const file = await io.read(AUTH);
+      const auth = file.bytes ? json(file.bytes) : {};
+      const raw = Object.hasOwn(auth, settings.defaultProvider) ? auth[settings.defaultProvider] : undefined;
+      if (!object(raw)) throw new DispatcherSdkSettingsUnconfiguredError('login');
+      try { selectedCredential(settings.defaultProvider, raw); }
+      catch (error) {
+        if (error instanceof DispatcherSdkStorageError) throw new DispatcherSdkSettingsUnconfiguredError('login');
+        throw error;
+      }
+      const latest = savedDefaults((await io.read(SETTINGS)).bytes);
+      if (latest.settings.defaultProvider !== settings.defaultProvider || latest.settings.defaultModel !== settings.defaultModel
+        || latest.reasoning !== reasoning) deny(409);
+    }
+    await measuredStep(input.observeStep, 'settings-final-guard', () => io.guard());
     // Omission remains provider-default; no synthetic Medium/Off or installation fallback.
-    return { settings, ...(reasoning === undefined ? {} : { reasoningOverride: reasoning as string }) };
+    return { settings, ...(reasoning === null ? {} : { reasoningOverride: reasoning }) };
   });
 }
 
@@ -250,7 +300,7 @@ function oauthCredential(value: unknown): Credential {
   return value as unknown as Credential;
 }
 
-/** Closed private evidence from Pi AI 1.4; never retain SDK/vendor text. */
+/** Closed private evidence from Pi AI 1.8; never retain SDK/vendor text. */
 function sdkAuthFailure(error: unknown, providerId: string) {
   const own = (value: unknown, key: string): unknown => {
     try {
@@ -298,7 +348,7 @@ function sdkAuthFailure(error: unknown, providerId: string) {
   // Only the pinned SDK's HTTP formatter is recognized. Limit parsing, not I/O;
   // no body, arbitrary exception code, or provider-specific error is retained.
   if (sdkStage === 'refresh' && typeof detail === 'string') {
-    const match = /^OpenAI OAuth token request failed \(([45][0-9]{2})\): /.exec(detail);
+    const match = /^OpenAI (?:OAuth token request|Codex token refresh) failed \(([45][0-9]{2})\): /.exec(detail);
     if (match) {
       httpStatus = Number(match[1]);
       try {
@@ -313,15 +363,65 @@ function sdkAuthFailure(error: unknown, providerId: string) {
   return { sdkCode, sdkStage, exceptionCategory, httpStatus, oauthError };
 }
 
+// These are the reviewed immutable destinations of the pinned SDK, not a
+// caller-configurable provider map. Pi still owns serialization and rotation.
+const tokenEndpoints = new Map([
+  ['openai', 'https://auth.openai.com/api/accounts/oauth/token'],
+  ['openai-codex', 'https://auth.openai.com/oauth/token'],
+  ['anthropic', 'https://platform.claude.com/v1/oauth/token'],
+  ['kimi-coding', 'https://auth.kimi.com/api/oauth/token'],
+  ['xai', 'https://auth.x.ai/oauth2/token'],
+  ['meta', 'https://api.meta.ai/muse-code/key'],
+  ['github-copilot', 'https://api.github.com/copilot_internal/v2/token'],
+]);
+
+/** A single locked SDK refresh. An SDK retry is not a second send grant. */
+export function dispatcherOAuthRefresh(env: Env, provider: string, current: () => Promise<void>,
+  lease: AbortSignal): OAuthAuth['refresh'] {
+  return async (credential, timeout) => {
+    const signal = AbortSignal.any([lease, timeout]);
+    const check = async () => { signal.throwIfAborted(); await current(); signal.throwIfAborted(); };
+    await check();
+    let calls = 0;
+    const result = await refresh(provider, credential, signal, async (input, init) => {
+      const request = new Request(input, init);
+      const copilot = provider === 'github-copilot';
+      // Copilot's refresh additionally reads the new credential's model catalog.
+      const target = calls === 0 ? request.url === tokenEndpoints.get(provider)
+        : calls === 1 && copilot && /^https:\/\/api\.(?:individual|business|enterprise)\.githubcopilot\.com\/models$/.test(request.url);
+      if (!target || request.method !== (copilot ? 'GET' : 'POST')
+        || !isPersonalPiDestination(new URL(request.url), env)) deny();
+      calls++;
+      const transportSignal = AbortSignal.any([signal, request.signal]);
+      const outbound = new Request(request, { redirect: 'manual', signal: transportSignal });
+      const strict = await personalTransportStrict(env);
+      if (strict && !env.EGRESS) deny();
+      await check();
+      if (!strict && await personalTransportStrict(env)) deny();
+      transportSignal.throwIfAborted();
+      const response = await awaitModelResponse(strict ? controllerFetch(env, outbound, undefined) : fetch(outbound), transportSignal);
+      try {
+        if (response.redirected || response.status >= 300 && response.status < 400) deny();
+        const body = await bounded(response, transportSignal, () => transportSignal.throwIfAborted());
+        await check();
+        return new Response(body, { status: response.status });
+      } catch (error) {
+        void response.body?.cancel().catch(() => undefined);
+        throw error;
+      }
+    });
+    await check();
+    if (!calls) deny();
+    return result;
+  };
+}
+
 /** Serialized by the existing bucket-owner metadata DO, never a user Host. */
 export async function handleDispatcherSdkCredentials(storage: DurableObjectStorage, env: Env,
-  scope: SdkStorageScope, body: unknown, authority: SdkCredentialAuthority,
-  retainModification: (pending: Promise<unknown>) => void): Promise<unknown | null> {
+  scope: SdkStorageScope, authority: SdkCredentialAuthority,
+  retainModification: (pending: Promise<unknown>) => void): Promise<AuthResult> {
   return privateOperation(async () => {
     scopeValid(scope);
-    if (!object(body) || body.operation !== 'read' || Object.keys(body).length !== 2
-      || !Object.hasOwn(body, 'providerId') || typeof body.providerId !== 'string'
-      || !body.providerId || body.providerId.length > 512 || /[\x00-\x20\x7f]/.test(body.providerId)) deny();
     const authorize = async () => {
       active(scope);
       if (!authority || !await authority.current()
@@ -329,49 +429,38 @@ export async function handleDispatcherSdkCredentials(storage: DurableObjectStora
       active(scope);
     };
     const io = await transport(env, scope, authorize, scope.deadline);
-    const selected = savedDefaults((await io.read(SETTINGS)).bytes);
-    if (selected.defaultProvider !== body.providerId || scope.model && selected.defaultModel !== scope.model) deny();
     const selectionCurrent = async () => {
-      const now = savedDefaults((await io.read(SETTINGS)).bytes);
-      if (now.defaultProvider !== selected.defaultProvider || now.defaultModel !== selected.defaultModel) deny();
+      const { settings, reasoning } = savedDefaults((await io.read(SETTINGS)).bytes);
+      if (settings.defaultProvider !== scope.provider || settings.defaultModel !== scope.model
+        || reasoning !== scope.reasoningLevel) deny();
     };
     const snapshot = async () => {
       await selectionCurrent();
       const file = await io.read(AUTH);
       const auth = file.bytes ? json(file.bytes) : {};
-      const raw = Object.hasOwn(auth, selected.defaultProvider) ? auth[selected.defaultProvider] : undefined;
+      const raw = Object.hasOwn(auth, scope.provider) ? auth[scope.provider] : undefined;
       if (!object(raw)) {
         const error = new DispatcherSdkStorageError(403);
-        error.authFailure = { code: 'PI_LOGIN_REQUIRED', reason: 'missing', provider: selected.defaultProvider };
+        error.authFailure = { code: 'PI_LOGIN_REQUIRED', reason: 'missing', provider: scope.provider };
         throw error;
       }
       return { ...file, auth, raw };
     };
     let saved = await snapshot();
-    const savedCredential = (): Credential => {
-      if (saved.raw.type !== 'api_key') return oauthCredential(saved.raw);
-      const key = saved.raw.key;
-      if (typeof key !== 'string' || !key.trim() || key.trimStart().startsWith('!') || /[\r\n\x00]/.test(key)) deny();
-      const values = saved.raw.env;
-      if (values !== undefined && (!object(values) || Object.values(values).some(value => typeof value !== 'string'))) deny();
-      return { type: 'api_key', key, ...(values === undefined ? {} : { env: values as Record<string, string> }) };
-    };
-    const initial = savedCredential();
-    const provider = builtinProviders().find(provider => provider.id === selected.defaultProvider);
-    if (!provider || (initial.type === 'api_key' ? !provider.auth.apiKey : !provider.auth.oauth)) deny();
+    const { provider } = selectedCredential(scope.provider, saved.raw);
     let storageFailure: unknown;
     const storageOperation = async <T>(operation: () => Promise<T>): Promise<T> => {
       try { return await operation(); }
       catch (error) { storageFailure = error; throw error; }
     };
-    const checkProvider = (id: string) => { if (id !== selected.defaultProvider) deny(); };
+    const checkProvider = (id: string) => { if (id !== scope.provider) deny(); };
     const credentials: CredentialStore = {
       // The initial read is already validated within this request. Refresh
       // modification and final release still reread the original R2 files.
       read: id => storageOperation(async () => {
         checkProvider(id);
         if (io.signal.aborted) deny();
-        return savedCredential();
+        return selectedCredential(scope.provider, saved.raw).credential;
       }),
       modify: (id, fn) => {
         const pending = (async () => {
@@ -406,14 +495,22 @@ export async function handleDispatcherSdkCredentials(storage: DurableObjectStora
     };
     const models = createModels({ credentials,
       authContext: { env: async () => undefined, fileExists: async () => false } });
-    models.setProvider(provider);
+    // Never let an expired credential reach the unscoped SDK transport. Before
+    // redemption, require the same R2 revision the locked refresh can replace.
+    const oauth = provider.auth.oauth;
+    models.setProvider(oauth ? { ...provider, auth: { ...provider.auth, oauth: { ...oauth,
+      refresh: dispatcherOAuthRefresh(env, provider.id, async () => {
+        if (!saved.etag || !/^"[^"\r\n]+"$/.test(saved.etag)) deny();
+        await selectionCurrent();
+      }, io.signal),
+    } } } : provider);
     let resolved;
-    try { resolved = await models.getAuth(selected.defaultProvider, { signal: io.signal }); }
+    try { resolved = await models.getAuth(scope.provider, { signal: io.signal }); }
     catch (error) {
       // Preserve existing private R2 causal evidence, never SDK/vendor bodies,
       // raw causes or token echoes. Started SDK refresh has no late authority.
       if (storageFailure) throw storageFailure;
-      const evidence = sdkAuthFailure(error, selected.defaultProvider);
+      const evidence = sdkAuthFailure(error, scope.provider);
       const category = evidence.sdkCode === 'oauth' ? 'oauth' : 'auth';
       // Own-signal state does not exclude the SDK's independent refresh timeout.
       const requestAborted = io.signal.aborted;
@@ -427,8 +524,6 @@ export async function handleDispatcherSdkCredentials(storage: DurableObjectStora
     if (!resolved) deny();
     const apiKey = resolved.auth.apiKey;
     if (apiKey !== undefined && (typeof apiKey !== 'string' || !apiKey.trim() || /[\r\n\x00]/.test(apiKey))) deny();
-    if (apiKey !== undefined && Object.keys(resolved.auth).every(key => key === 'apiKey')
-      && !Object.keys(resolved.env ?? {}).length) return { apiKey };
     // Only SDK-derived request auth crosses RPC, never stored OAuth state or
     // status metadata. Normalize records to ordinary JSON objects for RPC.
     return JSON.parse(JSON.stringify({ auth: resolved.auth, ...(resolved.env ? { env: resolved.env } : {}) }));

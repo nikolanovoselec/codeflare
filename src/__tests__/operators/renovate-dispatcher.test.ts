@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { applicationWire, fixture, remoteMutations, start, writableApplication } from './fixtures/dispatcher-production';
+import { genericWire, fixture, remoteMutations, openApplicationStep as start, writableApplication } from './fixtures/dispatcher-production';
 
 const headSha = 'b'.repeat(40);
 const target = { repository: 'owner/repository', pullRequest: 17, headSha };
@@ -23,11 +23,11 @@ describe('REQ-OPERATOR-051: retired Renovate Dispatcher assessment', () => {
   ])('refuses $name without I/O or an assessment and preserves generic source authority', ({ body }) => fixture(async f => {
     await start(f);
     const source = { operationId: 'original-evidence', url: 'https://api.github.com/repos/another/service' };
-    const original = await f.capability.fetch(applicationWire(f, 'source', source));
+    const original = await f.capability.fetch(genericWire('source', source));
     expect(original.status).toBe(200);
     const bytes = await original.text();
     const receipt = async () => {
-      const response = await f.capability.fetch(applicationWire(f, 'receipt', { operationId: source.operationId }));
+      const response = await f.capability.fetch(genericWire('receipt', { operationId: source.operationId }));
       expect(response.status).toBe(200);
       return response.json();
     };
@@ -36,11 +36,11 @@ describe('REQ-OPERATOR-051: retired Renovate Dispatcher assessment', () => {
     const sent = [...f.sent];
     for (const reload of [false, true]) {
       if (reload) f.restart();
-      const denied = await f.capability.fetch(applicationWire(f, 'renovate', body));
+      const denied = await f.capability.fetch(genericWire('renovate', body));
       expect(denied.status).toBe(403);
-      expect(await denied.json()).toEqual({ code: 'OPERATOR_CAPABILITY_DENIED', reason: 'request-invalid', disposition: 'operation-local' });
+      expect(await denied.json()).toEqual({ code: 'OPERATOR_CAPABILITY_DENIED', reason: 'policy-denied', disposition: 'operation-local' });
       expect(await receipt()).toEqual(before);
-      const cached = await f.capability.fetch(applicationWire(f, 'source', source));
+      const cached = await f.capability.fetch(genericWire('source', source));
       expect(cached.status).toBe(200);
       expect(await cached.text()).toBe(bytes);
       expect(f.sent).toEqual(sent);
@@ -48,7 +48,7 @@ describe('REQ-OPERATOR-051: retired Renovate Dispatcher assessment', () => {
       expect(await f.activity.getBrowserDetail()).toMatchObject({ executionStatus: 'running', result: null });
       expect(await f.activity.collectBrowserResult()).toEqual({ ok: false, reason: 'not-ready' });
     }
-    const corrected = await f.capability.fetch(applicationWire(f, 'source', { ...source, operationId: 'supported-after-refusal' }));
+    const corrected = await f.capability.fetch(genericWire('source', { ...source, operationId: 'supported-after-refusal' }));
     expect(corrected.status).toBe(200);
     expect(await corrected.text()).toBe(bytes);
     expect(await receipt()).toMatchObject({ operationCount: 2 });

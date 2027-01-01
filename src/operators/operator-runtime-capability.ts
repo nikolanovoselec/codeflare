@@ -1,26 +1,31 @@
 import { WorkerEntrypoint } from 'cloudflare:workers';
-import { inferenceDiagnostic, inferenceDiagnosticWire, type InferenceDiagnosticContext, type InferencePrivateArchiveSink } from '../lib/inference-diagnostics';
+import { inferenceDiagnostic, type InferenceDiagnosticContext } from '../lib/inference-diagnostics';
 import { interceptedGithubHosts } from '../github-interceptor';
 import type { Env } from '../types';
-import { resolveBucketName, loadEnterpriseRouteConfig, resolveSessionAccessGroup,
-  observeOperatorAccessIdentity, canInvokeOperator, parseAccessGroups } from '../lib/access';
+import { observePersonalDelegation, operatorDeployment, recheckOperatorSession } from '../lib/operator-identity';
+import { getValidGithubToken } from '../lib/github-token';
+import { readBoundedResponse } from '../lib/bounded-stream';
+import { resolveBucketName,
+  observeOperatorAccessIdentity, canInvokeOperator, inOperatorAudience, parseAccessGroups } from '../lib/access';
 import { SETUP_KEYS } from '../lib/kv-keys';
-import { getAigConfig } from '../lib/aig-config';
+import { getConfiguredMcpPortals } from '../lib/mcp-portals';
+import { getMcpPortalGrant, getValidMcpPortalToken } from '../lib/mcp-portal-token';
+import { sendPortalRequest } from '../mcp-portal-interceptor';
+import { hasStrictGatewayEgress, isDisallowedEgressHost, isOwnAccountR2 } from '../lib/controller-egress';
 import { sourceResponseBytes } from './dispatcher-source-limits';
-import { DEFAULT_INFERENCE_REQUEST_BYTES } from './dispatcher-inference-limits';
 import { dispatcherCapacities, type DispatcherCapacityPolicy } from './dispatcher-capacity-limits';
-import { resolveOperatorInference, type EligibleInference, type NativeOperatorInference } from './inference-selection';
-import { createOwnerNativePiProfileReader } from './native-pi-profile';
-import type { DispatcherInferenceSelection } from './dispatcher-inference-recovery';
 import { z } from 'zod';
 import { DispatcherRefusal } from './dispatcher-refusal';
 import { openOperatorExecutionAccess, operatorDelegationSchema, type OperatorDelegation } from './execution-context';
-import { parseOperatorPolicy, type OperatorPolicy } from './policy';
 import { createConductorProductionCapability } from './conductor-production';
 import type { OperatorRuntimePlan } from './activity';
 import type { OperatorAdmissionReceipt, ManagementAdmissionReceipt } from './registry';
 import { hasApplicationWorkflow } from './application-workflow';
+import { operatorOwnerKey } from './browser-activity';
 import { applicationWriteRepositories } from './application-configuration';
+import { assertAgentSession, type AgentScope } from './agent-request';
+import type { OperatorSourceLimits } from './policy';
+import { decideOperatorNetwork } from './interception-policy';
 import { parsePinnedOperatorManifest } from './distribution';
 
 const DEFAULT_DISPATCHER_BODY_BYTES = dispatcherCapacities().dispatcherRequestBytes;
@@ -34,14 +39,12 @@ const dispatcherSourceSchema = (limits = dispatcherCapacities()) => z.strictObje
         && !url.port && url.hostname !== 'operator.internal';
     } catch { return false; }
   }) });
-const dispatcherInferenceSchema = (limits = dispatcherCapacities()) => z.strictObject({ operationId: dispatcherOperationId,
-  input: z.strictObject({
-    messages: z.array(z.json()).min(1).max(limits.inferenceMessageLimit), tools: z.array(z.json()).max(limits.inferenceToolLimit).optional(),
-    tool_choice: z.json().optional(), max_tokens: z.number().int().min(1).max(limits.inferenceTokenLimit).optional(),
-    temperature: z.number().min(0).max(2).optional(), stream: z.boolean().optional(),
-    stream_options: z.strictObject({ include_usage: z.literal(true) }).optional(),
-  }) });
-
+const githubActor = z.object({ id: z.number().int().safe().positive(), login: z.string().regex(/^[A-Za-z0-9_-]+(?:\[bot\])?$/),
+  type: z.enum(['User', 'Bot']) });
+const dispatcherPublisher = z.strictObject({ operationId: dispatcherOperationId, candidate: githubActor.strict() });
+const dispatcherPortal = z.strictObject({ operationId: dispatcherOperationId,
+  portal: z.string().regex(/^[a-z][a-z0-9_-]{0,63}$/), tool: z.string().regex(/^[A-Za-z0-9_.-]+$/),
+  arguments: z.record(z.string(), z.json()) }).refine(call => `mcp:${call.portal}:${call.tool}`.length <= 128);
 const dispatcherReceiptSchema = (limits = dispatcherCapacities()) => z.strictObject({ operationId: dispatcherOperationId,
   sourceResponse: z.strictObject({ generation: z.number().safe().int().positive(),
     requestDigest: z.string().regex(/^[0-9a-f]{64}$/), responseDigest: z.string().regex(/^[0-9a-f]{64}$/),
@@ -64,17 +67,6 @@ export function parseRetainedDispatcherSource(body: string, url: string, byteLim
   // Preserve the original serialized envelope's field order for its receipt digest.
   return raw as typeof value;
 }
-// Structural inference-only guard while the canonical optional management field
-// crosses the registry/RPC boundary. Never manufacture network/storage authority.
-const dispatcherPolicyInferenceSchema = z.strictObject({
-  allowedSources: z.array(z.enum(['managed', 'pi-native'])).optional(),
-  routeIds: z.array(z.string()), defaultRouteId: z.string().nullable(),
-  reasoningLevels: z.array(z.string()), defaultReasoningLevel: z.string().nullable(), inheritUserDefaults: z.boolean(),
-});
-function dispatcherInferencePolicy(policy: unknown): Pick<OperatorPolicy, 'inference'> {
-  if (!policy || typeof policy !== 'object' || !('inference' in policy)) throw new Error('Dispatcher inference approval missing');
-  return { inference: dispatcherPolicyInferenceSchema.parse(policy.inference) };
-}
 const dispatcherResolutionSchema = (limits = dispatcherCapacities()) => z.strictObject({ operationId: dispatcherOperationId,
   requestDigest: z.string().regex(/^[0-9a-f]{64}$/),
   readbacks: z.array(z.strictObject({ operationId: dispatcherOperationId,
@@ -92,76 +84,30 @@ export function dispatcherGithubApiOrigin(env: Pick<Env, 'GITHUB_API_HOST'>): st
 }
 
 export type DispatcherOperation = { operationId: string; path: string; body: unknown; signal?: AbortSignal };
-export type DispatcherInferenceCountObservation = {
-  messages: number; tools: number | null; messageMinimum: number; messageMaximum: number;
-  messageCountViolation: 'below-minimum' | 'above-maximum';
-};
 export type DispatcherBodyOverflowObservation = { byteLimit: number; observedBytesLowerBound: number };
 
 /** Closed private diagnostic labels only; never export Zod paths, keys or values. */
 export function dispatcherWireRules(error: z.ZodError): { wireRules: string[]; wireRulesTruncated: boolean } {
-  const rules = new Set<string>();
-  for (const issue of error.issues) {
-    const [field, option] = issue.path;
-    if (field === 'operationId') rules.add('operation-id');
-    else if (field === 'input') {
-      if (option === 'messages' || option === 'tools') {
-        const bound = issue.code === 'too_big' || issue.code === 'too_small';
-        rules.add(option === 'messages' ? (bound ? 'inference-messages-count' : 'inference-messages-shape')
-          : (bound ? 'inference-tools-count' : 'inference-tools-shape'));
-      } else if (option === 'max_tokens') {
-        rules.add(issue.code === 'too_big' || issue.code === 'too_small' ? 'inference-token-bound' : 'inference-token-shape');
-      } else if (option === 'temperature') rules.add('inference-temperature');
-      else if (option === 'stream') rules.add('inference-stream');
-      else if (option === 'stream_options') rules.add('inference-stream-options');
-      else if (issue.code === 'unrecognized_keys') {
-        if (issue.keys.includes('max_completion_tokens')) rules.add('inference-max-completion-tokens');
-        if (issue.keys.some(key => key !== 'max_completion_tokens')) rules.add('inference-unsupported-field');
-      } else rules.add('inference-input');
-    } else rules.add('envelope-field');
-    if (rules.size > 4) break;
-  }
-  return { wireRules: [...rules].slice(0, 4), wireRulesTruncated: rules.size > 4 };
+  const rules = new Set(error.issues.map(issue => issue.path[0] === 'operationId' ? 'operation-id' : 'envelope-field'));
+  return { wireRules: [...rules], wireRulesTruncated: false };
 }
 
 /** Bounded transport wire; source reads select a URL, never credentials, identity or transport. */
-export async function parseDispatcherOperation(request: Request, inferenceByteLimit = DEFAULT_INFERENCE_REQUEST_BYTES,
-  capacityPolicy?: DispatcherCapacityPolicy,
-  onInferenceCountRejected?: (value: DispatcherInferenceCountObservation) => void,
+export async function parseDispatcherOperation(request: Request, capacityPolicy?: DispatcherCapacityPolicy,
   onBodyLimitExceeded?: (value: DispatcherBodyOverflowObservation) => void): Promise<DispatcherOperation> {
   const limits = dispatcherCapacities(capacityPolicy);
   const url = new URL(request.url);
   if (url.origin !== 'https://operator.internal' || url.search || url.hash || request.method !== 'POST'
+    || request.headers.has('authorization') || request.headers.has('x-codeflare-operator-installation')
     || request.headers.get('content-type')?.split(';')[0].trim() !== 'application/json') throw new Error('Dispatcher request denied');
-  const value: unknown = JSON.parse(await readDispatcherBody(request, request.signal,
-    url.pathname === '/v1/dispatcher/inference' ? inferenceByteLimit : limits.dispatcherRequestBytes, onBodyLimitExceeded));
-  const schema = url.pathname === '/v1/dispatcher/inference' ? dispatcherInferenceSchema(limits)
-    : url.pathname === '/v1/dispatcher/source' ? dispatcherSourceSchema(limits)
+  const schema = url.pathname === '/v1/dispatcher/source' ? dispatcherSourceSchema(limits)
+    : url.pathname === '/v1/dispatcher/mcp' ? dispatcherPortal
+    : url.pathname === '/v1/dispatcher/publisher' ? dispatcherPublisher
     : url.pathname === '/v1/dispatcher/receipt' ? dispatcherReceiptSchema(limits)
     : url.pathname === '/v1/dispatcher/resolve' ? dispatcherResolutionSchema(limits) : null;
   if (!schema) throw new Error('Dispatcher route denied');
-  const parsed = schema.safeParse(value);
-  if (!parsed.success) {
-    // Structural counts from the already bounded parse only; never reread the body
-    // or retain request values. Diagnostics cannot replace the original Zod denial.
-    if (onInferenceCountRejected && url.pathname === '/v1/dispatcher/inference'
-      && value && typeof value === 'object' && !Array.isArray(value) && 'input' in value) {
-      const input = value.input;
-      if (input && typeof input === 'object' && !Array.isArray(input) && 'messages' in input
-        && Array.isArray(input.messages)) {
-        const messages = input.messages.length;
-        if (messages < 1 || messages > limits.inferenceMessageLimit) {
-          try { onInferenceCountRejected({ messages,
-            tools: 'tools' in input && Array.isArray(input.tools) ? input.tools.length : null,
-            messageMinimum: 1, messageMaximum: limits.inferenceMessageLimit,
-            messageCountViolation: messages < 1 ? 'below-minimum' : 'above-maximum' }); }
-          catch { /* Best-effort observation does not change validation or authority. */ }
-        }
-      }
-    }
-    throw parsed.error;
-  }
-  const body = parsed.data;
+  const value: unknown = JSON.parse(await readDispatcherBody(request, request.signal, limits.dispatcherRequestBytes, onBodyLimitExceeded));
+  const body = schema.parse(value);
   if (url.pathname === '/v1/dispatcher/source') {
     const source = dispatcherSourceSchema(limits).parse(body);
     if ((source.method ?? 'GET') === 'GET' && source.body !== undefined) throw new Error('GET body denied');
@@ -209,155 +155,274 @@ export class DispatcherAuthorityUnavailable extends Error {
 }
 
 /** Current management authority is re-opened for each effect; receipt pins are never refreshed. */
-export async function authorizeDispatcherPlan(plan: OperatorRuntimePlan, env: Env) {
+export async function authorizeDispatcherPlan(plan: OperatorRuntimePlan, env: Env, capability?: 'fetch' | 'inference' | `mcp:${string}:${string}`) {
   if (!isManagementReceipt(plan.receipt) || plan.receipt.selection.operator.profile !== 'dispatcher'
     || plan.deadline <= Date.now() || !env.OPERATOR_REGISTRY) throw new Error('Dispatcher authority denied');
+  const mode = operatorDeployment(env);
+  if (!mode) throw new Error('Dispatcher authority denied');
   const pinned = plan.receipt.selection;
-  const selected = await env.OPERATOR_REGISTRY.getByName('registry').resolveManagementExecution(pinned.installation.id);
-  if (!selected.ok || selected.value.installation.revision !== pinned.installation.revision
+  if (pinned.release.applicationVersion !== 3 || !hasApplicationWorkflow(pinned.manifestJson)
+    || plan.activityId !== plan.executionContext.activityId || plan.executionContext.operatorId !== pinned.operator.operatorId
+    || plan.executionContext.artifactDigest !== pinned.release.bundleDigest) throw new Error('Dispatcher execution mismatch');
+  const ownerKey = pinned.installation.personalOwnerKey;
+  if (ownerKey !== undefined && ownerKey !== await operatorOwnerKey(plan.executionContext.owner)) {
+    throw new Error('Dispatcher execution mismatch');
+  }
+  const authority = await openOperatorExecutionAccess(plan.executionContext, env);
+  if ((mode === 'onboarding') !== (authority.sessionJwt !== undefined)) throw new Error('Dispatcher authority denied');
+  const selected = await env.OPERATOR_REGISTRY.getByName('registry').resolveManagementExecution(pinned.installation.id, ownerKey);
+  if (!selected.ok || selected.value.release.applicationVersion !== 3 || selected.value.installation.revision !== pinned.installation.revision
     || selected.value.operator.revision !== pinned.operator.revision
     || selected.value.controlsRevision !== pinned.controlsRevision
     || selected.value.release.id !== pinned.release.id
     || selected.value.release.bundleDigest !== pinned.release.bundleDigest
     || selected.value.manifestJson !== pinned.manifestJson
+    || selected.value.installation.personalOwnerKey !== ownerKey
     || selected.value.installation.configurationJson !== pinned.installation.configurationJson
     || selected.value.operator.id !== pinned.operator.id
     || selected.value.operator.repositoryId !== pinned.operator.repositoryId
     || selected.value.operator.profile !== 'dispatcher') throw new Error('Dispatcher installation changed');
-  const authority = await openOperatorExecutionAccess(plan.executionContext, env);
+  const sourceLimits = selected.value.sourceLimits;
+  if ((ownerKey !== undefined && !sourceLimits) || JSON.stringify(sourceLimits) !== JSON.stringify(pinned.sourceLimits)
+    || sourceLimits && (authority.delegation && !sourceLimits.automatic || capability === 'inference' && !sourceLimits.inference
+      || capability?.startsWith('mcp:') && !sourceLimits.portalTools.includes(capability))) {
+    throw new DispatcherRefusal('policy-denied', 'Operator capability limits denied');
+  }
+  const policies = [pinned.installation.policy, pinned.operator.policy,
+    selected.value.installation.policy, selected.value.operator.policy];
+  if (capability) {
+    const declared: unknown = JSON.parse(pinned.manifestJson).requiredCapabilities;
+    const required = capability.startsWith('mcp:') ? ['fetch', capability] : [capability];
+    if (!Array.isArray(declared) || required.some(name => !declared.includes(name)
+      || !pinned.release.requestedCapabilities?.includes(name)
+      || !selected.value.release.requestedCapabilities?.includes(name)
+      || policies.some(policy => !policy.capabilities.includes(name)))) {
+      throw new DispatcherRefusal('policy-denied', 'Dispatcher capability denied');
+    }
+  }
   let human = authority.human;
   // Public input is immutable opaque application data, never a source of authority.
   const parent: unknown = JSON.parse(plan.invocationJson);
   if (pinned.installation.policy.resourceProfileId !== null) throw new DispatcherRefusal('policy-denied', 'Dispatcher resource profile unavailable');
-  const application = hasApplicationWorkflow(pinned.manifestJson);
   let delegation: OperatorDelegation | undefined;
-  if (application && authority.delegation) {
+  const configured = capability === 'inference' && mode === 'enterprise'
+    ? parseAccessGroups(await env.KV.get(SETUP_KEYS.ENTERPRISE_ACCESS_GROUP)) : undefined;
+  let routingGroups: string[];
+  if (ownerKey !== undefined && authority.agentRequest) {
+    const observed = await observePersonalDelegation(authority, env, authority.agentRequest.routingGroups);
+    if (observed.status === 'unavailable') throw new DispatcherAuthorityUnavailable();
+    if (observed.status !== 'current') throw new Error('Private request revoked');
+    human = observed.human;
+    routingGroups = configured?.filter(group => observed.routingGroups.includes(group)) ?? [];
+  } else if (ownerKey !== undefined && authority.delegation) {
+    if (!selected.value.operator.useAudience || !selected.value.operator.scheduleAudience) throw new Error('Personal delegation unavailable');
+    const observed = await observePersonalDelegation(authority, env, authority.delegation.routingGroups);
+    if (observed.status === 'unavailable') throw new DispatcherAuthorityUnavailable();
+    if (observed.status !== 'current') throw new Error('Personal delegation revoked');
+    human = observed.human;
+    routingGroups = configured?.filter(group => observed.routingGroups.includes(group)) ?? [];
+    delegation = { version: 1, routingGroups: observed.routingGroups };
+  } else if (authority.sessionJwt !== undefined) {
+    const role = await recheckOperatorSession(authority, env);
+    if (authority.delegation && (role !== 'admin' || authority.delegation.routingGroups.length)) {
+      throw new Error('Dispatcher delegation revoked');
+    }
+    routingGroups = [];
+    delegation = authority.delegation;
+  } else if (authority.delegation) {
     delegation = operatorDelegationSchema.parse(authority.delegation);
+    const captured = delegation.routingGroups;
+    routingGroups = configured?.filter(group => captured.includes(group)) ?? [];
     // Delegation preserves the original expiry, not a revoked administrator role.
     const stored = await env.KV.get(`user:${human.email.trim().toLowerCase()}`);
     const user: unknown = stored ? JSON.parse(stored) : null;
     if (!user || typeof user !== 'object' || !('role' in user) || user.role !== 'admin'
       || !Array.isArray(human.groups)) throw new Error('Dispatcher delegation revoked');
   } else {
-    // Historical automatic records have no sealed generic delegation. Do not
-    // synthesize one, consult deleted business helpers, or renew their authority.
-    if (plan.prospectiveAdmissionId) throw new Error('Legacy Dispatcher admission retired');
-    const observed = await observeOperatorAccessIdentity(human, authority.accessJwt);
+    const observed = await observeOperatorAccessIdentity(human, authority.accessJwt, configured);
     if (observed.status === 'unavailable') throw new DispatcherAuthorityUnavailable();
     if (observed.status !== 'current') throw new Error('Dispatcher authority denied');
+    if (configured?.length && !observed.routingGroups) throw new DispatcherAuthorityUnavailable();
+    routingGroups = observed.routingGroups ?? [];
     human = { ...human, groups: observed.groups };
   }
-  const admittedTarget = undefined;
+  const schedule = selected.value.operator.scheduleAudience;
   if (human.expiresAt * 1000 <= Date.now() || plan.deadline <= Date.now()
+    || (delegation && schedule !== undefined && !inOperatorAudience(human, schedule))
     || !canInvokeOperator(human, selected.value.operator)) throw new Error('Dispatcher invoker denied');
-  return { authority: { ...authority, human }, delegation, parent, policy: pinned.installation.policy, admittedTarget,
-    inferencePolicies: [pinned.installation.policy, pinned.operator.policy,
-      selected.value.installation.policy, selected.value.operator.policy] };
-}
-
-/** Captured labels confer membership only in the CURRENT configured routing groups.
- * Callers pass a fresh trusted authorization, never plan/package metadata. */
-export async function dispatcherRoutingGroups(authorization: Awaited<ReturnType<typeof authorizeDispatcherPlan>>, env: Env): Promise<string[]> {
-  const delegation = authorization.delegation;
-  if (delegation) {
-    const configured = parseAccessGroups(await env.KV.get(SETUP_KEYS.ENTERPRISE_ACCESS_GROUP));
-    return configured.filter(group => delegation.routingGroups.includes(group));
+  let agentScope: AgentScope | undefined;
+  if (authority.agentRequest) {
+    if (!ownerKey || delegation) throw new Error('Invalid private request');
+    await assertAgentSession(env, authority.agentRequest, human.email);
+    const scope = await env.OPERATOR_REGISTRY.getByName('registry').agentTestScope(authority.agentRequest, plan.activityId,
+      human, pinned.installation.id, pinned.installation.revision);
+    if (!scope || capability === 'inference' && !scope.inference || capability?.startsWith('mcp:') && !scope.portalTools.includes(capability)) {
+      throw new DispatcherRefusal('policy-denied', 'Private request no longer authorizes this operation');
+    }
+    agentScope = scope;
   }
-  return resolveSessionAccessGroup(new Request('https://operator.internal/', {
-    headers: { 'cf-access-jwt-assertion': authorization.authority.accessJwt },
-  }), env);
+  return { authority: { ...authority, human }, routingGroups, delegation, parent, sourceLimits, agentScope, policy: pinned.installation.policy,
+    inferencePolicies: policies };
 }
 
-/** Current owner/source authority for Dispatcher native bootstrap and every later binding/send.
- * Management policies expose inference only when explicitly installed; legacy omission denies native.
- */
-export async function prepareDispatcherNative(input: { plan: OperatorRuntimePlan; env: Env;
-  selection?: NativeOperatorInference; current(): Promise<boolean>; signal?: AbortSignal }) {
-  const { plan, env } = input;
-  if (!isManagementReceipt(plan.receipt)) throw new Error('Dispatcher native authority denied');
-  const pinned = plan.receipt.selection;
-  let ownerBucket: string | undefined;
-  const authorize = async (selection?: NativeOperatorInference) => {
-    if (input.signal?.aborted || !await input.current()) throw new Error('Dispatcher native generation changed');
-    const authorization = await authorizeDispatcherPlan(plan, env);
-    const { authority, delegation } = authorization;
-    if (!env.OPERATOR_REGISTRY) throw new Error('Dispatcher native authority denied');
-    const selected = await env.OPERATOR_REGISTRY.getByName('registry').resolveManagementExecution(pinned.installation.id);
-    if (!selected.ok || selected.value.installation.revision !== pinned.installation.revision
-      || selected.value.operator.revision !== pinned.operator.revision
-      || selected.value.controlsRevision !== pinned.controlsRevision
-      || selected.value.release.id !== pinned.release.id
-      || selected.value.release.bundleDigest !== pinned.release.bundleDigest
-      || selected.value.manifestJson !== pinned.manifestJson
-      || selected.value.installation.configurationJson !== pinned.installation.configurationJson
-      || selected.value.operator.id !== pinned.operator.id
-      || selected.value.operator.repositoryId !== pinned.operator.repositoryId) throw new Error('Dispatcher native installation changed');
-    const groups = await dispatcherRoutingGroups(authorization, env);
-    const routes = await loadEnterpriseRouteConfig(env, groups);
-    const personal = { piDefaultSource: routes.piDefaultSource, allowPersonalPiProviders: routes.allowPersonalPiProviders };
-    if (!selection && !input.selection && personal.piDefaultSource !== 'pi-native') return { native: false as const };
-    if (!delegation) {
-      const identity = await observeOperatorAccessIdentity(authority.human, authority.accessJwt);
-      if (identity.status === 'unavailable') throw new DispatcherAuthorityUnavailable();
-      if (identity.status !== 'current') throw new Error('Dispatcher native session expired');
+/** Non-sending check shared by live requests, journal hits and retained GET receipts. */
+export async function authorizeDispatcherDestination(env: Env, url: URL, publisher = false,
+  limits?: OperatorSourceLimits, method = 'GET') {
+  const github = interceptedGithubHosts(env).includes(url.hostname);
+  if (limits && !(github ? limits.githubRead && (method === 'GET' || limits.githubWrite)
+    : decideOperatorNetwork({ networkHosts: limits.httpHosts }, url.hostname).allowed)) {
+    throw new DispatcherRefusal('policy-denied', 'Operator destination exceeds capability limits');
+  }
+  // Never let a transparent GET acquire a platform credential or a portal grant.
+  // Only canonical repository paths and public publisher lookups use GitHub auth.
+  if (github && !publisher && (url.origin !== dispatcherGithubApiOrigin(env)
+    || !/^\/(?:repos\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+(?:\/|$)|users\/[A-Za-z0-9_-]+(?:%5[Bb]bot%5[Dd])?$)/.test(url.pathname)
+    || /%(?:25|2e|2f|5c)/i.test(url.pathname))) {
+    throw new DispatcherRefusal('policy-denied', 'GitHub resource denied');
+  }
+  if (url.hostname.endsWith('.') || isDisallowedEgressHost(url.hostname) || url.hostname.endsWith('.internal')
+    || url.hostname.endsWith('.local')) throw new DispatcherRefusal('policy-denied', 'Dispatcher destination denied');
+  let accountId: string | undefined;
+  let restricted: boolean;
+  try {
+    accountId = env.R2_ACCOUNT_ID || await env.KV.get(SETUP_KEYS.ACCOUNT_ID) || undefined;
+    restricted = isOwnAccountR2(url, accountId)
+      || (await getConfiguredMcpPortals(env.KV)).some(portal => new URL(portal.url).hostname === url.hostname);
+  } catch {
+    // Stored policy is authority evidence, never part of the caller's JSON.
+    throw new DispatcherAuthorityUnavailable();
+  }
+  if (restricted) throw new DispatcherRefusal('policy-denied', 'Dispatcher destination denied');
+  return accountId;
+}
+
+/** Repository metadata only. The application cannot supply a host or credential. */
+export async function dispatcherGithubSetup(env: Env, bucket: string, repositories: readonly string[],
+  reauthorize: () => Promise<void>, signal: AbortSignal): Promise<boolean> {
+  const strict = await hasStrictGatewayEgress(env);
+  const authorize = async () => {
+    signal.throwIfAborted();
+    await reauthorize();
+    if (!operatorDeployment(env) || await hasStrictGatewayEgress(env) !== strict || strict && !env.EGRESS) {
+      throw new Error('GitHub transport unavailable');
     }
-    if (!personal.allowPersonalPiProviders) throw new Error('Dispatcher native permission denied');
-    const bucket = await resolveBucketName(env, authority.human.email);
-    if (ownerBucket !== undefined && ownerBucket !== bucket) throw new Error('Dispatcher native owner changed');
-    ownerBucket = bucket;
-    for (const policy of [pinned.installation.policy, pinned.operator.policy,
-      selected.value.installation.policy, selected.value.operator.policy]) {
-      if (!policy.capabilities.includes('inference')) throw new Error('Dispatcher inference grant denied');
-      const parsed = dispatcherInferencePolicy(policy);
-      if (!parsed.inference.allowedSources?.includes('pi-native')) throw new Error('Dispatcher native source denied');
-      if (selection) resolveOperatorInference({ policy: parsed, trusted: selection, eligible: {
-        routeIds: [], defaultRouteId: '', defaultReasoningLevel: '', allowPersonalPiProviders: personal.allowPersonalPiProviders } });
-    }
-    if (delegation) await authorizeDispatcherPlan(plan, env);
-    if (input.signal?.aborted || !await input.current()) throw new Error('Dispatcher native generation changed');
-    return { native: true as const };
+    signal.throwIfAborted();
   };
-  if (!(await authorize(input.selection)).native) return undefined;
-  const reader = await createOwnerNativePiProfileReader({ env, ownerBucket: ownerBucket!, deadline: plan.deadline,
-    signal: input.signal, authorize: async () => { await authorize(input.selection); } });
-  // New Dispatcher selections inherit owner R2 reasoning. Existing selections remain pinned;
-  // the generic reader's installation override is retained for unrelated profiles.
-  const selection = input.selection ?? await reader.resolveSelection(
-    pinned.operator.profile === 'dispatcher' ? undefined : pinned.installation.piReasoningOverride);
-  await authorize(selection);
-  return { selection, bind: async () => {
-    await authorize(selection);
-    const bound = await reader.bind(selection);
-    await authorize(selection);
-    return bound;
-  } };
+  const send = async (request: Request) => {
+    await authorize();
+    const outbound = new Request(request, { redirect: 'manual', signal: AbortSignal.any([signal, request.signal]) });
+    return strict ? env.EGRESS!.fetch(outbound) : fetch(outbound);
+  };
+  await authorize();
+  if (!bucket || !repositories.length) return false;
+  const token = await getValidGithubToken(env, bucket, { send, authorize });
+  if (!token) return false;
+  for (const repository of repositories) {
+    const url = new URL(`${dispatcherGithubApiOrigin(env)}/repos/${repository}`);
+    await authorizeDispatcherDestination(env, url);
+    const response = await send(new Request(url, { headers: { authorization: `Bearer ${token}`,
+      accept: 'application/vnd.github+json', 'user-agent': 'Codeflare-Operator-Dispatcher', 'x-github-api-version': '2022-11-28' } }));
+    if (response.status !== 200 || response.redirected) {
+      void response.body?.cancel().catch(() => undefined);
+      if ([401, 403, 404].includes(response.status)) return false;
+      throw new Error('GitHub verification unavailable');
+    }
+    const bytes = await readBoundedResponse(response, 1024 * 1024, 'GitHub repository', signal);
+    const data = z.object({ full_name: z.string(), private: z.boolean().optional(), archived: z.boolean().optional(),
+      permissions: z.object({ push: z.boolean() }) }).safeParse(JSON.parse(new TextDecoder().decode(bytes)));
+    if (!data.success || data.data.full_name.toLowerCase() !== repository || data.data.archived || !data.data.permissions.push) return false;
+    // Classic tokens report scopes. Fine-grained and App grants are also checked by GitHub at each effect.
+    const scopes = response.headers.get('x-oauth-scopes')?.split(',').map(scope => scope.trim());
+    if (scopes && !scopes.includes('repo') && !(data.data.private === false && scopes.includes('public_repo'))) return false;
+  }
+  await authorize();
+  return true;
+}
+
+/** Only stateless, exactly named JSON tool calls. No ordinary portal access, Code Mode,
+ * arbitrary RPC, session handles or caller-supplied headers. Treat every call as a write. */
+export async function prepareDispatcherPortal(plan: OperatorRuntimePlan, env: Env, operation: DispatcherOperation,
+  current: () => Promise<boolean>) {
+  const call = dispatcherPortal.parse(operation.body);
+  const requireGrant = async () => {
+    const { authority } = await authorizeDispatcherPlan(plan, env, `mcp:${call.portal}:${call.tool}`);
+    const portal = (await getConfiguredMcpPortals(env.KV)).find(item => item.name === call.portal);
+    const strict = await hasStrictGatewayEgress(env);
+    if (!portal || new URL(portal.url).search || strict && !env.EGRESS || !await current()) {
+      throw new DispatcherRefusal('policy-denied', 'Portal destination denied');
+    }
+    const bucket = await resolveBucketName(env, authority.human.email);
+    const grant = await getMcpPortalGrant(env, bucket, portal);
+    if (!grant?.id || !grant.tokens.access_token || grant.expiresAt !== undefined && grant.expiresAt <= Date.now() && !grant.tokens.refresh_token) {
+      throw new DispatcherRefusal('authority-unverified', 'Portal grant unavailable');
+    }
+    return { portal, bucket, grant, strict, credential: authority.accessJwt ?? authority.sessionJwt };
+  };
+  const initial = await requireGrant();
+  const recheck = async () => {
+    const latest = await requireGrant();
+    if (latest.grant.id !== initial.grant.id || latest.portal.url !== initial.portal.url || latest.bucket !== initial.bucket
+      || operation.signal?.aborted || plan.deadline <= Date.now() || !await current()) {
+      throw new DispatcherRefusal('authority-unverified', 'Portal authority changed');
+    }
+    return latest;
+  };
+  const limits = dispatcherCapacities(isManagementReceipt(plan.receipt) ? plan.receipt.selection.operator.policy : undefined);
+  const perform = async () => {
+    await recheck();
+    const token = await getValidMcpPortalToken(env, initial.bucket, initial.portal);
+    const { portal, grant, strict, credential } = await recheck();
+    if (!token || grant.tokens.access_token !== token) throw new Error('Portal credential unavailable');
+    const timeout = AbortSignal.timeout(Math.max(1, Math.min(limits.sourceTimeoutMs, plan.deadline - Date.now())));
+    const signal = operation.signal ? AbortSignal.any([timeout, operation.signal]) : timeout;
+    const request = new Request(portal.url, { method: 'POST', redirect: 'manual', signal,
+      headers: { accept: 'application/json, text/event-stream', 'content-type': 'application/json' },
+      body: JSON.stringify({ jsonrpc: '2.0', id: call.operationId, method: 'tools/call', params: { name: call.tool, arguments: call.arguments } }) });
+    const response = await sendPortalRequest(request, env, token, strict);
+    if (response.status !== 200 || response.headers.get('content-type')?.split(';')[0].trim() !== 'application/json') {
+      await response.body?.cancel().catch(() => {});
+      throw new Error('Portal outcome unknown');
+    }
+    const body = await readDispatcherBody(response, signal, limits.dispatcherRequestBytes);
+    await recheck();
+    try {
+      // Inspect decoded fields, not just serialized text. Never retain upstream error details.
+      const credentials = [token, grant.tokens.refresh_token, credential].filter((value): value is string => !!value);
+      const value: unknown = JSON.parse(body, (key, item) => {
+        if (credentials.some(secret => key.includes(secret) || typeof item === 'string' && item.includes(secret))) {
+          throw new Error('Portal response refused');
+        }
+        return item;
+      });
+      const reply = z.strictObject({ jsonrpc: z.literal('2.0'), id: z.literal(call.operationId),
+        result: z.object({ content: z.array(z.json()), isError: z.literal(false).optional() }).catchall(z.json()) }).parse(value);
+      return Response.json({ result: reply.result });
+    } catch { throw new Error('Portal outcome unknown'); }
+  };
+  return { perform, recheck, identity: JSON.stringify([initial.portal.url, initial.grant.id]) };
 }
 
 /** Parent-only composition with the existing credential-injecting interceptors, never direct upstream fetch. */
 export async function createDispatcherOperation(input: {
   plan: OperatorRuntimePlan; env: Env; exports: Record<string, (options: { props: Record<string, unknown> }) => Fetcher>;
   operation: DispatcherOperation; current: () => Promise<boolean>;
+  generation?: number;
   diagnosticContext?: InferenceDiagnosticContext;
-  /** Native capability injected by the Worker owner; never constructed by Node-bundled code. */
-  privateArchiveSink?: InferencePrivateArchiveSink;
-  pinInferenceSelection?: (selection: DispatcherInferenceSelection) => Promise<void>;
 }): Promise<() => Promise<Response>> {
   const { plan, env, operation } = input;
   const limits = dispatcherCapacities(isManagementReceipt(plan.receipt) ? plan.receipt.selection.operator.policy : undefined);
-  const authorization = await authorizeDispatcherPlan(plan, env);
-  const { authority, policy: installationPolicy, inferencePolicies } = authorization;
+  const { authority, policy: installationPolicy, sourceLimits, agentScope } = await authorizeDispatcherPlan(plan, env, 'fetch');
   const current = async () => {
-    const latest = await authorizeDispatcherPlan(plan, env);
+    const latest = await authorizeDispatcherPlan(plan, env, 'fetch');
     if (!await input.current()) throw new DispatcherRefusal('execution-inactive', 'Dispatcher generation changed');
     return latest;
   };
-  const inference = operation.path === '/v1/dispatcher/inference';
-  if (!installationPolicy.capabilities.includes(inference ? 'inference' : 'fetch')) throw new DispatcherRefusal('policy-denied', 'Dispatcher capability denied');
-  if (operation.path === '/v1/dispatcher/source') {
+  if (operation.path === '/v1/dispatcher/source' || operation.path === '/v1/dispatcher/publisher') {
+    const publisher = operation.path === '/v1/dispatcher/publisher' ? dispatcherPublisher.parse(operation.body).candidate : null;
     const sourceCurrent = async () => {
       if (operation.signal?.aborted) throw new DispatcherRefusal('execution-inactive', 'Dispatcher caller cancelled');
       const latest = await current();
-      if (latest.delegation) return;
+      if (latest.delegation || latest.authority.sessionJwt !== undefined) return;
       const identity = await observeOperatorAccessIdentity(latest.authority.human, latest.authority.accessJwt);
       if (identity.status === 'unavailable') throw new DispatcherAuthorityUnavailable();
       if (identity.status !== 'current') {
@@ -365,11 +430,18 @@ export async function createDispatcherOperation(input: {
       }
     };
     await sourceCurrent();
-    const source = dispatcherSourceSchema(limits).parse(operation.body);
+    const source = dispatcherSourceSchema(limits).parse(publisher
+      ? { operationId: operation.operationId, url: `${dispatcherGithubApiOrigin(env)}/user` } : operation.body);
     const responseBytes = sourceResponseBytes(installationPolicy);
     const url = new URL(source.url);
     const method = source.method ?? 'GET';
     const github = interceptedGithubHosts(env).includes(url.hostname);
+    if (agentScope) {
+      const repository = /^\/repos\/([a-z0-9_.-]+\/[a-z0-9_.-]+)(?:\/|$)/i.exec(url.pathname)?.[1]?.toLowerCase();
+      const allowed = method === 'GET' ? agentScope.repositories : agentScope.writeRepositories;
+      if (github ? publisher ? !allowed.length : !repository || !allowed.includes(repository)
+        : !agentScope.httpHosts.includes(url.hostname)) throw new DispatcherRefusal('policy-denied', 'Destination outside private request');
+    }
     if (method !== 'GET') {
       if (!github || url.origin !== dispatcherGithubApiOrigin(env) || !isManagementReceipt(plan.receipt)) {
         throw new DispatcherRefusal('policy-denied', 'Mutation transport denied');
@@ -382,17 +454,25 @@ export async function createDispatcherOperation(input: {
         throw new DispatcherRefusal('policy-denied', 'Mutation resource denied');
       }
     }
-    const entrypoint = github ? input.exports.GitHubInterceptor : input.exports.EgressController;
-    if (!entrypoint) throw new DispatcherRefusal('operation-failed', 'Dispatcher source transport unavailable');
-    const bucket = await resolveBucketName(env, authority.human.email);
-    // Managed installations grant capabilities, not a manufactured legacy OperatorPolicy.
-    // No resource credentials or account-scoped Gateway exemption are granted by fetch.
-    const transport = entrypoint({ props: github
-      ? { user: authority.human.email, bucket, strict: true }
-      : { bucket, strict: true } });
+    const approvedAccount = await authorizeDispatcherDestination(env, url, !!publisher, sourceLimits, method);
+    const bucket = github ? await resolveBucketName(env, authority.human.email) : undefined;
+    const route = async (accountId: string | undefined) => {
+      const strict = await hasStrictGatewayEgress(env);
+      if (!github && !strict) return { fetch: (request: Request) => fetch(request) };
+      const entrypoint = github ? input.exports.GitHubInterceptor : input.exports.EgressController;
+      if (!entrypoint) throw new DispatcherRefusal('operation-failed', 'Dispatcher source transport unavailable');
+      return entrypoint({ props: github
+        ? { user: authority.human.email, bucket, strict, dispatcher: { activityId: plan.activityId,
+          generation: input.generation, operationId: operation.operationId, responseBytes } }
+        : { bucket, accountId, strict } });
+    };
+    // Preparation also covers journal hits: never replay data for a newly denied destination.
+    await route(approvedAccount);
+    const credential = authority.sessionJwt === undefined ? authority.accessJwt : authority.sessionJwt;
     const diagnosticContext = input.diagnosticContext ? { ...input.diagnosticContext,
-      credentials: [...(input.diagnosticContext.credentials ?? []), authority.accessJwt] } : undefined;
+      credentials: [...(input.diagnosticContext.credentials ?? []), credential] } : undefined;
     return async () => {
+      const transport = await route(await authorizeDispatcherDestination(env, url, !!publisher, sourceLimits, method));
       await sourceCurrent();
       const timeout = AbortSignal.timeout(Math.max(1, Math.min(limits.sourceTimeoutMs, plan.deadline - Date.now())));
       const signal = operation.signal ? AbortSignal.any([timeout, operation.signal]) : timeout;
@@ -418,9 +498,18 @@ export async function createDispatcherOperation(input: {
         if (method !== 'GET') throw new Error('Mutation body unknown');
         return Response.json({ code: 'OPERATOR_SOURCE_INCOMPLETE' }, { status: 422 });
       }
+      await sourceCurrent();
+      if (publisher) {
+        // Never journal or capture the identity response. An unavailable comparison
+        // is not a negative match, including on redirect or malformed profiles.
+        if (response.status !== 200 || signal.aborted) throw new Error('Publisher comparison unavailable');
+        let identity: z.infer<typeof githubActor>;
+        try { identity = githubActor.parse(JSON.parse(body)); }
+        catch { throw new Error('Publisher comparison unavailable'); }
+        return Response.json({ matches: identity.id === publisher.id && identity.login === publisher.login && identity.type === publisher.type });
+      }
       inferenceDiagnostic(diagnosticContext, { stage: 'source-read', outcome: 'completed', sourceStatus: response.status },
         () => ({ status: response.status, headers: response.headers, body }));
-      await sourceCurrent();
       if (method !== 'GET' && (signal.aborted || response.status >= 500
         || response.status === 408 || (response.status >= 300 && response.status < 400))) {
         throw new Error('Mutation outcome unknown');
@@ -434,7 +523,7 @@ export async function createDispatcherOperation(input: {
       }
       inferenceDiagnostic(input.diagnosticContext, { stage: 'source-read', outcome: 'completed', sourceStatus: response.status, responseBytes: new TextEncoder().encode(body).byteLength, elapsedMs: performance.now() - fetchBegan });
       const envelope = JSON.stringify({ url: url.href, status: response.status, headers, body });
-      if (envelope.includes(authority.accessJwt)) {
+      if (envelope.includes(credential)) {
         inferenceDiagnostic(input.diagnosticContext, { stage: 'source-read', outcome: 'failed', failureClass: 'source-reflection' });
         if (method !== 'GET') throw new Error('Mutation receipt unavailable');
         return Response.json({ code: 'OPERATOR_SOURCE_CREDENTIAL_REFLECTION' }, { status: 422 });
@@ -445,60 +534,6 @@ export async function createDispatcherOperation(input: {
         return Response.json({ code: 'OPERATOR_SOURCE_INCOMPLETE' }, { status: 422 });
       }
       return new Response(envelope, { headers: { 'content-type': 'application/json' } });
-    };
-  }
-  // Domain-specific read/comment/merge endpoints are retired, not a second
-  // live application implementation. Approved HTTP and inference remain generic.
-  if (!inference) throw new DispatcherRefusal('request-invalid', 'Dispatcher route retired');
-  const policy = parseOperatorPolicy({ schemaVersion: 1, networkHosts: [],
-    github: { repositories: [], methods: ['GET'] }, storage: { readPrefixes: [], writePrefixes: [] },
-    inference: { routeIds: [], defaultRouteId: null, reasoningLevels: [], defaultReasoningLevel: null, inheritUserDefaults: false } });
-  if (inference) {
-    if (!input.exports.LlmInterceptor) throw new DispatcherRefusal('operation-failed', 'LLM interceptor unavailable');
-    let groups = await dispatcherRoutingGroups(authorization, env);
-    const routes = await loadEnterpriseRouteConfig(env, groups);
-    // Only the current human default is selected; a child cannot widen or replace it.
-    policy.inference = { routeIds: [routes.defaultRoute], defaultRouteId: routes.defaultRoute,
-      reasoningLevels: [routes.defaultReasoning], defaultReasoningLevel: routes.defaultReasoning, inheritUserDefaults: false };
-    const trusted = resolveOperatorInference({ policy, eligible: { routeIds: routes.routeCatalog,
-      defaultRouteId: routes.defaultRoute, defaultReasoningLevel: routes.defaultReasoning } });
-    const enforcePolicies = (policies: typeof inferencePolicies, eligible: EligibleInference) => {
-      for (const installed of policies) {
-        // Legacy omission permits managed inference only; explicit restrictions all intersect.
-        if (installed.inference) {
-          resolveOperatorInference({ policy: dispatcherInferencePolicy(installed), eligible, trusted });
-        }
-      }
-    };
-    enforcePolicies(inferencePolicies, { routeIds: routes.routeCatalog,
-      defaultRouteId: routes.defaultRoute, defaultReasoningLevel: routes.defaultReasoning });
-    await input.pinInferenceSelection?.({ routeId: trusted.routeId, reasoningLevel: trusted.reasoningLevel });
-    const aig = await getAigConfig(env);
-    const value = dispatcherInferenceSchema(limits).parse(operation.body);
-    return async () => {
-      await current();
-      const latestAuthority = await authorizeDispatcherPlan(plan, env);
-      groups = await dispatcherRoutingGroups(latestAuthority, env);
-      const latest = await loadEnterpriseRouteConfig(env, groups);
-      resolveOperatorInference({ policy, trusted, eligible: { routeIds: latest.routeCatalog,
-        defaultRouteId: latest.defaultRoute, defaultReasoningLevel: latest.defaultReasoning } });
-      enforcePolicies(latestAuthority.inferencePolicies, { routeIds: latest.routeCatalog,
-        defaultRouteId: latest.defaultRoute, defaultReasoningLevel: latest.defaultReasoning });
-      if (input.pinInferenceSelection) {
-        if (latest.defaultRoute !== trusted.routeId
-          || latest.defaultReasoning !== trusted.reasoningLevel) throw new Error('Dispatcher inference route changed');
-        await input.pinInferenceSelection({ routeId: trusted.routeId, reasoningLevel: trusted.reasoningLevel });
-      }
-      inferenceDiagnostic(input.diagnosticContext, { stage: 'authority', outcome: 'completed', resource: 'inference', messages: value.input.messages.length, tools: value.input.tools?.length ?? 0 });
-      const transport = input.exports.LlmInterceptor({ props: { user: authority.human.email, groups,
-        // Stable owner-scoped native replay, with the now-reserved parent ordinal.
-        sessionId: plan.activityId,
-        gatewayUrl: aig.gatewayUrl, gatewayId: aig.gatewayId, token: aig.token,
-        operatorInference: { activityId: plan.activityId, operatorId: plan.executionContext.operatorId, policy, trusted,
-          diagnosticContext: inferenceDiagnosticWire(input.diagnosticContext, input.privateArchiveSink) } } });
-      return await transport.fetch(new Request('https://api.openai.com/v1/chat/completions', { method: 'POST', signal: operation.signal,
-        headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ...value.input,
-          max_tokens: value.input.max_tokens ?? limits.inferenceDefaultTokens, model: trusted.routeId, stream: value.input.stream ?? true }) }));
     };
   }
   throw new DispatcherRefusal('request-invalid', 'Dispatcher route retired');

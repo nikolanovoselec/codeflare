@@ -62,7 +62,7 @@ export async function loadPreferences(user = owner): Promise<void> {
     generation++;
     publishStore(() => setPendingTips(undefined));
     applyPersonalAppearance();
-    setPreferences({ appearance: undefined, showTips: undefined, tipsDefault: undefined, tipsRevision: undefined });
+    setPreferences({ appearance: undefined, strictGraphValidation: undefined, showTips: undefined, tipsDefault: undefined, tipsRevision: undefined });
   }
   const current = generation;
   const revision = ++appearanceRevision;
@@ -74,7 +74,7 @@ export async function loadPreferences(user = owner): Promise<void> {
     const { appearance, ...rest } = prefs;
     const fresh = revision === appearanceRevision;
     if (fresh) applyPersonalAppearance(appearance);
-    setPreferences({ showTips: undefined, tipsDefault: undefined, tipsRevision: undefined, ...rest,
+    setPreferences({ strictGraphValidation: undefined, showTips: undefined, tipsDefault: undefined, tipsRevision: undefined, ...rest,
       ...(fresh ? { appearance } : {}) });
   } catch (err) {
     log?.warn('[Preferences] Failed to load preferences:', err);

@@ -4,6 +4,7 @@ import { readBoundedResponse } from './bounded-stream';
 import { parseAccessGroups, resolvePersonalPiPermission } from './access';
 import { SETUP_KEYS } from './kv-keys';
 import { isEnterpriseMode } from './subscription';
+import { operatorDeployment } from './operator-identity';
 import { isPersonalPiCloudFamily, isPersonalPiDestination } from './personal-pi-destinations';
 import { jsonError, STRIPPED_REQUEST_HOP_BY_HOP } from './controller-egress';
 import { classifyCloudflareCredentials } from './cloudflare-credentials';
@@ -20,7 +21,7 @@ export interface PersonalPiProps {
   /** Trusted parent profile only; never populated from request headers/body. */
   operatorNative?: { provider: string; model: string; api?: string; reasoningLevel: string; binding: OperatorPiAuthDescriptor };
   /** Activity-owned Dispatcher scope; no container session or request-supplied authority. */
-  operatorDispatcherNative?: { activityId: string; generation: number; profileDigest: string };
+  operatorDispatcherNative?: { activityId: string; generation: number; profileDigest: string; operationId: string };
   token?: string;
 }
 
@@ -44,19 +45,20 @@ async function authorizePersonalPi(env: Env, ref: PersonalPiReference): Promise<
   } catch { return false; }
 }
 
-async function authorizeDispatcherNative(env: Env, scope: NonNullable<PersonalPiProps['operatorDispatcherNative']>): Promise<boolean> {
+async function authorizeDispatcherNative(env: Env, scope: NonNullable<PersonalPiProps['operatorDispatcherNative']>, claim?: 'native'): Promise<boolean> {
   try {
     if (!/^[A-Za-z0-9_-]{1,128}$/.test(scope.activityId) || !Number.isSafeInteger(scope.generation)
-      || scope.generation <= 0 || !/^[a-f0-9]{64}$/.test(scope.profileDigest) || !env.OPERATOR_ACTIVITY) return false;
+      || scope.generation <= 0 || !/^model-[a-f0-9]{64}$/.test(scope.operationId) || !/^[a-f0-9]{64}$/.test(scope.profileDigest) || !env.OPERATOR_ACTIVITY) return false;
     const selected = await env.OPERATOR_ACTIVITY.getByName(scope.activityId)
-      .dispatcherNativeEgressCurrent(scope.generation, scope.profileDigest);
-    // The trusted Activity validates its hosting-specific selection and live authority.
-    // Normal SDK provider-default reasoning is null, unlike the legacy binding schema.
+      .dispatcherModelEgressCurrent(scope.generation, scope.profileDigest, scope.operationId, claim);
+    // The current generation and unspent operation are verified by the Activity.
     return selected !== null && selected.source === 'pi-native' && selected.profileDigest === scope.profileDigest;
   } catch { return false; }
 }
 
-async function personalTransportStrict(env: Env, hint?: boolean): Promise<boolean> {
+/** Read the live native transport policy; unlike startup, a failed read is not a routing decision. */
+export async function personalTransportStrict(env: Env, hint?: boolean): Promise<boolean> {
+  if (!isEnterpriseMode(env)) return false;
   const value = await env.KV.get(SETUP_KEYS.STRICT_EGRESS);
   if (value !== null && value !== 'active' && value !== 'inactive') throw new Error('Invalid transport policy');
   return hint === true || value === 'active';
@@ -67,7 +69,9 @@ export async function forwardPersonalPi(request: Request, env: Env, props?: Pers
   const url = new URL(request.url);
   const denied = () => jsonError(403, 'PERSONAL_PI_DENIED', 'Native Pi provider access is not permitted');
   const dispatcherNative = props?.operatorDispatcherNative;
-  if (!isEnterpriseMode(env)) return dispatcherNative ? denied() : null;
+  if (dispatcherNative) {
+    if (!operatorDeployment(env)) return denied();
+  } else if (!isEnterpriseMode(env)) return null;
   const native = isPersonalPiDestination(url, env);
   if (dispatcherNative && (!native || props?.strict !== true || props.personalPi || props.operatorNative
     || props.operatorPolicy || props.operatorInference || request.method !== 'POST' || request.headers.has('upgrade')
@@ -117,7 +121,8 @@ export async function forwardPersonalPi(request: Request, env: Env, props?: Pers
   for (const name of [...STRIPPED_REQUEST_HOP_BY_HOP, 'host', 'content-length', 'cf-access-jwt-assertion', 'cf-aig-metadata', 'cf-aig-gateway-id']) headers.delete(name);
   if (url.hostname !== 'gateway.ai.cloudflare.com') headers.delete('cf-aig-authorization');
   let strict: boolean;
-  try { strict = await personalTransportStrict(env, props?.strict); }
+  // An explicitly strict Activity binding must never downgrade to global fetch on onboarding.
+  try { strict = dispatcherNative && !isEnterpriseMode(env) ? true : await personalTransportStrict(env, props?.strict); }
   catch { return jsonError(503, 'EGRESS_UNAVAILABLE', 'Transport policy unavailable'); }
   if (strict && !env.EGRESS) return jsonError(503, 'EGRESS_UNAVAILABLE', 'Strict Gateway egress binding unavailable');
 
@@ -135,7 +140,7 @@ export async function forwardPersonalPi(request: Request, env: Env, props?: Pers
   const upstream = new Request(request, { headers, redirect: 'manual', signal });
   if (operatorNative && (!props?.personalPi || !await authorizePersonalPi(env, props.personalPi)
     || operatorNative.binding.deadline <= Date.now() || signal.aborted)) return denied();
-  if (dispatcherNative && (!strict || signal.aborted || !await authorizeDispatcherNative(env, dispatcherNative))) return denied();
+  if (dispatcherNative && (!strict || signal.aborted || !await authorizeDispatcherNative(env, dispatcherNative, 'native') || signal.aborted)) return denied();
   const response = strict ? await env.EGRESS!.fetch(upstream) : await fetch(upstream);
   if (dispatcherNative) {
     if (signal.aborted || !await authorizeDispatcherNative(env, dispatcherNative)) {

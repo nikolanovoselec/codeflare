@@ -42,6 +42,7 @@ export interface ContainerEnvState {
   _workspaceSyncEnabled: boolean;
   _syncPolicyMode?: SyncPolicyMode;
   _fastStartEnabled: boolean;
+  _strictGraphValidation?: boolean;
   _tabConfig: TabConfig[] | null;
   _githubToken: string | null;
   _cloudflareApiToken: string | null;
@@ -101,6 +102,7 @@ interface RestartPrefsInput {
   routeReasoningLevels?: Record<string, string[]>;
   modelDisplayNames?: Record<string, string>;
   promptCacheTargets?: string[];
+  strictGraphValidation?: boolean;
   workspaceSyncEnabled?: boolean;
   syncPolicyMode?: SyncPolicyMode;
   fastStartEnabled?: boolean;
@@ -149,6 +151,7 @@ export interface SetBucketNameCreds {
   r2SecretAccessKey?: string;
   r2AccountId?: string;
   r2Endpoint?: string;
+  strictGraphValidation?: boolean;
   workspaceSyncEnabled?: boolean;
   syncPolicyMode?: SyncPolicyMode;
   fastStartEnabled?: boolean;
@@ -197,6 +200,7 @@ export function validateBucketNameInput(input: {
   workspaceSyncEnabled?: unknown;
   syncPolicyMode?: unknown;
   fastStartEnabled?: unknown;
+  strictGraphValidation?: unknown;
   sessionMode?: unknown;
   sessionWorkspace?: unknown;
   terminalMode?: unknown;
@@ -227,6 +231,9 @@ export function validateBucketNameInput(input: {
   }
   if (workspaceSyncEnabled !== undefined && typeof workspaceSyncEnabled !== 'boolean') {
     return 'workspaceSyncEnabled must be a boolean when provided';
+  }
+  if (input.strictGraphValidation !== undefined && typeof input.strictGraphValidation !== 'boolean') {
+    return 'strictGraphValidation must be a boolean when provided';
   }
   if (fastStartEnabled !== undefined && typeof fastStartEnabled !== 'boolean') {
     return 'fastStartEnabled must be a boolean when provided';
@@ -369,6 +376,7 @@ export function buildEnvVars(
     ...(env.RESSOURCE_TIER && { RESSOURCE_TIER: env.RESSOURCE_TIER }),
     WORKSPACE_SYNC_ENABLED: !restrictedOperator && state._workspaceSyncEnabled ? 'true' : 'false',
     FAST_CLI_START: state._fastStartEnabled ? 'true' : 'false',
+    ...(!restrictedOperator && state._strictGraphValidation && { CODEFLARE_STRICT_GRAPH_VALIDATION: 'true' }),
     SYNC_MODE: !restrictedOperator && state._workspaceSyncEnabled ? 'full' : 'none',
     SYNC_POLICY_MODE: parseStoredSyncPolicyMode(state._syncPolicyMode),
     ...(operatorProfile && {
@@ -581,6 +589,10 @@ export async function applyBucketName(
     state._workspaceSyncEnabled = r2Creds.workspaceSyncEnabled;
     await storage.put('workspaceSyncEnabled', r2Creds.workspaceSyncEnabled);
   }
+  if (typeof r2Creds?.strictGraphValidation === 'boolean') {
+    await storage.put('strictGraphValidation', r2Creds.strictGraphValidation);
+    state._strictGraphValidation = r2Creds.strictGraphValidation;
+  }
   if (typeof r2Creds?.fastStartEnabled === 'boolean') {
     state._fastStartEnabled = r2Creds.fastStartEnabled;
     await storage.put('fastStartEnabled', r2Creds.fastStartEnabled);
@@ -715,6 +727,12 @@ export async function applyPrefsOnRestart(
     await storage.put('workspaceSyncEnabled', input.workspaceSyncEnabled);
     changed = true;
     logger.info('Updated workspaceSyncEnabled on restart', { workspaceSyncEnabled: input.workspaceSyncEnabled });
+  }
+
+  if (typeof input.strictGraphValidation === 'boolean' && input.strictGraphValidation !== state._strictGraphValidation) {
+    await storage.put('strictGraphValidation', input.strictGraphValidation);
+    state._strictGraphValidation = input.strictGraphValidation;
+    changed = true;
   }
 
   if (typeof input.fastStartEnabled === 'boolean' && input.fastStartEnabled !== state._fastStartEnabled) {

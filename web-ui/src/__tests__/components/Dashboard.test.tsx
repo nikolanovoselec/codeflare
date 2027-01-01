@@ -169,6 +169,7 @@ vi.mock('../../stores/session', async () => {
       get managedReleaseStatus() { return _managedReleaseStatus(); },
       get managedReleaseProgress() { return _managedReleaseProgress(); },
       get enterpriseMode() { return _enterpriseMode; },
+      get operatorsAvailable() { return _enterpriseMode; },
       _setTips: setTips,
       get preferences() { return { ...tips(), sessionMode: _sessionMode, herdrEnabled: _herdrEnabled, defaultWorkspace }; },
       get allowedAgents() { return agents; },
@@ -1262,10 +1263,12 @@ describe('Dashboard / REQ-SUB-019 (session limit popup in frontend)', () => {
     expect(defaultProps.onOpenSessionById).not.toHaveBeenCalledWith('multiview:1');
   });
 
-  it('REQ-TERM-012: hides saved MultiView from the Vibe Dashboard', () => {
+  it('REQ-TERM-012: reopens saved MultiView from the Vibe Dashboard', () => {
     mockMultiView = { id: 'multiview:1', memberSessionIds: ['sess1', 'sess2'] };
-    render(() => <Dashboard {...defaultProps} workspaceMode={{ value: 'chat', onSelect: () => {} }} />);
-    expect(screen.queryByRole('button', { name: 'Open MultiView' })).not.toBeInTheDocument();
+    const open = vi.fn();
+    render(() => <Dashboard {...defaultProps} workspaceMode={{ value: 'chat', onSelect: () => {} }} onOpenMultiView={open} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Open MultiView' }));
+    expect(open).toHaveBeenCalledOnce();
     expect(screen.getByTestId('session-card-sess1')).toBeInTheDocument();
   });
 
@@ -1606,7 +1609,7 @@ describe('Dashboard / REQ-SUB-019 (session limit popup in frontend)', () => {
     expect(screen.getByRole('heading', { name: 'Operators' })).toBeInTheDocument();
   });
 
-  it('REQ-OPERATOR-040 AC1: hides the operator control outside enterprise mode', () => {
+  it('REQ-OPERATOR-040 AC1: hides the operator control when the profile has no operator access', () => {
     (sessionStore as any)._setEnterpriseMode(false);
     render(() => <Dashboard {...defaultProps} />);
 

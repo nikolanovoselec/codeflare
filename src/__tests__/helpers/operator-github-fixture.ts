@@ -1,11 +1,7 @@
 /** Deterministic GitHub REST/release/Actions wire fixtures; no acquisition implementation is mocked. */
-import { normalDispatcherBundle } from '../operators/fixtures/normal-dispatcher';
 const encoder = new TextEncoder();
-const sourceCommit = 'a'.repeat(40);
 const repositoryId = 417;
 const workflowId = 9;
-const runId = 701;
-const artifactId = 801;
 
 async function sha256(bytes: Uint8Array): Promise<string> {
   return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)))
@@ -60,10 +56,12 @@ export async function createOperatorGitHubFixture(options: {
     | 'productionresultssa22.blob.core.windows.net' | 'productionresultssa66.blob.core.windows.net'
     | 'productionresultssa2.blob.core.windows.net.attacker.example';
   profile?: 'conductor' | 'dispatcher'; dispatcherSourceMismatch?: boolean; requiredCapabilities?: string[];
-  normalDispatcher?: boolean;
   omitCompilerCommit?: boolean; provenanceWorkflowRef?: string;
   bundlePaddingBytes?: number; releaseCount?: number;
+  revision?: { sourceCommit: string; runId: number; offset: number };
 } = {}) {
+  const { sourceCommit, runId, offset } = options.revision ?? { sourceCommit: 'a'.repeat(40), runId: 701, offset: 0 };
+  const artifactId = 801 + offset;
   let publishedReleases = options.releaseCount ?? 1;
   let changedRetainedAsset: 'operator-bundle.json' | 'operator-provenance.json' | null = null;
   let movedRetainedTag = false;
@@ -71,11 +69,10 @@ export async function createOperatorGitHubFixture(options: {
   const repositoryOwner = options.repositoryOwner ?? 'acme';
   const repository = { id: repositoryId, full_name: `${repositoryOwner}/${repositoryName}`,
     html_url: `https://github.com/${repositoryOwner}/${repositoryName}`, default_branch: 'main' };
-  const bundle = encoder.encode(JSON.stringify(options.normalDispatcher ? normalDispatcherBundle() : options.profile === 'dispatcher' ? {
-    schemaVersion: 1, sourceCommit: options.dispatcherSourceMismatch ? 'b'.repeat(40) : sourceCommit,
-    versions: { runtime: '2.1.0', vitePlugin: '2.1.0', agents: '0.20.1' },
-    className: 'FlueDispatcherAgent', compatibilityDate: '2026-09-10', compatibilityFlags: ['nodejs_compat'],
-    mainModule: 'index.js', modules: { 'index.js': { js: 'export class FlueDispatcherAgent {}' } },
+  const bundle = encoder.encode(JSON.stringify(options.profile === 'dispatcher' ? {
+    schemaVersion: 3, sourceCommit: options.dispatcherSourceMismatch ? 'b'.repeat(40) : sourceCommit,
+    compatibilityDate: '2026-09-10', compatibilityFlags: ['nodejs_compat'], mainModule: 'index.js',
+    modules: { 'index.js': { js: 'export default { fetch() { throw new Error("Do not execute during acquisition") } }' } },
   } : { schemaVersion: 1, interfaceVersion: 1,
     compatibilityDate: '2026-02-05', compatibilityFlags: ['nodejs_compat'], mainModule: 'index.js',
     modules: { 'index.js': { js: 'export default { fetch() { return new Response("fixture") } }' },
@@ -86,6 +83,7 @@ export async function createOperatorGitHubFixture(options: {
   const manifest = encoder.encode(JSON.stringify({ schemaVersion: 1, interfaceVersion: 1,
     id: options.packageId ?? repositoryName, name: 'Review operator', description: 'Review fixture', coreVersion: '1', intentVersion: options.intentVersion ?? '1',
     profile: options.profile ?? 'conductor', inputSchema: options.inputSchema ?? { type: 'object' },
+    ...(options.profile === 'dispatcher' && { application: { controlVersion: 1 }, outputSchema: { type: 'object' } }),
     requiredCapabilities: options.requiredCapabilities ?? [],
     artifact: { path: '/operator-bundle.json', sha256: bundleDigest } }));
   const manifestDigest = await sha256(manifest);
@@ -124,12 +122,12 @@ export async function createOperatorGitHubFixture(options: {
     if (path === `/repositories/${repositoryId}/actions/workflows/release.yml`) return Response.json({ id: workflowId,
       path: '.github/workflows/release.yml', state: 'active' });
     if (path === `/repositories/${repositoryId}/releases`) return Response.json(Array.from({ length: publishedReleases }, (_, index) => ({
-      id: 81 + index, draft: false, immutable: options.fault !== 'mutable-release',
-      published_at: '2026-09-21T12:00:00Z', tag_name: `v${index + 1}`, assets: releaseAssets(index),
-    })).reverse());
+      id: 81 + offset + index, draft: false, immutable: options.fault !== 'mutable-release',
+      published_at: '2026-09-21T12:00:00Z', tag_name: `v${offset + index + 1}`, assets: releaseAssets(index + offset),
+    })).reverse().slice(0, Number(url.searchParams.get('per_page') ?? 30)));
     const asset = files.find(file => /^\/repositories\/417\/releases\/assets\/\d+$/.test(path)
       && (Number(path.split('/').at(-1)) - file.id) % 10 === 0
-      && (Number(path.split('/').at(-1)) - file.id) / 10 < publishedReleases);
+      && (Number(path.split('/').at(-1)) - file.id) / 10 < publishedReleases + offset);
     if (asset) {
       if (options.fault === 'unsafe-redirect') return new Response(null, { status: 302, headers: { location: 'https://untrusted.example.test/asset' } });
       if (options.useCdn) return new Response(null, { status: 302,
@@ -156,7 +154,7 @@ export async function createOperatorGitHubFixture(options: {
     }
     return new Response('Unknown GitHub fixture endpoint', { status: 404 });
   };
-  return { fetcher, requests, bundleDigest, manifestDigest, sourceCommit, assets,
+  return { fetcher, requests, bundleDigest, manifestDigest, sourceCommit, assets: releaseAssets(offset),
     artifactDigest, setReleaseCount: (count: number) => { publishedReleases = count; },
     changeRetainedAsset: (name: 'operator-bundle.json' | 'operator-provenance.json') => { changedRetainedAsset = name; },
     moveRetainedTag: () => { movedRetainedTag = true; } };

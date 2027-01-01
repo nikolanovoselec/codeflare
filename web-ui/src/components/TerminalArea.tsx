@@ -37,6 +37,7 @@ interface TerminalAreaProps {
   retainPiWebPanel?: boolean;
   parkedTerminalPane?: VisibleTerminalPane;
   piWebPanel?: JSX.Element;
+  multiViewChats?: ReadonlyMap<string, { frame?: unknown; message?: string }>;
   piWebOpenReady?: boolean;
   onOpenChatStartup?: (sessionId: string, phoneTap: boolean) => void;
   piWebShowDuringStartup?: boolean;
@@ -99,6 +100,9 @@ const TerminalArea: Component<TerminalAreaProps> = (props) => {
   const isMultiViewWorkspace = createMemo(() =>
     visiblePanes().some((pane) => pane.source === 'multiview')
   );
+  const gridVisible = () => showNativeTerminal() && isMultiViewWorkspace();
+  const focusedCode = () => !isMultiViewWorkspace() || visiblePanes().some(pane =>
+    pane.id === focusedPaneId() && !props.multiViewChats?.has(pane.sessionId));
   const singleSessionPane = createMemo(() => {
     const session = activeTerminalSession();
     if (!session) return null;
@@ -203,43 +207,76 @@ const TerminalArea: Component<TerminalAreaProps> = (props) => {
 
       {props.repositoryRestoreNotices}
 
-      <Show when={(props.showTerminal && (props.showPiWebPanel || props.preparePiWebPanel)) || props.retainPiWebPanel}>
-        <Show when={chatStartupOverlay()}>
-          <div class="terminal-init-overlay">
-            <InitProgress
-              sessionName={activeSession()?.name || 'Terminal'}
-              userName={props.userName}
-              progress={sessionStore.getInitProgressForSession(activeSessionId()!)}
-              openReady={props.piWebOpenReady === true}
-              onReady={() => { const id = activeSessionId(); if (id) props.onWorkspaceReady?.(id); }}
-              onOpen={event => {
-                const id = activeSessionId();
-                if (!id || !chatStartupOverlay() || !props.piWebOpenReady) return;
-                // Older touch browsers expose a MouseEvent for a tap. A
-                // keyboard/AT click has no click count; never borrow its focus.
-                const phoneTap = event.detail > 0 && isMobile() && isTouchDevice()
-                  && (!('pointerType' in event) || event.pointerType === 'touch');
-                const openChat = props.onOpenChatStartup;
-                if (openChat) openChat(id, phoneTap);
-                else props.onOpenSessionById(id);
-              }}
-            />
+      {/* The keyed list owns live iframes. CSS places them alongside Code
+          slots without moving a document on entry, exit or pane focus. */}
+      <TerminalGrid
+        layout={gridVisible() ? terminalWorkspaceStore.getLayout() : undefined}
+        hasExternalSlot={pane => !!props.multiViewChats?.get(pane.sessionId)?.frame}
+        panes={multiViewGridPanes()}
+        onPaneClick={(paneId) => terminalWorkspaceStore.setFocusedPane(paneId)}
+        renderPane={(pane) => {
+          const sessionName = createMemo(() => sessionNamesById().names.get(pane.data.sessionId) || 'Terminal');
+          return (
+            <Show when={!props.multiViewChats?.has(pane.data.sessionId)}
+              fallback={<div class="pi-web-chat__space" role="status">{props.multiViewChats?.get(pane.data.sessionId)?.message}</div>}>
+              <Terminal
+                sessionId={pane.data.sessionId}
+                terminalId={pane.data.terminalId}
+                agentType={terminalSessionsById().get(pane.data.sessionId)?.agentType}
+                sessionName={sessionName()}
+                terminalMode={resolveTerminalMode(terminalSessionsById().get(pane.data.sessionId)?.terminalMode)}
+                active={true}
+                visible={true}
+                focused={pane.active}
+                connect={true}
+                alwaysObserveResize={true}
+                hideInitProgress={true}
+                onActivate={() => terminalWorkspaceStore.setFocusedPane(pane.id)}
+                onError={props.onTerminalError}
+                onInitComplete={() => props.onOpenSessionById(pane.data.sessionId)}
+              />
+            </Show>
+          );
+        }}
+      >
+        <Show when={(props.showTerminal && (props.showPiWebPanel || props.preparePiWebPanel)) || props.retainPiWebPanel}>
+          <Show when={chatStartupOverlay()}>
+            <div class="terminal-init-overlay">
+              <InitProgress
+                sessionName={activeSession()?.name || 'Terminal'}
+                userName={props.userName}
+                progress={sessionStore.getInitProgressForSession(activeSessionId()!)}
+                openReady={props.piWebOpenReady === true}
+                onReady={() => { const id = activeSessionId(); if (id) props.onWorkspaceReady?.(id); }}
+                onOpen={event => {
+                  const id = activeSessionId();
+                  if (!id || !chatStartupOverlay() || !props.piWebOpenReady) return;
+                  // Older touch browsers expose a MouseEvent for a tap. A
+                  // keyboard/AT click has no click count; never borrow its focus.
+                  const phoneTap = event.detail > 0 && isMobile() && isTouchDevice()
+                    && (!('pointerType' in event) || event.pointerType === 'touch');
+                  const openChat = props.onOpenChatStartup;
+                  if (openChat) openChat(id, phoneTap);
+                  else props.onOpenSessionById(id);
+                }}
+              />
+            </div>
+          </Show>
+          <div class={['pi-web-chat', { 'layout-hidden-handoff-pane': !!props.preparePiWebPanel && !chatVisible() }]} style={{
+            display: gridVisible() ? 'contents' : props.showTerminal && (props.showPiWebPanel || props.preparePiWebPanel) ? undefined : 'none',
+            visibility: gridVisible() || chatVisible() ? undefined : 'hidden',
+          }}
+            inert={!gridVisible() && (!chatVisible() || (!!props.handoffPending && !props.piWebShowDuringStartup))}>
+            {props.piWebPanel}
           </div>
         </Show>
-        <div class={['pi-web-chat', { 'layout-hidden-handoff-pane': !!props.preparePiWebPanel && !chatVisible() }]} style={{
-          display: props.showTerminal && (props.showPiWebPanel || props.preparePiWebPanel) ? undefined : 'none',
-          visibility: chatVisible() ? undefined : 'hidden',
-        }}
-          inert={!chatVisible() || (!!props.handoffPending && !props.piWebShowDuringStartup)}>
-          {props.piWebPanel}
-        </div>
-      </Show>
+      </TerminalGrid>
 
       {/* Terminal container: render only visible workspace panes.
           Hidden (display:none) when on dashboard to prevent bleed-through and
           floating buttons from appearing during session creation. */}
       <div class={['layout-terminal-container', { 'layout-hidden-handoff-pane': !!props.prepareNativeTerminal && !showNativeTerminal() }]}
-        style={{ display: mountNativeTerminal() ? undefined : 'none', opacity: props.prepareNativeTerminal && !showNativeTerminal() ? 0 : undefined }}
+        style={{ display: gridVisible() ? 'contents' : mountNativeTerminal() ? undefined : 'none', opacity: props.prepareNativeTerminal && !showNativeTerminal() ? 0 : undefined }}
         inert={!nativeInteractive()}>
         {/* Tiling button - only show when active session is running with 2+ tabs */}
         <Show when={showNativeTerminal() && !isMultiViewWorkspace() && !isHerdrSession() && activeTerminalSession() && activeTerminals()}>
@@ -263,7 +300,7 @@ const TerminalArea: Component<TerminalAreaProps> = (props) => {
         </Show>
 
         {/* Floating ESC/TAB buttons for mobile - only in terminal view */}
-        <FloatingTerminalButtons showTerminal={showNativeTerminal()} />
+        <FloatingTerminalButtons showTerminal={showNativeTerminal() && focusedCode()} />
 
         {/* Tiled terminal view - when tiling is enabled */}
         <Show when={mountNativeTerminal() && !isMultiViewWorkspace() && !isHerdrSession() && activeTiling()?.enabled && activeTerminals() && activeTerminalSession()
@@ -314,36 +351,6 @@ const TerminalArea: Component<TerminalAreaProps> = (props) => {
               }}
             />
           </>}
-        </Show>
-
-        {/* MultiView session grid - each pane is one existing session, not a nested tab set. */}
-        <Show when={showNativeTerminal() && isMultiViewWorkspace()}>
-          <TerminalGrid
-            layout={terminalWorkspaceStore.getLayout()}
-            panes={multiViewGridPanes()}
-            onPaneClick={(paneId) => terminalWorkspaceStore.setFocusedPane(paneId)}
-            renderPane={(pane) => {
-              const sessionName = createMemo(() => sessionNamesById().names.get(pane.data.sessionId) || 'Terminal');
-              return (
-                <Terminal
-                  sessionId={pane.data.sessionId}
-                  terminalId={pane.data.terminalId}
-                  agentType={terminalSessionsById().get(pane.data.sessionId)?.agentType}
-                  sessionName={sessionName()}
-                  terminalMode={resolveTerminalMode(terminalSessionsById().get(pane.data.sessionId)?.terminalMode)}
-                  active={true}
-                  visible={true}
-                  focused={pane.active}
-                  connect={true}
-                  alwaysObserveResize={true}
-                  hideInitProgress={true}
-                  onActivate={() => terminalWorkspaceStore.setFocusedPane(pane.id)}
-                  onError={props.onTerminalError}
-                  onInitComplete={() => props.onOpenSessionById(pane.data.sessionId)}
-                />
-              );
-            }}
-          />
         </Show>
 
         {/* Reuse one tabbed instance by identity instead of remounting it when the pane store clears on Dashboard. */}
