@@ -54,8 +54,8 @@ esac
 
 [ -z "$CMD" ] && exit 0
 
-# The multiline linter matcher needs quotes intact across physical lines.
-LINT_SOURCE=$CMD
+# Lint and packaging commands need quotes intact across physical lines.
+COMMAND_SOURCE=$CMD
 
 # Strip shell comments before pattern matching. A comment like
 # "# typecheck via tsc has been my CI failure" mentions a build-tool
@@ -165,8 +165,8 @@ if [ "${CONTAINMENT_FAILED:-false}" = true ]; then
   exit 0
 fi
 
-# Pattern table. Each ERE pattern matches a local-build/test/lint
-# binary AT START-OF-LINE (after optional leading whitespace). This
+# Most patterns match a local-build/test/lint binary at start of line.
+# Direct lint and packaging commands also check shell boundaries. This
 # is a heuristic — TRUE command-position detection requires a shell
 # parser to distinguish `cd /foo && npm test` (real invocation) from
 # `echo "cd /foo && npm test"` (string literal). The line-start anchor
@@ -183,11 +183,15 @@ fi
 CMDPOS='(^|\n)[[:space:]]*'
 # Skip complete quoted arguments before a separator. Double-quoted command
 # substitutions still execute; command -v/-V only look up names.
-LINT_DOUBLE='([^"\\]|\\.)*'
-LINT_BOUNDARY="^(([^\"'\\\\]|\\\\.|'[^']*'|\"${LINT_DOUBLE}\")*[;&|()])?"
-LINT_OPTION='(-n[[:space:]]+[-+]?[0-9]+|(-u|--unset)[[:space:]]+[A-Za-z_][A-Za-z0-9_]*|-[^[:space:];&|()]*)'
-LINT_PREFIX="([A-Za-z_][A-Za-z0-9_]*=[^[:space:];&|()]*|command([[:space:]]+(-p|--))*|([^[:space:];&|()]*/)?(exec|env|time|sudo|builtin|nice)([[:space:]]+${LINT_OPTION})*)"
-LINT_PATTERN="${LINT_BOUNDARY}[[:space:]]*(${LINT_PREFIX}[[:space:]]+)*[\"']?([^[:space:];&|()]*/)?(shellcheck|actionlint)[\"']?([[:space:];&|)]|$)"
+CMD_DOUBLE='([^"\\]|\\.)*'
+CMD_BOUNDARY="^(([^\"'\\\\]|\\\\.|'[^']*'|\"${CMD_DOUBLE}\")*[;&|()])?"
+CMD_OPTION='(-n[[:space:]]+[-+]?[0-9]+|(-u|--unset)[[:space:]]+[A-Za-z_][A-Za-z0-9_]*|-[^[:space:];&|()]*)'
+CMD_PREFIX="([A-Za-z_][A-Za-z0-9_]*=[^[:space:];&|()]*|command([[:space:]]+(-p|--))*|([^[:space:];&|()]*/)?(exec|env|time|sudo|builtin|nice)([[:space:]]+${CMD_OPTION})*)"
+# Neither the starter script nor the image packager is a direct shell entry point.
+CMD_PATH="[\"']?([^[:space:];&|()]*/)?"
+NODE_PACKAGE="node[\"']?[[:space:]]+${CMD_PATH}(package|private-build)\\.mjs"
+PROJECT_PACKAGE="(npm|pnpm|yarn|bun)[\"']?[[:space:]]+(run[[:space:]]+)?[\"']?package"
+DIRECT_PATTERN="${CMD_BOUNDARY}[[:space:]]*(${CMD_PREFIX}[[:space:]]+)*${CMD_PATH}(shellcheck|actionlint|${NODE_PACKAGE}|${PROJECT_PACKAGE})[\"']?([[:space:];&|)]|$)"
 
 PATTERNS=(
   # Test runners (binaries that are the first word of a command).
@@ -197,9 +201,6 @@ PATTERNS=(
   "${CMDPOS}pytest([[:space:]]|$)"
   "${CMDPOS}playwright[[:space:]]+test"
   "${CMDPOS}node[[:space:]]+--test"
-  # The starter's project script and the image packager are not direct shell entry points.
-  "${CMDPOS}node[[:space:]]+[\"']?([^[:space:]]*/)?(package|private-build)\\.mjs([\"']|[[:space:]]|$)"
-  "${CMDPOS}(npm|pnpm|yarn|bun)[[:space:]]+(run[[:space:]]+)?package([[:space:]]|$)"
   "${CMDPOS}node[[:space:]]+--check([[:space:]]|$)"
   "${CMDPOS}bun[[:space:]]+test"
   # npm / npx wrappers. The `npx` form must permit arbitrary flags
@@ -229,7 +230,7 @@ PATTERNS=(
   # Direct compiler / linter / formatter binaries
   "${CMDPOS}tsc([[:space:]]|$)"
   "${CMDPOS}oxlint([[:space:]]|$)"
-  "$LINT_PATTERN"
+  "$DIRECT_PATTERN"
   "${CMDPOS}eslint([[:space:]]|$)"
   "${CMDPOS}biome([[:space:]]|$)"
   "${CMDPOS}prettier([[:space:]]|$)"
@@ -242,10 +243,10 @@ PATTERNS=(
 
 for pat in "${PATTERNS[@]}"; do
   input=$CMD
-  if [[ $pat == "$LINT_PATTERN" ]]; then
+  if [[ $pat == "$DIRECT_PATTERN" ]]; then
     # Consume escaped pairs together so only an unpaired backslash joins
     # lines. Preserve quoted hashes; a real comment ends at the newline.
-    input=$(printf '%s\n' "$LINT_SOURCE" | LC_ALL=C awk '
+    input=$(printf '%s\n' "$COMMAND_SOURCE" | LC_ALL=C awk '
       BEGIN { boundary = 1 }
       {
         for (i = 1; i <= length($0); i++) {

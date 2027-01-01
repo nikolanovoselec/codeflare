@@ -51,7 +51,17 @@ it('REQ-OPERATOR-238: separates the user-selected GitHub package from runtime ac
     inference: true, portalTools: [], httpHosts: [] };
   assert.deepEqual(directOperatorRequest(`${ask} ${source}`), expected);
   assert.deepEqual(operatorScope(`${ask}\nOperator source: https://github.com/acme/brief`), expected);
-  assert.deepEqual(directOperatorRequest('Create a private Operator from https://github.com/acme/brief to report releases for owner/project. Read only.'), expected);
+  for (const parse of [directOperatorRequest, operatorScope]) {
+    for (const clause of ['Operator from ', 'Operator from  ', 'Operator  from\t', 'Codeflare  Operator\tfrom ']) {
+      assert.deepEqual(parse(`Create a private ${clause}https://github.com/acme/brief to report releases for owner/project. Read only.`), expected, clause);
+    }
+    assert.deepEqual(parse(`${ask} Operator  source:\tAcme/Brief`), expected);
+    for (const invalid of ['Operator from acme/brief', 'Operator from https://github.com/ acme/brief',
+      'Operator from https://github.com/acme/brief. Operator source: other/app', 'Operator  source acme/brief',
+      'Operator  source: acme/brief. Operator source: other/app']) {
+      assert.equal(parse(`Create a private ${invalid}`), null, invalid);
+    }
+  }
   assert.equal(directOperatorRequest(`${ask} Install only. ${source}`)?.through, 'install');
   for (const invalid of ['acme/.', 'acme/..', 'a/b/c', 'a/b?key=x', 'a/b,other/app', 'a/b.git', 'https://other.invalid/a/b', 'a/b\nOperator source: a/c']) {
     assert.equal(operatorScope(`${ask}\nOperator source: ${invalid}`), null, invalid);
@@ -260,7 +270,7 @@ it('REQ-OPERATOR-226: Code and Vibe agree with the native agent on the submitted
   }
 });
 
-it('REQ-AGENT-366: packages tested local sources without Git or project execution and rejects changed inputs', async t => {
+it('REQ-OPERATOR-233: packages tested local sources without Git or project execution and rejects changed inputs', async t => {
   const { buildPrivateOperator } = await import('../../scripts/operator-package/private-build.mjs');
   const root = await mkdtemp(join(tmpdir(), 'private-operator-'));
   t.after(() => rm(root, { force: true, recursive: true }));

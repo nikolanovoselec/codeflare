@@ -251,13 +251,16 @@ Only if the Activity confirms that correction is safe can the agent replace the 
 Repeat this manual check in both **Vibe** and **Code** with Enterprise Access, then in both modes with an approved onboarding account using the app-signed GitHub session. Use an authorized test workspace and a read-only repository fixture with a known result. Record each combination separately; leave unobserved steps unverified.
 
 1. In separate trials, ask directly and through **Create with Codeflare** for a working private Operator that summarizes the repository’s latest stable release. Include testing and safe correction. Verify the request reaches the selected session.
-2. Observe the same agent define, document, implement and qualify the package. For local delivery start without Git or a compiler checkout, retain the normal build guard, and verify that the managed wrapper binds the tested input to the installed package. For GitHub delivery name an authorized immutable fixture release as the Operator source and verify the tag, source revision, compiler and asset digests. Source selection must not grant runtime access. Check private registration, disabled installation, configuration for only the requested repository with automatic runs off, and enablement of the verified copy. A handoff is not delivery.
-3. Follow the real isolated test in **Runs**. Match the installation, build and Activity to the session. Verify the agent reads the result and compares it with the fixture, rather than reporting success from a reservation or start.
-4. For a repair trial, return a complete report missing a required field, such as `repository`. Require a failed Activity, `repairable: true`, no unresolved operations and no external writes. Otherwise stop, preserve the pin and report the gap.
-5. Before correction, confirm the original grant is still valid, unexpired and covers the repair and retest. Stop if any check fails.
-6. For the same request and installation, observe the agent fix and requalify the build, verify the new pin and settings, re-enable, retest once and inspect the result. Confirm the original run remains visible.
-7. Interrupt a response. Require the agent to check the original request and Activity rather than repeat an uncertain action.
-8. In separate trials, request a build only, stop after installation, narrow a pending request, cancel it or revoke permission. Verify the agent stops at each boundary and reports what remains undone.
+2. Observe the same agent define, document, implement and qualify the package. A handoff is not delivery.
+3. **Local:** Start without Git or a compiler checkout. Keep the normal build guard active and verify that the managed wrapper binds the tested inputs to the installed package.
+4. **GitHub:** Select an authorized immutable fixture release as the Operator source. Verify the tag, source revision, compiler and asset digests. Source selection must not grant runtime access.
+5. **Both paths:** Check private registration and disabled installation. Verify the agent configures only the requested repository, leaves automatic runs off and enables the verified copy.
+6. Follow the real isolated test in **Runs**. Match the installation, build and Activity to the session. Verify the agent reads the result and compares it with the fixture, rather than reporting success from a reservation or start.
+7. For a repair trial, return a complete report missing a required field, such as `repository`. Require a failed Activity, `repairable: true`, no unresolved operations and no external writes. Otherwise stop, preserve the pin and report the gap.
+8. Before correction, confirm the original grant is still valid, unexpired and covers the repair and retest. Stop if any check fails.
+9. For the same request and installation, observe the agent fix and requalify the build, verify the new pin and settings, re-enable, retest once and inspect the result. Confirm the original run remains visible.
+10. Interrupt a response. Require the agent to check the original request and Activity rather than repeat an uncertain action.
+11. In separate trials, request a build only, stop after installation, narrow a pending request, cancel it or revoke permission. Verify the agent stops at each boundary and reports what remains undone.
 
 Check the agent’s report of the installation, run IDs, outcomes, effects and gaps against the owner’s run history and observed changes. Require one Activity per tested build, no duplicate effects and no writes outside the request. Verify the copy remains private, unscheduled and unpublished. Activation grants no scheduling, sharing, submission or publication authority.
 
@@ -267,7 +270,10 @@ An administrator first grants **Use** and **Create private**, sets the private c
 
 In Enterprise or onboarding, open **My Operators → Import → Import build or ZIP**. Select the three output files together or one ZIP. Review the requested actions and the local-build label. Your copy starts disabled with empty settings. Configure it, enable it explicitly and use **Run once** to test. Importing never runs the application, starts a schedule or publishes it. A duplicate application ID for the same owner is rejected rather than replacing an installed copy.
 
-- Use the standard Dispatcher v3 compiler with `provenance: { origin: 'local', sourceCommit, compilerCommit }`. `compilerCommit` is the approved full lowercase Git commit of the compiler. `sourceCommit` must match the application. For an existing Git build it is the full commit ID. For a repo-free build it is the first 40 hex digits of SHA-256 over the UTF-8 JSON pair `[TypeScript entry, descriptor text]`, a local content ID, not a Git claim. The managed packager checks the full tested digest before compilation. The compiler computes both asset digests.
+- Use the standard Dispatcher v3 compiler with `provenance: { origin: 'local', sourceCommit, compilerCommit }`. Set `compilerCommit` to the approved full lowercase Git commit of the compiler.
+- For a local build from Git, `sourceCommit` must match the application’s full commit ID.
+- Without Git, `sourceCommit` is the first 40 hex digits of SHA-256 over the UTF-8 JSON pair `[TypeScript entry, descriptor text]`. This identifies the local content, not a Git commit.
+- The managed packager checks the full tested digest before compilation. The compiler computes both asset digests.
 - Omit repository and workflow fields for a local build. Uploading an otherwise compatible GitHub release also results in a **local** copy, never GitHub trust.
 - Include exactly `operator-manifest.json` (64 KiB), `operator-bundle.json` (8 MiB) and `operator-provenance.json` (64 KiB), each at or below its limit. The entire request including multipart framing or ZIP metadata is limited to 8 MiB + 256 KiB.
 - ZIP entries must be regular files at the root, stored or deflated, with no encryption, additional metadata fields, comments, links or duplicate names.

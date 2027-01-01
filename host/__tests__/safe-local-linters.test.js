@@ -18,6 +18,10 @@ test('REQ-AGENT-052: both guards allow only managed Operator packaging', t => {
   const fs = { existsSync: () => false, unlinkSync: () => assert.fail('unexpected bypass') };
   for (const [command, allowed] of [[managed, true], [`cd brief && ${managed}`, true], [`${managed} | cat`, false],
     ['node package.mjs --private', false], ['node ./package.mjs', false], ['npm run package', false],
+    ['cd brief && node package.mjs --private', false], ['cd brief && npm run package', false],
+    ['cd brief; node "./package.mjs"', false], ['cd brief && pnpm run package && echo done', false],
+    [`cd brief && node /opt/codeflare/operator-package/private-build.mjs ${digest}`, false],
+    ['echo "cd brief && node package.mjs --private"', true], ["echo 'cd brief; npm run package'", true],
     [`node /opt/codeflare/operator-package/private-build.mjs ${digest}`, false], ['npm run build', false],
     ['node --test test.mjs', false], ['node unrelated.mjs', true]]) {
     assert.equal(!localBuildBlockReason(command, fs, cwd), allowed, command);

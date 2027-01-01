@@ -14,15 +14,16 @@ export function operatorScope(input: string) {
   // Package acquisition is not runtime egress. Only a separate, final source field or
   // the explicit creation prefix selects a repository. Never infer it from the job.
   const prefix = opening(original.toLowerCase()) ?? '';
-  const from = prefix ? /^(?:codeflare )?operator from https:\/\/github\.com\/(\S+)/i.exec(original.slice(prefix.length)) : null;
-  const field = /(?:^|\n|[.!] +)operator source:[ \t]*(?:https:\/\/github\.com\/)?(\S+)$/i.exec(original);
-  if ((original.match(/\boperator source\s*:/gi)?.length ?? 0) !== Number(!!field) || from && field) return null;
+  const from = prefix ? /^(?:codeflare[ \t]+)?operator[ \t]+from[ \t]+https:\/\/github\.com\/(\S+)/i.exec(original.slice(prefix.length)) : null;
+  const field = /(?:^|\n|[.!][ \t]+)operator[ \t]+source:[ \t]*(?:https:\/\/github\.com\/)?(\S+)$/i.exec(original);
   const githubSource = (field?.[1] ?? from?.[1])?.toLowerCase();
   if (githubSource && (!/^[a-z0-9][a-z0-9-]{0,38}\/[a-z0-9_.-]{1,100}$/.test(githubSource)
     || githubSource.endsWith('.') || githubSource.endsWith('.git'))) return null;
   const text = field ? original.slice(0, field.index).trim() : from
     ? `${prefix}operator${original.slice(prefix.length + from[0].length)}` : original;
-  if (!text) return null;
+  // Any source clause left after consuming one is malformed or ambiguous. Never
+  // let the destination collector turn an unconsumed source into runtime access.
+  if (!text || /\boperator\s+(?:from|source)\b/i.test(text)) return null;
   // A condition can describe the report, never permission to install or run. Do not
   // infer which action it modifies if the same instruction also names a lifecycle step.
   const lifecycle = /\b(?:install\w*|configur\w*|enabl\w*|activat\w*|deploy\w*|start\w*|test\w*|run|runs|running|execut\w*)\b/i;
@@ -175,7 +176,7 @@ export function privateRequestLine() {
 export function directOperatorRequest(input: string) {
   const text = input.trim();
   const prefix = opening(text.toLowerCase());
-  if (!prefix || !/^(?:codeflare )?operator\b/i.test(text.slice(prefix.length))
+  if (!prefix || !/^(?:codeflare[ \t]+)?operator\b/i.test(text.slice(prefix.length))
     || /[?\r\n]|https?:\/\/(?!github\.com\/)|\b(?:example|template|instead|except|unless|not|only if|later|first ask|just|preview|before|wait|stop|cancel|hold)\b/i.test(text)) return null;
   const scope = operatorScope(text);
   return scope && !scope.writeRepositories.length && !scope.httpHosts.length && !scope.portalTools.length ? scope : null;
