@@ -314,24 +314,56 @@ for (const kind of ['dependencies', 'peerDependencies', 'nested']) {
   });
 }
 
-test('REQ-AGENT-369: a prepared nested dependency uses its installed sibling before a different hoist', async t => {
-  const { dir } = sharedDependency(t, false);
+function nestedChild(t, nestedYaml) {
+  const { dir, yaml } = sharedDependency(t, false);
   const lock = read(dir, 'package-lock.json');
   const parent = 'node_modules/vite-plugin-example';
   const child = archive(t, 'child', '1.0.0', 'module.exports = require("yaml");');
-  lock.packages[parent].dependencies = { child: '1.0.0', yaml: '^2.0.0' };
+  lock.packages[parent].dependencies = { child: '1.0.0' };
   lock.packages[`${parent}/node_modules/child`] = { ...child.entry, dependencies: { yaml: '^2.0.0' } };
-  lock.packages[`${parent}/node_modules/yaml`] = lock.packages['node_modules/yaml'];
-  delete lock.packages['node_modules/yaml'];
+  if (nestedYaml) {
+    lock.packages[parent].dependencies.yaml = '^2.0.0';
+    lock.packages[`${parent}/node_modules/yaml`] = lock.packages['node_modules/yaml'];
+    delete lock.packages['node_modules/yaml'];
+  }
   json(dir, 'package-lock.json', lock);
   installedPackage(dir, 'vite-plugin-example', '1.0.0', 'module.exports = require("child");');
-  installedPackage(join(dir, parent), 'yaml', '2.9.1', 'module.exports = "sibling";');
+  return { dir, parent: join(dir, parent), child, yaml };
+}
+
+test('REQ-AGENT-369: a prepared nested dependency uses its installed sibling before a different hoist', async t => {
+  const { dir, parent, child } = nestedChild(t, true);
+  installedPackage(parent, 'yaml', '2.9.1', 'module.exports = "sibling";');
   installedPackage(dir, 'yaml', '1.0.0', 'module.exports = "wrong hoist";');
   const plan = await planChecks(dir, 'node-test');
   assert.deepEqual(plan.tools, ['child@1.0.0']);
   const prefix = await prepareChecks(plan, undefined, async () => child.bytes);
   t.after(() => rmSync(prefix, { recursive: true, force: true }));
   assert.equal(runPlugin(dir, prefix), 'sibling');
+});
+
+test('REQ-AGENT-369: an untracked sibling cannot shadow a prepared child during setup or reuse', async t => {
+  const { dir, parent, child } = nestedChild(t, false);
+  installedPackage(dir, 'yaml', '2.9.1', 'module.exports = "hoist";');
+  const plan = await planChecks(dir, 'node-test');
+  const prefix = await prepareChecks(plan, undefined, async () => child.bytes);
+  t.after(() => rmSync(prefix, { recursive: true, force: true }));
+  assert.equal(runPlugin(dir, await findPrepared(dir, 'node-test')), 'hoist');
+  installedPackage(parent, 'yaml', '1.0.0', 'module.exports = "untracked";');
+  await assert.rejects(findPrepared(dir, 'node-test'), /conflict/i);
+  rmSync(prefix, { recursive: true });
+  await assert.rejects(planChecks(dir, 'node-test'), /conflict/i);
+});
+
+test('REQ-AGENT-369: a prepared child switches to a new compatible sibling without selecting the hoist', async t => {
+  const { dir, parent, child, yaml } = nestedChild(t, true);
+  installedPackage(dir, 'yaml', '1.0.0', 'module.exports = "wrong hoist";');
+  const plan = await planChecks(dir, 'node-test');
+  const prefix = await prepareChecks(plan, undefined, async url => url === child.entry.resolved ? child.bytes : yaml);
+  t.after(() => rmSync(prefix, { recursive: true, force: true }));
+  assert.equal(runPlugin(dir, prefix), '{}');
+  installedPackage(parent, 'yaml', '2.9.1', 'module.exports = "sibling";');
+  assert.equal(runPlugin(dir, await findPrepared(dir, 'node-test')), 'sibling');
 });
 
 test('REQ-AGENT-369: an incompatible nested copy cannot shadow a missing locked dependency', async t => {
@@ -359,6 +391,18 @@ test('REQ-AGENT-369: a mixed project downloads and budgets only missing packages
   assert.equal((await planChecks(dir, 'node-test')).ready, true);
 });
 
+test('REQ-AGENT-369: a prepared plugin switches to a newly installed compatible project dependency', async t => {
+  const { dir, plugin, yaml } = sharedDependency(t, true);
+  const plan = await planChecks(dir, 'node-test');
+  const prefix = await prepareChecks(plan, undefined, async url => url === plugin.entry.resolved ? plugin.bytes : yaml);
+  t.after(() => rmSync(prefix, { recursive: true, force: true }));
+  assert.equal(runPlugin(dir, prefix), '[object Object] plugin');
+  installedPackage(dir, 'yaml', '2.9.1', 'module.exports = "local";');
+  assert.equal((await planChecks(dir, 'node-test')).ready, true);
+  assert.equal(await findPrepared(dir, 'node-test'), prefix);
+  assert.equal(runPlugin(dir, prefix), 'local plugin');
+});
+
 test('REQ-AGENT-369: a prepared plugin no longer qualifies if its shared project dependency disappears', async t => {
   const { dir, plugin } = sharedDependency(t, false);
   installedPackage(dir, 'yaml', '2.9.1');
@@ -377,16 +421,19 @@ test('REQ-AGENT-369: a prepared plugin no longer qualifies if its shared project
 
 // Abort after the filesystem has accepted a real write, before the next await
 // in the transaction. No timers or races with the filesystem watcher.
-async function cancelOnWrite(t, dir, file, plan, fetchArchive) {
+async function cancelOnWrite(t, dir, file, plan, fetchArchive, beforeAbort, expected = { name: 'AbortError' }) {
   const controller = new AbortController();
   const write = fs.writeFile;
   const hook = t.mock.method(fs, 'writeFile', async (path, ...args) => {
     await write(path, ...args);
-    if (path === join(dir, file)) controller.abort();
+    if (path === join(dir, file)) {
+      beforeAbort?.(path);
+      controller.abort();
+    }
   });
   syncBuiltinESMExports();
   try {
-    await assert.rejects(prepareChecks(plan, controller.signal, fetchArchive), { name: 'AbortError' });
+    await assert.rejects(prepareChecks(plan, controller.signal, fetchArchive), expected);
     assert.equal(controller.signal.aborted, true);
   } finally {
     hook.mock.restore();
@@ -402,7 +449,7 @@ function installReviewedPackages(dir, packages) {
   }
 }
 
-test('REQ-AGENT-369: cancellation during approved edits restores the original manifest and removes the new lock', async t => {
+async function manifestAndLockEdits(t) {
   const dir = project(t);
   const original = '{ "name": "existing" }\n';
   writeFileSync(join(dir, 'package.json'), original);
@@ -410,9 +457,48 @@ test('REQ-AGENT-369: cancellation during approved edits restores the original ma
   const plan = await planChecks(dir, 'vitest');
   assert.deepEqual(plan.edits, ['package.json', 'package-lock.json']);
   assert.deepEqual(plan.tools, []);
+  return { dir, original, plan };
+}
+
+test('REQ-AGENT-369: cancellation during approved edits restores the original manifest and removes the new lock', async t => {
+  const { dir, original, plan } = await manifestAndLockEdits(t);
   await cancelOnWrite(t, dir, 'package-lock.json', plan, offline);
   assert.equal(readFileSync(join(dir, 'package.json'), 'utf8'), original);
   assert.deepEqual(readdirSync(dir).sort(), ['node_modules', 'package.json']);
+});
+
+test('REQ-AGENT-369: cancellation preserves a replaced lock and target while restoring the manifest', async t => {
+  const { dir, original, plan } = await manifestAndLockEdits(t);
+  const target = join(project(t), 'user-lock');
+  writeFileSync(target, 'user data');
+  await cancelOnWrite(t, dir, 'package-lock.json', plan, offline, path => {
+    rmSync(path);
+    symlinkSync(target, path);
+  });
+  assert.equal(await fs.readlink(join(dir, 'package-lock.json')), target);
+  assert.equal(readFileSync(target, 'utf8'), 'user data');
+  assert.equal(readFileSync(join(dir, 'package.json'), 'utf8'), original);
+});
+
+test('REQ-AGENT-369: cancellation reports cleanup failures after restoring other owned edits', async t => {
+  const { dir, original, plan } = await manifestAndLockEdits(t);
+  const remove = fs.rm;
+  const hook = t.mock.method(fs, 'rm', async (path, ...args) => {
+    if (path === join(dir, 'package-lock.json')) throw Error('cannot remove lock');
+    return remove(path, ...args);
+  });
+  try {
+    await cancelOnWrite(t, dir, 'package-lock.json', plan, offline, undefined, error => {
+      assert.equal(error.cause?.name, 'AbortError');
+      assert.match(error.message, /package-lock.json/);
+      return true;
+    });
+  } finally {
+    hook.mock.restore();
+    syncBuiltinESMExports();
+  }
+  assert.equal(readFileSync(join(dir, 'package.json'), 'utf8'), original);
+  assert.ok(existsSync(join(dir, 'package-lock.json')));
 });
 
 for (const partial of [false, true]) test(`REQ-AGENT-369: configuration only uses available Workers tools without downloads (partial=${partial})`, async t => {
@@ -571,19 +657,23 @@ for (const [alias, contents, valid] of [
   }
 });
 
-for (const [name, root, extra] of [['@types/chai', 'chai'], ['@types/chai', 'other'], ['@types/chai', 'chai', 'package'], ['yaml', 'yaml']]) {
+for (const [name, root, valid, extra] of [
+  ['@types/chai', 'chai', true], ['@types/chai', 'other', false], ['@types/chai', 'chai', false, 'package'],
+  ['@types/node', 'node v25.9', true], ['@types/node', 'node v25.8', false], ['@types/node', 'node v25.9', false, 'node'],
+  ['yaml', 'yaml', false], ['yaml', 'yaml v25.9', false],
+]) {
   test(`REQ-AGENT-369: verify a single npm archive root for ${name} (${root}, ${extra ?? 'only'})`, async t => {
     const dir = project(t);
-    const { bytes, entry } = archive(t, name, '1.0.0', '', root, extra);
-    const manifest = { dependencies: { [name]: '1.0.0' } };
+    const { bytes, entry } = archive(t, name, '25.9.8', '', root, extra);
+    const manifest = { dependencies: { [name]: entry.version } };
     json(dir, 'package.json', manifest);
     json(dir, 'package-lock.json', { lockfileVersion: 3, packages: { '': manifest, [`node_modules/${name}`]: entry } });
     const plan = await planChecks(dir, 'node-test');
     const attempt = prepareChecks(plan, undefined, async () => bytes);
-    if (name === '@types/chai' && root === 'chai' && !extra) {
+    if (valid) {
       const prefix = await attempt;
       t.after(() => rmSync(prefix, { recursive: true, force: true }));
-      assert.deepEqual(read(prefix, `node_modules/${name}/package.json`), { name, version: '1.0.0' });
+      assert.deepEqual(read(prefix, `node_modules/${name}/package.json`), { name, version: entry.version });
     } else {
       await assert.rejects(attempt, /archive/i);
       assert.equal(await findPrepared(dir, 'node-test'), undefined);

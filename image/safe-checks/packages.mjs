@@ -148,9 +148,14 @@ export async function unpackPackages(stage, entries, peakMiB, signal, fetchArchi
       await mkdir(target, { recursive: true });
       const name = path.split('node_modules/').at(-1);
       const actual = entry.name ?? name;
-      // DefinitelyTyped archives may use the type package's own directory.
-      // Strip exactly one consistent root, never an arbitrary first component.
-      const typesRoot = actual.startsWith('@types/') ? actual.slice('@types/'.length) : undefined;
+      // DefinitelyTyped also publishes older lines under e.g. 'node v25.9'.
+      // Accept only the pinned package's own name and exact major.minor.
+      const roots = new Set(['package']);
+      if (actual.startsWith('@types/')) {
+        const leaf = actual.slice('@types/'.length);
+        roots.add(leaf);
+        roots.add(`${leaf} v${entry.version.split('.', 2).join('.')}`);
+      }
       let root, invalid = false;
       const seen = new Set(), duplicates = new Set();
       const stream = tar.x({ cwd: target, strip: 1, strict: true, noChmod: true, preserveOwner: false,
@@ -160,7 +165,7 @@ export async function unpackPackages(stage, entries, peakMiB, signal, fetchArchi
           remaining -= 4096 + Math.ceil(item.size / 4096) * 4096;
           root ??= parts[0];
           if (remaining < 0 || !['File', 'Directory', 'OldFile'].includes(item.type)
-            || (root !== 'package' && root !== typesRoot) || parts[0] !== root || (parts.length === 1 && item.type !== 'Directory')
+            || !roots.has(root) || parts[0] !== root || (parts.length === 1 && item.type !== 'Directory')
             || name.includes('\\') || parts.some(p => ['', '.', '..', 'node_modules'].includes(p))) invalid = true;
           if (invalid) return false;
           if (seen.has(key)) {

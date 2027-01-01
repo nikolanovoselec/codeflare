@@ -245,7 +245,19 @@ async function projectPackages(directory, mode, roots, lock) {
   const tools = new Set();
   for (const { parent, path, name, nearer } of edges) {
     const dir = provided.get(parent);
-    if (parent && !dir) continue;
+    if (parent && !dir) {
+      if (single.has(mode) || !parent.includes('/node_modules/')) continue;
+      // A prepared child can import project siblings at each enclosing package.
+      // Skip its own private dependencies and the already checked root hoist.
+      for (const sibling of [...nearer, path].slice(1)) {
+        if (!sibling.includes('/node_modules/')) break;
+        for (const base of locations) {
+          if (provided.get(sibling) === base) break;
+          if (await lstat(join(base, sibling)).catch(optional)) throw Error(`Conflicting project sibling of ${name}`);
+        }
+      }
+      continue;
+    }
     if (dir) {
       // A closer, untracked nested copy would shadow the selected lock path.
       for (const candidate of nearer) {
@@ -326,10 +338,21 @@ async function apply(directory, files, edits, signal) {
       signal.throwIfAborted();
     }
   } catch (error) {
+    const failures = [];
     for (const name of written.reverse()) {
-      if (await input(directory, name) !== edits[name]) continue;
-      if (files[name] === undefined) await rm(join(directory, name));
-      else await writeFile(join(directory, name), files[name]);
+      try {
+        const path = join(directory, name);
+        const current = await lstat(path).catch(optional);
+        if (!current?.isFile() || current.nlink !== 1 || current.size !== Buffer.byteLength(edits[name])) continue;
+        if (await input(directory, name) !== edits[name]) continue;
+        if (files[name] === undefined) await rm(path);
+        else await writeFile(path, files[name], { flag: constants.O_WRONLY | constants.O_TRUNC | constants.O_NOFOLLOW });
+      } catch (cause) {
+        failures.push(new Error(name, { cause }));
+      }
+    }
+    if (failures.length) {
+      throw new AggregateError(failures, `Could not roll back ${failures.map(e => e.message).join(', ')}`, { cause: error });
     }
     throw error;
   }

@@ -43,21 +43,22 @@ function resolutionBase(name, importer) {
   const boundary = prepared ? prefix : root;
   const tree = importer.indexOf('/node_modules/', boundary.length);
   for (let dir = dirname(importer); dir === boundary || inside(boundary, dir); dir = dirname(dir)) {
+    // A project copy can appear after preparation. At each package boundary
+    // prefer it to the cached peer, never to a nearer locked dependency.
+    if (prepared && inside(join(dir, 'node_modules'), importer)) {
+      const local = projectBase(name, dir.slice(tree));
+      if (local) return local;
+    }
     const candidate = join(dir, 'node_modules', name);
     // The prepared mirror can contain just a package's missing children,
     // without the package itself. Only a package with a manifest is present.
     if (existsSync(prepared ? join(candidate, 'package.json') : candidate)) return;
-    if (tree === -1 || dir.length <= tree) continue;
-    // Check both halves of a nested package before trying a hoisted version.
-    if (!prepared) {
+    if (!prepared && tree !== -1 && dir.length > tree) {
       const mirror = join(prefix, dir.slice(tree), 'node_modules');
       if (existsSync(join(mirror, name, 'package.json'))) return mirror;
-    } else if (inside(join(dir, 'node_modules'), importer)) {
-      const sibling = projectBase(name, dir.slice(tree));
-      if (sibling) return sibling;
     }
   }
-  if (prepared) return projectBase(name);
+  if (prepared) return;
   return existsSync(join(modules, name, 'package.json')) ? modules : undefined;
 }
 
