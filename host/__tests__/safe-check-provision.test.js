@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import fs from 'node:fs/promises';
+import { syncBuiltinESMExports } from 'node:module';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { planChecks, prepareChecks, findPrepared } from '../../image/safe-checks/provision.mjs';
@@ -263,7 +265,7 @@ function installedPackage(dir, name, version, source = '') {
 const offline = async () => assert.fail('unexpected download');
 
 function sharedDependency(t, direct) {
-  const { dir } = lockedFixture(t);
+  const { dir, bytes } = lockedFixture(t);
   const plugin = archive(t, 'vite-plugin-example', '1.0.0', 'module.exports = require("yaml") + " plugin";');
   const manifest = { devDependencies: { 'vite-plugin-example': '1.0.0' } };
   if (direct) manifest.devDependencies.yaml = '2.9.1';
@@ -272,8 +274,72 @@ function sharedDependency(t, direct) {
   lock.packages['node_modules/vite-plugin-example'] = { ...plugin.entry, dependencies: { yaml: '^2.0.0' } };
   json(dir, 'package.json', manifest);
   json(dir, 'package-lock.json', lock);
-  return { dir, plugin };
+  return { dir, plugin, yaml: bytes };
 }
+
+function runPlugin(dir, prefix) {
+  const loader = new URL('../../image/safe-checks/node-imports.mjs', import.meta.url);
+  loader.searchParams.set('root', dir);
+  loader.searchParams.set('prefix', prefix);
+  writeFileSync(join(dir, 'mixed.mjs'), 'import value from "vite-plugin-example"; console.log(value);');
+  return execFileSync(process.execPath, ['--import', loader.href, 'mixed.mjs'], { cwd: dir, encoding: 'utf8' }).trim();
+}
+
+for (const kind of ['dependencies', 'peerDependencies', 'nested']) {
+  test(`REQ-AGENT-369: an installed plugin can load its missing required dependency (${kind})`, async t => {
+    const { dir, yaml } = sharedDependency(t, false);
+    const lock = read(dir, 'package-lock.json');
+    const plugin = 'node_modules/vite-plugin-example';
+    if (kind === 'peerDependencies') {
+      lock.packages[plugin].peerDependencies = lock.packages[plugin].dependencies;
+      delete lock.packages[plugin].dependencies;
+    } else if (kind === 'nested') {
+      lock.packages[`${plugin}/node_modules/yaml`] = lock.packages['node_modules/yaml'];
+      delete lock.packages['node_modules/yaml'];
+      installedPackage(dir, 'yaml', '1.0.0', 'throw Error("wrong hoist");');
+    }
+    json(dir, 'package-lock.json', lock);
+    installedPackage(dir, 'vite-plugin-example', '1.0.0', 'module.exports = JSON.stringify(require("yaml"));');
+    const plan = await planChecks(dir, 'node-test');
+    assert.deepEqual(plan.tools, ['yaml@2.9.1']);
+    assert.ok(!plan.ready && plan.peakMiB > 0);
+    const prefix = await prepareChecks(plan, undefined, async url => {
+      assert.equal(url, 'https://registry.npmjs.org/yaml/-/yaml-2.9.1.tgz');
+      return yaml;
+    });
+    t.after(() => rmSync(prefix, { recursive: true, force: true }));
+    assert.equal(runPlugin(dir, await findPrepared(dir, 'node-test')), '{}');
+    assert.equal((await planChecks(dir, 'node-test')).ready, true);
+    assert.equal(existsSync(join(dir, plugin, 'node_modules')), false);
+  });
+}
+
+test('REQ-AGENT-369: a prepared nested dependency uses its installed sibling before a different hoist', async t => {
+  const { dir } = sharedDependency(t, false);
+  const lock = read(dir, 'package-lock.json');
+  const parent = 'node_modules/vite-plugin-example';
+  const child = archive(t, 'child', '1.0.0', 'module.exports = require("yaml");');
+  lock.packages[parent].dependencies = { child: '1.0.0', yaml: '^2.0.0' };
+  lock.packages[`${parent}/node_modules/child`] = { ...child.entry, dependencies: { yaml: '^2.0.0' } };
+  lock.packages[`${parent}/node_modules/yaml`] = lock.packages['node_modules/yaml'];
+  delete lock.packages['node_modules/yaml'];
+  json(dir, 'package-lock.json', lock);
+  installedPackage(dir, 'vite-plugin-example', '1.0.0', 'module.exports = require("child");');
+  installedPackage(join(dir, parent), 'yaml', '2.9.1', 'module.exports = "sibling";');
+  installedPackage(dir, 'yaml', '1.0.0', 'module.exports = "wrong hoist";');
+  const plan = await planChecks(dir, 'node-test');
+  assert.deepEqual(plan.tools, ['child@1.0.0']);
+  const prefix = await prepareChecks(plan, undefined, async () => child.bytes);
+  t.after(() => rmSync(prefix, { recursive: true, force: true }));
+  assert.equal(runPlugin(dir, prefix), 'sibling');
+});
+
+test('REQ-AGENT-369: an incompatible nested copy cannot shadow a missing locked dependency', async t => {
+  const { dir } = sharedDependency(t, false);
+  installedPackage(dir, 'vite-plugin-example', '1.0.0');
+  installedPackage(join(dir, 'node_modules/vite-plugin-example'), 'yaml', '1.0.0');
+  await assert.rejects(planChecks(dir, 'node-test'), /conflict/i);
+});
 
 test('REQ-AGENT-369: a mixed project downloads and budgets only missing packages, including shared dependencies', async t => {
   const { dir, plugin } = sharedDependency(t, true);
@@ -288,11 +354,7 @@ test('REQ-AGENT-369: a mixed project downloads and budgets only missing packages
     return plugin.bytes;
   });
   t.after(() => rmSync(prefix, { recursive: true, force: true }));
-  const loader = new URL('../../image/safe-checks/node-imports.mjs', import.meta.url);
-  loader.searchParams.set('root', dir);
-  loader.searchParams.set('prefix', prefix);
-  writeFileSync(join(dir, 'mixed.mjs'), 'import value from "vite-plugin-example"; console.log(value);');
-  assert.equal(execFileSync(process.execPath, ['--import', loader.href, 'mixed.mjs'], { cwd: dir, encoding: 'utf8' }).trim(), 'local plugin');
+  assert.equal(runPlugin(dir, prefix), 'local plugin');
   assert.deepEqual(readdirSync(join(dir, 'node_modules')), ['yaml']);
   assert.equal((await planChecks(dir, 'node-test')).ready, true);
 });
@@ -303,8 +365,54 @@ test('REQ-AGENT-369: a prepared plugin no longer qualifies if its shared project
   const plan = await planChecks(dir, 'node-test');
   const prefix = await prepareChecks(plan, undefined, async () => plugin.bytes);
   t.after(() => rmSync(prefix, { recursive: true, force: true }));
+  assert.equal(await findPrepared(dir, 'node-test'), prefix);
   rmSync(join(dir, 'node_modules/yaml'), { recursive: true });
   await assert.rejects(planChecks(dir, 'node-test'), /changed|incomplete/i);
+  await assert.rejects(findPrepared(dir, 'node-test'), /changed|incomplete/i);
+  installedPackage(dir, 'yaml', '1.0.0');
+  await assert.rejects(findPrepared(dir, 'node-test'), /conflict/i);
+  installedPackage(dir, 'yaml', '2.9.1');
+  assert.equal(await findPrepared(dir, 'node-test'), prefix);
+});
+
+// Abort after the filesystem has accepted a real write, before the next await
+// in the transaction. No timers or races with the filesystem watcher.
+async function cancelOnWrite(t, dir, file, plan, fetchArchive) {
+  const controller = new AbortController();
+  const write = fs.writeFile;
+  const hook = t.mock.method(fs, 'writeFile', async (path, ...args) => {
+    await write(path, ...args);
+    if (path === join(dir, file)) controller.abort();
+  });
+  syncBuiltinESMExports();
+  try {
+    await assert.rejects(prepareChecks(plan, controller.signal, fetchArchive), { name: 'AbortError' });
+    assert.equal(controller.signal.aborted, true);
+  } finally {
+    hook.mock.restore();
+    syncBuiltinESMExports();
+  }
+}
+
+function installReviewedPackages(dir, packages) {
+  for (const [path, entry] of Object.entries(packages)) {
+    if (!path) continue;
+    mkdirSync(join(dir, path), { recursive: true });
+    json(dir, `${path}/package.json`, { name: entry.name ?? path.split('node_modules/').at(-1), version: entry.version });
+  }
+}
+
+test('REQ-AGENT-369: cancellation during approved edits restores the original manifest and removes the new lock', async t => {
+  const dir = project(t);
+  const original = '{ "name": "existing" }\n';
+  writeFileSync(join(dir, 'package.json'), original);
+  installReviewedPackages(dir, read(project(t, '.'), 'package-lock.json').packages);
+  const plan = await planChecks(dir, 'vitest');
+  assert.deepEqual(plan.edits, ['package.json', 'package-lock.json']);
+  assert.deepEqual(plan.tools, []);
+  await cancelOnWrite(t, dir, 'package-lock.json', plan, offline);
+  assert.equal(readFileSync(join(dir, 'package.json'), 'utf8'), original);
+  assert.deepEqual(readdirSync(dir).sort(), ['node_modules', 'package.json']);
 });
 
 for (const partial of [false, true]) test(`REQ-AGENT-369: configuration only uses available Workers tools without downloads (partial=${partial})`, async t => {
@@ -327,20 +435,27 @@ for (const partial of [false, true]) test(`REQ-AGENT-369: configuration only use
   assert.deepEqual(plan.edits, ['vitest.config.mjs']);
   assert.deepEqual(plan.tools, partial ? [`${plugin}@${versions[plugin]}`] : []);
   assert.equal(plan.peakMiB > 0, partial);
-  const prefix = await prepareChecks(plan, undefined, async url => {
+  const download = async url => {
     assert.equal(url, missing?.entry.resolved, 'only a missing plugin can be downloaded');
     return missing.bytes;
-  });
+  };
+  const config = join(dir, 'vitest.config.mjs');
+  await cancelOnWrite(t, dir, 'vitest.config.mjs', plan, download);
+  assert.equal(existsSync(config), false);
+  assert.equal(await findPrepared(dir, 'vitest'), undefined);
+  const prefix = await prepareChecks(plan, undefined, download);
   if (prefix) t.after(() => rmSync(prefix, { recursive: true, force: true }));
   assert.equal(Boolean(prefix), partial);
   assert.equal((await planChecks(dir, 'vitest')).ready, true);
-  const config = join(dir, 'vitest.config.mjs');
   assert.ok(existsSync(config));
   rmSync(config);
   const repair = await planChecks(dir, 'vitest');
   assert.deepEqual(repair.tools, []);
   assert.deepEqual(repair.edits, ['vitest.config.mjs']);
   assert.equal(repair.peakMiB, 0);
+  await cancelOnWrite(t, dir, 'vitest.config.mjs', repair, offline);
+  assert.equal(existsSync(config), false);
+  assert.equal(await findPrepared(dir, 'vitest'), prefix);
   await prepareChecks(repair, undefined, offline);
   assert.equal(await findPrepared(dir, 'vitest'), prefix);
   assert.equal((await planChecks(dir, 'vitest')).ready, true);
@@ -383,7 +498,7 @@ test('REQ-AGENT-369: a compatible existing Vitest declaration gets only its miss
   const pinned = defaults['node_modules/vitest'].version;
   const manifest = { private: true, scripts: { start: 'existing' }, devDependencies: { vitest: `^${pinned}` } };
   json(dir, 'package.json', manifest);
-  installedPackage(dir, 'vitest', pinned);
+  installReviewedPackages(dir, defaults);
   const before = readFileSync(join(dir, 'package.json'));
   const plan = await planChecks(dir, 'vitest');
   assert.deepEqual(plan.edits, ['package-lock.json']);
@@ -413,6 +528,46 @@ test('REQ-AGENT-369: Wrangler without a manifest offers the project setup, never
     assert.deepEqual(readdirSync(dir), [file]);
     writeFileSync(join(dir, 'yarn.lock'), '');
     await assert.rejects(planChecks(dir, 'vitest'), /package manager/i);
+  }
+});
+
+test('REQ-AGENT-369: a TypeBox-only download covers the pinned package’s block-rounded footprint', async t => {
+  const dir = project(t);
+  const pin = read(project(t, '.'), 'package-lock.json').packages['node_modules/typebox'];
+  const manifest = { devDependencies: { typebox: pin.version } };
+  json(dir, 'package.json', manifest);
+  json(dir, 'package-lock.json', { lockfileVersion: 3, packages: { '': manifest, 'node_modules/typebox': pin } });
+  const plan = await planChecks(dir, 'node-test');
+  assert.deepEqual(plan.tools, [`typebox@${pin.version}`]);
+  // 1.4.13 has 1,417 entries, charged 11.515625 MiB by extraction.
+  assert.ok(plan.peakMiB >= 12, `insufficient approval for TypeBox: ${plan.peakMiB} MiB`);
+});
+
+for (const [alias, contents, valid] of [
+  ['package/./dist/index.js', 'first', true],
+  ['package/./dist/index.js', 'other', false],
+  ['package/./../escape', 'first', false],
+  ['package/./node_modules/injected', 'first', false],
+  ['package/.//absolute', 'first', false],
+]) test(`REQ-AGENT-369: archive alias ${alias} with ${contents} content`, async t => {
+  const { dir } = lockedFixture(t);
+  const src = project(t);
+  mkdirSync(join(src, 'package/dist'), { recursive: true });
+  json(src, 'package/package.json', { name: 'yaml', version: '2.9.1' });
+  writeFileSync(join(src, 'package/dist/index.js'), 'first');
+  writeFileSync(join(src, 'alias'), contents);
+  const bytes = execFileSync('tar', ['-czf', '-', `--transform=s|^alias$|${alias}|`, 'alias', 'package'], { cwd: src });
+  const lock = read(dir, 'package-lock.json');
+  lock.packages['node_modules/yaml'].integrity = `sha512-${createHash('sha512').update(bytes).digest('base64')}`;
+  json(dir, 'package-lock.json', lock);
+  const attempt = prepareChecks(await planChecks(dir, 'node-test'), undefined, async () => bytes);
+  if (valid) {
+    const prefix = await attempt;
+    t.after(() => rmSync(prefix, { recursive: true, force: true }));
+    assert.equal(readFileSync(join(prefix, 'node_modules/yaml/dist/index.js'), 'utf8'), 'first');
+  } else {
+    await assert.rejects(attempt, /archive/i);
+    assert.equal(await findPrepared(dir, 'node-test'), undefined);
   }
 });
 

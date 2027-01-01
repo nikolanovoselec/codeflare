@@ -25,6 +25,12 @@ function checkPath(file) {
   if (!inside(root, path) && !inside(modules, path)) throw Error('Dependency resolved outside the repository and prepared packages');
 }
 
+function projectBase(name, parent = '') {
+  for (let dir = process.cwd(); dir === root || inside(root, dir); dir = dirname(dir)) {
+    if (existsSync(join(dir, parent, 'node_modules', name))) return join(dir, parent, 'package.json');
+  }
+}
+
 // Probe the package itself, not just an individual export. A local package with
 // a broken entry or missing subpath must report its own error, never be retried.
 function resolutionBase(name, importer) {
@@ -35,13 +41,24 @@ function resolutionBase(name, importer) {
   // missing dependency from the prepared tree. Never search outside either.
   const prepared = inside(modules, importer);
   const boundary = prepared ? prefix : root;
+  const tree = importer.indexOf('/node_modules/', boundary.length);
   for (let dir = dirname(importer); dir === boundary || inside(boundary, dir); dir = dirname(dir)) {
-    if (existsSync(join(dir, 'node_modules', name))) return;
+    const candidate = join(dir, 'node_modules', name);
+    // The prepared mirror can contain just a package's missing children,
+    // without the package itself. Only a package with a manifest is present.
+    if (existsSync(prepared ? join(candidate, 'package.json') : candidate)) return;
+    if (tree === -1 || dir.length <= tree) continue;
+    // Check both halves of a nested package before trying a hoisted version.
+    if (!prepared) {
+      const mirror = join(prefix, dir.slice(tree), 'node_modules');
+      if (existsSync(join(mirror, name, 'package.json'))) return mirror;
+    } else if (inside(join(dir, 'node_modules'), importer)) {
+      const sibling = projectBase(name, dir.slice(tree));
+      if (sibling) return sibling;
+    }
   }
-  if (!prepared) return existsSync(join(modules, name)) ? modules : undefined;
-  for (let dir = process.cwd(); dir === root || inside(root, dir); dir = dirname(dir)) {
-    if (existsSync(join(dir, 'node_modules', name))) return join(dir, 'package.json');
-  }
+  if (prepared) return projectBase(name);
+  return existsSync(join(modules, name, 'package.json')) ? modules : undefined;
 }
 
 registerHooks({ resolve(id, context, next) {

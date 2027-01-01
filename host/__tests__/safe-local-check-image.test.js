@@ -202,9 +202,20 @@ it('runs a mixed project through the wrapper without preparing compatible projec
   const unchanged = expectReadOnly(root);
   const plan = await planChecks(root, 'node-test');
   assert.deepEqual(plan.tools, [`typebox@${dependencies.typebox}`]);
+  assert.ok(plan.peakMiB >= 12, 'covers the block-rounded TypeBox archive');
   await prepareChecks(plan);
   check(root, args);
   unchanged();
+
+  // A test importing only the prepared package would succeed with a stale
+  // prefix even after the other half of the approved tree stopped matching.
+  writeFileSync(join(root, 'prepared.test.mjs'), "import 'typebox';\n");
+  const prepared = ['node-test', 'prepared.test.mjs'];
+  check(root, prepared);
+  writeFileSync(join(local, 'package.json'), JSON.stringify({ name: 'yaml', version: '0.1.0' }));
+  assert.match(check(root, prepared, 1), /Cannot find package 'typebox'/);
+  rmSync(local, { recursive: true });
+  assert.match(check(root, prepared, 1), /Cannot find package 'typebox'/);
 });
 
 it('parses YAML using the temporary library without dependencies or repository mutation', imageOnly, async t => {
@@ -262,7 +273,8 @@ it('REQ-AGENT-052 AC3: low-priority temporary Vitest resolves TypeBox in config 
 
   const local = join(root, 'node_modules', 'typebox');
   mkdirSync(local, { recursive: true });
-  writeFileSync(join(local, 'package.json'), JSON.stringify({ exports: { '.': './index.mjs', './value': './index.mjs' } }));
+  writeFileSync(join(local, 'package.json'), JSON.stringify({ name: 'typebox', version: baseline.packages['node_modules/typebox'].version,
+    exports: { '.': './index.mjs', './value': './index.mjs' } }));
   writeFileSync(join(local, 'index.mjs'), `export const Type = { String: () => 'local' };
     export const Value = { Check: (schema, input) => input === 'ok' ? schema : false };`);
   const withLocal = expectReadOnly(root);

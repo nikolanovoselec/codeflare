@@ -55,8 +55,19 @@ const prefix = (directory, mode, files) => join(cache, hash([directory, mode, fi
 export async function findPrepared(directory, mode) {
   if (!await sessionDirectory(cache)) return;
   directory = await realpath(directory);
-  const path = prefix(directory, mode, await inputs(directory, mode));
-  if (await sessionDirectory(path)) return path;
+  const files = await inputs(directory, mode);
+  const path = prefix(directory, mode, files);
+  if (!await sessionDirectory(path)) return;
+  if (mode === 'node-test' || mode === 'vitest') {
+    // The manifest and lock key cannot detect a missing or replaced local
+    // dependency. Validate the same physical graph, without planning edits.
+    const standalone = mode === 'vitest' && !files['package.json'];
+    const lock = standalone ? await defaults('vitest') : JSON.parse(files['package-lock.json']);
+    const roots = standalone ? ['vitest', 'typebox'] : testRoots(mode, JSON.parse(files['package.json']));
+    const { entries } = await projectPackages(directory, mode, roots, lock);
+    await checkPrepared(path, entries);
+  }
+  return path;
 }
 
 async function nativeTool(mode) {
@@ -181,15 +192,20 @@ async function packagePlan(directory, mode, files, edits) {
     }
     await testSetup(names, manifest, lock, declared, edits, missingLock, wrangler);
   }
-  return { roots: [...new Set([...(mode === 'vitest' ? ['vitest'] : []), ...Object.keys(manifest.dependencies ?? {}),
-    ...Object.keys(manifest.devDependencies ?? {}).filter(name => testLibraries.test(name))])], lock };
+  return { roots: testRoots(mode, manifest), lock };
+}
+
+function testRoots(mode, manifest) {
+  return [...new Set([...(mode === 'vitest' ? ['vitest'] : []), ...Object.keys(manifest.dependencies ?? {}),
+    ...Object.keys(manifest.devDependencies ?? {}).filter(name => testLibraries.test(name))])];
 }
 
 // Use only the hoists the wrapper can select. A package that would shadow
 // preparation with an incompatible copy is a conflict, not a missing tool.
 async function projectPackages(directory, mode, roots, lock) {
-  const selected = selectPackages(lock, roots);
-  if (!selected.size) return { entries: selected };
+  const edges = [];
+  const entries = selectPackages(lock, roots, false, edge => edges.push(edge));
+  if (!entries.size) return { entries, tools: [] };
   const locations = [directory];
   for (let dir = directory; ; dir = dirname(dir)) {
     if (await lstat(join(dir, '.git')).catch(optional)) break;
@@ -202,9 +218,11 @@ async function projectPackages(directory, mode, roots, lock) {
     const modules = join(dir, 'node_modules');
     if (!await lstat(modules).catch(optional)) continue;
     if (await realpath(modules) !== modules) throw Error('Unsafe project dependencies');
-    for (const [path, entry] of selected) {
-      const name = path.slice('node_modules/'.length);
-      if (provided.has(path) || name.includes('/node_modules/')) continue;
+    for (const [path, entry] of entries) {
+      if (provided.has(path)) continue;
+      const nested = path.lastIndexOf('/node_modules/');
+      if (nested !== -1 && provided.get(path.slice(0, nested)) !== dir) continue;
+      const name = path.split('node_modules/').at(-1);
       if (single.has(mode) && name !== single.get(mode)) continue;
       if (name === 'vitest' && dir !== directory && !lock.packages[''].devDependencies?.vitest && !lock.packages[''].dependencies?.vitest) continue;
       const installed = await lstat(join(dir, path)).catch(optional);
@@ -218,10 +236,38 @@ async function projectPackages(directory, mode, roots, lock) {
       provided.set(path, dir);
     }
   }
-  // An installed package supplies its own subtree. A missing plugin may also
-  // share a compatible dependency with it, so prune at each supplied edge.
-  const entries = provided.size ? selectPackages(lock, roots, false, provided) : selected;
-  return { entries, provided };
+  // Standalone parsers and analyzers do not use the test import hook.
+  if (single.has(mode) && provided.size) return { entries: new Map(), provided, tools: [] };
+  for (const path of provided.keys()) entries.delete(path);
+
+  // Disclose missing roots and each missing dependency reached directly from
+  // an installed package. The disk budget includes their entire missing tree.
+  const tools = new Set();
+  for (const { parent, path, name, nearer } of edges) {
+    const dir = provided.get(parent);
+    if (parent && !dir) continue;
+    if (dir) {
+      // A closer, untracked nested copy would shadow the selected lock path.
+      for (const candidate of nearer) {
+        if (await lstat(join(dir, candidate)).catch(optional)) throw Error(`Conflicting nested installation of ${name}`);
+      }
+      if (provided.has(path) && locations.indexOf(provided.get(path)) < locations.indexOf(dir)) {
+        throw Error(`Project installation of ${name} is not visible to its importer`);
+      }
+    }
+    if (entries.has(path)) tools.add(`${name}@${entries.get(path).version}`);
+  }
+  return { entries, provided, tools: [...tools] };
+}
+
+async function checkPrepared(destination, entries) {
+  for (const [path, entry] of entries) {
+    const raw = await input(destination, `${path}/package.json`);
+    const pkg = raw && JSON.parse(raw);
+    if (pkg?.name !== (entry.name ?? path.split('node_modules/').at(-1)) || pkg.version !== entry.version) {
+      throw Error('Project installation changed or preparation incomplete; resolve in CI');
+    }
+  }
 }
 
 async function inspect(directory, mode) {
@@ -231,25 +277,17 @@ async function inspect(directory, mode) {
   const edits = {};
   const pin = ['shellcheck', 'actionlint'].includes(mode) ? await nativeTool(mode) : undefined;
   const { roots, lock } = pin ? { roots: [] } : await packagePlan(directory, mode, files, edits);
-  const { entries, provided } = pin ? { entries: new Map() } : await projectPackages(directory, mode, roots, lock);
+  const { entries, provided, tools: missing } = pin ? { entries: new Map(), tools: [`${mode}@${pin.version}`] }
+    : await projectPackages(directory, mode, roots, lock);
   const final = { ...files };
   for (const name of ['package.json', 'package-lock.json']) if (edits[name]) final[name] = edits[name];
   const destination = prefix(directory, mode, final);
   const prepared = await sessionDirectory(cache) && await sessionDirectory(destination);
   if (prepared) {
-    // A mixed preparation may have relied on a shared project dependency
-    // which has since been removed. Do not approve a repair on a partial tree.
-    for (const [path, entry] of entries) {
-      const raw = await input(destination, `${path}/package.json`);
-      const pkg = raw && JSON.parse(raw);
-      if (pkg?.name !== (entry.name ?? path.split('node_modules/').at(-1)) || pkg.version !== entry.version) {
-        throw Error('Project installation changed or preparation incomplete; resolve in CI');
-      }
-    }
+    await checkPrepared(destination, entries);
     entries.clear();
   }
-  const tools = prepared ? [] : pin ? [`${mode}@${pin.version}`] : roots
-    .filter(name => entries.has(`node_modules/${name}`)).map(name => `${name}@${entries.get(`node_modules/${name}`).version}`);
+  const tools = prepared ? [] : missing;
   const ready = !Object.keys(edits).length && !tools.length;
   const peakMiB = !tools.length ? 0 : pin ? 40 : diskBudget(entries);
   const disk = await statfs('/tmp');
@@ -265,12 +303,14 @@ export async function planChecks(directory, mode) {
 }
 
 // Stage all content first. On error roll back only our own unchanged writes.
-async function apply(directory, files, edits) {
+async function apply(directory, files, edits, signal) {
   const written = [];
   try {
+    signal.throwIfAborted();
     for (const [name, value] of Object.entries(edits)) {
       const path = join(directory, name);
       if (await input(directory, name) !== files[name]) throw Error('Project changed during setup');
+      signal.throwIfAborted();
       if (files[name] === undefined) await writeFile(path, value, { flag: 'wx' });
       else {
         const temp = `${path}.${randomUUID()}.tmp`;
@@ -278,10 +318,12 @@ async function apply(directory, files, edits) {
         try {
           await chmod(temp, (await lstat(path)).mode & 0o777);
           if (await input(directory, name) !== files[name]) throw Error('Project changed during setup');
+          signal.throwIfAborted();
           await rename(temp, path);
         } finally { await rm(temp, { force: true }); }
       }
       written.push(name);
+      signal.throwIfAborted();
     }
   } catch (error) {
     for (const name of written.reverse()) {
@@ -302,7 +344,7 @@ export async function prepareChecks(approved, signal, fetchArchive = download) {
   if (plan.id !== id || plan.ready) throw Error('Plan changed; check the current requirements');
   signal.throwIfAborted();
   if (!plan.tools.length) {
-    await apply(directory, files, edits);
+    await apply(directory, files, edits, signal);
     return prepared ? destination : undefined;
   }
   await sessionDirectory(cache, true);
@@ -313,7 +355,7 @@ export async function prepareChecks(approved, signal, fetchArchive = download) {
     if ((await planChecks(directory, mode)).id !== id) throw Error('Project changed during download');
     signal.throwIfAborted();
     await rename(stage, destination);
-    try { await apply(directory, files, edits); }
+    try { await apply(directory, files, edits, signal); }
     catch (error) { await rm(destination, { recursive: true, force: true }); throw error; }
     return destination;
   } finally { await rm(stage, { recursive: true, force: true }); }
