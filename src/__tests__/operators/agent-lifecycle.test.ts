@@ -127,6 +127,10 @@ it.each(['enterprise', 'onboarding'])('REQ-OPERATOR-043/045/070/075/099: reconci
     expect((await send('enable', 2)).data).toMatchObject({ revision: 3, enabled: true });
     expect((await send('test', 3, { invocation: {} })).status).not.toBe(200);
     const run = (await send('status')).data.activityId;
+    const inventory = async (ownerKey = grantOwner) => (await registry.listManagementInstallationPage({ ownerKey,
+      email: ref.email, issuer: principal.human.issuer, groups: [], platformAdmin: true, useEligible: true, cursor: null })).items;
+    expect(await inventory()).toMatchObject([{ id: installed.installationId, testActivityId: run }]);
+    expect(await inventory('f'.repeat(64))).toEqual([]);
     expect(started).toEqual([run]);
     expect((await send('test', 3, { invocation: {} })).status).not.toBe(200);
     expect((await send('result', 3)).data).toMatchObject({ activityId: run, executionStatus: 'failed', diagnostics: { unresolved: 1 } });
@@ -134,16 +138,19 @@ it.each(['enterprise', 'onboarding'])('REQ-OPERATOR-043/045/070/075/099: reconci
     repairable = true;
     expect((await send('repair', 3, fix.files, fix.digest)).data).toMatchObject({ installationId: installed.installationId, revision: 4, enabled: false, build: fix.digest });
     expect((await registry.getManagementInstallation(installed.installationId, grantOwner))).toMatchObject({ ok: true, value: { configurationJson: JSON.stringify(configuration) } });
+    expect((await inventory())[0]).not.toHaveProperty('testActivityId');
     expect((await send('enable', 4, {}, fix.digest)).status).toBe(200);
     terminal = true;
     const second = (await send('test', 5, { invocation: {} }, fix.digest)).data.activityId;
     expect(second).not.toBe(run);
+    expect(await inventory()).toMatchObject([{ id: installed.installationId, testActivityId: second }]);
     expect(started).toEqual([run, second]);
     expect((await send('result', 5, {}, fix.digest)).data).toMatchObject({ activityId: second, executionStatus: 'completed', result: { summary: 'v2' } });
     session.lifecycleGeneration++;
     expect((await send('status')).status).toBe(403);
     session.lifecycleGeneration--;
     expect((await send('cancel', 5, {}, fix.digest)).status).toBe(200);
+    expect((await inventory())[0]).not.toHaveProperty('testActivityId');
     expect((await send('status')).status).toBe(403);
     await grant();
     await registry.setManagementControls({ ...controls, revision: 1, permissions: { ...controls.permissions, createPrivate: deny } }, actor);

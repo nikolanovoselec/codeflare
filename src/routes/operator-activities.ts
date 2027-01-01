@@ -357,6 +357,9 @@ app.get('/installations', async c => {
       ...(operator.source?.kind === 'local-build' && { trust: 'local-build' }),
       ...(personal && operator.source?.kind === 'github-release' && { trust: 'github-release', repositoryUrl: operator.repositoryUrl }),
       ...(restriction && { restriction }),
+      ...(personal && !catalog && selection && invoke && installation.enabled && approved && !restriction
+        && 'testActivityId' in installation && typeof installation.testActivityId === 'string' && ID.test(installation.testActivityId)
+        && { testActivityId: installation.testActivityId }),
       version: release ? release.tagName ?? `GitHub release #${release.githubReleaseId}` : null,
       canInvoke: invoke, canManage: manage, canActivateAutomaticRuns,
       automaticRunStatus: invoke && supportedAutomatic && installation.enabled

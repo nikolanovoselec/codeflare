@@ -1,6 +1,6 @@
 import { For, Show, createEffect, createSignal, onCleanup, type Component } from 'solid-js';
-import { mdiCheckCircleOutline, mdiChevronLeft, mdiChevronRight, mdiCogOutline, mdiLockOutline, mdiMagnify,
-  mdiPlus, mdiRefresh, mdiShieldCheckOutline, mdiTagOutline } from '@mdi/js';
+import { mdiArrowRight, mdiAutoFix, mdiCheckCircleOutline, mdiChevronLeft, mdiChevronRight, mdiCogOutline, mdiLockOutline, mdiMagnify,
+  mdiPlus, mdiRefresh, mdiShieldCheckOutline, mdiShieldOutline, mdiTagOutline } from '@mdi/js';
 import { activateCatalogRelease, listPublishedReleases, type CatalogCard } from '../api/operator-management';
 import { createRequest } from '../hooks/createRequest';
 import { formatOperatorTime } from '../lib/operator-time';
@@ -103,11 +103,11 @@ const OperatorCatalog: Component<{ initialRelease?: string; locked: (value: bool
               <p>{item().description}</p>
               <h4>Source and access</h4>
               <dl class="operator-catalog-access">
-                <dt>{item().repositoryUrl === 'https://local-build.invalid/' ? 'Local build' : 'GitHub release'}</dt><dd class="operator-catalog-allowed">Admin approved</dd>
-                <dt>Actions</dt><dd>{item().permissions.join(' · ') || 'None'}</dd>
-                <dt>Allowed destinations</dt><dd>{item().destinations.join(', ') || 'None'}</dd>
-                <Show when={item().permissions.includes('Inference')}><dt>Inference</dt><dd>Your default model</dd></Show>
-                <dt>Setup</dt><dd>{item().setup.length ? `${item().setup.join(', ')} required` : 'No settings required'}</dd>
+                <dt><Icon path={mdiShieldCheckOutline} size={16} aria-hidden="true" />{item().repositoryUrl === 'https://local-build.invalid/' ? 'Local build' : 'GitHub release'}</dt><dd class="operator-catalog-allowed">Admin approved</dd>
+                <dt><Icon path={mdiShieldOutline} size={16} aria-hidden="true" />Actions</dt><dd>{item().permissions.join(' · ') || 'None'}</dd>
+                <dt><Icon path={mdiArrowRight} size={16} aria-hidden="true" />Allowed destinations</dt><dd>{item().destinations.join(', ') || 'None'}</dd>
+                <Show when={item().permissions.includes('Inference')}><dt><Icon path={mdiAutoFix} size={16} aria-hidden="true" />Inference</dt><dd>Your default model</dd></Show>
+                <dt><Icon path={mdiCogOutline} size={16} aria-hidden="true" />Setup</dt><dd>{item().setup.length ? `${item().setup.join(', ')} required` : 'No settings required'}</dd>
                 <dt>Operation limit</dt><dd>{item().limits.operationLimit} per run</dd>
                 <Show when={item().destinations.length}><dt>Response limit</dt><dd>{item().limits.sourceResponseBytes.toLocaleString()} bytes</dd></Show>
                 <Show when={item().limits.inferenceRequestBytes}>{bytes => <><dt>Inference request</dt><dd>{bytes().toLocaleString()} bytes</dd></>}</Show>

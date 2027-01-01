@@ -361,6 +361,29 @@ describe('REQ-OPERATOR-086: dropdown Runs and Installed workspace', () => {
     ]));
     expect(server.prepared).toEqual({});
   });
+  it('REQ-OPERATOR-226: inspects the bound private test and opens its exact run without starting work', async () => {
+    server.installations = [installation({ origin: 'private', canManage: false, testActivityId: 'test-2' })];
+    server.detail = { ...server.detail, activityId: 'test-2', version: 'v0.1.27', result: { summary: 'A new release is available.' } };
+    await open('My Operators');
+    const review = await screen.findByRole('button', { name: 'Review test' });
+    expect(screen.queryByText('A new release is available.')).toBeNull();
+    await fireEvent.click(review);
+    expect(await screen.findByText('A new release is available.')).toBeVisible();
+    expect(within(screen.getByRole('region', { name: 'Test run' })).getByText('completed')).toBeVisible();
+    await fireEvent.click(screen.getByRole('button', { name: 'View test run' }));
+    expect(await screen.findByText('test-2')).toBeVisible();
+    expect(screen.getByRole('tab', { name: 'Runs' })).toHaveAttribute('aria-selected', 'true');
+    expect(server.prepared).toEqual({});
+    expect(server.mutations).toEqual([]);
+  });
+  it('REQ-OPERATOR-226: a different test result cannot attest to the current private copy', async () => {
+    server.installations = [installation({ origin: 'private', canManage: false, testActivityId: 'test-2' })];
+    await open('My Operators');
+    await fireEvent.click(await screen.findByRole('button', { name: 'Review test' }));
+    expect(await screen.findByText('Test result unavailable for this version.')).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'View test run' })).toBeNull();
+    expect(server.mutations).toEqual([]);
+  });
   it('REQ-OPERATOR-226: My Operators shows the private pin and saves only personal settings without running', async () => {
     server.installations = [installation({ origin: 'private', canManage: false, requestedCapabilities: ['fetch', 'inference'] })];
     await open('My Operators');
@@ -393,6 +416,50 @@ describe('REQ-OPERATOR-086: dropdown Runs and Installed workspace', () => {
     await waitFor(() => expect(server.mutations).toEqual([{ kind: 'personal-enable', command: { id: 'install-1', revision: 7, enabled: !enabled } }]));
     expect(server.prepared).toEqual({});
   });
+  it.each([390, 1024])('REQ-OPERATOR-086: at %i px the visible footer refreshes only the current inventory and preserves its search', async width => {
+    const previous = window.innerWidth;
+    Object.defineProperty(window, 'innerWidth', { configurable: true, writable: true, value: width });
+    try {
+      server.canImportLocal = true;
+      await open('My Operators');
+      const panel = screen.getByRole('dialog');
+      expect(await within(panel).findByRole('button', { name: 'Create with Codeflare' })).toBeVisible();
+      expect(within(panel).queryByRole('button', { name: 'Refresh runs' })).toBeNull();
+      expect(within(panel).getByText('1 operator on this page')).toBeVisible();
+      const field = within(panel).getByRole('searchbox', { name: 'Find an installed operator' });
+      await fireEvent.input(field, { target: { value: 'security' } });
+      server.installations = [installation({ name: 'Security check' })];
+      await fireEvent.click(within(panel).getByRole('button', { name: 'Refresh installations' }));
+      expect(await within(panel).findByRole('heading', { name: 'Security check' })).toBeVisible();
+      expect(field).toHaveValue('security');
+      await fireEvent.click(within(panel).getByRole('tab', { name: 'Runs' }));
+      expect(within(panel).getByRole('button', { name: 'Refresh runs' })).toBeVisible();
+      expect(within(panel).queryByRole('button', { name: 'Refresh installations' })).toBeNull();
+      expect(server.mutations).toEqual([]);
+    } finally { Object.defineProperty(window, 'innerWidth', { configurable: true, writable: true, value: previous }); }
+  });
+  it('REQ-OPERATOR-086: follows a bounded release result and returns focus to the same run without replay', async () => {
+    server.detail = { ...server.detail, version: 'v1', result: { status: 'brief', repository: 'owner/repo', tag: 'v3.4',
+      summary: 'A new sign-in option.', quote: 'Passkeys now supported', source: 'https://api.github.com/repos/owner/repo/releases/latest' } };
+    await open();
+    await fireEvent.click(await screen.findByRole('button', { name: 'View run-1' }));
+    const back = await screen.findByRole('button', { name: 'Back to activities' });
+    await waitFor(() => expect(document.activeElement).toBe(back));
+    expect(await screen.findByText('Passkeys now supported')).toBeVisible();
+    expect(screen.getByRole('link', { name: 'Open release notes' })).toHaveAttribute('href', 'https://github.com/owner/repo/releases/tag/v3.4');
+    await fireEvent.click(back);
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: 'View run-1' })));
+    expect(server.mutations).toEqual([]);
+  });
+  it.each([['owner/repo', '../x', 'https://api.github.com/repos/owner/repo/releases/latest'],
+    ['owner/repo', 'v3', 'https://outside.test/'], ['../repo', 'v3', 'https://api.github.com/repos/../repo/releases/latest']])(
+    'REQ-OPERATOR-086: an unverified release source for %s %s cannot create links', async (repository, tag, source) => {
+      server.detail = { ...server.detail, result: { repository, tag, source, status: 'brief', summary: 'Read only', quote: 'Safe' } };
+      await open();
+      await fireEvent.click(await screen.findByRole('button', { name: 'View run-1' }));
+      expect(await screen.findByText('Read only')).toBeVisible();
+      expect(screen.queryByRole('link', { name: 'Open release notes' })).toBeNull();
+    });
   it('AC1/8: keeps segments and nested navigation in the existing dialog without preparing work on opening', async () => {
     await review();
     expect(screen.getByRole('tab', { name: 'My Operators' }).getAttribute('aria-selected')).toBe('true');

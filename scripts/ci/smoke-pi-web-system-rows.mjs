@@ -4601,7 +4601,7 @@ const fontPaths = new Set((await readdir(new URL('../../web-ui/public/fonts/', i
   .filter(name => name === 'mono.css' || /\.(ttf|woff2)$/.test(name)).map(name => '/fonts/' + name));
 
 // Bundle the real frontend with the locked UI toolchain before the browser watchdog starts.
-async function analyticsAssets() {
+async function dashboardAssets() {
   const ui = new URL('../../web-ui/', import.meta.url);
   const { build } = await import(resolveImport('vite', new URL('package.json', ui).href));
   const base = '/analytics-fixture/';
@@ -4609,19 +4609,24 @@ async function analyticsAssets() {
     root: fileURLToPath(ui), base, logLevel: 'warn',
     // The test entry lives outside web-ui, but uses its existing DOM queries.
     resolve: { dedupe: ['@solidjs/testing-library'] },
-    build: { write: false, rolldownOptions: { input: fileURLToPath(new URL('./smoke-pi-web-analytics.mjs', import.meta.url)) } },
+    build: { write: false, rolldownOptions: { input: {
+      analytics: fileURLToPath(new URL('./smoke-pi-web-analytics.mjs', import.meta.url)),
+      operators: fileURLToPath(new URL('./smoke-pi-web-operators.mjs', import.meta.url)),
+    } } },
   });
-  const entry = output.find(file => file.type === 'chunk' && file.isEntry);
-  assert.ok(entry, 'Analytics browser test entry');
   const files = new Map(output.map(file => [base + file.fileName, file.type === 'chunk' ? file.code : file.source]));
-  files.set('/admin/analytics', `<!doctype html><html lang="en"><meta charset="utf-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
-    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'none'; style-src 'self' 'unsafe-inline'">
-    <link rel="stylesheet" href="/fonts/mono.css"><div id="root"></div>
-    <script type="module" src="${base}${entry.fileName}"></script></html>`);
+  for (const [name, path] of [['analytics', '/admin/analytics'], ['operators', '/operators']]) {
+    const entry = output.find(file => file.type === 'chunk' && file.isEntry && file.name === name);
+    assert.ok(entry, `${name} browser test entry`);
+    files.set(path, `<!doctype html><html lang="en"><meta charset="utf-8">
+      <meta name="viewport" content="width=device-width, initial-scale=1">
+      <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'none'; style-src 'self' 'unsafe-inline'">
+      <link rel="stylesheet" href="/fonts/mono.css"><div id="root"></div>
+      <script type="module" src="${base}${entry.fileName}"></script></html>`);
+  }
   return files;
 }
-const analyticsFiles = qualifying ? new Map() : await analyticsAssets();
+const dashboardFiles = qualifying ? new Map() : await dashboardAssets();
 
 let reportResult;
 const browserResult = new Promise(resolve => { reportResult = resolve; });
@@ -4666,9 +4671,9 @@ const server = createServer(async (req, res) => {
     return;
   }
   const { pathname, searchParams } = new URL(req.url, 'http://fixture');
-  if (req.method === 'GET' && analyticsFiles.has(pathname)) {
-    const type = pathname === '/admin/analytics' ? 'text/html; charset=utf-8' : mime[extname(pathname)];
-    res.writeHead(200, { 'content-type': type ?? 'application/octet-stream' }).end(analyticsFiles.get(pathname));
+  if (req.method === 'GET' && dashboardFiles.has(pathname)) {
+    const type = pathname === '/admin/analytics' || pathname === '/operators' ? 'text/html; charset=utf-8' : mime[extname(pathname)];
+    res.writeHead(200, { 'content-type': type ?? 'application/octet-stream' }).end(dashboardFiles.get(pathname));
     return;
   }
   const prefix = pathname.startsWith(attachment) ? attachment : undefined;
@@ -5074,6 +5079,44 @@ async function verifyAnalyticsLayout(page, send) {
   }
 }
 
+async function verifyOperatorLayouts(page, send) {
+  const frame = `document.getElementById('operator-check')`;
+  const directory = process.env.CI_PI_WEB_COMPOSER_SCREENSHOTS;
+  if (directory) await mkdir(join(directory, 'operators'), { recursive: true });
+  for (const [width, height] of [[1024, 940], [390, 844], [320, 540]]) {
+    let step = 'mount';
+    try {
+      await send('Emulation.setTouchEmulationEnabled', { enabled: width <= 640 });
+      await page(`(async () => {
+        const viewport = document.createElement('iframe');
+        viewport.id = 'operator-check';
+        viewport.style.cssText = 'position:fixed;inset:0;border:0;width:${width}px;height:${height}px;z-index:2147483647';
+        viewport.src = '/operators';
+        await new Promise(resolve => { viewport.onload = resolve; document.body.append(viewport); });
+        viewport.contentWindow.focus();
+      })()`);
+      for (step of ['runs', 'catalog', 'access', 'configure', 'installed', 'create', 'import', 'tested', 'submit', 'result', 'diagnostics', 'review', 'audience']) {
+        const key = step === 'catalog' ? 'ArrowRight' : step === 'review' ? 'Escape' : null;
+        if (key) for (const type of ['rawKeyDown', 'keyUp']) {
+          await send('Input.dispatchKeyEvent', { type, key, code: key, windowsVirtualKeyCode: key === 'Escape' ? 27 : 39 });
+        }
+        await page(`${frame}.contentWindow.operators('${step}')`);
+        if (directory && width > 320) {
+          const { data } = await send('Page.captureScreenshot', { format: 'png', captureBeyondViewport: true,
+            clip: { x: 0, y: 0, width, height, scale: 1 } });
+          await writeFile(join(directory, 'operators', `${width}-${step}.png`), Buffer.from(data, 'base64'));
+        }
+      }
+      console.log(`Operators ${width}×${height}: Catalog, activation, private copies, Runs, review and audience passed`);
+    } catch (error) {
+      throw Error(`Operators ${width}×${height} ${step}: ${error.message}`, { cause: error });
+    } finally {
+      await page(`${frame}?.remove()`);
+      await send('Emulation.setTouchEmulationEnabled', { enabled: false });
+    }
+  }
+}
+
 // Exercise Pi's actual SGR backgrounds through the pinned xterm DOM renderer.
 async function verifyClassicTheme(page) {
   const { classicTheme } = await import('../../image/pi-classic-theme.mjs');
@@ -5219,7 +5262,10 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
     await send('Emulation.setTouchEmulationEnabled', { enabled: false });
     await send('Emulation.clearDeviceMetricsOverride');
   }
-  if (!qualifying) await runSeparately('Analytics report layout', () => verifyAnalyticsLayout(page, send), 25_000);
+  if (!qualifying) {
+    await runSeparately('Analytics report layout', () => verifyAnalyticsLayout(page, send), 25_000);
+    await runSeparately('Operator layouts', () => verifyOperatorLayouts(page, send), 25_000);
+  }
   const until = async (label, read, accepts, timeoutMs = 6000) => {
     const expires = Date.now() + timeoutMs;
     let last;

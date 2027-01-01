@@ -2,11 +2,13 @@ import { For, Show, createEffect, createSignal, createUniqueId, onCleanup, onSet
 import { createRequest } from '../hooks/createRequest';
 import OperatorImport from './OperatorImport';
 import OperatorCreate from './OperatorCreate';
+import OperatorActivityResult from './OperatorActivityResult';
 import OperatorSubmission from './OperatorSubmission';
-import { mdiAutoFix, mdiChevronDown, mdiChevronLeft, mdiMagnify } from '@mdi/js';
+import { mdiChevronDown, mdiChevronLeft, mdiCogOutline, mdiMagnify, mdiPlay, mdiPlus, mdiRefresh, mdiSourceBranch, mdiTagOutline } from '@mdi/js';
+import { formatOperatorTime } from '../lib/operator-time';
 import Icon from './Icon';
 import { formatRunInterval, runSettingsHelp, runSettingsSaved } from './OperatorRunSettings';
-import { activateApplicationRuns, deactivateApplicationRuns } from '../api/operator-activities';
+import { activateApplicationRuns, deactivateApplicationRuns, getOperatorActivity } from '../api/operator-activities';
 import OperatorApplicationFields from './OperatorApplicationFields';
 import OperatorRecovery from './OperatorRecovery';
 import OperatorActivityPages from './OperatorActivityPages';
@@ -108,7 +110,7 @@ const Scheduling: Component<{ item: InstalledOperator; blocked: boolean; onPendi
   return <section class="operator-scheduling" aria-label="Automatic runs">
     <div class="operator-dropdown-heading"><span>Automatic runs: {props.item.automaticRuns ? 'saved on' : 'off'}</span>
       <Show when={props.item.canManage}><button type="button" disabled={props.blocked} aria-expanded={expanded() ? 'true' : 'false'} aria-controls={configId}
-        onClick={() => setExpanded(value => !value)}>Configure</button></Show>
+        onClick={() => setExpanded(value => !value)}><Icon path={mdiCogOutline} size={16} aria-hidden="true" />Configure</button></Show>
     </div>
     <Show when={!props.item.canManage}><p>Management permission required to change scheduling.</p></Show>
     <Show when={props.item.canManage && expanded()}><form id={configId} class="operator-scheduling-fields"
@@ -171,7 +173,7 @@ const PersonalSettings: Component<SettingsProps & { configure?: boolean }> = pro
     <div class="operator-dropdown-heading">
       <Show when={props.item.application?.configurationSchema}>
         <button type="button" aria-expanded={expanded() ? 'true' : 'false'} aria-controls={id} disabled={props.blocked}
-          onClick={() => setExpanded(value => !value)}>Configure</button>
+          onClick={() => setExpanded(value => !value)}><Icon path={mdiCogOutline} size={16} aria-hidden="true" />Configure</button>
       </Show>
       <button type="button" disabled={locked() || !props.item.enabled && (!props.item.approved || !!props.item.restriction
         || !props.item.application || expanded())} onClick={() => void mutate(props.item.enabled ? 'disable' : 'enable')}>
@@ -188,8 +190,8 @@ const PersonalSettings: Component<SettingsProps & { configure?: boolean }> = pro
               <fieldset disabled={locked()}>
                 <OperatorApplicationFields schema={props.item.application!.configurationSchema!} value={configuration()}
                   schedule={props.item.application?.schedule} onChange={setConfiguration} />
-                <small>Saving disables this copy. It won’t start a run or schedule.</small>
-                <button type="submit">Save settings</button>
+                <small class="operator-catalog-note">Saving disables this copy. It won’t start a run or schedule.</small>
+                <button type="submit" class="operator-primary-action">Save settings</button>
               </fieldset>
             </form>
           </Show>
@@ -294,12 +296,40 @@ const ManualRun: Component<Props & { item: InstalledOperator; back: () => void }
   </div>;
 };
 
+/** Inspect only on demand. A reserved ID alone never implies a start, result or absence of effects. */
+const PrivateTest: Component<{ activityId: string; operatorId: string; blocked: boolean; opened: Props['opened'] }> = props => {
+  const [expanded, setExpanded] = createSignal(false);
+  const id = createUniqueId();
+  const { data, loading, failed } = createRequest(() => expanded() ? props.activityId : null, getOperatorActivity);
+  const result = () => {
+    const item = data();
+    return !failed() && item?.activityId === props.activityId && item.operatorId === props.operatorId ? item : undefined;
+  };
+  return <section class="operator-private-test" aria-label="Test run">
+    <div class="operator-dropdown-heading"><span>Created with Codeflare</span>
+      <button type="button" aria-controls={id} aria-expanded={expanded() ? 'true' : 'false'} disabled={props.blocked}
+        onClick={() => setExpanded(value => !value)}>{expanded() ? 'Hide test' : 'Review test'}</button></div>
+    <div hidden={!expanded()} id={id}>
+      <Show when={expanded()}><Show when={!loading()} fallback={<p role="status">Checking test run…</p>}>
+        <Show when={result()} fallback={<p role="alert">Test result unavailable for this version.</p>}>
+          {run => <>
+            <div class="operator-dropdown-heading"><h5>Test run</h5><span class="operator-run-status" data-status={run().executionStatus}>{run().executionStatus}</span></div>
+            <Show when={run().result != null}><OperatorActivityResult result={run().result} /></Show>
+            <button type="button" disabled={props.blocked} onClick={() => props.opened(run().activityId)}>View test run</button>
+          </>}
+        </Show>
+      </Show></Show>
+    </div>
+  </section>;
+};
+
 const OperatorInstalled: Component<Props> = props => {
   const [cursor, setCursor] = createSignal<string | null>(null);
   const [previous, setPrevious] = createSignal<Array<string | null>>([]);
   const [search, setSearch] = createSignal('');
+  const [loadedAt, setLoadedAt] = createSignal<number>();
   const { data: current, loading, failed: error, refetch } = createRequest(() => ({ cursor: cursor(), focus: props.focusId }),
-    value => listOperatorInstallations(value.cursor, value.focus));
+    value => listOperatorInstallations(value.cursor, value.focus), () => setLoadedAt(Date.now()));
   const visible = () => {
     const query = search().trim().toLowerCase();
     return (current()?.items ?? []).filter(item => [item.name, item.installationName, item.repository]
@@ -329,34 +359,35 @@ const OperatorInstalled: Component<Props> = props => {
     <Show when={importing() === 'create'} fallback={<OperatorImport github={!!current()?.canImportGithub && !error()}
       local={!!current()?.canImportLocal && !error()} pending={changePending} close={closeImport} />}>
       <OperatorCreate pending={changePending} close={closeImport} />
-    </Show>}><div ref={inventory} class="operator-dropdown-body">
-    <Show when={!props.focusId} fallback={<div class="operator-dropdown-heading">
-      <button type="button" class="operator-back-action" disabled={pending()} onClick={props.back}>
-        <Icon path={mdiChevronLeft} size={16} aria-hidden="true" />My Operators</button>
-      <button type="button" disabled={pending()} onClick={refresh}>Refresh installations</button>
-    </div>}>
-    <div class="operator-dropdown-heading"><h3>My Operators</h3><button type="button" disabled={pending()} onClick={refresh}>Refresh installations</button></div>
-    <p class="operator-dropdown-muted">Run once when needed. Automatic runs are optional and configured separately.</p>
+    </Show>}><>
+    <Show when={!props.focusId} fallback={<button type="button" class="operator-back-action" disabled={pending()} onClick={props.back}>
+      <Icon path={mdiChevronLeft} size={16} aria-hidden="true" />My Operators</button>}>
     <label class="operator-run-search"><Icon path={mdiMagnify} size={18} aria-hidden="true" /><input type="search" disabled={pending()} aria-label="Find an installed operator" placeholder="Find an installed operator…" value={search()}
       onInput={event => setSearch(event.currentTarget.value)} /></label>
-    <small class="operator-dropdown-muted">Search applies to the current page.</small>
+    <Show when={search() || cursor() || current()?.cursor}><small class="operator-dropdown-muted">Search applies to the current page.</small></Show>
     <Show when={(current()?.canImportGithub || current()?.canImportLocal) && !error()}>
       <div class="operator-import-actions">
         <Show when={current()?.canImportLocal}><button type="button" class="operator-primary-action" ref={createTrigger} disabled={pending() || loading()}
-          onClick={() => { setNotice(''); setImporting('create'); }}><Icon path={mdiAutoFix} size={16} aria-hidden="true" />Create with Codeflare</button></Show>
+          onClick={() => { setNotice(''); setImporting('create'); }}><Icon path={mdiPlus} size={16} aria-hidden="true" />Create with Codeflare</button></Show>
         <button type="button" ref={importTrigger} disabled={pending() || loading()}
-          onClick={() => { setNotice(''); setImporting('import'); }}>Import <Icon path={mdiChevronDown} size={16} aria-hidden="true" /></button></div>
+          onClick={() => { setNotice(''); setImporting('import'); }}><Icon path={mdiChevronDown} size={16} aria-hidden="true" />Import</button></div>
     </Show>
+    <div class="operator-dropdown-heading"><h3 aria-label="My Operators">Installed</h3>
+      <Show when={!loading() && !error()}><small>{visible().length} {visible().length === 1 ? 'operator' : 'operators'} on this page</small></Show>
+    </div>
     </Show>
+    <div ref={inventory} class="operator-dropdown-body">
     <Show when={notice()}><p role="status">{notice()}</p></Show>
     <Show when={!loading()} fallback={<p role="status">Loading installations…</p>}>
       <Show when={!error()} fallback={<div role="alert"><strong>Installations unavailable</strong><p>Readiness cannot be treated as current.</p><button type="button" onClick={refresh}>Retry installations</button></div>}>
         <Show when={visible().length} fallback={<p>{current()?.items.length ? 'No matching installed operators on this page.' : 'No installed operators on this page.'}</p>}>
           <For each={visible()}>{item => <article class="operator-installed-item" aria-label={item.installationName}>
             <header class="operator-installed-header">
+              <Icon path={item.trust === 'github-release' ? mdiSourceBranch : mdiTagOutline} class="operator-catalog-mark" size={17} aria-hidden="true" />
               <div class="operator-installed-identity"><div class="operator-dropdown-heading"><h4>{item.name}</h4><span>{item.version ?? 'Version unavailable'}</span></div>
-                <p>{item.installationName}</p><Show when={item.repository}><p>{item.repository}</p></Show>
-                <p><Show when={item.origin}><span>{item.origin === 'catalog' ? 'Catalog' : item.origin === 'private' ? 'Private' : 'Shared'}</span> · </Show>{!item.approved ? 'Approval required' : !item.enabled ? 'Disabled' : 'Enabled'}</p>
+                <div class="operator-copy-context"><Show when={item.origin}><span>{item.origin === 'catalog' ? 'Catalog' : item.origin === 'private' ? 'Private' : 'Shared'}</span></Show>
+                  <Show when={item.installationName !== item.name}><span>{item.installationName}</span></Show><Show when={item.repository}><span>{item.repository}</span></Show></div>
+                <p class="operator-copy-status" data-enabled={!!(item.approved && item.enabled && !item.restriction)}>{!item.approved ? 'Approval required' : !item.enabled ? 'Disabled' : 'Enabled'}</p>
                 <Show when={item.trust === 'local-build'}><small>Local build · Publisher not verified</small></Show>
                 <Show when={item.trust === 'github-release'}><small>Verified GitHub release · {item.repositoryUrl}</small></Show>
                 <Show when={item.requestedCapabilities?.length}><small>Requests: {item.requestedCapabilities!.map(name => capabilityTitle[name] ?? name).join(', ')}</small></Show>
@@ -364,6 +395,9 @@ const OperatorInstalled: Component<Props> = props => {
               </div>
               <RoleHelp profile={item.profile} />
             </header>
+            <Show when={item.origin === 'private' && item.testActivityId}>{id =>
+              <PrivateTest activityId={id()} operatorId={item.operatorId} blocked={pending()} opened={props.opened} />}
+            </Show>
             <Show when={item.origin === 'private' || item.origin === 'catalog'} fallback={<InstalledSettings item={item} blocked={pending()} onPending={changePending} saved={message => { setNotice(message); void refetch(); }} />}>
               <PersonalSettings item={item} configure={props.focusId === item.id && !notice()} blocked={pending()} onPending={changePending} saved={message => { setNotice(message); void refetch(); }} />
             </Show>
@@ -372,13 +406,13 @@ const OperatorInstalled: Component<Props> = props => {
               <button type="button" disabled={pending()} data-submit={item.id} onClick={() => { setNotice(''); setSubmitting(item); }}>Submit to Catalog</button>
             </Show>
             <footer class="operator-installed-manual" role="group" aria-label="Installed actions">
-              <span>{item.application?.controlVersion === 1 ? 'Review one invocation' : 'Install a compatible release before starting.'}</span>
+              <Show when={item.application?.controlVersion !== 1}><span>Install a compatible release before starting.</span></Show>
               <Show when={item.canManage && item.application?.recovery}><OperatorRecovery
                 installationId={item.id} revision={item.revision} recovery={item.application!.recovery!}
                 blocked={pending()} onPending={changePending} /></Show>
               <Show when={item.application?.controlVersion === 1}>
                 <button type="button" class="operator-primary-action" disabled={pending() || !item.canInvoke || !item.enabled || !item.approved || !!item.restriction}
-                  onClick={() => { if (!pending() && item.canInvoke && item.enabled && item.approved && !item.restriction && item.application?.controlVersion === 1) setSelected(item); }}>Run once</button>
+                  onClick={() => { if (!pending() && item.canInvoke && item.enabled && item.approved && !item.restriction && item.application?.controlVersion === 1) setSelected(item); }}><Icon path={mdiPlay} size={16} aria-hidden="true" />Run once</button>
               </Show>
             </footer>
             <Show when={!item.canInvoke}><small>Invocation permission required. Management access does not grant invocation.</small></Show>
@@ -388,12 +422,16 @@ const OperatorInstalled: Component<Props> = props => {
         <OperatorActivityPages label="Installation pages" hasNewer={previous().length > 0} hasNext={!!current()?.cursor}
           onNewer={() => { if (pending()) return; const values = previous(); setCursor(values[values.length - 1]); setPrevious(values.slice(0, -1)); }}
           onNext={() => { if (pending()) return; setPrevious(values => [...values, cursor()]); setCursor(current()!.cursor); }} />
+        <Show when={!props.focusId}><p class="operator-dropdown-muted">Run once when needed. Automatic runs are optional and configured separately.</p></Show>
         <Show when={current()?.items.some(item => item.canManage)}>
           <footer><a href="/operators">Manage installations</a></footer>
         </Show>
       </Show>
     </Show>
-  </div></Show>}>
+    </div>
+    <div class="operator-dropdown-actions"><small>{error() ? 'Update unavailable' : loadedAt() ? `Updated ${formatOperatorTime(loadedAt()!)}` : 'Waiting for update'}</small>
+      <button type="button" aria-label="Refresh installations" disabled={pending() || loading()} onClick={refresh}><Icon path={mdiRefresh} size={16} aria-hidden="true" />Refresh</button>
+    </div></></Show>}>
     {item => <ManualRun {...props} item={item()} opened={id => { setSelected(undefined); props.opened(id); }} back={() => setSelected(undefined)} />}
   </Show>}>
     {item => <OperatorSubmission item={item()} pending={changePending} close={message => {

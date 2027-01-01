@@ -94,9 +94,9 @@ describe('REQ-OPERATOR-086 AC5/6: current-human installed operator projection', 
     const nobody = { mode: 'nobody', ...grant() };
     Object.assign(f.controls, { permissions: { use: { mode: 'everyone', ...grant() }, createPrivate: nobody,
       schedule: nobody, manageShared: nobody } });
-    Object.assign(f.installed, { personalOwnerKey });
+    Object.assign(f.installed, { personalOwnerKey, testActivityId: 'owner-test' });
     const list = await (await f.request()).json();
-    expect(list).toMatchObject({ items: [{ origin: 'private', canManage: false, canInvoke: true, requestedCapabilities: ['fetch'] }] });
+    expect(list).toMatchObject({ items: [{ origin: 'private', canManage: false, canInvoke: true, requestedCapabilities: ['fetch'], testActivityId: 'owner-test' }] });
     expect(JSON.stringify(list)).not.toContain(personalOwnerKey);
     expect(await (await f.request(`/${f.installed.id}/preview`)).json()).toMatchObject({ revision: f.installed.revision });
     identity.role = 'admin'; identity.email = 'other@example.test';

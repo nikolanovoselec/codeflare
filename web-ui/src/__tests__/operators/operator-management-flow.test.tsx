@@ -39,6 +39,28 @@ describe('REQ-OPERATOR-067: administrator publication', () => {
   const approved = { ...release, name: 'CI watch', tagName: 'v1', approved: true };
   const pin = { ...installation, releaseId: release.id, enabled: true };
   const current = { ...detail(), operator: dispatcher, releases: [approved, { ...release, id: 'release-2', tagName: 'v2' }], installations: [pin] };
+  it('REQ-OPERATOR-046: exposes Access, Catalog and Submissions as distinct administrator destinations with history', async () => {
+    const original = window.location.href;
+    serve = () => json({ items: [], cursor: null });
+    try {
+      render(() => <OperatorManagement isAdmin />);
+      const nav = within(screen.getByRole('navigation', { name: 'Operators navigation' }));
+      const access = nav.getByRole('button', { name: 'Access & Permissions' });
+      await fireEvent.click(access);
+      expect(access).toHaveAttribute('aria-pressed', 'true');
+      expect(window.location.search).toBe('?view=permissions');
+      expect(screen.queryByRole('region', { name: 'Operator catalog' })).toBeNull();
+      await fireEvent.click(nav.getByRole('button', { name: 'Submissions' }));
+      expect(await screen.findByText('No submissions on this page.')).toBeVisible();
+      expect(access).toHaveAttribute('aria-pressed', 'false');
+      window.history.replaceState({}, '', '?view=permissions');
+      window.dispatchEvent(new PopStateEvent('popstate'));
+      await waitFor(() => expect(access).toHaveAttribute('aria-pressed', 'true'));
+      await fireEvent.click(nav.getByRole('link', { name: 'Catalog' }));
+      expect(await screen.findByRole('region', { name: 'Operator catalog' })).toBeVisible();
+      expect(nav.getByRole('link', { name: 'Catalog' })).toHaveAttribute('aria-current', 'page');
+    } finally { window.history.replaceState({}, '', original); }
+  });
   it('REQ-OPERATOR-045/046: reviews submissions separately from audience publication', async () => {
     const decisions: unknown[] = [];
     const item = { id: 'submission-1', operatorId: 'catalog-1', operatorRevision: 1, controlsRevision: 7,
@@ -502,9 +524,11 @@ describe('REQ-OPERATOR-049: management decisions and recovery', () => {
     const permissions = { use: denied, createPrivate: denied, schedule: denied, manageShared: { mode: 'selected', ...grant } };
     const controls = { revision: 3, managers: grant, permissions, ceiling: { capabilities: ['fetch'], resourceProfileIds: [] } };
     let saved: unknown;
-    serve = (url, init) => {
+    let confirm!: () => void;
+    const pending = new Promise<void>(resolve => { confirm = resolve; });
+    serve = async (url, init) => {
       if (url.pathname.endsWith('/access')) {
-        if (init?.method === 'POST') saved = JSON.parse(String(init.body));
+        if (init?.method === 'POST') { saved = JSON.parse(String(init.body)); await pending; }
         return json(controls);
       }
       return json({ items: [], cursor: null });
@@ -522,6 +546,12 @@ describe('REQ-OPERATOR-049: management decisions and recovery', () => {
     expect(screen.getByRole('combobox', { name: 'Manage shared operators' })).toHaveValue('selected');
     fireEvent.click(screen.getByRole('button', { name: 'Save management access' }));
     await waitFor(() => expect(saved).toMatchObject({ permissions: { ...permissions, use: { ...denied, mode: 'everyone' } } }));
+    const sections = within(screen.getByRole('navigation', { name: 'Operators navigation' }));
+    expect(sections.getByRole('button', { name: 'Submissions' })).toBeDisabled();
+    await fireEvent.click(sections.getByRole('link', { name: 'Catalog' }));
+    expect(use).toBeVisible();
+    confirm();
+    await waitFor(() => expect(sections.getByRole('button', { name: 'Submissions' })).toBeEnabled());
   });
   it('allows admin delegation through the Environment-owned global controls contract', async () => {
     const controls = { revision: 1, managers: grant, ceiling: { capabilities: ['fetch'], resourceProfileIds: [] } };

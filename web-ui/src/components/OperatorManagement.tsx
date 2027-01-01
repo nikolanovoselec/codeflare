@@ -79,7 +79,7 @@ const OperatorManagement: Component<OperatorManagementProps> = (props) => {
   const initialInvocation = params.get('invoke') ?? '';
   const [invocationId, setInvocationId] = createSignal(initialInvocation);
   const [activityView, setActivityView] = createSignal(props.canUse !== false && (params.get('view') === 'activity' || !!initialInvocation));
-  const [accessOpen, setAccessOpen] = createSignal(params.get('view') === 'permissions');
+  const [accessOpen, setAccessOpen] = createSignal(!!props.isAdmin && params.get('view') === 'permissions');
   const [submissions, setSubmissions] = createSignal(props.isAdmin && params.get('view') === 'submissions');
   const initialQuery = { query: params.get('query') ?? '',
     cursor: params.get('cursor') ?? '', profile: params.get('profile') ?? '', state: params.get('state') ?? '' };
@@ -148,8 +148,9 @@ const OperatorManagement: Component<OperatorManagementProps> = (props) => {
     setSelected(url.searchParams.get('operator') ?? '');
     const invoke = url.searchParams.get('invoke') ?? '';
     setInvocationId(invoke);
+    setAccessOpen(!!props.isAdmin && url.searchParams.get('view') === 'permissions');
     setSubmissions(props.isAdmin && url.searchParams.get('view') === 'submissions');
-    setActivityView(url.searchParams.get('view') === 'activity' || !!invoke);
+    setActivityView(props.canUse !== false && (url.searchParams.get('view') === 'activity' || !!invoke));
     const filters = { query: url.searchParams.get('query') ?? '', cursor: url.searchParams.get('cursor') ?? '',
       profile: url.searchParams.get('profile') ?? '', state: url.searchParams.get('state') ?? '' };
     setQuery(filters);
@@ -189,8 +190,9 @@ const OperatorManagement: Component<OperatorManagementProps> = (props) => {
     try { const value = await api.getManagementChoices(); if (active) { setChoices(value); setChoicesError(false); } }
     catch { if (active) { setChoices(undefined); setChoicesError(true); } }
   }
-  createEffect(() => activityView() || submissions() ? null : query(), filters => { if (filters) void loadCatalog({ ...filters }); });
-  createEffect(() => activityView() || submissions() ? null : selected(), id => { if (id !== null) void loadDetail(id, true); });
+  const catalogVisible = () => !activityView() && !submissions() && !accessOpen();
+  createEffect(() => catalogVisible() ? query() : null, filters => { if (filters) void loadCatalog({ ...filters }); });
+  createEffect(() => catalogVisible() ? selected() : null, id => { if (id !== null) void loadDetail(id, true); });
   async function refresh() {
     const [catalog, current] = await Promise.all([loadCatalog(query()), loadDetail(selected()), loadChoices()]);
     if (active && catalog && current) { setStale(false); setError(''); }
@@ -238,40 +240,37 @@ const OperatorManagement: Component<OperatorManagementProps> = (props) => {
     window.history.pushState({}, '', url);
     setInvocationId(id); setActivityView(true); setSelected('');
   };
-  const showSection = (event: MouseEvent, activity: boolean, reviews = false) => {
+  const showSection = (event: MouseEvent, view: 'activity' | 'permissions' | 'submissions' | 'catalog') => {
     if (recoveryPending() || busy()) { event.preventDefault(); return; }
     if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     event.preventDefault();
-    cancelSearch(); setActivityView(activity); setSubmissions(reviews); setSelected(''); setInvocationId(''); setRegistering(false); setPat('');
-    if (!activity && !reviews) {
+    cancelSearch(); setActivityView(view === 'activity'); setSubmissions(view === 'submissions'); setAccessOpen(view === 'permissions');
+    setSelected(''); setInvocationId(''); setRegistering(false); setPat('');
+    if (view === 'catalog') {
       setQuery({ query: '', cursor: '', profile: '', state: '' });
       setSearch('');
     }
     const url = new URL(window.location.href);
-    url.search = activity ? '?view=activity' : reviews ? '?view=submissions' : '';
+    url.search = view === 'catalog' ? '' : `?view=${view}`;
     window.history.pushState({}, '', url);
   };
 
   return <div class={['operator-management', { 'is-embedded': props.isAdmin }]} role={props.isAdmin ? undefined : 'main'}>
     <div class="admin-page">
       <header class="admin-page-header"><div><h1 ref={heading} tabindex="-1">Operators</h1>
-        <p class="admin-help-text">Choose a verified operator. Installing a version does not enable new runs.</p></div>
-        <nav class="operator-actions" aria-label="Operators navigation"><Show when={!props.isAdmin}><a href="/app">Back to workspace</a></Show>
-          <a href="/operators" aria-current={!activityView() && !submissions() ? 'page' : undefined} onClick={event => showSection(event, false)}>Catalog</a>
-          <Show when={props.isAdmin}><button type="button" class="admin-secondary-button" aria-pressed={submissions() ? 'true' : 'false'} disabled={busy() || recoveryPending()}
-            onClick={event => showSection(event, false, true)}>Submissions</button></Show>
-          <Show when={props.canUse !== false}><a href="/operators?view=activity" aria-current={activityView() ? 'page' : undefined} onClick={event => showSection(event, true)}>My activity</a></Show></nav>
+        <Show when={catalogVisible()}><p class="admin-help-text">Choose a verified operator. Installing a version does not enable new runs.</p></Show></div>
+        <nav class="operator-sections" aria-label="Operators navigation"><Show when={!props.isAdmin}><a href="/app">Back to workspace</a></Show>
+          <Show when={props.isAdmin}><button type="button" aria-pressed={accessOpen() ? 'true' : 'false'} disabled={busy() || recoveryPending()}
+            onClick={event => showSection(event, 'permissions')}>Access &amp; Permissions</button></Show>
+          <a href="/operators" aria-current={catalogVisible() ? 'page' : undefined} onClick={event => showSection(event, 'catalog')}>Catalog</a>
+          <Show when={props.isAdmin}><button type="button" aria-pressed={submissions() ? 'true' : 'false'} disabled={busy() || recoveryPending()}
+            onClick={event => showSection(event, 'submissions')}>Submissions</button></Show>
+          <Show when={props.canUse !== false}><a href="/operators?view=activity" aria-current={activityView() ? 'page' : undefined} onClick={event => showSection(event, 'activity')}>My activity</a></Show></nav>
       </header>
+      <Show when={!props.isAdmin || !accessOpen()} fallback={<section class="admin-panel operator-panel"><ManagementAccessPanel pending={setBusy} /></section>}>
       <Show when={!props.isAdmin || !submissions()} fallback={<OperatorSubmissions choices={choices()} busy={busy()} setBusy={setBusy} />}>
-      <Show when={!activityView()} fallback={<OperatorManagementActivity installationId={invocationId() || undefined} onBackToCatalog={event => showSection(event, false)} />}>
+      <Show when={!activityView()} fallback={<OperatorManagementActivity installationId={invocationId() || undefined} onBackToCatalog={event => showSection(event, 'catalog')} />}>
       {feedback('')}
-      <Show when={props.isAdmin && !selected()}>
-        <details class="admin-panel operator-global-access" open={params.get('view') === 'permissions'}
-          onToggle={event => { if (event.currentTarget.open) setAccessOpen(true); }}>
-          <summary>Access &amp; Permissions</summary>
-          <Show when={accessOpen()}><ManagementAccessPanel /></Show>
-        </details>
-      </Show>
       <Show when={choicesError() && !catalogError()}><p role="alert" class="operator-message">Identity choices and limits are unavailable. <a href="/admin/environment/access">Manage identities in Environment</a> or <button type="button" class="admin-secondary-button" onClick={() => void loadChoices()}>Retry choices</button>.</p></Show>
       <Show when={!selected()} fallback={<>
         <button class="admin-secondary-button" disabled={busy() || recoveryPending()} onClick={() => navigate('')}>Back to catalog</button>
@@ -343,6 +342,7 @@ const OperatorManagement: Component<OperatorManagementProps> = (props) => {
           </section>
         </Show>
 
+      </Show>
       </Show>
       </Show>
       </Show>
@@ -969,7 +969,7 @@ const permissionFields = [
   ['manageShared', 'Manage shared operators', 'Manage only assigned operators. This does not grant permission to run or publish them.'],
 ] as const;
 
-export const ManagementAccessPanel: Component = () => {
+export const ManagementAccessPanel: Component<{ pending?: (saving: boolean) => void }> = props => {
   const [choices, setChoices] = createSignal<api.ManagementChoices>();
   const [current, setCurrent] = createSignal<api.ManagementAccess>();
   const [permissions, setPermissions] = createSignal<api.OperatorPermissions>();
@@ -1006,7 +1006,7 @@ export const ManagementAccessPanel: Component = () => {
   onSettled(() => { void load(); });
   async function save() {
     if (busy() || stale() || !current() || !validCompiler() || !validSourceBytes(sourceResponseBytes(), api.MAX_SOURCE_RESPONSE_BYTES)) return;
-    setBusy(true); setError(''); setNotice('');
+    setBusy(true); props.pending?.(true); setError(''); setNotice('');
     try {
       const shared = permissions()?.manageShared;
       const value = await api.saveManagementAccess({ revision: current()!.revision, permissions: permissions(), capabilityLimits: limits(),
@@ -1016,7 +1016,7 @@ export const ManagementAccessPanel: Component = () => {
           ...(sourceResponseBytes() !== undefined ? { sourceResponseBytes: sourceResponseBytes() } : {}) } });
       if (active) { populate(value); setNotice('Management access saved. Operator ownership and invocation grants remain separate.'); }
     } catch (cause) { if (active) { setError(failure(cause, true)); setStale(true); } }
-    finally { if (active) setBusy(false); }
+    finally { props.pending?.(false); if (active) setBusy(false); }
   }
   return <section class="operator-access-content" aria-label="Operator eligibility and limits">
     <p class="admin-help-text">Everyone means eligible signed-in users. Each permission is independent. Administrators can always manage shared operators.</p>

@@ -1,4 +1,6 @@
 import { For, Show } from 'solid-js';
+import { mdiArrowRight, mdiTagOutline } from '@mdi/js';
+import Icon from './Icon';
 
 const record = (value: unknown): Record<string, unknown> | null =>
   value !== null && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : null;
@@ -11,12 +13,27 @@ const assessmentText = (value: unknown): string | null => typeof value === 'stri
     return code >= 32 && code !== 127 || code === 9 || code === 10 || code === 13;
   }) ? value : null;
 const repositoryPath = (value: unknown): string | null => typeof value === 'string' && value.length <= 201
-  && /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(value) ? value : null;
+  && /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(value)
+  && value.split('/').every(part => part !== '.' && part !== '..') ? value : null;
 
 /** Present only understood, bounded report fields; never stringify an opaque result payload. */
 export default function OperatorActivityResult(props: { result: unknown }) {
   const data = record(props.result);
   if (!data) return <p>Result format unavailable. Check the activity status before acting.</p>;
+  const repository = repositoryPath(data.repository);
+  const tag = readable(data.tag);
+  if ((data.status === 'brief' || data.status === 'no-notes') && repository && tag && /^[a-zA-Z0-9][a-zA-Z0-9._+-]{0,127}$/.test(tag)
+    && data.source === `https://api.github.com/repos/${repository}/releases/latest`
+    && (data.status === 'no-notes' ? data.summary === '' && data.quote === '' : readable(data.summary) && assessmentText(data.quote))) {
+    return <article class="operator-result-item operator-release-result">
+      <div class="operator-dropdown-heading"><h5>{repository} · {tag}</h5><Icon path={mdiTagOutline} size={16} aria-hidden="true" /></div>
+      <Show when={data.status === 'brief'} fallback={<p>No release notes reported.</p>}>
+        <p>{readable(data.summary)}</p><blockquote>{assessmentText(data.quote)}</blockquote>
+      </Show>
+      <a href={`https://github.com/${repository}/releases/tag/${encodeURIComponent(tag)}`} target="_blank" rel="noopener noreferrer">
+        Open release notes<Icon path={mdiArrowRight} size={16} aria-hidden="true" /></a>
+    </article>;
+  }
   if (readable(data.repository) && Array.isArray(data.results) && data.results.length <= 1024) {
     return <div class="operator-activity-reports">
       <h4>Pull request outcomes</h4><Show when={repositoryPath(data.repository)}><p>Repository: {repositoryPath(data.repository)}</p></Show>
@@ -24,7 +41,6 @@ export default function OperatorActivityResult(props: { result: unknown }) {
         <For each={data.results}>{value => {
           const item = record(value);
           const number = typeof item?.pullRequest === 'number' && Number.isSafeInteger(item.pullRequest) && item.pullRequest > 0 ? item.pullRequest : null;
-          const repository = repositoryPath(data.repository);
           const prUrl = repository && number ? `https://github.com/${repository}/pull/${number}` : null;
           return <article class="operator-result-item">
             <h5><Show when={prUrl} fallback={number ? `PR #${number}` : unavailableEvidence}>

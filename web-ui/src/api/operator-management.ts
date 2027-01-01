@@ -187,7 +187,7 @@ function activityRequest<T>(suffix: string, schema: z.ZodType<T>, body?: unknown
     { credentials: 'same-origin', schema });
 }
 export const getOwnedActivities = () => activityRequest('', z.object({ items: z.array(operatorActivitySummarySchema).max(100) }));
-const installedOperatorSchema = z.strictObject({ id, operatorId: id, name: z.string().max(256),
+const installedOperatorSchema = z.strictObject({ id, operatorId: id, name: z.string().max(256), testActivityId: id.optional(),
   origin: z.enum(['private', 'shared', 'catalog']).optional(), requestedCapabilities: z.array(z.string().max(128)).max(32).optional(),
   trust: z.enum(['local-build', 'github-release']).optional(), repositoryUrl: z.string().max(2048).optional(),
   restriction: z.enum(['inference', 'R2 storage', 'GitHub writes', 'MCP Portal tools', 'network requests']).optional(),

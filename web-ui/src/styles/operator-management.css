@@ -120,9 +120,24 @@
 .operator-actions { margin-block: var(--space-4); }
 .operator-actions > a { display: inline-flex; align-items: center; }
 .operator-actions > a[aria-current='page'] { color: var(--color-text-primary); font-weight: var(--font-semibold); text-decoration: underline; text-underline-offset: 5px; }
-.operator-global-access { margin-top: var(--space-6); }
-.operator-global-access > summary { min-height: 44px; padding: var(--space-4); font-weight: var(--font-semibold); cursor: pointer; }
-.operator-global-access[open] > summary { border-bottom: 1px solid var(--color-border-subtle); }
+.operator-management .admin-page-header:has(.operator-sections) { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-3); }
+.operator-sections { display: flex; flex-wrap: wrap; gap: 0 var(--space-2); border-bottom: 1px solid var(--color-border-default); }
+.operator-management .operator-sections :is(a, button) { display: inline-flex; align-items: center; justify-content: center;
+  min-width: 0; min-height: 44px; padding: var(--space-2) var(--space-3); border: 0; border-bottom: 2px solid transparent;
+  text-decoration: none; cursor: pointer; font: inherit; font-size: var(--text-sm); font-weight: var(--font-semibold);
+  color: var(--color-text-secondary); background: transparent; }
+.operator-sections :is(a, button):hover:not(:disabled) { background: var(--color-bg-muted); }
+.operator-management .operator-sections :is([aria-pressed="true"], [aria-current="page"]) { color: var(--color-accent); border-color: var(--color-accent); }
+.operator-sections button:disabled { opacity: .55; cursor: not-allowed; }
+.operator-submissions > article { gap: var(--space-3); }
+.operator-submissions > article :is(h3, p) { margin: 0; }
+.operator-submissions > article > .operator-actions { padding-top: var(--space-4); border-top: 1px solid var(--color-border-default); }
+.operator-submissions > article > .operator-actions button { display: inline-flex; align-items: center; justify-content: center; gap: var(--space-2); }
+@media (max-width: 640px) {
+  .operator-management .operator-sections :is(a, button) { flex: 1 1 40%; padding-inline: var(--space-1); }
+  .operator-submissions > article { padding: var(--space-3); }
+  .operator-submissions .operator-publication-version { gap: var(--space-2); }
+}
 .operator-access-content { padding: var(--space-4); }
 .operator-access-content > p { margin: 0; color: var(--color-text-secondary); line-height: 1.5; }
 .operator-access-content .operator-choice-list { margin-top: var(--space-4); }

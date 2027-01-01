@@ -1,5 +1,5 @@
 import { For, Show, createSignal, type Component } from 'solid-js';
-import { mdiCheckCircleOutline, mdiTagOutline } from '@mdi/js';
+import { mdiCheck, mdiCheckCircleOutline, mdiTagOutline } from '@mdi/js';
 import { listSubmissions, reviewSubmission, type ManagementChoices, type SubmissionReview } from '../api/operator-management';
 import { createRequest } from '../hooks/createRequest';
 import Icon from './Icon';
@@ -71,7 +71,7 @@ const OperatorSubmissions: Component<{ choices?: ManagementChoices; busy: boolea
               <div class="operator-actions"><button type="button" class="admin-secondary-button" disabled={locked() || !feedback().trim()}
                 onClick={() => decide(item, feedback())}>Request changes</button>
                 <button type="button" class="admin-primary-button" disabled={locked() || !item.valid || !!feedback().trim()}
-                  onClick={() => decide(item)}>Approve {item.version}</button></div>
+                  onClick={() => decide(item)}><Icon path={mdiCheck} size={16} aria-hidden="true" />Approve {item.version}</button></div>
             </Show>
             <Show when={item.status === 'approved' && (item.valid || item.publication)}>
               <OperatorPublication detail={detail} choices={item.valid ? props.choices : undefined} locked={locked()} perform={perform} />

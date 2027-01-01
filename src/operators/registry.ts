@@ -597,6 +597,7 @@ export class OperatorRegistry extends DurableObject<{ ENCRYPTION_KEY?: string; O
       CREATE TABLE IF NOT EXISTS operator_package_checks (release_id TEXT PRIMARY KEY, fingerprint TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS operator_agent_requests (bucket TEXT NOT NULL, session_id TEXT NOT NULL,
         data TEXT NOT NULL, PRIMARY KEY(bucket, session_id));
+      CREATE INDEX IF NOT EXISTS operator_agent_installation ON operator_agent_requests(json_extract(data, '$.installationId'));
       CREATE TABLE IF NOT EXISTS operator_submissions (id TEXT PRIMARY KEY, operator_id TEXT NOT NULL, data TEXT NOT NULL);
       CREATE INDEX IF NOT EXISTS operator_submissions_source ON operator_submissions(operator_id);
       CREATE TABLE IF NOT EXISTS operator_publications (operator_id TEXT NOT NULL, release_id TEXT NOT NULL,
@@ -1243,7 +1244,7 @@ export class OperatorRegistry extends DurableObject<{ ENCRYPTION_KEY?: string; O
   /** REQ-OPERATOR-086 AC2/5: page installation identities after current-human ACL selection. */
   async listManagementInstallationPage(query: Pick<ManagementCatalogQuery,
     'email' | 'issuer' | 'groups' | 'platformAdmin' | 'managersEligible' | 'cursor' | 'profile' | 'useEligible'>
-    & { ownerKey?: string }): Promise<{ items: ManagementInstallation[]; cursor: string | null }> {
+    & { ownerKey?: string }): Promise<{ items: (ManagementInstallation & { testActivityId?: string })[]; cursor: string | null }> {
     this.managementSchema();
     const params: string[] = [];
     const clauses: string[] = [];
@@ -1278,7 +1279,20 @@ export class OperatorRegistry extends DurableObject<{ ENCRYPTION_KEY?: string; O
     clauses.push(`(${visible.join(' OR ')})`, 'i.id>?'); params.push(query.cursor ?? '');
     const rows = this.ctx.storage.sql.exec<{ data: string }>(
       `SELECT i.data FROM operator_installations i WHERE ${clauses.join(' AND ')} ORDER BY i.id LIMIT 6`, ...params).toArray();
-    const items = rows.slice(0, 5).map(row => this.parseManagementInstallation(row.data));
+    const items = rows.slice(0, 5).map(row => {
+      const item = this.parseManagementInstallation(row.data);
+      if (!query.ownerKey || item.personalOwnerKey !== query.ownerKey || item.catalog || !item.enabled || !item.releaseId) return item;
+      // A reservation is a pointer, not evidence that the test started or passed. Never return the grant.
+      const test = this.ctx.storage.sql.exec<{ activityId: string | null }>(`
+        SELECT json_extract(a.data, '$.activityId') AS activityId FROM operator_agent_requests a
+        JOIN operator_releases r ON r.id=? AND r.operator_id=?
+        WHERE json_extract(a.data, '$.installationId')=? AND json_extract(a.data, '$.ownerKey')=?
+          AND json_extract(a.data, '$.revision')=? AND json_extract(a.data, '$.controlsRevision')=?
+          AND json_extract(a.data, '$.expiresAt')>? AND json_extract(a.data, '$.scope.through')='test'
+          AND json_extract(a.data, '$.build')=json_extract(r.data, '$.manifestDigest') || '.' || json_extract(r.data, '$.bundleDigest')
+        LIMIT 1`, item.releaseId, item.operatorId, item.id, query.ownerKey, item.revision, this.managementControls().revision, Date.now()).toArray()[0];
+      return test?.activityId ? { ...item, testActivityId: test.activityId } : item;
+    });
     return { items, cursor: rows.length > 5 ? items[items.length - 1].id : null };
   }
 
