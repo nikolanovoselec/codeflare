@@ -140,7 +140,7 @@ describe('shared agent seed compiler', () => {
           assert.ok(!skills.some(skill => skill.name === 'hermes-memory'));
         }
         for (const query of ['shellcheck', 'ShellCheck', 'actionlint', 'lint GitHub Actions workflows', 'local lint', 'Vitest', 'Node tests', 'syntax check',
-          'parse YAML', 'parse JSON', 'shell-syntax', 'ts-syntax', 'oxlint', 'eslint', 'prettier', 'biome check', 'lock-consistency', 'pi-preseed', 'node-test']) {
+          'parse YAML', 'parse JSON', 'shell-syntax', 'ts-syntax', 'oxlint', 'eslint', 'prettier', 'biome check', 'lock-consistency', 'pi-preseed', 'node-test', 'operator-build']) {
           assert.deepEqual(recommend(query)?.nextAction, {
             action: 'read-skill', path: join(root, 'skills/safe-local-checks/SKILL.md'),
           }, `${mode}: ${query}`);

@@ -43,6 +43,7 @@ function usage() {
     '  safe-local-check.mjs shellcheck <file...>',
     '  safe-local-check.mjs actionlint <workflow...>',
     '  safe-local-check.mjs node-test [--tail=N] <file...>',
+    '  safe-local-check.mjs operator-build <tested-source-sha256>',
     '  safe-local-check.mjs vitest [--tail=N] [--node-suite] <file>',
     '  safe-local-check.mjs lock-consistency [package-lock.json...]',
     '  safe-local-check.mjs pi-preseed',
@@ -514,6 +515,12 @@ async function main() {
   if (mode === 'ts-syntax') return checkTsSyntax(args);
   if (mode === 'shell-syntax') return checkShellSyntax(args);
   if (mode === 'shellcheck' || mode === 'actionlint') return lintNamedFiles(mode, args);
+  if (mode === 'operator-build') {
+    if (args.length !== 1 || !/^[0-9a-f]{64}$/u.test(args[0])) throw new Error('operator-build requires one tested source digest');
+    const builder = '/opt/codeflare/operator-package/private-build.mjs';
+    if (!await readable(builder)) throw new Error('Managed Operator compiler unavailable in this image. Do not install.');
+    return runBounded(process.execPath, [builder, args[0]], 15000, undefined, {});
+  }
   if (mode === 'node-test' || mode === 'vitest') {
     let tail;
     if (args[0]?.startsWith('--tail=')) {

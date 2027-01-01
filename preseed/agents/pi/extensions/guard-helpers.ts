@@ -385,7 +385,7 @@ export function isLocalBuildCommand(command: string): boolean {
     if (["pytest", "vitest", "tsc", "eslint", "oxlint", "prettier"].includes(binary)) return true;
     if (["npm", "pnpm", "yarn", "bun"].includes(binary)) {
       const operation = args[0] === "run" ? args[1] : args[0];
-      return /^(?:build|test|lint|typecheck|dev)\b/u.test(operation ?? "")
+      return /^(?:build|test|lint|typecheck|dev|package)\b/u.test(operation ?? "")
         || LOCAL_CHECK_RUNNER.test(operation ?? "")
         || (["exec", "dlx", "x"].includes(args[0] ?? "") && isLocalBuildCommand(args.slice(1).join(" ")));
     }
@@ -429,7 +429,8 @@ export function isLocalBuildCommand(command: string): boolean {
         }
         if (valueOptions.includes(option ?? "")) entrypointIndex += 1;
       }
-      return LOCAL_CHECK_RUNNER.test(args[entrypointIndex]?.split("/").at(-1) ?? "");
+      const entry = args[entrypointIndex]?.split("/").at(-1) ?? "";
+      return LOCAL_CHECK_RUNNER.test(entry) || (binary === "node" && ["package.mjs", "private-build.mjs"].includes(entry));
     }
     // Metadata/data arguments are inert; substitutions were already parsed as
     // their own commands. Do not grant the same exemption to unknown wrappers.

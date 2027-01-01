@@ -287,6 +287,10 @@ export function searchCapabilities(input: {
       : { action: "read-skill", path: candidate.filePath! },
   });
   if (exact.length > 0) return exact.sort(order).slice(0, limit).map(result);
+  // The exact managed mode is a wrapper lookup; natural Operator requests still go to authoring.
+  if (query.toLowerCase() === "operator-build") {
+    return candidates.filter(candidate => candidate.kind === "skill" && candidate.name === "safe-local-checks").slice(0, limit).map(result);
+  }
 
   const terms = tokens(query);
   if (terms.length === 0) return [];

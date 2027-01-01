@@ -8,6 +8,61 @@ import { it } from 'node:test';
 
 const WRAPPER = '/codeflare/preseed/agents/claude/skills/safe-local-checks/scripts/safe-local-check.mjs';
 
+it('REQ-AGENT-052: restricted sessions test and package the starter without Git', {
+  skip: process.env.CODEFLARE_IMAGE_TEST !== '1',
+}, async t => {
+  const { localBuildBlockReason } = await import('../../preseed/agents/pi/extensions/guard-helpers.ts');
+  const { registerOperatorLifecycle } = await import('../../preseed/agents/pi/extensions/operator-lifecycle.ts');
+  const { directOperatorRequest } = await import('../../web-ui/src/lib/operator-creation.ts');
+  const cwd = mkdtempSync(join(tmpdir(), 'operator-standalone-'));
+  t.after(() => rmSync(cwd, { force: true, recursive: true }));
+  mkdirSync(join(cwd, 'src'));
+  for (const page of ['references/contract.md', 'templates/release-brief.md']) {
+    const text = readFileSync(`/codeflare/preseed/agents/claude/skills/operator-authoring/${page}`, 'utf8');
+    for (const [, path, data] of text.matchAll(/^```\w+ file=([\w./-]+)\n([\s\S]*?)^```$/gm)) {
+      if (!path.startsWith('.github/')) writeFileSync(join(cwd, path), data);
+    }
+  }
+  const run = (...args) => {
+    const command = `node ~/.pi/agent/skills/safe-local-checks/scripts/safe-local-check.mjs ${args.join(' ')}`;
+    assert.equal(localBuildBlockReason(command, { existsSync: () => false }, cwd), undefined);
+    const result = spawnSync(process.execPath, [WRAPPER, ...args], { cwd, encoding: 'utf8' });
+    assert.equal(result.status, 0, `${result.stdout}\n${result.stderr}`);
+    return result.stdout;
+  };
+  const text = 'Create a working private Operator without a Git repository. Summarize releases from owner/project. Read only.';
+  const scope = directOperatorRequest(text);
+  assert.deepEqual(scope?.repositories, ['owner/project']);
+  const compiler = JSON.parse(readFileSync(join(cwd, 'package.json'), 'utf8')).operatorCompiler.commit;
+  for (const source of ['rpc', 'interactive']) {
+    const events = {};
+    let tool;
+    const ctx = { cwd, sessionManager: { getSessionId: () => 'owner' } };
+    registerOperatorLifecycle({ on(name, fn) { events[name] = fn; }, registerTool(definition) { tool = definition; } }, async (url, init) => {
+      const grant = { id: 'one', revision: 0, compiler, scope };
+      if (url.endsWith('/status')) return Response.json(grant);
+      const files = await new Request(url, init).formData();
+      const provenance = JSON.parse(await files.get('operator-provenance.json').text());
+      assert.equal(provenance.compilerCommit, compiler);
+      assert.equal(provenance.origin, 'local');
+      return Response.json({ ...grant, revision: 1, enabled: false, build: `${provenance.manifestDigest}.${provenance.bundleDigest}` });
+    });
+    const submission = `3.${Date.now() * 1000}.${crypto.randomUUID()}`;
+    await events.input({ source, text: `${text}\n[codeflare-request:${submission}]` }, ctx);
+    const call = async input => (await tool.execute('image', input, undefined, undefined, ctx)).content[0].text;
+    assert.equal(JSON.parse(await call({ action: 'status' })).compiler, compiler);
+    const output = run('node-test', '--tail=40', 'test.mjs');
+    const digest = /tested source: ([0-9a-f]{64})/.exec(output)?.[1];
+    assert.ok(digest, output);
+    const { directory, build } = JSON.parse(run('operator-build', digest));
+    const result = JSON.parse(await call({ action: 'install', directory, build }));
+    assert.equal(result.build, build);
+    assert.equal(result.enabled, false);
+    assert.equal(existsSync(join(cwd, '.git')), false);
+    assert.equal(existsSync(join(cwd, 'compiler')), false);
+  }
+});
+
 // Absolute fallbacks are exercised only in the built container via CODEFLARE_IMAGE_TEST.
 it('uses image-baked Oxlint without dependencies, ignores ancestor/PATH tools, and stays read-only', {
   skip: process.env.CODEFLARE_IMAGE_TEST !== '1',

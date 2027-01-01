@@ -78,7 +78,9 @@ export function operatorScope(input: string) {
     }
   }
   // Check surrounding clauses separately; never join fragments into a new instruction.
-  const qualifiers = /\b(?:read[ -]only|(?:no|without) (?:ai|inference|model)|(?:when|if) there (?:are|is) no (?=releases?\b|issues?\b|pull requests?\b|updates?\b|changes?\b|results?\b))\b/i;
+  // An explicit choice of repo-free packaging is not a request to skip an action.
+  // Require the end of the sentence so “without a repository write” stays restrictive.
+  const qualifiers = /\b(?:(?:without (?:a |an )?|with no )(?:(?:git|github) )?repo(?:sitory)?(?=\s*(?:[.!]|$))|read[ -]only|(?:no|without) (?:ai|inference|model)|(?:when|if) there (?:are|is) no (?=releases?\b|issues?\b|pull requests?\b|updates?\b|changes?\b|results?\b))\b/i;
   const ceiling = /\b(?:(install|configure|enable|activate) only|only (install|configure|enable|activate))\b/gi;
   const restriction = /\b(?:only|disabled|inactive|uninstalled|unconfigured|off|nothing else|just|except|unless|otherwise|before|wait|stop|later|hold|ask me|not|never|without|skip|no|don['’]t|avoid|leave|defer|refrain)\b/i;
   const reserved = /\b(?:keep (?:it|this) local|(?:i will|i['’]ll|let me|i want to) (?:handle|do|take care of|install|configure|activate|enable|test|run)|myself|up to me)\b/i;

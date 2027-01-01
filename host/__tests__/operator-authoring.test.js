@@ -5,6 +5,9 @@ import { materializeStarter } from '../../src/__tests__/operators/fixtures/opera
 import { bindOperatorSend, directOperatorRequest, newOperatorSubmission, operatorScope, privateRequestLine } from '../../web-ui/src/lib/operator-creation.ts';
 import { registerOperatorLifecycle } from '../../preseed/agents/pi/extensions/operator-lifecycle.ts';
 import { createHash } from 'node:crypto';
+import { mkdtemp, mkdir, writeFile, readFile, readdir, rm, symlink } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
 for (const condition of ['After I approve,\ninstall it.', 'After v1.2 passes, install it.', 'Test it after\nv1.2 passes.',
   'After I approve, download/install it.', 'After I approve, install/verify it.', 'After I approve acme/repo download/install it.',
@@ -40,6 +43,18 @@ for (const condition of ['After I approve,\ninstall it.', 'After v1.2 passes, in
     assert.equal(line('\r'), undefined);
   });
 }
+
+it('REQ-OPERATOR-238: a repo-free build does not delegate a repository or erase a lifecycle limit', () => {
+  for (const phrase of ['without a Git repository', 'without a repo', 'with no repository', 'without a GitHub repo']) {
+    const request = `Create a working private Operator ${phrase}.`;
+    assert.deepEqual(directOperatorRequest(request), { through: 'test', inference: true, httpHosts: [], portalTools: [], repositories: [], writeRepositories: [] });
+    assert.equal(directOperatorRequest(`${request} Install only.`)?.through, 'install');
+    for (const restriction of ['Build only.', 'Do not install.', 'No activation.', 'Without a test.', 'Wait for approval.']) {
+      assert.equal(directOperatorRequest(`${request} ${restriction}`), null);
+    }
+  }
+  assert.equal(directOperatorRequest('Create a private Operator without a repository write. Read acme/project.'), null);
+});
 
 it('REQ-OPERATOR-238: a standalone display mode is not a second repository', () => {
   const request = 'Create a private Operator for Acme/Service. Use compact/verbose display mode.';
@@ -226,6 +241,53 @@ it('REQ-OPERATOR-226: Code and Vibe agree with the native agent on the submitted
     assert.match(submission, /^3\.\d{16}\.[a-f0-9-]{36}$/);
     assert.deepEqual(JSON.parse(await status()).scope, scope);
   }
+});
+
+it('REQ-AGENT-366: packages tested local sources without Git or project execution and rejects changed inputs', async t => {
+  const { buildPrivateOperator } = await import('../../scripts/operator-package/private-build.mjs');
+  const root = await mkdtemp(join(tmpdir(), 'private-operator-'));
+  t.after(() => rm(root, { force: true, recursive: true }));
+  const { documents } = await compileAgentSeed();
+  const starter = documents.find(d => d.key.endsWith('/operator-authoring/templates/release-brief.md')).content;
+  const inputs = new Map([...starter.matchAll(/^```\w+ file=([\w./-]+)\n([\s\S]*?)^```$/gm)].map(([, name, data]) => [name, data]));
+  const source = `throw Error('must not execute');\n${inputs.get('src/app.ts')}`;
+  const descriptor = inputs.get('operator-package.json');
+  const project = JSON.parse(inputs.get('package.json'));
+  const tested = (app, spec) => createHash('sha256').update(JSON.stringify([app, spec])).digest('hex');
+  const digest = tested(source, descriptor);
+  const put = (name, value) => writeFile(join(root, name), value);
+  await mkdir(join(root, 'src'));
+  await put('src/app.ts', source);
+  await put('operator-package.json', descriptor);
+  await put('package.json', JSON.stringify({ ...project, scripts: { package: 'exit 1' } }));
+  await put('package.mjs', "throw Error('project compiler executed')");
+  await put('dispatcher.ts', await readFile(new URL('../../scripts/operator-package/dispatcher.ts', import.meta.url)));
+  const first = await buildPrivateOperator(root, digest);
+  const second = await buildPrivateOperator(root, digest);
+  assert.notEqual(first.directory, second.directory);
+  const file = (name, build = first) => readFile(join(root, build.directory, `operator-${name}.json`), 'utf8');
+  for (const name of ['manifest', 'provenance', 'bundle']) assert.equal(await file(name), await file(name, second));
+  const provenance = JSON.parse(await file('provenance'));
+  assert.deepEqual(provenance, { origin: 'local', sourceCommit: digest.slice(0, 40), compilerCommit: project.operatorCompiler.commit,
+    manifestDigest: createHash('sha256').update(await file('manifest')).digest('hex'), bundleDigest: createHash('sha256').update(await file('bundle')).digest('hex') });
+  assert.equal(first.build, `${provenance.manifestDigest}.${provenance.bundleDigest}`);
+  assert.match(JSON.parse(await file('bundle')).modules['app.js'].js, /must not execute/);
+  const original = await readdir(root);
+  await put('src/app.ts', `${source}\n`);
+  await assert.rejects(buildPrivateOperator(root, digest), /changed/i);
+  await put('src/app.ts', source);
+  await put('operator-package.json', `${descriptor}\n`);
+  await assert.rejects(buildPrivateOperator(root, digest), /changed/i);
+  await put('operator-package.json', descriptor);
+  await put('package.json', JSON.stringify({ ...project, operatorCompiler: { ...project.operatorCompiler, commit: 'e'.repeat(40) } }));
+  await assert.rejects(buildPrivateOperator(root, digest), /compiler/i);
+  await put('package.json', inputs.get('package.json'));
+  await put('dispatcher.ts', 'changed declarations');
+  await assert.rejects(buildPrivateOperator(root, digest), /compiler/i);
+  await rm(join(root, 'dispatcher.ts'));
+  await symlink(new URL('../../scripts/operator-package/dispatcher.ts', import.meta.url), join(root, 'dispatcher.ts'));
+  await assert.rejects(buildPrivateOperator(root, digest));
+  assert.deepEqual(await readdir(root), original);
 });
 
 it('REQ-AGENT-366: packages and exercises the projected brief and launch milestone without a host checkout', async () => {

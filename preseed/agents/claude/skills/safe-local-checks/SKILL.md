@@ -5,7 +5,7 @@ description: "Lint: shellcheck, GitHub workflow actionlint; parse syntax, Node t
 
 # Safe local checks
 
-Use this skill only when a bounded local static, syntax, or explicit test-file check would give useful feedback. This managed wrapper is the only permitted route for local tests in a session container. Builds, package test scripts, type checks, dependency-graph analysis, installs, servers, and watch processes remain CI-only regardless of deployment resource allocation.
+Use this skill for bounded local static, syntax or explicit test-file checks and managed Operator packaging. This managed wrapper is the only permitted route for local tests in a session container. Except for the fixed `operator-build` mode, builds, package test scripts, type checks, dependency-graph analysis, installs, servers, and watch processes remain CI-only regardless of deployment resource allocation.
 
 Managed Node and Vitest checks leave the shared runtime compile cache alone. Remove disposable fixtures after use; do not purge prewarmed runtime files.
 
@@ -16,7 +16,7 @@ Managed Node and Vitest checks leave the shared runtime compile cache alone. Rem
 - After editing JSON, YAML, shell scripts, package locks, or Pi preseed files, run the matching parse or consistency mode.
 - Run one lightweight check at a time (explicit Node unit-test files or one Vitest file). Tests run at low priority (`nice +10`); keep heavy suites in CI.
 - Run an existing repository-local analyzer, or its approved image-baked copy when no local copy exists, on changed paths or its full-project read-only scope before pushing when lint feedback would help.
-- Do not use this capability for package test scripts, broad integration tests, builds, type checks, Knip, final verification, or dependency installs; those belong to CI.
+- Do not use this capability for package test scripts, broad integration tests, project build scripts, type checks, Knip, final verification, or dependency installs; those belong to CI.
 
 ## Managed runner
 
@@ -55,7 +55,8 @@ node ~/.pi/agent/skills/safe-local-checks/scripts/safe-local-check.mjs <mode> [.
 - `shell-syntax`: checks Bash syntax with `bash -n`. Use `shellcheck` for shell mistakes such as unquoted expansions. It ignores shell configuration and does not follow external sources.
 - `actionlint`: checks GitHub Actions workflow structure and expressions, including Codeflare’s `$/` references. Use `yaml` for parsing alone. It does not run extra linters on embedded shell or Python. CI owns final verification.
 - `shellcheck` and `actionlint` require the image binaries. Pass only named repository files, no flags, directories or globs. They run one file at a time at `nice +10`, stop on the first failure and share a 15-second deadline per invocation. Exit `124` means timeout, not success. If unavailable, use CI; never install a substitute.
-- `node-test`: runs only the explicitly named repository test files with Node's test runner.
+- `node-test`: runs the explicitly named test files with Node's test runner. Without a repository the current directory is the boundary.
+- `operator-build <tested-source-sha256>`: only for an authorized Dispatcher build. Follow `operator-authoring` → `references/verify.md` in the project directory. The pinned image compiler packages the tested TypeScript entry and descriptor as data in a fresh directory, without Git or a project build script. No install or activation. No other arguments.
 - `vitest`: runs one exact file in one matching project using the repository’s config. The wrapper prefers the owning package’s contained Vitest (including a contained hoisted copy if the package declares Vitest); otherwise it uses the pinned image bundle, with one worker, serial tests, no watch, and no coverage. Run from the directory owning the Vitest configuration. Use `--node-suite` from the repository root to select its existing `vitest.node.config.ts`. No arbitrary runner flags or runtime installs. The `/opt/codeflare/npm-tools` bundle also resolves missing `typebox` imports, including `typebox/value`, in configs and tests. Project copies take precedence. Other plugins and dependencies must resolve in the project.
 - In either test mode, put `--tail=N` before the file(s) to see the last 1–200 lines (at most the last 64 KiB of combined runner output). It preserves the runner exit status on normal completion; if the runner or output drain exceeds the deadline, it returns `124`. Do not pipe the command through shell `tail`.
 - `lock-consistency`: checks npm lockfile root dependency mirrors, exact pinned entries, tarball URL/version shape, and SHA-512 integrity. Defaults to `package-lock.json`.

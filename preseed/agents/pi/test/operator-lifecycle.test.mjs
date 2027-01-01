@@ -265,7 +265,10 @@ test('REQ-OPERATOR-226: reject changed local bytes, reconcile the exact installe
   assert.deepEqual(uploads, []);
   await writeFile(join(cwd, 'operator-bundle.json'), 'bundle');
   await call('status');
-  await call('install');
+  const install = build => tool.execute('id', { action: 'install', directory: '.', build }, undefined, undefined, ctx);
+  assert.match((await install(`${hash('manifest')}.${hash('different')}`)).content[0].text, /changed/i);
+  assert.deepEqual(uploads, []);
+  await install(expected);
   assert.deepEqual(uploads, [[expected, 'bundle']]);
   assert.equal(JSON.parse(await call('status')).build, expected);
   await events.agent_settled({ aborted: true }, ctx);

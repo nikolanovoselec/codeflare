@@ -205,12 +205,12 @@ import { pathToFileURL } from 'node:url';
 import { mkdtemp, writeFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { checkPin, source } from './package.mjs';
+import { checkPin, compilerFile, source, testedInputs } from './package.mjs';
 
 // Link only in the disposable test environment, never in a shipped module.
 export async function link(js) {
   await checkPin();
-  const { clientModule, clientSource } = await import('./compiler/scripts/operator-package/dispatcher-runtime.mjs');
+  const { clientModule, clientSource } = await import(compilerFile('dispatcher-runtime.mjs').href);
   const dir = await mkdtemp(join(tmpdir(), 'brief-'));
   try {
     await writeFile(join(dir, 'package.json'), JSON.stringify({ type: 'module' }));
@@ -288,7 +288,11 @@ export async function verify(app) {
   }
 }
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  test('private application', async () => verify((await link(await source())).default));
+  test('private application', async () => {
+    const inputs = await testedInputs();
+    await verify((await link(await source(inputs.app))).default);
+    console.log(`tested source: ${inputs.digest}`);
+  });
 }
 ```
 
@@ -298,19 +302,28 @@ import { readFile } from 'node:fs/promises';
 import { stripTypeScriptTypes } from 'node:module';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { execFileSync } from 'node:child_process';
+import { existsSync } from 'node:fs';
 
 const file = path => new URL(path, import.meta.url);
 const json = async name => JSON.parse(await readFile(file(name), 'utf8'));
 const pin = (await json('package.json')).operatorCompiler;
+const checkout = existsSync(file('compiler'));
+export const compilerFile = name => checkout ? file(`compiler/scripts/operator-package/${name}`)
+  : new URL(`file:///opt/codeflare/operator-package/${name}`);
 export async function checkPin() {
   for (const name of ['compiler.mjs', 'cli.mjs', 'dispatcher.ts', 'dispatcher-runtime.mjs']) {
     const path = `scripts/operator-package/${name}`;
-    const bytes = await readFile(file(`compiler/${path}`));
+    const bytes = await readFile(compilerFile(name));
     if (createHash('sha256').update(bytes).digest('hex') !== pin.files[path]
       || (name === 'dispatcher.ts' && !bytes.equals(await readFile(file(name))))) throw Error('Compiler mismatch');
   }
 }
-export async function source() { return stripTypeScriptTypes(await readFile(file('src/app.ts'), 'utf8')); }
+export async function testedInputs() {
+  const app = await readFile(file('src/app.ts'), 'utf8');
+  const descriptor = await readFile(file('operator-package.json'), 'utf8');
+  return { app, digest: createHash('sha256').update(JSON.stringify([app, descriptor])).digest('hex') };
+}
+export async function source(app) { return stripTypeScriptTypes(app ?? await readFile(file('src/app.ts'), 'utf8')); }
 export async function pack(identity) {
   await checkPin();
   const { writeOperatorPackage } = await import('./compiler/scripts/operator-package/compiler.mjs');
@@ -392,7 +405,7 @@ Summarize the latest stable release of one configured repository. Verify one quo
 
 Set `{"repository":"owner/project","automatic":false,"every":86400}`. Invoke with `{}` or the same repository. The interval is seconds. Turning on automatic runs still requires explicit activation and valid delegated authority.
 
-In permitted environments, check out the pinned Codeflare revision at `compiler/` with `scripts/operator-package/` present. Use Node 26 and the `test` script. No npm dependencies to install. The test links the verified client temporarily. The private entry imports that client from Codeflare at execution time. The package needs `fetch` and `inference`, authorized GitHub reads and the owner's configured default. Do not put credentials in this project.
+In a Codeflare session, the managed test and Operator build use the image compiler. No Git repository, checkout or package installation is needed. Outside Codeflare, check out the pinned Codeflare revision at `compiler/` with `scripts/operator-package/` present. Use Node 26 and the `test` script where permitted. The test links the verified client temporarily. The private entry imports that client from Codeflare at execution time. The package needs `fetch` and `inference`, authorized GitHub reads and the owner's configured default. Do not put credentials in this project.
 
 The release workflow verifies the application and packages it with a commit-pinned compiler. Only a manual dispatch from the default branch uploads `operator-package`. Publishing its three files as an immutable release needs separate approval. Register and acquire before the archive expires, install disabled, check permissions, enable and verify a manual run before authorizing a schedule. Investigate failures from the original Activity ID; do not run again just to gather logs.
 ```

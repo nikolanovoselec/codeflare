@@ -854,6 +854,8 @@ and both parser dependencies; repository versions take precedence over the fixed
 copies, without downloads or arbitrary `PATH` lookup. ESLint remains a repository-only
 mode: it requires an existing local installation and never substitutes another analyzer.
 
+The standalone wrapper's `operator-build` mode is the only session packaging exception. It accepts a single tested-source digest, not a script or output path. The image's fixed Dispatcher compiler reads the descriptor and TypeScript as data and emits three assets in a fresh directory. It needs no Git repository, executes no project script and grants no installation rights. An incompatible image or changed input stops delivery. See [private builds](operators.md#private-builds-and-zips).
+
 Use `shell-syntax` for Bash parsing and `shellcheck` for shell diagnostics. Use `yaml` for parsing and `actionlint` for GitHub workflows. The [image-only linters](../../sdd/spec/agents.md#req-agent-354-named-shell-and-workflow-checks) take explicit repository files, no flags, and run serially at low priority for up to 15 seconds per invocation. The workflow check uses the [CI syntax bridge](../../scripts/ci/actionlint-input.mjs) without optional external analyzers.
 
 Full-project JavaScript analyzer checks have no file-count limit and run at low priority for

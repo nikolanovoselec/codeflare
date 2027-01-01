@@ -177,7 +177,9 @@ it.each([...trials, { deployment: 'enterprise', surface: 'Code', outcome: 'inter
       const run = await conversation(env, surface, submission, cwd);
       expect(await run('status')).toMatchObject({ id: grant.id, revision: 0, scope });
       const first = await build(cwd, outcome === 'interrupted' ? 'interrupted' : 'invalid');
-      const installed = await run('install', { directory: '.' });
+      expect(await run('install', { directory: '.' })).toContain('Build changed');
+      expect(await run('install', { directory: '.', build: 'different' })).toContain('Build changed');
+      const installed = await run('install', { directory: '.', build: first });
       expect(installed).toMatchObject({ revision: 1, enabled: false, build: first });
       const { installationId } = installed;
       expect(await run('configure', { configuration: { repository } })).toMatchObject({ revision: 2, enabled: false });
@@ -201,8 +203,8 @@ it.each([...trials, { deployment: 'enterprise', surface: 'Code', outcome: 'inter
       const inspection = await run('result');
       if (outcome === 'interrupted') {
         expect(inspection).toMatchObject({ activityId: failed.activityId, executionStatus: 'unknown', repairable: false, result: null });
-        await build(cwd, 'corrected');
-        expect(await run('repair', { directory: '.' })).toContain('CHECK_PRIVATE_REQUEST_STATUS');
+        const buildId = await build(cwd, 'corrected');
+        expect(await run('repair', { directory: '.', build: buildId })).toContain('CHECK_PRIVATE_REQUEST_STATUS');
         expect(await run('status')).toMatchObject({ installationId, revision: 3, activityId: failed.activityId, build: first });
         expect(await run('test', { invocation: {} })).toContain('Do not repeat');
         expect([...activities.keys()]).toEqual([failed.activityId]);
@@ -212,7 +214,8 @@ it.each([...trials, { deployment: 'enterprise', surface: 'Code', outcome: 'inter
         result: null, diagnostics: { operations: 0, unresolved: 0 } });
       const corrected = await build(cwd, 'corrected');
       expect(corrected).not.toBe(first);
-      expect(await run('repair', { directory: '.' })).toMatchObject({ installationId, enabled: false, revision: 4, build: corrected });
+      expect(await run('repair', { directory: '.', build: first })).toContain('Build changed');
+      expect(await run('repair', { directory: '.', build: corrected })).toMatchObject({ installationId, enabled: false, revision: 4, build: corrected });
       expect(await run('enable')).toMatchObject({ installationId, revision: 5, enabled: true });
       const second = await run('test', { invocation: {} });
       expect(second.activityId).not.toBe(failed.activityId);

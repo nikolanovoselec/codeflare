@@ -10,6 +10,29 @@ import { localBuildBlockReason } from '../../preseed/agents/pi/extensions/guard-
 const claude = new URL('../../preseed/agents/claude/', import.meta.url);
 const wrapper = fileURLToPath(new URL('skills/safe-local-checks/scripts/safe-local-check.mjs', claude));
 const hook = fileURLToPath(new URL('plugins/codeflare-hooks/scripts/block-local-builds.sh', claude));
+test('REQ-AGENT-052: both guards allow only managed Operator packaging', t => {
+  const cwd = mkdtempSync(join(tmpdir(), 'operator-guard-'));
+  t.after(() => rmSync(cwd, { recursive: true, force: true }));
+  const digest = 'a'.repeat(64);
+  const managed = `node ~/.pi/agent/skills/safe-local-checks/scripts/safe-local-check.mjs operator-build ${digest}`;
+  const fs = { existsSync: () => false, unlinkSync: () => assert.fail('unexpected bypass') };
+  for (const [command, allowed] of [[managed, true], [`cd brief && ${managed}`, true], [`${managed} | cat`, false],
+    ['node package.mjs --private', false], ['node ./package.mjs', false], ['npm run package', false],
+    [`node /opt/codeflare/operator-package/private-build.mjs ${digest}`, false], ['npm run build', false],
+    ['node --test test.mjs', false], ['node unrelated.mjs', true]]) {
+    assert.equal(!localBuildBlockReason(command, fs, cwd), allowed, command);
+    const result = spawnSync('bash', [hook], { cwd, encoding: 'utf8', env: { ...process.env, LOCAL_BUILD_BYPASS_FILE: join(cwd, 'absent') },
+      input: JSON.stringify({ tool_name: 'Bash', cwd, tool_input: { command } }) });
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(!result.stdout.trim(), allowed, command);
+  }
+  for (const args of [[], ['--help'], ['../compiler.mjs'], [digest, 'other.js']]) {
+    const result = spawnSync(process.execPath, [wrapper, 'operator-build', ...args], { cwd, encoding: 'utf8' });
+    assert.equal(result.status, 2);
+    assert.match(result.stderr, /tested source digest/);
+  }
+});
+
 for (const [mode, file] of [['shellcheck', 'check.sh'], ['actionlint', '.github/workflows/check.yml']]) {
   test(`REQ-AGENT-052: both guards route ${mode} through the standalone wrapper`, t => {
     const cwd = mkdtempSync(join(tmpdir(), 'lint-guard-'));

@@ -68,9 +68,9 @@ CMD=$(printf '%s\n' "$CMD" | awk '{ sub(/[[:space:]]+#.*$/, ""); sub(/^#.*$/, ""
 [ -z "$CMD" ] && exit 0
 
 # The managed safe-local-check wrapper is the sole assistant-usable exception.
-# It enforces its own read-only analyzer allowlist, low priority, and deadline. Accept one standalone invocation, optionally after one `cd`; shell
+# It enforces its own analyzer allowlist, fixed Operator packager and deadlines. Accept one standalone invocation, optionally after one `cd`; shell
 # composition stays blocked so the wrapper cannot hide a later unrestricted command.
-SAFE_WRAPPER='(~|\$HOME|/home/[^/]+)/\.(claude/skills|pi/agent/skills)/safe-local-checks/scripts/safe-local-check\.mjs'
+SAFE_WRAPPER='(~|[$]HOME|/home/[^/]+)/\.(claude/skills|pi/agent/skills)/safe-local-checks/scripts/safe-local-check\.mjs'
 if [[ "$CMD" != *$'\n'* ]] \
   && printf '%s' "$CMD" | grep -qE "^[[:space:]]*(cd[[:space:]]+[^;&|<>(){}\`]+[[:space:]]*&&[[:space:]]*)?node[[:space:]]+[\"']?${SAFE_WRAPPER}[\"']?([[:space:]][^;&|<>(){}\`]*)?$"; then
   # The tuned wrapper's analyzer modes pass argv through unchanged. Contain
@@ -197,6 +197,9 @@ PATTERNS=(
   "${CMDPOS}pytest([[:space:]]|$)"
   "${CMDPOS}playwright[[:space:]]+test"
   "${CMDPOS}node[[:space:]]+--test"
+  # The starter's project script and the image packager are not direct shell entry points.
+  "${CMDPOS}node[[:space:]]+[\"']?([^[:space:]]*/)?(package|private-build)\\.mjs([\"']|[[:space:]]|$)"
+  "${CMDPOS}(npm|pnpm|yarn|bun)[[:space:]]+(run[[:space:]]+)?package([[:space:]]|$)"
   "${CMDPOS}node[[:space:]]+--check([[:space:]]|$)"
   "${CMDPOS}bun[[:space:]]+test"
   # npm / npx wrappers. The `npx` form must permit arbitrary flags

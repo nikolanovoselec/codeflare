@@ -16,7 +16,7 @@ For a new project read [Ship](../ship/SKILL.md) and its [brief](../ship/referenc
 | Working private Operator or Create with Codeflare | [Private delivery](references/connect.md#private-delivery) first | Use the current owner request, implement through the verified test and report gaps |
 | New or changed behavior | [Brief](references/brief.md) | Agreed outcome and boundaries |
 | Implement or check compatibility | [Contract](references/contract.md) | Supported steps and smallest grants |
-| Create a local starter | [Release brief](templates/release-brief.md) after Contract | Independent repository files |
+| Create a local starter | [Release brief](templates/release-brief.md) after Contract | Application, tests and README; no repository required |
 | Qualify a change | [Verify](references/verify.md) | Observed behavior and remaining checks |
 | Publish, connect, upgrade, run or schedule | [Connect](references/connect.md) | Last verified transition and next required role |
 | Explain a denied, failed or uncertain run | [Diagnose](references/diagnose.md) | First supported cause, gaps and next safe check |

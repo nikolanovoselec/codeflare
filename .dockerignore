@@ -34,3 +34,4 @@
 !src/lib/agent-seed.generated.ts
 !scripts/
 !scripts/materialize-agent-seed.mjs
+!scripts/operator-package/

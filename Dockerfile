@@ -619,6 +619,7 @@ RUN cd /opt/codeflare/oxlint && \
 COPY --from=local-linters /out/shellcheck /out/actionlint /opt/codeflare/oxlint/bin/
 COPY --from=local-linters /src/local-linters/.github/workflow-tool-pins.json /opt/codeflare/oxlint/.github/workflow-tool-pins.json
 COPY scripts/ci/actionlint-input.mjs scripts/ci/workflow-tool-pins.mjs /opt/codeflare/oxlint/scripts/ci/
+COPY scripts/operator-package/ /opt/codeflare/operator-package/
 # npm ci already installs the locked production tree for the full agent selection.
 # For reduced selections, remove omitted agent roots without re-resolving the
 # already integrity-checked tree; npm prune fails on the Pi-only image.
