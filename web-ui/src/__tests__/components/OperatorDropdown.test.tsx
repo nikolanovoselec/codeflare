@@ -18,7 +18,7 @@ const runningSession = { id: 'ownersession1', status: 'running', lifecycle: 'run
 const server = vi.hoisted(() => ({
   page: [] as Array<Record<string, unknown>>, older: [] as Array<Record<string, unknown>>,
   installations: [] as Array<Record<string, unknown>>, olderInstallations: [] as Array<Record<string, unknown>>,
-  canImportLocal: false, canImportGithub: false, githubSubmission: false, verificationFails: false,
+  canImportLocal: false, canImportGithub: false, githubSubmission: false, githubFeedback: '', verificationFails: false,
   catalog: [] as Array<Record<string, unknown>>, catalogConflict: false, catalogError: null as Error | null,
   runPages: {} as Record<string, { items: Array<Record<string, unknown>>; nextCursor: string | null }>,
   installationPages: {} as Record<string, { items: Array<Record<string, unknown>>; cursor: string | null }>,
@@ -68,8 +68,9 @@ vi.mock('../../api/operator-activities', () => ({
 }));
 vi.mock('../../api/operator-management', () => ({
   getPrivateSubmission: async () => server.githubSubmission ? { releaseId: 'original-1', revision: 7, controlsRevision: 4, submissionRevision: 2,
-    valid: true, published: true, source: 'github-release', repositoryUrl: 'https://github.com/acme/watch', bundleDigest: 'a'.repeat(64),
-    manifestDigest: 'b'.repeat(64), version: 'v1', name: 'CI watch', description: 'Report CI runs.', permissions: ['GitHub read'], status: 'approved' }
+    valid: !server.githubFeedback, published: !server.githubFeedback, source: 'github-release', repositoryUrl: 'https://github.com/acme/watch',
+    bundleDigest: 'a'.repeat(64), manifestDigest: 'b'.repeat(64), version: 'v1', name: 'CI watch', description: 'Report CI runs.',
+    permissions: ['GitHub read'], status: server.githubFeedback ? 'changes' : 'approved', feedback: server.githubFeedback }
     : ({ releaseId: 'draft-1', revision: 7, controlsRevision: 4, submissionRevision: 2, valid: true, published: false,
     source: 'local-build', repositoryUrl: null, bundleDigest: 'a'.repeat(64), manifestDigest: 'b'.repeat(64), version: 'v1',
     name: 'CI watch', description: 'Report CI runs.', permissions: ['GitHub read'], status: 'changes', feedback: 'Describe the output.' }),
@@ -213,7 +214,7 @@ beforeEach(() => {
   server.sessionUnavailable = false; server.hosts = []; server.hostError = false; server.enableError = false;
   activeSession.list(undefined); activeSession.set(undefined); server.mutations = []; server.activateWait = null; server.activateError = null;
   server.page = [row('run-1')]; server.older = [row('older-run')]; server.installations = [installation()];
-  server.githubSubmission = false; server.verificationFails = false;
+  server.githubSubmission = false; server.githubFeedback = ''; server.verificationFails = false;
   server.canImportLocal = false; server.canImportGithub = false; server.catalog = []; server.catalogConflict = false; server.catalogError = null;
   server.olderInstallations = []; server.runPages = {}; server.installationPages = {};
   server.detail = { ...row('run-1'), sdkCleanupReleased: true, checkpoint: null,
@@ -467,6 +468,8 @@ describe('REQ-OPERATOR-086: dropdown Runs and Installed workspace', () => {
     server.verificationFails = false;
     await fireEvent.click(check);
     expect(await screen.findByText('v2')).toBeVisible();
+    expect(screen.getByText(/cccccccc…cccccccc/)).toBeVisible();
+    expect(screen.getByText('repository')).toBeVisible();
     expect(screen.getByText('GitHub read · Inference')).toBeVisible();
     expect(screen.getByText('api.github.com')).toBeVisible();
     expect(server.mutations).toEqual([]);
@@ -475,6 +478,22 @@ describe('REQ-OPERATOR-086: dropdown Runs and Installed workspace', () => {
     expect(server.mutations).toEqual([]);
     await fireEvent.click(await screen.findByRole('button', { name: 'Check for a newer release' }));
     await fireEvent.click(await screen.findByRole('button', { name: 'Submit for review' }));
+    expect(await screen.findByText('Submitted for review. Your copy stays private.')).toBeVisible();
+    expect(server.mutations).toEqual([{ kind: 'version', command: { id: 'install-1', releaseId: 'original-1', revision: 7,
+      controlsRevision: 4, submissionRevision: 2, fingerprint: 'f'.repeat(64), description: 'Report job failures.' } }]);
+  });
+  it('REQ-OPERATOR-236: submits a newer GitHub build directly from requested changes', async () => {
+    server.canImportGithub = server.githubSubmission = true;
+    server.githubFeedback = 'Replace the restricted build.';
+    server.installations = [installation({ origin: 'private', trust: 'github-release', canManage: false, version: 'v0' })];
+    await open('My Operators');
+    await fireEvent.click(await screen.findByRole('button', { name: 'Submit to Catalog' }));
+    expect(await screen.findByText(server.githubFeedback)).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Submit for review' })).toBeDisabled();
+    await fireEvent.click(screen.getByRole('button', { name: 'Check for a newer release' }));
+    expect(await screen.findByText('v2')).toBeVisible();
+    expect(server.mutations).toEqual([]);
+    await fireEvent.click(screen.getByRole('button', { name: 'Submit for review' }));
     expect(await screen.findByText('Submitted for review. Your copy stays private.')).toBeVisible();
     expect(server.mutations).toEqual([{ kind: 'version', command: { id: 'install-1', releaseId: 'original-1', revision: 7,
       controlsRevision: 4, submissionRevision: 2, fingerprint: 'f'.repeat(64), description: 'Report job failures.' } }]);

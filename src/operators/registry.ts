@@ -1496,9 +1496,10 @@ export class OperatorRegistry extends DurableObject<{ ENCRYPTION_KEY?: string; O
     if (!stored || previous.originalId !== base.release.operatorId || !sameApplicationValue(previous.source, base.source)) return null;
     const { release, manifest } = stored;
     const parsed = parsePinnedOperatorManifest(manifest, base.source.repositoryUrl);
-    if (parsed.id !== base.manifestId || !base.controls.capabilityLimits
-      || sourceRestriction(base.controls.capabilityLimits.private, release.requestedCapabilities, !!parsed.application?.githubWriteRepositoriesPath)) return null;
-    const facts = submittedPackage(base.source, release, manifest, base.controls, previous.facts.description);
+    if (parsed.id !== base.manifestId || !base.controls.capabilityLimits) return null;
+    // Limits can invalidate this proposal without revoking access to its feedback or the installed source.
+    const restricted = sourceRestriction(base.controls.capabilityLimits.private, release.requestedCapabilities, !!parsed.application?.githubWriteRepositoriesPath);
+    const facts = restricted ? null : submittedPackage(base.source, release, manifest, base.controls, previous.facts.description);
     return { ...base, previous, release, facts, fingerprint: previous.fingerprint, submissionId: previous.id };
   }
 
@@ -1509,18 +1510,20 @@ export class OperatorRegistry extends DurableObject<{ ENCRYPTION_KEY?: string; O
     const facts = candidate.facts ?? previous?.facts;
     if (!facts) return null;
     const publication = previous && this.catalogPublication(previous.operatorId, previous.id);
-    return { ...facts, releaseId: release.id, revision: installation.revision, controlsRevision: controls.revision,
+    return { ...facts, githubProposal: !!previous?.baseReleaseId, releaseId: release.id, revision: installation.revision, controlsRevision: controls.revision,
       submissionRevision: previous?.revision ?? 0, status: previous?.status ?? 'draft', feedback: previous?.feedback,
       published: !!publication && publication.audience.mode !== 'nobody', valid: !!candidate.facts };
   }
 
-  async submitPrivateRelease(command: SubmissionCommand, human: VerifiedHumanAccessClaims): Promise<OperatorRegistryResult<{ revision: number }>> {
+  async submitPrivateRelease(command: SubmissionCommand, human: VerifiedHumanAccessClaims,
+    connectedProposalId?: string): Promise<OperatorRegistryResult<{ revision: number }>> {
     const ownerKey = await operatorOwnerKey(human);
     return this.ctx.storage.transactionSync(() => {
       const candidate = this.creatorSubmission(command.installationId, human, ownerKey);
       if (!candidate) return { ok: false, reason: 'not-found' };
       const { installation, release, controls, fingerprint, previous, submissionId, source } = candidate;
       if ((previous?.revision ?? 0) !== command.submissionRevision || previous && previous.status !== 'changes'
+        || previous?.baseReleaseId && connectedProposalId !== release.id
         || controls.revision !== command.controlsRevision || installation.revision !== command.revision
         || release.id !== command.releaseId || release.bundleDigest !== command.bundleDigest || release.manifestDigest !== command.manifestDigest) {
         return { ok: false, reason: 'revision-conflict' };

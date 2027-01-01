@@ -5,7 +5,7 @@ import type { Env } from '../../types';
 import { OperatorRegistry } from '../../operators/registry';
 import { acquirePrivateGithubRelease } from '../../operators/github-release-management';
 import { operatorOwnerKey } from '../../operators/browser-activity';
-import { storeGithubConnection } from '../../lib/github-token';
+import { clearGithubConnection, storeGithubConnection } from '../../lib/github-token';
 import { SESSION_JWT_AUD, signSessionJWT } from '../../lib/session-jwt';
 import { createMockKV } from '../helpers/mock-kv';
 import { createOperatorGitHubFixture } from '../helpers/operator-github-fixture';
@@ -46,8 +46,9 @@ describe('private GitHub imports', () => {
   const human = { subject: 'verified', email: 'creator@example.test', issuer: 'https://access.example.test',
     audiences: ['app'], issuedAt: 1, expiresAt: Math.floor(Date.now() / 1000) + 3600 };
   const token = 'fixture-read-only';
-  async function source(fault = '', offset = 0) {
+  async function source(fault = '', offset = 0, capabilities?: string[]) {
     const input = releaseBriefPackage();
+    if (capabilities) input.manifest.requiredCapabilities = capabilities;
     const sourceCommit = ['a', 'b', 'd'][offset].repeat(40);
     input.bundle.sourceCommit = sourceCommit;
     input.provenance.sourceCommit = sourceCommit;
@@ -115,12 +116,61 @@ describe('private GitHub imports', () => {
     const request = (path: string, body?: unknown) => worker.fetch(new Request(`https://enterprise.example.test/api/operator-activities${path}`,
       { method: body ? 'POST' : 'GET', headers, ...(body === undefined ? {} : { body: JSON.stringify(body) }) }),
     bindings, { waitUntil: vi.fn(), passThroughOnException: vi.fn() } as unknown as ExecutionContext);
-    return { registry, allowed, nobody, controls, actor, request };
+    return { registry, allowed, nobody, controls, actor, request, bindings };
   }
+  it.each(['enterprise', 'onboarding'])('REQ-OPERATOR-236: preserves restricted proposal feedback and accepts a compliant replacement after changes (%s)', async deployment => {
+    const namespace = (env as unknown as { OPERATOR_REGISTRY: DurableObjectNamespace }).OPERATOR_REGISTRY;
+    await runInDurableObject(namespace.get(namespace.newUniqueId()), async (_, state) => {
+      const { registry, controls, actor, request, bindings } = await privateApi(state, deployment);
+      const admin = { platformAdmin: true, human };
+      await source('', 0, ['fetch']);
+      const { id } = await (await request('/packages/github', { repositoryUrl: 'https://github.com/acme/release-brief' })).json() as { id: string };
+      const path = `/installations/${id}/submission`, github = `${path}/github`;
+      const status = async () => await (await request(path)).json() as { releaseId: string; bundleDigest: string; manifestDigest: string };
+      const draft = await status();
+      const pin = { revision: 1, controlsRevision: 1, releaseId: draft.releaseId };
+      const original = { ...pin, submissionRevision: 0, bundleDigest: draft.bundleDigest, manifestDigest: draft.manifestDigest, description: 'List releases' };
+      await clearGithubConnection(bindings, 'manager');
+      expect((await request(path, original)).status).toBe(201);
+      const changes = async (version: string, feedback: string) => {
+        const review = (await registry.listSubmissions(null, admin))!.items.find(item => item.version === version)!;
+        expect((await registry.reviewSubmission({ id: review.id, revision: review.revision, controlsRevision: review.controlsRevision,
+          bundleDigest: review.bundleDigest, manifestDigest: review.manifestDigest, decision: 'changes', feedback }, admin)).ok).toBe(true);
+      };
+      await changes('v1', 'Explain the report');
+      expect((await request(path, { ...original, submissionRevision: 2, description: 'List release tags' })).status).toBe(201);
+      await changes('v1', 'Include summaries');
+      await storeGithubConnection(bindings, 'manager', { source: 'pat', accessToken: token });
+      const propose = async (releaseId: string, controlsRevision: number, submissionRevision: number, version: string) => {
+        const current = { ...pin, releaseId, controlsRevision, submissionRevision };
+        const { candidate } = await (await request(github, { ...current, action: 'check' })).json() as { candidate: { fingerprint: string } };
+        expect(candidate).toMatchObject({ version });
+        expect((await request(github, { ...current, action: 'submit', fingerprint: candidate.fingerprint, description: 'Updated report' })).status).toBe(201);
+        expect(await status()).toMatchObject({ version, status: 'pending', published: false });
+      };
+      await source('', 1);
+      await propose(draft.releaseId, 1, 4, 'v2');
+      await changes('v2', 'Remove inference');
+      const previous = await status();
+      const limits = { ...controls.capabilityLimits, private: { ...controls.capabilityLimits.private, inference: false } };
+      expect((await registry.setManagementControls({ ...controls, revision: 1, capabilityLimits: limits }, actor)).ok).toBe(true);
+      const restricted = await status();
+      expect(restricted).toMatchObject({ releaseId: previous.releaseId, status: 'changes', feedback: 'Remove inference', valid: false, submissionRevision: 2 });
+      expect((await request(path, { ...pin, releaseId: previous.releaseId, bundleDigest: previous.bundleDigest,
+        manifestDigest: previous.manifestDigest, controlsRevision: 2, submissionRevision: 2, description: 'Still requires inference' })).status).toBe(409);
+      expect(await status()).toEqual(restricted);
+      await source('', 2, ['fetch']);
+      await propose(previous.releaseId, 2, 2, 'v3');
+      const reviews = (await registry.listSubmissions(null, admin))!.items;
+      expect(reviews.find(item => item.version === 'v2')).toMatchObject({ status: 'changes', feedback: 'Remove inference' });
+      expect(reviews.find(item => item.version === 'v3')).toMatchObject({ status: 'pending', permissions: ['GitHub read'] });
+      expect(await (await request('/installations')).json()).toMatchObject({ items: [{ id, version: 'v1', revision: 1 }] });
+    });
+  });
   it.each(['enterprise', 'onboarding'])('REQ-OPERATOR-236: verifies and reviews a newer GitHub version without moving either pin (%s)', async deployment => {
     const namespace = (env as unknown as { OPERATOR_REGISTRY: DurableObjectNamespace }).OPERATOR_REGISTRY;
     await runInDurableObject(namespace.get(namespace.newUniqueId()), async (_, state) => {
-      const { registry, allowed, nobody, controls, actor, request } = await privateApi(state, deployment);
+      const { registry, allowed, nobody, controls, actor, request, bindings } = await privateApi(state, deployment);
       const admin = { platformAdmin: true, human };
       const first = await source();
       const repositoryUrl = 'https://github.com/acme/release-brief';
@@ -183,9 +233,15 @@ describe('private GitHub imports', () => {
       expect(await browse()).toEqual(catalogBefore);
       const version = { id: proposed.id, bundleDigest: proposed.bundleDigest, manifestDigest: proposed.manifestDigest };
       expect((await registry.reviewSubmission({ ...approve, ...version, decision: 'changes', feedback: 'Explain the report' }, admin)).ok).toBe(true);
-      expect(await status()).toMatchObject({ version: 'v2', status: 'changes', feedback: 'Explain the report' });
-      expect((await request(path, { ...pin, releaseId: pending.releaseId, bundleDigest: pending.bundleDigest,
-        manifestDigest: pending.manifestDigest, submissionRevision: 2, description: 'List release tags' })).status).toBe(201);
+      const feedback = await status();
+      expect(feedback).toMatchObject({ version: 'v2', status: 'changes', feedback: 'Explain the report', submissionRevision: 2 });
+      const correction = { ...pin, releaseId: pending.releaseId, bundleDigest: pending.bundleDigest,
+        manifestDigest: pending.manifestDigest, submissionRevision: 2, description: 'List release tags' };
+      await clearGithubConnection(bindings, 'manager');
+      expect((await request(path, correction)).status).toBe(409);
+      expect(await status()).toEqual(feedback);
+      await storeGithubConnection(bindings, 'manager', { source: 'pat', accessToken: token });
+      expect((await request(path, correction)).status).toBe(201);
       expect((await registry.reviewSubmission({ ...approve, ...version, revision: 3 }, admin)).ok).toBe(true);
       expect(await browse()).toEqual(catalogBefore);
       expect((await registry.setCatalogPublication(original.operatorId, { ...publish, releaseId: proposed.id,

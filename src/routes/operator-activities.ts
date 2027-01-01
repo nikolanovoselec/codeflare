@@ -222,8 +222,10 @@ const submissionBody = z.strictObject({ releaseId: identifier, revision: catalog
 app.get('/installations/:installationId/submission', async c => {
   const id = c.req.param('installationId');
   if (!ID.test(id) || !canImportPrivate(c)) return c.notFound();
-  const draft = await c.get('registry').privateSubmission(id, c.get('operatorHuman').human);
-  return draft ? c.json(draft) : c.notFound();
+  const current = await c.get('registry').privateSubmission(id, c.get('operatorHuman').human);
+  if (!current) return c.notFound();
+  const { githubProposal: _githubProposal, ...draft } = current;
+  return c.json(draft);
 });
 app.post('/installations/:installationId/submission', bodyLimit({ maxSize: 64 * 1024 }), async c => {
   const installationId = c.req.param('installationId');
@@ -232,7 +234,27 @@ app.post('/installations/:installationId/submission', bodyLimit({ maxSize: 64 * 
   const authenticated = await authenticateRequest(c.req.raw, c.env);
   const { human } = await requireOperatorPrincipal(c.req.raw, c.env, authenticated.user.email);
   if (await operatorOwnerKey(human) !== c.get('ownerKey') || c.req.raw.signal.aborted) return c.notFound();
-  const submitted = await c.get('registry').submitPrivateRelease({ ...command, installationId }, human);
+  const registry = c.get('registry');
+  let connectedProposalId: string | undefined;
+  if (command.submissionRevision > 0) {
+    const current = await registry.privateSubmission(installationId, human);
+    if (!current) return c.notFound();
+    if (current.githubProposal) {
+      if (!current.valid || current.status !== 'changes' || current.releaseId !== command.releaseId
+        || current.submissionRevision !== command.submissionRevision || current.controlsRevision !== command.controlsRevision
+        || current.revision !== command.revision || current.bundleDigest !== command.bundleDigest || current.manifestDigest !== command.manifestDigest) {
+        throw new AppError('CONFLICT', 409, 'Refresh the submission before trying again');
+      }
+      if (!authenticated.bucketName || authenticated.user.email.toLowerCase() !== human.email.toLowerCase()) return c.notFound();
+      // A description correction keeps the reviewed bytes, even if a newer release now exists.
+      if (!await getValidGithubToken(c.env, authenticated.bucketName)) {
+        throw new AppError('OPERATOR_GITHUB_READ_REQUIRED', 409, 'Connect GitHub to resubmit this release');
+      }
+      connectedProposalId = current.releaseId;
+    }
+  }
+  if (c.req.raw.signal.aborted) return c.notFound();
+  const submitted = await registry.submitPrivateRelease({ ...command, installationId }, human, connectedProposalId);
   if (!submitted.ok) {
     if (submitted.reason === 'not-found') return c.notFound();
     throw new AppError('CONFLICT', 409, 'Refresh the submission before trying again');
