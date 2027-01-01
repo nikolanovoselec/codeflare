@@ -1,4 +1,4 @@
-import { For, Show, createEffect, createUniqueId, untrack, type Component } from 'solid-js';
+import { For, Show, createEffect, createMemo, createUniqueId, untrack, type Component } from 'solid-js';
 import { createRunInterval, RunIntervalField, validRunSeconds } from './OperatorRunSettings';
 import { applicationSetting } from '../../../src/operators/application-configuration';
 
@@ -60,11 +60,15 @@ const OperatorApplicationFields: Component<{
     props.onChange(next);
   };
   const Fields: Component<{ schema: Record<string, unknown>; value: unknown; path: string[] }> = fields => {
-    const entries = () => object(fields.schema.properties)
-      ? Object.entries(fields.schema.properties).filter(([key, value]) => safeKey(key) && object(value)
-        && (pointer([...fields.path, key]) !== props.schedule?.intervalSecondsPath
-          || applicationSetting(definition(), props.value, props.schedule!.enabledPath) === true)) : [];
-    return <For each={entries()}>{([key, raw]) => {
+    // For tracks each tuple by identity. Draft edits must not recreate the schema entries.
+    const entries = createMemo(() => object(fields.schema.properties)
+      ? Object.entries(fields.schema.properties).filter(([key, value]) => safeKey(key) && object(value)) : []);
+    const visibleEntries = () => entries().filter(([key]) => {
+      const schedule = props.schedule;
+      return !schedule || pointer([...fields.path, key]) !== schedule.intervalSecondsPath
+        || applicationSetting(definition(), props.value, schedule.enabledPath) === true;
+    });
+    return <For each={visibleEntries()}>{([key, raw]) => {
       const schema = raw as Record<string, unknown>;
       const path = [...fields.path, key];
       const id = createUniqueId();

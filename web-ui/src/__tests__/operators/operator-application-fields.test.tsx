@@ -47,6 +47,48 @@ describe('application-owned configuration fields', () => {
     expect(initial.project).toBe('one');
   });
 
+  it('REQ-OPERATOR-209 AC5: nested edits preserve focus and caret with scheduling off and on', () => {
+    const [value, setValue] = createSignal<Record<string, unknown>>({ delivery: { project: 'acme/lib', period: 120 } });
+    const timed = { type: 'object', properties: { delivery: { type: 'object', properties: {
+      project: schema.properties.project,
+      enabled: schema.properties.delivery.properties.enabled,
+      period: { ...schema.properties.delivery.properties.period, format: 'duration-seconds' },
+    } } } };
+    render(() => <OperatorApplicationFields schema={timed} value={value()} onChange={setValue}
+      schedule={{ enabledPath: '/delivery/enabled', intervalSecondsPath: '/delivery/period' }} />);
+    const project = screen.getByRole('textbox', { name: 'Project to summarize' }) as HTMLInputElement;
+    const toggle = screen.getByRole('checkbox', { name: 'Automatic runs' });
+    project.focus();
+    project.setRangeText('-', 2, 2, 'end');
+    fireEvent.input(project);
+    expect(project).toHaveFocus();
+    expect(project.selectionStart).toBe(3);
+    expect(value()).toEqual({ delivery: { project: 'ac-me/lib', period: 120 } });
+
+    toggle.focus();
+    fireEvent.click(toggle);
+    expect(toggle).toHaveFocus();
+    const unit = screen.getByRole('combobox', { name: 'Interval unit' });
+    fireEvent.change(unit, { target: { value: 'seconds' } });
+    const interval = screen.getByRole('spinbutton', { name: 'Repeat interval' });
+    interval.focus();
+    fireEvent.input(interval, { target: { value: '60' } });
+    expect(interval).toHaveFocus();
+    project.focus();
+    project.setRangeText('', 2, 3, 'end');
+    fireEvent.input(project);
+    expect(project).toHaveFocus();
+    expect(project.selectionStart).toBe(2);
+    expect(screen.getByRole('combobox', { name: 'Interval unit' })).toHaveValue('seconds');
+    expect(value()).toEqual({ delivery: { project: 'acme/lib', enabled: true, period: 60 } });
+
+    toggle.focus();
+    fireEvent.click(toggle);
+    expect(toggle).toHaveFocus();
+    expect(screen.queryByRole('spinbutton', { name: 'Repeat interval' })).not.toBeInTheDocument();
+    expect(value()).toEqual({ delivery: { project: 'acme/lib', enabled: false, period: 60 } });
+  });
+
   it('REQ-OPERATOR-209: declared string constraints invalidate initial and edited values and clear after correction', () => {
     const [value, setValue] = createSignal<Record<string, unknown>>({ project: 'a/b' });
     render(() => <form><OperatorApplicationFields schema={{ type: 'object', properties: {
