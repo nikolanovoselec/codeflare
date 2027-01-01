@@ -258,6 +258,13 @@ describe('private GitHub imports', () => {
       expect((await request(path, correction)).status).toBe(409);
       expect(await status()).toEqual(feedback);
       await storeGithubConnection(bindings, 'manager', { source: 'pat', accessToken: token });
+      // Reconnecting with the same PAT replaces the grant while the original read is in flight.
+      vi.stubGlobal('fetch', async () => {
+        await storeGithubConnection(bindings, 'manager', { source: 'pat', accessToken: token });
+        return Response.json(repository);
+      });
+      expect((await request(path, correction)).status).toBe(404);
+      expect(await status()).toEqual(feedback);
       // Repository access is enough: release discovery and downloads are unavailable.
       vi.stubGlobal('fetch', async (read: Request) => read.method === 'GET' && read.url === 'https://api.github.com/repos/acme/release-brief'
         && read.headers.get('authorization') === `Bearer ${token}` ? Response.json(repository) : new Response(null, { status: 403 }));

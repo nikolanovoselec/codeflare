@@ -6,7 +6,7 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 
 ## 2027-01-01
 
-- [REQ-OPERATOR-236](operators.md#req-operator-236-private-creator-submission): Let the original creator preview and submit a newer verified GitHub release for separate Catalog review without reimporting, replacing either copy or carrying over approval. Verify the owner’s current access to the original GitHub repository before a follow-up resubmission. Preserve feedback if GitHub denies access or limits block a proposal but allow a replacement.
+- [REQ-OPERATOR-236](operators.md#req-operator-236-private-creator-submission): Let the original creator preview and submit a newer verified GitHub release for separate Catalog review without reimporting, replacing either copy or carrying over approval. Codeflare verifies the owner’s access to the original repository before each follow-up resubmission and preserves feedback if GitHub denies access or policy blocks the proposal but allows a replacement.
 
 - [REQ-OPERATOR-209](operators.md#req-operator-209-installed-schema-and-scheduling-safeguards): Keep keyboard focus and the text caret in nested Operator settings while editing, including when a schedule has an optional interval.
 - REQ-OPS-003, REQ-OPS-051: Run both Pi MCP suites with the same build-only compiler in PR checks and deployment. Reject leftover compiler dependencies in session images.
