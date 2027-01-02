@@ -3896,7 +3896,7 @@ Relocated to [the Dispatcher application specification](https://github.com/nikol
 5. The activity surface remains usable on mobile. <!-- @impl: web-ui/src/components/OperatorActivityButton.tsx::OperatorActivityButton --> <!-- @manual: Verify the opened activity surface, controls and scrolling at a mobile viewport; inline-style assertions are not visual acceptance. -->
 6. In Operators → My activity, including in Administration, group each owned run with its available target, progress, outcome and controls. Opening detail focuses it without driving execution; returning restores focus to the originating run. <!-- @impl: web-ui/src/components/OperatorManagementActivity.tsx::OperatorManagementActivity --> <!-- @test: web-ui/src/__tests__/operators/operator-management-activity.test.tsx (keeps each owned run with its target, progress and actions, and returns focus from the exact detail) -->
 
-**Constraints:** Visual acceptance does not substitute for owner-scoped API enforcement. [REQ-OPERATOR-217](#req-operator-217-owned-activity-browser-lifetimes) owns snapshot and transport lifetimes.
+**Constraints:** In My activity, opening the list, refreshing it or viewing run details never drives execution; starting or resuming work requires an explicit action. Visual acceptance does not substitute for owner-scoped API enforcement. [REQ-OPERATOR-217](#req-operator-217-owned-activity-browser-lifetimes) owns snapshot and transport lifetimes.
 
 **Priority:** P0
 
