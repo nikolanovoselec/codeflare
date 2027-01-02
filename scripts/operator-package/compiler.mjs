@@ -137,10 +137,13 @@ function buildManifest(raw, bundleDigest, dispatcher) {
   if (manifest.application !== undefined) applicationMetadata(manifest.application);
   if (!Array.isArray(manifest.requiredCapabilities) || manifest.requiredCapabilities.length > 5
     || new Set(manifest.requiredCapabilities).size !== manifest.requiredCapabilities.length
-    || manifest.requiredCapabilities.some(value => !CAPABILITIES.has(value) && !(dispatcher && portalTool(value)))) fail('manifest capabilities are invalid');
+    || manifest.requiredCapabilities.some(value => !CAPABILITIES.has(value) && !(dispatcher && (portalTool(value)
+      || value === 'catalog-review' && manifest.application?.schedule && manifest.requiredCapabilities.includes('inference'))))) {
+    fail('manifest capabilities are invalid');
+  }
   if (dispatcher) {
     if (!manifest.application || !manifest.outputSchema || manifest.requiredCapabilities.some(value =>
-      !['fetch', 'inference', 'storage'].includes(value) && !(portalTool(value) && manifest.requiredCapabilities.includes('fetch')))) {
+      !['fetch', 'inference', 'storage', 'catalog-review'].includes(value) && !(portalTool(value) && manifest.requiredCapabilities.includes('fetch')))) {
       fail('Dispatcher requires an application, output schema and only private application capabilities');
     }
     for (const schema of [manifest.inputSchema, manifest.outputSchema, manifest.application.configurationSchema]) {

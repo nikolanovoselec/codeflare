@@ -44,6 +44,32 @@ test('REQ-OPERATOR-048: absence, empty data, denial and lost write acknowledgeme
   await assert.rejects(lost.storageWrite('write', key, text), UnknownEffect);
 });
 
+test('REQ-OPERATOR-247: only application code can submit an exact Catalog decision', async () => {
+  const pin = { id: 'submission-one', revision: 1, controlsRevision: 3, bundleDigest: 'a'.repeat(64),
+    manifestDigest: 'b'.repeat(64), fingerprint: 'c'.repeat(64) };
+  const pending = { items: [{ pin, valid: true }], cursor: null };
+  const client = new Operations(async (path, body) => {
+    assert.equal(path, '/v1/dispatcher/catalog-review');
+    if (body.operation === 'pending') return { status: 200, body: pending };
+    assert.deepEqual(body, { operation: 'decide', pin, decision: 'flag', reason: 'Verify access.' });
+    return { status: 200, body: { status: 'flagged', revision: 2 } };
+  });
+  const { items } = await client.pendingReviews();
+  assert.deepEqual(await client.decideReview(items[0].pin, 'flag', 'Verify access.'), { status: 'flagged', revision: 2 });
+  const lost = new Operations(async () => { throw Error('lost response'); });
+  await assert.rejects(lost.decideReview(pin, 'approve', 'Checked.'), UnknownEffect);
+  const entry = application({
+    tool(_step, api) { return { canReview: 'pendingReviews' in api || 'decideReview' in api }; },
+    plan(_step, api) { return { canDecide: typeof api.decideReview === 'function' }; },
+  });
+  for (const [kind, status, canDecide] of [['prepare', undefined, false], ['settled', 'failed', false], ['settled', 'answered', true]]) {
+    const result = await entry.fetch(step({ kind, settlement: { status }, initialData: { settings: { sourceResponseBytes: 512 } } }), { OPERATOR: {} });
+    assert.deepEqual(await result.json(), { canDecide });
+  }
+  const response = await entry.fetch(step({ kind: 'tool', name: 'lookup', args: {} }), { OPERATOR: {} });
+  assert.deepEqual(await response.json(), { canReview: false });
+});
+
 test('REQ-OPERATOR-230: a read-only model tool cannot acquire the application storage writer', async () => {
   const entry = application({ async tool(_step, api) { return { writable: typeof api.storageWrite === 'function' }; } });
   const response = await entry.fetch(step({ kind: 'tool', name: 'lookup', args: {} }), { OPERATOR: {} });

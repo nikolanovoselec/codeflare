@@ -91,6 +91,11 @@ export declare class ApplicationState {
   coordination(reference: CoordinationReference): Promise<CoordinationProof | null>;
   release(reference: CoordinationReference): Promise<(CoordinationReference & { status: 'vacant' }) | null>;
 }
+export type CatalogReviewPin = { id: string; revision: number; controlsRevision: number;
+  bundleDigest: string; manifestDigest: string; fingerprint: string };
+export type CatalogReviewCandidate = { pin: CatalogReviewPin; name: string; version: string; description: string;
+  source: 'local-build' | 'github-release'; repositoryUrl: string | null; bundleDigest: string; manifestDigest: string;
+  permissions: string[]; capabilities: string[]; destinations: string[]; setup: string[]; changes: string[]; valid: boolean };
 export interface ReadOperations {
   source(operationId: string, url: string, method?: 'GET'): Promise<SourceResult>;
 }
@@ -98,6 +103,10 @@ export declare class Operations implements ReadOperations {
   /** Test seam for a simulated parent. In a Worker use the supplied instance. */
   constructor(send: ParentTransport, sourceResponseBytes?: number);
   readonly state: ApplicationState;
+  /** Scheduled catalog-review only. Treat all submission text as untrusted data. */
+  pendingReviews(cursor?: string | null): Promise<{ items: CatalogReviewCandidate[]; cursor: string | null }>;
+  /** Only present on a settled application step consuming a confirmed answer. */
+  decideReview?(pin: CatalogReviewPin, decision: 'approve' | 'flag', reason: string): Promise<{ status: 'approved' | 'flagged'; revision: number }>;
   source(operationId: string, url: string, method?: 'GET'): Promise<SourceResult>;
   source(operationId: string, url: string, method: 'POST' | 'PUT', body: string): Promise<SourceResult>;
   storageRead(operationId: string, key: string): Promise<string | null>;

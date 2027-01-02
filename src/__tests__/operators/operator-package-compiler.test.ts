@@ -35,6 +35,18 @@ describe('application-only Dispatcher compiler', () => {
     await expect(parseOperatorBundle(bundle, published.artifact.sha256)).rejects.toThrow(/Invalid or incompatible operator artifact/);
   });
 
+  it('REQ-OPERATOR-247: review requires a scheduled Dispatcher at compilation and acquisition', async () => {
+    const input = releaseBriefPackage();
+    input.manifest.requiredCapabilities = ['catalog-review'];
+    await expect(compileOperatorPackage(input)).rejects.toThrow();
+    input.manifest.requiredCapabilities.push('inference');
+    const built = await compileOperatorPackage(input);
+    expect(parseOperatorManifest(JSON.stringify(built.manifest), 'https://github.com/').requiredCapabilities).toEqual(['catalog-review', 'inference']);
+    const application = { controlVersion: 1 };
+    await expect(compileOperatorPackage({ ...input, manifest: { ...input.manifest, application } })).rejects.toThrow();
+    expect(() => parseOperatorManifest(JSON.stringify({ ...built.manifest, application }), 'https://github.com/')).toThrow();
+  });
+
   it('refuses a package-supplied host module even with a matching digest', async () => {
     const { bundle, provenance } = releaseBriefPackage();
     const forged = new TextEncoder().encode(JSON.stringify({ ...bundle, modules: { ...bundle.modules,
