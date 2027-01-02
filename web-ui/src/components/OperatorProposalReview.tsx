@@ -59,7 +59,7 @@ export function reviewOperatorProposal(prompt: Prompt, original: string, signal:
           <Show when={prompt.files}><label>Operator package<input ref={picker} type="file" accept=".json,.zip" multiple required /></label></Show>
         </div>
         <footer class="operator-dropdown-actions"><button type="button" autofocus onClick={dismiss}>Cancel</button>
-          <button type="button" class="operator-primary-action" data-destructive={!!prompt.destructive}
+          <button type="button" class="operator-primary-action" data-destructive={prompt.destructive ? 'true' : undefined}
             disabled={prompt.audience && !audience()} onClick={accept}>{prompt.confirm}</button></footer>
       </>;
     }, dialog);

@@ -59,7 +59,7 @@ const OperatorSubmissions: Component<{
         setNotice(''); setPublished(null); setRequesting(false); setRevision(value => value + 1); if (selected()) void refetch();
       }}>Refresh submissions</button>
     </div>
-    <div class="operator-review-workspace" data-selected={!!selected()}>
+    <div class="operator-review-workspace" data-selected={selected() ? 'true' : 'false'}>
       <OperatorSubmissionQueue revision={revision()} selectedId={selected()?.operatorId} select={select} locked={props.busy || uncertain() || requesting()} />
       <Show when={selected()}><div class="operator-version-detail">
         <button ref={back} type="button" class="admin-secondary-button" disabled={props.busy || requesting() && !uncertain()} onClick={close}>

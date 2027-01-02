@@ -6,6 +6,8 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 
 ## 2027-01-02
 
+- [REQ-OPERATOR-042](operators.md#req-operator-042-activity-overview-sizing-follows-working-state), [099](operators.md#req-operator-099-installed-review-invocation-and-presentation), [237](operators.md#req-operator-237-administrator-submission-review), [245](operators.md#req-operator-245-browser-approval-of-operator-proposals), [248](operators.md#req-operator-248-personal-catalog-updates): use available space for Configure and submission review, restore queue focus, and distinguish enabled copies, eligible releases, update outcomes and destructive confirmations in the rendered UI.
+
 - [REQ-OPERATOR-049](operators.md#req-operator-049-operators-management-interface), [086](operators.md#req-operator-086-dropdown-runs-and-installed-workspace), [059](operators.md#req-operator-059-new-activity-observation): protect drafts across section and history changes; recheck Run once readiness after discard. Count interrupted preparations until summarized, without letting claimed reservations hide them.
 
 - [REQ-OPERATOR-234](operators.md#req-operator-234-administrator-catalog-publication), [240](operators.md#req-operator-240-personal-schedule-consent), [248](operators.md#req-operator-248-personal-catalog-updates): confirm exact-version withdrawals, review schedule authority before activation and open settings only on confirmed batch results.

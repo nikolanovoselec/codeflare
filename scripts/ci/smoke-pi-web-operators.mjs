@@ -25,6 +25,9 @@ const privateCopy = { ...copy, id: 'copy-2', operatorId: 'watch', origin: 'priva
 const run = { activityId: 'run-1', operatorId: 'brief', operatorName: release.name, version: release.version, executionStatus: 'completed',
   context: 'acme/web', source: null, attention: false, sessionId: null, cleanupStatus: 'unknown', collectionStatus: 'ready', updatedAt: now };
 const test = { ...run, operatorId: 'watch', operatorName: submission.name, version: submission.version, activityId: 'test-1' };
+const updates = ['Digest', 'Report'].map(name => ({ ...release, name, operatorId: name, releaseId: `new-${name}`,
+  installed: { id: `copy-${name}`, revision: 1, releaseId: `old-${name}`, version: 'v1.0.0', permissions: release.permissions },
+  update: { fromReleaseId: `old-${name}`, fromPublicationRevision: 1, releaseId: `new-${name}`, version: release.version } }));
 const writes = [];
 let approved = false;
 let catalogOffline = true;
@@ -48,8 +51,10 @@ window.fetch = async (input, init) => {
       case '/api/operator-activities/test-1/result': return json({ ...test, checkpoint: null, result: { summary: 'Unit tests: missing fixture.' } });
       case '/api/operator-activities/catalog': {
         if (catalogOffline) return Response.json({ error: 'Service unavailable' }, { status: 503 });
-        const items = url.searchParams.get('search') === 'absent' ? [] : [release];
-        return json({ items, total: items.length, cursor: null });
+        if (url.searchParams.has('updates')) return json({ items: updates, total: updates.length, cursor: null });
+        const offers = innerWidth > 640 ? updates : [];
+        const items = url.searchParams.get('search') === 'absent' ? [] : [release, ...offers];
+        return json({ items, total: items.length, cursor: null, ...(offers.length && { updateCount: offers.length }) });
       }
       case '/api/operator-activities/installations':
         if (installationsOffline) return Response.json({ error: 'Service unavailable' }, { status: 503 });
@@ -76,6 +81,9 @@ window.fetch = async (input, init) => {
     }
   } else {
     writes.push(`${request.method} ${path}`);
+    if (path === '/api/operator-activities/catalog/new-Digest/activate') return json({ id: 'copy-Digest', operatorId: 'Digest',
+      releaseId: 'new-Digest', revision: 2, enabled: false });
+    if (path === '/api/operator-activities/catalog/new-Report/activate') return Response.json({}, { status: 409 });
     if (path === '/api/operator-activities/catalog/release-1/activate') return json({ id: copy.id, revision: 1, enabled: false });
     if (path === '/api/operator-activities/installations/copy-1/configure') {
       copy.revision++;
@@ -101,20 +109,58 @@ async function checkEmptySearch(name, message) {
   const status = await ui.findByText(message);
   const list = status.closest('.operator-dropdown-body, .operator-activity-list');
   const bounds = list.getBoundingClientRect();
-  let after = status.nextElementSibling;
+  const gap = parseFloat(getComputedStyle(list).rowGap);
+  let before = status.previousElementSibling, after = status.nextElementSibling;
+  while (before && !before.offsetHeight) before = before.previousElementSibling;
   while (after && !after.offsetHeight) after = after.nextElementSibling;
-  const end = after ? after.getBoundingClientRect().top - parseFloat(getComputedStyle(list).rowGap) : bounds.bottom;
+  const start = before ? before.getBoundingClientRect().bottom + gap : bounds.top;
+  const end = after ? after.getBoundingClientRect().top - gap : bounds.bottom;
   // Measure the words, not just their container: a stretched row can still be top-aligned.
   const range = document.createRange();
   range.selectNodeContents(status);
   const text = range.getBoundingClientRect();
   check(Math.abs(text.x + text.width / 2 - (bounds.left + bounds.right) / 2) <= 2, `${name}: status not centered horizontally`);
-  check(Math.abs(text.y + text.height / 2 - (bounds.top + end) / 2) <= 2, `${name}: status not centered above list controls`);
+  check(Math.abs(text.y + text.height / 2 - (start + end) / 2) <= 2, `${name}: status not centered between list controls`);
   check(document.activeElement === search, `${name}: missing results stole focus`);
   await fireEvent.input(search, { target: { value: '' } });
 }
 
-let view;
+async function checkUpdateStates() {
+  const ordinary = await button('Review Release brief v1.2.0');
+  const eligible = await button(/Review Digest .*Update Available/);
+  check(getComputedStyle(ordinary).borderColor !== getComputedStyle(eligible).borderColor, 'Update card lacks emphasis');
+  (await button('Update All')).click();
+  const confirm = await button('Confirm updates');
+  for (const { name } of updates) {
+    const row = within(ui.getByRole('article', { name }));
+    await fireEvent.click(row.getByText('Source and access'));
+    await fireEvent.click(row.getByRole('checkbox', { name: `I reviewed the changes for ${name}` }));
+  }
+  await waitFor(() => check(!confirm.disabled, 'Reviewed copies remain locked'));
+  confirm.click();
+  await ui.findByRole('heading', { name: 'Update results' });
+  const success = ui.getByText('Updated · Disabled');
+  const conflict = ui.getByText('Not confirmed');
+  check(getComputedStyle(success).color !== getComputedStyle(conflict).color, 'Update outcomes look identical');
+  (await button('Refresh Catalog')).click();
+  await button('Review Release brief v1.2.0');
+}
+
+async function checkProposalStates() {
+  const { reviewOperatorProposal } = await import('../../web-ui/src/components/OperatorProposalReview.tsx');
+  const colors = [];
+  for (const destructive of [false, true]) {
+    const controller = new AbortController();
+    const prompt = { title: 'Review action', facts: ['Only this copy'], confirm: 'Confirm action', destructive };
+    const decision = reviewOperatorProposal(prompt, 'Review this copy', controller.signal);
+    try { colors.push(getComputedStyle(await button(prompt.confirm)).color); }
+    finally { controller.abort(); }
+    check(await decision === null, 'Aborted Operator proposal was accepted');
+  }
+  check(colors[0] !== colors[1], 'Destructive proposal looks like an ordinary approval');
+}
+
+let view, disabledColor;
 window.operators = async step => {
   switch (step) {
     case 'runs': {
@@ -157,6 +203,7 @@ window.operators = async step => {
       await button('Review Release brief v1.2.0');
       break;
     case 'access': {
+      if (innerWidth > 640) await checkUpdateStates();
       (await button('Review Release brief v1.2.0')).click();
       const activate = await button('Activate');
       await ui.findByText('api.github.com');
@@ -177,11 +224,21 @@ window.operators = async step => {
       }
       break;
     }
-    case 'configure':
+    case 'configure': {
+      const compactWidth = ui.getByRole('dialog').offsetWidth;
       (await button('Activate')).click();
       const repository = await ui.findByDisplayValue('acme/web');
       const toggle = ui.getByRole('checkbox', { name: 'Automatic runs' });
       check(!toggle.checked, 'Activation armed a schedule');
+      const identity = within(repository.closest('article')).getByText('Disabled');
+      disabledColor = getComputedStyle(identity).color;
+      const status = identity.getBoundingClientRect(), field = repository.getBoundingClientRect();
+      if (innerWidth >= 1024) {
+        check(ui.getByRole('dialog').offsetWidth > compactWidth, 'Configure stayed at the compact width');
+        check(status.right < field.left, 'Settings must sit beside copy details');
+      } else {
+        check(status.bottom < field.top, 'Phone settings must follow copy details');
+      }
       const group = repository.closest('fieldset');
       check(repository.offsetWidth >= group.clientWidth * 0.9, 'Repository squeezed into a half-width field');
       check(toggle.getBoundingClientRect().top >= repository.getBoundingClientRect().bottom, 'Schedule must follow the repository');
@@ -193,6 +250,7 @@ window.operators = async step => {
       await waitFor(() => check(!toggle.checked && !ui.queryByRole('spinbutton', { name: 'Interval' }),
         'Inactive schedule still editable'));
       break;
+    }
     case 'installed': {
       (await button('Save settings')).click();
       const retry = await button('Retry installations');
@@ -213,6 +271,7 @@ window.operators = async step => {
       await ui.findByRole('article', { name: copy.installationName });
       (await button('My Operators')).click();
       await button('Review test');
+      check(getComputedStyle(ui.getByText('Enabled')).color !== disabledColor, 'Enabled and disabled status look identical');
       await checkEmptySearch('Find an installed operator', 'No matching installed operators on this page.');
       await button('Review test');
       break;
@@ -268,6 +327,7 @@ window.operators = async step => {
     case 'review': {
       await waitFor(() => check(!ui.queryByRole('dialog') && document.activeElement === ui.getByRole('button', { name: 'Operator activity' }), 'Escape must restore focus'));
       view.unmount();
+      if (innerWidth > 640) await checkProposalStates();
       history.replaceState({}, '', '/operators?view=submissions');
       const { default: Management } = await import('../../web-ui/src/components/OperatorManagement.tsx');
       const shell = document.createElement('main');
@@ -277,10 +337,23 @@ window.operators = async step => {
       const card = await ui.findByRole('article', { name: submission.name });
       const adjacent = await ui.findByRole('article', { name: release.name });
       const first = card.getBoundingClientRect(), second = adjacent.getBoundingClientRect();
-      check(first.bottom < second.top || first.right < second.left, 'Adjacent Operator cards must have distinct bounds');
+      const wide = innerWidth >= 1024;
+      check(wide ? first.right < second.left : first.bottom < second.top, 'Submission cards must share a row only on wide screens');
       const section = ui.getByRole('link', { name: 'Submissions' });
       await waitFor(() => check(section.getAttribute('aria-description') === '1 notification', 'Pending review count missing'));
-      within(card).getByRole('button', { name: `Review ${submission.version}` }).click();
+      const review = within(card).getByRole('button', { name: `Review ${submission.version}` });
+      review.click();
+      const back = await button('Back to submissions');
+      await button('Approve local-123456789abc');
+      if (wide) {
+        check(card.offsetWidth > 0 && card.getBoundingClientRect().right < back.getBoundingClientRect().left,
+          'Review must open alongside the queue');
+      } else {
+        check(!card.getClientRects().length && !adjacent.getClientRects().length, 'Review must replace the queue');
+      }
+      back.click();
+      await waitFor(() => check(review.offsetWidth && document.activeElement === review, 'Back did not restore the queue and focus'));
+      review.click();
       await button('Approve local-123456789abc');
       (await button('Request changes')).click();
       const feedback = await ui.findByRole('textbox', { name: 'Feedback for the creator' });
@@ -302,6 +375,7 @@ window.operators = async step => {
       await button(/Remove Engineering/);
       await waitFor(() => check(!ui.getByRole('button', { name: 'Publish to Catalog' }).disabled, 'Selected audience not accepted'));
       check(writes.join('|') === [
+        ...(innerWidth > 640 ? ['POST /api/operator-activities/catalog/new-Digest/activate', 'POST /api/operator-activities/catalog/new-Report/activate'] : []),
         'POST /api/operator-activities/catalog/release-1/activate',
         'POST /api/operator-activities/installations/copy-1/configure',
         'POST /api/operator-management/submissions/submission-1',

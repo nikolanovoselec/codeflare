@@ -145,7 +145,7 @@ const OperatorCatalog: Component<{ initialRelease?: string; locked: (value: bool
             <For each={page()?.items}>{item => {
               const description = createUniqueId();
               const local = item.repositoryUrl === 'https://local-build.invalid/';
-              return <button type="button" class="operator-catalog-card" data-update={!!item.update} aria-label={`Review ${item.name} ${item.version}${item.update ? ' · Update Available' : ''}`}
+              return <button type="button" class="operator-catalog-card" data-update={item.update ? 'true' : undefined} aria-label={`Review ${item.name} ${item.version}${item.update ? ' · Update Available' : ''}`}
                 aria-describedby={`${description}-purpose ${description}-access`} data-release={item.releaseId}
                 onClick={() => {
                   if (item.update) { reviewUpdate({ item }); return; }

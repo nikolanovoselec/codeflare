@@ -168,7 +168,7 @@ const OperatorUpdates: Component<{ scope: UpdateScope; source: 'Catalog' | 'inst
               </header>
               <small><Show when={copyName && copyName !== item.name}>{copyName} · </Show>{item.repositoryUrl === 'https://local-build.invalid/' ? 'Local build' : item.repositoryUrl.replace('https://github.com/', '')}</small>
               <Show when={single || !pending() && !done()} fallback={
-                <strong class="operator-update-result" data-confirmed={results()[index()]}>{results()[index()] === undefined
+                <strong class="operator-update-result" data-confirmed={results()[index()]?.toString()}>{results()[index()] === undefined
                   ? index() === results().length ? 'Updating…' : 'Waiting' : results()[index()] ? 'Updated · Disabled' : 'Not confirmed'}</strong>}>
                 <p>{item.description}</p>
                 <Show when={single} fallback={<details>

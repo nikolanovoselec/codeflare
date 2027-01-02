@@ -580,7 +580,7 @@ const OperatorInstalled: Component<Props> = props => {
               if (drafts.size && props.confirmDiscard) props.confirmDiscard(open); else open();
             };
             const onError = (message: string) => setErrors(previous => new Map(previous).set(item.id, message));
-            return <article class="operator-installed-item" aria-label={label(item)} data-editing={expanded()}>
+            return <article class="operator-installed-item" aria-label={label(item)} data-editing={String(expanded())}>
             <header class="operator-installed-header">
               <OperatorMark kind={item.trust === 'local-build' ? 'local' : item.profile} />
               <div class="operator-installed-identity"><div id={`${id}-title`} class="operator-dropdown-heading"><h4>{item.name}</h4><span>{item.version ?? 'Version unavailable'}</span></div>
@@ -589,7 +589,7 @@ const OperatorInstalled: Component<Props> = props => {
                   <Show when={label(item) !== item.name}><span class="operator-copy-name">{label(item)}</span></Show>
                   <Show when={item.repository}><span>{item.repository}</span></Show>
                 </div>
-                <p id={`${id}-status`} class="operator-copy-status" data-enabled={!!(item.approved && item.enabled && !item.restriction)}>{!item.approved ? 'Approval required' : !item.enabled ? 'Disabled' : 'Enabled'}</p>
+                <p id={`${id}-status`} class="operator-copy-status" data-enabled={item.approved && item.enabled && !item.restriction ? 'true' : undefined}>{!item.approved ? 'Approval required' : !item.enabled ? 'Disabled' : 'Enabled'}</p>
                 <Show when={item.trust === 'local-build'}><small>Local build · Publisher not verified</small></Show>
                 <Show when={item.trust === 'github-release'}><small>Verified GitHub release · {item.repositoryUrl}</small></Show>
                 <Show when={item.requestedCapabilities?.length}><small>Requests: {item.requestedCapabilities!.map(name => capabilityTitle[name] ?? name).join(', ')}</small></Show>
