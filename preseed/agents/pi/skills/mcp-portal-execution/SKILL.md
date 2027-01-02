@@ -14,6 +14,8 @@ When an authorized task requires passing a secret between MCP servers or endpoin
 
 Read, validate and pass only the required value as data in memory. Recheck the destination before submitting. Never put the value in submitted source, transcript-visible arguments or results, logs, snapshots, files or saved state. Catch errors inside the invocation and return only a fixed status, never raw responses or exceptions. If either tool can expose the value or no private bridge exists, stop before retrieval and request private user entry. Never relay through chat. This does not authorize exporting credentials, cookies or grants.
 
+A status-only outer return does not protect nested tool arguments or results. Check the actual wrappers and their trace or indexing behavior with harmless synthetic data before handling secrets. If plaintext could appear in a nested call, use a verified private handoff that keeps plaintext inside the approved endpoints, or stop before retrieval for private user entry.
+
 ## Single call and dependent steps
 
 For a direct wrapper accepting `code`, this JSON envelope illustrates invocation mechanics only. Through the proxy, place the same argument object inside `{"tool":"<exact returned execute tool>","args":{"code":"<schema-valid code>"}}`. Replace the labelled placeholders with an actual returned sanitized name and valid arguments:

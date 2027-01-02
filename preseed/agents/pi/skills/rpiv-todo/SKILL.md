@@ -14,6 +14,8 @@ For bulk deletions, use native `delete` calls grouped together. Reserve standalo
 
 With **Strict Graph & Validation** on and Validator active, no deletion or reset is allowed. Otherwise, active Validator permits deleting only completed tasks that passed or never required validation. A reset requires every task to qualify. For a subset, remove only eligible matches, recheck the list and explain blocked IDs. Never mark unfinished work complete or pause Validator yourself. Follow [Changes during execution](#changes-during-execution) for refusals and temporary pauses.
 
+Before deleting a completed prerequisite, check its dependents. Where edits are permitted, unlink only the satisfied ID with `removeBlockedBy`, then verify both directions. Keep unmet release gates. If unlinking is not permitted, leave the prerequisite in place rather than creating a dangling link. An illegal transition from `completed` back to `in_progress` is not a Validator lock. Track genuinely new work after acceptance separately.
+
 ## When to use
 
 - A task with **3+ distinct steps** or multiple files/phases, where tracking progress across turns matters.
