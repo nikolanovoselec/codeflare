@@ -572,6 +572,13 @@ const OperatorInstalled: Component<Props> = props => {
               else change();
             };
             const blocked = () => pending() || confirming() || errors().has(item.id);
+            const canReview = () => !blocked() && item.canInvoke && item.enabled && item.approved && !item.restriction
+              && item.application?.controlVersion === 1;
+            const reviewRun = () => {
+              if (!canReview()) return;
+              const open = () => { if (canReview() && visible().includes(item)) setSelected(named(item)); };
+              if (drafts.size && props.confirmDiscard) props.confirmDiscard(open); else open();
+            };
             const onError = (message: string) => setErrors(previous => new Map(previous).set(item.id, message));
             return <article class="operator-installed-item" aria-label={label(item)} data-editing={expanded()}>
             <header class="operator-installed-header">
@@ -638,8 +645,7 @@ const OperatorInstalled: Component<Props> = props => {
                 blocked={blocked()} onPending={changePending} /></Show>
               <Show when={item.application?.controlVersion === 1}>
                 <button type="button" data-run-once={item.id} class="operator-primary-action" aria-describedby={runDescription}
-                  disabled={blocked() || !item.canInvoke || !item.enabled || !item.approved || !!item.restriction}
-                  onClick={() => { if (!blocked() && item.canInvoke && item.enabled && item.approved && !item.restriction && item.application?.controlVersion === 1) setSelected(named(item)); }}><Icon path={mdiPlay} size={16} aria-hidden="true" />Run once</button>
+                  disabled={!canReview()} onClick={reviewRun}><Icon path={mdiPlay} size={16} aria-hidden="true" />Run once</button>
               </Show>
               </div>
             </footer>

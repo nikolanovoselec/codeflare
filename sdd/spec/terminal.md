@@ -2446,7 +2446,7 @@ None.
 
 **Dependencies:** [REQ-MOB-010](#req-mob-010-fitaddon-fit-calls-are-coordinated)
 
-**Verification:** Automated: [useTerminal.test.ts](../../web-ui/src/__tests__/hooks/useTerminal.test.ts)
+**Verification:** Automated: [useTerminal.test.ts](../../web-ui/src/__tests__/hooks/useTerminal.test.ts); Manual: [Verify terminal width on mobile](../../documentation/lanes/terminal-and-ide.md#verify-terminal-width-on-mobile)
 
 **Status:** Implemented
 

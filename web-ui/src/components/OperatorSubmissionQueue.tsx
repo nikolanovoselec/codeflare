@@ -14,7 +14,7 @@ const status = (item: SubmissionSummary) => item.status === 'pending' ? item.upd
 
 function pages() {
   const [stack, setStack] = createSignal<(string | null)[]>([null]);
-  return { cursor: () => stack().at(-1) ?? null, newer: () => stack().length > 1,
+  return { cursor: () => stack()[stack().length - 1] ?? null, newer: () => stack().length > 1,
     reset: () => setStack([null]), back: () => setStack(value => value.slice(0, -1)),
     next: (id?: string | null) => { if (id) setStack(value => [...value, id]); } };
 }

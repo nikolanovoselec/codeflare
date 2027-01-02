@@ -2,6 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { env, runInDurableObject } from 'cloudflare:test';
 import { OperatorRegistry } from '../../operators/registry';
+import { operatorOwnerKey } from '../../operators/browser-activity';
 
 const protectedEnv = { ENCRYPTION_KEY: btoa('k'.repeat(32)) };
 const first = { repositoryId: 138, pullRequest: 34, protectedRef: 'refs/heads/main', contextDigest: 'a'.repeat(64),
@@ -88,6 +89,33 @@ describe('REQ-OPERATOR-053: exact-context preparation is one durable Registry re
     expect(await registry.listOwnedActivities(first.ownerKey)).toMatchObject([{
       activityId: a.value.activityId, executionStatus: 'unknown', attention: true,
     }]);
+  }));
+  it('counts an interrupted preparation only for its owner and only once across summary publication', () => withRegistry(async (_, ctx) => {
+    const bindings = { ...protectedEnv, ENTERPRISE_MODE: 'active' as const };
+    const registry = new OperatorRegistry(ctx, bindings);
+    const human = { subject: 'owner', email: 'owner@example.test', issuer: 'https://access.example.test',
+      audiences: ['app'], issuedAt: 1, expiresAt: Math.floor(Date.now() / 1000) + 300 };
+    const ownerKey = await operatorOwnerKey(human);
+    const counts = (viewer = human) => registry.operatorNotifications({ human: viewer, platformAdmin: false });
+    const reservation = await registry.reserveBoundaryPreparation({ ...first, ownerKey });
+    if (!reservation.ok) throw Error('Expected reservation');
+    const { activityId } = reservation.value;
+    expect(await counts()).toMatchObject({ runs: 1 });
+    expect(await counts({ ...human, subject: 'other', email: 'other@example.test' })).toMatchObject({ runs: 0 });
+    const summary = { activityId, operatorId: first.operatorId, executionStatus: 'running' as const, cleanupStatus: 'pending' as const,
+      collectionStatus: 'unavailable' as const, attention: false, sessionId: null, source: 'pr-boundary', updatedAt: Date.now() };
+    await registry.upsertOwnedActivity(ownerKey, summary);
+    expect(await counts()).toMatchObject({ runs: 1 });
+    await registry.acknowledgeOwnedActivities(ownerKey, 1);
+    expect(await counts()).toMatchObject({ runs: 1 });
+    await registry.upsertOwnedActivity(ownerKey, { ...summary, executionStatus: 'completed' });
+    expect(await counts()).toMatchObject({ runs: 0 });
+    // Eviction of an acknowledged summary must not revive the original reservation.
+    for (let i = 0; i < 20; i++) await registry.upsertOwnedActivity(ownerKey, { ...summary, activityId: `work-${i}` });
+    expect(await counts()).toMatchObject({ runs: 20 });
+    const next = await registry.reserveBoundaryPreparation({ ...first, ownerKey, pullRequest: 35, contextDigest: 'd'.repeat(64) });
+    if (!next.ok) throw Error('Expected another reservation');
+    expect(await counts()).toMatchObject({ runs: 21 });
   }));
   it('persists one protected handoff only after exact Activity preparation without exposing the token on lookup', () => withRegistry(async registry => {
     const reserved = await registry.reserveBoundaryPreparation(first);

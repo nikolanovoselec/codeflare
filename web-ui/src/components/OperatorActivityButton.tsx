@@ -2,6 +2,7 @@ import { For, Show, createMemo, createSignal, createUniqueId, onSettled, type Co
 import { createRequest } from '../hooks/createRequest';
 import { Portal } from '@solidjs/web';
 import { mdiDeveloperBoard, mdiClose, mdiMagnify, mdiChevronLeft, mdiChevronRight, mdiRefresh, mdiStethoscope } from '@mdi/js';
+import { createOperatorDiscard } from './OperatorDiscard';
 import { OperatorMark } from './OperatorCardTitle';
 import Icon from './Icon';
 import OperatorInstalled from './OperatorInstalled';
@@ -127,25 +128,10 @@ const OperatorActivityButton: Component<Props> = props => {
   let dirty = false;
   const setDirty = (value: boolean) => { dirty = value; };
   const hasDraft = () => dirty || !!panel?.querySelector<HTMLTextAreaElement>('.operator-create textarea')?.value;
-  const discardId = createUniqueId();
-  let discard: HTMLDialogElement | undefined;
-  let keep: HTMLButtonElement | undefined;
-  let prior: HTMLElement | undefined;
-  let discardAction: (() => void) | undefined;
-  const [promptDraft, setPromptDraft] = createSignal(false);
-  const askDiscard = (action: () => void) => {
-    if (!discard || discard.open || locked()) return;
-    prior = document.activeElement instanceof HTMLElement ? document.activeElement : undefined;
-    discardAction = action;
-    setPromptDraft(!!panel?.querySelector<HTMLTextAreaElement>('.operator-create textarea')?.value);
-    discard.showModal();
-    keep?.focus();
-  };
-  const keepEditing = () => {
-    discardAction = undefined; discard?.close();
-    (prior?.isConnected && prior !== document.body ? prior : panel)?.focus();
-    prior = undefined;
-  };
+  const { ask, opened: discardOpen, keepEditing, Dialog: DiscardDialog } = createOperatorDiscard(locked, () => panel);
+  const askDiscard = (action: () => void) => ask(panel?.querySelector<HTMLTextAreaElement>('.operator-create textarea')?.value
+    ? 'Closing will discard your draft request. It won’t undo a request already sent to Codeflare.'
+    : 'Closing now will keep the last saved settings. Your unsaved edits will be lost.', action);
   let panelSize: ResizeObserver | undefined;
   const dismiss = () => {
     panelSize?.disconnect();
@@ -159,18 +145,12 @@ const OperatorActivityButton: Component<Props> = props => {
     }
   };
   const close = () => {
-    if (locked() || discard?.open) return;
+    if (locked() || discardOpen()) return;
     if (hasDraft()) askDiscard(dismiss); else dismiss();
-  };
-  const discardEdits = () => {
-    if (locked() || !discard?.open) return;
-    const action = discardAction;
-    discardAction = undefined; discard.close(); prior = undefined;
-    action?.();
   };
   const keydown = (event: KeyboardEvent) => {
     if (event.key !== 'Escape' || event.defaultPrevented || !open() || event.isComposing) return;
-    if (discard?.open) { event.preventDefault(); keepEditing(); } else close();
+    if (discardOpen()) { event.preventDefault(); keepEditing(); } else close();
   };
   const positionPanel = () => {
     const view = window.visualViewport;
@@ -430,16 +410,7 @@ const OperatorActivityButton: Component<Props> = props => {
               : lastRead() ? `Updated ${formatOperatorTime(lastRead()!)}` : 'Waiting for update'}</small>
               <button type="button" aria-label={directDiagnostics() || diagnostics() ? 'Refresh diagnostics' : 'Refresh runs'} disabled={locked()} onClick={() => void refresh()}><Icon path={mdiRefresh} size={16} aria-hidden="true" />Refresh</button></footer>
           </Show>
-          <dialog ref={discard} class="operator-discard" role="alertdialog" aria-labelledby={`${discardId}-title`} aria-describedby={`${discardId}-reason`}
-            onCancel={event => { event.preventDefault(); keepEditing(); }}>
-            <h3 id={`${discardId}-title`}>Discard your changes?</h3>
-            <p id={`${discardId}-reason`}>{promptDraft() ? 'Closing will discard your draft request. It won’t undo a request already sent to Codeflare.'
-              : 'Closing now will keep the last saved settings. Your unsaved edits will be lost.'}</p>
-            <div class="operator-dropdown-actions">
-              <button ref={keep} type="button" class="operator-primary-action" onClick={keepEditing}>Keep editing</button>
-              <button type="button" disabled={locked()} onClick={discardEdits}>Discard edits</button>
-            </div>
-          </dialog>
+          <DiscardDialog />
         </section>
       </Show></Portal>
     </div>

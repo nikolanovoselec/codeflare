@@ -13,6 +13,7 @@ import OperatorPublication, { catalogStatus, type AudiencePicker } from './Opera
 import OperatorGrantPicker from './OperatorGrantPicker';
 import OperatorSubmissions from './OperatorSubmissions';
 import { createOperatorNotifications, notificationDescription, OperatorBadge } from './OperatorNotifications';
+import { createOperatorDiscard } from './OperatorDiscard';
 import OperatorCatalogUpdates, { CatalogUpdateChecks, CatalogUpdateStatus, catalogUpdateFailure, createCatalogUpdates } from './OperatorCatalogUpdates';
 import { activateApplicationRuns } from '../api/operator-activities';
 import { runSettingsHelp, runSettingsSaved } from './OperatorRunSettings';
@@ -242,6 +243,24 @@ const OperatorManagement: Component<OperatorManagementProps> = (props) => {
     && !hasUnavailablePolicy(registrationPolicy(), choices()!.ceiling.capabilities,
       profile() === 'dispatcher' ? [] : choices()!.ceiling.resourceProfileIds);
 
+  let sectionDirty = false;
+  const setSectionDirty = (value: boolean) => { sectionDirty = value; };
+  const navigatingBlocked = () => busy() || recoveryPending();
+  const discard = createOperatorDiscard(navigatingBlocked, () => heading);
+  const confirmSection = (leave: () => void, stay?: () => void) => {
+    if (!sectionDirty) { leave(); return; }
+    discard.ask(submissions() ? 'Leaving will discard your unsent feedback. No review decision will be sent.'
+      : 'Leaving will discard your unsaved permissions and limits. Saved access will not change.', leave, stay);
+  };
+  // Keep the position of entries created here, so cancelling Back or Forward can
+  // return to the same entry without overwriting the destination or saving drafts.
+  let position = window.history.state?.operatorPosition ?? 0;
+  let currentUrl = initial().href;
+  function writeUrl(url: URL, push = true) {
+    if (push) position++;
+    window.history[push ? 'pushState' : 'replaceState']({ ...window.history.state, operatorPosition: position }, '', url);
+    currentUrl = url.href;
+  }
   function syncUrl(id: string, filters: api.CatalogQuery, push = true) {
     const url = new URL(window.location.href);
     url.searchParams.delete('realm');
@@ -250,7 +269,7 @@ const OperatorManagement: Component<OperatorManagementProps> = (props) => {
       if (value) url.searchParams.set(key, value); else url.searchParams.delete(key);
     }
     if (id) url.searchParams.set('operator', id); else url.searchParams.delete('operator');
-    window.history[push ? 'pushState' : 'replaceState']({}, '', url);
+    writeUrl(url, push);
   }
   function changeQuery(filters: api.CatalogQuery, push = true) {
     setQuery(filters);
@@ -268,9 +287,11 @@ const OperatorManagement: Component<OperatorManagementProps> = (props) => {
       (row ?? heading)?.focus();
     });
   }
-  const popstate = () => {
-    updates.reset();
+  const readLocation = () => {
     const url = initial();
+    currentUrl = url.href;
+    position = window.history.state?.operatorPosition ?? 0;
+    updates.reset();
     setSelected(url.searchParams.get('operator') ?? '');
     const invoke = url.searchParams.get('invoke') ?? '';
     setInvocationId(invoke);
@@ -282,6 +303,16 @@ const OperatorManagement: Component<OperatorManagementProps> = (props) => {
     setQuery(filters);
     cancelSearch(); setSearch(filters.query); setSearchOpen(!!(filters.query || filters.profile || filters.state));
     setRegistering(false); setPat(''); setError(''); setNotice(''); setStale(false);
+  };
+  const popstate = () => {
+    if (initial().href === currentUrl) return;
+    const restore = () => {
+      const delta = position - (window.history.state?.operatorPosition ?? 0);
+      if (delta) window.history.go(delta);
+      else writeUrl(new URL(currentUrl));
+    };
+    if (navigatingBlocked()) { restore(); return; }
+    if (!discard.opened()) confirmSection(readLocation, restore);
   };
   onSettled(() => {
     window.addEventListener('popstate', popstate);
@@ -388,23 +419,26 @@ const OperatorManagement: Component<OperatorManagementProps> = (props) => {
     if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     event.preventDefault();
     const url = new URL((event.currentTarget as HTMLAnchorElement).href);
-    window.history.pushState({}, '', url);
+    writeUrl(url);
     setInvocationId(id); setActivityView(true); setSelected('');
   };
   const showSection = (event: MouseEvent, view: 'activity' | 'permissions' | 'submissions' | 'catalog') => {
-    if (recoveryPending() || busy()) { event.preventDefault(); return; }
+    if (navigatingBlocked()) { event.preventDefault(); return; }
     if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     event.preventDefault();
-    updates.reset();
-    cancelSearch(); setActivityView(view === 'activity'); setSubmissions(view === 'submissions'); setAccessOpen(view === 'permissions');
-    setSelected(''); setInvocationId(''); setRegistering(false); setPat('');
-    if (view === 'catalog') {
-      setQuery({ query: '', cursor: '', profile: '', state: '' });
-      setSearch('');
-    }
-    const url = new URL(window.location.href);
-    url.search = view === 'catalog' ? '' : `?view=${view}`;
-    window.history.pushState({}, '', url);
+    if (view === 'permissions' && accessOpen() || view === 'submissions' && submissions()) return;
+    confirmSection(() => {
+      updates.reset();
+      cancelSearch(); setActivityView(view === 'activity'); setSubmissions(view === 'submissions'); setAccessOpen(view === 'permissions');
+      setSelected(''); setInvocationId(''); setRegistering(false); setPat('');
+      if (view === 'catalog') {
+        setQuery({ query: '', cursor: '', profile: '', state: '' });
+        setSearch('');
+      }
+      const url = initial();
+      url.search = view === 'catalog' ? '' : `?view=${view}`;
+      writeUrl(url);
+    });
   };
 
   const navigationLocked = (): 'true' | undefined => busy() || recoveryPending() ? 'true' : undefined;
@@ -423,8 +457,9 @@ const OperatorManagement: Component<OperatorManagementProps> = (props) => {
             onClick={event => showSection(event, 'activity')}>My activity<OperatorBadge count={activityCount()} /></a></Show>
         </nav>
       </header>
-      <Show when={!props.isAdmin || !accessOpen()} fallback={<ManagementAccessPanel pending={setBusy} />}>
-      <Show when={!props.isAdmin || !submissions()} fallback={<OperatorSubmissions Picker={GrantFields} choices={choices()}
+      <discard.Dialog />
+      <Show when={!props.isAdmin || !accessOpen()} fallback={<ManagementAccessPanel pending={setBusy} dirty={setSectionDirty} />}>
+      <Show when={!props.isAdmin || !submissions()} fallback={<OperatorSubmissions Picker={GrantFields} choices={choices()} dirty={setSectionDirty}
         choicesError={choicesError()} retryChoices={loadChoices} busy={busy()} setBusy={setBusy} />}>
       <Show when={!activityView()} fallback={<OperatorManagementActivity installationId={invocationId() || undefined} onBackToCatalog={event => showSection(event, 'catalog')} />}>
       {feedback('')}
@@ -1220,7 +1255,7 @@ const AccessRow: Component<{ label: string; summary: string; icon: string; id?: 
   </button>;
 };
 
-export const ManagementAccessPanel: Component<{ pending?: (saving: boolean) => void }> = props => {
+export const ManagementAccessPanel: Component<{ pending?: (saving: boolean) => void; dirty?: (value: boolean) => void }> = props => {
   const [choices, setChoices] = createSignal<api.ManagementChoices>();
   const [current, setCurrent] = createSignal<api.ManagementAccess>();
   const [permissions, setPermissions] = createSignal<api.OperatorPermissions>();
@@ -1303,6 +1338,9 @@ export const ManagementAccessPanel: Component<{ pending?: (saving: boolean) => v
   const permissionsChanged = () => permissions() !== current()?.permissions || managers() !== current()?.managers;
   const limitsChanged = () => compilerChanged() || limits() !== current()?.capabilityLimits || capabilities() !== current()?.ceiling.capabilities
     || sourceResponseBytes() !== current()?.ceiling.sourceResponseBytes || resources() !== current()?.ceiling.resourceProfileIds.join('\n');
+  createEffect(() => !!current() && (permissionsChanged() || limitsChanged()
+    || !!editor() && draft() !== permissions()?.[editor()![0]]), changed => props.dirty?.(changed));
+  onCleanup(() => props.dirty?.(false));
   const saveLabel = () => (view() === 'overview' ? limitsChanged() : permissionsChanged())
     ? 'Save permissions and limits' : view() !== 'overview' ? 'Save limits' : permissions() ? 'Save permissions' : 'Save management access';
   const canSave = () => !editor() && !!choices() && !!current() && !loading() && !busy() && !stale() && !limitsConflict()

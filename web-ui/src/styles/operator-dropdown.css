@@ -36,19 +36,6 @@ dialog.operator-proposal footer { flex-wrap: wrap; }
 .operator-proposal .operator-dropdown-actions { padding-top: var(--space-3); border-top: 1px solid var(--color-border-default); }
 .operator-proposal .operator-dropdown-actions button[data-destructive=true] { border-color: var(--color-error-border); color: var(--color-error); background: var(--color-bg-surface); }
 
-dialog.operator-discard {
-  width: min(27rem, calc(100vw - 2rem)); max-height: calc(100dvh - 2rem); margin: auto; padding: var(--space-4);
-  box-sizing: border-box; border-radius: var(--radius-lg); border: 1px solid var(--color-error-border);
-  background: var(--color-bg-surface); color: var(--color-text-secondary); font: inherit; overflow-wrap: anywhere;
-  box-shadow: var(--shadow-lg); overscroll-behavior: contain;
-}
-dialog.operator-discard[open] { display: grid; gap: var(--space-3); }
-dialog.operator-discard::backdrop { background: var(--color-overlay-backdrop); }
-.operator-dropdown .operator-discard h3 { font-size: var(--text-lg); }
-.operator-discard .operator-dropdown-actions { flex-wrap: wrap; }
-.operator-discard .operator-dropdown-actions button { min-height: 44px; margin: 0; flex: 1 1 9rem; }
-.operator-dropdown .operator-discard button:last-child { background: var(--color-error-muted); border-color: var(--color-error-border);
-  color: color-mix(in srgb, var(--color-error) 70%, var(--color-text-primary)); }
 /* Only the frontmost view paints a shade. The portal, not the iframe, owns outside clicks. */
 .operator-activity-backdrop { pointer-events: auto; touch-action: none; }
 .operator-role:has(> .operator-role-help)::before { pointer-events: none; }
@@ -77,7 +64,7 @@ body:has(.header-profile-dismiss-surface, .header-user-dropdown-overlay) .operat
   padding: 0 var(--operator-inset) var(--operator-inset); overflow-y: auto; overscroll-behavior: contain;
   color: var(--color-text-secondary); font: var(--text-base)/var(--leading-normal) var(--font-mono);
   gap: var(--space-3); overflow-wrap: anywhere;
-  border-color: var(--color-border-strong); background: color-mix(in srgb, var(--color-bg-base) 85%, var(--color-floating-panel));
+  border-color: var(--color-border-strong); background: var(--color-floating-panel);
 }
 .operator-dropdown.operator-activity-panel--active {
   --operator-width: 42rem; height: var(--operator-height);

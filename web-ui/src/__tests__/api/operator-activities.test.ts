@@ -105,13 +105,18 @@ describe('REQ-OPERATOR-086 AC2/5: five-entry installation page wire', () => {
   });
 });
 
-it('REQ-OPERATOR-086 AC3: paging summary rows uses only summary and acknowledgement endpoints', async () => {
+it('REQ-OPERATOR-086 AC3: paging summary rows permits only summaries, acknowledgments and separate notification counts', async () => {
   const requests: string[] = [];
   vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = new URL(input instanceof Request ? input.url : String(input), window.location.origin);
     const method = init?.method ?? 'GET';
-    requests.push(`${method} ${url.pathname}`);
+    if (method === 'GET' && url.href === `${location.origin}/api/operator-activities/notifications/counts`
+      && init?.credentials === 'same-origin' && init.cache === 'no-store' && !init.body) {
+      requests.push('GET /api/operator-activities/notifications/counts');
+      return Response.json({ runs: 0, updates: 0, changes: 0 });
+    }
     if (method === 'GET' && url.pathname === '/api/operator-activities' && url.searchParams.get('limit') === '5') {
+      requests.push(`${method} ${url.pathname}`);
       const older = url.searchParams.get('after') === 'run-1';
       return Response.json({ items: [{ activityId: older ? 'run-2' : 'run-1', operatorId: 'dispatcher',
         operatorName: 'Dispatcher', version: 'v1.2.3', executionStatus: 'completed', cleanupStatus: 'released',
@@ -119,7 +124,11 @@ it('REQ-OPERATOR-086 AC3: paging summary rows uses only summary and acknowledgem
         resultSummary: { assessed: 3, merged: 1, notMerged: 2, deferred: 0, unknown: 0 } }],
       nextCursor: older ? null : 'run-1', workingCount: 0, unreadCount: 0, latestSequence: 2 });
     }
-    if (method === 'POST' && url.pathname === '/api/operator-activities/read') return Response.json({ unreadCount: 0 });
+    if (method === 'POST' && url.pathname === '/api/operator-activities/read') {
+      requests.push(`${method} ${url.pathname}`);
+      return Response.json({ unreadCount: 0 });
+    }
+    requests.push(`Unexpected ${method} ${url.href}`);
     return Response.json({ error: 'Result bodies are not available to overview paging' }, { status: 403 });
   });
   render(() => createComponent(OperatorActivityButton, { enabled: true }));
@@ -132,8 +141,8 @@ it('REQ-OPERATOR-086 AC3: paging summary rows uses only summary and acknowledgem
   await fireEvent.click(screen.getByRole('button', { name: 'Newer 5' }));
   expect(await screen.findByRole('button', { name: 'View run-1' })).toBeVisible();
   // Intentional HTTP allowlist: overview paging must not fetch per-row result bodies.
-  expect(requests.every(request => request === 'GET /api/operator-activities'
-    || request === 'POST /api/operator-activities/read')).toBe(true);
+  expect(requests).toContain('GET /api/operator-activities/notifications/counts');
+  expect(requests.filter(request => request.startsWith('Unexpected'))).toEqual([]);
 });
 
 it.each(['stopping', 'stopped', 'released'] as const)(

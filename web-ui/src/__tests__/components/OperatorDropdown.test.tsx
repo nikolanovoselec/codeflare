@@ -26,7 +26,7 @@ const server = vi.hoisted(() => ({
   installationPages: {} as Record<string, { items: Array<Record<string, unknown>>; cursor: string | null }>,
   detail: {} as Record<string, unknown>,
   diagnosticError: new Error('Diagnostics unavailable'),
-  management: {} as Record<string, unknown>, preview: {} as Record<string, unknown>,
+  management: {} as Record<string, unknown>, preview: {} as Record<string, unknown>, previewTargets: [] as string[],
   prepared: {} as Record<string, { installationId: string; invocation: unknown; revision: number; phase: string }>,
   nextCursor: null as string | null, installCursor: null as string | null,
   previewError: false, installError: false, prepareError: false, startError: false, saveError: false,
@@ -139,7 +139,8 @@ vi.mock('../../api/operator-management', () => ({
     if (cursor) throw new Error('Unavailable page');
     return { items: server.installations, cursor: server.installCursor, canImportLocal: server.canImportLocal, canImportGithub: server.canImportGithub };
   },
-  getInstallationActivityPreview: async () => {
+  getInstallationActivityPreview: async (target: string) => {
+    server.previewTargets.push(target);
     if (server.previewError) throw new Error('Unavailable');
     return server.preview;
   },
@@ -232,6 +233,7 @@ beforeEach(() => {
   server.management = { releases: [{ id: 'release-1', application }], installations: [{ id: 'install-1', releaseId: 'release-1', revision: 7, enabled: true,
     policy: { capabilities: ['fetch', 'inference'], resourceProfileId: null }, configuration: server.configuration }] };
   server.prepared = {}; server.nextCursor = null; server.installCursor = null;
+  server.previewTargets = [];
   server.previewError = false; server.installError = false; server.prepareError = false; server.startError = false;
   server.saveError = false; server.reconcileError = false; server.startWait = null;
   server.prepareWait = null; server.inspectWait = null;
@@ -725,6 +727,34 @@ describe('REQ-OPERATOR-086: dropdown Runs and Installed workspace', () => {
     expect(await screen.findByText(/settings saved.*disabled/i)).toBeVisible();
     expect(server.prepared).toEqual({});
   });
+  it.each([false, true])('protects configuration before Run once, including a different target: %s', async different => {
+    const target = different ? 'install-2' : 'install-1';
+    server.installations = [installation({ origin: 'private' }),
+      ...(different ? [installation({ id: target, installationName: 'Other copy' })] : [])];
+    await open('My Operators');
+    const dialog = screen.getByRole('dialog').querySelector('dialog')!;
+    dialog.showModal = () => { dialog.open = true; };
+    dialog.close = () => { dialog.open = false; };
+    const row = within(await screen.findByRole('article', { name: 'Updates' }));
+    await fireEvent.click(row.getByRole('button', { name: 'Configure' }));
+    const field = await row.findByDisplayValue('acme/updates');
+    await fireEvent.input(field, { target: { value: 'acme/changed' } });
+    const run = (different ? within(screen.getByRole('article', { name: 'Other copy' })) : row).getByRole('button', { name: 'Run once' });
+    run.focus();
+    await fireEvent.click(run);
+    await fireEvent.click(screen.getByRole('button', { name: 'Keep editing' }));
+    expect(run).toHaveFocus();
+    expect(field).toHaveValue('acme/changed');
+    expect(server.previewTargets).toEqual([]);
+    await fireEvent.click(run);
+    await fireEvent.click(screen.getByRole('button', { name: 'Discard edits' }));
+    expect(await screen.findByRole('button', { name: 'Start one run' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Back to My Operators' })).toHaveFocus();
+    expect(server.previewTargets).toEqual([target]);
+    expect(server.prepared).toEqual({});
+    expect(server.mutations).toEqual([]);
+  });
+
   it('REQ-OPERATOR-226: reports unsaved copy edits to the overlay until reverted or discarded', async () => {
     server.installations = [installation({ origin: 'private', canManage: false })];
     let dirty = false;

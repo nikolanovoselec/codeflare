@@ -53,6 +53,15 @@ async function openSources() {
 }
 const applySelection = () => fireEvent.click(screen.getByRole('button', { name: 'Apply selection' }));
 
+function enableDiscardDialog() {
+  // jsdom has no native top layer or modal methods.
+  const dialog = document.querySelector('dialog');
+  if (dialog) {
+    dialog.showModal = () => { dialog.open = true; };
+    dialog.close = () => { dialog.open = false; };
+  }
+}
+
 function tap(target: HTMLElement) {
   fireEvent.pointerDown(target, { pointerType: 'touch' });
   fireEvent.pointerUp(target, { pointerType: 'touch' });
@@ -87,6 +96,35 @@ it('shows the saved policy while choices are slow and keeps failed choices locke
   await fireEvent.click(manager());
   expect(screen.getByRole('combobox', { name: 'Manage shared operators' })).toHaveValue('selected');
   expect(screen.getByRole('button', { name: 'Remove manager@example.test' })).toBeEnabled();
+});
+
+it('keeps staged access changes across cancelled section navigation and discards only on confirmation', async () => {
+  const writes: string[] = [];
+  serve = (url, init) => {
+    if (init?.method === 'POST') writes.push(url.pathname);
+    return url.pathname.endsWith('/access') ? json(accessPolicy) : json({ items: [], cursor: null });
+  };
+  render(() => <OperatorManagement isAdmin />);
+  enableDiscardDialog();
+  await fireEvent.click(screen.getByRole('link', { name: 'Access & Permissions' }));
+  await openAccess('Use operators');
+  await fireEvent.change(screen.getByRole('combobox', { name: 'Use operators' }), { target: { value: 'everyone' } });
+  await applySelection();
+  const catalog = screen.getByRole('link', { name: 'Catalog' });
+  catalog.focus();
+  await fireEvent.click(catalog);
+  const keep = await screen.findByRole('button', { name: 'Keep editing' });
+  expect(keep).toHaveFocus();
+  await fireEvent.click(keep);
+  expect(catalog).toHaveFocus();
+  expect(location.search).toBe('?view=permissions');
+  expect(screen.getByRole('button', { name: 'Use operators' })).toHaveAccessibleDescription('Everyone eligible');
+  await fireEvent.click(catalog);
+  await openAccess('Discard edits');
+  expect(catalog).toHaveAttribute('aria-current', 'page');
+  await fireEvent.click(screen.getByRole('link', { name: 'Access & Permissions' }));
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Use operators' })).toHaveAccessibleDescription('Nobody'));
+  expect(writes).toEqual([]);
 });
 
 it('stages a single audience, restores focus and cancels limits without losing permission edits', async () => {
@@ -469,6 +507,38 @@ describe('REQ-OPERATOR-067: administrator publication', () => {
     await openVersion('Version history (1)');
     await openVersion('View v1');
     expect(within(await screen.findByRole('article', { name: 'Review CI watch v1' })).getByText('Approved by Operator')).toBeVisible();
+  });
+
+  it('protects feedback on browser Back and discards only the confirmed review draft', async () => {
+    const writes: string[] = [];
+    const review = {
+      operatorId: 'catalog-1', operatorRevision: 1, revision: 1, controlsRevision: 7,
+      id: 'release-2', version: 'v2', status: 'pending', name: 'CI watch', description: 'Check CI.',
+      source: 'local-build', repositoryUrl: null, bundleDigest: release.bundleDigest, manifestDigest: release.manifestDigest,
+      valid: true, permissions: [], capabilities: [], destinations: [], setup: [], changes: [], publication: null,
+    };
+    serve = (url, init) => {
+      if (init?.method === 'POST') writes.push(url.pathname);
+      return url.pathname.endsWith('/submissions') ? queue(url, [review]) : json({ items: [], cursor: null });
+    };
+    render(() => <OperatorManagement isAdmin />);
+    enableDiscardDialog();
+    await fireEvent.click(screen.getByRole('link', { name: 'Submissions' }));
+    await openVersion('Review update v2');
+    await openVersion('Request changes');
+    const field = screen.getByRole('textbox', { name: 'Feedback for the creator' });
+    await fireEvent.input(field, { target: { value: 'Explain the new access.' } });
+    window.history.back();
+    await openAccess('Keep editing');
+    await waitFor(() => expect(location.search).toBe('?view=submissions'));
+    expect(field).toHaveFocus();
+    expect(field).toHaveValue('Explain the new access.');
+    window.history.back();
+    await openAccess('Discard edits');
+    await waitFor(() => expect(screen.getByRole('link', { name: 'Catalog' })).toHaveAttribute('aria-current', 'page'));
+    expect(location.search).toBe('');
+    expect(field).not.toBeInTheDocument();
+    expect(writes).toEqual([]);
   });
 
   it('groups versions by Operator and isolates review, filters and history', async () => {

@@ -1,4 +1,4 @@
-import { Show, createSignal, createUniqueId, type Component } from 'solid-js';
+import { Show, createSignal, createUniqueId, onCleanup, type Component } from 'solid-js';
 import { mdiArrowRight, mdiCheck, mdiCheckCircleOutline, mdiChevronLeft, mdiSendOutline } from '@mdi/js';
 import { OperatorMark } from './OperatorCardTitle';
 import { getSubmissionReview, reviewSubmission, type ManagementChoices, type SubmissionReview, type SubmissionSummary } from '../api/operator-management';
@@ -10,7 +10,7 @@ import '../styles/operator-submissions.css';
 
 const OperatorSubmissions: Component<{
   Picker: AudiencePicker; choices?: ManagementChoices; choicesError: boolean; retryChoices: () => void;
-  busy: boolean; setBusy: (busy: boolean) => void;
+  busy: boolean; setBusy: (busy: boolean) => void; dirty: (value: boolean) => void;
 }> = props => {
   const [selected, setSelected] = createSignal<SubmissionSummary | null>(null);
   const [revision, setRevision] = createSignal(0);
@@ -73,12 +73,13 @@ const OperatorSubmissions: Component<{
         </Show>
         <Show when={current()} keyed>{item => {
           const [feedback, setFeedback] = createSignal('');
+          onCleanup(() => props.dirty(false));
           const help = createUniqueId();
           let field: HTMLTextAreaElement | undefined;
           let request: HTMLButtonElement | undefined;
           const showFeedback = (value: boolean) => {
             if (locked()) return;
-            setFeedback(''); setRequesting(value);
+            setFeedback(''); props.dirty(false); setRequesting(value);
             queueMicrotask(() => (value ? field : request)?.focus());
           };
           const detail = { operator: { id: item.operatorId, revision: item.operatorRevision, name: item.name, repositoryUrl: item.repositoryUrl ?? '' },
@@ -123,7 +124,7 @@ const OperatorSubmissions: Component<{
               </>}>
                 <h4>Request changes</h4>
                 <label class="admin-form-field">Feedback for the creator<textarea ref={field} rows="5" maxlength="2048" aria-describedby={help} disabled={locked()}
-                  value={feedback()} onInput={event => setFeedback(event.currentTarget.value)} /></label>
+                  value={feedback()} onInput={event => { setFeedback(event.currentTarget.value); props.dirty(!!event.currentTarget.value); }} /></label>
                 <p id={help}>Applies only to {item.version}. The creator can see this feedback. Published versions stay available.</p>
                 <div class="operator-actions">
                   <button type="button" class="admin-secondary-button" disabled={locked()} onClick={() => showFeedback(false)}>Cancel</button>

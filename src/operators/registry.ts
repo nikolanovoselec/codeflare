@@ -3676,13 +3676,8 @@ export class OperatorRegistry extends DurableObject<{ ENCRYPTION_KEY?: string; O
     const values = await Promise.all(ids.slice(0, 100).map(id =>
       this.ctx.storage.get<OperatorBrowserSummary>(`owner-activity:${ownerKey}:${id}`)));
     const existing = values.filter((value): value is OperatorBrowserSummary => value !== undefined);
-    this.managementSchema();
-    const pending = this.ctx.storage.sql.exec<{ data: string }>(
-      `SELECT data FROM operator_boundary_preparations
-       WHERE json_extract(data,'$.ownerKey')=? ORDER BY repository_id DESC,pull_request DESC LIMIT 100`,
-      ownerKey).toArray().map(row => JSON.parse(row.data) as BoundaryPreparation);
-    const known = new Set(existing.map(item => item.activityId));
-    const uncertain = pending.filter(item => item.phase === 'pending' && !known.has(item.activityId))
+    const pending = await this.pendingOwnedPreparations(ownerKey, ids);
+    const uncertain = pending
       .map(item => ({ activityId: item.activityId, operatorId: item.operatorId,
         executionStatus: 'unknown' as const, cleanupStatus: 'pending' as const,
         collectionStatus: 'unavailable' as const, attention: true, sessionId: null,
@@ -3696,8 +3691,28 @@ export class OperatorRegistry extends DurableObject<{ ENCRYPTION_KEY?: string; O
     }).slice(0, 100);
   }
 
-  /** Count reasons once per run. Working totals include evicted runs; only retained terminal
-   * summaries are actionable. No Activity RPC, credential read or result collection. */
+  /** Match the bounded owner list. A reservation can outlive even an evicted summary. */
+  private async pendingOwnedPreparations(ownerKey: string, retained: string[]) {
+    this.managementSchema();
+    const rows = this.ctx.storage.sql.exec<{ activityId: string; operatorId: string; phase: string }>(
+      `SELECT json_extract(data,'$.activityId') AS activityId, json_extract(data,'$.operatorId') AS operatorId,
+        json_extract(data,'$.phase') AS phase FROM operator_boundary_preparations
+       WHERE json_extract(data,'$.ownerKey')=? ORDER BY repository_id DESC,pull_request DESC LIMIT 100`,
+      ownerKey).toArray();
+    const known = new Set(retained);
+    const pending = rows.filter(row => {
+      if (row.phase !== 'pending' || known.has(row.activityId)) return false;
+      known.add(row.activityId);
+      return true;
+    });
+    if (!pending.length) return [];
+    const key = (id: string) => `owner-activity:${ownerKey}:${id}`;
+    const recorded = await this.ctx.storage.get<OperatorBrowserSummary>(pending.map(row => key(row.activityId)));
+    return pending.filter(row => !recorded.has(key(row.activityId)));
+  }
+
+  /** Persisted working totals include evicted runs; unrecorded preparations need attention
+   * independently. No Activity RPC, credential read or result collection. */
   private async runNotifications(ownerKey: string) {
     const storage = this.ctx.storage;
     const [ids, index, admitted, seen, working] = await Promise.all([
@@ -3705,7 +3720,8 @@ export class OperatorRegistry extends DurableObject<{ ENCRYPTION_KEY?: string; O
       storage.get<number>(`owner-admissions:${ownerKey}`), storage.get<number>(`owner-admissions-read:${ownerKey}`),
       storage.get<number>(`owner-working-count:${ownerKey}`),
     ]);
-    if (!ids?.length) return working ?? 0;
+    const pending = await this.pendingOwnedPreparations(ownerKey, ids ?? []);
+    if (!ids?.length) return (working ?? 0) + pending.length;
     const sequences = new Map(index);
     const keys = ids.slice(0, 100).map(id => `owner-activity:${ownerKey}:${id}`);
     const summaries = await storage.get<OperatorBrowserSummary>(keys);
@@ -3718,7 +3734,7 @@ export class OperatorRegistry extends DurableObject<{ ENCRYPTION_KEY?: string; O
       if (sequence > (seen ?? 0) || item.attention || item.authFailure || item.executionStatus === 'failed'
         || item.resultSummary?.deferred || item.resultSummary?.unknown) terminal++;
     }
-    return Math.max(active, working ?? 0) + terminal;
+    return Math.max(active, working ?? 0) + terminal + pending.length;
   }
 
   async operatorNotifications({ human, platformAdmin }: SubmissionActor) {

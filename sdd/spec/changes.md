@@ -6,6 +6,8 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 
 ## 2027-01-02
 
+- [REQ-OPERATOR-049](operators.md#req-operator-049-operators-management-interface), [086](operators.md#req-operator-086-dropdown-runs-and-installed-workspace), [059](operators.md#req-operator-059-new-activity-observation): confirm before section navigation or manual review discards edits; include interrupted boundary preparations in the owner’s run count until a recorded summary determines its status.
+
 - [REQ-OPERATOR-234](operators.md#req-operator-234-administrator-catalog-publication), [240](operators.md#req-operator-240-personal-schedule-consent), [248](operators.md#req-operator-248-personal-catalog-updates): confirm exact-version withdrawals, review schedule authority before activation and open settings only on confirmed batch results.
 
 - [REQ-OPERATOR-049](operators.md#req-operator-049-operators-management-interface): summarize independent permissions, stage one audience at a time and separate environment, source-specific and advanced limits without changing the saved policy contract. Group owned activity by run and return focus from detail to its card.

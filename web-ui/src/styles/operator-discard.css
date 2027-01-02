@@ -1,0 +1,13 @@
+dialog.operator-discard {
+  width: min(27rem, calc(100vw - 2rem)); max-height: calc(100dvh - 2rem); margin: auto; padding: var(--space-4);
+  box-sizing: border-box; border-radius: var(--radius-lg); border: 1px solid var(--color-error-border);
+  background: var(--color-bg-surface); color: var(--color-text-secondary); font: inherit; overflow-wrap: anywhere;
+  box-shadow: var(--shadow-lg); overscroll-behavior: contain;
+}
+dialog.operator-discard[open] { display: grid; gap: var(--space-3); }
+dialog.operator-discard::backdrop { background: var(--color-overlay-backdrop); }
+:is(.operator-dropdown, .operator-management) .operator-discard h3 { font-size: var(--text-lg); }
+.operator-discard .operator-dropdown-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.operator-discard .operator-dropdown-actions button { min-height: 44px; margin: 0; flex: 1 1 9rem; }
+:is(.operator-dropdown, .operator-management) .operator-discard button:last-child { background: var(--color-error-muted); border-color: var(--color-error-border);
+  color: color-mix(in srgb, var(--color-error) 70%, var(--color-text-primary)); }

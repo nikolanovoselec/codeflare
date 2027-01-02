@@ -1160,6 +1160,10 @@ Keyboard refits and activation explicitly own mobile bottom anchoring; terminal 
 
 Re-command DOM through `resyncViewportScrollState()` on scroll-owning keyboard/activation/observer/init-overlay/lifecycle refits. Herdr visibility return fits, refreshes full xterm and sends same-size resize repaint. The shared layout refit skips sending a resize when dimensions are unchanged. The terminal's ResizeObserver can still forward the same dimensions through the resize-authority check. Herdr visibility return is a separate intentional same-size repaint. [REQ-MOB-010](../../sdd/spec/terminal.md#req-mob-010-fitaddon-fit-calls-are-coordinated), [REQ-MOB-021](../../sdd/spec/terminal.md#req-mob-021-terminal-follows-visible-container-changes), [REQ-MOB-022](../../sdd/spec/terminal.md#req-mob-022-herdr-mobile-input-focus-and-viewport).
 
+#### Verify terminal width on mobile
+
+Open a Regular terminal with scrollback. Resize the visible area, type through the last complete column, then scroll through earlier output by touch and return to the prompt. Switch to Fullscreen and repeat the resize. Verify the integrated indicator remains visible in the rightmost column while scrolling. Return to Regular and verify typing and scrollback still work. Neither mode should reserve a second gutter or clip the last column.
+
 ### Touch Input
 
 #### Swipe Gestures
