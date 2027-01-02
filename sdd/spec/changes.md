@@ -6,6 +6,8 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 
 ## 2027-01-02
 
+- [REQ-OPS-054](operations.md#req-ops-054-committed-npm-runtime-lock-integrity): Require `ws` 8.x ≥8.23.4 in Landing, root and workflow Wrangler locks so test dependencies cannot reintroduce either WebSocket advisory.
+
 - [REQ-OPERATOR-049](operators.md#req-operator-049-operators-management-interface), [REQ-OPERATOR-086](operators.md#req-operator-086-dropdown-runs-and-installed-workspace): Operator screens follow your type size and accent, with larger touch targets and keyboard navigation. Review actions, permission changes and save results stay beside the copy or submission they affect.
 
 - [REQ-AGENT-367](agents.md#req-agent-367-pi-tool-turn-responsiveness), [REQ-AGENT-161](agents.md#req-agent-161-pi-startup-header-terminal-width-safety), [REQ-AGENT-267](agents.md#req-agent-267-repository-only-pi-session-status), [REQ-AGENT-081](agents.md#req-agent-081-rpiv-todo-session-isolation): Code skips repeated work when redrawing the header, showing agent progress and checking the current branch. Routine task results carry less deleted history without losing details from explicit reads.

@@ -259,14 +259,14 @@ describe('REQ-OPS-003 AC5: bounded npm security lock pins', () => {
     }
   });
 
-  it('keeps ws outside the advisory range in the root and workflow Wrangler locks', () => {
-    for (const directory of ['../../', '../../.github/npm-tools/wrangler/']) {
+  it('keeps ws outside the advisory ranges in the root, workflow Wrangler and Landing locks', () => {
+    for (const directory of ['../../', '../../.github/npm-tools/wrangler/', '../../landing/']) {
       const base = new URL(directory, import.meta.url);
       const manifest = JSON.parse(readFileSync(new URL('package.json', base), 'utf8'));
       const lock = JSON.parse(readFileSync(new URL('package-lock.json', base), 'utf8'));
       const pin = manifest.overrides.ws;
       assert.match(pin, /^8\.\d+\.\d+$/);
-      assert.ok(Number(pin.split('.')[1]) >= 23);
+      assert.ok(!strictSemverUpgrade(pin, '8.23.4'), `${directory}: ws ${pin} is below 8.23.4`);
       const entries = Object.entries(lock.packages).filter(([path]) => /(?:^|\/)node_modules\/ws$/.test(path));
       assert.ok(entries.length > 0, directory);
       for (const [path, entry] of entries) assert.equal(entry.version, pin, `${directory}:${path}`);
