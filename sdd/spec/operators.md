@@ -3289,7 +3289,7 @@ Relocated to [the Dispatcher application specification](https://github.com/nikol
 
 **Dependencies:** [REQ-OPERATOR-040](#req-operator-040-owned-activity-control-presentation)
 
-**Verification:** Automated: [Operator layouts](../../scripts/ci/smoke-pi-web-system-rows.mjs); Manual: [Operator dropdown visual acceptance](../../documentation/lanes/operators.md#operator-dropdown-visual-acceptance)
+**Verification:** Manual: [Operator dropdown visual acceptance](../../documentation/lanes/operators.md#operator-dropdown-visual-acceptance)
 
 **Status:** Implemented
 
