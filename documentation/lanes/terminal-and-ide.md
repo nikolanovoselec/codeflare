@@ -1162,7 +1162,7 @@ Re-command DOM through `resyncViewportScrollState()` on scroll-owning keyboard/a
 
 #### Verify terminal width on mobile
 
-Open a Regular terminal with scrollback. Resize the visible area, type through the last complete column, then scroll through earlier output by touch and return to the prompt. Switch to Fullscreen and repeat the resize. Verify the integrated indicator remains visible in the rightmost column while scrolling. Return to Regular and verify typing and scrollback still work. Neither mode should reserve a second gutter or clip the last column.
+To verify [REQ-MOB-021 AC3](../../sdd/spec/terminal.md#req-mob-021-terminal-follows-visible-container-changes), open a Regular terminal with scrollback. Resize the visible area, type through the last complete column, then scroll through earlier output by touch and return to the prompt. Switch to Fullscreen and repeat the resize. Verify the integrated indicator remains visible in the rightmost column while scrolling. Return to Regular and verify typing and scrollback still work. Neither mode should reserve a second gutter or clip the last column.
 
 ### Touch Input
 

@@ -3694,14 +3694,14 @@ export class OperatorRegistry extends DurableObject<{ ENCRYPTION_KEY?: string; O
   /** Match the bounded owner list. A reservation can outlive even an evicted summary. */
   private async pendingOwnedPreparations(ownerKey: string, retained: string[]) {
     this.managementSchema();
-    const rows = this.ctx.storage.sql.exec<{ activityId: string; operatorId: string; phase: string }>(
-      `SELECT json_extract(data,'$.activityId') AS activityId, json_extract(data,'$.operatorId') AS operatorId,
-        json_extract(data,'$.phase') AS phase FROM operator_boundary_preparations
-       WHERE json_extract(data,'$.ownerKey')=? ORDER BY repository_id DESC,pull_request DESC LIMIT 100`,
-      ownerKey).toArray();
+    const rows = this.ctx.storage.sql.exec<{ activityId: string; operatorId: string }>(
+      `SELECT json_extract(data,'$.activityId') AS activityId, json_extract(data,'$.operatorId') AS operatorId
+       FROM operator_boundary_preparations
+       WHERE json_extract(data,'$.ownerKey')=? AND json_extract(data,'$.phase')='pending'
+       ORDER BY repository_id DESC,pull_request DESC LIMIT 100`, ownerKey).toArray();
     const known = new Set(retained);
     const pending = rows.filter(row => {
-      if (row.phase !== 'pending' || known.has(row.activityId)) return false;
+      if (known.has(row.activityId)) return false;
       known.add(row.activityId);
       return true;
     });

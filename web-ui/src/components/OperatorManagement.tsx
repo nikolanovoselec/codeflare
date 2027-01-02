@@ -247,10 +247,10 @@ const OperatorManagement: Component<OperatorManagementProps> = (props) => {
   const setSectionDirty = (value: boolean) => { sectionDirty = value; };
   const navigatingBlocked = () => busy() || recoveryPending();
   const discard = createOperatorDiscard(navigatingBlocked, () => heading);
-  const confirmSection = (leave: () => void, stay?: () => void) => {
+  const confirmSection = (leave: () => void) => {
     if (!sectionDirty) { leave(); return; }
     discard.ask(submissions() ? 'Leaving will discard your unsent feedback. No review decision will be sent.'
-      : 'Leaving will discard your unsaved permissions and limits. Saved access will not change.', leave, stay);
+      : 'Leaving will discard your unsaved permissions and limits. Saved access will not change.', leave, restoreLocation);
   };
   // Keep the position of entries created here, so cancelling Back or Forward can
   // return to the same entry without overwriting the destination or saving drafts.
@@ -304,15 +304,17 @@ const OperatorManagement: Component<OperatorManagementProps> = (props) => {
     cancelSearch(); setSearch(filters.query); setSearchOpen(!!(filters.query || filters.profile || filters.state));
     setRegistering(false); setPat(''); setError(''); setNotice(''); setStale(false);
   };
-  const popstate = () => {
+  function restoreLocation() {
+    // Back or Forward may have moved the browser even during a link confirmation.
     if (initial().href === currentUrl) return;
-    const restore = () => {
-      const delta = position - (window.history.state?.operatorPosition ?? 0);
-      if (delta) window.history.go(delta);
-      else writeUrl(new URL(currentUrl));
-    };
-    if (navigatingBlocked()) { restore(); return; }
-    if (!discard.opened()) confirmSection(readLocation, restore);
+    const delta = position - (window.history.state?.operatorPosition ?? 0);
+    if (delta) window.history.go(delta);
+    else writeUrl(new URL(currentUrl));
+  }
+  const popstate = () => {
+    if (initial().href === currentUrl || discard.opened()) return;
+    if (navigatingBlocked()) { restoreLocation(); return; }
+    confirmSection(readLocation);
   };
   onSettled(() => {
     window.addEventListener('popstate', popstate);

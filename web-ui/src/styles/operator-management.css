@@ -187,9 +187,9 @@
   gap: var(--space-3); padding-bottom: var(--space-4); border-bottom: 1px solid var(--color-border-default); }
 .operator-publication-version > svg { box-sizing: content-box; padding: var(--space-2); border-radius: var(--radius-md);
   color: var(--color-accent); background: var(--color-accent-muted); border: 1px solid color-mix(in srgb, var(--color-accent) 36%, transparent); }
-.operator-publication-version small, .operator-publication-version > span { font-size: var(--text-sm); line-height: var(--leading-normal); }
+.operator-publication-version small, .operator-publication-version > span:last-child { font-size: var(--text-sm); line-height: var(--leading-normal); }
 .operator-publication-version small { display: block; color: var(--color-text-secondary); margin-top: var(--space-1); }
-.operator-publication-version > span {
+.operator-publication-version > span:last-child {
   align-self: start; color: var(--color-success); background: var(--color-success-muted);
   border-radius: var(--radius-sm); padding: var(--space-1) var(--space-2); font-weight: var(--font-medium);
 }
@@ -222,7 +222,7 @@
 @container operators (max-width: 34rem) {
   .operator-publication .operator-actions > button { flex: 1 1 auto; }
   .operator-publication-version { grid-template-columns: auto minmax(0, 1fr); gap: var(--space-2); align-items: start; }
-  .operator-publication-version > span { grid-column: 2; justify-self: start; }
+  .operator-publication-version > span:last-child { grid-column: 2; justify-self: start; }
   .operator-submission-facts { grid-template-columns: minmax(0, 1fr); gap: var(--space-1); }
   .operator-submission-facts dd + dt { margin-top: var(--space-2); }
 }

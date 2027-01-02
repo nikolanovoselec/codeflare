@@ -509,7 +509,7 @@ describe('REQ-OPERATOR-067: administrator publication', () => {
     expect(within(await screen.findByRole('article', { name: 'Review CI watch v1' })).getByText('Approved by Operator')).toBeVisible();
   });
 
-  it('protects feedback on browser Back and discards only the confirmed review draft', async () => {
+  it.each([false, true])('protects feedback on Back and discards only on confirmation, link prompt already open: %s', async linkPrompt => {
     const writes: string[] = [];
     const review = {
       operatorId: 'catalog-1', operatorRevision: 1, revision: 1, controlsRevision: 7,
@@ -528,7 +528,12 @@ describe('REQ-OPERATOR-067: administrator publication', () => {
     await openVersion('Request changes');
     const field = screen.getByRole('textbox', { name: 'Feedback for the creator' });
     await fireEvent.input(field, { target: { value: 'Explain the new access.' } });
+    if (linkPrompt) {
+      await fireEvent.click(screen.getByRole('link', { name: 'Access & Permissions' }));
+      expect(screen.getByRole('button', { name: 'Keep editing' })).toHaveFocus();
+    }
     window.history.back();
+    await waitFor(() => expect(location.search).toBe(''));
     await openAccess('Keep editing');
     await waitFor(() => expect(location.search).toBe('?view=submissions'));
     expect(field).toHaveFocus();

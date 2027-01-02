@@ -90,7 +90,7 @@ describe('REQ-OPERATOR-053: exact-context preparation is one durable Registry re
       activityId: a.value.activityId, executionStatus: 'unknown', attention: true,
     }]);
   }));
-  it('counts an interrupted preparation only for its owner and only once across summary publication', () => withRegistry(async (_, ctx) => {
+  async function interrupted(ctx: DurableObjectState) {
     const bindings = { ...protectedEnv, ENTERPRISE_MODE: 'active' as const };
     const registry = new OperatorRegistry(ctx, bindings);
     const human = { subject: 'owner', email: 'owner@example.test', issuer: 'https://access.example.test',
@@ -99,7 +99,20 @@ describe('REQ-OPERATOR-053: exact-context preparation is one durable Registry re
     const counts = (viewer = human) => registry.operatorNotifications({ human: viewer, platformAdmin: false });
     const reservation = await registry.reserveBoundaryPreparation({ ...first, ownerKey });
     if (!reservation.ok) throw Error('Expected reservation');
-    const { activityId } = reservation.value;
+    return { registry, human, ownerKey, counts, activityId: reservation.value.activityId };
+  }
+  it('keeps an interrupted run visible and counted behind 100 claimed reservations', () => withRegistry(async (_, ctx) => {
+    const { registry, ownerKey, counts, activityId } = await interrupted(ctx);
+    for (let i = 1; i <= 100; i++) {
+      const pullRequest = first.pullRequest + i;
+      ctx.storage.sql.exec('INSERT INTO operator_boundary_preparations VALUES(?,?,?)', first.repositoryId, pullRequest,
+        JSON.stringify({ ...first, ownerKey, pullRequest, phase: 'claimed', activityId: `claimed-${i}` }));
+    }
+    expect(await registry.listOwnedActivities(ownerKey)).toMatchObject([{ activityId, attention: true }]);
+    expect(await counts()).toMatchObject({ runs: 1 });
+  }));
+  it('counts an interrupted preparation only for its owner and only once across summary publication', () => withRegistry(async (_, ctx) => {
+    const { registry, human, ownerKey, counts, activityId } = await interrupted(ctx);
     expect(await counts()).toMatchObject({ runs: 1 });
     expect(await counts({ ...human, subject: 'other', email: 'other@example.test' })).toMatchObject({ runs: 0 });
     const summary = { activityId, operatorId: first.operatorId, executionStatus: 'running' as const, cleanupStatus: 'pending' as const,

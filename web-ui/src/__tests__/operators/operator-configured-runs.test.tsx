@@ -672,7 +672,11 @@ describe('REQ-OPERATOR-043/226: personal copy controls', () => {
     await fireEvent.input(screen.getByRole('searchbox'), { target: { value: 'nightly' } });
     expect(screen.queryByRole('article', { name: 'Secondary' })).toBeNull();
     manualPreview = { revision: 4, configuredRepository: 'acme/current' };
+    const dialog = screen.getByRole('dialog').querySelector('dialog')!;
+    dialog.showModal = () => { dialog.open = true; };
+    dialog.close = () => { dialog.open = false; };
     await fireEvent.click(screen.getByRole('button', { name: 'Run once' }));
+    await fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Discard edits' }));
     expect(await screen.findByText(/v0.1.3 · Nightly · QA/)).toBeVisible();
     expect(screen.getByText('acme/current')).toBeVisible();
     expect(screen.queryByText('acme/unsaved')).toBeNull();

@@ -727,10 +727,10 @@ describe('REQ-OPERATOR-086: dropdown Runs and Installed workspace', () => {
     expect(await screen.findByText(/settings saved.*disabled/i)).toBeVisible();
     expect(server.prepared).toEqual({});
   });
-  it.each([false, true])('protects configuration before Run once, including a different target: %s', async different => {
-    const target = different ? 'install-2' : 'install-1';
-    server.installations = [installation({ origin: 'private' }),
-      ...(different ? [installation({ id: target, installationName: 'Other copy' })] : [])];
+  async function reviewWithUnsavedSettings(different: boolean) {
+    const copy = installation({ origin: 'private' });
+    const target = different ? installation({ id: 'install-2', installationName: 'Other copy' }) : copy;
+    server.installations = different ? [copy, target] : [copy];
     await open('My Operators');
     const dialog = screen.getByRole('dialog').querySelector('dialog')!;
     dialog.showModal = () => { dialog.open = true; };
@@ -742,6 +742,20 @@ describe('REQ-OPERATOR-086: dropdown Runs and Installed workspace', () => {
     const run = (different ? within(screen.getByRole('article', { name: 'Other copy' })) : row).getByRole('button', { name: 'Run once' });
     run.focus();
     await fireEvent.click(run);
+    return { field, run, target };
+  }
+  it('does not preview or execute a target disabled during Run once confirmation', async () => {
+    const { target } = await reviewWithUnsavedSettings(true);
+    const discard = screen.getByRole('button', { name: 'Discard edits' });
+    target.enabled = false;
+    await fireEvent.click(discard);
+    expect(screen.queryByRole('heading', { name: 'Start a manual run' })).toBeNull();
+    expect(server.previewTargets).toEqual([]);
+    expect(server.prepared).toEqual({});
+    expect(server.mutations).toEqual([]);
+  });
+  it.each([false, true])('protects configuration before Run once, including a different target: %s', async different => {
+    const { field, run, target } = await reviewWithUnsavedSettings(different);
     await fireEvent.click(screen.getByRole('button', { name: 'Keep editing' }));
     expect(run).toHaveFocus();
     expect(field).toHaveValue('acme/changed');
@@ -750,7 +764,7 @@ describe('REQ-OPERATOR-086: dropdown Runs and Installed workspace', () => {
     await fireEvent.click(screen.getByRole('button', { name: 'Discard edits' }));
     expect(await screen.findByRole('button', { name: 'Start one run' })).toBeEnabled();
     expect(screen.getByRole('button', { name: 'Back to My Operators' })).toHaveFocus();
-    expect(server.previewTargets).toEqual([target]);
+    expect(server.previewTargets).toEqual([target.id]);
     expect(server.prepared).toEqual({});
     expect(server.mutations).toEqual([]);
   });
