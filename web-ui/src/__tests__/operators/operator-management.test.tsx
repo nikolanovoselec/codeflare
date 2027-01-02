@@ -258,6 +258,24 @@ describe('REQ-OPERATOR-049: /operators management interface', () => {
     expect(screen.queryByRole('heading', { name: 'My activity', level: 2 })).not.toBeInTheDocument();
   });
 
+  it('REQ-AUTH-009/REQ-OPERATOR-049: a Cloudflare catalog challenge offers administrator guidance without logout or registration', async () => {
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+      const path = new URL(input instanceof Request ? input.url : String(input)).pathname;
+      if (path === '/api/operator-management/options') return response({ canRegister: true, users: [], groups: [],
+        capabilities: [], resourceProfileIds: [], ceiling: { capabilities: [], resourceProfileIds: [] } });
+      if (path === '/api/operator-management/operators') return new Response('<html>Security check</html>', {
+        status: 403, headers: { 'content-type': 'text/html', 'cf-mitigated': 'challenge' },
+      });
+      return response({ error: 'Not found' }, 404);
+    }));
+    render(() => <App />);
+
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent(/Cloudflare.*administrator/i);
+    expect(within(alert).queryByRole('link', { name: 'Sign in again' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /register operator/i })).not.toBeInTheDocument();
+  });
+
   it.each([403, 404])('REQ-AUTH-009/REQ-OPERATOR-049: denied catalog %i offers native session renewal without operator details', async status => {
     vi.stubGlobal('fetch', vi.fn(async () => response({ error: 'Access denied' }, status)));
     render(() => <App />);

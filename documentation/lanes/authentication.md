@@ -137,7 +137,7 @@ A response that explicitly issues or clears the app session cookie wins over ren
 
 ### Logout
 
-The frontend calls `/auth/logout`. The Worker dispatches session-OIDC deployments to `/auth/github/logout`, which clears `codeflare_session`; default/Enterprise Access deployments use `/cdn-cgi/access/logout`. This avoids sending a session-OIDC return target through Access's incompatible logout redirect rules. Operator catalog “Sign in again” uses native navigation to this dispatcher, not SPA navigation to `/` that can retain the denied session. <!-- @impl: src/routes/auth-redirects.ts::app --> <!-- @impl: web-ui/src/components/OperatorManagement.tsx::OperatorManagement -->
+The frontend calls `/auth/logout`. The Worker dispatches session-OIDC deployments to `/auth/github/logout`, which clears `codeflare_session`; default/Enterprise Access deployments use `/cdn-cgi/access/logout`. This avoids sending a session-OIDC return target through Access's incompatible logout redirect rules. For a denied Operator catalog, “Sign in again” uses native navigation to this dispatcher, not SPA navigation to `/` that can retain the denied session. A Cloudflare challenge instead directs you to an administrator and offers neither sign-in nor registration. <!-- @impl: src/routes/auth-redirects.ts::app --> <!-- @impl: web-ui/src/components/OperatorManagement.tsx::OperatorManagement -->
 
 <a id="access-session-expiry-and-restored-pages-req-auth-022"></a>
 ### Access Session Expiry and Restored Pages

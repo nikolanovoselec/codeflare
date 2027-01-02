@@ -3,7 +3,7 @@ import { For, Show, createEffect, createSignal, createUniqueId, onCleanup, onSet
 import { createRequest } from '../hooks/createRequest';
 import { mdiAutorenew, mdiLayersSearch } from '@mdi/js';
 import * as api from '../api/operator-management';
-import { capabilityTitle, denied, failure } from '../lib/operator-presentation';
+import { capabilityTitle, denied, failure, isCloudflareChallenge } from '../lib/operator-presentation';
 import { ApiError } from '../api/fetch-helper';
 import OperatorManagementActivity from './OperatorManagementActivity';
 import OperatorPublication, { type AudiencePicker } from './OperatorPublication';
@@ -369,7 +369,7 @@ const OperatorManagement: Component<OperatorManagementProps> = (props) => {
           <Show when={loading()}><p class="operator-activity-state" role="status">Loading operators…</p></Show>
           <Show when={catalogError()}><div role="alert" class="operator-activity-state operator-message"><p class="admin-help-text">{failure(catalogError())}</p>
             <button class="admin-secondary-button" onClick={() => void refresh()}>Retry catalog</button>
-            <Show when={denied(catalogError())}><a href="/auth/logout" rel="external">Sign in again</a></Show></div></Show>
+            <Show when={denied(catalogError()) && !isCloudflareChallenge(catalogError())}><a href="/auth/logout" rel="external">Sign in again</a></Show></div></Show>
           <Show when={!loading() && !catalogError()}>
             <Show when={items().length} fallback={<p role="status" class="operator-activity-state">No operators match this catalog view.</p>}>
               <ul class="operator-list"><For each={items()}>{operator => <li class="admin-area-row">

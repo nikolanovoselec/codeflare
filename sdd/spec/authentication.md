@@ -276,6 +276,7 @@ None. Authentication is foundational; other domains depend on it.
 
 - Logout redirect responses carry the full security header set.
 - Operator catalog denial recovery navigates natively to `/auth/logout`; SPA navigation to `/` cannot substitute for session renewal. <!-- @impl: web-ui/src/components/OperatorManagement.tsx::OperatorManagement --> <!-- @test: web-ui/src/__tests__/operators/operator-management.test.tsx (REQ-AUTH-009/REQ-OPERATOR-049: denied catalog %i offers native session renewal without operator details) -->
+- A Cloudflare challenge on the Operator catalog directs the user to an administrator without offering session renewal or registration. <!-- @impl: web-ui/src/components/OperatorManagement.tsx::OperatorManagement --> <!-- @impl: web-ui/src/lib/operator-presentation.ts::isCloudflareChallenge --> <!-- @test: web-ui/src/__tests__/operators/operator-management.test.tsx (a Cloudflare catalog challenge offers administrator guidance without logout or registration) -->
 - After logout, the user always lands on the appropriate login page for the deployment mode.
 - Any mode issuing a `codeflare_session` must use the GitHub logout path rather than Cloudflare Access logout.
 
@@ -869,7 +870,8 @@ None.
 **Constraints:**
 
 - Redirect uses `location.replace`, not `href`, and leaves no dead page in history.
-- API responses declared `text/html` or beginning with an HTML document root are treated as login responses, except HTTP 5xx server errors and Cloudflare challenges. A 403 marked `cf-mitigated: challenge` is not a sign-in page: reject with the original status without exposing the challenge body, navigating or replaying the request. <!-- @impl: web-ui/src/api/fetch-helper.ts::baseFetch --> <!-- @test: web-ui/src/__tests__/api/fetch-helper-401-redirect.test.ts (a Cloudflare challenge keeps the protected page and rejects without the challenge body) -->
+- Treat API responses declared `text/html` or beginning with an HTML document root as login responses unless the status is 5xx or a 403 marked `cf-mitigated: challenge`. <!-- @impl: web-ui/src/api/fetch-helper.ts::isHtmlResponse --> <!-- @impl: web-ui/src/api/fetch-helper.ts::baseFetch --> <!-- @test: web-ui/src/__tests__/api/fetch-helper-401-redirect.test.ts (REQ-AUTH-022 AC5: Access response shapes navigate the top-level app instead of stranding it ($label)) -->
+- Reject a 403 marked `cf-mitigated: challenge` with its original status without exposing the challenge body, navigating or replaying the request. <!-- @impl: web-ui/src/api/fetch-helper.ts::baseFetch --> <!-- @test: web-ui/src/__tests__/api/fetch-helper-401-redirect.test.ts (a Cloudflare challenge keeps the protected page and rejects without the challenge body) -->
 - HTML server errors retain their original status and surface a safe non-HTML error without an auth-redirect flag or navigation. <!-- @impl: web-ui/src/api/fetch-helper.ts::baseFetch --> <!-- @test: web-ui/src/__tests__/api/fetch-helper-401-redirect.test.ts (REQ-AUTH-022 AC5 / REQ-AUTH-014 AC1: server failures on %s) -->
 - Behavior is deployment-mode agnostic (CF Access, SaaS, onboarding); resume revalidation runs only inside the authenticated app shell.
 - Resume checks are deduplicated and event listeners are removed with the app lifecycle.
