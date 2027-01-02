@@ -95,7 +95,7 @@ export async function createPrivateOperator(session: SessionWithStatus, input: s
     // Only the owner-bound receipt is retryable. Neither transport acknowledges a saved user turn.
     for (let delay = 250; ; delay = Math.min(1500, delay * 2)) {
       check();
-      const result = await baseFetch<z.infer<typeof delivery>>(`${path(sessionId)}/delivery`, { method: 'POST', signal,
+      const result: z.infer<typeof delivery> | undefined = await baseFetch<z.infer<typeof delivery>>(`${path(sessionId)}/delivery`, { method: 'POST', signal,
         body: JSON.stringify({ generation, id }) }, { credentials: 'same-origin', schema: delivery }).catch(error => {
         if (error instanceof z.ZodError || error instanceof ApiError && error.status < 500) throw error;
         return undefined;

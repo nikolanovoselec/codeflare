@@ -105,6 +105,26 @@ describe('REQ-OPERATOR-245: personal actions', () => {
     expect(result).toMatchObject({ id: copy.id, revision: 6, enabled: false });
     expect(JSON.stringify(result)).not.toContain('do not project');
   });
+  it('reads submission status without approval and submits the reviewed private release only after approval', async () => {
+    const pin = { releaseId: release.releaseId, revision: copy.revision, controlsRevision: 7, submissionRevision: 0 };
+    const digests = { bundleDigest: release.bundleDigest, manifestDigest: 'b'.repeat(64) };
+    const writes: unknown[] = [];
+    routes((path, body) => {
+      const status = writes.length ? 'pending' : 'draft';
+      if (path === '/installations') return { items: [{ ...copy, submissionStatus: status }], cursor: null };
+      if (path !== `/installations/${copy.id}/submission`) return;
+      if (body) { writes.push(body); return { revision: 1 }; }
+      return { ...pin, ...digests, status, published: false, valid: true, name: copy.name, version: copy.version,
+        description: '', source: 'local-build', repositoryUrl: null, permissions: [], capabilities: [], setup: [], destinations: [] };
+    });
+    const status = await act({ ...target, action: 'submission' }, async () => { throw Error('Unexpected approval'); });
+    expect(status).toMatchObject({ ...pin, status: 'draft', published: false });
+    const command = { ...target, action: 'submit', description: 'Report changes' };
+    expect(await act(command, async () => null)).toEqual({ cancelled: true });
+    expect(writes).toEqual([]);
+    expect(await act(command)).toEqual({ status: 'pending', version: copy.version, published: false });
+    expect(writes).toEqual([{ ...pin, ...digests, description: command.description }]);
+  });
   it('distinguishes removal, rename and disable, verifies state and never replays uncertain writes', async () => {
     let item = copy;
     const effects: string[] = [];

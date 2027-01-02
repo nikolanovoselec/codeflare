@@ -38,7 +38,7 @@ function applySettings(schema: unknown, original: unknown, patch: unknown): Reco
   check(record(schema) && record(schema.properties) && record(patch) && Object.keys(patch).length);
   const updated = record(original) ? { ...original } : {};
   for (const [key, value] of Object.entries(patch)) {
-    check(!sensitive.test(key) && Object.hasOwn(schema.properties, key));
+    check(!sensitive.test(key) && Object.prototype.hasOwnProperty.call(schema.properties, key));
     const field = schema.properties[key];
     check(record(field));
     if (record(value)) updated[key] = applySettings(field, updated[key], value);
@@ -53,7 +53,7 @@ function applySettings(schema: unknown, original: unknown, patch: unknown): Reco
 function matches(actual: unknown, expected: unknown): boolean {
   if (Array.isArray(expected)) return Array.isArray(actual) && actual.length === expected.length && expected.every((value, i) => matches(actual[i], value));
   return record(expected) ? record(actual) && Object.keys(actual).length === Object.keys(expected).length
-    && Object.entries(expected).every(([key, value]) => Object.hasOwn(actual, key) && matches(actual[key], value)) : actual === expected;
+    && Object.entries(expected).every(([key, value]) => Object.prototype.hasOwnProperty.call(actual, key) && matches(actual[key], value)) : actual === expected;
 }
 function copySummary(item: api.InstalledOperator) {
   const { id, operatorId, installationName, name, revision, version, origin, repositoryUrl, trust, enabled, approved, canInvoke,
@@ -199,7 +199,7 @@ export async function personalProposal(command: unknown, review: ReviewOperator,
     check(draft.revision === item.revision && draft.status === item.submissionStatus);
     const { releaseId, revision, controlsRevision, submissionRevision } = draft;
     const pin = { releaseId, revision, controlsRevision, submissionRevision };
-    if (input.action === 'submission') return { ...pin, status: draft.status, published: draft.published, version: draft.version, valid: draft.valid };
+    if (input.action !== 'submit') return { ...pin, status: draft.status, published: draft.published, version: draft.version, valid: draft.valid };
     check(input.latest ? draft.source === 'github-release' && ['approved', 'changes'].includes(draft.status) : ['draft', 'changes'].includes(draft.status));
     const candidate = input.latest ? (await api.checkGithubSubmission(item.id, pin)).candidate : null;
     if (input.latest && !candidate) return { newerRelease: false };

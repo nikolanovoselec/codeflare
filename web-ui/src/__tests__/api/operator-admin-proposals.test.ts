@@ -138,7 +138,7 @@ describe('Operator administration via chat: authenticated, closed browser comman
     controller = new AbortController(); confirm = {};
     save = () => { controller.abort(); return { revision: 4 }; };
     await expect(run(rename)).rejects.toThrow();
-    expect(requests.at(-1)).toBe(`${shared}/display-name`);
+    expect(requests[requests.length - 1]).toBe(`${shared}/display-name`);
     controller = new AbortController(); changes = [];
     save = () => Response.json({ error: 'private-server-message' }, { status: 409 });
     await expect(run(rename)).rejects.toThrow(/not confirmed/i);
@@ -259,7 +259,7 @@ describe('Operator administration via chat: authenticated, closed browser comman
     expect(individual).toMatchObject({ audience: 'individual', link: `/operators?operator=${submitted.operatorId}`, releaseId: submitted.id });
     confirm = {};
     await run({ ...publish, publicationRevision: 1, audience: selected });
-    expect(prompts.at(-1)?.facts.join(' ')).toContain(managers.users[0]);
+    expect(prompts[prompts.length - 1]?.facts.join(' ')).toContain(managers.users[0]);
     await run({ ...publish, action: 'admin.withdraw', publicationRevision: 2 });
     const base = { ...digests, revision: 2, controlsRevision: 6, releaseId: submitted.id };
     expect(changes).toEqual([everyone, selected, nobody].map((audience, publicationRevision) => ({
