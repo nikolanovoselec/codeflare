@@ -25,7 +25,7 @@ The browser reloads the Operator, checks its revision and matches the baseline a
 
 Chat returns the candidate fingerprint, build evidence, added access, number of new setup requirements, static signals and a recommendation (`hold`, `review` or `low-risk`). It omits module text and release prose. This is not a safety guarantee or a decision.
 
-Assessment never approves, publishes, installs or runs a release. [Approve a GitHub update in Catalog](../lanes/operators.md#check-approved-submissions-for-updates) separately. `admin.review` decides a pending submission; `admin.publish` sets an approved version’s audience.
+[REQ-OPERATOR-246](../../sdd/spec/operators.md#req-operator-246-read-only-catalog-update-safety-review) AC1–4 defines the read-only review. Assessment never approves, publishes, installs or runs a release. [Approve a GitHub update in Catalog](../lanes/operators.md#check-approved-submissions-for-updates) separately. `admin.review` decides a pending submission; `admin.publish` sets an approved version’s audience.
 
 ## Approve and publish one version
 

@@ -254,7 +254,8 @@ const OperatorManagement: Component<OperatorManagementProps> = (props) => {
     if (clear) setDetail(undefined);
     setDetailLoading(true); setDetailError(undefined);
     try {
-      const result = props.isAdmin ? await api.getCatalogOperator(id) : await api.getManagedOperator(id);
+      const getDetail = props.isAdmin ? api.getCatalogOperator : api.getManagedOperator;
+      const result = await getDetail(id);
       if (active && sequence === detailRequest) setDetail(result);
       return true;
     } catch (cause) {

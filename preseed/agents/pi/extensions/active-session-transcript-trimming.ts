@@ -516,7 +516,9 @@ export function registerActiveSessionTranscriptTrimming(pi: ExtensionAPI, io: ty
       const owner = identity(ctx);
       if (!owner || request || interrupted || (due && !same(owner, due))
         || [...receipts.values()].some(receipt => same(owner, receipt))) return false;
-      const header = ctx.sessionManager.getHeader?.();
+      let header;
+      try { header = ctx.sessionManager.getHeader?.(); }
+      catch { /* As with an absent native header, admission still verifies the persisted parent. */ }
       if (header && (header.id !== owner.sessionId || header.parentSession)) return false;
       let stat: fs.Stats;
       try { stat = io.lstatSync(owner.file); } catch { return false; } // Not yet persisted or no longer accessible.

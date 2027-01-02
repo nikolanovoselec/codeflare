@@ -359,6 +359,30 @@ describe('REQ-OPERATOR-049: operator task hierarchy', () => {
     expect(screen.queryByRole('searchbox')).not.toBeInTheDocument();
   });
 
+  it.each([true, false])('keeps the latest operator detail after reopening a row (admin=%s)', async isAdmin => {
+    const normal = serve;
+    let finish!: (response: Response) => void;
+    const pending = new Promise<Response>(resolve => { finish = resolve; });
+    let first = true;
+    serve = url => {
+      if (!first || !url.pathname.endsWith('/operator-1')) return normal(url);
+      first = false;
+      return pending;
+    };
+    render(() => <OperatorManagement isAdmin={isAdmin} />);
+    const manage = () => screen.findByRole('button', { name: 'Manage Conductor Review' });
+    fireEvent.click(await manage());
+    await screen.findByText('Loading operator details…');
+    fireEvent.click(screen.getByRole('button', { name: 'Back to catalog' }));
+    fireEvent.click(await manage());
+    await screen.findByRole('heading', { name: operator.name });
+    finish(json({ operator: { ...operator, name: 'Old name' }, releases: [release],
+      installations: [installed], grants: { managers: grant, invokers: grant } }));
+    await new Promise<void>(resolve => setTimeout(resolve, 0));
+    expect(screen.getByRole('heading', { name: operator.name })).toBeVisible();
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
   it('ignores late search responses when a newer search has already resolved', async () => {
     let finish!: (response: Response) => void;
     serve = url => url.searchParams.get('query') === 'old'

@@ -73,6 +73,20 @@ test('REQ-MEM-028 AC1: size watchdog accepts an oversized resume, never a child,
   assert.equal(f.launches().length, 1);
 });
 
+test('REQ-MEM-028 AC1/2: when the native header throws, only a matching persisted parent can launch', t => {
+  const f = watchdog(t);
+  f.emit('session_start');
+  f.ctx.sessionManager.getHeader = () => { throw new Error('unavailable'); };
+  f.resize(limit);
+  const fd = fs.openSync(f.file, 'r+');
+  try { fs.writeSync(fd, JSON.stringify({ ...f.header, id: 'else' }), 0); } finally { fs.closeSync(fd); }
+  f.tick();
+  assert.equal(f.launches().length, 0);
+  f.resize(100); f.tick();
+  f.resize(limit); f.tick(); f.tick();
+  assert.equal(f.launches().length, 1);
+});
+
 for (const transition of ['switch', 'fork']) {
   test(`REQ-MEM-028 AC1: cancelled ${transition} keeps the original parent armed without reviving cancelled delivery`, t => {
     const f = watchdog(t);
