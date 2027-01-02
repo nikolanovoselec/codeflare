@@ -50,9 +50,11 @@ body:has(.header-profile-dismiss-surface, .header-user-dropdown-overlay) .operat
   padding: var(--space-4) var(--space-2); gap: var(--space-2); min-width: 0;
 }
 .operator-dropdown :is(.operator-dropdown-body, .operator-activity-list):has(> .operator-activity-state:only-child) { align-content: safe center; }
-/* Paging, guidance and the management link keep their space below an empty list. */
-.operator-dropdown-body:has(> .operator-activity-state[role="status"]) { display: flex; flex-direction: column; }
-.operator-dropdown-body > .operator-activity-state[role="status"] { flex: 1 0 auto; }
+/* Paging and guidance stay below list messages; a save notice stays above recovery. */
+.operator-dropdown-body:has(> .operator-activity-state[role="status"]),
+#operator-installed-panel > .operator-dropdown-body:has(> .operator-activity-state[role="alert"]) { display: flex; flex-direction: column; }
+.operator-dropdown-body > .operator-activity-state[role="status"],
+#operator-installed-panel > .operator-dropdown-body > .operator-activity-state[role="alert"] { flex: 1 0 auto; }
 .operator-dropdown h2, .operator-dropdown h3, .operator-dropdown h4, .operator-dropdown h5, .operator-dropdown p { margin: 0; }
 .operator-activity-trigger.header-icon-button[aria-expanded="true"] { background: var(--color-accent-muted); color: var(--color-accent);
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--color-accent) 32%, transparent); }

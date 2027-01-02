@@ -28,6 +28,7 @@ const test = { ...run, operatorId: 'watch', operatorName: submission.name, versi
 const writes = [];
 let approved = false;
 let catalogOffline = true;
+let installationsOffline = false;
 window.fetch = async (input, init) => {
   const request = new Request(input, init);
   const url = new URL(request.url);
@@ -49,9 +50,10 @@ window.fetch = async (input, init) => {
         const items = url.searchParams.get('search') === 'absent' ? [] : [release];
         return json({ items, total: items.length, cursor: null });
       }
-      case '/api/operator-activities/installations': return json({ items: url.searchParams.has('focus') ? [copy] : [privateCopy],
-        cursor: null, canImportLocal: true, canImportGithub: true });
-      case '/api/operator-activities/installations/copy-1/settings': return json({ revision: 1, configuration: { repository: 'acme/web', automatic: false } });
+      case '/api/operator-activities/installations':
+        if (installationsOffline) return Response.json({ error: 'Service unavailable' }, { status: 503 });
+        return json({ items: url.searchParams.has('focus') ? [copy] : [privateCopy], cursor: null, canImportLocal: true, canImportGithub: true });
+      case '/api/operator-activities/installations/copy-1/settings': return json({ revision: copy.revision, configuration: { repository: 'acme/web', automatic: false } });
       case '/api/operator-activities/installations/copy-2/preview': return json({ name: privateCopy.name, version: privateCopy.version,
         revision: privateCopy.revision, guidedAssessment: false, guidedMode: null, application: privateCopy.application, description: submission.description });
       case '/api/operator-activities/installations/copy-2/submission': return json({ ...submission, releaseId: 'release-2', submissionRevision: 0, status: 'draft', published: false });
@@ -63,6 +65,11 @@ window.fetch = async (input, init) => {
   } else {
     writes.push(`${request.method} ${path}`);
     if (path === '/api/operator-activities/catalog/release-1/activate') return json({ id: copy.id, revision: 1, enabled: false });
+    if (path === '/api/operator-activities/installations/copy-1/configure') {
+      copy.revision++;
+      installationsOffline = true;
+      return json({ revision: copy.revision, enabled: false });
+    }
     if (path === '/api/operator-management/submissions/submission-1' && (await request.json()).decision === 'approve') {
       approved = true;
       return json({ revision: 2 });
@@ -174,12 +181,30 @@ window.operators = async step => {
       await waitFor(() => check(!toggle.checked && !ui.queryByRole('spinbutton', { name: 'Interval' }),
         'Inactive schedule still editable'));
       break;
-    case 'installed':
+    case 'installed': {
+      (await button('Save settings')).click();
+      const retry = await button('Retry installations');
+      const notice = ui.getByText(/^Settings saved\./);
+      const list = notice.closest('.operator-dropdown-body');
+      const start = notice.getBoundingClientRect().bottom + parseFloat(getComputedStyle(list).rowGap);
+      const end = list.getBoundingClientRect().bottom;
+      const message = ui.getByText('Installations unavailable');
+      const center = (message.getBoundingClientRect().top + retry.getBoundingClientRect().bottom) / 2;
+      check(Math.abs(center - (start + end) / 2) <= 2, 'Recovery is not centered below the save notice');
+      retry.focus();
+      retry.scrollIntoView({ block: 'nearest' });
+      const box = retry.getBoundingClientRect();
+      check(document.activeElement === retry && retry.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2)),
+        'Cannot reach Retry installations after saving');
+      installationsOffline = false;
+      retry.click();
+      await ui.findByRole('article', { name: copy.installationName });
       (await button('My Operators')).click();
       await button('Review test');
       await checkEmptySearch('Find an installed operator', 'No matching installed operators on this page.');
       await button('Review test');
       break;
+    }
     case 'create': {
       const launch = await button('Run once');
       launch.focus();
@@ -245,7 +270,11 @@ window.operators = async step => {
       (await ui.findByRole('option', { name: /Engineering/ })).click();
       await button(/Remove Engineering/);
       await waitFor(() => check(!ui.getByRole('button', { name: 'Publish to Catalog' }).disabled, 'Selected audience not accepted'));
-      check(writes.join('|') === 'POST /api/operator-activities/catalog/release-1/activate|POST /api/operator-management/submissions/submission-1', 'Unexpected changes: ' + writes);
+      check(writes.join('|') === [
+        'POST /api/operator-activities/catalog/release-1/activate',
+        'POST /api/operator-activities/installations/copy-1/configure',
+        'POST /api/operator-management/submissions/submission-1',
+      ].join('|'), 'Unexpected changes: ' + writes);
       break;
     default: throw Error('Unknown view');
   }
